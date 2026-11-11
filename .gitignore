@@ -1,0 +1,15 @@
+/local/
+/packages/
+/test-install/
+/candidates/
+/play/
+__pycache__/
+.env
+.env.*
+*.exe
+*.dll
+*.zip
+*.log
+*.dmp
+*.tga
+/saves/

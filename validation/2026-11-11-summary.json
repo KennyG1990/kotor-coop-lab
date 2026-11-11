@@ -1,0 +1,460 @@
+{
+  "recorded_date": "2026-11-11",
+  "readiness": "PARTIAL",
+  "selected": {
+    "project": "McChaffeeFAF/kotor-coop",
+    "tag": "v0.5.2",
+    "mode": "free",
+    "protocol": 15,
+    "tag_commit": "36afec05e1395d3ec84be32dbab357e2116f27be",
+    "observed_build": "reone-coop/p15/12612a2c89d82e82",
+    "archive_sha256": "0e24548823c9e7c7e43816cc33ac2f0c7ce022339bd7fefa3a5e04fd96715e42",
+    "engine_sha256": "0b56b95879d5403404ebc9ddc57d9eded7f295cd44a540fe54f2d0d807cce4ba",
+    "release_url": "https://github.com/McChaffeeFAF/kotor-coop/releases/tag/v0.5.2"
+  },
+  "target": {
+    "players": 2,
+    "separate_pcs": true,
+    "host": "owner",
+    "guest_character": "independent"
+  },
+  "runs": [
+    {
+      "id": "story-smoke",
+      "mode": "story",
+      "status": "VERIFIED",
+      "passed": 22,
+      "failed": 0,
+      "topology": "Two real clients on one PC over localhost UDP",
+      "internet_test": false,
+      "private_result_sha256": "81e9a8805caa0c8bf838571ad161ab830df2a4f89b8fdbc1d1346d86fbcb3082",
+      "checks": [
+        {
+          "name": "host control channel",
+          "passed": true
+        },
+        {
+          "name": "guest control channel",
+          "passed": true
+        },
+        {
+          "name": "host new game command",
+          "passed": true
+        },
+        {
+          "name": "host simulates Endar Spire",
+          "passed": true
+        },
+        {
+          "name": "guest join command",
+          "passed": true
+        },
+        {
+          "name": "host sees two players",
+          "passed": true
+        },
+        {
+          "name": "guest has an assigned companion",
+          "passed": true
+        },
+        {
+          "name": "guest loads same module",
+          "passed": true
+        },
+        {
+          "name": "game works without KotOR II",
+          "passed": true
+        },
+        {
+          "name": "guest world has no unmatched replicas",
+          "passed": true
+        },
+        {
+          "name": "guest reports no replication violations",
+          "passed": true
+        },
+        {
+          "name": "controlled companion has a replicated position",
+          "passed": true
+        },
+        {
+          "name": "guest-driven companion actually moves",
+          "passed": true
+        },
+        {
+          "name": "host and guest agree on companion position",
+          "passed": true
+        },
+        {
+          "name": "guest replica follows authoritative position",
+          "passed": true
+        },
+        {
+          "name": "give party credits command",
+          "passed": true
+        },
+        {
+          "name": "shared party wallet agrees on both peers",
+          "passed": true
+        },
+        {
+          "name": "guest pause command",
+          "passed": true
+        },
+        {
+          "name": "guest pause reaches host",
+          "passed": true
+        },
+        {
+          "name": "both peers resume",
+          "passed": true
+        },
+        {
+          "name": "GuestPlayer exits cleanly",
+          "passed": true
+        },
+        {
+          "name": "HostPlayer exits cleanly",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "free-smoke",
+      "mode": "free",
+      "status": "VERIFIED",
+      "passed": 32,
+      "failed": 0,
+      "topology": "Two real clients on one PC over localhost UDP",
+      "internet_test": false,
+      "private_result_sha256": "e25db030152bda320bcec832f8ce15c0fbc8b10a7e91c65dbb1a6aba7b10c74f",
+      "checks": [
+        {
+          "name": "host control channel",
+          "passed": true
+        },
+        {
+          "name": "guest control channel",
+          "passed": true
+        },
+        {
+          "name": "host new game command",
+          "passed": true
+        },
+        {
+          "name": "host simulates Endar Spire",
+          "passed": true
+        },
+        {
+          "name": "host clicks the tutorial footlocker",
+          "passed": true
+        },
+        {
+          "name": "tutorial container really opens",
+          "passed": true
+        },
+        {
+          "name": "host takes tutorial equipment",
+          "passed": true
+        },
+        {
+          "name": "host actually equips tutorial gear",
+          "passed": true
+        },
+        {
+          "name": "guest join command",
+          "passed": true
+        },
+        {
+          "name": "create independent guest character",
+          "passed": true
+        },
+        {
+          "name": "host sees two players",
+          "passed": true
+        },
+        {
+          "name": "guest controls their Free Mode character",
+          "passed": true
+        },
+        {
+          "name": "guest loads same module",
+          "passed": true
+        },
+        {
+          "name": "game works without KotOR II",
+          "passed": true
+        },
+        {
+          "name": "guest world has no unmatched replicas",
+          "passed": true
+        },
+        {
+          "name": "guest reports no replication violations",
+          "passed": true
+        },
+        {
+          "name": "controlled companion has a replicated position",
+          "passed": true
+        },
+        {
+          "name": "guest is their own character, outside the companion party",
+          "passed": true
+        },
+        {
+          "name": "guest-driven companion actually moves",
+          "passed": true
+        },
+        {
+          "name": "host and guest agree on companion position",
+          "passed": true
+        },
+        {
+          "name": "guest replica follows authoritative position",
+          "passed": true
+        },
+        {
+          "name": "give party credits command",
+          "passed": true
+        },
+        {
+          "name": "set guest-only test credits",
+          "passed": true
+        },
+        {
+          "name": "Free Mode keeps guest and host credits separate",
+          "passed": true
+        },
+        {
+          "name": "guest character persists to its own runtime directory",
+          "passed": true
+        },
+        {
+          "name": "guest pause command",
+          "passed": true
+        },
+        {
+          "name": "guest pause reaches host",
+          "passed": true
+        },
+        {
+          "name": "both peers resume",
+          "passed": true
+        },
+        {
+          "name": "capture host rendered view",
+          "passed": true
+        },
+        {
+          "name": "capture guest rendered view",
+          "passed": true
+        },
+        {
+          "name": "GuestPlayer exits cleanly",
+          "passed": true
+        },
+        {
+          "name": "HostPlayer exits cleanly",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "prepared-host-connection",
+      "mode": "free",
+      "status": "VERIFIED",
+      "passed": 32,
+      "failed": 0,
+      "topology": "Two real clients on one PC through that PC's LAN address; UDP 27015",
+      "internet_test": false,
+      "private_result_sha256": "8100634bf07ae5f2cd9f0bee2b5f61672a0ce89bbab1373af243a5a599d85bc4",
+      "checks": [
+        {
+          "name": "exact prepared host executable on UDP 27015",
+          "passed": true
+        },
+        {
+          "name": "host starts a disposable new game",
+          "passed": true
+        },
+        {
+          "name": "host completes the opening locker/equipment setup",
+          "passed": true
+        },
+        {
+          "name": "separate real guest process starts",
+          "passed": true
+        },
+        {
+          "name": "guest sends LAN-address join",
+          "passed": true
+        },
+        {
+          "name": "guest creates a separate character",
+          "passed": true
+        },
+        {
+          "name": "host receives an actual pending join request",
+          "passed": true
+        },
+        {
+          "name": "pending guest has no controlled avatar before approval",
+          "passed": true
+        },
+        {
+          "name": "bot accepts through the host approval command",
+          "passed": true
+        },
+        {
+          "name": "host sees both players",
+          "passed": true
+        },
+        {
+          "name": "guest receives the host module",
+          "passed": true
+        },
+        {
+          "name": "guest joins in Free Mode",
+          "passed": true
+        },
+        {
+          "name": "replica binding is clean",
+          "passed": true
+        },
+        {
+          "name": "guest is their own character outside the host party",
+          "passed": true
+        },
+        {
+          "name": "guest sends a movement command",
+          "passed": true
+        },
+        {
+          "name": "simulated player actually moves",
+          "passed": true
+        },
+        {
+          "name": "host observes the same guest movement",
+          "passed": true
+        },
+        {
+          "name": "guest replica agrees with authority",
+          "passed": true
+        },
+        {
+          "name": "guest sends local test chat",
+          "passed": true
+        },
+        {
+          "name": "host receives guest chat",
+          "passed": true
+        },
+        {
+          "name": "guest receives host chat",
+          "passed": true
+        },
+        {
+          "name": "host rendered capture saved",
+          "passed": true
+        },
+        {
+          "name": "guest rendered capture saved",
+          "passed": true
+        },
+        {
+          "name": "guest character is saved privately",
+          "passed": true
+        },
+        {
+          "name": "SimulatedFriend exited cleanly",
+          "passed": true
+        },
+        {
+          "name": "host detects guest disconnect",
+          "passed": true
+        },
+        {
+          "name": "new guest process requests rejoin",
+          "passed": true
+        },
+        {
+          "name": "guest reconnects without character recreation",
+          "passed": true
+        },
+        {
+          "name": "host again sees both players",
+          "passed": true
+        },
+        {
+          "name": "rejoined replication remains clean",
+          "passed": true
+        },
+        {
+          "name": "SimulatedFriend exited cleanly",
+          "passed": true
+        },
+        {
+          "name": "HostPlayer exited cleanly",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "visible_demo": {
+    "status": "VERIFIED at recorded handoff",
+    "guest_name": "SimulatedFriend",
+    "visible_host": true,
+    "separate_real_guest": true,
+    "host_render_capture_inspected": true,
+    "desktop_screenshot_verified": false,
+    "host_controlled_by_user": true,
+    "tutorial_auto_answer_disabled_after_setup": true,
+    "isolated_demo_saves_retained": true,
+    "current_process_state": "Not refreshed for publication"
+  },
+  "firewall": {
+    "configuration_status": "VERIFIED",
+    "direction": "inbound",
+    "action": "Allow",
+    "protocol": "UDP",
+    "local_port": 27015,
+    "profiles": [
+      "Private",
+      "Public"
+    ],
+    "program_scope": "exact prepared host executable",
+    "active_policy_status": "OK",
+    "outside_delivery_verified": false
+  },
+  "native_alternative": {
+    "project": "ChristopherVR/kotor-coop",
+    "tag": "v0.1.0-beta.8",
+    "installation_check": "passed",
+    "runtime_status": "BLOCKED before plugin startup",
+    "observed_error": "Steam Application load error 5:0000065434",
+    "root_cause": "Copied-launch or Steam validation is an inference, not established by the error code"
+  },
+  "unverified": [
+    "second-PC connection",
+    "internet reachability",
+    "router forwarding and WAN/CGNAT",
+    "host save/load and crash recovery",
+    "ordinary guest character-creation UI",
+    "extended combat and later-area progression",
+    "long-session reliability",
+    "full campaign"
+  ],
+  "preservation": {
+    "original_install_changed": false,
+    "original_saves_changed": false,
+    "router_changed": false,
+    "copied_data_certified_vanilla": false,
+    "earlier_failed_iterations_retained_locally": true
+  },
+  "evidence_limits": [
+    "Separate bounded runs; check counts are not an overall reliability measure",
+    "Automated control-interface clients and quick-generated guest characters",
+    "Restart/rejoin verified for the guest with the same running host only",
+    "Raw details, paths, addresses, logs, captures and saves intentionally omitted"
+  ]
+}
