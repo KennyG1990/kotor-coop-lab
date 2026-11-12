@@ -167,8 +167,10 @@ def stationary(peer, object_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('story', 'free'), default='story')
+    parser.add_argument('--run-file', default=str(ROOT / 'local/reone-current-run.json'),
+                        help='JSON naming the Run, Host and Guest folders; defaults to the lab current run')
     args = parser.parse_args()
-    run = json.loads((ROOT / 'local/reone-current-run.json').read_text(encoding='utf-8-sig'))
+    run = json.loads(Path(args.run_file).read_text(encoding='utf-8-sig'))
     run_dir, game = Path(run['Run']), ROOT / 'test-install'
     results, peers = [], []
     def check(name, passed, detail=None):
