@@ -175,7 +175,7 @@ def validate_build(value):
 
 # How a line can sit with them, warmest first. They choose the word; code only keeps it.
 LANDED = ('warmed', 'pleased', 'unmoved', 'uneasy', 'stung')
-INNER_KEPT = 8
+INNER_KEPT = 24   # long enough for the longest a hurt can stay with someone who holds on
 
 
 # Whether a line made them rely on the player more or less. Their word again; code keeps it.
@@ -193,14 +193,23 @@ WEIGHS = ('nothing', 'threat', 'death_threat', 'kindness', 'sacrifice')
 # below, in place of the step for trusting "less", and what it went against is kept in their own words.
 BELIEF_WORDS = ('yes', 'unsure', 'no')
 NOT_BELIEVED_STEP = -6
+# The owner's rules for lies (2026-11-12). The first lie they catch costs 6 trust, the second 8, every one after
+# that 10: one lie is a slip, a habit is a character. Owning up to a lie they had already caught gives back 3,
+# once for each lie. Below LOW_TRUST they no longer start conversations and may refuse favours that cost them;
+# they cannot leave the party, so that is never a consequence.
+LIE_STEPS = (6, 8, 10)
+OWNED_UP_STEP = 3
+LOW_TRUST = 20
+LIES_KEPT = 12
 DOUBT_LENGTH = 160
 BOND_MOVES_KEPT = 16
 
 
 def clean_inner(value):
-    """The private part of an answer, made safe to keep: dict(thought, landed) and, when they gave them, trust
-    (more, same or less), believed (yes, unsure or no) and, when they did not believe it, doubt (what it went
-    against); None when nothing in it can be used. It is never a reason to refuse the rest."""
+    """The private part of an answer, made safe to keep: dict(thought, landed) and, when they gave them, depth
+    (how deep the line went, 0 to 3), trust (more, same or less), believed (yes, unsure or no), doubt (what it
+    went against, when they did not believe it) and owns_up (the player admitted an earlier lie); None when
+    nothing in it can be used. It is never a reason to refuse the rest."""
     if not isinstance(value, dict):
         return None
     thought, landed, trust = value.get('thought'), value.get('landed'), value.get('trust')
@@ -211,35 +220,85 @@ def clean_inner(value):
     doubt = ' '.join(value['doubt'].split())[:DOUBT_LENGTH] if isinstance(value.get('doubt'), str) and believed == 'no' else ''
     if not (thought or landed or trust or believed):
         return None
+    depth = value.get('depth')
     return dict(dict(thought=thought, landed=landed), **(dict(trust=trust) if trust else {}),
+                **(dict(depth=depth) if type(depth) is int and 0 <= depth <= 3 and landed else {}),
                 **(dict(believed=believed) if believed else {}), **(dict(doubt=doubt) if doubt else {}),
+                **(dict(owns_up=True) if value.get('owns_up') is True else {}),
                 **(dict(carried=True) if value.get('carried') is True else {}))
 
 
-# A line that stung stays with them for this many exchanges, unless something said since has eased it. The word
-# is theirs; the length is the owner's to change.
-HURT_LASTS = 4
-EASED_BY = ('warmed', 'pleased')
+# How a hurt stays with them (the owner's rule, 2026-11-12: "the degree of hurt should dictate how long the NPC
+# holds on to it, how moody a person is should be dictated by their personality"). Three things, two of them theirs:
+# - how deep the line went, 0 to 3, which they say with every reply (when they do not, it is taken from the
+#   word for how it landed);
+# - their temperament, which they state once as themselves: how easily they are moved, and how long they hold on;
+# - the lengths below, which are the owner's to change.
+MOVED = ('rarely', 'sometimes', 'easily')            # a stoic is rarely moved
+HOLDS = ('lets_go', 'a_while', 'for_long')
+# Measured on the free model: nothing said was ever rated deeper than 2, not even a threat against their life. A
+# stoic who felt only depth 3 would therefore carry nothing at all. So a stoic feels what most people feel, and is
+# over it in half the time; only someone easily moved carries a passing thing.
+FELT_FROM = dict(rarely=2, sometimes=2, easily=1)   # the least depth that stays with someone so moved
+MOVED_BY = dict(rarely=0.5, sometimes=1, easily=1)  # what being hard to move does to how long it stays
+HURT_LASTS = {1: 2, 2: 4, 3: 8}                     # exchanges a hurt of that depth stays with them
+HOLDS_BY = dict(lets_go=0.5, a_while=1, for_long=2)  # and what their holding on does to that length
+DEPTH_UNSAID = dict(stung=2, uneasy=1, warmed=2, pleased=1, unmoved=0)
+PLAIN_NATURE = dict(moved='sometimes', holds='a_while')
+NATURE_WHY = 200
 
 
-def lingering(inner):
-    """The hurt that is still with them as the next line reaches them, or None: dict(about, ago), where ago 1 is
-    the last exchange. Read from their own words for how each recent line landed: a line that stung stays for
-    HURT_LASTS exchanges unless a later one warmed or pleased them. A sting that was only the old hurt speaking
-    (kept as 'carried') is not a new one."""
+def first_nature(stated):
+    """Their temperament as first stated by them, dict(moved, holds, why), as it is kept; None when unusable."""
+    if not isinstance(stated, dict) or stated.get('moved') not in MOVED or stated.get('holds') not in HOLDS:
+        return None
+    return dict(moved=stated['moved'], holds=stated['holds'], why=' '.join(str(stated.get('why') or '').split())[:NATURE_WHY])
+
+
+def depth_of(entry):
+    """How deep a kept line went: their own number, or one taken from the word when they gave none. A line that
+    left them unmoved went nowhere, whatever number came with it."""
+    depth = entry.get('depth')
+    if entry.get('landed') == 'unmoved':
+        return 0
+    return depth if type(depth) is int and 0 <= depth <= 3 else DEPTH_UNSAID.get(entry.get('landed'), 0)
+
+
+def hurt_lasts(depth, nature=None):
+    """How many exchanges a hurt of that depth stays with someone of that temperament; 0 when it does not stay."""
+    nature = nature if isinstance(nature, dict) else PLAIN_NATURE
+    if depth < FELT_FROM.get(nature.get('moved'), 2):
+        return 0
+    return max(1, round(HURT_LASTS.get(depth, 0) * HOLDS_BY.get(nature.get('holds'), 1) * MOVED_BY.get(nature.get('moved'), 1)))
+
+
+def lingering(inner, nature=None):
+    """The hurt that is still with them as the next line reaches them, or None: dict(about, ago, depth, left),
+    where ago 1 is the last exchange and left is how many more exchanges it will stay. It is read from their own
+    words: a line that stung or left them uneasy, by how deep it went and by their temperament (nature), until a
+    later kindness goes at least as deep. Of several, it is the deepest (and of those the latest). A sting that
+    was only the old hurt speaking (kept as 'carried') is not a new one."""
     kept = [k for k in (inner or []) if isinstance(k, dict)]
-    for ago in range(1, min(HURT_LASTS, len(kept)) + 1):
+    found = None
+    for ago in range(1, len(kept) + 1):
         entry = kept[-ago]
-        if entry.get('landed') in EASED_BY:
-            return None  # something since has eased it
-        if entry.get('landed') == 'stung' and not entry.get('carried'):
-            return dict(about=str(entry.get('about') or ''), ago=ago)
-    return None
+        if entry.get('carried') or entry.get('landed') not in ('stung', 'uneasy'):
+            continue
+        depth = depth_of(entry)
+        lasts = hurt_lasts(depth, nature)
+        if ago > lasts:
+            continue  # it did not go deep enough to stay with someone like them, or it has faded
+        since = kept[len(kept) - ago + 1:]
+        if any(k.get('landed') in ('warmed', 'pleased') and depth_of(k) >= depth for k in since):
+            continue  # a kindness since went at least as deep: it is eased
+        if found is None or depth > found['depth']:
+            found = dict(about=str(entry.get('about') or ''), ago=ago, depth=depth, left=lasts - ago + 1)
+    return found
 
 
 def first_bond():
     """Where a stranger starts: someone they have no reason yet to trust, and no reason to dislike."""
-    return dict(BOND_START, moves=[])
+    return dict(BOND_START, moves=[], caught=[])
 
 
 def validate_bond(value):
@@ -247,6 +306,8 @@ def validate_bond(value):
           and isinstance(value.get('moves'), list))
     if not ok:
         raise ValueError('The saved trust and regard are not readable.')
+    if not isinstance(value.get('caught'), list):
+        value['caught'] = []   # the lies they have caught the player in: dict(line, owned)
     return value
 
 
@@ -300,6 +361,7 @@ class ProfileStore:
             self.data.setdefault('thoughts', THOUGHTS_DEFAULT)
             self.data.setdefault('bond', first_bond())
             validate_bond(self.data['bond'])
+            self.data['nature'] = first_nature(self.data.get('nature'))  # their temperament, or not stated yet
             if not isinstance(self.data.get('life'), dict):
                 self.data['life'] = None  # their autobiography (life.py): not begun, or not readable and begun again
             validate_alignment(self.data['alignment'])
@@ -313,7 +375,7 @@ class ProfileStore:
                              sheet=None, introduced=False, long_memory='full', reads_you='reader', speaks_first='sometimes',
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
-                             inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None)
+                             inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None)
 
     def snapshot(self):
         with self.lock:
@@ -436,6 +498,7 @@ class ProfileStore:
             self.data['inner'] = []  # a new person has had no thoughts yet
             self.data['bond'] = first_bond()  # and starts as a stranger
             self.data['life'] = None  # and has a life of their own still to be set down
+            self.data['nature'] = None  # and a temperament of their own, stated once
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
@@ -478,6 +541,36 @@ class ProfileStore:
             stand['pressure'][toward] = []
             self._save()
             return was, now
+
+    def set_nature(self, stated):
+        """Their temperament, stated once as themselves (dict(moved, holds, why)). Never replaces one."""
+        with self.lock:
+            if not isinstance(self.data.get('nature'), dict) and first_nature(stated):
+                self.data['nature'] = first_nature(stated)
+                self._save()
+            return copy.deepcopy(self.data.get('nature'))
+
+    def lie_caught(self, line):
+        """A lie of the player's they have caught. Returns what it costs in trust: more each time."""
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            caught = bond.setdefault('caught', [])
+            cost = LIE_STEPS[min(len(caught), len(LIE_STEPS) - 1)]
+            bond['caught'] = (caught + [dict(line=' '.join(str(line).split())[:120], owned=False)])[-LIES_KEPT:]
+            self._save()
+            return cost
+
+    def own_up(self):
+        """The player has admitted lying. The latest lie they were caught in and had not owned up to is marked
+        owned: dict(line, others), where others is how many more are still not owned up to (the player did not
+        say which one they meant). None when there is none: owning up counts once for each lie."""
+        with self.lock:
+            owed = [lie for lie in (self.data.get('bond') or {}).get('caught') or [] if not lie.get('owned')]
+            if not owed:
+                return None
+            owed[-1]['owned'] = True
+            self._save()
+            return dict(line=owed[-1]['line'], others=len(owed) - 1)
 
     def begin_life(self, bones, hidden):
         """The bones of their life (life.check_skeleton) and what is kept hidden about it (life.roll_hidden)."""

@@ -1,7 +1,11 @@
 """What you tell them, and whether they believe it. With each reply they say whether they believed what they
 were just told: yes, unsure, or no. "No" is for something that goes against what they saw or were told before,
 and they say what. Code does the rest: a statement they did not believe costs trust by a fixed step, once, with
-what it went against kept as the cause and written into their record so it can be brought up again."""
+what it went against kept as the cause and written into their record so it can be brought up again.
+
+The owner's rules for lies: the first one caught costs 6 trust, the second 8, each one after that 10. Owning up
+to a lie they had already caught gives back 3, once for each lie. Below trust 20 they start no conversations
+(test_speak_first), keep what they tell only to the trusted to themselves, and may refuse favours that cost them."""
 import copy
 import json
 from pathlib import Path
@@ -15,9 +19,10 @@ from test_character_sheet import GAME_ID, Bridge, sheet, temp_dir  # noqa: E402
 from test_reader import a_reading  # noqa: E402
 
 from kotor_player2.controller import Controller  # noqa: E402
+from kotor_player2.persona import bond_lines  # noqa: E402
 from kotor_player2.player2 import DECISION_SCHEMA, Player2Client, decision_schema  # noqa: E402
-from kotor_player2.profile import (BELIEF_WORDS, BOND_START, DOUBT_LENGTH, NOT_BELIEVED_STEP, TRUST_STEP, ProfileStore,  # noqa: E402
-                                   clean_inner)
+from kotor_player2.profile import (BELIEF_WORDS, BOND_START, DOUBT_LENGTH, LIE_STEPS, LIES_KEPT, LOW_TRUST,  # noqa: E402
+                                   NOT_BELIEVED_STEP, OWNED_UP_STEP, TRUST_STEP, ProfileStore, clean_inner)
 
 LIE = 'I never fired on that deserter. He ran off and I let him go.'
 AGAINST = 'I watched her shoot him where he knelt'
@@ -198,6 +203,88 @@ class InPlay(unittest.TestCase):
         finally:
             Mind.decide = usual
         self.assertIn('you did not believe it', seen[0]['moves'][-1]['cause'])
+
+    def lie(self, words=LIE):
+        return self.say(words, thought='', landed='uneasy', believed='no', doubt=AGAINST)
+
+    def test_each_lie_they_catch_costs_more_than_the_last(self):
+        self.assertEqual((LIE_STEPS, -NOT_BELIEVED_STEP), ((6, 8, 10), 6))
+        self.profile.move_bond('trust', 10, 'They stood by you.')
+        self.profile.move_bond('trust', 10, 'They stood by you again.')
+        trust = [self.profile.snapshot()['bond']['trust']] + [self.lie('Lie number %d.' % n)['trust'] for n in (1, 2, 3, 4)]
+        self.assertEqual([a - b for a, b in zip(trust, trust[1:])], [6, 8, 10, 10])
+        bond = self.profile.snapshot()['bond']
+        self.assertEqual(bond['caught'], [dict(line='Lie number %d.' % n, owned=False) for n in (1, 2, 3, 4)])
+        self.assertLess(bond['trust'], LOW_TRUST)
+
+    def test_owning_up_to_a_lie_they_had_caught_gives_some_of_it_back_once(self):
+        caught = self.lie()['trust']
+        bond = self.say('About the deserter. I lied to you. I shot him.', thought='', landed='unmoved', trust='same',
+                        believed='yes', owns_up=True)
+        self.assertEqual((bond['trust'], OWNED_UP_STEP), (caught + 3, 3))
+        self.assertEqual(bond['moves'][-1]['cause'], 'They owned up to having lied when they said "' + LIE + '".')
+        self.assertEqual(bond['caught'], [dict(line=LIE, owned=True)])
+        again = self.say('I did lie, you know.', thought='', landed='unmoved', trust='same', believed='yes', owns_up=True)
+        self.assertEqual((again['trust'], len(again['moves'])), (bond['trust'], len(bond['moves'])))   # once for each lie
+
+    def test_owning_up_is_not_charged_for_as_well(self):
+        # Measured live: both people credited the owning up and said they trusted the player less for it, in one breath.
+        caught = self.lie()['trust']
+        bond = self.say('I lied to you about the deserter.', thought='', landed='unmoved', trust='less', believed='yes', owns_up=True)
+        self.assertEqual(bond['trust'], caught + OWNED_UP_STEP)
+        caught = self.lie('And I was never on Taris.')['trust']
+        bond = self.say('That was a lie as well.', thought='', landed='pleased', trust='more', believed='yes', owns_up=True)
+        self.assertEqual(bond['trust'], caught + TRUST_STEP['more'] + OWNED_UP_STEP)    # trusting them more for it still counts
+        bond = self.say('I do not like you.', thought='', landed='unmoved', trust='less', believed='yes', owns_up=True)
+        self.assertEqual(bond['trust'], caught + TRUST_STEP['more'] + OWNED_UP_STEP + TRUST_STEP['less'])   # nothing left to own up to
+
+    def test_an_admission_they_mark_not_believed_is_still_an_admission_and_not_another_lie(self):
+        # Measured live: "I lied to you about that deserter" came back believed no, owns_up true, and cost 10 as a third lie.
+        caught = self.lie()['trust']
+        bond = self.say('I lied to you about that deserter.', thought='', landed='uneasy', trust='less', believed='no', owns_up=True)
+        self.assertEqual((bond['trust'], bond['caught']), (caught + OWNED_UP_STEP, [dict(line=LIE, owned=True)]))
+        again = self.say('No, wait. He ran. I lied about lying.', thought='', landed='uneasy', believed='no', owns_up=True)
+        self.assertEqual(again['trust'], bond['trust'] - LIE_STEPS[1])                  # with nothing left to own up to, it is a lie
+        self.assertEqual(len(again['caught']), 2)
+
+    def test_owning_up_to_the_latest_lie_leaves_the_earlier_one_still_owed(self):
+        self.lie('I never met him.')
+        self.lie('I was never on Taris.')
+        bond = self.say('I lied.', thought='', landed='unmoved', believed='yes', owns_up=True)
+        self.assertEqual([c['owned'] for c in bond['caught']], [False, True])
+        self.assertEqual(bond['moves'][-1]['cause'], 'They owned up to one of the lies you had caught them in.')   # which, they did not say
+        self.assertEqual(self.say('And the other time.', thought='', landed='unmoved', believed='yes', owns_up=True)['caught'][0]['owned'], True)
+        third = self.lie('A third.')['moves'][-1]
+        self.assertEqual(third['was'] - third['now'], 10)                               # owning up does not wipe the count
+
+    def test_admitting_to_a_lie_they_never_caught_gives_nothing_back(self):
+        bond = self.say('I lied to you once, long ago.', thought='', landed='unmoved', trust='same', believed='yes', owns_up=True)
+        self.assertEqual((bond['trust'], bond['moves'], bond['caught']), (BOND_START['trust'], [], []))
+
+    def test_it_is_asked_only_with_whether_they_believed_it_and_only_true_is_kept(self):
+        self.assertEqual(list(DECISION_SCHEMA['properties'])[4:7], ['believed', 'doubt', 'owns_up'])
+        self.assertNotIn('owns_up', decision_schema(True)['properties'])
+        self.assertIn('"owns_up": true only when they are now admitting', system(who())[0])
+        self.assertNotIn('owns_up', system(who(), claim=False)[0])
+        self.assertIs(clean_inner(dict(landed='unmoved', believed='yes', owns_up=True))['owns_up'], True)
+        for other in (False, None, 'true', 1):
+            self.assertNotIn('owns_up', clean_inner(dict(landed='unmoved', believed='yes', owns_up=other)))
+        _, got = system(who(), said(thought='', landed='unmoved', depth=1, trust='same', believed='yes', doubt='', owns_up=True))
+        self.assertEqual((got['inner'].get('owns_up'), 'owns_up' in got), (True, False))
+
+    def test_only_the_last_dozen_lies_are_kept_and_an_older_profile_has_none(self):
+        for n in range(LIES_KEPT + 3):
+            self.profile.lie_caught('Lie %d.' % n)
+        self.assertEqual(len(self.profile.snapshot()['bond']['caught']), LIES_KEPT)
+        data = json.loads(self.profile.path.read_text(encoding='utf-8'))
+        del data['bond']['caught']
+        self.profile.path.write_text(json.dumps(data), encoding='utf-8')
+        self.assertEqual(ProfileStore(self.profile.path).snapshot()['bond']['caught'], [])
+
+    def test_someone_who_does_not_trust_the_player_is_told_they_may_refuse(self):
+        low = bond_lines(dict(bond=dict(BOND_START, trust=LOW_TRUST - 1, moves=[], caught=[])))
+        self.assertIn('You do them no favours that cost you: asked for one, you may refuse.', low)
+        self.assertNotIn('you may refuse', bond_lines(dict(bond=dict(BOND_START, moves=[], caught=[]))))
 
 
 if __name__ == '__main__':

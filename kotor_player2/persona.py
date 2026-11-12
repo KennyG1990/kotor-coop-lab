@@ -5,8 +5,8 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import (ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL, WEIGHS,
-                      lingering, side)
+from .profile import (ALIGNMENT_WHY, CLASSES, HOLDS, LANDED, MOVED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL,
+                      WEIGHS, lingering, side)
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
 ERA = (
@@ -325,7 +325,8 @@ def memory_briefing(memory):
 
 
 HOW_IT_SAT = (LANDED[0] + ' (it drew you to them), ' + LANDED[1] + ', ' + LANDED[2] + ', ' + LANDED[3] + ', or ' +
-              LANDED[4] + ' (it hurt or angered you)')
+              LANDED[4] + ' (it hurt or angered you). This is about them and how they spoke to you, not about the '
+              'news they brought: a worrying fact plainly told, or a plain question, leaves you unmoved')
 HOW_FAR_TRUSTED = ('"trust": whether what was just said or done makes you rely on your partner more, the same, or less '
                    'than you did: their honesty, whether they keep their word, whether they would have your back. '
                    'Liking someone and trusting them are different things. Most lines leave it the same')
@@ -350,6 +351,42 @@ def weigh_messages(line, before=()):
     return [dict(role='system', content=rules), dict(role='user', content=said + 'THE LINE: ' + line)]
 
 
+HOW_DEEP = ('"depth": how hard a thing it was to have said to you, 0 to 3. 0: nothing in it (an ordinary question, order or remark; '
+            'always 0 when it left you unmoved). 1: a passing thing (a jab, a tease, a grumble; a small courtesy). 2: '
+            'something that stays a while (an insult meant to hurt; a real kindness, an apology that is meant). 3: '
+            'something not forgotten (contempt for who you are or for what you have lost, a betrayal, a threat against '
+            'your life; something done for you at real cost)')
+NATURE_SCHEMA = dict(type='object', additionalProperties=False, required=['moved', 'holds', 'why'], properties=dict(
+    moved=dict(type='string', enum=list(MOVED)), holds=dict(type='string', enum=list(HOLDS)),
+    why=dict(type='string', maxLength=200)))
+NATURE_WORDS = dict(rarely='little reaches you; it takes a real wound', sometimes='some things reach you and some do not',
+                    easily='most things land with you, and it shows',
+                    lets_go='you are over it within the hour', a_while='you carry it for a while',
+                    for_long='you carry things for a long time')
+
+
+def nature_messages(profile):
+    """Asked once of each character, as themselves: how easily they are moved and how long they hold on."""
+    rules = ('Set down one thing about the person described below, as that person: your temperament. '
+             'moved: how easily what people say reaches you. rarely (' + NATURE_WORDS['rarely'] + '), sometimes ('
+             + NATURE_WORDS['sometimes'] + '), or easily (' + NATURE_WORDS['easily'] + '). holds: how long a hurt stays '
+             'with you. lets_go (' + NATURE_WORDS['lets_go'] + '), a_while (' + NATURE_WORDS['a_while'] + '), or for_long ('
+             + NATURE_WORDS['for_long'] + '). why: one sentence '
+             'in your own voice. Answer from your temper, your humour and your past as they are written, not as you '
+             'would like to be. Return only the JSON object.\n\n' + briefing(dict(profile, nature=None)))
+    return [dict(role='system', content=rules), dict(role='user', content='How easily are you moved, and how long do you hold on?')]
+
+
+def nature_lines(profile):
+    """Their temperament, in front of them with the rest, so that how deep a line goes is answered as themselves."""
+    nature = profile.get('nature')
+    if not isinstance(nature, dict):
+        return ''
+    return ('HOW YOU TAKE THINGS\nYou are ' + dict(rarely='rarely moved', sometimes='moved by some things and not others',
+                                                     easily='easily moved')[nature['moved']] + ': ' + NATURE_WORDS[nature['moved']] +
+            '. What does reach you: ' + NATURE_WORDS[nature['holds']] + '.' + (' "' + nature['why'] + '"' if nature.get('why') else ''))
+
+
 HOW_FAR_BELIEVED = (
     '"believed": whether you believe what they have just told you about themselves or about what happened: yes, '
     'unsure or no. Most of what people tell you, you take as said: yes, and yes too when they told you nothing. '
@@ -358,15 +395,16 @@ HOW_FAR_BELIEVED = (
     'the conversation is what you saw and heard yourself: when that shows them doing or saying a thing and they '
     'now tell you otherwise, that is a no, however calmly they say it. Believing is not approving: you can know '
     'full well that they are lying and not care. Answer what you know. "doubt": when believed is no, the thing it '
-    'goes against, in a few words; otherwise an empty string')
+    'goes against, in a few words; otherwise an empty string. "owns_up": true only when they are now admitting that '
+    'something they told you before was not true; otherwise false')
 INNER_RULE = (
     'Before you speak, set down these things, which are yours alone; nobody will ever hear or see them. "thought": what '
     'you privately make of what was just said or done, in your own voice, one or two short sentences. It need not '
     'match what you then say aloud: people keep things back, soften them, or say something else. "landed": how it '
-    'sat with you: ' + HOW_IT_SAT + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you actually say aloud.')
+    'sat with you: ' + HOW_IT_SAT + '. ' + HOW_DEEP + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you actually say aloud.')
 LANDED_RULE = (
     'Before you speak, set down these things, which are yours alone; nobody will ever hear or see them. "landed": how '
-    'what was just said or done sat with you: ' + HOW_IT_SAT + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you '
+    'what was just said or done sat with you: ' + HOW_IT_SAT + '. ' + HOW_DEEP + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you '
     'actually say aloud.')
 
 
@@ -399,24 +437,30 @@ def inner_lines(profile, most=3):
     return '\n'.join(lines)
 
 
-STILL_SORE = ('[You are still sore about what they said {when}: "{about}" It has not been put right. It is in your '
-              'thought, and your answer is shorter and cooler for it: you do not pretend nothing happened.]')
+# By how deep it went. The middle wording is the one measured on the free model (in their private thought 7 and 8
+# times of 8, one and three exchanges on).
+STILL_SORE = {
+    1: '[You are still a little on edge after what they said {when}: "{about}" It is at the back of your mind.]',
+    2: ('[You are still sore about what they said {when}: "{about}" It has not been put right. It is in your '
+        'thought, and your answer is shorter and cooler for it: you do not pretend nothing happened.]'),
+    3: ('[What they said {when} is still raw: "{about}" It has not been put right, and you have not forgiven it. It '
+        'is in your thought, and your answer is short and cold for it: you do not pretend nothing happened.]')}
 
 
 def mood_stage(profile):
     """A hurt that is still with them, as a stage direction to go with the player's next line; '' when there is
     none. Measured on the free model: said here, with the line, it is in their private thought every time; said
     in the long briefing above, it changed nothing."""
-    still = lingering(profile.get('inner'))
+    still = lingering(profile.get('inner'), profile.get('nature'))
     if not still:
         return ''
     when = 'a moment ago' if still['ago'] == 1 else str(still['ago']) + ' exchanges ago'
-    return STILL_SORE.format(when=when, about=still['about'][:80])
+    return STILL_SORE[max(1, min(3, still['depth']))].format(when=when, about=still['about'][:80])
 
 
 TRUST_BANDS = (
     (20, 'You do not trust them. You expect to be used or turned on, you keep your guard up, and you tell them nothing '
-         'that could be used against you.'),
+         'that could be used against you. You do them no favours that cost you: asked for one, you may refuse.'),
     (40, 'You do not know yet whether they can be relied on. You owe them what "How you came to be here" says and '
          'nothing more; trust is earned by what they do.'),
     (TRUST_TO_TELL, 'You are starting to rely on them, with care. You still keep the most private things to yourself.'),
@@ -497,6 +541,8 @@ def briefing(profile):
     lines += ['', 'HOW YOU CAME TO BE HERE', sheet['opening']]
     if bond_lines(profile):
         lines += ['', bond_lines(profile)]
+    if nature_lines(profile):
+        lines += ['', nature_lines(profile)]
     from .life import life_brief  # here, not at the top: life.py reads this module's lore
     if life_brief(profile):
         lines += ['', life_brief(profile)]

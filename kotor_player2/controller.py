@@ -13,7 +13,7 @@ from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, next_step, record_text, roll_hidden
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .profile import ANSWERS_DEFAULT, NOT_BELIEVED_STEP, REGARD_STEP, TRUST_STEP, lingering
+from .profile import ANSWERS_DEFAULT, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, lingering
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
@@ -148,6 +148,7 @@ class Controller:
         self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
         self.last_silence=float('-inf')
         self.last_stand_try=float('-inf')
+        self.last_nature_try=float('-inf')
         # Their own sheet as last read from the game, kept across the moments their body is away.
         self.own_seen=None
         self.state=dict(reading='',gear=None,host_items=None,level_options=None,mode='off',autonomy=False,busy=False,connected=False,player2='Not checked yet.',memory='Nothing remembered yet.',
@@ -165,7 +166,7 @@ class Controller:
         # The panel is told only how much of their life has been written. What it says is theirs to tell, and
         # what is hidden about it never leaves the profile.
         result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS)) if isinstance(life,dict) else None
-        result['profile']['still_sore']=lingering(result['profile'].get('inner'))  # for the panel; worked out, not saved
+        result['profile']['still_sore']=lingering(result['profile'].get('inner'),result['profile'].get('nature'))  # for the panel; worked out, not saved
         return result
 
     def submit(self,verb,payload=None):
@@ -496,6 +497,20 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='')
 
+    def _maybe_nature(self,now):
+        """Each character is asked once, as themselves, how easily they are moved and how long they hold on."""
+        profile=self.profile.snapshot()
+        if (isinstance(profile.get('nature'),dict) or not profile.get('sheet') or self.state['mode']!='player2'
+                or not profile['game_client_id'] or self.pending or self.unanswered or now-self.last_nature_try<120):
+            return
+        self.last_nature_try=now
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'state_nature'):
+            return
+        self.pending=(self.executor.submit(client.state_nature,profile),self.epoch,('nature',))
+        self.last_think=now
+        self._set(busy=True,error='')
+
     def _maybe_appraise(self,context,now):
         """The game's own measure of the player has just moved: they did something it counts as light or dark.
         The companion, having seen it, forms its own view. Talk alone never comes here: only a deed the
@@ -611,6 +626,7 @@ class Controller:
         if self.last_spoken is None:
             self.last_spoken=now  # they have only just got here
         if (not opening or now-self.last_spoken<OPENING_COOLDOWN or not self._may_speak_unasked()
+                or (profile.get('bond') or {}).get('trust',LOW_TRUST)<LOW_TRUST   # they have nothing to say to someone they do not trust
                 or self.chance()>=OPENING_CHANCE[opening[0]]):
             return
         client=self.client_factory(profile['game_client_id'])
@@ -752,11 +768,16 @@ class Controller:
             step=REGARD_STEP.get(inner.get('landed'),0)
             if step:
                 self.profile.move_bond('regard',step,'They said '+about+' and it left you '+inner['landed']+'.')
-            if inner.get('believed')=='no':
+            # Owning up counts once for each lie they had caught, and not at all for one they had not. It comes first:
+            # measured live, one person marked the player's own admission "not believed" (it was the old story they
+            # had not believed), and the admission was charged as a third lie.
+            owned=self.profile.own_up() if inner.get('owns_up') else None
+            if inner.get('believed')=='no' and not owned:
                 # They did not believe it. That costs trust once, by its own step, and is kept in their record with
                 # what it went against, so that it can be brought up again.
                 against=inner.get('doubt') or ''
-                self.profile.move_bond('trust',NOT_BELIEVED_STEP,'They told you '+about+' and you did not believe it'+
+                cost=self.profile.lie_caught(line)   # more each time: the first lie is a slip, a habit is a character
+                self.profile.move_bond('trust',-cost,'They told you '+about+' and you did not believe it'+
                                        (': '+against.rstrip('. ') if against else '')+'.')
                 name=self.profile.snapshot()['name']
                 partner=((self.state['context'].get('leader') or {}).get('name')) or 'their partner'
@@ -768,9 +789,13 @@ class Controller:
                 except Exception as error:
                     self._set(memory='Memory could not be written: '+str(error)[:160])
                 return
+            # The lie was paid for when it was caught: admitting it is not charged for again.
             step=TRUST_STEP.get(inner.get('trust'),0)
-            if step:
+            if step and not (owned and step<0):
                 self.profile.move_bond('trust',step,'They said '+about+' and you trusted them '+('more' if step>0 else 'less')+' for it.')
+            if owned:
+                self.profile.move_bond('trust',OWNED_UP_STEP,'They owned up to one of the lies you had caught them in.' if owned['others']
+                                       else 'They owned up to having lied when they said "'+owned['line']+'".')
         except ValueError as error:
             self._set(error=str(error))
 
@@ -1186,6 +1211,14 @@ class Controller:
             except Player2Error as error:
                 self._set(last_action='They could not be asked where they stand ('+str(error)[:80]+').')
             return
+        if isinstance(message,tuple) and message[0]=='nature':
+            try:
+                nature=self.profile.set_nature(future.result())
+                self._set(error='',last_action='They said how they take things: '+nature['moved'].replace('_',' ')+' moved, and they hold on '+
+                          nature['holds'].replace('_',' ')+'.')
+            except Player2Error as error:
+                self._set(last_action='They could not be asked how they take things ('+str(error)[:80]+').')
+            return
         if isinstance(message,tuple) and message[0]=='appraise':
             try:
                 self._take_appraisal(message[1],future.result())
@@ -1229,13 +1262,16 @@ class Controller:
         options=result.pop('options',None) if isinstance(result,dict) else None
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         decision=validate_decision(result)
-        if (inner and inner.get('landed') in ('stung','uneasy') and not message.startswith('[')
-                and lingering(self.profile.snapshot().get('inner'))
+        still=lingering(self.profile.snapshot().get('inner'),self.profile.snapshot().get('nature')) if inner and not message.startswith('[') else None
+        if (still and (inner.get('landed') in ('stung','uneasy') or inner.get('trust')=='less')
+                and inner.get('believed')!='no'              # a lie they catch is a new thing, and is counted
+                and depth_of(inner)<=still['depth']          # the old hurt speaking cannot go deeper than the old hurt did
                 and not (self.attempt_read and self.attempt_read[0]==message and self.attempt_read[1]=='pressure')):
             # They were already sore when this line reached them, and the line was not read as an attack. The sting
-            # they report is the old hurt speaking: it is kept as carried, it costs the player nothing more, and it
-            # does not start the hurt over again.
-            inner=dict(inner,landed='unmoved',carried=True)
+            # they report, and any trust they say it cost, is the old hurt speaking: it is kept as carried, it costs
+            # the player nothing more, and it does not start the hurt over again.
+            inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('stung','uneasy') else {}),
+                       **(dict(trust='same') if inner.get('trust')=='less' else {}))
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         self.last_spoken=time.monotonic()
         if inner and not message.startswith('['):
@@ -1432,6 +1468,7 @@ class Controller:
             self._talk_turn(context)
             self._watch_attempt(context,now)
             self._maybe_stand(now)
+            self._maybe_nature(now)
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
             self._maybe_speak_first(context,now)

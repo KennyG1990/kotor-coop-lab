@@ -46,7 +46,8 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         shape = system.split('Answer with one JSON object')[1]
         self.assertLess(shape.index('"thought"'), shape.index('"landed"'))
         self.assertLess(shape.index('"landed"'), shape.index('"reply"'))
-        self.assertEqual(list(DECISION_SCHEMA['properties'])[:6], ['thought', 'landed', 'trust', 'believed', 'doubt', 'reply'])
+        self.assertEqual(list(DECISION_SCHEMA['properties'])[:8],
+                         ['thought', 'landed', 'depth', 'trust', 'believed', 'doubt', 'owns_up', 'reply'])
         for word in LANDED:
             self.assertIn(word, INNER_RULE)
 
@@ -60,7 +61,7 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         self.assertNotIn('"thought"', shape)
         self.assertLess(shape.index('"landed"'), shape.index('"reply"'))
         self.assertEqual(got['inner'], dict(thought='', landed='uneasy'))
-        self.assertEqual(list(decision_schema(False)['properties'])[:3], ['landed', 'trust', 'reply'])
+        self.assertEqual(list(decision_schema(False)['properties'])[:4], ['landed', 'depth', 'trust', 'reply'])
         self.assertNotIn('thought', decision_schema(False)['required'])
         self.assertIs(decision_schema(True, True), DECISION_SCHEMA)
 
@@ -102,13 +103,13 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         reading, answer = Player2Client(GAME_ID, opener=line).read_and_answer(
             who(), 'Move. Now.', dict(module='tar_m02ac'), memory=memory, place='Upper City on Taris', hours=2, places=['Taris'])
         self.assertEqual((reading['attempt'], answer['inner']['thought'], answer['reply']), ('direct', THOUGHT, 'Fine. Lead on.'))
-        self.assertIn('(thought, landed, trust, reply, intent, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
+        self.assertIn('(thought, landed, depth, trust, reply, intent, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
         line = Line(reply(json.dumps(dict(read=read, answer=said(landed='stung')))))
         _, answer = Player2Client(GAME_ID, opener=line).read_and_answer(
             who(thoughts=False), 'Move. Now.', dict(module='tar_m02ac'), memory=memory, place='Upper City on Taris', hours=2,
             places=['Taris'])
         self.assertEqual(answer['inner'], dict(thought='', landed='stung'))
-        self.assertIn('(landed, trust, reply, intent, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
+        self.assertIn('(landed, depth, trust, reply, intent, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
 
     def test_what_is_safe_to_keep(self):
         self.assertIsNone(clean_inner(None))

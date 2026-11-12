@@ -18,7 +18,7 @@ from kotor_player2.controller import (OPENING_CHANCE, OPENING_COOLDOWN, SILENCE_
                                       Controller)
 from kotor_player2.persona import opening_messages  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
-from kotor_player2.profile import ProfileStore  # noqa: E402
+from kotor_player2.profile import LOW_TRUST, ProfileStore  # noqa: E402
 
 LINE = 'I have been here before. It was not this quiet then.'
 
@@ -194,6 +194,17 @@ class InPlay(unittest.TestCase):
         self.arrive()
         self.assertEqual((len(Talker.asked), self.spoken(), len(self.profile.snapshot()['history'])), (1, [], before))
         self.assertEqual(self.controller.snapshot()['last_action'], 'They had an opening to speak and let it pass.')
+
+    def test_someone_who_does_not_trust_the_player_starts_no_conversation(self):
+        self.profile.move_bond('trust', -6, 'They lied to you.')            # a stranger caught in one lie: 25 to 19
+        self.assertLess(self.profile.snapshot()['bond']['trust'], LOW_TRUST)
+        self.here()
+        self.arrive()
+        self.assertEqual((Talker.asked, self.spoken()), ([], []))
+        self.profile.move_bond('trust', 3, 'They owned up.')                # back over the line, and they may again
+        self.controller.last_spoken = time.monotonic() - OPENING_COOLDOWN - 1
+        self.arrive('the Lower City on Taris')
+        self.assertEqual(len(Talker.asked), 1)
 
     def test_never_when_it_is_not_their_place_to(self):
         self.assertEqual(self.profile.snapshot()['speaks_first'], 'sometimes')

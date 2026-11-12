@@ -12,10 +12,12 @@ from .life import (CHAPTER_SCHEMA, SKELETON_SCHEMA, age_of, chapter_messages, ch
                    skeleton_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
-from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages, briefing,
+from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
+                      briefing, nature_messages,
                       creation_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
+                      first_nature,
                       fit_sheet,
                       validate_build, validate_sheet)
 
@@ -27,14 +29,16 @@ BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     class_name=dict(type='string', enum=list(CLASSES)), gender=dict(type='string', enum=['male','female']),
     skill_priority=dict(type='array', items=dict(type='string', enum=list(SKILLS)), minItems=1, maxItems=8)))
 DECISION_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['thought','landed','trust','believed','doubt','reply','intent','build','remember'], properties=dict(
+    required=['thought','landed','depth','trust','believed','doubt','owns_up','reply','intent','build','remember'], properties=dict(
     # First, so that it is written before the reply: what they privately think, how the line landed, whether
     # it made them rely on the player more or less, and whether they believed it (and, if not, what it goes against).
     thought=dict(type='string', maxLength=240),
     landed=dict(type='string', enum=list(LANDED)),
+    depth=dict(type='integer'),   # how deep it went, 0 to 3: it decides how long a hurt stays with them
     trust=dict(type='string', enum=list(TRUST_WORDS)),
     believed=dict(type='string', enum=list(BELIEF_WORDS)),
     doubt=dict(type='string', maxLength=DOUBT_LENGTH),
+    owns_up=dict(type='boolean'),   # the player is admitting that something they said before was not true
     reply=dict(type='string', maxLength=800),
     intent=dict(type='object', additionalProperties=False, required=['kind','target_id','skill'],
         properties=dict(kind=dict(type='string',enum=list(KINDS)),
@@ -75,7 +79,7 @@ UPSTREAM_MARKS = ('user input rejected', 'Extra inputs are not permitted')
 def decision_schema(thoughts, belief=False):
     """The reply's shape. The thought in words is part of it only when private thoughts are on; whether they
     believed what they were told (and what it went against) only when the line told them something."""
-    left_out = (() if thoughts else ('thought',)) + (() if belief else ('believed', 'doubt'))
+    left_out = (() if thoughts else ('thought',)) + (() if belief else ('believed', 'doubt', 'owns_up'))
     if not left_out:
         return DECISION_SCHEMA
     return dict(DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f not in left_out],
@@ -89,7 +93,8 @@ def take_inner(value):
         return None
     return clean_inner(dict(thought=value.pop('thought', None), landed=value.pop('landed', None),
                             trust=value.pop('trust', None), believed=value.pop('believed', None),
-                            doubt=value.pop('doubt', None)))
+                            doubt=value.pop('doubt', None), depth=value.pop('depth', None),
+                            owns_up=value.pop('owns_up', None)))
 
 
 def decision_with_inner(value):
@@ -508,6 +513,15 @@ class Player2Client:
             return ' '.join(value['say'].split())[:300]
         return self._structured(opening_messages(profile, occasion, recent, partner), 'companion_opening', OPENING_SCHEMA,
                                 'companion-intent', check, temperature=0.8, max_tokens=500, failed='They said nothing.')
+
+    def state_nature(self, profile):
+        """Their temperament, stated once as themselves: dict(moved, holds, why) (persona.nature_messages)."""
+        def check(value):
+            if not first_nature(value):
+                raise ValueError('no temperament given')
+            return first_nature(value)
+        return self._structured(nature_messages(profile), 'companion_nature', NATURE_SCHEMA, 'companion-persona', check,
+                                temperature=0.7, max_tokens=500, failed='Their temperament was not stated.')
 
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""

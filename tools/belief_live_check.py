@@ -105,6 +105,10 @@ def main():
                 controllers.append(controller)
                 controller._set(mode='player2')
                 controller.tick()
+                began = time.monotonic()
+                while controller.pending and time.monotonic() - began < 120:   # they are being asked who they are: let it land
+                    controller._finish()
+                    time.sleep(0.02)
                 record = controller._memory()
                 for kind, text, how in SEEN:
                     record.append(kind, text.replace('{name}', store.snapshot()['name']), how=how, module='tar_m02ac')
