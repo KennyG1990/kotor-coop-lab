@@ -138,6 +138,37 @@ def stand_messages(profile):
     return [dict(role='system', content=rules), dict(role='user', content='Where do you stand, and why?')]
 
 
+OPENING_SCHEMA = dict(type='object', additionalProperties=False, required=['say'], properties=dict(
+    say=dict(type='string', maxLength=300)))
+
+
+def opening_messages(profile, occasion, recent=(), partner=''):
+    """The request when nobody has asked them anything and something has given them an opening to speak:
+    occasion says what (they have arrived somewhere, they heard the player talk to someone, it has been quiet)."""
+    rules = (
+        'You are travelling with ' + (partner or 'your partner') + ', and nobody has asked you anything. Something has '
+        'given you an opening to start talking, if you want it. As the person described below, say what is actually '
+        'on your mind, to someone you stand with as "HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER" says. What people '
+        'say unasked is mostly not about the job in hand. It is a question about the other person that they want '
+        'answered; something from their own past that the place or the talk has brought back; what they think of '
+        'what they have just heard or seen; something they want. Choose one of those, so that your partner has '
+        'something to answer. One or two sentences, in your own manner. It is not advice, an instruction, a warning '
+        'to stay sharp or an offer of help, and it does not end with one. Do not narrate, do not report what is '
+        'plain to you both, and do not repeat what you said a little while ago. If nothing is on your mind that is '
+        'worth saying, "say" is an empty string: silence is fine, and often better.\n'
+        'Never mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
+        + briefing(profile))
+    lines = ['WHAT HAS HAPPENED LATELY (oldest first)']
+    lines += ['- ' + line for line in recent] or ['- Nothing of note.']
+    said = [turn for turn in profile.get('history', [])[-6:] if not str(turn.get('content', '')).startswith('[')]
+    if said:
+        lines += ['', 'THE LAST THINGS SAID BETWEEN YOU (oldest first)']
+        lines += ['- ' + ('You' if turn.get('role') == 'assistant' else partner or 'Your partner') + ': ' + str(turn['content'])[:200]
+                  for turn in said]
+    lines += ['', 'YOUR OPENING NOW', occasion]
+    return [dict(role='system', content=rules), dict(role='user', content='\n'.join(lines))]
+
+
 APPRAISAL_SCHEMA = dict(type='object', additionalProperties=False,
     required=['touches', 'thought', 'feeling', 'matters', 'shaken', 'toward', 'say'], properties=dict(
     touches=dict(type='string', maxLength=200),

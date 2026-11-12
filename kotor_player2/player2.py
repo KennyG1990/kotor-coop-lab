@@ -10,8 +10,9 @@ from uuid import UUID
 from .build import SELF_RULE, can_do, gear_request, level_request
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
-from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, appraisal_messages, briefing,
-                      creation_messages, inner_lines, inner_rule, memory_briefing, sheet_schema, stand_messages)
+from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, OPENING_SCHEMA, appraisal_messages, briefing,
+                      creation_messages, inner_lines, inner_rule, memory_briefing, opening_messages, sheet_schema,
+                      stand_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST_WORDS, clean_inner, first_alignment,
                       fit_sheet,
                       validate_build, validate_sheet)
@@ -469,6 +470,16 @@ class Player2Client:
             return dict(leaning=first_alignment(value)['value'],why=first_alignment(value)['why'])
         return self._structured(stand_messages(profile),'companion_stand',ALIGNMENT_SCHEMA,'companion-persona',check,
             temperature=0.7,max_tokens=400,failed='Their stand was not stated.')
+
+    def speak_first(self, profile, occasion, recent=(), partner=''):
+        """What they say, unasked, when something gives them an opening (persona.opening_messages). Returns the
+        line, or '' when they have nothing to say."""
+        def check(value):
+            if not isinstance(value, dict) or not isinstance(value.get('say'), str):
+                raise ValueError('no line given')
+            return ' '.join(value['say'].split())[:300]
+        return self._structured(opening_messages(profile, occasion, recent, partner), 'companion_opening', OPENING_SCHEMA,
+                                'companion-intent', check, temperature=0.8, max_tokens=500, failed='They said nothing.')
 
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""

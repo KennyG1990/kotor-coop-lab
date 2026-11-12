@@ -250,6 +250,7 @@ class ProfileStore:
             self.data.setdefault('introduced', False)
             self.data.setdefault('long_memory', 'full')
             self.data.setdefault('reads_you', 'reader')
+            self.data.setdefault('speaks_first', 'sometimes')
             self.data.setdefault('level_ups', 'companion')
             self.data.setdefault('equipment', 'companion')
             self.data.setdefault('alignment', None)
@@ -273,7 +274,7 @@ class ProfileStore:
                              game_client_id='', build=dict(class_name='scout', gender='female',
                              skill_priority=['repair', 'computeruse', 'awareness']),
                              actual_build=None, memories=[], history=[],
-                             sheet=None, introduced=False, long_memory='full', reads_you='reader',
+                             sheet=None, introduced=False, long_memory='full', reads_you='reader', speaks_first='sometimes',
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=False, bond=first_bond())
@@ -292,7 +293,7 @@ class ProfileStore:
 
     def configure(self, changes):
         allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',
-                   'answers', 'thoughts'}
+                   'answers', 'thoughts', 'speaks_first'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -329,6 +330,12 @@ class ProfileStore:
                 if changes['reads_you'] not in ('reader', 'words'):
                     raise ValueError('What you say is read by the reader or by the words.')
                 update['reads_you'] = changes['reads_you']
+            if 'speaks_first' in changes:
+                # Whether they ever start talking themselves (on arriving somewhere, after hearing the player talk
+                # to someone, after a long silence): sometimes, or never.
+                if changes['speaks_first'] not in ('sometimes', 'never'):
+                    raise ValueError('They speak first sometimes or never.')
+                update['speaks_first'] = changes['speaks_first']
             if 'thoughts' in changes:
                 # Whether they also put what they privately think into words before each reply (shown in the panel,
                 # read back to them later). Off by default: measured on the free model it makes every reply about

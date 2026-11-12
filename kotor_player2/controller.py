@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
 import queue
+import random
 import threading
 import time
 
@@ -24,6 +25,14 @@ from .witness import Witness
 # They are first settings, to be confirmed by the owner.
 LEVEL_RETRY_SECONDS=2  # how often a level already decided on is tried again while the game is not allowing it
 FIGHT_VIEW_SECONDS=60  # they form a view of at most one fight in this long; fights that end sooner pass without one
+# Speaking first. Something gives them an opening; whether they take it is chance, then theirs to decide (they may
+# still say nothing). The owner's numbers to change: how likely each opening is to be taken up, how long after
+# anything was last said between them before they may speak unasked, how long a silence is an opening, and how
+# long after the player stops talking to someone else before it counts as over.
+OPENING_CHANCE=dict(overheard=0.6,arrival=0.5,silence=0.35)
+OPENING_COOLDOWN=90
+SILENCE_SECONDS=240
+OVERHEARD_SETTLE=6
 CHANGED_STEP=10       # an event they could not live through and stay the same
 TROUBLED_STEP=5       # the last of several events that each left a mark
 TROUBLES_TO_MOVE=3    # how many such marks, leaning the same way, before the stand moves
@@ -98,6 +107,12 @@ class Controller:
         self.partner_stood=None
         self.fight_seen=None                # the newest fight in their record that has been looked at (None: not yet here)
         self.last_fight_view=float('-inf')
+        self.chance=random.random           # the roll for an opening to speak; replaced in tests
+        self.last_spoken=None               # when anything was last said between them (None: not since they got here)
+        self.arrival_seen=None              # the newest arrival and the newest overheard line already looked at
+        self.heard_seen=None
+        self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
+        self.last_silence=float('-inf')
         self.last_stand_try=float('-inf')
         # Their own sheet as last read from the game, kept across the moments their body is away.
         self.own_seen=None
@@ -140,6 +155,8 @@ class Controller:
         future=self.executor.submit(self._think,client,profile,message,context,talk)
         self.pending=(future,self.epoch,message)
         self.last_think=time.monotonic()
+        if not message.startswith('['):
+            self.last_spoken=self.last_think  # the player spoke: no opening to speak first for a while
         self._set(busy=True,error='')
 
     # Memory
@@ -502,6 +519,81 @@ class Controller:
                                        module=context.get('module') or '')))
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in the fight that just ended.')
+
+    def _opening(self,context,now):
+        """What, if anything, gives them an opening to speak just now: (kind, what they are told of it), or None.
+        Read from their own record: the player has finished talking with someone else, they have arrived
+        somewhere, or nothing has been said between them for a long while. Each is an opening once."""
+        record=self._memory()
+        heard=record.select(kinds=('conversation',),limit=6)
+        arrived=record.select(kinds=('arrival',),limit=1)
+        newest_heard=heard[0]['id'] if heard else 0
+        newest_arrival=arrived[0]['id'] if arrived else 0
+        if self.heard_seen is None:
+            # What was said and where they had come to before they were here is no opening now.
+            self.heard_seen,self.arrival_seen,self.heard_latest,self.last_silence=newest_heard,newest_arrival,(newest_heard,now),now
+            return None
+        if newest_heard!=self.heard_latest[0]:
+            self.heard_latest=(newest_heard,now)
+        partner=(context.get('leader') or {}).get('name') or 'Your partner'
+        if newest_heard!=self.heard_seen and now-self.heard_latest[1]>=OVERHEARD_SETTLE:
+            lines=[e['text'] for e in reversed(heard) if e['id']>self.heard_seen]
+            self.heard_seen=newest_heard
+            return 'overheard',(partner+' has just finished talking with someone else. You were standing there and heard it:\n'+
+                                '\n'.join('- '+line for line in lines))
+        if newest_arrival!=self.arrival_seen:
+            self.arrival_seen=newest_arrival
+            return 'arrival','You have just come somewhere new with '+partner+'. '+arrived[0]['text']
+        if self.last_spoken is not None and now-max(self.last_spoken,self.last_silence)>=SILENCE_SECONDS:
+            self.last_silence=now
+            return 'silence','Neither of you has said anything for some minutes. You are walking on together.'
+        return None
+
+    def _maybe_speak_first(self,context,now):
+        """Something has given them an opening to speak without being asked. Whether it is taken up is a roll;
+        what they say, and whether they say anything, is theirs. Never while they are answering, while the player
+        is waiting on them, on the conversation screen, or soon after anything was last said between them."""
+        if (self.state['mode']!='player2' or not context.get('connected') or not context.get('actions_allowed')
+                or self.pending or self.unanswered or self.talk):
+            return
+        profile=self.profile.snapshot()
+        if profile.get('speaks_first','sometimes')!='sometimes' or not profile['game_client_id'] or not profile.get('sheet') \
+                or not profile.get('introduced'):
+            return
+        try:
+            opening=self._opening(context,now)
+        except Exception:
+            return  # a memory fault does not stop them
+        if self.last_spoken is None:
+            self.last_spoken=now  # they have only just got here
+        if not opening or now-self.last_spoken<OPENING_COOLDOWN or self.chance()>=OPENING_CHANCE[opening[0]]:
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'speak_first'):
+            return
+        partner=(context.get('leader') or {}).get('name') or ''
+        recent=[e['text'] for e in reversed(self._memory().select(
+            kinds=('arrival','fight','fell','party','conversation','opinion'),limit=6))]
+        self.pending=(self.executor.submit(client.speak_first,profile,opening[1],recent,partner),self.epoch,
+                      ('opening',dict(kind=opening[0],module=context.get('module') or '')))
+        self.last_think=now
+        self._set(busy=True,error='',last_action='Something is on their mind.')
+
+    def _take_opening(self,opening,line):
+        """What they chose to say, unasked. It is said, and kept as said; silence is kept as nothing at all."""
+        if not line:
+            self._set(error='',last_action='They had an opening to speak and let it pass.')
+            return
+        self.last_spoken=time.monotonic()
+        about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet')[opening['kind']]
+        self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
+        try:
+            self._memory().append('said_self','"'+line+'"',how='said',module=opening['module'])
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._set(error='',last_action='They spoke first.')
+        if self.bridge.guest:
+            say(self.bridge.guest,line)
 
     def _move_bond(self,inner,line):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
@@ -947,6 +1039,13 @@ class Controller:
             except Player2Error as error:
                 self._set(last_action='They formed no view of what just happened ('+str(error)[:80]+').')
             return
+        if isinstance(message,tuple) and message[0]=='opening':
+            if self.bridge.guest and self.state['mode']=='player2':
+                try:
+                    self._take_opening(message[1],future.result())
+                except Player2Error as error:
+                    self._set(last_action='They had something on their mind and did not say it ('+str(error)[:80]+').')
+            return
         if isinstance(message,tuple) and message[0]=='gear':
             try:
                 picked,note=future.result(),''
@@ -978,6 +1077,7 @@ class Controller:
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         decision=validate_decision(result)
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
+        self.last_spoken=time.monotonic()
         if inner and not message.startswith('['):
             self._move_bond(inner,message)  # only the player's own lines; what the world does is not their doing
         if message==INTRODUCTION:
@@ -1171,6 +1271,7 @@ class Controller:
             self._maybe_stand(now)
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
+            self._maybe_speak_first(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._maybe_gear(now)
