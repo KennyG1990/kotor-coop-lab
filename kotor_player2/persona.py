@@ -297,22 +297,35 @@ HOW_IT_SAT = (LANDED[0] + ' (it drew you to them), ' + LANDED[1] + ', ' + LANDED
 HOW_FAR_TRUSTED = ('"trust": whether what was just said or done makes you rely on your partner more, the same, or less '
                    'than you did: their honesty, whether they keep their word, whether they would have your back. '
                    'Liking someone and trusting them are different things. Most lines leave it the same')
+HOW_FAR_BELIEVED = (
+    '"believed": whether you believe what they have just told you about themselves or about what happened: yes, '
+    'unsure or no. Most of what people tell you, you take as said: yes, and yes too when they told you nothing. '
+    'What you cannot check is unsure, never no. Say no only when it goes against something you saw yourself or '
+    'something they told you before. What is set down under what just happened, under what you remember, and in '
+    'the conversation is what you saw and heard yourself: when that shows them doing or saying a thing and they '
+    'now tell you otherwise, that is a no, however calmly they say it. Believing is not approving: you can know '
+    'full well that they are lying and not care. Answer what you know. "doubt": when believed is no, the thing it '
+    'goes against, in a few words; otherwise an empty string')
 INNER_RULE = (
-    'Before you speak, set down three things that are yours alone; nobody will ever hear or see them. "thought": what '
+    'Before you speak, set down these things, which are yours alone; nobody will ever hear or see them. "thought": what '
     'you privately make of what was just said or done, in your own voice, one or two short sentences. It need not '
     'match what you then say aloud: people keep things back, soften them, or say something else. "landed": how it '
     'sat with you: ' + HOW_IT_SAT + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you actually say aloud.')
 LANDED_RULE = (
-    'Before you speak, set down two things that are yours alone; nobody will ever hear or see them. "landed": how what '
-    'was just said or done sat with you: ' + HOW_IT_SAT + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you '
+    'Before you speak, set down these things, which are yours alone; nobody will ever hear or see them. "landed": how '
+    'what was just said or done sat with you: ' + HOW_IT_SAT + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you '
     'actually say aloud.')
 
 
-def inner_rule(profile):
+def inner_rule(profile, belief=False):
     """What every reply is asked for before its words. How the line landed is one word and is always asked.
     The thought in words is asked only when the player has turned private thoughts on: measured on the free
     model it makes each reply about three seconds slower, and a shorter thought is no cheaper."""
-    return INNER_RULE if profile.get('thoughts') else LANDED_RULE
+    rule = INNER_RULE if profile.get('thoughts') else LANDED_RULE
+    # Whether they believed it is asked only when the line was read as a claim (a fact stated about the partner or
+    # about what happened): it costs time on every reply it is asked on, and a question, an order or a remark
+    # about the present is not a thing to believe or not.
+    return rule.replace(' Then "reply" is', ' ' + HOW_FAR_BELIEVED + '. Then "reply" is') if belief else rule
 
 
 def inner_lines(profile, most=3):

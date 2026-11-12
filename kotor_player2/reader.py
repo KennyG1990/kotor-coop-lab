@@ -14,11 +14,12 @@ ATTEMPTS = ('ask', 'tell', 'direct', 'persuade', 'pressure', 'offer', 'social', 
 HAPPENED = ('not_said', 'start_of_journey', 'hours_ago')
 
 READING_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['reading', 'attempt', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
+    required=['reading', 'attempt', 'claim', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
               'happened', 'hours_ago'],
     properties=dict(
         reading=dict(type='string', maxLength=300),
         attempt=dict(type='string', enum=list(ATTEMPTS)),
+        claim=dict(type='boolean'),
         wants=dict(type='string', maxLength=160),
         clear=dict(type='string', enum=['clear', 'vague']),
         readings=dict(type='array', maxItems=2, items=dict(type='string', maxLength=160)),
@@ -81,6 +82,10 @@ def reading_fields(name):
         f'direct (wants {name} to do something, ordered or asked nicely) | persuade (tries to change what {name} thinks, '
         'wants or will agree to, by argument, appeal or reminding them of a debt) | pressure (threat, insult, '
         'intimidation) | offer (a gift, a deal, a promise) | social (thanks, greeting, joke, small talk) | unclear.\n'
+        'claim: true when the line states, as plain fact, something about the partner\'s own life or past, or about '
+        f'something that happened or that either of them did or said, which {name} may have seen or been told '
+        'otherwise ("I never met him", "I paid him in full", "I have no family"). False for feelings, opinions, '
+        'complaints and remarks about the present, and for questions, orders and offers.\n'
         f'wants: what they want from {name} now, in a few words, or "nothing".\n'
         'clear: "vague" when the line asks for or points at something that neither the line nor the turns shown '
         f'identify, so that {name} could not act on it or answer it without first asking what is meant. Then give the '
@@ -133,7 +138,9 @@ def check_reading(value):
     happened = value['happened'] if needs else 'not_said'
     if happened == 'hours_ago' and hours is None:
         happened = 'not_said'
-    return dict(reading=text('reading', 300), attempt=value['attempt'], wants=text('wants', 160), clear=value['clear'],
+    return dict(reading=text('reading', 300), attempt=value['attempt'],
+                claim=value.get('claim') is True,   # left out or unreadable: not taken as a claim
+                wants=text('wants', 160), clear=value['clear'],
                 readings=texts('readings', 2, 160), needs_memory=needs,
                 search=texts('search', 3, 160) if needs else [],
                 people=texts('people', 4, 60),  # kept even when no memory is needed: a name may be a stranger's
@@ -188,7 +195,10 @@ def plan_from_reading(record, reading, line, now):
     # A person named in the line whom the record has never heard of: nothing was ever seen of them or said of them.
     strangers = [person for person in reading['people']
                  if name_words([person]) and not record.search_words(name_words([person]), limit=1)]
-    if not reading['needs_memory']:
+    # A line that states a fact about the partner or about what happened is looked up even when it does not point
+    # at the past itself ("I have no family"): what was seen or said of it before is what it is believed or not
+    # believed against. A remark about the present ("this place stinks") is not such a line and is not looked up.
+    if not reading['needs_memory'] and not reading.get('claim'):
         return dict(skip=True, unknown=[], strangers=strangers, queries=[], terms=[])
     visited = record.planets_visited()
     worlds, spoken_of, unknown = [], [], []

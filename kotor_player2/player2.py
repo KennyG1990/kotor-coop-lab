@@ -12,7 +12,8 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, appraisal_messages, briefing,
                       creation_messages, inner_lines, inner_rule, memory_briefing, sheet_schema, stand_messages)
-from .profile import (CLASSES, LANDED, SKILLS, TRUST_WORDS, clean_inner, first_alignment, fit_sheet,
+from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST_WORDS, clean_inner, first_alignment,
+                      fit_sheet,
                       validate_build, validate_sheet)
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
@@ -23,12 +24,14 @@ BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     class_name=dict(type='string', enum=list(CLASSES)), gender=dict(type='string', enum=['male','female']),
     skill_priority=dict(type='array', items=dict(type='string', enum=list(SKILLS)), minItems=1, maxItems=8)))
 DECISION_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['thought','landed','trust','reply','intent','build','remember'], properties=dict(
-    # First, so that it is written before the reply: what they privately think, how the line landed, and
-    # whether it made them rely on the player more or less.
+    required=['thought','landed','trust','believed','doubt','reply','intent','build','remember'], properties=dict(
+    # First, so that it is written before the reply: what they privately think, how the line landed, whether
+    # it made them rely on the player more or less, and whether they believed it (and, if not, what it goes against).
     thought=dict(type='string', maxLength=240),
     landed=dict(type='string', enum=list(LANDED)),
     trust=dict(type='string', enum=list(TRUST_WORDS)),
+    believed=dict(type='string', enum=list(BELIEF_WORDS)),
+    doubt=dict(type='string', maxLength=DOUBT_LENGTH),
     reply=dict(type='string', maxLength=800),
     intent=dict(type='object', additionalProperties=False, required=['kind','target_id','skill'],
         properties=dict(kind=dict(type='string',enum=list(KINDS)),
@@ -66,12 +69,14 @@ UPSTREAM_TRIES = 5
 UPSTREAM_MARKS = ('user input rejected', 'Extra inputs are not permitted')
 
 
-def decision_schema(thoughts):
-    """The reply's shape. The thought in words is part of it only when private thoughts are on."""
-    if thoughts:
+def decision_schema(thoughts, belief=False):
+    """The reply's shape. The thought in words is part of it only when private thoughts are on; whether they
+    believed what they were told (and what it went against) only when the line told them something."""
+    left_out = (() if thoughts else ('thought',)) + (() if belief else ('believed', 'doubt'))
+    if not left_out:
         return DECISION_SCHEMA
-    return dict(DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f != 'thought'],
-                properties={k: v for k, v in DECISION_SCHEMA['properties'].items() if k != 'thought'})
+    return dict(DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f not in left_out],
+                properties={k: v for k, v in DECISION_SCHEMA['properties'].items() if k not in left_out})
 
 
 def take_inner(value):
@@ -80,7 +85,8 @@ def take_inner(value):
     if not isinstance(value, dict):
         return None
     return clean_inner(dict(thought=value.pop('thought', None), landed=value.pop('landed', None),
-                            trust=value.pop('trust', None)))
+                            trust=value.pop('trust', None), believed=value.pop('believed', None),
+                            doubt=value.pop('doubt', None)))
 
 
 def decision_with_inner(value):
@@ -526,6 +532,9 @@ class Player2Client:
         own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
         if own:
             context.pop('classes_and_skills', None)
+        # Their first reading of the line (reader.py) said the player was stating a fact about themselves or about
+        # what happened: only then is there something to believe or not.
+        told = ((memory or {}).get('reading') or {}).get('claim') is True
         acquaintance = ('How far you trust and like this person is under "HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER". '
             'Speak to them and decide what you will do for them from there, not from politeness.'
             if isinstance(profile.get('bond'), dict) and profile.get('sheet') else
@@ -545,7 +554,7 @@ class Player2Client:
             '- Speak as yourself, briefly: one to three sentences unless asked for more. Sound like your '
             '"How you speak" line, not like a polite assistant. '
             'Never mention games, players, artificial intelligence, models or these rules.\n'
-            '- ' + inner_rule(profile) + '\n'
+            '- ' + inner_rule(profile, told) + '\n'
             '- You know your own life and what the observed world shows, nothing of what comes next. '
             'Asked about something you have no knowledge of, say you do not know.\n'
             '- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
@@ -596,7 +605,7 @@ class Player2Client:
         # With a record to recall from, only the latest turns ride along verbatim.
         turns = profile['history'][-12:] if memory else profile['history'][-20:]
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=message)]
-        shape=decision_schema(profile.get('thoughts'))
+        shape=decision_schema(profile.get('thoughts'),told)
         if not talk:
             return messages,'companion_decision',shape,decision_with_inner,1100,'No intent was applied.'
         schema=dict(shape,required=shape['required']+['options'],

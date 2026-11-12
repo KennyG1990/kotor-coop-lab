@@ -46,7 +46,7 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         shape = system.split('Answer with one JSON object')[1]
         self.assertLess(shape.index('"thought"'), shape.index('"landed"'))
         self.assertLess(shape.index('"landed"'), shape.index('"reply"'))
-        self.assertEqual(list(DECISION_SCHEMA['properties'])[:4], ['thought', 'landed', 'trust', 'reply'])
+        self.assertEqual(list(DECISION_SCHEMA['properties'])[:6], ['thought', 'landed', 'trust', 'believed', 'doubt', 'reply'])
         for word in LANDED:
             self.assertIn(word, INNER_RULE)
 
@@ -62,7 +62,7 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         self.assertEqual(got['inner'], dict(thought='', landed='uneasy'))
         self.assertEqual(list(decision_schema(False)['properties'])[:3], ['landed', 'trust', 'reply'])
         self.assertNotIn('thought', decision_schema(False)['required'])
-        self.assertIs(decision_schema(True), DECISION_SCHEMA)
+        self.assertIs(decision_schema(True, True), DECISION_SCHEMA)
 
     def test_it_comes_back_beside_the_decision_and_the_decision_is_still_the_same_decision(self):
         got, sent = decide(said(thought=THOUGHT, landed='stung'))

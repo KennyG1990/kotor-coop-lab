@@ -11,7 +11,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
 from .engine import GameBridge, say
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .profile import ANSWERS_DEFAULT, REGARD_STEP, TRUST_STEP
+from .profile import ANSWERS_DEFAULT, NOT_BELIEVED_STEP, REGARD_STEP, TRUST_STEP
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
@@ -511,6 +511,22 @@ class Controller:
             step=REGARD_STEP.get(inner.get('landed'),0)
             if step:
                 self.profile.move_bond('regard',step,'They said '+about+' and it left you '+inner['landed']+'.')
+            if inner.get('believed')=='no':
+                # They did not believe it. That costs trust once, by its own step, and is kept in their record with
+                # what it went against, so that it can be brought up again.
+                against=inner.get('doubt') or ''
+                self.profile.move_bond('trust',NOT_BELIEVED_STEP,'They told you '+about+' and you did not believe it'+
+                                       (': '+against.rstrip('. ') if against else '')+'.')
+                name=self.profile.snapshot()['name']
+                partner=((self.state['context'].get('leader') or {}).get('name')) or 'their partner'
+                try:
+                    self._memory().append('noted',name+' did not believe '+partner+', who said: '+about+
+                                          ('. It went against: '+against.rstrip('. ')+'.' if against else '.'),
+                                          how='concluded',module=self.state['context'].get('module') or '',
+                                          people=[partner] if partner!='their partner' else [])
+                except Exception as error:
+                    self._set(memory='Memory could not be written: '+str(error)[:160])
+                return
             step=TRUST_STEP.get(inner.get('trust'),0)
             if step:
                 self.profile.move_bond('trust',step,'They said '+about+' and you trusted them '+('more' if step>0 else 'less')+' for it.')

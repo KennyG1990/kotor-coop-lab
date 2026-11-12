@@ -187,21 +187,30 @@ BOND_START = dict(trust=25, regard=50)
 REGARD_STEP = dict(warmed=3, pleased=1, unmoved=0, uneasy=-1, stung=-4)
 TRUST_STEP = dict(more=2, same=0, less=-4)
 TRUST_TO_TELL = 60      # from here up they may choose to tell their secret
+# Whether they believed what they were just told. Their word again. Not believing it costs trust by the step
+# below, in place of the step for trusting "less", and what it went against is kept in their own words.
+BELIEF_WORDS = ('yes', 'unsure', 'no')
+NOT_BELIEVED_STEP = -6
+DOUBT_LENGTH = 160
 BOND_MOVES_KEPT = 16
 
 
 def clean_inner(value):
-    """The private part of an answer, made safe to keep: dict(thought, landed) and, when they gave it, trust
-    (more, same or less); None when nothing in it can be used. It is never a reason to refuse the rest."""
+    """The private part of an answer, made safe to keep: dict(thought, landed) and, when they gave them, trust
+    (more, same or less), believed (yes, unsure or no) and, when they did not believe it, doubt (what it went
+    against); None when nothing in it can be used. It is never a reason to refuse the rest."""
     if not isinstance(value, dict):
         return None
     thought, landed, trust = value.get('thought'), value.get('landed'), value.get('trust')
     thought = ' '.join(thought.split())[:240] if isinstance(thought, str) else ''
     landed = landed if isinstance(landed, str) and landed in LANDED else None
     trust = trust if isinstance(trust, str) and trust in TRUST_WORDS else None
-    if not (thought or landed or trust):
+    believed = value.get('believed') if isinstance(value.get('believed'), str) and value.get('believed') in BELIEF_WORDS else None
+    doubt = ' '.join(value['doubt'].split())[:DOUBT_LENGTH] if isinstance(value.get('doubt'), str) and believed == 'no' else ''
+    if not (thought or landed or trust or believed):
         return None
-    return dict(dict(thought=thought, landed=landed), **(dict(trust=trust) if trust else {}))
+    return dict(dict(thought=thought, landed=landed), **(dict(trust=trust) if trust else {}),
+                **(dict(believed=believed) if believed else {}), **(dict(doubt=doubt) if doubt else {}))
 
 
 def first_bond():
