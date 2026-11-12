@@ -130,8 +130,12 @@ JOURNAL_TITLES = dict(
     money='Money and the law', dream='A dream', road='The road here', secret='Other things they have told you')
 ASKED_SCHEMA = dict(type='object', additionalProperties=False, required=['chapter'], properties=dict(
     chapter=dict(type='string', maxLength=20)))
-TOLD_SCHEMA = dict(type='object', additionalProperties=False, required=['told'], properties=dict(
-    told=dict(type='array', maxItems=6, items=dict(type='string', maxLength=20))))
+TOLD_SCHEMA = dict(type='object', additionalProperties=False, required=['told', 'other_version', 'true_version'], properties=dict(
+    told=dict(type='array', maxItems=6, items=dict(type='string', maxLength=20)),
+    other_version=dict(type='array', maxItems=6, items=dict(type='string', maxLength=20)),
+    true_version=dict(type='array', maxItems=6, items=dict(type='string', maxLength=20))))
+# Their own lies (the owner's ruling, 2026-11-12). The only untrue account they give is one their life already
+# holds: the "what you tell people instead" of a chapter they do not yet trust the player with.
 
 SKELETON_SCHEMA = dict(type='object', additionalProperties=False, required=['family', 'timeline'], properties=dict(
     family=dict(type='array', minItems=2, maxItems=7, items=dict(
@@ -421,23 +425,42 @@ def told_messages(name, reply, chapters):
              'something from in what you said: a fact, a name or an event from it, in the true version or in the '
              'version you give people instead. A part you only hinted at, refused to speak of, or did not touch is '
              'not told.\n' + parts +
-             '\nReturn only the JSON object: {"told": [<keys>]}, with an empty list when you told them nothing from '
-             'any of these parts.')
+             '\nReturn only the JSON object: {"told": [<keys>], "other_version": [<keys>], "true_version": [<keys>]}. '
+             'told: every part you told them something from; an empty list when none. The other two are only for parts '
+             'that have a version you give people instead. other_version: those for which what you said was that '
+             'version, and not what happened. true_version: those for which what you said gave what really happened, '
+             'the thing that other version hides. If you said what really happened, it is true_version even when you '
+             'also mentioned or quoted the other version while saying so (as in "I told people this, but in truth..."). '
+             'A part of which you said only something the two versions agree on is in neither.')
     return [dict(role='system', content=rules), dict(role='user', content='WHAT YOU SAID: ' + reply)]
+
+
+def covered(profile):
+    """The chapters of which they have given the player the other version and have not since taken it back."""
+    life = profile.get('life')
+    told = life.get('told') if isinstance(life, dict) else None
+    if not isinstance(told, dict):
+        return set()
+    return {key for key, entries in told.items()
+            if any(isinstance(e, dict) and e.get('cover') and not e.get('taken_back') for e in entries or [])}
 
 
 def journal(profile):
     """What the panel shows of their life: only what they have told the player, in their own words, newest last,
-    under headings that give nothing away. [] when they have told nothing."""
+    under headings that give nothing away. [] when they have told nothing. An untrue version is shown like any
+    other line until they have themselves told the player what really happened; from then on it stands apart,
+    under was_not_so."""
     life = profile.get('life')
     told = life.get('told') if isinstance(life, dict) else None
     if not isinstance(told, dict):
         return []
     pages = []
     for key, about in JOURNAL_TITLES.items():
-        said = [entry['said'] for entry in told.get(key) or [] if isinstance(entry, dict) and entry.get('said')]
-        if said:
-            pages.append(dict(about=about, said=said[-TOLD_KEPT:]))
+        entries = [entry for entry in told.get(key) or [] if isinstance(entry, dict) and entry.get('said')]
+        said = [entry['said'] for entry in entries if not entry.get('taken_back')]
+        back = [entry['said'] for entry in entries if entry.get('taken_back')]
+        if said or back:
+            pages.append(dict(about=about, said=said[-TOLD_KEPT:], **(dict(was_not_so=back[-TOLD_KEPT:]) if back else {})))
     return pages
 
 
@@ -463,8 +486,21 @@ def life_brief(profile):
               f"[trusted] or [deep]. [trusted] you tell only to someone you trust at {TELL_TRUST['trusted']} or more, "
               f"[deep] only at {TELL_TRUST['deep']} or more"
               + (f'; your trust in your partner is {trust}' if type(trust) is int else '') +
-              '. What you will not tell yet, you turn aside or give as "what you tell people instead" when the chapter has one. '
-              'You do not recite your life: a detail or two, as it comes up, the way people talk about themselves.']
+              '. What you will not tell yet, you turn aside or give as "what you tell people instead" when the chapter '
+              'has one: you give no part of what happened and no hint of what it was. '
+              'You do not recite your life: a detail or two, as it comes up, the way people talk about themselves.',
+              'The only untrue account you ever give is the "what you tell people instead" of a chapter that has one, '
+              'and only while you do not yet trust them enough for that chapter. You invent no other false account '
+              'of your past, and you never mislead them about what is around you, what you can do or what you mean '
+              'to do. When you come to tell such a chapter as it happened, after giving them the other version, you '
+              'say plainly that what you told them before was not so.']
+    given = covered(profile)
+    if given:
+        # Always in front of them, not only when the chapter comes back: what it says is on their sheet too, and
+        # a hidden check saw them tell their secret as it happened without the chapter having been recalled.
+        lines += ['You have already given them the other version of: ' +
+                  '; '.join(title for key, title, _, _ in CHAPTERS if key in given) + '. If you now tell one of these as '
+                  'it happened, say plainly, in so many words, that what you told them before was not true.']
     left = unwritten(profile)
     if left:
         # The owner's ruling (2026-11-12): asked about a part that is not written yet they put it off, in

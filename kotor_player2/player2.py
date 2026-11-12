@@ -505,11 +505,19 @@ class Player2Client:
 
     def life_told(self, name, reply, chapters):
         """Which of these chapters of their life the reply told the player something from (life.told_messages):
-        a list of keys, possibly empty. A small call of its own."""
+        dict(told, other, true), each a list of keys. other: told in the version they give people instead. true:
+        what they said gave what really happened, which that version hides. A small call of its own."""
         def check(value):
             if not isinstance(value, dict) or not isinstance(value.get('told'), list):
                 raise ValueError('no list of chapters')
-            return [key for key in chapters if key in value['told']]
+            told = [key for key in chapters if key in value['told']]
+
+            def among(field):
+                named = value.get(field) if isinstance(value.get(field), list) else []
+                return [key for key in told if key in named]
+            # Named as both: they said what really happened (and quoted the other version in saying so).
+            true = among('true_version')
+            return dict(told=told, other=[key for key in among('other_version') if key not in true], true=true)
         return self._structured(told_messages(name, reply, chapters), 'companion_life_told', TOLD_SCHEMA, 'companion-reader',
                                 check, temperature=0.0, max_tokens=900, failed='What they told of their life was not read.')
 

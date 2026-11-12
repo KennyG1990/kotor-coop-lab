@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kotor_player2.controller import OPENING_CHANCE  # noqa: E402
 from kotor_player2.persona import mood_stage  # noqa: E402
-from kotor_player2.profile import (GLAD_PART, HURT_MINUTES, TEMPERAMENTS, first_nature, glad, glad_lasts, hurt_lasts,  # noqa: E402
-                                   hurt_minutes, lingering)
+from kotor_player2.profile import (GLAD_PART, HURT_MINUTES, TEMPERAMENTS, first_nature, glad, glad_lasts, glad_minutes,  # noqa: E402
+                                   hurt_lasts, hurt_minutes, lingering)
 
 
 def nature(name):
@@ -69,10 +69,16 @@ class ByTheClock(unittest.TestCase):
 class AGoodMood(unittest.TestCase):
     def test_it_stays_half_as_long_as_a_hurt_would(self):
         table = {name: [glad_lasts(depth, nature(name)) for depth in (1, 2, 3)] for name in TEMPERAMENTS}
+        # The owner's ruling (2026-11-12): holding a grudge does not lengthen a good mood, and letting go does not
+        # shorten it. Only how easily they are moved counts, so each row of three is alike.
         self.assertEqual(table, dict(
-            stoic=[0, 1, 1], steady=[0, 1, 2], proud=[0, 2, 4],
-            easygoing=[0, 1, 2], even_tempered=[0, 2, 4], brooding=[0, 4, 8],
-            hot_tempered=[1, 1, 2], sensitive=[1, 2, 4], resentful=[2, 4, 8]))
+            stoic=[0, 1, 2], steady=[0, 1, 2], proud=[0, 1, 2],
+            easygoing=[0, 2, 4], even_tempered=[0, 2, 4], brooding=[0, 2, 4],
+            hot_tempered=[1, 2, 4], sensitive=[1, 2, 4], resentful=[1, 2, 4]))
+        minutes = {name: [glad_minutes(depth, nature(name)) for depth in (1, 2, 3)] for name in TEMPERAMENTS}
+        self.assertEqual((minutes['proud'], minutes['brooding'], minutes['resentful'], minutes['hot_tempered']),
+                         ([0, 5, 15], [0, 10, 30], [2.5, 10, 30], [2.5, 10, 30]))
+        self.assertEqual(hurt_lasts(3, nature('resentful')), 16)              # the grudge itself is as long as it was
         for name in TEMPERAMENTS:
             for depth in (1, 2, 3):
                 self.assertLessEqual(glad_lasts(depth, nature(name)), max(1, hurt_lasts(depth, nature(name))))

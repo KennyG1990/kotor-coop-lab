@@ -18,8 +18,8 @@ from test_build import Mind  # noqa: E402
 from test_character_sheet import GAME_ID, temp_dir  # noqa: E402
 from test_reader import a_reading  # noqa: E402
 
-from kotor_player2.controller import (TALK_DEED_LAUGHED, TALK_DEED_SCRIPT, TALK_DEED_SECONDS, TALK_DEED_SIDE,  # noqa: E402
-                                      TALK_DEED_TRIGGER, Controller)
+from kotor_player2.controller import (TALK_DEED_HURT, TALK_DEED_LAUGHED, TALK_DEED_SCRIPT, TALK_DEED_SECONDS,  # noqa: E402
+                                      TALK_DEED_SIDE, TALK_DEED_TRIGGER, Controller)
 from kotor_player2.engine import DEED_SCRIPTS, GameBridge  # noqa: E402
 from kotor_player2.persona import weigh_messages  # noqa: E402
 from kotor_player2.player2 import DECISION_SCHEMA, Player2Client, Player2Error  # noqa: E402
@@ -35,9 +35,13 @@ class TheWeighing(unittest.TestCase):
         self.assertIn('death_threat: the speaker means to kill or maim them, and says it in earnest.', system)
         # The owner's ruling (2026-11-12): a joke worded as a threat counts unless they took it well. So the
         # weigher does not judge whether it was a joke; how it landed with them does (TALK_DEED_LAUGHED).
-        self.assertIn('said lightly, as a joke or in banter: that is a threat, never a death_threat.', system)
+        self.assertIn('- threat: the speaker means to hurt them, or is forcing them to something by a threat, and says it in earnest.', system)
+        self.assertIn('- jest: a threat against them, even to kill, that is said lightly, as a joke or in banter.', system)
         self.assertNotIn('could be a joke', system)
-        self.assertEqual(TALK_DEED_LAUGHED, ('pleased', 'warmed'))
+        # Seen in a hidden game: "I should have left you to burn in that wreck" was weighed as a threat to their life.
+        self.assertIn('what the speaker should have done to them before is not a threat. A threat is about what the '
+                      'speaker will do to them.', system)
+        self.assertEqual((TALK_DEED_LAUGHED, TALK_DEED_HURT), (('pleased', 'warmed'), ('stung', 'uneasy')))
         self.assertEqual(user, 'WHAT WAS SAID JUST BEFORE (oldest first):\n- Kaela: Which way?\n- Dessa: The docks.\n\nTHE LINE: ' + THREAT)
         self.assertEqual(weigh_messages(THREAT)[1]['content'], 'THE LINE: ' + THREAT)
         self.assertEqual(WEIGHS[0], 'nothing')
@@ -56,7 +60,8 @@ class TheWeighing(unittest.TestCase):
         self.assertNotIn('took', DECISION_SCHEMA['properties'])
 
     def test_only_the_games_own_small_and_medium_scripts_are_ever_run(self):
-        self.assertEqual(sorted(TALK_DEED_SCRIPT.values()), sorted(DEED_SCRIPTS))
+        self.assertEqual(set(TALK_DEED_SCRIPT.values()), set(DEED_SCRIPTS))
+        self.assertEqual((TALK_DEED_SCRIPT['jest'], TALK_DEED_SIDE['jest']), ('k_act_darksml', 'dark'))   # a jest: the smaller step
         self.assertEqual(set(TALK_DEED_SCRIPT), set(WEIGHS[1:]))
         self.assertEqual(TALK_DEED_TRIGGER, dict(pressure='dark', offer='light'))
         self.assertFalse(any('high' in script for script in DEED_SCRIPTS))       # never the game's largest step for words
@@ -183,6 +188,17 @@ class InPlay(unittest.TestCase):
         self.assertEqual(self.bridge.ran, [])
         self.say(THREAT, landed='unmoved')                 # someone who is not frightened has still been threatened
         self.assertEqual(self.bridge.ran, ['k_act_darkmed'])
+
+    def test_a_threat_said_lightly_counts_only_if_it_hurt_them(self):
+        joke = 'Ha! If you snore again tonight I am going to murder you.'
+        for landed in ('pleased', 'warmed', 'unmoved', None):
+            self.say(joke, weighs='jest', landed=landed)
+        self.assertEqual(self.bridge.ran, [])                # a stoic who shrugs at banter costs the player nothing
+        self.say(joke, weighs='jest', landed='uneasy')
+        self.assertEqual(self.bridge.ran, ['k_act_darksml'])
+        self.controller.last_talk_deed = dict(dark=float('-inf'), light=float('-inf'))
+        self.say(joke, weighs='jest', landed='stung')
+        self.assertEqual(self.bridge.ran, ['k_act_darksml'] * 2)
 
     def test_no_more_than_once_in_five_minutes_for_each_side_and_no_call_is_spent_in_between(self):
         self.assertEqual(TALK_DEED_SECONDS, 300)

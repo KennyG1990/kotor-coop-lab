@@ -49,11 +49,13 @@ UNPROMPTED_SECONDS=3600
 # - a small call of its own then weighs that one line (threat, threat to their life, kindness, sacrifice, or
 #   nothing). It weighed eight threats of eight and four kindnesses of four rightly; asked of every line it also
 #   called two plain orders threats, which is why it is not asked of every line;
-# - a threat they laughed at is not counted.
+# - a threat they laughed at is not counted, and a threat said lightly (a jest) is counted only if it hurt them.
 # The game's own script for such a choice then moves the player. Words alone never run the game's largest step,
 # and talk moves the player one way no more than once in TALK_DEED_SECONDS.
-TALK_DEED_SCRIPT=dict(threat='k_act_darksml',death_threat='k_act_darkmed',kindness='k_act_lightsml',sacrifice='k_act_lightmed')
-TALK_DEED_SIDE=dict(threat='dark',death_threat='dark',kindness='light',sacrifice='light')
+TALK_DEED_SCRIPT=dict(threat='k_act_darksml',death_threat='k_act_darkmed',kindness='k_act_lightsml',sacrifice='k_act_lightmed',
+                      jest='k_act_darksml')
+TALK_DEED_SIDE=dict(threat='dark',death_threat='dark',kindness='light',sacrifice='light',jest='dark')
+TALK_DEED_HURT=('stung','uneasy')                        # a jest counts only when it landed like this
 TALK_DEED_TRIGGER=dict(pressure='dark',offer='light')   # the reader's reading of the attempt -> the side it may count for
 TALK_DEED_LAUGHED=('pleased','warmed')                   # a "threat" that landed like this was a joke between them
 TALK_DEED_SECONDS=300
@@ -725,6 +727,8 @@ class Controller:
             return  # not weighed: nothing is counted
         if TALK_DEED_SIDE.get(weighs)!=side or (side=='dark' and landed in TALK_DEED_LAUGHED):
             return
+        if weighs=='jest' and landed not in TALK_DEED_HURT:
+            return  # said lightly and it did not hurt them: a joke between them, whether or not they laughed
         counted=self._count_talk_deed(line,weighs)
         if counted:
             self._set(last_action=counted.strip())
@@ -801,7 +805,11 @@ class Controller:
         if read=='ask' and left and hasattr(client,'life_asked'):
             self.life_sides.append((self.life_executor.submit(client.life_asked,profile['name'],message,left),'asked',profile['name']))
         chapters=(profile.get('life') or {}).get('chapters') or {} if isinstance(profile.get('life'),dict) else {}
-        came={key:chapters[key] for key in (recalled[1] if recalled and recalled[0]==message else []) if key in chapters}
+        back=[key for key in (recalled[1] if recalled and recalled[0]==message else []) if key in chapters]
+        # A chapter that holds another version can be told, either way, without having come back to them: what it
+        # says is on their sheet. So when the player was trying to get something out of them it is always asked about.
+        guarded=[key for key in chapters if chapters[key].get('public') and key not in back] if read in ('ask','persuade','pressure') else []
+        came={key:chapters[key] for key in back+guarded}
         if came and hasattr(client,'life_told'):
             self.life_sides.append((self.life_executor.submit(client.life_told,profile['name'],reply,came),'told',(profile['name'],reply)))
 
@@ -820,9 +828,10 @@ class Controller:
             if kind=='asked':
                 if answer and profile['name']==about and answer in unwritten(profile):
                     self.life_first=answer
-            elif profile['name']==about[0]:
-                for key in answer or []:
-                    self.profile.note_told(key,about[1])
+            elif profile['name']==about[0] and isinstance(answer,dict):
+                for key in answer.get('told') or []:
+                    self.profile.note_told(key,about[1],cover=key in (answer.get('other') or []),
+                                           truth=key in (answer.get('true') or []))
         self.life_sides=waiting
 
     def _keep_chapter(self,key,chapter):

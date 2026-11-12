@@ -1,6 +1,8 @@
-"""Two of the owner's rulings on their autobiography (2026-11-12). Asked about a part of their life that is not
-written yet, they put it off in character and that part is written next: nothing is improvised on the spot. And
-the panel keeps a journal of their life that holds only what they have told the player, in their own words."""
+"""The owner's rulings on their autobiography (2026-11-12). Asked about a part of their life that is not written
+yet, they put it off in character and that part is written next: nothing is improvised on the spot. The panel
+keeps a journal of their life that holds only what they have told the player, in their own words. And their own
+lies: the only untrue account they give is the cover story a guarded chapter already holds; when they come to
+tell it as it happened they own up, and only then does the journal show the earlier version as untrue."""
 import copy
 import json
 from pathlib import Path
@@ -83,11 +85,24 @@ class TheSmallQuestions(unittest.TestCase):
                       'people instead: I was posted elsewhere.', system)
         self.assertIn('in the true version or in the version you give people instead', system)
         self.assertIn('A part you only hinted at, refused to speak of, or did not touch is not told.', system)
+        self.assertIn('other_version: those for which what you said was that version, and not what happened.', system)
+        self.assertIn('true_version: those for which what you said gave what really happened, the thing that other '
+                      'version hides.', system)
+        self.assertIn('A part of which you said only something the two versions agree on is in neither.', system)
+        # Seen live: "I never told anyone I had taken the crate; I said I used my own med-packs" was read as the
+        # other version, because it quotes it.
+        self.assertIn('it is true_version even when you also mentioned or quoted the other version while saying so', system)
         self.assertEqual(user, 'WHAT YOU SAID: ' + TOLD)
 
     def test_only_chapters_that_were_put_to_it_can_come_back(self):
         wire = Line(reply(json.dumps(dict(told=['home', 'war', 7]))))
-        self.assertEqual(Player2Client(GAME_ID, opener=wire).life_told('Dessa', TOLD, dict(home=CHAPTER, kin=CHAPTER)), ['home'])
+        self.assertEqual(Player2Client(GAME_ID, opener=wire).life_told('Dessa', TOLD, dict(home=CHAPTER, kin=CHAPTER)),
+                         dict(told=['home'], other=[], true=[]))
+        # Which version it was can only be said of a part they told. Named as both, it is what really happened:
+        # they quoted the other version in owning up to it.
+        wire = Line(reply(json.dumps(dict(told=['home', 'kin'], other_version=['kin', 'home', 'war'], true_version=['home', 'dream']))))
+        self.assertEqual(Player2Client(GAME_ID, opener=wire).life_told('Dessa', TOLD, dict(home=CHAPTER, kin=CHAPTER)),
+                         dict(told=['home', 'kin'], other=['kin'], true=['home']))
         with self.assertRaises(Player2Error):
             Player2Client(GAME_ID, opener=Line(*[reply(json.dumps(dict(told='home')))] * 3)).life_told('Dessa', TOLD, dict(home=CHAPTER))
 
@@ -131,14 +146,68 @@ class TheJournal(unittest.TestCase):
                          ['Home and early childhood', 'Other things they have told you'])
 
     def test_the_panel_shows_it(self):
-        self.assertIn("for(let page of j){L.push('  '+page.about);for(let said of page.said)L.push('    \"'+said+'\"');}", PANEL)
+        self.assertIn("for(let page of j){L.push('  '+page.about);for(let said of page.said)L.push('    \"'+said+'\"');", PANEL)
+        self.assertIn("for(let said of (page.was_not_so||[]))L.push('    Before they told you what really happened, they told "
+                      "you this: \"'+said+'\"');}", PANEL)
         self.assertIn("else L.push('They have told you nothing of it yet. Ask them.')", PANEL)
+
+
+class TheirOwnLies(unittest.TestCase):
+    COVER, TRUTH = 'I was posted elsewhere that day.', 'I left him on the ridge. I have told no one until now.'
+
+    def setUp(self):
+        self.temp = temp_dir()
+        self.addCleanup(self.temp.cleanup)
+        self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
+        self.profile.set_sheet(sheet())
+        self.profile.begin_life(copy.deepcopy(BONES), dict(sensitive=False, kind=None, signs=[]))
+        self.profile.set_life_chapter('home', dict(CHAPTER))
+        self.profile.set_life_chapter('secret', dict(CHAPTER, tell='deep', public=self.COVER))
+
+    def pages(self):
+        return lives.journal(self.profile.snapshot())
+
+    def test_an_untrue_version_stands_in_the_journal_like_any_other_line_until_they_own_up(self):
+        self.profile.note_told('secret', self.COVER, cover=True)
+        self.assertEqual(self.pages(), [dict(about='Other things they have told you', said=[self.COVER])])   # nothing marks it
+        self.assertEqual(lives.covered(self.profile.snapshot()), {'secret'})
+        self.assertNotIn('cover', json.dumps(self.pages()))
+
+    def test_when_they_tell_what_really_happened_the_journal_shows_both_and_which_came_first(self):
+        self.profile.note_told('secret', self.COVER, cover=True)
+        self.profile.note_told('secret', self.TRUTH, truth=True)
+        self.assertEqual(self.pages(), [dict(about='Other things they have told you', said=[self.TRUTH], was_not_so=[self.COVER])])
+        self.assertEqual(lives.covered(self.profile.snapshot()), set())                 # it is no longer something to own up to
+        for number in range(5):                                                         # and it is not pushed out by what follows
+            self.profile.note_told('secret', 'More of it, %d.' % number)
+        self.assertEqual(self.pages()[0]['was_not_so'], [self.COVER])
+        self.assertEqual(lives.journal(ProfileStore(self.profile.path).snapshot()), self.pages())
+
+    def test_telling_more_that_both_versions_agree_on_takes_nothing_back(self):
+        self.profile.note_told('secret', self.COVER, cover=True)
+        self.profile.note_told('secret', 'It was a hard year.')
+        self.assertEqual(self.pages(), [dict(about='Other things they have told you', said=[self.COVER, 'It was a hard year.'])])
+        self.assertEqual(lives.covered(self.profile.snapshot()), {'secret'})
+
+    def test_only_a_chapter_that_has_another_version_can_be_told_untruly(self):
+        self.profile.note_told('home', 'We lived by the docks.', cover=True)            # this chapter holds no other version
+        self.assertEqual(lives.covered(self.profile.snapshot()), set())
+        self.profile.note_told('home', 'We lived over the clinic.', truth=True)         # so there is nothing to take back
+        self.assertEqual(self.pages(), [dict(about='Home and early childhood', said=['We lived by the docks.', 'We lived over the clinic.'])])
+
+    def test_they_are_told_where_alone_they_may_be_untrue_and_never_about_the_world(self):
+        text = briefing(begun('home'))
+        self.assertIn('The only untrue account you ever give is the "what you tell people instead" of a chapter that has one, '
+                      'and only while you do not yet trust them enough for that chapter.', text)
+        self.assertIn('you never mislead them about what is around you, what you can do or what you mean to do', text)
+        self.assertIn('you say plainly that what you told them before was not so', text)
+        self.assertIn('you give no part of what happened and no hint of what it was', text)
 
 
 class Teller(Scribe):
     """Stands in for Player2: reads the line as the test says, answers, writes a life, and answers the two small
     questions about it."""
-    attempt, search, asked_about, told, said, questions = 'ask', [], None, [], TOLD, []
+    attempt, search, asked_about, told, said, questions, other, true, seen = 'ask', [], None, [], TOLD, [], [], [], []
 
     def embed(self, texts):
         return [[1.0] + [0.0] * 255 for _ in texts]
@@ -151,6 +220,7 @@ class Teller(Scribe):
                                                      places=[], search=list(Teller.search))))
 
     def decide(self, profile, message, context, memory=None):
+        Teller.seen.append(memory)
         return dict(reply=Teller.said, intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
 
     def life_asked(self, name, line, keys):
@@ -163,13 +233,15 @@ class Teller(Scribe):
         Teller.questions.append(('told', said, sorted(chapters)))
         if isinstance(Teller.told, Exception):
             raise Teller.told
-        return [key for key in Teller.told if key in chapters]
+        told = [key for key in Teller.told if key in chapters]
+        return dict(told=told, other=[key for key in told if key in Teller.other], true=[key for key in told if key in Teller.true])
 
 
 class InPlay(unittest.TestCase):
     def setUp(self):
         Scribe.asked, Scribe.fail = [], set()
         Teller.attempt, Teller.search, Teller.asked_about, Teller.told, Teller.said, Teller.questions = 'ask', [], None, [], TOLD, []
+        Teller.other, Teller.true, Teller.seen = [], [], []
         self.temp = temp_dir()
         self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
         self.profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword'})
@@ -270,6 +342,24 @@ class InPlay(unittest.TestCase):
                                                                  for key, about in lives.JOURNAL_TITLES.items() if key in came]))
         self.assertNotIn('groaned at night', json.dumps(self.controller.snapshot()))    # the chapter itself is never shown
 
+    def test_the_other_version_then_the_truth_with_what_went_before_taken_back(self):
+        self.write(1 + len(lives.CHAPTER_KEYS))
+        Teller.search, Teller.told, Teller.other = ['your secret as it happened'], ['secret'], ['secret']
+        Teller.said = 'I was posted elsewhere that day.'
+        self.say('What happened that day?')
+        self.assertEqual(self.controller.snapshot()['profile']['life']['journal'],
+                         [dict(about='Other things they have told you', said=['I was posted elsewhere that day.'])])
+        reminder = 'You have already given them the other version of: Your secret, as it happened.'
+        self.assertIn(reminder, briefing(self.profile.snapshot()))              # in front of them from now on
+        Teller.search = []                                                      # the chapter need not come back to them:
+        Teller.other, Teller.true, Teller.said = [], ['secret'], 'That was not true. I left him on the ridge.'
+        self.say('What really happened that day?')                              # what it says is on their sheet too
+        self.assertEqual([q[2] for q in Teller.questions if q[0] == 'told'][-1], ['secret'])
+        self.assertEqual(self.controller.snapshot()['profile']['life']['journal'],
+                         [dict(about='Other things they have told you', said=['That was not true. I left him on the ridge.'],
+                               was_not_so=['I was posted elsewhere that day.'])])
+        self.assertNotIn(reminder, briefing(self.profile.snapshot()))           # owned up: there is nothing left to take back
+
     def test_a_reply_that_told_nothing_of_them_leaves_the_journal_as_it_was(self):
         self.write(1 + len(lives.CHAPTER_KEYS))
         Teller.search, Teller.told = ['clinic east terrace bacta'], []
@@ -279,11 +369,15 @@ class InPlay(unittest.TestCase):
         self.assertEqual(self.controller.snapshot()['profile']['life']['journal'], [])
         self.assertEqual(self.controller.snapshot()['error'], '')
 
-    def test_when_no_chapter_came_back_nothing_is_asked(self):
+    def test_when_no_chapter_came_back_only_one_that_holds_another_version_is_asked_about_and_only_for_a_question(self):
         self.write(1 + len(lives.CHAPTER_KEYS))
         Teller.search = []                                                      # nothing remembered bears on the line
-        self.say('Which way now?')
+        Teller.attempt = 'direct'
+        self.say('Stay close.')
         self.assertEqual([q for q in Teller.questions if q[0] == 'told'], [])
+        Teller.attempt = 'ask'
+        self.say('Which way now?')
+        self.assertEqual([q[2] for q in Teller.questions if q[0] == 'told'], [['secret']])
 
     def test_a_new_person_starts_with_nothing_asked_and_nothing_told(self):
         self.write(3)

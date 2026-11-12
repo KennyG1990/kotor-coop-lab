@@ -352,13 +352,14 @@ def weigh_messages(line, before=()):
         'You are weighing one line that one traveller has just said to another, as this galaxy counts a choice. Decide '
         'what the line does to the person it is said to.\n'
         '- death_threat: the speaker means to kill or maim them, and says it in earnest.\n'
-        '- threat: the speaker means to hurt them, or is forcing them to something by a threat. Also any threat against '
-        'them, even to kill, that is said lightly, as a joke or in banter: that is a threat, never a death_threat. '
-        'Whether it was taken as a joke is settled afterwards by how they took it, not by you.\n'
+        '- threat: the speaker means to hurt them, or is forcing them to something by a threat, and says it in earnest.\n'
+        '- jest: a threat against them, even to kill, that is said lightly, as a joke or in banter. Whether it was '
+        'taken as a joke is settled afterwards by how they took it, not by you.\n'
         '- sacrifice: the speaker offers their own safety or life for theirs.\n'
         '- kindness: the speaker gives up something of their own for them, at a real cost.\n'
-        '- nothing: anything else. An insult or a cruel remark. An order, advice, a question. Talk of violence that '
-        'is aimed at someone else or at no one.\n'
+        '- nothing: anything else. An insult or a cruel remark, however savage: what they are, what they deserve, '
+        'or what the speaker should have done to them before is not a threat. A threat is about what the speaker '
+        'will do to them. An order, advice, a question. Talk of violence that is aimed at someone else or at no one.\n'
         'Return only the JSON object.')
     said = ('WHAT WAS SAID JUST BEFORE (oldest first):\n' + '\n'.join('- ' + turn for turn in before) + '\n\n' if before else '')
     return [dict(role='system', content=rules), dict(role='user', content=said + 'THE LINE: ' + line)]

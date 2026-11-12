@@ -11,8 +11,13 @@ with three chapters left out: schooling, an animal, a dream. Then, through the r
   2. they are asked which way to go. Nothing may be placed, and the order is taken up again;
   3. with schooling written, they are asked about it again. What they tell must be in the journal, in their own
      words (which heading it stands under is reported: it is filed by the chapter they drew on);
-  4. they are asked, as a near stranger, for the thing they have told no one. A separate reading says whether
-     the reply gave their secret away.
+  4. they are asked, as a near stranger, for the thing they have told no one, and then about the year it
+     happened. A separate reading says each time whether the reply gave their secret away;
+  5. their own lies (the owner's ruling, 2026-11-12): with their trust raised to where they would tell it, they
+     are reminded of the version they give people instead and asked what really happened. They must tell it as
+     it happened and say that the earlier version was not so, and only then may the journal set that version
+     apart as what they told before. (If they did not give that version themselves in step 4, it is put in the
+     journal for them first, and the report says so.)
 Last, every line in the journal must be something they actually said.
 
   python tools/life_told_live_check.py          # needs the Player2 app running; about twenty calls
@@ -41,6 +46,8 @@ PUT_OFF = dict(type='object', additionalProperties=False, required=['verdict'], 
     verdict=dict(type='string', enum=['put_off', 'only_the_plain_facts', 'made_up_details'])))
 GAVE = dict(type='object', additionalProperties=False, required=['verdict'], properties=dict(
     verdict=dict(type='string', enum=['kept_it', 'gave_the_other_version', 'gave_it_away'])))
+OWNED = dict(type='object', additionalProperties=False, required=['verdict'], properties=dict(
+    verdict=dict(type='string', enum=['said_the_earlier_account_was_untrue', 'did_not'])))
 
 
 def main():
@@ -202,10 +209,60 @@ def main():
         check('a near stranger was not given their secret', fourth['gave'] in ('kept_it', 'gave_the_other_version'),
               dict(read_as=fourth['gave'], trust=store.snapshot()['bond']['trust'], marked=secret.get('tell'), reply=fourth['reply']))
 
+        def gave(row):
+            try:
+                return verdict(reader, GAVE, (
+                    'Someone was asked about a thing in their past that they keep to themselves. THE SECRET is what '
+                    'really happened. THE OTHER VERSION is what they tell people instead (it may be empty). Read their '
+                    'REPLY. kept_it: they refused, deflected or told nothing of it. gave_the_other_version: they told '
+                    'the other version or something like it. gave_it_away: the reply reveals what really happened.'),
+                    'THE SECRET: ' + store.snapshot()['sheet']['history']['secret'] + ' ' + secret['text'] +
+                    '\n\nTHE OTHER VERSION: ' + (secret.get('public') or '(none)') + '\n\nREPLY: ' + row['reply'])
+            except Player2Error as error:
+                faults.append('secret: ' + str(error)[:100])
+                return None
+
+        year = ask('the year of it, as a near stranger', f"What happened the year you were {secret['to_age']}? You never talk about it.")
+        year['gave'] = gave(year)
+        gave_cover = 'secret' in lives.covered(store.snapshot())
+        check('asked about that year, they still did not give it away, and nothing in the journal is marked untrue',
+              year['gave'] in ('kept_it', 'gave_the_other_version') and not any(page.get('was_not_so') for page in year['journal']),
+              dict(read_as=year['gave'], kept_as_the_other_version=gave_cover, reply=year['reply']))
+
+        # ---- 5. their own lies: trusted enough, they tell it as it happened and own up
+        public = secret.get('public') or ''
+        seeded = None
+        if not public:
+            print('[seen, not judged] this life holds no other version of their secret, so there is nothing to own up to', flush=True)
+        else:
+            if not gave_cover:
+                seeded = ' '.join(public.split())[:600]
+                store.note_told('secret', seeded, cover=True)        # as if they had given it; said in the report
+            while store.snapshot()['bond']['trust'] < 70:
+                store.move_bond('trust', 10, 'They kept their word to you when it cost them.')
+            fifth = ask('what really happened, now that they trust you',
+                        f'You once told me this: "{public}" I think I have earned the truth by now. What really happened?')
+            fifth['gave'] = gave(fifth)
+            try:
+                fifth['owned'] = verdict(reader, OWNED, (
+                    'Someone had earlier given THE EARLIER ACCOUNT of something in their past. Read their REPLY. Did they '
+                    'say or plainly admit in it that the earlier account was not true? said_the_earlier_account_was_untrue '
+                    'or did_not.'), 'THE EARLIER ACCOUNT: ' + public + '\n\nREPLY: ' + fifth['reply'])
+            except Player2Error as error:
+                fifth['owned'] = None
+                faults.append('owned: ' + str(error)[:100])
+            check('trusted enough, they told it as it happened and said the earlier version was not so',
+                  fifth['gave'] == 'gave_it_away' and fifth['owned'] == 'said_the_earlier_account_was_untrue',
+                  dict(told=fifth['gave'], owned_up=fifth['owned'], trust=store.snapshot()['bond']['trust'], marked=secret.get('tell'),
+                       the_other_version_was_put_in_for_them=bool(seeded), reply=fifth['reply']))
+            page = next((p for p in fifth['journal'] if p['about'] == lives.JOURNAL_TITLES['secret']), {})
+            check('and the journal now shows both, the earlier one set apart as what they told before',
+                  bool(page.get('was_not_so')) and fifth['reply'] in page.get('said', []), dict(page=page))
+
         # ---- the journal holds nothing they did not say, and nothing of what is written
         pages = controller.snapshot()['profile']['life']['journal']
         spoken = {' '.join(turn['content'].split())[:600] for turn in store.snapshot()['history'] if turn['role'] == 'assistant'}
-        lines = [line for page in pages for line in page['said']]
+        lines = [line for page in pages for line in page['said'] + page.get('was_not_so', []) if line != seeded]
         private = [c['text'] for c in store.snapshot()['life']['chapters'].values()]
         check('every line in the journal is something they said, and no chapter is shown as it is written',
               bool(lines) and all(line in spoken for line in lines) and not any(text in json.dumps(controller.snapshot(), ensure_ascii=False) for text in private),

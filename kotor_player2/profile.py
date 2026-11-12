@@ -188,7 +188,8 @@ REGARD_STEP = dict(warmed=3, pleased=1, unmoved=0, uneasy=-1, stung=-4)
 TRUST_STEP = dict(more=2, same=0, less=-4)
 TRUST_TO_TELL = 60      # from here up they may choose to tell their secret
 # What one line does to the person it is said to, as the game counts a choice (weighed by its own small call).
-WEIGHS = ('nothing', 'threat', 'death_threat', 'kindness', 'sacrifice')
+# jest: a threat said lightly. The owner's ruling (2026-11-12): it counts only if it hurt them.
+WEIGHS = ('nothing', 'threat', 'death_threat', 'kindness', 'sacrifice', 'jest')
 # Whether they believed what they were just told. Their word again. Not believing it costs trust by the step
 # below, in place of the step for trusting "less", and what it went against is kept in their own words.
 BELIEF_WORDS = ('yes', 'unsure', 'no')
@@ -313,11 +314,23 @@ def hurt_minutes(depth, nature=None):
     return HURT_MINUTES.get(depth, 0) * HOLDS_BY.get(nature.get('holds'), 1) * MOVED_BY.get(nature.get('moved'), 1)
 
 
+def _glad_nature(nature):
+    """The owner's ruling (2026-11-12): how long someone holds a grudge neither lengthens nor shortens a good mood.
+    Only how easily they are moved does. So a good mood is measured as for someone who carries things a while."""
+    return dict(nature if isinstance(nature, dict) else PLAIN_NATURE, holds='a_while')
+
+
 def glad_lasts(depth, nature=None):
-    """How many exchanges a good mood of that depth stays with them: half what a hurt would, and never less than
-    one exchange for something that reached them at all."""
-    lasts = hurt_lasts(depth, nature)
+    """How many exchanges a good mood of that depth stays with them: half what a hurt would stay with someone
+    moved as easily who carries things a while, and never less than one exchange for something that reached
+    them at all."""
+    lasts = hurt_lasts(depth, _glad_nature(nature))
     return max(1, round(lasts * GLAD_PART + 0.01)) if lasts else 0
+
+
+def glad_minutes(depth, nature=None):
+    """And how many minutes of play: half of such a hurt's."""
+    return hurt_minutes(depth, _glad_nature(nature)) * GLAD_PART
 
 
 def _minutes_since(entry, played):
@@ -384,7 +397,7 @@ def glad(inner, nature=None, played=None):
         lasts = glad_lasts(depth, nature)
         if ago > lasts:
             continue
-        gone, minutes = _minutes_since(entry, played), hurt_minutes(depth, nature) * GLAD_PART
+        gone, minutes = _minutes_since(entry, played), glad_minutes(depth, nature)
         if gone is not None and gone >= minutes:
             continue
         if found is None or depth > found['depth']:
@@ -693,17 +706,30 @@ class ProfileStore:
                 self.data['life']['chapters'][key] = dict(chapter)
                 self._save()
 
-    def note_told(self, key, said):
+    def note_told(self, key, said, cover=False, truth=False):
         """Something they told the player from one written chapter of their life, in their own words, for the
-        panel's journal. True when it was kept."""
+        panel's journal. True when it was kept.
+
+        cover: what they said was the chapter's "what you tell people instead", not what happened (kept so only
+        for a chapter that has one). truth: what they said gave what really happened, where that other version
+        says otherwise; the other versions kept for the chapter are then marked as taken back, and stay. Whether
+        they also said so in words is theirs: the two accounts stand side by side either way."""
         said = ' '.join(str(said).split())[:TOLD_LENGTH]
         with self.lock:
             life = self.data.get('life')
             if not said or not isinstance(life, dict) or key not in (life.get('chapters') or {}):
                 return False
+            cover = bool(cover) and bool(life['chapters'][key].get('public'))
             told = life.setdefault('told', {})
             kept = [entry for entry in told.get(key) or [] if entry.get('said') != said]
-            told[key] = (kept + [dict(said=said, played=round(float(self.data.get('played') or 0)))])[-TOLD_KEPT:]
+            if truth and not cover:
+                for entry in kept:
+                    if entry.get('cover'):
+                        entry['taken_back'] = True
+            kept.append(dict(said=said, played=round(float(self.data.get('played') or 0)), **(dict(cover=True) if cover else {})))
+            # What they have owned up to is the record of it and is not pushed out by what they say afterwards.
+            told[key] = ([e for e in kept if e.get('taken_back')][-TOLD_KEPT:] +
+                         [e for e in kept if not e.get('taken_back')][-TOLD_KEPT:])
             self._save()
             return True
 
