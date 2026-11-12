@@ -13,7 +13,7 @@ from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, next_step, record_text, roll_hidden
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .profile import ANSWERS_DEFAULT, NOT_BELIEVED_STEP, REGARD_STEP, TRUST_STEP
+from .profile import ANSWERS_DEFAULT, NOT_BELIEVED_STEP, REGARD_STEP, TRUST_STEP, lingering
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
@@ -165,6 +165,7 @@ class Controller:
         # The panel is told only how much of their life has been written. What it says is theirs to tell, and
         # what is hidden about it never leaves the profile.
         result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS)) if isinstance(life,dict) else None
+        result['profile']['still_sore']=lingering(result['profile'].get('inner'))  # for the panel; worked out, not saved
         return result
 
     def submit(self,verb,payload=None):
@@ -1228,6 +1229,13 @@ class Controller:
         options=result.pop('options',None) if isinstance(result,dict) else None
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         decision=validate_decision(result)
+        if (inner and inner.get('landed') in ('stung','uneasy') and not message.startswith('[')
+                and lingering(self.profile.snapshot().get('inner'))
+                and not (self.attempt_read and self.attempt_read[0]==message and self.attempt_read[1]=='pressure')):
+            # They were already sore when this line reached them, and the line was not read as an attack. The sting
+            # they report is the old hurt speaking: it is kept as carried, it costs the player nothing more, and it
+            # does not start the hurt over again.
+            inner=dict(inner,landed='unmoved',carried=True)
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         self.last_spoken=time.monotonic()
         if inner and not message.startswith('['):

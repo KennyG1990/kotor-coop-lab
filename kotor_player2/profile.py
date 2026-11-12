@@ -212,7 +212,29 @@ def clean_inner(value):
     if not (thought or landed or trust or believed):
         return None
     return dict(dict(thought=thought, landed=landed), **(dict(trust=trust) if trust else {}),
-                **(dict(believed=believed) if believed else {}), **(dict(doubt=doubt) if doubt else {}))
+                **(dict(believed=believed) if believed else {}), **(dict(doubt=doubt) if doubt else {}),
+                **(dict(carried=True) if value.get('carried') is True else {}))
+
+
+# A line that stung stays with them for this many exchanges, unless something said since has eased it. The word
+# is theirs; the length is the owner's to change.
+HURT_LASTS = 4
+EASED_BY = ('warmed', 'pleased')
+
+
+def lingering(inner):
+    """The hurt that is still with them as the next line reaches them, or None: dict(about, ago), where ago 1 is
+    the last exchange. Read from their own words for how each recent line landed: a line that stung stays for
+    HURT_LASTS exchanges unless a later one warmed or pleased them. A sting that was only the old hurt speaking
+    (kept as 'carried') is not a new one."""
+    kept = [k for k in (inner or []) if isinstance(k, dict)]
+    for ago in range(1, min(HURT_LASTS, len(kept)) + 1):
+        entry = kept[-ago]
+        if entry.get('landed') in EASED_BY:
+            return None  # something since has eased it
+        if entry.get('landed') == 'stung' and not entry.get('carried'):
+            return dict(about=str(entry.get('about') or ''), ago=ago)
+    return None
 
 
 def first_bond():

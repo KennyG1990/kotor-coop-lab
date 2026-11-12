@@ -13,8 +13,8 @@ from .life import (CHAPTER_SCHEMA, SKELETON_SCHEMA, age_of, chapter_messages, ch
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages, briefing,
-                      creation_messages, inner_lines, inner_rule, memory_briefing, opening_messages, sheet_schema,
-                      stand_messages, weigh_messages)
+                      creation_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages,
+                      sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
                       fit_sheet,
                       validate_build, validate_sheet)
@@ -644,7 +644,10 @@ class Player2Client:
             ('\n\n' + memory_briefing(memory) if memory else ''))
         # With a record to recall from, only the latest turns ride along verbatim.
         turns = profile['history'][-12:] if memory else profile['history'][-20:]
-        messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=message)]
+        # A hurt that is still with them comes in with the player's own line, as a stage direction. It is not kept
+        # in the conversation: only what was said is.
+        mood = '' if message.startswith('[') else mood_stage(profile)
+        messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=(mood + '\n' if mood else '') + message)]
         shape=decision_schema(profile.get('thoughts'),told)
         if not talk:
             return messages,'companion_decision',shape,decision_with_inner,1100,'No intent was applied.'

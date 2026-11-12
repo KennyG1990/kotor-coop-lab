@@ -5,7 +5,8 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL, WEIGHS, side
+from .profile import (ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL, WEIGHS,
+                      lingering, side)
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
 ERA = (
@@ -396,6 +397,21 @@ def inner_lines(profile, most=3):
         else:
             lines.append('- ' + about + ' left you ' + k['landed'] + '.')
     return '\n'.join(lines)
+
+
+STILL_SORE = ('[You are still sore about what they said {when}: "{about}" It has not been put right. It is in your '
+              'thought, and your answer is shorter and cooler for it: you do not pretend nothing happened.]')
+
+
+def mood_stage(profile):
+    """A hurt that is still with them, as a stage direction to go with the player's next line; '' when there is
+    none. Measured on the free model: said here, with the line, it is in their private thought every time; said
+    in the long briefing above, it changed nothing."""
+    still = lingering(profile.get('inner'))
+    if not still:
+        return ''
+    when = 'a moment ago' if still['ago'] == 1 else str(still['ago']) + ' exchanges ago'
+    return STILL_SORE.format(when=when, about=still['about'][:80])
 
 
 TRUST_BANDS = (
