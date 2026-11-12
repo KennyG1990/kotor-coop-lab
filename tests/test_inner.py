@@ -69,6 +69,7 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         got, sent = decide(said(thought=THOUGHT, landed='stung'))
         self.assertEqual(got.pop('inner'), dict(thought=THOUGHT, landed='stung'))
         self.assertEqual(got.pop('then'), [])                                  # and no list of further steps (test_plan)
+        self.assertIsNone(got.pop('task'))                                     # nor a job (test_task)
         self.assertEqual(validate_decision(got)['reply'], 'Fine. Lead on.')
         self.assertEqual(len(sent), 1)
 
@@ -104,13 +105,13 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         reading, answer = Player2Client(GAME_ID, opener=line).read_and_answer(
             who(), 'Move. Now.', dict(module='tar_m02ac'), memory=memory, place='Upper City on Taris', hours=2, places=['Taris'])
         self.assertEqual((reading['attempt'], answer['inner']['thought'], answer['reply']), ('direct', THOUGHT, 'Fine. Lead on.'))
-        self.assertIn('(thought, landed, depth, trust, reply, intent, then, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
+        self.assertIn('(thought, landed, depth, trust, reply, intent, then, task, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
         line = Line(reply(json.dumps(dict(read=read, answer=said(landed='stung')))))
         _, answer = Player2Client(GAME_ID, opener=line).read_and_answer(
             who(thoughts=False), 'Move. Now.', dict(module='tar_m02ac'), memory=memory, place='Upper City on Taris', hours=2,
             places=['Taris'])
         self.assertEqual(answer['inner'], dict(thought='', landed='stung'))
-        self.assertIn('(landed, depth, trust, reply, intent, then, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
+        self.assertIn('(landed, depth, trust, reply, intent, then, task, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
 
     def test_what_is_safe_to_keep(self):
         self.assertIsNone(clean_inner(None))

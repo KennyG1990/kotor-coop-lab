@@ -60,6 +60,10 @@ class TheShapeOfAList(unittest.TestCase):
         self.assertIn('if one fails the rest are dropped and you are told', rules)
         self.assertIn('you may refuse, do in part or do in another order, as with any request: say which', rules)
         self.assertIn('doors and things that can be used somewhat further', rules)
+        # Seen in a hidden game: ordered about while a scene had taken their body out of the world, they said "On my
+        # way" and nothing could be sent.
+        self.assertIn('When "connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment', rules)
+        self.assertIn('say that you cannot just now instead of promising, and use keep', rules)
 
     def test_the_steps_are_tidied_and_the_first_unusable_one_ends_the_list(self):
         self.assertEqual(take_then(dict(then=[dict(kind='interact', target_id=85, skill='security'), dict(kind='follow', target_id=9, skill=None)])),
@@ -123,14 +127,15 @@ class ListBridge(Bridge):
         super().__init__()
         self.waiting, self.gear_tick = [], None
         self.own, self.things, self.sent, self.last_attempt, self.allowed = [0, 0, 0], [dict(LOCKER), dict(DOOR), dict(TRASK)], [], None, True
-        self.away = False
+        self.away, self.module = False, 'end_m01aa'
 
     def observe(self):
         if self.away:   # as the engine reports it during a scene: their body is not in the world, nothing is around them
             return dict(super().observe(), connected=False, actions_allowed=False, own=None, nearby=[])
         nearby = [dict(thing, dist=round(((thing['pos'][0] - self.own[0]) ** 2 + (thing['pos'][1] - self.own[1]) ** 2) ** 0.5, 1))
                   for thing in self.things]
-        return dict(super().observe(), actions_allowed=self.allowed, own=dict(id=340, pos=list(self.own)), nearby=nearby)
+        return dict(super().observe(), actions_allowed=self.allowed, own=dict(id=340, pos=list(self.own)), nearby=nearby,
+                    module=self.module)
 
     def intent(self, intent):
         target = next((thing for thing in self.observe()['nearby'] if thing['id'] == intent.get('target_id')), None)
@@ -354,6 +359,20 @@ class InPlay(unittest.TestCase):
         self.look(3)
         self.assertEqual(self.bridge.sent, [go(TRASK), WAIT])                   # the footlocker was never touched
         self.assertEqual(self.told(), [])                                       # and there is nothing to report of the old list
+
+    def test_a_new_action_given_just_as_a_list_ended_is_not_followed_by_a_report_of_the_list(self):
+        self.say('Go to Trask, then wait.', go(TRASK), WAIT)
+        self.bridge.own = [4, 2, 0]
+        for _ in range(4):
+            self.controller._plan_tick(self.bridge.observe(), time.monotonic())
+        self.assertIn('You went over to Trask. Then you stayed put.', self.controller.attempt_line)   # waiting to be told
+        self.say('Come here.', FOLLOW)
+        self.look(3)
+        self.assertEqual(self.told(), [])
+        self.say('Pick that lock.', pick(DOOR))                               # what a single attempt comes to is still told
+        self.later(PLAN_STEP_SECONDS + DOOR['pos'][0] + 1)
+        self.look(3)
+        self.assertEqual(len(self.told()), 1)
 
     def test_player2_off_drops_the_list(self):
         self.say('Go to Trask, then open the footlocker.', go(TRASK), use(LOCKER))

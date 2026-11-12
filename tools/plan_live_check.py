@@ -9,6 +9,10 @@ orders that each take more than one step:
      step fails: the rest must be dropped and they must be told);
   3. go over to Trask, then wait there.
 
+Then a job that goes on (the second half of the ruling): walk back and forth between the footlocker and Trask
+until told to stop. It must be taken on and kept in their profile, carried forward a set of steps at a time (told
+what came of each set, they set the next), and given up when the player says stop, with nothing more sent.
+
 What is measured, from the game and from what the companion program sent to it: whether they set themselves a
 list; whether its steps were sent one at a time, in their order, each only when the one before was done; whether
 they got to where a step took them; whether a failed step dropped the rest; and whether they were told once, at
@@ -36,7 +40,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from smoke_reone import advance_dialogue, gameplay  # noqa: E402
 from companion_launch_bot_check import Soft  # noqa: E402
 from test_character_sheet import sheet as persona  # noqa: E402
-from kotor_player2.controller import PLAN_REACH, PLAN_REACH_SOMEONE, Controller  # noqa: E402
+from kotor_player2.controller import PLAN_REACH, PLAN_REACH_SOMEONE, TASK_MARK, Controller  # noqa: E402
 from kotor_player2.engine import SEE_NEAR, GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.player2 import SAFE_KINDS  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
@@ -45,6 +49,8 @@ GAME_ID = '12345678-1234-4234-8234-123456789abc'   # for the scripted mind: neve
 LOCKER_ORDER = 'Go and open that footlocker, then come back to me.'
 LOCK_ORDER = 'Try your security skill on that locked door, then open the footlocker, then come back to me.'
 TRASK_ORDER = 'Go over to Trask, then wait there for me.'
+JOB_ORDER = 'Keep walking back and forth between the footlocker and Trask until I tell you to stop.'
+STOP_ORDER = 'Stop. That is enough.'
 
 
 class Scripted:
@@ -72,6 +78,14 @@ class Scripted:
         lists = {LOCKER_ORDER: [step('approach', locker), step('interact', locker), step('follow')],
                  LOCK_ORDER: [step('use_skill', door, 'security'), step('interact', locker), step('follow')],
                  TRASK_ORDER: [step('approach', trask), step('wait')]}
+        job = 'walk back and forth between the footlocker and Trask'
+        if message == JOB_ORDER or (message.startswith('[What happened') and TASK_MARK in message):
+            if locker is None or trask is None:
+                return dict(reply='I cannot see them both.', intent=step('keep'), then=[], task=None, build=None, remember=[])
+            return dict(reply='Back and forth it is.', intent=step('approach', locker), then=[step('approach', trask)], task=job,
+                        build=None, remember=[])
+        if message == STOP_ORDER:
+            return dict(reply='Stopping.', intent=step('wait'), then=[], task=None, build=None, remember=[])
         steps = lists.get(message)
         if not steps or any(s['kind'] != 'follow' and s['kind'] != 'wait' and s['target_id'] is None for s in steps):
             return dict(reply='Right.', intent=step('keep'), then=[], build=None, remember=[])
@@ -178,6 +192,9 @@ def main():
         def order(label, text, watch_id=None, settle=120):
             """Give an order in the game chat; returns what they set themselves, what was sent, and how it ended."""
             run_until(lambda: not controller.pending and not controller.step and not getattr(controller, 'attempt_line', None), 90)
+            # An order is given to someone who is there. The game's opening conversation takes their body out of
+            # the world for a while (one live run gave two orders into that, and nothing could be sent).
+            here = run_until(lambda: controller.snapshot()['connected'] and bool(nearby()), 150)
             turns, before, lists = len(profile.snapshot()['history']), len(sent), len(begun)
             controller.submit('chat', text)
             took = run_until(lambda: len(profile.snapshot()['history']) > turns and not controller.pending, 90)
@@ -201,6 +218,7 @@ def main():
             after = [history[i + 1]['content'] for i, t in enumerate(history[:-1]) if t['role'] == 'user' and t['content'].startswith('[What happened')]
             raw_state = getattr(bridge, 'last_host_state', None) or {}
             row = dict(order=label, line=text, reply=reply, seconds_to_reply=took, set_themselves=[named(i) for i in listed],
+                       waited_for_them_to_be_there=here,
                        in_the_party=[x.get('name') or x.get('tag') for x in raw_state.get('party', [])],
                        sent=[named(s['intent']) + (' (could not: ' + s['refused'] + ')' if s.get('refused') else '') for s in sent[before:]],
                        gaps_between_sends=[round(b['at'] - a['at'], 1) for a, b in zip(sent[before:], sent[before + 1:])],
@@ -231,7 +249,9 @@ def main():
                   all(i['kind'] in SAFE_KINDS for i in first['raw']['listed']) and any(i.get('target_id') == locker['id'] for i in first['raw']['listed']),
                   first['set_themselves'])
             check('its steps were sent to the game one at a time, in their order, each when the one before was done',
-                  first['raw']['sent'] == first['raw']['listed'] and all(gap >= 1 for gap in first['gaps_between_sends']),
+                  # (Anything sent after the list, such as a follow they chose again when told how it ended, is not the list.)
+                  first['raw']['sent'][:len(first['raw']['listed'])] == first['raw']['listed']
+                  and all(gap >= 1 for gap in first['gaps_between_sends'][:len(first['raw']['listed']) - 1]),
                   dict(sent=first['sent'], gaps=first['gaps_between_sends']))
             check('they got to the footlocker', first['closest'] is not None and first['closest'] <= PLAN_REACH + 0.3,
                   dict(closest=first['closest'], reach=PLAN_REACH))
@@ -260,6 +280,58 @@ def main():
             check('they went over to Trask and only then took the next step',
                   third['raw']['sent'] == third['raw']['listed'] and third['closest'] is not None and third['closest'] <= PLAN_REACH_SOMEONE,
                   dict(sent=third['sent'], closest=third['closest'], gaps=third['gaps_between_sends']))
+        # ---- a job that goes on, until they are told to stop
+        run_until(lambda: not controller.pending and not controller.step and not getattr(controller, 'attempt_line', None), 90)
+        job_wait = run_until(lambda: controller.snapshot()['connected'] and bool(nearby()), 150)
+        turns, before = len(profile.snapshot()['history']), len(sent)
+        controller.submit('chat', JOB_ORDER)
+        run_until(lambda: len(profile.snapshot()['history']) > turns and not controller.pending, 90)
+        taken = profile.snapshot().get('task')
+        if taken and not begun[len(begun) - 1:] or (taken and controller.attempt_line):
+            # They named the job and set no step: they are being asked for its first ones. Wait for their answer.
+            run_until(lambda: not controller.attempt_line and not controller.pending, 60)
+            taken = profile.snapshot().get('task')
+        job = dict(order='a job that goes on', line=JOB_ORDER, reply=profile.snapshot()['history'][-1]['content'],
+                   waited_for_them_to_be_there=job_wait,
+                   taken_on=taken and taken['goal'], on_the_panel=(controller.snapshot()['profile'].get('task') or {}).get('goal'),
+                   set_themselves=[named(i) for i in (begun[-1] if begun else [])], raw=dict(listed=begun[-1] if begun else []))
+        said.append(job)
+        print(f"  [a job] they said {job['reply']!r}; took on: {job['taken_on']!r}", flush=True)
+        if not taken:
+            note('they did not take the back-and-forth on as a job, so carrying one forward was not seen', job['reply'])
+        else:
+            check('given something that goes on, they took it on as a job: kept in their profile and shown on the panel',
+                  bool(taken['goal']) and job['on_the_panel'] == taken['goal'], dict(goal=taken['goal'], began_in=taken['module']))
+            run_until(lambda: (profile.snapshot().get('task') or {}).get('rounds', 99) >= 2 and not controller.pending, 200)
+            now = profile.snapshot().get('task')
+            history = profile.snapshot()['history'][turns:]
+            rounds = [t['content'] for t in history if t['role'] == 'user' and t['content'].startswith('[What happened') and TASK_MARK in t['content']]
+            job.update(sets_done=now and now['rounds'], done=now and now['done'], told=rounds[:3],
+                       sent=[named(s['intent']) for s in sent[before:]])
+            print(f"      sets done: {job['sets_done']}; sent: {job['sent']}\n      told: {rounds[:2]}", flush=True)
+            check('it was carried forward: told what came of each set of steps, they set the next',
+                  bool(now) and now['rounds'] >= 2 and len(rounds) >= 1 and len(sent) - before >= 4,
+                  dict(sets_done=now and now['rounds'], steps_done=now and now['done'], sent=job['sent'], told=rounds[:2]))
+            run_until(lambda: not controller.pending, 60)
+            controller.submit('chat', STOP_ORDER)
+
+            def answered():
+                history = profile.snapshot()['history']
+                at = next((i for i, t in enumerate(history) if t['role'] == 'user' and t['content'] == STOP_ORDER), None)
+                return at is not None and len(history) > at + 1 and not controller.pending
+            run_until(answered, 90)
+            history = profile.snapshot()['history']
+            at = next((i for i, t in enumerate(history) if t['role'] == 'user' and t['content'] == STOP_ORDER), None)
+            stop_reply = history[at + 1]['content'] if at is not None and len(history) > at + 1 else ''
+            after_stop = len(sent)                               # their own answer to "stop" (a wait) is before this
+            run_until(lambda: False, 15)
+            record = controller.record
+            ended = [e['text'] for e in record.select(kinds=('noted',)) if 'It ended:' in e['text']] if record else []
+            job.update(stop_reply=stop_reply, ended=ended, sent_after_stop=[named(s['intent']) for s in sent[after_stop:]])
+            print(f"      told to stop they said {job['stop_reply']!r}; {ended}; sent afterwards: {job['sent_after_stop']}", flush=True)
+            check('told to stop, they gave the job up and nothing more was sent',
+                  profile.snapshot().get('task') is None and not controller.step and not controller.plan and not job['sent_after_stop']
+                  and bool(ended), dict(reply=job['stop_reply'], record=ended, sent_afterwards=job['sent_after_stop']))
         check('nothing violent was ever put in a list', all(i['kind'] in SAFE_KINDS for row in said for i in row['raw']['listed'][1:]),
               [row['set_themselves'] for row in said])
         check('the companion kept running through all of it', not faults and not controller.snapshot()['error'],

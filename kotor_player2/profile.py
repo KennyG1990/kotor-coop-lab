@@ -207,6 +207,10 @@ FORCED_MIND_STEP = 10
 # ruling, 2026-11-12). Of what they said of one part of their life, the newest few are kept.
 TOLD_KEPT = 3
 TOLD_LENGTH = 600
+# A job they have taken on (the owner's ruling, 2026-11-12): a goal in their own words and what they have done
+# toward it, kept here, shown in the panel, and carried forward a few steps at a time until it ends.
+TASK_LENGTH = 120
+TASK_STEPS_KEPT = 8
 LOW_TRUST = 20
 LIES_KEPT = 12
 DOUBT_LENGTH = 160
@@ -476,6 +480,8 @@ class ProfileStore:
             self.data['nature'] = first_nature(self.data.get('nature'))  # their temperament, or not stated yet
             if not isinstance(self.data.get('life'), dict):
                 self.data['life'] = None  # their autobiography (life.py): not begun, or not readable and begun again
+            if not (isinstance(self.data.get('task'), dict) and isinstance(self.data['task'].get('goal'), str)):
+                self.data['task'] = None  # the job they have taken on, if any
             validate_alignment(self.data['alignment'])
             if self.data['sheet'] is not None:
                 validate_sheet(self.data['sheet'])
@@ -488,7 +494,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
-                             played=0.0)
+                             played=0.0, task=None)
 
     def snapshot(self):
         with self.lock:
@@ -621,6 +627,7 @@ class ProfileStore:
             self.data['bond'] = first_bond()  # and starts as a stranger
             self.data['life'] = None  # and has a life of their own still to be set down
             self.data['nature'] = None  # and a temperament of their own, stated once
+            self.data['task'] = None  # and no job in hand
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
@@ -705,6 +712,31 @@ class ProfileStore:
             if isinstance(self.data.get('life'), dict):
                 self.data['life']['chapters'][key] = dict(chapter)
                 self._save()
+
+    def begin_task(self, goal, module=''):
+        """A job they have taken on: the goal in their own words, and where they were when they took it on."""
+        with self.lock:
+            self.data['task'] = dict(goal=' '.join(str(goal).split())[:TASK_LENGTH], module=str(module or ''), rounds=0, done=[])
+            self._save()
+            return copy.deepcopy(self.data['task'])
+
+    def task_round(self, clauses):
+        """A set of steps toward their job is done. Returns how many sets so far; 0 when they have no job."""
+        with self.lock:
+            task = self.data.get('task')
+            if not isinstance(task, dict):
+                return 0
+            task['rounds'] = int(task.get('rounds') or 0) + 1
+            task['done'] = (list(task.get('done') or []) + [' '.join(str(c).split())[:120] for c in clauses])[-TASK_STEPS_KEPT:]
+            self._save()
+            return task['rounds']
+
+    def end_task(self):
+        """Their job is over, however it ended. Returns what it was, or None."""
+        with self.lock:
+            task, self.data['task'] = self.data.get('task'), None
+            self._save()
+            return copy.deepcopy(task) if isinstance(task, dict) else None
 
     def note_told(self, key, said, cover=False, truth=False):
         """Something they told the player from one written chapter of their life, in their own words, for the

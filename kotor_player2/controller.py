@@ -13,7 +13,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
 from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, resolve_creation
-from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_then, validate_decision
+from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import (ANSWERS_DEFAULT, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, glad,
                       lingering)
 from .reader import plan_from_reading, telling_words
@@ -65,6 +65,11 @@ TALK_DEED_SECONDS=300
 PLAN_REACH=2.5         # paces: within this of a thing, they have reached it
 PLAN_REACH_SOMEONE=3.5 # and of a person, who is not walked into (seen in a hidden game: they stop 2.6 from Trask)
 PLAN_STEP_SECONDS=12   # what a step may take, beyond a second for every pace it was away
+# A job they have taken on is carried forward a set of steps at a time: after each set they are told what came of
+# it and set the next. It ends when they say it is done, when a step fails, when their partner has them stop or
+# gives a new order, when they leave the area, and in any case after this many sets, so that nothing runs for ever.
+TASK_ROUNDS=6
+TASK_MARK='Your job is still:'
 # Their autobiography is written in the background, one small call at a time, never while they are answering.
 LIFE_PACE_SECONDS=25   # between one piece of their life and the next
 LIFE_TRIES=3           # a piece the model cannot write this many times is left as its plain bones
@@ -122,6 +127,9 @@ class Controller:
         self.life_tries={}
         self.life_roll=None                 # set in tests: whether the life about to begin is a Force-sensitive one
         self.held_at=None                   # since when their body has been out of the world, or the game not letting anyone act
+        self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
+        self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
+        self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
         self.plan_done=[]                   # what came of the steps so far, in words
         self.step=None                      # the step of that list now being carried out
@@ -486,6 +494,8 @@ class Controller:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
         self.returning=False
         self._plan_drop()
+        if self.task:
+            self._task_end('Player2 was turned off')
         self.previous_chat=None
         self.gear_tick_seen=None
         self.talk=None
@@ -1010,10 +1020,12 @@ class Controller:
                 told=self.attempt_line='You '+line
         if told and self.state['mode']=='player2' and not self.pending and not self.unanswered:
             self.attempt_line=None
+            self.attempt_of_list=False
+            asks,self.attempt_suffix=self.attempt_suffix,None
             self._chat('[What happened, by the game itself, not a new command from your partner] '+told+
-                       ' Tell your partner what happened in a few words, as it was. Do not try again unless they ask.')
+                       (asks or ' Tell your partner what happened in a few words, as it was. Do not try again unless they ask.'))
         elif told and self.state['mode']!='player2':
-            self.attempt_line=None
+            self._untold()
 
     # Several actions in one reply
 
@@ -1073,10 +1085,16 @@ class Controller:
         self.plan=[dict(step) for step in then]
         self.plan_done=[]
         self.step=self._plan_step(intent,context,now)
-        return ' Then: '+'; then '.join(self._step_words(step,context) for step in self.plan)+'.'
+        return ' Then: '+'; then '.join(self._step_words(step,context) for step in self.plan)+'.' if self.plan else ''
 
     def _plan_drop(self):
         self.plan,self.plan_done,self.step=[],[],None
+
+    def _untold(self):
+        """What was waiting to be told them of a list that is now beside the point is not told. (Seen in a hidden
+        game: told to stop, they were then asked for the next steps of the job they had just given up, and went
+        on with it.)"""
+        self.attempt_line,self.attempt_suffix,self.attempt_of_list=None,None,False
 
     def _step_state(self,step,context,now):
         """Where the step being carried out stands, by what the game shows: ('running', ''), or ('done' or
@@ -1153,6 +1171,19 @@ class Controller:
         told='You '+'. Then you '.join(done+([failure] if failure else []))+'.'
         if failure and left:
             told+=' So you left the rest undone: '+'; then '.join(left)+'.'
+        asks=None
+        if self.task:
+            goal=self.task['goal']
+            if failure:
+                self._task_end('a step failed')
+                told+=' That ends the job you had taken on ("'+goal+'").'
+            elif self.profile.task_round(done)>=TASK_ROUNDS:
+                self._task_end('it had gone on long enough')
+                told+=' You have been at your job ("'+goal+'") a good while now: leave it there.'
+            else:
+                told+=(' '+TASK_MARK+' "'+goal+'". If there is more to do toward it, set the next steps now and give "task" '
+                       'again; if it is done, or cannot be done, say so and give "task": null.')
+                asks=' Tell your partner in a few words how it stands.'
         if failure:
             try:
                 self._memory().append('noted',self.profile.snapshot()['name']+' '+failure+'.'+
@@ -1163,6 +1194,61 @@ class Controller:
         self._set(last_action=('They '+failure+'.'+(' Left undone: '+'; then '.join(left)+'.' if left else '')) if failure
                   else 'They did what they set out to do: '+'; then '.join(done)+'.')
         self.attempt_line=told  # put to them by _watch_attempt as soon as they are free to answer
+        self.attempt_suffix=asks
+        self.attempt_of_list=True
+
+    # A job they have taken on
+
+    def _task_end(self,why):
+        """Their job is over. It goes into their record with how it ended."""
+        task=self.profile.end_task()
+        self.task=None
+        if self.attempt_suffix:
+            self._untold()  # they were about to be asked for its next steps: there are none to ask for now
+        if not task:
+            return
+        try:
+            self._memory().append('noted',self.profile.snapshot()['name']+' had taken on a job ("'+task['goal']+'"). It ended: '+why+'.',
+                                  how='saw',module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    def _task_after(self,message,intent,task,read):
+        """What a reply does to the job they are on. task: the goal the reply gave, or None. Returns whether they
+        are on a job now. Whether a line told them to stop is not read from its words: the reply says so by giving
+        no task, and code takes that as an end only where it can be one."""
+        own_line=not message.startswith('[')
+        round_reply=message.startswith('[What happened') and TASK_MARK in message
+        if self.task:
+            if round_reply and (task is None or intent['kind']=='keep'):
+                # Told how their last steps went, they gave the job up or set no further step toward it.
+                self._task_end('they said it was done' if task is None else 'they set no further step')
+                return False
+            if task and (not own_line or intent['kind']=='keep' or task==self.task['goal']):
+                return True   # still on it
+            if task is None and not (own_line and (intent['kind']!='keep' or read=='direct')):
+                return True   # plain talk, or something the world told them: the job stands
+            self._task_end('their partner gave a new order' if intent['kind'] not in ('keep','wait') else 'their partner had them stop')
+        if task and own_line and intent['kind'] in SAFE_KINDS+('keep',) and self.bridge.guest:
+            self.task=self.profile.begin_task(task,self.state['context'].get('module') or '')
+            try:
+                self._memory().append('noted',self.profile.snapshot()['name']+' took on a job: "'+self.task['goal']+'".',how='saw',
+                                      module=self.state['context'].get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+            if intent['kind']=='keep':
+                # They said yes and named the job, and set no step (seen on the free model: "I'll keep moving
+                # between the footlocker and Trask", with nothing to carry out). They are asked for the first ones.
+                # (Asked so, the free model once more said it was starting and set nothing; so the asking now says
+                # what a step is. That wording has not been seen to work.)
+                self.attempt_line=('You have taken on a job and not yet begun it. '+TASK_MARK+' "'+self.task['goal']+'". Set its '
+                                   'first steps now: an intent other than keep, on something listed under "nearby", with '
+                                   'what follows it under "then"; and give "task" again. If you will not do it after all, '
+                                   'say so and give "task": null.')
+                self.attempt_suffix=' Tell your partner in a few words what you are starting with.'
+                self.attempt_of_list=True
+            return True
+        return False
 
     # Build: who they already were when the journey began
 
@@ -1443,6 +1529,8 @@ class Controller:
             self._retire_memory()  # a new person, so a new record; the old one is kept on disk
         profile=self.profile.set_sheet(sheet)
         self.life_first=None  # a new person: nothing has been asked of their life
+        self.task=None        # and they have no job in hand
+        self._plan_drop()
         chosen=seed.get('temperament')
         if chosen:
             # The player's pick at creation. It is theirs from the start, so they are never asked which they are.
@@ -1529,6 +1617,7 @@ class Controller:
         options=result.pop('options',None) if isinstance(result,dict) else None
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         then=take_then(result)  # the steps after the intent, if any: checked here too, whoever made the answer
+        task=take_task(result)  # and the job they say they are on
         decision=validate_decision(result)
         self._play_clock(time.monotonic(),save=True)  # the line is kept with the time it was said
         before=self.profile.snapshot()
@@ -1565,15 +1654,19 @@ class Controller:
             self.profile.mark_introduced()
         self._remember_turn(message,decision)
         intent=decision['intent']
+        on_task=self._task_after(message,intent,task,read)
         if intent['kind']!='keep':
             self.intent=intent
             self._plan_drop()  # a new action takes the place of whatever list was being carried out
+            if self.attempt_of_list and not message.startswith('['):
+                self._untold()  # and how that list ended is no longer what their partner is waiting to hear
         action='Conversation only.'
         if self.bridge.guest and intent['kind']!='keep':
             action=self.bridge.intent(intent)
             if intent['kind']=='level_up':
                 self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
-            if then and intent['kind'] in SAFE_KINDS:
+            if (then or on_task) and intent['kind'] in SAFE_KINDS:
+                # A job is carried forward even a single step at a time, so that they are told what came of it.
                 action+=self._plan_begin(intent,then,time.monotonic())
         elif not self.bridge.guest:
             action='Preferences and conversation saved; companion not connected yet.'
@@ -1763,6 +1856,9 @@ class Controller:
             self._note_return(context)
             self._talk_turn(context)
             self._hold(context,now)
+            if self.task and context.get('module') and self.task.get('module') and context['module']!=self.task['module']:
+                self._plan_drop()
+                self._task_end('they left the area')
             self._watch_attempt(context,now)
             self._plan_tick(context,now)
             self._maybe_stand(now)

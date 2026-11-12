@@ -14,9 +14,9 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
-                      creation_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages,
+                      creation_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, task_lines,
                       sheet_schema, stand_messages, weigh_messages)
-from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
+from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
                       first_nature,
                       fit_sheet,
                       validate_build, validate_sheet)
@@ -33,7 +33,7 @@ BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     class_name=dict(type='string', enum=list(CLASSES)), gender=dict(type='string', enum=['male','female']),
     skill_priority=dict(type='array', items=dict(type='string', enum=list(SKILLS)), minItems=1, maxItems=8)))
 DECISION_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['thought','landed','depth','trust','believed','doubt','owns_up','reply','intent','then','build','remember'], properties=dict(
+    required=['thought','landed','depth','trust','believed','doubt','owns_up','reply','intent','then','task','build','remember'], properties=dict(
     # First, so that it is written before the reply: what they privately think, how the line landed, whether
     # it made them rely on the player more or less, and whether they believed it (and, if not, what it goes against).
     thought=dict(type='string', maxLength=240),
@@ -51,6 +51,8 @@ DECISION_SCHEMA = dict(type='object', additionalProperties=False,
     then=dict(type='array', maxItems=THEN_MOST, items=dict(type='object', additionalProperties=False,
         required=['kind','target_id','skill'], properties=dict(kind=dict(type='string',enum=list(SAFE_KINDS)),
             target_id=dict(type=['integer','null']), skill=dict(type=['string','null'])))),
+    # a job they have taken on that goes on beyond those steps: its goal in their own words, given again while it lasts
+    task=dict(type=['string','null'], maxLength=TASK_LENGTH),
     build=dict(anyOf=[dict(type='null'), BUILD_SCHEMA]),
     remember=dict(type='array',maxItems=5,items=dict(type='string',maxLength=160))))
 
@@ -123,13 +125,23 @@ def take_then(value):
     return kept
 
 
+def take_task(value):
+    """The job they say they are on, lifted out before the rest is checked: its goal in a few words, or None. A
+    missing or malformed one is simply absent; a model that writes the word null for none is taken at its word."""
+    task = value.pop('task', None) if isinstance(value, dict) else None
+    task = ' '.join(task.split())[:TASK_LENGTH] if isinstance(task, str) else ''
+    return task if task and task.lower().strip('."\'') not in ('null', 'none', 'no', 'n/a') else None
+
+
 def decision_with_inner(value):
-    """The checked decision, with the private part under 'inner' when there was one, and the steps that follow
-    the intent under 'then' (empty unless the intent itself may head a list)."""
+    """The checked decision, with the private part under 'inner' when there was one, the steps that follow the
+    intent under 'then' (empty unless the intent itself may head a list), and the job they are on under 'task'."""
     inner = take_inner(value)
     then = take_then(value)
+    task = take_task(value)
     decision = validate_decision(soften_decision(value))
     decision['then'] = then if decision['intent']['kind'] in SAFE_KINDS else []
+    decision['task'] = task
     if inner:
         decision['inner'] = inner
     return decision
@@ -690,7 +702,10 @@ class Player2Client:
                'quarrel with. Where you lean the same way, you need not pretend otherwise.\n'
                if profile.get('alignment') else '') +
             '- Never invent targets, abilities or completed actions. The executor will report whether your '
-            'intent succeeded; do not claim it already happened, and do not promise what no intent can do.\n'
+            'intent succeeded; do not claim it already happened, and do not promise what no intent can do. When '
+            '"connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment (a scene is '
+            'playing, or the game is paused) and nothing is listed around you: say that you cannot just now instead '
+            'of promising, and use keep.\n'
             '- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
             'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '
@@ -709,6 +724,11 @@ class Player2Client:
             'one at a time, each when the one before is done, and if one fails the rest are dropped and you are told. '
             'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '
             'another order, as with any request: say which.\n'
+            '- "task": a job you have taken on that will go on beyond the steps you can list now, such as searching '
+            'a room or trying every door along a corridor: its goal in a few words of your own. While you are on it, '
+            'give it again unchanged in every answer; you will be told what came of each set of steps and can then '
+            'set the next. Give null when you have no such job, when it is done, when you give it up, or when your '
+            'partner tells you to stop. Most answers have null.\n'
             '- use_skill needs "skill": one of ' + ', '.join(ACTION_SKILLS) + ', used on a thing you can see. '
             'computeruse is for terminals and other computers, whether or not they are locked (slicing); security is '
             'for the lock of a door or a container ("locked": true marks one shut against you); repair is for droids '
@@ -723,6 +743,7 @@ class Player2Client:
             '- Return only the specified JSON object.\n\n'
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
             + (can_do(own, gear) + '\n\n' if own else '')
+            + (task_lines(profile) + '\n\n' if task_lines(profile) else '')
             + (inner_lines(profile) + '\n\n' if inner_lines(profile) else '') +
             'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
                                                                  ('name','build','actual_build','memories'))}) +

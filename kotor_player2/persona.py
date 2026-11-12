@@ -447,6 +447,17 @@ def inner_rule(profile, belief=False):
     return rule.replace(' Then "reply" is', ' ' + HOW_FAR_BELIEVED + '. Then "reply" is') if belief else rule
 
 
+def task_lines(profile):
+    """The job they have taken on, in front of them while it lasts. Empty when they have none."""
+    task = profile.get('task')
+    if not isinstance(task, dict) or not task.get('goal'):
+        return ''
+    done = task.get('done') or []
+    return ('THE JOB YOU HAVE TAKEN ON\n"' + task['goal'] + '" ' +
+            ('So far you have: ' + '; '.join(done[-6:]) + '. ' if done else 'You have only just begun. ') +
+            'While you are still on it, give "task" again exactly as it is here.')
+
+
 def inner_lines(profile, most=3):
     """Their own recent thoughts, read back before the next reply, so that what a line did to them is still
     with them a few lines later. Empty when they have had none."""
