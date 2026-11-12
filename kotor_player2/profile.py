@@ -217,6 +217,12 @@ def validate_bond(value):
     return value
 
 
+# How a reply is made unless the player chooses otherwise: one call reads the line and, when it is clear and
+# nothing remembered bears on it, answers it too (measured: no worse at memory, better at unclear lines, one
+# call fewer on the lines said most; it asks "what do you mean?" a little more often).
+ANSWERS_DEFAULT = 'together'
+
+
 class ProfileStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -238,7 +244,14 @@ class ProfileStore:
             self.data.setdefault('level_ups', 'companion')
             self.data.setdefault('equipment', 'companion')
             self.data.setdefault('alignment', None)
-            self.data.setdefault('answers', 'careful')
+            # The owner made the one-call reply the default on 2026-11-12, after it was measured. A profile saved
+            # before that holds 'careful' only because that was the default then, so it is moved once. A choice
+            # made after that is the player's own and is kept.
+            if not self.data.get('answers_moved'):
+                if self.data.get('answers', 'careful') == 'careful':
+                    self.data['answers'] = ANSWERS_DEFAULT
+                self.data['answers_moved'] = True
+            self.data.setdefault('answers', ANSWERS_DEFAULT)
             self.data.setdefault('inner', [])
             self.data.setdefault('thoughts', False)
             self.data.setdefault('bond', first_bond())
@@ -252,7 +265,8 @@ class ProfileStore:
                              skill_priority=['repair', 'computeruse', 'awareness']),
                              actual_build=None, memories=[], history=[],
                              sheet=None, introduced=False, long_memory='full', reads_you='reader',
-                             level_ups='companion', equipment='companion', alignment=None, answers='careful',
+                             level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
+                             answers_moved=True,
                              inner=[], thoughts=False, bond=first_bond())
 
     def snapshot(self):

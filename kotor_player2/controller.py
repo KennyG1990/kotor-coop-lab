@@ -11,7 +11,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
 from .engine import GameBridge, say
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .profile import REGARD_STEP, TRUST_STEP
+from .profile import ANSWERS_DEFAULT, REGARD_STEP, TRUST_STEP
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
@@ -254,7 +254,7 @@ class Controller:
         thrown away and the answer is made the careful way. Returns the pending answer, or None when this
         does not apply: the player set replies to careful, the line is not theirs, something has just
         happened in the conversation that the answer must be told of, or this client cannot read."""
-        if (profile.get('answers','careful')!='quick' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
+        if (profile.get('answers',ANSWERS_DEFAULT)!='quick' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
                 or (talk and talk.get('note')) or not hasattr(client,'read_line')):
             return None
         try:
@@ -272,7 +272,7 @@ class Controller:
         Returns (reading, plan, answer or None). Without that setting, for a line that is not the player's own,
         when something has just happened in the conversation, or if the one call fails, the line is read the
         usual way and answer is None."""
-        if (profile.get('answers','careful')!='together' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
+        if (profile.get('answers',ANSWERS_DEFAULT)!='together' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
                 or (talk and talk.get('note')) or not hasattr(client,'read_and_answer')):
             return (*self._read(client,profile,message,record,now),None)
         spot=getattr(self.bridge,'last_place',None) or {}
