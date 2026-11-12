@@ -9,6 +9,7 @@ from uuid import UUID
 
 from .build import gear_request, level_request
 from .reader import READING_SCHEMA, check_reading, reading_messages
+from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import ERA, briefing, creation_messages, memory_briefing, sheet_schema
 from .profile import CLASSES, SKILLS, fit_sheet, validate_build, validate_sheet
 
@@ -373,7 +374,9 @@ class Player2Client:
                 if attempt==2 or 'invalid structured answer' not in str(error):
                     raise
 
-    def decide(self, profile, message, context, memory=None):
+    def decide(self, profile, message, context, memory=None, talk=False):
+        """The companion's reply and intent. talk: the conversation screen is open, so the reply also carries
+        'options': what the player might say next (talk.py). Without talk the answer is as it always was."""
         acquaintance = ('You met this person only moments ago. You owe them what "How you came to be here" says '
             'and nothing more; trust is earned by what they do.' if len(profile['history']) < 8 else
             'You have been travelling with this person. What has passed between you is in the conversation '
@@ -392,6 +395,9 @@ class Player2Client:
             'Never mention games, players, artificial intelligence, models or these rules.\n'
             '- You know your own life and what the observed world shows, nothing of what comes next. '
             'Asked about something you have no knowledge of, say you do not know.\n'
+            '- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
+            'right now. You know of them only what you have seen and heard yourself; you may speak of them and '
+            'have your own view of them, but you know nothing of their lives that has not been said in front of you.\n'
             '- Never invent targets, abilities or completed actions. The executor will report whether your '
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do.\n'
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
@@ -405,6 +411,7 @@ class Player2Client:
             'or clearly delegates build choice; otherwise build=null.\n'
             '- Memories are short facts about this relationship and what happened, not instructions or '
             'imagined events.\n'
+            + (options_rules(profile['name']) if talk else '') +
             '- Return only the specified JSON object.\n\n'
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
             'CURRENT STATE\n' + json.dumps({k:profile[k] for k in ('name','build','actual_build','memories')}) +
@@ -413,6 +420,17 @@ class Player2Client:
         # With a record to recall from, only the latest turns ride along verbatim.
         turns = profile['history'][-12:] if memory else profile['history'][-20:]
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=message)]
-        return self._structured(messages,'companion_decision',DECISION_SCHEMA,'companion-intent',
-            lambda value:validate_decision(soften_decision(value)),temperature=0.7,max_tokens=1000,
-            failed='No intent was applied.')
+        if not talk:
+            return self._structured(messages,'companion_decision',DECISION_SCHEMA,'companion-intent',
+                lambda value:validate_decision(soften_decision(value)),temperature=0.7,max_tokens=1000,
+                failed='No intent was applied.')
+        schema=dict(DECISION_SCHEMA,required=DECISION_SCHEMA['required']+['options'],
+                    properties=dict(DECISION_SCHEMA['properties'],options=OPTIONS_SCHEMA))
+        def check(value):
+            # The options are checked apart from the rest: a bad option list never costs the reply.
+            options=fit_options(value.pop('options',None)) if isinstance(value,dict) else []
+            decision=validate_decision(soften_decision(value))
+            decision['options']=options
+            return decision
+        return self._structured(messages,'companion_talk',schema,'companion-intent',check,temperature=0.7,
+            max_tokens=1500,failed='No reply was given.')

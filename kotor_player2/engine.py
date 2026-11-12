@@ -479,8 +479,11 @@ class GameBridge:
                 objects.append(entry)
         allowed=(host.get('screen')=='in_game' and not host.get('paused') and
                  not host.get('conversation') and not host.get('movie'))
+        # Who else travels in the party right now, by the game's own list: the companion knows them by name.
+        others=[x.get('name') or x.get('tag') for x in host.get('party',[])
+                if x.get('id')!=host.get('leader') and (x.get('name') or x.get('tag'))]
         self.last_context=dict(connected=bool(actor),module=net.get('module'),
-            actions_allowed=allowed,own=actor,leader=leader,nearby=objects[:24],
+            actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],nearby=objects[:24],
             level_up_available=net.get('sheet',{}).get('levelUp',False),
             screen=host.get('screen'),paused=host.get('paused'),
             classes_and_skills=self.profile.snapshot()['actual_build'])
@@ -554,6 +557,56 @@ class GameBridge:
         self.following=True
         self.last_move=time.monotonic()
         return 'Follow movement queued.'
+
+    # Talking through the game's own conversation screen (talk.py). All of it is asked of the host's game.
+
+    def _host_seat(self):
+        """The companion's entry in the host's list of players, or {}."""
+        name=self.profile.snapshot()['name']
+        return next((c for c in self.host.state().get('clients',[]) if c.get('name')==name),{})
+
+    def talk_mark(self,on=True):
+        """Let the player talk to the companion by clicking them. False when this engine cannot (the upstream build)."""
+        try:
+            self.host.cmd('cooptalkable '+self.profile.snapshot()['name']+(' 1' if on else ' 0'))
+            return True
+        except RuntimeError as error:
+            if 'refused' in str(error):
+                return False
+            raise
+
+    def talk_requests(self):
+        """How many times the player has clicked the companion to talk."""
+        return int((self._host_seat().get('guest') or {}).get('talkRequests',0))
+
+    def player_stats(self):
+        """What the game's conversation checks read from the player's character, or None on an engine without it."""
+        try:
+            return self.host.state('conversationstats')
+        except RuntimeError as error:
+            if 'refused' in str(error):
+                return None
+            raise
+
+    def talk_open(self,spec_word):
+        """Open, or carry on, the conversation on the host's screen. Returns the engine's state; raises
+        ValueError with the engine's reason when the screen cannot be opened now."""
+        body=int((self._host_seat().get('guest') or {}).get('id',0))
+        if not body:
+            raise ValueError('the companion is not in the area')
+        try:
+            return json.loads(''.join(self.host.cmd(f'talkopen {body} {spec_word}').get('output',[])))
+        except RuntimeError as error:
+            raise ValueError(str(error).partition('Command failed: ')[2] or str(error))
+
+    def talk_state(self):
+        return self.host.state('talkstate')
+
+    def talk_close(self):
+        try:
+            self.host.cmd('talkclose')
+        except RuntimeError:
+            pass
 
     def gear(self):
         """What the companion wears and carries, and where each carried item may go. None when

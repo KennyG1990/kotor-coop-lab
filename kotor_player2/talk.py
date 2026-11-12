@@ -1,0 +1,137 @@
+"""Talking to the companion through the game's own conversation screen.
+
+The companion's reply comes with a few things the player might say next. Each is a short label, as
+the game's reply list shows them, and the full line the player's character then speaks. An option
+that is an attempt carries the game's own tag and is decided by the game's own script:
+
+  [Persuade]        k_con_perseasy / k_con_persmed / k_con_pershigh   the game rolls, with the player's real skill
+  [Lie]             the same scripts: the game has no skill of its own for a lie, its [Lie] replies use Persuade
+  [Force Persuade]  k_con_fperslow / k_con_fpershigh                  offered only when the player has the power
+
+Nothing here decides an outcome or re-implements a rule. This module turns options into what the
+engine's talkopen command takes, and reads back what the player did.
+"""
+import base64
+import json
+
+TRIES = ('none', 'persuade', 'force_persuade', 'lie')
+HARDNESS = ('easy', 'medium', 'hard')
+PERSUADE_CHECK = dict(easy='k_con_perseasy', medium='k_con_persmed', hard='k_con_pershigh')
+# Affect Mind or Dominate Mind opens the lesser ones; only Dominate Mind opens the hardest, as in the game.
+FORCE_GATE = dict(easy='k_con_fperslow', medium='k_con_fperslow', hard='k_con_fpershigh')
+TAG = dict(persuade='[Persuade] ', force_persuade='[Force Persuade] ', lie='[Lie] ')
+SAY_SOMETHING_ELSE = '[Say something else]'
+LEAVE = "That's all for now."
+# What starts a conversation when the player turns to the companion. A stage direction, not the player's words.
+TURN_TO_TALK = '[Your partner has turned to you to talk. Say what you would say to them now, as yourself: a word of greeting, or what is on your mind.]'
+
+OPTIONS_SCHEMA = dict(type='array', minItems=3, maxItems=4, items=dict(
+    type='object', additionalProperties=False, required=['label', 'line', 'attempt', 'hard'],
+    properties=dict(label=dict(type='string', maxLength=70), line=dict(type='string', maxLength=300),
+                    attempt=dict(type='string', enum=list(TRIES)), hard=dict(type='string', enum=list(HARDNESS)))))
+
+
+def options_rules(name):
+    """What the reply is asked for besides the reply itself: what the player might say next."""
+    return (
+        '- OPTIONS. Besides your reply, give three or four things your partner might say to you next, for them to '
+        'choose from. They are your partner\'s words, not yours, in a plain voice of their own.\n'
+        '  label: a short summary of what they would say, about five words, as a list of replies shows it '
+        '(for example a label can read "Ask about her past").\n'
+        '  line: the full words their character then speaks, one or two sentences. It says what the label '
+        'promised; it does not repeat the label.\n'
+        '  attempt: "none" for ordinary talk. "persuade" when they would be trying to talk you into something you '
+        'do not want or do not believe. "lie" when they would tell you something untrue to get their way. '
+        '"force_persuade" when they would bend your mind with the Force.\n'
+        '  hard: how hard that would be with you as things stand between you: "easy", "medium" or "hard". For '
+        'ordinary talk answer "easy".\n'
+        '  Make them different in stance: one that draws you out or is kind, one practical about what lies ahead, '
+        'one that pushes or challenges you. Take them from what was just said and what is happening, never from '
+        'a stock list. At most one "persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
+
+
+def fit_options(value):
+    """The options in the shape the rest relies on. Malformed ones are dropped; a model's own tag is removed."""
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get('label'), str) or not isinstance(item.get('line'), str):
+            continue
+        label = ' '.join(item['label'].split())
+        while label.startswith('[') and ']' in label:      # the tag is ours to put, from the attempt
+            label = label[label.index(']') + 1:].strip()
+        line = ' '.join(item['line'].split())[:300]
+        attempt = item.get('attempt') if item.get('attempt') in TRIES else 'none'
+        hard = item.get('hard') if item.get('hard') in HARDNESS else 'easy'
+        if label and line and not any(o['label'].lower() == label.lower() for o in out):
+            out.append(dict(label=label[:70], line=line, attempt=attempt, hard=hard))
+    return out[:4]
+
+
+def exchange(reply, options, player_tag='', hold=45):
+    """(what talkopen takes, what each row of the reply list means) for one exchange.
+
+    Every row the engine may show is in `rows`, in order: the generated options, then the two that are
+    always there. A row is dict(kind='option', option=...) or dict(kind='type') or dict(kind='leave').
+    """
+    rows, wire = [], []
+    for option in options:
+        entry = dict(label=TAG.get(option['attempt'], '') + option['label'], line=option['line'])
+        if option['attempt'] in ('persuade', 'lie'):
+            entry['check'] = PERSUADE_CHECK[option['hard']]
+        elif option['attempt'] == 'force_persuade':
+            entry['showIf'] = FORCE_GATE[option['hard']]
+        wire.append(entry)
+        rows.append(dict(kind='option', option=option))
+    wire.append(dict(label=SAY_SOMETHING_ELSE, line='', end=True))
+    rows.append(dict(kind='type'))
+    wire.append(dict(label=LEAVE, line=LEAVE, end=True))
+    rows.append(dict(kind='leave'))
+    return dict(line=reply, playerTag=player_tag or '', hold=int(hold), options=wire), rows
+
+
+def encode(spec):
+    """One word for the console."""
+    return base64.b64encode(json.dumps(spec, ensure_ascii=False).encode('utf-8')).decode('ascii')
+
+
+def outcome(state, rows):
+    """What the player did in the exchange on screen, from the engine's talkstate, or None while they are
+    still reading or choosing. Returns dict(kind='option'|'type'|'leave', option=?, passed=True|False|None).
+
+    passed is the game's own verdict for a [Persuade] or [Lie]; None for an option the game did not check.
+    A [Force Persuade] that could be chosen at all has worked: the game only offers it to one who has the power.
+    """
+    if state.get('node') not in ('said', 'waiting') or not 0 <= state.get('option', -1) < len(rows):
+        return None
+    row = rows[state['option']]
+    if row['kind'] != 'option':
+        return dict(kind=row['kind'], option=None, passed=None)
+    passed = bool(state.get('passed')) if state.get('checked') else None
+    if row['option']['attempt'] == 'force_persuade':
+        passed = True
+    return dict(kind='option', option=row['option'], passed=passed)
+
+
+def attempt_note(option, passed):
+    """What the reply is told about an attempt and how the game ruled on it, or '' for ordinary talk."""
+    if option['attempt'] == 'none':
+        return ''
+    if option['attempt'] == 'force_persuade':
+        return ('They reached into your mind with the Force, and it took hold. You find yourself agreeing and doing as '
+                'they said, without knowing why. Answer as someone who has been moved this way: you go along with it.')
+    what = 'talk you into this' if option['attempt'] == 'persuade' else 'get their way with something that is not true'
+    if passed:
+        return (f'They tried to {what}, and by the way of this world it worked on you this time. You are moved: go along '
+                'with it, in your own voice. You need not pretend to like it, and you are not a different person for it.')
+    return (f'They tried to {what}, and it did not work on you. You are not moved: refuse, doubt or deflect, in your '
+            'own voice, as firmly as your temper has it.')
+
+
+def screen_line(reply, limit=600):
+    """The reply as the conversation screen can hold it: whole sentences within the limit."""
+    reply = ' '.join(reply.split())
+    if len(reply.encode('utf-8')) <= limit:
+        return reply
+    cut = reply.encode('utf-8')[:limit].decode('utf-8', 'ignore')
+    stop = max(cut.rfind('. '), cut.rfind('! '), cut.rfind('? '))
+    return cut[:stop + 1] if stop > limit // 3 else cut.rstrip() + '...'

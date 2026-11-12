@@ -11,7 +11,8 @@ from .build import (gear_line, gear_stamp, legal_gear_changes, legal_level_choic
 from .engine import GameBridge, say
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .reader import plan_from_reading
+from .reader import plan_from_reading, telling_words
+from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
 from .record import Record, planet_of
 from .witness import Witness
@@ -67,6 +68,10 @@ class Controller:
         self.asked_meaning=False
         # What the player said while the companion was busy. It waits its turn; it is never dropped.
         self.unanswered=[]
+        # The conversation on the game's own screen: None, or where it stands (see _talk_turn).
+        self.talk=None
+        self.talk_seen=0
+        self.talk_marked=False
         self.state=dict(reading='',gear=None,host_items=None,level_options=None,mode='off',autonomy=False,busy=False,connected=False,player2='Not checked yet.',memory='Nothing remembered yet.',
                         last_action='Not connected; the existing demo is untouched.',error='',context={})
         self.thread=threading.Thread(target=self.run,name='companion-control',daemon=True)
@@ -89,7 +94,9 @@ class Controller:
         with self.lock:
             self.state.update(changes)
 
-    def _chat(self,message):
+    def _chat(self,message,talk=None):
+        """Ask for the companion's reply to a line. talk: what the conversation screen adds to this turn
+        (dict(note=..., pick=bool)); the reply then comes with options for the screen."""
         if self.state['mode']!='player2':
             raise ValueError('Select Player2 control before sending a message.')
         if self.pending:
@@ -101,7 +108,7 @@ class Controller:
         context=copy.deepcopy(self.state['context'])
         context['custom_skill_controls_available']=bool(profile['actual_build'] and
             profile['actual_build'].get('custom_skills_supported'))
-        future=self.executor.submit(self._think,client,profile,message,context)
+        future=self.executor.submit(self._think,client,profile,message,context,talk)
         self.pending=(future,self.epoch,message)
         self.last_think=time.monotonic()
         self._set(busy=True,error='')
@@ -152,15 +159,20 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
 
-    def _think(self,client,profile,message,context):
+    def _think(self,client,profile,message,context,talk=None):
         """Off the game loop: gather what bears on the message from memory, then ask for the reply."""
         memory=None
         try:
             record=self._memory()
             mode=profile.get('long_memory','full')
             now=record.last_played or 0
-            reading,plan=self._read(client,profile,message,record,now)
-            if record.count() or reading:
+            if talk and talk.get('pick'):
+                # A line chosen from the options needs no reading: what it attempts is already known, and the
+                # game has ruled on it. It is searched for by its own meaning and its rare words.
+                reading,plan=None,dict(queries=[message],terms=telling_words(record,[message]),unknown=[])
+            else:
+                reading,plan=self._read(client,profile,message,record,now)
+            if record.count() or reading or talk:
                 try:
                     memory=remember_for(record,message,now,mode=mode,embed=client.embed if mode=='full' else None,
                                         model=EMBED_MODEL,index=self.vector_index,plan=plan)
@@ -177,8 +189,12 @@ class Controller:
             self._set(memory='Memory was unavailable for this reply: '+str(error)[:160])
             memory=None
         if memory is None:
-            return client.decide(profile,message,context)
+            return client.decide(profile,message,context,talk=True) if talk else client.decide(profile,message,context)
         self.last_recalled=len(memory['recalled'])
+        if talk:
+            if talk.get('note'):
+                memory['talk']=talk['note']
+            return client.decide(profile,message,context,memory=memory,talk=True)
         return client.decide(profile,message,context,memory=memory)
 
     def _read(self,client,profile,message,record,now):
@@ -285,6 +301,8 @@ class Controller:
         self.returning=False
         self.previous_chat=None
         self.gear_tick_seen=None
+        self.talk=None
+        self.talk_marked=False
         self._set(mode='off',connected=False,context={},gear=None,host_items=None,level_options=None,error='',
                   last_action=(name+' has left the game. ' if left else '')+'Player2 is off: the seat is free for a friend. '+
                   ('Their character and their memory are kept for when you turn Player2 back on.' if left else ''))
@@ -558,9 +576,16 @@ class Controller:
             self._finish_creation(future,epoch,message[1],message[2])
             return
         if epoch!=self.epoch or self.state['mode']!='player2':
+            self._talk_over()
             self._set(last_action='Discarded a stale decision after control/settings changed.')
             return
-        decision=validate_decision(future.result())
+        try:
+            result=future.result()
+        except Exception:
+            self._talk_over()  # no answer came: the conversation screen is not left waiting for one
+            raise
+        options=result.pop('options',None) if isinstance(result,dict) else None
+        decision=validate_decision(result)
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'])
         if message==INTRODUCTION:
             self.profile.mark_introduced()
@@ -578,8 +603,84 @@ class Controller:
         if decision['build'] and self.profile.snapshot()['actual_build']:
             action+=' Build preferences updated for future choices; no class respec was performed.'
         self._set(last_action=action,error='')
+        if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(decision['reply'],options or []):
+            return  # the reply is on the conversation screen; it is not also put in the chat
         if self.bridge.guest:
             say(self.bridge.guest,decision['reply'])
+
+    # Talking through the game's own conversation screen
+
+    def _show_exchange(self,reply,options):
+        """Put the reply and the options on the host's conversation screen. False when the screen cannot be
+        opened now (the reply then goes to the chat as it always has)."""
+        try:
+            stats=self.bridge.player_stats() or {}
+            spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''))
+            state=self.bridge.talk_open(talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self.talk=None
+            self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+'); they answered in the chat.')
+            return False
+        self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
+        return True
+
+    def _talk_turn(self,context):
+        """One look at the conversation on the game's screen: start it when the player turns to the companion,
+        and carry their choice to the companion when they have made one."""
+        if self.state['mode']!='player2' or not self.bridge.guest or not hasattr(self.bridge,'talk_mark'):
+            return
+        if not self.talk_marked:
+            self.talk_marked=True
+            if not self.bridge.talk_mark(True):
+                return
+            self.talk_seen=self.bridge.talk_requests()
+        if self.talk is None:
+            asked=self.bridge.talk_requests()
+            if asked>self.talk_seen:
+                self.talk_seen=asked
+                if not self.pending and context.get('actions_allowed'):
+                    self.talk=dict(phase='answering')
+                    self._chat(talking.TURN_TO_TALK,talk=dict(note='',pick=False))
+            return
+        if self.talk['phase']!='choosing':
+            return
+        state=self.bridge.talk_state()
+        if state.get('opened')!=self.talk['opened']:
+            self.talk=None
+            return
+        done=talking.outcome(state,self.talk['rows'])
+        if not done:
+            if not state.get('running'):
+                self.talk=None  # they closed it without choosing
+            return
+        if done['kind']=='leave':
+            self.talk=None
+        elif done['kind']=='type':
+            self.talk=dict(phase='typing')  # their next typed line is answered on the screen again
+        elif not self.pending:
+            option=done['option']
+            self.talk=dict(phase='answering')
+            if option['attempt']!='none':
+                self._note_attempt(option,done['passed'],context)
+            self._chat(option['line'],talk=dict(note=talking.attempt_note(option,done['passed']),pick=True))
+
+    def _talk_over(self):
+        """End a conversation on the screen that is waiting for an answer that will not come."""
+        if self.talk and self.talk.get('phase')=='answering' and hasattr(self.bridge,'talk_close'):
+            self.bridge.talk_close()
+        self.talk=None
+
+    def _note_attempt(self,option,passed,context):
+        """An attempt on the companion's will goes into their record, with how the game ruled on it."""
+        name=self.profile.snapshot()['name']
+        what=dict(persuade='tried to persuade '+name,lie='told '+name+' something untrue to get their way',
+                  force_persuade='used the Force on '+name+"'s mind")[option['attempt']]
+        how=' It worked.' if passed else ' It did not work.'
+        try:
+            self._memory().append('noted','The player '+what+': "'+option['line']+'"'+how,how='saw',
+                                  module=context.get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _handle(self,verb,payload):
         if verb=='configure':
@@ -665,6 +766,7 @@ class Controller:
                 self.bridge.follow()
             self._witness(context)
             self._note_return(context)
+            self._talk_turn(context)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._maybe_gear(now)
@@ -691,7 +793,11 @@ class Controller:
         if self.unanswered and not self.pending:
             text=chr(10).join(self.unanswered)[:2000]
             self.unanswered=[]
-            self._chat(text)
+            if self.talk and self.talk.get('phase')=='typing':
+                self.talk=dict(phase='answering')
+                self._chat(text,talk=dict(note='',pick=False))
+            else:
+                self._chat(text)
 
     def _heartbeat(self,now):
         """Ping Player2 every 60 s while Player2 mode is on, off the game-control loop."""

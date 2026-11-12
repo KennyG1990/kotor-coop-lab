@@ -1,0 +1,69 @@
+"""The companion knows who else travels in the party, from the game's own list."""
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_character_sheet import GAME_ID, sheet, temp_dir  # noqa: E402
+
+from kotor_player2.engine import GameBridge  # noqa: E402
+from kotor_player2.player2 import Player2Client  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+
+
+class Channel:
+    """Stands in for a game's control port: fixed answers by command."""
+    def __init__(self, answers):
+        self.answers = answers
+
+    def state(self, command='netstatus'):
+        return self.answers[command.split()[0]]
+
+
+def bridge_with(party, temp):
+    bridge = object.__new__(GameBridge)
+    bridge.profile = ProfileStore(Path(temp) / 'profile.json')
+    bridge.host = Channel(dict(
+        dumpstate=dict(screen='in_game', leader=2, nearby=[],
+                       party=[dict(id=2, name='TalkHost', tag='player', pos=[0, 0, 0], hp=20, maxhp=20)] + party),
+        companionstate=dict(playedSeconds=120, module='tar_m02ac', moduleName='Taris', areaName='Upper City South')))
+    bridge.guest = Channel(dict(netstatus=dict(module='tar_m02ac', sheet=dict(levelUp=False)),
+                                coopdump=dict(controlled=340, objects=[dict(id=340, name='Dessa', pos=[1, 0, 0], hp=9, maxhp=9)])))
+    return bridge
+
+
+class WhoElseIsHere(unittest.TestCase):
+    def setUp(self):
+        self.temp = temp_dir()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_the_party_is_named_without_the_player_and_from_the_games_own_list(self):
+        bridge = bridge_with([dict(id=7, name='Carth Onasi', tag='carth'), dict(id=9, name='', tag='bastila')], self.temp.name)
+        context = bridge.observe()
+        self.assertEqual(context['party_with_you'], ['Carth Onasi', 'bastila'])
+        self.assertEqual(context['leader']['name'], 'TalkHost')
+
+    def test_travelling_alone_the_list_is_empty(self):
+        self.assertEqual(bridge_with([], self.temp.name).observe()['party_with_you'], [])
+
+    def test_the_reply_is_shown_who_is_there_and_told_what_it_may_know_of_them(self):
+        class Line:
+            def open(line, request, timeout):
+                line.payload = json.loads(request.data)
+                answer = dict(reply='He flies well.', intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
+                return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(answer)))])).encode())
+        line = Line()
+        profile = dict(name='Dessa', personality='', sheet=sheet(), history=[], memories=[],
+                       build=dict(class_name='scout', gender='female', skill_priority=[]), actual_build=None)
+        Player2Client(GAME_ID, opener=line).decide(profile, 'What do you think of Carth?', dict(party_with_you=['Carth Onasi']))
+        system = line.payload['messages'][0]['content']
+        self.assertIn('"party_with_you": ["Carth Onasi"]', system)
+        self.assertIn('You know of them only what you have seen and heard yourself', system)
+
+
+if __name__ == '__main__':
+    unittest.main()
