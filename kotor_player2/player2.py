@@ -53,6 +53,11 @@ class Player2Error(RuntimeError):
 
 
 ACTION_SKILLS = ('computeruse', 'demolitions', 'repair', 'security')
+# A fault on the provider's side, not ours: how many times one call is sent again because of it, and the
+# words its error carries when Player2 has routed the request somewhere that refuses it (seen by the
+# owner's AiLive mod, which retries six times).
+UPSTREAM_TRIES = 5
+UPSTREAM_MARKS = ('user input rejected', 'Extra inputs are not permitted')
 
 
 def soften_decision(value):
@@ -250,7 +255,10 @@ class Player2Client:
         room = max(int(max_tokens), 1500)
         extras = dict(temperature=temperature, response_format=dict(type='json_object'))
         problem = None
-        for attempt in (1, 2, 3):
+        refusals = 0
+        for attempt in range(1, 3 + UPSTREAM_TRIES):
+            if attempt - refusals > 3:
+                break  # three answers that could not be used; faults on the provider's side are counted apart
             payload = dict(messages=messages, stream=False, max_tokens=room, **extras)
             request = Request(api_base(self.ai_profile)+'/chat/completions', json.dumps(payload).encode('utf-8'),
                 headers={'Content-Type':'application/json','player2-game-key':self.game_client_id,
@@ -267,14 +275,25 @@ class Player2Client:
                     raise ValueError('the answer was empty' + (' (cut short)' if choice.get('finish_reason')=='length' else ''))
                 return check(json_in(text))
             except HTTPError as error:
-                if error.code in (400,422) and extras:
-                    # Some models refuse a schema or a temperature. The plain-words note still says what is wanted.
-                    extras = {}
-                    problem = f'HTTP {error.code}'
+                try:
+                    reason=' '.join(error.read(600).decode('utf-8','replace').split())[:160]
+                except Exception:
+                    reason=''
+                upstream=error.code>=500 or any(mark in reason for mark in UPSTREAM_MARKS)
+                if (upstream or error.code in (400,422)) and refusals<UPSTREAM_TRIES:
+                    # Two different things answer 400. A model that refuses a schema or a temperature: asked again
+                    # without them (the plain-words note still says what is wanted). And a fault on the provider's
+                    # side that comes and goes at random, which the owner's AiLive mod measured on a third to two
+                    # thirds of calls on a bad day: the same request simply goes through on another try.
+                    refusals+=1
+                    if error.code in (400,422) and extras and not upstream:
+                        extras = {}
+                    problem = f'HTTP {error.code}'+(': '+reason if reason else '')
                     continue
                 meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
                           429:'Player2 is rate limiting requests.'}
-                raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,failed)) from error
+                raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,failed)+
+                                   (' ('+reason+')' if reason and error.code not in meanings else '')) from error
             except (URLError,TimeoutError,OSError) as error:
                 raise Player2Error('Player2 is unavailable or timed out; '+failed[0].lower()+failed[1:]) from error
             except (KeyError,IndexError,TypeError,ValueError) as error:

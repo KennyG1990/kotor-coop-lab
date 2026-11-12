@@ -97,6 +97,19 @@ class AnswersInEveryShape(unittest.TestCase):
         self.assertNotIn('temperature', second)
         self.assertIn('Answer with one JSON object', second['messages'][0]['content'])
 
+    def test_a_fault_on_the_providers_side_is_sent_again_unchanged(self):
+        # Player2 now and then routes a request somewhere that refuses it; the same request goes through on another try.
+        fault = lambda: HTTPError('local', 400, 'Bad Request', {}, io.BytesIO(
+            b'{"error": {"message": "user input rejected: Extra inputs are not permitted"}}'))
+        got, line, _ = read(fault(), fault(), HTTPError('local', 502, 'Bad Gateway', {}, None), reply(GOOD))
+        self.assertEqual((got['attempt'], len(line.sent)), ('ask', 4))
+        self.assertIn('response_format', line.sent[3]['payload'])     # nothing was taken out of the request for it
+
+    def test_a_fault_that_does_not_pass_is_reported_with_the_providers_reason(self):
+        fault = lambda: HTTPError('local', 400, 'Bad Request', {}, io.BytesIO(b'{"error": {"message": "user input rejected"}}'))
+        with self.assertRaisesRegex(Player2Error, 'HTTP 400.*user input rejected'):
+            read(*[fault() for _ in range(8)])
+
     def test_three_broken_answers_is_a_failure_that_says_so(self):
         with self.assertRaisesRegex(Player2Error, 'invalid structured answer'):
             read(reply('I would rather not.'), reply('{"attempt": "ask"}'), reply(''))
