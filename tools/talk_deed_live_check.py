@@ -207,7 +207,15 @@ def main():
             except Exception:
                 pass
         if bridge is not None:
+            host_proc = bridge.host_proc
+            if bridge.host:
+                Soft(bridge.host).cmd('quit')  # a test host is ours to stop: four runs of this check left theirs running
             bridge.close()
+            if host_proc:
+                try:
+                    host_proc.wait(timeout=10)
+                except Exception:
+                    host_proc.terminate()
         detail.update(checks=checks, models=sorted(m for m in models if m), faults=faults,
                       passed=sum(c['passed'] for c in checks), of=len(checks))
         (run / 'report.json').write_text(json.dumps(detail, indent=2, ensure_ascii=False), encoding='utf-8')
