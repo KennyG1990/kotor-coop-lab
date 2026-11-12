@@ -1,0 +1,578 @@
+"""Bounded adapter for a separately installed, pinned co-op engine.
+
+This module contains original protocol orchestration, not engine code.
+"""
+import ctypes
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import time
+
+from .profile import SKILLS, validate_build
+
+ENGINE_SHA256 = '0b56b95879d5403404ebc9ddc57d9eded7f295cd44a540fe54f2d0d807cce4ba'
+CLASS_SLOTS = {('scoundrel','male'):0, ('scout','male'):1, ('soldier','male'):2,
+               ('soldier','female'):3, ('scout','female'):4, ('scoundrel','female'):5}
+# Follow distances in metres: start walking beyond START, stop inside STOP, run beyond RUN.
+FOLLOW_START, FOLLOW_STOP, FOLLOW_RUN = 3.5, 2.5, 7.0
+SKILL_CONTROLS = dict(zip(SKILLS, ('COM','DEM','STE','AWA','PER','REP','SEC','TRE')))
+SKILL_POINTS = dict(zip(SKILLS, ('COMPUTER_USE','DEMOLITIONS','STEALTH','AWARENESS',
+                               'PERSUADE','REPAIR','SECURITY','TREAT_INJURY')))
+
+
+def available_port(kind=socket.SOCK_STREAM):
+    with socket.socket(socket.AF_INET,kind) as sock:
+        sock.bind(('127.0.0.1',0))
+        return sock.getsockname()[1]
+
+
+def process_running(pid):
+    # os.kill(pid, 0) is not a safe Windows liveness probe.
+    if not isinstance(pid,int) or pid <= 0:
+        return False
+    kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+    kernel.OpenProcess.restype=ctypes.c_void_p
+    kernel.OpenProcess.argtypes=[ctypes.c_ulong,ctypes.c_int,ctypes.c_ulong]
+    kernel.GetExitCodeProcess.argtypes=[ctypes.c_void_p,ctypes.POINTER(ctypes.c_ulong)]
+    kernel.CloseHandle.argtypes=[ctypes.c_void_p]
+    handle=kernel.OpenProcess(0x1000,False,pid)
+    if not handle:
+        return False
+    try:
+        code=ctypes.c_ulong()
+        return bool(kernel.GetExitCodeProcess(handle,ctypes.byref(code))) and code.value==259
+    finally:
+        kernel.CloseHandle(handle)
+
+
+class Channel:
+    def __init__(self,port,timeout=20):
+        self.socket=socket.create_connection(('127.0.0.1',int(port)),timeout=2)
+        self.socket.settimeout(timeout)
+        self.stream=self.socket.makefile('rwb',buffering=0)
+        self.transcript=None
+
+    def cmd(self,command):
+        if '\n' in command or '\r' in command:
+            raise ValueError('A control command must be one line.')
+        self.stream.write((command+'\n').encode('utf-8'))
+        line=self.stream.readline(8*1024*1024)
+        if not line:
+            raise RuntimeError('The game control connection closed.')
+        result=json.loads(line)
+        if self.transcript:
+            self.transcript.write(json.dumps(dict(command=command,result=result))+'\n')
+            self.transcript.flush()
+        if not result.get('ok'):
+            raise RuntimeError('Game refused '+command.split()[0]+': '+' '.join(result.get('output',[])))
+        return result
+
+    def state(self,command='netstatus'):
+        return json.loads(''.join(self.cmd(command).get('output',[])))
+
+    def close(self):
+        self.stream.close()
+        self.socket.close()
+
+
+def wait_for(fn,predicate,timeout=30):
+    deadline=time.monotonic()+timeout
+    last=None
+    while time.monotonic()<deadline:
+        last=fn()
+        if predicate(last):
+            return last
+        time.sleep(0.15)
+    raise TimeoutError('Game state did not become ready within the bounded wait.')
+
+
+def upstream_engine_set(root):
+    """The pinned upstream v0.5.2 release, as prepared in play/host and play/join."""
+    root=Path(root)
+    return dict(name='upstream v0.5.2',host=root/'play/host',join=root/'play/join',
+                sha256=ENGINE_SHA256,host_args=[],guest_dir='guest')
+
+
+def engine_set(root):
+    """Which prepared engines the companion runs: host folder, join folder, expected hash.
+
+    Default: the pinned upstream release. When play/fork/engine.json exists, the build of the
+    owner's engine fork that it describes is used instead (owner's decision, 2026-11-11).
+    Delete or rename that file to go back. Host and guest must be the same build, so a set
+    always covers both. The manifest can only name a hash and known options; it cannot add
+    arbitrary command-line arguments.
+    """
+    root=Path(root)
+    manifest=root/'play/fork/engine.json'
+    if not manifest.is_file():
+        return upstream_engine_set(root)
+    if manifest.is_symlink() or manifest.stat().st_size>64*1024:
+        raise ValueError('Fork engine manifest is linked or unexpectedly large.')
+    data=json.loads(manifest.read_text(encoding='utf-8'))
+    if not isinstance(data,dict):
+        raise ValueError('Fork engine manifest must be a JSON object.')
+    sha=data.get('sha256')
+    if not isinstance(sha,str) or not re.fullmatch(r'[0-9a-f]{64}',sha):
+        raise ValueError('Fork engine manifest needs the engine sha256 (64 lowercase hex).')
+    seats=data.get('party_seats',0)
+    if type(seats) is not int or not 0<=seats<=2:
+        raise ValueError('party_seats must be 0, 1 or 2.')
+    name=data.get('name','engine fork build')
+    if not isinstance(name,str) or not 1<=len(name)<=120:
+        raise ValueError('Fork engine manifest name must be 1-120 characters.')
+    return dict(name=name,host=root/'play/fork/host',join=root/'play/fork/join',sha256=sha,
+                host_args=['--coop-party-seats',str(seats)] if seats else [],guest_dir='guest-fork')
+
+
+def verify_engine(path,sha256=ENGINE_SHA256):
+    path=Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError('Prepared engine is missing or linked.')
+    with path.open('rb') as source:
+        if hashlib.file_digest(source,'sha256').hexdigest()!=sha256:
+            raise RuntimeError('Engine differs from the expected build; refusing to run it.')
+
+
+def copy_runtime(source,destination):
+    destination=Path(destination)
+    destination.mkdir(parents=True,exist_ok=True)
+    for item in Path(source).iterdir():
+        if item.is_file() and item.suffix.lower() in ('.exe','.dll','.erf'):
+            if item.is_symlink():
+                raise RuntimeError('Linked runtime support file refused.')
+            target=destination/item.name
+            if target.is_symlink():
+                raise RuntimeError('Linked runtime destination refused.')
+            if not target.exists():
+                shutil.copy2(item,target)
+            elif item.read_bytes()!=target.read_bytes():
+                raise RuntimeError('Existing runtime file differs; refusing overwrite: '+item.name)
+
+
+def start_engine(executable,game,directory,name,control,*,host_port=None,visible=False,
+                 sha256=ENGINE_SHA256,host_args=()):
+    verify_engine(executable,sha256)
+    if not (Path(game)/'chitin.key').is_file():
+        raise RuntimeError('Isolated game data is missing.')
+    command=[str(executable),'--game',str(game),'--hud','k1','--coop-mode','free',
+             '--coop-name',name,'--control-port',str(control),'--run-unfocused','1',
+             '--headless','0' if visible else '1','--logsev','3']
+    if visible:
+        command+=['--fullscreen','0','--borderless','0','--width','1024','--height','768']
+    else:
+        command+=['--musicvol','0','--voicevol','0','--soundvol','0','--movievol','0']
+    if host_port is not None:
+        command+=['--host',str(host_port),'--coop-ask-join','1']+list(host_args)
+    output=(Path(directory)/'companion-process.log').open('ab')
+    try:
+        proc=subprocess.Popen(command,cwd=directory,stdout=output,stderr=subprocess.STDOUT,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+    finally:
+        output.close()
+    deadline=time.monotonic()+45
+    while time.monotonic()<deadline:
+        if proc.poll() is not None:
+            raise RuntimeError('Owned game process exited during startup.')
+        try:
+            return proc,Channel(control)
+        except OSError:
+            time.sleep(0.2)
+    proc.terminate()
+    proc.wait(timeout=8)
+    raise TimeoutError('Owned game process did not expose its control port.')
+
+
+def gui_values(channel,tags):
+    result={}
+    for line in channel.cmd('guidump '+' '.join(tags)).get('output',[]):
+        match=re.match(r'(\S+) at=.*?visible=(\d) text="(.*)"',line)
+        if match:
+            result[match[1]]=dict(visible=match[2]=='1',text=match[3])
+    return result
+
+
+def click(channel,tag):
+    channel.cmd('guiclick '+tag)
+
+
+def allocate_skills(channel,priorities):
+    order=list(priorities)+[x for x in SKILLS if x not in priorities]
+    # Only visible plus controls may be clicked. The game's own point costs,
+    # rank caps and class/cross-class rules remain authoritative.
+    for _ in range(128):
+        values=gui_values(channel,[SKILL_CONTROLS[x]+'_PLUS_BTN' for x in order])
+        skill=next((x for x in order if values.get(SKILL_CONTROLS[x]+'_PLUS_BTN',{}).get('visible')),None)
+        if skill is None:
+            break
+        click(channel,SKILL_CONTROLS[skill]+'_PLUS_BTN')
+    else:
+        raise RuntimeError('Skill allocation did not converge; character was not accepted.')
+    values=gui_values(channel,[SKILL_POINTS[x]+'_POINTS_BTN' for x in SKILLS])
+    ranks={x:int(values[SKILL_POINTS[x]+'_POINTS_BTN']['text']) for x in SKILLS}
+    click(channel,'BTN_ACCEPT')
+    return ranks
+
+
+def create_guest(channel,profile):
+    build=validate_build(profile['build'])
+    channel.cmd('coopguestscreen')
+    if not gui_values(channel,['BTN_SEL1']).get('BTN_SEL1'):
+        # v0.5.2's console looks up the parent character page, not its nested
+        # controls. Its quick-generation API still accepts an actual class.
+        channel.cmd('coopnewguest '+str(CLASS_SLOTS[(build['class_name'],build['gender'])])+' '+profile['name'])
+        return dict(class_name=build['class_name'],gender=build['gender'],skills=None,
+                    skill_priorities_applied=False,custom_skills_supported=False,
+                    source='pinned engine quick creation; engine-recommended skills')
+    click(channel,'BTN_SEL'+str(CLASS_SLOTS[(build['class_name'],build['gender'])]+1))
+    click(channel,'CUST_CHAR_BTN')
+    click(channel,'BTN_STEPNAME1')
+    click(channel,'BTN_ACCEPT')
+    click(channel,'BTN_STEPNAME2')
+    click(channel,'BTN_RECOMMENDED')
+    click(channel,'BTN_ACCEPT')
+    click(channel,'BTN_STEPNAME3')
+    ranks=allocate_skills(channel,build['skill_priority'])
+    click(channel,'BTN_STEPNAME4')
+    click(channel,'BTN_RECOMMENDED')
+    click(channel,'BTN_ACCEPT')
+    click(channel,'BTN_STEPNAME5')
+    channel.cmd('key end')
+    for _ in range(40):
+        channel.cmd('key backspace')
+    for char in profile['name'].lower():
+        # Identity validation permits underscores/digits, but name-entry key
+        # synthesis supports only letters/digits; a readable space for '_'.
+        channel.cmd('key '+('space' if char=='_' else char))
+    click(channel,'END_BTN')
+    click(channel,'BTN_STEPNAME6')
+    return dict(class_name=build['class_name'],gender=build['gender'],skills=ranks,skill_priorities_applied=True,
+                custom_skills_supported=True,
+                source='custom character-generation controls; awaiting admitted sheet')
+
+
+def custom_level_up(channel,priorities):
+    before=channel.state()
+    if not before.get('sheet',{}).get('levelUp'):
+        raise RuntimeError('No legal guest level-up is currently offered.')
+    channel.cmd('openmenu character')
+    click(channel,'BTN_LEVELUP')
+    if not gui_values(channel,['BTN_STEPNAME2']).get('BTN_STEPNAME2'):
+        channel.cmd('closescreen')
+        raise RuntimeError('This engine does not expose nested skill controls. Preferences are saved; no custom level-up was applied.')
+    ranks=None
+    for _ in range(8):
+        values=gui_values(channel,['BTN_STEPNAME'+str(x) for x in range(1,6)])
+        active=next((i for i in range(1,6) if values.get('BTN_STEPNAME'+str(i),{}).get('visible') and
+                     _try_step(channel,i)),None)
+        if active is None:
+            raise RuntimeError('No active level-up step could be opened.')
+        if active==5:
+            break
+        if active==2:
+            ranks=allocate_skills(channel,priorities)
+        else:
+            click(channel,'BTN_RECOMMENDED')
+            click(channel,'BTN_ACCEPT')
+    after=wait_for(channel.state,lambda x:x.get('sheet',{}).get('level',0)>before['sheet']['level'],timeout=12)
+    return dict(level=after['sheet']['level'],skills=ranks)
+
+
+def _try_step(channel,step):
+    # Disabled step buttons can be visible. A click that does not change the
+    # page leaves its own step control present; detect that instead of assuming.
+    click(channel,'BTN_STEPNAME'+str(step))
+    if step==5:
+        return channel.state('dumpstate').get('screen')!='character_generation'
+    return not gui_values(channel,['BTN_STEPNAME'+str(step)]).get('BTN_STEPNAME'+str(step))
+
+
+CHAT_LINE_BYTES=190      # the host refuses any chat line over 200 bytes, silently for the speaker
+# Curly quotes, long dashes and the like, which models write and the game's font may not draw.
+TYPOGRAPHY=str.maketrans({'\u2018':"'",'\u2019':"'",'\u201c':'"','\u201d':'"','\u2013':'-','\u2014':' - ',
+                          '\u2010':'-','\u2011':'-','\u2026':'...','\u00a0':' ','\u202f':' '})
+CHAT_LINES_PER_REPLY=4   # and allows a guest five lines in five seconds
+
+
+def chat_lines(text,limit=CHAT_LINE_BYTES,most=CHAT_LINES_PER_REPLY):
+    """Split a reply into chat lines the host will accept, at sentence ends where it can."""
+    clean=text.translate(TYPOGRAPHY)
+    clean=re.sub(r' +',' ',re.sub(r'[\x00-\x1f\x7f;]',' ',clean)).strip()
+    lines=[]
+    while clean and len(lines)<most:
+        if len(clean.encode('utf-8'))<=limit:
+            lines.append(clean)
+            clean=''
+            break
+        cut=len(clean.encode('utf-8')[:limit].decode('utf-8',errors='ignore'))
+        window=clean[:cut]
+        end=max(window.rfind('. '),window.rfind('! '),window.rfind('? '))
+        if end>=cut//3:
+            split=end+1
+        else:
+            space=window.rfind(' ')
+            split=space if space>=cut//3 else cut
+        lines.append(clean[:split].strip())
+        clean=clean[split:].strip()
+    if clean and lines:
+        # More was said than the host lets through at once: show that it was cut.
+        kept=lines[-1].encode('utf-8')[:limit-3].decode('utf-8',errors='ignore').rstrip()
+        lines[-1]=kept+'...'
+    return lines
+
+
+def say(channel,text):
+    for line in chat_lines(text):
+        channel.cmd('coopsay '+line)
+
+
+def distance(a,b):
+    return math.dist(a[:2],b[:2])
+
+
+class GameBridge:
+    def __init__(self,root,profile,*,host_port=27015,visible=True,host_runtime=None,guest_runtime=None):
+        """host_port, visible and the two runtime folders exist for bot tests, which run a
+        hidden host on a free port in disposable copies. Play uses the defaults."""
+        self.root=Path(root).resolve()
+        self.profile=profile
+        self.host=self.guest=None
+        self.host_proc=self.guest_proc=None
+        self.host_pid=None
+        self.last_context={}
+        self.last_move=0
+        self.host_port=int(host_port)
+        self.visible=bool(visible)
+        self.host_runtime=Path(host_runtime) if host_runtime else None
+        self.guest_runtime=Path(guest_runtime) if guest_runtime else None
+        self.engine=None
+
+    def connect(self):
+        record=self.root/'local/live-demo-current.json'
+        if record.exists():
+            state=json.loads(record.read_text())
+            if process_running(state.get('host_pid')):
+                # The demo host is the upstream engine; its guest must be the same build.
+                self.engine=upstream_engine_set(self.root)
+                verify_engine(self.root/'play/host/engine.exe')
+                if process_running(state.get('worker_pid')):
+                    run=Path(state['run']).resolve()
+                    if not run.is_relative_to(self.root/'local/live-demos'):
+                        raise RuntimeError('Unexpected demo handoff directory.')
+                    (run/'stop-guest').touch(exist_ok=True)
+                    wait_for(lambda:process_running(state['worker_pid']),lambda alive:not alive,timeout=20)
+                self.host_pid=state['host_pid']
+                self.host=Channel(state['host_control'])
+                name=state.get('guest_name','SimulatedFriend')
+                self.profile.configure({'name':name})
+                runtime=self.root/'local/player2'/name/'guest'
+                runtime.mkdir(parents=True,exist_ok=True)
+                old_guest=Path(state['run'])/'join'/('coop_guest_'+name+'.bin')
+                target=runtime/old_guest.name
+                if old_guest.is_file() and not target.exists():
+                    shutil.copy2(old_guest,target)
+                return self._start_guest(runtime)
+        self.launch_host()
+        return ('Host launched ('+self.engine['name']+'). Start or load your campaign, '
+                'then connect the companion.')
+
+    def launch_host(self):
+        self.engine=engine_set(self.root)
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+            probe.bind(('0.0.0.0',self.host_port))
+        runtime=self.engine['host']
+        if self.host_runtime:
+            copy_runtime(runtime,self.host_runtime)
+            runtime=self.host_runtime
+        self.host_proc,self.host=start_engine(runtime/'engine.exe',self.root/'test-install',runtime,
+            'HostPlayer',available_port(),host_port=self.host_port,visible=self.visible,
+            sha256=self.engine['sha256'],host_args=self.engine['host_args'])
+        self.host_pid=self.host_proc.pid
+
+    def join(self):
+        if self.guest:
+            return 'Companion is already connected.'
+        if not self.host:
+            return self.connect()
+        engine=self.engine or engine_set(self.root)
+        personal=self.root/'local/player2'/self.profile.snapshot()['name']
+        runtime=self.guest_runtime or personal/engine['guest_dir']
+        if not self.guest_runtime and engine['guest_dir']!='guest':
+            # The companion's character is saved beside its engine. Carry it over once when
+            # the engine set changes, by copying; the original is left where it was.
+            saved='coop_guest_'+self.profile.snapshot()['name']+'.bin'
+            if (personal/'guest'/saved).is_file() and not (runtime/saved).exists():
+                runtime.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(personal/'guest'/saved,runtime/saved)
+        return self._start_guest(runtime)
+
+    def _start_guest(self,runtime):
+        profile=self.profile.snapshot()
+        engine=self.engine or engine_set(self.root)
+        copy_runtime(engine['join'],runtime)
+        self.guest_proc,self.guest=start_engine(runtime/'engine.exe',self.root/'test-install',runtime,
+                                               profile['name'],available_port(),sha256=engine['sha256'])
+        self.guest.cmd(f'coopjoin 127.0.0.1:{self.host_port}')
+        net=wait_for(self.guest.state,lambda x:x.get('state')=='joined')
+        actual=None
+        if not net.get('guest',{}).get('sent'):
+            actual=create_guest(self.guest,profile)
+        def admit():
+            state=self.host.state()
+            for client in state.get('clients',[]):
+                if client.get('name')==profile['name'] and client.get('approval')=='pending':
+                    self.host.cmd(f"coopapprove {int(client['id'])} 1")
+            return self.guest.state()
+        net=wait_for(admit,lambda x:x.get('sheet',{}).get('valid') and x.get('loaded'),timeout=40)
+        self.guest.cmd('openmenu character')
+        tags=['LBL_CLASS1','LBL_LEVEL1','LBL_CLASS2','LBL_LEVEL2']
+        try:
+            # The screen fills in a frame or two after it opens; reading at once can find it blank.
+            fields=wait_for(lambda:gui_values(self.guest,tags),lambda f:(f.get('LBL_CLASS1') or {}).get('text'),timeout=8)
+        except TimeoutError:
+            fields=gui_values(self.guest,tags)
+        self.guest.cmd('closescreen')
+        actual=actual or dict(source='Existing saved guest; no respec performed')
+        actual.update(name=net.get('guest',{}).get('name'),level=net['sheet']['level'],
+                      character_sheet=fields,verified_at=datetime.now(timezone.utc).isoformat())
+        self.profile.record_actual(actual)
+        return 'Companion connected. Existing saves were preserved.'
+
+    def observe(self):
+        if not self.host or not self.guest:
+            return dict(connected=False)
+        host=self.host.state('dumpstate 80')
+        # Kept whole for the witness, which writes the companion's record from it.
+        self.last_host_state=host
+        self.last_place=None
+        if getattr(self,'place_supported',True):
+            try:
+                self.last_place=self.host.state('companionstate')
+            except RuntimeError as error:
+                if 'refused' not in str(error):
+                    raise
+                self.place_supported=False  # the upstream engine has no such command
+        net=self.guest.state()
+        world=self.guest.state('coopdump')
+        actor=next((x for x in world.get('objects',[]) if x.get('id')==world.get('controlled')),None)
+        leader=next((x for x in host.get('party',[]) if x.get('id')==host.get('leader')),None)
+        protected={x['id'] for x in host.get('party',[])}
+        if actor:
+            protected.add(actor['id'])
+        objects=[]
+        for obj in host.get('nearby',[]):
+            if actor and obj.get('pos') and distance(actor['pos'],obj['pos'])<=18:
+                entry={k:obj.get(k) for k in ('id','name','tag','type','pos','hp','dead','faction')}
+                entry['hostile']=bool(obj.get('hostile') or (obj.get('attackTarget') in protected))
+                objects.append(entry)
+        allowed=(host.get('screen')=='in_game' and not host.get('paused') and
+                 not host.get('conversation') and not host.get('movie'))
+        self.last_context=dict(connected=bool(actor),module=net.get('module'),
+            actions_allowed=allowed,own=actor,leader=leader,nearby=objects[:24],
+            level_up_available=net.get('sheet',{}).get('levelUp',False),
+            screen=host.get('screen'),paused=host.get('paused'),
+            classes_and_skills=self.profile.snapshot()['actual_build'])
+        # Do not send the full raw replica object or private state to the LLM.
+        if actor:
+            self.last_context['own']={k:actor.get(k) for k in ('id','name','pos','hp','maxhp')}
+        if leader:
+            self.last_context['leader']={k:leader.get(k) for k in ('id','name','pos','hp','maxhp')}
+        return self.last_context
+
+    def intent(self,intent):
+        context=self.observe()
+        kind=intent['kind']
+        if not context.get('connected'):
+            return 'Intent remembered; connect the companion to execute it.'
+        if not context.get('actions_allowed'):
+            return 'Intent deferred while the host is paused, in a menu or in dialogue.'
+        if kind=='keep':
+            return 'Conversation only; current intent retained.'
+        if kind=='wait':
+            self.guest.cmd('coopcancel')
+            return 'Guest action queue cleared; waiting.'
+        if kind=='follow':
+            return self.follow()
+        if kind=='level_up':
+            result=custom_level_up(self.guest,self.profile.snapshot()['build']['skill_priority'])
+            actual=self.profile.snapshot()['actual_build'] or {}
+            actual.update(result)
+            self.profile.record_actual(actual)
+            return 'Level-up confirmed in the guest sheet: level '+str(result['level'])
+        target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
+        if not target or target.get('dead'):
+            raise ValueError('Target is absent from the current nearby observation or is dead.')
+        if kind=='attack' and not target.get('hostile'):
+            raise ValueError('Target is not confirmed hostile; attack refused.')
+        if kind=='approach':
+            pos=target['pos']
+            if not all(isinstance(x,(int,float)) and math.isfinite(x) for x in pos[:2]):
+                raise ValueError('Invalid target position.')
+            self.guest.cmd(f'coopmove {pos[0]:.3f} {pos[1]:.3f} 0')
+        else:
+            command={'attack':'coopattack','interact':'coopuse','use_skill':'coopskill'}[kind]
+            middle=' '+intent['skill'] if kind=='use_skill' else ''
+            self.guest.cmd(command+middle+' '+str(target['id']))
+        return 'Guest '+kind+' request queued; completion has not been asserted.'
+
+    def follow(self):
+        context=self.last_context
+        if not context.get('actions_allowed') or not context.get('own') or not context.get('leader'):
+            return 'Follow waits for gameplay.'
+        own,leader=context['own']['pos'],context['leader']['pos']
+        gap=distance(own,leader)
+        walking=getattr(self,'following',False)
+        if gap<=FOLLOW_STOP:
+            if walking:
+                # Stop short of the leader instead of walking into them.
+                self.guest.cmd('coopcancel')
+                self.following=False
+            return 'Following; already nearby.'
+        if gap<=FOLLOW_START and not walking:
+            return 'Following; already nearby.'
+        if time.monotonic()-getattr(self,'last_move',0)<2:
+            return 'Following; waiting for the next movement tick.'
+        # Walk to where the leader is standing. That spot is known walkable, so the
+        # host can plan a path to it. A point offset from the leader along the straight
+        # line between the two (the old target) can lie inside a wall round a corner.
+        run='1' if gap>FOLLOW_RUN else '0'
+        self.guest.cmd(f'coopmove {leader[0]:.3f} {leader[1]:.3f} {run}')
+        self.following=True
+        self.last_move=time.monotonic()
+        return 'Follow movement queued.'
+
+    def ready(self):
+        """Vote yes on a running area-exit ready check. True when a vote was cast.
+
+        A headless companion never sees the prompt, and with two players one silent
+        seat is enough for the host to cancel the exit ("Not everyone is ready to leave").
+        """
+        try:
+            self.guest.cmd('coopready 1')
+        except RuntimeError as error:
+            if 'no ready check' in str(error):
+                return False
+            raise
+        return True
+
+    def close(self):
+        if self.guest:
+            try:
+                self.guest.cmd('quit')
+            except (OSError,RuntimeError):
+                pass
+            self.guest.close()
+        if self.guest_proc:
+            try:
+                self.guest_proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                self.guest_proc.terminate()
+                self.guest_proc.wait(timeout=8)
+        if self.host:
+            self.host.close()  # The visible host is left running.

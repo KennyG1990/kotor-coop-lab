@@ -1,0 +1,148 @@
+"""The witness: turns what the game reports, once a second, into entries in the record.
+
+Code decides what happened; nothing here asks a model. Each entry is something the companion
+was present for: arriving somewhere, a fight and how it ended, a line of conversation it heard,
+someone falling, someone gaining a level, someone joining or leaving.
+"""
+from collections import Counter
+
+from .record import planet_of
+
+CALM_SECONDS = 3  # this long without fighting and the fight is over
+
+
+def _named(counter, most=6):
+    """'two Sith Troopers and a Sith Officer' from a count of names."""
+    numbers = {1: 'a', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six'}
+    parts = []
+    for name, count in counter.most_common(most):
+        parts.append((numbers.get(count, str(count)) + ' ' + name + ('s' if count > 1 and not name.endswith('s') else '')))
+    if not parts:
+        return ''
+    return parts[0] if len(parts) == 1 else ', '.join(parts[:-1]) + ' and ' + parts[-1]
+
+
+class Witness:
+    def __init__(self, record, own_name):
+        self.record = record
+        self.own_name = own_name
+        self.reset()
+
+    def reset(self):
+        self.module = None
+        self.party = None
+        self.line = None
+        self.fight = None
+        self.calm = 0
+        self.levels = {}
+        self.down = set()
+
+    def see(self, host, place=None, own_id=None):
+        """host: the host's state dump. place: played seconds and area names, when the engine reports them.
+        Returns the ids of the entries written."""
+        if not isinstance(host, dict) or not host.get('module'):
+            return []
+        place = place if isinstance(place, dict) else {}
+        played = place.get('playedSeconds')
+        if isinstance(played, int) and self.record.note_played(played):
+            # An earlier save was loaded: what the witness was tracking belongs to the other timeline.
+            self.reset()
+        written = []
+        module = host['module']
+        area = place.get('areaName') or host.get('area') or ''
+        planet = planet_of(module)
+        party = [p for p in host.get('party', []) if isinstance(p, dict)]
+        nearby = [o for o in host.get('nearby', []) if isinstance(o, dict)]
+        by_id = {o.get('id'): o for o in party + nearby}
+        own = by_id.get(own_id) if own_id else None
+        names = [p.get('name') for p in party if p.get('name')]
+
+        def write(kind, text, how, people=(), source=None):
+            written.append(self.record.append(kind, text, how=how, module=module, area=area,
+                                              people=people, source=source))
+
+        # Arriving somewhere.
+        if module != self.module:
+            last = self.record.select(kinds=('arrival',), limit=1)
+            if not (self.module is None and last and last[0]['module'] == module):
+                # The game's area names often carry the world already ("Taris - Upper City South").
+                world = planet.removeprefix('the ').lower()
+                where = area + (' on ' + planet if planet and world not in area.lower() else '') if area else (planet or module)
+                write('arrival', 'Arrived at ' + where + '.', 'saw', people=names, source=dict(module=module))
+            self.module = module
+            self.fight, self.calm, self.line = None, 0, None
+
+        # Who is travelling with us.
+        present = set(names)
+        if self.party is not None and present != self.party:
+            for name in sorted(present - self.party):
+                write('party', name + ' joined the party.', 'saw', people=[name])
+            for name in sorted(self.party - present):
+                write('party', name + ' left the party.', 'saw', people=[name])
+        self.party = present
+
+        # A line of conversation, heard once.
+        talk = host.get('conversation')
+        if isinstance(talk, dict) and talk.get('text'):
+            key = (talk.get('dialog'), talk.get('entry'))
+            if key != self.line:
+                self.line = key
+                speaker = (by_id.get(talk.get('speakerId')) or {}).get('name') or talk.get('speaker') or 'Someone'
+                words = ' '.join(str(talk['text']).split())[:500]
+                if words:
+                    write('conversation', speaker + ' said: "' + words + '"', 'heard', people=[speaker],
+                          source=dict(dialog=talk.get('dialog'), entry=talk.get('entry')))
+        elif not talk:
+            self.line = None
+
+        # Levels gained, for the party and for the companion itself.
+        for creature in party + ([own] if own else []):
+            name, level = creature.get('name'), creature.get('level')
+            if not name or not isinstance(level, int):
+                continue
+            if name in self.levels and level > self.levels[name]:
+                write('level', name + ' reached level ' + str(level) + '.', 'saw', people=[name])
+            self.levels[name] = level
+
+        # Fights: who we fought, who fell, how it ended.
+        fighting = bool(host.get('combat')) or any(p.get('inCombat') for p in party) or bool(own and own.get('inCombat'))
+        hostile = [o for o in nearby if o.get('type') == 'creature' and o.get('hostile')]
+        if fighting and self.fight is None:
+            self.fight = dict(enemies={}, defeated=set(), fell=set())
+        if self.fight is not None:
+            for enemy in hostile:
+                self.fight['enemies'][enemy.get('id')] = enemy.get('name') or 'an enemy'
+            for enemy_id in list(self.fight['enemies']):
+                seen = by_id.get(enemy_id)
+                if seen is not None and (seen.get('dead') or (isinstance(seen.get('hp'), (int, float)) and seen['hp'] <= 0)):
+                    self.fight['defeated'].add(enemy_id)
+            for creature in party + ([own] if own else []):
+                name = creature.get('name')
+                fallen = creature.get('dead') or (isinstance(creature.get('hp'), (int, float)) and creature['hp'] <= 0)
+                if name and fallen and name not in self.down:
+                    self.down.add(name)
+                    self.fight['fell'].add(name)
+                    write('fell', name + ' went down in the fight.', 'saw', people=[name])
+                elif name and not fallen:
+                    self.down.discard(name)
+            self.calm = 0 if fighting else self.calm + 1
+            if self.calm >= CALM_SECONDS:
+                enemies = Counter(self.fight['enemies'].values())
+                defeated = Counter(self.fight['enemies'][i] for i in self.fight['defeated'])
+                if enemies:
+                    text = 'Fought ' + _named(enemies) + (' at ' + area if area else '') + '.'
+                    if defeated and sum(defeated.values()) == sum(enemies.values()):
+                        text += ' All of them went down.'
+                    elif defeated:
+                        text += ' ' + _named(defeated).capitalize() + ' went down.'
+                else:
+                    text = 'There was a fight' + (' at ' + area if area else '') + '.'
+                if self.fight['fell']:
+                    text += ' ' + ' and '.join(sorted(self.fight['fell'])) + ' fell during it.'
+                leader = by_id.get(host.get('leader'))
+                if leader and isinstance(leader.get('hp'), (int, float)) and leader.get('maxhp'):
+                    text += f" {leader.get('name', 'The leader')} came out of it at {int(leader['hp'])} of {int(leader['maxhp'])} health."
+                write('fight', text, 'saw', people=list(enemies)[:8],
+                      source=dict(enemies=sum(enemies.values()), defeated=sum(defeated.values())))
+                self.fight, self.calm = None, 0
+        return written

@@ -1,0 +1,247 @@
+"""Private, persistent companion identity, conversation and build preferences."""
+import copy
+import json
+from pathlib import Path
+import re
+import threading
+from uuid import UUID
+
+CLASSES = ('scoundrel', 'scout', 'soldier')
+SKILLS = ('computeruse', 'demolitions', 'stealth', 'awareness', 'persuade',
+          'repair', 'security', 'treatinjury')
+DEFAULT_PERSONALITY = (
+    'You are a resourceful Republic traveler with dry humor and a practical streak. '
+    'You are loyal to your traveling partner but have your own opinions. You favor '
+    'clever technical solutions, dislike needless cruelty, and admit mistakes. '
+    'Speak briefly and naturally as a person in the world, without future-story spoilers.')
+
+
+# The character sheet: who the companion is. Written once at creation, saved with the
+# profile, and put in front of the model on every reply. Field -> maximum length.
+SHEET_TEXT = {
+    'identity': dict(name=20, homeworld=40, occupation=80, appearance=220, voice=240),
+    'history': dict(summary=500, loss=240, secret=240),
+    'temperament': dict(humour=160, honesty=160, temper=160, loyalty=160),
+}
+SHEET_LISTS = dict(needs=(2, 3, 120), limits=(1, 3, 120))  # field -> (fewest, most, max length)
+NAME_PATTERN = r'[A-Za-z][A-Za-z0-9_]{0,19}'
+
+
+def _text(value, limit, what):
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+        raise ValueError(f'Character sheet: {what} must be 1-{limit} characters.')
+    return value.strip()
+
+
+def _fit(value, limit):
+    """Text within its length budget: cut at the last sentence end that fits, else the last word."""
+    if not isinstance(value, str):
+        return value
+    value = ' '.join(value.split())
+    if len(value) <= limit:
+        return value
+    window = value[:limit]
+    end = max(window.rfind('. '), window.rfind('! '), window.rfind('? '))
+    if end >= limit // 2:
+        return window[:end + 1]
+    # No sentence end fits: stop at a clause rather than leave a phrase hanging.
+    clause = max(window.rfind(', '), window.rfind('; '), window.rfind(' - '))
+    if clause >= limit // 3:
+        return window[:clause].rstrip(' ,;:-')
+    space = window.rfind(' ')
+    return (window[:space] if space >= limit // 2 else window).rstrip(' ,;:-')
+
+
+def fit_sheet(value):
+    """Bring a model-written sheet inside its length budgets, in place. Structure is not touched:
+    validate_sheet still decides whether it is a sheet at all."""
+    if not isinstance(value, dict):
+        return value
+    for section, fields in SHEET_TEXT.items():
+        part = value.get(section)
+        if isinstance(part, dict):
+            for name, limit in fields.items():
+                if name != 'name' and name in part:
+                    part[name] = _fit(part[name], limit)
+    for field, key in (('convictions', 'belief'), ('wants', 'want')):
+        if isinstance(value.get(field), list):
+            for entry in value[field]:
+                if isinstance(entry, dict) and key in entry:
+                    entry[key] = _fit(entry[key], 140)
+    for field, (_, _, limit) in SHEET_LISTS.items():
+        if isinstance(value.get(field), list):
+            value[field] = [_fit(item, limit) for item in value[field]]
+    if 'opening' in value:
+        value['opening'] = _fit(value['opening'], 300)
+    return value
+
+
+def validate_sheet(value):
+    """Return a clean copy of a character sheet, or raise ValueError saying what is wrong."""
+    expected = set(SHEET_TEXT) | set(SHEET_LISTS) | {'convictions', 'wants', 'opening'}
+    if not isinstance(value, dict) or set(value) != expected:
+        raise ValueError('Character sheet has missing or unknown sections.')
+    sheet = {}
+    for section, fields in SHEET_TEXT.items():
+        part = value[section]
+        wanted = set(fields) | ({'age'} if section == 'identity' else set())
+        if not isinstance(part, dict) or set(part) != wanted:
+            raise ValueError(f'Character sheet: {section} has missing or unknown fields.')
+        sheet[section] = {name: _text(part[name], limit, f'{section}.{name}') for name, limit in fields.items()}
+    if sheet['identity']['occupation'].lower().rstrip('.') in CLASSES:
+        raise ValueError('Character sheet: occupation must be their actual work, not just the class name.')
+    if not re.fullmatch(NAME_PATTERN, sheet['identity']['name']):
+        raise ValueError('Character sheet: name must be 1-20 letters, digits or underscores.')
+    age = value['identity']['age']
+    if type(age) is not int or not 18 <= age <= 70:
+        raise ValueError('Character sheet: age must be a whole number from 18 to 70.')
+    sheet['identity']['age'] = age
+    convictions = value['convictions']
+    if not isinstance(convictions, list) or not 3 <= len(convictions) <= 5:
+        raise ValueError('Character sheet: three to five convictions are required.')
+    sheet['convictions'] = []
+    for entry in convictions:
+        if not isinstance(entry, dict) or set(entry) != {'belief', 'strength'}:
+            raise ValueError('Character sheet: a conviction needs a belief and a strength.')
+        if type(entry['strength']) is not int or not 1 <= entry['strength'] <= 5:
+            raise ValueError('Character sheet: conviction strength must be 1 to 5.')
+        sheet['convictions'].append(dict(belief=_text(entry['belief'], 140, 'conviction'), strength=entry['strength']))
+    wants = value['wants']
+    if not isinstance(wants, list) or not 2 <= len(wants) <= 3:
+        raise ValueError('Character sheet: two or three wants are required.')
+    sheet['wants'] = []
+    for entry in wants:
+        if not isinstance(entry, dict) or set(entry) != {'want', 'horizon'} or entry['horizon'] not in ('long', 'short'):
+            raise ValueError('Character sheet: a want needs its text and a long or short horizon.')
+        sheet['wants'].append(dict(want=_text(entry['want'], 140, 'want'), horizon=entry['horizon']))
+    for field, (fewest, most, limit) in SHEET_LISTS.items():
+        items = value[field]
+        if not isinstance(items, list) or not fewest <= len(items) <= most:
+            raise ValueError(f'Character sheet: {field} needs {fewest} to {most} entries.')
+        sheet[field] = [_text(item, limit, field) for item in items]
+    sheet['opening'] = _text(value['opening'], 300, 'opening')
+    return sheet
+
+
+def validate_build(value):
+    if not isinstance(value, dict) or set(value) != {'class_name', 'gender', 'skill_priority'}:
+        raise ValueError('Build requires class_name, gender and skill_priority.')
+    if value['class_name'] not in CLASSES or value['gender'] not in ('male', 'female'):
+        raise ValueError('Choose Scout, Soldier or Scoundrel and male or female.')
+    skills = value['skill_priority']
+    if not isinstance(skills, list) or not skills or len(skills) > 8:
+        raise ValueError('Provide one to eight skill priorities.')
+    if any(not isinstance(x, str) or x not in SKILLS for x in skills) or len(set(skills)) != len(skills):
+        raise ValueError('Unknown or duplicate skill priority.')
+    return copy.deepcopy(value)
+
+
+class ProfileStore:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.RLock()
+        if self.path.is_symlink():
+            raise ValueError('Linked profile refused.')
+        if self.path.exists():
+            if self.path.stat().st_size > 1024 * 1024:
+                raise ValueError('Profile is unexpectedly large.')
+            self.data = json.loads(self.path.read_text(encoding='utf-8'))
+            if self.data.get('version') != 1:
+                raise ValueError('Unknown profile version; existing file preserved.')
+            validate_build(self.data['build'])
+            # Added after version 1 was first written; older files simply lack them.
+            self.data.setdefault('sheet', None)
+            self.data.setdefault('introduced', False)
+            self.data.setdefault('long_memory', 'full')
+            if self.data['sheet'] is not None:
+                validate_sheet(self.data['sheet'])
+        else:
+            self.data = dict(version=1, name='Veya', personality=DEFAULT_PERSONALITY,
+                             game_client_id='', build=dict(class_name='scout', gender='female',
+                             skill_priority=['repair', 'computeruse', 'awareness']),
+                             actual_build=None, memories=[], history=[],
+                             sheet=None, introduced=False, long_memory='full')
+
+    def snapshot(self):
+        with self.lock:
+            return copy.deepcopy(self.data)
+
+    def _save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix('.tmp')
+        if temporary.is_symlink() or self.path.is_symlink():
+            raise ValueError('Linked profile refused.')
+        temporary.write_text(json.dumps(self.data, indent=2) + '\n', encoding='utf-8')
+        temporary.replace(self.path)
+
+    def configure(self, changes):
+        allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory'}
+        if not isinstance(changes, dict) or not set(changes) <= allowed:
+            raise ValueError('Unknown profile setting.')
+        with self.lock:
+            update = copy.deepcopy(self.data)
+            if 'name' in changes:
+                name = changes['name']
+                if not isinstance(name, str) or not re.fullmatch(NAME_PATTERN, name):
+                    raise ValueError('Name must be 1-20 letters, digits or underscores.')
+                if update['actual_build'] and name != update['name']:
+                    raise ValueError('This companion already has a saved identity; use a separate profile for a new name.')
+                update['name'] = name
+                if update.get('sheet'):
+                    update['sheet']['identity']['name'] = name
+            if 'personality' in changes:
+                text = changes['personality']
+                if not isinstance(text, str) or not 10 <= len(text) <= 4000:
+                    raise ValueError('Personality must contain 10-4000 characters.')
+                update['personality'] = text
+            if 'game_client_id' in changes:
+                value = changes['game_client_id']
+                if not isinstance(value, str):
+                    raise ValueError('Game Client ID must be a UUID.')
+                update['game_client_id'] = str(UUID(value)) if value.strip() else ''
+            if 'build' in changes:
+                update['build'] = validate_build(changes['build'])
+            if 'long_memory' in changes:
+                # off: recent events only. keyword: recall by words, no Player2 call. full: words and meaning.
+                if changes['long_memory'] not in ('off', 'keyword', 'full'):
+                    raise ValueError('Long memory must be off, keyword or full.')
+                update['long_memory'] = changes['long_memory']
+            self.data = update
+            self._save()
+            return self.snapshot()
+
+    def record_turn(self, user, reply, memories, build=None):
+        with self.lock:
+            if build is not None:
+                self.data['build'] = validate_build(build)
+            self.data['history'].extend([{'role': 'user', 'content': user},
+                                         {'role': 'assistant', 'content': reply}])
+            self.data['history'] = self.data['history'][-30:]
+            for memory in memories:
+                if memory not in self.data['memories']:
+                    self.data['memories'].append(memory)
+            self.data['memories'] = self.data['memories'][-24:]
+            self._save()
+
+    def record_actual(self, actual):
+        with self.lock:
+            self.data['actual_build'] = copy.deepcopy(actual)
+            self._save()
+
+    def set_sheet(self, sheet):
+        """Save the character sheet. Its name becomes the companion's name unless a
+        character with another name already exists in the game."""
+        clean = validate_sheet(sheet)
+        with self.lock:
+            if self.data['actual_build'] and clean['identity']['name'] != self.data['name']:
+                raise ValueError('This companion already exists in the game under another name.')
+            self.data['sheet'] = clean
+            self.data['name'] = clean['identity']['name']
+            self.data['introduced'] = False
+            self._save()
+            return self.snapshot()
+
+    def mark_introduced(self):
+        with self.lock:
+            self.data['introduced'] = True
+            self._save()
