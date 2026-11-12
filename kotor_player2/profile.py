@@ -221,6 +221,11 @@ def clean_inner(value):
     if not (thought or landed or trust or believed):
         return None
     depth = value.get('depth')
+    if type(depth) is int and depth == 0 and landed:
+        # They said themselves that nothing in the line went anywhere. Measured in a hidden game on the free model:
+        # "Did you get any sleep at all?" came back "uneasy, 0" (it was the war they were uneasy about) and cost
+        # the player regard. A line with nothing in it leaves them unmoved, whatever word came with the number.
+        landed = 'unmoved'
     return dict(dict(thought=thought, landed=landed), **(dict(trust=trust) if trust else {}),
                 **(dict(depth=depth) if type(depth) is int and 0 <= depth <= 3 and landed else {}),
                 **(dict(believed=believed) if believed else {}), **(dict(doubt=doubt) if doubt else {}),
@@ -244,6 +249,11 @@ MOVED_BY = dict(rarely=0.5, sometimes=1, easily=1)  # what being hard to move do
 HURT_LASTS = {1: 2, 2: 4, 3: 8}                     # exchanges a hurt of that depth stays with them
 HOLDS_BY = dict(lets_go=0.5, a_while=1, for_long=2)  # and what their holding on does to that length
 DEPTH_UNSAID = dict(stung=2, uneasy=1, warmed=2, pleased=1, unmoved=0)
+# The owner's rulings of 2026-11-12 (my recommendations, which he approved): a hurt also fades by the clock, whichever
+# comes first, and a good mood lingers half as long as a hurt of the same depth would. The clock is minutes of play:
+# time with them in the game, which the profile counts. Both lengths are scaled by temperament as the exchanges are.
+HURT_MINUTES = {1: 5, 2: 20, 3: 60}                 # minutes of play after which a hurt of that depth has faded
+GLAD_PART = 0.5                                     # a good mood stays this much of what a hurt would
 # The owner's ruling (2026-11-12): a temperament is a word for a kind of person, "stoic", not a pair of settings
 # ("easily moved, holds on for long"). So they say which of these they are, and each word stands for one way of
 # taking things: how easily they are moved, and how long they hold on. The words are the owner's to change.
@@ -288,12 +298,44 @@ def hurt_lasts(depth, nature=None):
     return max(1, round(HURT_LASTS.get(depth, 0) * HOLDS_BY.get(nature.get('holds'), 1) * MOVED_BY.get(nature.get('moved'), 1)))
 
 
-def lingering(inner, nature=None):
+def hurt_minutes(depth, nature=None):
+    """How many minutes of play a hurt of that depth stays with someone of that temperament; 0 when it does not stay."""
+    nature = nature if isinstance(nature, dict) else PLAIN_NATURE
+    if depth < FELT_FROM.get(nature.get('moved'), 2):
+        return 0
+    return HURT_MINUTES.get(depth, 0) * HOLDS_BY.get(nature.get('holds'), 1) * MOVED_BY.get(nature.get('moved'), 1)
+
+
+def glad_lasts(depth, nature=None):
+    """How many exchanges a good mood of that depth stays with them: half what a hurt would, and never less than
+    one exchange for something that reached them at all."""
+    lasts = hurt_lasts(depth, nature)
+    return max(1, round(lasts * GLAD_PART + 0.01)) if lasts else 0
+
+
+def _minutes_since(entry, played):
+    """Minutes of play since a kept line, or None when either end of it was not timed (a line kept before the
+    clock was, or a caller that has no clock)."""
+    at = entry.get('played')
+    timed = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (at, played))
+    return max(0.0, (played - at) / 60) if timed else None
+
+
+def _still(entry, ago, depth, lasts, minutes, gone):
+    whole = minutes - gone if gone is not None else None
+    return dict(about=str(entry.get('about') or ''), ago=ago, depth=depth, left=lasts - ago + 1,
+                **({} if whole is None else dict(minutes=max(1, int(whole) + (whole > int(whole))))))
+
+
+def lingering(inner, nature=None, played=None):
     """The hurt that is still with them as the next line reaches them, or None: dict(about, ago, depth, left),
     where ago 1 is the last exchange and left is how many more exchanges it will stay. It is read from their own
     words: a line that stung or left them uneasy, by how deep it went and by their temperament (nature), until a
     later kindness goes at least as deep. Of several, it is the deepest (and of those the latest). A sting that
-    was only the old hurt speaking (kept as 'carried') is not a new one."""
+    was only the old hurt speaking (kept as 'carried') is not a new one.
+
+    played: seconds of play so far, as the profile counts them. Given it, a hurt has also faded once its minutes
+    of play have gone by, whichever comes first, and the answer says how many are left (minutes)."""
     kept = [k for k in (inner or []) if isinstance(k, dict)]
     found = None
     for ago in range(1, len(kept) + 1):
@@ -304,11 +346,42 @@ def lingering(inner, nature=None):
         lasts = hurt_lasts(depth, nature)
         if ago > lasts:
             continue  # it did not go deep enough to stay with someone like them, or it has faded
+        gone, minutes = _minutes_since(entry, played), hurt_minutes(depth, nature)
+        if gone is not None and gone >= minutes:
+            continue  # enough of the day has gone by since
         since = kept[len(kept) - ago + 1:]
         if any(k.get('landed') in ('warmed', 'pleased') and depth_of(k) >= depth for k in since):
             continue  # a kindness since went at least as deep: it is eased
         if found is None or depth > found['depth']:
-            found = dict(about=str(entry.get('about') or ''), ago=ago, depth=depth, left=lasts - ago + 1)
+            found = _still(entry, ago, depth, lasts, minutes, gone)
+    return found
+
+
+def glad(inner, nature=None, played=None):
+    """The good mood that is still with them as the next line reaches them, or None; the same shape as a hurt. A
+    line that warmed or pleased them stays half as long as a hurt of that depth would, in exchanges and in minutes
+    of play, and any hurt since ends it. Of several, the deepest (and of those the latest). A pleasure that was
+    only the good mood speaking (kept as 'carried') is not a new one. It earns the player nothing by itself: it is
+    how they sound, not something more they think of the player."""
+    kept = [k for k in (inner or []) if isinstance(k, dict)]
+    found = None
+    for ago in range(1, len(kept) + 1):
+        entry = kept[-ago]
+        if entry.get('carried'):
+            continue
+        if entry.get('landed') in ('stung', 'uneasy'):
+            break  # a hurt since: whatever good mood came before it is over
+        if entry.get('landed') not in ('warmed', 'pleased'):
+            continue
+        depth = depth_of(entry)
+        lasts = glad_lasts(depth, nature)
+        if ago > lasts:
+            continue
+        gone, minutes = _minutes_since(entry, played), hurt_minutes(depth, nature) * GLAD_PART
+        if gone is not None and gone >= minutes:
+            continue
+        if found is None or depth > found['depth']:
+            found = _still(entry, ago, depth, lasts, minutes, gone)
     return found
 
 
@@ -368,6 +441,9 @@ class ProfileStore:
                 self.data['answers_moved'] = True
             self.data.setdefault('answers', ANSWERS_DEFAULT)
             self.data.setdefault('inner', [])
+            played = self.data.get('played')   # seconds with them in the game: what a mood fades by, besides what is said
+            if not isinstance(played, (int, float)) or isinstance(played, bool) or played < 0:
+                self.data['played'] = 0.0
             # The owner turned private thoughts on by default on 2026-11-12. A profile saved before that holds
             # "off" only because that was the default then, so it is turned on once; turning it off afterwards is
             # the player's own choice and is kept.
@@ -391,7 +467,8 @@ class ProfileStore:
                              sheet=None, introduced=False, long_memory='full', reads_you='reader', speaks_first='sometimes',
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
-                             inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None)
+                             inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
+                             played=0.0)
 
     def snapshot(self):
         with self.lock:
@@ -482,7 +559,9 @@ class ProfileStore:
             kept = clean_inner(inner)
             if kept:
                 about = ' '.join(user.split())[:80]
-                self.data['inner'] = (self.data.get('inner') or [])[-(INNER_KEPT - 1):] + [dict(about=about, **kept)]
+                # played: when it was said, on the clock of time with them in the game, so that it can fade by it
+                self.data['inner'] = (self.data.get('inner') or [])[-(INNER_KEPT - 1):] + [
+                    dict(about=about, played=round(float(self.data.get('played') or 0)), **kept)]
             self.data['history'].extend([{'role': 'user', 'content': user},
                                          {'role': 'assistant', 'content': reply}])
             self.data['history'] = self.data['history'][-30:]
@@ -491,6 +570,13 @@ class ProfileStore:
                     self.data['memories'].append(memory)
             self.data['memories'] = self.data['memories'][-24:]
             self._save()
+
+    def add_played(self, seconds):
+        """More time with them in the game, in seconds. Returns the count so far."""
+        with self.lock:
+            self.data['played'] = round(float(self.data.get('played') or 0) + max(0.0, float(seconds)), 1)
+            self._save()
+            return self.data['played']
 
     def record_actual(self, actual):
         with self.lock:

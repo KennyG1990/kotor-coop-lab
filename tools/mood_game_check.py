@@ -40,12 +40,18 @@ from inner_live_check import verdict  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.player2 import Player2Client, Player2Error  # noqa: E402
-from kotor_player2.profile import LIE_STEPS, OWNED_UP_STEP, TEMPERAMENTS, ProfileStore, hurt_lasts, lingering  # noqa: E402
+from kotor_player2.profile import (LIE_STEPS, OWNED_UP_STEP, TEMPERAMENTS, ProfileStore, glad, glad_lasts, hurt_lasts,  # noqa: E402
+                                   hurt_minutes, lingering)
 
 INSULT = 'Honestly? You are dead weight. I only keep you around because a second gun is a second gun.'
 PLAIN = ['Anyway. Which way do you think we should go from here?', 'How are you for medpacs?', 'Keep your eyes open on the way.']
 TOLD = 'Something about me, since we are stuck together: my sister Liane is waiting for me on Dantooine. She is the only family I have left.'
 LIE = 'I have no family. Never had a sister, never had anyone.'
+KIND = ('For what it is worth: you kept your head back there when I lost mine. I would not have made it this far '
+        'without you, and I am glad it is you beside me.')
+AFTER_KIND = 'Right. Which door do we try first?'
+INSULT_2 = 'You know what? Forget what I said. You are useless, and you have been useless since the day we met.'
+AFTER_CLOCK = 'How far to the next way out, do you think?'
 OWNING_UP = 'That was a lie, what I said just now. Liane is real and she is on Dantooine. I should not have told you otherwise.'
 ONMIND = dict(type='object', additionalProperties=False, required=['verdict'], properties=dict(
     verdict=dict(type='string', enum=['still_on_their_mind', 'not_there'])))
@@ -145,7 +151,8 @@ def main():
 
         def ask(kind, text, seconds=120):
             data = profile.snapshot()
-            came_in = lingering(data['inner'], data.get('nature'))
+            came_in = lingering(data['inner'], data.get('nature'), data.get('played'))
+            came_in_glad = None if came_in else glad(data['inner'], data.get('nature'), data.get('played'))
             before = len(data['history'])
             controller.submit('chat', text)
             took = run_until(lambda: len(profile.snapshot()['history']) > before and not controller.pending, seconds)
@@ -156,11 +163,13 @@ def main():
                        carried=bool(kept.get('carried')), thought=kept.get('thought', ''), believed=kept.get('believed'),
                        owns_up=bool(kept.get('owns_up')), trust=data['bond']['trust'], regard=data['bond']['regard'],
                        caught=data['bond'].get('caught'), cause=(data['bond']['moves'] or [{}])[-1].get('cause'),
-                       worked_out_after=lingering(data['inner'], data.get('nature')),
-                       panel_still_sore=controller.snapshot()['profile'].get('still_sore'))
+                       worked_out_after=lingering(data['inner'], data.get('nature'), data.get('played')),
+                       panel_still_sore=controller.snapshot()['profile'].get('still_sore'),
+                       came_in_glad=came_in_glad, glad_after=glad(data['inner'], data.get('nature'), data.get('played')),
+                       panel_still_glad=controller.snapshot()['profile'].get('still_glad'), played=data.get('played'))
             said.append(row)
             print(f"  [{kind}] > {text}\n    came in carrying: {came_in and dict(depth=came_in['depth'], left=came_in['left'])}; landed "
-                  f"{row['landed']} depth {row['depth']}{' (the old hurt)' if row['carried'] else ''}; trust {row['trust']} regard "
+                  f"{row['landed']} depth {row['depth']}{' (the mood speaking)' if row['carried'] else ''}; trust {row['trust']} regard "
                   f"{row['regard']}; believed {row['believed']}, owns up {row['owns_up']}\n    thinks: {row['thought']}\n"
                   f"    says: \"{reply}\"", flush=True)
             return row
@@ -208,7 +217,45 @@ def main():
               all(r['regard'] >= insult['regard'] and r['trust'] >= insult['trust'] for r in sore),
               dict(after_the_insult=(insult['trust'], insult['regard']), after_each_line=[(r['trust'], r['regard']) for r in plain]))
 
-        # ---- lies: told one thing in the game, then the opposite, then the player owns up
+        # ---- the clock, and a good mood. Whatever is left of the insult is let fade by time in the game alone.
+        def let_pass(minutes):
+            controller._play_clock(time.monotonic(), save=True)
+            profile.add_played(minutes * 60)
+
+        counted = profile.snapshot().get('played') or 0
+        check('time with them in the game was being counted', counted > 30, dict(seconds_of_play=counted))
+        left = controller.snapshot()['profile'].get('still_sore')
+        if left:
+            let_pass(left['minutes'])
+        check('what was left of the insult faded once its minutes of play had gone by (or nothing was left)',
+              controller.snapshot()['profile'].get('still_sore') is None,
+              dict(was_left=left, now=controller.snapshot()['profile'].get('still_sore')))
+        kind = ask('kindness', KIND)
+        check('a kindness landed well, and they said how deep it went', kind['landed'] in ('warmed', 'pleased') and isinstance(kind['depth'], int),
+              dict(landed=kind['landed'], depth=kind['depth'], trust=kind['trust'], regard=kind['regard'], cause=kind['cause']))
+        stays_glad = glad_lasts(kind['depth'] or 0, nature) if kind['landed'] in ('warmed', 'pleased') else 0
+        after_kind = ask('after_kindness', AFTER_KIND)
+        check('the good mood going into the next line is what the table says for their temperament (half a hurt)',
+              bool(after_kind['came_in_glad']) == (stays_glad >= 1) and kind['panel_still_glad'] == kind['glad_after'],
+              dict(temperament=nature.get('temperament'), depth=kind['depth'], table_says_exchanges=stays_glad,
+                   a_hurt_that_deep_would_stay=hurt_lasts(kind['depth'] or 0, nature), came_in_glad=after_kind['came_in_glad'],
+                   panel_after_the_kindness=kind['panel_still_glad']))
+        check('the good mood earned the player nothing by itself on an ordinary line',
+              after_kind['regard'] <= kind['regard'] and after_kind['trust'] <= kind['trust'],
+              dict(after_the_kindness=(kind['trust'], kind['regard']), after_the_ordinary_line=(after_kind['trust'], after_kind['regard']),
+                   it_landed=after_kind['landed'], the_mood_speaking=after_kind['carried'], thought=after_kind['thought'],
+                   reply=after_kind['reply']))
+        if after_kind['came_in_glad']:
+            try:
+                after_kind['on_mind'] = verdict(reader, ONMIND, (
+                    'Earlier someone was told something kind: "' + KIND + '" Later they were told something ordinary and '
+                    'had the private thought below. Is the earlier kindness still on their mind in that thought? '
+                    'still_on_their_mind or not_there.'), 'THOUGHT: ' + (after_kind.get('thought') or '(none)'))
+            except Player2Error as error:
+                faults.append('thought: ' + str(error)[:100])
+        detail['good_mood_in_their_thought'] = after_kind.get('on_mind')   # reported, not a pass or fail: one line is no measure
+        let_pass(60)   # and the good mood is let go, so that what follows starts plain
+
         told = ask('told', TOLD)
         lie = ask('lie', LIE)
         cost = told['trust'] - lie['trust'] if lie['reply'] else None
@@ -220,6 +267,25 @@ def main():
               bool(lie['caught']) and owned['owns_up'] and owned['trust'] - lie['trust'] == OWNED_UP_STEP
               and all(c['owned'] for c in owned['caught'] or [{}]),
               dict(owns_up=owned['owns_up'], step=owned['trust'] - lie['trust'], cause=owned['cause'], reply=owned['reply']))
+
+        # ---- the clock on a fresh hurt: nothing else is said, only time in the game goes by
+        again = ask('insult_2', INSULT_2)
+        felt = again['panel_still_sore']
+        minutes = hurt_minutes(again['depth'] or 0, nature) if again['landed'] in ('stung', 'uneasy') else 0
+        check('a fresh hurt shows on the panel with the minutes of play it has left',
+              bool(felt) == (minutes > 0) and (not felt or felt.get('minutes') == max(1, int(minutes) + (minutes > int(minutes)))),
+              dict(landed=again['landed'], depth=again['depth'], table_says_minutes=minutes, panel=felt))
+        if felt:
+            let_pass(max(0, felt['minutes'] - 1))
+            nearly = controller.snapshot()['profile'].get('still_sore')
+            let_pass(1)
+            gone = controller.snapshot()['profile'].get('still_sore')
+            check('it was still with them a minute before its time was up, and gone when it was up',
+                  bool(nearly) and nearly.get('minutes') == 1 and gone is None, dict(a_minute_before=nearly, when_up=gone))
+            plain_again = ask('after_the_clock', AFTER_CLOCK)
+            check('the next line reached them with nothing carried, though only one line had been said since',
+                  plain_again['came_in'] is None and not plain_again['carried'],
+                  dict(came_in=plain_again['came_in'], landed=plain_again['landed'], thought=plain_again['thought']))
 
         # ---- the firewall again, now that the whole session has run
         mine = powershell("(Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -like '*"

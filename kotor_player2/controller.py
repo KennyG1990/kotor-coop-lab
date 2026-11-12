@@ -11,9 +11,9 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, next_step, record_text, roll_hidden
-from .persona import INTRODUCTION, resolve_creation
+from .persona import INTRODUCTION, bond_seen, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .profile import ANSWERS_DEFAULT, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, lingering
+from .profile import ANSWERS_DEFAULT, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, glad, lingering
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
@@ -30,7 +30,11 @@ FIGHT_VIEW_SECONDS=60  # they form a view of at most one fight in this long; fig
 # still say nothing). The owner's numbers to change: how likely each opening is to be taken up, how long after
 # anything was last said between them before they may speak unasked, how long a silence is an opening, and how
 # long after the player stops talking to someone else before it counts as over.
-OPENING_CHANCE=dict(overheard=0.6,arrival=0.5,silence=0.35)
+OPENING_CHANCE=dict(overheard=0.6,arrival=0.5,silence=0.2)   # silence lowered from 0.35 by the owner, 2026-11-12
+# Time with them in the game is counted in their profile (a mood fades by it). A gap longer than this between two
+# looks is not play (the program slept, or was stopped in a debugger), and the count is saved this often.
+PLAY_TICK_MOST=5
+PLAY_SAVE_SECONDS=30
 OPENING_COOLDOWN=90
 # The owner's rule (2026-11-12): they start talking, unasked, no more than once in this long, unless something
 # has just happened that changed their view of the player substantially. "Substantially" is read from their own
@@ -147,6 +151,8 @@ class Controller:
         self.heard_seen=None
         self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
         self.last_silence=float('-inf')
+        self.last_play_tick=None            # when the play clock last looked
+        self.played_unsaved=0.0             # seconds of play not yet written to their profile
         self.last_stand_try=float('-inf')
         self.last_nature_try=float('-inf')
         # Their own sheet as last read from the game, kept across the moments their body is away.
@@ -166,7 +172,10 @@ class Controller:
         # The panel is told only how much of their life has been written. What it says is theirs to tell, and
         # what is hidden about it never leaves the profile.
         result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS)) if isinstance(life,dict) else None
-        result['profile']['still_sore']=lingering(result['profile'].get('inner'),result['profile'].get('nature'))  # for the panel; worked out, not saved
+        result['profile']['bond_words']=bond_seen(result['profile'].get('bond'))  # for the panel; worked out, not saved
+        mood=(result['profile'].get('inner'),result['profile'].get('nature'),result['profile'].get('played'))
+        result['profile']['still_sore']=lingering(*mood)  # for the panel; worked out, not saved
+        result['profile']['still_glad']=None if result['profile']['still_sore'] else glad(*mood)
         return result
 
     def submit(self,verb,payload=None):
@@ -762,6 +771,15 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
 
+    def _play_clock(self,now,save=False):
+        """Counts time with them in the game into their profile."""
+        if self.last_play_tick is not None and self.bridge.host and self.bridge.guest and self.state.get('connected'):
+            self.played_unsaved+=min(max(now-self.last_play_tick,0),PLAY_TICK_MOST)
+        self.last_play_tick=now
+        if self.played_unsaved>=PLAY_SAVE_SECONDS or (save and self.played_unsaved>0):
+            self.profile.add_played(self.played_unsaved)
+            self.played_unsaved=0.0
+
     def _move_bond(self,inner,line):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
         trust more or less); the sizes are fixed in profile.py, and each move is kept with the line that caused it."""
@@ -1263,16 +1281,31 @@ class Controller:
         options=result.pop('options',None) if isinstance(result,dict) else None
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         decision=validate_decision(result)
-        still=lingering(self.profile.snapshot().get('inner'),self.profile.snapshot().get('nature')) if inner and not message.startswith('[') else None
+        self._play_clock(time.monotonic(),save=True)  # the line is kept with the time it was said
+        before=self.profile.snapshot()
+        mood=(before.get('inner'),before.get('nature'),before.get('played'))
+        own_line=bool(inner) and not message.startswith('[')
+        read=self.attempt_read[1] if self.attempt_read and self.attempt_read[0]==message else None
+        still=lingering(*mood) if own_line else None
+        happy=glad(*mood) if own_line and not still else None
         if (still and (inner.get('landed') in ('stung','uneasy') or inner.get('trust')=='less')
                 and inner.get('believed')!='no'              # a lie they catch is a new thing, and is counted
                 and depth_of(inner)<=still['depth']          # the old hurt speaking cannot go deeper than the old hurt did
-                and not (self.attempt_read and self.attempt_read[0]==message and self.attempt_read[1]=='pressure')):
+                and read!='pressure'):
             # They were already sore when this line reached them, and the line was not read as an attack. The sting
             # they report, and any trust they say it cost, is the old hurt speaking: it is kept as carried, it costs
             # the player nothing more, and it does not start the hurt over again.
             inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('stung','uneasy') else {}),
                        **(dict(trust='same') if inner.get('trust')=='less' else {}))
+        elif (happy and (inner.get('landed') in ('warmed','pleased') or inner.get('trust')=='more')
+                and not inner.get('owns_up')                 # owning up to a lie is a new thing, and is counted
+                and depth_of(inner)<=happy['depth']          # the good mood speaking cannot go deeper than what began it
+                and read not in ('social','offer')):         # thanks, a joke, a gift, a promise: a kindness of its own
+            # They were already in a good mood when this line reached them, and the line was not read as a kindness.
+            # The pleasure they report, and any trust they say it earned, is the mood speaking: it is kept as carried,
+            # it earns the player nothing, and it does not start the good mood over again.
+            inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('warmed','pleased') else {}),
+                       **(dict(trust='same') if inner.get('trust')=='more' else {}))
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         self.last_spoken=time.monotonic()
         if inner and not message.startswith('['):
@@ -1451,6 +1484,7 @@ class Controller:
         self._finish()
         self._answer_waiting()  # what the player said comes before anything the companion starts by itself
         now=time.monotonic()
+        self._play_clock(now)
         self._heartbeat(now)
         self._index(now)
         self._write_life(now)

@@ -130,7 +130,7 @@ class KeptBesideTheConversation(unittest.TestCase):
     def test_it_is_kept_with_the_line_it_was_about_and_never_in_what_was_said(self):
         self.profile.record_turn('Move.   Now.', 'Fine. Lead on.', [], None, dict(thought=THOUGHT, landed='stung'))
         data = self.profile.snapshot()
-        self.assertEqual(data['inner'], [dict(about='Move. Now.', thought=THOUGHT, landed='stung')])
+        self.assertEqual(data['inner'], [dict(about='Move. Now.', played=0, thought=THOUGHT, landed='stung')])
         self.assertEqual(data['history'], [dict(role='user', content='Move.   Now.'),
                                            dict(role='assistant', content='Fine. Lead on.')])
 
@@ -176,7 +176,7 @@ class KeptBesideTheConversation(unittest.TestCase):
 
     def test_the_word_alone_is_kept_with_its_line(self):
         self.profile.record_turn('Move.', 'Fine.', [], None, dict(landed='uneasy'))
-        self.assertEqual(self.profile.snapshot()['inner'], [dict(about='Move.', thought='', landed='uneasy')])
+        self.assertEqual(self.profile.snapshot()['inner'], [dict(about='Move.', played=0, thought='', landed='uneasy')])
 
 
 class ReadBackBeforeTheNextReply(unittest.TestCase):
@@ -252,7 +252,7 @@ class InPlay(unittest.TestCase):
     def test_the_thought_is_kept_and_only_the_reply_is_said_and_remembered(self):
         self.say('Move. Now.')
         data = self.profile.snapshot()
-        self.assertEqual(data['inner'], [dict(about='Move. Now.', thought=THOUGHT, landed='stung')])
+        self.assertEqual(data['inner'], [dict(about='Move. Now.', played=0, thought=THOUGHT, landed='stung')])
         self.assertEqual(data['history'][-1], dict(role='assistant', content='Fine. Lead on.'))
         self.assertEqual(self.controller.snapshot()['error'], '')
         self.controller.memory_executor.submit(lambda: None).result(timeout=5)
@@ -265,6 +265,18 @@ class InPlay(unittest.TestCase):
         self.say('I said move.')
         self.assertEqual(Mind.asked[0], [])
         self.assertEqual(Mind.asked[1][0]['thought'], THOUGHT)
+
+
+class NothingInIt(unittest.TestCase):
+    def test_a_line_they_rate_as_nothing_leaves_them_unmoved_whatever_word_came_with_it(self):
+        # Measured in a hidden game on the free model: "Did you get any sleep at all?" came back "uneasy, 0" (it was
+        # the war they were uneasy about) and cost the player regard.
+        from kotor_player2.profile import clean_inner
+        for word in ('uneasy', 'stung', 'pleased', 'warmed'):
+            self.assertEqual(clean_inner(dict(thought='', landed=word, depth=0)), dict(thought='', landed='unmoved', depth=0))
+            self.assertEqual(clean_inner(dict(thought='', landed=word, depth=1))['landed'], word)
+            self.assertEqual(clean_inner(dict(thought='', landed=word))['landed'], word)       # no number: the word stands
+        self.assertEqual(clean_inner(dict(thought='', landed='uneasy', depth=False))['landed'], 'uneasy')   # not a number
 
 
 if __name__ == '__main__':

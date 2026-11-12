@@ -6,7 +6,7 @@ import random
 import re
 
 from .profile import (ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TEMPERAMENTS, TRUST_TO_TELL,
-                      WEIGHS, lingering, side)
+                      WEIGHS, glad, lingering, side)
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
 ERA = (
@@ -461,15 +461,27 @@ STILL_SORE = {
         'is in your thought, and your answer is short and cold for it: you do not pretend nothing happened.]')}
 
 
+# A good mood, by how deep it went. It is how they sound; it is not something more they think of the player.
+STILL_GLAD = {
+    1: '[What they said {when} left you in slightly better spirits: "{about}" It is at the back of your mind.]',
+    2: ('[You are still glad of what they said {when}: "{about}" It is in your thought, and your answer is a little '
+        'warmer and easier for it.]'),
+    3: ('[What they said {when} still means a great deal to you: "{about}" It is in your thought, and your answer is '
+        'warmer and more open for it.]')}
+
+
 def mood_stage(profile):
-    """A hurt that is still with them, as a stage direction to go with the player's next line; '' when there is
-    none. Measured on the free model: said here, with the line, it is in their private thought every time; said
-    in the long briefing above, it changed nothing."""
-    still = lingering(profile.get('inner'), profile.get('nature'))
+    """The mood that is still with them, as a stage direction to go with the player's next line; '' when there is
+    none. A hurt comes before a good mood. Measured on the free model: said here, with the line, a hurt is in
+    their private thought every time; said in the long briefing above, it changed nothing."""
+    played = profile.get('played')
+    still, words = lingering(profile.get('inner'), profile.get('nature'), played), STILL_SORE
+    if not still:
+        still, words = glad(profile.get('inner'), profile.get('nature'), played), STILL_GLAD
     if not still:
         return ''
     when = 'a moment ago' if still['ago'] == 1 else str(still['ago']) + ' exchanges ago'
-    return STILL_SORE[max(1, min(3, still['depth']))].format(when=when, about=still['about'][:80])
+    return words[max(1, min(3, still['depth']))].format(when=when, about=still['about'][:80])
 
 
 TRUST_BANDS = (
@@ -488,8 +500,23 @@ REGARD_BANDS = (
     (101, 'You care about them a great deal.'))
 
 
+# The same bands as the player is shown them on the panel (the owner's ruling, 2026-11-12: words and the last cause;
+# the numbers are behind a switch that is off). They are for reading, and decide nothing.
+TRUST_SEEN = ((20, 'does not trust you'), (40, 'is not sure of you yet'), (TRUST_TO_TELL, 'is starting to rely on you'),
+              (80, 'trusts you'), (101, 'trusts you with their life'))
+REGARD_SEEN = ((20, 'cannot stand you'), (40, 'does not much like you'), (60, 'neither likes nor dislikes you yet'),
+               (80, 'likes you'), (101, 'cares about you a great deal'))
+
+
 def band(bands, value):
     return next(words for below, words in bands if value < below)
+
+
+def bond_seen(bond):
+    """Trust and regard as the panel words them: dict(trust, regard), or None for a profile that keeps no record."""
+    if not isinstance(bond, dict) or not all(type(bond.get(k)) is int for k in ('trust', 'regard')):
+        return None
+    return dict(trust=band(TRUST_SEEN, bond['trust']), regard=band(REGARD_SEEN, bond['regard']))
 
 
 def bond_lines(profile, most=3):

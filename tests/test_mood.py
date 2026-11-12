@@ -18,7 +18,7 @@ from test_build import Mind  # noqa: E402
 from test_character_sheet import GAME_ID, sheet, temp_dir  # noqa: E402
 from test_reader import a_reading  # noqa: E402
 
-from kotor_player2.controller import Controller  # noqa: E402
+from kotor_player2.controller import PLAY_SAVE_SECONDS, PLAY_TICK_MOST, Controller  # noqa: E402
 from kotor_player2.persona import mood_stage  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import BOND_START, HURT_LASTS, REGARD_STEP, TRUST_STEP, ProfileStore, lingering  # noqa: E402
@@ -156,7 +156,7 @@ class InPlay(unittest.TestCase):
             self.say(line)
         self.assertEqual(Moody.sent[0], '')
         self.assertIn('what they said 3 exchanges ago: "You are dead weight."', Moody.sent[3])
-        self.assertEqual(self.controller.snapshot()['profile']['still_sore'], dict(about=INSULT, ago=4, depth=2, left=1))
+        self.assertEqual(self.controller.snapshot()['profile']['still_sore'], dict(about=INSULT, ago=4, depth=2, left=1, minutes=20))
         self.say('One more.')
         self.assertIsNone(self.controller.snapshot()['profile']['still_sore'])           # and then it has faded
         self.assertNotIn('still_sore', json.loads(self.profile.path.read_text(encoding='utf-8')))   # worked out, not saved
@@ -166,7 +166,7 @@ class InPlay(unittest.TestCase):
         self.assertEqual(self.insult()['bond']['regard'], hurt)
         data = self.say('Which way?', attempt='ask', landed='stung')              # an ordinary question, and yet "stung"
         self.assertEqual(data['bond']['regard'], hurt)
-        self.assertEqual(data['inner'][-1], dict(about='Which way?', thought='', landed='unmoved', carried=True))
+        self.assertEqual(data['inner'][-1], dict(about='Which way?', played=0, thought='', landed='unmoved', carried=True))
         data = self.say('How much water is left?', attempt='ask', landed='uneasy')
         self.assertEqual((data['bond']['regard'], data['inner'][-1].get('carried')), (hurt, True))
         self.assertEqual(lingering(data['inner']), dict(about=INSULT, ago=3, depth=2, left=2))    # still the insult, three exchanges old
@@ -200,13 +200,87 @@ class InPlay(unittest.TestCase):
         self.assertEqual(data['bond']['regard'], BOND_START['regard'] + 2 * REGARD_STEP['stung'])
         self.assertEqual(lingering(data['inner']), dict(about='And you are a coward.', ago=1, depth=2, left=4))
 
-    def test_an_apology_that_lands_eases_it_and_the_next_line_comes_in_plain(self):
+    def test_an_apology_that_lands_eases_it_and_the_hurt_is_gone_from_the_next_line(self):
         self.insult()
         data = self.say('That was unfair of me. I am sorry.', attempt='social', landed='warmed')
         self.assertIsNone(lingering(data['inner']))
         self.assertEqual(data['bond']['regard'], BOND_START['regard'] + REGARD_STEP['stung'] + REGARD_STEP['warmed'])
         self.say('Shall we go?')
+        self.assertNotIn('sore', Moody.sent[-1])
+        self.assertIn('You are still glad of what they said a moment ago: "That was unfair of me. I am sorry."', Moody.sent[-1])
+
+    # A good mood lingers too (the owner's ruling, 2026-11-12): half as long, and it earns nothing by itself.
+
+    def test_a_good_mood_reaches_the_next_line_and_earns_the_player_nothing_by_itself(self):
+        data = self.say('You fought well back there.', attempt='tell', landed='warmed', trust='more')
+        regard, trust = data['bond']['regard'], data['bond']['trust']
+        self.assertEqual((regard, trust), (BOND_START['regard'] + REGARD_STEP['warmed'], BOND_START['trust'] + TRUST_STEP['more']))
+        data = self.say('Which way?', attempt='ask', landed='pleased', trust='more')      # an ordinary question, and yet "pleased"
+        self.assertIn('You are still glad of what they said a moment ago: "You fought well back there."', Moody.sent[-1])
+        self.assertEqual((data['bond']['regard'], data['bond']['trust']), (regard, trust))
+        self.assertEqual(data['inner'][-1], dict(about='Which way?', played=0, thought='', landed='unmoved', trust='same', carried=True))
+        panel = self.controller.snapshot()['profile']
+        self.assertEqual(panel['still_glad'], dict(about='You fought well back there.', ago=2, depth=2, left=1, minutes=10))
+        self.assertIsNone(panel['still_sore'])
+        self.say('And the docks?')
+        self.assertIsNone(self.controller.snapshot()['profile']['still_glad'])           # half as long as a hurt: two exchanges
+        self.say('Hand me that medpac.')
         self.assertEqual(Moody.sent[-1], '')
+
+    def test_a_kindness_said_while_they_are_glad_still_counts(self):
+        regard = self.say('You fought well back there.', attempt='tell', landed='warmed')['bond']['regard']
+        data = self.say('Thank you for standing by me.', attempt='social', landed='pleased')
+        self.assertEqual((data['bond']['regard'], data['inner'][-1].get('carried')), (regard + REGARD_STEP['pleased'], None))
+        data = self.say('Here, take my medpac.', attempt='offer', landed='pleased', trust='more')
+        self.assertEqual(data['bond']['regard'], regard + 2 * REGARD_STEP['pleased'])
+        self.assertEqual(data['bond']['trust'], BOND_START['trust'] + TRUST_STEP['more'])
+
+    def test_something_that_goes_deeper_than_the_good_mood_counts_whatever_it_was_read_as(self):
+        self.profile.set_nature(dict(temperament='sensitive', why=''))
+        regard = self.say('Good work.', attempt='tell', landed='pleased')['bond']['regard']          # depth 1
+        data = self.say('I would not be alive without you.', attempt='tell', landed='warmed')        # depth 2
+        self.assertEqual((data['bond']['regard'], data['inner'][-1].get('carried')), (regard + REGARD_STEP['warmed'], None))
+
+    def test_any_hurt_ends_a_good_mood(self):
+        self.say('You fought well back there.', attempt='tell', landed='warmed')
+        self.insult()
+        panel = self.controller.snapshot()['profile']
+        self.assertIsNone(panel['still_glad'])
+        self.assertEqual(panel['still_sore']['about'], INSULT)
+        self.say('Which way?')
+        self.assertIn('still sore', Moody.sent[-1])
+
+    # A hurt also fades by the clock: minutes with them in the game.
+
+    def test_a_hurt_has_faded_once_enough_time_in_the_game_has_gone_by(self):
+        self.insult()
+        self.profile.add_played(19 * 60)
+        self.assertEqual(self.controller.snapshot()['profile']['still_sore'], dict(about=INSULT, ago=1, depth=2, left=4, minutes=1))
+        self.profile.add_played(60)
+        self.assertIsNone(self.controller.snapshot()['profile']['still_sore'])
+        self.say('Which way?', landed='stung')                                            # and a sting now is a new one
+        self.assertEqual(Moody.sent[-1], '')
+        self.assertIsNone(self.profile.snapshot()['inner'][-1].get('carried'))
+
+    def test_time_with_them_in_the_game_is_counted_and_a_long_gap_is_not_play(self):
+        controller = self.controller
+        controller._set(connected=True)
+        controller._play_clock(100.0)
+        controller._play_clock(103.0)
+        self.assertEqual(controller.played_unsaved, 3.0)
+        controller._play_clock(500.0)                                                     # the program slept
+        self.assertEqual(controller.played_unsaved, 3.0 + PLAY_TICK_MOST)
+        self.assertEqual(self.profile.snapshot()['played'], 0.0)                          # not written at every look
+        controller._play_clock(501.0, save=True)
+        self.assertEqual((self.profile.snapshot()['played'], controller.played_unsaved), (9.0, 0.0))
+        controller._set(connected=False)
+        controller._play_clock(502.0)
+        controller._play_clock(503.0, save=True)
+        self.assertEqual(self.profile.snapshot()['played'], 9.0)                          # out of the game, the clock stands still
+        controller._set(connected=True)
+        for second in range(504, 504 + PLAY_SAVE_SECONDS + 2):
+            controller._play_clock(float(second))
+        self.assertGreaterEqual(self.profile.snapshot()['played'], 9.0 + PLAY_SAVE_SECONDS)   # and it is saved now and then
 
     def test_when_they_are_not_sore_an_uneasy_line_counts_as_it_always_did(self):
         data = self.say('I do not like the look of this.', attempt='tell', landed='uneasy')

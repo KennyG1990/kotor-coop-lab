@@ -586,8 +586,11 @@ class Player2Client:
         if own:
             context.pop('classes_and_skills', None)
         # Their first reading of the line (reader.py) said the player was stating a fact about themselves or about
-        # what happened: only then is there something to believe or not.
-        told = ((memory or {}).get('reading') or {}).get('claim') is True
+        # what happened, or was telling them something: only then is there something to believe or not. Measured
+        # in a hidden game on the free model: "I have no family. Never had a sister" was read as telling, and as
+        # "contradicting their earlier claim", and yet marked not a claim, so the lie was thought and not counted.
+        reading = (memory or {}).get('reading') or {}
+        told = reading.get('claim') is True or reading.get('attempt') == 'tell'
         acquaintance = ('How far you trust and like this person is under "HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER". '
             'Speak to them and decide what you will do for them from there, not from politeness.'
             if isinstance(profile.get('bond'), dict) and profile.get('sheet') else

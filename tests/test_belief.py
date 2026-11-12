@@ -76,12 +76,22 @@ class WhetherTheyBelievedIt(unittest.TestCase):
 
     def test_a_question_an_order_a_remark_or_a_line_not_read_first_is_not(self):
         # It costs time on every reply it is asked on, and there is nothing in "this place stinks" to believe or not.
-        for attempt in ('ask', 'direct', 'social', 'pressure', 'tell', None):
+        for attempt in ('ask', 'direct', 'social', 'pressure', 'persuade', 'offer', 'unclear', None):
             text, _ = system(who(), attempt=attempt, claim=False)
             self.assertNotIn('"believed"', text, attempt)
             self.assertNotIn('"doubt"', text.split('Answer with one JSON object')[1], attempt)
         self.assertFalse({'believed', 'doubt'} & set(decision_schema(False)['properties']))
         self.assertFalse({'believed', 'doubt'} & set(decision_schema(True)['properties']))
+
+    def test_a_line_read_as_telling_them_something_is_asked_whether_or_not_it_was_marked_a_claim(self):
+        # Measured in a hidden game on the free model: "I have no family. Never had a sister, never had anyone." was
+        # read as telling, and as "contradicting their earlier claim", and marked not a claim. They thought "they are
+        # pulling a fast one" and were never asked whether they believed it, so the lie cost nothing.
+        text, _ = system(who(), attempt='tell', claim=False)
+        self.assertIn('"believed": whether you believe what they have just told you', text)
+        self.assertIn('"believed": one of "yes", "unsure", "no"', text.split('Answer with one JSON object')[1])
+        text, _ = system(who(), attempt='ask', claim=True)                       # and what was marked a claim still is
+        self.assertIn('"believed": whether you believe', text)
 
     def test_a_statement_is_looked_up_even_when_it_does_not_point_at_the_past(self):
         temp = temp_dir()
@@ -265,7 +275,7 @@ class InPlay(unittest.TestCase):
         self.assertEqual(list(DECISION_SCHEMA['properties'])[4:7], ['believed', 'doubt', 'owns_up'])
         self.assertNotIn('owns_up', decision_schema(True)['properties'])
         self.assertIn('"owns_up": true only when they are now admitting', system(who())[0])
-        self.assertNotIn('owns_up', system(who(), claim=False)[0])
+        self.assertNotIn('owns_up', system(who(), attempt='ask', claim=False)[0])
         self.assertIs(clean_inner(dict(landed='unmoved', believed='yes', owns_up=True))['owns_up'], True)
         for other in (False, None, 'true', 1):
             self.assertNotIn('owns_up', clean_inner(dict(landed='unmoved', believed='yes', owns_up=other)))
