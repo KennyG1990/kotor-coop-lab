@@ -123,6 +123,43 @@ def validate_sheet(value):
     return sheet
 
 
+# Where the companion stands between dark and light, on the game's own scale. The number is kept by
+# code and moves only for a recorded cause; the words are theirs.
+ALIGNMENT_WHY = 200
+ALIGNMENT_MOVES_KEPT = 20
+
+
+def side(value):
+    """The game's own bands (GetAlignmentGoodEvil): below 41 dark, 60 and above light, otherwise neither."""
+    return 'dark' if value < 41 else 'light' if value >= 60 else 'neither'
+
+
+def first_alignment(stated):
+    """A stand as first stated by the model, dict(leaning, why), as it is kept; None when it cannot be used."""
+    if not isinstance(stated, dict):
+        return None
+    leaning, why = stated.get('leaning'), stated.get('why')
+    if isinstance(leaning, float) and leaning == int(leaning):
+        leaning = int(leaning)
+    if type(leaning) is not int or not isinstance(why, str) or not why.strip():
+        return None
+    value = max(0, min(100, leaning))
+    return dict(value=value, start=value, why=_fit(why, ALIGNMENT_WHY), moves=[], pressure=dict(lighter=[], darker=[]))
+
+
+def validate_alignment(value):
+    """A kept stand, checked on load. None is 'not stated yet'."""
+    if value is None:
+        return None
+    ok = (isinstance(value, dict) and type(value.get('value')) is int and 0 <= value['value'] <= 100
+          and isinstance(value.get('why'), str) and value['why'].strip()
+          and isinstance(value.get('moves'), list) and isinstance(value.get('pressure'), dict)
+          and all(isinstance(value['pressure'].get(k), list) for k in ('lighter', 'darker')))
+    if not ok:
+        raise ValueError('The saved alignment is not readable.')
+    return value
+
+
 def validate_build(value):
     if not isinstance(value, dict) or set(value) != {'class_name', 'gender', 'skill_priority'}:
         raise ValueError('Build requires class_name, gender and skill_priority.')
@@ -156,6 +193,9 @@ class ProfileStore:
             self.data.setdefault('reads_you', 'reader')
             self.data.setdefault('level_ups', 'companion')
             self.data.setdefault('equipment', 'companion')
+            self.data.setdefault('alignment', None)
+            self.data.setdefault('answers', 'careful')
+            validate_alignment(self.data['alignment'])
             if self.data['sheet'] is not None:
                 validate_sheet(self.data['sheet'])
         else:
@@ -164,7 +204,7 @@ class ProfileStore:
                              skill_priority=['repair', 'computeruse', 'awareness']),
                              actual_build=None, memories=[], history=[],
                              sheet=None, introduced=False, long_memory='full', reads_you='reader',
-                             level_ups='companion', equipment='companion')
+                             level_ups='companion', equipment='companion', alignment=None, answers='careful')
 
     def snapshot(self):
         with self.lock:
@@ -179,7 +219,8 @@ class ProfileStore:
         temporary.replace(self.path)
 
     def configure(self, changes):
-        allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you'}
+        allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',
+                   'answers'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -216,6 +257,12 @@ class ProfileStore:
                 if changes['reads_you'] not in ('reader', 'words'):
                     raise ValueError('What you say is read by the reader or by the words.')
                 update['reads_you'] = changes['reads_you']
+            if 'answers' in changes:
+                # quick: the answer is begun while the line is read and kept when no memory was needed (sometimes
+                # one Player2 call is thrown away). careful: read first, then answer.
+                if changes['answers'] not in ('quick', 'careful'):
+                    raise ValueError('Replies are quick or careful.')
+                update['answers'] = changes['answers']
             if 'long_memory' in changes:
                 # off: recent events only. keyword: recall by words, no Player2 call. full: words and meaning.
                 if changes['long_memory'] not in ('off', 'keyword', 'full'):
@@ -246,6 +293,10 @@ class ProfileStore:
     def set_sheet(self, sheet):
         """Save the character sheet. Its name becomes the companion's name unless a
         character with another name already exists in the game."""
+        sheet = dict(sheet) if isinstance(sheet, dict) else sheet
+        # Where they stand between light and dark comes with a newly written sheet (dict(leaning, why))
+        # but is kept beside it: the sheet is written once, the stand can move.
+        stated = sheet.pop('alignment', None) if isinstance(sheet, dict) else None
         clean = validate_sheet(sheet)
         with self.lock:
             if self.data['actual_build'] and clean['identity']['name'] != self.data['name']:
@@ -253,8 +304,48 @@ class ProfileStore:
             self.data['sheet'] = clean
             self.data['name'] = clean['identity']['name']
             self.data['introduced'] = False
+            self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
+
+    def set_alignment(self, stated):
+        """A stand stated later, for a character written before stands were kept. Never replaces one."""
+        with self.lock:
+            if self.data.get('alignment') is None:
+                self.data['alignment'] = first_alignment(stated)
+                self._save()
+            return copy.deepcopy(self.data['alignment'])
+
+    def press_alignment(self, toward, cause):
+        """Something left a mark without moving them. Returns how many such marks now lean that way."""
+        if toward not in ('lighter', 'darker'):
+            raise ValueError('A stand is pressed lighter or darker.')
+        with self.lock:
+            stand = self.data.get('alignment')
+            if stand is None:
+                return 0
+            stand['pressure'][toward] = (stand['pressure'][toward] + [str(cause)[:200]])[-10:]
+            self._save()
+            return len(stand['pressure'][toward])
+
+    def shift_alignment(self, toward, points, cause, played=None):
+        """Move their stand, with its cause. Returns (was, now); nothing moves without a cause."""
+        if toward not in ('lighter', 'darker') or type(points) is not int or not 1 <= points <= 20:
+            raise ValueError('A stand moves lighter or darker by 1 to 20 points.')
+        cause = ' '.join(str(cause).split())[:300]
+        if not cause:
+            raise ValueError('A stand does not move without a cause.')
+        with self.lock:
+            stand = self.data.get('alignment')
+            if stand is None:
+                return None, None
+            was = stand['value']
+            now = max(0, min(100, was + (points if toward == 'lighter' else -points)))
+            stand['value'] = now
+            stand['moves'] = (stand['moves'] + [dict(was=was, now=now, cause=cause, played=played)])[-ALIGNMENT_MOVES_KEPT:]
+            stand['pressure'][toward] = []
+            self._save()
+            return was, now
 
     def mark_introduced(self):
         with self.lock:

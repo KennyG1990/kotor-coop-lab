@@ -16,7 +16,7 @@ import subprocess
 import time
 
 from .build import legal_level_choice, level_line
-from .profile import SKILLS, validate_build
+from .profile import SKILLS, side, validate_build
 
 ENGINE_SHA256 = '0b56b95879d5403404ebc9ddc57d9eded7f295cd44a540fe54f2d0d807cce4ba'
 CLASS_SLOTS = {('scoundrel','male'):0, ('scout','male'):1, ('soldier','male'):2,
@@ -261,7 +261,9 @@ def create_guest(channel,profile,choose=None):
         if start:
             choice,summary,why=start
             try:
-                channel.cmd(f"coopnewguest {slot} {profile['name']} {choice}")
+                # Their own stand between dark and light is carried on their character in the game from the start.
+                stand=(profile.get('alignment') or {}).get('value')
+                channel.cmd(f"coopnewguest {slot} {profile['name']} {choice}"+(f' {stand}' if type(stand) is int else ''))
             except RuntimeError:
                 start=None  # refused: make them the plain way, below
             else:
@@ -543,6 +545,10 @@ class GameBridge:
             self.last_context['own']={k:actor.get(k) for k in ('id','name','pos','hp','maxhp')}
         if leader:
             self.last_context['leader']={k:leader.get(k) for k in ('id','name','pos','hp','maxhp')}
+        stands=(self.last_place or {}).get('playerAlignment') if isinstance(self.last_place,dict) else None
+        if type(stands) is int:
+            # The game's own measure of what the player has done so far, 0 dark to 100 light.
+            self.last_context['partner_alignment']=dict(value=stands,side=side(stands))
         if actor and getattr(self,'own_sheet',None):
             # The game's own record of what they are and can do (build.can_do shows it to the model).
             self.last_context['own_sheet']=self.own_sheet

@@ -110,6 +110,7 @@ class TheSheetReachesEveryChoice(unittest.TestCase):
         system = line.payload['messages'][0]['content']
         self.assertIn(SELF_RULE, system)
         self.assertIn('do not deny or play down training you have', system)
+        self.assertIn('say first whether you have the training for it', system)
         self.assertIn('Computer Use: 6', system)
         self.assertIn('Two-Weapon Fighting', system)
         self.assertIn('WHAT YOU HAVE ON: body Clothing; main hand nothing; off hand nothing', system)
@@ -283,6 +284,19 @@ class TheyActByTheirSheet(unittest.TestCase):
         self.assertEqual(self.bridge.worn[-1], ('g_w_vbroshort01', 5))
         self.run_for(2)
         self.assertEqual(len(self.gear_calls()), 2)
+
+    def test_a_moment_without_their_body_is_not_new_training(self):
+        # A door or a scene takes their body away for a moment: the sheet is not in what is observed then.
+        self.run_for()
+        self.assertEqual(len(self.gear_calls()), 1)
+        real = self.bridge.observe
+        self.bridge.observe = lambda: {k: v for k, v in dict(real(), connected=False).items() if k != 'own_sheet'}
+        self.controller.last_gear_try = float('-inf')
+        self.run_for(2)
+        self.bridge.observe = real
+        self.controller.last_gear_try = float('-inf')
+        self.run_for(2)
+        self.assertEqual(len(self.gear_calls()), 1)
 
     def test_a_level_is_chosen_with_the_sheet_and_what_they_have_on(self):
         self.run_for()  # they have looked over what they carry before the level comes

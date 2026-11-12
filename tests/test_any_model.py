@@ -115,10 +115,13 @@ class AnswersInEveryShape(unittest.TestCase):
 
 
 class WhatIsAsked(unittest.TestCase):
-    def test_the_shape_is_asked_for_as_a_schema_and_in_plain_words(self):
+    def test_the_shape_is_asked_for_in_plain_words_and_the_provider_only_for_a_json_object(self):
+        # Holding the provider to the schema cost 1.5 to 2 seconds a call on the free model; the words carry the shape.
         _, line, _ = read(reply(GOOD))
         payload = line.sent[0]['payload']
-        self.assertEqual(payload['response_format']['json_schema']['schema'], READING_SCHEMA)
+        self.assertEqual(payload['response_format'], dict(type='json_object'))
+        for field in READING_SCHEMA['required']:
+            self.assertIn('"' + field + '"', payload['messages'][0]['content'])
         system = payload['messages'][0]['content']
         self.assertIn('Answer with one JSON object and nothing else', system)
         self.assertIn('"attempt": one of "ask", "tell"', system)

@@ -67,5 +67,41 @@ class WhoElseIsHere(unittest.TestCase):
         self.assertIn('You know of them only what you have seen and heard yourself', system)
 
 
+class SomeoneTheyNeverMet(unittest.TestCase):
+    """The free model once claimed a friendship with a name it was asked about. The record decides who is a stranger."""
+    def test_the_reply_is_told_plainly_that_it_has_no_memory_of_them(self):
+        from kotor_player2.persona import memory_briefing
+        text = memory_briefing(dict(recent=[], recalled=[], strangers=['Mission Vao']))
+        self.assertIn('Your memory holds nothing about anyone called Mission Vao.', text)
+        self.assertIn('even if the question takes it for granted that you know them', text)
+        self.assertNotIn('anyone called', memory_briefing(dict(recent=[], recalled=[], strangers=[])))
+
+    def test_the_search_carries_the_strangers_to_the_reply(self):
+        from kotor_player2.recall import remember_for
+        from kotor_player2.record import Record
+        temp = temp_dir()
+        record = Record(Path(temp.name) / 'record.sqlite')
+        try:
+            record.append('party', 'Carth joined the party.', how='saw')
+            plan = dict(skip=True, unknown=[], strangers=['Mission Vao'], queries=[], terms=[])
+            self.assertEqual(remember_for(record, 'What do you think of Mission Vao?', 0, plan=plan)['strangers'], ['Mission Vao'])
+            self.assertEqual(remember_for(record, 'Hello.', 0)['strangers'], [])
+        finally:
+            record.close()
+            temp.cleanup()
+
+    def test_the_rule_says_who_is_not_named_is_not_with_them(self):
+        class Line:
+            def open(line, request, timeout):
+                line.payload = json.loads(request.data)
+                answer = dict(reply='I do not know her.', intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
+                return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(answer)))])).encode())
+        line = Line()
+        profile = dict(name='Dessa', personality='', sheet=sheet(), history=[], memories=[],
+                       build=dict(class_name='scout', gender='female', skill_priority=[]), actual_build=None)
+        Player2Client(GAME_ID, opener=line).decide(profile, 'You and Mission get along?', dict(party_with_you=['Carth Onasi']))
+        self.assertIn('Someone who is not named there is not travelling with you', line.payload['messages'][0]['content'])
+
+
 if __name__ == '__main__':
     unittest.main()

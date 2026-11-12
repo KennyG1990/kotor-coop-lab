@@ -103,7 +103,7 @@ def check_reading(value):
     return dict(reading=text('reading', 300), attempt=value['attempt'], wants=text('wants', 160), clear=value['clear'],
                 readings=texts('readings', 2, 160), needs_memory=needs,
                 search=texts('search', 3, 160) if needs else [],
-                people=texts('people', 4, 60) if needs else [],
+                people=texts('people', 4, 60),  # kept even when no memory is needed: a name may be a stranger's
                 places=texts('places', 4, 60) if needs else [],
                 happened=happened, hours_ago=hours if happened == 'hours_ago' else None)
 
@@ -152,8 +152,11 @@ def plan_from_reading(record, reading, line, now):
     of becomes a name to look for. Names and the rare words of the reading and the line are looked for exactly;
     the reading's own descriptions and the line are looked for by meaning. No list of names or words is kept in code.
     """
+    # A person named in the line whom the record has never heard of: nothing was ever seen of them or said of them.
+    strangers = [person for person in reading['people']
+                 if name_words([person]) and not record.search_words(name_words([person]), limit=1)]
     if not reading['needs_memory']:
-        return dict(skip=True, unknown=[], queries=[], terms=[])
+        return dict(skip=True, unknown=[], strangers=strangers, queries=[], terms=[])
     visited = record.planets_visited()
     worlds, spoken_of, unknown = [], [], []
     for place in reading['places']:
@@ -175,5 +178,5 @@ def plan_from_reading(record, reading, line, now):
     names = name_words(reading['people'] + spoken_of)
     rare = [w for w in telling_words(record, reading['search'] + [line]) if w not in names]
     return dict(planet=planet, played_from=played_from, played_to=played_to, timed=happened != 'not_said', unknown=unknown,
-                abstain=bool(unknown) and not planet, terms=names + rare,
+                strangers=strangers, abstain=bool(unknown) and not planet, terms=names + rare,
                 queries=(reading['search'] or [reading['reading']]) + [line])

@@ -98,6 +98,13 @@ class ThePlanFromAReading(unittest.TestCase):
     def plan(self, line='x', **changes):
         return plan_from_reading(self.record, check_reading(a_reading(**changes)), line, self.now)
 
+    def test_a_person_the_record_has_never_heard_of_is_a_stranger(self):
+        plan = self.plan(people=['Marek Vossen', 'Mission Vao'], places=[])
+        self.assertEqual(plan['strangers'], ['Mission Vao'])   # Marek was met; nothing was ever seen or said of the other
+        # It is said even when the line itself needs no memory: the question may take knowing them for granted.
+        self.assertEqual(self.plan(people=['Mission Vao'], places=[], needs_memory=False)['strangers'], ['Mission Vao'])
+        self.assertEqual(self.plan(people=[], places=[])['strangers'], [])
+
     def test_a_world_they_went_to_narrows_the_search_to_it(self):
         plan = self.plan(places=['tatooine'])
         self.assertEqual((plan['planet'], plan['abstain'], plan['unknown']), ('Tatooine', False, []))

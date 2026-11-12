@@ -18,6 +18,19 @@ from .record import Record, planet_of
 from .witness import Witness
 
 
+# How far one witnessed event can move the companion's stand between light and dark, on the game's
+# scale of 100. The model says how deep an event went; these numbers are the rule it is held to.
+# They are first settings, to be confirmed by the owner.
+CHANGED_STEP=10       # an event they could not live through and stay the same
+TROUBLED_STEP=5       # the last of several events that each left a mark
+TROUBLES_TO_MOVE=3    # how many such marks, leaning the same way, before the stand moves
+
+
+# How often the game's chat is looked at for something the player has typed. It was two seconds,
+# which alone put up to two seconds in front of every reply.
+CHAT_LOOK_SECONDS=0.5
+
+
 def new_chat_lines(previous,current):
     """The lines in the chat that were not there at the last look. previous None means there has been
     no look yet, so nothing counts as new; an empty previous means the chat was empty at the last
@@ -52,6 +65,8 @@ class Controller:
         self.witness=None
         self.vector_index=VectorIndex()
         self.memory_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-memory')
+        # An answer begun while the line is still being read (see _think). Its own worker, so the two overlap.
+        self.early_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-early')
         self.index_pending=None
         self.last_index=0
         self.last_recalled=0
@@ -72,6 +87,11 @@ class Controller:
         self.talk=None
         self.talk_seen=0
         self.talk_marked=False
+        # Their stand between light and dark: where the game last put the player, and when they were last asked.
+        self.partner_stood=None
+        self.last_stand_try=float('-inf')
+        # Their own sheet as last read from the game, kept across the moments their body is away.
+        self.own_seen=None
         self.state=dict(reading='',gear=None,host_items=None,level_options=None,mode='off',autonomy=False,busy=False,connected=False,player2='Not checked yet.',memory='Nothing remembered yet.',
                         last_action='Not connected; the existing demo is untouched.',error='',context={})
         self.thread=threading.Thread(target=self.run,name='companion-control',daemon=True)
@@ -154,6 +174,8 @@ class Controller:
         try:
             self._memory()
             own=(context.get('own') or {}).get('id')
+            # What is said between the player and the companion itself is kept as their own conversation.
+            self.witness.muted=bool(self.talk)
             if self.witness.see(host,getattr(self.bridge,'last_place',None),own_id=own):
                 self._set(memory=self._memory_line())
         except Exception as error:
@@ -173,7 +195,19 @@ class Controller:
                 # game has ruled on it. It is searched for by its own meaning and its rare words.
                 reading,plan=None,dict(queries=[message],terms=telling_words(record,[message]),unknown=[])
             else:
+                early=self._answer_early(client,profile,message,context,talk,record,now)
                 reading,plan=self._read(client,profile,message,record,now)
+                if early is not None and reading and plan.get('skip') and reading['clear']!='vague' and not plan.get('strangers'):
+                    # The line was understood and nothing remembered bears on it: the answer begun while it was
+                    # being read stands. The wait was the longer of the two calls, not their sum.
+                    try:
+                        answer=early.result(timeout=90)
+                        self.asked_meaning=False
+                        self.last_recalled=0
+                        self.memory_executor.submit(self._log_reading,message,reading,plan,[],mode+', answered while reading',now)
+                        return answer
+                    except Exception:
+                        pass  # the early answer failed: answer the careful way below
             if record.count() or reading or talk:
                 try:
                     memory=remember_for(record,message,now,mode=mode,embed=client.embed if mode=='full' else None,
@@ -198,6 +232,24 @@ class Controller:
                 memory['talk']=talk['note']
             return client.decide(profile,message,context,memory=memory,talk=True)
         return client.decide(profile,message,context,memory=memory)
+
+    def _answer_early(self,client,profile,message,context,talk,record,now):
+        """Begin the answer at once, with what just happened and nothing recalled, while the line is being read.
+        It is used only if the reading then says no memory was needed and the line was clear; otherwise it is
+        thrown away and the answer is made the careful way. Returns the pending answer, or None when this
+        does not apply: the player set replies to careful, the line is not theirs, something has just
+        happened in the conversation that the answer must be told of, or this client cannot read."""
+        if (profile.get('answers','careful')!='quick' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
+                or (talk and talk.get('note')) or not hasattr(client,'read_line')):
+            return None
+        try:
+            first=remember_for(record,message,now,mode='off')
+            other=self.client_factory(profile['game_client_id'])
+            if talk:
+                return self.early_executor.submit(other.decide,profile,message,context,memory=first,talk=True)
+            return self.early_executor.submit(other.decide,profile,message,context,memory=first)
+        except Exception:
+            return None
 
     def _read(self,client,profile,message,record,now):
         """The reader: Player2 says what the player is doing with the line, and that reading plans the memory
@@ -330,6 +382,93 @@ class Controller:
                                   'whatever happened while they were away.',how='saw',module=context.get('module') or '')
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    # Their stand between light and dark: stated by them, moved only by what they live through
+
+    def _maybe_stand(self,now):
+        """A character written before stands were kept is asked once where they stand."""
+        profile=self.profile.snapshot()
+        if (profile.get('alignment') is not None or not profile.get('sheet') or self.state['mode']!='player2'
+                or not profile['game_client_id'] or self.pending or self.unanswered or now-self.last_stand_try<120):
+            return
+        self.last_stand_try=now
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'state_alignment'):
+            return
+        self.pending=(self.executor.submit(client.state_alignment,profile),self.epoch,('stand',))
+        self.last_think=now
+        self._set(busy=True,error='')
+
+    def _maybe_appraise(self,context,now):
+        """The game's own measure of the player has just moved: they did something it counts as light or dark.
+        The companion, having seen it, forms its own view. Talk alone never comes here: only a deed the
+        game itself has judged."""
+        stands=(context.get('partner_alignment') or {}).get('value')
+        if type(stands) is not int:
+            return
+        if self.partner_stood is None or not context.get('connected'):
+            self.partner_stood=stands  # where they stood when the companion first saw them, or while it was away
+            return
+        if stands==self.partner_stood or self.pending or self.unanswered:
+            return
+        shift,self.partner_stood=stands-self.partner_stood,stands
+        profile=self.profile.snapshot()
+        partner=(context.get('leader') or {}).get('name') or 'Your partner'
+        happened=[]
+        try:
+            happened=[e['text'] for e in reversed(self._memory().select(kinds=('conversation','fight','fell'),limit=8))]
+            self._memory().append('noted','What '+partner+' had just done counted toward the '+('dark' if shift<0 else 'light')+
+                                  ' side.',how='saw',module=context.get('module') or '',people=[partner])
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        if self.state['mode']!='player2' or not profile['game_client_id'] or not profile.get('sheet') or not profile.get('alignment'):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'appraise'):
+            return
+        self.pending=(self.executor.submit(client.appraise,profile,happened,partner,shift),self.epoch,
+                      ('appraise',dict(shift=shift,partner=partner,happened=happened[-2:],module=context.get('module') or '')))
+        self.last_think=now
+        self._set(busy=True,error='',last_action='They are taking in what '+partner+' just did.')
+
+    def _take_appraisal(self,seen,view):
+        """Their view goes into their record. Whether it moves their own stand is decided here, by rule:
+        the model says how deep it went; the number is kept by code and never moves without a recorded cause."""
+        name=self.profile.snapshot()['name']
+        way='dark' if seen['shift']<0 else 'light'
+        cause=(seen['partner']+' did something that counted toward the '+way+' side'+
+               ('. Last heard: '+seen['happened'][-1] if seen['happened'] else '')+'. '+name+' thought: "'+view['thought']+'"')
+        try:
+            played=self._memory().last_played
+            self._memory().append('opinion',name+' thought, of what '+seen['partner']+' did: "'+view['thought']+'"',
+                                  how='concluded',module=seen['module'],people=[seen['partner']],
+                                  source=dict(feeling=view['feeling'],matters=view['matters'],shift=seen['shift'],
+                                              touches=view.get('touches','')))
+        except Exception as error:
+            played=None
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        action='They '+dict(approve='approved of',disapprove='disapproved of',mixed='had mixed feelings about',
+                            indifferent='were indifferent to')[view['feeling']]+' what '+seen['partner']+' did.'
+        moved=None
+        if view['toward'] in ('lighter','darker'):
+            if view['shaken']=='changed':
+                moved=self.profile.shift_alignment(view['toward'],CHANGED_STEP,cause,played)
+            elif view['shaken']=='troubled' and self.profile.press_alignment(view['toward'],cause)>=TROUBLES_TO_MOVE:
+                moved=self.profile.shift_alignment(view['toward'],TROUBLED_STEP,
+                                                   'The last of several things that troubled them. '+cause,played)
+        if moved and moved[0] is not None and moved[0]!=moved[1]:
+            action+=' It moved where they stand: '+str(moved[0])+' to '+str(moved[1])+'.'
+            try:
+                self._memory().append('noted',name+"'s own stand moved toward the "+('light' if view['toward']=='lighter' else 'dark')+
+                                      ' ('+str(moved[0])+' to '+str(moved[1])+'). '+cause,how='concluded',module=seen['module'])
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._set(error='',last_action=action)
+        if view['say']:
+            # What they choose to say about it is part of the conversation, so a later reply knows it was said.
+            self.profile.record_turn('[You watched what '+seen['partner']+' just did.]',view['say'],[])
+            if self.bridge.guest:
+                say(self.bridge.guest,view['say'])
 
     # Doing: what came of something they tried
 
@@ -493,8 +632,8 @@ class Controller:
             self.gear_considered=stamp  # the player's call, or nothing to choose from
             return
         if (self.pending or self.unanswered or self.state['mode']=='off' or not self.state['context'].get('actions_allowed') or
-            now-self.last_gear_try<20):
-            return
+            not self.state['context'].get('connected',True) or now-self.last_gear_try<20):
+            return  # busy, or not theirs to act, or their body is away for a moment
         self.last_gear_try=now
         if self.state['mode']=='player2' and profile['game_client_id'] and profile.get('sheet'):
             recent=[]
@@ -531,7 +670,10 @@ class Controller:
     def _gear_stamp(self,gear):
         """What they could wear and do wear, and what they are trained in: new training reopens the question
         of how they are armed, as a new item does."""
-        return gear_stamp(gear),trained_in(self.state['context'].get('own_sheet'))
+        # The sheet last read from the game: a moment without their body (a door, a scene) is not new training.
+        own=self.state['context'].get('own_sheet') or getattr(self.bridge,'own_sheet',None) or self.own_seen
+        self.own_seen=own
+        return gear_stamp(gear),trained_in(own)
 
     def _take_gear(self,gear,picked,note):
         changes=legal_gear_changes(gear,picked) if isinstance(picked,dict) else plain_gear_changes(gear)
@@ -654,6 +796,19 @@ class Controller:
         if isinstance(message,tuple) and message[0] in ('gear','level') and (
                 not self.bridge.guest or self.state['mode']=='off'):
             return  # they left the game while they were deciding; nothing is done for a seat that is not theirs
+        if isinstance(message,tuple) and message[0]=='stand':
+            try:
+                stand=self.profile.set_alignment(future.result())
+                self._set(error='',last_action='They said where they stand between light and dark: '+str(stand['value'])+' of 100.')
+            except Player2Error as error:
+                self._set(last_action='They could not be asked where they stand ('+str(error)[:80]+').')
+            return
+        if isinstance(message,tuple) and message[0]=='appraise':
+            try:
+                self._take_appraisal(message[1],future.result())
+            except Player2Error as error:
+                self._set(last_action='They formed no view of what just happened ('+str(error)[:80]+').')
+            return
         if isinstance(message,tuple) and message[0]=='gear':
             try:
                 picked,note=future.result(),''
@@ -872,10 +1027,12 @@ class Controller:
             self._note_return(context)
             self._talk_turn(context)
             self._watch_attempt(context,now)
+            self._maybe_stand(now)
+            self._maybe_appraise(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._maybe_gear(now)
-        if self.bridge.guest and now-self.last_chat>2:
+        if self.bridge.guest and now-self.last_chat>CHAT_LOOK_SECONDS:
             lines=self.bridge.guest.cmd('coopchat 30').get('output',[])
             fresh=new_chat_lines(self.previous_chat,lines)
             self.previous_chat=lines
@@ -932,6 +1089,7 @@ class Controller:
         self.executor.shutdown(wait=False,cancel_futures=True)
         self.health_executor.shutdown(wait=False,cancel_futures=True)
         self.memory_executor.shutdown(wait=False,cancel_futures=True)
+        self.early_executor.shutdown(wait=False,cancel_futures=True)
         self.close_memory()
 
     def stop(self):

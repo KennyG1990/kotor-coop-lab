@@ -192,7 +192,8 @@ class CreationChoices(unittest.TestCase):
 class WritingAndBriefing(unittest.TestCase):
     def test_the_schema_requires_every_section_and_allows_no_others(self):
         schema = sheet_schema()
-        self.assertEqual(set(schema['required']), set(sheet()))
+        # Every section of the sheet, and where they stand between light and dark, which is kept beside it.
+        self.assertEqual(set(schema['required']), set(sheet()) | {'alignment'})
         self.assertFalse(schema['additionalProperties'])
         self.assertEqual(set(schema['properties']['identity']['required']),
                          {'name', 'age', 'homeworld', 'occupation', 'appearance', 'voice'})
@@ -237,7 +238,8 @@ class Player2Calls(unittest.TestCase):
         self.assertEqual(headers['player2-game-key'], GAME_ID)
         self.assertEqual(headers['player2-resource'], 'companion-persona')
         payload = json.loads(opener.request.data)
-        self.assertEqual(payload['response_format']['json_schema']['name'], 'companion_character')
+        self.assertEqual(payload['response_format'], dict(type='json_object'))
+        self.assertIn('"convictions"', payload['messages'][0]['content'])   # the shape is said in words
         # The player's name wins over whatever the model wrote.
         self.assertEqual(written['identity']['name'], 'Kira')
 

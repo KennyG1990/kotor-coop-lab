@@ -36,6 +36,8 @@ class Witness:
         self.calm = 0
         self.levels = {}
         self.down = set()
+        self.heard = None      # how many lines of the game's dialog log have been taken in
+        self.muted = False     # set while the player talks with the companion itself: those lines are kept elsewhere
 
     def see(self, host, place=None, own_id=None):
         """host: the host's state dump. place: played seconds and area names, when the engine reports them.
@@ -81,9 +83,32 @@ class Witness:
                 write('party', name + ' left the party.', 'saw', people=[name])
         self.party = present
 
-        # A line of conversation, heard once.
+        # What was said, from the game's own dialog log when the engine gives it: every line, the
+        # player's chosen ones among them. What was said before they were there is not theirs to remember.
+        log = place.get('dialog') if isinstance(place.get('dialog'), dict) else None
+        logged = log is not None and type(log.get('count')) is int
+        if logged:
+            count = log['count']
+            lines = [line for line in (log.get('lines') or []) if isinstance(line, str)]
+            if self.heard is None or count < self.heard:
+                self.heard = count
+            elif count > self.heard:
+                fresh = lines[-min(count - self.heard, len(lines)):] if lines else []
+                self.heard = count
+                for line in ([] if self.muted else fresh):
+                    speaker, found, words = line.partition(': ')
+                    if not found:
+                        speaker, words = 'Someone', line
+                    words = ' '.join(words.split())[:500]
+                    if words and speaker != self.own_name:
+                        write('conversation', speaker + ' said: "' + words + '"', 'heard', people=[speaker],
+                              source=dict(log=count, by_player=speaker == place.get('player')))
+
+        # Without that log: the line on the screen, heard once.
         talk = host.get('conversation')
-        if isinstance(talk, dict) and talk.get('text'):
+        if logged:
+            pass
+        elif isinstance(talk, dict) and talk.get('text'):
             key = (talk.get('dialog'), talk.get('entry'))
             if key != self.line:
                 self.line = key

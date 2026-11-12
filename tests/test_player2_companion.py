@@ -115,7 +115,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(headers['player2-resource'],'companion-intent')
         self.assertTrue(opener.request.full_url.startswith('http://127.0.0.1:'))
         payload=json.loads(opener.request.data)
-        self.assertEqual(payload['response_format']['type'],'json_schema')
+        self.assertEqual(payload['response_format']['type'],'json_object')
         self.assertFalse(payload['stream'])
         self.assertEqual(result['intent']['kind'],'follow')
 

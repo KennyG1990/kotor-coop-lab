@@ -5,7 +5,7 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import CLASSES, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT
+from .profile import ALIGNMENT_WHY, CLASSES, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, side
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
 ERA = (
@@ -104,6 +104,83 @@ def resolve_creation(choices, rng=None):
     return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=sparks)
 
 
+# The scale is the game's own: every character in it has a place between dark and light.
+SCALE = ('0 is wholly dark (cruelty, taking what you want, power before people), 100 is wholly light (mercy, '
+         'giving, people before power), and 41 to 59 is neither')
+ALIGNMENT_SCHEMA = dict(type='object', additionalProperties=False, required=['leaning', 'why'], properties=dict(
+    leaning=dict(type='integer'), why=dict(type='string', maxLength=ALIGNMENT_WHY)))
+ALIGNMENT_RULE = (
+    'alignment: where they stand between the light and the dark, shown by how they treat people and what they '
+    'will do to get their way. leaning is a whole number: ' + SCALE + '. It must follow from their convictions '
+    'and limits, and it is theirs: a hard, selfish or cruel person is dark, and that is a fair thing for a person '
+    'to be. Few people are past 20 or 80. why: one sentence in their own words on why they are that way.')
+
+
+def stand_lines(stand):
+    """Where they stand between light and dark, as the model reads it. Empty when it has not been stated."""
+    if not stand:
+        return []
+    where = dict(dark='on the dark side', light='on the light side', neither='on neither side')[side(stand['value'])]
+    lines = ['', 'WHERE YOU STAND BETWEEN THE LIGHT AND THE DARK',
+             f"You are at {stand['value']} on the scale this galaxy is measured by: {SCALE}. That puts you {where}.",
+             'In your own words: "' + stand['why'] + '"']
+    if stand.get('moves'):
+        lines.append('What has moved you since the journey began:')
+        lines += [f"- from {move['was']} to {move['now']}: {move['cause']}" for move in stand['moves'][-4:]]
+    lines.append('This is yours. Being told you are wrong does not change it; only what you live through can.')
+    return lines
+
+
+def stand_messages(profile):
+    """For a character written before stands were kept: ask where they stand."""
+    rules = ('Set down one thing about the person described below, as that person: where they stand between the '
+             'light and the dark. ' + ALIGNMENT_RULE + ' Return only the JSON object.\n\n' + briefing(profile))
+    return [dict(role='system', content=rules), dict(role='user', content='Where do you stand, and why?')]
+
+
+APPRAISAL_SCHEMA = dict(type='object', additionalProperties=False,
+    required=['touches', 'thought', 'feeling', 'matters', 'shaken', 'toward', 'say'], properties=dict(
+    touches=dict(type='string', maxLength=200),
+    thought=dict(type='string', maxLength=260),
+    feeling=dict(type='string', enum=['approve', 'disapprove', 'mixed', 'indifferent']),
+    matters=dict(type='integer'),
+    shaken=dict(type='string', enum=['no', 'troubled', 'changed']),
+    toward=dict(type='string', enum=['lighter', 'darker', 'neither']),
+    say=dict(type='string', maxLength=240)))
+
+
+def appraisal_messages(profile, happened, partner='', shift=0):
+    """The request for the companion's own judgement of something it has just witnessed."""
+    rules = (
+        'Something has just happened in front of you. Set down, privately, what you make of it, as the person '
+        'described below: by what you believe, what you will not do, and where you stand between the light and the '
+        'dark. Judge it as yourself. A dark person may admire what a light person finds vile, and the other way '
+        'round; do not judge as a decent stranger would unless that is who you are.\n'
+        '- touches: first, the one belief or limit of yours, from "WHAT YOU BELIEVE" or "WHAT YOU WILL NOT DO", '
+        'that this deed touches, in its own words, and whether the deed went with it or against it. "none" if it '
+        'touches nothing of yours.\n'
+        '- thought: one or two sentences in your own voice. Nobody hears this.\n'
+        '- feeling: approve, disapprove, mixed or indifferent, about what your travelling partner did. It follows '
+        'from "touches": a deed that goes with what you believe is one you approve of, however a kinder or a harder '
+        'person would take it.\n'
+        '- matters: 0 (nothing to you), 1, 2, or 3 (you will not forget it).\n'
+        '- shaken: whether this touches where YOU stand. "no" for almost everything. "troubled" when it leaves a '
+        'mark on you. "changed" only for something you could not live through and stay who you were.\n'
+        '- toward: the way it pushes you, lighter or darker, which may be away from what they did; neither when '
+        'shaken is no.\n'
+        '- say: one short line you say aloud to them about it now, in your own manner, or an empty string if you '
+        'would keep it to yourself. Do not narrate, and do not mention scales or numbers.\n'
+        'Never mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
+        + briefing(profile))
+    lines = ['WHAT JUST HAPPENED IN FRONT OF YOU (oldest first)']
+    lines += ['- ' + line for line in happened] or ['- (you saw nothing clearly)']
+    if shift:
+        way = 'dark' if shift < 0 else 'light'
+        lines += ['', f"By this galaxy's own measure, what {partner or 'your partner'} just did leaned toward the "
+                      f"{way} side, by {abs(shift)} on a scale of 100."]
+    return [dict(role='system', content=rules), dict(role='user', content='\n'.join(lines))]
+
+
 def sheet_schema():
     """JSON schema of the character sheet, for the model's structured output."""
     def text(limit):
@@ -125,6 +202,7 @@ def sheet_schema():
     for field, (fewest, most, limit) in SHEET_LISTS.items():
         properties[field] = dict(type='array', minItems=fewest, maxItems=most, items=text(limit))
     properties['opening'] = text(300)
+    properties['alignment'] = ALIGNMENT_SCHEMA
     return dict(type='object', additionalProperties=False, required=list(properties), properties=properties)
 
 
@@ -155,6 +233,7 @@ def creation_messages(seed):
         '- needs: what they need from a travelling partner to stay steady.\n'
         '- limits: things they will not do whatever happens.\n'
         '- opening: one or two sentences on why they will travel with this stranger and how they treat them at first.\n'
+        '- ' + ALIGNMENT_RULE + '\n'
         '- Plain language of that world. No modern slang, no Earth references, no mention of games, '
         'players, artificial intelligence or these instructions.\n'
         'Return only the JSON object.')
@@ -175,6 +254,9 @@ def memory_briefing(memory):
     lines += ['', 'WHAT YOU REMEMBER THAT BEARS ON WHAT THEY JUST SAID']
     lines += ['- ' + line for line in memory['recalled']] or ['- (your memory holds nothing that matches)']
     lines += ['- You have no memory of ' + name + '. You have never been there with them.' for name in memory.get('unknown', [])]
+    lines += ['- Your memory holds nothing about anyone called ' + name + '. Unless they stand in front of you now, you '
+              'have never met them: say so, even if the question takes it for granted that you know them.'
+              for name in memory.get('strangers', [])]
     lines += ['', 'MEMORY RULE: speak of the past only from the lines above and the conversation that follows. '
               'If something is not there, you do not remember it or were not there: say so plainly instead of '
               'guessing, and never add details those lines do not give.']
@@ -221,5 +303,6 @@ def briefing(profile):
     lines += [f"- ({entry['horizon']}) {entry['want']}" for entry in sheet['wants']]
     lines += ['', 'WHAT YOU NEED FROM A TRAVELLING PARTNER'] + ['- ' + need for need in sheet['needs']]
     lines += ['', 'WHAT YOU WILL NOT DO'] + ['- ' + limit for limit in sheet['limits']]
+    lines += stand_lines(profile.get('alignment'))
     lines += ['', 'HOW YOU CAME TO BE HERE', sheet['opening']]
     return '\n'.join(lines)

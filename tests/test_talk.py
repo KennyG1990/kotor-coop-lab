@@ -115,14 +115,17 @@ class AskingForOptions(unittest.TestCase):
         self.assertIn('OPTIONS. Besides your reply', system)
         self.assertIn("They are your partner's words, not yours", system)
         self.assertIn('"options"', system)                       # the plain-words note names the field
-        self.assertIn('options', line.payload['response_format']['json_schema']['schema']['required'])
+        self.assertEqual(line.payload['response_format'], dict(type='json_object'))
+        self.assertIn('"options"', line.payload['messages'][0]['content'].split('Answer with one JSON object')[1])
 
     def test_without_the_screen_nothing_about_options_is_asked(self):
         client, line, profile = self.reply(None)
         got = client.decide(profile, 'Hello.', {})
         self.assertNotIn('options', got)
         self.assertNotIn('OPTIONS.', line.payload['messages'][0]['content'])
-        self.assertEqual(line.payload['response_format']['json_schema']['schema'], DECISION_SCHEMA)
+        self.assertNotIn('"options"', line.payload['messages'][0]['content'].split('Answer with one JSON object')[1])
+        for field in DECISION_SCHEMA['required']:
+            self.assertIn('"' + field + '"', line.payload['messages'][0]['content'])
 
     def test_a_bad_option_list_never_costs_the_reply(self):
         client, _, profile = self.reply('three good ideas')

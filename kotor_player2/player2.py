@@ -10,8 +10,9 @@ from uuid import UUID
 from .build import SELF_RULE, can_do, gear_request, level_request
 from .reader import READING_SCHEMA, check_reading, reading_messages
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
-from .persona import ERA, briefing, creation_messages, memory_briefing, sheet_schema
-from .profile import CLASSES, SKILLS, fit_sheet, validate_build, validate_sheet
+from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, appraisal_messages, briefing, creation_messages,
+                      memory_briefing, sheet_schema, stand_messages)
+from .profile import CLASSES, SKILLS, first_alignment, fit_sheet, validate_build, validate_sheet
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
@@ -228,8 +229,12 @@ class Player2Client:
         """One structured chat completion as this game, whichever model the player has chosen in the app.
         `failed` ends every error message.
 
-        The shape of the answer is asked for twice: as a schema for providers that enforce one, and in plain
-        words for those that do not. The answer is read tolerantly (answer_text, json_in) and checked here.
+        The shape of the answer is described in plain words in the prompt (shape_note), and the provider is
+        asked only for "a JSON object", not held to the schema. Measured on gpt-oss-120b on 2026-11-12, eight
+        calls each way in turn: holding it to the schema (response_format json_schema, strict) cost about 0.3 s
+        on the median call and gave the slow ones a longer tail (slowest 6.5 s against 3.4 s). The owner's
+        AiLive mod asks the same plain way. The answer is read tolerantly (answer_text, json_in) and checked
+        here, as before.
         Up to three tries: an answer that is empty, cut short or broken gets more room to answer (a model
         that reasons first spends its allowance thinking); a provider that refuses the request's extras is
         asked again without them.
@@ -241,8 +246,7 @@ class Player2Client:
         else:
             messages.insert(0, dict(role='system', content=note))
         room = max(int(max_tokens), 1500)
-        extras = dict(temperature=temperature,
-                      response_format=dict(type='json_schema',json_schema=dict(name=name,strict=True,schema=schema)))
+        extras = dict(temperature=temperature, response_format=dict(type='json_object'))
         problem = None
         for attempt in (1, 2, 3):
             payload = dict(messages=messages, stream=False, max_tokens=room, **extras)
@@ -382,7 +386,13 @@ class Player2Client:
         def check(value):
             if seed['name'] and isinstance(value,dict) and isinstance(value.get('identity'),dict):
                 value['identity']['name']=seed['name']
-            return validate_sheet(fit_sheet(value))
+            # Where they stand between light and dark rides with the sheet and is kept beside it
+            # (ProfileStore.set_sheet). A stand the model left out or garbled is asked for later.
+            stated=value.pop('alignment',None) if isinstance(value,dict) else None
+            sheet=validate_sheet(fit_sheet(value))
+            if first_alignment(stated):
+                sheet['alignment']=dict(leaning=first_alignment(stated)['value'],why=first_alignment(stated)['why'])
+            return sheet
         for attempt in (1,2):
             try:
                 return self._structured(creation_messages(seed),'companion_character',sheet_schema(),
@@ -391,6 +401,33 @@ class Player2Client:
                 # A sheet that breaks a rule is asked for once more; any other failure is final.
                 if attempt==2 or 'invalid structured answer' not in str(error):
                     raise
+
+    def state_alignment(self, profile):
+        """Where a character written before stands were kept stands between light and dark: dict(leaning, why)."""
+        def check(value):
+            if not first_alignment(value):
+                raise ValueError('no stand given')
+            return dict(leaning=first_alignment(value)['value'],why=first_alignment(value)['why'])
+        return self._structured(stand_messages(profile),'companion_stand',ALIGNMENT_SCHEMA,'companion-persona',check,
+            temperature=0.7,max_tokens=400,failed='Their stand was not stated.')
+
+    def appraise(self, profile, happened, partner='', shift=0):
+        """Their own judgement of something they have just witnessed (persona.appraisal_messages). The model
+        judges; what moves, and by how much, is the controller's to decide."""
+        def check(value):
+            ok=(isinstance(value,dict) and isinstance(value.get('thought'),str) and value['thought'].strip()
+                and value.get('feeling') in APPRAISAL_SCHEMA['properties']['feeling']['enum']
+                and value.get('shaken') in APPRAISAL_SCHEMA['properties']['shaken']['enum']
+                and value.get('toward') in APPRAISAL_SCHEMA['properties']['toward']['enum'])
+            if not ok:
+                raise ValueError('not a judgement')
+            matters=value.get('matters')
+            return dict(touches=' '.join(str(value.get('touches') or '').split())[:200],
+                        thought=' '.join(value['thought'].split())[:260],feeling=value['feeling'],
+                        matters=max(0,min(3,matters)) if type(matters) is int else 1,shaken=value['shaken'],
+                        toward=value['toward'],say=' '.join(str(value.get('say') or '').split())[:240])
+        return self._structured(appraisal_messages(profile,happened,partner,shift),'companion_appraisal',
+            APPRAISAL_SCHEMA,'companion-intent',check,temperature=0.7,max_tokens=600,failed='They formed no view of it.')
 
     def decide(self, profile, message, context, memory=None, talk=False):
         """The companion's reply and intent. talk: the conversation screen is open, so the reply also carries
@@ -421,8 +458,18 @@ class Player2Client:
             'Asked about something you have no knowledge of, say you do not know.\n'
             '- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
             'right now. You know of them only what you have seen and heard yourself; you may speak of them and '
-            'have your own view of them, but you know nothing of their lives that has not been said in front of you.\n'
-            + ('- ' + SELF_RULE + '\n' if own else '') +
+            'have your own view of them, but you know nothing of their lives that has not been said in front of you. '
+            'Someone who is not named there is not travelling with you; a person you have neither seen nor heard of '
+            'is a stranger to you, whatever the question assumes.\n'
+            + ('- ' + SELF_RULE + '\n' if own else '')
+            + ('- You stand where "WHERE YOU STAND BETWEEN THE LIGHT AND THE DARK" says, and you judge what your '
+               'partner says, does and proposes by it and by what you believe. "partner_alignment" under OBSERVED '
+               'NOW is this galaxy\'s own measure of what your partner has done so far (0 dark to 100 light): the '
+               'kind of person their deeds have shown them to be. Where they lean the other way from you, do not go '
+               'along to keep the peace: say what you think is wrong with it, argue your side, refuse what crosses '
+               'your limits, and expect to be argued with. Arguing is not leaving: you can travel with someone you '
+               'quarrel with. Where you lean the same way, you need not pretend otherwise.\n'
+               if profile.get('alignment') else '') +
             '- Never invent targets, abilities or completed actions. The executor will report whether your '
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do.\n'
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '

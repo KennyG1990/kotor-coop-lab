@@ -41,13 +41,15 @@ class Mind:
 
 
 class TheReaderInPlay(unittest.TestCase):
+    answers = 'careful'   # these tests are about the careful order: the line is read, then answered
+
     def setUp(self):
         Mind.calls, Mind.read_error = [], None
         Mind.reading = a_reading(reading='The partner asks who Marek Vossen was.', wants='to be told who he was', places=[],
                                  people=['Marek Vossen'], search=['a trader named Marek Vossen and what he said'])
         self.temp = temp_dir()
         self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
-        self.profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword'})
+        self.profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword', 'answers': self.answers})
         self.profile.set_sheet(sheet())
         self.profile.mark_introduced()
         self.bridge = Bridge()
@@ -57,7 +59,8 @@ class TheReaderInPlay(unittest.TestCase):
         self.ids, self.now = journey.build(self.controller._memory())
 
     def tearDown(self):
-        for pool in (self.controller.executor, self.controller.health_executor, self.controller.memory_executor):
+        for pool in (self.controller.executor, self.controller.early_executor, self.controller.health_executor,
+                     self.controller.memory_executor):
             pool.shutdown(wait=True, cancel_futures=True)
         self.controller.close_memory()
         self.temp.cleanup()
@@ -70,9 +73,13 @@ class TheReaderInPlay(unittest.TestCase):
         while self.controller.pending and time.monotonic() < deadline:
             self.controller._finish()
             time.sleep(0.01)
+        self.controller.early_executor.submit(lambda: None).result(timeout=5)   # let an answer begun early finish
         decided = [c for c in Mind.calls if c[0] == 'decide']
-        self.assertEqual(len(decided), before + 1, 'no reply was asked for')
+        self.assertEqual(len(decided), before + self.replies_asked, 'not the number of replies expected')
+        self.replies_asked = 1
         return decided[-1][2]
+
+    replies_asked = 1
 
     def log(self):
         self.controller.memory_executor.submit(lambda: None).result(timeout=5)   # let the logging job finish
@@ -202,6 +209,83 @@ class TheReaderInPlay(unittest.TestCase):
         self.assertEqual(ProfileStore(self.profile.path).snapshot()['reads_you'], 'words')
         with self.assertRaises(ValueError):
             self.profile.configure({'reads_you': 'guesswork'})
+
+
+class AnsweringWhileReading(TheReaderInPlay):
+    """Replies set to quick: the answer is begun while the line is read, and kept only when the reading
+    says the line was clear and nothing remembered bears on it."""
+    answers = 'quick'
+
+    def setUp(self):
+        super().setUp()
+        Mind.reading = a_reading(reading='The partner tells Dessa to stay close.', attempt='direct', wants='Dessa beside them',
+                                 needs_memory=False, places=[], people=[], search=[])
+
+    def test_a_clear_line_that_needs_no_memory_is_answered_once_by_the_answer_begun_early(self):
+        memory = self.say('Stay close and keep your blaster up.')
+        self.assertEqual(sorted(c[0] for c in Mind.calls), ['decide', 'read'])
+        self.assertEqual(memory['recalled'], [])
+        self.assertNotIn('reading', memory)      # it was begun before the reading existed
+        self.assertFalse(self.controller.asked_meaning)
+        self.assertIn('answered while reading', self.log()[-1]['memory_mode'])
+
+    def test_a_line_that_leans_on_the_past_is_answered_the_careful_way(self):
+        Mind.reading = a_reading(reading='The partner asks who Marek Vossen was.', wants='to be told who he was', places=[],
+                                 people=['Marek Vossen'], search=['a trader named Marek Vossen and what he said'])
+        self.replies_asked = 2    # the one begun early is thrown away
+        memory = self.say('Who was Marek Vossen?')
+        self.assertEqual(memory['reading']['reading'], 'The partner asks who Marek Vossen was.')
+        self.assertTrue(any('Marek Vossen said' in line for line in memory['recalled']))
+
+    def test_a_line_they_could_not_follow_is_answered_the_careful_way_with_a_question(self):
+        Mind.reading = a_reading(reading='The partner gives an order without saying what.', attempt='direct', clear='vague',
+                                 needs_memory=False, places=[], people=[], search=[], readings=['Open the door.', 'Shoot.'])
+        self.replies_asked = 2
+        memory = self.say('Do the thing.')
+        self.assertTrue(memory['ask_first'])
+
+    def test_a_question_about_a_stranger_is_answered_the_careful_way(self):
+        Mind.reading = a_reading(reading='The partner asks what Dessa thinks of Mission Vao.', attempt='ask', needs_memory=False,
+                                 places=[], people=['Mission Vao'], search=[])
+        self.replies_asked = 2
+        memory = self.say('You and Mission Vao get along?')
+        self.assertEqual(memory['strangers'], ['Mission Vao'])
+
+    def test_if_the_early_answer_fails_the_careful_one_is_given(self):
+        first = []
+        real = Mind.decide
+        def decide(mind, profile, message, context, memory=None):
+            if not first:
+                first.append(1)
+                Mind.calls.append(('decide', message, 'failed'))
+                raise RuntimeError('Player2 is unavailable')
+            return real(mind, profile, message, context, memory)
+        Mind.decide = decide
+        try:
+            self.replies_asked = 2
+            memory = self.say('Stay close and keep your blaster up.')
+            self.assertEqual(memory['reading']['attempt'], 'direct')
+        finally:
+            Mind.decide = real
+
+    def test_something_the_world_told_them_is_never_answered_early(self):
+        self.controller._chat('[What happened, by the game itself] You tried Security on Door. It did not work.')
+        deadline = time.monotonic() + 5
+        while self.controller.pending and time.monotonic() < deadline:
+            self.controller._finish()
+            time.sleep(0.01)
+        self.assertEqual([c[0] for c in Mind.calls], ['decide'])
+
+    def test_the_setting_is_saved_and_checked(self):
+        self.assertEqual(self.profile.snapshot()['answers'], 'quick')
+        with self.assertRaises(ValueError):
+            self.profile.configure({'answers': 'instant'})
+
+
+# The careful-order tests of the class above are not run again under the quick setting: only its set-up is shared.
+for _name in dir(TheReaderInPlay):
+    if _name.startswith('test_') and _name not in AnsweringWhileReading.__dict__:
+        setattr(AnsweringWhileReading, _name, None)
 
 
 if __name__ == '__main__':

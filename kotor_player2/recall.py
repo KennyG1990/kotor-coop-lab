@@ -270,7 +270,7 @@ def remember_for(record, message, now, *, mode='keyword', embed=None, model=None
                            limit=recent_events)
     recent = [label(e, now) for e in reversed(events)]
     result = dict(recent=recent, recalled=[], unknown=[], ids=[], places=record.planets_visited(),
-                  count=record.count(), mode=mode)
+                  count=record.count(), mode=mode, strangers=list((plan or {}).get('strangers') or []))
     if mode == 'off' or message.startswith('['):
         return result
     found = search(record, plan if plan is not None else plan_from_words(record, message, now), now, limit=limit,
