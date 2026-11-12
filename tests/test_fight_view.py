@@ -1,0 +1,170 @@
+"""After a fight they have come through, the companion forms its own view of it: how it went, how the player
+fought, whether they were looked out for. It is the same private judgement they form of a deed the game counts,
+and it does the same things: it goes into their record, it may be said aloud, it moves trust and regard by how
+much it mattered, and it can leave a mark on where they stand. Only fights that end while they are here are
+judged, and never more than one a minute."""
+import copy
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_alignment import DeedBridge, Judge, VIEW, written  # noqa: E402
+from test_any_model import Line as Wire, reply  # noqa: E402
+from test_build import Mind  # noqa: E402
+from test_character_sheet import GAME_ID, sheet, temp_dir  # noqa: E402
+
+from kotor_player2.controller import FIGHT_VIEW_SECONDS, Controller  # noqa: E402
+from kotor_player2.persona import appraisal_messages  # noqa: E402
+from kotor_player2.player2 import Player2Client  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+
+FIGHT = 'Fought two Sith Troopers at the docks. All of them went down. Dessa fell during it. Kaela came out of it at 31 of 40 health.'
+AFTER = dict(touches='"Nobody gets left behind while I can still carry them" - went against it', feeling='disapprove', matters=3,
+             thought='I went down and she kept shooting. Nobody came for me.', shaken='no', toward='neither',
+             say='Next time I fall, you look round.')
+
+
+def who():
+    return dict(name='Dessa', personality='', sheet=sheet(), history=[], memories=[], actual_build=None,
+                build=dict(class_name='scout', gender='female', skill_priority=[]))
+
+
+class Fighter(Judge):
+    """Stands in for Player2: a fixed view of a fight, counted."""
+    view = dict(AFTER)
+
+    def after_fight(self, profile, happened, partner=''):
+        Judge.seen.append(('fight', list(happened), partner))
+        return copy.deepcopy(Fighter.view)
+
+
+class WhatIsAskedAfterAFight(unittest.TestCase):
+    def test_it_is_asked_as_a_fight_they_were_in_and_judged_as_themselves(self):
+        system, user = (m['content'] for m in appraisal_messages(who(), ['Kaela said: "Take them."', FIGHT], 'Kaela', 0, 'fight'))
+        self.assertTrue(system.startswith('A fight has just ended, and you were in it.'))
+        self.assertIn('how your travelling partner fought and whether they looked out for you', system)
+        self.assertIn('about how your travelling partner handled the fight', system)
+        self.assertIn('If you yourself were hurt or went down, weigh what your partner did about it', system)
+        self.assertIn('After most fights there is nothing that needs saying', system)
+        self.assertIn('WHO YOU ARE', system)
+        self.assertTrue(user.startswith('THE FIGHT, AND WHAT LED UP TO IT (oldest first)\n- Kaela said: "Take them."\n- Fought two'))
+        self.assertNotIn("galaxy's own measure", user)        # no deed was counted; nothing is said of light or dark
+
+    def test_a_deed_is_still_asked_about_as_it_always_was(self):
+        system, user = (m['content'] for m in appraisal_messages(who(), ['x'], 'Kaela', -8))
+        self.assertTrue(system.startswith('Something has just happened in front of you.'))
+        self.assertIn('about what your travelling partner did', system)
+        self.assertNotIn('After most fights', system)
+        self.assertIn('WHAT JUST HAPPENED IN FRONT OF YOU', user)
+
+    def test_the_call_gives_the_same_checked_judgement(self):
+        wire = Wire(reply(json.dumps(dict(AFTER, matters=9))))
+        got = Player2Client(GAME_ID, opener=wire).after_fight(who(), [FIGHT], 'Kaela')
+        self.assertEqual((got['feeling'], got['matters'], got['say']), ('disapprove', 3, AFTER['say']))
+        self.assertIn('A fight has just ended', wire.sent[0]['payload']['messages'][0]['content'])
+
+
+class InPlay(unittest.TestCase):
+    def setUp(self):
+        Mind.calls, Judge.seen, Judge.view, Fighter.view = [], [], dict(VIEW), dict(AFTER)
+        self.temp = temp_dir()
+        self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
+        self.profile.configure({'game_client_id': GAME_ID})
+        self.profile.set_sheet(written())
+        self.profile.mark_introduced()
+        self.bridge = DeedBridge()
+        self.controller = Controller(self.temp.name, self.profile, bridge=self.bridge, client_factory=Fighter)
+        self.controller._set(mode='player2')
+
+    def tearDown(self):
+        for pool in (self.controller.executor, self.controller.health_executor, self.controller.memory_executor):
+            pool.shutdown(wait=True, cancel_futures=True)
+        self.controller.close_memory()
+        self.temp.cleanup()
+
+    run_for = __import__('test_build').TheirBuildInTheRunningCompanion.run_for
+
+    def a_fight(self, text=FIGHT):
+        self.controller._memory().append('fight', text, how='saw')
+        self.run_for(2)
+
+    def fights(self):
+        return [call for call in Judge.seen if call[0] == 'fight']
+
+    def texts(self, kind):
+        return [e['text'] for e in self.controller._memory().select(kinds=(kind,), newest_first=False)]
+
+    def test_a_fight_from_before_they_were_here_is_not_judged(self):
+        self.controller._memory().append('fight', 'Fought a Sith Trooper on the bridge.', how='saw')
+        self.run_for(2)
+        self.assertEqual(self.fights(), [])
+
+    def test_a_fight_that_ends_while_they_are_here_is_judged_with_what_led_up_to_it(self):
+        self.run_for()
+        self.controller._memory().append('conversation', 'Kaela said: "Take them."', how='heard')
+        self.a_fight()
+        self.assertEqual(len(self.fights()), 1)
+        _, happened, partner = self.fights()[0]
+        self.assertEqual((happened, partner), (['Kaela said: "Take them."', FIGHT], 'Kaela'))
+        self.assertEqual(self.controller.snapshot()['last_action'], 'They disapproved of how the fight went.')
+        self.assertEqual(self.controller.snapshot()['error'], '')
+
+    def test_their_view_goes_into_their_record_and_what_they_say_is_said(self):
+        self.run_for()
+        self.a_fight()
+        self.assertIn('Dessa thought, after the fight: "I went down and she kept shooting. Nobody came for me."', self.texts('opinion'))
+        self.assertIn('coopsay Next time I fall, you look round.', self.bridge.guest.commands)
+        self.assertEqual(self.profile.snapshot()['history'][-2:], [dict(role='user', content='[A fight has just ended.]'),
+                                                                   dict(role='assistant', content='Next time I fall, you look round.')])
+
+    def test_it_moves_regard_and_trust_by_how_much_it_mattered_with_the_fight_as_the_cause(self):
+        self.run_for()
+        self.a_fight()
+        bond = self.profile.snapshot()['bond']
+        self.assertEqual((bond['regard'], bond['trust']), (47, 23))
+        self.assertTrue(bond['moves'][0]['cause'].startswith('You came through a fight with Kaela: Fought two Sith Troopers'))
+        self.assertEqual(self.profile.snapshot()['alignment']['value'], 78)     # judged, and their stand not moved by it
+
+    def test_a_fight_they_thought_well_of_draws_them_closer(self):
+        Fighter.view = dict(AFTER, feeling='approve', matters=2, thought='She covered me the whole way.', say='')
+        self.run_for()
+        self.a_fight()
+        bond = self.profile.snapshot()['bond']
+        self.assertEqual((bond['regard'], bond['trust']), (52, 25))
+        self.assertEqual(self.controller.snapshot()['last_action'], 'They approved of how the fight went.')
+        self.assertFalse(any(c.startswith('coopsay') for c in self.bridge.guest.commands))    # nothing to say: nothing said
+
+    def test_no_more_than_one_view_a_minute_and_the_fight_passed_over_is_not_come_back_to(self):
+        self.assertGreaterEqual(FIGHT_VIEW_SECONDS, 30)
+        self.run_for()
+        self.a_fight()
+        self.a_fight('Fought a Sith Trooper at the docks. All of them went down.')
+        self.assertEqual(len(self.fights()), 1)
+        self.controller.last_fight_view = float('-inf')        # the minute has passed
+        self.run_for(2)
+        self.assertEqual(len(self.fights()), 1)                # the one passed over stays passed over
+        self.a_fight('Fought a rancor in the sewers.')
+        self.assertEqual(len(self.fights()), 2)
+
+    def test_a_deed_the_game_counted_is_judged_before_the_fight_it_came_with(self):
+        self.run_for()
+        self.bridge.partner -= 8
+        self.a_fight()
+        self.assertEqual([call[0] for call in Judge.seen][:1], ['appraise'])
+
+    def test_without_player2_or_with_a_mind_that_cannot_be_asked_nothing_is_formed_and_nothing_breaks(self):
+        self.controller._set(mode='scripted')
+        self.run_for()
+        self.a_fight()
+        self.assertEqual(self.fights(), [])
+        self.controller.client_factory = Judge                 # an older stand-in with no view of fights
+        self.controller._set(mode='player2')
+        self.controller.last_fight_view = float('-inf')
+        self.a_fight('Fought a rancor in the sewers.')
+        self.assertEqual((self.fights(), self.controller.snapshot()['error']), ([], ''))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -464,7 +464,11 @@ class Player2Client:
         return self._structured(stand_messages(profile),'companion_stand',ALIGNMENT_SCHEMA,'companion-persona',check,
             temperature=0.7,max_tokens=400,failed='Their stand was not stated.')
 
-    def appraise(self, profile, happened, partner='', shift=0):
+    def after_fight(self, profile, happened, partner=''):
+        """Their own judgement of a fight they have just come through (the same answer as appraise)."""
+        return self.appraise(profile, happened, partner, 0, kind='fight')
+
+    def appraise(self, profile, happened, partner='', shift=0, kind='deed'):
         """Their own judgement of something they have just witnessed (persona.appraisal_messages). The model
         judges; what moves, and by how much, is the controller's to decide."""
         def check(value):
@@ -479,7 +483,7 @@ class Player2Client:
                         thought=' '.join(value['thought'].split())[:260],feeling=value['feeling'],
                         matters=max(0,min(3,matters)) if type(matters) is int else 1,shaken=value['shaken'],
                         toward=value['toward'],say=' '.join(str(value.get('say') or '').split())[:240])
-        return self._structured(appraisal_messages(profile,happened,partner,shift),'companion_appraisal',
+        return self._structured(appraisal_messages(profile,happened,partner,shift,kind),'companion_appraisal',
             APPRAISAL_SCHEMA,'companion-intent',check,temperature=0.7,max_tokens=600,failed='They formed no view of it.')
 
     def decide(self, profile, message, context, memory=None, talk=False):

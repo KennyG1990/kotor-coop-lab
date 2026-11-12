@@ -23,6 +23,7 @@ from .witness import Witness
 # scale of 100. The model says how deep an event went; these numbers are the rule it is held to.
 # They are first settings, to be confirmed by the owner.
 LEVEL_RETRY_SECONDS=2  # how often a level already decided on is tried again while the game is not allowing it
+FIGHT_VIEW_SECONDS=60  # they form a view of at most one fight in this long; fights that end sooner pass without one
 CHANGED_STEP=10       # an event they could not live through and stay the same
 TROUBLED_STEP=5       # the last of several events that each left a mark
 TROUBLES_TO_MOVE=3    # how many such marks, leaning the same way, before the stand moves
@@ -95,6 +96,8 @@ class Controller:
         self.talk_marked=False
         # Their stand between light and dark: where the game last put the player, and when they were last asked.
         self.partner_stood=None
+        self.fight_seen=None                # the newest fight in their record that has been looked at (None: not yet here)
+        self.last_fight_view=float('-inf')
         self.last_stand_try=float('-inf')
         # Their own sheet as last read from the game, kept across the moments their body is away.
         self.own_seen=None
@@ -467,6 +470,39 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in what '+partner+' just did.')
 
+    def _maybe_judge_fight(self,context,now):
+        """A fight has just ended and is in their record. Having been in it, they form their own view: how it
+        went, how the player fought and whether they were looked out for. Only fights that end while they are
+        here, and never more than one view a minute. A deed the game has counted is judged first."""
+        if not context.get('connected') or self.pending or self.unanswered:
+            return
+        try:
+            latest=self._memory().select(kinds=('fight',),limit=1)
+        except Exception:
+            return  # a memory fault does not stop them
+        newest=latest[0]['id'] if latest else 0
+        if self.fight_seen is None:
+            self.fight_seen=newest  # fights from before they were here are not theirs to judge now
+            return
+        if newest==self.fight_seen:
+            return
+        self.fight_seen=newest
+        profile=self.profile.snapshot()
+        if (now-self.last_fight_view<FIGHT_VIEW_SECONDS or self.state['mode']!='player2' or not profile['game_client_id']
+                or not profile.get('sheet')):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'after_fight'):
+            return
+        partner=(context.get('leader') or {}).get('name') or 'Your partner'
+        happened=[e['text'] for e in reversed(self._memory().select(kinds=('conversation','fight','fell'),limit=6))]
+        self.last_fight_view=now
+        self.pending=(self.executor.submit(client.after_fight,profile,happened,partner),self.epoch,
+                      ('appraise',dict(kind='fight',shift=0,partner=partner,happened=[latest[0]['text']],
+                                       module=context.get('module') or '')))
+        self.last_think=now
+        self._set(busy=True,error='',last_action='They are taking in the fight that just ended.')
+
     def _move_bond(self,inner,line):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
         trust more or less); the sizes are fixed in profile.py, and each move is kept with the line that caused it."""
@@ -488,7 +524,9 @@ class Controller:
         way=dict(approve=1,disapprove=-1).get(view.get('feeling'),0)
         if not way or matters<=0:
             return
-        cause='You saw what '+seen['partner']+' did'+(': '+seen['happened'][-1].rstrip('. ') if seen.get('happened') else '')+'.'
+        told=': '+seen['happened'][-1].rstrip('. ') if seen.get('happened') else ''
+        cause=('You came through a fight with '+seen['partner']+told+'.' if seen.get('kind')=='fight' else
+               'You saw what '+seen['partner']+' did'+told+'.')
         try:
             self.profile.move_bond('regard',way*min(3,matters),cause)
             if matters>=3:
@@ -500,12 +538,15 @@ class Controller:
         """Their view goes into their record. Whether it moves their own stand is decided here, by rule:
         the model says how deep it went; the number is kept by code and never moves without a recorded cause."""
         name=self.profile.snapshot()['name']
+        fight=seen.get('kind')=='fight'
         way='dark' if seen['shift']<0 else 'light'
-        cause=(seen['partner']+' did something that counted toward the '+way+' side'+
-               ('. Last heard: '+seen['happened'][-1] if seen['happened'] else '')+'. '+name+' thought: "'+view['thought']+'"')
+        cause=(('A fight ended'+(': '+seen['happened'][-1].rstrip('. ') if seen['happened'] else '') if fight else
+                seen['partner']+' did something that counted toward the '+way+' side'+
+                ('. Last heard: '+seen['happened'][-1] if seen['happened'] else ''))+'. '+name+' thought: "'+view['thought']+'"')
         try:
             played=self._memory().last_played
-            self._memory().append('opinion',name+' thought, of what '+seen['partner']+' did: "'+view['thought']+'"',
+            self._memory().append('opinion',name+' thought, '+('after the fight' if fight else 'of what '+seen['partner']+' did')+
+                                  ': "'+view['thought']+'"',
                                   how='concluded',module=seen['module'],people=[seen['partner']],
                                   source=dict(feeling=view['feeling'],matters=view['matters'],shift=seen['shift'],
                                               touches=view.get('touches','')))
@@ -514,7 +555,8 @@ class Controller:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         self._bond_from_view(seen,view)
         action='They '+dict(approve='approved of',disapprove='disapproved of',mixed='had mixed feelings about',
-                            indifferent='were indifferent to')[view['feeling']]+' what '+seen['partner']+' did.'
+                            indifferent='were indifferent to')[view['feeling']]+(
+                                ' how the fight went.' if fight else ' what '+seen['partner']+' did.')
         moved=None
         if view['toward'] in ('lighter','darker'):
             if view['shaken']=='changed':
@@ -532,7 +574,8 @@ class Controller:
         self._set(error='',last_action=action)
         if view['say']:
             # What they choose to say about it is part of the conversation, so a later reply knows it was said.
-            self.profile.record_turn('[You watched what '+seen['partner']+' just did.]',view['say'],[])
+            self.profile.record_turn('[A fight has just ended.]' if fight else '[You watched what '+seen['partner']+' just did.]',
+                                     view['say'],[])
             if self.bridge.guest:
                 say(self.bridge.guest,view['say'])
 
@@ -1111,6 +1154,7 @@ class Controller:
             self._watch_attempt(context,now)
             self._maybe_stand(now)
             self._maybe_appraise(context,now)
+            self._maybe_judge_fight(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._maybe_gear(now)

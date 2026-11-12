@@ -149,18 +149,29 @@ APPRAISAL_SCHEMA = dict(type='object', additionalProperties=False,
     say=dict(type='string', maxLength=240)))
 
 
-def appraisal_messages(profile, happened, partner='', shift=0):
-    """The request for the companion's own judgement of something it has just witnessed."""
+def appraisal_messages(profile, happened, partner='', shift=0, kind='deed'):
+    """The request for the companion's own judgement of something it has just witnessed: a deed of the player's
+    that the game itself counted (kind 'deed'), or a fight they have just come through together (kind 'fight')."""
+    fight = kind == 'fight'
     rules = (
-        'Something has just happened in front of you. Set down, privately, what you make of it, as the person '
-        'described below: by what you believe, what you will not do, and where you stand between the light and the '
-        'dark. Judge it as yourself. A dark person may admire what a light person finds vile, and the other way '
-        'round; do not judge as a decent stranger would unless that is who you are.\n'
+        ('A fight has just ended, and you were in it. Set down, privately, what you make of it, as the person '
+         'described below: how it went, how your travelling partner fought and whether they looked out for you, who '
+         'went down, and what was done to those you fought. That the enemy lost is not the whole of it. If you '
+         'yourself were hurt or went down, weigh what your partner did about it: whether they covered you and came '
+         'for you, or left you where you lay; what they said before the fight tells you which. Judge it as yourself, '
+         'by what you believe and what you will not do: one person is glad of a clean kill where another is sickened '
+         'by it, and a fight that went well may still have been one you think should never have been picked.\n'
+         if fight else
+         'Something has just happened in front of you. Set down, privately, what you make of it, as the person '
+         'described below: by what you believe, what you will not do, and where you stand between the light and the '
+         'dark. Judge it as yourself. A dark person may admire what a light person finds vile, and the other way '
+         'round; do not judge as a decent stranger would unless that is who you are.\n') +
         '- touches: first, the one belief or limit of yours, from "WHAT YOU BELIEVE" or "WHAT YOU WILL NOT DO", '
         'that this deed touches, in its own words, and whether the deed went with it or against it. "none" if it '
         'touches nothing of yours.\n'
         '- thought: one or two sentences in your own voice. Nobody hears this.\n'
-        '- feeling: approve, disapprove, mixed or indifferent, about what your travelling partner did. It follows '
+        '- feeling: approve, disapprove, mixed or indifferent, about ' + ('how your travelling partner handled the '
+        'fight' if fight else 'what your travelling partner did') + '. It follows '
         'from "touches": a deed that goes with what you believe is one you approve of, however a kinder or a harder '
         'person would take it.\n'
         '- matters: 0 (nothing to you), 1, 2, or 3 (you will not forget it).\n'
@@ -169,10 +180,11 @@ def appraisal_messages(profile, happened, partner='', shift=0):
         '- toward: the way it pushes you, lighter or darker, which may be away from what they did; neither when '
         'shaken is no.\n'
         '- say: one short line you say aloud to them about it now, in your own manner, or an empty string if you '
-        'would keep it to yourself. Do not narrate, and do not mention scales or numbers.\n'
+        'would keep it to yourself. ' + ('After most fights there is nothing that needs saying: speak only when this '
+        'one mattered to you. ' if fight else '') + 'Do not narrate, and do not mention scales or numbers.\n'
         'Never mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
         + briefing(profile))
-    lines = ['WHAT JUST HAPPENED IN FRONT OF YOU (oldest first)']
+    lines = ['THE FIGHT, AND WHAT LED UP TO IT (oldest first)' if fight else 'WHAT JUST HAPPENED IN FRONT OF YOU (oldest first)']
     lines += ['- ' + line for line in happened] or ['- (you saw nothing clearly)']
     if shift:
         way = 'dark' if shift < 0 else 'light'
