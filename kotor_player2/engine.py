@@ -381,6 +381,9 @@ def distance(a,b):
     return math.dist(a[:2],b[:2])
 
 
+DEED_SCRIPTS=('k_act_darksml','k_act_darkmed','k_act_lightsml','k_act_lightmed')
+
+
 class GameBridge:
     def __init__(self,root,profile,*,host_port=27015,visible=True,host_runtime=None,guest_runtime=None):
         """host_port, visible and the two runtime folders exist for bot tests, which run a
@@ -668,6 +671,18 @@ class GameBridge:
     def talk_requests(self):
         """How many times the player has clicked the companion to talk."""
         return int((self._host_seat().get('guest') or {}).get('talkRequests',0))
+
+    def count_deed(self,script):
+        """Run one of the game's own scripts for a dark or a light choice on the host. It is the same script the
+        game runs when the player picks such a line with anyone; the game moves the player's alignment by its own
+        amount. True when it ran."""
+        if not self.host or script not in DEED_SCRIPTS:
+            return False
+        try:
+            self.host.cmd('runscript '+script)
+        except RuntimeError:
+            return False
+        return True
 
     def player_stats(self):
         """What the game's conversation checks read from the player's character, or None on an engine without it."""

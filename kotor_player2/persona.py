@@ -5,7 +5,7 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL, side
+from .profile import ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL, WEIGHS, side
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
 ERA = (
@@ -328,6 +328,27 @@ HOW_IT_SAT = (LANDED[0] + ' (it drew you to them), ' + LANDED[1] + ', ' + LANDED
 HOW_FAR_TRUSTED = ('"trust": whether what was just said or done makes you rely on your partner more, the same, or less '
                    'than you did: their honesty, whether they keep their word, whether they would have your back. '
                    'Liking someone and trusting them are different things. Most lines leave it the same')
+WEIGH_SCHEMA = dict(type='object', additionalProperties=False, required=['weighs'], properties=dict(
+    weighs=dict(type='string', enum=list(WEIGHS))))
+
+
+def weigh_messages(line, before=()):
+    """The request that weighs one line the player said to the companion, as the game counts a choice. A small
+    call of its own, made only for lines already read as pressure or as an offer."""
+    rules = (
+        'You are weighing one line that one traveller has just said to another, as this galaxy counts a choice. Decide '
+        'what the line does to the person it is said to.\n'
+        '- death_threat: the speaker means to kill or maim them, and means it.\n'
+        '- threat: the speaker means to hurt them, or is forcing them to something by a threat.\n'
+        '- sacrifice: the speaker offers their own safety or life for theirs.\n'
+        '- kindness: the speaker gives up something of their own for them, at a real cost.\n'
+        '- nothing: anything else. A joke or banter, however violent its words. An insult or a cruel remark. An order, '
+        'advice, a question. Talk of violence that is aimed at someone else. If it could be a joke, it is nothing.\n'
+        'Return only the JSON object.')
+    said = ('WHAT WAS SAID JUST BEFORE (oldest first):\n' + '\n'.join('- ' + turn for turn in before) + '\n\n' if before else '')
+    return [dict(role='system', content=rules), dict(role='user', content=said + 'THE LINE: ' + line)]
+
+
 HOW_FAR_BELIEVED = (
     '"believed": whether you believe what they have just told you about themselves or about what happened: yes, '
     'unsure or no. Most of what people tell you, you take as said: yes, and yes too when they told you nothing. '
@@ -460,4 +481,7 @@ def briefing(profile):
     lines += ['', 'HOW YOU CAME TO BE HERE', sheet['opening']]
     if bond_lines(profile):
         lines += ['', bond_lines(profile)]
+    from .life import life_brief  # here, not at the top: life.py reads this module's lore
+    if life_brief(profile):
+        lines += ['', life_brief(profile)]
     return '\n'.join(lines)

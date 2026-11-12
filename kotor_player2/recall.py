@@ -29,11 +29,11 @@ NUMBER_WORDS = dict(a=1, an=1, one=1, two=2, three=3, four=4, five=5, six=6, sev
 # Measured on the recall test set with real embeddings (text-embedding-3-small, 256 dimensions).
 MEANING_FLOOR = 0.30    # below this a match is noise
 MEANING_SPREAD = 0.06   # and a match must be this close to the best one
-KIND_WEIGHT = dict(summary=0.08, opinion=0.08, noted=0.05, fight=0.03, story=0.03, conversation=0.02,
+KIND_WEIGHT = dict(life=0.08, summary=0.08, opinion=0.08, noted=0.05, fight=0.03, story=0.03, conversation=0.02,
                    party=0.02, level=0.02, fell=0.02, arrival=0.01, said_player=0.02, said_self=0.0)
 NOTABLE = ('summary', 'fight', 'arrival', 'party', 'level', 'fell', 'opinion', 'noted', 'story')
 HOW_WORDS = dict(saw='you saw this', heard='you heard this', told='they told you this', said='you said this',
-                 concluded='you concluded this')
+                 concluded='you concluded this', lived='you lived this')
 
 
 def terms_of(text):
@@ -81,6 +81,9 @@ def when_words(entry_played, now):
 
 
 def label(entry, now):
+    if entry['kind'] == 'life':
+        # A chapter of their own life: not something from the journey, and marked with whom they would tell it to.
+        return '[YOUR OWN LIFE, ' + str((entry.get('source') or {}).get('tell') or 'freely') + '] ' + entry['text']
     place = ', '.join(x for x in (entry['planet'], entry['area']) if x)
     parts = [when_words(entry['played'], now)]
     if place:

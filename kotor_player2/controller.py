@@ -10,6 +10,7 @@ import time
 from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
+from .life import CHAPTER_KEYS, fallback_chapter, next_step, record_text, roll_hidden
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
 from .profile import ANSWERS_DEFAULT, NOT_BELIEVED_STEP, REGARD_STEP, TRUST_STEP
@@ -35,6 +36,25 @@ OPENING_COOLDOWN=90
 # has just happened that changed their view of the player substantially. "Substantially" is read from their own
 # judgement of it: it mattered to them as much as anything can (3 of 3), or it shook where they stand.
 UNPROMPTED_SECONDS=3600
+# What the player says to the companion counts for the player, as a choice counts in any of the game's own
+# conversations (the owner's rule, 2026-11-12). Three things, each already measured on the free model:
+# - the reader's first reading of the line is the trigger: only a line read as pressure (a threat, an insult,
+#   intimidation) or as an offer is weighed at all. It read eight threats of eight as pressure, and ordinary
+#   orders and reported speech as something else;
+# - a small call of its own then weighs that one line (threat, threat to their life, kindness, sacrifice, or
+#   nothing). It weighed eight threats of eight and four kindnesses of four rightly; asked of every line it also
+#   called two plain orders threats, which is why it is not asked of every line;
+# - a threat they laughed at is not counted.
+# The game's own script for such a choice then moves the player. Words alone never run the game's largest step,
+# and talk moves the player one way no more than once in TALK_DEED_SECONDS.
+TALK_DEED_SCRIPT=dict(threat='k_act_darksml',death_threat='k_act_darkmed',kindness='k_act_lightsml',sacrifice='k_act_lightmed')
+TALK_DEED_SIDE=dict(threat='dark',death_threat='dark',kindness='light',sacrifice='light')
+TALK_DEED_TRIGGER=dict(pressure='dark',offer='light')   # the reader's reading of the attempt -> the side it may count for
+TALK_DEED_LAUGHED=('pleased','warmed')                   # a "threat" that landed like this was a joke between them
+TALK_DEED_SECONDS=300
+# Their autobiography is written in the background, one small call at a time, never while they are answering.
+LIFE_PACE_SECONDS=25   # between one piece of their life and the next
+LIFE_TRIES=3           # a piece the model cannot write this many times is left as its plain bones
 SILENCE_SECONDS=240
 OVERHEARD_SETTLE=6
 CHANGED_STEP=10       # an event they could not live through and stay the same
@@ -83,6 +103,11 @@ class Controller:
         self.memory_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-memory')
         # An answer begun while the line is still being read (see _think). Its own worker, so the two overlap.
         self.early_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-early')
+        self.life_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-life')
+        self.life_pending=None              # (future, what is being written, whose life)
+        self.last_life=float('-inf')
+        self.life_tries={}
+        self.life_roll=None                 # set in tests: whether the life about to begin is a Force-sensitive one
         self.index_pending=None
         self.last_index=0
         self.last_recalled=0
@@ -114,6 +139,10 @@ class Controller:
         self.chance=random.random           # the roll for an opening to speak; replaced in tests
         self.last_spoken=None               # when anything was last said between them (None: not since they got here)
         self.last_unprompted=float('-inf')  # when they last began talking without being spoken to
+        self.last_talk_deed=dict(dark=float('-inf'),light=float('-inf'))
+        self.attempt_read=None              # (line, the reader's reading of what the player was attempting with it)
+        self.deed_pending=None              # (future, line, side it may count for, how it landed): a line being weighed
+        self.own_shift_until=float('-inf')  # until then, a move of the player's alignment is one their own words caused
         self.arrival_seen=None              # the newest arrival and the newest overheard line already looked at
         self.heard_seen=None
         self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
@@ -132,6 +161,10 @@ class Controller:
         with self.lock:
             result=copy.deepcopy(self.state)
         result['profile']=self.profile.snapshot()
+        life=result['profile'].get('life')
+        # The panel is told only how much of their life has been written. What it says is theirs to tell, and
+        # what is hidden about it never leaves the profile.
+        result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS)) if isinstance(life,dict) else None
         return result
 
     def submit(self,verb,payload=None):
@@ -228,6 +261,8 @@ class Controller:
             else:
                 early=self._answer_early(client,profile,message,context,talk,record,now)
                 reading,plan,answer=self._read_and_answer(client,profile,message,context,talk,record,now)
+                if reading:
+                    self.attempt_read=(message,reading.get('attempt'))
                 if answer is not None and plan.get('skip') and reading['clear']!='vague' and not plan.get('strangers'):
                     # One call read the line and answered it: it was clear and nothing remembered bears on it.
                     self.asked_meaning=False
@@ -473,6 +508,9 @@ class Controller:
         if stands==self.partner_stood or self.pending or self.unanswered:
             return
         shift,self.partner_stood=stands-self.partner_stood,stands
+        if time.monotonic()<self.own_shift_until:
+            self.own_shift_until=float('-inf')
+            return  # it moved because of what they said to the companion, who has already answered that
         profile=self.profile.snapshot()
         partner=(context.get('leader') or {}).get('name') or 'Your partner'
         happened=[]
@@ -606,6 +644,104 @@ class Controller:
         self._set(error='',last_action='They spoke first.')
         if self.bridge.guest:
             say(self.bridge.guest,line)
+
+    def _weigh_talk(self,line,inner):
+        """After a reply: if the reader took the player's line as pressure or as an offer, it is weighed by a small
+        call of its own, in the background. Nothing is asked for a line read as anything else."""
+        read,self.attempt_read=self.attempt_read,None
+        side=TALK_DEED_TRIGGER.get(read[1]) if read and read[0]==line else None
+        if (not side or line.startswith('[') or self.deed_pending or not getattr(self.bridge,'count_deed',None)
+                or time.monotonic()-self.last_talk_deed[side]<TALK_DEED_SECONDS):
+            return
+        profile=self.profile.snapshot()
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'weigh_line'):
+            return
+        partner=((self.state['context'].get('leader') or {}).get('name')) or 'Partner'
+        before=[(profile['name'] if turn['role']=='assistant' else partner)+': '+turn['content'][:200]
+                for turn in profile['history'][-6:-2] if not turn['content'].startswith('[')]
+        self.deed_pending=(self.life_executor.submit(client.weigh_line,line,before),line,side,(inner or {}).get('landed'))
+
+    def _finish_weighing(self):
+        """A weighed line: if it is a threat or a kindness of the side its reading allowed, and (for a threat)
+        they did not laugh at it, the game's own script moves the player."""
+        if not self.deed_pending or not self.deed_pending[0].done():
+            return
+        future,line,side,landed=self.deed_pending
+        self.deed_pending=None
+        try:
+            weighs=future.result()
+        except Exception:
+            return  # not weighed: nothing is counted
+        if TALK_DEED_SIDE.get(weighs)!=side or (side=='dark' and landed in TALK_DEED_LAUGHED):
+            return
+        counted=self._count_talk_deed(line,weighs)
+        if counted:
+            self._set(last_action=counted.strip())
+
+    def _count_talk_deed(self,line,took):
+        """What the player said to the companion counts for the player: the game's own script for such a choice is
+        run on the host and the game moves the player. Returns what to tell the panel ('' when nothing was counted)."""
+        script,deed=TALK_DEED_SCRIPT.get(took),TALK_DEED_SIDE.get(took)
+        count=getattr(self.bridge,'count_deed',None)
+        now=time.monotonic()
+        if not script or not count or not self.bridge.guest or now-self.last_talk_deed[deed]<TALK_DEED_SECONDS:
+            return ''
+        if not count(script):
+            return ''
+        self.last_talk_deed[deed]=now
+        self.own_shift_until=now+30
+        name=self.profile.snapshot()['name']
+        partner=((self.state['context'].get('leader') or {}).get('name')) or 'Their partner'
+        try:
+            self._memory().append('noted',partner+' said something to '+name+' that counted toward the '+deed+' side: "'+
+                                  ' '.join(line.split())[:160]+'"',how='heard',module=self.state['context'].get('module') or '',
+                                  people=[partner] if partner!='Their partner' else [])
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        return ' What you said to them counted toward the '+deed+' side.'
+
+    def _write_life(self,now):
+        """Their autobiography, a piece at a time in the background: first the bones, then a chapter per call.
+        A reply always goes first: nothing is begun while they are answering or the player is waiting."""
+        if self.life_pending and self.life_pending[0].done():
+            future,step,name=self.life_pending
+            self.life_pending=None
+            profile=self.profile.snapshot()
+            if profile.get('sheet') and profile['name']==name and next_step(profile)==step:
+                try:
+                    written=future.result()
+                    if step=='skeleton':
+                        self.profile.begin_life(written,roll_hidden(sensitive=self.life_roll))
+                    else:
+                        self._keep_chapter(step,written)
+                except Exception as error:
+                    self.life_tries[step]=self.life_tries.get(step,0)+1
+                    if step!='skeleton' and self.life_tries[step]>=LIFE_TRIES:
+                        self._keep_chapter(step,fallback_chapter(profile,profile['life'],step))
+                    self._set(memory='A piece of their life was not written ('+str(error)[:100]+').')
+        profile=self.profile.snapshot()
+        step=next_step(profile)
+        if (self.life_pending or not step or self.state['mode']!='player2' or not profile['game_client_id'] or self.pending
+                or self.unanswered or now-self.last_life<LIFE_PACE_SECONDS or now-self.last_think<8
+                or (step=='skeleton' and self.life_tries.get(step,0)>=LIFE_TRIES)):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'write_life_bones'):
+            return
+        self.last_life=now
+        call=(client.write_life_bones,profile) if step=='skeleton' else (client.write_life_chapter,profile,step)
+        self.life_pending=(self.life_executor.submit(*call),step,profile['name'])
+
+    def _keep_chapter(self,key,chapter):
+        """A chapter of their life is kept in their profile and in their record, where the search by meaning
+        finds it when what is said bears on it."""
+        self.profile.set_life_chapter(key,chapter)
+        try:
+            self._memory().append('life',record_text(key,chapter),how='lived',people=chapter.get('people') or [],
+                                  source=dict(chapter=key,tell=chapter.get('tell','freely')))
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _move_bond(self,inner,line):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
@@ -1096,6 +1232,7 @@ class Controller:
         self.last_spoken=time.monotonic()
         if inner and not message.startswith('['):
             self._move_bond(inner,message)  # only the player's own lines; what the world does is not their doing
+        self._weigh_talk(message,inner)
         if message==INTRODUCTION:
             self.profile.mark_introduced()
         self._remember_turn(message,decision)
@@ -1271,6 +1408,8 @@ class Controller:
         now=time.monotonic()
         self._heartbeat(now)
         self._index(now)
+        self._write_life(now)
+        self._finish_weighing()
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:
             context=self.bridge.observe()
             self._set(context=context,connected=context.get('connected',False))

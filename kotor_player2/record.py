@@ -17,9 +17,9 @@ import threading
 import time
 
 KINDS = ('arrival', 'fight', 'fell', 'level', 'party', 'conversation', 'said_player', 'said_self',
-         'noted', 'opinion', 'summary', 'story')
+         'noted', 'opinion', 'summary', 'story', 'life')
 # How the companion knows it: saw it, heard it said, was told by the player, said it, concluded it.
-HOW = ('saw', 'heard', 'told', 'said', 'concluded')
+HOW = ('saw', 'heard', 'told', 'said', 'concluded', 'lived')
 # A played-time step back larger than this means an earlier save was loaded.
 REWIND_SECONDS = 45
 # Spoken lines shorter than this are small talk ("Lead on."). They are kept and found by their words, but

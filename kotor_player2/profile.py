@@ -187,6 +187,8 @@ BOND_START = dict(trust=25, regard=50)
 REGARD_STEP = dict(warmed=3, pleased=1, unmoved=0, uneasy=-1, stung=-4)
 TRUST_STEP = dict(more=2, same=0, less=-4)
 TRUST_TO_TELL = 60      # from here up they may choose to tell their secret
+# What one line does to the person it is said to, as the game counts a choice (weighed by its own small call).
+WEIGHS = ('nothing', 'threat', 'death_threat', 'kindness', 'sacrifice')
 # Whether they believed what they were just told. Their word again. Not believing it costs trust by the step
 # below, in place of the step for trusting "less", and what it went against is kept in their own words.
 BELIEF_WORDS = ('yes', 'unsure', 'no')
@@ -276,6 +278,8 @@ class ProfileStore:
             self.data.setdefault('thoughts', THOUGHTS_DEFAULT)
             self.data.setdefault('bond', first_bond())
             validate_bond(self.data['bond'])
+            if not isinstance(self.data.get('life'), dict):
+                self.data['life'] = None  # their autobiography (life.py): not begun, or not readable and begun again
             validate_alignment(self.data['alignment'])
             if self.data['sheet'] is not None:
                 validate_sheet(self.data['sheet'])
@@ -287,7 +291,7 @@ class ProfileStore:
                              sheet=None, introduced=False, long_memory='full', reads_you='reader', speaks_first='sometimes',
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
-                             inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond())
+                             inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None)
 
     def snapshot(self):
         with self.lock:
@@ -409,6 +413,7 @@ class ProfileStore:
             self.data['introduced'] = False
             self.data['inner'] = []  # a new person has had no thoughts yet
             self.data['bond'] = first_bond()  # and starts as a stranger
+            self.data['life'] = None  # and has a life of their own still to be set down
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
@@ -451,6 +456,18 @@ class ProfileStore:
             stand['pressure'][toward] = []
             self._save()
             return was, now
+
+    def begin_life(self, bones, hidden):
+        """The bones of their life (life.check_skeleton) and what is kept hidden about it (life.roll_hidden)."""
+        with self.lock:
+            self.data['life'] = dict(family=bones['family'], timeline=bones['timeline'], chapters={}, hidden=dict(hidden))
+            self._save()
+
+    def set_life_chapter(self, key, chapter):
+        with self.lock:
+            if isinstance(self.data.get('life'), dict):
+                self.data['life']['chapters'][key] = dict(chapter)
+                self._save()
 
     def move_bond(self, what, points, cause):
         """Move their trust in the player or their regard for them, with its cause. Returns (was, now)."""

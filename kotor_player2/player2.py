@@ -8,12 +8,14 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from .build import SELF_RULE, can_do, gear_request, level_request
+from .life import (CHAPTER_SCHEMA, SKELETON_SCHEMA, age_of, chapter_messages, check_chapter, check_skeleton,
+                   skeleton_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
-from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, OPENING_SCHEMA, appraisal_messages, briefing,
+from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages, briefing,
                       creation_messages, inner_lines, inner_rule, memory_briefing, opening_messages, sheet_schema,
-                      stand_messages)
-from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST_WORDS, clean_inner, first_alignment,
+                      stand_messages, weigh_messages)
+from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
                       fit_sheet,
                       validate_build, validate_sheet)
 
@@ -470,6 +472,32 @@ class Player2Client:
             return dict(leaning=first_alignment(value)['value'],why=first_alignment(value)['why'])
         return self._structured(stand_messages(profile),'companion_stand',ALIGNMENT_SCHEMA,'companion-persona',check,
             temperature=0.7,max_tokens=400,failed='Their stand was not stated.')
+
+    def weigh_line(self, line, before=()):
+        """What one line the player said does to the companion, as the game counts a choice: one of profile.WEIGHS
+        (persona.weigh_messages). A small call of its own."""
+        def check(value):
+            if not isinstance(value, dict) or value.get('weighs') not in WEIGHS:
+                raise ValueError('no weight given')
+            return value['weighs']
+        return self._structured(weigh_messages(line, before), 'companion_weigh', WEIGH_SCHEMA, 'companion-reader', check,
+                                temperature=0.0, max_tokens=900, failed='The line was not weighed.')
+
+    def write_life_bones(self, profile):
+        """The bones of their autobiography: family, each with an age, and a dated timeline (life.py)."""
+        return self._structured(skeleton_messages(profile), 'companion_life_bones', SKELETON_SCHEMA, 'companion-persona',
+                                lambda value: check_skeleton(value, profile['sheet']), temperature=0.8, max_tokens=1600,
+                                failed='The bones of their life were not written.')
+
+    def write_life_chapter(self, profile, key):
+        """One chapter of their autobiography, checked against their age (life.py). profile['life'] holds the
+        bones, the chapters so far and what is hidden about them."""
+        life = profile['life']
+        return self._structured(chapter_messages(profile, life, key, life.get('hidden')), 'companion_life_chapter',
+                                CHAPTER_SCHEMA, 'companion-persona',
+                                lambda value: check_chapter(value, age_of(profile), key,
+                                                            quiet=key in ((life.get('hidden') or {}).get('signs') or [])),
+                                temperature=0.8, max_tokens=1100, failed='The chapter was not written.')
 
     def speak_first(self, profile, occasion, recent=(), partner=''):
         """What they say, unasked, when something gives them an opening (persona.opening_messages). Returns the
