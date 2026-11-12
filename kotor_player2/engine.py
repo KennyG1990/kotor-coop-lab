@@ -383,6 +383,15 @@ def distance(a,b):
     return math.dist(a[:2],b[:2])
 
 
+# What they see around them, in paces from where they stand. The host's game lists everything within 80 of the
+# player; nothing here needs the engine to say more (checked in a hidden game, 2026-11-12: ninety things listed
+# at the start of the Endar Spire, the next door twenty-seven paces off).
+SEE_NEAR=18                             # anyone and anything
+SEE_THINGS=30                           # doors and things that can be used: "go and open that door"
+SEEN_FURTHER=('door','placeable')
+UNSEEN_TYPES=('waypoint','trigger')     # the game's own markers: nothing a person sees or could act on
+
+
 DEED_SCRIPTS=('k_act_darksml','k_act_darkmed','k_act_lightsml','k_act_lightmed')
 
 
@@ -542,13 +551,18 @@ class GameBridge:
             protected.add(actor['id'])
         objects=[]
         for obj in host.get('nearby',[]):
-            if actor and obj.get('pos') and distance(actor['pos'],obj['pos'])<=18:
+            if not (actor and obj.get('pos')) or obj.get('type') in UNSEEN_TYPES or obj.get('id')==actor['id']:
+                continue
+            far=distance(actor['pos'],obj['pos'])
+            if far<=SEE_NEAR or (obj.get('type') in SEEN_FURTHER and far<=SEE_THINGS):
                 entry={k:obj.get(k) for k in ('id','name','tag','type','pos','hp','dead','faction')}
+                entry['dist']=round(far,1)
                 entry['hostile']=bool(obj.get('hostile') or (obj.get('attackTarget') in protected))
                 for key in ('locked','open'):
                     if key in obj:
                         entry[key]=obj[key]  # a door or a container: whether it is shut against them
                 objects.append(entry)
+        objects.sort(key=lambda entry:entry['dist'])  # nearest to them first (the host lists by the player)
         allowed=(host.get('screen')=='in_game' and not host.get('paused') and
                  not host.get('conversation') and not host.get('movie'))
         # Who else travels in the party right now, by the game's own list: the companion knows them by name.
@@ -614,7 +628,8 @@ class GameBridge:
             # is what the companion is told happened (controller._watch_attempt).
             accepted,reason=self._verdict(reply)
             tried=dict(kind=kind,skill=intent.get('skill'),id=target['id'],name=target.get('name') or target.get('tag') or 'it',
-                       locked=target.get('locked'),open=target.get('open'),since=time.monotonic())
+                       locked=target.get('locked'),open=target.get('open'),since=time.monotonic(),
+                       type=target.get('type'),far=target.get('dist') or 0)  # they may have to walk to it first
             if accepted is False:
                 self.last_attempt=dict(tried,refused=reason or 'no reason given')
                 return 'The game refused the '+kind.replace('_',' ')+': '+(reason or 'no reason given')+'.'
@@ -668,6 +683,16 @@ class GameBridge:
         return 'Follow movement queued.'
 
     # Talking through the game's own conversation screen (talk.py). All of it is asked of the host's game.
+
+    def where(self,target_id):
+        """One thing as the host's game last listed it, however far off (its list reaches eighty paces from the
+        player): for following a step to its end once it has begun, when the thing has slipped out of what they
+        see around them. None when the game no longer lists it."""
+        state=getattr(self,'last_host_state',None) or {}
+        for obj in list(state.get('nearby',[]))+list(state.get('party',[])):  # someone may have joined the party since
+            if obj.get('id')==target_id:
+                return obj
+        return None
 
     def seat_held_by_other(self):
         """Who holds the host's party seats when none is left for the companion: a name, or '' when a seat is

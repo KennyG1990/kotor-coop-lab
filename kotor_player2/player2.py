@@ -24,12 +24,16 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TRUST
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
 KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up')
+# Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
+# these. An attack is always a single action, so that nothing violent is queued unattended.
+SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill')
+THEN_MOST = 2   # steps after the first
 BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     required=['class_name', 'gender', 'skill_priority'], properties=dict(
     class_name=dict(type='string', enum=list(CLASSES)), gender=dict(type='string', enum=['male','female']),
     skill_priority=dict(type='array', items=dict(type='string', enum=list(SKILLS)), minItems=1, maxItems=8)))
 DECISION_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['thought','landed','depth','trust','believed','doubt','owns_up','reply','intent','build','remember'], properties=dict(
+    required=['thought','landed','depth','trust','believed','doubt','owns_up','reply','intent','then','build','remember'], properties=dict(
     # First, so that it is written before the reply: what they privately think, how the line landed, whether
     # it made them rely on the player more or less, and whether they believed it (and, if not, what it goes against).
     thought=dict(type='string', maxLength=240),
@@ -43,6 +47,10 @@ DECISION_SCHEMA = dict(type='object', additionalProperties=False,
     intent=dict(type='object', additionalProperties=False, required=['kind','target_id','skill'],
         properties=dict(kind=dict(type='string',enum=list(KINDS)),
             target_id=dict(type=['integer','null']), skill=dict(type=['string','null']))),
+    # what they will do after that, in order: at most two more steps, safe ones only
+    then=dict(type='array', maxItems=THEN_MOST, items=dict(type='object', additionalProperties=False,
+        required=['kind','target_id','skill'], properties=dict(kind=dict(type='string',enum=list(SAFE_KINDS)),
+            target_id=dict(type=['integer','null']), skill=dict(type=['string','null'])))),
     build=dict(anyOf=[dict(type='null'), BUILD_SCHEMA]),
     remember=dict(type='array',maxItems=5,items=dict(type='string',maxLength=160))))
 
@@ -97,10 +105,31 @@ def take_inner(value):
                             owns_up=value.pop('owns_up', None)))
 
 
+def take_then(value):
+    """The steps after the first, lifted out before the rest is checked. Each is tidied as a single intent is.
+    The first one that could not be carried out ends the list, so that nothing is done out of its order. A
+    missing or malformed list is simply absent: it never costs the reply."""
+    steps = value.pop('then', None) if isinstance(value, dict) else None
+    kept = []
+    for step in steps if isinstance(steps, list) else []:
+        if not isinstance(step, dict) or len(kept) == THEN_MOST:
+            break
+        kind, target, skill = step.get('kind'), step.get('target_id'), step.get('skill')
+        needs_target = kind in ('approach', 'interact', 'use_skill')
+        if (kind not in SAFE_KINDS or (needs_target and not (type(target) is int and 0 < target < 2**32))
+                or (kind == 'use_skill' and skill not in ACTION_SKILLS)):
+            break
+        kept.append(dict(kind=kind, target_id=target if needs_target else None, skill=skill if kind == 'use_skill' else None))
+    return kept
+
+
 def decision_with_inner(value):
-    """The checked decision, with the private part under 'inner' when there was one."""
+    """The checked decision, with the private part under 'inner' when there was one, and the steps that follow
+    the intent under 'then' (empty unless the intent itself may head a list)."""
     inner = take_inner(value)
+    then = take_then(value)
     decision = validate_decision(soften_decision(value))
+    decision['then'] = then if decision['intent']['kind'] in SAFE_KINDS else []
     if inner:
         decision['inner'] = inner
     return decision
@@ -662,8 +691,9 @@ class Player2Client:
                if profile.get('alignment') else '') +
             '- Never invent targets, abilities or completed actions. The executor will report whether your '
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do.\n'
-            '- "nearby" under OBSERVED NOW lists only what is within a few paces of you. Your partner may speak of '
-            'something further off or ahead of you both. That you cannot see it yet is no reason to doubt it is '
+            '- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
+            'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '
+            'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '
             'there, and it is no answer to a question about what you can do: answer the question, and act on the '
             'thing once it is in front of you.\n'
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
@@ -673,6 +703,12 @@ class Player2Client:
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
             'never ask your partner for one. Do not attack friendly or unknown-faction characters.\n'
+            '- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
+            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '
+            'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
+            'one at a time, each when the one before is done, and if one fails the rest are dropped and you are told. '
+            'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '
+            'another order, as with any request: say which.\n'
             '- use_skill needs "skill": one of ' + ', '.join(ACTION_SKILLS) + ', used on a thing you can see. '
             'computeruse is for terminals and other computers, whether or not they are locked (slicing); security is '
             'for the lock of a door or a container ("locked": true marks one shut against you); repair is for droids '

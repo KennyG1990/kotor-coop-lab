@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
+import math
 import queue
 import random
 import threading
@@ -12,7 +13,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
 from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, resolve_creation
-from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
+from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_then, validate_decision
 from .profile import (ANSWERS_DEFAULT, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, glad,
                       lingering)
 from .reader import plan_from_reading, telling_words
@@ -59,6 +60,11 @@ TALK_DEED_HURT=('stung','uneasy')                        # a jest counts only wh
 TALK_DEED_TRIGGER=dict(pressure='dark',offer='light')   # the reader's reading of the attempt -> the side it may count for
 TALK_DEED_LAUGHED=('pleased','warmed')                   # a "threat" that landed like this was a joke between them
 TALK_DEED_SECONDS=300
+# Several actions in one reply (the owner's ruling, 2026-11-12): the first is sent to the game at once, the next
+# when the one before is done. If one fails, the rest are dropped and they are told what happened.
+PLAN_REACH=2.5         # paces: within this of a thing, they have reached it
+PLAN_REACH_SOMEONE=3.5 # and of a person, who is not walked into (seen in a hidden game: they stop 2.6 from Trask)
+PLAN_STEP_SECONDS=12   # what a step may take, beyond a second for every pace it was away
 # Their autobiography is written in the background, one small call at a time, never while they are answering.
 LIFE_PACE_SECONDS=25   # between one piece of their life and the next
 LIFE_TRIES=3           # a piece the model cannot write this many times is left as its plain bones
@@ -115,6 +121,10 @@ class Controller:
         self.last_life=float('-inf')
         self.life_tries={}
         self.life_roll=None                 # set in tests: whether the life about to begin is a Force-sensitive one
+        self.held_at=None                   # since when their body has been out of the world, or the game not letting anyone act
+        self.plan=[]                        # the steps still to come of a list of actions they set themselves
+        self.plan_done=[]                   # what came of the steps so far, in words
+        self.step=None                      # the step of that list now being carried out
         self.life_first=None                # a chapter the player asked about before it was written: it is written next
         self.life_recalled=None             # (the player's line, the chapters of their life that came back for it)
         self.life_sides=[]                  # (future, 'asked'|'told', whose and what): small questions being answered
@@ -475,6 +485,7 @@ class Controller:
             except Exception as error:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
         self.returning=False
+        self._plan_drop()
         self.previous_chat=None
         self.gear_tick_seen=None
         self.talk=None
@@ -966,7 +977,7 @@ class Controller:
         stage direction, so that what they say about it is what happened and not what they hoped."""
         attempt=getattr(self.bridge,'last_attempt',None)
         told=getattr(self,'attempt_line',None)
-        if attempt:
+        if attempt and self._here(context):
             target=next((x for x in context.get('nearby',[]) if x.get('id')==attempt['id']),None)
             if attempt.get('refused'):
                 outcome='The game refused it: '+attempt['refused']+'.'
@@ -974,7 +985,7 @@ class Controller:
                 outcome='It worked: it is unlocked now.'
             elif not attempt.get('open') and target and target.get('open'):
                 outcome='It is open now.'
-            elif now-attempt['since']>12:
+            elif now-attempt['since']>12+(attempt.get('far') or 0):
                 outcome=('It did not work: it is still locked.' if target and target.get('locked') else
                          'Nothing came of it that can be seen.')
             else:
@@ -987,13 +998,171 @@ class Controller:
             except Exception as error:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
             self._set(last_action='They '+line)
-            told=self.attempt_line='You '+line
+            step=self.step
+            if (step and step.get('outcome') is None and step['intent'].get('target_id')==attempt['id']
+                    and step['intent']['kind'] in ('interact','use_skill')):
+                # A step of a list: what came of it is told with the rest, when the list ends. A door they went
+                # to open and that stayed shut did not work, whatever else can or cannot be seen.
+                worked=not (attempt.get('refused') or outcome.startswith('It did not work')
+                            or (attempt['kind']=='interact' and attempt.get('type')=='door' and outcome.startswith('Nothing came')))
+                step['outcome']=(worked,line.rstrip('.'))
+            else:
+                told=self.attempt_line='You '+line
         if told and self.state['mode']=='player2' and not self.pending and not self.unanswered:
             self.attempt_line=None
             self._chat('[What happened, by the game itself, not a new command from your partner] '+told+
                        ' Tell your partner what happened in a few words, as it was. Do not try again unless they ask.')
         elif told and self.state['mode']!='player2':
             self.attempt_line=None
+
+    # Several actions in one reply
+
+    @staticmethod
+    def _here(context):
+        """Whether they are there to act and to be judged. During a scene or a conversation the game takes their
+        body out of the world for a moment and nothing is listed around them (seen in a hidden game: an attempt
+        was then told as "nothing came of it" and a step as "lost sight of it")."""
+        return bool(context.get('connected') and context.get('actions_allowed',True))
+
+    def _hold(self,context,now):
+        """While they are not there, nothing they began is judged and the wait is not counted against it."""
+        if self._here(context):
+            self.held_at=None
+            return
+        if self.held_at is not None:
+            for clock in (self.step,getattr(self.bridge,'last_attempt',None)):
+                if clock and 'since' in clock:
+                    clock['since']+=now-self.held_at
+        self.held_at=now
+
+    def _step_words(self,intent,context=None):
+        """A step in plain words, for what they are told of it and what the panel shows."""
+        nearby=(context if context is not None else self.state['context']).get('nearby') or []
+        target=next((x for x in nearby if x.get('id')==intent.get('target_id')),None) or {}
+        name=target.get('name') or target.get('tag') or 'it'
+        kind=intent['kind']
+        if kind=='follow':
+            return 'take up following again'
+        if kind=='wait':
+            return 'stay put'
+        if kind=='approach':
+            return 'go over to '+name
+        if kind=='use_skill':
+            return 'try '+SKILL_NAMES.get(intent.get('skill') or '','a skill')+' on '+name
+        return 'use '+name
+
+    def _plan_thing(self,intent,context):
+        """The thing a step is about: as they see it around them, or, once it has slipped out of that (someone
+        walking at the edge of it), as the game still lists it. None when it is gone."""
+        seen=next((x for x in context.get('nearby') or [] if x.get('id')==intent.get('target_id')),None)
+        where=getattr(self.bridge,'where',None)
+        return seen or (where(intent.get('target_id')) if where and intent.get('target_id') else None)
+
+    def _plan_step(self,intent,context,now):
+        target=self._plan_thing(intent,context) or {}
+        own=(context.get('own') or {}).get('pos')
+        far=target.get('dist')
+        if far is None and own and target.get('pos'):
+            far=math.dist(own[:2],target['pos'][:2])
+        return dict(intent=dict(intent),since=now,words=self._step_words(intent,context),outcome=None,finished=None,
+                    name=target.get('name') or target.get('tag') or 'it',far=far or 0)
+
+    def _plan_begin(self,intent,then,now):
+        """A reply carried more than one action. The first has just been sent to the game; the rest wait their turn."""
+        context=self.state['context']
+        self.plan=[dict(step) for step in then]
+        self.plan_done=[]
+        self.step=self._plan_step(intent,context,now)
+        return ' Then: '+'; then '.join(self._step_words(step,context) for step in self.plan)+'.'
+
+    def _plan_drop(self):
+        self.plan,self.plan_done,self.step=[],[],None
+
+    def _step_state(self,step,context,now):
+        """Where the step being carried out stands, by what the game shows: ('running', ''), or ('done' or
+        'failed', what came of it in words)."""
+        intent=step['intent']
+        kind,name=intent['kind'],step['name']
+        if kind=='follow':
+            return 'done','took up following again'
+        if kind=='wait':
+            return 'done','stayed put'
+        target=self._plan_thing(intent,context)
+        own=(context.get('own') or {}).get('pos')
+        reach=PLAN_REACH_SOMEONE if (target or {}).get('type','creature')=='creature' else PLAN_REACH
+        near=bool(target and own and target.get('pos') and math.dist(own[:2],target['pos'][:2])<=reach)
+        late=now-step['since']>PLAN_STEP_SECONDS+step['far']
+        if kind=='approach':
+            if near:
+                return 'done','went over to '+name
+            if target is None:
+                return 'failed','lost sight of '+name+' on the way'
+            return ('failed','did not reach '+name) if late else ('running','')
+        if step.get('outcome'):  # the game's own answer to an attempt, as _watch_attempt read it
+            worked,line=step['outcome']
+            return ('done' if worked else 'failed'),line
+        attempt=getattr(self.bridge,'last_attempt',None)
+        if (kind=='interact' and near and (target or {}).get('type')!='door' and now-step['since']>=3
+                and not (attempt and attempt.get('refused'))):
+            # They reached the thing and used it. A chest or a locker shows nothing more of that to anyone else.
+            if attempt and attempt.get('id')==intent['target_id']:
+                self.bridge.last_attempt=None
+            return 'done','used '+name
+        if now-step['since']>PLAN_STEP_SECONDS+step['far']+6:
+            return 'failed','could not '+step['words']+': nothing came of it'
+        return 'running',''
+
+    def _plan_tick(self,context,now):
+        """Carry a list of actions forward: the next step when the one before is done, and at the end, or as soon
+        as a step fails, one stage direction that tells them what happened."""
+        step=self.step
+        if not step or not self._here(context):
+            return
+        if step['finished'] is None:
+            state,said=self._step_state(step,context,now)
+            if state=='running':
+                return
+            step['finished']=(state,said)
+        state,said=step['finished']
+        if state=='done' and self.plan:
+            self.plan_done.append(said)
+            following=self.plan.pop(0)
+            words=self._step_words(following,context)
+            try:
+                action=self.bridge.intent(following)
+            except ValueError as error:
+                self.plan.insert(0,following)
+                self._plan_end(context,'could not '+words+': '+str(error)[:120].rstrip('.'))
+                return
+            self.intent=following
+            self.step=self._plan_step(following,context,time.monotonic())  # from when the game had it, not from before it was asked
+            self._set(last_action='Next: '+words+'. '+action)
+            return
+        if state=='done':
+            self.plan_done.append(said)
+            self._plan_end(context,None)
+        else:
+            self._plan_end(context,said)
+
+    def _plan_end(self,context,failure):
+        """The list is over. They are told once, as the game showed it: what they did, and if a step failed, that
+        and what was left undone because of it."""
+        left=[self._step_words(step,context) for step in self.plan]
+        done=list(self.plan_done)
+        self._plan_drop()
+        told='You '+'. Then you '.join(done+([failure] if failure else []))+'.'
+        if failure and left:
+            told+=' So you left the rest undone: '+'; then '.join(left)+'.'
+        if failure:
+            try:
+                self._memory().append('noted',self.profile.snapshot()['name']+' '+failure+'.'+
+                                      (' Left undone: '+'; then '.join(left)+'.' if left else ''),how='saw',
+                                      module=context.get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._set(last_action=('They '+failure+'.'+(' Left undone: '+'; then '.join(left)+'.' if left else '')) if failure
+                  else 'They did what they set out to do: '+'; then '.join(done)+'.')
+        self.attempt_line=told  # put to them by _watch_attempt as soon as they are free to answer
 
     # Build: who they already were when the journey began
 
@@ -1359,6 +1528,7 @@ class Controller:
             raise
         options=result.pop('options',None) if isinstance(result,dict) else None
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
+        then=take_then(result)  # the steps after the intent, if any: checked here too, whoever made the answer
         decision=validate_decision(result)
         self._play_clock(time.monotonic(),save=True)  # the line is kept with the time it was said
         before=self.profile.snapshot()
@@ -1397,11 +1567,14 @@ class Controller:
         intent=decision['intent']
         if intent['kind']!='keep':
             self.intent=intent
+            self._plan_drop()  # a new action takes the place of whatever list was being carried out
         action='Conversation only.'
         if self.bridge.guest and intent['kind']!='keep':
             action=self.bridge.intent(intent)
             if intent['kind']=='level_up':
                 self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
+            if then and intent['kind'] in SAFE_KINDS:
+                action+=self._plan_begin(intent,then,time.monotonic())
         elif not self.bridge.guest:
             action='Preferences and conversation saved; companion not connected yet.'
         if decision['build'] and self.profile.snapshot()['actual_build']:
@@ -1589,7 +1762,9 @@ class Controller:
             self._witness(context)
             self._note_return(context)
             self._talk_turn(context)
+            self._hold(context,now)
             self._watch_attempt(context,now)
+            self._plan_tick(context,now)
             self._maybe_stand(now)
             self._maybe_nature(now)
             self._maybe_appraise(context,now)
