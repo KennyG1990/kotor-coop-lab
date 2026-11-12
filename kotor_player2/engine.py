@@ -158,7 +158,7 @@ def copy_runtime(source,destination):
 
 
 def start_engine(executable,game,directory,name,control,*,host_port=None,visible=False,
-                 sha256=ENGINE_SHA256,host_args=()):
+                 sha256=ENGINE_SHA256,host_args=(),this_pc_only=False):
     verify_engine(executable,sha256)
     if not (Path(game)/'chitin.key').is_file():
         raise RuntimeError('Isolated game data is missing.')
@@ -173,9 +173,11 @@ def start_engine(executable,game,directory,name,control,*,host_port=None,visible
         command+=['--host',str(host_port),'--coop-ask-join','1']+list(host_args)
     output=(Path(directory)/'companion-process.log').open('ab')
     try:
-        # A hidden host is a test host: it listens on 127.0.0.1 only, so nothing reaches the network and
-        # Windows Firewall has nothing to ask about. The visible host you play on is never restricted.
-        env=dict(os.environ,REONE_COOP_LOOPBACK='1') if host_port is not None and not visible else None
+        # A host that only this PC has to reach listens on 127.0.0.1: nothing reaches the network, so Windows
+        # Firewall has nothing to ask about. That is every hidden (test) host, and the game you play when it is
+        # started for the companion, who joins from this PC. A game started for a friend is never restricted.
+        local=host_port is not None and (this_pc_only or not visible)
+        env=dict(os.environ,REONE_COOP_LOOPBACK='1' if local else '0') if host_port is not None else None
         proc=subprocess.Popen(command,cwd=directory,stdout=output,stderr=subprocess.STDOUT,env=env,
                               creationflags=subprocess.CREATE_NO_WINDOW)
     finally:
@@ -384,10 +386,20 @@ def distance(a,b):
 DEED_SCRIPTS=('k_act_darksml','k_act_darkmed','k_act_lightsml','k_act_lightmed')
 
 
+OPEN_HOST='KOTOR_PLAYER2_OPEN_HOST'
+
+
 class GameBridge:
-    def __init__(self,root,profile,*,host_port=27015,visible=True,host_runtime=None,guest_runtime=None):
+    def __init__(self,root,profile,*,host_port=27015,visible=True,host_runtime=None,guest_runtime=None,
+                 this_pc_only=None):
         """host_port, visible and the two runtime folders exist for bot tests, which run a
-        hidden host on a free port in disposable copies. Play uses the defaults."""
+        hidden host on a free port in disposable copies. Play uses the defaults.
+
+        this_pc_only: a game started for the companion listens on this PC only, so Windows Firewall never
+        asks about it. KOTOR_PLAYER2_OPEN_HOST=1 turns that off, for a friend who is to take the seat later
+        in the same sitting."""
+        self.this_pc_only=(os.environ.get(OPEN_HOST,'') in ('','0')) if this_pc_only is None else bool(this_pc_only)
+        self.host_local=False
         self.root=Path(root).resolve()
         self.profile=profile
         self.host=self.guest=None
@@ -426,11 +438,13 @@ class GameBridge:
                 if old_guest.is_file() and not target.exists():
                     shutil.copy2(old_guest,target)
                 return self._start_guest(runtime)
-        self.launch_host()
+        self.launch_host(for_companion=True)
         return ('Host launched ('+self.engine['name']+'). Start or load your campaign, '
                 'then connect the companion.')
 
-    def launch_host(self):
+    def launch_host(self,for_companion=False):
+        """for_companion: the seat is the companion's, who joins from this PC, so the game need not be
+        reachable from anywhere else. Started with Player2 off it is for a friend, and listens as it always has."""
         self.engine=engine_set(self.root)
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
             probe.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
@@ -439,9 +453,11 @@ class GameBridge:
         if self.host_runtime:
             copy_runtime(runtime,self.host_runtime)
             runtime=self.host_runtime
+        local=not self.visible or (bool(for_companion) and self.this_pc_only)
         self.host_proc,self.host=start_engine(runtime/'engine.exe',self.root/'test-install',runtime,
             'HostPlayer',available_port(),host_port=self.host_port,visible=self.visible,
-            sha256=self.engine['sha256'],host_args=self.engine['host_args'])
+            sha256=self.engine['sha256'],host_args=self.engine['host_args'],this_pc_only=local)
+        self.host_local=local
         self.host_pid=self.host_proc.pid
 
     def join(self):

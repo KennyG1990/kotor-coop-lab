@@ -457,6 +457,8 @@ class Controller:
         self.talk_marked=False
         self._set(mode='off',connected=False,context={},gear=None,host_items=None,level_options=None,error='',
                   last_action=(name+' has left the game. ' if left else '')+'Player2 is off: the seat is free for a friend. '+
+                  ('This game was started for your companion, so it listens on this PC only: for a friend to join, '
+                   'close it and start it again with Player2 off. ' if getattr(self.bridge,'host_local',False) and self.bridge.host else '')+
                   ('Their character and their memory are kept for when you turn Player2 back on.' if left else ''))
 
     def _come_back(self):
