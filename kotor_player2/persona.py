@@ -5,7 +5,7 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import ALIGNMENT_WHY, CLASSES, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, side
+from .profile import ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, side
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
 ERA = (
@@ -277,6 +277,43 @@ def memory_briefing(memory):
             lines += ['You could not tell what they mean. Do not guess, and do not agree to or promise anything: ask them '
                       'plainly, in your own words and manner, what they mean.' +
                       (' It could be: ' + ' Or: '.join(reading['readings']) if reading.get('readings') else '')]
+    return '\n'.join(lines)
+
+
+HOW_IT_SAT = (LANDED[0] + ' (it drew you to them), ' + LANDED[1] + ', ' + LANDED[2] + ', ' + LANDED[3] + ', or ' +
+              LANDED[4] + ' (it hurt or angered you)')
+INNER_RULE = (
+    'Before you speak, set down two things that are yours alone; nobody will ever hear or see them. "thought": what '
+    'you privately make of what was just said or done, in your own voice, one or two short sentences. It need not '
+    'match what you then say aloud: people keep things back, soften them, or say something else. "landed": how it '
+    'sat with you: ' + HOW_IT_SAT + '. Then "reply" is what you actually say aloud.')
+LANDED_RULE = (
+    'Before you speak, set down one thing that is yours alone; nobody will ever hear or see it. "landed": how what '
+    'was just said or done sat with you: ' + HOW_IT_SAT + '. Then "reply" is what you actually say aloud.')
+
+
+def inner_rule(profile):
+    """What every reply is asked for before its words. How the line landed is one word and is always asked.
+    The thought in words is asked only when the player has turned private thoughts on: measured on the free
+    model it makes each reply about three seconds slower, and a shorter thought is no cheaper."""
+    return INNER_RULE if profile.get('thoughts') else LANDED_RULE
+
+
+def inner_lines(profile, most=3):
+    """Their own recent thoughts, read back before the next reply, so that what a line did to them is still
+    with them a few lines later. Empty when they have had none."""
+    kept = [k for k in (profile.get('inner') or []) if isinstance(k, dict) and (k.get('thought') or k.get('landed'))][-most:]
+    if not kept:
+        return ''
+    lines = ['WHAT YOU HAVE KEPT TO YOURSELF (what recent lines left you with, oldest first; nobody has heard them, '
+             'and you do not repeat them word for word)']
+    for k in kept:
+        about = '"' + str(k.get('about') or '')[:80] + '"'
+        if k.get('thought'):
+            lines.append('- After ' + about + ' you thought: ' + k['thought'] +
+                         (' It left you ' + k['landed'] + '.' if k.get('landed') else ''))
+        else:
+            lines.append('- ' + about + ' left you ' + k['landed'] + '.')
     return '\n'.join(lines)
 
 

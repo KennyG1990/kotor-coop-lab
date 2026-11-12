@@ -173,6 +173,22 @@ def validate_build(value):
     return copy.deepcopy(value)
 
 
+# How a line can sit with them, warmest first. They choose the word; code only keeps it.
+LANDED = ('warmed', 'pleased', 'unmoved', 'uneasy', 'stung')
+INNER_KEPT = 8
+
+
+def clean_inner(value):
+    """The private part of an answer, made safe to keep: dict(thought, landed), or None when nothing in it can
+    be used. It is never a reason to refuse the rest of the answer."""
+    if not isinstance(value, dict):
+        return None
+    thought, landed = value.get('thought'), value.get('landed')
+    thought = ' '.join(thought.split())[:240] if isinstance(thought, str) else ''
+    landed = landed if isinstance(landed, str) and landed in LANDED else None
+    return dict(thought=thought, landed=landed) if thought or landed else None
+
+
 class ProfileStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -195,6 +211,8 @@ class ProfileStore:
             self.data.setdefault('equipment', 'companion')
             self.data.setdefault('alignment', None)
             self.data.setdefault('answers', 'careful')
+            self.data.setdefault('inner', [])
+            self.data.setdefault('thoughts', False)
             validate_alignment(self.data['alignment'])
             if self.data['sheet'] is not None:
                 validate_sheet(self.data['sheet'])
@@ -204,7 +222,8 @@ class ProfileStore:
                              skill_priority=['repair', 'computeruse', 'awareness']),
                              actual_build=None, memories=[], history=[],
                              sheet=None, introduced=False, long_memory='full', reads_you='reader',
-                             level_ups='companion', equipment='companion', alignment=None, answers='careful')
+                             level_ups='companion', equipment='companion', alignment=None, answers='careful',
+                             inner=[], thoughts=False)
 
     def snapshot(self):
         with self.lock:
@@ -220,7 +239,7 @@ class ProfileStore:
 
     def configure(self, changes):
         allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',
-                   'answers'}
+                   'answers', 'thoughts'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -257,6 +276,13 @@ class ProfileStore:
                 if changes['reads_you'] not in ('reader', 'words'):
                     raise ValueError('What you say is read by the reader or by the words.')
                 update['reads_you'] = changes['reads_you']
+            if 'thoughts' in changes:
+                # Whether they also put what they privately think into words before each reply (shown in the panel,
+                # read back to them later). Off by default: measured on the free model it makes every reply about
+                # three seconds slower. How each line landed with them is one word, costs nothing, and is kept always.
+                if not isinstance(changes['thoughts'], bool):
+                    raise ValueError('Private thoughts are on or off.')
+                update['thoughts'] = changes['thoughts']
             if 'answers' in changes:
                 # quick: the answer is begun while the line is read and kept when no memory was needed (sometimes
                 # one Player2 call is thrown away). careful: read first, then answer.
@@ -273,10 +299,16 @@ class ProfileStore:
             self._save()
             return self.snapshot()
 
-    def record_turn(self, user, reply, memories, build=None):
+    def record_turn(self, user, reply, memories, build=None, inner=None):
+        """inner: what they privately thought of the line and how it landed (dict(thought, landed)). It is kept
+        beside the conversation with the line it was about, the last few only, and is never part of what was said."""
         with self.lock:
             if build is not None:
                 self.data['build'] = validate_build(build)
+            kept = clean_inner(inner)
+            if kept:
+                about = ' '.join(user.split())[:80]
+                self.data['inner'] = (self.data.get('inner') or [])[-(INNER_KEPT - 1):] + [dict(about=about, **kept)]
             self.data['history'].extend([{'role': 'user', 'content': user},
                                          {'role': 'assistant', 'content': reply}])
             self.data['history'] = self.data['history'][-30:]
@@ -305,6 +337,7 @@ class ProfileStore:
             self.data['sheet'] = clean
             self.data['name'] = clean['identity']['name']
             self.data['introduced'] = False
+            self.data['inner'] = []  # a new person has had no thoughts yet
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()

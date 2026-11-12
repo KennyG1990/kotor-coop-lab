@@ -14,7 +14,7 @@ from test_character_sheet import GAME_ID, Bridge as PlainBridge, sheet, temp_dir
 from kotor_player2 import talk  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.persona import memory_briefing  # noqa: E402
-from kotor_player2.player2 import DECISION_SCHEMA, Player2Client, Player2Error  # noqa: E402
+from kotor_player2.player2 import Player2Client, Player2Error, decision_schema  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
 OPTIONS = [
@@ -124,7 +124,7 @@ class AskingForOptions(unittest.TestCase):
         self.assertNotIn('options', got)
         self.assertNotIn('OPTIONS.', line.payload['messages'][0]['content'])
         self.assertNotIn('"options"', line.payload['messages'][0]['content'].split('Answer with one JSON object')[1])
-        for field in DECISION_SCHEMA['required']:
+        for field in decision_schema(False)['required']:   # the shape a player starts with: no thought in words
             self.assertIn('"' + field + '"', line.payload['messages'][0]['content'])
 
     def test_a_bad_option_list_never_costs_the_reply(self):

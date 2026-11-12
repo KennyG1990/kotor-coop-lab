@@ -867,8 +867,9 @@ class Controller:
             self._talk_over()  # no answer came: the conversation screen is not left waiting for one
             raise
         options=result.pop('options',None) if isinstance(result,dict) else None
+        inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         decision=validate_decision(result)
-        self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'])
+        self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         if message==INTRODUCTION:
             self.profile.mark_introduced()
         self._remember_turn(message,decision)

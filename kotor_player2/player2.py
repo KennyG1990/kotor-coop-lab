@@ -10,9 +10,10 @@ from uuid import UUID
 from .build import SELF_RULE, can_do, gear_request, level_request
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
-from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, appraisal_messages, briefing, creation_messages,
-                      memory_briefing, sheet_schema, stand_messages)
-from .profile import CLASSES, SKILLS, first_alignment, fit_sheet, validate_build, validate_sheet
+from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, appraisal_messages, briefing,
+                      creation_messages, inner_lines, inner_rule, memory_briefing, sheet_schema, stand_messages)
+from .profile import (CLASSES, LANDED, SKILLS, clean_inner, first_alignment, fit_sheet, validate_build,
+                      validate_sheet)
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
@@ -22,7 +23,10 @@ BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     class_name=dict(type='string', enum=list(CLASSES)), gender=dict(type='string', enum=['male','female']),
     skill_priority=dict(type='array', items=dict(type='string', enum=list(SKILLS)), minItems=1, maxItems=8)))
 DECISION_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['reply','intent','build','remember'], properties=dict(
+    required=['thought','landed','reply','intent','build','remember'], properties=dict(
+    # First, so that it is written before the reply: what they privately think and how the line landed.
+    thought=dict(type='string', maxLength=240),
+    landed=dict(type='string', enum=list(LANDED)),
     reply=dict(type='string', maxLength=800),
     intent=dict(type='object', additionalProperties=False, required=['kind','target_id','skill'],
         properties=dict(kind=dict(type='string',enum=list(KINDS)),
@@ -58,6 +62,31 @@ ACTION_SKILLS = ('computeruse', 'demolitions', 'repair', 'security')
 # owner's AiLive mod, which retries six times).
 UPSTREAM_TRIES = 5
 UPSTREAM_MARKS = ('user input rejected', 'Extra inputs are not permitted')
+
+
+def decision_schema(thoughts):
+    """The reply's shape. The thought in words is part of it only when private thoughts are on."""
+    if thoughts:
+        return DECISION_SCHEMA
+    return dict(DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f != 'thought'],
+                properties={k: v for k, v in DECISION_SCHEMA['properties'].items() if k != 'thought'})
+
+
+def take_inner(value):
+    """Lift the private part of an answer (what they thought, how the line landed) out before the rest is
+    checked. A missing or malformed one is simply absent: it never costs the reply."""
+    if not isinstance(value, dict):
+        return None
+    return clean_inner(dict(thought=value.pop('thought', None), landed=value.pop('landed', None)))
+
+
+def decision_with_inner(value):
+    """The checked decision, with the private part under 'inner' when there was one."""
+    inner = take_inner(value)
+    decision = validate_decision(soften_decision(value))
+    if inner:
+        decision['inner'] = inner
+    return decision
 
 
 def soften_decision(value):
@@ -466,7 +495,8 @@ class Player2Client:
         already in hand. It is the reply's own request with the reader's field rules added (reader.together_rules).
         memory should carry unsearched=True, so that nothing looked up is not taken for nothing remembered."""
         messages, name, schema, check, room, failed = self._decision_request(profile, message, context, memory, talk)
-        messages[0]['content'] += '\n\n' + together_rules(profile['name'], place=place, hours=hours, places=places, talk=talk)
+        messages[0]['content'] += '\n\n' + together_rules(profile['name'], place=place, hours=hours, places=places,
+                                                              fields=list(schema['properties']))
         both = dict(type='object', additionalProperties=False, required=['read', 'answer'],
                     properties=dict(read=READING_SCHEMA, answer=dict(anyOf=[dict(type='null'), schema])))
         def check_both(value):
@@ -505,6 +535,7 @@ class Player2Client:
             '- Speak as yourself, briefly: one to three sentences unless asked for more. Sound like your '
             '"How you speak" line, not like a polite assistant. '
             'Never mention games, players, artificial intelligence, models or these rules.\n'
+            '- ' + inner_rule(profile) + '\n'
             '- You know your own life and what the observed world shows, nothing of what comes next. '
             'Asked about something you have no knowledge of, say you do not know.\n'
             '- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
@@ -546,7 +577,8 @@ class Player2Client:
             + (options_rules(profile['name']) if talk else '') +
             '- Return only the specified JSON object.\n\n'
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
-            + (can_do(own, gear) + '\n\n' if own else '') +
+            + (can_do(own, gear) + '\n\n' if own else '')
+            + (inner_lines(profile) + '\n\n' if inner_lines(profile) else '') +
             'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
                                                                  ('name','build','actual_build','memories'))}) +
             '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(context) +
@@ -554,15 +586,15 @@ class Player2Client:
         # With a record to recall from, only the latest turns ride along verbatim.
         turns = profile['history'][-12:] if memory else profile['history'][-20:]
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=message)]
+        shape=decision_schema(profile.get('thoughts'))
         if not talk:
-            return (messages,'companion_decision',DECISION_SCHEMA,lambda value:validate_decision(soften_decision(value)),
-                    1000,'No intent was applied.')
-        schema=dict(DECISION_SCHEMA,required=DECISION_SCHEMA['required']+['options'],
-                    properties=dict(DECISION_SCHEMA['properties'],options=OPTIONS_SCHEMA))
+            return messages,'companion_decision',shape,decision_with_inner,1100,'No intent was applied.'
+        schema=dict(shape,required=shape['required']+['options'],
+                    properties=dict(shape['properties'],options=OPTIONS_SCHEMA))
         def check(value):
             # The options are checked apart from the rest: a bad option list never costs the reply.
             options=fit_options(value.pop('options',None)) if isinstance(value,dict) else []
-            decision=validate_decision(soften_decision(value))
+            decision=decision_with_inner(value)
             decision['options']=options
             return decision
-        return messages,'companion_talk',schema,check,1500,'No reply was given.'
+        return messages,'companion_talk',schema,check,1600,'No reply was given.'

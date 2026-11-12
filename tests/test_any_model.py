@@ -155,7 +155,7 @@ class ReadingAndAnsweringTogether(unittest.TestCase):
         self.assertIn('YOUR MEMORY HAS NOT BEEN SEARCHED YET', system)
         self.assertNotIn('your memory holds nothing that matches', system)
         self.assertIn('"read": {"reading": string', system)
-        self.assertIn('"answer": null or {"reply": string', system)
+        self.assertIn('"answer": null or {"landed": one of', system)
         self.assertEqual(payload['response_format'], dict(type='json_object'))
         self.assertEqual((reading['attempt'], answer['reply']), ('direct', 'Close behind you.'))
 

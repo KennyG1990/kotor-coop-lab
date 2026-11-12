@@ -50,7 +50,7 @@ def reading_messages(name, line, *, recent=(), place='', hours=0, places=()):
     return [dict(role='system', content=rules), dict(role='user', content=situation)]
 
 
-def together_rules(name, *, place='', hours=0, places=(), talk=False):
+def together_rules(name, *, place='', hours=0, places=(), talk=False, fields=None):
     """For the one call that reads the line and, when it can, answers it: added to the reply's own rules.
     The reading is asked for first, by the same field rules the reader uses alone."""
     return (
@@ -66,7 +66,7 @@ def together_rules(name, *, place='', hours=0, places=(), talk=False):
         f'You are about {int(round(hours))} hours into your journey together.\n'
         f"PLACES YOU HAVE BEEN WITH THEM: {', '.join(places) or 'none recorded'}\n\n"
         '"answer": if in "read" needs_memory is false and clear is "clear", answer the line now: "answer" is the '
-        'object the hard rules describe (reply, intent, build, remember' + (', options' if talk else '') + '). '
+        'object the hard rules describe (' + ', '.join(fields or ['reply', 'intent', 'build', 'remember'] + (['options'] if talk else [])) + '). '
         'Otherwise "answer" is null and you say nothing yet: what you remember will be looked up, or you will be '
         'given the chance to ask what they meant, and you will answer then. Never answer a line that leans on the '
         'past from what is in front of you now.')
