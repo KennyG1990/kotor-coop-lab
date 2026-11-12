@@ -7,6 +7,7 @@ import copy
 import json
 from pathlib import Path
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -126,6 +127,33 @@ class InPlay(unittest.TestCase):
         self.assertEqual((bond['regard'], bond['trust']), (47, 23))
         self.assertTrue(bond['moves'][0]['cause'].startswith('You came through a fight with Kaela: Fought two Sith Troopers'))
         self.assertEqual(self.profile.snapshot()['alignment']['value'], 78)     # judged, and their stand not moved by it
+
+    def test_within_the_hour_a_fight_that_changed_little_is_judged_and_kept_to_themselves(self):
+        # The owner's rule: they do not start talking more than once an hour, unless something has just happened
+        # that changed their view of the player substantially.
+        Fighter.view = dict(AFTER, matters=2)
+        self.run_for()
+        self.controller.last_unprompted = time.monotonic() - 60          # they began talking a minute ago
+        self.a_fight()
+        self.assertEqual(len(self.fights()), 1)
+        self.assertTrue(any('after the fight' in text for text in self.texts('opinion')))      # the view is still theirs
+        self.assertEqual(self.profile.snapshot()['bond']['regard'], 48)                         # and still counts
+        self.assertFalse(any(c.startswith('coopsay') for c in self.bridge.guest.commands))      # but nothing is said
+        self.assertTrue(self.controller.snapshot()['last_action'].endswith('They kept what they made of it to themselves.'))
+        self.assertNotEqual(self.profile.snapshot()['history'][-1:], [dict(role='assistant', content=AFTER['say'])])
+
+    def test_a_fight_that_mattered_as_much_as_anything_can_is_spoken_of_whatever_the_hour(self):
+        self.run_for()
+        self.controller.last_unprompted = time.monotonic() - 60
+        self.a_fight()                                                   # AFTER: matters 3
+        self.assertIn('coopsay Next time I fall, you look round.', self.bridge.guest.commands)
+
+    def test_so_is_one_that_shook_where_they_stand(self):
+        Fighter.view = dict(AFTER, matters=1, shaken='troubled', toward='darker')
+        self.run_for()
+        self.controller.last_unprompted = time.monotonic() - 60
+        self.a_fight()
+        self.assertIn('coopsay Next time I fall, you look round.', self.bridge.guest.commands)
 
     def test_a_fight_they_thought_well_of_draws_them_closer(self):
         Fighter.view = dict(AFTER, feeling='approve', matters=2, thought='She covered me the whole way.', say='')

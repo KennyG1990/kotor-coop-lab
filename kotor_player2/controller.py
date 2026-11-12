@@ -31,6 +31,10 @@ FIGHT_VIEW_SECONDS=60  # they form a view of at most one fight in this long; fig
 # long after the player stops talking to someone else before it counts as over.
 OPENING_CHANCE=dict(overheard=0.6,arrival=0.5,silence=0.35)
 OPENING_COOLDOWN=90
+# The owner's rule (2026-11-12): they start talking, unasked, no more than once in this long, unless something
+# has just happened that changed their view of the player substantially. "Substantially" is read from their own
+# judgement of it: it mattered to them as much as anything can (3 of 3), or it shook where they stand.
+UNPROMPTED_SECONDS=3600
 SILENCE_SECONDS=240
 OVERHEARD_SETTLE=6
 CHANGED_STEP=10       # an event they could not live through and stay the same
@@ -109,6 +113,7 @@ class Controller:
         self.last_fight_view=float('-inf')
         self.chance=random.random           # the roll for an opening to speak; replaced in tests
         self.last_spoken=None               # when anything was last said between them (None: not since they got here)
+        self.last_unprompted=float('-inf')  # when they last began talking without being spoken to
         self.arrival_seen=None              # the newest arrival and the newest overheard line already looked at
         self.heard_seen=None
         self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
@@ -566,7 +571,8 @@ class Controller:
             return  # a memory fault does not stop them
         if self.last_spoken is None:
             self.last_spoken=now  # they have only just got here
-        if not opening or now-self.last_spoken<OPENING_COOLDOWN or self.chance()>=OPENING_CHANCE[opening[0]]:
+        if (not opening or now-self.last_spoken<OPENING_COOLDOWN or not self._may_speak_unasked()
+                or self.chance()>=OPENING_CHANCE[opening[0]]):
             return
         client=self.client_factory(profile['game_client_id'])
         if not hasattr(client,'speak_first'):
@@ -579,12 +585,18 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='Something is on their mind.')
 
+    def _may_speak_unasked(self,view=None):
+        """Whether they may begin talking now without being spoken to: once an hour at most, unless what has just
+        happened (view: their own judgement of a deed or a fight) changed how they see the player substantially."""
+        dramatic=bool(view) and ((view.get('matters') or 0)>=3 or view.get('shaken') in ('troubled','changed'))
+        return dramatic or time.monotonic()-self.last_unprompted>=UNPROMPTED_SECONDS
+
     def _take_opening(self,opening,line):
         """What they chose to say, unasked. It is said, and kept as said; silence is kept as nothing at all."""
         if not line:
             self._set(error='',last_action='They had an opening to speak and let it pass.')
             return
-        self.last_spoken=time.monotonic()
+        self.last_spoken=self.last_unprompted=time.monotonic()
         about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet')[opening['kind']]
         self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
         try:
@@ -679,8 +691,12 @@ class Controller:
                                       ' ('+str(moved[0])+' to '+str(moved[1])+'). '+cause,how='concluded',module=seen['module'])
             except Exception as error:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
+        speaks=bool(view['say']) and self._may_speak_unasked(view)
+        if view['say'] and not speaks:
+            action+=' They kept what they made of it to themselves.'  # they have spoken unasked within the hour
         self._set(error='',last_action=action)
-        if view['say']:
+        if speaks:
+            self.last_spoken=self.last_unprompted=time.monotonic()
             # What they choose to say about it is part of the conversation, so a later reply knows it was said.
             self.profile.record_turn('[A fight has just ended.]' if fight else '[You watched what '+seen['partner']+' just did.]',
                                      view['say'],[])

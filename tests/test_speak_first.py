@@ -14,7 +14,8 @@ from test_any_model import Line as Wire, reply  # noqa: E402
 from test_build import Mind  # noqa: E402
 from test_character_sheet import GAME_ID, sheet, temp_dir  # noqa: E402
 
-from kotor_player2.controller import OPENING_CHANCE, OPENING_COOLDOWN, SILENCE_SECONDS, Controller  # noqa: E402
+from kotor_player2.controller import (OPENING_CHANCE, OPENING_COOLDOWN, SILENCE_SECONDS, UNPROMPTED_SECONDS,  # noqa: E402
+                                      Controller)
 from kotor_player2.persona import opening_messages  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
@@ -147,6 +148,29 @@ class InPlay(unittest.TestCase):
         self.assertEqual(Talker.asked, [])
         self.arrive('the Lower City on Taris')                     # a new place is a new opening
         self.assertEqual(len(Talker.asked), 1)
+
+    def test_no_more_than_once_an_hour(self):
+        # The owner's rule: they do not start talking more than once an hour.
+        self.assertEqual(UNPROMPTED_SECONDS, 3600)
+        self.here()
+        self.arrive()
+        self.assertEqual(len(Talker.asked), 1)
+        self.controller.last_spoken = time.monotonic() - OPENING_COOLDOWN - 1       # the short wait is over; the hour is not
+        self.arrive('the Lower City on Taris')
+        self.assertEqual(len(Talker.asked), 1)
+        self.controller.last_unprompted = time.monotonic() - UNPROMPTED_SECONDS - 1  # an hour on
+        self.controller.last_spoken = time.monotonic() - OPENING_COOLDOWN - 1
+        self.arrive('the Undercity gate')
+        self.assertEqual(len(Talker.asked), 2)
+
+    def test_a_line_about_a_deed_or_a_fight_uses_up_the_hour_too(self):
+        self.here()
+        self.controller._take_appraisal(dict(shift=-8, partner='Kaela', happened=['Kaela shot the deserter.'], module='tar_m02ac'),
+                                        dict(VIEW, matters=3))
+        self.assertEqual(self.spoken(), ['coopsay ' + VIEW['say']])
+        self.controller.last_spoken = time.monotonic() - OPENING_COOLDOWN - 1
+        self.arrive()
+        self.assertEqual(Talker.asked, [])
 
     def test_not_soon_after_anything_was_said_between_them(self):
         self.run_for()

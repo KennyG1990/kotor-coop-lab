@@ -230,6 +230,10 @@ def validate_bond(value):
 # nothing remembered bears on it, answers it too (measured: no worse at memory, better at unclear lines, one
 # call fewer on the lines said most; it asks "what do you mean?" a little more often).
 ANSWERS_DEFAULT = 'together'
+# Whether they put what they privately think into words before each reply, unless the player chooses otherwise.
+# On: it is what lets the player see when they hold something back, and it makes each reply two to three seconds
+# slower on the free model (a quarter of a second on Claude Haiku).
+THOUGHTS_DEFAULT = True
 
 
 class ProfileStore:
@@ -263,7 +267,13 @@ class ProfileStore:
                 self.data['answers_moved'] = True
             self.data.setdefault('answers', ANSWERS_DEFAULT)
             self.data.setdefault('inner', [])
-            self.data.setdefault('thoughts', False)
+            # The owner turned private thoughts on by default on 2026-11-12. A profile saved before that holds
+            # "off" only because that was the default then, so it is turned on once; turning it off afterwards is
+            # the player's own choice and is kept.
+            if not self.data.get('thoughts_moved'):
+                self.data['thoughts'] = THOUGHTS_DEFAULT
+                self.data['thoughts_moved'] = True
+            self.data.setdefault('thoughts', THOUGHTS_DEFAULT)
             self.data.setdefault('bond', first_bond())
             validate_bond(self.data['bond'])
             validate_alignment(self.data['alignment'])
@@ -277,7 +287,7 @@ class ProfileStore:
                              sheet=None, introduced=False, long_memory='full', reads_you='reader', speaks_first='sometimes',
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
-                             inner=[], thoughts=False, bond=first_bond())
+                             inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond())
 
     def snapshot(self):
         with self.lock:
@@ -338,8 +348,8 @@ class ProfileStore:
                 update['speaks_first'] = changes['speaks_first']
             if 'thoughts' in changes:
                 # Whether they also put what they privately think into words before each reply (shown in the panel,
-                # read back to them later). Off by default: measured on the free model it makes every reply about
-                # three seconds slower. How each line landed with them is one word, costs nothing, and is kept always.
+                # read back to them later). On by default (the owner's decision); measured on the free model it makes
+                # every reply two to three seconds slower. How each line landed is one word, costs nothing, and is kept always.
                 if not isinstance(changes['thoughts'], bool):
                     raise ValueError('Private thoughts are on or off.')
                 update['thoughts'] = changes['thoughts']

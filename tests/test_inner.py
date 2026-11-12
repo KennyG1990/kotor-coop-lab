@@ -157,13 +157,21 @@ class KeptBesideTheConversation(unittest.TestCase):
         del old['inner'], old['thoughts']
         self.profile.path.write_text(json.dumps(old), encoding='utf-8')
         data = ProfileStore(self.profile.path).snapshot()
-        self.assertEqual((data['inner'], data['thoughts']), ([], False))
+        self.assertEqual((data['inner'], data['thoughts']), ([], True))
 
-    def test_putting_thoughts_into_words_is_a_switch_that_is_off_until_turned_on(self):
-        self.assertFalse(self.profile.snapshot()['thoughts'])
-        self.assertTrue(self.profile.configure({'thoughts': True})['thoughts'])
+    def test_putting_thoughts_into_words_is_a_switch_that_is_on_until_turned_off(self):
+        self.assertTrue(self.profile.snapshot()['thoughts'])           # the owner's decision of 2026-11-12
+        self.assertFalse(self.profile.configure({'thoughts': False})['thoughts'])
+        self.assertFalse(ProfileStore(self.profile.path).snapshot()['thoughts'])    # turned off, it stays off
         with self.assertRaises(ValueError):
             self.profile.configure({'thoughts': 'yes'})
+
+    def test_a_profile_saved_while_thoughts_were_off_by_default_has_them_turned_on_once(self):
+        old = json.loads(self.profile.path.read_text(encoding='utf-8'))
+        del old['thoughts_moved']
+        old['thoughts'] = False
+        self.profile.path.write_text(json.dumps(old), encoding='utf-8')
+        self.assertTrue(ProfileStore(self.profile.path).snapshot()['thoughts'])
 
     def test_the_word_alone_is_kept_with_its_line(self):
         self.profile.record_turn('Move.', 'Fine.', [], None, dict(landed='uneasy'))
