@@ -5,7 +5,7 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, side
+from .profile import ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL, side
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
 ERA = (
@@ -282,14 +282,18 @@ def memory_briefing(memory):
 
 HOW_IT_SAT = (LANDED[0] + ' (it drew you to them), ' + LANDED[1] + ', ' + LANDED[2] + ', ' + LANDED[3] + ', or ' +
               LANDED[4] + ' (it hurt or angered you)')
+HOW_FAR_TRUSTED = ('"trust": whether what was just said or done makes you rely on your partner more, the same, or less '
+                   'than you did: their honesty, whether they keep their word, whether they would have your back. '
+                   'Liking someone and trusting them are different things. Most lines leave it the same')
 INNER_RULE = (
-    'Before you speak, set down two things that are yours alone; nobody will ever hear or see them. "thought": what '
+    'Before you speak, set down three things that are yours alone; nobody will ever hear or see them. "thought": what '
     'you privately make of what was just said or done, in your own voice, one or two short sentences. It need not '
     'match what you then say aloud: people keep things back, soften them, or say something else. "landed": how it '
-    'sat with you: ' + HOW_IT_SAT + '. Then "reply" is what you actually say aloud.')
+    'sat with you: ' + HOW_IT_SAT + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you actually say aloud.')
 LANDED_RULE = (
-    'Before you speak, set down one thing that is yours alone; nobody will ever hear or see it. "landed": how what '
-    'was just said or done sat with you: ' + HOW_IT_SAT + '. Then "reply" is what you actually say aloud.')
+    'Before you speak, set down two things that are yours alone; nobody will ever hear or see them. "landed": how what '
+    'was just said or done sat with you: ' + HOW_IT_SAT + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you '
+    'actually say aloud.')
 
 
 def inner_rule(profile):
@@ -317,6 +321,55 @@ def inner_lines(profile, most=3):
     return '\n'.join(lines)
 
 
+TRUST_BANDS = (
+    (20, 'You do not trust them. You expect to be used or turned on, you keep your guard up, and you tell them nothing '
+         'that could be used against you.'),
+    (40, 'You do not know yet whether they can be relied on. You owe them what "How you came to be here" says and '
+         'nothing more; trust is earned by what they do.'),
+    (TRUST_TO_TELL, 'You are starting to rely on them, with care. You still keep the most private things to yourself.'),
+    (80, 'You trust them: you take their word, and you expect them to have your back as you have theirs.'),
+    (101, 'You trust them with your life, and with the things you have told no one.'))
+REGARD_BANDS = (
+    (20, 'You cannot stand them, and it shows.'),
+    (40, 'You do not much like them. You are short with them and slow to do them favours.'),
+    (60, 'You neither like nor dislike them yet.'),
+    (80, 'You like them. You are easier with them than with most people.'),
+    (101, 'You care about them a great deal.'))
+
+
+def band(bands, value):
+    return next(words for below, words in bands if value < below)
+
+
+def bond_lines(profile, most=3):
+    """How things stand between them and the player, as they read it before every reply. Empty for a profile
+    that keeps no such record."""
+    bond = profile.get('bond')
+    if not isinstance(bond, dict):
+        return ''
+    lines = ['HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER (the sum of everything that has passed between you so far; '
+             'it colours how you speak to them and what you will do for them, and what they say and do now can change it)',
+             'Trust, ' + str(bond['trust']) + ' of 100: ' + band(TRUST_BANDS, bond['trust']),
+             'Regard, ' + str(bond['regard']) + ' of 100: ' + band(REGARD_BANDS, bond['regard'])]
+    moves = [m for m in bond.get('moves') or [] if isinstance(m, dict) and m.get('cause')][-most:]
+    if moves:
+        lines.append('What moved it lately, oldest first:')
+        lines += ['- your ' + m['what'] + ' went ' + ('up' if m['now'] > m['was'] else 'down') + ': ' + m['cause'] for m in moves]
+    return '\n'.join(lines)
+
+
+def secret_line(profile, secret):
+    """Their secret is always in front of them; whether they may tell it depends on how far they trust the player."""
+    bond = profile.get('bond')
+    if not isinstance(bond, dict):
+        return 'Your secret, which you do not volunteer: ' + secret
+    if bond['trust'] < TRUST_TO_TELL:
+        return ('Your secret, which you will not tell your partner: you do not trust them enough yet. If they press for '
+                'it you deflect, refuse or lie, as you would: ' + secret)
+    return ('Your secret, which you have kept from everyone. You now trust your partner enough that you may tell them, '
+            'if they ask in earnest or the moment calls for it. It is still yours to choose: ' + secret)
+
+
 def briefing(profile):
     """Who the companion is, as the model reads it before every reply."""
     sheet = profile.get('sheet')
@@ -332,7 +385,7 @@ def briefing(profile):
         'YOUR PAST (yours to tell or to keep)',
         history['summary'],
         'What you lost: ' + history['loss'],
-        'Your secret, which you do not volunteer: ' + history['secret'],
+        secret_line(profile, history['secret']),
         '',
         'YOUR NATURE',
         'Humour: ' + nature['humour'],
@@ -349,4 +402,6 @@ def briefing(profile):
     lines += ['', 'WHAT YOU WILL NOT DO'] + ['- ' + limit for limit in sheet['limits']]
     lines += stand_lines(profile.get('alignment'))
     lines += ['', 'HOW YOU CAME TO BE HERE', sheet['opening']]
+    if bond_lines(profile):
+        lines += ['', bond_lines(profile)]
     return '\n'.join(lines)

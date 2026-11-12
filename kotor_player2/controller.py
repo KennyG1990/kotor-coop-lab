@@ -11,6 +11,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
 from .engine import GameBridge, say
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
+from .profile import REGARD_STEP, TRUST_STEP
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
@@ -461,6 +462,35 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in what '+partner+' just did.')
 
+    def _move_bond(self,inner,line):
+        """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
+        trust more or less); the sizes are fixed in profile.py, and each move is kept with the line that caused it."""
+        about='"'+' '.join(line.split())[:120]+'"'
+        try:
+            step=REGARD_STEP.get(inner.get('landed'),0)
+            if step:
+                self.profile.move_bond('regard',step,'They said '+about+' and it left you '+inner['landed']+'.')
+            step=TRUST_STEP.get(inner.get('trust'),0)
+            if step:
+                self.profile.move_bond('trust',step,'They said '+about+' and you trusted them '+('more' if step>0 else 'less')+' for it.')
+        except ValueError as error:
+            self._set(error=str(error))
+
+    def _bond_from_view(self,seen,view):
+        """What a deed they witnessed did to their trust and regard: by how much it mattered to them (0 to 3),
+        and trust only when it mattered most."""
+        matters=view.get('matters') if type(view.get('matters')) is int else 0
+        way=dict(approve=1,disapprove=-1).get(view.get('feeling'),0)
+        if not way or matters<=0:
+            return
+        cause='You saw what '+seen['partner']+' did'+(': '+seen['happened'][-1].rstrip('. ') if seen.get('happened') else '')+'.'
+        try:
+            self.profile.move_bond('regard',way*min(3,matters),cause)
+            if matters>=3:
+                self.profile.move_bond('trust',1 if way>0 else -2,cause)
+        except ValueError as error:
+            self._set(error=str(error))
+
     def _take_appraisal(self,seen,view):
         """Their view goes into their record. Whether it moves their own stand is decided here, by rule:
         the model says how deep it went; the number is kept by code and never moves without a recorded cause."""
@@ -477,6 +507,7 @@ class Controller:
         except Exception as error:
             played=None
             self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._bond_from_view(seen,view)
         action='They '+dict(approve='approved of',disapprove='disapproved of',mixed='had mixed feelings about',
                             indifferent='were indifferent to')[view['feeling']]+' what '+seen['partner']+' did.'
         moved=None
@@ -870,6 +901,8 @@ class Controller:
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         decision=validate_decision(result)
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
+        if inner and not message.startswith('['):
+            self._move_bond(inner,message)  # only the player's own lines; what the world does is not their doing
         if message==INTRODUCTION:
             self.profile.mark_introduced()
         self._remember_turn(message,decision)

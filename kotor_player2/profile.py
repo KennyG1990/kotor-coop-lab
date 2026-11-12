@@ -178,15 +178,43 @@ LANDED = ('warmed', 'pleased', 'unmoved', 'uneasy', 'stung')
 INNER_KEPT = 8
 
 
+# Whether a line made them rely on the player more or less. Their word again; code keeps it.
+TRUST_WORDS = ('more', 'same', 'less')
+# What stands between them and the player, 0 to 100 each: how far they trust them, how much they like them.
+# The model never sets these numbers. It gives the words above; code moves the numbers by the fixed steps
+# below, each move with its cause. The sizes are the owner's to change: trust is lost faster than it is won.
+BOND_START = dict(trust=25, regard=50)
+REGARD_STEP = dict(warmed=3, pleased=1, unmoved=0, uneasy=-1, stung=-4)
+TRUST_STEP = dict(more=2, same=0, less=-4)
+TRUST_TO_TELL = 60      # from here up they may choose to tell their secret
+BOND_MOVES_KEPT = 16
+
+
 def clean_inner(value):
-    """The private part of an answer, made safe to keep: dict(thought, landed), or None when nothing in it can
-    be used. It is never a reason to refuse the rest of the answer."""
+    """The private part of an answer, made safe to keep: dict(thought, landed) and, when they gave it, trust
+    (more, same or less); None when nothing in it can be used. It is never a reason to refuse the rest."""
     if not isinstance(value, dict):
         return None
-    thought, landed = value.get('thought'), value.get('landed')
+    thought, landed, trust = value.get('thought'), value.get('landed'), value.get('trust')
     thought = ' '.join(thought.split())[:240] if isinstance(thought, str) else ''
     landed = landed if isinstance(landed, str) and landed in LANDED else None
-    return dict(thought=thought, landed=landed) if thought or landed else None
+    trust = trust if isinstance(trust, str) and trust in TRUST_WORDS else None
+    if not (thought or landed or trust):
+        return None
+    return dict(dict(thought=thought, landed=landed), **(dict(trust=trust) if trust else {}))
+
+
+def first_bond():
+    """Where a stranger starts: someone they have no reason yet to trust, and no reason to dislike."""
+    return dict(BOND_START, moves=[])
+
+
+def validate_bond(value):
+    ok = (isinstance(value, dict) and all(type(value.get(k)) is int and 0 <= value[k] <= 100 for k in ('trust', 'regard'))
+          and isinstance(value.get('moves'), list))
+    if not ok:
+        raise ValueError('The saved trust and regard are not readable.')
+    return value
 
 
 class ProfileStore:
@@ -213,6 +241,8 @@ class ProfileStore:
             self.data.setdefault('answers', 'careful')
             self.data.setdefault('inner', [])
             self.data.setdefault('thoughts', False)
+            self.data.setdefault('bond', first_bond())
+            validate_bond(self.data['bond'])
             validate_alignment(self.data['alignment'])
             if self.data['sheet'] is not None:
                 validate_sheet(self.data['sheet'])
@@ -223,7 +253,7 @@ class ProfileStore:
                              actual_build=None, memories=[], history=[],
                              sheet=None, introduced=False, long_memory='full', reads_you='reader',
                              level_ups='companion', equipment='companion', alignment=None, answers='careful',
-                             inner=[], thoughts=False)
+                             inner=[], thoughts=False, bond=first_bond())
 
     def snapshot(self):
         with self.lock:
@@ -338,6 +368,7 @@ class ProfileStore:
             self.data['name'] = clean['identity']['name']
             self.data['introduced'] = False
             self.data['inner'] = []  # a new person has had no thoughts yet
+            self.data['bond'] = first_bond()  # and starts as a stranger
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
@@ -378,6 +409,22 @@ class ProfileStore:
             stand['value'] = now
             stand['moves'] = (stand['moves'] + [dict(was=was, now=now, cause=cause, played=played)])[-ALIGNMENT_MOVES_KEPT:]
             stand['pressure'][toward] = []
+            self._save()
+            return was, now
+
+    def move_bond(self, what, points, cause):
+        """Move their trust in the player or their regard for them, with its cause. Returns (was, now)."""
+        if what not in ('trust', 'regard') or type(points) is not int or not -10 <= points <= 10 or points == 0:
+            raise ValueError('Trust or regard moves by 1 to 10 points, up or down.')
+        cause = ' '.join(str(cause).split())[:200]
+        if not cause:
+            raise ValueError('Trust and regard do not move without a cause.')
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            was = bond[what]
+            now = max(0, min(100, was + points))
+            bond[what] = now
+            bond['moves'] = (bond['moves'] + [dict(what=what, was=was, now=now, cause=cause)])[-BOND_MOVES_KEPT:]
             self._save()
             return was, now
 

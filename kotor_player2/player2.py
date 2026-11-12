@@ -12,8 +12,8 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, appraisal_messages, briefing,
                       creation_messages, inner_lines, inner_rule, memory_briefing, sheet_schema, stand_messages)
-from .profile import (CLASSES, LANDED, SKILLS, clean_inner, first_alignment, fit_sheet, validate_build,
-                      validate_sheet)
+from .profile import (CLASSES, LANDED, SKILLS, TRUST_WORDS, clean_inner, first_alignment, fit_sheet,
+                      validate_build, validate_sheet)
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
@@ -23,10 +23,12 @@ BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     class_name=dict(type='string', enum=list(CLASSES)), gender=dict(type='string', enum=['male','female']),
     skill_priority=dict(type='array', items=dict(type='string', enum=list(SKILLS)), minItems=1, maxItems=8)))
 DECISION_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['thought','landed','reply','intent','build','remember'], properties=dict(
-    # First, so that it is written before the reply: what they privately think and how the line landed.
+    required=['thought','landed','trust','reply','intent','build','remember'], properties=dict(
+    # First, so that it is written before the reply: what they privately think, how the line landed, and
+    # whether it made them rely on the player more or less.
     thought=dict(type='string', maxLength=240),
     landed=dict(type='string', enum=list(LANDED)),
+    trust=dict(type='string', enum=list(TRUST_WORDS)),
     reply=dict(type='string', maxLength=800),
     intent=dict(type='object', additionalProperties=False, required=['kind','target_id','skill'],
         properties=dict(kind=dict(type='string',enum=list(KINDS)),
@@ -73,11 +75,12 @@ def decision_schema(thoughts):
 
 
 def take_inner(value):
-    """Lift the private part of an answer (what they thought, how the line landed) out before the rest is
-    checked. A missing or malformed one is simply absent: it never costs the reply."""
+    """Lift the private part of an answer (what they thought, how the line landed, whether it moved their
+    trust) out before the rest is checked. A missing or malformed one is simply absent: it never costs the reply."""
     if not isinstance(value, dict):
         return None
-    return clean_inner(dict(thought=value.pop('thought', None), landed=value.pop('landed', None)))
+    return clean_inner(dict(thought=value.pop('thought', None), landed=value.pop('landed', None),
+                            trust=value.pop('trust', None)))
 
 
 def decision_with_inner(value):
@@ -519,7 +522,10 @@ class Player2Client:
         own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
         if own:
             context.pop('classes_and_skills', None)
-        acquaintance = ('You met this person only moments ago. You owe them what "How you came to be here" says '
+        acquaintance = ('How far you trust and like this person is under "HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER". '
+            'Speak to them and decide what you will do for them from there, not from politeness.'
+            if isinstance(profile.get('bond'), dict) and profile.get('sheet') else
+            'You met this person only moments ago. You owe them what "How you came to be here" says '
             'and nothing more; trust is earned by what they do.' if len(profile['history']) < 8 else
             'You have been travelling with this person. What has passed between you is in the conversation '
             'and the memories below; let it decide how far you trust them.')
