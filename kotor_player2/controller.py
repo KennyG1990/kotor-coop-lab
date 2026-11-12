@@ -498,7 +498,7 @@ class Controller:
         self._set(busy=True,error='')
 
     def _maybe_nature(self,now):
-        """Each character is asked once, as themselves, how easily they are moved and how long they hold on."""
+        """Each character is asked once, as themselves, what their temperament is."""
         profile=self.profile.snapshot()
         if (isinstance(profile.get('nature'),dict) or not profile.get('sheet') or self.state['mode']!='player2'
                 or not profile['game_client_id'] or self.pending or self.unanswered or now-self.last_nature_try<120):
@@ -1214,8 +1214,7 @@ class Controller:
         if isinstance(message,tuple) and message[0]=='nature':
             try:
                 nature=self.profile.set_nature(future.result())
-                self._set(error='',last_action='They said how they take things: '+nature['moved'].replace('_',' ')+' moved, and they hold on '+
-                          nature['holds'].replace('_',' ')+'.')
+                self._set(error='',last_action='They said what their temperament is: '+nature['temperament'].replace('_','-')+'.')
             except Player2Error as error:
                 self._set(last_action='They could not be asked how they take things ('+str(error)[:80]+').')
             return

@@ -244,15 +244,31 @@ MOVED_BY = dict(rarely=0.5, sometimes=1, easily=1)  # what being hard to move do
 HURT_LASTS = {1: 2, 2: 4, 3: 8}                     # exchanges a hurt of that depth stays with them
 HOLDS_BY = dict(lets_go=0.5, a_while=1, for_long=2)  # and what their holding on does to that length
 DEPTH_UNSAID = dict(stung=2, uneasy=1, warmed=2, pleased=1, unmoved=0)
-PLAIN_NATURE = dict(moved='sometimes', holds='a_while')
+# The owner's ruling (2026-11-12): a temperament is a word for a kind of person, "stoic", not a pair of settings
+# ("easily moved, holds on for long"). So they say which of these they are, and each word stands for one way of
+# taking things: how easily they are moved, and how long they hold on. The words are the owner's to change.
+TEMPERAMENTS = dict(
+    stoic=('rarely', 'lets_go'), steady=('rarely', 'a_while'), proud=('rarely', 'for_long'),
+    easygoing=('sometimes', 'lets_go'), even_tempered=('sometimes', 'a_while'), brooding=('sometimes', 'for_long'),
+    hot_tempered=('easily', 'lets_go'), sensitive=('easily', 'a_while'), resentful=('easily', 'for_long'))
+TEMPERAMENT_OF = {pair: name for name, pair in TEMPERAMENTS.items()}
+PLAIN_NATURE = dict(temperament='even_tempered', moved='sometimes', holds='a_while')
 NATURE_WHY = 200
 
 
 def first_nature(stated):
-    """Their temperament as first stated by them, dict(moved, holds, why), as it is kept; None when unusable."""
-    if not isinstance(stated, dict) or stated.get('moved') not in MOVED or stated.get('holds') not in HOLDS:
+    """Their temperament as first stated by them, as it is kept: dict(temperament, moved, holds, why), where moved
+    and holds are what the word stands for. One kept before temperaments had names (moved and holds only) is given
+    its name. None when unusable."""
+    if not isinstance(stated, dict):
         return None
-    return dict(moved=stated['moved'], holds=stated['holds'], why=' '.join(str(stated.get('why') or '').split())[:NATURE_WHY])
+    name = stated.get('temperament')
+    if not isinstance(name, str) or name not in TEMPERAMENTS:
+        name = TEMPERAMENT_OF.get((stated.get('moved'), stated.get('holds')))
+    if not name:
+        return None
+    moved, holds = TEMPERAMENTS[name]
+    return dict(temperament=name, moved=moved, holds=holds, why=' '.join(str(stated.get('why') or '').split())[:NATURE_WHY])
 
 
 def depth_of(entry):

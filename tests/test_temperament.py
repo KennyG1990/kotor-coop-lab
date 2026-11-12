@@ -1,8 +1,9 @@
 """How deep a line goes, and who it goes into. With every reply they say how deep the line went, 0 to 3. Once,
-as themselves, they say what their temperament is: how easily they are moved (rarely, sometimes, easily) and how
-long they hold on (lets go, a while, for long). Code does the rest: a hurt stays by how deep it went and by who
-they are. A stoic shrugs off what would stay with someone else for an hour, and someone who holds on carries a
-real wound for a long time. It is eased only by a kindness that went at least as deep."""
+as themselves, they say what their temperament is, in a word for a kind of person: stoic, steady, proud,
+easygoing, even-tempered, brooding, hot-tempered, sensitive or resentful. Each word stands for how easily they
+are moved and how long they hold on. Code does the rest: a hurt stays by how deep it went and by who they are.
+A stoic is over in one exchange what someone resentful carries for eight. It is eased only by a kindness that
+went at least as deep."""
 import json
 from pathlib import Path
 import sys
@@ -14,15 +15,15 @@ from test_any_model import Line, reply  # noqa: E402
 from test_character_sheet import GAME_ID, Bridge, sheet, temp_dir  # noqa: E402
 
 from kotor_player2.controller import Controller  # noqa: E402
-from kotor_player2.persona import (HOW_DEEP, HOW_IT_SAT, NATURE_SCHEMA, STILL_SORE, briefing, mood_stage,  # noqa: E402
-                                   nature_lines, nature_messages)
+from kotor_player2.persona import (HOW_DEEP, HOW_IT_SAT, NATURE_SCHEMA, STILL_SORE, TEMPERAMENT_WORDS, briefing,  # noqa: E402
+                                   mood_stage, nature_lines, nature_messages)
 from kotor_player2.player2 import DECISION_SCHEMA, Player2Client, Player2Error  # noqa: E402
-from kotor_player2.profile import (HOLDS, HOLDS_BY, HURT_LASTS, INNER_KEPT, MOVED, ProfileStore, clean_inner,  # noqa: E402
-                                   depth_of, first_nature, hurt_lasts, lingering)
+from kotor_player2.profile import (HOLDS, HOLDS_BY, HURT_LASTS, INNER_KEPT, MOVED, TEMPERAMENTS, ProfileStore,  # noqa: E402
+                                   clean_inner, depth_of, first_nature, hurt_lasts, lingering)
 
 INSULT = 'You are dead weight.'
-STOIC = dict(moved='rarely', holds='lets_go', why='I learned early not to let words in.')
-VOLATILE = dict(moved='easily', holds='for_long', why='I feel everything and I forget none of it.')
+STOIC = dict(temperament='stoic', moved='rarely', holds='lets_go', why='I learned early not to let words in.')
+VOLATILE = dict(temperament='resentful', moved='easily', holds='for_long', why='I feel everything and I forget none of it.')
 
 
 def said(**private):
@@ -60,6 +61,17 @@ class HowLongAHurtStays(unittest.TestCase):
             self.assertEqual(hurt_lasts(0, nature(moved, holds)), 0)
         self.assertEqual([hurt_lasts(d) for d in (1, 2, 3)], [0, 4, 8])                 # nobody has said who they are yet
         self.assertGreaterEqual(INNER_KEPT, max(HURT_LASTS.values()) * max(HOLDS_BY.values()))   # enough is kept to know
+
+    def test_every_temperament_is_a_word_for_a_kind_of_person_and_each_takes_things_its_own_way(self):
+        # The owner: "Stoic is good. The other ones need to be renamed to actual temperaments and personalities."
+        self.assertEqual(list(TEMPERAMENTS), ['stoic', 'steady', 'proud', 'easygoing', 'even_tempered', 'brooding',
+                                              'hot_tempered', 'sensitive', 'resentful'])
+        self.assertEqual(len(set(TEMPERAMENTS.values())), 9)                             # no two are the same underneath
+        self.assertEqual(set(TEMPERAMENTS.values()), {(m, h) for m in MOVED for h in HOLDS})
+        stays = {name: tuple(hurt_lasts(depth, first_nature(dict(temperament=name))) for depth in (1, 2, 3)) for name in TEMPERAMENTS}
+        self.assertEqual(stays, dict(stoic=(0, 1, 2), steady=(0, 2, 4), proud=(0, 4, 8), easygoing=(0, 2, 4), even_tempered=(0, 4, 8),
+                                     brooding=(0, 8, 16), hot_tempered=(1, 2, 4), sensitive=(2, 4, 8), resentful=(4, 8, 16)))
+        self.assertEqual(set(TEMPERAMENT_WORDS), set(TEMPERAMENTS))                      # and each is said in words they can read
 
     def test_a_deep_wound_outlasts_a_passing_one(self):
         self.assertEqual(lingering(after(('stung', 3), *['unmoved'] * 7)), dict(about=INSULT, ago=8, depth=3, left=1))
@@ -141,32 +153,44 @@ class WhoTheyAre(unittest.TestCase):
     def test_it_is_asked_once_as_themselves_from_what_is_written_of_them(self):
         system, question = [m['content'] for m in nature_messages(who())]
         self.assertIn('as that person: your temperament', system)
-        for word in ('rarely (', 'sometimes (', 'easily (', 'lets_go (', 'a_while (', 'for_long ('):
-            self.assertIn(word, system)                                                  # every choice says what it means
         self.assertIn(briefing(who()), system)
-        self.assertEqual(question, 'How easily are you moved, and how long do you hold on?')
-        self.assertEqual((NATURE_SCHEMA['properties']['moved']['enum'], NATURE_SCHEMA['properties']['holds']['enum']),
-                         (list(MOVED), list(HOLDS)))
+        self.assertEqual(question, 'What is your temperament?')
+        for word in ('stoic (', 'steady (', 'proud (', 'easygoing (', 'even-tempered (', 'brooding (', 'hot-tempered (',
+                     'sensitive (', 'resentful ('):
+            self.assertIn(word, system)                                                  # every choice says what it means
+        self.assertEqual((NATURE_SCHEMA['required'], NATURE_SCHEMA['properties']['temperament']['enum']),
+                         (['temperament', 'why'], list(TEMPERAMENTS)))
+        for setting in ('rarely', 'lets_go', 'for_long', 'easily moved'):
+            self.assertNotIn(setting, system)                                            # they are asked who they are, not for settings
+        # Measured live: with nine words and their meanings alone, a grudge-holder chose hot-tempered by the name.
+        self.assertLess(system.index('Two things decide the word'), system.index('stoic ('))
+        self.assertIn('hot-tempered (you flare and it is over as fast: you hold no grudge)', system)
 
-    def test_only_a_usable_answer_is_kept(self):
-        self.assertEqual(first_nature(dict(STOIC, extra=1)), STOIC)
-        self.assertEqual(first_nature(dict(moved='easily', holds='a_while'))['why'], '')
-        for bad in (None, 'stoic', dict(moved='never', holds='a_while'), dict(moved='rarely'), dict(holds='for_long', moved=None)):
+    def test_only_a_usable_answer_is_kept_with_what_the_word_stands_for(self):
+        self.assertEqual(first_nature(dict(temperament='stoic', why=STOIC['why'], extra=1)), STOIC)
+        self.assertEqual(first_nature(dict(temperament='proud')), dict(temperament='proud', moved='rarely', holds='for_long', why=''))
+        self.assertEqual(first_nature(dict(temperament='stoic', moved='easily', holds='for_long'))['moved'], 'rarely')   # the word decides
+        for bad in (None, 'stoic', dict(temperament='moody'), dict(temperament=None), dict(moved='never', holds='a_while'),
+                    dict(moved='rarely'), dict(holds='for_long', moved=None)):
             self.assertIsNone(first_nature(bad))
-        line = Line(reply(json.dumps(STOIC)))
+        line = Line(reply(json.dumps(dict(temperament='stoic', why=STOIC['why']))))
         self.assertEqual(Player2Client(GAME_ID, opener=line).state_nature(who()), STOIC)
         with self.assertRaises(Player2Error):
-            Player2Client(GAME_ID, opener=Line(*[reply(json.dumps(dict(moved='never', holds='x', why='')))] * 8)).state_nature(who())
+            Player2Client(GAME_ID, opener=Line(*[reply(json.dumps(dict(temperament='calm', why='')))] * 8)).state_nature(who())
+
+    def test_one_kept_before_temperaments_had_names_is_given_its_name(self):
+        self.assertEqual(first_nature(dict(moved='easily', holds='a_while')), dict(temperament='sensitive', moved='easily', holds='a_while', why=''))
+        self.assertEqual(first_nature(dict(moved='rarely', holds='lets_go', why=STOIC['why'])), STOIC)
 
     def test_it_is_in_front_of_them_with_the_rest(self):
         self.assertEqual(nature_lines(who()), '')
         self.assertNotIn('HOW YOU TAKE THINGS', briefing(who()))
         lines = nature_lines(who(nature=STOIC))
-        self.assertEqual(lines, 'HOW YOU TAKE THINGS\nYou are rarely moved: little reaches you; it takes a real wound. What does reach '
-                                'you: you are over it within the hour. "I learned early not to let words in."')
+        self.assertEqual(lines, 'HOW YOU TAKE THINGS\nYou are stoic: little that is said reaches you, and what does is gone within '
+                                'the hour. "I learned early not to let words in."')
         self.assertIn(lines, briefing(who(nature=STOIC)))
-        self.assertIn('You are easily moved: most things land with you, and it shows. What does reach you: you carry things for a '
-                      'long time.', nature_lines(who(nature=VOLATILE)))
+        self.assertIn('You are resentful: you take offence easily and you hold a grudge for a long time.', nature_lines(who(nature=VOLATILE)))
+        self.assertIn('You are hot-tempered: you flare at almost anything', nature_lines(who(nature=first_nature(dict(temperament='hot_tempered')))))
 
 
 class Tempered:
@@ -224,7 +248,7 @@ class InPlay(unittest.TestCase):
         self.run_for(3)
         self.assertEqual((Tempered.asked, self.profile.snapshot()['nature']), (1, STOIC))
         self.assertEqual(self.controller.snapshot()['profile']['nature'], STOIC)
-        self.assertEqual(self.controller.snapshot()['last_action'], 'They said how they take things: rarely moved, and they hold on lets go.')
+        self.assertEqual(self.controller.snapshot()['last_action'], 'They said what their temperament is: stoic.')
         self.assertEqual(json.loads(self.profile.path.read_text(encoding='utf-8'))['nature'], STOIC)
         self.assertEqual(ProfileStore(self.profile.path).snapshot()['nature'], STOIC)   # and it is still theirs when read back
 

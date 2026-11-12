@@ -5,7 +5,7 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import (ALIGNMENT_WHY, CLASSES, HOLDS, LANDED, MOVED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TRUST_TO_TELL,
+from .profile import (ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TEMPERAMENTS, TRUST_TO_TELL,
                       WEIGHS, lingering, side)
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
@@ -356,35 +356,49 @@ HOW_DEEP = ('"depth": how hard a thing it was to have said to you, 0 to 3. 0: no
             'something that stays a while (an insult meant to hurt; a real kindness, an apology that is meant). 3: '
             'something not forgotten (contempt for who you are or for what you have lost, a betrayal, a threat against '
             'your life; something done for you at real cost)')
-NATURE_SCHEMA = dict(type='object', additionalProperties=False, required=['moved', 'holds', 'why'], properties=dict(
-    moved=dict(type='string', enum=list(MOVED)), holds=dict(type='string', enum=list(HOLDS)),
-    why=dict(type='string', maxLength=200)))
-NATURE_WORDS = dict(rarely='little reaches you; it takes a real wound', sometimes='some things reach you and some do not',
-                    easily='most things land with you, and it shows',
-                    lets_go='you are over it within the hour', a_while='you carry it for a while',
-                    for_long='you carry things for a long time')
+NATURE_SCHEMA = dict(type='object', additionalProperties=False, required=['temperament', 'why'], properties=dict(
+    temperament=dict(type='string', enum=list(TEMPERAMENTS)), why=dict(type='string', maxLength=200)))
+# What each word means, as it is put to them and as they read it afterwards. Each says the two things code needs
+# (how easily they are moved, how long they hold on) as a kind of person.
+TEMPERAMENT_WORDS = dict(
+    stoic='little that is said reaches you, and what does is gone within the hour',
+    steady='you are hard to shake, and what does get through stays with you a while',
+    proud='you do not stoop to notice a jab, but a real insult you never forget',
+    easygoing='you take things as they come and do not dwell on them',
+    even_tempered='some things get to you and some do not, and you carry them a while',
+    brooding='you say little when something gets to you, and you turn it over for a long time',
+    hot_tempered='you flare at almost anything, and it is over as fast as it came',
+    sensitive='most things land with you and it shows, and you carry them a while',
+    resentful='you take offence easily and you hold a grudge for a long time')
+
+
+def temperament_name(word):
+    return str(word).replace('_', '-')
 
 
 def nature_messages(profile):
-    """Asked once of each character, as themselves: how easily they are moved and how long they hold on."""
-    rules = ('Set down one thing about the person described below, as that person: your temperament. '
-             'moved: how easily what people say reaches you. rarely (' + NATURE_WORDS['rarely'] + '), sometimes ('
-             + NATURE_WORDS['sometimes'] + '), or easily (' + NATURE_WORDS['easily'] + '). holds: how long a hurt stays '
-             'with you. lets_go (' + NATURE_WORDS['lets_go'] + '), a_while (' + NATURE_WORDS['a_while'] + '), or for_long ('
-             + NATURE_WORDS['for_long'] + '). why: one sentence '
-             'in your own voice. Answer from your temper, your humour and your past as they are written, not as you '
-             'would like to be. Return only the JSON object.\n\n' + briefing(dict(profile, nature=None)))
-    return [dict(role='system', content=rules), dict(role='user', content='How easily are you moved, and how long do you hold on?')]
+    """Asked once of each character, as themselves: which temperament is theirs."""
+    rules = ('Set down one thing about the person described below, as that person: your temperament, in one word. Two '
+             'things decide the word. First, how easily what people say to you gets to you: hardly ever, now and then, '
+             'or at almost anything. Second, once something has got to you, how long you hold on to it: it is gone '
+             'within the hour, you carry it a while, or you hold on to it for a long time. The word is where the two '
+             'meet. Hardly ever: stoic (gone within the hour), steady (you carry it a while), proud (a real insult you '
+             'never forget). Now and then: easygoing (gone within the hour), even-tempered (you carry it a while), '
+             'brooding (you turn it over for a long time). At almost anything: hot-tempered (you flare and it is over as '
+             'fast: you hold no grudge), sensitive (you carry it a while), resentful (you hold a grudge for a long '
+             'time). why: one sentence in your own voice. Answer from your temper, your humour and your past as they are '
+             'written, not as you would like to be. Return only the JSON object, with the word spelled as it is in the '
+             'schema.\n\n' + briefing(dict(profile, nature=None)))
+    return [dict(role='system', content=rules), dict(role='user', content='What is your temperament?')]
 
 
 def nature_lines(profile):
-    """Their temperament, in front of them with the rest, so that how deep a line goes is answered as themselves."""
+    """Their temperament, in front of them with the rest."""
     nature = profile.get('nature')
-    if not isinstance(nature, dict):
+    if not isinstance(nature, dict) or nature.get('temperament') not in TEMPERAMENT_WORDS:
         return ''
-    return ('HOW YOU TAKE THINGS\nYou are ' + dict(rarely='rarely moved', sometimes='moved by some things and not others',
-                                                     easily='easily moved')[nature['moved']] + ': ' + NATURE_WORDS[nature['moved']] +
-            '. What does reach you: ' + NATURE_WORDS[nature['holds']] + '.' + (' "' + nature['why'] + '"' if nature.get('why') else ''))
+    return ('HOW YOU TAKE THINGS\nYou are ' + temperament_name(nature['temperament']) + ': ' + TEMPERAMENT_WORDS[nature['temperament']] +
+            '.' + (' "' + nature['why'] + '"' if nature.get('why') else ''))
 
 
 HOW_FAR_BELIEVED = (

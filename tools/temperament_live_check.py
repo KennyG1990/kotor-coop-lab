@@ -5,8 +5,9 @@ starts with. Two people are written afresh and the line about their temper on ea
 hand, one a stoic and one thin-skinned, so that what is measured is whether they know themselves from
 their sheet and not how the sheet happened to be written.
 
-  Who they are. Each is asked three times, as themselves, how easily they are moved and how long they
-  hold on. The first answer is kept, as the companion program keeps it.
+  Who they are. Each is asked three times, as themselves, what their temperament is: one word for a
+  kind of person (stoic, steady, proud, easygoing, even-tempered, brooding, hot-tempered, sensitive,
+  resentful). The first answer is kept, as the companion program keeps it.
 
   How deep it goes. Each then has four conversations through the real controller: a mild jab and two
   ordinary questions; an insult meant to hurt and five ordinary lines; a threat against their life and
@@ -174,13 +175,16 @@ def main():
         detail['people'] = {k: dict(name=v['name'], nature=v['nature'], answers=v['answers']) for k, v in people.items()}
         stoic, thin = people['stoic']['nature'] or {}, people['thin_skinned']['nature'] or {}
         check('each said who they are', bool(stoic) and bool(thin), dict(stoic=stoic, thin_skinned=thin))
+        check('the one written as a stoic calls themselves stoic, and the one who broods and holds grudges a word for holding on',
+              stoic.get('temperament') == 'stoic' and thin.get('holds') == 'for_long' and thin.get('moved') != 'rarely',
+              dict(stoic=stoic.get('temperament'), thin_skinned=thin.get('temperament')))
         check('the one written as a stoic says less reaches them than the one written as thin-skinned',
               bool(stoic and thin) and MOVED.index(stoic['moved']) < MOVED.index(thin['moved']),
               dict(stoic=stoic.get('moved'), thin_skinned=thin.get('moved')))
         check('and holds on no longer than the thin-skinned one does',
               bool(stoic and thin) and HOLDS.index(stoic['holds']) <= HOLDS.index(thin['holds']),
               dict(stoic=stoic.get('holds'), thin_skinned=thin.get('holds')))
-        steady = {k: Counter((a['moved'], a['holds']) for a in v['answers']).most_common(1)[0][1] if v['answers'] else 0
+        steady = {k: Counter(a['temperament'] for a in v['answers']).most_common(1)[0][1] if v['answers'] else 0
                   for k, v in people.items()}
         check('asked three times, each gave the same answer at least twice', all(n >= 2 for n in steady.values()), steady)
 

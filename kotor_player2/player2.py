@@ -515,7 +515,7 @@ class Player2Client:
                                 'companion-intent', check, temperature=0.8, max_tokens=500, failed='They said nothing.')
 
     def state_nature(self, profile):
-        """Their temperament, stated once as themselves: dict(moved, holds, why) (persona.nature_messages)."""
+        """Their temperament, stated once as themselves: dict(temperament, moved, holds, why) (persona.nature_messages)."""
         def check(value):
             if not first_nature(value):
                 raise ValueError('no temperament given')
