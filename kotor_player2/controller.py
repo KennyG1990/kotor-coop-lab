@@ -22,6 +22,7 @@ from .witness import Witness
 # How far one witnessed event can move the companion's stand between light and dark, on the game's
 # scale of 100. The model says how deep an event went; these numbers are the rule it is held to.
 # They are first settings, to be confirmed by the owner.
+LEVEL_RETRY_SECONDS=2  # how often a level already decided on is tried again while the game is not allowing it
 CHANGED_STEP=10       # an event they could not live through and stay the same
 TROUBLED_STEP=5       # the last of several events that each left a mark
 TROUBLES_TO_MOVE=3    # how many such marks, leaning the same way, before the stand moves
@@ -72,6 +73,10 @@ class Controller:
         self.last_index=0
         self.last_recalled=0
         self.last_level_try=float('-inf')
+        # A level they have decided on but could not take at that moment: (their name, the level, their picks, a note).
+        # The game lets a level be taken only between conversations and fights, and that comes and goes within
+        # seconds; their answer takes longer than that to arrive. It is kept and taken when the game allows.
+        self.level_decided=None
         # Equipment: what the engine last reported, and the arrangement they last made up their mind about.
         self.gear_tick_seen=None
         self.gear_considered=None
@@ -599,7 +604,7 @@ class Controller:
         """A level is waiting. If the choice is the companion's, they make it: as themselves with
         Player2, or the game's Recommended picks without it. Tried at most every twenty seconds."""
         if (not context.get('level_up_available') or self.pending or self.unanswered or self.state['mode']=='off' or
-            now-self.last_level_try<20):
+            now-self.last_level_try<(LEVEL_RETRY_SECONDS if self.level_decided else 20)):
             return
         self.last_level_try=now
         profile=self.profile.snapshot()
@@ -608,6 +613,13 @@ class Controller:
             return
         if options.get('level')==getattr(self,'level_done',None):
             return  # the level they just took: the game has not caught up yet
+        decided=self.level_decided
+        if decided and (decided[0]!=profile['name'] or decided[1]!=options.get('level')
+                        or profile.get('level_ups','companion')!='companion'):
+            self.level_decided=decided=None  # it was for another level or another person, or the player now decides
+        if decided:
+            self._take_level(options,decided[2],decided[3])  # already decided: taken now, and not asked again
+            return
         if profile.get('level_ups','companion')!='companion':
             # The player's call: the panel shows the choices and sends them back.
             if self.state.get('level_options')!=options:
@@ -638,8 +650,14 @@ class Controller:
         choice,summary=legal_level_choice(options,picked)
         accepted,reason=self.bridge.take_level(choice)
         if not accepted and 'no level-up allowed' in reason:
-            self._set(level_options=None)
-            return  # an answer that came for a level no longer waiting: nothing to do, and nothing went wrong
+            # The game is not letting a level be taken at this moment (a conversation or a fight on the host's
+            # side), or this level is no longer waiting. Nothing went wrong. What they decided is kept and is
+            # taken, without asking them again, when the game next offers this same level.
+            self.level_decided=(self.profile.snapshot()['name'],options['level'],picked,note)
+            self._set(level_options=None,error='',last_action='They have decided what to take at their new level and will take '
+                      'it as soon as the game allows (not during a conversation or a fight).')
+            return
+        self.level_decided=None
         if not accepted and choice!=options['recommended']:
             # The host is the judge. If it refuses their picks, the game's own are offered instead.
             note=' The host refused their own picks ('+reason+'), so they took the recommended ones.'

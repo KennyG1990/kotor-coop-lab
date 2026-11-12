@@ -285,15 +285,43 @@ def main():
               dict(seconds=took, hands=hands_before, panel=controller.snapshot()['last_action']))
 
         before = trained_in(first)
-        gear_asked = len([a for a in asked if a[0] == 'choose_gear'])
+        # What the game offered and answered while they were deciding, with the time of each: kept for when it stalls.
+        trace, traced_from = [], time.monotonic()
+        real_take, real_offer = bridge.take_level, bridge.level_options
+
+        def traced_take(choice):
+            got = real_take(choice)
+            trace.append((round(time.monotonic() - traced_from, 1), 'take', choice[:48], list(got)))
+            return got
+
+        def traced_offer():
+            try:
+                got = real_offer()
+            except Exception as error:
+                trace.append((round(time.monotonic() - traced_from, 1), 'offer raised', repr(error)[:120]))
+                raise
+            trace.append((round(time.monotonic() - traced_from, 1), 'offer', got and got.get('level'),
+                          dict(level=own().get('level'), flag=controller.snapshot()['context'].get('level_up_available'))))
+            return got
+
+        bridge.take_level, bridge.level_options = traced_take, traced_offer
         host.cmd('givexp 2000')
         took = run_until(lambda: own().get('level') == 3 and not controller.pending, 150)
+        bridge.take_level, bridge.level_options = real_take, real_offer
         second = own()
         new_feats = [f['name'] for f in second.get('feats', []) if f['id'] not in before[0]]
         # The first such question was at creation, before there was a sheet; the one that counts is the latest.
         level_ask = next((a for a in reversed(asked) if a[0] == 'choose_level'), None)
+        waiting = controller.pending   # when the level did not come: what the companion was still waiting on, and for whom
+        stuck = None if took is not None else dict(
+            level_now=second.get('level'), xp=second.get('xp'), waiting_on=waiting and (
+                waiting[2][0] if isinstance(waiting[2], tuple) else 'a reply'),
+            call_finished=waiting and waiting[0].done(), call_running=waiting and waiting[0].running(),
+            level_asked=len([a for a in asked if a[0] == 'choose_level']), offer=bool(bridge.level_options()),
+            error=controller.snapshot()['error'], trace=trace[-14:])
         check('they took their level with their sheet in front of them', took is not None and bool(level_ask and level_ask[1]),
-              dict(seconds=took, panel=controller.snapshot()['last_action'], new_training=new_feats))
+              dict(seconds=took, panel=controller.snapshot()['last_action'], new_training=new_feats, stuck=stuck))
+        detail['level_trace'] = trace
         took_two = any(TWO_WEAPON in n.lower() for n in new_feats)
         detail['took_two_weapon_fighting'] = took_two
         if new_feats:
