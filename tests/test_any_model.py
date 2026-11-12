@@ -114,6 +114,68 @@ class AnswersInEveryShape(unittest.TestCase):
             read(reply(bad), reply(bad), reply(bad))
 
 
+class ReadingAndAnsweringTogether(unittest.TestCase):
+    """One request that reads the player's line and, when it can, answers it (Player2Client.read_and_answer)."""
+    ANSWER = dict(reply='Close behind you.', intent=dict(kind='follow', target_id=None, skill=None), build=None, remember=[])
+
+    def ask(self, read, answer, talk=False):
+        from test_character_sheet import sheet
+        line = Line(reply(json.dumps(dict(read=read, answer=answer))))
+        who = dict(name='Dessa', personality='', sheet=sheet(), history=[], memories=[], actual_build=None,
+                   build=dict(class_name='scout', gender='female', skill_priority=[]))
+        memory = dict(recent=['Carth joined the party.'], recalled=[], unknown=[], places=['Taris'], unsearched=True)
+        got = Player2Client(GAME_ID, opener=line).read_and_answer(who, 'Stay close.', dict(module='tar_m02ac'), memory=memory,
+                                                                  talk=talk, place='Upper City on Taris', hours=2, places=['Taris'])
+        return got, line.sent[0]['payload']
+
+    def plain(self, **changes):
+        return a_reading(reading='The partner tells Dessa to stay close.', attempt='direct', needs_memory=False, places=[],
+                         people=[], search=[], **changes)
+
+    def test_the_request_is_the_replys_own_with_the_reading_asked_for_first(self):
+        (reading, answer), payload = self.ask(self.plain(), self.ANSWER)
+        system = payload['messages'][0]['content']
+        self.assertIn('HARD RULES', system)                                   # the reply's own request
+        self.assertIn('BEFORE YOU ANSWER: READ THE LINE', system)
+        self.assertIn('needs_memory: true whenever the line refers to anything from before', system)   # the reader's own field rules
+        self.assertIn('PLACES YOU HAVE BEEN WITH THEM: Taris', system)
+        self.assertIn('YOUR MEMORY HAS NOT BEEN SEARCHED YET', system)
+        self.assertNotIn('your memory holds nothing that matches', system)
+        self.assertIn('"read": {"reading": string', system)
+        self.assertIn('"answer": null or {"reply": string', system)
+        self.assertEqual(payload['response_format'], dict(type='json_object'))
+        self.assertEqual((reading['attempt'], answer['reply']), ('direct', 'Close behind you.'))
+
+    def test_an_answer_to_a_line_that_leans_on_the_past_is_thrown_away(self):
+        (reading, answer), _ = self.ask(a_reading(), self.ANSWER)
+        self.assertTrue(reading['needs_memory'])
+        self.assertIsNone(answer)
+
+    def test_an_answer_to_a_line_they_could_not_follow_is_thrown_away(self):
+        (reading, answer), _ = self.ask(self.plain(clear='vague', readings=['Open it.', 'Shoot.']), self.ANSWER)
+        self.assertIsNone(answer)
+
+    def test_a_broken_answer_keeps_the_reading(self):
+        (reading, answer), _ = self.ask(self.plain(), dict(reply='', intent='follow'))
+        self.assertEqual(reading['attempt'], 'direct')
+        self.assertIsNone(answer)
+        (reading, answer), _ = self.ask(self.plain(), None)
+        self.assertIsNone(answer)
+
+    def test_a_broken_reading_is_a_failure(self):
+        with self.assertRaises(Player2Error):
+            line = Line(*[reply(json.dumps(dict(read=dict(reading='x'), answer=self.ANSWER)))] * 3)
+            Player2Client(GAME_ID, opener=line).read_and_answer(
+                dict(name='Dessa', personality='A medic.', sheet=None, history=[], memories=[], actual_build=None,
+                     build=dict(class_name='scout', gender='female', skill_priority=[])), 'Stay close.', dict(module='x'))
+
+    def test_with_the_conversation_screen_open_the_answer_carries_options(self):
+        options = [dict(label='Ask about the ship', line='What happened on the ship before I found you?', attempt='ask', hard='none')]
+        (reading, answer), payload = self.ask(self.plain(), dict(self.ANSWER, options=options), talk=True)
+        self.assertIn('remember, options', payload['messages'][0]['content'])
+        self.assertIn('options', answer)
+
+
 class WhatIsAsked(unittest.TestCase):
     def test_the_shape_is_asked_for_in_plain_words_and_the_provider_only_for_a_json_object(self):
         # Holding the provider to the schema cost 1.5 to 2 seconds a call on the free model; the words carry the shape.

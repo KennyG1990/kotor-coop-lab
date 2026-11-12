@@ -77,7 +77,7 @@ class TheReaderInPlay(unittest.TestCase):
         decided = [c for c in Mind.calls if c[0] == 'decide']
         self.assertEqual(len(decided), before + self.replies_asked, 'not the number of replies expected')
         self.replies_asked = 1
-        return decided[-1][2]
+        return decided[-1][2] if decided else None
 
     replies_asked = 1
 
@@ -282,10 +282,95 @@ class AnsweringWhileReading(TheReaderInPlay):
             self.profile.configure({'answers': 'instant'})
 
 
-# The careful-order tests of the class above are not run again under the quick setting: only its set-up is shared.
-for _name in dir(TheReaderInPlay):
-    if _name.startswith('test_') and _name not in AnsweringWhileReading.__dict__:
-        setattr(AnsweringWhileReading, _name, None)
+class OneMind(Mind):
+    """A mind that can also read a line and answer it in one call."""
+    answer = dict(reply='Close behind you.', intent=dict(kind='follow', target_id=None, skill=None), build=None, remember=[])
+    fail = False
+
+    def read_and_answer(self, profile, message, context, memory=None, talk=False, *, place='', hours=0, places=()):
+        Mind.calls.append(('read_and_answer', message, copy.deepcopy(memory), dict(place=place, places=list(places), talk=talk)))
+        if OneMind.fail:
+            raise RuntimeError('Player2 is unavailable')
+        reading = check_reading(copy.deepcopy(Mind.reading))
+        clear = not reading['needs_memory'] and reading['clear'] != 'vague'
+        return reading, (copy.deepcopy(OneMind.answer) if clear and OneMind.answer else None)
+
+
+class ReadingAndAnsweringInOneCall(TheReaderInPlay):
+    """Replies set to one call: the same call reads the line and, when it is clear and needs no memory, answers it."""
+    answers = 'together'
+
+    def setUp(self):
+        super().setUp()
+        OneMind.fail = False
+        OneMind.answer = dict(reply='Close behind you.', intent=dict(kind='follow', target_id=None, skill=None), build=None, remember=[])
+        Mind.reading = a_reading(reading='The partner tells Dessa to stay close.', attempt='direct', wants='Dessa beside them',
+                                 needs_memory=False, places=[], people=[], search=[])
+        self.controller.client_factory = OneMind
+
+    def kinds(self):
+        return [c[0] for c in Mind.calls]
+
+    def test_a_clear_line_that_needs_no_memory_takes_one_call(self):
+        self.replies_asked = 0
+        self.say('Stay close and keep your blaster up.')
+        self.assertEqual(self.kinds(), ['read_and_answer'])
+        asked = Mind.calls[0]
+        self.assertTrue(asked[2]['unsearched'])                 # it is told nothing has been looked up yet
+        self.assertEqual(asked[3]['place'], 'Ahto West on Manaan')
+        self.assertIn('Tatooine', asked[3]['places'])
+        self.assertEqual(self.profile.snapshot()['history'][-1]['content'], 'Close behind you.')
+        self.assertIn('read and answered in one call', self.log()[-1]['memory_mode'])
+        self.assertIn('Read as: The partner tells Dessa to stay close.', self.controller.snapshot()['reading'])
+
+    def test_a_line_that_leans_on_the_past_gets_its_reading_from_that_call_and_its_answer_from_a_second(self):
+        Mind.reading = a_reading(reading='The partner asks who Marek Vossen was.', wants='to be told who he was', places=[],
+                                 people=['Marek Vossen'], search=['a trader named Marek Vossen and what he said'])
+        memory = self.say('Who was Marek Vossen?')
+        self.assertEqual(self.kinds(), ['read_and_answer', 'decide'])     # the line is not read twice
+        self.assertEqual(memory['reading']['reading'], 'The partner asks who Marek Vossen was.')
+        self.assertTrue(any('Marek Vossen said' in line for line in memory['recalled']))
+
+    def test_a_line_they_could_not_follow_is_asked_about_in_the_second_call(self):
+        Mind.reading = a_reading(reading='The partner gives an order without saying what.', attempt='direct', clear='vague',
+                                 needs_memory=False, places=[], people=[], search=[], readings=['Open the door.', 'Shoot.'])
+        memory = self.say('Do the thing.')
+        self.assertEqual(self.kinds(), ['read_and_answer', 'decide'])
+        self.assertTrue(memory['ask_first'])
+
+    def test_a_stranger_named_in_the_line_sends_it_to_the_second_call(self):
+        Mind.reading = a_reading(reading='The partner asks what Dessa thinks of Mission Vao.', attempt='ask', needs_memory=False,
+                                 places=[], people=['Mission Vao'], search=[])
+        memory = self.say('You and Mission Vao get along?')
+        self.assertEqual(memory['strangers'], ['Mission Vao'])
+
+    def test_an_answer_that_could_not_be_used_is_asked_for_again_with_the_reading_kept(self):
+        OneMind.answer = None
+        memory = self.say('Stay close and keep your blaster up.')
+        self.assertEqual(self.kinds(), ['read_and_answer', 'decide'])
+        self.assertEqual(memory['reading']['attempt'], 'direct')
+
+    def test_if_the_one_call_fails_the_line_is_read_and_answered_the_usual_way(self):
+        OneMind.fail = True
+        memory = self.say('Stay close and keep your blaster up.')
+        self.assertEqual(self.kinds(), ['read_and_answer', 'read', 'decide'])
+        self.assertEqual(memory['reading']['attempt'], 'direct')
+
+    def test_something_the_world_told_them_is_only_answered(self):
+        self.controller._chat('[What happened, by the game itself] You tried Security on Door. It did not work.')
+        deadline = time.monotonic() + 5
+        while self.controller.pending and time.monotonic() < deadline:
+            self.controller._finish()
+            time.sleep(0.01)
+        self.assertEqual(self.kinds(), ['decide'])
+
+
+# The careful-order tests of the first class are not run again under the other settings: only its set-up is shared.
+for _class in (AnsweringWhileReading, ReadingAndAnsweringInOneCall):
+    for _name in dir(TheReaderInPlay):
+        if _name.startswith('test_') and _name not in _class.__dict__:
+            setattr(_class, _name, None)
+del _class, _name   # or the test loader would find the last class a second time under this name
 
 
 if __name__ == '__main__':

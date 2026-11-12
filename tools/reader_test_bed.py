@@ -62,13 +62,23 @@ def main():
     parser.add_argument('--profile', default=None,
                         help='name of a Player2 "AI config profile" to call through, to measure another model '
                              '(the player makes profiles in the Player2 app; the mod cannot choose a model itself)')
+    parser.add_argument('--together', action='store_true',
+                        help='take the reading from the one call that reads the line and answers it '
+                             '(Player2Client.read_and_answer), to measure what reading inside the reply\'s own request costs')
     args = parser.parse_args()
     lines = reader_lines.HOLDOUT if args.set == 'holdout' else reader_lines.LINES
     lines = lines[:args.lines] if args.lines else lines
     profile = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))
     client = Player2Client(profile['game_client_id'], ai_profile=args.profile)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    out = ROOT / 'local/player2-engine-runs' / (f'{stamp}-readerbed-{args.set}' + (f'-{args.profile}' if args.profile else ''))
+    out = ROOT / 'local/player2-engine-runs' / (f'{stamp}-readerbed-{args.set}' + (f'-{args.profile}' if args.profile else '')
+                                                + ('-together' if args.together else ''))
+    if args.together:
+        # The person who answers: the tests' own invented character, so the request is the size it is in play.
+        sys.path.insert(0, str(ROOT / 'tests'))
+        from test_character_sheet import sheet
+        who = dict(name=reader_lines.NAME, personality='', sheet=sheet(reader_lines.NAME), memories=[], actual_build=None,
+                   build=dict(class_name='scout', gender='female', skill_priority=[]))
     out.mkdir(parents=True)
     rows = []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
@@ -97,8 +107,16 @@ def main():
             # THE READER
             began = time.perf_counter()
             try:
-                reading = client.read_line(reader_lines.NAME, item['line'], recent=item['recent'], place=place,
-                                           hours=now / 3600, places=visited)
+                if args.together:
+                    turns = [dict(role='assistant' if speaker == reader_lines.NAME else 'user', content=text)
+                             for speaker, text in item['recent']]
+                    first = dict(recent=[], recalled=[], unknown=[], strangers=[], places=visited, unsearched=True)
+                    reading, answer = client.read_and_answer(dict(who, history=turns), item['line'], dict(module=last['module']),
+                                                             memory=first, place=place, hours=now / 3600, places=visited)
+                    row['answered'] = answer is not None
+                else:
+                    reading = client.read_line(reader_lines.NAME, item['line'], recent=item['recent'], place=place,
+                                               hours=now / 3600, places=visited)
                 seconds = time.perf_counter() - began
                 usage = getattr(client, 'last_usage', None) or {}
                 plan = plan_from_reading(record, reading, item['line'], now)
@@ -155,6 +173,10 @@ def main():
     print('\nTHE READING ITSELF (the rules have nothing to compare: they never read an attempt)')
     print(f'  attempt matches the label on {attempt_right} of {len(scored)} lines that have one')
     print(f'  lines with too little to go on, read as vague: {vague_caught} of {len(vague)}; clear lines wrongly called vague: {false_vague} of {len(plain)}')
+    if args.together:
+        nothing = [r for r in rows if r['expects'] == 'nothing needed']
+        print(f"  answered in that same call: {sum(bool(r.get('answered')) for r in rows)} of {len(rows)} lines; "
+              f"of the {len(nothing)} that need nothing from memory: {sum(bool(r.get('answered')) for r in nothing)}")
     seconds = [r['reader']['seconds'] for r in read]
     tokens = [r['reader']['tokens'] for r in read if r['reader']['tokens']]
     models = sorted({r['reader']['model'] for r in read if r['reader']['model']})

@@ -196,7 +196,13 @@ class Controller:
                 reading,plan=None,dict(queries=[message],terms=telling_words(record,[message]),unknown=[])
             else:
                 early=self._answer_early(client,profile,message,context,talk,record,now)
-                reading,plan=self._read(client,profile,message,record,now)
+                reading,plan,answer=self._read_and_answer(client,profile,message,context,talk,record,now)
+                if answer is not None and plan.get('skip') and reading['clear']!='vague' and not plan.get('strangers'):
+                    # One call read the line and answered it: it was clear and nothing remembered bears on it.
+                    self.asked_meaning=False
+                    self.last_recalled=0
+                    self.memory_executor.submit(self._log_reading,message,reading,plan,[],mode+', read and answered in one call',now)
+                    return answer
                 if early is not None and reading and plan.get('skip') and reading['clear']!='vague' and not plan.get('strangers'):
                     # The line was understood and nothing remembered bears on it: the answer begun while it was
                     # being read stands. The wait was the longer of the two calls, not their sum.
@@ -250,6 +256,30 @@ class Controller:
             return self.early_executor.submit(other.decide,profile,message,context,memory=first)
         except Exception:
             return None
+
+    def _read_and_answer(self,client,profile,message,context,talk,record,now):
+        """The reading of the player's line, the search plan made from it, and, when Replies is set to one call
+        and the line was clear with nothing remembered bearing on it, the answer given in that same call.
+        Returns (reading, plan, answer or None). Without that setting, for a line that is not the player's own,
+        when something has just happened in the conversation, or if the one call fails, the line is read the
+        usual way and answer is None."""
+        if (profile.get('answers','careful')!='together' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
+                or (talk and talk.get('note')) or not hasattr(client,'read_and_answer')):
+            return (*self._read(client,profile,message,record,now),None)
+        spot=getattr(self.bridge,'last_place',None) or {}
+        place=' on '.join(x for x in (spot.get('areaName') or '',planet_of(spot.get('module') or '')) if x)
+        began=time.monotonic()
+        try:
+            first=dict(remember_for(record,message,now,mode='off'),unsearched=True)
+            reading,answer=client.read_and_answer(profile,message,context,memory=first,talk=bool(talk),place=place,
+                                                  hours=now/3600.0,places=record.planets_visited())
+            plan=plan_from_reading(record,reading,message,now)
+        except Exception:
+            # The one call could not be made or read: the line is read by itself, as before.
+            return (*self._read(client,profile,message,record,now),None)
+        self.last_read_seconds=round(time.monotonic()-began,2)
+        self._set(reading='Read as: '+reading['reading']+(' They could not tell what you meant.' if reading['clear']=='vague' else ''))
+        return reading,plan,answer
 
     def _read(self,client,profile,message,record,now):
         """The reader: Player2 says what the player is doing with the line, and that reading plans the memory

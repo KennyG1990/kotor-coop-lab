@@ -109,8 +109,8 @@ class TheSheetReachesEveryChoice(unittest.TestCase):
         Player2Client(GAME_ID, opener=line).decide(profile(), 'Can you slice that terminal?', context)
         system = line.payload['messages'][0]['content']
         self.assertIn(SELF_RULE, system)
-        self.assertIn('do not deny or play down training you have', system)
-        self.assertIn('say first whether you have the training for it', system)
+        self.assertIn('Do not deny or play down training you have', system)
+        self.assertIn('the first words of your reply say whether you have the training for it', system)
         self.assertIn('Computer Use: 6', system)
         self.assertIn('Two-Weapon Fighting', system)
         self.assertIn('WHAT YOU HAVE ON: body Clothing; main hand nothing; off hand nothing', system)

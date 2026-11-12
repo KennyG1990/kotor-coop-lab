@@ -235,9 +235,10 @@ def gear_line(done):
 # ---- Themselves: what the game's own record says they are and can do
 
 SELF_RULE = ('"WHAT YOU ARE AND CAN DO" is the game\'s own record of you, and all of it is fact. Speak, choose and act '
-             'by it. Asked whether you can do a thing, say first whether you have the training for it, from this record, '
-             'and only then anything else (that you cannot see it yet, that you would want a look): do not deny or play '
-             'down training you have, '
+             'by it. A question such as "can you do this?" is a question about YOU, not about whether the thing is in '
+             'front of you: the first words of your reply say whether you have the training for it, from this record '
+             '(that you do, that you have a little, or that you have none). Only after that may you add that you '
+             'cannot see it yet or would want a look. Do not deny or play down training you have, '
              'and do not claim a skill, training or power that is not there. Do not make up something that stops you '
              '(a missing tool, a weakness, an old injury) when neither this record nor what you observe shows it. '
              'How you feel about what you can do is yours; what you can do is not changed by talk.')

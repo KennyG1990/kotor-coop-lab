@@ -260,8 +260,9 @@ class ProfileStore:
             if 'answers' in changes:
                 # quick: the answer is begun while the line is read and kept when no memory was needed (sometimes
                 # one Player2 call is thrown away). careful: read first, then answer.
-                if changes['answers'] not in ('quick', 'careful'):
-                    raise ValueError('Replies are quick or careful.')
+                # together: one call reads the line and answers it when it is clear and needs no memory.
+                if changes['answers'] not in ('quick', 'careful', 'together'):
+                    raise ValueError('Replies are careful, quick or together.')
                 update['answers'] = changes['answers']
             if 'long_memory' in changes:
                 # off: recent events only. keyword: recall by words, no Player2 call. full: words and meaning.

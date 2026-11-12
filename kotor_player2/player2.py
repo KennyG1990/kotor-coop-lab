@@ -8,7 +8,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from .build import SELF_RULE, can_do, gear_request, level_request
-from .reader import READING_SCHEMA, check_reading, reading_messages
+from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, appraisal_messages, briefing, creation_messages,
                       memory_briefing, sheet_schema, stand_messages)
@@ -189,6 +189,8 @@ def shape_note(schema):
             return 'list of ' + kind(spec.get('items', {}))
         if t == 'object':
             return '{' + ', '.join(f'"{k}": {kind(v)}' for k, v in spec.get('properties', {}).items()) + '}'
+        if 'anyOf' in spec:
+            return ' or '.join(kind(option) for option in spec['anyOf'])
         return t or 'value'
     fields = '; '.join(f'"{name}": {kind(spec)}' for name, spec in schema.get('properties', {}).items())
     return ('Answer with one JSON object and nothing else: no words before or after it and no code fence. '
@@ -434,6 +436,36 @@ class Player2Client:
         'options': what the player might say next (talk.py). Without talk the answer is as it always was.
         context may carry 'own_sheet' (the engine's coopsheet) and 'own_gear' (coopgear): they are shown as
         "WHAT YOU ARE AND CAN DO", and the older, creation-time build is then left out."""
+        messages, name, schema, check, room, failed = self._decision_request(profile, message, context, memory, talk)
+        return self._structured(messages, name, schema, 'companion-intent', check, temperature=0.7, max_tokens=room,
+                                failed=failed)
+
+    def read_and_answer(self, profile, message, context, memory=None, talk=False, *, place='', hours=0, places=()):
+        """One call that reads the player's line and, when the line is clear and nothing remembered bears on it,
+        answers it as well. Returns (reading, answer): answer is None when the line needs memory, was not
+        clear, or the answer given was unusable; the reply is then asked for the usual way, with the reading
+        already in hand. It is the reply's own request with the reader's field rules added (reader.together_rules).
+        memory should carry unsearched=True, so that nothing looked up is not taken for nothing remembered."""
+        messages, name, schema, check, room, failed = self._decision_request(profile, message, context, memory, talk)
+        messages[0]['content'] += '\n\n' + together_rules(profile['name'], place=place, hours=hours, places=places, talk=talk)
+        both = dict(type='object', additionalProperties=False, required=['read', 'answer'],
+                    properties=dict(read=READING_SCHEMA, answer=dict(anyOf=[dict(type='null'), schema])))
+        def check_both(value):
+            if not isinstance(value, dict):
+                raise ValueError('not a reading and an answer')
+            reading = check_reading(value.get('read'))
+            answer = None
+            if isinstance(value.get('answer'), dict) and not reading['needs_memory'] and reading['clear'] != 'vague':
+                try:
+                    answer = check(value['answer'])
+                except (ValueError, TypeError, KeyError):
+                    answer = None  # the reading stands; the reply is asked for again
+            return reading, answer
+        return self._structured(messages, 'companion_read_and_answer', both, 'companion-intent', check_both,
+                                temperature=0.7, max_tokens=room + 700, failed='The line was not read.')
+
+    def _decision_request(self, profile, message, context, memory=None, talk=False):
+        """The reply's request: (messages, name, schema, check, room for the answer, what to say on failure)."""
         context = dict(context)
         own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
         if own:
@@ -472,6 +504,10 @@ class Player2Client:
                if profile.get('alignment') else '') +
             '- Never invent targets, abilities or completed actions. The executor will report whether your '
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do.\n'
+            '- "nearby" under OBSERVED NOW lists only what is within a few paces of you. Your partner may speak of '
+            'something further off or ahead of you both. That you cannot see it yet is no reason to doubt it is '
+            'there, and it is no answer to a question about what you can do: answer the question, and act on the '
+            'thing once it is in front of you.\n'
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
             'from the world, not their words. Respond in character and pick one intent.\n'
             '- Set target_id and skill to null unless the intent you chose needs them.\n'
@@ -500,9 +536,8 @@ class Player2Client:
         turns = profile['history'][-12:] if memory else profile['history'][-20:]
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=message)]
         if not talk:
-            return self._structured(messages,'companion_decision',DECISION_SCHEMA,'companion-intent',
-                lambda value:validate_decision(soften_decision(value)),temperature=0.7,max_tokens=1000,
-                failed='No intent was applied.')
+            return (messages,'companion_decision',DECISION_SCHEMA,lambda value:validate_decision(soften_decision(value)),
+                    1000,'No intent was applied.')
         schema=dict(DECISION_SCHEMA,required=DECISION_SCHEMA['required']+['options'],
                     properties=dict(DECISION_SCHEMA['properties'],options=OPTIONS_SCHEMA))
         def check(value):
@@ -511,5 +546,4 @@ class Player2Client:
             decision=validate_decision(soften_decision(value))
             decision['options']=options
             return decision
-        return self._structured(messages,'companion_talk',schema,'companion-intent',check,temperature=0.7,
-            max_tokens=1500,failed='No reply was given.')
+        return messages,'companion_talk',schema,check,1500,'No reply was given.'

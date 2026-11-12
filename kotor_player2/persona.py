@@ -251,6 +251,13 @@ def memory_briefing(memory):
     lines += ['- ' + line for line in memory['recent']] or ['- Nothing of note yet.']
     if memory.get('places'):
         lines += ['', 'WHERE YOU HAVE BEEN WITH THEM, IN ORDER: ' + ', '.join(memory['places']) + '.']
+    if memory.get('unsearched'):
+        # The call that reads the line and answers it together: nothing has been looked up yet, and it must not
+        # take that for having nothing to remember.
+        lines += ['', 'YOUR MEMORY HAS NOT BEEN SEARCHED YET. If the line leans on anything from before what is shown '
+                  'here, say so when you read it (needs_memory is true) and give no answer: it will be looked up first. '
+                  'If the line is about the present, needs_memory is false and you answer it now.']
+        return '\n'.join(lines)
     lines += ['', 'WHAT YOU REMEMBER THAT BEARS ON WHAT THEY JUST SAID']
     lines += ['- ' + line for line in memory['recalled']] or ['- (your memory holds nothing that matches)']
     lines += ['- You have no memory of ' + name + '. You have never been there with them.' for name in memory.get('unknown', [])]

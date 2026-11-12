@@ -39,7 +39,43 @@ def reading_messages(name, line, *, recent=(), place='', hours=0, places=()):
     rules = (
         f'{name} travels with a partner. The partner is the player and has no name here. The partner has just said a '
         f'line to {name}. Before {name} answers, you read the line: you say what the partner is doing with it. You do '
-        f'not answer it or decide what {name} should do.\n\n'
+        f'not answer it or decide what {name} should do.\n\n' + reading_fields(name))
+    turns = '\n'.join(f'{speaker}: {text}' for speaker, text in recent) or '(nothing was said just before)'
+    situation = (
+        f"WHERE THEY ARE STANDING NOW (a place, not a person): {place or 'not known'}. "
+        f'They are about {int(round(hours))} hours into their journey together.\n'
+        f"PLACES THEY HAVE BEEN: {', '.join(places) or 'none recorded'}\n"
+        f'LAST TURNS:\n{turns}\n'
+        f'THE LINE:\nPartner: {line}')
+    return [dict(role='system', content=rules), dict(role='user', content=situation)]
+
+
+def together_rules(name, *, place='', hours=0, places=(), talk=False):
+    """For the one call that reads the line and, when it can, answers it: added to the reply's own rules.
+    The reading is asked for first, by the same field rules the reader uses alone."""
+    return (
+        'BEFORE YOU ANSWER: READ THE LINE\n'
+        'Your answer is one object with two parts, "read" and then "answer".\n'
+        f'"read" is how the last line your partner said is to be taken, set down before it is answered. In it, "the '
+        f'partner" is the one who spoke and {name} is you:\n' + reading_fields(name) + '\n'
+        'Two things that are easily confused: "clear" is only about the words of the line. A question about the past '
+        'is clear when you can tell what is being asked, even though the answer has not been looked up yet: that is '
+        'what needs_memory says. A line is "vague" only when you cannot tell what it refers to at all, such as an '
+        'order that does not say what to do.\n\n'
+        f"WHERE YOU ARE STANDING NOW (a place, not a person): {place or 'not known'}. "
+        f'You are about {int(round(hours))} hours into your journey together.\n'
+        f"PLACES YOU HAVE BEEN WITH THEM: {', '.join(places) or 'none recorded'}\n\n"
+        '"answer": if in "read" needs_memory is false and clear is "clear", answer the line now: "answer" is the '
+        'object the hard rules describe (reply, intent, build, remember' + (', options' if talk else '') + '). '
+        'Otherwise "answer" is null and you say nothing yet: what you remember will be looked up, or you will be '
+        'given the chance to ask what they meant, and you will answer then. Never answer a line that leans on the '
+        'past from what is in front of you now.')
+
+
+def reading_fields(name):
+    """What each field of a reading means. The one place it is written, for the reader alone and for the
+    call that reads and answers together."""
+    return (
         f'reading: your own reading, in one or two sentences. What is the partner trying to do, and what do they want from {name}?\n'
         'attempt: ask (wants to know something) | tell (tells something about themselves, the world or what happened) | '
         f'direct (wants {name} to do something, ordered or asked nicely) | persuade (tries to change what {name} thinks, '
@@ -66,14 +102,6 @@ def reading_messages(name, line, *, recent=(), place='', hours=0, places=()):
         'number of hours in hours_ago.\n'
         'When needs_memory is false: search, people and places are empty, happened is not_said.\n'
         'hours_ago is null unless happened is hours_ago.')
-    turns = '\n'.join(f'{speaker}: {text}' for speaker, text in recent) or '(nothing was said just before)'
-    situation = (
-        f"WHERE THEY ARE STANDING NOW (a place, not a person): {place or 'not known'}. "
-        f'They are about {int(round(hours))} hours into their journey together.\n'
-        f"PLACES THEY HAVE BEEN: {', '.join(places) or 'none recorded'}\n"
-        f'LAST TURNS:\n{turns}\n'
-        f'THE LINE:\nPartner: {line}')
-    return [dict(role='system', content=rules), dict(role='user', content=situation)]
 
 
 def check_reading(value):
@@ -85,15 +113,20 @@ def check_reading(value):
             raise ValueError(key + ' is missing')
         return ' '.join(value[key].split())[:most]
     def texts(key, most, each):
-        if not isinstance(value.get(key), list):
-            raise ValueError(key + ' is missing')
+        # A list left out is an empty list: models drop the ones they have nothing to put in.
+        if value.get(key) is None:
+            return []
+        if not isinstance(value[key], list):
+            raise ValueError(key + ' is not a list')
         return [' '.join(item.split())[:each] for item in value[key] if isinstance(item, str) and item.strip()][:most]
     if value.get('attempt') not in ATTEMPTS or value.get('clear') not in ('clear', 'vague'):
         raise ValueError('attempt or clear is not one of the allowed answers')
     if type(value.get('needs_memory')) is not bool:
         raise ValueError('needs_memory is missing')
+    if value.get('happened') is None:
+        value = dict(value, happened='not_said')   # left out: the line did not say when
     if value.get('happened') not in HAPPENED:
-        raise ValueError('happened is missing')
+        raise ValueError('happened is not one of the allowed answers')
     hours = value.get('hours_ago')
     hours = float(hours) if type(hours) in (int, float) and 0 <= hours <= 10000 else None
     needs = value['needs_memory']
