@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
@@ -116,7 +117,9 @@ def validate_decision(value):
     return value
 
 
-def api_base():
+def api_base(ai_profile=None):
+    """The Player2 app's local API. ai_profile: the name of an "AI config profile" the player made in the
+    app; calls through it use the models that profile names (used by the test tools to compare models)."""
     port_file = Path(os.environ.get('APPDATA','')) / 'game.player2.client/api.port'
     try:
         port = int(port_file.read_text().strip())
@@ -124,16 +127,83 @@ def api_base():
         port = 4315
     if not 1 <= port <= 65535:
         raise Player2Error('Invalid Player2 port file.')
-    return f'http://127.0.0.1:{port}/v1'
+    if ai_profile and not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', ai_profile):
+        raise Player2Error('That is not the name of a Player2 AI config profile.')
+    return f'http://127.0.0.1:{port}/' + (ai_profile + '/' if ai_profile else '') + 'v1'
+
+
+def answer_text(message):
+    """The words of a chat answer, whatever shape the model's provider gives them.
+
+    Most models answer with a string. Claude models and some models that reason first answer with a list of
+    parts; only the text parts are the answer, and their thinking is never shown or used. Thinking written
+    into the text itself (<think>...</think>) is dropped too.
+    """
+    content = message.get('content') if isinstance(message, dict) else None
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict) and part.get('type') in ('text', 'output_text') and isinstance(part.get('text'), str):
+                parts.append(part['text'])
+        content = ''.join(parts)
+    if not isinstance(content, str):
+        return ''
+    return re.sub(r'<(think|thinking|reasoning)>.*?</\1>', '', content, flags=re.S | re.I).strip()
+
+
+def json_in(text):
+    """The JSON object in an answer. A model that was not held to a schema may put a code fence around it,
+    or a sentence before or after; the first object that parses is the answer."""
+    try:
+        value = json.loads(text)
+        if isinstance(value, dict):
+            return value
+    except ValueError:
+        pass
+    decoder = json.JSONDecoder()
+    start = text.find('{')
+    while start != -1:
+        try:
+            value, _ = decoder.raw_decode(text, start)
+            if isinstance(value, dict):
+                return value
+        except ValueError:
+            pass
+        start = text.find('{', start + 1)
+    raise ValueError('the answer holds no JSON object')
+
+
+def shape_note(schema):
+    """The answer's shape in a few plain lines, for models whose provider does not enforce a schema."""
+    def kind(spec):
+        if 'enum' in spec:
+            return 'one of ' + ', '.join(json.dumps(v) for v in spec['enum'])
+        t = spec.get('type')
+        if isinstance(t, list):
+            return ' or '.join(t)
+        if t == 'array':
+            return 'list of ' + kind(spec.get('items', {}))
+        if t == 'object':
+            return '{' + ', '.join(f'"{k}": {kind(v)}' for k, v in spec.get('properties', {}).items()) + '}'
+        return t or 'value'
+    fields = '; '.join(f'"{name}": {kind(spec)}' for name, spec in schema.get('properties', {}).items())
+    return ('Answer with one JSON object and nothing else: no words before or after it and no code fence. '
+            'It has exactly these fields: ' + fields + '.')
 
 
 class Player2Client:
-    def __init__(self, game_client_id, *, opener=None):
+    def __init__(self, game_client_id, *, opener=None, ai_profile=None):
         try:
             self.game_client_id = str(UUID(game_client_id))
         except (ValueError,TypeError,AttributeError) as error:
             raise Player2Error('Enter this KotOR project\'s Player2 Game Client ID first.') from error
         self.opener = opener or build_opener(ProxyHandler({}))
+        # A Player2 "AI config profile" to call through, for comparing models in the test tools. Play uses none:
+        # the player chooses the model for each of the mod's features in the Player2 app.
+        self.ai_profile = ai_profile or os.environ.get('KOTOR_PLAYER2_AI_PROFILE') or None
+        self.last_usage = self.last_model = None
 
     def health(self):
         """Ping the Player2 app as this game and return its version.
@@ -154,29 +224,56 @@ class Player2Client:
             raise Player2Error('Player2 app is not reachable. Start it and sign in.') from error
 
     def _structured(self, messages, name, schema, resource, check, *, temperature, max_tokens, failed):
-        """One structured chat completion as this game. `failed` ends every error message."""
-        payload = dict(messages=messages, stream=False, temperature=temperature, max_tokens=max_tokens,
-            response_format=dict(type='json_schema',json_schema=dict(name=name,strict=True,schema=schema)))
-        request = Request(api_base()+'/chat/completions', json.dumps(payload).encode('utf-8'),
-            headers={'Content-Type':'application/json','player2-game-key':self.game_client_id,
-                     'player2-resource':resource}, method='POST')
-        try:
-            with self.opener.open(request,timeout=90) as response:
-                data=json.loads(response.read(1024*1024))
-            raw=data['choices'][0]['message']['content']
-            # Kept for measuring: what the last call cost and which model answered it.
-            self.last_usage=data.get('usage') if isinstance(data.get('usage'),dict) else None
-            self.last_model=data.get('model') if isinstance(data.get('model'),str) else None
-            return check(json.loads(raw))
-        except HTTPError as error:
-            meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
-                      429:'Player2 is rate limiting requests.'}
-            raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,failed)) from error
-        except (URLError,TimeoutError,OSError) as error:
-            raise Player2Error('Player2 is unavailable or timed out; '+failed[0].lower()+failed[1:]) from error
-        except (KeyError,IndexError,TypeError,ValueError) as error:
-            raise Player2Error('Player2 returned an invalid structured answer ('+str(error)[:120]+'); '
-                               +failed[0].lower()+failed[1:]) from error
+        """One structured chat completion as this game, whichever model the player has chosen in the app.
+        `failed` ends every error message.
+
+        The shape of the answer is asked for twice: as a schema for providers that enforce one, and in plain
+        words for those that do not. The answer is read tolerantly (answer_text, json_in) and checked here.
+        Up to three tries: an answer that is empty, cut short or broken gets more room to answer (a model
+        that reasons first spends its allowance thinking); a provider that refuses the request's extras is
+        asked again without them.
+        """
+        messages = [dict(m) for m in messages]
+        note = shape_note(schema)
+        if messages and messages[0].get('role') == 'system':
+            messages[0]['content'] = messages[0]['content'] + '\n\n' + note
+        else:
+            messages.insert(0, dict(role='system', content=note))
+        room = max(int(max_tokens), 1500)
+        extras = dict(temperature=temperature,
+                      response_format=dict(type='json_schema',json_schema=dict(name=name,strict=True,schema=schema)))
+        problem = None
+        for attempt in (1, 2, 3):
+            payload = dict(messages=messages, stream=False, max_tokens=room, **extras)
+            request = Request(api_base(self.ai_profile)+'/chat/completions', json.dumps(payload).encode('utf-8'),
+                headers={'Content-Type':'application/json','player2-game-key':self.game_client_id,
+                         'player2-resource':resource}, method='POST')
+            try:
+                with self.opener.open(request,timeout=90) as response:
+                    data=json.loads(response.read(1024*1024))
+                choice=data['choices'][0]
+                # Kept for measuring: what the last call cost and which model answered it.
+                self.last_usage=data.get('usage') if isinstance(data.get('usage'),dict) else None
+                self.last_model=data.get('model') if isinstance(data.get('model'),str) else None
+                text=answer_text(choice.get('message'))
+                if not text:
+                    raise ValueError('the answer was empty' + (' (cut short)' if choice.get('finish_reason')=='length' else ''))
+                return check(json_in(text))
+            except HTTPError as error:
+                if error.code in (400,422) and extras:
+                    # Some models refuse a schema or a temperature. The plain-words note still says what is wanted.
+                    extras = {}
+                    problem = f'HTTP {error.code}'
+                    continue
+                meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
+                          429:'Player2 is rate limiting requests.'}
+                raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,failed)) from error
+            except (URLError,TimeoutError,OSError) as error:
+                raise Player2Error('Player2 is unavailable or timed out; '+failed[0].lower()+failed[1:]) from error
+            except (KeyError,IndexError,TypeError,ValueError) as error:
+                problem = str(error)[:120]
+                room = min(room * 2, 8000)
+        raise Player2Error('Player2 returned an invalid structured answer ('+str(problem)+'); '+failed[0].lower()+failed[1:])
 
     def embed(self, texts):
         """Vectors for recall by meaning, one per text, as lists of floats. Up to 100 texts a call."""
@@ -227,15 +324,9 @@ class Player2Client:
     def read_line(self, name, line, *, recent=(), place='', hours=0, places=()):
         """The reader: what the player is doing with this line, as the model reads it (reader.py).
         A short call of its own, without the character sheet, made before the reply."""
-        messages = reading_messages(name, line, recent=recent, place=place, hours=hours, places=places)
-        for attempt in (1, 2):
-            try:
-                return self._structured(messages,'companion_reading',READING_SCHEMA,'companion-reader',check_reading,
-                    temperature=0.2,max_tokens=1200,failed='The line was not read.')
-            except Player2Error as error:
-                # An empty or cut-off answer is worth one more try; anything else (not signed in, no credit) is not.
-                if attempt == 2 or 'invalid structured answer' not in str(error):
-                    raise
+        return self._structured(reading_messages(name, line, recent=recent, place=place, hours=hours, places=places),
+            'companion_reading',READING_SCHEMA,'companion-reader',check_reading,
+            temperature=0.2,max_tokens=1500,failed='The line was not read.')
 
     def choose_gear(self, profile, gear, recent=(), asked=()):
         """What the companion puts on or takes off, as itself. Returns the raw picks;

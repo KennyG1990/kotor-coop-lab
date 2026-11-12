@@ -59,13 +59,16 @@ def main():
     parser.add_argument('--lines', type=int, default=0, help='only the first N lines')
     parser.add_argument('--set', choices=('main', 'holdout'), default='main',
                         help='main: the lines the prompt was worked on; holdout: lines it was never adjusted on')
+    parser.add_argument('--profile', default=None,
+                        help='name of a Player2 "AI config profile" to call through, to measure another model '
+                             '(the player makes profiles in the Player2 app; the mod cannot choose a model itself)')
     args = parser.parse_args()
     lines = reader_lines.HOLDOUT if args.set == 'holdout' else reader_lines.LINES
     lines = lines[:args.lines] if args.lines else lines
     profile = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))
-    client = Player2Client(profile['game_client_id'])
+    client = Player2Client(profile['game_client_id'], ai_profile=args.profile)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    out = ROOT / 'local/player2-engine-runs' / f'{stamp}-readerbed-{args.set}'
+    out = ROOT / 'local/player2-engine-runs' / (f'{stamp}-readerbed-{args.set}' + (f'-{args.profile}' if args.profile else ''))
     out.mkdir(parents=True)
     rows = []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
