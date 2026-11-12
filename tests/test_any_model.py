@@ -150,6 +150,11 @@ class ReadingAndAnsweringTogether(unittest.TestCase):
         system = payload['messages'][0]['content']
         self.assertIn('HARD RULES', system)                                   # the reply's own request
         self.assertIn('BEFORE YOU ANSWER: READ THE LINE', system)
+        # Seen in a hidden game on the one-call default: "a locked computer terminal ahead" was read as unclear and
+        # answered with "can you point out its ID?".
+        self.assertIn('A thing your partner names is clear even when it is not among what you can see under OBSERVED NOW', system)
+        self.assertIn('You never need a number or an ID for a thing to understand a line about it.', system)
+        self.assertIn('never say one aloud, and never ask your partner for one', system)
         self.assertIn('needs_memory: true whenever the line refers to anything from before', system)   # the reader's own field rules
         self.assertIn('PLACES YOU HAVE BEEN WITH THEM: Taris', system)
         self.assertIn('YOUR MEMORY HAS NOT BEEN SEARCHED YET', system)

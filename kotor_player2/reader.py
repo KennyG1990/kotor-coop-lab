@@ -62,7 +62,9 @@ def together_rules(name, *, place='', hours=0, places=(), talk=False, fields=Non
         'Two things that are easily confused: "clear" is only about the words of the line. A question about the past '
         'is clear when you can tell what is being asked, even though the answer has not been looked up yet: that is '
         'what needs_memory says. A line is "vague" only when you cannot tell what it refers to at all, such as an '
-        'order that does not say what to do.\n\n'
+        'order that does not say what to do. A thing your partner names is clear even when it is not among what you '
+        'can see under OBSERVED NOW, or when several things like it are: "a terminal ahead" and "that door" say what '
+        'is meant. You never need a number or an ID for a thing to understand a line about it.\n\n'
         f"WHERE YOU ARE STANDING NOW (a place, not a person): {place or 'not known'}. "
         f'You are about {int(round(hours))} hours into your journey together.\n'
         f"PLACES YOU HAVE BEEN WITH THEM: {', '.join(places) or 'none recorded'}\n\n"
