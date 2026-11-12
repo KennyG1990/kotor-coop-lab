@@ -128,11 +128,26 @@ def unit(values):
     return array.array('f', (v / norm for v in vector))
 
 
-def recall(record, query, now, *, limit=6, embed=None, model=None, index=None):
-    """What in the record bears on the query.
+def first_half_hour(record):
+    """(from, to) in played seconds for the start of the journey."""
+    first = record.select(newest_first=False, limit=1)
+    start = first[0]['played'] if first else 0
+    return start, start + 1800
 
-    embed: a function taking a list of texts and returning a list of float lists, or None for words only.
-    Returns dict(entries=[...oldest first], unknown=[names the record holds nothing about], scope=str).
+
+def hours_ago_window(hours, now):
+    """(from, to) in played seconds around a time given as roughly so many hours ago."""
+    seconds = max(0.0, float(hours)) * 3600
+    slack = max(600, int(seconds * 0.35))
+    return max(0, int(now - seconds - slack)), max(0, int(now - seconds + slack))
+
+
+def plan_from_words(record, query, now):
+    """What a search is about, worked out from the question by word lists and phrase patterns.
+
+    This is the planner recall() has used since it was written. The plan is what search() takes:
+    planet, played_from, played_to, timed, unknown, abstain, terms (for the exact-word leg) and
+    queries (texts for the meaning leg).
     """
     known_worlds, other_worlds = worlds_in(query)
     window = time_window(query, now)
@@ -141,9 +156,7 @@ def recall(record, query, now, *, limit=6, embed=None, model=None, index=None):
     if window:
         played_from, played_to = window
         if played_to is None:  # "when we first met": the first half hour of the record
-            first = record.select(newest_first=False, limit=1)
-            played_from = first[0]['played'] if first else 0
-            played_to = played_from + 1800
+            played_from, played_to = first_half_hour(record)
     visited = record.planets_visited()
     # A world is unknown to the companion only if the journey never went there AND nobody ever spoke of it.
     def never_mentioned(name):
@@ -151,12 +164,38 @@ def recall(record, query, now, *, limit=6, embed=None, model=None, index=None):
         return not record.search_words([word], limit=1)
     unknown = [name for name in known_worlds if name not in visited and never_mentioned(name)]
     unknown += [w.title() for w in other_worlds if never_mentioned(w)]
-    if (planet and planet not in visited) or (unknown and not planet):
-        # The question is about somewhere this journey never went. Nothing else is offered in its place.
-        return dict(entries=[], unknown=unknown, scope='a place this journey has not been')
-
+    # About somewhere this journey never went: nothing else is offered in its place.
+    abstain = bool((planet and planet not in visited) or (unknown and not planet))
     world_words = set(WORLD_WORDS) | {w for name in WORLD_WORDS.values() for w in name.lower().split()}
     terms = [t for t in terms_of(query) if t not in world_words]
+    return dict(planet=planet, played_from=played_from, played_to=played_to, timed=bool(window), unknown=unknown,
+                abstain=abstain, terms=terms, queries=[query])
+
+
+def recall(record, query, now, *, limit=6, embed=None, model=None, index=None):
+    """What in the record bears on the query, planned from its words (plan_from_words).
+
+    embed: a function taking a list of texts and returning a list of float lists, or None for words only.
+    Returns dict(entries=[...oldest first], unknown=[names the record holds nothing about], scope=str).
+    """
+    return search(record, plan_from_words(record, query, now), now, limit=limit, embed=embed, model=model, index=index)
+
+
+def search(record, plan, now, *, limit=6, embed=None, model=None, index=None):
+    """Carry out a plan: exact words and meaning together, within the plan's place and time.
+
+    The plan says what the search is about; this function does not look at the question itself.
+    A plan with skip=True (nothing from the past is needed) or abstain=True returns no entries.
+    """
+    unknown = list(plan.get('unknown') or [])
+    if plan.get('skip'):
+        return dict(entries=[], unknown=[], scope='')
+    if plan.get('abstain'):
+        return dict(entries=[], unknown=unknown, scope='a place this journey has not been')
+    planet, played_from, played_to = plan.get('planet'), plan.get('played_from'), plan.get('played_to')
+    window = bool(plan.get('timed'))
+    terms = list(plan.get('terms') or [])
+    queries = [q for q in (plan.get('queries') or []) if q and q.strip()]
     scores = {}
     entries = {}
 
@@ -167,11 +206,15 @@ def recall(record, query, now, *, limit=6, embed=None, model=None, index=None):
     for entry, score in record.search_words(terms, limit=40, planet=planet, played_from=played_from, played_to=played_to):
         add(entry, 0.35 + 0.45 * score)
 
-    if embed and model:
+    if embed and model and queries:
         index = (index or VectorIndex()).load(record, model)
         if index.rows:
-            vector = unit(embed([query])[0])
-            near = index.nearest(vector, floor=MEANING_FLOOR)
+            # Each text is searched by meaning; an entry keeps its closest match.
+            closest = {}
+            for values in embed(queries):
+                for entry_id, cosine in index.nearest(unit(values), floor=MEANING_FLOOR):
+                    closest[entry_id] = max(closest.get(entry_id, 0.0), cosine)
+            near = sorted(closest.items(), key=lambda pair: -pair[1])
             best_cosine = near[0][1] if near else 0.0
             near = [(i, c) for i, c in near if c >= best_cosine - MEANING_SPREAD]
             found = {e['id']: e for e in record.select(ids=[i for i, _ in near], limit=len(near) or 1)}
@@ -215,10 +258,12 @@ def recall(record, query, now, *, limit=6, embed=None, model=None, index=None):
 
 
 def remember_for(record, message, now, *, mode='keyword', embed=None, model=None, index=None,
-                 recent_events=6, limit=6, budget=2400):
+                 recent_events=6, limit=6, budget=2400, plan=None):
     """The memory part of the context packet: what just happened, and what bears on this message.
 
     mode: 'off' gives only what just happened; 'keyword' adds recall by words; 'full' adds meaning.
+    plan: what the search is about, when something else has worked that out (the reader's reading);
+          without it the question's own words are used (plan_from_words).
     Sizes are capped, so the packet costs the same in hour sixty as in hour one.
     """
     events = record.select(kinds=('arrival', 'fight', 'fell', 'level', 'party', 'conversation', 'opinion'),
@@ -228,8 +273,8 @@ def remember_for(record, message, now, *, mode='keyword', embed=None, model=None
                   count=record.count(), mode=mode)
     if mode == 'off' or message.startswith('['):
         return result
-    found = recall(record, message, now, limit=limit, embed=embed if mode == 'full' else None,
-                   model=model if mode == 'full' else None, index=index)
+    found = search(record, plan if plan is not None else plan_from_words(record, message, now), now, limit=limit,
+                   embed=embed if mode == 'full' else None, model=model if mode == 'full' else None, index=index)
     shown = {e['id'] for e in events}
     used = 0
     for entry in found['entries']:

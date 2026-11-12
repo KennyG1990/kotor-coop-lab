@@ -6,6 +6,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
+from .build import gear_request, level_request
+from .reader import READING_SCHEMA, check_reading, reading_messages
 from .persona import ERA, briefing, creation_messages, memory_briefing, sheet_schema
 from .profile import CLASSES, SKILLS, fit_sheet, validate_build, validate_sheet
 
@@ -24,6 +26,23 @@ DECISION_SCHEMA = dict(type='object', additionalProperties=False,
             target_id=dict(type=['integer','null']), skill=dict(type=['string','null']))),
     build=dict(anyOf=[dict(type='null'), BUILD_SCHEMA]),
     remember=dict(type='array',maxItems=5,items=dict(type='string',maxLength=160))))
+
+
+LEVEL_SCHEMA = dict(type='object', additionalProperties=False, required=['ability','skills','feats','powers','why'],
+    properties=dict(
+        ability=dict(type=['integer','null']),
+        skills=dict(type='array', maxItems=8, items=dict(type='object', additionalProperties=False,
+            required=['id','ranks'], properties=dict(id=dict(type='integer'), ranks=dict(type='integer')))),
+        feats=dict(type='array', maxItems=4, items=dict(type='integer')),
+        powers=dict(type='array', maxItems=4, items=dict(type='integer')),
+        why=dict(type='string', maxLength=240)))
+
+
+GEAR_SCHEMA = dict(type='object', additionalProperties=False, required=['changes','why'],
+    properties=dict(
+        changes=dict(type='array', maxItems=5, items=dict(type='object', additionalProperties=False,
+            required=['slot','item'], properties=dict(slot=dict(type='integer'), item=dict(type='integer')))),
+        why=dict(type='string', maxLength=240)))
 
 
 class Player2Error(RuntimeError):
@@ -145,6 +164,9 @@ class Player2Client:
             with self.opener.open(request,timeout=90) as response:
                 data=json.loads(response.read(1024*1024))
             raw=data['choices'][0]['message']['content']
+            # Kept for measuring: what the last call cost and which model answered it.
+            self.last_usage=data.get('usage') if isinstance(data.get('usage'),dict) else None
+            self.last_model=data.get('model') if isinstance(data.get('model'),str) else None
             return check(json.loads(raw))
         except HTTPError as error:
             meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
@@ -177,6 +199,69 @@ class Player2Client:
             raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,'Memory search by meaning is unavailable.')) from error
         except (URLError,TimeoutError,OSError,KeyError,IndexError,TypeError,ValueError) as error:
             raise Player2Error('Player2 could not index memory by meaning.') from error
+
+    def choose_level(self, profile, options, recent=(), asked=()):
+        """What the companion takes at its new level, as itself. Returns the raw picks; build.legal_level_choice
+        makes them legal. recent: what lately happened; asked: what the player has asked of them."""
+        rules = (
+            'You have come through enough to be better than you were, and you are deciding what to get better at. '
+            'Choose as the person described below would: from who you are, what you want, what you believe, and '
+            'what the journey so far has shown you need. Do not choose what is merely strongest, and do not choose '
+            'to please anyone. If your travelling partner asked something of you, weigh it as you would weigh any '
+            'request from them: you may follow it or not.\n'
+            'Answer with ids from the lists only. Spend your skill points; do not exceed a cap. "why" is one or two '
+            'sentences in your own voice, said aloud to your partner, about what you chose and why, without numbers '
+            'or game terms such as level, points, feat or rank.\n\n' +
+            briefing(profile) + '\n\nWHAT HAS HAPPENED LATELY\n' +
+            ('\n'.join('- ' + line for line in recent) or '- Nothing of note.') +
+            '\n\nWHAT THEY HAVE ASKED OF YOU OR YOU HAVE NOTED\n' +
+            ('\n'.join('- ' + line for line in asked) or '- Nothing.'))
+        def check(value):
+            if not isinstance(value, dict) or not isinstance(value.get('why'), str):
+                raise ValueError('no reason given')
+            return value
+        return self._structured([dict(role='system',content=rules),dict(role='user',content=level_request(options))],
+            'companion_level',LEVEL_SCHEMA,'companion-build',check,temperature=0.8,max_tokens=500,
+            failed='They took the recommended picks instead.')
+
+    def read_line(self, name, line, *, recent=(), place='', hours=0, places=()):
+        """The reader: what the player is doing with this line, as the model reads it (reader.py).
+        A short call of its own, without the character sheet, made before the reply."""
+        messages = reading_messages(name, line, recent=recent, place=place, hours=hours, places=places)
+        for attempt in (1, 2):
+            try:
+                return self._structured(messages,'companion_reading',READING_SCHEMA,'companion-reader',check_reading,
+                    temperature=0.2,max_tokens=1200,failed='The line was not read.')
+            except Player2Error as error:
+                # An empty or cut-off answer is worth one more try; anything else (not signed in, no credit) is not.
+                if attempt == 2 or 'invalid structured answer' not in str(error):
+                    raise
+
+    def choose_gear(self, profile, gear, recent=(), asked=()):
+        """What the companion puts on or takes off, as itself. Returns the raw picks;
+        build.legal_gear_changes keeps only what the game allows."""
+        rules = (
+            'You are looking over what you carry and what you have on, and deciding whether to change any of it. '
+            'Decide as the person described below would: from what you believe, what you are practised with, what '
+            'you are comfortable carrying, and what the road has been like. Do not simply take whatever is '
+            'strongest. Keeping everything as it is, is a real choice: answer an empty list. If your travelling '
+            'partner handed you something or asked you to use it, weigh that as you would weigh any request from '
+            'them: you may take it up, or decline and say why.\n'
+            'To put a carried item on, give the slot number and the item number from the list; the slot must be '
+            'one that item fits. Item 0 takes off what is in that slot. "why" is one or two sentences in your own '
+            'voice, said aloud to your partner, about what you changed or why you would not; leave it empty if '
+            'there is nothing worth saying. No numbers and no game terms such as slot, item or equip.\n\n' +
+            briefing(profile) + '\n\nWHAT HAS HAPPENED LATELY\n' +
+            ('\n'.join('- ' + line for line in recent) or '- Nothing of note.') +
+            '\n\nWHAT THEY HAVE ASKED OF YOU OR YOU HAVE NOTED\n' +
+            ('\n'.join('- ' + line for line in asked) or '- Nothing.'))
+        def check(value):
+            if not isinstance(value, dict) or not isinstance(value.get('changes'), list):
+                raise ValueError('no answer about equipment')
+            return value
+        return self._structured([dict(role='system',content=rules),dict(role='user',content=gear_request(gear))],
+            'companion_gear',GEAR_SCHEMA,'companion-build',check,temperature=0.8,max_tokens=400,
+            failed='They kept what they had on.')
 
     def create_sheet(self, seed):
         """Write the companion's character sheet from resolved creation choices (persona.resolve_creation).

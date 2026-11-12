@@ -1,15 +1,19 @@
 """One game-control owner, optional Player2 decisions, deterministic intent execution."""
 from concurrent.futures import ThreadPoolExecutor
 import copy
+import json
 import queue
 import threading
 import time
 
+from .build import (gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
+                    plain_gear_changes, wearable)
 from .engine import GameBridge, say
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .recall import VectorIndex, remember_for, unit
-from .record import Record
+from .reader import plan_from_reading
+from .recall import VectorIndex, plan_from_words, remember_for, search, unit
+from .record import Record, planet_of
 from .witness import Witness
 
 
@@ -45,7 +49,18 @@ class Controller:
         self.index_pending=None
         self.last_index=0
         self.last_recalled=0
-        self.state=dict(mode='off',autonomy=False,busy=False,connected=False,player2='Not checked yet.',memory='Nothing remembered yet.',
+        self.last_level_try=float('-inf')
+        # Equipment: what the engine last reported, and the arrangement they last made up their mind about.
+        self.gear_tick_seen=None
+        self.gear_considered=None
+        self.last_gear_try=float('-inf')
+        self.last_bag=float('-inf')
+        # Player2 off means the seat is a person's: the companion leaves, and comes back when it is turned on.
+        self.away=False
+        self.returning=False
+        # The reader: whether they have already asked what was meant in this exchange.
+        self.asked_meaning=False
+        self.state=dict(reading='',gear=None,host_items=None,level_options=None,mode='off',autonomy=False,busy=False,connected=False,player2='Not checked yet.',memory='Nothing remembered yet.',
                         last_action='Not connected; the existing demo is untouched.',error='',context={})
         self.thread=threading.Thread(target=self.run,name='companion-control',daemon=True)
 
@@ -59,7 +74,7 @@ class Controller:
         return result
 
     def submit(self,verb,payload=None):
-        if verb not in ('configure','mode','connect','chat','autonomy','create'):
+        if verb not in ('configure','mode','connect','chat','autonomy','create','give','equip','level'):
             raise ValueError('Unknown companion action.')
         self.queue.put_nowait((verb,payload))
 
@@ -135,15 +150,22 @@ class Controller:
         memory=None
         try:
             record=self._memory()
-            if record.count():
-                mode=profile.get('long_memory','full')
-                now=record.last_played or 0
+            mode=profile.get('long_memory','full')
+            now=record.last_played or 0
+            reading,plan=self._read(client,profile,message,record,now)
+            if record.count() or reading:
                 try:
                     memory=remember_for(record,message,now,mode=mode,embed=client.embed if mode=='full' else None,
-                                        model=EMBED_MODEL,index=self.vector_index)
+                                        model=EMBED_MODEL,index=self.vector_index,plan=plan)
                 except (Player2Error,AttributeError):
                     # Meaning search needs Player2; words alone still work without it.
-                    memory=remember_for(record,message,now,mode='keyword' if mode=='full' else mode)
+                    memory=remember_for(record,message,now,mode='keyword' if mode=='full' else mode,plan=plan)
+            if reading:
+                memory['reading']=reading
+                # Unclear: they ask, once. A second unclear line in a row is taken as it was read.
+                memory['ask_first']=reading['clear']=='vague' and not self.asked_meaning
+                self.asked_meaning=reading['clear']=='vague'
+                self.memory_executor.submit(self._log_reading,message,reading,plan,memory['ids'],mode,now)
         except Exception as error:
             self._set(memory='Memory was unavailable for this reply: '+str(error)[:160])
             memory=None
@@ -151,6 +173,48 @@ class Controller:
             return client.decide(profile,message,context)
         self.last_recalled=len(memory['recalled'])
         return client.decide(profile,message,context,memory=memory)
+
+    def _read(self,client,profile,message,record,now):
+        """The reader: Player2 says what the player is doing with the line, and that reading plans the memory
+        search. Returns (reading, plan), or (None, None) when the word rules are to be used: the switch is on
+        "words", the line is not the player's own, or the reading failed."""
+        if profile.get('reads_you','reader')!='reader' or message.startswith('['):
+            return None,None
+        turns=[(profile['name'] if m.get('role')=='assistant' else 'Partner',m.get('content','')[:300])
+               for m in profile['history'][-6:] if not m.get('content','').startswith('[')][-4:]
+        spot=getattr(self.bridge,'last_place',None) or {}
+        place=' on '.join(x for x in (spot.get('areaName') or '',planet_of(spot.get('module') or '')) if x)
+        try:
+            reading=client.read_line(profile['name'],message,recent=turns,place=place,hours=now/3600.0,
+                                     places=record.planets_visited())
+            plan=plan_from_reading(record,reading,message,now)
+        except Player2Error as error:
+            self.asked_meaning=False
+            self._set(reading='Player2 could not read the line first ('+str(error)[:90]+'), so the word rules were used.')
+            self.memory_executor.submit(self._log_reading,message,None,None,[],'failed: '+str(error)[:120],now)
+            return None,None
+        except AttributeError:
+            return None,None  # a client that cannot read: the word rules are used
+        self._set(reading='Read as: '+reading['reading']+(' They could not tell what you meant.' if reading['clear']=='vague' else ''))
+        return reading,plan
+
+    def _log_reading(self,message,reading,plan,reader_ids,mode,now):
+        """One line per thing the player said, in a private file beside the profile: the reader's reading and
+        what each planner would search for. This is the test set that comes from real play. It holds the
+        player's own words, so it stays on this PC and is never committed."""
+        try:
+            record=self._memory()
+            words=plan_from_words(record,message,now)
+            by_words=[e['id'] for e in search(record,words,now)['entries']]  # exact words only: no extra Player2 call
+            keep=lambda p: None if p is None else {k:p.get(k) for k in ('planet','played_from','played_to','timed','unknown',
+                                                                        'abstain','skip','terms','queries')}
+            entry=dict(at=time.strftime('%Y-%m-%dT%H:%M:%S'),played=now,line=message,memory_mode=mode,reading=reading,
+                       reader_plan=keep(plan),reader_recalled=list(reader_ids),words_plan=keep(words),words_recalled=by_words)
+            path=self.profile.path.with_name(self.profile.path.stem+'.reader-log.jsonl')
+            with path.open('a',encoding='utf-8') as handle:
+                handle.write(json.dumps(entry,ensure_ascii=False)+'\n')
+        except Exception:
+            pass  # the log is for study; it never stops a reply
 
     def _remember_turn(self,message,decision):
         """What was said goes into the record word for word, with what the companion noted."""
@@ -192,6 +256,222 @@ class Controller:
         vectors=client.embed([w['text'] for w in waiting])
         record.store_vectors(EMBED_MODEL,len(vectors[0]),{w['id']:unit(v).tobytes() for w,v in zip(waiting,vectors)})
         return len(waiting)
+
+    # The seat: a friend's, or the companion's
+
+    def _step_away(self):
+        """Player2 off. The seat is a person's, so the companion leaves the game and nothing of theirs
+        stays behind to act. Their character, their sheet and their record are kept."""
+        name=self.profile.snapshot()['name']
+        module=self.state['context'].get('module') or ''
+        left=bool(self.bridge.guest) and self.bridge.leave()
+        if left:
+            self.away=True
+            try:
+                self._memory().append('noted',name+' stepped away from the journey.',how='saw',module=module)
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+        self.returning=False
+        self.previous_chat=[]
+        self.gear_tick_seen=None
+        self._set(mode='off',connected=False,context={},gear=None,host_items=None,level_options=None,error='',
+                  last_action=(name+' has left the game. ' if left else '')+'Player2 is off: the seat is free for a friend. '+
+                  ('Their character and their memory are kept for when you turn Player2 back on.' if left else ''))
+
+    def _come_back(self):
+        """Player2 on again after they stepped away: the same character rejoins."""
+        self.away=False
+        action=self.bridge.join()
+        if self.bridge.guest:
+            self.returning=True
+            self.previous_chat=self.bridge.guest.cmd('coopchat 30').get('output',[])
+            action=self.profile.snapshot()['name']+' is back in the game with the character they left with.'
+        self._set(error='',last_action=action)
+
+    def _note_return(self,context):
+        """Once they stand in the world again, the record says they were away, so they never claim
+        to have seen what happened in between."""
+        if not self.returning or not context.get('connected'):
+            return
+        self.returning=False
+        try:
+            self._memory().append('noted',self.profile.snapshot()['name']+' rejoined the journey. They were not there for '
+                                  'whatever happened while they were away.',how='saw',module=context.get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    # Build: who chooses at a new level
+
+    def _maybe_level(self,context,now):
+        """A level is waiting. If the choice is the companion's, they make it: as themselves with
+        Player2, or the game's Recommended picks without it. Tried at most every twenty seconds."""
+        if (not context.get('level_up_available') or self.pending or self.state['mode']=='off' or
+            now-self.last_level_try<20):
+            return
+        self.last_level_try=now
+        profile=self.profile.snapshot()
+        options=self.bridge.level_options()
+        if not options:
+            return
+        if profile.get('level_ups','companion')!='companion':
+            # The player's call: the panel shows the choices and sends them back.
+            if self.state.get('level_options')!=options:
+                self._set(level_options=options,last_action='They have a level waiting for you to choose. '
+                          'The choices are in the panel under "Their build".')
+            return
+        if self.state['mode']=='player2' and profile['game_client_id'] and profile.get('sheet'):
+            recent=[]
+            try:
+                recent=[e['text'] for e in reversed(self._memory().select(
+                    kinds=('fight','fell','arrival','opinion','conversation'),limit=8))]
+            except Exception:
+                pass  # a memory fault does not stop them levelling
+            client=self.client_factory(profile['game_client_id'])
+            future=self.executor.submit(client.choose_level,profile,options,recent,profile['memories'][-8:])
+            self.pending=(future,self.epoch,('level',options))
+            self.last_think=now
+            self._set(busy=True,error='',last_action='They have grown and are deciding what to get better at.')
+        else:
+            self._take_level(options,None,'')
+
+    def _take_level(self,options,picked,note):
+        choice,summary=legal_level_choice(options,picked)
+        accepted,reason=self.bridge.take_level(choice)
+        if not accepted and choice!=options['recommended']:
+            # The host is the judge. If it refuses their picks, the game's own are offered instead.
+            note=' The host refused their own picks ('+reason+'), so they took the recommended ones.'
+            choice,summary=legal_level_choice(options,None)
+            accepted,reason=self.bridge.take_level(options['recommended'])
+        if not accepted:
+            self._set(last_action='The host refused the level-up ('+reason+').')
+            return
+        self._set(level_options=None)
+        self.last_level_try=float('-inf')  # another level may be waiting behind this one
+        line=level_line(summary)
+        why=picked.get('why','').strip() if isinstance(picked,dict) and summary['theirs'] else ''
+        if not summary['theirs'] and not note:
+            note=' These are the game\'s recommended picks.'
+        try:
+            name=self.profile.snapshot()['name']
+            self._memory().append('level',name+' chose at a new level. '+line+(' Their reason: "'+why+'"' if why else ''),
+                                  how='said' if why else 'saw',module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._set(error='',last_action=line+note)
+        if why and self.bridge.guest:
+            say(self.bridge.guest,why)
+
+    # Build: who chooses what they wear
+
+    def _maybe_gear(self,now):
+        """Keep the panel's view of their equipment current and, when what they could wear has
+        changed and the choice is theirs, let them make it."""
+        tick=getattr(self.bridge,'gear_tick',None)
+        if tick is None:
+            return
+        if tick!=self.gear_tick_seen:
+            seen=self.bridge.gear()
+            if seen is False:
+                return  # their body is away for a moment; ask again on the next look
+            self.gear_tick_seen=tick
+            self._set(gear=seen)
+        if now-self.last_bag>5:
+            self.last_bag=now
+            self._set(host_items=self.bridge.host_items())
+        gear=self.state.get('gear')
+        if not gear:
+            return
+        stamp=gear_stamp(gear)
+        if stamp==self.gear_considered:
+            return
+        profile=self.profile.snapshot()
+        if profile.get('equipment','companion')!='companion' or not wearable(gear):
+            self.gear_considered=stamp  # the player's call, or nothing to choose from
+            return
+        if (self.pending or self.state['mode']=='off' or not self.state['context'].get('actions_allowed') or
+            now-self.last_gear_try<20):
+            return
+        self.last_gear_try=now
+        if self.state['mode']=='player2' and profile['game_client_id'] and profile.get('sheet'):
+            recent=[]
+            try:
+                recent=[e['text'] for e in reversed(self._memory().select(
+                    kinds=('fight','fell','arrival','opinion','noted'),limit=8))]
+            except Exception:
+                pass  # a memory fault does not stop them dressing
+            client=self.client_factory(profile['game_client_id'])
+            future=self.executor.submit(client.choose_gear,profile,gear,recent,profile['memories'][-8:])
+            self.pending=(future,self.epoch,('gear',gear))
+            self.last_think=now
+            self._set(busy=True,error='',last_action='They are looking over what they carry.')
+        else:
+            self._take_gear(gear,None,'')
+
+    def _take_gear(self,gear,picked,note):
+        changes=legal_gear_changes(gear,picked) if isinstance(picked,dict) else plain_gear_changes(gear)
+        done=[c for c in changes if self.bridge.wear(c['tpl'],c['slot'])]
+        refused=[c['name'] for c in changes if c not in done]
+        after=self.bridge.gear() or gear
+        self._set(gear=after)
+        # Their mind is made up about this arrangement; only something new reopens it.
+        self.gear_considered=gear_stamp(after)
+        why=picked.get('why','').strip() if isinstance(picked,dict) else ''
+        if done:
+            line=gear_line(done)
+            try:
+                name=self.profile.snapshot()['name']
+                self._memory().append('noted',name+' changed what they wear. '+line+(' Their reason: "'+why+'"' if why else ''),
+                                      how='said' if why else 'saw',module=self.state['context'].get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+        else:
+            line='They kept what they had on.'
+        if refused:
+            note+=' The host refused: '+', '.join(refused)+'.'
+        self._set(error='',last_action=line+note)
+        if why and self.bridge.guest:
+            say(self.bridge.guest,why)
+
+    def _player_equips(self,payload):
+        """The player dresses the companion from the panel (equipment set to "I decide")."""
+        if self.profile.snapshot().get('equipment','companion')!='player':
+            raise ValueError('They choose their own equipment. Set Equipment to "I decide" to choose for them.')
+        gear=self.bridge.gear() if self.bridge.guest else None
+        if not gear:
+            raise ValueError('Their equipment cannot be read right now.')
+        if not isinstance(payload,dict) or type(payload.get('slot')) is not int:
+            raise ValueError('Choose an item and where it goes.')
+        if payload.get('tpl') is None:
+            number=0
+        else:
+            number=next((n for n,item in enumerate(wearable(gear),1) if item['tpl']==payload.get('tpl')),-1)
+        changes=legal_gear_changes(gear,dict(changes=[dict(slot=payload['slot'],item=number)]))
+        if not changes:
+            raise ValueError('The game does not allow that item there.')
+        done=[c for c in changes if self.bridge.wear(c['tpl'],c['slot'])]
+        after=self.bridge.gear() or gear
+        self.gear_considered=gear_stamp(after)
+        self._set(gear=after,error='',last_action=('You chose for them: '+gear_line(done)) if done else
+                  'The host refused that change.')
+        if done:
+            try:
+                name=self.profile.snapshot()['name']
+                self._memory().append('noted','The player chose what '+name+' wears. '+gear_line(done),how='saw',
+                                      module=self.state['context'].get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    def _player_levels(self,payload):
+        """The player makes the companion's picks from the panel (level-ups set to "I decide")."""
+        if self.profile.snapshot().get('level_ups','companion')!='player':
+            raise ValueError('They choose their own level-ups. Set Level-ups to "I decide" to choose for them.')
+        options=self.bridge.level_options() if self.bridge.guest else None
+        if not options:
+            raise ValueError('No level is waiting.')
+        if payload is not None and not isinstance(payload,dict):
+            raise ValueError('Those are not level-up choices.')
+        picked=dict(payload,why='') if payload else None
+        self._take_level(options,picked,' You chose these for them.' if payload else '')
 
     def _create(self,choices):
         """Write the character sheet: resolve anything left to chance, then ask Player2 in the background."""
@@ -245,6 +525,24 @@ class Controller:
         future,epoch,message=self.pending
         self.pending=None
         self._set(busy=False)
+        if isinstance(message,tuple) and message[0] in ('gear','level') and (
+                not self.bridge.guest or self.state['mode']=='off'):
+            return  # they left the game while they were deciding; nothing is done for a seat that is not theirs
+        if isinstance(message,tuple) and message[0]=='gear':
+            try:
+                picked,note=future.result(),''
+            except Player2Error as error:
+                picked,note=None,' Player2 could not be asked ('+str(error)[:80]+').'
+            self._take_gear(message[1],picked,note)
+            return
+        if isinstance(message,tuple) and message[0]=='level':
+            try:
+                picked,note=future.result(),''
+            except Player2Error as error:
+                # Without the model they still level, on the game's own picks, and that is said.
+                picked,note=None,' Player2 could not be asked ('+str(error)[:80]+'), so these are the recommended picks.'
+            self._take_level(message[1],picked,note)
+            return
         if isinstance(message,tuple):
             self._finish_creation(future,epoch,message[1],message[2])
             return
@@ -262,6 +560,8 @@ class Controller:
         action='Conversation only.'
         if self.bridge.guest and intent['kind']!='keep':
             action=self.bridge.intent(intent)
+            if intent['kind']=='level_up':
+                self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
         elif not self.bridge.guest:
             action='Preferences and conversation saved; companion not connected yet.'
         if decision['build'] and self.profile.snapshot()['actual_build']:
@@ -279,10 +579,15 @@ class Controller:
             if payload not in ('off','scripted','player2'):
                 raise ValueError('Invalid controller mode.')
             self.epoch+=1
-            self._set(mode=payload,error='',last_action='Control mode: '+payload)
             self.intent=dict(kind='follow' if payload=='scripted' else 'wait',target_id=None,skill=None)
+            if payload=='off':
+                self._step_away()
+                return
+            self._set(mode=payload,error='',last_action='Control mode: '+payload)
             if self.bridge.guest:
                 self.bridge.guest.cmd('coopcancel')
+            elif self.away and self.bridge.host:
+                self._come_back()
         elif verb=='autonomy':
             if type(payload) is not bool:
                 raise ValueError('Autonomy must be true or false.')
@@ -290,6 +595,16 @@ class Controller:
         elif verb=='connect':
             if self.pending:
                 raise ValueError('Wait for the current answer before connecting the character.')
+            if self.state['mode']=='off':
+                # With Player2 off the game can still be started for hosting; the companion stays out of it.
+                if self.bridge.host:
+                    raise ValueError('Player2 is off, so the seat is left for a friend. Choose Scripted or Player2 '
+                                     'to bring your companion in.')
+                self.bridge.launch_host()
+                self._set(error='',last_action='The game is started for you to host. Player2 is off, so the seat is '
+                          'free for a friend; choose Scripted or Player2 and connect to bring your companion in.')
+                return
+            self.away=False
             action=self.bridge.join()
             self._set(last_action=action,error='')
             if self.bridge.guest:
@@ -298,6 +613,23 @@ class Controller:
             self._chat(payload)
         elif verb=='create':
             self._create(payload)
+        elif verb=='give':
+            if not self.bridge.host or not self.bridge.guest:
+                raise ValueError('Connect the character first.')
+            self.bridge.give(payload)
+            self.last_bag=float('-inf')
+            self._set(error='',last_action='You handed them something. What they do with it is '+
+                      ('up to them.' if self.profile.snapshot().get('equipment','companion')=='companion' else 'up to you.'))
+            try:
+                held=next((i['name'] for i in (self.state.get('host_items') or []) if i['tpl']==payload),payload)
+                self._memory().append('noted','The player handed '+self.profile.snapshot()['name']+' '+held+'.',how='saw',
+                                      module=self.state['context'].get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+        elif verb=='equip':
+            self._player_equips(payload)
+        elif verb=='level':
+            self._player_levels(payload)
 
     def tick(self):
         try:
@@ -320,7 +652,10 @@ class Controller:
             if self.state['mode']!='off' and self.intent['kind']=='follow':
                 self.bridge.follow()
             self._witness(context)
+            self._note_return(context)
+            self._maybe_level(context,now)
             self._maybe_introduce(context,now)
+            self._maybe_gear(now)
         if self.bridge.guest and now-self.last_chat>2:
             lines=self.bridge.guest.cmd('coopchat 30').get('output',[])
             fresh=new_chat_lines(self.previous_chat,lines)

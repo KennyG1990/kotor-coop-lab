@@ -34,7 +34,9 @@ class Peer:
             args += ['--fullscreen', '0', '--borderless', '0', '--width', '1024', '--height', '768']
         if role == 'HostPlayer':
             args += ['--host', str(udp), '--coop-ask-join', str(ask_to_join)]
-        self.proc = subprocess.Popen(args, cwd=directory, stdout=self.output,
+        # A test host listens on 127.0.0.1 only (the engine's own switch for test runs): nothing reaches the
+        # network, so Windows Firewall has nothing to ask about. Play never sets this.
+        self.proc = subprocess.Popen(args, cwd=directory, stdout=self.output, env=dict(os.environ, REONE_COOP_LOOPBACK='1'),
                                      stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
         (directory / 'launch.json').write_text(json.dumps(dict(pid=self.proc.pid, args=args), indent=2))
         deadline = time.monotonic() + 60

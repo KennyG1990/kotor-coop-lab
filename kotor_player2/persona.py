@@ -178,6 +178,14 @@ def memory_briefing(memory):
     lines += ['', 'MEMORY RULE: speak of the past only from the lines above and the conversation that follows. '
               'If something is not there, you do not remember it or were not there: say so plainly instead of '
               'guessing, and never add details those lines do not give.']
+    reading = memory.get('reading')
+    if reading:
+        lines += ['', 'HOW YOU TOOK WHAT THEY JUST SAID (your first reading of it, before answering)',
+                  reading['reading'] + (' What they seem to want: ' + reading['wants'] + '.' if reading.get('wants') else '')]
+        if memory.get('ask_first'):
+            lines += ['You could not tell what they mean. Do not guess, and do not agree to or promise anything: ask them '
+                      'plainly, in your own words and manner, what they mean.' +
+                      (' It could be: ' + ' Or: '.join(reading['readings']) if reading.get('readings') else '')]
     return '\n'.join(lines)
 
 

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -171,7 +172,10 @@ def start_engine(executable,game,directory,name,control,*,host_port=None,visible
         command+=['--host',str(host_port),'--coop-ask-join','1']+list(host_args)
     output=(Path(directory)/'companion-process.log').open('ab')
     try:
-        proc=subprocess.Popen(command,cwd=directory,stdout=output,stderr=subprocess.STDOUT,
+        # A hidden host is a test host: it listens on 127.0.0.1 only, so nothing reaches the network and
+        # Windows Firewall has nothing to ask about. The visible host you play on is never restricted.
+        env=dict(os.environ,REONE_COOP_LOOPBACK='1') if host_port is not None and not visible else None
+        proc=subprocess.Popen(command,cwd=directory,stdout=output,stderr=subprocess.STDOUT,env=env,
                               creationflags=subprocess.CREATE_NO_WINDOW)
     finally:
         output.close()
@@ -459,6 +463,8 @@ class GameBridge:
                     raise
                 self.place_supported=False  # the upstream engine has no such command
         net=self.guest.state()
+        # Counts that move when what the companion carries or wears may have changed.
+        self.gear_tick=(net.get('inventory',{}).get('updates'),net.get('sheet',{}).get('updates'))
         world=self.guest.state('coopdump')
         actor=next((x for x in world.get('objects',[]) if x.get('id')==world.get('controlled')),None)
         leader=next((x for x in host.get('party',[]) if x.get('id')==host.get('leader')),None)
@@ -499,6 +505,8 @@ class GameBridge:
             return 'Guest action queue cleared; waiting.'
         if kind=='follow':
             return self.follow()
+        if kind=='level_up' and self.level_options():
+            return 'A level is waiting; they are deciding what to take.'
         if kind=='level_up':
             result=custom_level_up(self.guest,self.profile.snapshot()['build']['skill_priority'])
             actual=self.profile.snapshot()['actual_build'] or {}
@@ -547,6 +555,78 @@ class GameBridge:
         self.last_move=time.monotonic()
         return 'Follow movement queued.'
 
+    def gear(self):
+        """What the companion wears and carries, and where each carried item may go. None when
+        the engine cannot say (the upstream engine has no such command); False when their body
+        is away for a moment (a change of area, a scene) and it is worth asking again."""
+        try:
+            return self.guest.state('coopgear')
+        except RuntimeError as error:
+            if 'no companion' in str(error):
+                return False
+            if 'refused' in str(error):
+                return None
+            raise
+
+    def wear(self,tpl,slot):
+        """Put a carried item in a slot (tpl None takes off what is there). True once the host has done it."""
+        slot=int(slot)
+        try:
+            self.guest.cmd(f"coopequip {tpl or 'none'} {slot}")
+        except RuntimeError as error:
+            if 'refused' in str(error):
+                return False
+            raise
+        deadline=time.monotonic()+5
+        while time.monotonic()<deadline:
+            held=self.guest.state().get('sheet',{}).get('equipment',{}).get(str(slot),'')
+            if held.lower()==(tpl or '').lower():
+                return True
+            time.sleep(0.15)
+        return False
+
+    def host_items(self):
+        """What the player carries and could hand over; None when the engine cannot say."""
+        try:
+            return self.host.state('coopbag')
+        except RuntimeError as error:
+            if 'refused' in str(error):
+                return None
+            raise
+
+    def give(self,tpl):
+        """The player hands the companion an item from their own inventory. Raises ValueError with the reason."""
+        if not isinstance(tpl,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',tpl):
+            raise ValueError('That is not an item.')
+        try:
+            self.host.cmd('coopgive '+self.profile.snapshot()['name']+' '+tpl)
+        except RuntimeError as error:
+            raise ValueError('Could not hand it over: '+(str(error).partition('Command failed: ')[2] or str(error)))
+
+    def level_options(self):
+        """What the companion may take at its next level, or None when no level is waiting or the
+        engine cannot say (the upstream engine has no such command)."""
+        try:
+            return self.guest.state('cooplevelupoptions')
+        except RuntimeError as error:
+            if 'refused' in str(error):
+                return None
+            raise
+
+    def take_level(self,choice):
+        """Ask the host for the level with these choices. Returns (accepted, the host's reason)."""
+        reply=self.guest.cmd('cooplevelupchoose '+choice)
+        match=re.search(r'seq=(\d+)',' '.join(reply.get('output',[])))
+        if not match:
+            return False,'the request was not sent'
+        deadline=time.monotonic()+8
+        while time.monotonic()<deadline:
+            answer=self.guest.state('coopresult '+match.group(1))
+            if not answer.get('pending'):
+                return bool(answer.get('accepted')),str(answer.get('reason') or '')
+            time.sleep(0.15)
+        return False,'the host did not answer'
+
     def ready(self):
         """Vote yes on a running area-exit ready check. True when a vote was cast.
 
@@ -561,18 +641,34 @@ class GameBridge:
             raise
         return True
 
-    def close(self):
+    def leave(self):
+        """Take the companion out of the game: it says goodbye to the host and its hidden client
+        closes. The host keeps running and the seat is free. The character is saved beside its
+        engine and comes back with the next join. True if there was someone to take out."""
+        if not self.guest and not self.guest_proc:
+            return False
         if self.guest:
+            for command in ('coopcancel','coopleave','quit'):
+                try:
+                    self.guest.cmd(command)
+                except (OSError,RuntimeError,ValueError):
+                    pass  # already gone, or not in a state to hear it; the client is closed below either way
             try:
-                self.guest.cmd('quit')
-            except (OSError,RuntimeError):
+                self.guest.close()
+            except OSError:
                 pass
-            self.guest.close()
         if self.guest_proc:
             try:
                 self.guest_proc.wait(timeout=8)
             except subprocess.TimeoutExpired:
                 self.guest_proc.terminate()
                 self.guest_proc.wait(timeout=8)
+        self.guest=self.guest_proc=None
+        self.gear_tick=None
+        self.last_context={}
+        return True
+
+    def close(self):
+        self.leave()
         if self.host:
             self.host.close()  # The visible host is left running.

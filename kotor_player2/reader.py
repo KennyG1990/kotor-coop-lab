@@ -1,0 +1,179 @@
+"""The reader: before the companion answers, a short call says what the player is doing with the line.
+
+Nothing here matches words or phrases to guess a meaning. The model is asked for its own reading of
+the line; code only checks the shape of the answer and turns it into a plan for the memory search.
+Design source: the owner's AiLive INTENT-1 ("the listener reads what you are attempting").
+
+TEST BED: this module is not yet used by the running companion. tools/reader_test_bed.py runs it
+beside the word rules in recall.plan_from_words on the same lines.
+"""
+from .recall import first_half_hour, hours_ago_window
+
+ATTEMPTS = ('ask', 'tell', 'direct', 'persuade', 'pressure', 'offer', 'social', 'unclear')
+# When the thing the line is about took place, if the line says. The names are the instruction.
+HAPPENED = ('not_said', 'start_of_journey', 'hours_ago')
+
+READING_SCHEMA = dict(type='object', additionalProperties=False,
+    required=['reading', 'attempt', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
+              'happened', 'hours_ago'],
+    properties=dict(
+        reading=dict(type='string', maxLength=300),
+        attempt=dict(type='string', enum=list(ATTEMPTS)),
+        wants=dict(type='string', maxLength=160),
+        clear=dict(type='string', enum=['clear', 'vague']),
+        readings=dict(type='array', maxItems=2, items=dict(type='string', maxLength=160)),
+        needs_memory=dict(type='boolean'),
+        search=dict(type='array', maxItems=3, items=dict(type='string', maxLength=160)),
+        people=dict(type='array', maxItems=4, items=dict(type='string', maxLength=60)),
+        places=dict(type='array', maxItems=4, items=dict(type='string', maxLength=60)),
+        happened=dict(type='string', enum=list(HAPPENED)),
+        hours_ago=dict(type=['number', 'null'])))
+
+
+def reading_messages(name, line, *, recent=(), place='', hours=0, places=()):
+    """The request: who is reading for whom, what there is to say, and the situation the line was said in.
+
+    recent: [(speaker, text)] oldest first, speaker 'Partner' or the companion's name.
+    places: the worlds the record says they have been to, so a place that is only described can be named.
+    """
+    rules = (
+        f'{name} travels with a partner. The partner is the player and has no name here. The partner has just said a '
+        f'line to {name}. Before {name} answers, you read the line: you say what the partner is doing with it. You do '
+        f'not answer it or decide what {name} should do.\n\n'
+        f'reading: your own reading, in one or two sentences. What is the partner trying to do, and what do they want from {name}?\n'
+        'attempt: ask (wants to know something) | tell (tells something about themselves, the world or what happened) | '
+        f'direct (wants {name} to do something, ordered or asked nicely) | persuade (tries to change what {name} thinks, '
+        'wants or will agree to, by argument, appeal or reminding them of a debt) | pressure (threat, insult, '
+        'intimidation) | offer (a gift, a deal, a promise) | social (thanks, greeting, joke, small talk) | unclear.\n'
+        f'wants: what they want from {name} now, in a few words, or "nothing".\n'
+        'clear: "vague" when the line asks for or points at something that neither the line nor the turns shown '
+        f'identify, so that {name} could not act on it or answer it without first asking what is meant. Then give the '
+        'two likeliest readings in "readings". Otherwise "clear" and no readings.\n\n'
+        'needs_memory: true whenever the line refers to anything from before the turns shown, whether it asks about it, '
+        'only mentions it, or uses it to make a point: something that happened, a place they went, a person they met, '
+        'something either of them said or promised. If you are not sure, answer true. False only when the line is '
+        'wholly about the present.\n'
+        'Only when needs_memory is true:\n'
+        '- search: one to three short descriptions of the memory to look for, each written as what happened or was said, '
+        'not as a question.\n'
+        f'- people: people the line means other than {name} and the partner, by name when the name is known from the '
+        'line or the turns shown.\n'
+        '- places: only a place the line itself points at, by name or by description. If that is one of the places they '
+        'have been (listed below), use that exact name, even when the line only describes it or misspells it. A place '
+        'named that is not in the list: give it as said. Do not add the place where they are standing now.\n'
+        '- happened: when the remembered thing took place, only if the line itself says when. Most lines do not: answer '
+        'not_said. start_of_journey = when they first met or set out. hours_ago = the line gives a rough time; put the '
+        'number of hours in hours_ago.\n'
+        'When needs_memory is false: search, people and places are empty, happened is not_said.\n'
+        'hours_ago is null unless happened is hours_ago.')
+    turns = '\n'.join(f'{speaker}: {text}' for speaker, text in recent) or '(nothing was said just before)'
+    situation = (
+        f"WHERE THEY ARE STANDING NOW (a place, not a person): {place or 'not known'}. "
+        f'They are about {int(round(hours))} hours into their journey together.\n'
+        f"PLACES THEY HAVE BEEN: {', '.join(places) or 'none recorded'}\n"
+        f'LAST TURNS:\n{turns}\n'
+        f'THE LINE:\nPartner: {line}')
+    return [dict(role='system', content=rules), dict(role='user', content=situation)]
+
+
+def check_reading(value):
+    """The reading in the shape the rest of the program relies on, or ValueError."""
+    if not isinstance(value, dict):
+        raise ValueError('the reading is not an object')
+    def text(key, most):
+        if not isinstance(value.get(key), str):
+            raise ValueError(key + ' is missing')
+        return ' '.join(value[key].split())[:most]
+    def texts(key, most, each):
+        if not isinstance(value.get(key), list):
+            raise ValueError(key + ' is missing')
+        return [' '.join(item.split())[:each] for item in value[key] if isinstance(item, str) and item.strip()][:most]
+    if value.get('attempt') not in ATTEMPTS or value.get('clear') not in ('clear', 'vague'):
+        raise ValueError('attempt or clear is not one of the allowed answers')
+    if type(value.get('needs_memory')) is not bool:
+        raise ValueError('needs_memory is missing')
+    if value.get('happened') not in HAPPENED:
+        raise ValueError('happened is missing')
+    hours = value.get('hours_ago')
+    hours = float(hours) if type(hours) in (int, float) and 0 <= hours <= 10000 else None
+    needs = value['needs_memory']
+    happened = value['happened'] if needs else 'not_said'
+    if happened == 'hours_ago' and hours is None:
+        happened = 'not_said'
+    return dict(reading=text('reading', 300), attempt=value['attempt'], wants=text('wants', 160), clear=value['clear'],
+                readings=texts('readings', 2, 160), needs_memory=needs,
+                search=texts('search', 3, 160) if needs else [],
+                people=texts('people', 4, 60) if needs else [],
+                places=texts('places', 4, 60) if needs else [],
+                happened=happened, hours_ago=hours if happened == 'hours_ago' else None)
+
+
+def _plain(name):
+    return ' '.join(name.lower().replace('"', ' ').split()).removeprefix('the ')
+
+
+def same_place(said, known):
+    """Whether a place as the reading gave it is a place the record knows by this name."""
+    a, b = _plain(said), _plain(known)
+    return bool(a) and (a == b or a in b or b in a)
+
+
+def name_words(names):
+    """The words of the names given, for the exact-word leg of the search."""
+    words = []
+    for name in names:
+        for word in _plain(name).replace('-', ' ').split():
+            word = word.strip("'.,;:!?")
+            if len(word) >= 3 and word not in words:
+                words.append(word)
+    return words
+
+
+def telling_words(record, texts, share=0.01):
+    """The words of these texts that are rare in the record: four letters or more, found in at least one entry
+    and in no more than about one in a hundred. Counted from the record itself, so no list of words to ignore is
+    kept anywhere. A small record cannot yet tell a common word from a telling one, so early in a journey this
+    lets some ordinary words through."""
+    most = max(3, int(record.count() * share))
+    words = []
+    for text in texts:
+        for raw in text.lower().replace('-', ' ').split():
+            word = raw.strip("'\".,;:!?()[]\u2026\u00bf\u00a1")
+            if len(word) >= 4 and word not in words and 0 < record.entries_with_word(word) <= most:
+                words.append(word)
+    return words[:16]
+
+
+def plan_from_reading(record, reading, line, now):
+    """What a search is about, taken from the reader's reading of the line. The plan is what recall.search() takes.
+
+    Places are checked against the record itself: a world the journey went to narrows the search to it; a place
+    the record has never heard of means the companion has nothing to say about it; a place that was only spoken
+    of becomes a name to look for. Names and the rare words of the reading and the line are looked for exactly;
+    the reading's own descriptions and the line are looked for by meaning. No list of names or words is kept in code.
+    """
+    if not reading['needs_memory']:
+        return dict(skip=True, unknown=[], queries=[], terms=[])
+    visited = record.planets_visited()
+    worlds, spoken_of, unknown = [], [], []
+    for place in reading['places']:
+        world = next((v for v in visited if same_place(place, v)), None)
+        if world:
+            if world not in worlds:
+                worlds.append(world)
+        elif name_words([place]) and record.search_words(name_words([place]), limit=1):
+            spoken_of.append(place)
+        else:
+            unknown.append(place)
+    planet = worlds[0] if len(worlds) == 1 else None
+    played_from = played_to = None
+    happened = reading['happened']
+    if happened == 'start_of_journey':
+        played_from, played_to = first_half_hour(record)
+    elif happened == 'hours_ago':
+        played_from, played_to = hours_ago_window(reading['hours_ago'], now)
+    names = name_words(reading['people'] + spoken_of)
+    rare = [w for w in telling_words(record, reading['search'] + [line]) if w not in names]
+    return dict(planet=planet, played_from=played_from, played_to=played_to, timed=happened != 'not_said', unknown=unknown,
+                abstain=bool(unknown) and not planet, terms=names + rare,
+                queries=(reading['search'] or [reading['reading']]) + [line])

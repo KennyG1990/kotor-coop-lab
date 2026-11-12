@@ -266,6 +266,22 @@ class Record:
         top = max((score for _, score in scored), default=0.0)
         return [(entry, score / top if top > 0 else 0.0) for entry, score in scored]
 
+    def entries_with_word(self, word):
+        """How many visible entries contain the word. Lets a search tell a telling word from a common one
+        by this record's own contents, in whatever language it is written."""
+        word = str(word).lower()
+        if not re.fullmatch(r"[\w'-]{2,40}", word):
+            return 0
+        where, params = self._visible()
+        with self.lock:
+            if self.has_words:
+                where = where.replace('branch', 'e.branch').replace('played <=', 'e.played <=')
+                return self.db.execute(
+                    f'SELECT COUNT(*) FROM words JOIN entries e ON e.id = words.rowid WHERE words MATCH ? AND {where}',
+                    ['"' + word.replace('"', '') + '"'] + params).fetchone()[0]
+            rows = self.db.execute('SELECT text FROM entries WHERE ' + where, params).fetchall()
+        return sum(1 for (text,) in rows if word in text.lower())
+
     def people_known(self):
         with self.lock:
             where, params = self._visible()

@@ -153,6 +153,9 @@ class ProfileStore:
             self.data.setdefault('sheet', None)
             self.data.setdefault('introduced', False)
             self.data.setdefault('long_memory', 'full')
+            self.data.setdefault('reads_you', 'reader')
+            self.data.setdefault('level_ups', 'companion')
+            self.data.setdefault('equipment', 'companion')
             if self.data['sheet'] is not None:
                 validate_sheet(self.data['sheet'])
         else:
@@ -160,7 +163,8 @@ class ProfileStore:
                              game_client_id='', build=dict(class_name='scout', gender='female',
                              skill_priority=['repair', 'computeruse', 'awareness']),
                              actual_build=None, memories=[], history=[],
-                             sheet=None, introduced=False, long_memory='full')
+                             sheet=None, introduced=False, long_memory='full', reads_you='reader',
+                             level_ups='companion', equipment='companion')
 
     def snapshot(self):
         with self.lock:
@@ -175,7 +179,7 @@ class ProfileStore:
         temporary.replace(self.path)
 
     def configure(self, changes):
-        allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory'}
+        allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -201,6 +205,17 @@ class ProfileStore:
                 update['game_client_id'] = str(UUID(value)) if value.strip() else ''
             if 'build' in changes:
                 update['build'] = validate_build(changes['build'])
+            for switch in ('level_ups', 'equipment'):
+                # Who makes the choice: the companion for itself, or the player for them.
+                if switch in changes:
+                    if changes[switch] not in ('companion', 'player'):
+                        raise ValueError('Build control must be companion or player.')
+                    update[switch] = changes[switch]
+            if 'reads_you' in changes:
+                # Who works out what the player means: Player2 reading each line first, or the word rules.
+                if changes['reads_you'] not in ('reader', 'words'):
+                    raise ValueError('What you say is read by the reader or by the words.')
+                update['reads_you'] = changes['reads_you']
             if 'long_memory' in changes:
                 # off: recent events only. keyword: recall by words, no Player2 call. full: words and meaning.
                 if changes['long_memory'] not in ('off', 'keyword', 'full'):
