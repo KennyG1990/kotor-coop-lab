@@ -319,6 +319,30 @@ class TheirBuildInTheRunningCompanion(unittest.TestCase):
         self.assertEqual(len(self.bridge.taken), 2)
         self.assertEqual([c for c in Mind.calls if c[0] == 'level'], [('level', 2), ('level', 3)])
 
+    def test_a_level_just_taken_is_not_asked_about_again_while_the_game_still_shows_it(self):
+        self.bridge.gear_tick = None
+        self.bridge.waiting = self.bridge.waiting[:1]
+        stale, take = copy.deepcopy(self.bridge.waiting[0]), self.bridge.take_level
+        def take_and_linger(choice):
+            result = take(choice)
+            self.bridge.waiting.insert(0, copy.deepcopy(stale))   # the game has not caught up: the same level still shows
+            return result
+        self.bridge.take_level = take_and_linger
+        self.controller._set(mode='player2')
+        self.run_for(3)
+        self.assertEqual(len([c for c in Mind.calls if c[0] == 'level']), 1)
+        self.assertEqual(len(self.bridge.taken), 1)
+
+    def test_an_answer_for_a_level_no_longer_waiting_is_dropped_quietly(self):
+        self.bridge.gear_tick = None
+        self.bridge.waiting = self.bridge.waiting[:1]
+        self.bridge.take_level = lambda choice: (False, 'no level-up allowed now')
+        self.controller._set(mode='player2')
+        self.run_for()
+        self.assertEqual(self.controller.snapshot()['error'], '')
+        self.assertNotIn('refused', self.controller.snapshot()['last_action'])
+        self.assertEqual(self.spoken(), [])
+
     def test_without_player2_they_take_the_games_picks_and_that_is_said(self):
         self.bridge.gear_tick = None
         self.bridge.waiting = self.bridge.waiting[:1]
@@ -382,6 +406,26 @@ class TheirBuildInTheRunningCompanion(unittest.TestCase):
         self.assertIn('Vibroblade in main hand.', self.controller.snapshot()['last_action'])
         self.assertTrue(any('changed what they wear' in t for t in self.remembered()))
         # Their mind is made up: the same things on the same back are not thought about again.
+        self.run_for(2)
+        self.assertEqual(len([c for c in Mind.calls if c[0] == 'gear']), 1)
+
+    def test_a_half_settled_view_after_a_change_does_not_make_them_think_again(self):
+        self.bridge.waiting = []
+        look, wear, lag = self.bridge.gear, self.bridge.wear, []
+        def wear_then_lag(tpl, slot):
+            lag.append(1)   # the host has confirmed the hand; the bag follows a moment later
+            return wear(tpl, slot)
+        def look_through_the_lag():
+            view = look()
+            if lag:
+                lag.pop()
+                view['bag'].append(dict(tpl='g_w_stunbaton01', name='Stun Baton', description='', stack=1, slots=[4]))
+            return view
+        self.bridge.wear, self.bridge.gear = wear_then_lag, look_through_the_lag
+        self.controller._set(mode='player2')
+        self.run_for()
+        self.assertEqual(self.bridge.worn, [('g_w_vbroshort01', 4)])
+        self.controller.last_gear_try = float('-inf')
         self.run_for(2)
         self.assertEqual(len([c for c in Mind.calls if c[0] == 'gear']), 1)
 

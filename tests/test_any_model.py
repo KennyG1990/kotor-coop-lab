@@ -76,6 +76,13 @@ class AnswersInEveryShape(unittest.TestCase):
         self.assertEqual(len(rooms), 3)
         self.assertTrue(rooms[0] >= 1500 and rooms[1] == rooms[0] * 2 and rooms[2] == rooms[1] * 2)
 
+    def test_an_answer_empty_twice_is_asked_for_once_more_in_plain_words_only(self):
+        got, line, _ = read(reply(''), reply(''), reply(GOOD))
+        self.assertEqual(got['attempt'], 'ask')
+        self.assertIn('response_format', line.sent[1]['payload'])
+        self.assertNotIn('response_format', line.sent[2]['payload'])
+        self.assertIn('Answer with one JSON object', line.sent[2]['payload']['messages'][0]['content'])
+
     def test_an_answer_cut_off_mid_way_is_tried_again(self):
         got, line, _ = read(reply(GOOD[:60], finish='length'), reply(GOOD))
         self.assertEqual((got['attempt'], len(line.sent)), ('ask', 2))

@@ -116,7 +116,8 @@ def level_line(summary):
 def level_request(options, short=160):
     """The options as the model reads them: what there is to choose from, and the limits."""
     skills = options['skills']
-    lines = [f"You are becoming level {options['level']} ({options['className']})."]
+    lines = [f"You are a new {options['className']}: this is what you start with." if options['level'] == 1 else
+             f"You are becoming level {options['level']} ({options['className']})."]
     if options['ability']['due']:
         lines.append('ABILITY: raise one by 1. ' + ', '.join(f"{a['id']}={a['name']} ({a['score']})" for a in options['ability']['scores']))
     else:
@@ -130,7 +131,7 @@ def level_request(options, short=160):
             lines.append(f'{label}: none this level; answer an empty list.')
             continue
         lines.append(f'{label}: choose {count} by id.')
-        lines += [f"  id {c['id']} {c.get('name') or 'unnamed'}: {' '.join((c.get('description') or '').split())[:short]}"
+        lines += [f"  id {c['id']} {c.get('name') or 'unnamed'}: {gist(c.get('description'), short)}"
                   for c in options[kind]['candidates']]
     return '\n'.join(lines)
 
@@ -229,3 +230,65 @@ def plain_gear_changes(gear):
 def gear_line(done):
     """'Blaster Pistol in main hand; took off Combat Suit.' for the panel and the record."""
     return '; '.join((f"{c['name']} in {SLOT_NAMES[c['slot']]}" if c['tpl'] else f"took off {c['name']}") for c in done) + '.'
+
+
+# ---- Themselves: what the game's own record says they are and can do
+
+SELF_RULE = ('"WHAT YOU ARE AND CAN DO" is the game\'s own record of you, and all of it is fact. Speak, choose and act '
+             'by it. Asked whether you can do a thing, answer plainly from it: do not deny or play down training you have, '
+             'and do not claim a skill, training or power that is not there. Do not make up something that stops you '
+             '(a missing tool, a weakness, an old injury) when neither this record nor what you observe shows it. '
+             'How you feel about what you can do is yours; what you can do is not changed by talk.')
+
+
+def trained_in(own):
+    """The feats and powers they hold, by id. A new one may change how they want to be armed."""
+    if not own:
+        return ()
+    return (tuple(sorted(f['id'] for f in own.get('feats', []))), tuple(sorted(p['id'] for p in own.get('powers', []))))
+
+
+def gist(text, short):
+    """What a feat or power does, from the game's own description. The game opens these with a short
+    block of its own (what the feat requires) and then a blank line; that block is passed over,
+    whatever language it is in, so the room goes to what the thing does."""
+    parts = [' '.join(part.split()) for part in re.split(r'\n\s*\n', text or '') if part.strip()]
+    if len(parts) > 1 and len(parts[0]) <= 80:
+        parts.pop(0)
+    return ' '.join(parts)[:short]
+
+
+def can_do(own, gear=None, short=110):
+    """Their own sheet as the model reads it: the engine's coopsheet, and coopgear for what they have on.
+    Every line is the game's; nothing is judged here."""
+    if not own:
+        return ''
+    level = int(own.get('level') or 0)
+    classes = ' and '.join(f"level {c['level']} {c['name']}" for c in own.get('classes', []) if c.get('name'))
+    lines = ['WHAT YOU ARE AND CAN DO', f"You are a {classes or 'level ' + str(level)}."]
+    lines.append('ABILITIES (10 is an ordinary person): ' +
+                 ', '.join(f"{a['name'].capitalize()} {a['score']}" for a in own.get('abilities', [])))
+    lines.append(f'SKILLS, as ranks of training. 0 is no training at all; {level + 3} is the most anyone of your '
+                 'experience can have.')
+    for skill in own.get('skills', []):
+        rank, value = int(skill.get('rank') or 0), int(skill.get('value') or 0)
+        if rank:
+            # At the game's cap for their level, that is said in words: a bare number reads as middling.
+            note = ', as trained as anyone of your experience can be' if rank >= level + 3 else ''
+            note += f' (counts as {value} with your abilities and what you have on)' if value != rank else ''
+        else:
+            note = '' if skill.get('untrained', True) else ' (cannot be attempted without training)'
+        lines.append(f"  {SKILL_NAMES.get(skill['name'], skill['name'])}: {rank}{note}")
+    for key, label in (('feats', 'TRAINING YOU HAVE'), ('powers', 'FORCE POWERS YOU HAVE')):
+        held = [e for e in own.get(key, []) if e.get('name')]
+        if not held:
+            lines.append(label + ': none.')
+            continue
+        lines.append(label)
+        lines += [f"  {e['name']}: {gist(e.get('description'), short)}" for e in held]
+    if gear:
+        has = worn(gear)
+        lines.append('WHAT YOU HAVE ON: ' + '; '.join(
+            f"{SLOT_NAMES[slot]} {has[slot]['name'] if slot in has else 'nothing'}"
+            for slot in SLOT_ORDER if slot in has or slot in (4, 5)))
+    return '\n'.join(lines)

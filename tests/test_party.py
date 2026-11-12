@@ -19,6 +19,8 @@ class Channel:
         self.answers = answers
 
     def state(self, command='netstatus'):
+        if command.split()[0] not in self.answers:
+            raise RuntimeError('Command refused: ' + command)  # as an engine without that command answers
         return self.answers[command.split()[0]]
 
 

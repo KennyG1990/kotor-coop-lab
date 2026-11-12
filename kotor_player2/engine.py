@@ -15,6 +15,7 @@ import socket
 import subprocess
 import time
 
+from .build import legal_level_choice, level_line
 from .profile import SKILLS, validate_build
 
 ENGINE_SHA256 = '0b56b95879d5403404ebc9ddc57d9eded7f295cd44a540fe54f2d0d807cce4ba'
@@ -223,13 +224,52 @@ def allocate_skills(channel,priorities):
     return ranks
 
 
-def create_guest(channel,profile):
+def starting_choice(channel,slot,build,choose=None):
+    """(choice text, summary, why) for a new character's skills and first feat, or None when the engine
+    cannot say what may be chosen (the upstream engine). choose(options) is the companion's own
+    pick, as at a level-up; without it, or if it fails, their skill priorities are followed as far
+    as the rules allow. build.legal_level_choice keeps the result inside the game's limits."""
+    try:
+        options=channel.state('coopguestoptions '+str(slot))
+    except RuntimeError:
+        return None
+    picked=None
+    if choose:
+        try:
+            picked=choose(options)
+        except Exception:
+            picked=None  # a mind that cannot be asked never stops a character being made
+    why=''
+    if isinstance(picked,dict):
+        why=str(picked.get('why') or '').strip()
+    else:
+        ids={s['name']:s['id'] for s in options['skills']['list']}
+        picked=dict(skills=[dict(id=ids[name],ranks=10) for name in build['skill_priority'] if name in ids])
+    choice,summary=legal_level_choice(options,picked)
+    return choice,summary,why
+
+
+def create_guest(channel,profile,choose=None):
     build=validate_build(profile['build'])
     channel.cmd('coopguestscreen')
     if not gui_values(channel,['BTN_SEL1']).get('BTN_SEL1'):
-        # v0.5.2's console looks up the parent character page, not its nested
-        # controls. Its quick-generation API still accepts an actual class.
-        channel.cmd('coopnewguest '+str(CLASS_SLOTS[(build['class_name'],build['gender'])])+' '+profile['name'])
+        # A hidden game has no creation screens to click through. The engine's quick creation
+        # makes the character; where the engine can say what a new character may choose, their
+        # skills and first feat are chosen and sent with it (the quick path alone gives none).
+        slot=CLASS_SLOTS[(build['class_name'],build['gender'])]
+        start=starting_choice(channel,slot,build,choose)
+        if start:
+            choice,summary,why=start
+            try:
+                channel.cmd(f"coopnewguest {slot} {profile['name']} {choice}")
+            except RuntimeError:
+                start=None  # refused: make them the plain way, below
+            else:
+                return dict(class_name=build['class_name'],gender=build['gender'],skills=summary['skills'],
+                            feats=summary['feats'],starting=level_line(summary),starting_why=why,
+                            skill_priorities_applied=not why,custom_skills_supported=False,
+                            source='quick creation with a chosen first level')
+        channel.cmd('coopnewguest '+str(slot)+' '+profile['name'])
         return dict(class_name=build['class_name'],gender=build['gender'],skills=None,
                     skill_priorities_applied=False,custom_skills_supported=False,
                     source='pinned engine quick creation; engine-recommended skills')
@@ -426,7 +466,7 @@ class GameBridge:
         net=wait_for(self.guest.state,lambda x:x.get('state')=='joined')
         actual=None
         if not net.get('guest',{}).get('sent'):
-            actual=create_guest(self.guest,profile)
+            actual=create_guest(self.guest,profile,getattr(self,'start_chooser',None))
         def admit():
             state=self.host.state()
             for client in state.get('clients',[]):
@@ -465,6 +505,14 @@ class GameBridge:
         net=self.guest.state()
         # Counts that move when what the companion carries or wears may have changed.
         self.gear_tick=(net.get('inventory',{}).get('updates'),net.get('sheet',{}).get('updates'))
+        # Their own sheet, read again whenever the host has sent a new one.
+        sheet_tick=net.get('sheet',{}).get('updates')
+        if getattr(self,'sheet_supported',True) and (sheet_tick!=getattr(self,'own_tick',None) or not getattr(self,'own_sheet',None)):
+            seen=self.sheet()
+            if seen is None:
+                self.sheet_supported=False  # the upstream engine has no such command
+            elif seen:
+                self.own_sheet,self.own_tick=seen,sheet_tick
         world=self.guest.state('coopdump')
         actor=next((x for x in world.get('objects',[]) if x.get('id')==world.get('controlled')),None)
         leader=next((x for x in host.get('party',[]) if x.get('id')==host.get('leader')),None)
@@ -476,6 +524,9 @@ class GameBridge:
             if actor and obj.get('pos') and distance(actor['pos'],obj['pos'])<=18:
                 entry={k:obj.get(k) for k in ('id','name','tag','type','pos','hp','dead','faction')}
                 entry['hostile']=bool(obj.get('hostile') or (obj.get('attackTarget') in protected))
+                for key in ('locked','open'):
+                    if key in obj:
+                        entry[key]=obj[key]  # a door or a container: whether it is shut against them
                 objects.append(entry)
         allowed=(host.get('screen')=='in_game' and not host.get('paused') and
                  not host.get('conversation') and not host.get('movie'))
@@ -492,6 +543,10 @@ class GameBridge:
             self.last_context['own']={k:actor.get(k) for k in ('id','name','pos','hp','maxhp')}
         if leader:
             self.last_context['leader']={k:leader.get(k) for k in ('id','name','pos','hp','maxhp')}
+        if actor and getattr(self,'own_sheet',None):
+            # The game's own record of what they are and can do (build.can_do shows it to the model).
+            self.last_context['own_sheet']=self.own_sheet
+            self.last_context.pop('classes_and_skills',None)
         return self.last_context
 
     def intent(self,intent):
@@ -529,8 +584,37 @@ class GameBridge:
         else:
             command={'attack':'coopattack','interact':'coopuse','use_skill':'coopskill'}[kind]
             middle=' '+intent['skill'] if kind=='use_skill' else ''
-            self.guest.cmd(command+middle+' '+str(target['id']))
+            reply=self.guest.cmd(command+middle+' '+str(target['id']))
+            # The host judges every command. Its answer, and for a lock or a terminal what then changes,
+            # is what the companion is told happened (controller._watch_attempt).
+            accepted,reason=self._verdict(reply)
+            tried=dict(kind=kind,skill=intent.get('skill'),id=target['id'],name=target.get('name') or target.get('tag') or 'it',
+                       locked=target.get('locked'),open=target.get('open'),since=time.monotonic())
+            if accepted is False:
+                self.last_attempt=dict(tried,refused=reason or 'no reason given')
+                return 'The game refused the '+kind.replace('_',' ')+': '+(reason or 'no reason given')+'.'
+            if kind in ('interact','use_skill'):
+                self.last_attempt=tried
+            if accepted:
+                return 'The game accepted the '+kind.replace('_',' ')+'; what comes of it is still to be seen.'
         return 'Guest '+kind+' request queued; completion has not been asserted.'
+
+    def _verdict(self,reply,seconds=3):
+        """The host's answer to a command just sent: (True or False, its reason in the game's own words),
+        or (None, '') when it gave none in time."""
+        match=re.search(r'seq=(\d+)',' '.join(reply.get('output',[]) if isinstance(reply,dict) else []))
+        if not match:
+            return None,''
+        deadline=time.monotonic()+seconds
+        while time.monotonic()<deadline:
+            try:
+                answer=self.guest.state('coopresult '+match.group(1))
+            except RuntimeError:
+                return None,''
+            if not answer.get('pending'):
+                return bool(answer.get('accepted')),str(answer.get('reason') or '').replace('_',' ')
+            time.sleep(0.1)
+        return None,''
 
     def follow(self):
         context=self.last_context
@@ -608,6 +692,19 @@ class GameBridge:
         except RuntimeError:
             pass
 
+    def sheet(self):
+        """What the companion is and can do, from the game: classes, abilities, skills, feats, powers.
+        None when the engine cannot say (the upstream engine has no such command); False when their
+        body is away for a moment."""
+        try:
+            return self.guest.state('coopsheet')
+        except RuntimeError as error:
+            if 'no companion' in str(error):
+                return False
+            if 'refused' in str(error):
+                return None
+            raise
+
     def gear(self):
         """What the companion wears and carries, and where each carried item may go. None when
         the engine cannot say (the upstream engine has no such command); False when their body
@@ -668,7 +765,11 @@ class GameBridge:
 
     def take_level(self,choice):
         """Ask the host for the level with these choices. Returns (accepted, the host's reason)."""
-        reply=self.guest.cmd('cooplevelupchoose '+choice)
+        try:
+            reply=self.guest.cmd('cooplevelupchoose '+choice)
+        except RuntimeError as error:
+            # No level is waiting any more (it was taken, or the host withdrew it): said, not raised.
+            return False,str(error).partition('Command failed: ')[2] or str(error)
         match=re.search(r'seq=(\d+)',' '.join(reply.get('output',[])))
         if not match:
             return False,'the request was not sent'

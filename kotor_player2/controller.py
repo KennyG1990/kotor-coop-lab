@@ -6,8 +6,8 @@ import queue
 import threading
 import time
 
-from .build import (gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
-                    plain_gear_changes, wearable)
+from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
+                    plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from .persona import INTRODUCTION, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
@@ -162,6 +162,8 @@ class Controller:
     def _think(self,client,profile,message,context,talk=None):
         """Off the game loop: gather what bears on the message from memory, then ask for the reply."""
         memory=None
+        if context.get('own_sheet') and self.state.get('gear'):
+            context=dict(context,own_gear=self.state['gear'])  # what they have on, beside what they can do
         try:
             record=self._memory()
             mode=profile.get('long_memory','full')
@@ -329,6 +331,68 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
 
+    # Doing: what came of something they tried
+
+    def _watch_attempt(self,context,now):
+        """They tried a lock, a terminal or some other thing in the world. What the game then says and shows
+        (refused and why; unlocked; opened; nothing changed) goes into their record and is told to them as a
+        stage direction, so that what they say about it is what happened and not what they hoped."""
+        attempt=getattr(self.bridge,'last_attempt',None)
+        told=getattr(self,'attempt_line',None)
+        if attempt:
+            target=next((x for x in context.get('nearby',[]) if x.get('id')==attempt['id']),None)
+            if attempt.get('refused'):
+                outcome='The game refused it: '+attempt['refused']+'.'
+            elif attempt.get('locked') and target and target.get('locked') is False:
+                outcome='It worked: it is unlocked now.'
+            elif not attempt.get('open') and target and target.get('open'):
+                outcome='It is open now.'
+            elif now-attempt['since']>12:
+                outcome=('It did not work: it is still locked.' if target and target.get('locked') else
+                         'Nothing came of it that can be seen.')
+            else:
+                return  # still to be seen
+            self.bridge.last_attempt=None
+            how=(SKILL_NAMES.get(attempt.get('skill') or '','their skill')+' on ' if attempt['kind']=='use_skill' else 'to use ')
+            line='tried '+how+attempt['name']+'. '+outcome
+            try:
+                self._memory().append('noted',self.profile.snapshot()['name']+' '+line,how='saw',module=context.get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+            self._set(last_action='They '+line)
+            told=self.attempt_line='You '+line
+        if told and self.state['mode']=='player2' and not self.pending and not self.unanswered:
+            self.attempt_line=None
+            self._chat('[What happened, by the game itself, not a new command from your partner] '+told+
+                       ' Tell your partner what happened in a few words, as it was. Do not try again unless they ask.')
+        elif told and self.state['mode']!='player2':
+            self.attempt_line=None
+
+    # Build: who they already were when the journey began
+
+    def _starting_choice(self,options):
+        """Their skills and first feat at creation: their own choice, when Player2 plays them and
+        level-ups are theirs. None leaves it to their skill priorities (engine.starting_choice)."""
+        profile=self.profile.snapshot()
+        if (self.state['mode']!='player2' or not profile['game_client_id'] or not profile.get('sheet')
+                or profile.get('level_ups','companion')!='companion'):
+            return None
+        return self.client_factory(profile['game_client_id']).choose_level(profile,options,(),(),start=True)
+
+    def _note_start(self,existed):
+        """Once, when their body is first made: what they came into the journey able to do goes into their record."""
+        actual=self.profile.snapshot()['actual_build'] or {}
+        if existed or not actual.get('starting'):
+            return
+        why=actual.get('starting_why') or ''
+        try:
+            name=self.profile.snapshot()['name']
+            self._memory().append('level',name+' came into this journey already able. '+actual['starting']+
+                                  (' In their words: "'+why+'"' if why else ''),how='said' if why else 'saw',module='')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._set(last_action=self.state['last_action']+' They start with: '+actual['starting'].partition(': ')[2])
+
     # Build: who chooses at a new level
 
     def _maybe_level(self,context,now):
@@ -342,6 +406,8 @@ class Controller:
         options=self.bridge.level_options()
         if not options:
             return
+        if options.get('level')==getattr(self,'level_done',None):
+            return  # the level they just took: the game has not caught up yet
         if profile.get('level_ups','companion')!='companion':
             # The player's call: the panel shows the choices and sends them back.
             if self.state.get('level_options')!=options:
@@ -356,7 +422,12 @@ class Controller:
             except Exception:
                 pass  # a memory fault does not stop them levelling
             client=self.client_factory(profile['game_client_id'])
-            future=self.executor.submit(client.choose_level,profile,options,recent,profile['memories'][-8:])
+            own=self.state['context'].get('own_sheet')
+            if own:
+                future=self.executor.submit(client.choose_level,profile,options,recent,profile['memories'][-8:],
+                                            own=own,gear=self.state.get('gear') or None)
+            else:
+                future=self.executor.submit(client.choose_level,profile,options,recent,profile['memories'][-8:])
             self.pending=(future,self.epoch,('level',options))
             self.last_think=now
             self._set(busy=True,error='',last_action='They have grown and are deciding what to get better at.')
@@ -366,6 +437,9 @@ class Controller:
     def _take_level(self,options,picked,note):
         choice,summary=legal_level_choice(options,picked)
         accepted,reason=self.bridge.take_level(choice)
+        if not accepted and 'no level-up allowed' in reason:
+            self._set(level_options=None)
+            return  # an answer that came for a level no longer waiting: nothing to do, and nothing went wrong
         if not accepted and choice!=options['recommended']:
             # The host is the judge. If it refuses their picks, the game's own are offered instead.
             note=' The host refused their own picks ('+reason+'), so they took the recommended ones.'
@@ -375,6 +449,7 @@ class Controller:
             self._set(last_action='The host refused the level-up ('+reason+').')
             return
         self._set(level_options=None)
+        self.level_done=options['level']
         self.last_level_try=float('-inf')  # another level may be waiting behind this one
         line=level_line(summary)
         why=picked.get('why','').strip() if isinstance(picked,dict) and summary['theirs'] else ''
@@ -410,7 +485,7 @@ class Controller:
         gear=self.state.get('gear')
         if not gear:
             return
-        stamp=gear_stamp(gear)
+        stamp=self._gear_stamp(gear)
         if stamp==self.gear_considered:
             return
         profile=self.profile.snapshot()
@@ -429,21 +504,43 @@ class Controller:
             except Exception:
                 pass  # a memory fault does not stop them dressing
             client=self.client_factory(profile['game_client_id'])
-            future=self.executor.submit(client.choose_gear,profile,gear,recent,profile['memories'][-8:])
+            own=self.state['context'].get('own_sheet')
+            if own:
+                future=self.executor.submit(client.choose_gear,profile,gear,recent,profile['memories'][-8:],own=own)
+            else:
+                future=self.executor.submit(client.choose_gear,profile,gear,recent,profile['memories'][-8:])
             self.pending=(future,self.epoch,('gear',gear))
             self.last_think=now
             self._set(busy=True,error='',last_action='They are looking over what they carry.')
         else:
             self._take_gear(gear,None,'')
 
+    def _settled_gear(self,gear):
+        """What they wear and carry once the game has caught up with a change. The host confirms the hand
+        first and the bag a moment later; a view taken in between would look like something new and
+        make them think the whole thing over again for nothing."""
+        after=self.bridge.gear() or gear
+        for _ in range(8):
+            time.sleep(0.25)
+            again=self.bridge.gear() or after
+            if gear_stamp(again)==gear_stamp(after):
+                return again
+            after=again
+        return after
+
+    def _gear_stamp(self,gear):
+        """What they could wear and do wear, and what they are trained in: new training reopens the question
+        of how they are armed, as a new item does."""
+        return gear_stamp(gear),trained_in(self.state['context'].get('own_sheet'))
+
     def _take_gear(self,gear,picked,note):
         changes=legal_gear_changes(gear,picked) if isinstance(picked,dict) else plain_gear_changes(gear)
         done=[c for c in changes if self.bridge.wear(c['tpl'],c['slot'])]
         refused=[c['name'] for c in changes if c not in done]
-        after=self.bridge.gear() or gear
+        after=self._settled_gear(gear) if done else (self.bridge.gear() or gear)
         self._set(gear=after)
         # Their mind is made up about this arrangement; only something new reopens it.
-        self.gear_considered=gear_stamp(after)
+        self.gear_considered=self._gear_stamp(after)
         why=picked.get('why','').strip() if isinstance(picked,dict) else ''
         if done:
             line=gear_line(done)
@@ -479,7 +576,7 @@ class Controller:
             raise ValueError('The game does not allow that item there.')
         done=[c for c in changes if self.bridge.wear(c['tpl'],c['slot'])]
         after=self.bridge.gear() or gear
-        self.gear_considered=gear_stamp(after)
+        self.gear_considered=self._gear_stamp(after)
         self._set(gear=after,error='',last_action=('You chose for them: '+gear_line(done)) if done else
                   'The host refused that change.')
         if done:
@@ -697,7 +794,11 @@ class Controller:
                 return
             self._set(mode=payload,error='',last_action='Control mode: '+payload)
             if self.bridge.guest:
-                self.bridge.guest.cmd('coopcancel')
+                try:
+                    self.bridge.guest.cmd('coopcancel')
+                except RuntimeError as error:
+                    if 'no companion' not in str(error):
+                        raise  # their body is not in the world yet: there is nothing to cancel
             elif self.away and self.bridge.host:
                 self._come_back()
         elif verb=='autonomy':
@@ -717,8 +818,11 @@ class Controller:
                           'free for a friend; choose Scripted or Player2 and connect to bring your companion in.')
                 return
             self.away=False
+            existed=bool(self.profile.snapshot()['actual_build'])
+            self.bridge.start_chooser=self._starting_choice
             action=self.bridge.join()
             self._set(last_action=action,error='')
+            self._note_start(existed)
             if self.bridge.guest:
                 self.previous_chat=self.bridge.guest.cmd('coopchat 30').get('output',[])
         elif verb=='chat':
@@ -767,6 +871,7 @@ class Controller:
             self._witness(context)
             self._note_return(context)
             self._talk_turn(context)
+            self._watch_attempt(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._maybe_gear(now)

@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
-from .build import gear_request, level_request
+from .build import SELF_RULE, can_do, gear_request, level_request
 from .reader import READING_SCHEMA, check_reading, reading_messages
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import ERA, briefing, creation_messages, memory_briefing, sheet_schema
@@ -272,6 +272,10 @@ class Player2Client:
             except (URLError,TimeoutError,OSError) as error:
                 raise Player2Error('Player2 is unavailable or timed out; '+failed[0].lower()+failed[1:]) from error
             except (KeyError,IndexError,TypeError,ValueError) as error:
+                if attempt == 2 and 'empty' in str(error) and 'empty' in str(problem):
+                    # Empty twice with room to spare: the schema itself may be what this model chokes on.
+                    # The last try asks in plain words only.
+                    extras = {}
                 problem = str(error)[:120]
                 room = min(room * 2, 8000)
         raise Player2Error('Player2 returned an invalid structured answer ('+str(problem)+'); '+failed[0].lower()+failed[1:])
@@ -298,19 +302,30 @@ class Player2Client:
         except (URLError,TimeoutError,OSError,KeyError,IndexError,TypeError,ValueError) as error:
             raise Player2Error('Player2 could not index memory by meaning.') from error
 
-    def choose_level(self, profile, options, recent=(), asked=()):
+    def choose_level(self, profile, options, recent=(), asked=(), own=None, gear=None, start=False):
         """What the companion takes at its new level, as itself. Returns the raw picks; build.legal_level_choice
-        makes them legal. recent: what lately happened; asked: what the player has asked of them."""
-        rules = (
+        makes them legal. recent: what lately happened; asked: what the player has asked of them.
+        start: this is who they already were before the journey (their skills and first feat at creation)."""
+        opening = (
+            'Before any of this began you were already someone: you had a trade, habits, and things you had learned '
+            'to do. You are setting down what those were. Choose as the person described below: from your work, '
+            'your past and what your life has demanded of you, not from what would be strongest and not to please '
+            'anyone.\n' if start else
             'You have come through enough to be better than you were, and you are deciding what to get better at. '
             'Choose as the person described below would: from who you are, what you want, what you believe, and '
             'what the journey so far has shown you need. Do not choose what is merely strongest, and do not choose '
             'to please anyone. If your travelling partner asked something of you, weigh it as you would weigh any '
-            'request from them: you may follow it or not.\n'
+            'request from them: you may follow it or not.\n')
+        rules = (
+            opening
+            + ('What you already are, and what you carry and fight with, is under "WHAT YOU ARE AND CAN DO"; it is the '
+               'game\'s own record and is fact. Build on the person that record shows, or turn from it on purpose.\n'
+               if own else '') +
             'Answer with ids from the lists only. Spend your skill points; do not exceed a cap. "why" is one or two '
-            'sentences in your own voice, said aloud to your partner, about what you chose and why, without numbers '
+            'sentences in your own voice, ' + ('about how you came by what you can do' if start else
+            'said aloud to your partner, about what you chose and why') + ', without numbers '
             'or game terms such as level, points, feat or rank.\n\n' +
-            briefing(profile) + '\n\nWHAT HAS HAPPENED LATELY\n' +
+            briefing(profile) + ('\n\n' + can_do(own, gear) if own else '') + '\n\nWHAT HAS HAPPENED LATELY\n' +
             ('\n'.join('- ' + line for line in recent) or '- Nothing of note.') +
             '\n\nWHAT THEY HAVE ASKED OF YOU OR YOU HAVE NOTED\n' +
             ('\n'.join('- ' + line for line in asked) or '- Nothing.'))
@@ -320,7 +335,7 @@ class Player2Client:
             return value
         return self._structured([dict(role='system',content=rules),dict(role='user',content=level_request(options))],
             'companion_level',LEVEL_SCHEMA,'companion-build',check,temperature=0.8,max_tokens=500,
-            failed='They took the recommended picks instead.')
+            failed='Their skill priorities were followed instead.' if start else 'They took the recommended picks instead.')
 
     def read_line(self, name, line, *, recent=(), place='', hours=0, places=()):
         """The reader: what the player is doing with this line, as the model reads it (reader.py).
@@ -329,7 +344,7 @@ class Player2Client:
             'companion_reading',READING_SCHEMA,'companion-reader',check_reading,
             temperature=0.2,max_tokens=1500,failed='The line was not read.')
 
-    def choose_gear(self, profile, gear, recent=(), asked=()):
+    def choose_gear(self, profile, gear, recent=(), asked=(), own=None):
         """What the companion puts on or takes off, as itself. Returns the raw picks;
         build.legal_gear_changes keeps only what the game allows."""
         rules = (
@@ -339,11 +354,14 @@ class Player2Client:
             'strongest. Keeping everything as it is, is a real choice: answer an empty list. If your travelling '
             'partner handed you something or asked you to use it, weigh that as you would weigh any request from '
             'them: you may take it up, or decline and say why.\n'
+            + ('What you are trained in is under "WHAT YOU ARE AND CAN DO"; it is the game\'s own record and is fact. '
+               'Arm and dress yourself in keeping with it: training you took and never use is wasted, and what you '
+               'have no training for will hinder you.\n' if own else '') +
             'To put a carried item on, give the slot number and the item number from the list; the slot must be '
             'one that item fits. Item 0 takes off what is in that slot. "why" is one or two sentences in your own '
             'voice, said aloud to your partner, about what you changed or why you would not; leave it empty if '
             'there is nothing worth saying. No numbers and no game terms such as slot, item or equip.\n\n' +
-            briefing(profile) + '\n\nWHAT HAS HAPPENED LATELY\n' +
+            briefing(profile) + ('\n\n' + can_do(own) if own else '') + '\n\nWHAT HAS HAPPENED LATELY\n' +
             ('\n'.join('- ' + line for line in recent) or '- Nothing of note.') +
             '\n\nWHAT THEY HAVE ASKED OF YOU OR YOU HAVE NOTED\n' +
             ('\n'.join('- ' + line for line in asked) or '- Nothing.'))
@@ -376,7 +394,13 @@ class Player2Client:
 
     def decide(self, profile, message, context, memory=None, talk=False):
         """The companion's reply and intent. talk: the conversation screen is open, so the reply also carries
-        'options': what the player might say next (talk.py). Without talk the answer is as it always was."""
+        'options': what the player might say next (talk.py). Without talk the answer is as it always was.
+        context may carry 'own_sheet' (the engine's coopsheet) and 'own_gear' (coopgear): they are shown as
+        "WHAT YOU ARE AND CAN DO", and the older, creation-time build is then left out."""
+        context = dict(context)
+        own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
+        if own:
+            context.pop('classes_and_skills', None)
         acquaintance = ('You met this person only moments ago. You owe them what "How you came to be here" says '
             'and nothing more; trust is earned by what they do.' if len(profile['history']) < 8 else
             'You have been travelling with this person. What has passed between you is in the conversation '
@@ -398,6 +422,7 @@ class Player2Client:
             '- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
             'right now. You know of them only what you have seen and heard yourself; you may speak of them and '
             'have your own view of them, but you know nothing of their lives that has not been said in front of you.\n'
+            + ('- ' + SELF_RULE + '\n' if own else '') +
             '- Never invent targets, abilities or completed actions. The executor will report whether your '
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do.\n'
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
@@ -406,6 +431,11 @@ class Player2Client:
             '- Use keep for pure conversation, follow to stay with them, wait to stay put, '
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Do not attack friendly or unknown-faction characters.\n'
+            '- use_skill needs "skill": one of ' + ', '.join(ACTION_SKILLS) + ', used on a thing you can see. '
+            'computeruse is for terminals and other computers, whether or not they are locked (slicing); security is '
+            'for the lock of a door or a container ("locked": true marks one shut against you); repair is for droids '
+            'and broken machines; demolitions is for mines. '
+            'When you try something, the world will tell you what came of it; until it does, say only that you are trying.\n'
             '- Class and skill preferences are plans: initial classes are scout, soldier, scoundrel. '
             'Existing characters cannot be silently respecced. Change build only when the player asks '
             'or clearly delegates build choice; otherwise build=null.\n'
@@ -414,7 +444,9 @@ class Player2Client:
             + (options_rules(profile['name']) if talk else '') +
             '- Return only the specified JSON object.\n\n'
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
-            'CURRENT STATE\n' + json.dumps({k:profile[k] for k in ('name','build','actual_build','memories')}) +
+            + (can_do(own, gear) + '\n\n' if own else '') +
+            'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
+                                                                 ('name','build','actual_build','memories'))}) +
             '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(context) +
             ('\n\n' + memory_briefing(memory) if memory else ''))
         # With a record to recall from, only the latest turns ride along verbatim.
