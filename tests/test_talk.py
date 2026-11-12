@@ -15,7 +15,7 @@ from kotor_player2 import talk  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.persona import memory_briefing  # noqa: E402
 from kotor_player2.player2 import Player2Client, Player2Error, decision_schema  # noqa: E402
-from kotor_player2.profile import ProfileStore  # noqa: E402
+from kotor_player2.profile import FORCED_MIND_STEP, ProfileStore  # noqa: E402
 
 OPTIONS = [
     dict(label='Ask about her past', line='You never talk about where you came from. What happened before the ship?', attempt='none', hard='easy'),
@@ -269,6 +269,29 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.look()
         self.assertIn('with the Force, and it took hold', Mind.calls[1]['memory']['talk'])
         self.assertTrue(any("used the Force on Dessa's mind" in t for t in self.remembered()))
+
+    def test_bending_their_mind_costs_ten_of_their_trust_and_changes_nothing_they_believe(self):
+        before = self.profile.snapshot()
+        self.open()
+        self.bridge.pick(2)
+        self.look()
+        after = self.profile.snapshot()
+        self.assertEqual(FORCED_MIND_STEP, 10)
+        self.assertEqual(after['bond']['trust'], before['bond']['trust'] - 10)
+        self.assertEqual(after['bond']['regard'], before['bond']['regard'])
+        self.assertEqual(after['bond']['moves'][-1]['cause'],
+                         'They bent your mind with the Force to get their way: "You want to give me the datapad."')
+        self.assertEqual(after['sheet']['convictions'], before['sheet']['convictions'])     # no belief is rewritten
+        self.assertEqual(after['alignment'], before['alignment'])
+
+    def test_an_ordinary_persuasion_costs_no_trust_whether_it_works_or_not(self):
+        before = self.profile.snapshot()['bond']
+        self.open()
+        self.bridge.pick(1, checked=True, passed=True)
+        self.look()
+        self.bridge.pick(1, checked=True, passed=False)
+        self.look()
+        self.assertEqual(self.profile.snapshot()['bond'], before)
 
     def test_say_something_else_lets_them_type_and_the_answer_returns_to_the_screen(self):
         self.open()

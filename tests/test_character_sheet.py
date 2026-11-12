@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import random
+import re
 import tempfile
 import time
 import unittest
@@ -13,7 +14,7 @@ from kotor_player2.engine import CHAT_LINE_BYTES, chat_lines
 from kotor_player2.persona import (INTRODUCTION, RESERVED_NAMES, briefing, creation_messages, random_name,
                                    resolve_creation, sheet_schema)
 from kotor_player2.player2 import Player2Client, soften_decision, validate_decision
-from kotor_player2.profile import CLASSES, NAME_PATTERN, ProfileStore, fit_sheet, validate_sheet
+from kotor_player2.profile import CLASSES, NAME_PATTERN, TEMPERAMENTS, ProfileStore, fit_sheet, validate_sheet
 
 GAME_ID = '12345678-1234-4234-8234-123456789abc'
 
@@ -182,8 +183,27 @@ class CreationChoices(unittest.TestCase):
         self.assertEqual((result['gender'], result['class_name'], result['name'], result['notes']),
                          ('female', 'soldier', 'Kira', 'Stubborn.'))
 
+    def test_a_temperament_is_the_players_pick_or_left_to_them_and_never_rolled(self):
+        for seed in range(20):
+            self.assertIsNone(resolve_creation({}, random.Random(seed))['temperament'])
+        self.assertIsNone(resolve_creation(dict(temperament='own'), random.Random(1))['temperament'])
+        for name in TEMPERAMENTS:
+            self.assertEqual(resolve_creation(dict(temperament=name), random.Random(1))['temperament'], name)
+        # The pick changes nothing else that was rolled.
+        left, picked = resolve_creation({}, random.Random(5)), resolve_creation(dict(temperament='proud'), random.Random(5))
+        self.assertEqual(dict(picked, temperament=None), left)
+
+    def test_the_panel_offers_every_temperament_and_starts_on_their_own(self):
+        panel = (Path(__file__).resolve().parents[1] / 'kotor_player2/ui.html').read_text(encoding='utf-8')
+        offered = panel[panel.index('<select id="c-temperament">'):]
+        offered = offered[:offered.index('</select>')]
+        self.assertEqual(re.findall(r'<option value="([a-z_]+)">', offered), ['own'] + list(TEMPERAMENTS))   # 'own' first: the default
+        self.assertIn("temperament:el('c-temperament').value", panel)
+        self.assertIn("command('create',{}).catch(error)", panel)             # "Surprise me" leaves it to them
+
     def test_bad_choices_are_refused(self):
         for bad in (dict(gender='other'), dict(class_name='jedi'), dict(name='two words'), dict(name='x' * 21),
+                    dict(temperament='angry'), dict(temperament=None), dict(temperament='random'), dict(temperament=['stoic']),
                     dict(notes='x' * 4001), dict(host_args='--quit'), 'random', dict(gender=None)):
             with self.assertRaises(ValueError):
                 resolve_creation(bad, random.Random(1))
@@ -207,6 +227,14 @@ class WritingAndBriefing(unittest.TestCase):
         self.assertIn('Endar Spire', system['content'])
         for spoiler in ('Bastila', 'Star Forge', 'amnesia', 'Carth'):
             self.assertNotIn(spoiler, system['content'])
+        self.assertNotIn('chosen_temperament', request)                       # left to them: nothing is said of it
+
+    def test_a_chosen_temperament_is_put_to_the_writer_in_words(self):
+        seed = resolve_creation(dict(temperament='hot_tempered'), random.Random(3))
+        system, user = creation_messages(seed)
+        self.assertEqual(json.loads(user['content'])['chosen_temperament'],
+                         'hot-tempered: you flare at almost anything, and it is over as fast as it came')
+        self.assertIn('If chosen_temperament is given, the player chose', system['content'])
 
     def test_the_briefing_lays_out_who_they_are(self):
         text = briefing(dict(name='Dessa', personality='unused', sheet=sheet()))
@@ -434,6 +462,26 @@ class CreationAndIntroduction(unittest.TestCase):
         self.settle(controller)
         saved = self.profile.snapshot()
         self.assertEqual((saved['name'], saved['build']['class_name'], saved['build']['gender']), ('Joral', 'soldier', 'male'))
+
+    def test_a_chosen_temperament_is_theirs_from_the_start_and_is_never_asked_for(self):
+        controller = self.controller_with(Bridge(connected=False))
+        controller.submit('create', dict(temperament='brooding'))
+        self.settle(controller)
+        self.assertEqual(self.profile.snapshot()['nature'],
+                         dict(temperament='brooding', moved='sometimes', holds='for_long', why=''))
+        self.assertIn('Their temperament is the one you chose: brooding.', controller.snapshot()['last_action'])
+        controller._set(mode='player2')
+        controller._maybe_nature(time.monotonic() + 1000)                     # nothing is asked: it is already stated
+        self.assertIsNone(controller.pending)
+        self.assertIn('HOW YOU TAKE THINGS\nYou are brooding: you say little when something gets to you',
+                      briefing(self.profile.snapshot()))
+
+    def test_left_to_them_nothing_is_set_at_creation(self):
+        controller = self.controller_with(Bridge(connected=False))
+        controller.submit('create', dict(temperament='own'))
+        self.settle(controller)
+        self.assertIsNone(self.profile.snapshot()['nature'])
+        self.assertNotIn('temperament', controller.snapshot()['last_action'])
 
     def test_a_character_already_in_the_game_keeps_its_body(self):
         self.profile.record_actual(dict(source='test'))

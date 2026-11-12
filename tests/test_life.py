@@ -173,9 +173,11 @@ class WhatTheModelIsGiven(unittest.TestCase):
 
     def test_the_ages_they_were_are_worked_out_for_the_model(self):
         told = lives.ages_then(31)
-        for words in ('began: you were 11.', 'joined it: you were 23.', 'that war ended: you were 27.', 'Telos was bombed: you were 28.',
+        for words in ('began: you were 11.', 'joined it: you were 23.', 'that war ended: you were 27.', 'with a fleet: you were 28.',
+                      'Telos was bombed: you were 29.',            # two years ago, by the published chronology (it was given as three)
                       'Before this there was no Sith fleet', 'today, and you are 31. It is the first time that ship was attacked'):
             self.assertIn(words, told)
+        self.assertIn('- About two years ago: early in this war, the world of Telos was bombed', lives.LORE)
         self.assertIn('began: 2 years before you were born.', lives.ages_then(18))
         self.assertIn(told, lives.skeleton_messages(who())[0]['content'])
         life = dict(BONES, chapters={})
@@ -328,7 +330,7 @@ class WrittenInTheBackground(unittest.TestCase):
         self.step(4)
         self.assertTrue(self.life()['hidden']['sensitive'])
         shown = self.controller.snapshot()
-        self.assertEqual(shown['profile']['life'], dict(written=3, of=18))
+        self.assertEqual(shown['profile']['life'], dict(written=3, of=18, journal=[]))   # the journal: only what they have told
         told = json.dumps(shown)
         for word in ('sensitive', 'hidden', 'signs', 'We lived over the clinic'):
             self.assertNotIn(word, told)

@@ -199,6 +199,13 @@ NOT_BELIEVED_STEP = -6
 # they cannot leave the party, so that is never a consequence.
 LIE_STEPS = (6, 8, 10)
 OWNED_UP_STEP = 3
+# The owner's ruling (2026-11-12): bending their mind with the Force works by the game's rule on what they do now,
+# never rewrites what they believe, and costs this much of their trust when it is done to them.
+FORCED_MIND_STEP = 10
+# The panel's journal of their life holds only what they have told the player, in their own words (the owner's
+# ruling, 2026-11-12). Of what they said of one part of their life, the newest few are kept.
+TOLD_KEPT = 3
+TOLD_LENGTH = 600
 LOW_TRUST = 20
 LIES_KEPT = 12
 DOUBT_LENGTH = 160
@@ -685,6 +692,20 @@ class ProfileStore:
             if isinstance(self.data.get('life'), dict):
                 self.data['life']['chapters'][key] = dict(chapter)
                 self._save()
+
+    def note_told(self, key, said):
+        """Something they told the player from one written chapter of their life, in their own words, for the
+        panel's journal. True when it was kept."""
+        said = ' '.join(str(said).split())[:TOLD_LENGTH]
+        with self.lock:
+            life = self.data.get('life')
+            if not said or not isinstance(life, dict) or key not in (life.get('chapters') or {}):
+                return False
+            told = life.setdefault('told', {})
+            kept = [entry for entry in told.get(key) or [] if entry.get('said') != said]
+            told[key] = (kept + [dict(said=said, played=round(float(self.data.get('played') or 0)))])[-TOLD_KEPT:]
+            self._save()
+            return True
 
     def move_bond(self, what, points, cause):
         """Move their trust in the player or their regard for them, with its cause. Returns (was, now)."""

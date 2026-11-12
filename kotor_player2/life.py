@@ -16,9 +16,14 @@ import random
 import re
 
 from .persona import ERA
+from .profile import TOLD_KEPT
 
 # Roughly how long ago, counted back from the day the Endar Spire was attacked. From the published chronology
-# of this era; an ordinary person knows these as "about", not to the year.
+# of this era; an ordinary person knows these as "about", not to the year. Checked against it on 2026-11-12,
+# counting back from the year of the attack (3956 before the Battle of Yavin): Exar Kun's war ended 3996 (40),
+# the Mandalorian raids began 3976 (20) and ended at Malachor V 3960 (4), Revan and Malak returned 3959 (3),
+# Telos was bombed 3958 (2: it had been given as 3 and was put right), Revan was taken 3957 (1). The year the
+# Republic and the two Jedi joined the war is given as 3964 or 3963 (8 or 7): "about eight" stands.
 LORE = (
     ERA + '\n'
     'How long ago things were, as an ordinary person would know them:\n'
@@ -27,8 +32,8 @@ LORE = (
     '- About eight years ago: the Republic went to war against the Mandalorians in earnest, and the Jedi Revan and '
     'Malak joined it against the wishes of the Jedi Council. Worlds such as Cathar, Serroco and Dxun are remembered for it.\n'
     '- About four years ago: the Mandalorians were broken at Malachor V and the war ended.\n'
-    '- About three years ago: Revan and Malak came back as Sith with a fleet. Early in this war the world of Telos '
-    'was bombed from orbit until little lived on it.\n'
+    '- About three years ago: Revan and Malak came back as Sith with a fleet.\n'
+    '- About two years ago: early in this war, the world of Telos was bombed from orbit until little lived on it.\n'
     '- About a year ago: Revan is said to have died. Malak rules the Sith and is winning.\n'
     'Worlds of this time: Coruscant (the Republic\'s capital, one great city), Corellia (shipyards), Alderaan (old '
     'houses, peace), Taris (a city world, rich above and poor below), Dantooine (farms; the Jedi have a school '
@@ -113,6 +118,20 @@ SIGN_CHAPTERS = ('home', 'animal', 'schooling', 'friends', 'wrong_and_right', 'd
 SIGN_FITS = dict(early=('home', 'friends', 'wrong_and_right', 'dream', 'schooling'), animals=('animal', 'home', 'friends', 'dream'),
                  unhurt=('home', 'friends', 'wrong_and_right', 'schooling', 'dream'),
                  finding=('home', 'animal', 'friends', 'wrong_and_right', 'dream'))
+
+# What the panel's journal calls each part of their life. A part is shown there only when they have told the player
+# something from it, and then in their own words. No heading gives anything away: what they said of their secret,
+# true or not, stands under a heading of no particular meaning, last.
+JOURNAL_TITLES = dict(
+    born='Where and when they were born', parents='Their parents', kin='Brothers, sisters and kin',
+    home='Home and early childhood', animal='An animal', schooling='Schooling', friends='Friends and games',
+    adolescence='Growing up', wrong_and_right='Things they did when they were young', trade='Their trade',
+    war='The war years', belief='The Jedi and the Force', people='People still out there', body='Scars and habits',
+    money='Money and the law', dream='A dream', road='The road here', secret='Other things they have told you')
+ASKED_SCHEMA = dict(type='object', additionalProperties=False, required=['chapter'], properties=dict(
+    chapter=dict(type='string', maxLength=20)))
+TOLD_SCHEMA = dict(type='object', additionalProperties=False, required=['told'], properties=dict(
+    told=dict(type='array', maxItems=6, items=dict(type='string', maxLength=20))))
 
 SKELETON_SCHEMA = dict(type='object', additionalProperties=False, required=['family', 'timeline'], properties=dict(
     family=dict(type='array', minItems=2, maxItems=7, items=dict(
@@ -270,8 +289,9 @@ def ages_then(age):
             f'- The Mandalorian raids on the Outer Rim began: {at(20)}.\n'
             f'- The Republic went to war against the Mandalorians, and Revan and Malak joined it: {at(8)}.\n'
             f'- The Mandalorians were broken at Malachor V and that war ended: {at(4)}.\n'
-            f'- Revan and Malak came back as Sith with a fleet; soon after, Telos was bombed: {at(3)}. Before this there '
-            'was no Sith fleet and nobody was attacked by Sith.\n'
+            f'- Revan and Malak came back as Sith with a fleet: {at(3)}. Before this there was no Sith fleet and nobody '
+            'was attacked by Sith.\n'
+            f'- Telos was bombed: {at(2)}.\n'
             f'- Revan was said to have died: {at(1)}.\n'
             f'- The Sith attacked the Republic warship Endar Spire above Taris: today, and you are {age}. It is the first '
             'time that ship was attacked, and it is the last thing in your life so far.')
@@ -357,14 +377,68 @@ def fallback_chapter(profile, life, key):
                 from_age=events[0]['age'], to_age=events[-1]['age'], people=[], tell='freely', public='', plain=True)
 
 
-def next_step(profile):
-    """What is to be written next: 'skeleton', a chapter key, or None when the life is whole (or there is no sheet)."""
+def unwritten(profile):
+    """The chapters of a begun life that are still to be written, in order. [] before the bones, and when it is whole."""
+    life = profile.get('life')
+    if not profile.get('sheet') or not isinstance(life, dict) or not life.get('timeline'):
+        return []
+    return [key for key in CHAPTER_KEYS if key not in life.get('chapters', {})]
+
+
+def next_step(profile, first=None):
+    """What is to be written next: 'skeleton', a chapter key, or None when the life is whole (or there is no sheet).
+    first: a chapter the player has asked about; while it is unwritten it comes before the rest."""
     if not profile.get('sheet'):
         return None
     life = profile.get('life')
     if not isinstance(life, dict) or not life.get('timeline'):
         return 'skeleton'
-    return next((key for key in CHAPTER_KEYS if key not in life.get('chapters', {})), None)
+    left = unwritten(profile)
+    return first if first in left else (left[0] if left else None)
+
+
+def asked_messages(name, line, keys):
+    """A small call of its own, asked while their life is not yet whole: which unwritten part of it, if any, the
+    player has just asked about. keys: the unwritten chapters."""
+    parts = '\n'.join(f'- {key}: {title}. {settles}' for key, title, settles, _ in CHAPTERS if key in keys)
+    rules = (f'You are {name}. The person you travel with has just asked you something. Below are parts of your own '
+             'past, each with a key. Say which one part the question is asking about. Answer none when it is not a '
+             'question about your own past, or when it asks about a part that is not listed.\n' + parts +
+             '\nReturn only the JSON object: {"chapter": "<one key, or none>"}.')
+    return [dict(role='system', content=rules), dict(role='user', content='THE QUESTION: ' + line)]
+
+
+def told_messages(name, reply, chapters):
+    """A small call of its own, asked after a reply in which chapters of their life had come back to them: which
+    of those they told the player something from. chapters: {key: chapter}."""
+    titles = {key: title for key, title, _, _ in CHAPTERS}
+    parts = '\n'.join(
+        f"- {key}: {titles[key]} (you were {c['from_age']} to {c['to_age']}): {c['text'][:400]}" +
+        (' What you tell people instead: ' + c['public'][:200] if c.get('public') else '')
+        for key, c in chapters.items() if key in titles)
+    rules = (f'You are {name}. Below is what you have just said to the person you travel with, and some parts of your '
+             'own past as you privately remember them, each with a key. Say which of those parts you told them '
+             'something from in what you said: a fact, a name or an event from it, in the true version or in the '
+             'version you give people instead. A part you only hinted at, refused to speak of, or did not touch is '
+             'not told.\n' + parts +
+             '\nReturn only the JSON object: {"told": [<keys>]}, with an empty list when you told them nothing from '
+             'any of these parts.')
+    return [dict(role='system', content=rules), dict(role='user', content='WHAT YOU SAID: ' + reply)]
+
+
+def journal(profile):
+    """What the panel shows of their life: only what they have told the player, in their own words, newest last,
+    under headings that give nothing away. [] when they have told nothing."""
+    life = profile.get('life')
+    told = life.get('told') if isinstance(life, dict) else None
+    if not isinstance(told, dict):
+        return []
+    pages = []
+    for key, about in JOURNAL_TITLES.items():
+        said = [entry['said'] for entry in told.get(key) or [] if isinstance(entry, dict) and entry.get('said')]
+        if said:
+            pages.append(dict(about=about, said=said[-TOLD_KEPT:]))
+    return pages
 
 
 def record_text(key, chapter):
@@ -391,4 +465,12 @@ def life_brief(profile):
               + (f'; your trust in your partner is {trust}' if type(trust) is int else '') +
               '. What you will not tell yet, you turn aside or give as "what you tell people instead" when the chapter has one. '
               'You do not recite your life: a detail or two, as it comes up, the way people talk about themselves.']
+    left = unwritten(profile)
+    if left:
+        # The owner's ruling (2026-11-12): asked about a part that is not written yet they put it off, in
+        # character, and that part is written next. Nothing is improvised on the spot.
+        lines += ['You have not yet gone back over these parts of your life: ' +
+                  '; '.join(title for key, title, _, _ in CHAPTERS if key in left) + '. Asked about one of them, you '
+                  'give no more than the plain facts above and put the rest off for now, in your own manner. You make '
+                  'up nothing.']
     return '\n'.join(lines)

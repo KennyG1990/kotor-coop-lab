@@ -10,10 +10,11 @@ import time
 from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
-from .life import CHAPTER_KEYS, fallback_chapter, next_step, record_text, roll_hidden
+from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, resolve_creation
 from .player2 import EMBED_MODEL, Player2Client, Player2Error, validate_decision
-from .profile import ANSWERS_DEFAULT, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, glad, lingering
+from .profile import (ANSWERS_DEFAULT, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, glad,
+                      lingering)
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
@@ -112,6 +113,9 @@ class Controller:
         self.last_life=float('-inf')
         self.life_tries={}
         self.life_roll=None                 # set in tests: whether the life about to begin is a Force-sensitive one
+        self.life_first=None                # a chapter the player asked about before it was written: it is written next
+        self.life_recalled=None             # (the player's line, the chapters of their life that came back for it)
+        self.life_sides=[]                  # (future, 'asked'|'told', whose and what): small questions being answered
         self.index_pending=None
         self.last_index=0
         self.last_recalled=0
@@ -171,7 +175,9 @@ class Controller:
         life=result['profile'].get('life')
         # The panel is told only how much of their life has been written. What it says is theirs to tell, and
         # what is hidden about it never leaves the profile.
-        result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS)) if isinstance(life,dict) else None
+        # the journal: only what they have told the player of it, in their own words
+        result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS),
+                                       journal=journal(result['profile'])) if isinstance(life,dict) else None
         result['profile']['bond_words']=bond_seen(result['profile'].get('bond'))  # for the panel; worked out, not saved
         mood=(result['profile'].get('inner'),result['profile'].get('nature'),result['profile'].get('played'))
         result['profile']['still_sore']=lingering(*mood)  # for the panel; worked out, not saved
@@ -259,6 +265,7 @@ class Controller:
     def _think(self,client,profile,message,context,talk=None):
         """Off the game loop: gather what bears on the message from memory, then ask for the reply."""
         memory=None
+        self.life_recalled=None
         if context.get('own_sheet') and self.state.get('gear'):
             context=dict(context,own_gear=self.state['gear'])  # what they have on, beside what they can do
         try:
@@ -310,6 +317,12 @@ class Controller:
         if memory is None:
             return client.decide(profile,message,context,talk=True) if talk else client.decide(profile,message,context)
         self.last_recalled=len(memory['recalled'])
+        try:
+            # The chapters of their own life that came back to them for this line (for the journal, afterwards).
+            came=[(entry.get('source') or {}).get('chapter') for entry in record.select(kinds=('life',),ids=memory['ids'])] if memory.get('ids') else []
+            self.life_recalled=(message,[key for key in came if key])
+        except Exception:
+            self.life_recalled=None
         if talk:
             if talk.get('note'):
                 memory['talk']=talk['note']
@@ -469,6 +482,15 @@ class Controller:
                   ('This game was started for your companion, so it listens on this PC only: for a friend to join, '
                    'close it and start it again with Player2 off. ' if getattr(self.bridge,'host_local',False) and self.bridge.host else '')+
                   ('Their character and their memory are kept for when you turn Player2 back on.' if left else ''))
+
+    def _seat_must_be_free(self):
+        """The owner's ruling (2026-11-12): while a friend holds the seat, the companion is not brought in beside
+        them. Turning Player2 on, or connecting, is refused and says why."""
+        held=getattr(self.bridge,'seat_held_by_other',None)
+        who=held() if held and self.bridge.host and not self.bridge.guest else ''
+        if who:
+            raise ValueError(who+' holds the party seat, so your companion stays out of the game. Bring your '
+                             'companion in once they have left.')
 
     def _come_back(self):
         """Player2 on again after they stepped away: the same character rejoins."""
@@ -736,7 +758,9 @@ class Controller:
             future,step,name=self.life_pending
             self.life_pending=None
             profile=self.profile.snapshot()
-            if profile.get('sheet') and profile['name']==name and next_step(profile)==step:
+            # Still wanted: the bones while there are none, a chapter while it is unwritten (whatever is next now).
+            wanted=next_step(profile)=='skeleton' if step=='skeleton' else step in unwritten(profile)
+            if profile.get('sheet') and profile['name']==name and wanted:
                 try:
                     written=future.result()
                     if step=='skeleton':
@@ -749,7 +773,7 @@ class Controller:
                         self._keep_chapter(step,fallback_chapter(profile,profile['life'],step))
                     self._set(memory='A piece of their life was not written ('+str(error)[:100]+').')
         profile=self.profile.snapshot()
-        step=next_step(profile)
+        step=next_step(profile,self.life_first)
         if (self.life_pending or not step or self.state['mode']!='player2' or not profile['game_client_id'] or self.pending
                 or self.unanswered or now-self.last_life<LIFE_PACE_SECONDS or now-self.last_think<8
                 or (step=='skeleton' and self.life_tries.get(step,0)>=LIFE_TRIES)):
@@ -760,6 +784,46 @@ class Controller:
         self.last_life=now
         call=(client.write_life_bones,profile) if step=='skeleton' else (client.write_life_chapter,profile,step)
         self.life_pending=(self.life_executor.submit(*call),step,profile['name'])
+
+    def _life_after(self,message,reply,read):
+        """After a reply to the player's own line, two small questions are asked in the background (life.py). Was
+        the player asking about a part of their life that is not written yet? Then it is written next. Did the
+        reply tell something from a chapter that had come back to them? Then what they said goes into the
+        panel's journal. Neither is asked when there is nothing it could be about."""
+        recalled,self.life_recalled=self.life_recalled,None
+        if message.startswith('['):
+            return
+        profile=self.profile.snapshot()
+        if not profile['game_client_id']:
+            return
+        client=self.client_factory(profile['game_client_id'])
+        left=unwritten(profile)
+        if read=='ask' and left and hasattr(client,'life_asked'):
+            self.life_sides.append((self.life_executor.submit(client.life_asked,profile['name'],message,left),'asked',profile['name']))
+        chapters=(profile.get('life') or {}).get('chapters') or {} if isinstance(profile.get('life'),dict) else {}
+        came={key:chapters[key] for key in (recalled[1] if recalled and recalled[0]==message else []) if key in chapters}
+        if came and hasattr(client,'life_told'):
+            self.life_sides.append((self.life_executor.submit(client.life_told,profile['name'],reply,came),'told',(profile['name'],reply)))
+
+    def _life_sides_done(self):
+        """What those small questions came back with. One that failed moves nothing and writes nothing."""
+        waiting=[]
+        for future,kind,about in self.life_sides:
+            if not future.done():
+                waiting.append((future,kind,about))
+                continue
+            try:
+                answer=future.result()
+            except Exception:
+                continue
+            profile=self.profile.snapshot()
+            if kind=='asked':
+                if answer and profile['name']==about and answer in unwritten(profile):
+                    self.life_first=answer
+            elif profile['name']==about[0]:
+                for key in answer or []:
+                    self.profile.note_told(key,about[1])
+        self.life_sides=waiting
 
     def _keep_chapter(self,key,chapter):
         """A chapter of their life is kept in their profile and in their record, where the search by meaning
@@ -1200,6 +1264,12 @@ class Controller:
         if not note:
             self._retire_memory()  # a new person, so a new record; the old one is kept on disk
         profile=self.profile.set_sheet(sheet)
+        self.life_first=None  # a new person: nothing has been asked of their life
+        chosen=seed.get('temperament')
+        if chosen:
+            # The player's pick at creation. It is theirs from the start, so they are never asked which they are.
+            self.profile.set_nature(dict(temperament=chosen,why=''))
+            note=' Their temperament is the one you chose: '+chosen.replace('_','-')+'.'+note
         self.epoch+=1
         self._set(error='',last_action=profile['name']+' has been written: a '+seed['gender']+' '+seed['class_name']+
                   ' from '+profile['sheet']['identity']['homeworld']+'.'+note)
@@ -1311,6 +1381,7 @@ class Controller:
         if inner and not message.startswith('['):
             self._move_bond(inner,message)  # only the player's own lines; what the world does is not their doing
         self._weigh_talk(message,inner)
+        self._life_after(message,decision['reply'],read)
         if message==INTRODUCTION:
             self.profile.mark_introduced()
         self._remember_turn(message,decision)
@@ -1405,6 +1476,10 @@ class Controller:
                                   module=context.get('module') or '')
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
+        if option['attempt']=='force_persuade':
+            # It worked, as the game has it. What it costs is theirs to keep: they know afterwards what was done.
+            self.profile.move_bond('trust',-FORCED_MIND_STEP,'They bent your mind with the Force to get their way: "'+
+                                   ' '.join(option['line'].split())[:80]+'"')
 
     def _handle(self,verb,payload):
         if verb=='configure':
@@ -1414,6 +1489,8 @@ class Controller:
         elif verb=='mode':
             if payload not in ('off','scripted','player2'):
                 raise ValueError('Invalid controller mode.')
+            if payload!='off' and self.state['mode']=='off':
+                self._seat_must_be_free()   # refused before anything changes: the switch stays off
             self.epoch+=1
             self.intent=dict(kind='follow' if payload=='scripted' else 'wait',target_id=None,skill=None)
             if payload=='off':
@@ -1444,6 +1521,7 @@ class Controller:
                 self._set(error='',last_action='The game is started for you to host. Player2 is off, so the seat is '
                           'free for a friend; choose Scripted or Player2 and connect to bring your companion in.')
                 return
+            self._seat_must_be_free()
             self.away=False
             existed=bool(self.profile.snapshot()['actual_build'])
             self.bridge.start_chooser=self._starting_choice
@@ -1489,6 +1567,7 @@ class Controller:
         self._index(now)
         self._write_life(now)
         self._finish_weighing()
+        self._life_sides_done()
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:
             context=self.bridge.observe()
             self._set(context=context,connected=context.get('connected',False))

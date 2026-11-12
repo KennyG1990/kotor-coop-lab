@@ -9,6 +9,7 @@ from test_build import Bridge as BuildBridge, Mind, options  # noqa: E402
 from test_character_sheet import GAME_ID, Guest, sheet, temp_dir  # noqa: E402
 
 from kotor_player2.controller import Controller  # noqa: E402
+from kotor_player2.engine import GameBridge  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
 
@@ -38,6 +39,11 @@ class Bridge(BuildBridge):
     def launch_host(self):
         self.launched += 1
         self.host = object()
+
+    held_by = ''                                     # a friend's name while they hold the only seat
+
+    def seat_held_by_other(self):
+        return '' if self.guest else self.held_by
 
 
 class TheSeat(unittest.TestCase):
@@ -132,6 +138,44 @@ class TheSeat(unittest.TestCase):
         self.assertEqual((bridge.launched, bridge.joined), (1, 0))
         self.assertIn('free for a friend', controller.snapshot()['last_action'])
 
+    def test_while_a_friend_holds_the_seat_turning_it_on_is_refused_and_says_why(self):
+        controller = self.start(Bridge(), mode='player2')
+        self.look()
+        controller._handle('mode', 'off')
+        self.bridge.held_by = 'Mara'                     # a friend joined while the companion was away
+        said = controller.snapshot()['last_action']
+        for mode in ('player2', 'scripted'):
+            with self.assertRaises(ValueError) as refused:
+                controller._handle('mode', mode)
+            self.assertEqual(str(refused.exception), 'Mara holds the party seat, so your companion stays out of the game. '
+                                                     'Bring your companion in once they have left.')
+        state = controller.snapshot()
+        self.assertEqual((state['mode'], state['connected'], self.bridge.joined), ('off', False, 0))
+        self.assertEqual(state['last_action'], said)     # nothing else changed
+        self.bridge.held_by = ''                         # the friend left
+        controller._handle('mode', 'player2')
+        self.assertEqual(self.bridge.joined, 1)
+        self.assertIn('Dessa is back in the game', controller.snapshot()['last_action'])
+
+    def test_and_so_is_connecting_a_companion_who_was_never_in_this_game(self):
+        bridge = Bridge(in_game=False)
+        bridge.held_by = 'Mara'
+        controller = self.start(bridge, mode='off')
+        with self.assertRaises(ValueError):
+            controller._handle('mode', 'player2')
+        self.assertEqual(controller.snapshot()['mode'], 'off')
+        controller._set(mode='scripted')                 # however the mode came to be on, Connect is refused too
+        with self.assertRaises(ValueError) as refused:
+            controller._handle('connect', None)
+        self.assertIn('Mara holds the party seat', str(refused.exception))
+        self.assertEqual(bridge.joined, 0)
+
+    def test_a_companion_already_in_the_game_changes_mode_freely(self):
+        controller = self.start(Bridge(), mode='scripted')
+        self.bridge.held_by = 'Mara'                     # asked of a bridge whose companion is in: never said
+        controller._handle('mode', 'player2')
+        self.assertEqual((controller.snapshot()['mode'], self.bridge.joined), ('player2', 0))
+
     def test_a_choice_still_being_thought_over_is_dropped_when_they_leave(self):
         bridge = Bridge()
         controller = self.start(bridge, mode='player2')
@@ -154,6 +198,39 @@ class TheSeat(unittest.TestCase):
         controller._handle('connect', None)
         controller._handle('mode', 'player2')
         self.assertEqual(self.bridge.joined, 1)
+
+
+class Hosting:
+    """A host's game, as it reports its seats and who is in it."""
+    def __init__(self, seats, taken, names):
+        self.answer = dict(options=dict(partySeats=seats), partySeats=dict(taken=taken, present=[]),
+                           clients=[dict(name=name, guest=dict(id=300 + i)) for i, name in enumerate(names)])
+
+    def state(self, command='netstatus'):
+        return self.answer
+
+
+class WhoHoldsTheSeat(unittest.TestCase):
+    def bridge(self, host, guest=None):
+        temp = temp_dir()
+        self.addCleanup(temp.cleanup)
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.set_sheet(sheet())
+        made = GameBridge.__new__(GameBridge)
+        made.profile, made.host, made.guest = profile, host, guest
+        return made
+
+    def test_it_is_asked_of_the_hosts_game(self):
+        self.assertEqual(self.bridge(Hosting(1, 1, ['Mara'])).seat_held_by_other(), 'Mara')
+        self.assertEqual(self.bridge(Hosting(2, 2, ['Mara', 'Jon'])).seat_held_by_other(), 'Mara')
+        self.assertEqual(self.bridge(Hosting(1, 1, [])).seat_held_by_other(), 'Someone')
+
+    def test_a_free_seat_or_no_seats_or_no_game_is_nobody(self):
+        self.assertEqual(self.bridge(Hosting(1, 0, [])).seat_held_by_other(), '')
+        self.assertEqual(self.bridge(Hosting(2, 1, ['Mara'])).seat_held_by_other(), '')     # the second seat is free
+        self.assertEqual(self.bridge(Hosting(0, 0, ['Mara'])).seat_held_by_other(), '')     # this game keeps no seats
+        self.assertEqual(self.bridge(None).seat_held_by_other(), '')
+        self.assertEqual(self.bridge(Hosting(1, 1, ['Dessa']), guest=object()).seat_held_by_other(), '')   # it is theirs
 
 
 if __name__ == '__main__':

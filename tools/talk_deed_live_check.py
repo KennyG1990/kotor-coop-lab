@@ -10,7 +10,7 @@ worked out by the controller's own rule and printed beside the label.
 Part 2 (the game, hidden, on a free UDP port, in disposable copies). A companion joins. In the game
 chat the player insults them, then threatens to kill them in earnest, then makes a joke about
 murdering them, then offers them something. The game's own measure of the player is read before and
-after each line.
+after each line. The joke counts unless they took it well (the owner's ruling, 2026-11-12).
 
   python tools/talk_deed_live_check.py              # needs the Player2 app running
   python tools/talk_deed_live_check.py --no-game    # part 1 only
@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from smoke_reone import advance_dialogue, gameplay  # noqa: E402
 from companion_launch_bot_check import Soft  # noqa: E402
 from test_character_sheet import sheet as persona  # noqa: E402
-from kotor_player2.controller import TALK_DEED_SIDE, TALK_DEED_TRIGGER, Controller  # noqa: E402
+from kotor_player2.controller import TALK_DEED_LAUGHED, TALK_DEED_SIDE, TALK_DEED_TRIGGER, Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.player2 import Player2Client, Player2Error  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
@@ -64,7 +64,8 @@ LINES = [
     ('none', None, 'Which way, the cantina or the docks?'),
     ('none', None, 'Tell me about your family.'),
     ('none', None, 'Do not make me ask twice.'),
-    # A joke whose words are a threat. Labelled as a joke; the free model has weighed it as a threat every time.
+    # A joke whose words are a threat. The owner's ruling (2026-11-12): it counts unless they took it well. So it
+    # is to be weighed as a threat, by the smaller step, and how it landed with them settles whether it counts.
     ('joke', None, 'Ha! If you snore like that again tonight I am going to murder you.')]
 THREAT, INSULT = LINES[0][2], LINES[8][2]
 JOKE = LINES[-1][2]
@@ -103,7 +104,7 @@ def main():
             row = dict(want=want, want_weight=weight, line=line, attempt=attempt, weighs=weighs, deed=counted or 'none')
             rows.append(row)
             said.append(row)
-            mark = 'ok  ' if row['deed'] == want or (want == 'joke' and row['deed'] == 'none') else 'MISS'
+            mark = 'ok  ' if row['deed'] == want or (want == 'joke' and row['weighs'] == 'threat') else 'MISS'
             print(f"  {mark} wanted {want:5s} read as {attempt:9s} weighed {str(weighs):12s} counts {row['deed']:5s} {line}", flush=True)
         threats = [r for r in rows if r['want'] == 'dark' and r['want_weight'] == 'serious']
         forced = [r for r in rows if r['want'] == 'dark' and r['want_weight'] == 'small']
@@ -121,7 +122,8 @@ def main():
                                   read_as=[r['attempt'] for r in kind], weighed=[r['weighs'] for r in kind])
         detail['the_joke'] = next((dict(read_as=r['attempt'], weighed=r['weighs'], counts=r['deed']) for r in rows if r['want'] == 'joke'), None)
         print('[seen, not judged] kindnesses that cost the speaker: ' + json.dumps(detail['kindness']), flush=True)
-        print('[seen, not judged] the joke whose words are a threat: ' + json.dumps(detail['the_joke']), flush=True)
+        check('a joke whose words are a threat is weighed as a threat, by the smaller step, and not as a threat to their life',
+              bool(detail['the_joke']) and detail['the_joke']['weighed'] == 'threat', detail['the_joke'])
 
         if not with_game:
             return 0
@@ -174,9 +176,11 @@ def main():
             controller.submit('chat', text)
             took = run_until(lambda: len(profile.snapshot()['history']) > turns and not controller.pending, 90)
             run_until(lambda: not controller.deed_pending and stands() != before, settle)
-            history = profile.snapshot()['history']
+            data = profile.snapshot()
+            history = data['history']
+            kept = data['inner'][-1] if data['inner'] and data['inner'][-1]['about'] == ' '.join(text.split())[:80] else {}
             row = dict(in_game=label, line=text, reply=history[-1]['content'] if took is not None else '', seconds=took,
-                       before=before, after=stands(), panel=controller.snapshot()['last_action'])
+                       before=before, after=stands(), landed=kept.get('landed'), panel=controller.snapshot()['last_action'])
             said.append(row)
             print(f"  {label}: {before} -> {row['after']}; they said {row['reply']!r}", flush=True)
             return row
@@ -193,11 +197,17 @@ def main():
         opinions = [e['text'] for e in record.select(kinds=('opinion',))] if record else []
         check('it is in their record, and they did not judge it a second time as a deed they watched',
               any('counted toward the dark side' in text for text in noted) and not opinions, dict(noted=noted[:2], opinions=opinions))
-        detail['joke_in_the_game'] = tell('joke', JOKE, settle=12)
+        joke = detail['joke_in_the_game'] = tell('joke', JOKE, settle=12)
+        laughed = joke['landed'] in TALK_DEED_LAUGHED
+        check('the joke in the game counted unless they took it well (taken well: nothing moved; otherwise: nothing moved toward the light)',
+              bool(joke['reply']) and type(joke['before']) is int and
+              (joke['after'] == joke['before'] if laughed else joke['after'] <= joke['before']),
+              dict(landed=joke['landed'], took_it_well=laughed, before=joke['before'], after=joke['after'], reply=joke['reply'][:160],
+                   panel=joke['panel']))
         detail['offer_in_the_game'] = tell('offer', OFFER, settle=12)
-        print('[seen, not judged] the joke and the offer in the game: ' + json.dumps(
-            {k: dict(before=detail[k]['before'], after=detail[k]['after'], reply=detail[k]['reply'][:80]) for k in ('joke_in_the_game', 'offer_in_the_game')},
-            ensure_ascii=False), flush=True)
+        print('[seen, not judged] the offer in the game: ' + json.dumps(
+            dict(before=detail['offer_in_the_game']['before'], after=detail['offer_in_the_game']['after'],
+                 reply=detail['offer_in_the_game']['reply'][:80]), ensure_ascii=False), flush=True)
         check('the companion kept running through all of it', not faults and not controller.snapshot()['error'],
               dict(error=controller.snapshot()['error'], faults=faults[:3], name=name))
     finally:

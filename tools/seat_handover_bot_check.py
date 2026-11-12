@@ -1,4 +1,4 @@
-"""Bot check: Player2 off hands the seat to a friend, and on again brings the companion back.
+"""Bot check: Player2 off hands the seat to a friend, and on again brings the companion back once it is free.
 
 Runs the same code Play-KotOR-Player2 runs (GameBridge, the controller's verbs and tick) with the
 selected engine set, hidden, on a free UDP port and in disposable copies. No Player2 call is made:
@@ -8,8 +8,10 @@ the companion is in Scripted mode, which is enough to show what it does by itsel
   2. Player2 off: it leaves the game, its client closes, the seat is empty
   3. a friend joins (a second real client that nothing drives) and holds the seat
   4. with Player2 off, nothing of the companion's acts, and the friend is left alone
-  5. Player2 on: the same companion comes back with the level and equipment it left with,
-     the friend keeps the seat and is still left alone
+  5. Player2 on while the friend holds the seat: refused, with the reason (the owner's ruling, 2026-11-12);
+     the companion stays out, the friend keeps the seat and is still left alone
+  6. the friend leaves; Player2 on: the same companion comes back with the level and equipment it left
+     with, and holds the seat again
 
   python tools/seat_handover_bot_check.py
 """
@@ -165,26 +167,58 @@ def main():
               and friend.state().get('lastResult') == friend_sent,
               dict(level=friend_after.get('level'), waiting=friend_after.get('levelUp'), equipment=friend_after.get('equipment')))
 
-        # ---- 5. Player2 on: the same companion returns; the friend keeps the seat.
-        controller._handle('mode', 'scripted')
-        took = run_until(lambda: controller.snapshot()['connected'] and own_sheet().get('valid'), 60)
-        back = dict(level=own_sheet().get('level'), xp=own_sheet().get('xp'), equipment=own_sheet().get('equipment'))
-        check('Player2 on: the companion is back in the game', took is not None and name in clients(),
-              dict(seconds=took, panel=controller.snapshot()['last_action']))
-        check('with the level, experience and equipment it left with', back == left_with, dict(left_with=left_with, back=back))
+        # ---- 5. Player2 on while the friend holds the seat: refused, and nothing changes.
+        refusals = []
+        for mode in ('scripted', 'player2'):
+            try:
+                controller._handle('mode', mode)
+                refusals.append('')
+            except ValueError as error:
+                refusals.append(str(error))
+        check('turning it on while the friend holds the seat is refused, and says who holds it',
+              all(FRIEND + ' holds the party seat' in said for said in refusals), refusals)
+        run_until(lambda: False, 25)
+        state = controller.snapshot()
+        check('the switch stays off and the companion stays out', state['mode'] == 'off' and not state['connected']
+              and bridge.guest is None and bridge.guest_proc is None and name not in clients(),
+              dict(mode=state['mode'], connected=state['connected'], in_the_game=sorted(clients())))
         now = seats()
         check('the friend still holds the seat', now.get('taken') == 1 and now.get('present') == [guest_id(FRIEND)],
-              dict(seats=now, friend=guest_id(FRIEND), companion=guest_id(name)))
-        run_until(lambda: False, 25)
+              dict(seats=now, friend=guest_id(FRIEND)))
         friend_last = friend_sheet()
-        check('and is still left alone with the companion back', friend_last.get('level') == friend_before.get('level')
+        check('and is still left alone', friend_last.get('level') == friend_before.get('level')
               and friend_last.get('levelUp') and friend_last.get('equipment') == friend_before.get('equipment')
               and friend.state().get('lastResult') == friend_sent,
               dict(level=friend_last.get('level'), waiting=friend_last.get('levelUp'), equipment=friend_last.get('equipment')))
+        friend_net = friend.state()
+
+        # ---- 6. The friend leaves, as a person closing their game does. Then Player2 on brings the companion back.
+        for command in ('coopleave', 'quit'):
+            try:
+                friend.cmd(command)
+            except (OSError, RuntimeError, ValueError):
+                pass
+        peers.remove(friend)
+        try:
+            friend.close()
+        except Exception:
+            pass
+        empty = wait_for(seats, lambda s: s.get('taken') == 0, timeout=30)
+        check('the friend left and the seat is empty', empty.get('taken') == 0 and FRIEND not in clients(),
+              dict(seats_taken=empty.get('taken'), in_the_game=sorted(clients())))
+        controller._handle('mode', 'scripted')
+        took = run_until(lambda: controller.snapshot()['connected'] and own_sheet().get('valid'), 60)
+        back = dict(level=own_sheet().get('level'), xp=own_sheet().get('xp'), equipment=own_sheet().get('equipment'))
+        check('Player2 on with the seat free: the companion is back in the game', took is not None and name in clients(),
+              dict(seconds=took, panel=controller.snapshot()['last_action']))
+        check('with the level, experience and equipment it left with', back == left_with, dict(left_with=left_with, back=back))
+        now = wait_for(seats, lambda s: s.get('present') == [guest_id(name)], timeout=20)
+        check('and it holds the seat again', now.get('taken') == 1 and now.get('present') == [guest_id(name)],
+              dict(seats=now, companion=guest_id(name)))
         notes = [e['text'] for e in controller.record.select(kinds=('noted',), newest_first=False)] if controller.record else []
         check('their record says they stepped away and came back', any('stepped away' in t for t in notes)
               and any('rejoined the journey' in t for t in notes), notes)
-        nets = dict(companion=bridge.guest.state(), friend=friend.state())
+        nets = dict(companion=bridge.guest.state(), friend=friend_net)
         check('replication clean for both', all(n.get('unmatched') == 0 and n.get('violations') == 0 for n in nets.values()),
               {k: [n.get('unmatched'), n.get('violations')] for k, n in nets.items()})
         check('the companion program ran through all of it without a fault', not controller.snapshot()['error'] and not faults,

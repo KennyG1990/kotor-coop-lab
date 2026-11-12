@@ -8,8 +8,8 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from .build import SELF_RULE, can_do, gear_request, level_request
-from .life import (CHAPTER_SCHEMA, SKELETON_SCHEMA, age_of, chapter_messages, check_chapter, check_skeleton,
-                   skeleton_messages)
+from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
+                   check_chapter, check_skeleton, skeleton_messages, told_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
@@ -487,6 +487,31 @@ class Player2Client:
             return value['weighs']
         return self._structured(weigh_messages(line, before), 'companion_weigh', WEIGH_SCHEMA, 'companion-reader', check,
                                 temperature=0.0, max_tokens=900, failed='The line was not weighed.')
+
+    def life_asked(self, name, line, keys):
+        """Which unwritten chapter of their life the player's question is about (life.asked_messages): a key, or
+        None when it is about none of them. A small call of its own."""
+        keys = list(keys)
+
+        def check(value):
+            chapter = value.get('chapter') if isinstance(value, dict) else None
+            chapter = chapter.strip().lower() if isinstance(chapter, str) else ''
+            if chapter != 'none' and chapter not in keys:
+                raise ValueError('no chapter named')
+            return chapter
+        named = self._structured(asked_messages(name, line, keys), 'companion_life_asked', ASKED_SCHEMA, 'companion-reader',
+                                 check, temperature=0.0, max_tokens=900, failed='The question was not placed in their life.')
+        return None if named == 'none' else named
+
+    def life_told(self, name, reply, chapters):
+        """Which of these chapters of their life the reply told the player something from (life.told_messages):
+        a list of keys, possibly empty. A small call of its own."""
+        def check(value):
+            if not isinstance(value, dict) or not isinstance(value.get('told'), list):
+                raise ValueError('no list of chapters')
+            return [key for key in chapters if key in value['told']]
+        return self._structured(told_messages(name, reply, chapters), 'companion_life_told', TOLD_SCHEMA, 'companion-reader',
+                                check, temperature=0.0, max_tokens=900, failed='What they told of their life was not read.')
 
     def write_life_bones(self, profile):
         """The bones of their autobiography: family, each with an age, and a dated timeline (life.py)."""

@@ -18,8 +18,8 @@ from test_build import Mind  # noqa: E402
 from test_character_sheet import GAME_ID, temp_dir  # noqa: E402
 from test_reader import a_reading  # noqa: E402
 
-from kotor_player2.controller import (TALK_DEED_SCRIPT, TALK_DEED_SECONDS, TALK_DEED_SIDE, TALK_DEED_TRIGGER,  # noqa: E402
-                                      Controller)
+from kotor_player2.controller import (TALK_DEED_LAUGHED, TALK_DEED_SCRIPT, TALK_DEED_SECONDS, TALK_DEED_SIDE,  # noqa: E402
+                                      TALK_DEED_TRIGGER, Controller)
 from kotor_player2.engine import DEED_SCRIPTS, GameBridge  # noqa: E402
 from kotor_player2.persona import weigh_messages  # noqa: E402
 from kotor_player2.player2 import DECISION_SCHEMA, Player2Client, Player2Error  # noqa: E402
@@ -32,9 +32,12 @@ THREAT = 'Take one more step and I will put a bolt through your skull.'
 class TheWeighing(unittest.TestCase):
     def test_one_line_is_weighed_by_a_call_of_its_own_with_what_was_said_before(self):
         system, user = (m['content'] for m in weigh_messages(THREAT, ['Kaela: Which way?', 'Dessa: The docks.']))
-        self.assertIn('death_threat: the speaker means to kill or maim them, and means it.', system)
-        self.assertIn('A joke or banter, however violent its words.', system)
-        self.assertIn('If it could be a joke, it is nothing.', system)
+        self.assertIn('death_threat: the speaker means to kill or maim them, and says it in earnest.', system)
+        # The owner's ruling (2026-11-12): a joke worded as a threat counts unless they took it well. So the
+        # weigher does not judge whether it was a joke; how it landed with them does (TALK_DEED_LAUGHED).
+        self.assertIn('said lightly, as a joke or in banter: that is a threat, never a death_threat.', system)
+        self.assertNotIn('could be a joke', system)
+        self.assertEqual(TALK_DEED_LAUGHED, ('pleased', 'warmed'))
         self.assertEqual(user, 'WHAT WAS SAID JUST BEFORE (oldest first):\n- Kaela: Which way?\n- Dessa: The docks.\n\nTHE LINE: ' + THREAT)
         self.assertEqual(weigh_messages(THREAT)[1]['content'], 'THE LINE: ' + THREAT)
         self.assertEqual(WEIGHS[0], 'nothing')

@@ -669,6 +669,21 @@ class GameBridge:
 
     # Talking through the game's own conversation screen (talk.py). All of it is asked of the host's game.
 
+    def seat_held_by_other(self):
+        """Who holds the host's party seats when none is left for the companion: a name, or '' when a seat is
+        free, when this game keeps no seats, when the companion is in the game, or when no game is running.
+        Asked of the host's game."""
+        if not self.host or self.guest:
+            return ''
+        state=self.host.state()
+        total=(state.get('options') or {}).get('partySeats',0)
+        taken=(state.get('partySeats') or {}).get('taken',0)
+        if type(total) is not int or total<=0 or type(taken) is not int or taken<total:
+            return ''
+        own=self.profile.snapshot()['name']
+        others=[c.get('name') for c in state.get('clients',[]) if c.get('name') and c.get('name')!=own]
+        return others[0] if others else 'Someone'
+
     def _host_seat(self):
         """The companion's entry in the host's list of players, or {}."""
         name=self.profile.snapshot()['name']

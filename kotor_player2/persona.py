@@ -78,9 +78,11 @@ INTRODUCTION = (
 def resolve_creation(choices, rng=None):
     """Turn the player's creation choices into fixed values. Anything left to chance is rolled here, once.
 
-    choices: gender 'random'|'male'|'female', class_name 'random'|one of CLASSES, name ''|str, notes ''|str.
+    choices: gender 'random'|'male'|'female', class_name 'random'|one of CLASSES, name ''|str, notes ''|str,
+    temperament 'own'|one of TEMPERAMENTS. A temperament is never rolled: left on 'own' (the owner's ruling,
+    2026-11-12), they say which is theirs once they exist, and the result carries None.
     """
-    allowed = {'gender', 'class_name', 'name', 'notes'}
+    allowed = {'gender', 'class_name', 'name', 'notes', 'temperament'}
     if not isinstance(choices, dict) or not set(choices) <= allowed:
         raise ValueError('Unknown character creation setting.')
     rng = rng or random.SystemRandom()
@@ -88,6 +90,9 @@ def resolve_creation(choices, rng=None):
     class_name = choices.get('class_name', 'random')
     name = choices.get('name', '') or ''
     notes = choices.get('notes', '') or ''
+    temperament = choices.get('temperament', 'own')
+    if temperament != 'own' and (not isinstance(temperament, str) or temperament not in TEMPERAMENTS):
+        raise ValueError('Choose one of the temperaments, or leave it to them.')
     if gender not in ('random', 'male', 'female') or class_name not in ('random',) + CLASSES:
         raise ValueError('Choose male, female or random, and Scout, Soldier, Scoundrel or random.')
     if not isinstance(name, str) or (name and not re.fullmatch(NAME_PATTERN, name)):
@@ -102,7 +107,8 @@ def resolve_creation(choices, rng=None):
         name = random_name(gender, rng)
     sparks = dict(homeworld=rng.choice(HOMEWORLDS), background=rng.choice(BACKGROUNDS[class_name]),
                   temperament=rng.choice(TEMPERS), flaw=rng.choice(FLAWS), drive=rng.choice(DRIVES))
-    return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=sparks)
+    return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=sparks,
+                temperament=None if temperament == 'own' else temperament)
 
 
 # The scale is the game's own: every character in it has a place between dark and light.
@@ -264,6 +270,8 @@ def creation_messages(seed):
         '- Use the given name exactly.\n'
         '- Use the sparks as raw material. You may bend them to fit together; do not ignore them.\n'
         '- If the player wrote notes, follow them where they do not break these rules.\n'
+        '- If chosen_temperament is given, the player chose how this person takes what is said to them. Their '
+        'temper, their humour and their history must fit it; bend the temperament spark to it.\n'
         '- Keep it short: one sentence for each field, three at most for the history summary.\n'
         '- Be concrete. Every temperament line gives one specific example of how it shows. '
         'No vague phrasing such as "has a complex past" or "is loyal but independent".\n'
@@ -283,6 +291,9 @@ def creation_messages(seed):
         'Return only the JSON object.')
     request = dict(gender=seed['gender'], starting_class=seed['class_name'],
                    name=seed['name'], sparks=seed['sparks'], player_notes=seed['notes'] or None)
+    chosen = seed.get('temperament')
+    if chosen in TEMPERAMENT_WORDS:
+        request['chosen_temperament'] = temperament_name(chosen) + ': ' + TEMPERAMENT_WORDS[chosen]
     import json
     return [dict(role='system', content=rules), dict(role='user', content=json.dumps(request))]
 
@@ -340,12 +351,14 @@ def weigh_messages(line, before=()):
     rules = (
         'You are weighing one line that one traveller has just said to another, as this galaxy counts a choice. Decide '
         'what the line does to the person it is said to.\n'
-        '- death_threat: the speaker means to kill or maim them, and means it.\n'
-        '- threat: the speaker means to hurt them, or is forcing them to something by a threat.\n'
+        '- death_threat: the speaker means to kill or maim them, and says it in earnest.\n'
+        '- threat: the speaker means to hurt them, or is forcing them to something by a threat. Also any threat against '
+        'them, even to kill, that is said lightly, as a joke or in banter: that is a threat, never a death_threat. '
+        'Whether it was taken as a joke is settled afterwards by how they took it, not by you.\n'
         '- sacrifice: the speaker offers their own safety or life for theirs.\n'
         '- kindness: the speaker gives up something of their own for them, at a real cost.\n'
-        '- nothing: anything else. A joke or banter, however violent its words. An insult or a cruel remark. An order, '
-        'advice, a question. Talk of violence that is aimed at someone else. If it could be a joke, it is nothing.\n'
+        '- nothing: anything else. An insult or a cruel remark. An order, advice, a question. Talk of violence that '
+        'is aimed at someone else or at no one.\n'
         'Return only the JSON object.')
     said = ('WHAT WAS SAID JUST BEFORE (oldest first):\n' + '\n'.join('- ' + turn for turn in before) + '\n\n' if before else '')
     return [dict(role='system', content=rules), dict(role='user', content=said + 'THE LINE: ' + line)]
