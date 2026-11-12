@@ -18,10 +18,15 @@ from .witness import Witness
 
 
 def new_chat_lines(previous,current):
+    """The lines in the chat that were not there at the last look. previous None means there has been
+    no look yet, so nothing counts as new; an empty previous means the chat was empty at the last
+    look, so everything in it now is new (the first thing said in a session must not be lost)."""
+    if previous is None:
+        return []
     for count in range(min(len(previous),len(current)),0,-1):
         if previous[-count:]==current[:count]:
             return current[count:]
-    return current if previous else []
+    return current
 
 
 class Controller:
@@ -36,7 +41,7 @@ class Controller:
         self.pending=None
         self.epoch=0
         self.intent=dict(kind='wait',target_id=None,skill=None)
-        self.previous_chat=[]
+        self.previous_chat=None
         self.last_observe=self.last_chat=self.last_think=0
         self.health_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-health')
         self.health_pending=None
@@ -60,6 +65,8 @@ class Controller:
         self.returning=False
         # The reader: whether they have already asked what was meant in this exchange.
         self.asked_meaning=False
+        # What the player said while the companion was busy. It waits its turn; it is never dropped.
+        self.unanswered=[]
         self.state=dict(reading='',gear=None,host_items=None,level_options=None,mode='off',autonomy=False,busy=False,connected=False,player2='Not checked yet.',memory='Nothing remembered yet.',
                         last_action='Not connected; the existing demo is untouched.',error='',context={})
         self.thread=threading.Thread(target=self.run,name='companion-control',daemon=True)
@@ -184,11 +191,14 @@ class Controller:
                for m in profile['history'][-6:] if not m.get('content','').startswith('[')][-4:]
         spot=getattr(self.bridge,'last_place',None) or {}
         place=' on '.join(x for x in (spot.get('areaName') or '',planet_of(spot.get('module') or '')) if x)
+        began=time.monotonic()
         try:
             reading=client.read_line(profile['name'],message,recent=turns,place=place,hours=now/3600.0,
                                      places=record.planets_visited())
             plan=plan_from_reading(record,reading,message,now)
+            self.last_read_seconds=round(time.monotonic()-began,2)
         except Player2Error as error:
+            self.last_read_seconds=round(time.monotonic()-began,2)
             self.asked_meaning=False
             self._set(reading='Player2 could not read the line first ('+str(error)[:90]+'), so the word rules were used.')
             self.memory_executor.submit(self._log_reading,message,None,None,[],'failed: '+str(error)[:120],now)
@@ -209,6 +219,7 @@ class Controller:
             keep=lambda p: None if p is None else {k:p.get(k) for k in ('planet','played_from','played_to','timed','unknown',
                                                                         'abstain','skip','terms','queries')}
             entry=dict(at=time.strftime('%Y-%m-%dT%H:%M:%S'),played=now,line=message,memory_mode=mode,reading=reading,
+                       read_seconds=getattr(self,'last_read_seconds',None),
                        reader_plan=keep(plan),reader_recalled=list(reader_ids),words_plan=keep(words),words_recalled=by_words)
             path=self.profile.path.with_name(self.profile.path.stem+'.reader-log.jsonl')
             with path.open('a',encoding='utf-8') as handle:
@@ -272,7 +283,7 @@ class Controller:
             except Exception as error:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
         self.returning=False
-        self.previous_chat=[]
+        self.previous_chat=None
         self.gear_tick_seen=None
         self._set(mode='off',connected=False,context={},gear=None,host_items=None,level_options=None,error='',
                   last_action=(name+' has left the game. ' if left else '')+'Player2 is off: the seat is free for a friend. '+
@@ -305,7 +316,7 @@ class Controller:
     def _maybe_level(self,context,now):
         """A level is waiting. If the choice is the companion's, they make it: as themselves with
         Player2, or the game's Recommended picks without it. Tried at most every twenty seconds."""
-        if (not context.get('level_up_available') or self.pending or self.state['mode']=='off' or
+        if (not context.get('level_up_available') or self.pending or self.unanswered or self.state['mode']=='off' or
             now-self.last_level_try<20):
             return
         self.last_level_try=now
@@ -388,7 +399,7 @@ class Controller:
         if profile.get('equipment','companion')!='companion' or not wearable(gear):
             self.gear_considered=stamp  # the player's call, or nothing to choose from
             return
-        if (self.pending or self.state['mode']=='off' or not self.state['context'].get('actions_allowed') or
+        if (self.pending or self.unanswered or self.state['mode']=='off' or not self.state['context'].get('actions_allowed') or
             now-self.last_gear_try<20):
             return
         self.last_gear_try=now
@@ -639,6 +650,7 @@ class Controller:
         else:
             self._handle(verb,payload)
         self._finish()
+        self._answer_waiting()  # what the player said comes before anything the companion starts by itself
         now=time.monotonic()
         self._heartbeat(now)
         self._index(now)
@@ -664,11 +676,22 @@ class Controller:
             # Engine chat has no stable message IDs. Only host lines are input;
             # own replies cannot feed back into another completion.
             text='\n'.join(x.partition(': ')[2] for x in fresh if x.startswith('HostPlayer: '))
-            if text and self.state['mode']=='player2' and not self.pending:
-                self._chat(text[:2000])
-        if (self.state['mode']=='player2' and self.state['autonomy'] and not self.pending and
+            if text and self.state['mode']=='player2':
+                self.unanswered.append(text)
+        self._answer_waiting()
+        if (self.state['mode']=='player2' and self.state['autonomy'] and not self.pending and not self.unanswered and
             self.state['context'].get('actions_allowed') and now-self.last_think>=30):
             self._chat('[World observation, not a new player command] Choose a useful next intent from the observed state, or keep the current one. Speak only if you have something useful to say.')
+
+    def _answer_waiting(self):
+        """Answer what the player has said, as soon as nothing else is being thought over."""
+        if self.state['mode']!='player2':
+            self.unanswered=[]
+            return
+        if self.unanswered and not self.pending:
+            text=chr(10).join(self.unanswered)[:2000]
+            self.unanswered=[]
+            self._chat(text)
 
     def _heartbeat(self,now):
         """Ping Player2 every 60 s while Player2 mode is on, off the game-control loop."""

@@ -1,0 +1,208 @@
+"""The reader in the running companion: it reads the line first, its reading plans the memory search,
+the word rules stand in when it fails, and every line is logged for study."""
+import copy
+import json
+from pathlib import Path
+import sys
+import time
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import journey  # noqa: E402
+from test_character_sheet import GAME_ID, Bridge, sheet, temp_dir  # noqa: E402
+from test_reader import a_reading  # noqa: E402
+
+from kotor_player2.controller import Controller  # noqa: E402
+from kotor_player2.persona import memory_briefing  # noqa: E402
+from kotor_player2.player2 import Player2Error  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+from kotor_player2.reader import check_reading  # noqa: E402
+
+
+class Mind:
+    """Stands in for Player2: a fixed reading and a fixed reply, with what it was asked kept."""
+    calls, reading, read_error = [], None, None
+
+    def __init__(self, game_id):
+        pass
+
+    def embed(self, texts):
+        return journey.fake_embed(texts)
+
+    def read_line(self, name, line, *, recent=(), place='', hours=0, places=()):
+        Mind.calls.append(('read', line, dict(name=name, recent=list(recent), place=place, places=list(places))))
+        if Mind.read_error:
+            raise Mind.read_error
+        return check_reading(copy.deepcopy(Mind.reading))
+
+    def decide(self, profile, message, context, memory=None):
+        Mind.calls.append(('decide', message, copy.deepcopy(memory)))
+        return dict(reply='I remember.', intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
+
+
+class TheReaderInPlay(unittest.TestCase):
+    def setUp(self):
+        Mind.calls, Mind.read_error = [], None
+        Mind.reading = a_reading(reading='The partner asks who Marek Vossen was.', wants='to be told who he was', places=[],
+                                 people=['Marek Vossen'], search=['a trader named Marek Vossen and what he said'])
+        self.temp = temp_dir()
+        self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
+        self.profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword'})
+        self.profile.set_sheet(sheet())
+        self.profile.mark_introduced()
+        self.bridge = Bridge()
+        self.bridge.last_place = dict(areaName='Ahto West', module='manm26aa')
+        self.controller = Controller(self.temp.name, self.profile, bridge=self.bridge, client_factory=Mind)
+        self.controller._set(mode='player2')
+        self.ids, self.now = journey.build(self.controller._memory())
+
+    def tearDown(self):
+        for pool in (self.controller.executor, self.controller.health_executor, self.controller.memory_executor):
+            pool.shutdown(wait=True, cancel_futures=True)
+        self.controller.close_memory()
+        self.temp.cleanup()
+
+    def say(self, line):
+        """The player says a line; returns the memory packet the reply was given."""
+        before = len([c for c in Mind.calls if c[0] == 'decide'])
+        self.controller._chat(line)
+        deadline = time.monotonic() + 5
+        while self.controller.pending and time.monotonic() < deadline:
+            self.controller._finish()
+            time.sleep(0.01)
+        decided = [c for c in Mind.calls if c[0] == 'decide']
+        self.assertEqual(len(decided), before + 1, 'no reply was asked for')
+        return decided[-1][2]
+
+    def log(self):
+        self.controller.memory_executor.submit(lambda: None).result(timeout=5)   # let the logging job finish
+        path = self.profile.path.with_name(self.profile.path.stem + '.reader-log.jsonl')
+        return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.exists() else []
+
+    def test_the_line_is_read_before_the_reply_and_the_reply_is_given_the_reading(self):
+        memory = self.say('Who was Marek Vossen?')
+        self.assertEqual([c[0] for c in Mind.calls], ['read', 'decide'])
+        self.assertEqual(memory['reading']['reading'], 'The partner asks who Marek Vossen was.')
+        self.assertTrue(any('Marek Vossen said' in line for line in memory['recalled']))
+        self.assertFalse(memory['ask_first'])
+        self.assertTrue(self.controller.snapshot()['reading'].startswith('Read as: The partner asks who Marek Vossen was.'))
+
+    def test_the_reader_is_told_the_situation_from_the_game_and_the_record(self):
+        self.say('Who was Marek Vossen?')
+        asked = Mind.calls[0][2]
+        self.assertEqual((asked['name'], asked['place']), ('Dessa', 'Ahto West on Manaan'))
+        self.assertEqual(asked['places'], ['the Endar Spire', 'Taris', 'Dantooine', 'Tatooine', 'Kashyyyk', 'Manaan'])
+        self.say('And what did he want?')
+        again = [c for c in Mind.calls if c[0] == 'read'][-1][2]
+        self.assertEqual(again['recent'][-2:], [('Partner', 'Who was Marek Vossen?'), ('Dessa', 'I remember.')])
+
+    def test_the_reading_plans_the_search_not_the_word_lists(self):
+        # No list in the code knows Felucia. The reading names it, the record has never heard of it.
+        Mind.reading = a_reading(reading='The partner asks what happened on Felucia.', places=['Felucia'],
+                                 search=['what happened on Felucia'])
+        memory = self.say('what happened to us on Felucia?')
+        self.assertEqual((memory['recalled'], memory['unknown']), ([], ['Felucia']))
+        # A place only described: the reading names the world, and only that world comes back.
+        Mind.reading = a_reading(reading='The partner asks about their time on Kashyyyk.', places=['Kashyyyk'],
+                                 search=['what they did on Kashyyyk'])
+        memory = self.say('what went down on the wookiee planet')
+        self.assertTrue(memory['recalled'] and all('Kashyyyk' in line for line in memory['recalled']))
+
+    def test_a_line_that_needs_no_memory_recalls_nothing(self):
+        Mind.reading = a_reading(reading='The partner orders Dessa to stay close.', attempt='direct', needs_memory=False)
+        memory = self.say('Stay close and keep your blaster up.')
+        self.assertEqual(memory['recalled'], [])
+        self.assertEqual(memory['reading']['attempt'], 'direct')
+
+    def test_if_the_reading_fails_the_word_rules_are_used_and_that_is_said(self):
+        Mind.read_error = Player2Error('Player2 is unavailable or timed out; the line was not read.')
+        memory = self.say('Who was Marek Vossen?')
+        self.assertNotIn('reading', memory)
+        self.assertTrue(any('Marek Vossen said' in line for line in memory['recalled']))
+        self.assertIn('the word rules were used', self.controller.snapshot()['reading'])
+        self.assertTrue(self.log()[-1]['memory_mode'].startswith('failed'))
+
+    def test_with_the_switch_on_words_nothing_is_read_first(self):
+        self.profile.configure({'reads_you': 'words'})
+        memory = self.say('Who was Marek Vossen?')
+        self.assertEqual([c[0] for c in Mind.calls], ['decide'])
+        self.assertNotIn('reading', memory)
+        self.assertTrue(any('Marek Vossen said' in line for line in memory['recalled']))
+        self.assertEqual(self.log(), [])
+
+    def test_only_what_the_player_says_is_read(self):
+        self.say('[World observation, not a new player command] Choose a useful next intent.')
+        self.assertEqual([c[0] for c in Mind.calls], ['decide'])
+
+    def test_when_they_cannot_tell_what_is_meant_they_ask_once(self):
+        vague = a_reading(reading='The partner tells Dessa to do something unnamed.', attempt='direct', clear='vague',
+                          readings=['open the door', 'follow them'], needs_memory=False)
+        Mind.reading = vague
+        first = self.say('Do the thing.')
+        self.assertTrue(first['ask_first'])
+        self.assertIn('could not tell what you meant', self.controller.snapshot()['reading'])
+        second = self.say('You know. The thing.')
+        self.assertFalse(second['ask_first'])                 # a second unclear line is taken as it was read
+        Mind.reading = a_reading(reading='The partner asks who Marek Vossen was.', places=[])
+        self.assertFalse(self.say('Who was Marek Vossen?')['ask_first'])
+        Mind.reading = vague
+        self.assertTrue(self.say('Do it.')['ask_first'])      # a clear line in between: they may ask again
+
+    def test_the_reply_is_told_how_the_line_was_taken_and_to_ask_when_it_was_unclear(self):
+        packet = dict(recent=[], recalled=[], unknown=[], places=[], ask_first=False,
+                      reading=check_reading(a_reading(reading='The partner asks about Tatooine.', wants='an account')))
+        text = memory_briefing(packet)
+        self.assertIn('HOW YOU TOOK WHAT THEY JUST SAID', text)
+        self.assertIn('The partner asks about Tatooine. What they seem to want: an account.', text)
+        self.assertNotIn('could not tell', text)
+        packet.update(ask_first=True, reading=check_reading(a_reading(clear='vague', readings=['open the door', 'follow them'])))
+        text = memory_briefing(packet)
+        self.assertIn('ask them plainly', text)
+        self.assertIn('It could be: open the door Or: follow them', text)
+        self.assertNotIn('HOW YOU TOOK', memory_briefing(dict(recent=[], recalled=[], unknown=[], places=[])))
+
+    def test_every_line_the_player_says_is_logged_with_both_plans(self):
+        self.say('Who was Marek Vossen?')
+        entry = self.log()[-1]
+        self.assertEqual(entry['line'], 'Who was Marek Vossen?')
+        self.assertEqual(entry['reading']['people'], ['Marek Vossen'])
+        self.assertEqual(entry['reader_plan']['terms'][:2], ['marek', 'vossen'])
+        self.assertIn('vossen', entry['words_plan']['terms'])
+        self.assertIn(self.ids['vossen'], entry['reader_recalled'])
+        self.assertIn(self.ids['vossen'], entry['words_recalled'])
+
+    def test_a_line_said_while_they_are_busy_waits_and_is_answered(self):
+        from concurrent.futures import Future
+        busy = Future()
+        self.controller.pending = (busy, self.controller.epoch, ('gear', dict(slots=[], bag=[])))
+        self.bridge.guest.cmd = lambda command: dict(ok=True, output=['HostPlayer: Who was Marek Vossen?'] if command.startswith('coopchat') else [])
+        self.controller.previous_chat = ['HostPlayer: an older line']
+        self.controller.last_chat = 0
+        self.controller.tick()
+        self.assertEqual(self.controller.unanswered, ['Who was Marek Vossen?'])
+        self.assertEqual([c for c in Mind.calls if c[0] == 'decide'], [])
+        self.controller.pending = None                      # the other thought is finished
+        self.controller.tick()
+        deadline = time.monotonic() + 5
+        while self.controller.pending and time.monotonic() < deadline:
+            self.controller._finish()
+            time.sleep(0.01)
+        self.assertEqual(self.controller.unanswered, [])
+        self.assertEqual([c[1] for c in Mind.calls if c[0] == 'decide'], ['Who was Marek Vossen?'])
+
+    def test_what_was_said_is_forgotten_when_player2_is_turned_off(self):
+        self.controller.unanswered = ['hello?']
+        self.controller._set(mode='scripted')
+        self.controller._answer_waiting()
+        self.assertEqual(self.controller.unanswered, [])
+
+    def test_the_switch_is_saved_and_checked(self):
+        self.assertEqual(self.profile.snapshot()['reads_you'], 'reader')
+        self.profile.configure({'reads_you': 'words'})
+        self.assertEqual(ProfileStore(self.profile.path).snapshot()['reads_you'], 'words')
+        with self.assertRaises(ValueError):
+            self.profile.configure({'reads_you': 'guesswork'})
+
+
+if __name__ == '__main__':
+    unittest.main()

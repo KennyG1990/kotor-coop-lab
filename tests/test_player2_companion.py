@@ -243,7 +243,8 @@ class ControllerTests(unittest.TestCase):
     def test_chat_overlap_does_not_echo_old_lines(self):
         self.assertEqual(new_chat_lines(['a','b'],['a','b','c']),['c'])
         self.assertEqual(new_chat_lines(['a','b'],['b','c']),['c'])
-        self.assertEqual(new_chat_lines([],['old']),[])
+        self.assertEqual(new_chat_lines(None,['old']),[])          # no look yet: nothing is new
+        self.assertEqual(new_chat_lines([],['first']),['first'])   # the chat was empty: the first line said is new
 
     def test_health_ping_only_in_player2_mode_and_once_a_minute(self):
         pings=[]
