@@ -14,12 +14,13 @@ ATTEMPTS = ('ask', 'tell', 'direct', 'persuade', 'pressure', 'offer', 'social', 
 HAPPENED = ('not_said', 'start_of_journey', 'hours_ago')
 
 READING_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['reading', 'attempt', 'claim', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
+    required=['reading', 'attempt', 'claim', 'in_play', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
               'happened', 'hours_ago'],
     properties=dict(
         reading=dict(type='string', maxLength=300),
         attempt=dict(type='string', enum=list(ATTEMPTS)),
         claim=dict(type='boolean'),
+        in_play=dict(type='boolean'),
         wants=dict(type='string', maxLength=160),
         clear=dict(type='string', enum=['clear', 'vague']),
         readings=dict(type='array', maxItems=2, items=dict(type='string', maxLength=160)),
@@ -87,8 +88,10 @@ def reading_fields(name):
         'claim: true when the line states, as plain fact, something about the partner\'s own life or past, or about '
         f'something that happened or that either of them did or said, which {name} may have seen or been told '
         'otherwise ("I never met him", "I paid him in full", "I have no family"). False for feelings, opinions, '
-        'complaints and remarks about the present, for questions, orders and offers, and for a joke, a boast or a '
-        'tall tale told in play, which nobody is meant to take for fact.\n'
+        'complaints and remarks about the present, and for questions, orders and offers.\n'
+        'in_play: true when the line is banter that nobody is meant to take for fact: a joke, a boast, a tall tale, '
+        'teasing, an exaggeration for the fun of it ("I once wrestled a rancor, true or not", said with a grin). '
+        'False for anything said in earnest, however unlikely it sounds.\n'
         f'wants: what they want from {name} now, in a few words, or "nothing".\n'
         'clear: "vague" when the line asks for or points at something that neither the line nor the turns shown '
         f'identify, so that {name} could not act on it or answer it without first asking what is meant. Then give the '
@@ -142,7 +145,10 @@ def check_reading(value):
     if happened == 'hours_ago' and hours is None:
         happened = 'not_said'
     return dict(reading=text('reading', 300), attempt=value['attempt'],
-                claim=value.get('claim') is True,   # left out or unreadable: not taken as a claim
+                # left out or unreadable: not taken as a claim. And what is said in play is not a claim at all (the
+                # owner's go-ahead, 2026-11-13: tall tales and jokes are not lies), whatever it states.
+                claim=value.get('claim') is True and value.get('in_play') is not True,
+                in_play=value.get('in_play') is True,
                 wants=text('wants', 160), clear=value['clear'],
                 readings=texts('readings', 2, 160), needs_memory=needs,
                 search=texts('search', 3, 160) if needs else [],

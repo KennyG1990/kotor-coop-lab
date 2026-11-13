@@ -74,6 +74,8 @@ def joules():
 
 
 def main():
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # sent to a file, Windows would refuse some of what they say
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None, help='a Player2 AI config profile for the companion (the stand-in player never uses it)')
     parser.add_argument('--lines', type=int, default=30)

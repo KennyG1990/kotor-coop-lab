@@ -683,7 +683,7 @@ class Player2Client:
         # in a hidden game on the free model: "I have no family. Never had a sister" was read as telling, and as
         # "contradicting their earlier claim", and yet marked not a claim, so the lie was thought and not counted.
         reading = (memory or {}).get('reading') or {}
-        told = reading.get('claim') is True or reading.get('attempt') == 'tell'
+        told = (reading.get('claim') is True or reading.get('attempt') == 'tell') and not reading.get('in_play')
         acquaintance = ('How far you trust and like this person is under "HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER". '
             'Speak to them and decide what you will do for them from there, not from politeness.'
             if isinstance(profile.get('bond'), dict) and profile.get('sheet') else

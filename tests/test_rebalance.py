@@ -160,7 +160,23 @@ class WhatIsSaidInPlay(unittest.TestCase):
     def test_a_tall_tale_is_neither_a_claim_nor_a_lie(self):
         self.assertIn('What is said in play is not a lie, whatever it claims', HOW_FAR_BELIEVED)
         rules = '\n'.join(m['content'] for m in reader.reading_messages('Dessa', 'I once wrestled a rancor.'))
-        self.assertIn('a tall tale told in play, which nobody is meant to take for fact', rules)
+        self.assertIn('in_play: true when the line is banter that nobody is meant to take for fact', rules)
+        self.assertIn('in_play', reader.READING_SCHEMA['required'])
+
+    def test_what_the_reader_took_as_play_is_not_a_claim_and_is_not_put_to_belief(self):
+        read = dict(reading='A boast.', attempt='tell', claim=True, in_play=True, wants='nothing', clear='clear', readings=[],
+                    needs_memory=False, search=[], people=[], places=[], happened='not_said', hours_ago=None)
+        self.assertEqual((reader.check_reading(dict(read))['claim'], reader.check_reading(dict(read))['in_play']), (False, True))
+        earnest = reader.check_reading(dict(read, in_play=False))
+        self.assertEqual((earnest['claim'], earnest['in_play']), (True, False))
+        self.assertFalse(reader.check_reading({k: v for k, v in read.items() if k != 'in_play'})['in_play'])   # left out: in earnest
+
+        def asked(reading):
+            rules = Player2Client(GAME_ID)._decision_request(who(), 'I once wrestled a rancor.', dict(nearby=[]),
+                                                             memory=dict(recent=[], recalled=[], unknown=[], places=[], reading=reading))[0][0]['content']
+            return '"believed": whether you believe' in rules
+        self.assertFalse(asked(reader.check_reading(dict(read))))
+        self.assertTrue(asked(earnest))
 
 
 class WhatTheyKnowOfAFight(unittest.TestCase):

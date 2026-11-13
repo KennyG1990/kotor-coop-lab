@@ -67,6 +67,8 @@ class Quiet:
 
 
 def main():
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # sent to a file, Windows would refuse some of what they say
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run = ROOT / 'local/player2-engine-runs' / f'{stamp}-fight-bot'
     run.mkdir(parents=True)
