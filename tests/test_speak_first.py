@@ -67,6 +67,7 @@ class InPlay(unittest.TestCase):
         self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
         self.profile.configure({'game_client_id': GAME_ID})
         self.profile.set_sheet(written())
+        __import__('test_character_sheet').past_first_hour(self.profile)
         self.profile.mark_introduced()
         self.bridge = DeedBridge()
         self.controller = Controller(self.temp.name, self.profile, bridge=self.bridge, client_factory=Talker)

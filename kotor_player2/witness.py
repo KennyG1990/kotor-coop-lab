@@ -130,7 +130,15 @@ class Witness:
             self.levels[name] = level
 
         # Fights: who we fought, who fell, how it ended.
-        fighting = bool(host.get('combat')) or any(p.get('inCombat') for p in party) or bool(own and own.get('inCombat'))
+        # A fight is theirs when one of the party or the companion is in it. The host's list of combat rounds holds
+        # every fight in the area: a round counts only when someone of theirs is attacking or attacked in it. (Seen in
+        # a hidden game, 2026-11-13: the first area has scripted duels in other rooms the whole time, so by the old
+        # rule a fight was always on, none ever ended, and none was ever written down.)
+        ours = {p.get('id') for p in party} | ({own_id} if own_id else set())
+        rounds = [r for r in host.get('combat') or [] if isinstance(r, dict)]
+        in_round = any(isinstance(a, dict) and (a.get('attacker') in ours or a.get('target') in ours)
+                       for r in rounds for a in r.get('actions') or [])
+        fighting = in_round or any(p.get('inCombat') for p in party) or bool(own and own.get('inCombat'))
         hostile = [o for o in nearby if o.get('type') == 'creature' and o.get('hostile')]
         if fighting and self.fight is None:
             self.fight = dict(enemies={}, defeated=set(), fell=set())

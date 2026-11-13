@@ -72,7 +72,7 @@ class TheNumbersAreKept(unittest.TestCase):
         return self.profile.snapshot()['bond']
 
     def test_a_stranger_starts_where_strangers_start(self):
-        self.assertEqual(self.bond(), dict(BOND_START, moves=[], caught=[], taken=[]))
+        self.assertEqual(self.bond(), first_bond())
         self.assertLess(BOND_START['trust'], TRUST_TO_TELL)
 
     def test_a_move_is_kept_with_its_cause_and_survives_a_reload(self):
@@ -87,9 +87,10 @@ class TheNumbersAreKept(unittest.TestCase):
                                     ('love', 2, 'x'), ('regard', -11, 'x')):
             with self.assertRaises(ValueError, msg=(what, points, cause)):
                 self.profile.move_bond(what, points, cause)
-        self.assertEqual(self.bond(), dict(BOND_START, moves=[], caught=[], taken=[]))
+        self.assertEqual(self.bond(), first_bond())
 
     def test_the_numbers_stay_between_0_and_100_and_only_the_last_moves_are_kept(self):
+        self.profile.add_played(3600)   # past the first hour, in which their trust does not fall below a floor
         for _ in range(12):
             self.profile.move_bond('trust', -10, 'They betrayed you again.')
             self.profile.move_bond('regard', 10, 'They saved your life again.')
@@ -203,7 +204,7 @@ class InPlay(unittest.TestCase):
 
     def test_a_kindness_that_warmed_them_and_won_trust(self):
         bond = self.say('Sit. I will keep watch.', thought='', landed='warmed', trust='more')
-        self.assertEqual((bond['regard'], bond['trust']), (53, 27))
+        self.assertEqual((bond['regard'], bond['trust']), (50 + REGARD_STEP['warmed'], 27))
 
     def test_a_line_that_left_them_as_they_were_moves_nothing(self):
         self.assertEqual(self.say('Which way?', thought='', landed='unmoved', trust='same')['moves'], [])

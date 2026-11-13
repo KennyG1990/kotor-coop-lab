@@ -172,6 +172,7 @@ class InPlay(unittest.TestCase):
         self.assertEqual(lingering(data['inner']), dict(about=INSULT, ago=3, depth=2, left=2))    # still the insult, three exchanges old
 
     def test_the_old_hurt_speaking_costs_no_trust_either(self):
+        __import__('test_character_sheet').past_first_hour(self.profile)
         # Measured live: while they were sore, three ordinary lines in a row each came back "trust: less".
         trust = self.say(INSULT, attempt='pressure', landed='stung', trust='less')['bond']['trust']
         self.assertEqual(trust, BOND_START['trust'] + TRUST_STEP['less'])           # the insult itself counts

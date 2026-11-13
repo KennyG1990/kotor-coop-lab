@@ -120,6 +120,8 @@ class InPlay(unittest.TestCase):
         self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
         self.profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword'})
         self.profile.set_sheet(sheet())
+        __import__('test_character_sheet').past_first_hour(self.profile)
+        __import__('test_character_sheet').fought_lately(self.profile)
         self.profile.mark_introduced()
         self.profile.set_nature(dict(temperament='steady', why=''))
         self.bridge = Here()

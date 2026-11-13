@@ -193,6 +193,7 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.profile = ProfileStore(Path(self.temp.name) / 'profile.json')
         self.profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword', 'reads_you': 'words'})
         self.profile.set_sheet(sheet())
+        __import__('test_character_sheet').past_first_hour(self.profile)
         self.profile.mark_introduced()
         self.bridge = Bridge()
         self.controller = Controller(self.temp.name, self.profile, bridge=self.bridge, client_factory=Mind)

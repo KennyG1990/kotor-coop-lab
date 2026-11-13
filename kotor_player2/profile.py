@@ -184,7 +184,7 @@ TRUST_WORDS = ('more', 'same', 'less')
 # The model never sets these numbers. It gives the words above; code moves the numbers by the fixed steps
 # below, each move with its cause. The sizes are the owner's to change: trust is lost faster than it is won.
 BOND_START = dict(trust=25, regard=50)
-REGARD_STEP = dict(warmed=3, pleased=1, unmoved=0, uneasy=-1, stung=-4)
+REGARD_STEP = dict(warmed=2, pleased=1, unmoved=0, uneasy=-1, stung=-4)   # warmed was 3 until 2026-11-13
 TRUST_STEP = dict(more=2, same=0, less=-4)
 TRUST_TO_TELL = 60      # from here up they may choose to tell their secret
 # What one line does to the person it is said to, as the game counts a choice (weighed by its own small call).
@@ -219,6 +219,20 @@ LIES_KEPT = 12
 CLAIMS_KEPT = 12
 DOUBT_LENGTH = 160
 BOND_MOVES_KEPT = 16
+# The rebalance (the owner's go-ahead of 2026-11-13, on review findings E2 and E3). Measured before it: thirty
+# friendly lines left trust at 25 and took regard from 53 to 81; "trust more" was given on 10 of 570 lines.
+# Regard: pleasant talk lifts it by no more than this in any hour of play. What they see the player do is not capped.
+REGARD_HOUR_MOST = 6
+# Trust is earned by time and by deeds as well as by words. This long together in the game with nothing that cost
+# trust earns one point, and time alone lifts it no higher than TRUST_TIME_MOST: the rest is earned.
+TRUST_TIME_MINUTES = 10
+TRUST_TIME_MOST = 50
+# A fight come through side by side earns one point, at most once in this long, and no higher than TRUST_FIGHT_MOST.
+TRUST_FIGHT_MINUTES = 5
+TRUST_FIGHT_MOST = 80
+# In the first hour they are still making up their mind about a stranger: their trust does not fall below this.
+FIRST_HOUR_MINUTES = 60
+FIRST_HOUR_FLOOR = LOW_TRUST
 
 
 def clean_inner(value):
@@ -415,7 +429,7 @@ def glad(inner, nature=None, played=None):
 
 def first_bond():
     """Where a stranger starts: someone they have no reason yet to trust, and no reason to dislike."""
-    return dict(BOND_START, moves=[], caught=[], taken=[])
+    return dict(BOND_START, moves=[], caught=[], taken=[], talk=[], clean_from=0, fought_at=None)
 
 
 def validate_bond(value):
@@ -427,6 +441,11 @@ def validate_bond(value):
         value['caught'] = []   # the lies they have caught the player in: dict(line, owned)
     if not isinstance(value.get('taken'), list):
         value['taken'] = []    # what the player told them that they took at their word: dict(line, played)
+    if not isinstance(value.get('talk'), list):
+        value['talk'] = []     # what pleasant talk has lately earned in regard: dict(played, points)
+    for key in ('clean_from', 'fought_at'):
+        if type(value.get(key)) is not int or value[key] < 0:
+            value[key] = None  # since when nothing has cost trust; when a fight last earned it (None: from now on)
     return value
 
 
@@ -795,8 +814,11 @@ class ProfileStore:
             self._save()
             return True
 
-    def move_bond(self, what, points, cause):
-        """Move their trust in the player or their regard for them, with its cause. Returns (was, now)."""
+    def move_bond(self, what, points, cause, talk=False):
+        """Move their trust in the player or their regard for them, with its cause. Returns (was, now).
+        talk: the move is what a line of talk did. Pleasant talk lifts regard by no more than REGARD_HOUR_MOST in
+        any hour of play; past that a line earns nothing and is not kept as a move. In the first hour of play
+        their trust does not fall below FIRST_HOUR_FLOOR, whatever the cause."""
         if what not in ('trust', 'regard') or type(points) is not int or not -10 <= points <= 10 or points == 0:
             raise ValueError('Trust or regard moves by 1 to 10 points, up or down.')
         cause = ' '.join(str(cause).split())[:200]
@@ -804,12 +826,58 @@ class ProfileStore:
             raise ValueError('Trust and regard do not move without a cause.')
         with self.lock:
             bond = self.data.setdefault('bond', first_bond())
+            played = int(float(self.data.get('played') or 0))
             was = bond[what]
+            if what == 'regard' and talk and points > 0:
+                lately = [e for e in bond.get('talk') or [] if isinstance(e, dict) and type(e.get('played')) is int
+                          and type(e.get('points')) is int and 0 <= played - e['played'] < 3600]
+                points = min(points, REGARD_HOUR_MOST - sum(e['points'] for e in lately))
+                if points <= 0:
+                    return was, was
+                bond['talk'] = lately + [dict(played=played, points=points)]
             now = max(0, min(100, was + points))
+            if what == 'trust' and points < 0:
+                if played < FIRST_HOUR_MINUTES * 60:
+                    now = max(now, min(was, FIRST_HOUR_FLOOR))
+                bond['clean_from'] = played  # time with no cause for doubt is counted again from here
             bond[what] = now
             bond['moves'] = (bond['moves'] + [dict(what=what, was=was, now=now, cause=cause)])[-BOND_MOVES_KEPT:]
             self._save()
             return was, now
+
+    def trust_by_time(self):
+        """Time together with no cause for doubt earns trust: one point once TRUST_TIME_MINUTES of play have gone
+        by since trust last fell or was last earned this way, and no higher than TRUST_TIME_MOST. Returns
+        (was, now) when it moved, else None."""
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            played = int(float(self.data.get('played') or 0))
+            since = bond.get('clean_from')
+            if type(since) is not int or since > played:
+                bond['clean_from'] = played  # a profile from before this was counted: from now on
+                self._save()
+                return None
+            if played - since < TRUST_TIME_MINUTES * 60:
+                return None
+            bond['clean_from'] = played
+            if bond['trust'] >= TRUST_TIME_MOST:
+                self._save()
+                return None
+            return self.move_bond('trust', 1, 'You have travelled together a good while now and they have given you '
+                                              'no cause to doubt them.')
+
+    def trust_by_fight(self):
+        """A fight come through side by side earns a point of trust, at most once in TRUST_FIGHT_MINUTES of play
+        and no higher than TRUST_FIGHT_MOST. Returns (was, now) when it moved, else None."""
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            played = int(float(self.data.get('played') or 0))
+            last = bond.get('fought_at')
+            recent = type(last) is int and 0 <= played - last < TRUST_FIGHT_MINUTES * 60
+            if recent or bond['trust'] >= TRUST_FIGHT_MOST:
+                return None
+            bond['fought_at'] = played
+            return self.move_bond('trust', 1, 'You came through a fight side by side.')
 
     def mark_introduced(self):
         with self.lock:

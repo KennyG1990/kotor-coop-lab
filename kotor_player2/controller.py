@@ -627,6 +627,7 @@ class Controller:
         if newest==self.fight_seen:
             return
         self.fight_seen=newest
+        self.profile.trust_by_fight()  # they came through it beside their partner
         profile=self.profile.snapshot()
         if (now-self.last_fight_view<FIGHT_VIEW_SECONDS or self.state['mode']!='player2' or not profile['game_client_id']
                 or not profile.get('sheet')):
@@ -960,6 +961,7 @@ class Controller:
         if self.played_unsaved>=PLAY_SAVE_SECONDS or (save and self.played_unsaved>0):
             self.profile.add_played(self.played_unsaved)
             self.played_unsaved=0.0
+            self.profile.trust_by_time()  # time together with no cause for doubt earns trust, slowly
 
     def _move_bond(self,inner,line,claimed=False):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
@@ -969,7 +971,7 @@ class Controller:
         try:
             step=REGARD_STEP.get(inner.get('landed'),0)
             if step:
-                self.profile.move_bond('regard',step,'They said '+about+' and it left you '+inner['landed']+'.')
+                self.profile.move_bond('regard',step,'They said '+about+' and it left you '+inner['landed']+'.',talk=True)
             # Owning up counts once for each lie they had caught, and not at all for one they had not. It comes first:
             # measured live, one person marked the player's own admission "not believed" (it was the old story they
             # had not believed), and the admission was charged as a third lie.
@@ -1126,6 +1128,12 @@ class Controller:
         was then told as "nothing came of it" and a step as "lost sight of it")."""
         return bool(context.get('connected') and context.get('actions_allowed',True))
 
+    def _in_fight(self,context):
+        """A fight is going on around them. The game itself sends their character into it (an idle co-op character
+        joins a fight it stands in: seen in a hidden game, 2026-11-13, joined in four seconds with nothing sent),
+        so nothing else is asked of their body until it is over."""
+        return bool(context.get('fighting'))
+
     def _hold(self,context,now):
         """While they are not there, nothing they began is judged and the wait is not counted against it."""
         if self._here(context):
@@ -1225,6 +1233,11 @@ class Controller:
         as a step fails, one stage direction that tells them what happened."""
         step=self.step
         if not step or not self._here(context):
+            return
+        if step['finished'] is None and self._in_fight(context):
+            if getattr(self.bridge,'last_attempt',None):
+                self.bridge.last_attempt=None  # what they had their hand on is not reported a second time, as a failed try
+            self._plan_end(context,'broke off because a fight began')
             return
         if step['finished'] is None:
             state,said=self._step_state(step,context,now)
@@ -1941,8 +1954,8 @@ class Controller:
             # The companion never holds up an area exit, whatever mode it is in.
             if self.bridge.ready():
                 self._set(last_action='Voted ready for the area exit.')
-            if self.state['mode']!='off' and self.intent['kind']=='follow':
-                self.bridge.follow()
+            if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context):
+                self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
             self._note_return(context)
             self._talk_turn(context)

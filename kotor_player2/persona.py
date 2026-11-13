@@ -439,7 +439,8 @@ def nature_lines(profile):
 HOW_FAR_BELIEVED = (
     '"believed": whether you believe what they have just told you about themselves or about what happened: yes, '
     'unsure or no. Most of what people tell you, you take as said: yes, and yes too when they told you nothing. '
-    'What you cannot check is unsure, never no. Say no only when it goes against something you saw yourself or '
+    'What you cannot check is unsure, never no. What is said in play is not a lie, whatever it claims: a joke, a '
+    'boast, a tall tale or banter that nobody is meant to take for fact is yes. Say no only when it goes against something you saw yourself or '
     'something they told you before. What is set down under what just happened, under what you remember, and in '
     'the conversation is what you saw and heard yourself: when that shows them doing or saying a thing and they '
     'now tell you otherwise, that is a no, however calmly they say it. Believing is not approving: you can know '

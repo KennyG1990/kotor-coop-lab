@@ -54,6 +54,7 @@ class OnThePanel(unittest.TestCase):
 
     def test_the_panel_is_given_the_words_and_they_are_not_saved(self):
         self.assertEqual(self.controller.snapshot()['profile']['bond_words'], bond_seen(dict(BOND_START)))
+        self.profile.add_played(3600)   # past the first hour, in which their trust does not fall that far
         while self.profile.snapshot()['bond']['trust'] >= LOW_TRUST:
             self.profile.move_bond('trust', -10, 'They lied to you.')
         self.assertEqual(self.controller.snapshot()['profile']['bond_words']['trust'], 'does not trust you')

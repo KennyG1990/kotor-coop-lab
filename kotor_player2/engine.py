@@ -543,12 +543,22 @@ class GameBridge:
                 self.sheet_supported=False  # the upstream engine has no such command
             elif seen:
                 self.own_sheet,self.own_tick=seen,sheet_tick
+        slot=net.get('slot') if isinstance(net.get('slot'),dict) else {}
         world=self.guest.state('coopdump')
         actor=next((x for x in world.get('objects',[]) if x.get('id')==world.get('controlled')),None)
         leader=next((x for x in host.get('party',[]) if x.get('id')==host.get('leader')),None)
         protected={x['id'] for x in host.get('party',[])}
         if actor:
             protected.add(actor['id'])
+        # A fight of theirs, by the game: one of them is in combat, someone near is attacking one of them, or a
+        # combat round has one of them in it. (The host's list of rounds holds every fight in the area, and the
+        # first area has scripted duels in other rooms the whole time: a round between others is not theirs. And
+        # the "in combat" flag alone comes seconds late: seen in a hidden game, they were walked after their
+        # partner past an enemy that was already shooting, and never got into the fight.)
+        fighting=(bool(slot.get('inCombat')) or any(x.get('inCombat') for x in host.get('party',[]))
+                  or any(x.get('attackTarget') in protected and not x.get('dead') for x in host.get('nearby',[]))
+                  or any(isinstance(a,dict) and (a.get('attacker') in protected or a.get('target') in protected)
+                         for r in host.get('combat') or [] if isinstance(r,dict) for a in r.get('actions') or []))
         objects=[]
         for obj in host.get('nearby',[]):
             if not (actor and obj.get('pos')) or obj.get('type') in UNSEEN_TYPES or obj.get('id')==actor['id']:
@@ -570,6 +580,7 @@ class GameBridge:
                 if x.get('id')!=host.get('leader') and (x.get('name') or x.get('tag'))]
         self.last_context=dict(connected=bool(actor),module=net.get('module'),
             actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],nearby=objects[:24],
+            fighting=fighting,
             level_up_available=net.get('sheet',{}).get('levelUp',False),
             screen=host.get('screen'),paused=host.get('paused'),
             classes_and_skills=self.profile.snapshot()['actual_build'])

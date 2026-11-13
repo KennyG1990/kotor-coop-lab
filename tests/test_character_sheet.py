@@ -45,6 +45,22 @@ def temp_dir():
     return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
 
+def fought_lately(profile):
+    """They have just come through a fight together, so the next one earns no point of trust by itself (test_rebalance):
+    what a fight does through their own view of it is tested alone."""
+    with profile.lock:
+        profile.data['bond']['fought_at'] = int(profile.data.get('played') or 0)
+
+
+def past_first_hour(profile):
+    """The two have been together an hour. In the first hour their trust does not fall below a floor, and time
+    together earns trust (test_rebalance); the rules for lies and hurts are tested as they stand after it, with
+    nothing yet earned by time."""
+    profile.add_played(3600)
+    with profile.lock:
+        profile.data['bond']['clean_from'] = 3600
+
+
 class SheetValidation(unittest.TestCase):
     def test_a_complete_sheet_passes_and_is_copied(self):
         original = sheet()
