@@ -213,6 +213,10 @@ TASK_LENGTH = 120
 TASK_STEPS_KEPT = 8
 LOW_TRUST = 20
 LIES_KEPT = 12
+# A lie found out later (the owner's ruling, 2026-11-12): what the player told them about themselves or about what
+# happened, and they took at their word because they could not check it, is kept. If what they later see or hear
+# goes against it, it costs trust as any caught lie does.
+CLAIMS_KEPT = 12
 DOUBT_LENGTH = 160
 BOND_MOVES_KEPT = 16
 
@@ -411,7 +415,7 @@ def glad(inner, nature=None, played=None):
 
 def first_bond():
     """Where a stranger starts: someone they have no reason yet to trust, and no reason to dislike."""
-    return dict(BOND_START, moves=[], caught=[])
+    return dict(BOND_START, moves=[], caught=[], taken=[])
 
 
 def validate_bond(value):
@@ -421,6 +425,8 @@ def validate_bond(value):
         raise ValueError('The saved trust and regard are not readable.')
     if not isinstance(value.get('caught'), list):
         value['caught'] = []   # the lies they have caught the player in: dict(line, owned)
+    if not isinstance(value.get('taken'), list):
+        value['taken'] = []    # what the player told them that they took at their word: dict(line, played)
     return value
 
 
@@ -688,6 +694,30 @@ class ProfileStore:
             bond['caught'] = (caught + [dict(line=' '.join(str(line).split())[:120], owned=False)])[-LIES_KEPT:]
             self._save()
             return cost
+
+    def take_on_trust(self, line):
+        """Something the player told them that they could not check and took at their word. Kept, newest last."""
+        line = ' '.join(str(line).split())[:200]
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            kept = [claim for claim in bond.get('taken') or [] if claim.get('line') != line]
+            bond['taken'] = (kept + [dict(line=line, played=round(float(self.data.get('played') or 0)))])[-CLAIMS_KEPT:]
+            self._save()
+
+    def taken_on_trust(self):
+        with self.lock:
+            return [dict(claim) for claim in (self.data.get('bond') or {}).get('taken') or []]
+
+    def found_untrue(self, line):
+        """One of those things has been shown to be untrue: it is no longer something they take on trust. True when
+        it was among them (so that it is counted against the player once)."""
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            kept = [claim for claim in bond.get('taken') or [] if claim.get('line') != line]
+            was = len(kept) != len(bond.get('taken') or [])
+            bond['taken'] = kept
+            self._save()
+            return was
 
     def own_up(self):
         """The player has admitted lying. The latest lie they were caught in and had not owned up to is marked

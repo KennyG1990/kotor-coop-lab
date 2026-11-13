@@ -149,6 +149,27 @@ OPENING_SCHEMA = dict(type='object', additionalProperties=False, required=['say'
     say=dict(type='string', maxLength=300)))
 
 
+FOUND_SCHEMA = dict(type='object', additionalProperties=False, required=['untrue', 'shows'], properties=dict(
+    untrue=dict(type=['integer', 'null']), shows=dict(type='string', maxLength=160)))
+
+
+def found_out_messages(name, claims, seen, partner=''):
+    """A small call of its own: does what they have seen and heard since show that something they were told, and
+    took on trust, was untrue? claims: the lines they were told; seen: what happened in front of them since."""
+    partner = partner or 'your partner'
+    rules = (f'You are {name}. Earlier, {partner} told you the things numbered below, and you took them at their word: '
+             'you could not check them then. Under WHAT YOU HAVE SEEN AND HEARD SINCE is what has happened in front '
+             'of you since. Does it show that one of those things was untrue? Only when what you saw or heard plainly '
+             'goes against it. Something you have merely not seen borne out is not untrue; neither is something that '
+             'is only unlike them, or that you would not have expected. "untrue": the number of the one thing it shows '
+             'to be untrue, or null when it shows none of them to be. "shows": in a few words, what you saw or heard '
+             'that shows it; an empty string when untrue is null. Return only the JSON object.')
+    told = '\n'.join(f'{number}. "{line}"' for number, line in enumerate(claims, 1))
+    since = '\n'.join('- ' + line for line in seen) or '- Nothing of note.'
+    return [dict(role='system', content=rules),
+            dict(role='user', content='WHAT THEY TOLD YOU\n' + told + '\n\nWHAT YOU HAVE SEEN AND HEARD SINCE (oldest first)\n' + since)]
+
+
 def opening_messages(profile, occasion, recent=(), partner=''):
     """The request when nobody has asked them anything and something has given them an opening to speak:
     occasion says what (they have arrived somewhere, they heard the player talk to someone, it has been quiet)."""

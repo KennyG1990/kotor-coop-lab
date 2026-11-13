@@ -72,7 +72,7 @@ class TheNumbersAreKept(unittest.TestCase):
         return self.profile.snapshot()['bond']
 
     def test_a_stranger_starts_where_strangers_start(self):
-        self.assertEqual(self.bond(), dict(BOND_START, moves=[], caught=[]))
+        self.assertEqual(self.bond(), dict(BOND_START, moves=[], caught=[], taken=[]))
         self.assertLess(BOND_START['trust'], TRUST_TO_TELL)
 
     def test_a_move_is_kept_with_its_cause_and_survives_a_reload(self):
@@ -87,7 +87,7 @@ class TheNumbersAreKept(unittest.TestCase):
                                     ('love', 2, 'x'), ('regard', -11, 'x')):
             with self.assertRaises(ValueError, msg=(what, points, cause)):
                 self.profile.move_bond(what, points, cause)
-        self.assertEqual(self.bond(), dict(BOND_START, moves=[], caught=[]))
+        self.assertEqual(self.bond(), dict(BOND_START, moves=[], caught=[], taken=[]))
 
     def test_the_numbers_stay_between_0_and_100_and_only_the_last_moves_are_kept(self):
         for _ in range(12):

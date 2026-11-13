@@ -14,7 +14,8 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
-                      creation_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, task_lines,
+                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages,
+                      task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
                       first_nature,
@@ -587,6 +588,24 @@ class Player2Client:
             return ' '.join(value['say'].split())[:300]
         return self._structured(opening_messages(profile, occasion, recent, partner), 'companion_opening', OPENING_SCHEMA,
                                 'companion-intent', check, temperature=0.8, max_tokens=500, failed='They said nothing.')
+
+    def found_out(self, name, claims, seen, partner=''):
+        """Whether what they have seen since shows one of the things they took on trust to be untrue
+        (persona.found_out_messages): (which of claims, by its place in the list; what showed it), or None."""
+        claims = list(claims)
+
+        def check(value):
+            if not isinstance(value, dict) or 'untrue' not in value:
+                raise ValueError('no answer about what they were told')
+            number = value['untrue']
+            if number is None or number == 0:
+                return ()
+            if type(number) is not int or not 1 <= number <= len(claims):
+                raise ValueError('not one of the things they were told')
+            return number - 1, ' '.join(str(value.get('shows') or '').split())[:160]
+        return self._structured(found_out_messages(name, claims, seen, partner), 'companion_found_out', FOUND_SCHEMA,
+                                'companion-reader', check, temperature=0.0, max_tokens=900,
+                                failed='What they have seen was not set against what they were told.') or None
 
     def state_nature(self, profile):
         """Their temperament, stated once as themselves: dict(temperament, moved, holds, why) (persona.nature_messages)."""

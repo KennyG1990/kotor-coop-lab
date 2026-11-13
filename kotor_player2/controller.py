@@ -69,6 +69,10 @@ PLAN_STEP_SECONDS=12   # what a step may take, beyond a second for every pace it
 # it and set the next. It ends when they say it is done, when a step fails, when their partner has them stop or
 # gives a new order, when they leave the area, and in any case after this many sets, so that nothing runs for ever.
 TASK_ROUNDS=6
+# A lie found out later. What they have seen and heard is set against what they were told and took on trust, by a
+# small call of its own: only when there is something new to set against it, and no more often than this.
+FOUND_OUT_SECONDS=45
+FOUND_OUT_KINDS=('conversation','fight','fell')   # what the game showed them of the player: words to others, and deeds
 TASK_MARK='Your job is still:'
 # Their autobiography is written in the background, one small call at a time, never while they are answering.
 LIFE_PACE_SECONDS=25   # between one piece of their life and the next
@@ -168,7 +172,11 @@ class Controller:
         self.last_spoken=None               # when anything was last said between them (None: not since they got here)
         self.last_unprompted=float('-inf')  # when they last began talking without being spoken to
         self.last_talk_deed=dict(dark=float('-inf'),light=float('-inf'))
-        self.attempt_read=None              # (line, the reader's reading of what the player was attempting with it)
+        self.attempt_read=None              # (line, the reader's reading of what the player was attempting with it, whether it stated a fact)
+        self.found_pending=None             # (future, the things they took on trust that were put to it, whose)
+        self.found_seen=None                # the newest thing they had witnessed when that was last asked
+        self.last_found=float('-inf')
+        self.found_to_raise=None            # a lie they have just found out, which they may bring up themselves
         self.deed_pending=None              # (future, line, side it may count for, how it landed): a line being weighed
         self.own_shift_until=float('-inf')  # until then, a move of the player's alignment is one their own words caused
         self.arrival_seen=None              # the newest arrival and the newest overheard line already looked at
@@ -300,7 +308,7 @@ class Controller:
                 early=self._answer_early(client,profile,message,context,talk,record,now)
                 reading,plan,answer=self._read_and_answer(client,profile,message,context,talk,record,now)
                 if reading:
-                    self.attempt_read=(message,reading.get('attempt'))
+                    self.attempt_read=(message,reading.get('attempt'),reading.get('claim') is True)
                 if answer is not None and plan.get('skip') and reading['clear']!='vague' and not plan.get('strangers'):
                     # One call read the line and answered it: it was clear and nothing remembered bears on it.
                     self.asked_meaning=False
@@ -696,6 +704,84 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='Something is on their mind.')
 
+    def _maybe_find_out(self,context,now):
+        """A lie found out later. When the game has shown them something new of the player (what they said to
+        someone else, a fight, someone falling) and they hold things the player told them on trust, a small call
+        sets the one against the other. If it shows one to be untrue, that costs trust as any caught lie does, goes
+        into their record, and they may bring it up themselves."""
+        if self.found_pending and self.found_pending[0].done():
+            future,claims,name=self.found_pending
+            self.found_pending=None
+            try:
+                found=future.result()
+            except Exception:
+                found=None  # not answered: nothing is found out
+            profile=self.profile.snapshot()
+            if found and profile['name']==name and self.profile.found_untrue(claims[found[0]]):
+                claim,shows=claims[found[0]],found[1].rstrip('. ')
+                partner=(context.get('leader') or {}).get('name') or 'their partner'
+                cost=self.profile.lie_caught(claim)
+                self.profile.move_bond('trust',-cost,'They told you "'+claim[:100]+'" and you have since seen otherwise'+
+                                       (': '+shows if shows else '')+'.')
+                try:
+                    self._memory().append('noted',name+' found out that '+partner+' had not told the truth, having said: "'+claim+
+                                          '".'+(' What showed it: '+shows+'.' if shows else ''),how='concluded',
+                                          module=context.get('module') or '',people=[partner] if partner!='their partner' else [])
+                except Exception as error:
+                    self._set(memory='Memory could not be written: '+str(error)[:160])
+                self._set(last_action='They have found out that something you told them was not true.')
+                self.found_to_raise=dict(claim=claim,shows=shows,partner=partner)
+        if (self.found_pending or self.state['mode']!='player2' or not context.get('connected') or self.pending
+                or self.unanswered or now-self.last_found<FOUND_OUT_SECONDS):
+            return
+        try:
+            seen=self._memory().select(kinds=FOUND_OUT_KINDS,limit=8)
+        except Exception:
+            return  # a memory fault does not stop them
+        newest=seen[0]['id'] if seen else 0
+        if self.found_seen is None:
+            self.found_seen=newest  # what happened before they were here is not set against anything
+            return
+        if newest==self.found_seen:
+            return
+        claims=[claim['line'] for claim in self.profile.taken_on_trust()]
+        fresh=[entry['text'] for entry in reversed(seen) if entry['id']>self.found_seen]
+        self.found_seen=newest
+        if not claims:
+            return
+        profile=self.profile.snapshot()
+        client=self.client_factory(profile['game_client_id']) if profile['game_client_id'] else None
+        if not hasattr(client,'found_out'):
+            return
+        self.last_found=now
+        partner=(context.get('leader') or {}).get('name') or ''
+        self.found_pending=(self.life_executor.submit(client.found_out,profile['name'],claims,fresh,partner),claims,profile['name'])
+
+    def _maybe_raise(self,context,now):
+        """They have found out a lie. Whether they bring it up, and how, is theirs: it is put to them as an opening
+        to speak, as soon as they are free. It is not held to the hourly rule: this has changed how they see the
+        player. Someone who no longer trusts the player at all has nothing to say to them."""
+        found=self.found_to_raise
+        if (not found or self.state['mode']!='player2' or not context.get('connected') or not context.get('actions_allowed')
+                or self.pending or self.unanswered or self.talk):
+            return
+        self.found_to_raise=None
+        profile=self.profile.snapshot()
+        if (profile.get('speaks_first','sometimes')!='sometimes' or not profile['game_client_id'] or not profile.get('sheet')
+                or (profile.get('bond') or {}).get('trust',LOW_TRUST)<LOW_TRUST):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'speak_first'):
+            return
+        occasion=('You have just realised that something '+found['partner']+' told you was not true. They said: "'+found['claim']+
+                  '" You took them at their word then.'+(' What has shown you otherwise: '+found['shows']+'.' if found['shows'] else '')+
+                  ' It has cost them some of your trust. You may bring it up now, in your own manner, or keep it to yourself for the present.')
+        recent=[e['text'] for e in reversed(self._memory().select(kinds=('arrival','fight','fell','party','conversation','opinion'),limit=6))]
+        self.pending=(self.executor.submit(client.speak_first,profile,occasion,recent,found['partner']),self.epoch,
+                      ('opening',dict(kind='found_out',module=context.get('module') or '')))
+        self.last_think=now
+        self._set(busy=True,error='',last_action='Something you told them is on their mind.')
+
     def _may_speak_unasked(self,view=None):
         """Whether they may begin talking now without being spoken to: once an hour at most, unless what has just
         happened (view: their own judgement of a deed or a fight) changed how they see the player substantially."""
@@ -708,7 +794,8 @@ class Controller:
             self._set(error='',last_action='They had an opening to speak and let it pass.')
             return
         self.last_spoken=self.last_unprompted=time.monotonic()
-        about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet')[opening['kind']]
+        about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet',
+                   found_out='something they had told you that you had found to be untrue')[opening['kind']]
         self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
         try:
             self._memory().append('said_self','"'+line+'"',how='said',module=opening['module'])
@@ -874,9 +961,10 @@ class Controller:
             self.profile.add_played(self.played_unsaved)
             self.played_unsaved=0.0
 
-    def _move_bond(self,inner,line):
+    def _move_bond(self,inner,line,claimed=False):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
-        trust more or less); the sizes are fixed in profile.py, and each move is kept with the line that caused it."""
+        trust more or less); the sizes are fixed in profile.py, and each move is kept with the line that caused it.
+        claimed: the reader took the line as stating a fact about the player or about what happened."""
         about='"'+' '.join(line.split())[:120]+'"'
         try:
             step=REGARD_STEP.get(inner.get('landed'),0)
@@ -903,6 +991,8 @@ class Controller:
                 except Exception as error:
                     self._set(memory='Memory could not be written: '+str(error)[:160])
                 return
+            if claimed and inner.get('believed') in ('yes','unsure') and not owned:
+                self.profile.take_on_trust(line)  # they could not check it: it may yet be found out (_maybe_find_out)
             # The lie was paid for when it was caught: admitting it is not charged for again.
             step=TRUST_STEP.get(inner.get('trust'),0)
             if step and not (owned and step<0):
@@ -1624,6 +1714,7 @@ class Controller:
         mood=(before.get('inner'),before.get('nature'),before.get('played'))
         own_line=bool(inner) and not message.startswith('[')
         read=self.attempt_read[1] if self.attempt_read and self.attempt_read[0]==message else None
+        claimed=bool(self.attempt_read and self.attempt_read[0]==message and self.attempt_read[2])
         still=lingering(*mood) if own_line else None
         happy=glad(*mood) if own_line and not still else None
         if (still and (inner.get('landed') in ('stung','uneasy') or inner.get('trust')=='less')
@@ -1647,7 +1738,7 @@ class Controller:
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         self.last_spoken=time.monotonic()
         if inner and not message.startswith('['):
-            self._move_bond(inner,message)  # only the player's own lines; what the world does is not their doing
+            self._move_bond(inner,message,claimed)  # only the player's own lines; what the world does is not their doing
         self._weigh_talk(message,inner)
         self._life_after(message,decision['reply'],read)
         if message==INTRODUCTION:
@@ -1865,6 +1956,8 @@ class Controller:
             self._maybe_nature(now)
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
+            self._maybe_find_out(context,now)
+            self._maybe_raise(context,now)
             self._maybe_speak_first(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
