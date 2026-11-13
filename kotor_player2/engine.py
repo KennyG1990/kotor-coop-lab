@@ -2,6 +2,7 @@
 
 This module contains original protocol orchestration, not engine code.
 """
+import atexit
 import ctypes
 from datetime import datetime, timezone
 import hashlib
@@ -141,9 +142,62 @@ def verify_engine(path,sha256=ENGINE_SHA256):
             raise RuntimeError('Engine differs from the expected build; refusing to run it.')
 
 
+# A test run's own copy of the engine is thrown away when the tool that made it ends (the owner's instruction,
+# 2026-11-13: each run left about 60 MB behind, 13 GB after 219 runs). Only a copy inside a test run's folder; what
+# play runs from is never touched. The engine's logs and any pictures it took stay: they are the record of the run.
+# KOTOR_KEEP_TEST_ENGINES=1 keeps the whole copy, for looking into a fault.
+TEST_RUN_FOLDERS=('player2-engine-runs','reone-runs')
+KEPT_FROM_A_COPY=('.log','.tga','.png','.bmp','.jpg')
+_copies_to_discard=[]
+
+
+def is_test_engine_copy(directory):
+    """Whether this is a folder inside one run of a test tool: local/<runs>/<one run>/<the copy>."""
+    parts=Path(directory).resolve().parts
+    return any(parts[i]=='local' and parts[i+1] in TEST_RUN_FOLDERS and len(parts)>=i+4 for i in range(len(parts)-1))
+
+
+def discard_engine_copy(directory):
+    """Remove a test run's engine copy, all but its logs and pictures. Returns how many files could not be
+    removed (the game that ran from it may still be closing)."""
+    if not is_test_engine_copy(directory):
+        raise ValueError('Not an engine copy inside a test run; nothing removed.')
+    left=0
+    for path in sorted(Path(directory).rglob('*'),key=lambda p:len(p.parts),reverse=True):
+        try:
+            if path.is_symlink() or path.is_file():
+                if path.suffix.lower() not in KEPT_FROM_A_COPY:
+                    path.unlink()
+            elif path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+        except OSError:
+            left+=1
+    return left
+
+
+def _discard_engine_copies(wait=20):
+    deadline=time.monotonic()+wait
+    for directory in _copies_to_discard:
+        while discard_engine_copy(directory) and time.monotonic()<deadline:
+            time.sleep(0.5)
+
+
+def discard_engine_copy_at_exit(directory):
+    """Have a test run's engine copy removed when this program ends. False, and nothing done, for any other folder."""
+    directory=Path(directory).resolve()
+    if os.environ.get('KOTOR_KEEP_TEST_ENGINES')=='1' or not is_test_engine_copy(directory):
+        return False
+    if directory not in _copies_to_discard:
+        if not _copies_to_discard:
+            atexit.register(_discard_engine_copies)
+        _copies_to_discard.append(directory)
+    return True
+
+
 def copy_runtime(source,destination):
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
+    discard_engine_copy_at_exit(destination)
     for item in Path(source).iterdir():
         if item.is_file() and item.suffix.lower() in ('.exe','.dll','.erf'):
             if item.is_symlink():

@@ -23,7 +23,9 @@ GAME_ID = '12345678-1234-4234-8234-123456789abc'
 
 
 def temp_dir():
-    return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    home = Path(__file__).resolve().parents[1] / 'local/unit-tests'
+    home.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=home, ignore_cleanup_errors=True)   # on the project's own drive
 
 
 class RecordCase(unittest.TestCase):

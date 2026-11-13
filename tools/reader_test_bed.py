@@ -81,7 +81,8 @@ def main():
                    build=dict(class_name='scout', gender='female', skill_priority=[]))
     out.mkdir(parents=True)
     rows = []
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+    (ROOT / 'local/unit-tests').mkdir(parents=True, exist_ok=True)   # on the project's own drive, not the system's
+    with tempfile.TemporaryDirectory(dir=ROOT / 'local/unit-tests', ignore_cleanup_errors=True) as temp:
         record = Record(Path(temp) / 'journey.record.sqlite')
         ids, now = journey.build(record)
         while True:
