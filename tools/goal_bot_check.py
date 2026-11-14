@@ -39,6 +39,7 @@ from test_character_sheet import sheet as persona  # noqa: E402
 from kotor_player2 import goal as goals  # noqa: E402
 from kotor_player2.controller import GOAL_OWED, GOAL_REST_MINUTES, GOAL_TRUST, Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
+from kotor_player2.player2 import Player2Error  # noqa: E402
 from kotor_player2.profile import ProfileStore, debt  # noqa: E402
 
 GAME_ID = '12345678-1234-4234-8234-123456789abc'   # for the scripted mind: never sent anywhere
@@ -89,6 +90,12 @@ class Dreamer:
     def speak_first(self, profile, occasion, recent=(), partner=''):
         Dreamer.spoken.append(occasion)
         return SAID
+
+    def choose_level(self, profile, opts, recent=(), asked=()):
+        raise Player2Error('the scripted mind makes no choice')   # so they level on the game's own picks
+
+    def choose_gear(self, profile, gear_now, recent=(), asked=()):
+        raise Player2Error('the scripted mind makes no choice')
 
 
 def play(kind, stamp):
