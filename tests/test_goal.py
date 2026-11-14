@@ -88,15 +88,24 @@ class WhatTheyRead(unittest.TestCase):
         self.assertIn('To come through five fights beside your partner with neither of you going down.', counted)
         self.assertIn('So far: 3 of 5.', counted)
 
-    def test_done_it_says_so(self):
-        self.assertIn('It is done: you have reached Tatooine with them.', goals.goal_lines(dict(goals.first_goal(REACH, WHY), done=True)))
-        self.assertIn('It is done: you have come through five fights side by side.',
-                      goals.goal_lines(dict(goals.first_goal(STAND, WHY), done=True)))
+    def test_done_it_is_behind_them_and_never_something_still_to_do(self):
+        """Seen on the free model, 2026-11-14: told only "It is done" beneath the goal, asked what they still wanted
+        they named it again."""
+        reached = '\n'.join(goals.goal_lines(dict(goals.first_goal(REACH, WHY), done=True)))
+        self.assertIn('WHAT YOU HAD SET YOUR HEART ON, AND NOW HAVE', reached)
+        self.assertIn('Never speak of it as something still to do or still wanted', reached)
+        self.assertIn('You wanted to reach Tatooine with your partner, and you have: they brought you there. Why it mattered: ' + WHY, reached)
+        self.assertNotIn('WHAT YOU HAVE SET YOUR HEART ON', reached)
+        self.assertNotIn('not got there yet', reached)
+        stood = '\n'.join(goals.goal_lines(dict(goals.first_goal(STAND, WHY), done=True)))
+        self.assertIn('You wanted to come through five fights beside your partner with neither of you going down, and you have.', stood)
+        self.assertNotIn('So far', stood)
 
     def test_it_follows_what_they_want_and_one_with_none_reads_nothing_of_it(self):
         text = briefing(who(goal=goals.first_goal(REACH, WHY)))
         self.assertLess(text.index('WHAT YOU WANT'), text.index('WHAT YOU HAVE SET YOUR HEART ON'))
         self.assertLess(text.index('WHAT YOU HAVE SET YOUR HEART ON'), text.index('WHAT YOU NEED FROM A TRAVELLING PARTNER'))
+        self.assertIn('WHAT YOU HAD SET YOUR HEART ON, AND NOW HAVE', briefing(who(goal=dict(goals.first_goal(REACH, WHY), done=True))))
         self.assertNotIn('SET YOUR HEART', briefing(who()))
         self.assertEqual(goals.goal_lines(None), [])
 
@@ -338,7 +347,7 @@ class ReachingThePlace(WithAGoal):
         history = self.profile.snapshot()['history']
         self.assertEqual((history[-2]['content'], history[-1]['content']),
                          ('[Nobody had spoken to you. You spoke first, about something you had set your heart on, now done.]', SAID))
-        self.assertIn('It is done: you have reached Tatooine with them.', briefing(self.profile.snapshot()))
+        self.assertIn('You wanted to reach Tatooine with your partner, and you have', briefing(self.profile.snapshot()))
 
     def test_it_is_done_once_however_long_they_stay(self):
         self.bridge.module = 'tat_m17aa'

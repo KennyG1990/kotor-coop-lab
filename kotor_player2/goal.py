@@ -82,14 +82,19 @@ def goal_lines(goal):
     goal = clean_goal(goal)
     if not goal:
         return []
+    if goal['done']:
+        # Seen on the free model, 2026-11-14: with the goal under its first heading and "It is done" beneath, asked
+        # what they still wanted they named it again as something to do. Done, it is put to them as behind them.
+        got = ('reach ' + goal['place'] + ' with your partner, and you have: they brought you there' if goal['kind'] == 'reach' else
+               'come through ' + _count(goal) + ' fights beside your partner with neither of you going down, and you have')
+        return ['', 'WHAT YOU HAD SET YOUR HEART ON, AND NOW HAVE (it is behind you. Never speak of it as something still '
+                    'to do or still wanted; what it was to you, you may speak of)',
+                'You wanted to ' + got + '.' + (' Why it mattered: ' + goal['why'] if goal['why'] else '')]
     lines = ['', 'WHAT YOU HAVE SET YOUR HEART ON (the one thing you mean to get out of this journey. It is counted as it '
                  'happens, so how it stands is exactly as written here and no further. Speak of it when it is natural: '
                  'it is yours, not a task your partner gave you)',
              aim(goal)[0].upper() + aim(goal)[1:] + '.' + (' Why: ' + goal['why'] if goal['why'] else '')]
-    if goal['done']:
-        lines.append('It is done: ' + ('you have reached ' + goal['place'] + ' with them.' if goal['kind'] == 'reach' else
-                                       'you have come through ' + _count(goal) + ' fights side by side.'))
-    elif goal['kind'] == 'reach':
+    if goal['kind'] == 'reach':
         lines.append('You have not got there yet.')
     else:
         lines.append('So far: ' + str(goal['progress']) + ' of ' + str(goal['count']) + '.')
