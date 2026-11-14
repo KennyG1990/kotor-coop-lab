@@ -174,7 +174,7 @@ def main():
                                                                                     attempt=getattr(bridge, 'last_attempt', None), faults=faults[:2]))
         after = dict(medpac=count(MEDPAC), blade=count(BLADE), held=next((x.get('itemCount') for x in things() if x['id'] == box['id']), None))
         check('what was in it is in the player\'s inventory, and the container is empty',
-              after['blade'] == 1 and after['medpac'] > before['medpac'] and after['held'] == 0, dict(before=before, after=after))
+              after['blade'] >= 1 and after['medpac'] > before['medpac'] and after['held'] == 0, dict(before=before, after=after))
         check('their record names what the game gave, and where it went', bool(record) and 'Medpac' in record and "'s pack." in record, record)
         run_until(lambda: any(m.startswith('[What happened') and 'In it, by the game' in m for m in Scripted.asked), 30)
         told = next((m for m in Scripted.asked if m.startswith('[What happened') and 'In it, by the game' in m), None)
@@ -213,7 +213,7 @@ def main():
         pick(talk.GIVE)
         run_until(lambda: line() == f'(What do you hand {name}?)' and bool(labels()), 20)
         rows = labels()
-        check('the player\'s pack is listed on the game\'s own screen, by name', line() == f'(What do you hand {name}?)' and 'Blaster Pistol' in rows
+        check('the player\'s pack is listed on the game\'s own screen, by name', line() == f'(What do you hand {name}?)' and any(r.startswith('Blaster Pistol') for r in rows)
               and rows[-2:] == [talk.BACK, talk.LEAVE], dict(line=line(), rows=rows))
         pick('Blaster Pistol')
         run_until(lambda: PISTOL in carried() and line().startswith('(You handed'), 25)

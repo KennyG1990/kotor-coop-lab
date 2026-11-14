@@ -438,7 +438,8 @@ class Controller:
         file=self._body_file(profile['name']) if profile.get('sheet') else None
         if not file or not file.is_file():
             return
-        seen=(profile['name'],file.stat().st_mtime_ns)
+        stat=file.stat()
+        seen=(profile['name'],stat.st_mtime_ns,stat.st_size)  # the clock alone can read the same for two writes close together
         if seen!=self.body_seen:
             self.body_seen=seen
             self.timeline.keep_body(self.record.branch,played,profile['name'],file.read_bytes())
@@ -2673,8 +2674,14 @@ class Controller:
         worn=''
         if self.profile.snapshot().get('equipment','companion')=='player':
             try:
-                gear=self._settled_gear(self.bridge.gear() or {})
-                item=next((i for i in wearable(gear) if i['tpl'].lower()==row['tpl'].lower()),None)
+                # The game hands it over a moment after it says it will (seen in a hidden game, 2026-11-14: their
+                # bag was read before the thing was in it, and nothing was put on).
+                item,deadline=None,time.monotonic()+4
+                while item is None and time.monotonic()<deadline:
+                    gear=self.bridge.gear() or {}
+                    item=next((i for i in wearable(gear) if i['tpl'].lower()==row['tpl'].lower()),None)
+                    if item is None:
+                        time.sleep(0.25)
                 if item and type(item['slots'][0]) is int:
                     self._player_equips(dict(tpl=item['tpl'],slot=item['slots'][0]))
                     worn='They have put it on.' if self.state.get('last_action','').startswith('You chose for them') else ''
