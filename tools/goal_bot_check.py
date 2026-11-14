@@ -293,7 +293,7 @@ def play(kind, stamp):
             said = SAID
 
             def piece(number, module, label):
-                profile.add_played((threads.FIRST_MINUTES if number == 1 else threads.APART_MINUTES) * 60)
+                profile.add_played((threads.FIRST_MINUTES if number == 1 else threads.APART_MINUTES) * 60 + 5)   # and a little over
                 before = len([o for o in Dreamer.spoken if 'You have just learned something' in o])
                 moved = warp(module)
                 came = run_until(lambda: thread().get('found') == number, 30)
