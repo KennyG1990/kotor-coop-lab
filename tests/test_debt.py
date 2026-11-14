@@ -150,6 +150,10 @@ class InTheRunningCompanion(InPlay):
         self.ask('Come along.', FOLLOW, ask='trifle')
         self.assertEqual((self.owed()['balance'], self.profile.recent_yeses()), (0, 1))
 
+    def test_an_order_read_as_asking_nothing_is_still_a_yes_when_they_do_it(self):
+        self.ask('Then open that footlocker for me.', use(LOCKER), ask='none')
+        self.assertEqual(self.profile.recent_yeses(), 1)
+
     def test_a_plain_errand_is_not_owed_for_by_itself(self):
         self.ask('Go and open that footlocker for me.', use(LOCKER))             # an effort: counted with the small things
         self.assertEqual((self.owed()['balance'], self.profile.recent_yeses()), (0, 1))
@@ -163,7 +167,7 @@ class InTheRunningCompanion(InPlay):
     def test_talk_alone_a_refusal_or_a_line_that_asked_nothing_is_no_yes(self):
         keep = dict(kind='keep', target_id=None, skill=None)
         self.ask('Open that footlocker.', keep)                              # they said something and did nothing
-        self.ask('Lovely weather.', use(LOCKER), ask='none')                 # nothing was asked
+        self.ask('Lovely weather.', use(LOCKER), ask='none', attempt='social')   # nothing was asked
         self.ask('You owe me, open it.', use(LOCKER), attempt='pressure')    # pressed, not asked: that is for another day
         self.say('Open it.', use(LOCKER))                                    # a line nobody read
         self.assertEqual((self.owed()['balance'], self.profile.recent_yeses()), (0, 0))

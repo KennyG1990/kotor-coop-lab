@@ -1024,8 +1024,15 @@ class Controller:
         if message.startswith('['):
             return False
         called,self.favour_due=self.favour_due>0,max(0,self.favour_due-1)
-        if not asked or asked[0]!=message or asked[2] not in ASK_OWED:
+        if not asked or asked[0]!=message:
             return False
+        if asked[2] not in ASK_OWED:
+            # Read as an order or a threat, yet as asking nothing: the two cannot both be so (seen on the free
+            # model: "Then open that footlocker for me" was read so, and the debt it paid stayed unpaid). An order
+            # asks at least a trifle.
+            if asked[1] not in ('direct','pressure'):
+                return False
+            asked=(asked[0],asked[1],'trifle')
         said=' '.join(message.split())[:100]
         acted=intent['kind'] not in ('keep','wait')
         try:
