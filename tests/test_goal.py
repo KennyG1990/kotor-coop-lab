@@ -650,8 +650,8 @@ class InTheGame(unittest.TestCase):
     def later_look(self, ticks=1):
         for _ in range(ticks):
             self.controller.notice_after = 0.0
-            if self.controller.goal_to_say:
-                self.controller.goal_to_say['after'] = 0.0      # the new place has had its moment to be drawn
+            for opening in self.controller.goal_to_say:
+                opening['after'] = 0.0                           # the new place has had its moment to be drawn
             self.look()
 
     def goal(self):
@@ -660,7 +660,7 @@ class InTheGame(unittest.TestCase):
     def given(self, chosen, known=True, **facts):
         """They have this want already (code chose it, they said why), and their partner knows of it unless said otherwise."""
         self.controller._goal_given(dict(chosen), WHY, 'It came to you.', facts)
-        self.controller.goal_to_say = None                   # they have had their opening to speak of it
+        self.controller.goal_to_say = []                     # they have had their opening to speak of it
         if known:
             self.profile.goal_known()
         self.later_look()

@@ -6,6 +6,7 @@ import random
 import re
 
 from .goal import goal_lines
+from .thread import thread_lines
 from .profile import (ALIGNMENT_WHY, CLASSES, DEBT_TELLS, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TEMPERAMENTS, TRUST_TO_TELL, YES_LASTS_MINUTES, debt,
                       WEIGHS, glad, lingering, side)
 
@@ -761,6 +762,7 @@ def briefing(profile):
     lines += ['', 'WHAT YOU WANT']
     lines += [f"- ({entry['horizon']}) {entry['want']}" for entry in sheet['wants']]
     lines += goal_lines(profile.get('goal'), profile.get('goal_past'), profile.get('goal_two'))
+    lines += thread_lines(profile.get('thread'))
     lines += ['', 'WHAT YOU NEED FROM A TRAVELLING PARTNER'] + ['- ' + need for need in sheet['needs']]
     lines += ['', 'WHAT YOU WILL NOT DO'] + ['- ' + limit for limit in sheet['limits']]
     lines += stand_lines(profile.get('alignment'))

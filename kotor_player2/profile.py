@@ -9,6 +9,7 @@ from uuid import UUID
 from .goal import KINDS as GOAL_KINDS, clean_goal, horizon
 
 GOAL_SLOTS = ('goal', 'goal_two')   # two wants may be open at once, a short one and a long one
+from .thread import clean_thread, done as thread_done
 from .timeline import KEPT_ACROSS, journey_part
 
 GOALS_KEPT = 4        # the wants behind them that are kept
@@ -555,6 +556,7 @@ class ProfileStore:
             validate_alignment(self.data['alignment'])
             self.data['goal'] = clean_goal(self.data.get('goal'))  # what they have set their heart on (goal.py), or not given yet
             self.data['goal_two'] = clean_goal(self.data.get('goal_two'))
+            self.data['thread'] = clean_thread(self.data.get('thread'))  # the hidden answer (thread.py), or not written yet
             self.data['goal_past'] = [g for g in map(clean_goal, self.data.get('goal_past') or []) if g][-GOALS_KEPT:]
             # What was lately given, to this companion and the ones before: it outlives them, so that the next
             # one written is not given the same again.
@@ -571,7 +573,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
-                             notices=True, goal=None, goal_two=None, goal_past=[], goal_log=[],
+                             notices=True, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None)
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
@@ -749,6 +751,7 @@ class ProfileStore:
             self.data['nature'] = None  # and a temperament of their own, stated once
             self.data['task'] = None  # and no job in hand
             self.data['goal'] = self.data['goal_two'] = None  # and nothing yet that they have set their heart on
+            self.data['thread'] = None  # and the hidden answer of their life is still to be written
             self.data['goal_past'] = []
             self.data.setdefault('goal_log', [])  # what those before them were given is kept, so it is not given again
             self.data['alignment'] = first_alignment(stated)
@@ -811,6 +814,31 @@ class ProfileStore:
             self.data[slot] = clean_goal(dict(goal, done=True, ended=float(self.data.get('played') or 0)))
             self._save()
             return copy.deepcopy(self.data[slot])
+
+    def set_thread(self, written):
+        """The hidden answer of their life, written once (thread.py). Never replaces one. Returns it as kept, or
+        None when it is not one or they have one."""
+        with self.lock:
+            clean = clean_thread(dict(written, found=0, how=[], written=float(self.data.get('played') or 0), last=0)
+                                 if isinstance(written, dict) else None)
+            if clean is None or self.data.get('thread'):
+                return None
+            self.data['thread'] = clean
+            self._save()
+            return copy.deepcopy(clean)
+
+    def thread_found(self, how):
+        """The next piece of it is theirs now, and how they came by it. Returns the thread as it now stands, or None
+        when there is none or all of it is found."""
+        with self.lock:
+            thread = self.data.get('thread')
+            if not thread or thread_done(thread):
+                return None
+            thread['found'] += 1
+            thread['how'] = (thread['how'] + [' '.join(str(how).split())[:160]])[:thread['found']]
+            thread['last'] = round(float(self.data.get('played') or 0))
+            self._save()
+            return copy.deepcopy(thread)
 
     def set_alignment(self, stated):
         """A stand stated later, for a character written before stands were kept. Never replaces one."""

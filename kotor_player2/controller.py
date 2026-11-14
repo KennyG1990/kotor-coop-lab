@@ -12,6 +12,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from . import goal as goals
+from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
@@ -75,6 +76,7 @@ GOAL_REST_MINUTES=10    # of play, after a want is met, before anything gives ri
 GOAL_QUIET_MINUTES=12   # of play with nothing set their heart on and nothing giving rise to it: one comes by itself
 GOAL_DUE_SECONDS=120    # a want that has arisen waits this long for them to be free to say why; then it passes
 GOAL_APART_MINUTES=5    # of play between one want coming to them and the next: two do not come at once
+THREAD_TRUST=4          # what learning the whole of the hidden answer beside their partner earns, with its cause
 # Seen in a hidden game, 2026-11-14: the game reports the new world while its screen is still black, and a notice
 # shown then is over before the player can see anything. A goal met by arriving is told, and spoken of, this long after.
 ARRIVAL_SETTLE=5
@@ -161,7 +163,9 @@ class Controller:
         self.notice_after=0.0               # no new notice before this: the last one is still on the screen
         self.last_goal_try=float('-inf')    # when they were last asked why their goal matters to them
         self.goal_rng=random.SystemRandom() # what chooses their goal (set in tests)
-        self.goal_to_say=None               # a goal just met, which they have not yet had the opening to speak of
+        self.thread_rng=random.SystemRandom()   # what rolls whether a moment brings them a piece of the hidden answer
+        self.goal_to_say=[]                 # openings they are owed to speak of what is theirs (a want come to them or met, something learned)
+        self.last_thread_try=float('-inf')  # when the hidden answer of their life was last asked for
         self.goal_due=None                  # a want that has arisen and waits for them to be free to say why it matters
         self.told_pending=None              # (future, the want's birth) while it is being read whether they have told it
         self.timeline=None                  # their state at each point of the journey, opened on first use beside the profile
@@ -414,7 +418,8 @@ class Controller:
         self.vector_index=VectorIndex()
         self.unanswered.clear()
         self.plan,self.step=[],None
-        self.goal_due=self.goal_seen=self.goal_to_say=self.goal_quiet_from=self.told_pending=None
+        self.goal_due=self.goal_seen=self.goal_quiet_from=self.told_pending=None
+        self.goal_to_say=[]
         self.bond_shown,self.to_tell=None,[]
         self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
         self.partner_stood=self.ask_read=self.life_pending=None
@@ -860,6 +865,8 @@ class Controller:
                 self._goal_done(context,slot)
             elif moved and moved[1]['known'] and goals.worth_telling(*moved):
                 self._tell(goals.progress_notice(profile['name'],moved[1]))   # only of a want the player has been told of
+        if event!='look':
+            self._thread_event(event,context,now,more)
         if event=='look' or self.goal_due or self.state['mode']!='player2' or not profile.get('introduced'):
             return
         profile=self.profile.snapshot()
@@ -900,6 +907,49 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='')
 
+    # The hidden answer of their life (thread.py): written once, kept from everyone, found out in pieces
+
+    def _maybe_thread(self,context,now):
+        """Once they have introduced themselves, what really happened in the matter they most want to know is
+        written, once, by an author's hand. They are not shown it."""
+        profile=self.profile.snapshot()
+        if (profile.get('thread') or not profile.get('sheet') or not profile.get('introduced') or self.state['mode']!='player2'
+                or not context.get('connected') or not profile['game_client_id'] or self.pending or self.unanswered or self.talk
+                or now-self.last_thread_try<120):
+            return
+        self.last_thread_try=now
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'write_thread'):
+            return
+        self.pending=(self.executor.submit(client.write_thread,profile),self.epoch,('thread',))
+        self.last_think=now
+        self._set(busy=True,error='')
+
+    def _thread_event(self,event,context,now,facts):
+        """Something has happened, by the game, of a kind at which a piece of it can come to them. When it does:
+        it is theirs from now on, it goes into their record, the player is told that they learned something (never
+        what), and they are given the opening to speak of it. The last piece settles it."""
+        profile=self.profile.snapshot()
+        if (self.state['mode']!='player2' or not profile.get('sheet')
+                or not threads.may_release(self.thread_rng,profile.get('thread'),event,float(profile.get('played') or 0))):
+            return
+        seen=dict(self._goal_facts(context,profile),**(facts or {}))
+        thread=self.profile.thread_found(threads.how_words(event,seen))
+        if not thread:
+            return
+        name,partner=profile['name'],seen.get('partner') or ''
+        try:
+            self._memory().append('noted',threads.learned_record(name,thread),how='concluded',module=context.get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        settled=threads.done(thread)
+        self._tell(threads.settled_notice(name,thread) if settled else threads.learned_notice(name,thread))
+        if settled:
+            self.profile.move_bond('trust',THREAD_TRUST,threads.settled_cause(thread))
+        self.goal_to_say.append(dict(occasion=threads.learned_occasion(thread,partner),kind='thread',partner=partner,
+                                     after=now+(ARRIVAL_SETTLE if event=='arrival' else 0)))
+        self._set(last_action='They have learned something about their own past.')
+
     def _goal_given(self,chosen,why,born='',facts=None):
         profile=self.profile.snapshot()
         given=self.profile.set_goal(goals.first_goal(chosen,why,profile.get('played') or 0,born,facts))
@@ -908,7 +958,7 @@ class Controller:
             # owner agreed, 2026-11-14). They are given the opening to say it themselves.
             self._tell(goals.mind_notice(profile['name']))
             partner=(self.state['context'].get('leader') or {}).get('name') or ''
-            self.goal_to_say=dict(occasion=goals.want_occasion(given,partner),kind='want',partner=partner,after=time.monotonic())
+            self.goal_to_say.append(dict(occasion=goals.want_occasion(given,partner),kind='want',partner=partner,after=time.monotonic()))
             self._set(error='',last_action='They have set their heart on something: '+goals.aim(given)+'.')
 
     def _maybe_told(self,said):
@@ -1008,17 +1058,18 @@ class Controller:
         self._tell(goals.done_notice(name,goal))
         settled=time.monotonic()+(ARRIVAL_SETTLE if goal['kind'] in ('reach','home','worlds') else 0)
         self.notice_after=max(self.notice_after,settled)
-        self.goal_to_say=dict(occasion=goals.done_occasion(goal,partner),kind='goal',partner=partner,after=settled)
+        self.goal_to_say.append(dict(occasion=goals.done_occasion(goal,partner),kind='goal',partner=partner,after=settled))
+        self._thread_event('met',context,time.monotonic(),{})
         self._set(last_action='What they had set their heart on is done: '+goals.aim(goal)+'.')
 
     def _maybe_goal_said(self,context,now):
         """Their goal has just been met. Whether they speak of it, and how, is theirs: it is put to them as an
         opening as soon as they are free, and is not held to the hourly rule."""
-        met=self.goal_to_say
-        if (not met or now<met['after'] or self.state['mode']!='player2' or not context.get('connected')
+        met=next((opening for opening in self.goal_to_say if now>=opening['after']),None)
+        if (not met or self.state['mode']!='player2' or not context.get('connected')
                 or not context.get('actions_allowed') or self.pending or self.unanswered or self.talk):
             return
-        self.goal_to_say=None
+        self.goal_to_say.remove(met)
         profile=self.profile.snapshot()
         if profile.get('speaks_first','sometimes')!='sometimes' or not profile['game_client_id'] or not profile.get('sheet'):
             return
@@ -1247,7 +1298,8 @@ class Controller:
         about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet',
                    found_out='something they had told you that you had found to be untrue',
                    goal='something you had set your heart on, now done',
-                   want='something that had just come to matter to you')[opening['kind']]
+                   want='something that had just come to matter to you',
+                   thread='something you had just learned about your own past')[opening['kind']]
         self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
         self._maybe_told(line)
         try:
@@ -2323,6 +2375,15 @@ class Controller:
             except Player2Error as error:
                 self._set(last_action='They could not be asked how they take things ('+str(error)[:80]+').')
             return
+        if isinstance(message,tuple) and message[0]=='thread':
+            try:
+                written=future.result()
+            except Player2Error as error:
+                self._set(last_action='What lies behind their past could not be written ('+str(error)[:80]+').')
+                return
+            if epoch==self.epoch and self.profile.set_thread(written):
+                self._set(error='',last_action='What lies behind their past is written. Nobody is shown it.')
+            return
         if isinstance(message,tuple) and message[0]=='goal':
             try:
                 why=future.result()
@@ -2746,6 +2807,7 @@ class Controller:
             self._maybe_nature(now)
             self._goal_watch(context,now)
             self._maybe_goal(context,now)
+            self._maybe_thread(context,now)
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
             self._maybe_find_out(context,now)

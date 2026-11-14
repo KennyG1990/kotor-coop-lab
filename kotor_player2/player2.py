@@ -9,6 +9,7 @@ from uuid import UUID
 
 from .build import SELF_RULE, can_do, gear_request, level_request
 from .goal import GOAL_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, want_told_messages
+from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
@@ -622,6 +623,12 @@ class Player2Client:
         what had just happened that gave rise to it."""
         return self._structured(goal_messages(profile, chosen, born), 'companion_goal', GOAL_SCHEMA, 'companion-persona', check_why,
                                 temperature=0.7, max_tokens=400, failed='They did not say what they have set their heart on.')
+
+    def write_thread(self, profile):
+        """The hidden answer of their life, written once by an author's hand (thread.thread_messages): dict(about,
+        pieces). A background call, never part of a reply; they are not shown it."""
+        return self._structured(thread_messages(profile), 'companion_thread', THREAD_SCHEMA, 'companion-persona', check_thread,
+                                temperature=0.8, max_tokens=900, failed='The hidden answer was not written.')
 
     def told_goal(self, name, goal, said):
         """Whether something they said has told their partner what they have set their heart on
