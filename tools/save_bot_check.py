@@ -278,8 +278,9 @@ def main():
               further['counted'] > saved['counted'] or further['regard'] < saved['regard'], dict(before_the_crash=further))
         as_they_were(saved, 'after the crash')
         check('after the crash: they do not believe they are further on than the game is',
-              profile.snapshot()['played'] < believed, dict(their_clock_before=believed, their_clock_now=profile.snapshot()['played'],
-                                                           game_clock=game_clock(), load=gameplay_started.get('output')))
+              profile.snapshot()['played'] <= (game_clock() or 0) + 5 and they()['counted'] == saved['counted'],
+              dict(their_clock_before_the_crash=believed, their_clock_now=profile.snapshot()['played'], game_clock=game_clock(),
+                   counted_before_the_crash=further['counted'], counted_now=they()['counted']))
 
         # 5. A new game in the same process.
         back_then = they()
