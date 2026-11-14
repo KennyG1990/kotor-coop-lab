@@ -319,10 +319,18 @@ class HandingThemSomethingInTheGame(unittest.TestCase):
     def test_where_the_player_chooses_what_they_wear_a_thing_handed_over_is_put_on(self):
         self.profile.configure({'equipment': 'player'})
         self.to_the_pack()
+        self.bridge.observe = lambda: dict(connected=True, actions_allowed=False)   # the screen is up
         self.bridge.pick(0)
         self.look()
+        self.assertEqual(self.bridge.opened[-1]['line'], '(You handed Dessa Lightsaber. They will put it on. Anything else?)')
+        self.assertEqual(self.bridge.worn, [])                 # not with the screen up: the game refuses it then
+        self.look()
+        self.assertEqual(self.bridge.worn, [])
+        self.bridge.observe = lambda: dict(connected=True, actions_allowed=True)
+        self.look()
         self.assertEqual(self.bridge.worn, [('g_w_lghtsbr01', 4)])
-        self.assertEqual(self.bridge.opened[-1]['line'], '(You handed Dessa Lightsaber. They have put it on. Anything else?)')
+        self.look()
+        self.assertEqual(self.bridge.worn, [('g_w_lghtsbr01', 4)])   # once
 
     def test_where_they_choose_for_themselves_it_is_only_handed_over(self):
         self.to_the_pack()

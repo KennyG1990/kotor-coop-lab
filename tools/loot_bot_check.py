@@ -227,15 +227,18 @@ def main():
         # ---- 5. Where the player chooses what they wear, handing a thing over is choosing it.
         profile.configure({'equipment': 'player'})
         pick('Short Sword')
-        run_until(lambda: BLADE in [str(v).lower() for v in worn().values()], 25)
-        check('where the player chooses what they wear, a thing handed over is put on', BLADE in [str(v).lower() for v in worn().values()],
-              dict(worn=worn(), line=line(), last=controller.snapshot()['last_action']))
+        run_until(lambda: line().startswith('(You handed ' + name + ' Short Sword'), 25)
+        check('where the player chooses what they wear, the screen says a thing handed over will be put on',
+              line() == f'(You handed {name} Short Sword. They will put it on. Anything else?)', line())
         pick(talk.BACK)
         run_until(lambda: talk.GIVE in labels(), 20)
         check('back returns to the conversation', talk.GIVE in labels(), dict(line=line(), rows=labels()))
         pick(talk.LEAVE)
         run_until(lambda: host.state('dumpstate').get('screen') == 'in_game', 20)
         check('leaving ends it', host.state('dumpstate').get('screen') == 'in_game', host.state('dumpstate').get('screen'))
+        run_until(lambda: BLADE in [str(v).lower() for v in worn().values()], 25)
+        check('and once the conversation is over, it is on them', BLADE in [str(v).lower() for v in worn().values()],
+              dict(worn=worn(), last=controller.snapshot()['last_action']))
         net = bridge.guest.state()
         check('replication clean on the companion', net.get('unmatched') == 0 and net.get('violations') == 0,
               dict(unmatched=net.get('unmatched'), violations=net.get('violations')))

@@ -181,6 +181,7 @@ class Controller:
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
+        self.to_wear=[]                     # things handed over that the player chose for them to put on (_wear_handed)
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
         self.plan_done=[]                   # what came of the steps so far, in words
         self.step=None                      # the step of that list now being carried out
@@ -2683,11 +2684,26 @@ class Controller:
                     if item is None:
                         time.sleep(0.25)
                 if item and type(item['slots'][0]) is int:
-                    self._player_equips(dict(tpl=item['tpl'],slot=item['slots'][0]))
-                    worn='They have put it on.' if self.state.get('last_action','').startswith('You chose for them') else ''
+                    # Put on once the conversation is over: with its screen up the game refuses the change (seen
+                    # in a hidden game, 2026-11-14: "The host refused that change").
+                    self.to_wear.append(item['tpl'])
+                    worn='They will put it on.'
             except (ValueError,RuntimeError,AttributeError,KeyError,IndexError,TypeError):
                 pass  # handed over all the same; what they wear stays as it was
         return self._show_give(0,talking.handed_line(name,held,worn))
+
+    def _wear_handed(self,context):
+        """What the player handed them to put on is put on, as soon as they are free to act."""
+        if not self.to_wear or not context.get('actions_allowed') or not context.get('connected',True) or not self.bridge.guest:
+            return
+        handed,self.to_wear=self.to_wear,[]
+        for tpl in handed:
+            try:
+                item=next((i for i in wearable(self.bridge.gear() or {}) if i['tpl'].lower()==tpl.lower()),None)
+                if item and type(item['slots'][0]) is int:
+                    self._player_equips(dict(tpl=item['tpl'],slot=item['slots'][0]))
+            except (ValueError,RuntimeError,AttributeError,KeyError,IndexError,TypeError) as error:
+                self._set(last_action='What you handed them could not be put on: '+str(error)[:120])
 
     def _change_setting(self,row,context):
         """The player changed how the two work together, on the conversation screen. It is kept, and where it
@@ -2943,6 +2959,7 @@ class Controller:
             self._maybe_speak_first(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
+            self._wear_handed(context)
             self._maybe_gear(now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
