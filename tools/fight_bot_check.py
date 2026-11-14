@@ -281,22 +281,28 @@ def main():
                        turns=len(profile.snapshot()['history']) - turns))
         # Stuck, and set down beside their partner (the owner, 2026-11-14: "stuck inside a door and she never is able
         # to get out of it"). They are told to stay; their partner walks off; the rescue itself is then asked for.
-        run_until(lambda: context().get('connected') and context().get('actions_allowed') and not controller.pending, 60)
-        controller.intent = dict(kind='wait', target_id=None, skill=None)
-        bridge.guest.cmd('coopcancel')
-        spot = far_spot()   # they are put somewhere across the room, as if left behind there
-        there = spot['pos'] if spot else [context()['leader']['pos'][0] + 7, context()['leader']['pos'][1], context()['leader']['pos'][2]]
-        host.cmd('selectobjectbyid ' + str(context()['own']['id']))
-        host.cmd(f'setposition {there[0]:.2f} {there[1]:.2f} {there[2]:.2f}')
-        host.cmd('selectleader')
-
         def gap():
             leader, me = (context().get('leader') or {}).get('pos'), own().get('pos')
             return math.dist(leader[:2], me[:2]) if leader and me else None
-        apart = run_until(lambda: (gap() or 0) > FOLLOW_START + 1.5, 20)
-        before_gap, selected = gap(), host.state('dumpstate').get('selected')
-        done = bridge.catch_up(context(), context()['leader']['pos']) if apart is not None else False
-        run_until(lambda: (gap() or 99) <= 2.0, 10)
+        # Seen 2026-11-14: the first room's lesson keeps starting, and while it plays the game takes their body out
+        # of the world. A rescue that it interrupts cannot be judged, so it is staged again, three times at most.
+        for attempt in range(3):
+            run_until(lambda: context().get('connected') and context().get('actions_allowed') and not controller.pending
+                      and not host.state('dumpstate').get('conversation'), 60)
+            controller.intent = dict(kind='wait', target_id=None, skill=None)
+            bridge.guest.cmd('coopcancel')
+            spot = far_spot()   # they are put somewhere across the room, as if left behind there
+            there = spot['pos'] if spot else [context()['leader']['pos'][0] + 7, context()['leader']['pos'][1], context()['leader']['pos'][2]]
+            host.cmd('selectobjectbyid ' + str(context()['own']['id']))
+            host.cmd(f'setposition {there[0]:.2f} {there[1]:.2f} {there[2]:.2f}')
+            host.cmd('selectleader')
+            apart = run_until(lambda: (gap() or 0) > FOLLOW_START + 1.5, 20)
+            before_gap, selected = gap(), host.state('dumpstate').get('selected')
+            done = bridge.catch_up(context(), context()['leader']['pos']) if apart is not None else False
+            run_until(lambda: (gap() or 99) <= 2.0, 10)
+            if gap() is not None and before_gap is not None:
+                break
+            note('the rescue was interrupted: their body was out of the world, so it is staged again', dict(attempt=attempt + 1))
         check('one who cannot move is set down beside their partner, and what the player had selected is left as it was',
               bool(done) and (gap() or 99) <= 2.0 and host.state('dumpstate').get('selected') == selected,
               dict(gap_before=before_gap and round(before_gap, 1), gap_after=gap() and round(gap(), 1), selected_before=selected,
