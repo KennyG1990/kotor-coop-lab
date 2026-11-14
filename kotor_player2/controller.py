@@ -366,13 +366,6 @@ class Controller:
             record.fork(branch,played)
             lineage=record.lineage()
             found,body=timeline.at(lineage,played),timeline.body_at(lineage,played)
-            if not found and not timeline.at(lineage,2**40):
-                # Nothing of them was ever kept on this journey (it is older than this keeping): they cannot be put
-                # back, and are left as they are rather than made nobody.
-                self.profile.place(record.branch,played)
-                self._journey_reset()
-                self._set(error='',last_action='The game stands at an earlier point; nothing of them was kept from then, so they are as they were.')
-                return
         again=False
         if not found and happened=='load':
             # The game stands before they existed on this journey. The owner's ruling, 2026-11-14: the same person
@@ -383,6 +376,13 @@ class Controller:
             if first:
                 found,again=(first[0],played),True
                 body=timeline.first_body(whole,first[0].get('name'))
+            else:
+                # Nothing of them was ever kept on this journey (it is older than this keeping): they cannot be put
+                # back, and are left as they are rather than made nobody.
+                self.profile.place(record.branch,played)
+                self._journey_reset()
+                self._set(error='',last_action='The game stands at an earlier point; nothing of them was kept from then, so they are as they were.')
+                return
         self._journey_reset()
         self.profile.place(record.branch,played)
         after=self.profile.restore(found[0] if found else None,played-found[1] if found else 0)
