@@ -138,6 +138,8 @@ class Controller:
         self.last_making=float('-inf')
         self.last_arrival=float('-inf')     # when they were last asked to walk in by themselves
         self.hinted=False                   # whether the player has been shown how to talk to them, this launch
+        self.bond_shown=None                # how things stood between the two when the player was last told
+        self.notice_after=0.0               # no new notice before this: the last one is still on the screen
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
@@ -1810,7 +1812,28 @@ class Controller:
         if made_in_game:
             self.last_arrival=float('-inf')    # and they walk in (_making_turn)
 
-    def _maybe_hint(self,context):
+    def _maybe_notice(self,context,now):
+        """Tell the player, in the game's own notice, when something between the two has changed: trust, regard,
+        what is owed, a score held (the forces must show in the game). Held while a menu or a conversation is up,
+        and while the last notice is still showing; what changed meanwhile is then told in one."""
+        show=getattr(self.bridge,'hint',None)
+        if show is None or self.state['mode']=='off':
+            return
+        profile=self.profile.snapshot()
+        bond=profile.get('bond') or {}
+        seen=dict(trust=bond.get('trust'),regard=bond.get('regard'),balance=debt(bond)['balance'],
+                  scores=sum(1 for s in bond.get('scores') or [] if isinstance(s,dict) and not s.get('settled')))
+        if self.bond_shown is None or not profile.get('notices',True) or type(seen['trust']) is not int or type(seen['regard']) is not int:
+            self.bond_shown=seen    # nothing is told of what changed while notices were off
+            return
+        if seen==self.bond_shown or not context.get('actions_allowed') or now<self.notice_after:
+            return
+        text=talking.notice(profile['name'],self.bond_shown,seen)
+        self.bond_shown=seen
+        if text and show(text,8):
+            self.notice_after=now+8
+
+    def _maybe_hint(self,context,now):
         """Show the player once, as the game's own notice, how to talk to them (the owner, 2026-11-14: "I don't
         actually know how to open a conversation with this npc"). The game says it, not the companion."""
         if self.hinted or self.state['mode']=='off' or not context.get('connected') or not context.get('actions_allowed'):
@@ -1820,7 +1843,8 @@ class Controller:
         if not name or show is None:
             return
         self.hinted=True    # once, whether or not this engine could show it
-        if show(talking.how_to_talk(name)):
+        if show(talking.how_to_talk(name),14):
+            self.notice_after=now+14
             self._set(last_action='Showed the player how to talk to them.')
 
     def _maybe_introduce(self,context,now):
@@ -2209,7 +2233,8 @@ class Controller:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
             self._first_look(context,now)
-            self._maybe_hint(context)
+            self._maybe_hint(context,now)
+            self._maybe_notice(context,now)
             self._note_return(context)
             self._talk_turn(context)
             self._hold(context,now)

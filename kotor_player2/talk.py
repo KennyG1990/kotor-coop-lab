@@ -49,6 +49,7 @@ SETTINGS = (
     ('level_ups', 'What they learn at a new level', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
     ('speaks_first', 'Speaking without being spoken to', (('sometimes', 'sometimes'), ('never', 'never'))),
     ('thoughts', 'Their private thoughts put into words', ((True, 'on'), (False, 'off'))),
+    ('notices', 'Notices when something changes between you', ((True, 'on'), (False, 'off'))),
 )
 # What goes into their record when a choice that touches them is changed, so that they know of it (and may say what
 # they think of it). {name} is the companion, {partner} the player's character.
@@ -89,6 +90,26 @@ def options_rules(name):
 def how_to_talk(name):
     """The game's own notice of how to talk to them: shown once when they are first beside the player."""
     return f'Click {name} to talk with them. Press Enter to type to them.'
+
+
+def notice(name, before, after):
+    """What the game tells the player when something between the two has changed: one short line, or '' when
+    nothing has. before and after: dict(trust, regard, balance, scores), where balance above zero is what the
+    companion owes the player and scores is how many they hold for having been made to do something."""
+    parts = []
+    if after['trust'] != before['trust']:
+        parts.append(f"{name} trusts you {'more' if after['trust'] > before['trust'] else 'less'}.")
+    if after['regard'] != before['regard']:
+        parts.append(f"{name} thinks {'better' if after['regard'] > before['regard'] else 'less'} of you.")
+    if after['balance'] > before['balance']:
+        parts.append(f'{name} owes you for that.' if after['balance'] > 0 else f'You owe {name} less than you did.')
+    elif after['balance'] < before['balance']:
+        parts.append(f'You owe {name} for that.' if after['balance'] < 0 else f'{name} owes you less than they did.')
+    if after['scores'] > before['scores']:
+        parts.append(f'{name} will remember being made to do that.')
+    elif after['scores'] < before['scores']:
+        parts.append(f'{name} has settled a score with you.')
+    return ' '.join(parts)
 
 
 def lean(options, balance, tells=2, grudge=False, need=False, others=None):

@@ -314,6 +314,7 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
             'What they learn at a new level: they choose for themselves. [Change to: you choose for them]',
             'Speaking without being spoken to: sometimes. [Change to: never]',
             'Their private thoughts put into words: on. [Change to: off]',
+            'Notices when something changes between you: on. [Change to: off]',
             'Back to talking.', "That's all for now."])
         self.bridge.pick(0)                                         # what they wear: you choose for them
         self.look()
@@ -330,7 +331,7 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         first = self.bridge.opened[0]
         self.bridge.pick(5)
         self.look()
-        self.bridge.pick(4)                                         # Back to talking.
+        self.bridge.pick(5)                                         # Back to talking.
         self.look()
         self.assertEqual((self.bridge.opened[-1]['line'], self.bridge.opened[-1]['options']), (first['line'], first['options']))
         self.assertEqual(len(Mind.calls), 1)

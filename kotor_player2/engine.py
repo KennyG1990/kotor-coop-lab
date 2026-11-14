@@ -949,7 +949,7 @@ class GameBridge:
         """Show a line on the player's screen as the game's own notice, for so many seconds. It is the game
         speaking, not the companion. False when the game cannot show it."""
         try:
-            self.host.cmd(f'showbark {seconds} '+' '.join(str(text).split()))
+            self.host.cmd(f'showbark {int(seconds)} '+' '.join(str(text).split()))
             return True
         except (RuntimeError,AttributeError):
             return False

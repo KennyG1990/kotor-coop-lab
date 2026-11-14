@@ -15,7 +15,7 @@ class ShownOnce(InPlay):
     def setUp(self):
         super().setUp()
         self.shown = []
-        self.bridge.hint = lambda text: self.shown.append(text) or True
+        self.bridge.hint = lambda text, seconds=14: self.shown.append(text) or True
         self.controller.hinted = False
 
     def test_beside_the_player_and_free_to_act_the_game_says_how_to_talk_to_them_once(self):
@@ -40,10 +40,85 @@ class ShownOnce(InPlay):
 
     def test_an_engine_that_cannot_show_it_is_asked_once_and_no_more(self):
         asked = []
-        self.bridge.hint = lambda text: asked.append(text) and False
+        self.bridge.hint = lambda text, seconds=14: asked.append(text) and False
         self.look()
         self.look()
         self.assertEqual(len(asked), 1)
+
+
+class ToldWhenSomethingChangesBetweenThem(InPlay):
+    """The forces must show in the game: a change in trust, regard, what is owed or a score held is told to the
+    player in the game's own notice, as the game tells of a journal entry."""
+    def setUp(self):
+        super().setUp()
+        self.shown = []
+        self.bridge.hint = lambda text, seconds=14: self.shown.append(text) or True
+        self.controller.hinted = True
+        self.look()                                          # how things stand now is where the telling starts from
+        self.name = self.profile.snapshot()['name']
+
+    def later_look(self):
+        self.controller.notice_after = 0.0
+        self.look()
+
+    def test_nothing_changed_nothing_is_told(self):
+        self.later_look()
+        self.assertEqual(self.shown, [])
+
+    def test_trust_and_regard_are_told_as_more_or_less_never_as_numbers(self):
+        self.profile.add_played(4000)
+        self.profile.move_bond('trust', -3, 'x')
+        self.profile.move_bond('regard', 2, 'y')
+        self.later_look()
+        self.assertEqual(self.shown, [f'{self.name} trusts you less. {self.name} thinks better of you.'])
+
+    def test_what_is_owed_and_a_score_held_are_told(self):
+        self.profile.owe('to_partner', 1, 'They gave you a medpac.')
+        self.later_look()
+        self.profile.owe('by_partner', 2, 'You carried their pack.')
+        self.later_look()
+        self.profile.hold_score('They made you do it.')
+        self.later_look()
+        self.profile.settle_score()
+        self.later_look()
+        self.assertEqual(self.shown, [f'{self.name} owes you for that.', f'You owe {self.name} for that.',
+                                      f'{self.name} will remember being made to do that.', f'{self.name} has settled a score with you.'])
+
+    def test_a_debt_paid_is_not_told_as_a_new_one(self):
+        before = dict(trust=50, regard=50, balance=2, scores=0)
+        self.assertEqual(talk.notice('Dessa', before, dict(before, balance=0)), 'Dessa owes you less than they did.')
+        self.assertEqual(talk.notice('Dessa', dict(before, balance=-2), dict(before, balance=0)), 'You owe Dessa less than you did.')
+
+    def test_it_waits_for_a_menu_or_conversation_to_close_and_for_the_last_notice_and_then_tells_it_in_one(self):
+        self.bridge.allowed = False
+        self.profile.move_bond('regard', 2, 'y')
+        self.later_look()
+        self.profile.owe('to_partner', 1, 'They gave you a medpac.')
+        self.later_look()
+        self.assertEqual(self.shown, [])
+        self.bridge.allowed = True
+        self.controller.notice_after = float('inf')
+        self.look()
+        self.assertEqual(self.shown, [])
+        self.later_look()
+        self.assertEqual(self.shown, [f'{self.name} thinks better of you. {self.name} owes you for that.'])
+
+    def test_turned_off_nothing_is_told_then_or_afterwards_of_what_changed_meanwhile(self):
+        self.profile.configure({'notices': False})
+        self.profile.move_bond('regard', 2, 'y')
+        self.later_look()
+        self.profile.configure({'notices': True})
+        self.later_look()
+        self.assertEqual(self.shown, [])
+        with self.assertRaises(ValueError):
+            self.profile.configure({'notices': 'loud'})
+
+    def test_it_is_a_choice_on_the_conversation_screen(self):
+        spec, rows = talk.settings_exchange(self.profile.snapshot())
+        at = next(i for i, row in enumerate(rows) if row.get('key') == 'notices')
+        self.assertEqual((spec['options'][at]['label'], rows[at]['value']),
+                         ('Notices when something changes between you: on. [Change to: off]', False))
+        self.assertLessEqual(len(rows), 8)                   # the game's screen takes eight rows
 
 
 class Sent(unittest.TestCase):

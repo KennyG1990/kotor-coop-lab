@@ -514,6 +514,7 @@ class ProfileStore:
             self.data.setdefault('long_memory', 'full')
             self.data.setdefault('reads_you', 'reader')
             self.data.setdefault('speaks_first', 'sometimes')
+            self.data.setdefault('notices', True)
             self.data.setdefault('level_ups', 'companion')
             self.data.setdefault('equipment', 'companion')
             self.data.setdefault('alignment', None)
@@ -555,6 +556,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
+                             notices=True,
                              played=0.0, task=None)
 
     def snapshot(self):
@@ -571,7 +573,7 @@ class ProfileStore:
 
     def configure(self, changes):
         allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',
-                   'answers', 'thoughts', 'speaks_first'}
+                   'answers', 'thoughts', 'speaks_first', 'notices'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -614,6 +616,12 @@ class ProfileStore:
                 if changes['speaks_first'] not in ('sometimes', 'never'):
                     raise ValueError('They speak first sometimes or never.')
                 update['speaks_first'] = changes['speaks_first']
+            if 'notices' in changes:
+                # Whether the game tells the player, in its own notice, when something between the two has changed
+                # (trust, regard, what is owed, a score held). Their being told changes nothing for the companion.
+                if not isinstance(changes['notices'], bool):
+                    raise ValueError('Notices are on or off.')
+                update['notices'] = changes['notices']
             if 'thoughts' in changes:
                 # Whether they also put what they privately think into words before each reply (shown in the panel,
                 # read back to them later). On by default (the owner's decision); measured on the free model it makes
