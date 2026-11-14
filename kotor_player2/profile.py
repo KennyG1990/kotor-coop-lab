@@ -245,6 +245,9 @@ DEBT_MOST = 6                                         # what is owed either way 
 DEBT_TELLS = 2                                        # from here a debt makes an ask easier or harder to refuse
 YES_LASTS_MINUTES = 10                                # how long a yes makes the next one easier
 YESES_KEPT = 6
+# Reactance, the third force: made to do something (a threat that worked, their mind bent with the Force), people do
+# the least that satisfies it, and hold a score that is settled once: by refusing their partner something later.
+SCORES_KEPT = 6
 
 
 def clean_inner(value):
@@ -441,7 +444,7 @@ def glad(inner, nature=None, played=None):
 
 def first_bond():
     """Where a stranger starts: someone they have no reason yet to trust, and no reason to dislike."""
-    return dict(BOND_START, moves=[], caught=[], taken=[], talk=[], clean_from=0, fought_at=None, ledger=[], yeses=[])
+    return dict(BOND_START, moves=[], caught=[], taken=[], talk=[], clean_from=0, fought_at=None, ledger=[], yeses=[], scores=[])
 
 
 def debt(bond):
@@ -466,7 +469,7 @@ def validate_bond(value):
         value['taken'] = []    # what the player told them that they took at their word: dict(line, played)
     if not isinstance(value.get('talk'), list):
         value['talk'] = []     # what pleasant talk has lately earned in regard: dict(played, points)
-    for key in ('ledger', 'yeses'):
+    for key in ('ledger', 'yeses', 'scores'):
         if not isinstance(value.get(key), list):
             value[key] = []    # what is owed between them, each with its cause; when they last said yes
     for key in ('clean_from', 'fought_at'):
@@ -899,6 +902,34 @@ class ProfileStore:
             played = int(float(self.data.get('played') or 0))
             return sum(1 for at in (self.data.get('bond') or {}).get('yeses') or []
                        if type(at) is int and 0 <= played - at < YES_LASTS_MINUTES * 60)
+
+    def hold_score(self, cause):
+        """They were made to do something. It is kept until it is settled."""
+        cause = ' '.join(str(cause).split())[:160]
+        if not cause:
+            raise ValueError('A score is held for a cause.')
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            entry = dict(cause=cause, played=int(float(self.data.get('played') or 0)), settled=False)
+            bond['scores'] = ((bond.get('scores') or []) + [entry])[-SCORES_KEPT:]
+            self._save()
+
+    def open_score(self):
+        """The oldest thing they were made to do that is not yet settled, or None."""
+        with self.lock:
+            return next((dict(s) for s in (self.data.get('bond') or {}).get('scores') or []
+                         if isinstance(s, dict) and not s.get('settled')), None)
+
+    def settle_score(self):
+        """They have paid their partner back for the oldest open score. Returns it, or None when there was none."""
+        with self.lock:
+            score = next((s for s in (self.data.get('bond') or {}).get('scores') or []
+                          if isinstance(s, dict) and not s.get('settled')), None)
+            if score is None:
+                return None
+            score['settled'] = True
+            self._save()
+            return dict(score)
 
     def trust_by_time(self):
         """Time together with no cause for doubt earns trust: one point once TRUST_TIME_MINUTES of play have gone

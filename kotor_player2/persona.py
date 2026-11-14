@@ -492,6 +492,10 @@ def standing_lines(profile, ask):
     if yeses:
         lines.append('You said yes to them ' + ('a moment ago' if yeses == 1 else str(yeses) + ' times in the last few minutes') +
                      '. A second yes comes easier than a first: that is how people are, and it can be used on you.')
+    score = next((s for s in (profile.get('bond') or {}).get('scores') or [] if isinstance(s, dict) and not s.get('settled')), None)
+    if score:
+        lines.append('You have not forgotten being made to do something: ' + score['cause'] + ' You owe them a refusal for '
+                     'it. Refuse them something they ask, and it is settled; until then it sits between you.')
     lines.append('People repay what was done for them, and resent having it held over them. A fair thing asked by someone '
                  'you owe is hard to refuse. Someone who owes you can be told so. None of this binds you.')
     return '\n'.join(lines)

@@ -33,6 +33,17 @@ BACK = 'Back to talking.'
 # 2026-11-14: with no words the game passes over the chosen row in an instant and reports only that it is waiting,
 # so which row was chosen is lost. With words it holds the row for two seconds, and it is read then.
 HOW_WE_WORK_SAID = 'Let us talk about how we work together.'
+# A debt must show, or it is a number nobody feels: when they owe their partner enough to matter, the partner is
+# offered a row to call it in. What is asked next is then asked on that debt.
+CALL_IT_IN = '[Call in what they owe you]'
+CALL_IT_IN_SAID = 'You owe me. I am calling it in.'
+
+
+def favour_note(causes):
+    """What the reply is told when their partner calls in a debt."""
+    return ('They are calling in what you owe them (' + ' '.join(causes)[:200] + '). It is a fair thing to do once. Answer as '
+            'yourself: you may honour it, bargain over what it is worth, or resent being reminded. What they ask of you '
+            'next is asked on that debt; do it, and the debt is paid.')
 SETTINGS = (
     ('equipment', 'What they wear', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
     ('level_ups', 'What they learn at a new level', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
@@ -75,10 +86,11 @@ def options_rules(name):
         'a stock list. At most one "persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
 
 
-def lean(options, balance, tells=2):
+def lean(options, balance, tells=2, grudge=False):
     """The [Persuade] and [Lie] options, made easier or harder by what is owed between them: one who owes their
-    partner is easier to talk round, one who is owed is harder. One step, and never past the ends."""
-    step = -1 if balance >= tells else 1 if balance <= -tells else 0
+    partner is easier to talk round, one who is owed is harder; and one still holding a score for having been made
+    to do something is harder again. Never past the ends."""
+    step = (-1 if balance >= tells else 1 if balance <= -tells else 0) + (1 if grudge else 0)
     if not step:
         return options
     out = []
@@ -120,7 +132,7 @@ def reading_seconds(text):
     return max(READ_LEAST, min(READ_MOST, round(2 + len(text) / READ_PACE)))
 
 
-def exchange(reply, options, player_tag='', hold=45):
+def exchange(reply, options, player_tag='', hold=45, owed=()):
     """(what talkopen takes, what each row of the reply list means) for one exchange.
 
     Every row the engine may show is in `rows`, in order: the generated options, then the two that are
@@ -139,6 +151,9 @@ def exchange(reply, options, player_tag='', hold=45):
     rows.append(dict(kind='type'))
     wire.append(dict(label=HOW_WE_WORK, line=HOW_WE_WORK_SAID))
     rows.append(dict(kind='settings'))
+    if owed:   # what they owe their partner, by its causes: it may be called in
+        wire.append(dict(label=CALL_IT_IN, line=CALL_IT_IN_SAID))
+        rows.append(dict(kind='favour', causes=list(owed)))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
     return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=reading_seconds(reply), mouth=MOUTH_SPEED,

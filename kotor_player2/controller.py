@@ -133,6 +133,7 @@ class Controller:
         self.held_at=None                   # since when their body has been out of the world, or the game not letting anyone act
         self.making=None                    # the companion being made on the game's own screen: dict(step, picked, rows, opened), or None
         self.ask_read=None                  # (line, the reader's reading of it, how much it asked of them)
+        self.favour_due=0                   # their partner has called in a debt: how many more of their lines it holds for
         self.make_in_game=False             # whether one with no character yet is made that way, once the game is in play
         self.last_making=float('-inf')
         self.last_arrival=float('-inf')     # when they were last asked to walk in by themselves
@@ -1003,18 +1004,50 @@ class Controller:
             self.profile.trust_by_time()  # time together with no cause for doubt earns trust, slowly
 
     def _note_yes(self,message,intent):
-        """They were asked to do something and set about it: a yes. It is counted (a yes makes the next one easier
-        for a while), and when it cost them something their partner now owes them for it."""
+        """What their answer to something asked of them does to what is owed and held between them. Returns True
+        when they were made to do it (a threat that worked): they then do the least that satisfies it.
+
+        Asked and they set about it: a yes. It is counted (a yes makes the next one easier for a while); when it
+        cost them something their partner owes them for it; and when their partner had called in a debt, the debt
+        is paid. Pressed and they set about it: made to. A score is held for it. Asked something that would cost
+        them and they do nothing: a refusal, which settles the oldest score they hold."""
         asked,self.ask_read=self.ask_read,None
-        if (not asked or asked[0]!=message or asked[1]!='direct' or asked[2] not in ASK_OWED
-                or intent['kind'] in ('keep','wait')):
-            return
+        if message.startswith('['):
+            return False
+        called,self.favour_due=self.favour_due>0,max(0,self.favour_due-1)
+        if not asked or asked[0]!=message or asked[2] not in ASK_OWED:
+            return False
+        said=' '.join(message.split())[:100]
+        acted=intent['kind'] not in ('keep','wait')
         try:
-            self.profile.said_yes()
-            if ASK_OWED[asked[2]]:
-                self.profile.owe('by_partner',ASK_OWED[asked[2]],'You did what they asked of you: "'+' '.join(message.split())[:100]+'"')
+            if asked[1]=='pressure' and acted:
+                self.profile.hold_score('They made you do it under threat: "'+said+'"')
+                self._noted('was made to do something under threat: "'+said+'"')
+                return True
+            if asked[1]!='direct':
+                return False
+            if acted:
+                self.profile.said_yes()
+                owed=debt(self.profile.snapshot().get('bond'))['balance']
+                if called and owed>0:
+                    self.favour_due=0
+                    self.profile.owe('by_partner',min(3,owed),'They called in what you owed them, and you paid it: "'+said+'"')
+                    self._noted('paid what they owed their partner by doing what was asked: "'+said+'"')
+                elif ASK_OWED[asked[2]]:
+                    self.profile.owe('by_partner',ASK_OWED[asked[2]],'You did what they asked of you: "'+said+'"')
+            elif ASK_OWED[asked[2]] and self.profile.settle_score():
+                self._noted('refused their partner ("'+said+'"), and with that a score they had held was settled.')
         except ValueError as error:
             self._set(error=str(error))
+        return False
+
+    def _noted(self,what):
+        """Something between the two goes into their record, in plain words, so that they know of it later."""
+        try:
+            self._memory().append('noted',self.profile.snapshot()['name']+' '+what,how='saw',
+                                  module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _move_bond(self,inner,line,claimed=False):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
@@ -1874,7 +1907,8 @@ class Controller:
                        **(dict(trust='same') if inner.get('trust')=='more' else {}))
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         self.last_spoken=time.monotonic()
-        self._note_yes(message,decision['intent'])
+        if self._note_yes(message,decision['intent']):
+            then,task=[],None  # made to: they do the one thing that was demanded, and nothing more
         if inner and not message.startswith('['):
             self._move_bond(inner,message,claimed)  # only the player's own lines; what the world does is not their doing
         self._weigh_talk(message,inner)
@@ -1914,8 +1948,10 @@ class Controller:
         opened now (the reply then goes to the chat as it always has)."""
         try:
             stats=self.bridge.player_stats() or {}
-            options=talking.lean(options,debt(self.profile.snapshot().get('bond'))['balance'],DEBT_TELLS)
-            spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''))
+            owed=debt(self.profile.snapshot().get('bond'))
+            options=talking.lean(options,owed['balance'],DEBT_TELLS,grudge=bool(self.profile.open_score()))
+            spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''),
+                                       owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else ())
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
@@ -2005,6 +2041,12 @@ class Controller:
             last=getattr(self,'talk_last',None)
             if not (last and self._show_exchange(*last)):
                 self._talk_over()
+        elif done['kind']=='favour':
+            if not self.pending:
+                # Their partner calls in what they owe. What is asked next (within a few lines) is asked on it.
+                self.talk=dict(phase='answering')
+                self.favour_due=4
+                self._chat(talking.CALL_IT_IN_SAID,talk=dict(note=talking.favour_note(done['row']['causes']),pick=True))
         elif done['kind']=='type':
             self.talk=dict(phase='typing')  # their next typed line is answered on the screen again
         elif not self.pending:
@@ -2035,6 +2077,7 @@ class Controller:
             # It worked, as the game has it. What it costs is theirs to keep: they know afterwards what was done.
             self.profile.move_bond('trust',-FORCED_MIND_STEP,'They bent your mind with the Force to get their way: "'+
                                    ' '.join(option['line'].split())[:80]+'"')
+            self.profile.hold_score('They bent your mind with the Force to get their way: "'+' '.join(option['line'].split())[:80]+'"')
 
     def _handle(self,verb,payload):
         if verb=='configure':
