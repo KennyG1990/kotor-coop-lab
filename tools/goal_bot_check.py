@@ -91,10 +91,10 @@ class Dreamer:
         Dreamer.spoken.append(occasion)
         return SAID
 
-    def choose_level(self, profile, opts, recent=(), asked=()):
+    def choose_level(self, *args, **more):
         raise Player2Error('the scripted mind makes no choice')   # so they level on the game's own picks
 
-    def choose_gear(self, profile, gear_now, recent=(), asked=()):
+    def choose_gear(self, *args, **more):
         raise Player2Error('the scripted mind makes no choice')
 
 
