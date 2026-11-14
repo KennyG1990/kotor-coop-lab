@@ -923,6 +923,69 @@ class TwoAtOnce(InTheGame):
         self.assertEqual((Dreamer.asked, self.rng.offered), ([], []))
 
 
+class Reads(Dreamer):
+    """A mind that can also be asked whether an answer was a refusal."""
+    was_refusal, put = False, []
+
+    def refused(self, name, asked, answered):
+        Reads.put.append((asked, answered))
+        return Reads.was_refusal
+
+
+class SayingNoIsReadNotAssumed(InTheGame):
+    """Seen on the free model in a hidden game, 2026-11-14: asked to carry a pack and stand watch they said "Fine,
+    I'll carry your pack". There is nothing in the game to do for that, so nothing was done, and their doing nothing
+    was counted as saying no: the want to hold their own was met by an agreement."""
+    KEEP = dict(kind='keep', target_id=None, skill=None)
+
+    def setUp(self):
+        super().setUp()
+        Reads.was_refusal, Reads.put = False, []
+        self.controller.client_factory = Reads
+        self.rng.roll = 0.99
+        self.given(EVERY[10])
+
+    def asked(self, line, answer, attempt='direct', ask='effort'):
+        self.controller.ask_read = (line, attempt, ask)
+        self.controller._note_yes(line, self.KEEP, answer)
+        self.later_look(2)
+
+    def test_agreeing_to_something_the_game_has_nothing_to_do_for_is_no_refusal(self):
+        self.asked('Carry my pack and stand watch all night.', 'Fine, I will carry your pack and keep watch.')
+        self.assertEqual(Reads.put, [('Carry my pack and stand watch all night.', 'Fine, I will carry your pack and keep watch.')])
+        self.assertEqual(self.goal()['progress'], 0)
+
+    def test_an_answer_read_as_turning_it_down_is_counted(self):
+        Reads.was_refusal = True
+        self.asked('Give me your weapon.', 'I am not giving you my weapon.')
+        self.assertEqual(self.goal()['progress'], 1)
+        self.asked('Do it or I leave you here.', 'Then leave me.', attempt='pressure')      # and a threat not given way to
+        self.later_look(2)
+        self.assertTrue(self.goal()['done'])
+
+    def test_a_score_they_hold_is_settled_only_by_an_answer_that_refuses(self):
+        self.profile.hold_score('They made you do it under threat: "Open it."')
+        self.asked('Carry my pack all night.', 'Fine.')
+        self.assertIsNotNone(self.profile.open_score())
+        Reads.was_refusal = True
+        self.asked('Carry my pack all night.', 'No. Carry it yourself.')
+        self.assertIsNone(self.profile.open_score())
+        self.assertIn('a score they had held was settled', ' '.join(self.noted()))
+
+    def test_with_nothing_hanging_on_it_nobody_is_asked(self):
+        self.profile.goal_done()
+        self.asked('Carry my pack all night.', 'Fine.')
+        self.assertEqual(Reads.put, [])
+
+    def test_the_question_is_whether_the_answer_turned_it_down_in_whatever_words(self):
+        system, user = (m['content'] for m in goals.refused_messages('Dessa', 'Carry my pack.', '  Fine,  I will. '))
+        self.assertIn("refused: true when Dessa's answer turns it down, in whatever words or manner", system)
+        self.assertIn('false when Dessa agrees to it or goes along with it, even grudgingly', system)
+        self.assertEqual(user, 'Asked: Carry my pack.' + chr(10) + 'Dessa: Fine, I will.')
+        client = Player2Client(GAME_ID, opener=Wire(reply(json.dumps(dict(refused=False)))))
+        self.assertIs(client.refused('Dessa', 'Carry my pack.', 'Fine.'), False)
+
+
 class ReachingThePlace(InTheGame):
     def setUp(self):
         super().setUp()

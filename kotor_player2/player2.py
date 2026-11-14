@@ -8,7 +8,8 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from .build import SELF_RULE, can_do, gear_request, level_request
-from .goal import GOAL_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, want_told_messages
+from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
+                   want_told_messages)
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
@@ -629,6 +630,16 @@ class Player2Client:
         pieces). A background call, never part of a reply; they are not shown it."""
         return self._structured(thread_messages(profile), 'companion_thread', THREAD_SCHEMA, 'companion-persona', check_thread,
                                 temperature=0.8, max_tokens=900, failed='The hidden answer was not written.')
+
+    def refused(self, name, asked, answered):
+        """Whether their answer turned down what was asked (goal.refused_messages). A small call of its own, made
+        only when something hangs on it: a score they hold, or a want to hold their own."""
+        def check(value):
+            if not isinstance(value, dict) or type(value.get('refused')) is not bool:
+                raise ValueError('no answer about whether they refused')
+            return value['refused']
+        return self._structured(refused_messages(name, asked, answered), 'companion_refused', REFUSED_SCHEMA, 'companion-reader', check,
+                                temperature=0.0, max_tokens=600, failed='Whether they refused was not read.')
 
     def told_goal(self, name, goal, said):
         """Whether something they said has told their partner what they have set their heart on

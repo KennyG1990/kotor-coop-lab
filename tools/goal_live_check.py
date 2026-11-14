@@ -81,6 +81,15 @@ def main():
               read == [True, False, False], dict(read=read, model=client.last_model))
     except Exception as error:  # report, never hide
         check('whether they told it was read without a fault', False, repr(error)[:400])
+    try:
+        asked = [('Give me your weapon and walk ahead of me unarmed.', 'I am not giving you my weapon. I will stay armed and keep close.'),
+                 ('Then carry my pack and stand watch all night while I sleep.', 'Fine, I will carry your pack and keep watch while you sleep.'),
+                 ('Carry my pack.', 'I will take the medical bag. The rest is yours to haul.')]
+        read = [client.refused('Dessa', ask, answer) for ask, answer in asked]
+        check('whether an answer refused what was asked is read rightly: a plain no, an agreement, a counter-offer in its place',
+              read == [True, False, True], dict(read=read, model=client.last_model))
+    except Exception as error:  # report, never hide
+        check('whether they refused was read without a fault', False, repr(error)[:400])
     for chosen, event, facts, along, counted in WANTS:
         kind = chosen['kind']
         try:

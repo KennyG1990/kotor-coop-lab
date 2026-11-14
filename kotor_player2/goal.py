@@ -398,6 +398,22 @@ def want_told_messages(name, goal, said):
     return [dict(role='system', content=rules), dict(role='user', content=f'{name}: ' + ' '.join(str(said).split())[:600])]
 
 
+REFUSED_SCHEMA = dict(type='object', additionalProperties=False, required=['refused'], properties=dict(refused=dict(type='boolean')))
+
+
+def refused_messages(name, asked, answered):
+    """A small question of its own, asked when their partner asked something that would cost them (or threatened
+    them) and nothing was done in the game: did they refuse? Seen on the free model in a hidden game, 2026-11-14:
+    asked to carry a pack and stand watch they said "Fine, I'll carry your pack", there is nothing in the game to do
+    for that, and their doing nothing was counted as saying no. The model reads what was meant."""
+    rules = (f'Someone asked {name} to do something, and {name} answered. refused: true when {name}\'s answer turns it down, '
+             'in whatever words or manner (a plain no, a counter-offer in place of it, a deflection that leaves it undone); '
+             f'false when {name} agrees to it or goes along with it, even grudgingly, or the answer does not say. '
+             'Return only the JSON object.')
+    return [dict(role='system', content=rules),
+            dict(role='user', content='Asked: ' + ' '.join(str(asked).split())[:400] + f'\n{name}: ' + ' '.join(str(answered).split())[:600])]
+
+
 def want_occasion(goal, partner):
     """The opening they are given to speak when a want has just come to them. Whether they tell it is theirs."""
     partner = partner or 'your partner'

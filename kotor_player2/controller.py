@@ -168,6 +168,7 @@ class Controller:
         self.last_thread_try=float('-inf')  # when the hidden answer of their life was last asked for
         self.goal_due=None                  # a want that has arisen and waits for them to be free to say why it matters
         self.told_pending=None              # (future, the want's birth) while it is being read whether they have told it
+        self.refusals=[]                    # (future, what was asked) while it is being read whether they refused it
         self.timeline=None                  # their state at each point of the journey, opened on first use beside the profile
         self.body_seen=None                 # their own character file as last kept: (whose, when it was written)
         self.mark_refused=False             # an engine that reports a mark on its saves but would not take ours
@@ -420,6 +421,7 @@ class Controller:
         self.plan,self.step=[],None
         self.goal_due=self.goal_seen=self.goal_quiet_from=self.told_pending=None
         self.goal_to_say=[]
+        self.refusals=[]
         self.bond_shown,self.to_tell=None,[]
         self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
         self.partner_stood=self.ask_read=self.life_pending=None
@@ -1474,7 +1476,43 @@ class Controller:
             self.played_unsaved=0.0
             self.profile.trust_by_time()  # time together with no cause for doubt earns trust, slowly
 
-    def _note_yes(self,message,intent):
+    def _refused(self,message,reply):
+        """Asked something that would cost them, or threatened, and nothing was done in the game. Whether that was
+        a refusal is read from what they answered, off to the side, and only when something hangs on it (a score
+        they hold, a want to hold their own): many things asked of them have nothing in the game to be done, and
+        agreeing to one of those is no refusal. A mind that cannot be asked: their doing nothing is taken for it."""
+        profile=self.profile.snapshot()
+        hangs=self.profile.open_score() or any((profile.get(slot) or {}).get('kind')=='ground' and not profile[slot]['done']
+                                               for slot in GOAL_SLOTS)
+        if not hangs:
+            return
+        said=' '.join(message.split())[:100]
+        client=self.client_factory(profile['game_client_id']) if profile['game_client_id'] and self.state['mode']=='player2' else None
+        if reply and hasattr(client,'refused'):
+            self.refusals.append((self.life_executor.submit(client.refused,profile['name'],message,reply),said))
+        else:
+            self._refusal(said)
+
+    def _refusal(self,said):
+        self._goal_event('refused',self.state['context'],time.monotonic())
+        if self.profile.settle_score():
+            self._noted('refused their partner ("'+said+'"), and with that a score they had held was settled.')
+
+    def _refusals_done(self):
+        """What those readings came back with. One that was not read counts for nothing."""
+        waiting=[]
+        for future,said in self.refusals:
+            if not future.done():
+                waiting.append((future,said))
+                continue
+            try:
+                if future.result() is True:
+                    self._refusal(said)
+            except Exception:
+                pass
+        self.refusals=waiting
+
+    def _note_yes(self,message,intent,reply=''):
         """What their answer to something asked of them does to what is owed and held between them. Returns True
         when they were made to do it (a threat that worked): they then do the least that satisfies it.
 
@@ -1504,7 +1542,7 @@ class Controller:
                 self._goal_event('made',self.state['context'],time.monotonic())
                 return True
             if asked[1]=='pressure':
-                self._goal_event('refused',self.state['context'],time.monotonic())   # a threat they did not give way to
+                self._refused(message,reply)   # a threat, and nothing done: whether they refused it is read from their answer
             if asked[1]!='direct':
                 return False
             if acted:
@@ -1526,9 +1564,7 @@ class Controller:
                         # No time to weigh it: people remember afterwards who hurried them.
                         self.profile.owe('by_partner',1,'You gave way with no time to think it over: "'+said+'"')
             elif asked[2] in ASK_COSTLY:
-                self._goal_event('refused',self.state['context'],time.monotonic())   # asked something that would cost them, and they did not
-                if self.profile.settle_score():
-                    self._noted('refused their partner ("'+said+'"), and with that a score they had held was settled.')
+                self._refused(message,reply)   # asked something that would cost them, and nothing done
         except ValueError as error:
             self._set(error=str(error))
         return False
@@ -2467,7 +2503,7 @@ class Controller:
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         self._maybe_told(decision['reply'])
         self.last_spoken=time.monotonic()
-        if self._note_yes(message,decision['intent']):
+        if self._note_yes(message,decision['intent'],decision['reply']):
             then,task=[],None  # made to: they do the one thing that was demanded, and nothing more
         if inner and not message.startswith('['):
             self._move_bond(inner,message,claimed)  # only the player's own lines; what the world does is not their doing
@@ -2774,6 +2810,7 @@ class Controller:
         self._write_life(now)
         self._finish_weighing()
         self._told_done()
+        self._refusals_done()
         self._life_sides_done()
         self._making_turn(now)
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:

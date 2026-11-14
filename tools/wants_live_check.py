@@ -188,7 +188,7 @@ def main():
         check('the hidden answer was written by the model, and nobody was shown it',
               written is not None and len(thread.get('pieces') or []) in threads.PIECES and thread.get('found') == 0
               and not [t for t in shown if 'learned' in t] and not any(p in briefing(profile.snapshot()) for p in thread.get('pieces') or []),
-              dict(waited=written, about=thread.get('about'), pieces=len(thread.get('pieces') or []), model=made[-1].last_model if made else None))
+              dict(waited=written, about=thread.get('about'), pieces=len(thread.get('pieces') or []), model=next((c.last_model for c in made if c.last_model), None)))
         for number, piece in enumerate(thread.get('pieces') or [], 1):
             print(f'  [kept from everyone] piece {number}: {piece}', flush=True)
 
@@ -232,13 +232,12 @@ def main():
                     note('asked something that would cost them, they did it (theirs to decide): nothing is counted', dict(ask=ask, did=did))
                     check('a thing they did is not counted as a no', now['progress'] == stood, dict(progress=now['progress']))
                 else:
+                    run_until(lambda: not controller.refusals, 40)       # whether their answer refused it is being read
+                    run_until(lambda: False, 2)
+                    now = wants()[0]
                     counted = now['progress'] == stood + 1 or now.get('done')
-                    read = getattr(controller, 'last_reading', None)
-                    if counted:
-                        check('a costly thing they did not give way to was counted', True, dict(ask=ask, progress=now['progress'], of=now['count']))
-                    else:
-                        note('they did nothing, and it was not counted: the line was not read as asking something that would cost them',
-                             dict(ask=ask, progress=now['progress'], reply=reply))
+                    note('nothing was done in the game; their answer was read, and it was ' + ('counted as a no' if counted else 'not counted as a no'),
+                         dict(ask=ask, answer=reply, progress=now['progress'], of=now['count']))
             if wants() and wants()[0].get('done'):
                 run_until(lambda: goals.done_notice(name, wants()[0]) in shown, 60)
                 check('the want to hold their own was met, and the player was told', goals.done_notice(name, wants()[0]) in shown, dict(shown=shown[-3:]))
@@ -253,6 +252,7 @@ def main():
         run_until(lambda: context().get('connected') and context().get('module') == TARIS, 120)
         found = run_until(lambda: (profile.snapshot().get('thread') or {}).get('found') == 1, 40)
         thread = profile.snapshot().get('thread') or {}
+        run_until(lambda: threads.learned_notice(name, thread) in shown, 60)     # told once the new place can be seen
         text = briefing(profile.snapshot())
         check('arriving on a new world brought them the first piece of the hidden answer, and only that piece is in front of them',
               found is not None and thread['pieces'][0] in text and not any(p in text for p in thread['pieces'][1:])
@@ -300,7 +300,7 @@ def main():
                 pool.shutdown(wait=False, cancel_futures=True)
             controller.close_memory()
         after = joules()
-        report = dict(run=str(run), profile=args.profile, model=made[-1].last_model if made else None, checks=checks, observed=notes,
+        report = dict(run=str(run), profile=args.profile, model=next((c.last_model for c in made if c.last_model), None), checks=checks, observed=notes,
                       said=said, shown=shown, faults=faults, joules=dict(before=before, after=after),
                       passed=sum(c['passed'] for c in checks), of=len(checks))
         (run / 'report.json').write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding='utf-8')
