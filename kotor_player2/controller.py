@@ -131,6 +131,9 @@ class Controller:
         self.life_tries={}
         self.life_roll=None                 # set in tests: whether the life about to begin is a Force-sensitive one
         self.held_at=None                   # since when their body has been out of the world, or the game not letting anyone act
+        self.making=None                    # the companion being made on the game's own screen: dict(step, picked, rows, opened), or None
+        self.make_in_game=False             # whether one with no character yet is made that way, once the game is in play
+        self.last_making=float('-inf')
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
@@ -213,7 +216,7 @@ class Controller:
         return result
 
     def submit(self,verb,payload=None):
-        if verb not in ('configure','mode','connect','chat','autonomy','create','give','equip','level'):
+        if verb not in ('configure','mode','connect','chat','autonomy','create','give','equip','level','make_in_game'):
             raise ValueError('Unknown companion action.')
         self.queue.put_nowait((verb,payload))
 
@@ -1623,10 +1626,73 @@ class Controller:
         self.last_think=time.monotonic()
         self._set(busy=True,error='',last_action='Writing the character. This takes a few seconds.')
 
+    # Making the companion on the game's own screen
+
+    def _making_show(self,spec,rows,step):
+        owner=self.bridge.player_in_play() if self.making is None else self.making['owner']
+        if not owner:
+            return False
+        try:
+            state=self.bridge.talk_open_with(owner,talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self._set(last_action='The screen for choosing your companion could not be opened ('+str(error)[:90]+').')
+            self.making=None
+            return False
+        self.making=dict(step=step,picked=(self.making or {}).get('picked',{}),rows=rows,opened=state.get('opened'),owner=owner)
+        return True
+
+    def _making_turn(self,now):
+        """One look at the making of a companion on the game's screen: begin it when the game is in play and there
+        is nobody yet, and carry each choice forward. Nothing here is asked of a model until the last choice is made."""
+        if (not self.make_in_game or self.state['mode']!='player2' or self.bridge.guest or not self.bridge.host
+                or not hasattr(self.bridge,'talk_open_with') or now-self.last_making<0.5):
+            return
+        self.last_making=now
+        if self.making is None:
+            if self.pending or self.profile.snapshot().get('sheet'):
+                return
+            self._making_show(*talking.creation_exchange(0),0)
+            return
+        if self.making['step'] is None:
+            return   # they are being written: _finish_creation brings them in
+        state=self.bridge.talk_state()
+        if state.get('opened')!=self.making['opened']:
+            self.making=None
+            return
+        done=talking.outcome(state,self.making['rows'])
+        if not done:
+            if not state.get('running'):
+                self.making,self.make_in_game=None,False  # closed without choosing: not asked again unbidden
+            return
+        if done['kind']=='leave':
+            self.making,self.make_in_game=None,False
+            self._set(last_action='No companion was made. Ask again when you want one.')
+            return
+        picked=self.making['picked']
+        following=None
+        if done['kind']=='choose':
+            picked[done['row']['key']]=done['row']['value']
+            following=talking.creation_next(self.making['step'],picked)
+        if following is not None:
+            self._making_show(*talking.creation_exchange(following),following)
+            return
+        # Everything is chosen, or the rest is left to chance: they are written, and the screen holds until then.
+        try:
+            self._create(talking.creation_choices(picked))
+        except ValueError as error:
+            self._set(error=str(error))
+            self.making=None
+            return
+        spec,rows=talking.creation_wait()
+        self._making_show(spec,rows,None)
+
     def _finish_creation(self,future,epoch,seed,note):
         if epoch!=self.epoch:
             self._set(last_action='Discarded a character written before the settings changed.')
             return
+        made_in_game,self.making=self.making is not None,None
+        if made_in_game and hasattr(self.bridge,'talk_close'):
+            self.bridge.talk_close()           # the screen is let go whether or not they could be written
         sheet=future.result()
         if not note:
             self._retire_memory()  # a new person, so a new record; the old one is kept on disk
@@ -1642,6 +1708,8 @@ class Controller:
         self.epoch+=1
         self._set(error='',last_action=profile['name']+' has been written: a '+seed['gender']+' '+seed['class_name']+
                   ' from '+profile['sheet']['identity']['homeworld']+'.'+note)
+        if made_in_game:
+            self.queue.put(('connect',None))   # and they walk in
 
     def _maybe_introduce(self,context,now):
         """Development behaviour: they introduce themselves as soon as they stand beside the player.
@@ -1938,6 +2006,10 @@ class Controller:
             if type(payload) is not bool:
                 raise ValueError('Autonomy must be true or false.')
             self._set(autonomy=payload,error='')
+        elif verb=='make_in_game':
+            # A companion with no character yet is made on the game's own screen, as soon as the game is in play.
+            self.make_in_game=bool(payload)
+            self._set(error='',last_action='A new companion will be chosen in the game.' if payload else 'A new companion is made on the panel.')
         elif verb=='connect':
             if self.pending:
                 raise ValueError('Wait for the current answer before connecting the character.')
@@ -1997,6 +2069,7 @@ class Controller:
         self._write_life(now)
         self._finish_weighing()
         self._life_sides_done()
+        self._making_turn(now)
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:
             context=self.bridge.observe()
             self._set(context=context,connected=context.get('connected',False))

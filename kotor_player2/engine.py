@@ -903,10 +903,27 @@ class GameBridge:
         body=int((self._host_seat().get('guest') or {}).get('id',0))
         if not body:
             raise ValueError('the companion is not in the area')
+        return self.talk_open_with(body,spec_word)
+
+    def talk_open_with(self,owner,spec_word):
+        """Open, or carry on, a conversation on the host's screen with the creature of that id as the one spoken
+        to. Raises ValueError with the engine's reason when the screen cannot be opened now."""
         try:
-            return json.loads(''.join(self.host.cmd(f'talkopen {body} {spec_word}').get('output',[])))
+            return json.loads(''.join(self.host.cmd(f'talkopen {int(owner)} {spec_word}').get('output',[])))
         except RuntimeError as error:
             raise ValueError(str(error).partition('Command failed: ')[2] or str(error))
+
+    def player_in_play(self):
+        """The player's own character's id when their game is in play with nothing else on the screen, else None.
+        Asked of the host alone, so it can be asked before any companion has joined."""
+        if not self.host:
+            return None
+        try:
+            state=self.host.state('dumpstate')
+        except RuntimeError:
+            return None
+        clear=state.get('screen')=='in_game' and not state.get('movie') and not state.get('conversation') and not state.get('paused')
+        return state.get('leader') if clear and state.get('module') else None
 
     def talk_state(self):
         return self.host.state('talkstate')

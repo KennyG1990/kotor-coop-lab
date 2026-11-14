@@ -14,6 +14,8 @@ engine's talkopen command takes, and reads back what the player did.
 import base64
 import json
 
+from .profile import TEMPERAMENT_OF
+
 TRIES = ('none', 'persuade', 'force_persuade', 'lie')
 HARDNESS = ('easy', 'medium', 'hard')
 PERSUADE_CHECK = dict(easy='k_con_perseasy', medium='k_con_persmed', hard='k_con_pershigh')
@@ -122,6 +124,59 @@ def exchange(reply, options, player_tag='', hold=45):
     rows.append(dict(kind='leave'))
     return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=reading_seconds(reply), mouth=MOUTH_SPEED,
                 options=wire), rows
+
+
+# Making the companion, in the game (the owner's ruling, 2026-11-14: "a UI element where I get to pick how the
+# player2 NPC is generated", inside the game). A few questions on the game's own conversation screen before they
+# exist; any of them, and all that follow, may be left to chance. Their name and the rest of who they are is written
+# for them, as it always was.
+SURPRISE = 'Surprise me, on this and the rest.'
+THEIRS = 'Let them say that themselves.'
+WAIT_FOR_THEM = 'Wait for them.'
+CREATION = (
+    ('gender', 'Someone is about to join you. Who are they?', (('female', 'A woman.'), ('male', 'A man.'))),
+    ('class_name', 'What have they lived by?', (('scout', 'Their hands and their wits: a scout.'),
+                                               ('soldier', 'Their training: a soldier.'),
+                                               ('scoundrel', 'Their luck and a quick tongue: a scoundrel.'))),
+    ('moved', 'How easily do things get to them?', (('rarely', 'Hardly ever.'), ('sometimes', 'Now and then.'),
+                                                    ('easily', 'At almost anything.'), ('own', THEIRS))),
+    ('holds', 'And once something has got to them, how long do they hold on to it?',
+     (('lets_go', 'It is gone within the hour.'), ('a_while', 'They carry it a while.'), ('for_long', 'For a long time.'))),
+)
+ON_THEIR_WAY = '(They are on their way. Writing who they are takes a moment.)'
+
+
+def creation_exchange(step, player_tag='', hold=45):
+    """(what talkopen takes, what each row means) for one question of making the companion. step: 0 to
+    len(CREATION) - 1. Rows: dict(kind='choose', key=..., value=...), then dict(kind='surprise'), then
+    dict(kind='leave') (not now: nobody is made)."""
+    key, question, choices = CREATION[step]
+    wire = [dict(label=label, line='') for _, label in choices] + [dict(label=SURPRISE, line=''),
+                                                                    dict(label='Not now.', line='', end=True)]
+    rows = [dict(kind='choose', key=key, value=value) for value, _ in choices] + [dict(kind='surprise'), dict(kind='leave')]
+    return dict(line='(' + question + ')', playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
+
+
+def creation_wait(player_tag=''):
+    """The screen while they are being written: one thing to choose, which holds the screen until they arrive."""
+    return (dict(line=ON_THEIR_WAY, playerTag=player_tag or '', hold=120, read=2, mouth=0.1,
+                 options=[dict(label=WAIT_FOR_THEM, line='')]), [dict(kind='wait')])
+
+
+def creation_next(step, picked):
+    """The question that follows, or None when there is nothing more to ask. One who is left to say for
+    themselves how they take things is not asked how long they hold on to it."""
+    following = step + 1
+    if following < len(CREATION) and CREATION[following][0] == 'holds' and picked.get('moved') in (None, 'own'):
+        following += 1
+    return following if following < len(CREATION) else None
+
+
+def creation_choices(picked):
+    """What was picked on the screen, as persona.resolve_creation takes it. Anything not picked is left to chance,
+    and a temperament not picked in full is left to them."""
+    temperament = TEMPERAMENT_OF.get((picked.get('moved'), picked.get('holds')), 'own')
+    return dict(gender=picked.get('gender', 'random'), class_name=picked.get('class_name', 'random'), temperament=temperament)
 
 
 def settings_exchange(profile, player_tag='', hold=45):
