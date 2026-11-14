@@ -28,7 +28,12 @@ fought meanwhile is not theirs, is not counted, and is reported as such.)
 In every run the first notice of a want says only that something is on their mind; it is named to the player once
 they have told it (the scripted mind does, when given the opening).
 
-  python tools/goal_bot_check.py [fights|worlds|answer]
+  both    Two at once. A fight gives rise to a short want. Their clock is moved on five minutes; moved to Taris, the
+          arrival must give rise to a long one beside it, and both must be in front of them. Moved to Tatooine: the
+          new world is counted toward the long one and nothing toward the short. Moved to Dantooine: the long one is
+          met, and the short one is still open.
+
+  python tools/goal_bot_check.py [fights|worlds|answer|both]
 """
 from datetime import datetime, timezone
 import json
@@ -48,7 +53,8 @@ from test_character_sheet import sheet as persona  # noqa: E402
 from kotor_player2 import goal as goals  # noqa: E402
 from kotor_player2 import thread as threads  # noqa: E402
 from kotor_player2.persona import briefing  # noqa: E402
-from kotor_player2.controller import GOAL_OWED, GOAL_REST_MINUTES, GOAL_TRUST, THREAD_TRUST, Controller  # noqa: E402
+from kotor_player2.controller import (GOAL_APART_MINUTES, GOAL_OWED, GOAL_REST_MINUTES, GOAL_TRUST, THREAD_TRUST,  # noqa: E402
+                                      Controller)
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.player2 import Player2Error  # noqa: E402
 from kotor_player2.profile import ProfileStore, debt  # noqa: E402
@@ -59,7 +65,7 @@ HOSTILE = 1                                         # the game's first hostile f
 TARIS, TATOOINE, DANTOOINE = 'tar_m02aa', 'tat_m17aa', 'danm13'   # the game's own module names
 WHY = 'I have had enough of watching and counting. I want to see it through this time.'
 SAID = 'That is the thing I wanted, then. I did not think I would get it.'
-TAKEN = dict(fights=('foe', 'stand', 6, 5), worlds=('worlds', 2), answer=())   # of what is on offer, what the run takes
+TAKEN = dict(fights=('foe', 'stand', 6, 5), worlds=('worlds', 2), answer=(), both=('foe', 'worlds', 6, 2))   # what each run takes of what is on offer
 ABOUT = 'the fate of the Telos garrison'
 PIECES = ['The garrison was ordered off Telos two days before the bombing, on sealed orders.',
           'Its transport never reached the fleet: it was logged as lost with all hands in the Serroco lanes.',
@@ -445,52 +451,79 @@ def play(kind, stamp):
             time.sleep(1.0)
             note('the notice as the game drew it', frame('given'))
 
-            rows, before = [], len(record())
-            while goal() and not goal().get('done') and len(rows) < 8:
-                stood, fought = goal()['progress'], fight(enemies=3)
-                counted = run_until(lambda: goal()['progress'] > stood or goal()['done'], 20)
-                rows.append(dict(fight=len(rows) + 1, **fought, counted_after=counted, progress=goal()['progress']))
-                print(f'  [fight {len(rows)}] {json.dumps(rows[-1])}', flush=True)
-            fights = record()[before:]
-            beaten = sum((f['facts'].get('beaten') or {}).get('Sith Soldier', 0) for f in fights)
-            check('each Sith soldier beaten in a fight of theirs was counted by name, from the witness\'s own account, and the sixth finished it',
-                  goal().get('done') and beaten >= 6 and not [r for r in rows if r['counted_after'] is None and r['there_throughout']],
-                  dict(staged=len(rows), beaten_in_their_record=beaten, fights=rows, record=fights))
-            counts = [t for t in texts() if 'Sith Soldiers seen to go down' in t]
-            check('the player was told the count on the notice bar as it rose', bool(counts) and all(t.startswith(name + ': ') for t in counts), counts)
-            if goal().get('done'):
-                met_and_said(lambda done_goal: [m for m in profile.snapshot()['bond']['moves'] if m['cause'] == goals.done_cause(done_goal)
-                                                and m['now'] - m['was'] == GOAL_TRUST] != [])
-
-                # After a rest, another, of a kind they have not had; and born of a fall.
-                fight()
-                run_until(lambda: False, 6)
-                check('with one just behind them, a fight gave rise to nothing', goal().get('kind') == 'foe' and len(Dreamer.asked) == 1,
-                      dict(goal=goal().get('kind'), asked=len(Dreamer.asked)))
-                profile.add_played(GOAL_REST_MINUTES * 60)
-                note('their clock was moved on by the test, past the rest after a want is met', dict(minutes=GOAL_REST_MINUTES))
-                before, fallen = len(record()), None
-                for attempt in range(4):
-                    fallen = fight(fall=True)
-                    if run_until(lambda: goal().get('kind') == 'stand', 25) is not None:
-                        break
-                lost = record()[before:]
-                check('a fight they went down in gave rise to another want, of a kind they had not had, and was not counted toward it',
-                      goal().get('kind') == 'stand' and goal().get('progress') == 0 and bool(lost) and lost[-1]['facts'].get('fell') == [name]
-                      and rng.offered[-3] == ['stand'] * 4 and 'fell during it' in Dreamer.asked[-1]['born'],
-                      dict(fight=fallen, goal=goal(), kinds_on_offer=rng.offered[-3:], born=Dreamer.asked[-1]['born'], record=lost[-1:],
-                           behind_them=[g['kind'] for g in profile.snapshot()['goal_past']]))
-                back = run_until(lambda: context().get('connected') and ((context().get('own') or {}).get('hp') or 0) > 0, 90)
-                note('they were on their feet again after', dict(seconds=back))
-                rows = []
-                while goal().get('progress', 0) < 2 and len(rows) < 8:
-                    stood, fought = goal()['progress'], fight()
-                    counted = run_until(lambda: goal()['progress'] > stood, 20)
+            if kind == 'both':
+                def two():
+                    return profile.snapshot().get('goal_two') or {}
+                profile.add_played(GOAL_APART_MINUTES * 60 + 5)
+                note('their clock was moved on by the test: a second want does not come within five minutes of the first', None)
+                moved = warp(TARIS)
+                born = run_until(lambda: bool(two()), 40)
+                text = briefing(profile.snapshot())
+                check('with a short want open, arriving on a new world gave rise to a long one beside it, and both are in front of them',
+                      moved is not None and born is not None and two().get('kind') == 'worlds' and goal().get('kind') == 'foe' and not goal().get('done')
+                      and goals.aim(goal())[3:] in text and goals.aim(two())[3:] in text and text.count('WHAT YOU HAVE SET YOUR HEART ON') == 1
+                      and len(Dreamer.asked) == 2,
+                      dict(short=goal(), long=two(), asked=[a['born'] for a in Dreamer.asked]))
+                run_until(lambda: two().get('known') is True, 40)
+                warp(TATOOINE)
+                counted = run_until(lambda: two().get('progress') == 1, 30)
+                run_until(lambda: bool(told(f'{name}: 1 of 2 new worlds seen.')), 40)
+                check('each is counted by its own facts: the new world toward the one, nothing toward the other',
+                      counted is not None and goal().get('progress') == 0 and bool(told(f'{name}: 1 of 2 new worlds seen.')),
+                      dict(long=two().get('progress'), short=goal().get('progress'), shown=texts()[-3:]))
+                warp(DANTOOINE)
+                done = run_until(lambda: two().get('done'), 30)
+                run_until(lambda: bool(told(goals.done_notice(name, two()))), 60)
+                check('the long one was met and told, and the short one is still open',
+                      done is not None and bool(told(goals.done_notice(name, two()))) and not goal().get('done') and goal().get('kind') == 'foe',
+                      dict(long=two(), short=goal(), shown=texts()[-3:]))
+            else:
+                rows, before = [], len(record())
+                while goal() and not goal().get('done') and len(rows) < 8:
+                    stood, fought = goal()['progress'], fight(enemies=3)
+                    counted = run_until(lambda: goal()['progress'] > stood or goal()['done'], 20)
                     rows.append(dict(fight=len(rows) + 1, **fought, counted_after=counted, progress=goal()['progress']))
-                    print(f'  [stand {len(rows)}] {json.dumps(rows[-1])}', flush=True)
-                check('fights they then came through side by side were counted toward the new one',
-                      goal().get('progress') == 2 and not [r for r in rows if r['counted_after'] is None and r['there_throughout']],
-                      dict(fights=rows, shown=texts()[-3:]))
+                    print(f'  [fight {len(rows)}] {json.dumps(rows[-1])}', flush=True)
+                fights = record()[before:]
+                beaten = sum((f['facts'].get('beaten') or {}).get('Sith Soldier', 0) for f in fights)
+                check('each Sith soldier beaten in a fight of theirs was counted by name, from the witness\'s own account, and the sixth finished it',
+                      goal().get('done') and beaten >= 6 and not [r for r in rows if r['counted_after'] is None and r['there_throughout']],
+                      dict(staged=len(rows), beaten_in_their_record=beaten, fights=rows, record=fights))
+                counts = [t for t in texts() if 'Sith Soldiers seen to go down' in t]
+                check('the player was told the count on the notice bar as it rose', bool(counts) and all(t.startswith(name + ': ') for t in counts), counts)
+                if goal().get('done'):
+                    met_and_said(lambda done_goal: [m for m in profile.snapshot()['bond']['moves'] if m['cause'] == goals.done_cause(done_goal)
+                                                    and m['now'] - m['was'] == GOAL_TRUST] != [])
+
+                    # After a rest, another, of a kind they have not had; and born of a fall.
+                    fight()
+                    run_until(lambda: False, 6)
+                    check('with one just behind them, a fight gave rise to nothing', goal().get('kind') == 'foe' and len(Dreamer.asked) == 1,
+                          dict(goal=goal().get('kind'), asked=len(Dreamer.asked)))
+                    profile.add_played(GOAL_REST_MINUTES * 60)
+                    note('their clock was moved on by the test, past the rest after a want is met', dict(minutes=GOAL_REST_MINUTES))
+                    before, fallen = len(record()), None
+                    for attempt in range(4):
+                        fallen = fight(fall=True)
+                        if run_until(lambda: goal().get('kind') == 'stand', 25) is not None:
+                            break
+                    lost = record()[before:]
+                    check('a fight they went down in gave rise to another want, of a kind they had not had, and was not counted toward it',
+                          goal().get('kind') == 'stand' and goal().get('progress') == 0 and bool(lost) and lost[-1]['facts'].get('fell') == [name]
+                          and rng.offered[-3] == ['stand'] * 4 and 'fell during it' in Dreamer.asked[-1]['born'],
+                          dict(fight=fallen, goal=goal(), kinds_on_offer=rng.offered[-3:], born=Dreamer.asked[-1]['born'], record=lost[-1:],
+                               behind_them=[g['kind'] for g in profile.snapshot()['goal_past']]))
+                    back = run_until(lambda: context().get('connected') and ((context().get('own') or {}).get('hp') or 0) > 0, 90)
+                    note('they were on their feet again after', dict(seconds=back))
+                    rows = []
+                    while goal().get('progress', 0) < 2 and len(rows) < 8:
+                        stood, fought = goal()['progress'], fight()
+                        counted = run_until(lambda: goal()['progress'] > stood, 20)
+                        rows.append(dict(fight=len(rows) + 1, **fought, counted_after=counted, progress=goal()['progress']))
+                        print(f'  [stand {len(rows)}] {json.dumps(rows[-1])}', flush=True)
+                    check('fights they then came through side by side were counted toward the new one',
+                          goal().get('progress') == 2 and not [r for r in rows if r['counted_after'] is None and r['there_throughout']],
+                          dict(fights=rows, shown=texts()[-3:]))
         check('the companion kept running through all of it', not faults and not controller.snapshot()['error'],
               dict(error=controller.snapshot()['error'], faults=faults[:3]))
     except Exception as error:  # report, never hide

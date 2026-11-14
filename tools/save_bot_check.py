@@ -17,6 +17,9 @@ save is touched). A companion joins; a scripted mind stands in for Player2.
   6. With an engine that marks its saves: the first save is loaded again, and they must be back as they were.
      (Without one the game's clock cannot tell this case, and it is reported as not exercised.)
 
+  7. The game was also saved at its start, before anybody travelled with the player. That save is loaded last: the
+     same person must be there again, as on the day they met, and must walk in.
+
   python tools/save_bot_check.py
 """
 from datetime import datetime, timezone
@@ -39,7 +42,7 @@ from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
-SLOT, SAVE_NAME = 2, 'timeline'
+SLOT, SAVE_NAME, EARLY_SLOT = 2, 'timeline', 3
 
 
 def main():
@@ -68,11 +71,8 @@ def main():
         if udp == 27015:
             raise RuntimeError('Refusing the play port.')
         profile = ProfileStore(run / 'profile.json')
-        profile.configure({'game_client_id': GAME_ID})
-        profile.set_sheet(persona())
-        profile.mark_introduced()
-        profile.set_nature(dict(temperament='steady', why=''))
-        name = profile.snapshot()['name']
+        profile.configure({'game_client_id': GAME_ID})      # nobody yet: they come to exist a little way into the game
+        name = persona()['identity']['name']
         bridge = GameBridge(ROOT, profile, host_port=udp, visible=False, host_runtime=run / 'host', guest_runtime=run / 'guest')
         controller = Controller(ROOT, profile, bridge=bridge, client_factory=Dreamer)
         controller.chance = lambda: 0.99                     # they take no opening to speak during this check
@@ -90,6 +90,23 @@ def main():
         host.cmd('newgame 0 SaveHost')
         gameplay(host)
         controller._handle('mode', 'player2')
+        # 0. The game is saved before anybody travels with the player. (The companion program is already running, as
+        # it is when it starts with the game, and has marked the game as one of its own.)
+        began = time.monotonic()
+        while time.monotonic() - began < 90:
+            advance_dialogue(host)
+            controller.tick()
+            place = host.state('companionstate') or {}
+            if (place.get('playedSeconds') or 0) >= 15 and (place.get('tag') or not isinstance(place.get('tag'), str)):
+                break
+            time.sleep(0.3)
+        early = host.state('companionstate') or {}
+        host.cmd(f'savegame {EARLY_SLOT} before')
+        time.sleep(4)
+        profile.set_sheet(persona())                         # and now they exist
+        profile.mark_introduced()
+        profile.set_nature(dict(temperament='steady', why=''))
+        first_met = profile.snapshot()
         controller._handle('connect', None)
         gameplay(host)
 
@@ -184,8 +201,8 @@ def main():
                         found.append((int(part[1:part.index(']')]), part[part.index('] ') + 2:]))
             return found
 
-        def load_it():
-            index = next((i for i, folder in saves() if folder.startswith(f'{SLOT:06d}')), None)
+        def load_it(slot=SLOT):
+            index = next((i for i, folder in saves() if folder.startswith(f'{slot:06d}')), None)
             if index is None:
                 raise RuntimeError('The save is not in the game\'s list: ' + json.dumps(saves()))
             return host.cmd(f'loadgame {index}')
@@ -303,6 +320,23 @@ def main():
             gameplay(host)
             run_until(lambda: bool(profile.snapshot().get('sheet')), 60)
             as_they_were(back_then, 'back from the new game to the first journey')
+
+            # 7. The save from before they existed (the owner's ruling: the same person walks in again).
+            shown.clear()
+            load_it(EARLY_SLOT)
+            gameplay(host)
+            back = run_until(lambda: (game_clock() or 10**9) < (early.get('playedSeconds') or 0) + 60 and bool(profile.snapshot().get('sheet'))
+                             and profile.snapshot()['history'] == [] and not controller.pending, 180)
+            in_again = run_until(lambda: context().get('connected') and bool(bridge.guest), 120)
+            now = profile.snapshot()
+            check('the save from before they existed: the same person is there, as on the day they met',
+                  back is not None and now['name'] == name and now['sheet'] == first_met['sheet'] and now['goal'] is None
+                  and now['bond']['regard'] == first_met['bond']['regard'] and now['bond']['trust'] == first_met['bond']['trust'],
+                  dict(after=back, clock=game_clock(), saved_at=early.get('playedSeconds'), name=now['name'], here=now.get('sheet') is not None,
+                       trust=now['bond']['trust'], regard=now['bond']['regard'], want=now['goal'], said=len(now['history'])))
+            told = run_until(lambda: f'{name} is with you again, as on the day you met.' in shown, 60)
+            check('the save from before they existed: they walk in again, and the player is told', in_again is not None and told is not None,
+                  dict(in_the_game_after=in_again, shown=shown[-3:]))
         check('the companion kept running through all of it', not faults and not controller.snapshot()['error'],
               dict(error=controller.snapshot()['error'], faults=faults[:3]))
     except Exception as error:  # report, never hide

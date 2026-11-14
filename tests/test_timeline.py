@@ -305,6 +305,21 @@ class InAGame(unittest.TestCase):
         self.assertIn(f'{self.name} is with you again, as on the day you met.', self.shown)
         self.assertEqual(store.lineage()[1:], [(1, 120)])
 
+    def test_loaded_from_when_the_companion_program_was_running_but_nobody_was_there_yet(self):
+        """Seen while preparing the hidden check, 2026-11-14: the program keeps "nobody yet" as a state of its own, so
+        such a point is found, not missing, and the same person must still come back."""
+        self.profile.restore(None)                             # the game begins with nobody
+        self.at(20)
+        self.at(25)
+        self.profile.set_sheet(sheet())                        # and here they come to exist
+        self.profile.mark_introduced()
+        self.at(40)
+        self.profile.move_bond('regard', 9, 'They stood by you.')
+        self.at(5000)
+        self.at(22, looks=2)
+        now = self.profile.snapshot()
+        self.assertEqual((now['name'], now['sheet'] is not None, now['bond']['regard']), (self.name, True, 50))
+
     def test_another_branch_of_the_same_journey_is_where_they_may_first_have_been(self):
         self.controller.timeline.db.execute('DELETE FROM states')
         self.controller.timeline.db.commit()

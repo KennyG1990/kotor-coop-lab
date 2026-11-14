@@ -374,7 +374,7 @@ class Controller:
             lineage=record.lineage()
             found,body=timeline.at(lineage,played),timeline.body_at(lineage,played)
         again=False
-        if not found and happened=='load':
+        if (not found or not found[0].get('sheet')) and happened=='load':   # nothing kept from then, or kept as nobody yet
             # The game stands before they existed on this journey. The owner's ruling, 2026-11-14: the same person
             # comes back ("the player expects Dessa to walk in, she is now tied to the save file"): they are as
             # they were when they first existed, and meet their partner again.
