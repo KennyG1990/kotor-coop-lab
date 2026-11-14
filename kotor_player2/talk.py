@@ -67,6 +67,19 @@ def fit_options(value):
     return out[:4]
 
 
+# The owner, 2026-11-13, of his first session: their line did not stay long enough to read, and their lips moved too
+# fast. The engine times a line with no voice at 16 characters a second, 14 seconds at most, and moves the mouth at
+# the speed of its generic talking loop. Both are asked for here instead; an engine that does not know them ignores them.
+READ_PACE = 11       # characters a second their line is given to be read
+READ_LEAST, READ_MOST = 4, 45
+MOUTH_SPEED = 0.5    # of the game's own talking loop
+
+
+def reading_seconds(text):
+    """How long their line holds the conversation screen before the replies are offered."""
+    return max(READ_LEAST, min(READ_MOST, round(2 + len(text) / READ_PACE)))
+
+
 def exchange(reply, options, player_tag='', hold=45):
     """(what talkopen takes, what each row of the reply list means) for one exchange.
 
@@ -86,7 +99,8 @@ def exchange(reply, options, player_tag='', hold=45):
     rows.append(dict(kind='type'))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
-    return dict(line=reply, playerTag=player_tag or '', hold=int(hold), options=wire), rows
+    return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=reading_seconds(reply), mouth=MOUTH_SPEED,
+                options=wire), rows
 
 
 def encode(spec):

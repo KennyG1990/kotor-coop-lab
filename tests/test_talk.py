@@ -42,6 +42,14 @@ class OptionsForTheScreen(unittest.TestCase):
         self.assertEqual(shown[5], dict(label="That's all for now.", line="That's all for now.", end=True))
         self.assertEqual([r['kind'] for r in rows], ['option', 'option', 'option', 'option', 'type', 'leave'])
 
+    def test_their_line_is_given_time_to_be_read_and_a_slower_mouth(self):
+        short, _ = talk.exchange('No.', OPTIONS, 'player')
+        long, _ = talk.exchange('x' * 300, OPTIONS, 'player')
+        endless, _ = talk.exchange('x' * 5000, OPTIONS, 'player')
+        self.assertEqual((short['read'], long['read'], endless['read']), (talk.READ_LEAST, 29, talk.READ_MOST))
+        self.assertGreater(long['read'], 14)                        # the engine's own most, which cut long replies short
+        self.assertEqual(short['mouth'], 0.5)
+
     def test_every_tier_maps_to_one_of_the_games_five_scripts(self):
         self.assertEqual(talk.PERSUADE_CHECK, dict(easy='k_con_perseasy', medium='k_con_persmed', hard='k_con_pershigh'))
         self.assertEqual(talk.FORCE_GATE, dict(easy='k_con_fperslow', medium='k_con_fperslow', hard='k_con_fpershigh'))
@@ -293,6 +301,14 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.bridge.pick(1, checked=True, passed=False)
         self.look()
         self.assertEqual(self.profile.snapshot()['bond'], before)
+
+    def test_chat_lines_are_asked_to_stay_long_enough_once_when_they_arrive(self):
+        asked = []
+        self.bridge.chat_time = lambda: asked.append(1)
+        self.controller.talk_marked = False
+        self.look()
+        self.look()
+        self.assertEqual(asked, [1])
 
     def test_say_something_else_opens_the_games_chat_box_for_them_once(self):
         opened = []

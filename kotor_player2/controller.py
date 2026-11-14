@@ -1805,6 +1805,8 @@ class Controller:
             return
         if not self.talk_marked:
             self.talk_marked=True
+            if hasattr(self.bridge,'chat_time'):
+                self.bridge.chat_time()  # what they say in the chat stays long enough to be read
             if not self.bridge.talk_mark(True):
                 return
             self.talk_seen=self.bridge.talk_requests()

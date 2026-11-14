@@ -856,6 +856,16 @@ class GameBridge:
     def talk_state(self):
         return self.host.state('talkstate')
 
+    def chat_time(self,seconds=12,each=0.08):
+        """Have chat lines stay on the player's screen long enough to read: so many seconds, and more for each
+        character (a full line then stays about 27 seconds; the engine's own is 8 for any line). False on an
+        engine that cannot."""
+        try:
+            self.host.cmd(f'coopchattime {seconds} {each}')
+            return True
+        except RuntimeError:
+            return False
+
     def open_chat(self):
         """Open the chat box on the player's screen, as their own chat key does. False when the game refused."""
         try:
