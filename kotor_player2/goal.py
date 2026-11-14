@@ -176,14 +176,16 @@ def clean_goal(value):
     return dict(kind=kind, detail=detail if kind in ('reach', 'home', 'foe', 'side', 'skill') else '', count=count,
                 why=' '.join(str(value.get('why') or '').split())[:WHY_LENGTH],
                 born=' '.join(str(value.get('born') or '').split())[:BORN_LENGTH],
-                progress=progress, done=done, played=number('played'), since=number('since'), ended=number('ended'), seen=seen)
+                progress=progress, done=done, played=number('played'), since=number('since'), ended=number('ended'), seen=seen,
+                # Whether their partner has been told of it. (One kept before this was asked is taken as told.)
+                known=value.get('known', True) is not False)
 
 
 def first_goal(chosen, why, played=0, born='', facts=None):
     """The want as it begins: what code chose, the reason they gave, what gave rise to it, and when (seconds of play
     with them). facts: what the game showed then, for the kinds that count from where things stood."""
     facts = facts or {}
-    start = dict(chosen, why=why, born=born, progress=0, done=False, played=played, since=played)
+    start = dict(chosen, why=why, born=born, progress=0, done=False, played=played, since=played, known=False)
     if chosen.get('kind') == 'worlds':
         start['seen'] = sorted({w for w in list(facts.get('been') or ()) + [facts.get('planet') or ''] if w in WORLDS})
     if chosen.get('kind') == 'grow' and type(facts.get('level')) is int:
@@ -313,6 +315,9 @@ def goal_lines(goal, past=()):
                       'it is natural: it is yours, not a task your partner gave you)',
                   aim(goal)[0].upper() + aim(goal)[1:] + '.' + (' Why: ' + goal['why'] if goal['why'] else ''),
                   _stands(goal)]
+        if not goal['known']:
+            lines.append('Your partner does not know this yet. If they ask what is on your mind, or the moment is right, tell '
+                         'them plainly what it is you want; or keep it to yourself, if that is how things stand between you.')
     if behind:
         # Seen on the free model, 2026-11-14: with a finished goal under the first heading and "It is done" beneath,
         # asked what they still wanted they named it again as something to do. Done, it is put to them as behind them.
@@ -370,7 +375,36 @@ def check_why(value):
     return why[:WHY_LENGTH]
 
 
+TOLD_SCHEMA = dict(type='object', additionalProperties=False, required=['told'], properties=dict(told=dict(type='boolean')))
+
+
+def want_told_messages(name, goal, said):
+    """A small question of its own, asked after something they said while their partner did not yet know what they
+    have set their heart on: did what they said tell them? The model reads what was meant; nothing here matches words."""
+    rules = (f'{name} has set their heart on something: {aim(goal)}. (Written as it is put to {name}: "you" is {name}, '
+             f'"your partner" is the person they travel with.) Below is something {name} has just said to that person. '
+             f'told: true when what {name} said lets them know that this is what {name} wants, in whatever words; '
+             'false when it does not say so, only hints that something is on their mind, or is about something else. '
+             'Return only the JSON object.')
+    return [dict(role='system', content=rules), dict(role='user', content=f'{name}: ' + ' '.join(str(said).split())[:600])]
+
+
+def want_occasion(goal, partner):
+    """The opening they are given to speak when a want has just come to them. Whether they tell it is theirs."""
+    partner = partner or 'your partner'
+    return ('Something has just come to matter to you: you want ' + aim(goal).replace('your partner', partner) + '.' +
+            (' Why: ' + goal['why'] if goal['why'] else '') + ' ' + partner + ' does not know. You may tell them now, in '
+            'your own manner, plainly enough that they know what it is you want; or keep it until they ask, or to '
+            'yourself, if that is how things stand between you ("say" is then an empty string).')
+
+
 # What the player is told, on the game's own notice bar. One short line each.
+
+def mind_notice(name):
+    """When a want has come to them and they have not told it: the player learns what it is by talking to them
+    (the owner agreed, 2026-11-14)."""
+    return f"Something is on {name}'s mind."
+
 
 def given_notice(name, goal):
     kind, n, what = goal['kind'], _n(goal['count']), goal['detail']

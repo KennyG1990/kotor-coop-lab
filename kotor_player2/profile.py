@@ -782,6 +782,17 @@ class ProfileStore:
             self._save()
             return before, copy.deepcopy(after)
 
+    def goal_known(self):
+        """Their partner has been told what they have set their heart on. Returns the goal, once: None when there
+        is none open or it was known already."""
+        with self.lock:
+            goal = self.data.get('goal')
+            if not goal or goal['done'] or goal['known']:
+                return None
+            goal['known'] = True
+            self._save()
+            return copy.deepcopy(goal)
+
     def goal_done(self):
         """Their goal is met. Returns it as it now stands, once: None when there is none or it was done already."""
         with self.lock:

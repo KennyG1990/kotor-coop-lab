@@ -592,7 +592,11 @@ class TheWitnessKnowsWhoTheFightWasWith(unittest.TestCase):
 
 class Dreamer(Planner):
     """Stands in for Player2: gives the reason for a want and a line when it is done, and keeps what it was asked."""
-    asked, spoken, fails = [], [], False
+    asked, spoken, fails, tells, read, line = [], [], False, True, [], SAID
+
+    def told_goal(self, name, goal, said):
+        Dreamer.read.append(said)
+        return Dreamer.tells
 
     def state_goal(self, profile, chosen, born=''):
         Dreamer.asked.append((dict(chosen), born))
@@ -602,16 +606,16 @@ class Dreamer(Planner):
 
     def speak_first(self, profile, occasion, recent=(), partner=''):
         Dreamer.spoken.append((occasion, partner))
-        return SAID
+        return Dreamer.line
 
 
 class InTheGame(unittest.TestCase):
     """A companion in play beside Kaela, on the Endar Spire. (The list tests' companion, without those tests.)"""
-    tearDown, look, noted = InPlay.tearDown, InPlay.look, InPlay.noted
+    tearDown, look, noted, say = InPlay.tearDown, InPlay.look, InPlay.noted, InPlay.say
 
     def setUp(self):
         InPlay.setUp(self)
-        Dreamer.asked, Dreamer.spoken, Dreamer.fails = [], [], False
+        Dreamer.asked, Dreamer.spoken, Dreamer.fails, Dreamer.tells, Dreamer.read, Dreamer.line = [], [], False, True, [], SAID
         seen, self.others = self.bridge.observe, []
         self.bridge.observe = lambda: dict(seen(), leader=dict(id=2, name='Kaela'), party_with_you=list(self.others))
         self.shown = []
@@ -632,9 +636,12 @@ class InTheGame(unittest.TestCase):
     def goal(self):
         return self.profile.snapshot()['goal']
 
-    def given(self, chosen, **facts):
-        """They have this want already (code chose it, they said why)."""
+    def given(self, chosen, known=True, **facts):
+        """They have this want already (code chose it, they said why), and their partner knows of it unless said otherwise."""
         self.controller._goal_given(dict(chosen), WHY, 'It came to you.', facts)
+        self.controller.goal_to_say = None                   # they have had their opening to speak of it
+        if known:
+            self.profile.goal_known()
         self.later_look()
         self.shown.clear()
 
@@ -667,8 +674,7 @@ class BornInPlay(InTheGame):
         goal = self.goal()
         self.assertEqual((goal['kind'], goal['detail'], goal['count'], goal['progress'], goal['why'], goal['born']),
                          ('foe', 'Sith Soldier', 6, 0, WHY, born))               # the fight it was born of is not counted
-        self.assertIn(f'{self.name} wants to see six more Sith Soldiers go down.', self.shown)
-        self.assertEqual(len(self.profile.snapshot()['history']), 0)             # nothing was said by anyone
+        self.assertIn(f"Something is on {self.name}'s mind.", self.shown)       # what it is, the player learns by talking
         self.assertIn('To see six more Sith Soldiers go down in fights you and your partner are in. Why: ' + WHY,
                       briefing(self.profile.snapshot()))
 
@@ -691,7 +697,7 @@ class BornInPlay(InTheGame):
         self.later_look(3)
         self.assertEqual(Dreamer.asked[0][1], 'You have just arrived on Taris with Kaela.')
         self.assertEqual((self.goal()['kind'], self.goal()['seen']), ('worlds', ['Taris']))   # where they stand is not new to them
-        self.assertEqual(self.shown, [f'{self.name} wants to set foot on two worlds they have never seen.'])
+        self.assertIn(f"Something is on {self.name}'s mind.", self.shown)
 
     def test_someone_joining_a_skill_working_and_a_new_level_each_may(self):
         for event, more, picks, kind in (('joined', dict(joined='Carth'), ['crew', '', 2], 'crew'),
@@ -780,6 +786,77 @@ class BornInPlay(InTheGame):
         now = self.profile.snapshot()
         self.assertEqual((now['goal']['kind'], [g['kind'] for g in now['goal_past']]), ('foe', ['stand']))
         self.assertIn('You wanted to come through two fights beside your partner with neither of you going down, and you have.', briefing(now))
+
+
+class LearnedByTalking(InTheGame):
+    """The owner agreed, 2026-11-14: the first notice says only that something is on their mind, and the player finds
+    out what by talking to them. Whether something they said told it is read by the model, not matched by words."""
+    def born(self):
+        self.rng.picks = ['skill', 'security', 3]
+        self.happens('skill', skill='security')
+        self.later_look(6)
+
+    def named(self):
+        return f'{self.name} wants to put their lock-picking to use three more times.'
+
+    def test_they_are_given_the_opening_to_tell_it_and_told_the_player_is_told_what_it_is(self):
+        self.born()
+        occasion, partner = Dreamer.spoken[0]
+        self.assertIn('Something has just come to matter to you: you want to put your lock-picking to use three more times', occasion)
+        self.assertIn('Kaela does not know. You may tell them now', occasion)
+        self.assertEqual(Dreamer.read, [SAID])                                # what they said was read, as it was said
+        self.assertEqual([line for line in self.shown if 'mind' in line or 'wants' in line], [f"Something is on {self.name}'s mind.", self.named()])
+        self.assertTrue(self.goal()['known'])
+        self.assertEqual(self.profile.snapshot()['history'][-2]['content'],
+                         '[Nobody had spoken to you. You spoke first, about something that had just come to matter to you.]')
+
+    def test_kept_to_themselves_it_is_not_named_and_how_it_goes_is_not_told(self):
+        Dreamer.line = ''                                                     # they let the opening pass
+        self.born()
+        self.assertEqual((Dreamer.read, self.goal()['known']), ([], False))
+        self.happens('skill', skill='security')
+        self.later_look(2)
+        self.assertEqual(self.goal()['progress'], 1)                          # counted all the same
+        self.assertEqual([line for line in self.shown if 'lock-picking' in line], [])
+        self.assertIn('Your partner does not know this yet. If they ask what is on your mind', briefing(self.profile.snapshot()))
+
+    def test_what_they_say_that_does_not_tell_it_leaves_it_untold_and_a_later_answer_may_tell_it(self):
+        Dreamer.tells = False
+        self.born()
+        self.assertEqual((len(Dreamer.read), self.goal()['known']), (1, False))
+        Dreamer.tells = True
+        self.say('What is on your mind?', dict(kind='keep', target_id=None, skill=None))
+        self.later_look(3)
+        self.assertEqual(Dreamer.read[-1], 'On it.')                          # their answer, read the same way
+        self.assertTrue(self.goal()['known'])
+        self.assertIn(self.named(), self.shown)
+        self.assertNotIn('Your partner does not know this yet', briefing(self.profile.snapshot()))
+        self.happens('skill', skill='security')
+        self.later_look(2)
+        self.assertIn(f'{self.name}: 1 of 3 times their lock-picking has worked.', self.shown)
+
+    def test_met_before_it_was_ever_told_the_player_is_told_what_it_was(self):
+        Dreamer.line = ''
+        self.born()
+        Dreamer.line = SAID
+        for _ in range(3):
+            self.happens('skill', skill='security')
+        self.later_look(4)
+        self.assertTrue(self.goal()['done'])
+        self.assertIn(f'{self.name} has put their lock-picking to use three times, as they set out to.', self.shown)
+
+    def test_one_kept_before_this_was_asked_is_taken_as_told(self):
+        self.assertTrue(goals.clean_goal(dict(kind='stand', detail='', count=5))['known'])
+        self.assertFalse(goals.first_goal(STAND, WHY)['known'])
+
+    def test_the_question_put_to_the_model_is_whether_it_was_told_not_what_words_were_used(self):
+        system, user = (m['content'] for m in goals.want_told_messages('Dessa', a(EVERY[9]), '  I want my hands on  a lock again. '))
+        self.assertIn('Dessa has set their heart on something: to put your lock-picking to use three more times and have it work.', system)
+        self.assertIn('told: true when what Dessa said lets them know that this is what Dessa wants, in whatever words', system)
+        self.assertIn('only hints that something is on their mind', system)
+        self.assertEqual(user, 'Dessa: I want my hands on a lock again.')
+        client = Player2Client(GAME_ID, opener=Wire(reply(json.dumps(dict(told=True)))))
+        self.assertIs(client.told_goal('Dessa', a(EVERY[9]), 'x'), True)
 
 
 class ReachingThePlace(InTheGame):
@@ -1006,7 +1083,7 @@ class TheOtherKindsInTheGame(InTheGame):
         keep, act = dict(kind='keep', target_id=None, skill=None), dict(kind='interact', target_id=85, skill=None)
         self.rng.roll, self.rng.picks = 0.0, ['ground', '', 2]
         self.asked('Open that locker or I leave you here.', act, attempt='pressure')
-        self.later_look(2)
+        self.later_look(6)                                                         # it comes to them, and they tell it
         self.assertEqual((self.goal()['kind'], Dreamer.asked[0][1]), ('ground', 'You have just been made to do something by Kaela, under threat.'))
         self.shown.clear()
         self.asked('Come along.', keep, ask='trifle')                              # not doing a trifle is no stand

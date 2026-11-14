@@ -161,6 +161,7 @@ class Controller:
         self.goal_rng=random.SystemRandom() # what chooses their goal (set in tests)
         self.goal_to_say=None               # a goal just met, which they have not yet had the opening to speak of
         self.goal_due=None                  # a want that has arisen and waits for them to be free to say why it matters
+        self.told_pending=None              # (future, the want's birth) while it is being read whether they have told it
         self.timeline=None                  # their state at each point of the journey, opened on first use beside the profile
         self.body_seen=None                 # their own character file as last kept: (whose, when it was written)
         self.mark_refused=False             # an engine that reports a mark on its saves but would not take ours
@@ -411,7 +412,7 @@ class Controller:
         self.vector_index=VectorIndex()
         self.unanswered.clear()
         self.plan,self.step=[],None
-        self.goal_due=self.goal_seen=self.goal_to_say=self.goal_quiet_from=None
+        self.goal_due=self.goal_seen=self.goal_to_say=self.goal_quiet_from=self.told_pending=None
         self.bond_shown,self.to_tell=None,[]
         self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
         self.partner_stood=self.ask_read=self.life_pending=None
@@ -850,8 +851,8 @@ class Controller:
             moved=self.profile.goal_update(goals.advance(goal,counted,dict(self._goal_facts(context,profile),**more)))
             if moved and goals.met(moved[1]):
                 self._goal_done(context)
-            elif moved and goals.worth_telling(*moved):
-                self._tell(goals.progress_notice(profile['name'],moved[1]))
+            elif moved and moved[1]['known'] and goals.worth_telling(*moved):
+                self._tell(goals.progress_notice(profile['name'],moved[1]))   # only of a want the player has been told of
             return
         if event=='look' or self.goal_due or self.state['mode']!='player2' or not profile.get('introduced'):
             return
@@ -890,8 +891,40 @@ class Controller:
         profile=self.profile.snapshot()
         given=self.profile.set_goal(goals.first_goal(chosen,why,profile.get('played') or 0,born,facts))
         if given:
-            self._tell(goals.given_notice(profile['name'],given))
+            # The player is told only that something is on their mind, and learns what by talking to them (the
+            # owner agreed, 2026-11-14). They are given the opening to say it themselves.
+            self._tell(goals.mind_notice(profile['name']))
+            partner=(self.state['context'].get('leader') or {}).get('name') or ''
+            self.goal_to_say=dict(occasion=goals.want_occasion(given,partner),kind='want',partner=partner,after=time.monotonic())
             self._set(error='',last_action='They have set their heart on something: '+goals.aim(given)+'.')
+
+    def _maybe_told(self,said):
+        """They have just said something while their partner does not know what they have set their heart on: it is
+        read, off to the side, whether that told them."""
+        profile=self.profile.snapshot()
+        goal=profile.get('goal')
+        if (not said or not goal or goal['done'] or goal['known'] or self.told_pending or self.state['mode']!='player2'
+                or not profile['game_client_id']):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if hasattr(client,'told_goal'):
+            self.told_pending=(self.life_executor.submit(client.told_goal,profile['name'],goal,said),goal['played'],goal['kind'])
+
+    def _told_done(self):
+        """What that reading came back with. Told, the player is told what it is, and from then on how it goes."""
+        if not self.told_pending or not self.told_pending[0].done():
+            return
+        future,played,kind=self.told_pending
+        self.told_pending=None
+        try:
+            told=future.result()
+        except Exception:
+            return  # not read: it is read again the next time they say something
+        goal=self.profile.snapshot().get('goal')
+        if told is True and goal and (goal['played'],goal['kind'])==(played,kind):
+            known=self.profile.goal_known()
+            if known:
+                self._tell(goals.given_notice(self.profile.snapshot()['name'],known))
 
     def _goal_watch(self,context,now):
         """Each time they look: how things stand is counted toward an open want, and what has changed since the
@@ -962,7 +995,7 @@ class Controller:
         self._tell(goals.done_notice(name,goal))
         settled=time.monotonic()+(ARRIVAL_SETTLE if goal['kind'] in ('reach','home','worlds') else 0)
         self.notice_after=max(self.notice_after,settled)
-        self.goal_to_say=dict(goal=goal,partner=partner,after=settled)
+        self.goal_to_say=dict(occasion=goals.done_occasion(goal,partner),kind='goal',partner=partner,after=settled)
         self._set(last_action='What they had set their heart on is done: '+goals.aim(goal)+'.')
 
     def _maybe_goal_said(self,context,now):
@@ -980,10 +1013,10 @@ class Controller:
         if not hasattr(client,'speak_first'):
             return
         recent=[e['text'] for e in reversed(self._memory().select(kinds=('arrival','fight','fell','party','conversation','opinion'),limit=6))]
-        self.pending=(self.executor.submit(client.speak_first,profile,goals.done_occasion(met['goal'],met['partner']),recent,
-                                           met['partner']),self.epoch,('opening',dict(kind='goal',module=context.get('module') or '')))
+        self.pending=(self.executor.submit(client.speak_first,profile,met['occasion'],recent,met['partner']),self.epoch,
+                      ('opening',dict(kind=met['kind'],module=context.get('module') or '')))
         self.last_think=now
-        self._set(busy=True,error='',last_action='What they set out to do is done, and it is on their mind.')
+        self._set(busy=True,error='',last_action='What they have set their heart on is on their mind.')
 
     def _first_look(self,context,now):
         """The first time they stand in the world, what is already in their record is marked as before their time:
@@ -1200,8 +1233,10 @@ class Controller:
         self.last_spoken=self.last_unprompted=time.monotonic()
         about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet',
                    found_out='something they had told you that you had found to be untrue',
-                   goal='something you had set your heart on, now done')[opening['kind']]
+                   goal='something you had set your heart on, now done',
+                   want='something that had just come to matter to you')[opening['kind']]
         self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
+        self._maybe_told(line)
         try:
             self._memory().append('said_self','"'+line+'"',how='said',module=opening['module'])
         except Exception as error:
@@ -2356,6 +2391,7 @@ class Controller:
             inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('warmed','pleased') else {}),
                        **(dict(trust='same') if inner.get('trust')=='more' else {}))
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
+        self._maybe_told(decision['reply'])
         self.last_spoken=time.monotonic()
         if self._note_yes(message,decision['intent']):
             then,task=[],None  # made to: they do the one thing that was demanded, and nothing more
@@ -2663,6 +2699,7 @@ class Controller:
         self._index(now)
         self._write_life(now)
         self._finish_weighing()
+        self._told_done()
         self._life_sides_done()
         self._making_turn(now)
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:

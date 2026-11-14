@@ -8,7 +8,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from .build import SELF_RULE, can_do, gear_request, level_request
-from .goal import GOAL_SCHEMA, check_why, goal_messages
+from .goal import GOAL_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, want_told_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
@@ -622,6 +622,16 @@ class Player2Client:
         what had just happened that gave rise to it."""
         return self._structured(goal_messages(profile, chosen, born), 'companion_goal', GOAL_SCHEMA, 'companion-persona', check_why,
                                 temperature=0.7, max_tokens=400, failed='They did not say what they have set their heart on.')
+
+    def told_goal(self, name, goal, said):
+        """Whether something they said has told their partner what they have set their heart on
+        (goal.want_told_messages). A small call of its own, made only while their partner does not know."""
+        def check(value):
+            if not isinstance(value, dict) or type(value.get('told')) is not bool:
+                raise ValueError('no answer about what was told')
+            return value['told']
+        return self._structured(want_told_messages(name, goal, said), 'companion_told', WANT_TOLD_SCHEMA, 'companion-reader', check,
+                                temperature=0.0, max_tokens=600, failed='Whether they told it was not read.')
 
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""
