@@ -27,16 +27,20 @@ repeated quest every single playthrough ... it should feel like truly random." S
   company   a stretch of the journey with no cause for doubt      time in play, begun again whenever trust falls
   crew      more people travelling with the two of them           the game's own party list
   skill     to put a skill of theirs to use, and have it work     each use the game shows to have worked
+  ground    to say no to their partner a number of times          each costly thing asked, or threat, they did not give way to
+
+Not every want is one their partner helps with (the owner agreed, 2026-11-14): "ground" is met only by refusing
+them, and "side" is their own side, which may not be their partner's.
 """
 from .record import PLANETS
 
-KINDS = ('reach', 'home', 'worlds', 'stand', 'foe', 'side', 'grow', 'company', 'crew', 'skill')
+KINDS = ('reach', 'home', 'worlds', 'stand', 'foe', 'side', 'grow', 'company', 'crew', 'skill', 'ground')
 # The worlds a journey can choose to go to. Not the ship they start on or the one they travel in, not Taris (the
 # story takes everyone there within minutes), and none of the places the story keeps for its end.
 REACH_PLACES = ('Dantooine', 'Tatooine', 'Kashyyyk', 'Manaan', 'Korriban')
 WORLDS = ('Taris',) + REACH_PLACES          # what counts as a world to have set foot on
 COUNTS = dict(worlds=(2, 3), stand=(5, 8, 12), foe=(6, 10, 15), side=(3, 5), grow=(2, 3), company=(30, 60, 90),
-              crew=(1, 2), skill=(3, 5))    # grow: levels above the one they have; crew: more than travel with them now
+              crew=(1, 2), skill=(3, 5), ground=(2, 3))   # grow: levels above theirs; crew: more than travel with them now
 CREW_MOST = 2                               # the game lets two travel with the player besides the companion
 SIDES = ('light', 'dark')
 SKILL_WORDS = dict(security='lock-picking', computeruse='slicing', repair='repair work', demolitions='work with mines',
@@ -50,9 +54,11 @@ ARISES = dict(
     level=dict(grow=1),
     joined=dict(crew=1),
     skill=dict(skill=1),
+    made=dict(ground=1),        # they were made to do something under threat
+    errands=dict(ground=1),     # one small thing after another done for their partner
     time=dict(company=3, home=2, reach=1, worlds=1, stand=1, crew=1))
 # How likely it is that something of the kind gives rise to a want at all. A long quiet stretch always does.
-CHANCE = dict(arrival=0.5, fight=0.35, fell=0.8, deed=0.6, level=0.5, joined=0.6, skill=0.5, time=1.0)
+CHANCE = dict(arrival=0.5, fight=0.35, fell=0.8, deed=0.6, level=0.5, joined=0.6, skill=0.5, made=0.8, errands=0.4, time=1.0)
 RECENT_KINDS = 3      # the kinds last given, to anyone, are passed over while another can be given
 WHY_LENGTH = 240
 BORN_LENGTH = 200
@@ -113,7 +119,7 @@ def possible(kind, facts):
         return dict(details=[''], counts=counts) if counts else None
     if kind == 'skill':
         return dict(details=[facts['skill']], counts=COUNTS['skill']) if facts.get('skill') in SKILL_WORDS else None
-    if kind in ('stand', 'company'):
+    if kind in ('stand', 'company', 'ground'):
         return dict(details=[''], counts=COUNTS[kind])
     return None
 
@@ -225,6 +231,8 @@ def advance(goal, event, facts):
         now = progress + 1
     elif event == 'skill' and kind == 'skill' and facts.get('skill') == goal['detail']:
         now = progress + 1
+    elif event == 'refused' and kind == 'ground':
+        now = progress + 1
     if now is None:
         return None
     now = max(0, min(count, now))
@@ -275,7 +283,9 @@ def aim(goal):
         grow=f'reach level {goal["count"]} of your own skill',
         company=f'get through {goal["count"]} minutes of the journey with no cause to doubt your partner',
         crew=f'have {n} others travelling with you and your partner',
-        skill=f'put your {_skill(what)} to use {n} more times and have it work')[kind]
+        skill=f'put your {_skill(what)} to use {n} more times and have it work',
+        ground=f'hold your own with your partner: to say no to them {n} times when they ask something that would cost '
+               f'you, or threaten you')[kind]
 
 
 def _stands(goal):
@@ -328,6 +338,10 @@ def born_words(event, facts):
         return f"{facts.get('joined') or 'Someone'} has just joined you and {partner}."
     if event == 'skill':
         return f"Your {_skill(facts.get('skill'))} has just worked on something."
+    if event == 'made':
+        return f'You have just been made to do something by {partner}, under threat.'
+    if event == 'errands':
+        return f'You have just done one more thing {partner} asked, as you did the ones before it.'
     return f'You have been travelling with {partner} a good while now, and nothing much has happened lately.'
 
 
@@ -370,7 +384,8 @@ def given_notice(name, goal):
         grow=f'{name} has set their heart on reaching level {goal["count"]}.',
         company=f'{name} wants {goal["count"]} minutes on the road with no cause to doubt you.',
         crew=f'{name} wants {n} travelling with the two of you.',
-        skill=f'{name} wants to put their {_skill(what)} to use {n} more times.')[kind]
+        skill=f'{name} wants to put their {_skill(what)} to use {n} more times.',
+        ground=f'{name} means to say no to you {n} times.')[kind]
 
 
 def progress_notice(name, goal):
@@ -381,7 +396,8 @@ def progress_notice(name, goal):
         return f'{name} has cause to doubt you: their {count} minutes begin again.'
     unit = dict(worlds='new worlds seen', stand='fights come through beside you', foe=_many(what) + ' seen to go down',
                 side=f'times you chose the {what}', company='minutes with no cause to doubt you',
-                crew='travelling with the two of you', skill=f'times their {_skill(what)} has worked')[kind]
+                crew='travelling with the two of you', skill=f'times their {_skill(what)} has worked',
+                ground='times they have said no to you')[kind]
     return f'{name}: {done} of {count} {unit}.'
 
 
@@ -392,7 +408,8 @@ def _got(goal, you, their='their', them='them'):
         stand=f'come through {n} fights beside {you}', foe=f'seen {n} {_many(what, goal["count"])} go down',
         side=f'seen {you} choose the {what} {n} times', grow=f'reached level {goal["count"]}',
         company=f'travelled {goal["count"]} minutes with no cause to doubt {you}',
-        crew=f'{n} travelling with {them} and {you} now', skill=f'put {their} {_skill(what)} to use {n} times')[kind]
+        crew=f'{n} travelling with {them} and {you} now', skill=f'put {their} {_skill(what)} to use {n} times',
+        ground=f'said no to {you} {n} times')[kind]
 
 
 def done_notice(name, goal):
@@ -402,7 +419,7 @@ def done_notice(name, goal):
 # What a want met moves between the two: brought somewhere or given company, they owe their partner for it; what the
 # two came through together earns trust; what they did for themselves at their partner's side, regard.
 MOVES = dict(reach='owe', home='owe', worlds='owe', crew='owe', stand='trust', foe='trust', side='trust', company='trust',
-             grow='regard', skill='regard')
+             grow='regard', skill='regard', ground='trust')
 
 
 def done_cause(goal):
@@ -418,7 +435,8 @@ def done_cause(goal):
         grow=f'You reached level {goal["count"]} at their side, as you had set out to.',
         company=f'They gave you no cause to doubt them through {goal["count"]} minutes of the journey, as you had hoped.',
         crew=f'They brought {n} to travel with the two of you, as you had wanted.',
-        skill=f'At their side your {_skill(what)} was put to use {n} times, as you had wanted.')[kind]
+        skill=f'At their side your {_skill(what)} was put to use {n} times, as you had wanted.',
+        ground=f'You said no to them {n} times, and you are still beside them: your no is worth something with them.')[kind]
 
 
 def done_record(goal, name, partner):

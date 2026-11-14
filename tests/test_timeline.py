@@ -286,6 +286,42 @@ class InAGame(unittest.TestCase):
         self.assertIsNone(self.profile.snapshot()['sheet'])
         self.assertEqual((self.controller.record.player(), self.noted()), ('Jorran', []))
 
+    def test_loaded_from_before_they_existed_the_same_person_walks_in_again(self):
+        """The owner's ruling, 2026-11-14: "same person, since the player expects Dessa to walk in"."""
+        store = self.controller._memory()
+        self.controller.timeline.db.execute('DELETE FROM states WHERE played < 300')   # nobody was with the player until 300
+        self.controller.timeline.db.commit()
+        self.at(300)
+        self.at(305)                                           # (what happens in the very second they are first kept belongs to it)
+        self.profile.move_bond('regard', 9, 'They stood by you.')
+        self.profile.record_turn('Glad you are here.', 'So am I.', [])
+        self.at(5000)
+        self.shown.clear()
+        self.at(120, looks=2)                                  # a save from before they were there
+        now = self.profile.snapshot()
+        self.assertEqual((now['name'], now['sheet'] is not None), (self.name, True))
+        self.assertEqual((now['bond']['regard'], now['history']), (50, []))             # and they have not met yet
+        self.assertIn(f'{self.name} is with you again, as on the day you met.', self.shown)
+        self.assertEqual(store.lineage()[1:], [(1, 120)])
+
+    def test_another_branch_of_the_same_journey_is_where_they_may_first_have_been(self):
+        self.controller.timeline.db.execute('DELETE FROM states')
+        self.controller.timeline.db.commit()
+        self.at(900)                                           # (nothing was kept on the first branch)
+        self.controller.timeline.db.execute('DELETE FROM states')
+        self.controller.timeline.db.commit()
+        self.at(400)                                           # an earlier save loaded: a second branch, and here they are kept
+        self.profile.move_bond('regard', 4, 'They shared their rations.')
+        self.at(800)
+        self.assertEqual(len(self.controller.record.journey_branches()), 2)
+        self.at(100, looks=2)                                  # and one from before that
+        self.assertEqual((self.profile.snapshot()['name'], self.profile.snapshot()['sheet'] is not None), (self.name, True))
+
+    def test_a_new_game_still_begins_with_nobody(self):
+        self.at(5000)
+        self.at(3)
+        self.assertIsNone(self.profile.snapshot()['sheet'])
+
     def test_a_journey_older_than_this_keeping_is_left_as_it_is(self):
         self.at(5000)
         self.controller.timeline.db.execute('DELETE FROM states')        # as a journey begun before any of this was kept

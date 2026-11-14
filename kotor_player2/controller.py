@@ -373,6 +373,16 @@ class Controller:
                 self._journey_reset()
                 self._set(error='',last_action='The game stands at an earlier point; nothing of them was kept from then, so they are as they were.')
                 return
+        again=False
+        if not found and happened=='load':
+            # The game stands before they existed on this journey. The owner's ruling, 2026-11-14: the same person
+            # comes back ("the player expects Dessa to walk in, she is now tied to the save file"): they are as
+            # they were when they first existed, and meet their partner again.
+            whole=record.journey_branches()
+            first=timeline.first_person(whole)
+            if first:
+                found,again=(first[0],played),True
+                body=timeline.first_body(whole,first[0].get('name'))
         self._journey_reset()
         self.profile.place(record.branch,played)
         after=self.profile.restore(found[0] if found else None,played-found[1] if found else 0)
@@ -384,7 +394,8 @@ class Controller:
             # How things stand between them now is where the telling starts from: being put back is not something
             # that happened between the two.
             self.bond_shown=self._bond_now(after)
-            self._tell(after['name']+' is as they were at this point of the journey.')
+            self._tell(after['name']+(' is with you again, as on the day you met.' if again else
+                                      ' is as they were at this point of the journey.'))
             self._set(error='',last_action='The game stands at another point of the journey: they are as they were then.')
         else:
             self._set(error='',last_action='A new journey, or a point before anyone travelled with you: nobody is with you yet.')
@@ -835,7 +846,7 @@ class Controller:
             return
         goal=profile.get('goal')
         if goal and not goal['done']:
-            counted='fight' if event in ('fight','fell') else event if event in ('deed','skill') else 'look'
+            counted='fight' if event in ('fight','fell') else event if event in ('deed','skill','refused') else 'look'
             moved=self.profile.goal_update(goals.advance(goal,counted,dict(self._goal_facts(context,profile),**more)))
             if moved and goals.met(moved[1]):
                 self._goal_done(context)
@@ -1390,7 +1401,10 @@ class Controller:
             if asked[1]=='pressure' and acted:
                 self.profile.hold_score('They made you do it under threat: "'+said+'"')
                 self._noted('was made to do something under threat: "'+said+'"')
+                self._goal_event('made',self.state['context'],time.monotonic())
                 return True
+            if asked[1]=='pressure':
+                self._goal_event('refused',self.state['context'],time.monotonic())   # a threat they did not give way to
             if asked[1]!='direct':
                 return False
             if acted:
@@ -1407,11 +1421,14 @@ class Controller:
                         # Nearly everything asked of them in this game is small ("open that", "come here"). One
                         # small thing after another adds up to something owed.
                         self.profile.owe('by_partner',1,'You have done one small thing after another for them.')
+                        self._goal_event('errands',self.state['context'],time.monotonic())
                     if asked[2] in ASK_COSTLY and hurried(pressing(self.state['context'])):
                         # No time to weigh it: people remember afterwards who hurried them.
                         self.profile.owe('by_partner',1,'You gave way with no time to think it over: "'+said+'"')
-            elif asked[2] in ASK_COSTLY and self.profile.settle_score():
-                self._noted('refused their partner ("'+said+'"), and with that a score they had held was settled.')
+            elif asked[2] in ASK_COSTLY:
+                self._goal_event('refused',self.state['context'],time.monotonic())   # asked something that would cost them, and they did not
+                if self.profile.settle_score():
+                    self._noted('refused their partner ("'+said+'"), and with that a score they had held was settled.')
         except ValueError as error:
             self._set(error=str(error))
         return False

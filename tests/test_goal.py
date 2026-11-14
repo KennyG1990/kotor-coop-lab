@@ -37,7 +37,8 @@ SAID = 'So this is it. He said the light was different here. He was right.'
 EVERY = (REACH, dict(kind='home', detail='Manaan', count=1), dict(kind='worlds', detail='', count=3), STAND,
          dict(kind='foe', detail='Sith Soldier', count=6), dict(kind='side', detail='light', count=3),
          dict(kind='grow', detail='', count=5), dict(kind='company', detail='', count=30),
-         dict(kind='crew', detail='', count=2), dict(kind='skill', detail='security', count=3))
+         dict(kind='crew', detail='', count=2), dict(kind='skill', detail='security', count=3),
+         dict(kind='ground', detail='', count=2))
 FACTS = dict(planet='Taris', been=['the Endar Spire', 'Taris'], homeworld='Manaan', others=0, level=2, stand=70,
              beaten={'Sith Soldier': 2}, skill='security', partner='Kaela', own='Dessa')
 
@@ -62,8 +63,8 @@ class Picks:
 
 
 class TheKinds(unittest.TestCase):
-    def test_there_are_ten_and_one_of_each_is_a_want(self):
-        self.assertEqual(len(goals.KINDS), 10)
+    def test_there_are_eleven_and_one_of_each_is_a_want(self):
+        self.assertEqual(len(goals.KINDS), 11)
         self.assertEqual(tuple(chosen['kind'] for chosen in EVERY), goals.KINDS)
         for chosen in EVERY:
             self.assertIsNotNone(goals.first_goal(chosen, WHY), chosen)
@@ -131,6 +132,11 @@ class BornFromWhatHappens(unittest.TestCase):
         self.assertEqual(goals.arise(Picks('crew', '', 1), 'joined', FACTS), dict(kind='crew', detail='', count=1))
         self.assertEqual(goals.arise(Picks('skill', 'security', 5), 'skill', FACTS), dict(kind='skill', detail='security', count=5))
         self.assertEqual(goals.arise(Picks('worlds', '', 3), 'arrival', FACTS)['kind'], 'worlds')
+        # Not every want is one their partner helps with: made to do something, or run off their feet with errands,
+        # they may set their heart on saying no.
+        self.assertEqual(goals.arise(Picks('ground', '', 2), 'made', FACTS), dict(kind='ground', detail='', count=2))
+        self.assertEqual(goals.arise(Picks('ground', '', 3), 'errands', FACTS), dict(kind='ground', detail='', count=3))
+        self.assertEqual(goals.born_words('made', FACTS), 'You have just been made to do something by Kaela, under threat.')
 
     def test_what_the_game_cannot_offer_is_not_among_them(self):
         rng = Picks('stand', '', 5)
@@ -237,6 +243,11 @@ class WhatCounts(unittest.TestCase):
         self.assertEqual(self.after(a(EVERY[9]), 'skill', skill='security'), dict(progress=1))
         self.assertIsNone(self.after(a(EVERY[9]), 'skill', skill='repair'))
 
+    def test_their_ground_by_each_time_they_did_not_give_way(self):
+        self.assertEqual(self.after(a(EVERY[10]), 'refused'), dict(progress=1))
+        self.assertIsNone(self.after(a(EVERY[10]), 'skill', skill='security'))
+        self.assertIsNone(self.after(a(STAND), 'refused'))
+
     def test_nothing_is_counted_toward_what_is_done_or_is_no_want(self):
         for chosen in EVERY:
             done = a(chosen, done=True)
@@ -260,7 +271,8 @@ class TheWords(unittest.TestCase):
             'to reach level 5 of your own skill',
             'to get through 30 minutes of the journey with no cause to doubt your partner',
             'to have two others travelling with you and your partner',
-            'to put your lock-picking to use three more times and have it work'])
+            'to put your lock-picking to use three more times and have it work',
+            'to hold your own with your partner: to say no to them two times when they ask something that would cost you, or threaten you'])
 
     def test_the_player_is_told_in_a_line_that_fits_the_games_notice_bar(self):
         self.assertEqual([goals.given_notice('Dessa', a(chosen)) for chosen in EVERY], [
@@ -273,7 +285,8 @@ class TheWords(unittest.TestCase):
             'Dessa has set their heart on reaching level 5.',
             'Dessa wants 30 minutes on the road with no cause to doubt you.',
             'Dessa wants two travelling with the two of you.',
-            'Dessa wants to put their lock-picking to use three more times.'])
+            'Dessa wants to put their lock-picking to use three more times.',
+            'Dessa means to say no to you two times.'])
         self.assertEqual([goals.done_notice('Dessa', a(chosen, done=True)) for chosen in EVERY], [
             'Dessa has reached Tatooine, as they set out to.',
             'Dessa has come home to Manaan, as they set out to.',
@@ -284,11 +297,13 @@ class TheWords(unittest.TestCase):
             'Dessa has reached level 5, as they set out to.',
             'Dessa has travelled 30 minutes with no cause to doubt you, as they hoped.',
             'Dessa has two travelling with them and you now, as they hoped.',
-            'Dessa has put their lock-picking to use three times, as they set out to.'])
+            'Dessa has put their lock-picking to use three times, as they set out to.',
+            'Dessa has said no to you two times, as they set out to.'])
         self.assertEqual([goals.progress_notice('Dessa', a(chosen, progress=2)) for chosen in EVERY[2:]], [
             'Dessa: 2 of 3 new worlds seen.', 'Dessa: 2 of 5 fights come through beside you.', 'Dessa: 2 of 6 Sith Soldiers seen to go down.',
             'Dessa: 2 of 3 times you chose the light.', 'Dessa: level 2, set on 5.', 'Dessa: 2 of 30 minutes with no cause to doubt you.',
-            'Dessa: 2 of 2 travelling with the two of you.', 'Dessa: 2 of 3 times their lock-picking has worked.'])
+            'Dessa: 2 of 2 travelling with the two of you.', 'Dessa: 2 of 3 times their lock-picking has worked.',
+            'Dessa: 2 of 2 times they have said no to you.'])
         self.assertEqual(goals.progress_notice('Dessa', a(EVERY[7])), 'Dessa has cause to doubt you: their 30 minutes begin again.')
         for chosen in EVERY:
             long = dict(chosen, count=chosen['count'] if chosen['kind'] in ('reach', 'home') else max(goals.COUNTS[chosen['kind']]) + 6)
@@ -982,6 +997,31 @@ class TheOtherKindsInTheGame(InTheGame):
         self.later_look(3)
         self.assertTrue(self.goal()['done'])
         self.assertEqual(debt(self.profile.snapshot()['bond'])['to_partner'], ['They brought two to travel with the two of you, as you had wanted.'])
+
+    def asked(self, line, intent, attempt='direct', ask='effort'):
+        self.controller.ask_read = (line, attempt, ask)
+        self.controller._note_yes(line, intent)
+
+    def test_made_to_do_something_they_may_set_their_heart_on_saying_no_and_each_no_is_counted(self):
+        keep, act = dict(kind='keep', target_id=None, skill=None), dict(kind='interact', target_id=85, skill=None)
+        self.rng.roll, self.rng.picks = 0.0, ['ground', '', 2]
+        self.asked('Open that locker or I leave you here.', act, attempt='pressure')
+        self.later_look(2)
+        self.assertEqual((self.goal()['kind'], Dreamer.asked[0][1]), ('ground', 'You have just been made to do something by Kaela, under threat.'))
+        self.shown.clear()
+        self.asked('Come along.', keep, ask='trifle')                              # not doing a trifle is no stand
+        self.asked('Open that locker for me.', act)                                # nor is doing what was asked
+        self.assertEqual(self.goal()['progress'], 0)
+        self.asked('Carry my pack all night.', keep)                               # something that would cost them, not done
+        self.later_look()
+        self.assertEqual(self.goal()['progress'], 1)
+        self.assertIn(f'{self.name}: 1 of 2 times they have said no to you.', self.shown)
+        self.asked('Do it or I leave you here.', keep, attempt='pressure')         # a threat they did not give way to
+        self.later_look(3)
+        self.assertTrue(self.goal()['done'])
+        self.assertEqual(self.moves('trust')[-1]['cause'],
+                         'You said no to them two times, and you are still beside them: your no is worth something with them.')
+        self.assertIn(f'{self.name} has said no to you two times, as they set out to.', self.shown)
 
     def test_a_skill_of_theirs_each_time_it_works(self):
         self.given(EVERY[9])

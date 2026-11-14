@@ -148,6 +148,31 @@ class Timeline:
             row = self._newest('states', 'data, played', lineage, played)
         return (json.loads(zlib.decompress(row[0]).decode('utf-8')), row[1]) if row else None
 
+    def first_person(self, branches):
+        """The earliest state kept on any of these branches in which they exist: (state, the second it was kept
+        at), or None. Who the companion of a journey is, when the game stands before they were there."""
+        branches = [int(b) for b in branches]
+        if not branches:
+            return None
+        with self.lock:
+            rows = self.db.execute('SELECT data, played FROM states WHERE branch IN (' + ','.join('?' * len(branches)) +
+                                   ') ORDER BY played, id', branches).fetchall()
+        for data, played in rows:
+            state = json.loads(zlib.decompress(data).decode('utf-8'))
+            if state.get('sheet'):
+                return state, played
+        return None
+
+    def first_body(self, branches, name):
+        """Their own character as it was first kept on any of these branches: (whose, the file's bytes), or None."""
+        branches = [int(b) for b in branches]
+        if not branches:
+            return None
+        with self.lock:
+            row = self.db.execute('SELECT name, data FROM bodies WHERE name = ? AND branch IN (' + ','.join('?' * len(branches)) +
+                                  ') ORDER BY played, id LIMIT 1', [name] + branches).fetchone()
+        return (row[0], zlib.decompress(row[1])) if row else None
+
     def keep_body(self, branch, played, name, data):
         """Keep their own character as the game keeps it for them (the file beside their engine), when it has changed."""
         digest = hashlib.sha256(data).hexdigest()

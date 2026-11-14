@@ -151,6 +151,18 @@ class Record:
             self.last_played = None
             return self.branch
 
+    def journey_branches(self):
+        """Every branch of the journey the current one belongs to: all that grew from the same beginning."""
+        with self.lock:
+            parents = dict(self.db.execute('SELECT id, parent FROM branches').fetchall())
+
+        def root(branch):
+            while parents.get(branch) is not None:
+                branch = parents[branch]
+            return branch
+        mine = root(self.branch)
+        return sorted(branch for branch in parents if root(branch) == mine)
+
     def known(self, branch):
         with self.lock:
             return bool(self.db.execute('SELECT 1 FROM branches WHERE id = ?', (int(branch),)).fetchone())
