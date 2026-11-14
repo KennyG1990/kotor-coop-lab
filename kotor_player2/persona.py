@@ -521,7 +521,34 @@ def seen_of_partner(profile, context):
             'really do, and a promise what their word has been worth to you so far.')
 
 
-def standing_lines(profile, ask, unread=False, now=None, seen=''):
+def others_with_them(context):
+    """Who else travels with their partner besides them, by the game's own party list. None when the game does not
+    say (not connected, or an engine that does not report it)."""
+    names = (context or {}).get('party_with_you')
+    if not isinstance(names, list):
+        return None
+    return [str(name) for name in names if name][:8]
+
+
+def alternatives(context):
+    """What each of them could do without the other: the seventh force. Whoever has somewhere else to turn needs the
+    other less. One line from the game's own party list, or '' when the game does not say. They cannot walk away
+    from their partner, so what they hold is their help and their word."""
+    others = others_with_them(context)
+    if others is None:
+        return ''
+    if not others:
+        line = ('You are the only one travelling with them. What you will not do for them, nobody here will: they need '
+                'you more than they would with others about, and a no from you costs them more.')
+    elif len(others) == 1:
+        line = (f'They have {others[0]} with them besides you: what you refuse, they can ask of {others[0]}.')
+    else:
+        line = ('They have ' + ', '.join(others[:-1]) + ' and ' + others[-1] + ' with them besides you: they need you less '
+                'than they would alone, and what you refuse they can ask of another.')
+    return line + ' You go where they go and cannot walk away; what is yours to give or keep back is your help and your word.'
+
+
+def standing_lines(profile, ask, unread=False, now=None, seen='', elsewhere=''):
     """What bears on something being asked of them, put in front of them only when something is. It is theirs to
     weigh and decides nothing. Empty when nothing is asked.
 
@@ -567,6 +594,8 @@ def standing_lines(profile, ask, unread=False, now=None, seen=''):
                      'remember afterwards who hurried them.')
     if seen:
         lines.append(seen)
+    if elsewhere:
+        lines.append(elsewhere)
     score = next((s for s in (profile.get('bond') or {}).get('scores') or [] if isinstance(s, dict) and not s.get('settled')), None)
     if score:
         lines.append('You have not forgotten being made to do something: ' + score['cause'] + ' You owe them a refusal for '

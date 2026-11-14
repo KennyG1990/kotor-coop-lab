@@ -12,7 +12,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
-from .persona import INTRODUCTION, bond_seen, hurried, pressing, resolve_creation
+from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
                       lingering)
@@ -1958,8 +1958,10 @@ class Controller:
         try:
             stats=self.bridge.player_stats() or {}
             owed=debt(self.profile.snapshot().get('bond'))
+            others=others_with_them(self.state['context'])
             options=talking.lean(options,owed['balance'],DEBT_TELLS,grudge=bool(self.profile.open_score()),
-                                 need=pressing(self.state['context'])['hurt']=='badly')
+                                 need=pressing(self.state['context'])['hurt']=='badly',
+                                 others=None if others is None else len(others))
             spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''),
                                        owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else ())
             state=self.bridge.talk_open(talking.encode(spec))

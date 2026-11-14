@@ -10,7 +10,7 @@ from test_life import who  # noqa: E402
 from test_plan import LOCKER, InPlay, use  # noqa: E402
 
 from kotor_player2 import talk  # noqa: E402
-from kotor_player2.persona import hurried, pressing, seen_of_partner, standing_lines  # noqa: E402
+from kotor_player2.persona import alternatives, hurried, others_with_them, pressing, seen_of_partner, standing_lines  # noqa: E402
 from kotor_player2.profile import DEBT_TELLS, debt, first_bond  # noqa: E402
 
 
@@ -90,6 +90,42 @@ class WhatTheyBelieveAboutTheirPartner(unittest.TestCase):
         seen = seen_of_partner(self.profile(fights=2), {})
         self.assertIn('you have come through 2 fights beside them', standing_lines(self.profile(fights=2), 'effort', seen=seen))
         self.assertEqual(standing_lines(self.profile(fights=2), 'none', seen=seen), '')        # and only then
+
+
+class WhoElseTheirPartnerCouldTurnTo(unittest.TestCase):
+    """The seventh force: whoever has somewhere else to turn needs the other less. It is the game's own party list."""
+    def profile(self):
+        return dict(who(), played=100, bond=first_bond())
+
+    def test_a_game_that_does_not_say_who_is_in_the_party_says_nothing(self):
+        for context in (None, {}, dict(party_with_you='Carth')):
+            self.assertIsNone(others_with_them(context), context)
+            self.assertEqual(alternatives(context), '')
+
+    def test_the_only_one_with_them_is_told_what_a_no_from_them_costs(self):
+        text = alternatives(dict(party_with_you=[]))
+        self.assertIn('You are the only one travelling with them. What you will not do for them, nobody here will', text)
+        self.assertIn('You go where they go and cannot walk away', text)
+
+    def test_with_others_about_they_are_told_who_their_partner_could_ask_instead(self):
+        self.assertIn('They have Carth Onasi with them besides you: what you refuse, they can ask of Carth Onasi.',
+                      alternatives(dict(party_with_you=['Carth Onasi'])))
+        self.assertIn('They have Carth Onasi and Mission Vao with them besides you: they need you less than they would alone',
+                      alternatives(dict(party_with_you=['Carth Onasi', 'Mission Vao'])))
+
+    def test_it_is_put_with_the_rest_of_what_bears_on_an_ask_and_only_then(self):
+        line = alternatives(dict(party_with_you=[]))
+        self.assertIn(line, standing_lines(self.profile(), 'effort', elsewhere=line))
+        self.assertEqual(standing_lines(self.profile(), 'none', elsewhere=line), '')
+        self.assertEqual(standing_lines(self.profile(), None, unread=True, elsewhere=line), '')    # strangers at peace: nothing stands
+
+    def test_the_only_one_there_is_harder_to_talk_round_and_one_of_several_easier(self):
+        options = [dict(label='Push', line='y', attempt='persuade', hard='medium'), dict(label='Ask', line='z', attempt='ask', hard='easy')]
+        self.assertEqual(talk.lean(options, 0, DEBT_TELLS, others=0)[0]['hard'], 'hard')
+        self.assertEqual(talk.lean(options, 0, DEBT_TELLS, others=1), options)
+        self.assertEqual(talk.lean(options, 0, DEBT_TELLS, others=2)[0]['hard'], 'easy')
+        self.assertEqual(talk.lean(options, 0, DEBT_TELLS, others=None), options)                  # not known: nothing is made of it
+        self.assertEqual(talk.lean(options, 0, DEBT_TELLS, others=0)[1], options[1])               # only what is argued
 
 
 class TalkedRoundInNeed(unittest.TestCase):

@@ -86,11 +86,15 @@ def options_rules(name):
         'a stock list. At most one "persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
 
 
-def lean(options, balance, tells=2, grudge=False, need=False):
+def lean(options, balance, tells=2, grudge=False, need=False, others=None):
     """The [Persuade] and [Lie] options, made easier or harder by what is owed between them: one who owes their
     partner is easier to talk round, one who is owed is harder; one still holding a score for having been made
-    to do something is harder again; and one in real need (badly hurt) is easier. Never past the ends."""
+    to do something is harder again; and one in real need (badly hurt) is easier. others: how many besides them
+    travel with their partner, by the game (None: not known). The only one there is harder to talk round, since
+    their partner has nobody else to turn to; one of several is easier. Never past the ends."""
     step = (-1 if balance >= tells else 1 if balance <= -tells else 0) + (1 if grudge else 0) - (1 if need else 0)
+    if type(others) is int:
+        step += 1 if others == 0 else -1 if others >= 2 else 0
     if not step:
         return options
     out = []
