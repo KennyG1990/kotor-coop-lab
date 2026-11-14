@@ -75,6 +75,21 @@ def options_rules(name):
         'a stock list. At most one "persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
 
 
+def lean(options, balance, tells=2):
+    """The [Persuade] and [Lie] options, made easier or harder by what is owed between them: one who owes their
+    partner is easier to talk round, one who is owed is harder. One step, and never past the ends."""
+    step = -1 if balance >= tells else 1 if balance <= -tells else 0
+    if not step:
+        return options
+    out = []
+    for option in options:
+        if option.get('attempt') in ('persuade', 'lie'):
+            at = max(0, min(len(HARDNESS) - 1, HARDNESS.index(option['hard']) + step))
+            option = dict(option, hard=HARDNESS[at])
+        out.append(option)
+    return out
+
+
 def fit_options(value):
     """The options in the shape the rest relies on. Malformed ones are dropped; a model's own tag is removed."""
     out = []

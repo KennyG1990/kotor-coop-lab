@@ -5,7 +5,7 @@ Original text and rules only. Nothing here is taken from the game's files.
 import random
 import re
 
-from .profile import (ALIGNMENT_WHY, CLASSES, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TEMPERAMENTS, TRUST_TO_TELL,
+from .profile import (ALIGNMENT_WHY, CLASSES, DEBT_TELLS, LANDED, NAME_PATTERN, SHEET_LISTS, SHEET_TEXT, TEMPERAMENTS, TRUST_TO_TELL, YES_LASTS_MINUTES, debt,
                       WEIGHS, glad, lingering, side)
 
 # What an ordinary person in the galaxy knows when the story begins. Deliberately no more.
@@ -467,6 +467,34 @@ def inner_rule(profile, belief=False):
     # about what happened): it costs time on every reply it is asked on, and a question, an order or a remark
     # about the present is not a thing to believe or not.
     return rule.replace(' Then "reply" is', ' ' + HOW_FAR_BELIEVED + '. Then "reply" is') if belief else rule
+
+
+ASK_COSTS = dict(trifle='next to nothing', effort='some of your time, some work or some risk',
+                 sacrifice='a great deal: something of yours given up, real danger, or going against what you hold to')
+
+
+def standing_lines(profile, ask):
+    """What bears on something being asked of them, put in front of them only when something is. It is theirs to
+    weigh and decides nothing. Empty when nothing is asked."""
+    if ask not in ASK_COSTS:
+        return ''
+    owed = debt(profile.get('bond'))
+    lines = ['WHAT BEARS ON WHAT THEY ARE ASKING (yours to weigh; it decides nothing for you)',
+             'What it would cost you: ' + ASK_COSTS[ask] + '.']
+    if owed['balance'] >= 1:
+        lines.append('You owe them' + (' a good deal' if owed['balance'] >= DEBT_TELLS + 1 else '') + '. ' + ' '.join(owed['to_partner'][-2:]))
+    elif owed['balance'] <= -1:
+        lines.append('They owe you' + (' a good deal' if owed['balance'] <= -DEBT_TELLS - 1 else '') + '. ' + ' '.join(owed['by_partner'][-2:]))
+    else:
+        lines.append('Neither of you owes the other anything to speak of.')
+    yeses = sum(1 for at in (profile.get('bond') or {}).get('yeses') or []
+                if type(at) is int and 0 <= int(float(profile.get('played') or 0)) - at < YES_LASTS_MINUTES * 60)
+    if yeses:
+        lines.append('You said yes to them ' + ('a moment ago' if yeses == 1 else str(yeses) + ' times in the last few minutes') +
+                     '. A second yes comes easier than a first: that is how people are, and it can be used on you.')
+    lines.append('People repay what was done for them, and resent having it held over them. A fair thing asked by someone '
+                 'you owe is hard to refuse. Someone who owes you can be told so. None of this binds you.')
+    return '\n'.join(lines)
 
 
 def task_lines(profile):

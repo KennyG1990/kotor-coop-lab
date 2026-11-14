@@ -233,6 +233,18 @@ TRUST_FIGHT_MOST = 80
 # In the first hour they are still making up their mind about a stranger: their trust does not fall below this.
 FIRST_HOUR_MINUTES = 60
 FIRST_HOUR_FLOOR = LOW_TRUST
+# What moves people (the owner, 2026-11-14, from his work on persuasion: "desperation is not even a value that we
+# roll"). The first two of seven forces. Debt: what each has done for the other is kept, with its cause; people repay
+# what was done for them. The size of an ask: a trifle and a sacrifice are not the same thing to be asked, and a yes
+# to something small makes the next yes easier for a while. The numbers are the owner's to change.
+ASKS = ('none', 'trifle', 'effort', 'sacrifice')      # how much a thing asked of them would cost them
+ASK_OWED = dict(trifle=0, effort=1, sacrifice=2)      # what their partner owes them for a yes to each
+OWED_SIDES = ('to_partner', 'by_partner')             # the companion owes their partner; their partner owes them
+LEDGER_KEPT = 12
+DEBT_MOST = 6                                         # what is owed either way is counted no higher than this
+DEBT_TELLS = 2                                        # from here a debt makes an ask easier or harder to refuse
+YES_LASTS_MINUTES = 10                                # how long a yes makes the next one easier
+YESES_KEPT = 6
 
 
 def clean_inner(value):
@@ -429,7 +441,18 @@ def glad(inner, nature=None, played=None):
 
 def first_bond():
     """Where a stranger starts: someone they have no reason yet to trust, and no reason to dislike."""
-    return dict(BOND_START, moves=[], caught=[], taken=[], talk=[], clean_from=0, fought_at=None)
+    return dict(BOND_START, moves=[], caught=[], taken=[], talk=[], clean_from=0, fought_at=None, ledger=[], yeses=[])
+
+
+def debt(bond):
+    """What is owed between them, from the ledger: dict(balance, to_partner=[causes], by_partner=[causes]). A
+    balance above zero is what the companion owes their partner; below zero, what their partner owes them."""
+    entries = [e for e in (bond or {}).get('ledger') or [] if isinstance(e, dict) and e.get('side') in OWED_SIDES
+               and type(e.get('weight')) is int]
+    balance = sum(e['weight'] if e['side'] == 'to_partner' else -e['weight'] for e in entries)
+    return dict(balance=max(-DEBT_MOST, min(DEBT_MOST, balance)),
+                to_partner=[e.get('cause', '') for e in entries if e['side'] == 'to_partner'],
+                by_partner=[e.get('cause', '') for e in entries if e['side'] == 'by_partner'])
 
 
 def validate_bond(value):
@@ -443,6 +466,9 @@ def validate_bond(value):
         value['taken'] = []    # what the player told them that they took at their word: dict(line, played)
     if not isinstance(value.get('talk'), list):
         value['talk'] = []     # what pleasant talk has lately earned in regard: dict(played, points)
+    for key in ('ledger', 'yeses'):
+        if not isinstance(value.get(key), list):
+            value[key] = []    # what is owed between them, each with its cause; when they last said yes
     for key in ('clean_from', 'fought_at'):
         if type(value.get(key)) is not int or value[key] < 0:
             value[key] = None  # since when nothing has cost trust; when a fight last earned it (None: from now on)
@@ -844,6 +870,35 @@ class ProfileStore:
             bond['moves'] = (bond['moves'] + [dict(what=what, was=was, now=now, cause=cause)])[-BOND_MOVES_KEPT:]
             self._save()
             return was, now
+
+    def owe(self, side, weight, cause):
+        """Something one of them did for the other, kept with its cause. side: 'to_partner' (the companion now
+        owes their partner) or 'by_partner' (their partner owes them). Returns the balance afterwards."""
+        if side not in OWED_SIDES or type(weight) is not int or not 1 <= weight <= 3:
+            raise ValueError('A debt is owed one way or the other, and weighs 1 to 3.')
+        cause = ' '.join(str(cause).split())[:160]
+        if not cause:
+            raise ValueError('Nothing is owed without a cause.')
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            entry = dict(side=side, weight=weight, cause=cause, played=int(float(self.data.get('played') or 0)))
+            bond['ledger'] = ((bond.get('ledger') or []) + [entry])[-LEDGER_KEPT:]
+            self._save()
+            return debt(bond)['balance']
+
+    def said_yes(self):
+        """They have just agreed to something asked of them. Returns how many times lately, this one included."""
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            bond['yeses'] = ((bond.get('yeses') or []) + [int(float(self.data.get('played') or 0))])[-YESES_KEPT:]
+            self._save()
+        return self.recent_yeses()
+
+    def recent_yeses(self):
+        with self.lock:
+            played = int(float(self.data.get('played') or 0))
+            return sum(1 for at in (self.data.get('bond') or {}).get('yeses') or []
+                       if type(at) is int and 0 <= played - at < YES_LASTS_MINUTES * 60)
 
     def trust_by_time(self):
         """Time together with no cause for doubt earns trust: one point once TRUST_TIME_MINUTES of play have gone

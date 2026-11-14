@@ -7,6 +7,7 @@ Design source: the owner's AiLive INTENT-1 ("the listener reads what you are att
 TEST BED: this module is not yet used by the running companion. tools/reader_test_bed.py runs it
 beside the word rules in recall.plan_from_words on the same lines.
 """
+from .profile import ASKS
 from .recall import first_half_hour, hours_ago_window
 
 ATTEMPTS = ('ask', 'tell', 'direct', 'persuade', 'pressure', 'offer', 'social', 'unclear')
@@ -14,13 +15,14 @@ ATTEMPTS = ('ask', 'tell', 'direct', 'persuade', 'pressure', 'offer', 'social', 
 HAPPENED = ('not_said', 'start_of_journey', 'hours_ago')
 
 READING_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['reading', 'attempt', 'claim', 'in_play', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
+    required=['reading', 'attempt', 'claim', 'in_play', 'ask', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
               'happened', 'hours_ago'],
     properties=dict(
         reading=dict(type='string', maxLength=300),
         attempt=dict(type='string', enum=list(ATTEMPTS)),
         claim=dict(type='boolean'),
         in_play=dict(type='boolean'),
+        ask=dict(type='string', enum=list(ASKS)),
         wants=dict(type='string', maxLength=160),
         clear=dict(type='string', enum=['clear', 'vague']),
         readings=dict(type='array', maxItems=2, items=dict(type='string', maxLength=160)),
@@ -92,6 +94,8 @@ def reading_fields(name):
         'in_play: true when the line is banter that nobody is meant to take for fact: a joke, a boast, a tall tale, '
         'teasing, an exaggeration for the fun of it ("I once wrestled a rancor, true or not", said with a grin). '
         'False for anything said in earnest, however unlikely it sounds.\n'
+        f'ask: what doing it would cost {name}, when something is asked of them: none | trifle (costs nothing) | '
+        'effort (time, work or some risk) | sacrifice (giving something up, real danger, or against what they hold to).\n'
         f'wants: what they want from {name} now, in a few words, or "nothing".\n'
         'clear: "vague" when the line asks for or points at something that neither the line nor the turns shown '
         f'identify, so that {name} could not act on it or answer it without first asking what is meant. Then give the '
@@ -149,6 +153,7 @@ def check_reading(value):
                 # owner's go-ahead, 2026-11-13: tall tales and jokes are not lies), whatever it states.
                 claim=value.get('claim') is True and value.get('in_play') is not True,
                 in_play=value.get('in_play') is True,
+                ask=value.get('ask') if value.get('ask') in ASKS else 'none',   # left out or unreadable: nothing asked
                 wants=text('wants', 160), clear=value['clear'],
                 readings=texts('readings', 2, 160), needs_memory=needs,
                 search=texts('search', 3, 160) if needs else [],

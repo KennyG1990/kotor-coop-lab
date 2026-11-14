@@ -14,7 +14,7 @@ from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, resolve_creation
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
-from .profile import (ANSWERS_DEFAULT, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, depth_of, glad,
+from .profile import (ANSWERS_DEFAULT, ASK_OWED, DEBT_TELLS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
                       lingering)
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
@@ -132,6 +132,7 @@ class Controller:
         self.life_roll=None                 # set in tests: whether the life about to begin is a Force-sensitive one
         self.held_at=None                   # since when their body has been out of the world, or the game not letting anyone act
         self.making=None                    # the companion being made on the game's own screen: dict(step, picked, rows, opened), or None
+        self.ask_read=None                  # (line, the reader's reading of it, how much it asked of them)
         self.make_in_game=False             # whether one with no character yet is made that way, once the game is in play
         self.last_making=float('-inf')
         self.last_arrival=float('-inf')     # when they were last asked to walk in by themselves
@@ -313,6 +314,7 @@ class Controller:
                 reading,plan,answer=self._read_and_answer(client,profile,message,context,talk,record,now)
                 if reading:
                     self.attempt_read=(message,reading.get('attempt'),reading.get('claim') is True)
+                    self.ask_read=(message,reading.get('attempt'),reading.get('ask') or 'none')
                 if answer is not None and plan.get('skip') and reading['clear']!='vague' and not plan.get('strangers'):
                     # One call read the line and answered it: it was clear and nothing remembered bears on it.
                     self.asked_meaning=False
@@ -654,6 +656,10 @@ class Controller:
             return
         self.fight_seen=newest
         self.profile.trust_by_fight()  # they came through it beside their partner
+        name,told=self.profile.snapshot()['name'],latest[0]['text']
+        fell=next((part for part in told.split('. ') if 'fell during it' in part),'')
+        if name in fell and 'All of them went down' in told:
+            self.profile.owe('to_partner',2,'You went down in a fight and they saw it through.')
         profile=self.profile.snapshot()
         if (now-self.last_fight_view<FIGHT_VIEW_SECONDS or self.state['mode']!='player2' or not profile['game_client_id']
                 or not profile.get('sheet')):
@@ -864,6 +870,13 @@ class Controller:
             return
         if weighs=='jest' and landed not in TALK_DEED_HURT:
             return  # said lightly and it did not hurt them: a joke between them, whether or not they laughed
+        if weighs in ('kindness','sacrifice'):
+            try:  # what was done for them is owed, whether or not the game also counts it for the light
+                self.profile.owe('to_partner',2 if weighs=='sacrifice' else 1,
+                                 ('They gave something up for you: "' if weighs=='sacrifice' else 'They did you a kindness: "')+
+                                 ' '.join(line.split())[:100]+'"')
+            except ValueError as error:
+                self._set(error=str(error))
         counted=self._count_talk_deed(line,weighs)
         if counted:
             self._set(last_action=counted.strip())
@@ -988,6 +1001,20 @@ class Controller:
             self.profile.add_played(self.played_unsaved)
             self.played_unsaved=0.0
             self.profile.trust_by_time()  # time together with no cause for doubt earns trust, slowly
+
+    def _note_yes(self,message,intent):
+        """They were asked to do something and set about it: a yes. It is counted (a yes makes the next one easier
+        for a while), and when it cost them something their partner now owes them for it."""
+        asked,self.ask_read=self.ask_read,None
+        if (not asked or asked[0]!=message or asked[1]!='direct' or asked[2] not in ASK_OWED
+                or intent['kind'] in ('keep','wait')):
+            return
+        try:
+            self.profile.said_yes()
+            if ASK_OWED[asked[2]]:
+                self.profile.owe('by_partner',ASK_OWED[asked[2]],'You did what they asked of you: "'+' '.join(message.split())[:100]+'"')
+        except ValueError as error:
+            self._set(error=str(error))
 
     def _move_bond(self,inner,line,claimed=False):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
@@ -1847,6 +1874,7 @@ class Controller:
                        **(dict(trust='same') if inner.get('trust')=='more' else {}))
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
         self.last_spoken=time.monotonic()
+        self._note_yes(message,decision['intent'])
         if inner and not message.startswith('['):
             self._move_bond(inner,message,claimed)  # only the player's own lines; what the world does is not their doing
         self._weigh_talk(message,inner)
@@ -1886,6 +1914,7 @@ class Controller:
         opened now (the reply then goes to the chat as it always has)."""
         try:
             stats=self.bridge.player_stats() or {}
+            options=talking.lean(options,debt(self.profile.snapshot().get('bond'))['balance'],DEBT_TELLS)
             spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''))
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
@@ -2073,6 +2102,7 @@ class Controller:
                       ('up to them.' if self.profile.snapshot().get('equipment','companion')=='companion' else 'up to you.'))
             try:
                 held=next((i['name'] for i in (self.state.get('host_items') or []) if i['tpl']==payload),payload)
+                self.profile.owe('to_partner',1,'They gave you '+held+'.')
                 self._memory().append('noted','The player handed '+self.profile.snapshot()['name']+' '+held+'.',how='saw',
                                       module=self.state['context'].get('module') or '')
             except Exception as error:
