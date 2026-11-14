@@ -334,6 +334,8 @@ class InAGame(unittest.TestCase):
         body = Path(self.temp.name) / 'coop_guest_Dessa.bin'
         self.bridge.body_file = lambda name: body
         self.controller._handle = lambda verb, payload=None: self.joins.append(verb)
+        forgot = []
+        self.bridge.forget_seat = forgot.append
         body.write_bytes(b'level one')
         self.at(600)
         body.write_bytes(b'level four, ten hours on')
@@ -341,6 +343,17 @@ class InAGame(unittest.TestCase):
         self.assertEqual(self.controller.timeline.body_at(self.controller.record.lineage(), 99999999)[1], b'level four, ten hours on')
         self.at(600)
         self.assertEqual((body.read_bytes(), self.bridge.guest, self.joins), (b'level one', None, ['connect']))
+        # Seen in a hidden game, 2026-11-14: a game still running kept its own copy of them (two levels on) and handed
+        # it back. They come in as someone it does not know by token, and it takes the character they bring.
+        self.assertEqual(forgot, ['Dessa'])
+
+    def test_a_game_at_its_menu_counts_no_seconds_and_that_is_not_a_new_game(self):
+        self.at(5000)
+        self.bridge.last_place = dict(playedSeconds=0, module=None)
+        self.controller.notice_after = self.controller.last_place_look = 0.0
+        self.look()
+        self.assertIsNotNone(self.profile.snapshot()['sheet'])
+        self.assertEqual(self.controller.record.last_played, 5000)
 
     def test_when_their_character_is_as_it_was_they_are_not_taken_out_of_the_game(self):
         body = Path(self.temp.name) / 'coop_guest_Dessa.bin'

@@ -318,8 +318,8 @@ class Controller:
         journey can see them. True when it was not."""
         place=getattr(self.bridge,'last_place',None)
         played=place.get('playedSeconds') if isinstance(place,dict) else None
-        if type(played) is not int:
-            return False
+        if type(played) is not int or not place.get('module',True):
+            return False   # the game cannot say, or no game is in play (its menu counts no seconds: that is not a new game)
         try:
             record,timeline=self._memory(),self._timeline()
             tag=place.get('tag') if isinstance(place.get('tag'),str) and not self.mark_refused else None
@@ -431,6 +431,9 @@ class Controller:
             fresh.write_bytes(body[1])
             fresh.replace(file)
             self.body_seen=None
+            # A game still running keeps its own copy of them and would hand it back; coming in as someone it does
+            # not know by their token, it takes the character they bring.
+            getattr(self.bridge,'forget_seat',lambda name:None)(after['name'])
         if was_in and here and self.state['mode']!='off':
             try:
                 self._handle('connect',None)
@@ -2581,6 +2584,13 @@ class Controller:
                 return
             self._seat_must_be_free()
             self.away=False
+            # Where the game stands is looked at before they go in, so that they go in as that point has them: a
+            # game back from a crash at its last save must not be joined by who they were hours later.
+            if self.bridge.host and getattr(self.bridge,'where_in_journey',lambda:None)():
+                self._journey(time.monotonic())
+                if not self.profile.snapshot().get('sheet') and self.out_for_journey:
+                    self._set(error='',last_action='Nobody travels with you at this point of the journey yet.')
+                    return
             existed=bool(self.profile.snapshot()['actual_build'])
             self.bridge.start_chooser=self._starting_choice
             action=self.bridge.join()
@@ -2630,8 +2640,12 @@ class Controller:
         self._making_turn(now)
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:
             context=self.bridge.observe()
-            if self._journey(now) and self.bridge.host and self.bridge.guest:
-                context=self.bridge.observe()   # they are someone, or somewhere in their own life, else than a moment ago
+            if self._journey(now):
+                # They are someone, or somewhere in their own life, else than a moment ago, and may have stepped out
+                # of the game: this look is over, and the next one begins from how things are now.
+                self.last_observe=now
+                self._set(context=self.bridge.observe() if self.bridge.guest else dict(connected=False),connected=False)
+                return
             self._set(context=context,connected=context.get('connected',False))
             self.last_observe=now
             # The companion never holds up an area exit, whatever mode it is in.
