@@ -211,6 +211,34 @@ def copy_runtime(source,destination):
                 raise RuntimeError('Existing runtime file differs; refusing overwrite: '+item.name)
 
 
+WINDOW='KOTOR_PLAYER2_WINDOW'
+
+
+def desktop_size():
+    """The desktop's size in real pixels, or None when Windows will not say."""
+    try:
+        user=ctypes.windll.user32
+        user.SetProcessDPIAware()   # otherwise a scaled desktop is reported smaller than it is
+        size=int(user.GetSystemMetrics(0)),int(user.GetSystemMetrics(1))
+    except (AttributeError,OSError):
+        return None
+    return size if size[0]>=640 and size[1]>=480 else None
+
+
+def window_arguments(setting=None,desktop=None):
+    """How the game you watch is shown. The whole screen, as a borderless window over the desktop (the owner,
+    2026-11-13: a fixed 1024 by 768 window read as "the game doesn't support full screen"). KOTOR_PLAYER2_WINDOW set
+    to a size such as 1280x720 gives a window of that size instead."""
+    setting=os.environ.get(WINDOW,'') if setting is None else setting
+    sized=re.fullmatch(r'(\d{3,5})x(\d{3,5})',setting.strip().lower())
+    if sized:
+        return ['--fullscreen','0','--borderless','0','--width',sized.group(1),'--height',sized.group(2)]
+    size=desktop if desktop is not None else desktop_size()
+    if not size:
+        return ['--fullscreen','0','--borderless','0','--width','1024','--height','768']
+    return ['--fullscreen','0','--borderless','1','--width',str(size[0]),'--height',str(size[1])]
+
+
 def start_engine(executable,game,directory,name,control,*,host_port=None,visible=False,
                  sha256=ENGINE_SHA256,host_args=(),this_pc_only=False):
     verify_engine(executable,sha256)
@@ -220,7 +248,7 @@ def start_engine(executable,game,directory,name,control,*,host_port=None,visible
              '--coop-name',name,'--control-port',str(control),'--run-unfocused','1',
              '--headless','0' if visible else '1','--logsev','3']
     if visible:
-        command+=['--fullscreen','0','--borderless','0','--width','1024','--height','768']
+        command+=window_arguments()
     else:
         command+=['--musicvol','0','--voicevol','0','--soundvol','0','--movievol','0']
     if host_port is not None:
