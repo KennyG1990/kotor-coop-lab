@@ -10,6 +10,7 @@ from uuid import UUID
 from .build import SELF_RULE, can_do, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
+from . import loot
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
@@ -759,7 +760,7 @@ class Player2Client:
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do. When '
             '"connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment (a scene is '
             'playing, or the game is paused) and nothing is listed around you: say that you cannot just now instead '
-            'of promising, and use keep.\n'
+            'of promising, and use keep.\n' + loot.RULE +
             '- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
             'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '

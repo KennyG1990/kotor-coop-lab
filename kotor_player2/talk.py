@@ -36,6 +36,13 @@ HOW_WE_WORK_SAID = 'Let us talk about how we work together.'
 # A debt must show, or it is a number nobody feels: when they owe their partner enough to matter, the partner is
 # offered a row to call it in. What is asked next is then asked on that debt.
 CALL_IT_IN = '[Call in what they owe you]'
+# Handing them something (the owner, 2026-11-14, from a played game: "I don't have a way to actually give her anything
+# to equip"). It was only on a web page no player sees. A row opens what the player carries, as the game lists it;
+# a thing chosen there is handed over by the game. No model is asked for any of it.
+GIVE = '[Give them something]'
+GIVE_SAID = 'I have something for you.'
+GIVE_SHOWN = 8          # things on one screen of it
+GIVE_MORE = 'Show me more of what I carry.'
 CALL_IT_IN_SAID = 'You owe me. I am calling it in.'
 
 
@@ -172,7 +179,7 @@ def reading_seconds(text):
     return max(READ_LEAST, min(READ_MOST, round(2 + len(text) / READ_PACE)))
 
 
-def exchange(reply, options, player_tag='', hold=45, owed=()):
+def exchange(reply, options, player_tag='', hold=45, owed=(), give=False):
     """(what talkopen takes, what each row of the reply list means) for one exchange.
 
     Every row the engine may show is in `rows`, in order: the generated options, then the two that are
@@ -191,6 +198,9 @@ def exchange(reply, options, player_tag='', hold=45, owed=()):
     rows.append(dict(kind='type'))
     wire.append(dict(label=HOW_WE_WORK, line=HOW_WE_WORK_SAID))
     rows.append(dict(kind='settings'))
+    if give:   # the game can list what the player carries and hand a thing over
+        wire.append(dict(label=GIVE, line=GIVE_SAID))
+        rows.append(dict(kind='give', page=0))
     if owed:   # what they owe their partner, by its causes: it may be called in
         wire.append(dict(label=CALL_IT_IN, line=CALL_IT_IN_SAID))
         rows.append(dict(kind='favour', causes=list(owed)))
@@ -282,6 +292,44 @@ def settings_exchange(profile, player_tag='', hold=45):
     rows.append(dict(kind='leave'))
     line = f"(How you and {profile['name']} work together. Choose a line to change it.)"
     return dict(line=line, playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
+
+
+def carried(items):
+    """What the player carries and could hand over, one row for each kind of thing, by name: [dict(tpl, name, count)]."""
+    kinds = {}
+    for item in items or []:
+        if isinstance(item, dict) and isinstance(item.get('tpl'), str) and item['tpl']:
+            kind = kinds.setdefault(item['tpl'].lower(), dict(tpl=item['tpl'], name=' '.join(str(item.get('name') or item['tpl']).split())[:48], count=0))
+            kind['count'] += item['stack'] if type(item.get('stack')) is int and item['stack'] > 0 else 1
+    return sorted(kinds.values(), key=lambda kind: (kind['name'].lower(), kind['tpl'].lower()))
+
+
+def give_exchange(name, items, page=0, said='', player_tag='', hold=45):
+    """(what talkopen takes, what each row means) for handing them something. items: what the game lists in the
+    player's pack. Rows: dict(kind='hand', tpl=..., name=...) for each thing on this screen of it, then
+    dict(kind='give', page=the next) when there is more, then dict(kind='back') and dict(kind='leave'). said: what
+    came of the last thing chosen, shown in place of the question."""
+    kinds = carried(items)
+    pages = max(1, -(-len(kinds) // GIVE_SHOWN))
+    page = page % pages if type(page) is int else 0
+    rows, wire = [], []
+    for kind in kinds[page * GIVE_SHOWN:(page + 1) * GIVE_SHOWN]:
+        wire.append(dict(label=kind['name'] + (f" (x{kind['count']})" if kind['count'] > 1 else ''), line=f"Take this: {kind['name']}."))
+        rows.append(dict(kind='hand', tpl=kind['tpl'], name=kind['name']))
+    if pages > 1:
+        wire.append(dict(label=GIVE_MORE, line=GIVE_MORE))
+        rows.append(dict(kind='give', page=(page + 1) % pages))
+    wire.append(dict(label=BACK, line=BACK))
+    rows.append(dict(kind='back'))
+    wire.append(dict(label=LEAVE, line=LEAVE, end=True))
+    rows.append(dict(kind='leave'))
+    line = said or (f'(What do you hand {name}?)' if kinds else '(You carry nothing you could hand over.)')
+    return dict(line=line, playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
+
+
+def handed_line(name, thing, worn=''):
+    """What the screen says once a thing has been handed over."""
+    return f'(You handed {name} {thing}.' + (' ' + worn if worn else '') + ' Anything else?)'
 
 
 def encode(spec):

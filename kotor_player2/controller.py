@@ -12,6 +12,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from . import goal as goals
+from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation
@@ -1695,19 +1696,35 @@ class Controller:
         told=getattr(self,'attempt_line',None)
         if attempt and self._here(context):
             target=next((x for x in context.get('nearby',[]) if x.get('id')==attempt['id']),None)
+            late=now-attempt['since']>12+(attempt.get('far') or 0)
+            unlocked=bool(attempt.get('locked') and target and target.get('locked') is False)
+            opened=bool(not attempt.get('open') and target and target.get('open'))
+            holds=bool(attempt.get('container')) and not attempt.get('refused')
+            taken=self._take_for_partner(attempt,target) if holds else None
+            holds=holds and bool(attempt.get('container'))  # an engine that cannot say has just said so
             if attempt.get('refused'):
                 outcome='The game refused it: '+attempt['refused']+'.'
-            elif attempt.get('locked') and target and target.get('locked') is False:
+            elif taken is not None:
+                # What the game holds in it, by the game: it went to their partner, and it is what they are told.
+                partner=(context.get('leader') or {}).get('name') or 'their partner'
+                outcome=('It worked: it is unlocked now. ' if unlocked else '')+loot.outcome(taken,partner)
+                if loot.found(taken):
+                    self._tell(loot.notice(self.profile.snapshot()['name'],taken,attempt['name']))
+            elif (unlocked or opened) and holds and not late:
+                return  # a container: what is in it is still to be had
+            elif unlocked:
                 outcome='It worked: it is unlocked now.'
-            elif not attempt.get('open') and target and target.get('open'):
+            elif opened:
                 outcome='It is open now.'
-            elif now-attempt['since']>12+(attempt.get('far') or 0):
+            elif late:
                 outcome=('It did not work: it is still locked.' if target and target.get('locked') else
                          'Nothing came of it that can be seen.')
             else:
                 return  # still to be seen
+            if taken is None and (holds or attempt.get('unseen')) and not outcome.startswith(('It did not','The game refused')):
+                outcome+=' '+loot.UNSEEN
             self.bridge.last_attempt=None
-            if attempt['kind']=='use_skill' and (outcome.startswith('It worked') or outcome=='It is open now.'):
+            if attempt['kind']=='use_skill' and outcome.startswith(('It worked','It is open now.')):
                 self._goal_event('skill',context,now,skill=attempt.get('skill'))   # a skill of theirs worked, by the game
             how=(SKILL_NAMES.get(attempt.get('skill') or '','their skill')+' on ' if attempt['kind']=='use_skill' else 'to use ')
             line='tried '+how+attempt['name']+'. '+outcome
@@ -1734,6 +1751,21 @@ class Controller:
                        (asks or ' Tell your partner what happened in a few words, as it was. Do not try again unless they ask.'))
         elif told and self.state['mode']!='player2':
             self._untold()
+
+    def _take_for_partner(self,attempt,target):
+        """They are at a container they went to open. What the game gave their partner from it, or None while that
+        cannot be had (they are still on their way, it has not opened, the player has a container screen up). An
+        engine that cannot say at all leaves the attempt as it always was, marked as one whose contents nobody saw."""
+        take=getattr(self.bridge,'take_for_player',None)
+        if take is None or not target or (target.get('dist') if target.get('dist') is not None else 99)>loot.REACH:
+            return None
+        try:
+            taken=take(attempt['id'])
+        except ValueError:
+            return None
+        if taken is None:
+            attempt['container'],attempt['unseen']=False,True
+        return taken
 
     # Several actions in one reply
 
@@ -1834,12 +1866,14 @@ class Controller:
             worked,line=step['outcome']
             return ('done' if worked else 'failed'),line
         attempt=getattr(self.bridge,'last_attempt',None)
+        mine=attempt if attempt and attempt.get('id')==intent['target_id'] else None
         if (kind=='interact' and near and (target or {}).get('type')!='door' and now-step['since']>=3
-                and not (attempt and attempt.get('refused'))):
-            # They reached the thing and used it. A chest or a locker shows nothing more of that to anyone else.
-            if attempt and attempt.get('id')==intent['target_id']:
+                and not (attempt and attempt.get('refused')) and not (mine and mine.get('container'))):
+            # They reached the thing and used it. (A container is waited for: what the game holds in it is what
+            # came of using it, and _watch_attempt reads that.)
+            if mine:
                 self.bridge.last_attempt=None
-            return 'done','used '+name
+            return 'done','used '+name+(', and did not see what, if anything, was in it' if mine and mine.get('unseen') else '')
         if now-step['since']>PLAN_STEP_SECONDS+step['far']+6:
             return 'failed','could not '+step['words']+': nothing came of it'
         return 'running',''
@@ -2559,7 +2593,8 @@ class Controller:
                                  need=pressing(self.state['context'])['hurt']=='badly',
                                  others=None if others is None else len(others))
             spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''),
-                                       owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else ())
+                                       owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else (),
+                                       give=self.state.get('host_items') is not None)
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
@@ -2592,6 +2627,60 @@ class Controller:
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         return True
+
+    def _show_give(self,page=0,said=''):
+        """Put what the player carries on the conversation screen, to hand them something. False when the screen
+        cannot be opened."""
+        try:
+            stats=self.bridge.player_stats() or {}
+            items=self.bridge.host_items() or []
+            self._set(host_items=items)
+            spec,rows=talking.give_exchange(self.profile.snapshot()['name'],items,page,said,stats.get('tag',''))
+            state=self.bridge.talk_open(talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self.talk=None
+            self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+').')
+            return False
+        self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
+        return True
+
+    def _hand(self,tpl):
+        """The player hands them a thing from their own pack: the game moves it, they owe a little for it, and it
+        goes into their record. Returns what it is called. Raises ValueError with the reason when it cannot be."""
+        if not self.bridge.host or not self.bridge.guest:
+            raise ValueError('Connect the character first.')
+        held=next((i['name'] for i in (self.state.get('host_items') or []) if i['tpl']==tpl),tpl)
+        self.bridge.give(tpl)
+        self.last_bag=float('-inf')
+        self._set(error='',last_action='You handed them something. What they do with it is '+
+                  ('up to them.' if self.profile.snapshot().get('equipment','companion')=='companion' else 'up to you.'))
+        try:
+            self.profile.owe('to_partner',1,'They gave you '+held+'.')
+            self._memory().append('noted','The player handed '+self.profile.snapshot()['name']+' '+held+'.',how='saw',
+                                  module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        return held
+
+    def _hand_on_screen(self,row):
+        """A thing chosen on the conversation screen is handed over, and the screen says what came of it. Where the
+        player chooses what they wear, a thing handed over that can be worn is put on: that is the choice made."""
+        name=self.profile.snapshot()['name']
+        try:
+            held=self._hand(row['tpl'])
+        except ValueError as error:
+            return self._show_give(0,'('+str(error)[:140]+')')
+        worn=''
+        if self.profile.snapshot().get('equipment','companion')=='player':
+            try:
+                gear=self._settled_gear(self.bridge.gear() or {})
+                item=next((i for i in wearable(gear) if i['tpl'].lower()==row['tpl'].lower()),None)
+                if item and type(item['slots'][0]) is int:
+                    self._player_equips(dict(tpl=item['tpl'],slot=item['slots'][0]))
+                    worn='They have put it on.' if self.state.get('last_action','').startswith('You chose for them') else ''
+            except (ValueError,RuntimeError,AttributeError,KeyError,IndexError,TypeError):
+                pass  # handed over all the same; what they wear stays as it was
+        return self._show_give(0,talking.handed_line(name,held,worn))
 
     def _change_setting(self,row,context):
         """The player changed how the two work together, on the conversation screen. It is kept, and where it
@@ -2669,6 +2758,10 @@ class Controller:
             if done['kind']=='set':
                 self._change_setting(done['row'],context)
             self._show_settings()
+        elif done['kind']=='give':
+            self._show_give(done['row'].get('page',0))
+        elif done['kind']=='hand':
+            self._hand_on_screen(done['row'])
         elif done['kind']=='back':
             last=getattr(self,'talk_last',None)
             if not (last and self._show_exchange(*last)):
@@ -2778,17 +2871,7 @@ class Controller:
         elif verb=='give':
             if not self.bridge.host or not self.bridge.guest:
                 raise ValueError('Connect the character first.')
-            self.bridge.give(payload)
-            self.last_bag=float('-inf')
-            self._set(error='',last_action='You handed them something. What they do with it is '+
-                      ('up to them.' if self.profile.snapshot().get('equipment','companion')=='companion' else 'up to you.'))
-            try:
-                held=next((i['name'] for i in (self.state.get('host_items') or []) if i['tpl']==payload),payload)
-                self.profile.owe('to_partner',1,'They gave you '+held+'.')
-                self._memory().append('noted','The player handed '+self.profile.snapshot()['name']+' '+held+'.',how='saw',
-                                      module=self.state['context'].get('module') or '')
-            except Exception as error:
-                self._set(memory='Memory could not be written: '+str(error)[:160])
+            self._hand(payload)
         elif verb=='equip':
             self._player_equips(payload)
         elif verb=='level':

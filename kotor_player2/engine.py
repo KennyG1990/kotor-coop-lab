@@ -661,6 +661,8 @@ class GameBridge:
                 for key in ('locked','open'):
                     if key in obj:
                         entry[key]=obj[key]  # a door or a container: whether it is shut against them
+                if obj.get('hasInventory'):
+                    entry['container']=True  # a thing that holds things: what is in it is the game's to say (loot.py)
                 objects.append(entry)
         objects.sort(key=lambda entry:entry['dist'])  # nearest to them first (the host lists by the player)
         allowed=(host.get('screen')=='in_game' and not host.get('paused') and
@@ -730,7 +732,8 @@ class GameBridge:
             accepted,reason=self._verdict(reply)
             tried=dict(kind=kind,skill=intent.get('skill'),id=target['id'],name=target.get('name') or target.get('tag') or 'it',
                        locked=target.get('locked'),open=target.get('open'),since=time.monotonic(),
-                       type=target.get('type'),far=target.get('dist') or 0)  # they may have to walk to it first
+                       type=target.get('type'),far=target.get('dist') or 0,  # they may have to walk to it first
+                       container=bool(target.get('container')))
             if accepted is False:
                 self.last_attempt=dict(tried,refused=reason or 'no reason given')
                 return 'The game refused the '+kind.replace('_',' ')+': '+(reason or 'no reason given')+'.'
@@ -1028,6 +1031,30 @@ class GameBridge:
             self.host.cmd('coopgive '+self.profile.snapshot()['name']+' '+tpl)
         except RuntimeError as error:
             raise ValueError('Could not hand it over: '+(str(error).partition('Command failed: ')[2] or str(error)))
+
+    def take_for_player(self,target_id):
+        """Have the game give the player what is in a container someone has opened, as its own screen's button
+        does (the engine fork's takefrom). Returns what the game says it gave: dict(container, items, credits).
+        None for an engine that cannot. Raises ValueError with the game's reason while it will not: it has not
+        been opened, it is locked, or the player has a container screen up."""
+        if not self.host:
+            return None
+        try:
+            taken=json.loads(''.join(self.host.cmd(f'takefrom {int(target_id)}').get('output',[])))
+        except RuntimeError as error:
+            said=str(error).partition('Game refused takefrom: ')[2] or str(error)
+            reason=said.partition('takefrom: ')[2]   # its own refusal; anything else is an engine without the command
+            if not reason:
+                return None
+            raise ValueError(reason.strip())
+        except ValueError:
+            return None
+        if self.guest is not None:
+            try:
+                self.guest.cmd('coopclose')  # their own view of it: nothing of theirs is left open
+            except (RuntimeError,OSError):
+                pass
+        return taken if isinstance(taken,dict) else None
 
     def level_options(self):
         """What the companion may take at its next level, or None when no level is waiting or the
