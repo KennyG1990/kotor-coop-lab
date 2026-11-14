@@ -307,6 +307,7 @@ def play(kind, stamp):
             noted = [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False)]
             check('it is in their record of the journey', goals.done_record(goal(), name, leader or 'their partner') in noted, noted[-3:])
             run_until(lambda: False, 8)
+            note('the screen some seconds later', frame('later'))
             check('it stays done, once: nothing more moved or was said',
                   len(Dreamer.spoken) == 1 and len(told(goals.done_notice(name, goal()))) == 1,
                   dict(spoken=len(Dreamer.spoken), shown=[s['text'] for s in shown]))

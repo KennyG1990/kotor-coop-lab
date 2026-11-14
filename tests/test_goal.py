@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import random
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -17,7 +18,7 @@ from test_life import who  # noqa: E402
 from test_plan import InPlay, Planner  # noqa: E402
 
 from kotor_player2 import goal as goals  # noqa: E402
-from kotor_player2.controller import GOAL_OWED, GOAL_TRUST  # noqa: E402
+from kotor_player2.controller import ARRIVAL_SETTLE, GOAL_OWED, GOAL_TRUST  # noqa: E402
 from kotor_player2.persona import briefing  # noqa: E402
 from kotor_player2.player2 import Player2Client, Player2Error  # noqa: E402
 from kotor_player2.profile import ProfileStore, debt  # noqa: E402
@@ -344,6 +345,8 @@ class WithAGoal(unittest.TestCase):
     def later_look(self, ticks=1):
         for _ in range(ticks):
             self.controller.notice_after = 0.0
+            if self.controller.goal_to_say:
+                self.controller.goal_to_say['after'] = 0.0      # the new place has had its moment to be drawn
             self.look()
 
     def goal(self):
@@ -426,6 +429,17 @@ class ReachingThePlace(WithAGoal):
         self.assertEqual((history[-2]['content'], history[-1]['content']),
                          ('[Nobody had spoken to you. You spoke first, about something you had set your heart on, now done.]', SAID))
         self.assertIn('You wanted to reach Tatooine with your partner, and you have', briefing(self.profile.snapshot()))
+
+    def test_the_telling_waits_until_the_new_place_can_be_seen(self):
+        """Seen in a hidden game: the game reports the new world while its screen is still black."""
+        self.bridge.module = 'tat_m17aa'
+        self.look()
+        self.look()
+        self.assertTrue(self.goal()['done'])
+        self.assertEqual((self.shown, Dreamer.spoken), ([], []))
+        self.assertGreater(self.controller.notice_after, time.monotonic() + ARRIVAL_SETTLE - 2)
+        self.later_look(3)
+        self.assertEqual((self.shown[0], len(Dreamer.spoken)), (f'{self.name} has reached Tatooine, as they set out to.', 1))
 
     def test_it_is_done_once_however_long_they_stay(self):
         self.bridge.module = 'tat_m17aa'

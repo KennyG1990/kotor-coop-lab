@@ -68,6 +68,9 @@ NOTICE_SECONDS=6       # how long one notice stays on the game's screen before t
 # partner for it; fights come through side by side earn trust. Fixed steps, each kept with its cause.
 GOAL_OWED=2
 GOAL_TRUST=3
+# Seen in a hidden game, 2026-11-14: the game reports the new world while its screen is still black, and a notice
+# shown then is over before the player can see anything. A goal met by arriving is told, and spoken of, this long after.
+ARRIVAL_SETTLE=5
 NOTICES_KEPT=6         # notices waiting their turn; older ones are let go
 TALK_CLICK_KEPT=20     # seconds a click on them is kept while they are busy; after that it is no longer wanted
 PLAN_REACH=2.5         # paces: within this of a thing, they have reached it
@@ -711,15 +714,17 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         self._tell(goals.done_notice(name,goal))
-        self.goal_to_say=dict(goal=goal,partner=partner)
+        settled=time.monotonic()+(ARRIVAL_SETTLE if goal['kind']=='reach' else 0)
+        self.notice_after=max(self.notice_after,settled)
+        self.goal_to_say=dict(goal=goal,partner=partner,after=settled)
         self._set(last_action='What they had set their heart on is done: '+goals.aim(goal)+'.')
 
     def _maybe_goal_said(self,context,now):
         """Their goal has just been met. Whether they speak of it, and how, is theirs: it is put to them as an
         opening as soon as they are free, and is not held to the hourly rule."""
         met=self.goal_to_say
-        if (not met or self.state['mode']!='player2' or not context.get('connected') or not context.get('actions_allowed')
-                or self.pending or self.unanswered or self.talk):
+        if (not met or now<met['after'] or self.state['mode']!='player2' or not context.get('connected')
+                or not context.get('actions_allowed') or self.pending or self.unanswered or self.talk):
             return
         self.goal_to_say=None
         profile=self.profile.snapshot()
