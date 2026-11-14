@@ -62,6 +62,8 @@ TALK_DEED_LAUGHED=('pleased','warmed')                   # a "threat" that lande
 TALK_DEED_SECONDS=300
 # Several actions in one reply (the owner's ruling, 2026-11-12): the first is sent to the game at once, the next
 # when the one before is done. If one fails, the rest are dropped and they are told what happened.
+NOTICE_SECONDS=6       # how long one notice stays on the game's screen before the next may follow
+NOTICES_KEPT=6         # notices waiting their turn; older ones are let go
 TALK_CLICK_KEPT=20     # seconds a click on them is kept while they are busy; after that it is no longer wanted
 PLAN_REACH=2.5         # paces: within this of a thing, they have reached it
 PLAN_REACH_SOMEONE=3.5 # and of a person, who is not walked into (seen in a hidden game: they stop 2.6 from Trask)
@@ -140,6 +142,7 @@ class Controller:
         self.last_arrival=float('-inf')     # when they were last asked to walk in by themselves
         self.hinted=False                   # whether the player has been shown how to talk to them, this launch
         self.bond_shown=None                # how things stood between the two when the player was last told
+        self.to_tell=[]                     # notices waiting their turn on the game's screen, one line each
         self.notice_after=0.0               # no new notice before this: the last one is still on the screen
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
@@ -1410,6 +1413,7 @@ class Controller:
             self._untold()  # they were about to be asked for its next steps: there are none to ask for now
         if not task:
             return
+        self._tell(talking.job_notice(self.profile.snapshot()['name'],task['goal'],why))
         try:
             self._memory().append('noted',self.profile.snapshot()['name']+' had taken on a job ("'+task['goal']+'"). It ended: '+why+'.',
                                   how='saw',module=self.state['context'].get('module') or '')
@@ -1434,6 +1438,7 @@ class Controller:
             self._task_end('their partner gave a new order' if intent['kind'] not in ('keep','wait') else 'their partner had them stop')
         if task and own_line and intent['kind'] in SAFE_KINDS+('keep',) and self.bridge.guest:
             self.task=self.profile.begin_task(task,self.state['context'].get('module') or '')
+            self._tell(talking.job_notice(self.profile.snapshot()['name'],self.task['goal']))
             try:
                 self._memory().append('noted',self.profile.snapshot()['name']+' took on a job: "'+self.task['goal']+'".',how='saw',
                                       module=self.state['context'].get('module') or '')
@@ -1826,14 +1831,19 @@ class Controller:
         seen=dict(trust=bond.get('trust'),regard=bond.get('regard'),balance=debt(bond)['balance'],
                   scores=sum(1 for s in bond.get('scores') or [] if isinstance(s,dict) and not s.get('settled')))
         if self.bond_shown is None or not profile.get('notices',True) or type(seen['trust']) is not int or type(seen['regard']) is not int:
-            self.bond_shown=seen    # nothing is told of what changed while notices were off
+            self.bond_shown,self.to_tell=seen,[]    # nothing is told of what changed while notices were off
             return
-        if seen==self.bond_shown or not context.get('actions_allowed') or now<self.notice_after:
+        if not context.get('actions_allowed') or now<self.notice_after:
             return
-        text=talking.notice(profile['name'],self.bond_shown,seen)
-        self.bond_shown=seen
-        if text and show(text,8):
-            self.notice_after=now+8
+        if seen!=self.bond_shown:
+            self.to_tell=(self.to_tell+talking.notice(profile['name'],self.bond_shown,seen))[-NOTICES_KEPT:]
+            self.bond_shown=seen
+        if self.to_tell and show(self.to_tell.pop(0),NOTICE_SECONDS):
+            self.notice_after=now+NOTICE_SECONDS
+
+    def _tell(self,text):
+        """A notice for the player's screen, shown when its turn comes (_maybe_notice)."""
+        self.to_tell=(self.to_tell+[text])[-NOTICES_KEPT:]
 
     def _maybe_hint(self,context,now):
         """Show the player once, as the game's own notice, how to talk to them (the owner, 2026-11-14: "I don't

@@ -93,8 +93,8 @@ def how_to_talk(name):
 
 
 def notice(name, before, after):
-    """What the game tells the player when something between the two has changed: one short line, or '' when
-    nothing has. before and after: dict(trust, regard, balance, scores), where balance above zero is what the
+    """What the game tells the player when something between the two has changed: short lines, shown one at a
+    time (the game's notice bar holds one line), none when nothing has. before and after: dict(trust, regard, balance, scores), where balance above zero is what the
     companion owes the player and scores is how many they hold for having been made to do something."""
     parts = []
     if after['trust'] != before['trust']:
@@ -109,7 +109,17 @@ def notice(name, before, after):
         parts.append(f'{name} will remember being made to do that.')
     elif after['scores'] < before['scores']:
         parts.append(f'{name} has settled a score with you.')
-    return ' '.join(parts)
+    return parts
+
+
+JOB_SHOWN = 44     # characters of a job's goal that fit on the game's notice bar beside the rest
+
+
+def job_notice(name, goal, why=None):
+    """What the game tells the player when they take a job on (why is None) or it ends."""
+    goal = ' '.join(str(goal).split())
+    goal = goal if len(goal) <= JOB_SHOWN else goal[:JOB_SHOWN - 1].rstrip() + '\u2026'
+    return f'{name} has taken on a job: "{goal}"' if why is None else f'{name}\'s job ("{goal}") is over: {why}.'
 
 
 def lean(options, balance, tells=2, grudge=False, need=False, others=None):

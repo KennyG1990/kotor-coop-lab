@@ -70,7 +70,9 @@ class ToldWhenSomethingChangesBetweenThem(InPlay):
         self.profile.move_bond('trust', -3, 'x')
         self.profile.move_bond('regard', 2, 'y')
         self.later_look()
-        self.assertEqual(self.shown, [f'{self.name} trusts you less. {self.name} thinks better of you.'])
+        self.assertEqual(self.shown, [f'{self.name} trusts you less.'])            # one line at a time: the bar holds one
+        self.later_look()
+        self.assertEqual(self.shown, [f'{self.name} trusts you less.', f'{self.name} thinks better of you.'])
 
     def test_what_is_owed_and_a_score_held_are_told(self):
         self.profile.owe('to_partner', 1, 'They gave you a medpac.')
@@ -86,8 +88,9 @@ class ToldWhenSomethingChangesBetweenThem(InPlay):
 
     def test_a_debt_paid_is_not_told_as_a_new_one(self):
         before = dict(trust=50, regard=50, balance=2, scores=0)
-        self.assertEqual(talk.notice('Dessa', before, dict(before, balance=0)), 'Dessa owes you less than they did.')
-        self.assertEqual(talk.notice('Dessa', dict(before, balance=-2), dict(before, balance=0)), 'You owe Dessa less than you did.')
+        self.assertEqual(talk.notice('Dessa', before, dict(before, balance=0)), ['Dessa owes you less than they did.'])
+        self.assertEqual(talk.notice('Dessa', dict(before, balance=-2), dict(before, balance=0)), ['You owe Dessa less than you did.'])
+        self.assertEqual(talk.notice('Dessa', before, before), [])
 
     def test_it_waits_for_a_menu_or_conversation_to_close_and_for_the_last_notice_and_then_tells_it_in_one(self):
         self.bridge.allowed = False
@@ -101,7 +104,8 @@ class ToldWhenSomethingChangesBetweenThem(InPlay):
         self.look()
         self.assertEqual(self.shown, [])
         self.later_look()
-        self.assertEqual(self.shown, [f'{self.name} thinks better of you. {self.name} owes you for that.'])
+        self.later_look()
+        self.assertEqual(self.shown, [f'{self.name} thinks better of you.', f'{self.name} owes you for that.'])
 
     def test_turned_off_nothing_is_told_then_or_afterwards_of_what_changed_meanwhile(self):
         self.profile.configure({'notices': False})
@@ -112,6 +116,15 @@ class ToldWhenSomethingChangesBetweenThem(InPlay):
         self.assertEqual(self.shown, [])
         with self.assertRaises(ValueError):
             self.profile.configure({'notices': 'loud'})
+
+    def test_a_job_taken_on_and_a_job_ended_are_told(self):
+        self.controller.task = self.profile.begin_task('Search this room for anything we can use against the Sith boarding party', 'end_m01aa')
+        self.controller._tell(talk.job_notice(self.name, self.controller.task['goal']))
+        self.later_look()
+        self.controller._task_end('they said it was done')
+        self.later_look()
+        self.assertEqual(self.shown, [f'{self.name} has taken on a job: "Search this room for anything we can use ag\u2026"',
+                                      f'{self.name}\'s job ("Search this room for anything we can use ag\u2026") is over: they said it was done.'])
 
     def test_it_is_a_choice_on_the_conversation_screen(self):
         spec, rows = talk.settings_exchange(self.profile.snapshot())
