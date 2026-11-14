@@ -245,7 +245,7 @@ def main():
         clock_before = game_clock()
         load_it()
         gameplay(host)
-        went_back = run_until(lambda: (game_clock() or 10**9) < clock_before, 60)
+        went_back = run_until(lambda: (game_clock() or 10**9) < clock_before, 180)   # the game loads at its next stable moment
         check('loading it put the game\'s own clock back', went_back is not None, dict(before=clock_before, now=game_clock(), at_save=clock_at_save))
         as_they_were(saved, 'the save loaded')
 

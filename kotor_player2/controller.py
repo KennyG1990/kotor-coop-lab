@@ -434,8 +434,8 @@ class Controller:
             fresh.write_bytes(body[1])
             fresh.replace(file)
             self.body_seen=None
-            # A game still running keeps its own copy of them and would hand it back; coming in as someone it does
-            # not know by their token, it takes the character they bring.
+            # A game still running keeps its own copy of them and would hand it back: it is asked to let go of it,
+            # and then takes the character they bring.
             getattr(self.bridge,'forget_seat',lambda name:None)(after['name'])
         if was_in and here and self.state['mode']!='off':
             try:

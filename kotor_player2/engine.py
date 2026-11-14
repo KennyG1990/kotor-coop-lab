@@ -1078,13 +1078,16 @@ class GameBridge:
         return Path(runtime)/('coop_guest_'+name+'.bin')
 
     def forget_seat(self,name):
-        """Have their client come in next as someone the game does not know by token: the token it keeps beside
-        its engine is removed. (The game then takes the character they bring instead of its own copy of them.)"""
-        token=self.body_file(name).with_name('coop_rejoin.json')
+        """Have the game let go of its own copy of them while they are out of it, so that it takes the character
+        they bring when they come in again (the engine fork's coopforgetguest). False for an engine that cannot:
+        it then hands its own copy back, and their character stays as the game has it."""
+        if not self.host:
+            return False
         try:
-            token.unlink(missing_ok=True)
-        except OSError:
-            pass
+            self.host.cmd('coopforgetguest '+name)
+            return True
+        except (RuntimeError,OSError,ValueError):
+            return False
 
     def where_in_journey(self):
         """Ask the game where it stands (played seconds, and the mark its save carries when the engine keeps one)

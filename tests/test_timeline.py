@@ -363,7 +363,7 @@ class InAGame(unittest.TestCase):
         self.at(600)
         self.assertEqual((body.read_bytes(), self.bridge.guest, self.joins), (b'level one', None, ['connect']))
         # Seen in a hidden game, 2026-11-14: a game still running kept its own copy of them (two levels on) and handed
-        # it back. They come in as someone it does not know by token, and it takes the character they bring.
+        # it back. It is asked to let go of that copy while they are out, and then takes the character they bring.
         self.assertEqual(forgot, ['Dessa'])
 
     def test_a_game_at_its_menu_counts_no_seconds_and_that_is_not_a_new_game(self):
