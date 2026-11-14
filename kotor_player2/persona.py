@@ -498,7 +498,30 @@ def hurried(now):
     return bool(now) and bool(now.get('fighting') or now.get('partner_hurt') or now.get('hurt') == 'badly')
 
 
-def standing_lines(profile, ask, unread=False, now=None):
+def seen_of_partner(profile, context):
+    """What they believe about their partner, from what they have themselves seen: the sixth force (a threat works
+    on what they think their partner would really do, a promise on what their word has been worth). One line, or ''
+    when they have seen nothing yet. Every part of it is a count the game or their own record gave."""
+    bond = profile.get('bond') or {}
+    parts = []
+    fights = bond.get('fights') if type(bond.get('fights')) is int else 0
+    if fights:
+        parts.append('you have come through ' + ('one fight' if fights == 1 else str(fights) + ' fights') + ' beside them')
+    lies = [lie for lie in bond.get('caught') or [] if isinstance(lie, dict)]
+    if lies:
+        owned = sum(1 for lie in lies if lie.get('owned'))
+        parts.append('you have caught them lying ' + ('once' if len(lies) == 1 else str(len(lies)) + ' times') +
+                     (' (and they owned up to ' + ('it' if len(lies) == 1 else str(owned) + ' of them') + ')' if owned else ''))
+    stands = ((context or {}).get('partner_alignment') or {}).get('side')
+    if stands in ('light', 'dark'):
+        parts.append('what they have done so far leans to the ' + stands)
+    if not parts:
+        return ''
+    return ('What you have seen of them: ' + '; '.join(parts) + '. A threat from them is worth what you think they would '
+            'really do, and a promise what their word has been worth to you so far.')
+
+
+def standing_lines(profile, ask, unread=False, now=None, seen=''):
     """What bears on something being asked of them, put in front of them only when something is. It is theirs to
     weigh and decides nothing. Empty when nothing is asked.
 
@@ -542,6 +565,8 @@ def standing_lines(profile, ask, unread=False, now=None):
         lines.append(('A fight is on. ' if now.get('fighting') else '') + ('Your partner is badly hurt. ' if now.get('partner_hurt') else '') +
                      'There is no time to weigh this at leisure. People in a hurry take worse terms than they would, and '
                      'remember afterwards who hurried them.')
+    if seen:
+        lines.append(seen)
     score = next((s for s in (profile.get('bond') or {}).get('scores') or [] if isinstance(s, dict) and not s.get('settled')), None)
     if score:
         lines.append('You have not forgotten being made to do something: ' + score['cause'] + ' You owe them a refusal for '

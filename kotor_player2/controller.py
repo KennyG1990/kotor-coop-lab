@@ -657,6 +657,7 @@ class Controller:
             return
         self.fight_seen=newest
         self.profile.trust_by_fight()  # they came through it beside their partner
+        self.profile.fought_beside()   # and it is one more thing they have seen of them
         name,told=self.profile.snapshot()['name'],latest[0]['text']
         fell=next((part for part in told.split('. ') if 'fell during it' in part),'')
         if name in fell and 'All of them went down' in told:

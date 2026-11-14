@@ -445,7 +445,7 @@ def glad(inner, nature=None, played=None):
 
 def first_bond():
     """Where a stranger starts: someone they have no reason yet to trust, and no reason to dislike."""
-    return dict(BOND_START, moves=[], caught=[], taken=[], talk=[], clean_from=0, fought_at=None, ledger=[], yeses=[], scores=[])
+    return dict(BOND_START, moves=[], caught=[], taken=[], talk=[], clean_from=0, fought_at=None, ledger=[], yeses=[], scores=[], fights=0)
 
 
 def debt(bond):
@@ -473,6 +473,8 @@ def validate_bond(value):
     for key in ('ledger', 'yeses', 'scores'):
         if not isinstance(value.get(key), list):
             value[key] = []    # what is owed between them, each with its cause; when they last said yes
+    if type(value.get('fights')) is not int or value['fights'] < 0:
+        value['fights'] = 0    # the fights they have come through beside their partner
     for key in ('clean_from', 'fought_at'):
         if type(value.get(key)) is not int or value[key] < 0:
             value[key] = None  # since when nothing has cost trust; when a fight last earned it (None: from now on)
@@ -952,6 +954,14 @@ class ProfileStore:
                 return None
             return self.move_bond('trust', 1, 'You have travelled together a good while now and they have given you '
                                               'no cause to doubt them.')
+
+    def fought_beside(self):
+        """Another fight come through beside their partner. Returns how many that makes."""
+        with self.lock:
+            bond = self.data.setdefault('bond', first_bond())
+            bond['fights'] = int(bond.get('fights') or 0) + 1
+            self._save()
+            return bond['fights']
 
     def trust_by_fight(self):
         """A fight come through side by side earns a point of trust, at most once in TRUST_FIGHT_MINUTES of play

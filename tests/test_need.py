@@ -10,7 +10,7 @@ from test_life import who  # noqa: E402
 from test_plan import LOCKER, InPlay, use  # noqa: E402
 
 from kotor_player2 import talk  # noqa: E402
-from kotor_player2.persona import hurried, pressing, standing_lines  # noqa: E402
+from kotor_player2.persona import hurried, pressing, seen_of_partner, standing_lines  # noqa: E402
 from kotor_player2.profile import DEBT_TELLS, debt, first_bond  # noqa: E402
 
 
@@ -64,6 +64,32 @@ class PutInFrontOfThem(unittest.TestCase):
         self.assertEqual(standing_lines(self.profile(), None, unread=True, now=pressing(game())), '')
         self.assertIn('You are badly hurt', standing_lines(self.profile(), None, unread=True, now=pressing(game(own=(2, 12)))))
         self.assertIn('A fight is on.', standing_lines(self.profile(), None, unread=True, now=pressing(game(fighting=True))))
+
+
+class WhatTheyBelieveAboutTheirPartner(unittest.TestCase):
+    """The sixth force: a threat works on what they think their partner would really do, a promise on what their
+    word has been worth. Every part of it is a count the game or their own record gave."""
+    def profile(self, **bond):
+        return dict(who(), played=100, bond=dict(first_bond(), **bond))
+
+    def test_strangers_have_seen_nothing_of_each_other(self):
+        self.assertEqual(seen_of_partner(self.profile(), {}), '')
+        self.assertEqual(seen_of_partner(dict(who()), None), '')
+
+    def test_it_is_made_of_fights_come_through_lies_caught_and_which_way_their_deeds_lean(self):
+        text = seen_of_partner(self.profile(fights=3, caught=[dict(line='x', owned=True), dict(line='y', owned=False)]),
+                               dict(partner_alignment=dict(value=20, side='dark')))
+        self.assertEqual(text, 'What you have seen of them: you have come through 3 fights beside them; you have caught them lying 2 times '
+                               '(and they owned up to 1 of them); what they have done so far leans to the dark. A threat from them is worth '
+                               'what you think they would really do, and a promise what their word has been worth to you so far.')
+        self.assertIn('one fight beside them', seen_of_partner(self.profile(fights=1), {}))
+        self.assertIn('caught them lying once (and they owned up to it)', seen_of_partner(self.profile(caught=[dict(line='x', owned=True)]), {}))
+        self.assertNotIn('leans', seen_of_partner(self.profile(fights=1), dict(partner_alignment=dict(value=50, side='neutral'))))
+
+    def test_it_is_put_with_the_rest_of_what_bears_on_an_ask(self):
+        seen = seen_of_partner(self.profile(fights=2), {})
+        self.assertIn('you have come through 2 fights beside them', standing_lines(self.profile(fights=2), 'effort', seen=seen))
+        self.assertEqual(standing_lines(self.profile(fights=2), 'none', seen=seen), '')        # and only then
 
 
 class TalkedRoundInNeed(unittest.TestCase):
