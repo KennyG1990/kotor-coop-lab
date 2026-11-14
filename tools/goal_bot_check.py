@@ -19,7 +19,16 @@ mind gives the reason and the line they say when a want is met. Everything else 
 (The first room's lesson keeps starting, and while it plays the game takes their body out of the world: a fight
 fought meanwhile is not theirs, is not counted, and is reported as such.)
 
-  python tools/goal_bot_check.py [fights|worlds]
+  answer  The hidden answer (thread.py). A scripted author writes it in three pieces. It must be written once and
+          nobody told. Moved to Taris at once: nothing comes of it, it has not lain long enough. Their clock is moved
+          on; moved to Tatooine: the first piece is theirs, the player is told only that they learned something, and
+          what is put in front of them holds that piece and no other. Moved again at once: nothing. Clock, Dantooine:
+          the second. Clock, Tatooine: the third settles it and earns trust.
+
+In every run the first notice of a want says only that something is on their mind; it is named to the player once
+they have told it (the scripted mind does, when given the opening).
+
+  python tools/goal_bot_check.py [fights|worlds|answer]
 """
 from datetime import datetime, timezone
 import json
@@ -37,7 +46,9 @@ from smoke_reone import advance_dialogue, gameplay  # noqa: E402
 from companion_launch_bot_check import Soft  # noqa: E402
 from test_character_sheet import sheet as persona  # noqa: E402
 from kotor_player2 import goal as goals  # noqa: E402
-from kotor_player2.controller import GOAL_OWED, GOAL_REST_MINUTES, GOAL_TRUST, Controller  # noqa: E402
+from kotor_player2 import thread as threads  # noqa: E402
+from kotor_player2.persona import briefing  # noqa: E402
+from kotor_player2.controller import GOAL_OWED, GOAL_REST_MINUTES, GOAL_TRUST, THREAD_TRUST, Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.player2 import Player2Error  # noqa: E402
 from kotor_player2.profile import ProfileStore, debt  # noqa: E402
@@ -48,7 +59,25 @@ HOSTILE = 1                                         # the game's first hostile f
 TARIS, TATOOINE, DANTOOINE = 'tar_m02aa', 'tat_m17aa', 'danm13'   # the game's own module names
 WHY = 'I have had enough of watching and counting. I want to see it through this time.'
 SAID = 'That is the thing I wanted, then. I did not think I would get it.'
-TAKEN = dict(fights=('foe', 'stand', 6, 5), worlds=('worlds', 2))   # of what is on offer, what the run takes
+TAKEN = dict(fights=('foe', 'stand', 6, 5), worlds=('worlds', 2), answer=())   # of what is on offer, what the run takes
+ABOUT = 'the fate of the Telos garrison'
+PIECES = ['The garrison was ordered off Telos two days before the bombing, on sealed orders.',
+          'Its transport never reached the fleet: it was logged as lost with all hands in the Serroco lanes.',
+          'The loss was an ambush, and nobody was taken off the transport alive.']
+
+
+class Never:
+    """Chance that never falls their way: no want arises."""
+    def random(self):
+        return 0.99
+
+    def choice(self, options):
+        return options[0]
+
+
+class Always:
+    def random(self):
+        return 0.0
 
 
 class Picks:
@@ -69,7 +98,11 @@ class Dreamer:
     """Stands in for Player2: a word and no action to anything said, the reason for the want code chose, and one
     line when it is met."""
     last_model = 'scripted (no model)'
-    asked, spoken = [], []
+    asked, spoken, read = [], [], []
+
+    def told_goal(self, name, goal, said):
+        Dreamer.read.append(said)
+        return True                                           # what they say when given the opening does tell it
 
     def __init__(self, game_id):
         pass
@@ -98,12 +131,22 @@ class Dreamer:
         raise Player2Error('the scripted mind makes no choice')
 
 
+class Author(Dreamer):
+    """The scripted mind that can also write the hidden answer."""
+    wrote = 0
+
+    def write_thread(self, profile):
+        Author.wrote += 1
+        return dict(about=ABOUT, pieces=list(PIECES))
+
+
 def play(kind, stamp):
     run = ROOT / 'local/player2-engine-runs' / f'{stamp}-goal-{kind}-bot'
     run.mkdir(parents=True)
     checks, faults, notes, shown = [], [], [], []
     detail = dict(run=str(run), kind=kind, measured=notes, shown=shown)
-    Dreamer.asked, Dreamer.spoken = [], []
+    Dreamer.asked, Dreamer.spoken, Dreamer.read, Author.wrote = [], [], [], 0
+    met_so_far = []
 
     def check(name, passed, info=None):
         checks.append(dict(name=name, passed=bool(passed), detail=info))
@@ -128,10 +171,13 @@ def play(kind, stamp):
         profile.set_nature(dict(temperament='steady', why=''))
         name = profile.snapshot()['name']
         bridge = GameBridge(ROOT, profile, host_port=udp, visible=False, host_runtime=run / 'host', guest_runtime=run / 'guest')
-        controller = Controller(ROOT, profile, bridge=bridge, client_factory=Dreamer)
+        controller = Controller(ROOT, profile, bridge=bridge, client_factory=Author if kind == 'answer' else Dreamer)
         controller.chance = lambda: 0.99                     # they take no other opening to speak during this check
         controller.last_life = float('inf')                  # and their life is not written during it
-        controller.goal_rng = rng = Picks(*TAKEN[kind])
+        controller.goal_rng = rng = Never() if kind == 'answer' else Picks(*TAKEN[kind])
+        controller.thread_rng = Always()
+        if kind == 'answer':
+            controller.last_goal_try = float('inf')          # and no want comes of a quiet stretch in that run
         real_hint = bridge.hint
 
         def hinted(text, seconds=14):
@@ -194,14 +240,16 @@ def play(kind, stamp):
             done = goal()
             waited = run_until(lambda: bool(told(goals.done_notice(name, done))), 60)
             check('the player was told on the notice bar that it is done', waited is not None, dict(waited=waited, shown=texts()[-4:]))
-            said = len(Dreamer.spoken)
-            run_until(lambda: len(Dreamer.spoken) > 0 and not controller.pending, 60)
+            met_so_far.append(done['kind'])
+
+            def came():
+                return [o for o in Dreamer.spoken if 'What you had set your heart on has just come about' in o]
+            run_until(lambda: len(came()) >= len(met_so_far) and not controller.pending, 60)
             run_until(lambda: False, 3)
             history = profile.snapshot()['history']
             check('they were given the opening to speak of it, once, and what they said was said and kept',
-                  len(Dreamer.spoken) == max(1, said) and bool(history) and history[-1]['content'] == SAID
-                  and 'What you had set your heart on has just come about' in Dreamer.spoken[-1] and (leader or 'x') in Dreamer.spoken[-1],
-                  dict(opening=Dreamer.spoken[-1:], said=history[-1:] if history else None))
+                  len(came()) == len(met_so_far) and bool(history) and history[-1]['content'] == SAID and (leader or 'x') in came()[-1],
+                  dict(opening=came()[-1:], said=history[-1:] if history else None))
             noted = [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False)]
             check('it is in their record of the journey, by name', goals.done_record(done, name, leader or 'their partner') in noted, noted[-2:])
             check('what it moved between them was kept with its cause', cause_moves(done), dict(cause=goals.done_cause(done)))
@@ -212,7 +260,73 @@ def play(kind, stamp):
         check('nothing is handed out at the start: they have set their heart on nothing yet',
               not goal() and not Dreamer.asked and not [t for t in texts() if 'want' in t or 'heart' in t], dict(shown=texts(), asked=Dreamer.asked))
 
-        if kind == 'worlds':
+        def learned_by_talking():
+            """The first notice of a want says only that something is on their mind; told, it is named."""
+            named = goals.given_notice(name, goal())
+            run_until(lambda: bool(told(named)), 40)
+            order = texts()
+            mind = goals.mind_notice(name)
+            check('the player was first told only that something is on their mind, and what it is once they had told it',
+                  mind in order and named in order and order.index(mind) < order.index(named) and bool(Dreamer.read)
+                  and goal().get('known') is True and any('Something has just come to matter to you' in o for o in Dreamer.spoken),
+                  dict(shown=order, read=Dreamer.read[-1:]))
+
+        def warp(module):
+            host.cmd('warp ' + module)
+            gameplay(host)
+            return run_until(lambda: context().get('connected') and context().get('module') == module, 120)
+
+        if kind == 'answer':
+            def thread():
+                return profile.snapshot().get('thread') or {}
+
+            def in_front_of_them():
+                text = briefing(profile.snapshot())
+                return [piece in text for piece in PIECES]
+            written = run_until(lambda: bool(thread()), 60)
+            check('it was written once, and nobody was told and nothing of it is in front of them',
+                  written is not None and Author.wrote == 1 and thread().get('found') == 0 and in_front_of_them() == [False] * 3
+                  and not [t for t in texts() if 'learned' in t], dict(waited=written, about=thread().get('about'), shown=texts()))
+            warp(TARIS)
+            run_until(lambda: False, 6)
+            check('an arrival at once brought nothing: it had not lain long enough', thread().get('found') == 0, dict(found=thread().get('found')))
+            said = SAID
+
+            def piece(number, module, label):
+                profile.add_played((threads.FIRST_MINUTES if number == 1 else threads.APART_MINUTES) * 60)
+                before = len([o for o in Dreamer.spoken if 'You have just learned something' in o])
+                moved = warp(module)
+                came = run_until(lambda: thread().get('found') == number, 30)
+                settled = number == len(PIECES)
+                notice = threads.settled_notice(name, thread()) if settled else threads.learned_notice(name, thread())
+                shown_it = run_until(lambda: bool(told(notice)), 60)
+                run_until(lambda: len([o for o in Dreamer.spoken if 'You have just learned something' in o]) > before and not controller.pending, 60)
+                openings = [o for o in Dreamer.spoken if 'You have just learned something' in o]
+                noted = [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False)]
+                check(f'{label}: a real arrival brought them piece {number}, and the player was told only that they learned something',
+                      moved is not None and came is not None and shown_it is not None and not [t for t in texts() if PIECES[number - 1][:30] in t],
+                      dict(found=thread().get('found'), how=thread().get('how'), shown=texts()[-3:]))
+                check(f'{label}: what is in front of them holds what is released and nothing after it',
+                      in_front_of_them() == [i < number for i in range(len(PIECES))], in_front_of_them())
+                check(f'{label}: they were given the opening to word it themselves, with that piece and none after it, and it is in their record',
+                      len(openings) == before + 1 and 'It is this: ' + PIECES[number - 1] in openings[-1]
+                      and not any(later in openings[-1] for later in PIECES[number:]) and profile.snapshot()['history'][-1]['content'] == said
+                      and threads.learned_record(name, thread()) in noted, dict(opening=openings[-1:], record=noted[-1:]))
+
+            profile.add_played(0)
+            note('their clock was moved on by the test before each piece (ten minutes before the first, twenty before the others)', None)
+            piece(1, TATOOINE, 'the first')
+            warp(TARIS)
+            run_until(lambda: False, 6)
+            check('another arrival at once brought nothing: never two close together', thread().get('found') == 1, dict(found=thread().get('found')))
+            piece(2, DANTOOINE, 'the second')
+            before_trust = profile.snapshot()['bond']['trust']
+            piece(3, TATOOINE, 'the last')
+            earned = [m for m in profile.snapshot()['bond']['moves'] if m['cause'] == threads.settled_cause(thread())]
+            check('the last piece settled it and earned trust, with its cause',
+                  threads.done(thread()) and len(earned) == 1 and earned[0]['now'] - earned[0]['was'] == THREAD_TRUST
+                  and 'That settles it' in briefing(profile.snapshot()), dict(earned=earned, trust_before=before_trust, trust=profile.snapshot()['bond']['trust']))
+        elif kind == 'worlds':
             host.cmd('warp ' + TARIS)
             gameplay(host)
             moved = run_until(lambda: context().get('connected') and context().get('module') == TARIS, 120)
@@ -222,8 +336,7 @@ def play(kind, stamp):
                   and len(Dreamer.asked) == 1 and Dreamer.asked[0]['born'] == f'You have just arrived on Taris with {leader}.',
                   dict(moved_after=moved, born_after=born, goal=goal(), asked=Dreamer.asked, offered=rng.offered))
             check('the world they stood on when it came to them is not one of the new ones', goal().get('seen') == ['Taris'] and goal().get('progress') == 0, goal())
-            waited = run_until(lambda: bool(told(goals.given_notice(name, goal()))), 40)
-            check('the player was told of it on the game\'s notice bar', waited is not None, texts())
+            learned_by_talking()
             host.cmd('warp ' + TATOOINE)
             gameplay(host)
             run_until(lambda: context().get('connected') and context().get('module') == TATOOINE, 120)
@@ -328,8 +441,7 @@ def play(kind, stamp):
                   goal().get('kind') == 'foe' and goal().get('detail') == 'Sith Soldier' and goal().get('count') == 6 and goal().get('progress') == 0
                   and len(Dreamer.asked) == 1 and bool(written) and Dreamer.asked[0]['born'] == 'A fight has just ended. ' + written[-1]['text'][:140],
                   dict(fight=first, goal=goal(), asked=Dreamer.asked, offered=rng.offered, record=written[-1:]))
-            waited = run_until(lambda: bool(told(goals.given_notice(name, goal()))) if goal() else False, 40)
-            check('the player was told of it on the game\'s notice bar', waited is not None, texts())
+            learned_by_talking()
             time.sleep(1.0)
             note('the notice as the game drew it', frame('given'))
 

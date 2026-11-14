@@ -42,7 +42,13 @@ WANTS = (
     (dict(kind='company', detail='', count=60), 'time', dict(), 25, ('25', 'twenty-five', 'twenty five')),
     (dict(kind='skill', detail='treatinjury', count=3), 'skill', dict(skill='treatinjury'), 1, ('1', 'one', 'once')),
     (dict(kind='worlds', detail='', count=3), 'arrival', dict(planet='Taris'), 1, ('1', 'one')),
-    (dict(kind='reach', detail='Kashyyyk', count=1), 'time', dict(), 0, ()))
+    (dict(kind='reach', detail='Kashyyyk', count=1), 'time', dict(), 0, ()),
+    (dict(kind='ground', detail='', count=2), 'made', dict(), 1, ('1', 'one', 'once')))
+# Whether something they said told their partner what they want is read by the model (goal.want_told_messages).
+FOE = dict(kind='foe', detail='Sith Soldier', count=6)
+TELLS = "I will say it plainly. I want to see six more of those Sith soldiers go down while we are at it."
+TELLS_NOT = "Nothing. Keep moving, we are losing the light."
+HINTS = "There is something I have been turning over. Leave it for now."
 
 
 def main():
@@ -68,6 +74,13 @@ def main():
         print(f'[SAID] ({kind}) {what}: {text}', flush=True)
         return text
 
+    try:
+        want = goals.first_goal(FOE, 'x')
+        read = [client.told_goal('Dessa', want, line) for line in (TELLS, TELLS_NOT, HINTS)]
+        check('whether a line told their partner what they want is read rightly: a plain telling, nothing of it, a hint',
+              read == [True, False, False], dict(read=read, model=client.last_model))
+    except Exception as error:  # report, never hide
+        check('whether they told it was read without a fault', False, repr(error)[:400])
     for chosen, event, facts, along, counted in WANTS:
         kind = chosen['kind']
         try:
