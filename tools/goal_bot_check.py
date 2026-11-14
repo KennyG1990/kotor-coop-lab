@@ -9,7 +9,8 @@ reason and the line they say when it is done. Everything else is the game's:
           must owe their partner for it, the player must be told on the game's notice bar, and they must speak of
           it once.
   stand   Code gives them "five fights beside you, neither falling". Fights are staged, one enemy each (a Sith
-          soldier of the area, spawned and turned hostile); both are kept on their feet. Each fight they were there
+          soldier of the area, spawned and turned hostile). In the first the companion's character is ended with the
+          game's own command: it must not be counted. In the rest both are kept on their feet. Each fight they were there
           for must be counted from the witness's own account and told on the notice bar; the fifth must finish it,
           earn trust with its cause, and they must speak of it once. (The first room's lesson keeps starting, and
           while it plays the game takes their body out of the world: a fight fought meanwhile is not theirs, is not
@@ -236,18 +237,28 @@ def play(kind, stamp):
                         return new[0]['id']
                 raise RuntimeError('No enemy could be made from ' + ', '.join(ENEMIES))
 
-            def fight(seconds=60):
+            def fight(seconds=60, fall=False):
                 """One fight against one enemy. Both of them are kept on their feet; an enemy still standing at the
-                end of the time is ended by the test, and that is said."""
+                end of the time is ended by the test, and that is said. fall: the companion is not kept on their
+                feet: once the game shows the fight as theirs, their character is ended with the game's own command."""
                 run_until(lambda: context().get('connected') and context().get('actions_allowed') and not controller.pending
                           and not context().get('fighting') and not host.state('dumpstate').get('conversation'), 120)
-                enemy_id, began, by_test, away = enemy(), time.monotonic(), True, []
+                enemy_id, began, by_test, away, felled = enemy(), time.monotonic(), True, [], False
                 while time.monotonic() - began < seconds:
                     advance_dialogue(host)
                     if not context().get('connected'):
                         away.append((host.state('dumpstate').get('conversation') or {}).get('dialog') or 'no conversation on screen')
                     own = (context().get('own') or {}).get('id')
-                    if own:
+                    if own and fall and not felled and context().get('fighting'):
+                        host.cmd('selectobjectbyid ' + str(own))
+                        host.cmd('kill')
+                        felled = True
+                        for _ in range(8):                   # the fight is left on long enough for it to be seen
+                            host.cmd('selectleader')
+                            host.cmd('setvitals hp=400')
+                            tick()
+                            time.sleep(0.3)
+                    elif own and not fall:
                         host.cmd('selectobjectbyid ' + str(own))
                         host.cmd('setvitals hp=400')         # the game allows no more than full health: full health it is
                     host.cmd('selectleader')
@@ -261,7 +272,21 @@ def play(kind, stamp):
                 if by_test:
                     end(enemy_id)
                 return dict(lasted=round(time.monotonic() - began, 1), ended_by_the_test=by_test, there_throughout=not away,
-                            body_out_of_the_world_during=sorted(set(away)))
+                            body_out_of_the_world_during=sorted(set(away)), felled=felled)
+
+            def record():
+                return [dict(text=e['text'], facts=e['source']) for e in controller._memory().select(kinds=('fight',), newest_first=False)]
+
+            # First, a fight they go down in. It must not be counted.
+            fallen = fight(fall=True)
+            run_until(lambda: bool(record()), 30)
+            run_until(lambda: False, 4)
+            lost = record()
+            check('a fight they went down in was not counted, and it was written with their own name',
+                  fallen['felled'] and goal()['progress'] == 0 and len(lost) == 1 and lost[0]['facts'].get('fell') == [name],
+                  dict(fight=fallen, record=lost, progress=goal()['progress']))
+            back = run_until(lambda: context().get('connected') and ((context().get('own') or {}).get('hp') or 0) > 0, 90)
+            note('they were on their feet again after', dict(seconds=back, own=context().get('own')))
 
             rows = []
             while goal()['progress'] < given['count'] and not goal()['done'] and len(rows) < 16:
@@ -269,7 +294,7 @@ def play(kind, stamp):
                 counted = run_until(lambda: goal()['progress'] > stood or goal()['done'], 20)
                 rows.append(dict(fight=len(rows) + 1, **fought, counted_after=counted, progress=goal()['progress']))
                 print(f'  [fight {len(rows)}] {json.dumps(rows[-1])}', flush=True)
-            fights = [dict(text=e['text'], facts=e['source']) for e in controller._memory().select(kinds=('fight',), newest_first=False)]
+            fights = record()[len(lost):]
             missed = [row for row in rows if row['counted_after'] is None]
             check('every fight they were there for was counted, from the witness\'s own account of it',
                   goal()['progress'] == given['count'] and not [row for row in missed if row['there_throughout']],

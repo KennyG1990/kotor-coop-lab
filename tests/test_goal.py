@@ -231,6 +231,32 @@ class TheWitnessSaysWhoFell(unittest.TestCase):
     def test_one_who_went_down_in_it_is_named(self):
         self.assertEqual(self.fought(own_hp=0)['fell'], ['Dessa'])
 
+    def test_they_are_named_as_themselves_though_the_game_renames_a_body(self):
+        """Seen in a hidden game, 2026-11-14: "Fought three Sith Soldiers. All of them went down. Remains fell during
+        it." It was the companion who fell, and a fight they fell in would have counted as come through."""
+        self.witness.see(self.host(True, 2), None, own_id=340)
+        body = self.host(True, 2, own_hp=0)
+        body['nearby'][1]['name'] = 'Remains'
+        self.witness.see(body, None, own_id=340)
+        for _ in range(5):
+            self.witness.see(self.host(False, 0), None, own_id=340)
+        entry = self.record.select(kinds=('fight',), limit=1)[0]
+        self.assertEqual(entry['source']['fell'], ['Dessa'])
+        self.assertIn('Dessa fell during it.', entry['text'])
+        self.assertFalse(goals.fight_counts(goals.first_goal(STAND, WHY), entry['source'], 'Dessa', 'Kaela'))
+
+    def test_a_party_member_keeps_the_name_they_had_on_their_feet(self):
+        def host(fighting, carth_hp, soldier_hp=2):
+            seen = self.host(fighting, soldier_hp)
+            seen['party'].append(dict(id=5, name='Carth' if carth_hp > 0 else 'Remains', hp=carth_hp, maxhp=10, level=3,
+                                      inCombat=fighting, dead=carth_hp <= 0))
+            return seen
+        self.witness.see(host(True, 10), None, own_id=340)
+        self.witness.see(host(True, 0), None, own_id=340)
+        for _ in range(5):
+            self.witness.see(host(False, 0, 0), None, own_id=340)
+        self.assertEqual(self.record.select(kinds=('fight',), limit=1)[0]['source']['fell'], ['Carth'])
+
 
 class TheWitnessKnowsWhoTheFightWasWith(unittest.TestCase):
     """Seen in a hidden game, 2026-11-14: one Sith soldier was fought and beaten, and it was written down as "Fought

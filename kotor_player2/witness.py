@@ -37,6 +37,7 @@ class Witness:
         self.levels = {}
         self.down = set()
         self.known = {}        # hostile creatures seen alive: id -> name (the game renames the dead "Remains")
+        self.names = {}        # the party as last seen on their feet: id -> name, for the same reason
         self.heard = None      # how many lines of the game's dialog log have been taken in
         self.muted = False     # set while the player talks with the companion itself: those lines are kept elsewhere
 
@@ -121,9 +122,21 @@ class Witness:
         elif not talk:
             self.line = None
 
+        def down(creature):
+            return bool(creature.get('dead') or (isinstance(creature.get('hp'), (int, float)) and creature['hp'] <= 0))
+
+        def called(creature):
+            """Who one of theirs is. Seen in a hidden game, 2026-11-14: the game renames a body "Remains", the
+            companion's own included, so one who went down was written as "Remains fell during it"."""
+            if creature is own:
+                return self.own_name
+            if not down(creature) and creature.get('name'):
+                self.names[creature.get('id')] = creature['name']
+            return self.names.get(creature.get('id')) or creature.get('name')
+
         # Levels gained, for the party and for the companion itself.
         for creature in party + ([own] if own else []):
-            name, level = creature.get('name'), creature.get('level')
+            name, level = called(creature), creature.get('level')
             if not name or not isinstance(level, int):
                 continue
             if name in self.levels and level > self.levels[name]:
@@ -172,8 +185,7 @@ class Witness:
                 if seen is not None and gone(seen):
                     self.fight['defeated'].add(enemy_id)
             for creature in party + ([own] if own else []):
-                name = creature.get('name')
-                fallen = creature.get('dead') or (isinstance(creature.get('hp'), (int, float)) and creature['hp'] <= 0)
+                name, fallen = called(creature), down(creature)
                 if name and fallen and name not in self.down:
                     self.down.add(name)
                     self.fight['fell'].add(name)
