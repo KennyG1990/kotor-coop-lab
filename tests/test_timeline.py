@@ -45,6 +45,16 @@ class WhereTheGameStands(unittest.TestCase):
         self.assertEqual(what_happened(100, 600, 'ffffffff.1', OURS, known), ('new', None))      # a save from somewhere else
         self.assertEqual(what_happened(100, 600, 'nonsense', OURS, known), ('new', None))
 
+    def test_by_who_is_played_when_there_is_no_mark_to_go_by(self):
+        self.assertEqual(what_happened(5000, 600, None, OURS, known, other_player=True), ('new', None))
+        self.assertEqual(what_happened(300, 600, '', OURS, known, other_player=True), ('new', None))
+        self.assertEqual(what_happened(100, 600, 'ab12cd34.3', OURS, known, other_player=True), ('load', 3))   # a mark says more
+
+    def test_a_save_made_in_the_first_minutes_is_not_taken_for_a_new_game(self):
+        """Seen in a hidden game, 2026-11-14: a save made 84 seconds in was loaded and they were made nobody."""
+        self.assertEqual(what_happened(84, 292, None, OURS, known), ('load', 3))
+        self.assertEqual(what_happened(NEW_GAME_SECONDS - 1, 292, None, OURS, known), ('new', None))
+
     def test_a_game_carrying_no_mark_is_new_once_this_store_marks_its_own(self):
         self.assertEqual(what_happened(5000, 600, '', OURS, known, tagged_before=True), ('new', None))
         # Before it ever marked one (saves made before this was built): told by the clock, as above.
@@ -266,6 +276,15 @@ class InAGame(unittest.TestCase):
         self.assertEqual((now['sheet'], now['goal'], now['history'], self.noted()), (None, None, [], []))
         self.assertEqual(now['goal_log'], [dict(kind='stand', detail='')])   # so the next one is not given the same
         self.assertEqual(self.controller.record.lineage(), [(self.controller.record.branch, None)])
+
+    def test_a_game_played_as_someone_else_is_another_journey_whatever_the_clock_says(self):
+        self.bridge.last_place = dict(playedSeconds=600, player='Kaela')
+        self.look()
+        self.bridge.last_place = dict(playedSeconds=40 * HOUR, player='Jorran')    # another playthrough, further on
+        self.controller.last_place_look = 0.0
+        self.look()
+        self.assertIsNone(self.profile.snapshot()['sheet'])
+        self.assertEqual((self.controller.record.player(), self.noted()), ('Jorran', []))
 
     def test_a_journey_older_than_this_keeping_is_left_as_it_is(self):
         self.at(5000)

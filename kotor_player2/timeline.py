@@ -27,7 +27,9 @@ import zlib
 KEPT_ACROSS = ('version', 'game_client_id', 'long_memory', 'reads_you', 'speaks_first', 'notices', 'level_ups', 'equipment',
                'answers', 'answers_moved', 'thoughts', 'thoughts_moved', 'goal_log')
 SLACK_SECONDS = 2          # the game's count going back by more than this means it stands at an earlier point
-NEW_GAME_SECONDS = 90      # a game found this near its beginning, after something else, is a new one
+# A game found this near its beginning, after something else, is a new one. Seen in a hidden game, 2026-11-14: at 90
+# a save made a minute and a half into a journey was taken for a new game when it was loaded, and they were made nobody.
+NEW_GAME_SECONDS = 10
 FINE_SECONDS = 1800        # every change is kept for this much play; older ones are thinned to one a minute
 THIN_EVERY = 200           # states kept between two thinnings
 
@@ -53,7 +55,7 @@ def _digest(state):
     return hashlib.sha256(json.dumps({k: v for k, v in state.items() if k != 'played'}, sort_keys=True).encode('utf-8')).hexdigest()
 
 
-def what_happened(played, last, tag, ours, known, tagged_before=False):
+def what_happened(played, last, tag, ours, known, tagged_before=False, other_player=False):
     """What the game's report says of where it stands in the journey, set against where they were:
     ('on', None) it goes on from where it was; ('load', branch) it stands at an earlier or another point, on that
     branch; ('new', None) it is another journey.
@@ -74,8 +76,8 @@ def what_happened(played, last, tag, ours, known, tagged_before=False):
         return 'load', int(from_branch)
     if tag == '' and tagged_before:
         return 'new', None                          # this store marks every game it has been in: this one is new to it
-    if went_back and played < NEW_GAME_SECONDS:
-        return 'new', None                          # by the clock alone: back at the very beginning is a new game
+    if other_player or (went_back and played < NEW_GAME_SECONDS):
+        return 'new', None                          # by who is played, or by the clock: back at the very beginning
     return ('load', branch) if went_back else ('on', None)
 
 

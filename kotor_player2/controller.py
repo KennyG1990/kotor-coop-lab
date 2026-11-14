@@ -323,10 +323,13 @@ class Controller:
         try:
             record,timeline=self._memory(),self._timeline()
             tag=place.get('tag') if isinstance(place.get('tag'),str) and not self.mark_refused else None
+            player=place.get('player') if isinstance(place.get('player'),str) else None
+            whose=record.player()
             happened,branch=what_happened(played,record.last_played,tag,(record.store_id(),record.branch),record.known,
-                                          record.tagged())
+                                          record.tagged(),other_player=bool(player and whose and player!=whose))
             if happened!='on':
                 self._journey_turn(happened,branch,played,now)
+            record.player(player)   # whose journey it is, kept the first time it is known
             record.note_played(played)
             self.profile.place(record.branch,played)
             self.profile._keep()   # as they are at this second, if that differs from what was last kept

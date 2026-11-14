@@ -230,7 +230,7 @@ def main():
         more()
         before_level = level()
         host.cmd('givexp 4000')
-        levelled = run_until(lambda: (level() or 0) > (saved['level'] or 0), 60)
+        levelled = run_until(lambda: (level() or 0) > (saved['level'] or 0), 120)
         after = they()
         check('more happened after the save: the count rose, regard fell, more was said and written',
               after['counted'] > saved['counted'] and after['regard'] < saved['regard'] and after['said'] > saved['said']

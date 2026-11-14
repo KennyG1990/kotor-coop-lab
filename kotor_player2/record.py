@@ -166,6 +166,18 @@ class Record:
                     self.db.execute("INSERT OR REPLACE INTO meta VALUES ('store', ?)", (found,))
             return found
 
+    def player(self, name=None):
+        """Whose journey this is: the player character's name, kept for the journey the current branch belongs to
+        the first time it is given. Returns the name kept, or None."""
+        with self.lock:
+            key = 'player:' + str(self.lineage()[-1][0])
+            kept = self._meta(key)
+            if not kept and name:
+                with self.db:
+                    self.db.execute('INSERT OR REPLACE INTO meta VALUES (?, ?)', (key, str(name)[:80]))
+                kept = str(name)[:80]
+            return kept
+
     def tagged(self, now=None):
         """Whether this record has ever marked a game as one of its own; now=True notes that it has."""
         with self.lock:
