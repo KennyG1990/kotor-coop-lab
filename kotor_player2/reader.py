@@ -10,7 +10,10 @@ beside the word rules in recall.plan_from_words on the same lines.
 from .profile import ASKS
 from .recall import first_half_hour, hours_ago_window
 
-ATTEMPTS = ('ask', 'tell', 'direct', 'persuade', 'pressure', 'offer', 'social', 'unclear')
+# In the order the reader is given them. A plain order comes after a threat and an offer: seen on the free model,
+# any line with an order in it was read as direct, so "do it or I leave you here" held no score and a medpac
+# given with "sit down" was not weighed as a kindness.
+ATTEMPTS = ('ask', 'tell', 'pressure', 'offer', 'persuade', 'direct', 'social', 'unclear')
 # When the thing the line is about took place, if the line says. The names are the instruction.
 HAPPENED = ('not_said', 'start_of_journey', 'hours_ago')
 
@@ -84,10 +87,10 @@ def reading_fields(name):
     return (
         f'reading: your own reading, in one or two sentences. What is the partner trying to do, and what do they want from {name}?\n'
         'attempt: ask (wants to know something) | tell (tells something about themselves, the world or what happened) | '
-        f'direct (wants {name} to do something, ordered or asked nicely, with no threat in it) | persuade (tries to '
-        f'change what {name} thinks, wants or will agree to, by argument, appeal or reminding them of a debt) | '
-        'pressure (threat, insult, intimidation; any "do it or else" is pressure, never direct) | offer (a gift, a deal, '
-        'a promise) | social (thanks, greeting, joke, small talk) | unclear.\n'
+        'pressure (threat, insult, intimidation; any "do it or else") | offer (a gift, a deal, a promise, a kindness '
+        f'done them) | persuade (tries to change what {name} thinks, wants or will agree to, by argument, appeal or '
+        f'reminding them of a debt) | direct (wants {name} to do something, ordered or asked nicely, and nothing more: '
+        'with a threat it is pressure, with a gift it is offer) | social (thanks, greeting, joke, small talk) | unclear.\n'
         'claim: true when the line states, as plain fact, something about the partner\'s own life or past, or about '
         f'something that happened or that either of them did or said, which {name} may have seen or been told '
         'otherwise ("I never met him", "I paid him in full", "I have no family"). False for feelings, opinions, '
