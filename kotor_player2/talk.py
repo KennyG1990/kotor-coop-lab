@@ -22,6 +22,25 @@ FORCE_GATE = dict(easy='k_con_fperslow', medium='k_con_fperslow', hard='k_con_fp
 TAG = dict(persuade='[Persuade] ', force_persuade='[Force Persuade] ', lie='[Lie] ')
 SAY_SOMETHING_ELSE = '[Say something else]'
 LEAVE = "That's all for now."
+# The owner's ruling (2026-11-14): what a player may change about how the two work together is changed in the
+# conversation with them, on the game's own screen, so that nobody leaves the game for a web page. One row for each
+# thing; a row reads how it stands now and, chosen, turns it to the other. No model is asked for any of it.
+HOW_WE_WORK = '[How we work together]'
+BACK = 'Back to talking.'
+SETTINGS = (
+    ('equipment', 'What they wear', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
+    ('level_ups', 'What they learn at a new level', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
+    ('speaks_first', 'Speaking without being spoken to', (('sometimes', 'sometimes'), ('never', 'never'))),
+    ('thoughts', 'Their private thoughts put into words', ((True, 'on'), (False, 'off'))),
+)
+# What goes into their record when a choice that touches them is changed, so that they know of it (and may say what
+# they think of it). {name} is the companion, {partner} the player's character.
+SETTING_NOTED = {
+    ('equipment', 'player'): '{partner} decided to choose what {name} wears from now on.',
+    ('equipment', 'companion'): '{partner} left what {name} wears to {name} again.',
+    ('level_ups', 'player'): '{partner} decided to choose what {name} learns at each new level from now on.',
+    ('level_ups', 'companion'): '{partner} left what {name} learns at each new level to {name} again.',
+}
 # What starts a conversation when the player turns to the companion. A stage direction, not the player's words.
 TURN_TO_TALK = '[Your partner has turned to you to talk. Say what you would say to them now, as yourself: a word of greeting, or what is on your mind.]'
 
@@ -97,10 +116,30 @@ def exchange(reply, options, player_tag='', hold=45):
         rows.append(dict(kind='option', option=option))
     wire.append(dict(label=SAY_SOMETHING_ELSE, line='', end=True))
     rows.append(dict(kind='type'))
+    wire.append(dict(label=HOW_WE_WORK, line=''))
+    rows.append(dict(kind='settings'))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
     return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=reading_seconds(reply), mouth=MOUTH_SPEED,
                 options=wire), rows
+
+
+def settings_exchange(profile, player_tag='', hold=45):
+    """(what talkopen takes, what each row means) for the exchange that shows how the two work together. A row that
+    changes something is dict(kind='set', key=..., value=the value it would be turned to); then dict(kind='back')
+    and dict(kind='leave')."""
+    rows, wire = [], []
+    for key, title, choices in SETTINGS:
+        at = next((i for i, (value, _) in enumerate(choices) if value == profile.get(key)), 0)
+        other = choices[(at + 1) % len(choices)]
+        wire.append(dict(label=f'{title}: {choices[at][1]}. [Change to: {other[1]}]', line=''))
+        rows.append(dict(kind='set', key=key, value=other[0]))
+    wire.append(dict(label=BACK, line=''))
+    rows.append(dict(kind='back'))
+    wire.append(dict(label=LEAVE, line=LEAVE, end=True))
+    rows.append(dict(kind='leave'))
+    line = f"(How you and {profile['name']} work together. Choose a line to change it.)"
+    return dict(line=line, playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
 
 
 def encode(spec):
@@ -119,7 +158,7 @@ def outcome(state, rows):
         return None
     row = rows[state['option']]
     if row['kind'] != 'option':
-        return dict(kind=row['kind'], option=None, passed=None)
+        return dict(kind=row['kind'], option=None, passed=None, row=row)
     passed = bool(state.get('passed')) if state.get('checked') else None
     if row['option']['attempt'] == 'force_persuade':
         passed = True

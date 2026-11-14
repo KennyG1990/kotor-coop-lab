@@ -143,7 +143,7 @@ def main():
               and conversation.get('owner') == body, dict(text=conversation.get('text'), owner=conversation.get('owner'), companion=body))
         rows = labels()
         check('the reply list shows the options, a way to type and a way to leave', rows[:2] == ['Ask about her past', '[Persuade] Come to the lower city']
-              and rows[-2:] == [talk.SAY_SOMETHING_ELSE, talk.LEAVE], rows)
+              and rows[-3:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.LEAVE], rows)
         check('a Force option is not offered to a character without the power', not any('Force Persuade' in r for r in rows), rows)
         check('they were asked as someone turned to, not with words put in the player\'s mouth', Scripted.asked[0]['message'] == talk.TURN_TO_TALK)
 
@@ -230,6 +230,26 @@ def main():
         check('the chat box was opened for them, and the line typed into it is answered on the screen again',
               boxed is not None and took is not None and said == 'hello',
               dict(box_after=boxed, seconds=took, asked=said, text=screen()[1].get('text', '')[:50]))
+
+        # ---- 6b. How they work together: shown and changed on the screen, with nothing asked of a model.
+        asked_before = len(Scripted.asked)
+        pick(talk.HOW_WE_WORK)
+        took = run_until(lambda: choosing(8), 15)
+        shown = labels()
+        host.cmd('capture settings-screen.tga')   # for a person to look at
+        run_until(lambda: False, 1.5)
+        check('"How we work together" shows each thing that can be changed, as it stands',
+              took is not None and shown[0].startswith('What they wear: they choose for themselves') and shown[-2:] == [talk.BACK, talk.LEAVE],
+              dict(seconds=took, rows=shown))
+        pick('What they wear')
+        took = run_until(lambda: choosing(9), 15)
+        check('choosing a line changes it, at once and for good', took is not None and profile.snapshot()['equipment'] == 'player'
+              and labels()[0].startswith('What they wear: you choose for them'), dict(seconds=took, equipment=profile.snapshot()['equipment'], row=labels()[:1]))
+        pick(talk.BACK)
+        took = run_until(lambda: choosing(10), 15)
+        check('"Back to talking" returns to what they last said, and no model was asked for any of it',
+              took is not None and labels()[-3:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.LEAVE] and len(Scripted.asked) == asked_before,
+              dict(seconds=took, rows=labels(), asked=len(Scripted.asked) - asked_before))
 
         # ---- 7. Leaving, and a seat that is not marked.
         pick(talk.LEAVE)

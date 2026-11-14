@@ -39,8 +39,9 @@ class OptionsForTheScreen(unittest.TestCase):
         # The game has no skill of its own for a lie: its [Lie] replies use Persuade.
         self.assertEqual((shown[3]['label'], shown[3]['check']), ('[Lie] The captain ordered it', 'k_con_perseasy'))
         self.assertEqual(shown[4], dict(label='[Say something else]', line='', end=True))
-        self.assertEqual(shown[5], dict(label="That's all for now.", line="That's all for now.", end=True))
-        self.assertEqual([r['kind'] for r in rows], ['option', 'option', 'option', 'option', 'type', 'leave'])
+        self.assertEqual(shown[5], dict(label='[How we work together]', line=''))
+        self.assertEqual(shown[6], dict(label="That's all for now.", line="That's all for now.", end=True))
+        self.assertEqual([r['kind'] for r in rows], ['option', 'option', 'option', 'option', 'type', 'settings', 'leave'])
 
     def test_their_line_is_given_time_to_be_read_and_a_slower_mouth(self):
         short, _ = talk.exchange('No.', OPTIONS, 'player')
@@ -71,7 +72,7 @@ class OptionsForTheScreen(unittest.TestCase):
         self.assertEqual((won['passed'], lost['passed']), (True, False))
         self.assertTrue(talk.outcome(dict(node='said', option=2, checked=False, passed=False), rows)['passed'])   # could be chosen: it worked
         self.assertEqual(talk.outcome(dict(node='said', option=4), rows)['kind'], 'type')
-        self.assertEqual(talk.outcome(dict(node='said', option=5), rows)['kind'], 'leave')
+        self.assertEqual(talk.outcome(dict(node='said', option=6), rows)['kind'], 'leave')
         self.assertIsNone(talk.outcome(dict(node='said', option=9), rows))
 
     def test_the_reply_is_told_how_the_game_ruled_never_left_to_decide_it(self):
@@ -302,6 +303,41 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.look()
         self.assertEqual(self.profile.snapshot()['bond'], before)
 
+    def test_how_they_work_together_is_shown_and_changed_on_the_screen_with_no_model_asked(self):
+        self.open()
+        self.bridge.pick(5)                                         # [How we work together]
+        self.look()
+        shown = self.bridge.opened[-1]
+        self.assertEqual(shown['line'], '(How you and Dessa work together. Choose a line to change it.)')
+        self.assertEqual([o['label'] for o in shown['options']], [
+            'What they wear: they choose for themselves. [Change to: you choose for them]',
+            'What they learn at a new level: they choose for themselves. [Change to: you choose for them]',
+            'Speaking without being spoken to: sometimes. [Change to: never]',
+            'Their private thoughts put into words: on. [Change to: off]',
+            'Back to talking.', "That's all for now."])
+        self.bridge.pick(0)                                         # what they wear: you choose for them
+        self.look()
+        self.assertEqual(self.profile.snapshot()['equipment'], 'player')
+        self.assertEqual(self.bridge.opened[-1]['options'][0]['label'], 'What they wear: you choose for them. [Change to: they choose for themselves]')
+        self.assertIn('decided to choose what Dessa wears from now on.', ' '.join(self.remembered()))   # and they know of it
+        self.bridge.pick(3)                                         # their thoughts off: not something they are told of
+        self.look()
+        self.assertFalse(self.profile.snapshot()['thoughts'])
+        self.assertEqual(len(Mind.calls), 1)                        # the one reply that opened the conversation
+
+    def test_back_returns_to_what_they_last_said_and_its_options(self):
+        self.open()
+        first = self.bridge.opened[0]
+        self.bridge.pick(5)
+        self.look()
+        self.bridge.pick(4)                                         # Back to talking.
+        self.look()
+        self.assertEqual((self.bridge.opened[-1]['line'], self.bridge.opened[-1]['options']), (first['line'], first['options']))
+        self.assertEqual(len(Mind.calls), 1)
+        self.bridge.pick(6)                                         # and leaving still leaves
+        self.look()
+        self.assertIsNone(self.controller.talk)
+
     def test_chat_lines_are_asked_to_stay_long_enough_once_when_they_arrive(self):
         asked = []
         self.bridge.chat_time = lambda: asked.append(1)
@@ -335,7 +371,7 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
 
     def test_leaving_ends_it_and_nothing_more_is_asked(self):
         self.open()
-        self.bridge.pick(5)
+        self.bridge.pick(6)
         self.look(2)
         self.assertIsNone(self.controller.talk)
         self.assertEqual(len(Mind.calls), 1)
@@ -373,7 +409,7 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
 
     def test_one_click_is_one_conversation(self):
         self.open()
-        self.bridge.pick(5)
+        self.bridge.pick(6)
         self.look(3)
         self.assertEqual(len(self.bridge.opened), 1)
         self.bridge.clicks += 1

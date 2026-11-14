@@ -1796,7 +1796,41 @@ class Controller:
             self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+'); they answered in the chat.')
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
+        self.talk_last=(reply,options)   # what "Back to talking" returns to
         return True
+
+    def _show_settings(self):
+        """Put how the two work together on the conversation screen, as it stands now. False when the screen
+        cannot be opened."""
+        try:
+            stats=self.bridge.player_stats() or {}
+            spec,rows=talking.settings_exchange(self.profile.snapshot(),stats.get('tag',''))
+            state=self.bridge.talk_open(talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self.talk=None
+            self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+').')
+            return False
+        self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
+        return True
+
+    def _change_setting(self,row,context):
+        """The player changed how the two work together, on the conversation screen. It is kept, and where it
+        touches the companion it goes into their record, so that they know."""
+        try:
+            self.profile.configure({row['key']:row['value']})
+        except ValueError as error:
+            self._set(error=str(error))
+            return
+        title=next(title for key,title,_ in talking.SETTINGS if key==row['key'])
+        self._set(error='',last_action='Changed on the conversation screen: '+title.lower()+'.')
+        told=talking.SETTING_NOTED.get((row['key'],row['value']))
+        if told:
+            partner=(context.get('leader') or {}).get('name') or 'Their partner'
+            try:
+                self._memory().append('noted',told.format(name=self.profile.snapshot()['name'],partner=partner),how='saw',
+                                      module=context.get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _talk_turn(self,context):
         """One look at the conversation on the game's screen: start it when the player turns to the companion,
@@ -1837,6 +1871,14 @@ class Controller:
             return
         if done['kind']=='leave':
             self.talk=None
+        elif done['kind'] in ('settings','set'):
+            if done['kind']=='set':
+                self._change_setting(done['row'],context)
+            self._show_settings()
+        elif done['kind']=='back':
+            last=getattr(self,'talk_last',None)
+            if not (last and self._show_exchange(*last)):
+                self._talk_over()
         elif done['kind']=='type':
             self.talk=dict(phase='typing')  # their next typed line is answered on the screen again
         elif not self.pending:
