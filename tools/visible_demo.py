@@ -104,7 +104,10 @@ def main():
             except Exception as error:
                 faults.append(repr(error)[:300])
 
-        def run_until(done, seconds, talk=True):
+        answering = [True]   # the game's opening conversation is answered for the owner; nothing after it is
+
+        def run_until(done, seconds, talk=None):
+            talk = answering[0] if talk is None else talk
             start = time.monotonic()
             while time.monotonic() - start < seconds:
                 if bridge.host_proc.poll() is not None:
@@ -139,6 +142,10 @@ def main():
             run_until(lambda: False, seconds)
 
         here = run_until(lambda: context().get('connected') and bool(context().get('nearby')), 180)
+        # From here on every conversation is the owner's to read, skip and answer. (In his second session this tool
+        # went on answering for him for a minute and a half: a line he skipped was followed by a reply he never chose.)
+        answering[0] = False
+        host.cmd('autoskipenable 0')
         show(f'{name} is in the game ({here} s). Trust and regard: {bond()}')
         seen = 0
         run_until(lambda: profile.snapshot().get('introduced') and not controller.pending, 90)

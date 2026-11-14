@@ -208,15 +208,28 @@ def main():
         check('and it works without a roll, as in the game', 'with the Force, and it took hold' in Scripted.asked[-1]['note'], Scripted.asked[-1]['note'][:100])
 
         # ---- 6. Say something else: type, and the answer returns to the screen.
+        host.cmd('capture talk-screen.tga')  # the conversation screen with its reply list, for a person to look at
+        run_until(lambda: False, 1.5)
         pick(talk.SAY_SOMETHING_ELSE)
-        run_until(lambda: (controller.talk or {}).get('phase') == 'typing', 10)
+        run_until(lambda: (controller.talk or {}).get('phase') == 'typing' and screen()[0] == 'in_game', 10)
         check('"Say something else" closes the list and waits for a typed line', (controller.talk or {}).get('phase') == 'typing'
               and screen()[0] == 'in_game', dict(talk=controller.talk, screen=screen()[0]))
         asked_before = len(Scripted.asked)
-        host.cmd('coopsay What do you make of this place?')
+        # The chat box must have been opened for them: the line is typed key by key, as a player would, with no
+        # key pressed first to open it. (Typed into a game with no box open, these keys would be the game's own
+        # hotkeys and the closing Enter would open an empty box: nothing would be said.)
+        boxed = run_until(lambda: (controller.talk or {}).get('box'), 8)
+        bridge.guest.cmd('coopsay This is a line of the companion\'s own length in the chat, to see that it can be read.')
+        for key in 'hello':
+            host.cmd('key ' + key)
+        host.cmd('capture chat-box.tga')     # the player's view with the box open and a word typed, for a person to look at
+        run_until(lambda: False, 1.5)
+        host.cmd('key Enter')
         took = run_until(lambda: choosing(7), 30)
-        check('the typed line is answered on the screen again', took is not None and Scripted.asked[asked_before]['message'] == 'What do you make of this place?',
-              dict(seconds=took, asked=Scripted.asked[asked_before]['message'], text=screen()[1].get('text', '')[:50]))
+        said = Scripted.asked[asked_before]['message'] if len(Scripted.asked) > asked_before else None
+        check('the chat box was opened for them, and the line typed into it is answered on the screen again',
+              boxed is not None and took is not None and said == 'hello',
+              dict(box_after=boxed, seconds=took, asked=said, text=screen()[1].get('text', '')[:50]))
 
         # ---- 7. Leaving, and a seat that is not marked.
         pick(talk.LEAVE)

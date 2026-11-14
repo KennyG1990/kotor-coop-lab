@@ -72,7 +72,7 @@ def fit_options(value):
 # the speed of its generic talking loop. Both are asked for here instead; an engine that does not know them ignores them.
 READ_PACE = 11       # characters a second their line is given to be read
 READ_LEAST, READ_MOST = 4, 45
-MOUTH_SPEED = 0.5    # of the game's own talking loop
+MOUTH_SPEED = 0.35   # of the game's own talking loop (0.5 was still "a little too fast", the owner, 2026-11-14)
 
 
 def reading_seconds(text):

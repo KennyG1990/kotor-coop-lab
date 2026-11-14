@@ -48,7 +48,7 @@ class OptionsForTheScreen(unittest.TestCase):
         endless, _ = talk.exchange('x' * 5000, OPTIONS, 'player')
         self.assertEqual((short['read'], long['read'], endless['read']), (talk.READ_LEAST, 29, talk.READ_MOST))
         self.assertGreater(long['read'], 14)                        # the engine's own most, which cut long replies short
-        self.assertEqual(short['mouth'], 0.5)
+        self.assertEqual((short['mouth'], talk.MOUTH_SPEED), (0.35, 0.35))
 
     def test_every_tier_maps_to_one_of_the_games_five_scripts(self):
         self.assertEqual(talk.PERSUADE_CHECK, dict(easy='k_con_perseasy', medium='k_con_persmed', hard='k_con_pershigh'))

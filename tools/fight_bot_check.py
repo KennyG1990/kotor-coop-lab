@@ -279,6 +279,28 @@ def main():
                   told is not None and len([r for r in reports if 'a fight began' in r]) == 1 and controller.step is None,
                   dict(list_began_after=began, first_step=listed, fight=row, told_after=told, told=[r[:220] for r in reports][-2:],
                        turns=len(profile.snapshot()['history']) - turns))
+        # Stuck, and set down beside their partner (the owner, 2026-11-14: "stuck inside a door and she never is able
+        # to get out of it"). They are told to stay; their partner walks off; the rescue itself is then asked for.
+        run_until(lambda: context().get('connected') and context().get('actions_allowed') and not controller.pending, 60)
+        controller.intent = dict(kind='wait', target_id=None, skill=None)
+        bridge.guest.cmd('coopcancel')
+        spot = far_spot()   # they are put somewhere across the room, as if left behind there
+        there = spot['pos'] if spot else [context()['leader']['pos'][0] + 7, context()['leader']['pos'][1], context()['leader']['pos'][2]]
+        host.cmd('selectobjectbyid ' + str(context()['own']['id']))
+        host.cmd(f'setposition {there[0]:.2f} {there[1]:.2f} {there[2]:.2f}')
+        host.cmd('selectleader')
+
+        def gap():
+            leader, me = (context().get('leader') or {}).get('pos'), own().get('pos')
+            return math.dist(leader[:2], me[:2]) if leader and me else None
+        apart = run_until(lambda: (gap() or 0) > FOLLOW_START + 1.5, 20)
+        before_gap, selected = gap(), host.state('dumpstate').get('selected')
+        done = bridge.catch_up(context(), context()['leader']['pos']) if apart is not None else False
+        run_until(lambda: (gap() or 99) <= 2.0, 10)
+        check('one who cannot move is set down beside their partner, and what the player had selected is left as it was',
+              bool(done) and (gap() or 99) <= 2.0 and host.state('dumpstate').get('selected') == selected,
+              dict(gap_before=before_gap and round(before_gap, 1), gap_after=gap() and round(gap(), 1), selected_before=selected,
+                   selected_after=host.state('dumpstate').get('selected')))
         check('the companion kept running through all of it', not faults and not controller.snapshot()['error'],
               dict(error=controller.snapshot()['error'], faults=faults[:3]))
     except Exception as error:  # report, never hide

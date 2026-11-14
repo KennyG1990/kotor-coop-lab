@@ -24,6 +24,8 @@ CLASS_SLOTS = {('scoundrel','male'):0, ('scout','male'):1, ('soldier','male'):2,
                ('soldier','female'):3, ('scout','female'):4, ('scoundrel','female'):5}
 # Follow distances in metres: start walking beyond START, stop inside STOP, run beyond RUN.
 FOLLOW_START, FOLLOW_STOP, FOLLOW_RUN = 3.5, 2.5, 7.0
+# Following and not getting anywhere: moved less than STUCK_MOVED in STUCK_SECONDS. A shut door this near is opened first.
+STUCK_SECONDS, STUCK_MOVED, STUCK_DOOR_REACH = 5.0, 0.4, 4.0
 SKILL_CONTROLS = dict(zip(SKILLS, ('COM','DEM','STE','AWA','PER','REP','SEC','TRE')))
 SKILL_POINTS = dict(zip(SKILLS, ('COMPUTER_USE','DEMOLITIONS','STEALTH','AWARENESS',
                                'PERSUADE','REPAIR','SECURITY','TREAT_INJURY')))
@@ -456,8 +458,14 @@ def chat_lines(text,limit=CHAT_LINE_BYTES,most=CHAT_LINES_PER_REPLY):
     return lines
 
 
+# With the chat drawn at a readable size (GameBridge.chat_time) a line of the host's full length runs off the edge
+# of the screen, which does not wrap it. Lines are then kept this short, and one more of them is allowed.
+CHAT_LINE_READABLE=(90,5)
+
+
 def say(channel,text):
-    for line in chat_lines(text):
+    limit,most=getattr(channel,'chat_fit',None) or (CHAT_LINE_BYTES,CHAT_LINES_PER_REPLY)
+    for line in chat_lines(text,limit,most):
         channel.cmd('coopsay '+line)
 
 
@@ -749,6 +757,48 @@ class GameBridge:
             time.sleep(0.1)
         return None,''
 
+    def _unstick(self,context,own,leader):
+        """Following and getting nowhere (the owner, 2026-11-14: "stuck inside a door and she never is able to get
+        out of it"). Standing in the same spot for STUCK_SECONDS while their partner is further off than they
+        follow at, they first open a shut door beside them; still there as long again, they are set down beside
+        their partner, as the game does with one of the party who is left behind. Returns what was done, or ''."""
+        now=time.monotonic()
+        mark=getattr(self,'stuck',None)
+        if mark is None or distance(mark['pos'],own)>STUCK_MOVED:
+            self.stuck=dict(pos=list(own),since=now,tried=0)
+            return ''
+        if now-mark['since']<STUCK_SECONDS:
+            return ''
+        mark['since'],mark['tried']=now,mark['tried']+1
+        door=next((x for x in context.get('nearby',[]) if x.get('type')=='door' and x.get('open') is False
+                   and not x.get('locked') and (x.get('dist') or 99)<=STUCK_DOOR_REACH),None)
+        if mark['tried']==1 and door:
+            self.guest.cmd('coopdoor '+str(door['id']))
+            self.last_move=0
+            return 'Stuck by a shut door: opening it.'
+        if not self.catch_up(context,leader):
+            return ''
+        self.stuck=None
+        self.following=False
+        return 'Stuck: set down beside their partner.'
+
+    def catch_up(self,context,leader):
+        """Set their character down beside their partner, by the host's own command for placing a creature. What
+        the player had selected is selected again afterwards. False when the game would not."""
+        body=(context.get('own') or {}).get('id')
+        if not body or not self.host or len(leader)<3:
+            return False
+        try:
+            before=self.host.state('dumpstate').get('selected')
+            self.guest.cmd('coopcancel')
+            self.host.cmd('selectobjectbyid '+str(int(body)))
+            self.host.cmd(f'setposition {leader[0]+0.8:.3f} {leader[1]+0.8:.3f} {leader[2]:.3f}')
+            if before and before!=body:
+                self.host.cmd('selectobjectbyid '+str(int(before)))
+        except RuntimeError:
+            return False
+        return True
+
     def follow(self):
         context=self.last_context
         if not context.get('actions_allowed') or not context.get('own') or not context.get('leader'):
@@ -757,13 +807,18 @@ class GameBridge:
         gap=distance(own,leader)
         walking=getattr(self,'following',False)
         if gap<=FOLLOW_STOP:
+            self.stuck=None
             if walking:
                 # Stop short of the leader instead of walking into them.
                 self.guest.cmd('coopcancel')
                 self.following=False
             return 'Following; already nearby.'
         if gap<=FOLLOW_START and not walking:
+            self.stuck=None
             return 'Following; already nearby.'
+        freed=self._unstick(context,own,leader)
+        if freed:
+            return freed
         if time.monotonic()-getattr(self,'last_move',0)<2:
             return 'Following; waiting for the next movement tick.'
         # Walk to where the leader is standing. That spot is known walkable, so the
@@ -856,15 +911,22 @@ class GameBridge:
     def talk_state(self):
         return self.host.state('talkstate')
 
-    def chat_time(self,seconds=12,each=0.08):
-        """Have chat lines stay on the player's screen long enough to read: so many seconds, and more for each
-        character (a full line then stays about 27 seconds; the engine's own is 8 for any line). False on an
-        engine that cannot."""
+    def chat_time(self,seconds=12,each=0.08,size=2.2):
+        """Have the chat on the player's screen be readable: lines stay so many seconds and more for each character
+        (the engine's own is 8 for any line), and the chat and the box to type in are drawn at about the size of
+        the game's own text (seen in a captured frame, 2026-11-14: they are drawn at about a third of it, and the
+        owner could not find the box at all). False on an engine that cannot do the first."""
         try:
             self.host.cmd(f'coopchattime {seconds} {each}')
-            return True
         except RuntimeError:
             return False
+        try:
+            self.host.cmd(f'coopchatsize {size}')
+            if self.guest is not None:
+                self.guest.chat_fit=CHAT_LINE_READABLE   # larger text: shorter lines, so none runs off the screen
+        except (RuntimeError,AttributeError):
+            pass
+        return True
 
     def open_chat(self):
         """Open the chat box on the player's screen, as their own chat key does. False when the game refused."""
