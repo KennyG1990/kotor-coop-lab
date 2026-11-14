@@ -245,6 +245,7 @@ DEBT_MOST = 6                                         # what is owed either way 
 DEBT_TELLS = 2                                        # from here a debt makes an ask easier or harder to refuse
 YES_LASTS_MINUTES = 10                                # how long a yes makes the next one easier
 YESES_KEPT = 6
+SMALL_THINGS = 3                                      # so many yeses to trifles, close together, are owed for as one effort
 # Reactance, the third force: made to do something (a threat that worked, their mind bent with the Force), people do
 # the least that satisfies it, and hold a score that is settled once: by refusing their partner something later.
 SCORES_KEPT = 6

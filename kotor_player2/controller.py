@@ -14,7 +14,7 @@ from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, hurried, pressing, resolve_creation
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
-from .profile import (ANSWERS_DEFAULT, ASK_OWED, DEBT_TELLS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
+from .profile import (ANSWERS_DEFAULT, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
                       lingering)
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
@@ -1027,7 +1027,7 @@ class Controller:
             if asked[1]!='direct':
                 return False
             if acted:
-                self.profile.said_yes()
+                yeses=self.profile.said_yes()
                 owed=debt(self.profile.snapshot().get('bond'))['balance']
                 if called and owed>0:
                     self.favour_due=0
@@ -1038,6 +1038,10 @@ class Controller:
                     if hurried(pressing(self.state['context'])):
                         # No time to weigh it: people remember afterwards who hurried them.
                         self.profile.owe('by_partner',1,'You gave way with no time to think it over: "'+said+'"')
+                elif yeses%SMALL_THINGS==0:
+                    # Seen on the free model: nearly everything asked of them in this game is read as a trifle
+                    # ("open that", "come here"). One small thing after another adds up to something owed.
+                    self.profile.owe('by_partner',1,'You have done one small thing after another for them.')
             elif ASK_OWED[asked[2]] and self.profile.settle_score():
                 self._noted('refused their partner ("'+said+'"), and with that a score they had held was settled.')
         except ValueError as error:

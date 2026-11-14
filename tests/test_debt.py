@@ -150,6 +150,12 @@ class InTheRunningCompanion(InPlay):
         self.ask('Come along.', FOLLOW, ask='trifle')
         self.assertEqual((self.owed()['balance'], self.profile.recent_yeses()), (0, 1))
 
+    def test_one_small_thing_after_another_adds_up_to_something_owed(self):
+        for number in range(3):
+            self.ask('Come along, number %d.' % number, FOLLOW, ask='trifle')
+        self.assertEqual(self.owed()['by_partner'], ['You have done one small thing after another for them.'])
+        self.assertEqual(self.owed()['balance'], -1)
+
     def test_talk_alone_a_refusal_or_a_line_that_asked_nothing_is_no_yes(self):
         keep = dict(kind='keep', target_id=None, skill=None)
         self.ask('Open that footlocker.', keep)                              # they said something and did nothing
