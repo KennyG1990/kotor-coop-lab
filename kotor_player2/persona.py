@@ -473,14 +473,28 @@ ASK_COSTS = dict(trifle='next to nothing', effort='some of your time, some work 
                  sacrifice='a great deal: something of yours given up, real danger, or going against what you hold to')
 
 
-def standing_lines(profile, ask):
+def standing_lines(profile, ask, unread=False):
     """What bears on something being asked of them, put in front of them only when something is. It is theirs to
-    weigh and decides nothing. Empty when nothing is asked."""
-    if ask not in ASK_COSTS:
+    weigh and decides nothing. Empty when nothing is asked.
+
+    unread: the line has not been read yet (the one call that reads it and answers it). What stands between them is
+    then given whenever anything does, for the case that the line asks something; what the ask would cost them is
+    theirs to judge in that same call."""
+    if ask not in ASK_COSTS and not unread:
         return ''
     owed = debt(profile.get('bond'))
-    lines = ['WHAT BEARS ON WHAT THEY ARE ASKING (yours to weigh; it decides nothing for you)',
-             'What it would cost you: ' + ASK_COSTS[ask] + '.']
+    bond = profile.get('bond') or {}
+    if ask not in ASK_COSTS:
+        played = int(float(profile.get('played') or 0))
+        stands = (owed['balance'] or any(isinstance(s, dict) and not s.get('settled') for s in bond.get('scores') or [])
+                  or any(type(at) is int and 0 <= played - at < YES_LASTS_MINUTES * 60 for at in bond.get('yeses') or []))
+        if not stands:
+            return ''
+        lines = ['WHAT BEARS ON ANYTHING THEY ASK OF YOU NOW (yours to weigh; it decides nothing for you, and it is '
+                 'beside the point when they are asking nothing)']
+    else:
+        lines = ['WHAT BEARS ON WHAT THEY ARE ASKING (yours to weigh; it decides nothing for you)',
+                 'What it would cost you: ' + ASK_COSTS[ask] + '.']
     if owed['balance'] >= 1:
         lines.append('You owe them' + (' a good deal' if owed['balance'] >= DEBT_TELLS + 1 else '') + '. ' + ' '.join(owed['to_partner'][-2:]))
     elif owed['balance'] <= -1:

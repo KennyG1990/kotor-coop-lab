@@ -766,7 +766,8 @@ class Player2Client:
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
             + (can_do(own, gear) + '\n\n' if own else '')
             + (task_lines(profile) + '\n\n' if task_lines(profile) else '')
-            + (standing_lines(profile, reading.get('ask')) + '\n\n' if standing_lines(profile, reading.get('ask')) else '')
+            + (standing_lines(profile, reading.get('ask'), unread=not reading) + '\n\n'
+               if standing_lines(profile, reading.get('ask'), unread=not reading) else '')
             + (inner_lines(profile) + '\n\n' if inner_lines(profile) else '') +
             'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
                                                                  ('name','build','actual_build','memories'))}) +

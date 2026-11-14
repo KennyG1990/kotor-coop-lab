@@ -85,6 +85,18 @@ class WhatIsPutInFrontOfThem(unittest.TestCase):
         self.assertNotIn('You said yes', standing_lines(self.profile(yeses=[]), 'effort'))
         self.assertNotIn('You said yes', standing_lines(dict(self.profile(yeses=[95]), played=95 + YES_LASTS_MINUTES * 60), 'effort'))
 
+    def test_a_line_not_yet_read_is_given_what_stands_between_them_only_when_something_does(self):
+        self.assertEqual(standing_lines(self.profile(), None, unread=True), '')            # strangers: nothing to weigh
+        owing = self.profile(ledger=[dict(side='to_partner', weight=2, cause='They gave you a medpac.', played=10)])
+        text = standing_lines(owing, None, unread=True)
+        self.assertIn('WHAT BEARS ON ANYTHING THEY ASK OF YOU NOW', text)
+        self.assertIn('You owe them. They gave you a medpac.', text)
+        self.assertNotIn('What it would cost you', text)                                   # theirs to judge in that same call
+        self.assertIn('You have not forgotten', standing_lines(self.profile(scores=[dict(cause='They made you.', played=1, settled=False)]), None, unread=True))
+        self.assertIn('You said yes', standing_lines(self.profile(yeses=[95]), None, unread=True))
+        rules = Player2Client(GAME_ID)._decision_request(owing, 'Open that locker.', dict(nearby=[]), memory=dict(unsearched=True, recent=[], recalled=[], unknown=[], places=[]))[0][0]['content']
+        self.assertIn('WHAT BEARS ON ANYTHING THEY ASK OF YOU NOW', rules)                 # the one call that reads and answers
+
     def test_it_reaches_the_reply_only_for_a_line_that_asks_something(self):
         memory = dict(recent=[], recalled=[], unknown=[], places=[], reading=reader.check_reading(dict(READ)))
         rules = Player2Client(GAME_ID)._decision_request(self.profile(), 'Open that locker.', dict(nearby=[]), memory=memory)[0][0]['content']
