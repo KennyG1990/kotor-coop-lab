@@ -102,7 +102,11 @@ def main():
             time.sleep(0.3)
         early = host.state('companionstate') or {}
         host.cmd(f'savegame {EARLY_SLOT} before')
-        time.sleep(4)
+        began = time.monotonic()
+        while time.monotonic() - began < 8:                  # the game goes on a little before anybody joins
+            advance_dialogue(host)
+            controller.tick()
+            time.sleep(0.3)
         profile.set_sheet(persona())                         # and now they exist
         profile.mark_introduced()
         profile.set_nature(dict(temperament='steady', why=''))
