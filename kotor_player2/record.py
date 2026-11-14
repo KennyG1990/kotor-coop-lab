@@ -131,9 +131,52 @@ class Record:
             self.last_played = played if rewound or self.last_played is None else max(self.last_played, played)
             return rewound
 
-    def lineage(self):
+    def fork(self, parent, played):
+        """Begin a new branch of the journey from a point of another: what was written on `parent` up to that second
+        of play is remembered on it, and nothing after. A save loaded is this (timeline.py). Returns the new branch."""
+        with self.lock, self.db:
+            cursor = self.db.execute('INSERT INTO branches (parent, forked_at, opened) VALUES (?, ?, ?)',
+                                     (int(parent), int(played), time.time()))
+            self.branch = cursor.lastrowid
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES ('branch', ?)", (str(self.branch),))
+            self.last_played = int(played)
+            return self.branch
+
+    def new_journey(self):
+        """Begin a journey of its own: a branch with nothing behind it, which remembers nothing of the others."""
+        with self.lock, self.db:
+            cursor = self.db.execute('INSERT INTO branches (parent, forked_at, opened) VALUES (NULL, NULL, ?)', (time.time(),))
+            self.branch = cursor.lastrowid
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES ('branch', ?)", (str(self.branch),))
+            self.last_played = None
+            return self.branch
+
+    def known(self, branch):
+        with self.lock:
+            return bool(self.db.execute('SELECT 1 FROM branches WHERE id = ?', (int(branch),)).fetchone())
+
+    def store_id(self):
+        """A name of this record's own, made once: what marks a save as one this companion has been in."""
+        with self.lock:
+            found = self._meta('store')
+            if not found:
+                import secrets
+                found = secrets.token_hex(4)
+                with self.db:
+                    self.db.execute("INSERT OR REPLACE INTO meta VALUES ('store', ?)", (found,))
+            return found
+
+    def tagged(self, now=None):
+        """Whether this record has ever marked a game as one of its own; now=True notes that it has."""
+        with self.lock:
+            if now:
+                with self.db:
+                    self.db.execute("INSERT OR REPLACE INTO meta VALUES ('tagged', '1')")
+            return self._meta('tagged') == '1'
+
+    def lineage(self, branch=None):
         """[(branch, latest played time visible on it)], current branch first. None means all of it."""
-        chain, branch, limit = [], self.branch, None
+        chain, branch, limit = [], self.branch if branch is None else int(branch), None
         while branch is not None:
             chain.append((branch, limit))
             row = self.db.execute('SELECT parent, forked_at FROM branches WHERE id = ?', (branch,)).fetchone()

@@ -20,6 +20,7 @@ from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_T
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
 from .recall import VectorIndex, plan_from_words, remember_for, search, unit
+from .timeline import Timeline, what_happened
 from .record import Record, planet_of
 from .witness import Witness
 
@@ -160,6 +161,11 @@ class Controller:
         self.goal_rng=random.SystemRandom() # what chooses their goal (set in tests)
         self.goal_to_say=None               # a goal just met, which they have not yet had the opening to speak of
         self.goal_due=None                  # a want that has arisen and waits for them to be free to say why it matters
+        self.timeline=None                  # their state at each point of the journey, opened on first use beside the profile
+        self.body_seen=None                 # their own character file as last kept: (whose, when it was written)
+        self.mark_refused=False             # an engine that reports a mark on its saves but would not take ours
+        self.out_for_journey=False          # they stepped out because the game stood where nobody was with the player yet
+        self.last_place_look=0.0            # when the game was last asked where it stands with nobody of ours in it
         self.goal_seen=None                 # how things stood at their last look: what has changed since may give rise to one
         self.goal_quiet_from=None           # seconds of play when they were first here, introduced, with nothing set their heart on
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
@@ -291,6 +297,145 @@ class Controller:
                 self.record.close()
                 self.record=self.witness=None
                 self.vector_index=VectorIndex()
+            if self.timeline is not None:
+                self.profile.timeline=None
+                self.timeline.close()
+                self.timeline=None
+
+    # Where the game stands in the journey (timeline.py): a save loaded finds them as they were when it was made
+
+    def _timeline(self):
+        with self.lock:
+            if self.timeline is None:
+                path=self.profile.path
+                self.timeline=Timeline(path.with_name(path.stem+'.timeline.sqlite'))
+                self.profile.timeline=self.timeline
+            return self.timeline
+
+    def _journey(self,now):
+        """Each time the game says where it stands (its own count of seconds played, and the mark its save carries
+        when the engine keeps one): if that is not where they were, they are put back to how that point of the
+        journey can see them. True when it was not."""
+        place=getattr(self.bridge,'last_place',None)
+        played=place.get('playedSeconds') if isinstance(place,dict) else None
+        if type(played) is not int:
+            return False
+        try:
+            record,timeline=self._memory(),self._timeline()
+            tag=place.get('tag') if isinstance(place.get('tag'),str) and not self.mark_refused else None
+            happened,branch=what_happened(played,record.last_played,tag,(record.store_id(),record.branch),record.known,
+                                          record.tagged())
+            if happened!='on':
+                self._journey_turn(happened,branch,played,now)
+            record.note_played(played)
+            self.profile.place(record.branch,played)
+            self.profile._keep()   # as they are at this second, if that differs from what was last kept
+            mark=record.store_id()+'.'+str(record.branch)
+            if tag is not None and tag!=mark:
+                # The save the player makes next carries this, so that loading it says which branch it was made on.
+                if getattr(self.bridge,'mark_save',lambda value:False)(mark):
+                    record.tagged(now=True)
+                else:
+                    self.mark_refused=True
+            self._keep_body(played)
+            return happened!='on'
+        except Exception as error:
+            self._set(memory='Their place in the journey could not be kept: '+str(error)[:160])
+            return False
+
+    def _journey_turn(self,happened,branch,played,now):
+        """The game stands somewhere else in the journey: an earlier or another save was loaded (or it came back
+        from a crash at its last save), or a new game was begun. Their record goes on from that point on a branch of
+        its own, and everything else about them is as that point can see it."""
+        record,timeline=self.record,self.timeline
+        before=self.profile.snapshot()
+        found=body=None
+        if happened=='new':
+            record.new_journey()
+        else:
+            record.fork(branch,played)
+            lineage=record.lineage()
+            found,body=timeline.at(lineage,played),timeline.body_at(lineage,played)
+            if not found and not timeline.at(lineage,2**40):
+                # Nothing of them was ever kept on this journey (it is older than this keeping): they cannot be put
+                # back, and are left as they are rather than made nobody.
+                self.profile.place(record.branch,played)
+                self._journey_reset()
+                self._set(error='',last_action='The game stands at an earlier point; nothing of them was kept from then, so they are as they were.')
+                return
+        self._journey_reset()
+        self.profile.place(record.branch,played)
+        after=self.profile.restore(found[0] if found else None,played-found[1] if found else 0)
+        self.task=after.get('task')
+        if self.witness:
+            self.witness.own_name=after['name']
+        self._body_back(before,after,body)
+        if after.get('sheet'):
+            # How things stand between them now is where the telling starts from: being put back is not something
+            # that happened between the two.
+            self.bond_shown=self._bond_now(after)
+            self._tell(after['name']+' is as they were at this point of the journey.')
+            self._set(error='',last_action='The game stands at another point of the journey: they are as they were then.')
+        else:
+            self._set(error='',last_action='A new journey, or a point before anyone travelled with you: nobody is with you yet.')
+
+    def _journey_reset(self):
+        """What they had in hand belonged to where the game stood before: nothing of it carries over."""
+        self.epoch+=1
+        self.pending=None
+        self._set(busy=False)
+        self._talk_over()
+        if self.witness:
+            self.witness.reset()
+        self.vector_index=VectorIndex()
+        self.unanswered.clear()
+        self.plan,self.step=[],None
+        self.goal_due=self.goal_seen=self.goal_to_say=self.goal_quiet_from=None
+        self.bond_shown,self.to_tell=None,[]
+        self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
+        self.partner_stood=self.ask_read=self.life_pending=None
+        self.favour_due=0
+
+    def _body_file(self,name):
+        find=getattr(self.bridge,'body_file',None)
+        return find(name) if find and name else None
+
+    def _keep_body(self,played):
+        """Their own character, as the game keeps it for them beside their engine, is kept whenever it has changed."""
+        profile=self.profile.snapshot()
+        file=self._body_file(profile['name']) if profile.get('sheet') else None
+        if not file or not file.is_file():
+            return
+        seen=(profile['name'],file.stat().st_mtime_ns)
+        if seen!=self.body_seen:
+            self.body_seen=seen
+            self.timeline.keep_body(self.record.branch,played,profile['name'],file.read_bytes())
+
+    def _body_back(self,before,after,body):
+        """Their character in the game is put back as well, when it is not what that point of the journey had: they
+        step out, the file the game keeps for them is put back, and they come in again."""
+        here=bool(after.get('sheet'))
+        file=self._body_file(after['name']) if here else None
+        now_bytes=file.read_bytes() if file and file.is_file() else None
+        back=here and body is not None and body[0]==after['name'] and body[1]!=now_bytes
+        same=here and bool(before.get('sheet')) and before['name']==after['name']
+        if same and not back:
+            return
+        was_in=bool(self.bridge.guest) or self.out_for_journey
+        if self.bridge.guest:
+            self.bridge.leave()
+        self.out_for_journey=was_in and not here   # nobody is with the player at this point: whoever was has stepped out
+        if back:
+            file.parent.mkdir(parents=True,exist_ok=True)
+            fresh=file.with_name(file.name+'.back')
+            fresh.write_bytes(body[1])
+            fresh.replace(file)
+            self.body_seen=None
+        if was_in and here and self.state['mode']!='off':
+            try:
+                self._handle('connect',None)
+            except Exception as error:
+                self._set(error='They could not come back in: '+str(error)[:160])
 
     def _retire_memory(self):
         """A new person starts with no memories. The old record is set aside, never deleted."""
@@ -2029,9 +2174,7 @@ class Controller:
         if show is None or self.state['mode']=='off':
             return
         profile=self.profile.snapshot()
-        bond=profile.get('bond') or {}
-        seen=dict(trust=bond.get('trust'),regard=bond.get('regard'),balance=debt(bond)['balance'],
-                  scores=sum(1 for s in bond.get('scores') or [] if isinstance(s,dict) and not s.get('settled')))
+        seen=self._bond_now(profile)
         if self.bond_shown is None or not profile.get('notices',True) or type(seen['trust']) is not int or type(seen['regard']) is not int:
             self.bond_shown,self.to_tell=seen,[]    # nothing is told of what changed while notices were off
             return
@@ -2042,6 +2185,13 @@ class Controller:
             self.bond_shown=seen
         if self.to_tell and show(self.to_tell.pop(0),NOTICE_SECONDS):
             self.notice_after=now+NOTICE_SECONDS
+
+    @staticmethod
+    def _bond_now(profile):
+        """How things stand between the two, as the player is told of changes in it."""
+        bond=profile.get('bond') or {}
+        return dict(trust=bond.get('trust'),regard=bond.get('regard'),balance=debt(bond)['balance'],
+                    scores=sum(1 for s in bond.get('scores') or [] if isinstance(s,dict) and not s.get('settled')))
 
     def _tell(self,text):
         """A notice for the player's screen, shown when its turn comes (_maybe_notice)."""
@@ -2480,6 +2630,8 @@ class Controller:
         self._making_turn(now)
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:
             context=self.bridge.observe()
+            if self._journey(now) and self.bridge.host and self.bridge.guest:
+                context=self.bridge.observe()   # they are someone, or somewhere in their own life, else than a moment ago
             self._set(context=context,connected=context.get('connected',False))
             self.last_observe=now
             # The companion never holds up an area exit, whatever mode it is in.
@@ -2512,6 +2664,12 @@ class Controller:
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._maybe_gear(now)
+        if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
+            # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
+            # meanwhile is known for one before anybody joins it.
+            self.last_place_look=now
+            if self.bridge.where_in_journey():
+                self._journey(now)
         if self.bridge.guest and now-self.last_chat>CHAT_LOOK_SECONDS:
             lines=self.bridge.guest.cmd('coopchat 30').get('output',[])
             fresh=new_chat_lines(self.previous_chat,lines)

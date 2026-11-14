@@ -7,6 +7,7 @@ import threading
 from uuid import UUID
 
 from .goal import KINDS as GOAL_KINDS, clean_goal
+from .timeline import KEPT_ACROSS, journey_part
 
 GOALS_KEPT = 4        # the wants behind them that are kept
 GOAL_LOG_KEPT = 8     # what was lately given, across the companions of this profile
@@ -569,6 +570,41 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, goal=None, goal_past=[], goal_log=[],
                              played=0.0, task=None)
+        # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
+        # are set by whoever runs them in a game; without them a profile is only as it is now.
+        self.timeline = None
+        self.position = None
+
+    def place(self, branch, played):
+        """Where the game stands now: the branch of the journey and its second of play. What is saved from here on
+        is kept as their state at that point."""
+        self.position = (int(branch), int(played))
+
+    def _keep(self):
+        if self.timeline is not None and self.position is not None:
+            self.timeline.keep(self.position[0], self.position[1], journey_part(self.data))
+
+    def restore(self, state, clock=0):
+        """Put them back as they were at a point of the journey (timeline.Timeline.at), or, with no state, as
+        nobody yet: that point is before they existed. What the player has set about how the two work together is
+        kept as it is now. clock: seconds of play between when that state was kept and the point returned to.
+        Returns the profile as it now is."""
+        with self.lock:
+            kept = {key: copy.deepcopy(self.data[key]) for key in KEPT_ACROSS if key in self.data}
+            nobody = journey_part(ProfileStore(self.path.with_name(self.path.name + '.nobody')).data)
+            data = dict(nobody, **copy.deepcopy(state or {}))
+            data.update(kept)
+            if state:
+                data['played'] = round(float(data.get('played') or 0) + max(0.0, float(clock)), 1)
+            # Read back the way a saved file is, so that what is restored is checked as one would be.
+            trial = self.path.with_name(self.path.name + '.restore')
+            trial.write_text(json.dumps(data), encoding='utf-8')
+            try:
+                self.data = ProfileStore(trial).data
+            finally:
+                trial.unlink(missing_ok=True)
+            self._save()
+            return self.snapshot()
 
     def snapshot(self):
         with self.lock:
@@ -581,6 +617,7 @@ class ProfileStore:
             raise ValueError('Linked profile refused.')
         temporary.write_text(json.dumps(self.data, indent=2) + '\n', encoding='utf-8')
         temporary.replace(self.path)
+        self._keep()
 
     def configure(self, changes):
         allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',

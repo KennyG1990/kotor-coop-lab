@@ -1071,6 +1071,34 @@ class GameBridge:
             raise
         return True
 
+    def body_file(self,name):
+        """Where the game keeps the companion's own character for them: a file beside their engine."""
+        engine=self.engine or engine_set(self.root)
+        runtime=self.guest_runtime or self.root/'local/player2'/name/engine['guest_dir']
+        return Path(runtime)/('coop_guest_'+name+'.bin')
+
+    def where_in_journey(self):
+        """Ask the game where it stands (played seconds, and the mark its save carries when the engine keeps one)
+        when nobody of ours is in it. Kept as last_place. None when it cannot say."""
+        if not self.host:
+            return None
+        try:
+            self.last_place=self.host.state('companionstate')
+        except (RuntimeError,OSError,ValueError):
+            self.last_place=None
+        return self.last_place
+
+    def mark_save(self,mark):
+        """Have the game carry a mark in the saves made from now on, so that one loaded says which point of which
+        journey it was made at. False for an engine that cannot."""
+        if not self.host:
+            return False
+        try:
+            self.host.cmd('companiontag '+mark)
+            return True
+        except (RuntimeError,OSError,ValueError):
+            return False
+
     def leave(self):
         """Take the companion out of the game: it says goodbye to the host and its hidden client
         closes. The host keeps running and the seat is free. The character is saved beside its
