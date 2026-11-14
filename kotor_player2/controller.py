@@ -68,6 +68,10 @@ NOTICE_SECONDS=6       # how long one notice stays on the game's screen before t
 # partner for it; fights come through side by side earn trust. Fixed steps, each kept with its cause.
 GOAL_OWED=2
 GOAL_TRUST=3
+GOAL_REGARD=3
+GOAL_REST_MINUTES=10    # of play, after a want is met, before anything gives rise to another
+GOAL_QUIET_MINUTES=12   # of play with nothing set their heart on and nothing giving rise to it: one comes by itself
+GOAL_DUE_SECONDS=120    # a want that has arisen waits this long for them to be free to say why; then it passes
 # Seen in a hidden game, 2026-11-14: the game reports the new world while its screen is still black, and a notice
 # shown then is over before the player can see anything. A goal met by arriving is told, and spoken of, this long after.
 ARRIVAL_SETTLE=5
@@ -155,6 +159,9 @@ class Controller:
         self.last_goal_try=float('-inf')    # when they were last asked why their goal matters to them
         self.goal_rng=random.SystemRandom() # what chooses their goal (set in tests)
         self.goal_to_say=None               # a goal just met, which they have not yet had the opening to speak of
+        self.goal_due=None                  # a want that has arisen and waits for them to be free to say why it matters
+        self.goal_seen=None                 # how things stood at their last look: what has changed since may give rise to one
+        self.goal_quiet_from=None           # seconds of play when they were first here, introduced, with nothing set their heart on
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
@@ -617,6 +624,7 @@ class Controller:
         if time.monotonic()<self.own_shift_until:
             self.own_shift_until=float('-inf')
             return  # it moved because of what they said to the companion, who has already answered that
+        self._goal_event('deed',context,now,toward='light' if shift>0 else 'dark')   # by the game's own count
         profile=self.profile.snapshot()
         partner=(context.get('leader') or {}).get('name') or 'Your partner'
         happened=[]
@@ -636,65 +644,133 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in what '+partner+' just did.')
 
-    # What they have set their heart on (goal.py): chosen and counted by code, from what the game reports
+    # What they have set their heart on (goal.py): born from what happens in play, chosen and counted by code
+
+    def _goal_facts(self,context,profile,full=False):
+        """What the game shows now that a want can be counted by, or filled in from. full: with the worlds their
+        record has (asked of the record, so only when a want may be born)."""
+        name=profile['name']
+        level=self.witness.levels.get(name) if self.witness else None
+        if type(level) is not int:
+            level=(context.get('own_sheet') or {}).get('level')
+        others=others_with_them(context)
+        stand=(profile.get('alignment') or {}).get('value')
+        been=[]
+        if full:
+            try:
+                been=self._memory().planets_visited()
+            except Exception:
+                been=[]  # a memory fault does not stop them
+        return dict(planet=planet_of(context.get('module')),been=been,
+                    homeworld=((profile.get('sheet') or {}).get('identity') or {}).get('homeworld') or '',
+                    others=len(others) if others is not None else None,level=level if type(level) is int else None,
+                    stand=stand if type(stand) is int else None,played=float(profile.get('played') or 0),
+                    partner=(context.get('leader') or {}).get('name') or '',own=name)
+
+    def _goal_event(self,event,context,now,**more):
+        """Something has happened, by the game. A want that is open may be counted by it; with none open, one may
+        be born of it. event: 'look' (how things stand, each time they look), 'arrival', 'level', 'joined', 'fight',
+        'fell' (a fight one of the two went down in), 'deed' (the game counted something the player did), 'skill'
+        (a skill of theirs worked), 'time' (a long quiet stretch)."""
+        profile=self.profile.snapshot()
+        if not profile.get('sheet'):
+            return
+        goal=profile.get('goal')
+        if goal and not goal['done']:
+            counted='fight' if event in ('fight','fell') else event if event in ('deed','skill') else 'look'
+            moved=self.profile.goal_update(goals.advance(goal,counted,dict(self._goal_facts(context,profile),**more)))
+            if moved and goals.met(moved[1]):
+                self._goal_done(context)
+            elif moved and goals.worth_telling(*moved):
+                self._tell(goals.progress_notice(profile['name'],moved[1]))
+            return
+        if event=='look' or self.goal_due or self.state['mode']!='player2' or not profile.get('introduced'):
+            return
+        played=float(profile.get('played') or 0)
+        if goal and played-goal['ended']<GOAL_REST_MINUTES*60:
+            return  # one is just behind them: nothing new for a while
+        facts=dict(self._goal_facts(context,profile,full=True),**more)
+        chosen=goals.arise(self.goal_rng,event,facts,recent=profile.get('goal_log') or [],
+                           had=[g['kind'] for g in (profile.get('goal_past') or [])+([goal] if goal else [])])
+        if chosen:
+            self.goal_due=dict(chosen=chosen,born=goals.born_words(event,facts),facts=facts,until=now+GOAL_DUE_SECONDS)
 
     def _maybe_goal(self,context,now):
-        """Each character is given, once, one thing they have set their heart on that the game can prove. Code
-        chooses it from what the game can offer where they stand; they are asked once, as themselves, why it
-        matters to them. Not before they have introduced themselves."""
-        profile=self.profile.snapshot()
-        if (profile.get('goal') or not profile.get('sheet') or not profile.get('introduced') or self.state['mode']!='player2'
-                or not context.get('connected') or not profile['game_client_id'] or self.pending or self.unanswered
-                or now-self.last_goal_try<120):
+        """Something gave rise to a want (code has chosen it). As soon as they are free they are asked once, as
+        themselves, why it matters to them; unanswered within a little while, it passes."""
+        due=self.goal_due
+        if not due:
             return
-        self.last_goal_try=now
+        profile=self.profile.snapshot()
+        if now>due['until'] or not profile.get('sheet') or (profile.get('goal') and not profile['goal']['done']):
+            self.goal_due=None
+            return
+        if (self.state['mode']!='player2' or not context.get('connected') or not profile['game_client_id'] or self.pending
+                or self.unanswered or self.talk):
+            return
+        self.goal_due=None
         client=self.client_factory(profile['game_client_id'])
         if not hasattr(client,'state_goal'):
             return
-        try:
-            been=self._memory().planets_visited()
-        except Exception:
-            been=[]  # a memory fault does not stop them
-        chosen=goals.choose(self.goal_rng,here=planet_of(context.get('module')),been=been,
-                            homeworld=profile['sheet']['identity']['homeworld'])
-        self.pending=(self.executor.submit(client.state_goal,profile,chosen),self.epoch,('goal',chosen))
+        self.pending=(self.executor.submit(client.state_goal,profile,due['chosen'],due['born']),self.epoch,
+                      ('goal',due['chosen'],due['born'],due['facts']))
         self.last_think=now
         self._set(busy=True,error='')
 
-    def _goal_given(self,chosen,why):
+    def _goal_given(self,chosen,why,born='',facts=None):
         profile=self.profile.snapshot()
-        given=self.profile.set_goal(goals.first_goal(chosen,why,profile.get('played') or 0))
+        given=self.profile.set_goal(goals.first_goal(chosen,why,profile.get('played') or 0,born,facts))
         if given:
             self._tell(goals.given_notice(profile['name'],given))
             self._set(error='',last_action='They have set their heart on something: '+goals.aim(given)+'.')
 
-    def _goal_watch(self,context):
-        """The game says where they are. On the world they set out for, beside their partner, it is done."""
-        if context.get('connected') and goals.arrived(self.profile.snapshot().get('goal'),planet_of(context.get('module'))):
-            self._goal_done(context)
+    def _goal_watch(self,context,now):
+        """Each time they look: how things stand is counted toward an open want, and what has changed since the
+        last look (a new world, a new level of theirs, someone joining, a long quiet stretch) may give rise to one."""
+        if not context.get('connected'):
+            return
+        profile=self.profile.snapshot()
+        if not profile.get('sheet'):
+            return
+        facts=self._goal_facts(context,profile)
+        names=others_with_them(context) or []
+        trust=(profile.get('bond') or {}).get('trust')
+        seen,self.goal_seen=self.goal_seen,dict(planet=facts['planet'],level=facts['level'],names=names,trust=trust)
+        if self.goal_quiet_from is None and profile.get('introduced'):
+            self.goal_quiet_from=facts['played']
+        self._goal_event('look',context,now,trust_fell=bool(seen) and type(trust) is int and type(seen['trust']) is int
+                         and trust<seen['trust'])
+        if not seen:
+            return
+        if facts['planet'] and facts['planet']!=seen['planet']:
+            self._goal_event('arrival',context,now)
+        if type(facts['level']) is int and type(seen['level']) is int and facts['level']>seen['level']:
+            self._goal_event('level',context,now)
+        new=[name for name in names if name not in seen['names']]
+        if new:
+            self._goal_event('joined',context,now,joined=new[0])
+        goal=profile.get('goal')
+        quiet_from=max(self.goal_quiet_from or 0,goal['ended'] if goal else 0)
+        if ((not goal or goal['done']) and self.goal_quiet_from is not None and now-self.last_goal_try>=120
+                and facts['played']-quiet_from>=GOAL_QUIET_MINUTES*60):
+            self.last_goal_try=now
+            self._goal_event('time',context,now)
 
     def _goal_fights(self,context,since):
-        """Fights that have ended since they last looked (since: the newest they had seen), counted toward a goal
-        that counts them: by the witness's own account of each, never by what anyone says of it."""
-        profile=self.profile.snapshot()
-        goal=profile.get('goal')
-        if not goal or goal['done'] or goal['kind']!='stand':
-            return
+        """Fights that have ended since they last looked (since: the newest they had seen), each as the witness
+        wrote it down, never as anyone tells it."""
+        name=self.profile.snapshot()['name']
         partner=(context.get('leader') or {}).get('name') or ''
         try:
             fresh=[e for e in self._memory().select(kinds=('fight',),limit=6) if e['id']>since]
         except Exception:
             return  # a memory fault does not stop them
         for entry in reversed(fresh):
-            if not goals.fight_counts(goal,entry['source'],profile['name'],entry['source'].get('leader') or partner):
-                continue
-            goal=self.profile.goal_step()
-            if not goal:
-                return
-            if goal['progress']>=goal['count']:
-                self._goal_done(context)
-                return
-            self._tell(goals.progress_notice(profile['name'],goal))
+            source=entry['source'] if isinstance(entry['source'],dict) else {}
+            fell=source.get('fell') or []
+            self._goal_event('fell' if name in fell or (source.get('leader') or partner) in fell else 'fight',context,time.monotonic(),
+                             source=source,text=entry['text'],beaten=source.get('beaten') or {},
+                             partner=source.get('leader') or partner)
 
     def _goal_done(self,context):
         """It is met, once. Something moves between the two, with its cause; it goes into their record; the player
@@ -704,17 +780,18 @@ class Controller:
             return
         name=self.profile.snapshot()['name']
         partner=(context.get('leader') or {}).get('name') or ''
-        if goal['kind']=='reach':
-            self.profile.owe('to_partner',GOAL_OWED,goals.done_cause(goal))   # they were brought there
+        moves=goals.MOVES[goal['kind']]
+        if moves=='owe':
+            self.profile.owe('to_partner',GOAL_OWED,goals.done_cause(goal))   # they were brought there, or given it
         else:
-            self.profile.move_bond('trust',GOAL_TRUST,goals.done_cause(goal))
+            self.profile.move_bond(moves,GOAL_TRUST if moves=='trust' else GOAL_REGARD,goals.done_cause(goal))
         try:
             self._memory().append('noted',goals.done_record(goal,name,partner or 'their partner'),how='saw',
                                   module=context.get('module') or '',people=[partner] if partner else [])
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         self._tell(goals.done_notice(name,goal))
-        settled=time.monotonic()+(ARRIVAL_SETTLE if goal['kind']=='reach' else 0)
+        settled=time.monotonic()+(ARRIVAL_SETTLE if goal['kind'] in ('reach','home','worlds') else 0)
         self.notice_after=max(self.notice_after,settled)
         self.goal_to_say=dict(goal=goal,partner=partner,after=settled)
         self._set(last_action='What they had set their heart on is done: '+goals.aim(goal)+'.')
@@ -1319,6 +1396,8 @@ class Controller:
             else:
                 return  # still to be seen
             self.bridge.last_attempt=None
+            if attempt['kind']=='use_skill' and (outcome.startswith('It worked') or outcome=='It is open now.'):
+                self._goal_event('skill',context,now,skill=attempt.get('skill'))   # a skill of theirs worked, by the game
             how=(SKILL_NAMES.get(attempt.get('skill') or '','their skill')+' on ' if attempt['kind']=='use_skill' else 'to use ')
             line='tried '+how+attempt['name']+'. '+outcome
             try:
@@ -2023,7 +2102,7 @@ class Controller:
                 self._set(last_action='They could not be asked what they have set their heart on ('+str(error)[:80]+').')
                 return
             if epoch==self.epoch:   # not someone written since they were asked
-                self._goal_given(message[1],why)
+                self._goal_given(*message[1:],why=why) if False else self._goal_given(message[1],why,message[2],message[3])
             return
         if isinstance(message,tuple) and message[0]=='appraise':
             try:
@@ -2422,8 +2501,8 @@ class Controller:
             self._plan_tick(context,now)
             self._maybe_stand(now)
             self._maybe_nature(now)
+            self._goal_watch(context,now)
             self._maybe_goal(context,now)
-            self._goal_watch(context)
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
             self._maybe_find_out(context,now)

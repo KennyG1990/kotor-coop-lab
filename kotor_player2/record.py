@@ -27,7 +27,9 @@ REWIND_SECONDS = 45
 SPEECH_WORTH_INDEXING = 48
 
 # Which world a module belongs to, from the game's own module naming.
-PLANETS = (('end_', 'the Endar Spire'), ('tar_', 'Taris'), ('dan_', 'Dantooine'), ('tat_', 'Tatooine'),
+# Dantooine's modules are named danm13, danm14aa and so on (read from the game's own module list, 2026-11-14: with
+# only 'dan_' here, Dantooine was never recognised). 'dan_' is kept for records written from test fixtures.
+PLANETS = (('end_', 'the Endar Spire'), ('tar_', 'Taris'), ('danm', 'Dantooine'), ('dan_', 'Dantooine'), ('tat_', 'Tatooine'),
            ('kas_', 'Kashyyyk'), ('manm', 'Manaan'), ('korr_', 'Korriban'), ('lev_', 'the Leviathan'),
            ('unk_', 'the Unknown World'), ('sta_', 'the Star Forge'), ('ebo_', 'the Ebon Hawk'),
            ('liv_', 'Yavin Station'))

@@ -617,9 +617,10 @@ class Player2Client:
         return self._structured(nature_messages(profile), 'companion_nature', NATURE_SCHEMA, 'companion-persona', check,
                                 temperature=0.7, max_tokens=500, failed='Their temperament was not stated.')
 
-    def state_goal(self, profile, chosen):
-        """Why the goal code chose for them matters to them, said once as themselves (goal.goal_messages)."""
-        return self._structured(goal_messages(profile, chosen), 'companion_goal', GOAL_SCHEMA, 'companion-persona', check_why,
+    def state_goal(self, profile, chosen, born=''):
+        """Why the want code chose for them matters to them, said once as themselves (goal.goal_messages). born:
+        what had just happened that gave rise to it."""
+        return self._structured(goal_messages(profile, chosen, born), 'companion_goal', GOAL_SCHEMA, 'companion-persona', check_why,
                                 temperature=0.7, max_tokens=400, failed='They did not say what they have set their heart on.')
 
     def after_fight(self, profile, happened, partner=''):
