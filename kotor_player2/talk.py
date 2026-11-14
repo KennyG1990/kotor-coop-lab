@@ -86,6 +86,11 @@ def options_rules(name):
         'a stock list. At most one "persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
 
 
+def how_to_talk(name):
+    """The game's own notice of how to talk to them: shown once when they are first beside the player."""
+    return f'Click {name} to talk with them. Press Enter to type to them.'
+
+
 def lean(options, balance, tells=2, grudge=False, need=False, others=None):
     """The [Persuade] and [Lie] options, made easier or harder by what is owed between them: one who owes their
     partner is easier to talk round, one who is owed is harder; one still holding a score for having been made

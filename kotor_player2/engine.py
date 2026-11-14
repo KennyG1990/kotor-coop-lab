@@ -945,6 +945,15 @@ class GameBridge:
             pass
         return True
 
+    def hint(self,text,seconds=14):
+        """Show a line on the player's screen as the game's own notice, for so many seconds. It is the game
+        speaking, not the companion. False when the game cannot show it."""
+        try:
+            self.host.cmd(f'showbark {seconds} '+' '.join(str(text).split()))
+            return True
+        except (RuntimeError,AttributeError):
+            return False
+
     def open_chat(self):
         """Open the chat box on the player's screen, as their own chat key does. False when the game refused."""
         try:

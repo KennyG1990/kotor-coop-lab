@@ -137,6 +137,7 @@ class Controller:
         self.make_in_game=False             # whether one with no character yet is made that way, once the game is in play
         self.last_making=float('-inf')
         self.last_arrival=float('-inf')     # when they were last asked to walk in by themselves
+        self.hinted=False                   # whether the player has been shown how to talk to them, this launch
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
@@ -1809,6 +1810,19 @@ class Controller:
         if made_in_game:
             self.last_arrival=float('-inf')    # and they walk in (_making_turn)
 
+    def _maybe_hint(self,context):
+        """Show the player once, as the game's own notice, how to talk to them (the owner, 2026-11-14: "I don't
+        actually know how to open a conversation with this npc"). The game says it, not the companion."""
+        if self.hinted or self.state['mode']=='off' or not context.get('connected') or not context.get('actions_allowed'):
+            return
+        name=self.profile.snapshot().get('name')
+        show=getattr(self.bridge,'hint',None)
+        if not name or show is None:
+            return
+        self.hinted=True    # once, whether or not this engine could show it
+        if show(talking.how_to_talk(name)):
+            self._set(last_action='Showed the player how to talk to them.')
+
     def _maybe_introduce(self,context,now):
         """Development behaviour: they introduce themselves as soon as they stand beside the player.
         (The shipped game will hold this until the Taris hideout.) Paced like any unprompted speech,
@@ -2195,6 +2209,7 @@ class Controller:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
             self._first_look(context,now)
+            self._maybe_hint(context)
             self._note_return(context)
             self._talk_turn(context)
             self._hold(context,now)
