@@ -15,7 +15,7 @@ from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
                       creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages,
-                      standing_lines, task_lines, FOUND_SCHEMA,
+                      pressing, standing_lines, task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
                       first_nature,
@@ -766,8 +766,8 @@ class Player2Client:
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
             + (can_do(own, gear) + '\n\n' if own else '')
             + (task_lines(profile) + '\n\n' if task_lines(profile) else '')
-            + (standing_lines(profile, reading.get('ask'), unread=not reading) + '\n\n'
-               if standing_lines(profile, reading.get('ask'), unread=not reading) else '')
+            + (standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context)) + '\n\n'
+               if standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context)) else '')
             + (inner_lines(profile) + '\n\n' if inner_lines(profile) else '') +
             'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
                                                                  ('name','build','actual_build','memories'))}) +

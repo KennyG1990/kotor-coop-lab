@@ -473,7 +473,32 @@ ASK_COSTS = dict(trifle='next to nothing', effort='some of your time, some work 
                  sacrifice='a great deal: something of yours given up, real danger, or going against what you hold to')
 
 
-def standing_lines(profile, ask, unread=False):
+# Need and time, the fourth and fifth forces (the owner, 2026-11-14: "desperation is not even a value that we roll").
+# Both are read from the game, never guessed: how hurt they are, how hurt their partner is, whether a fight is on.
+HURT_BADLY, HURT_SOME = 0.34, 0.67    # of their full health, at or below
+
+
+def pressing(context):
+    """What presses on them just now, by the game: dict(hurt='badly'|'some'|None, own=(hp, full) or None,
+    partner_hurt=bool, fighting=bool). All of it is what the game shows; nothing is inferred."""
+    def part(who):
+        body = (context or {}).get(who) or {}
+        hp, full = body.get('hp'), body.get('maxhp')
+        ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (hp, full)) and full > 0
+        return (hp / full, (int(hp), int(full))) if ok else (None, None)
+    own, counted = part('own')
+    partner, _ = part('leader')
+    hurt = None if own is None else 'badly' if own <= HURT_BADLY else 'some' if own <= HURT_SOME else None
+    return dict(hurt=hurt, own=counted if hurt else None, partner_hurt=partner is not None and partner <= HURT_BADLY,
+                fighting=bool((context or {}).get('fighting')))
+
+
+def hurried(now):
+    """Whether there is no time to weigh things: a fight is on, or one of them is badly hurt."""
+    return bool(now) and bool(now.get('fighting') or now.get('partner_hurt') or now.get('hurt') == 'badly')
+
+
+def standing_lines(profile, ask, unread=False, now=None):
     """What bears on something being asked of them, put in front of them only when something is. It is theirs to
     weigh and decides nothing. Empty when nothing is asked.
 
@@ -486,7 +511,8 @@ def standing_lines(profile, ask, unread=False):
     bond = profile.get('bond') or {}
     if ask not in ASK_COSTS:
         played = int(float(profile.get('played') or 0))
-        stands = (owed['balance'] or any(isinstance(s, dict) and not s.get('settled') for s in bond.get('scores') or [])
+        stands = (owed['balance'] or (now or {}).get('hurt') or hurried(now)
+                  or any(isinstance(s, dict) and not s.get('settled') for s in bond.get('scores') or [])
                   or any(type(at) is int and 0 <= played - at < YES_LASTS_MINUTES * 60 for at in bond.get('yeses') or []))
         if not stands:
             return ''
@@ -506,6 +532,16 @@ def standing_lines(profile, ask, unread=False):
     if yeses:
         lines.append('You said yes to them ' + ('a moment ago' if yeses == 1 else str(yeses) + ' times in the last few minutes') +
                      '. A second yes comes easier than a first: that is how people are, and it can be used on you.')
+    if now and now.get('hurt'):
+        lines.append('You are ' + ('badly hurt' if now['hurt'] == 'badly' else 'hurt') + ' (' + str(now['own'][0]) + ' of ' +
+                     str(now['own'][1]) + ' health). ' +
+                     ('You need help more than you need your pride just now. Someone in need gives way more easily, and '
+                      'what is agreed now is agreed by someone who had little choice.' if now['hurt'] == 'badly' else
+                      'It is on your mind, and it makes help worth more to you than it was.'))
+    if hurried(now):
+        lines.append(('A fight is on. ' if now.get('fighting') else '') + ('Your partner is badly hurt. ' if now.get('partner_hurt') else '') +
+                     'There is no time to weigh this at leisure. People in a hurry take worse terms than they would, and '
+                     'remember afterwards who hurried them.')
     score = next((s for s in (profile.get('bond') or {}).get('scores') or [] if isinstance(s, dict) and not s.get('settled')), None)
     if score:
         lines.append('You have not forgotten being made to do something: ' + score['cause'] + ' You owe them a refusal for '
