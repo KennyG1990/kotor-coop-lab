@@ -217,6 +217,7 @@ def main():
                 run_until(lambda: wants()[0].get('known') or not controller.told_pending, 40)
                 note('asked what is on their mind, and whether that was read as telling it', dict(answer=answer, known=wants()[0].get('known')))
             if wants()[0].get('known'):
+                run_until(lambda: goals.given_notice(name, wants()[0]) in shown, 40)   # notices take their turn on the bar
                 check('once they had told it, the player was told what it is', goals.given_notice(name, wants()[0]) in shown, dict(shown=shown[-3:]))
 
             # 3. Things that would cost them.
