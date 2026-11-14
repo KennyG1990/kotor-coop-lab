@@ -139,5 +139,30 @@ class TheRowOnTheScreen(test_talk.AConversationOnTheGamesScreen):
         self.assertIn('do it, and the debt is paid', note)
 
 
+class AnOrderWithAThreatBehindIt(unittest.TestCase):
+    """Seen on the free model answering in the same call (hidden games, 2026-11-14): "open it or I leave you here" was
+    called a plain order, though the reading itself named the threat. The threat is asked as a yes or no of its own."""
+    def read(self, **given):
+        from kotor_player2.reader import check_reading
+        return check_reading(dict(dict(reading='x', attempt='direct', claim=False, in_play=False, ask='effort', wants='y',
+                                       clear='clear', readings=[], needs_memory=False, search=[], people=[], places=[],
+                                       happened='not_said', hours_ago=None), **given))
+
+    def test_an_order_read_as_carrying_a_threat_is_pressure(self):
+        self.assertEqual((self.read(threat=True)['attempt'], self.read(threat=True)['threat']), ('pressure', True))
+
+    def test_an_order_with_no_threat_stays_an_order_and_a_reading_that_leaves_it_out_has_none(self):
+        self.assertEqual((self.read(threat=False)['attempt'], self.read()['attempt'], self.read()['threat']), ('direct', 'direct', False))
+
+    def test_a_threat_changes_only_what_was_read_as_an_order(self):
+        for attempt in ('ask', 'tell', 'offer', 'persuade', 'social', 'pressure'):
+            self.assertEqual(self.read(attempt=attempt, threat=True)['attempt'], attempt)
+
+    def test_the_reader_is_asked_for_it(self):
+        from kotor_player2.reader import READING_SCHEMA, reading_fields
+        self.assertIn('threat', READING_SCHEMA['required'])
+        self.assertIn('threat: true when the line threatens Dessa with harm or loss unless they comply', reading_fields('Dessa'))
+
+
 if __name__ == '__main__':
     unittest.main()

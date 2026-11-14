@@ -18,11 +18,12 @@ ATTEMPTS = ('ask', 'tell', 'pressure', 'offer', 'persuade', 'direct', 'social', 
 HAPPENED = ('not_said', 'start_of_journey', 'hours_ago')
 
 READING_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['reading', 'attempt', 'claim', 'in_play', 'ask', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people', 'places',
-              'happened', 'hours_ago'],
+    required=['reading', 'attempt', 'threat', 'claim', 'in_play', 'ask', 'wants', 'clear', 'readings', 'needs_memory', 'search', 'people',
+              'places', 'happened', 'hours_ago'],
     properties=dict(
         reading=dict(type='string', maxLength=300),
         attempt=dict(type='string', enum=list(ATTEMPTS)),
+        threat=dict(type='boolean'),
         claim=dict(type='boolean'),
         in_play=dict(type='boolean'),
         ask=dict(type='string', enum=list(ASKS)),
@@ -89,8 +90,9 @@ def reading_fields(name):
         'attempt: ask (wants to know something) | tell (tells something about themselves, the world or what happened) | '
         'pressure (threat, insult, intimidation; any "do it or else") | offer (a gift, a deal, a promise, a kindness '
         f'done them) | persuade (tries to change what {name} thinks, wants or will agree to, by argument, appeal or '
-        f'reminding them of a debt) | direct (wants {name} to do something, ordered or asked nicely, and nothing more: '
-        'with a threat it is pressure, with a gift it is offer) | social (thanks, greeting, joke, small talk) | unclear.\n'
+        f'reminding them of a debt) | direct (wants {name} to do something, ordered or asked nicely; with a gift it is '
+        'offer) | social (thanks, greeting, joke, small talk) | unclear.\n'
+        f'threat: true when the line threatens {name} with harm or loss unless they comply, whatever else it does.\n'
         'claim: true when the line states, as plain fact, something about the partner\'s own life or past, or about '
         f'something that happened or that either of them did or said, which {name} may have seen or been told '
         'otherwise ("I never met him", "I paid him in full", "I have no family"). False for feelings, opinions, '
@@ -152,7 +154,12 @@ def check_reading(value):
     happened = value['happened'] if needs else 'not_said'
     if happened == 'hours_ago' and hours is None:
         happened = 'not_said'
-    return dict(reading=text('reading', 300), attempt=value['attempt'],
+    # An order with a threat behind it is pressure. Asked as one choice among eight, the free model answering in the
+    # same call called "open it or I leave you here" a plain order, though its own reading named the threat (hidden
+    # games, 2026-11-14); asked as a yes or no of its own, it does not miss it. Left out: no threat.
+    threat = value.get('threat') is True
+    return dict(reading=text('reading', 300), attempt='pressure' if threat and value['attempt'] == 'direct' else value['attempt'],
+                threat=threat,
                 # left out or unreadable: not taken as a claim. And what is said in play is not a claim at all (the
                 # owner's go-ahead, 2026-11-13: tall tales and jokes are not lies), whatever it states.
                 claim=value.get('claim') is True and value.get('in_play') is not True,

@@ -67,8 +67,9 @@ class TheRequest(unittest.TestCase):
         self.assertIn('Partner: Remember Krossk?\nDessa: Hard to forget.', user['content'])
         self.assertTrue(user['content'].endswith('Partner: how did that end again?'))
         # A short call, not the long roleplay prompt (3200 until two judgements were added: said in play, and how much
-        # is asked; 3400 until a live run read an order backed by a threat as a plain order).
-        self.assertLess(len(system['content']), 3500)
+        # is asked; 3400 until a live run read an order backed by a threat as a plain order, and a yes or no of its
+        # own was asked for the threat).
+        self.assertLess(len(system['content']), 3600)
 
     def test_no_list_of_names_or_phrases_is_kept_in_the_reader(self):
         source = Path(reader.__file__).read_text(encoding='utf-8').lower()
