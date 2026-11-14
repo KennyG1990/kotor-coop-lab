@@ -118,6 +118,8 @@ class TheReason(unittest.TestCase):
         self.assertIn('It must follow from your past, your loss and what you want as they are written below', system)
         self.assertIn('Bring in no person, event or promise that is not written there', system)
         self.assertIn('do not say you have done it or been there already', system)
+        # Seen on the free model, 2026-11-14: "Tatooine is the only world that might hold those answers" (of a lost brother).
+        self.assertIn('do not say that anyone or any answer from your past is waiting there or will be found by it', system)
         self.assertIn('WHO YOU ARE', system)
         self.assertEqual(user, 'Why does it matter to you?')
         self.assertIn('to come through eight fights beside your partner', goals.goal_messages(who(), dict(STAND, count=8))[0]['content'])
