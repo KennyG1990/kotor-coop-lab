@@ -112,6 +112,8 @@ def main():
             return screen()[1].get('text', '')
 
         def pick(label_start):
+            # A player cannot click before the rows are offered: the question is read first.
+            run_until(lambda: host.state('talkstate').get('choosing'), 10)
             rows = labels()
             return host.cmd(f"pickreply {next(i for i, text in enumerate(rows) if text.startswith(label_start))}")
 

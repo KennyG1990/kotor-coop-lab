@@ -29,6 +29,10 @@ LEAVE = "That's all for now."
 # thing; a row reads how it stands now and, chosen, turns it to the other. No model is asked for any of it.
 HOW_WE_WORK = '[How we work together]'
 BACK = 'Back to talking.'
+# A row that goes on to another exchange must have words for the player's character to say. Seen in a hidden game,
+# 2026-11-14: with no words the game passes over the chosen row in an instant and reports only that it is waiting,
+# so which row was chosen is lost. With words it holds the row for two seconds, and it is read then.
+HOW_WE_WORK_SAID = 'Let us talk about how we work together.'
 SETTINGS = (
     ('equipment', 'What they wear', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
     ('level_ups', 'What they learn at a new level', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
@@ -118,7 +122,7 @@ def exchange(reply, options, player_tag='', hold=45):
         rows.append(dict(kind='option', option=option))
     wire.append(dict(label=SAY_SOMETHING_ELSE, line='', end=True))
     rows.append(dict(kind='type'))
-    wire.append(dict(label=HOW_WE_WORK, line=''))
+    wire.append(dict(label=HOW_WE_WORK, line=HOW_WE_WORK_SAID))
     rows.append(dict(kind='settings'))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
@@ -151,8 +155,8 @@ def creation_exchange(step, player_tag='', hold=45):
     len(CREATION) - 1. Rows: dict(kind='choose', key=..., value=...), then dict(kind='surprise'), then
     dict(kind='leave') (not now: nobody is made)."""
     key, question, choices = CREATION[step]
-    wire = [dict(label=label, line='') for _, label in choices] + [dict(label=SURPRISE, line=''),
-                                                                    dict(label='Not now.', line='', end=True)]
+    wire = [dict(label=label, line=label) for _, label in choices] + [dict(label=SURPRISE, line=SURPRISE),
+                                                                       dict(label='Not now.', line='', end=True)]
     rows = [dict(kind='choose', key=key, value=value) for value, _ in choices] + [dict(kind='surprise'), dict(kind='leave')]
     return dict(line='(' + question + ')', playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
 
@@ -160,7 +164,7 @@ def creation_exchange(step, player_tag='', hold=45):
 def creation_wait(player_tag=''):
     """The screen while they are being written: one thing to choose, which holds the screen until they arrive."""
     return (dict(line=ON_THEIR_WAY, playerTag=player_tag or '', hold=120, read=2, mouth=0.1,
-                 options=[dict(label=WAIT_FOR_THEM, line='')]), [dict(kind='wait')])
+                 options=[dict(label=WAIT_FOR_THEM, line=WAIT_FOR_THEM)]), [dict(kind='wait')])
 
 
 def creation_next(step, picked):
@@ -187,9 +191,9 @@ def settings_exchange(profile, player_tag='', hold=45):
     for key, title, choices in SETTINGS:
         at = next((i for i, (value, _) in enumerate(choices) if value == profile.get(key)), 0)
         other = choices[(at + 1) % len(choices)]
-        wire.append(dict(label=f'{title}: {choices[at][1]}. [Change to: {other[1]}]', line=''))
+        wire.append(dict(label=f'{title}: {choices[at][1]}. [Change to: {other[1]}]', line=f'{title}: {other[1]}.'))
         rows.append(dict(kind='set', key=key, value=other[0]))
-    wire.append(dict(label=BACK, line=''))
+    wire.append(dict(label=BACK, line=BACK))
     rows.append(dict(kind='back'))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))

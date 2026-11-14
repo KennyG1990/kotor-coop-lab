@@ -39,7 +39,7 @@ class OptionsForTheScreen(unittest.TestCase):
         # The game has no skill of its own for a lie: its [Lie] replies use Persuade.
         self.assertEqual((shown[3]['label'], shown[3]['check']), ('[Lie] The captain ordered it', 'k_con_perseasy'))
         self.assertEqual(shown[4], dict(label='[Say something else]', line='', end=True))
-        self.assertEqual(shown[5], dict(label='[How we work together]', line=''))
+        self.assertEqual(shown[5], dict(label='[How we work together]', line='Let us talk about how we work together.'))
         self.assertEqual(shown[6], dict(label="That's all for now.", line="That's all for now.", end=True))
         self.assertEqual([r['kind'] for r in rows], ['option', 'option', 'option', 'option', 'type', 'settings', 'leave'])
 
