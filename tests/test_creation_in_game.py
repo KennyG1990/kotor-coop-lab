@@ -148,6 +148,16 @@ class OnTheGamesScreen(unittest.TestCase):
         self.assertEqual((self.bridge.closed, self.asked[-1]), (1, 'connect'))
         self.assertIsNone(self.controller.making)
 
+    def test_one_who_exists_walks_in_by_themselves_once_the_game_is_in_play(self):
+        self.profile.set_sheet(sheet())
+        self.controller.make_in_game = True
+        self.bridge.in_play = False
+        self.look(2)
+        self.assertEqual(self.asked, [])                            # a scene is playing: not yet
+        self.bridge.in_play = True
+        self.look(3)
+        self.assertEqual((self.asked, self.bridge.opened), (['connect'], []))   # asked once, and nothing to choose
+
     def test_surprise_me_leaves_that_and_everything_after_it_to_chance(self):
         self.controller.make_in_game = True
         self.look()
@@ -171,6 +181,11 @@ class OnTheGamesScreen(unittest.TestCase):
         self.controller.make_in_game = True
         self.look(2)
         self.assertEqual(self.bridge.opened, [])
+
+    def test_without_the_switch_nobody_walks_in_by_themselves(self):
+        self.profile.set_sheet(sheet())
+        self.look(3)
+        self.assertEqual(self.asked, [])
 
     def test_if_they_cannot_be_written_the_screen_is_let_go_and_nobody_walks_in(self):
         Writer.fail = RuntimeError('Player2 is not answering')

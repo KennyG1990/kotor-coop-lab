@@ -134,6 +134,7 @@ class Controller:
         self.making=None                    # the companion being made on the game's own screen: dict(step, picked, rows, opened), or None
         self.make_in_game=False             # whether one with no character yet is made that way, once the game is in play
         self.last_making=float('-inf')
+        self.last_arrival=float('-inf')     # when they were last asked to walk in by themselves
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
@@ -1671,7 +1672,13 @@ class Controller:
             return
         self.last_making=now
         if self.making is None:
-            if self.pending or self.profile.snapshot().get('sheet'):
+            if self.pending:
+                return
+            if self.profile.snapshot().get('sheet'):
+                # They exist already: they walk in by themselves as soon as the game is in play.
+                if now-self.last_arrival>=10 and self.bridge.player_in_play():
+                    self.last_arrival=now
+                    self.queue.put(('connect',None))
                 return
             self._making_show(*talking.creation_exchange(0),0)
             return
@@ -1731,7 +1738,7 @@ class Controller:
         self._set(error='',last_action=profile['name']+' has been written: a '+seed['gender']+' '+seed['class_name']+
                   ' from '+profile['sheet']['identity']['homeworld']+'.'+note)
         if made_in_game:
-            self.queue.put(('connect',None))   # and they walk in
+            self.last_arrival=float('-inf')    # and they walk in (_making_turn)
 
     def _maybe_introduce(self,context,now):
         """Development behaviour: they introduce themselves as soon as they stand beside the player.
