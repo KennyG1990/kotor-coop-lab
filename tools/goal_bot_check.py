@@ -8,10 +8,12 @@ reason and the line they say when it is done. Everything else is the game's:
           done. It is then moved to Tatooine: the goal must be met by the game's own report of where they are, they
           must owe their partner for it, the player must be told on the game's notice bar, and they must speak of
           it once.
-  stand   Code gives them "five fights beside you, neither falling". Five fights are staged, one enemy each (a Sith
-          soldier of the area, spawned and turned hostile); both are kept on their feet. Each must be counted from
-          the witness's own account and told on the notice bar; the fifth must finish it, earn trust with its
-          cause, and they must speak of it once.
+  stand   Code gives them "five fights beside you, neither falling". Fights are staged, one enemy each (a Sith
+          soldier of the area, spawned and turned hostile); both are kept on their feet. Each fight they were there
+          for must be counted from the witness's own account and told on the notice bar; the fifth must finish it,
+          earn trust with its cause, and they must speak of it once. (The first room's lesson keeps starting, and
+          while it plays the game takes their body out of the world: a fight fought meanwhile is not theirs, is not
+          counted, and is reported as such.)
 
   python tools/goal_bot_check.py [reach|stand]
 """
@@ -238,10 +240,12 @@ def play(kind, stamp):
                 """One fight against one enemy. Both of them are kept on their feet; an enemy still standing at the
                 end of the time is ended by the test, and that is said."""
                 run_until(lambda: context().get('connected') and context().get('actions_allowed') and not controller.pending
-                          and not context().get('fighting'), 120)
-                enemy_id, began, by_test = enemy(), time.monotonic(), True
+                          and not context().get('fighting') and not host.state('dumpstate').get('conversation'), 120)
+                enemy_id, began, by_test, away = enemy(), time.monotonic(), True, []
                 while time.monotonic() - began < seconds:
                     advance_dialogue(host)
+                    if not context().get('connected'):
+                        away.append((host.state('dumpstate').get('conversation') or {}).get('dialog') or 'no conversation on screen')
                     own = (context().get('own') or {}).get('id')
                     if own:
                         host.cmd('selectobjectbyid ' + str(own))
@@ -256,19 +260,26 @@ def play(kind, stamp):
                     time.sleep(0.2)
                 if by_test:
                     end(enemy_id)
-                return dict(lasted=round(time.monotonic() - began, 1), ended_by_the_test=by_test)
+                return dict(lasted=round(time.monotonic() - began, 1), ended_by_the_test=by_test, there_throughout=not away,
+                            body_out_of_the_world_during=sorted(set(away)))
 
             rows = []
-            for number in range(1, given['count'] + 1):
-                fought = fight()
-                counted = run_until(lambda: goal()['progress'] >= number or goal()['done'], 45)
-                rows.append(dict(fight=number, **fought, counted_after=counted, progress=goal()['progress']))
-                print(f'  [fight {number}] {json.dumps(rows[-1])}', flush=True)
-                if counted is None:
-                    break
+            while goal()['progress'] < given['count'] and not goal()['done'] and len(rows) < 16:
+                stood, fought = goal()['progress'], fight()
+                counted = run_until(lambda: goal()['progress'] > stood or goal()['done'], 20)
+                rows.append(dict(fight=len(rows) + 1, **fought, counted_after=counted, progress=goal()['progress']))
+                print(f'  [fight {len(rows)}] {json.dumps(rows[-1])}', flush=True)
             fights = [dict(text=e['text'], facts=e['source']) for e in controller._memory().select(kinds=('fight',), newest_first=False)]
-            check('each fight they came through side by side was counted, from the witness\'s own account of it',
-                  [row['progress'] for row in rows] == list(range(1, given['count'] + 1)), dict(fights=rows, record=fights[-given['count']:]))
+            missed = [row for row in rows if row['counted_after'] is None]
+            check('every fight they were there for was counted, from the witness\'s own account of it',
+                  goal()['progress'] == given['count'] and not [row for row in missed if row['there_throughout']],
+                  dict(staged=len(rows), counted=goal()['progress'], not_counted=missed, fights=rows))
+            if missed:
+                note('fights not counted, each fought while the game had their body out of the world', missed)
+            told_right = [f for f in fights if f['facts'].get('enemies') == 1 and f['facts'].get('defeated') == 1 and 'Remains' not in f['text']]
+            check('each was written down as it was: one Sith soldier, beaten, and nobody of theirs fallen',
+                  len(fights) == goal()['progress'] and len(told_right) == len(fights) and not any(f['facts'].get('fell') for f in fights),
+                  fights[-given['count']:])
             run_until(lambda: len([s for s in shown if 'fights come through beside you' in s['text']]) >= given['count'] - 1, 60)
             counts = [s['text'] for s in shown if 'fights come through beside you' in s['text']]
             check('the player was told the count on the notice bar as it rose, and the last was told as done instead',

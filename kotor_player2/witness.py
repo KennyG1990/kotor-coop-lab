@@ -36,6 +36,7 @@ class Witness:
         self.calm = 0
         self.levels = {}
         self.down = set()
+        self.known = {}        # hostile creatures seen alive: id -> name (the game renames the dead "Remains")
         self.heard = None      # how many lines of the game's dialog log have been taken in
         self.muted = False     # set while the player talks with the companion itself: those lines are kept elsewhere
 
@@ -140,14 +141,35 @@ class Witness:
                        for r in rounds for a in r.get('actions') or [])
         fighting = in_round or any(p.get('inCombat') for p in party) or bool(own and own.get('inCombat'))
         hostile = [o for o in nearby if o.get('type') == 'creature' and o.get('hostile')]
+
+        def gone(creature):
+            return bool(creature.get('dead') or (isinstance(creature.get('hp'), (int, float)) and creature['hp'] <= 0))
+        # Who an enemy was is kept from when it was seen alive. Seen in a hidden game, 2026-11-14: the game renames
+        # the dead "Remains" and keeps them in the list, so a soldier beaten was written down as "a Remains", and
+        # an old body lying there would have been an enemy of the next fight.
+        if len(self.known) > 400:
+            self.known = {}
+        for enemy in hostile:
+            if not gone(enemy):
+                self.known[enemy.get('id')] = enemy.get('name') or 'an enemy'
         if fighting and self.fight is None:
-            self.fight = dict(enemies={}, defeated=set(), fell=set())
+            self.fight = dict(enemies={}, involved=set(), defeated=set(), fell=set())
         if self.fight is not None:
             for enemy in hostile:
-                self.fight['enemies'][enemy.get('id')] = enemy.get('name') or 'an enemy'
+                if enemy.get('id') in self.known:
+                    self.fight['enemies'].setdefault(enemy.get('id'), self.known[enemy.get('id')])
+            # Which of them the fight was with: those who struck at one of theirs or were struck by one. The others
+            # who happen to be hostile nearby (the first area has duels in other rooms the whole time) were not in it.
+            for action in (a for r in rounds for a in r.get('actions') or [] if isinstance(a, dict)):
+                if action.get('attacker') in ours:
+                    self.fight['involved'].add(action.get('target'))
+                if action.get('target') in ours:
+                    self.fight['involved'].add(action.get('attacker'))
+            self.fight['involved'] |= {o.get('id') for o in hostile if o.get('attackTarget') in ours}
+            self.fight['involved'] |= {c.get('attackTarget') for c in party + ([own] if own else []) if c.get('attackTarget')}
             for enemy_id in list(self.fight['enemies']):
                 seen = by_id.get(enemy_id)
-                if seen is not None and (seen.get('dead') or (isinstance(seen.get('hp'), (int, float)) and seen['hp'] <= 0)):
+                if seen is not None and gone(seen):
                     self.fight['defeated'].add(enemy_id)
             for creature in party + ([own] if own else []):
                 name = creature.get('name')
@@ -160,14 +182,18 @@ class Witness:
                     self.down.discard(name)
             self.calm = 0 if fighting else self.calm + 1
             if self.calm >= CALM_SECONDS:
-                enemies = Counter(self.fight['enemies'].values())
-                defeated = Counter(self.fight['enemies'][i] for i in self.fight['defeated'])
+                # With no sign of who was in it (an engine that reports no rounds), everyone hostile who was there.
+                theirs = [i for i in self.fight['enemies'] if i in self.fight['involved']] or list(self.fight['enemies'])
+                enemies = Counter(self.fight['enemies'][i] for i in theirs)
+                defeated = Counter(self.fight['enemies'][i] for i in theirs if i in self.fight['defeated'])
+                for beaten in self.fight['defeated']:
+                    self.known.pop(beaten, None)   # what is left of them is no enemy of the next fight
                 if enemies:
                     text = 'Fought ' + _named(enemies) + (' at ' + area if area else '') + '.'
                     if defeated and sum(defeated.values()) == sum(enemies.values()):
                         text += ' All of them went down.'
                     elif defeated:
-                        text += ' ' + _named(defeated).capitalize() + ' went down.'
+                        text += ' ' + _named(defeated)[0].upper() + _named(defeated)[1:] + ' went down.'   # their names keep their capitals
                 else:
                     text = 'There was a fight' + (' at ' + area if area else '') + '.'
                 if self.fight['fell']:

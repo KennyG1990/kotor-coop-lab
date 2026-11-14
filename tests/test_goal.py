@@ -229,6 +229,84 @@ class TheWitnessSaysWhoFell(unittest.TestCase):
         self.assertEqual(self.fought(own_hp=0)['fell'], ['Dessa'])
 
 
+class TheWitnessKnowsWhoTheFightWasWith(unittest.TestCase):
+    """Seen in a hidden game, 2026-11-14: one Sith soldier was fought and beaten, and it was written down as "Fought
+    two Sith Soldiers and a Remains. A remains went down." The game renames the dead and keeps them in its list, and
+    two soldiers duelling in another room were hostile and near."""
+    def setUp(self):
+        self.temp = temp_dir()
+        self.record = Record(Path(self.temp.name) / 'record.sqlite')
+        self.witness = Witness(self.record, 'Dessa')
+
+    def tearDown(self):
+        self.record.close()
+        self.temp.cleanup()
+
+    def host(self, fighting=False, enemy=None, rounds=(), more=()):
+        duellists = [dict(id=i, name='Sith Soldier', type='creature', hostile=True, hp=18, dead=False) for i in (59, 62)]
+        return dict(module='end_m01aa', area='Command Module', screen='in_game', leader=2, conversation=None,
+                    combat=[dict(actions=[dict(attacker=a, target=t) for a, t in rounds])] if rounds else [],
+                    party=[dict(id=2, name='Kaela', hp=6, maxhp=6, level=1, inCombat=fighting, dead=False)],
+                    nearby=duellists + ([enemy] if enemy else []) + list(more))
+
+    def soldier(self, number=340, hp=2):
+        return dict(id=number, name='Sith Soldier' if hp > 0 else 'Remains', type='creature', hostile=True, hp=hp, dead=hp <= 0,
+                    attackTarget=2)
+
+    def see(self, *hosts):
+        for host in hosts:
+            self.witness.see(host, None, own_id=338)
+
+    def last(self):
+        entry = self.record.select(kinds=('fight',), limit=1)[0]
+        return entry['text'], entry['source']
+
+    def calm(self, *left):
+        self.see(*[self.host(more=left) for _ in range(4)])
+
+    def test_the_beaten_keep_their_name_and_bystanders_were_not_in_it(self):
+        self.see(self.host(enemy=self.soldier()),                                             # hostile and near, before anything
+                 self.host(True, self.soldier(), rounds=[(340, 2), (338, 340)]),
+                 self.host(False, self.soldier(hp=0)))
+        self.calm()
+        text, facts = self.last()
+        self.assertIn('Fought a Sith Soldier at Command Module. All of them went down.', text)
+        self.assertNotIn('Remains', text)
+        self.assertEqual((facts['enemies'], facts['defeated']), (1, 1))
+
+    def test_one_beaten_before_they_were_seen_fighting_is_still_who_they_were(self):
+        self.see(self.host(enemy=self.soldier()),                                             # seen alive, no fight yet
+                 self.host(True, self.soldier(hp=0)))                                         # and dead by the time one shows
+        self.calm()
+        self.assertIn('Fought a Sith Soldier at Command Module. All of them went down.', self.last()[0])
+
+    def test_what_is_left_of_the_last_fight_is_no_enemy_of_the_next(self):
+        body = self.soldier(hp=0)
+        self.see(self.host(enemy=self.soldier()), self.host(True, self.soldier(), rounds=[(340, 2)]), self.host(False, body))
+        self.calm(body)
+        self.see(self.host(enemy=self.soldier(343), more=[body]), self.host(True, self.soldier(343), rounds=[(343, 2)], more=[body]),
+                 self.host(False, self.soldier(343, hp=0), more=[body]))
+        self.calm(body)
+        text, facts = self.last()
+        self.assertIn('Fought a Sith Soldier at Command Module. All of them went down.', text)
+        self.assertEqual((facts['enemies'], facts['defeated']), (1, 1))
+
+    def test_a_body_that_was_lying_there_all_along_is_nobody_they_fought(self):
+        old = dict(id=77, name='Remains', type='creature', hostile=True, hp=0, dead=True)
+        self.see(self.host(enemy=self.soldier(), more=[old]), self.host(True, self.soldier(), rounds=[(340, 2)], more=[old]),
+                 self.host(False, self.soldier(hp=0), more=[old]))
+        self.calm(old)
+        self.assertEqual(self.last()[1]['enemies'], 1)
+
+    def test_with_no_word_of_who_struck_whom_everyone_hostile_who_was_there_is_named_as_before(self):
+        plain = dict(id=340, name='Sith Soldier', type='creature', hostile=True, hp=2, dead=False)
+        self.see(self.host(True, plain), self.host(False, dict(plain, hp=0, dead=True)))
+        self.calm()
+        text, facts = self.last()
+        self.assertIn('Fought three Sith Soldiers at Command Module. A Sith Soldier went down.', text)
+        self.assertEqual((facts['enemies'], facts['defeated']), (3, 1))
+
+
 class Dreamer(Planner):
     """Stands in for Player2: gives the reason for a goal and a line when it is done, and keeps what it was asked."""
     asked, spoken, fails = [], [], False
