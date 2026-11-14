@@ -613,6 +613,28 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in what '+partner+' just did.')
 
+    def _first_look(self,context,now):
+        """The first time they stand in the world, what is already in their record is marked as before their time:
+        a fight already over is not theirs to judge, and what was said or where they had come to is no opening to
+        speak. Done at once, whatever else they are busy with. (It used to wait until nothing was being thought
+        over. Busy with their first questions of themselves, they then took the first fight after it for an old
+        one and formed no view of it: found by the full run of checks, 2026-11-14.)"""
+        if not context.get('connected') or (self.fight_seen is not None and self.heard_seen is not None):
+            return
+        try:
+            record=self._memory()
+            if self.fight_seen is None:
+                latest=record.select(kinds=('fight',),limit=1)
+                self.fight_seen=latest[0]['id'] if latest else 0
+            if self.heard_seen is None:
+                heard=record.select(kinds=('conversation',),limit=1)
+                arrived=record.select(kinds=('arrival',),limit=1)
+                newest=heard[0]['id'] if heard else 0
+                self.heard_seen,self.arrival_seen=newest,(arrived[0]['id'] if arrived else 0)
+                self.heard_latest,self.last_silence=(newest,now),now
+        except Exception:
+            return  # a memory fault does not stop them; it is tried again at the next look
+
     def _maybe_judge_fight(self,context,now):
         """A fight has just ended and is in their record. Having been in it, they form their own view: how it
         went, how the player fought and whether they were looked out for. Only fights that end while they are
@@ -2080,6 +2102,7 @@ class Controller:
             if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context):
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
+            self._first_look(context,now)
             self._note_return(context)
             self._talk_turn(context)
             self._hold(context,now)

@@ -282,6 +282,23 @@ class InAFight(InPlay):
         self.fight_ends()                                # another straight after: not twice in a few minutes
         self.assertEqual(self.profile.snapshot()['bond']['trust'], 26)
 
+    def test_what_was_there_before_them_is_marked_at_the_first_look_however_busy_they_are(self):
+        from concurrent.futures import Future
+        from kotor_player2.controller import Controller
+        fresh = Controller(self.temp.name, self.profile, bridge=self.bridge, client_factory=type(self.controller.client_factory('x')))
+        try:
+            fresh._set(mode='player2')
+            fresh.record, fresh.witness = self.controller.record, self.controller.witness
+            fresh.pending = (Future(), fresh.epoch, 'something they are still thinking over')
+            fresh.last_observe = 0
+            fresh.tick()
+            self.assertEqual(fresh.fight_seen, 0)                       # no fight yet: the next one is theirs to judge
+            self.assertIsNotNone(fresh.heard_seen)
+        finally:
+            fresh.pending = None
+            for pool in (fresh.executor, fresh.early_executor, fresh.health_executor, fresh.memory_executor, fresh.life_executor):
+                pool.shutdown(wait=True, cancel_futures=True)
+
     def test_time_in_the_game_reaches_their_trust_through_the_play_clock(self):
         self.controller.played_unsaved = TRUST_TIME_MINUTES * 60
         self.controller._play_clock(0, save=True)
