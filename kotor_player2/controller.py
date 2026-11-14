@@ -1978,18 +1978,27 @@ class Controller:
         intent=decision['intent']
         on_task=self._task_after(message,intent,task,read)
         if intent['kind']!='keep':
+            before_it=self.intent
             self.intent=intent
             self._plan_drop()  # a new action takes the place of whatever list was being carried out
             if self.attempt_of_list and not message.startswith('['):
                 self._untold()  # and how that list ended is no longer what their partner is waiting to hear
         action='Conversation only.'
         if self.bridge.guest and intent['kind']!='keep':
-            action=self.bridge.intent(intent)
-            if intent['kind']=='level_up':
-                self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
-            if (then or on_task) and intent['kind'] in SAFE_KINDS:
-                # A job is carried forward even a single step at a time, so that they are told what came of it.
-                action+=self._plan_begin(intent,then,time.monotonic())
+            try:
+                action=self.bridge.intent(intent)
+            except ValueError as error:
+                # What they meant to act on is no longer there: their answer took seconds to come, and the game
+                # moved on. Seen in a hidden game, 2026-11-14: the fault stopped the reply from being said at all.
+                # They still say what they said; nothing is done, and they go on as they were.
+                self.intent=before_it
+                action='Could not do it: '+str(error)[:120]
+            else:
+                if intent['kind']=='level_up':
+                    self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
+                if (then or on_task) and intent['kind'] in SAFE_KINDS:
+                    # A job is carried forward even a single step at a time, so that they are told what came of it.
+                    action+=self._plan_begin(intent,then,time.monotonic())
         elif not self.bridge.guest:
             action='Preferences and conversation saved; companion not connected yet.'
         if decision['build'] and self.profile.snapshot()['actual_build']:
