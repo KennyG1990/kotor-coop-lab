@@ -14,7 +14,7 @@ from .engine import GameBridge, say
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, hurried, pressing, resolve_creation
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
-from .profile import (ANSWERS_DEFAULT, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
+from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
                       lingering)
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
@@ -1034,16 +1034,17 @@ class Controller:
                     self.favour_due=0
                     self.profile.owe('by_partner',min(3,owed),'They called in what you owed them, and you paid it: "'+said+'"')
                     self._noted('paid what they owed their partner by doing what was asked: "'+said+'"')
-                elif ASK_OWED[asked[2]]:
-                    self.profile.owe('by_partner',ASK_OWED[asked[2]],'You did what they asked of you: "'+said+'"')
-                    if hurried(pressing(self.state['context'])):
+                else:
+                    if ASK_OWED[asked[2]]:
+                        self.profile.owe('by_partner',ASK_OWED[asked[2]],'You did what they asked of you: "'+said+'"')
+                    elif yeses%SMALL_THINGS==0:
+                        # Nearly everything asked of them in this game is small ("open that", "come here"). One
+                        # small thing after another adds up to something owed.
+                        self.profile.owe('by_partner',1,'You have done one small thing after another for them.')
+                    if asked[2] in ASK_COSTLY and hurried(pressing(self.state['context'])):
                         # No time to weigh it: people remember afterwards who hurried them.
                         self.profile.owe('by_partner',1,'You gave way with no time to think it over: "'+said+'"')
-                elif yeses%SMALL_THINGS==0:
-                    # Seen on the free model: nearly everything asked of them in this game is read as a trifle
-                    # ("open that", "come here"). One small thing after another adds up to something owed.
-                    self.profile.owe('by_partner',1,'You have done one small thing after another for them.')
-            elif ASK_OWED[asked[2]] and self.profile.settle_score():
+            elif asked[2] in ASK_COSTLY and self.profile.settle_score():
                 self._noted('refused their partner ("'+said+'"), and with that a score they had held was settled.')
         except ValueError as error:
             self._set(error=str(error))

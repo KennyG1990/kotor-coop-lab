@@ -110,7 +110,7 @@ class CalledIn(InPlay):
         self.controller.favour_due = 1
         self.say('How are you holding up?', KEEP)                               # a line goes by
         self.ask('Open that footlocker for me.', use(LOCKER))
-        self.assertEqual(debt(self.profile.snapshot()['bond'])['balance'], 2 - 1)   # an ordinary yes: their partner owes for it
+        self.assertEqual(debt(self.profile.snapshot()['bond'])['balance'], 2)       # an ordinary yes: the debt stands
 
 
 class TheRowOnTheScreen(test_talk.AConversationOnTheGamesScreen):

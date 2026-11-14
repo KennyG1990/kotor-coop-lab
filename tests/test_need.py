@@ -106,15 +106,15 @@ class Hurried(InPlay):
         self.controller._set(context=dict(self.controller.state['context'], fighting=fighting))
         self.say(line, intent)
 
-    def test_a_yes_given_with_no_time_to_think_is_owed_for_twice(self):
+    def test_a_yes_given_with_no_time_to_think_is_owed_for(self):
         self.ask('Open that footlocker, now!', use(LOCKER), fighting=True)
         owed = debt(self.profile.snapshot()['bond'])
-        self.assertEqual(owed['balance'], -2)
+        self.assertEqual(owed['balance'], -1)
         self.assertIn('You gave way with no time to think it over', owed['by_partner'][-1])
 
-    def test_a_yes_given_at_leisure_is_owed_for_once(self):
+    def test_the_same_yes_given_at_leisure_is_not(self):
         self.ask('Open that footlocker.', use(LOCKER))
-        self.assertEqual(debt(self.profile.snapshot()['bond'])['balance'], -1)
+        self.assertEqual(debt(self.profile.snapshot()['bond'])['balance'], 0)
 
 
 if __name__ == '__main__':

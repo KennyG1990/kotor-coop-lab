@@ -141,8 +141,8 @@ class InTheRunningCompanion(InPlay):
         return debt(self.profile.snapshot()['bond'])
 
     def test_doing_what_was_asked_at_a_cost_is_a_yes_and_their_partner_owes_them_for_it(self):
-        self.ask('Go and open that footlocker for me.', use(LOCKER))
-        self.assertEqual(self.owed()['balance'], -ASK_OWED['effort'])
+        self.ask('Go and open that footlocker for me.', use(LOCKER), ask='sacrifice')
+        self.assertEqual(self.owed()['balance'], -ASK_OWED['sacrifice'])
         self.assertIn('You did what they asked of you: "Go and open that footlocker for me."', self.owed()['by_partner'][0])
         self.assertEqual(self.profile.recent_yeses(), 1)
 
@@ -150,9 +150,13 @@ class InTheRunningCompanion(InPlay):
         self.ask('Come along.', FOLLOW, ask='trifle')
         self.assertEqual((self.owed()['balance'], self.profile.recent_yeses()), (0, 1))
 
+    def test_a_plain_errand_is_not_owed_for_by_itself(self):
+        self.ask('Go and open that footlocker for me.', use(LOCKER))             # an effort: counted with the small things
+        self.assertEqual((self.owed()['balance'], self.profile.recent_yeses()), (0, 1))
+
     def test_one_small_thing_after_another_adds_up_to_something_owed(self):
-        for number in range(3):
-            self.ask('Come along, number %d.' % number, FOLLOW, ask='trifle')
+        for number, size in enumerate(('trifle', 'effort', 'trifle')):
+            self.ask('Come along, number %d.' % number, FOLLOW, ask=size)
         self.assertEqual(self.owed()['by_partner'], ['You have done one small thing after another for them.'])
         self.assertEqual(self.owed()['balance'], -1)
 

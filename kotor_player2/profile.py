@@ -238,7 +238,11 @@ FIRST_HOUR_FLOOR = LOW_TRUST
 # what was done for them. The size of an ask: a trifle and a sacrifice are not the same thing to be asked, and a yes
 # to something small makes the next yes easier for a while. The numbers are the owner's to change.
 ASKS = ('none', 'trifle', 'effort', 'sacrifice')      # how much a thing asked of them would cost them
-ASK_OWED = dict(trifle=0, effort=1, sacrifice=2)      # what their partner owes them for a yes to each
+# What their partner owes them for a yes to each. Only a sacrifice is owed for at once: on the free model three plain
+# errands in a row (open that, go there, come back) were each read as an effort and left their partner owing 3 in
+# two minutes. An effort is counted with the trifles: one small thing after another adds up (SMALL_THINGS).
+ASK_OWED = dict(trifle=0, effort=0, sacrifice=2)
+ASK_COSTLY = ('effort', 'sacrifice')                  # refusing one of these is a refusal; refusing a trifle is nothing
 OWED_SIDES = ('to_partner', 'by_partner')             # the companion owes their partner; their partner owes them
 LEDGER_KEPT = 12
 DEBT_MOST = 6                                         # what is owed either way is counted no higher than this
