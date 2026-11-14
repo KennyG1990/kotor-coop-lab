@@ -46,6 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None, help='a Player2 AI config profile to answer as the companion')
     parser.add_argument('--stay-minutes', type=float, default=120, help='how long the game may stay open after the scene')
+    parser.add_argument('--no-scene', action='store_true', help='skip the played scene: the game is yours once they have joined')
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run = ROOT / 'local/player2-engine-runs' / f'{stamp}-visible-demo'
@@ -143,7 +144,7 @@ def main():
         run_until(lambda: profile.snapshot().get('introduced') and not controller.pending, 90)
         seen = told(seen)
         pause(5)
-        for kind, line in SCENE:
+        for kind, line in (() if args.no_scene else SCENE):
             run_until(lambda: context().get('connected') and context().get('actions_allowed') and not controller.pending, 120)
             orders = len(intents)
             if kind == 'fight':

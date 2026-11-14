@@ -1816,6 +1816,12 @@ class Controller:
                     self.talk=dict(phase='answering')
                     self._chat(talking.TURN_TO_TALK,talk=dict(note='',pick=False))
             return
+        if self.talk['phase']=='typing' and not self.talk.get('box') and context.get('actions_allowed'):
+            # They chose to say something of their own. The game's chat box is opened for them as soon as the
+            # conversation screen has gone (the owner, 2026-11-13: "it didn't bring up a text box for me to type").
+            self.talk['box']=True
+            if hasattr(self.bridge,'open_chat'):
+                self.bridge.open_chat()
         if self.talk['phase']!='choosing':
             return
         state=self.bridge.talk_state()

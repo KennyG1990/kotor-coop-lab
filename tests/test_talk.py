@@ -294,6 +294,17 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.look()
         self.assertEqual(self.profile.snapshot()['bond'], before)
 
+    def test_say_something_else_opens_the_games_chat_box_for_them_once(self):
+        opened = []
+        self.bridge.open_chat = lambda: opened.append(1)
+        self.open()
+        self.bridge.pick(4)
+        self.look()
+        self.look()
+        self.look()
+        self.assertEqual(opened, [1])                               # once, when the conversation screen has gone
+        self.assertEqual(self.controller.talk.get('phase'), 'typing')
+
     def test_say_something_else_lets_them_type_and_the_answer_returns_to_the_screen(self):
         self.open()
         self.bridge.pick(4)

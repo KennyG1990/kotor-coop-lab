@@ -856,6 +856,14 @@ class GameBridge:
     def talk_state(self):
         return self.host.state('talkstate')
 
+    def open_chat(self):
+        """Open the chat box on the player's screen, as their own chat key does. False when the game refused."""
+        try:
+            self.host.cmd('key Enter')
+            return True
+        except RuntimeError:
+            return False
+
     def talk_close(self):
         try:
             self.host.cmd('talkclose')
