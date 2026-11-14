@@ -8,6 +8,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from .build import SELF_RULE, can_do, gear_request, level_request
+from .goal import GOAL_SCHEMA, check_why, goal_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
@@ -615,6 +616,11 @@ class Player2Client:
             return first_nature(value)
         return self._structured(nature_messages(profile), 'companion_nature', NATURE_SCHEMA, 'companion-persona', check,
                                 temperature=0.7, max_tokens=500, failed='Their temperament was not stated.')
+
+    def state_goal(self, profile, chosen):
+        """Why the goal code chose for them matters to them, said once as themselves (goal.goal_messages)."""
+        return self._structured(goal_messages(profile, chosen), 'companion_goal', GOAL_SCHEMA, 'companion-persona', check_why,
+                                temperature=0.7, max_tokens=400, failed='They did not say what they have set their heart on.')
 
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""

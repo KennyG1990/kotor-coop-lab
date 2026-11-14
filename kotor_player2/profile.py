@@ -6,7 +6,9 @@ import re
 import threading
 from uuid import UUID
 
-CLASSES = ('scoundrel', 'scout', 'soldier')
+from .goal import clean_goal
+
+CLASSES =('scoundrel', 'scout', 'soldier')
 SKILLS = ('computeruse', 'demolitions', 'stealth', 'awareness', 'persuade',
           'repair', 'security', 'treatinjury')
 DEFAULT_PERSONALITY = (
@@ -545,6 +547,7 @@ class ProfileStore:
             if not (isinstance(self.data.get('task'), dict) and isinstance(self.data['task'].get('goal'), str)):
                 self.data['task'] = None  # the job they have taken on, if any
             validate_alignment(self.data['alignment'])
+            self.data['goal'] = clean_goal(self.data.get('goal'))  # what they have set their heart on (goal.py), or not given yet
             if self.data['sheet'] is not None:
                 validate_sheet(self.data['sheet'])
         else:
@@ -556,7 +559,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
-                             notices=True,
+                             notices=True, goal=None,
                              played=0.0, task=None)
 
     def snapshot(self):
@@ -697,9 +700,42 @@ class ProfileStore:
             self.data['life'] = None  # and has a life of their own still to be set down
             self.data['nature'] = None  # and a temperament of their own, stated once
             self.data['task'] = None  # and no job in hand
+            self.data['goal'] = None  # and nothing yet that they have set their heart on
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
+
+    def set_goal(self, goal):
+        """What they have set their heart on, given once (goal.py). Never replaces one. Returns it as kept, or None
+        when it is not a goal or they have one already."""
+        clean = clean_goal(goal)
+        with self.lock:
+            if clean is None or self.data.get('goal'):
+                return None
+            self.data['goal'] = clean
+            self._save()
+            return dict(clean)
+
+    def goal_step(self):
+        """One more counted toward a goal that is counted. Returns the goal as it now stands, or None when there
+        is none to count or it is done. Reaching the count does not finish it: that is goal_done."""
+        with self.lock:
+            goal = self.data.get('goal')
+            if not goal or goal['done'] or goal['kind'] != 'stand':
+                return None
+            goal['progress'] = min(goal['count'], goal['progress'] + 1)
+            self._save()
+            return dict(goal)
+
+    def goal_done(self):
+        """Their goal is met. Returns it as it now stands, once: None when there is none or it was done already."""
+        with self.lock:
+            goal = self.data.get('goal')
+            if not goal or goal['done']:
+                return None
+            self.data['goal'] = clean_goal(dict(goal, done=True))
+            self._save()
+            return dict(self.data['goal'])
 
     def set_alignment(self, stated):
         """A stand stated later, for a character written before stands were kept. Never replaces one."""

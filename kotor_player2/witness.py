@@ -176,6 +176,7 @@ class Witness:
                 if leader and isinstance(leader.get('hp'), (int, float)) and leader.get('maxhp'):
                     text += f" {leader.get('name', 'The leader')} came out of it at {int(leader['hp'])} of {int(leader['maxhp'])} health."
                 write('fight', text, 'saw', people=list(enemies)[:8],
-                      source=dict(enemies=sum(enemies.values()), defeated=sum(defeated.values())))
+                      source=dict(enemies=sum(enemies.values()), defeated=sum(defeated.values()),
+                                  fell=sorted(self.fight['fell']), leader=(leader or {}).get('name') or ''))
                 self.fight, self.calm = None, 0
         return written

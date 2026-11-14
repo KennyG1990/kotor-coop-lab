@@ -11,6 +11,7 @@ import time
 from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
+from . import goal as goals
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
@@ -63,6 +64,10 @@ TALK_DEED_SECONDS=300
 # Several actions in one reply (the owner's ruling, 2026-11-12): the first is sent to the game at once, the next
 # when the one before is done. If one fails, the rest are dropped and they are told what happened.
 NOTICE_SECONDS=6       # how long one notice stays on the game's screen before the next may follow
+# What a goal met moves between the two (goal.py). Brought to the place they had set their heart on, they owe their
+# partner for it; fights come through side by side earn trust. Fixed steps, each kept with its cause.
+GOAL_OWED=2
+GOAL_TRUST=3
 NOTICES_KEPT=6         # notices waiting their turn; older ones are let go
 TALK_CLICK_KEPT=20     # seconds a click on them is kept while they are busy; after that it is no longer wanted
 PLAN_REACH=2.5         # paces: within this of a thing, they have reached it
@@ -144,6 +149,9 @@ class Controller:
         self.bond_shown=None                # how things stood between the two when the player was last told
         self.to_tell=[]                     # notices waiting their turn on the game's screen, one line each
         self.notice_after=0.0               # no new notice before this: the last one is still on the screen
+        self.last_goal_try=float('-inf')    # when they were last asked why their goal matters to them
+        self.goal_rng=random.SystemRandom() # what chooses their goal (set in tests)
+        self.goal_to_say=None               # a goal just met, which they have not yet had the opening to speak of
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
@@ -625,6 +633,107 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in what '+partner+' just did.')
 
+    # What they have set their heart on (goal.py): chosen and counted by code, from what the game reports
+
+    def _maybe_goal(self,context,now):
+        """Each character is given, once, one thing they have set their heart on that the game can prove. Code
+        chooses it from what the game can offer where they stand; they are asked once, as themselves, why it
+        matters to them. Not before they have introduced themselves."""
+        profile=self.profile.snapshot()
+        if (profile.get('goal') or not profile.get('sheet') or not profile.get('introduced') or self.state['mode']!='player2'
+                or not context.get('connected') or not profile['game_client_id'] or self.pending or self.unanswered
+                or now-self.last_goal_try<120):
+            return
+        self.last_goal_try=now
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'state_goal'):
+            return
+        try:
+            been=self._memory().planets_visited()
+        except Exception:
+            been=[]  # a memory fault does not stop them
+        chosen=goals.choose(self.goal_rng,here=planet_of(context.get('module')),been=been,
+                            homeworld=profile['sheet']['identity']['homeworld'])
+        self.pending=(self.executor.submit(client.state_goal,profile,chosen),self.epoch,('goal',chosen))
+        self.last_think=now
+        self._set(busy=True,error='')
+
+    def _goal_given(self,chosen,why):
+        profile=self.profile.snapshot()
+        given=self.profile.set_goal(goals.first_goal(chosen,why,profile.get('played') or 0))
+        if given:
+            self._tell(goals.given_notice(profile['name'],given))
+            self._set(error='',last_action='They have set their heart on something: '+goals.aim(given)+'.')
+
+    def _goal_watch(self,context):
+        """The game says where they are. On the world they set out for, beside their partner, it is done."""
+        if context.get('connected') and goals.arrived(self.profile.snapshot().get('goal'),planet_of(context.get('module'))):
+            self._goal_done(context)
+
+    def _goal_fights(self,context,since):
+        """Fights that have ended since they last looked (since: the newest they had seen), counted toward a goal
+        that counts them: by the witness's own account of each, never by what anyone says of it."""
+        profile=self.profile.snapshot()
+        goal=profile.get('goal')
+        if not goal or goal['done'] or goal['kind']!='stand':
+            return
+        partner=(context.get('leader') or {}).get('name') or ''
+        try:
+            fresh=[e for e in self._memory().select(kinds=('fight',),limit=6) if e['id']>since]
+        except Exception:
+            return  # a memory fault does not stop them
+        for entry in reversed(fresh):
+            if not goals.fight_counts(goal,entry['source'],profile['name'],entry['source'].get('leader') or partner):
+                continue
+            goal=self.profile.goal_step()
+            if not goal:
+                return
+            if goal['progress']>=goal['count']:
+                self._goal_done(context)
+                return
+            self._tell(goals.progress_notice(profile['name'],goal))
+
+    def _goal_done(self,context):
+        """It is met, once. Something moves between the two, with its cause; it goes into their record; the player
+        is told; and they are given the opening to speak of it."""
+        goal=self.profile.goal_done()
+        if not goal:
+            return
+        name=self.profile.snapshot()['name']
+        partner=(context.get('leader') or {}).get('name') or ''
+        if goal['kind']=='reach':
+            self.profile.owe('to_partner',GOAL_OWED,goals.done_cause(goal))   # they were brought there
+        else:
+            self.profile.move_bond('trust',GOAL_TRUST,goals.done_cause(goal))
+        try:
+            self._memory().append('noted',goals.done_record(goal,name,partner or 'their partner'),how='saw',
+                                  module=context.get('module') or '',people=[partner] if partner else [])
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._tell(goals.done_notice(name,goal))
+        self.goal_to_say=dict(goal=goal,partner=partner)
+        self._set(last_action='What they had set their heart on is done: '+goals.aim(goal)+'.')
+
+    def _maybe_goal_said(self,context,now):
+        """Their goal has just been met. Whether they speak of it, and how, is theirs: it is put to them as an
+        opening as soon as they are free, and is not held to the hourly rule."""
+        met=self.goal_to_say
+        if (not met or self.state['mode']!='player2' or not context.get('connected') or not context.get('actions_allowed')
+                or self.pending or self.unanswered or self.talk):
+            return
+        self.goal_to_say=None
+        profile=self.profile.snapshot()
+        if profile.get('speaks_first','sometimes')!='sometimes' or not profile['game_client_id'] or not profile.get('sheet'):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'speak_first'):
+            return
+        recent=[e['text'] for e in reversed(self._memory().select(kinds=('arrival','fight','fell','party','conversation','opinion'),limit=6))]
+        self.pending=(self.executor.submit(client.speak_first,profile,goals.done_occasion(met['goal'],met['partner']),recent,
+                                           met['partner']),self.epoch,('opening',dict(kind='goal',module=context.get('module') or '')))
+        self.last_think=now
+        self._set(busy=True,error='',last_action='What they set out to do is done, and it is on their mind.')
+
     def _first_look(self,context,now):
         """The first time they stand in the world, what is already in their record is marked as before their time:
         a fight already over is not theirs to judge, and what was said or where they had come to is no opening to
@@ -663,9 +772,10 @@ class Controller:
             return
         if newest==self.fight_seen:
             return
-        self.fight_seen=newest
+        since,self.fight_seen=self.fight_seen,newest
         self.profile.trust_by_fight()  # they came through it beside their partner
         self.profile.fought_beside()   # and it is one more thing they have seen of them
+        self._goal_fights(context,since)
         name,told=self.profile.snapshot()['name'],latest[0]['text']
         fell=next((part for part in told.split('. ') if 'fell during it' in part),'')
         if name in fell and 'All of them went down' in told:
@@ -838,7 +948,8 @@ class Controller:
             return
         self.last_spoken=self.last_unprompted=time.monotonic()
         about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet',
-                   found_out='something they had told you that you had found to be untrue')[opening['kind']]
+                   found_out='something they had told you that you had found to be untrue',
+                   goal='something you had set your heart on, now done')[opening['kind']]
         self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
         try:
             self._memory().append('said_self','"'+line+'"',how='said',module=opening['module'])
@@ -1900,6 +2011,15 @@ class Controller:
             except Player2Error as error:
                 self._set(last_action='They could not be asked how they take things ('+str(error)[:80]+').')
             return
+        if isinstance(message,tuple) and message[0]=='goal':
+            try:
+                why=future.result()
+            except Player2Error as error:
+                self._set(last_action='They could not be asked what they have set their heart on ('+str(error)[:80]+').')
+                return
+            if epoch==self.epoch:   # not someone written since they were asked
+                self._goal_given(message[1],why)
+            return
         if isinstance(message,tuple) and message[0]=='appraise':
             try:
                 self._take_appraisal(message[1],future.result())
@@ -2297,10 +2417,13 @@ class Controller:
             self._plan_tick(context,now)
             self._maybe_stand(now)
             self._maybe_nature(now)
+            self._maybe_goal(context,now)
+            self._goal_watch(context)
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
             self._maybe_find_out(context,now)
             self._maybe_raise(context,now)
+            self._maybe_goal_said(context,now)
             self._maybe_speak_first(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
