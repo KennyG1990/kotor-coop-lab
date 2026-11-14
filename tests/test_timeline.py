@@ -374,6 +374,19 @@ class InAGame(unittest.TestCase):
         self.assertIsNotNone(self.profile.snapshot()['sheet'])
         self.assertEqual(self.controller.record.last_played, 5000)
 
+    def test_coming_back_in_does_not_turn_the_journey_a_second_time(self):
+        """Seen in a hidden game, 2026-11-14: each save loaded began two branches, and they stepped out and in twice."""
+        body = Path(self.temp.name) / 'coop_guest_Dessa.bin'
+        self.bridge.body_file = lambda name: body
+        self.controller._handle = lambda verb, payload=None: self.joins.append(self.controller._journey(time.monotonic()))
+        body.write_bytes(b'level one')
+        self.at(600)
+        body.write_bytes(b'level four')
+        self.at(5000)
+        before = self.controller.record.branch
+        self.at(600)
+        self.assertEqual((self.controller.record.branch, self.joins), (before + 1, [False]))
+
     def test_when_their_character_is_as_it_was_they_are_not_taken_out_of_the_game(self):
         body = Path(self.temp.name) / 'coop_guest_Dessa.bin'
         self.bridge.body_file = lambda name: body

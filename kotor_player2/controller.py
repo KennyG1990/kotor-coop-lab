@@ -165,6 +165,7 @@ class Controller:
         self.body_seen=None                 # their own character file as last kept: (whose, when it was written)
         self.mark_refused=False             # an engine that reports a mark on its saves but would not take ours
         self.out_for_journey=False          # they stepped out because the game stood where nobody was with the player yet
+        self.journey_turning=False          # they are being put back just now: where the game stands is not looked at again meanwhile
         self.last_place_look=0.0            # when the game was last asked where it stands with nobody of ours in it
         self.goal_seen=None                 # how things stood at their last look: what has changed since may give rise to one
         self.goal_quiet_from=None           # seconds of play when they were first here, introduced, with nothing set their heart on
@@ -318,7 +319,7 @@ class Controller:
         journey can see them. True when it was not."""
         place=getattr(self.bridge,'last_place',None)
         played=place.get('playedSeconds') if isinstance(place,dict) else None
-        if type(played) is not int or not place.get('module',True):
+        if type(played) is not int or not place.get('module',True) or self.journey_turning:
             return False   # the game cannot say, or no game is in play (its menu counts no seconds: that is not a new game)
         try:
             record,timeline=self._memory(),self._timeline()
@@ -328,7 +329,13 @@ class Controller:
             happened,branch=what_happened(played,record.last_played,tag,(record.store_id(),record.branch),record.known,
                                           record.tagged(),other_player=bool(player and whose and player!=whose))
             if happened!='on':
-                self._journey_turn(happened,branch,played,now)
+                # Seen in a hidden game, 2026-11-14: coming back in looks at where the game stands as well, found the
+                # save's old mark still there, and turned the journey a second time. One turn at a time.
+                self.journey_turning=True
+                try:
+                    self._journey_turn(happened,branch,played,now)
+                finally:
+                    self.journey_turning=False
             record.player(player)   # whose journey it is, kept the first time it is known
             record.note_played(played)
             self.profile.place(record.branch,played)
