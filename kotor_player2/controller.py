@@ -15,6 +15,7 @@ from . import goal as goals
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
+from .profile import GOAL_SLOTS
 from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
                       lingering)
 from .reader import plan_from_reading, telling_words
@@ -73,6 +74,7 @@ GOAL_REGARD=3
 GOAL_REST_MINUTES=10    # of play, after a want is met, before anything gives rise to another
 GOAL_QUIET_MINUTES=12   # of play with nothing set their heart on and nothing giving rise to it: one comes by itself
 GOAL_DUE_SECONDS=120    # a want that has arisen waits this long for them to be free to say why; then it passes
+GOAL_APART_MINUTES=5    # of play between one want coming to them and the next: two do not come at once
 # Seen in a hidden game, 2026-11-14: the game reports the new world while its screen is still black, and a notice
 # shown then is over before the player can see anything. A goal met by arriving is told, and spoken of, this long after.
 ARRIVAL_SETTLE=5
@@ -838,30 +840,39 @@ class Controller:
                     partner=(context.get('leader') or {}).get('name') or '',own=name)
 
     def _goal_event(self,event,context,now,**more):
-        """Something has happened, by the game. A want that is open may be counted by it; with none open, one may
-        be born of it. event: 'look' (how things stand, each time they look), 'arrival', 'level', 'joined', 'fight',
-        'fell' (a fight one of the two went down in), 'deed' (the game counted something the player did), 'skill'
-        (a skill of theirs worked), 'time' (a long quiet stretch)."""
+        """Something has happened, by the game. The wants that are open may be counted by it; with room for one
+        (two may be open at once, a short one and a long one), one may be born of it. event: 'look' (how things
+        stand, each time they look), 'arrival', 'level', 'joined', 'fight', 'fell' (a fight one of the two went down
+        in), 'deed' (the game counted something the player did), 'skill' (a skill of theirs worked), 'made' (they
+        were made to do something), 'errands', 'refused' (they did not give way), 'time' (a long quiet stretch)."""
         profile=self.profile.snapshot()
         if not profile.get('sheet'):
             return
-        goal=profile.get('goal')
-        if goal and not goal['done']:
-            counted='fight' if event in ('fight','fell') else event if event in ('deed','skill','refused') else 'look'
-            moved=self.profile.goal_update(goals.advance(goal,counted,dict(self._goal_facts(context,profile),**more)))
+        counted='fight' if event in ('fight','fell') else event if event in ('deed','skill','refused') else 'look'
+        facts=None
+        for slot in GOAL_SLOTS:
+            goal=profile.get(slot)
+            if not goal or goal['done']:
+                continue
+            facts=facts or dict(self._goal_facts(context,profile),**more)
+            moved=self.profile.goal_update(goals.advance(goal,counted,facts),slot)
             if moved and goals.met(moved[1]):
-                self._goal_done(context)
+                self._goal_done(context,slot)
             elif moved and moved[1]['known'] and goals.worth_telling(*moved):
                 self._tell(goals.progress_notice(profile['name'],moved[1]))   # only of a want the player has been told of
-            return
         if event=='look' or self.goal_due or self.state['mode']!='player2' or not profile.get('introduced'):
             return
+        profile=self.profile.snapshot()
+        held=[profile.get(slot) for slot in GOAL_SLOTS if profile.get(slot)]
+        wanted=[g for g in held if not g['done']]
         played=float(profile.get('played') or 0)
-        if goal and played-goal['ended']<GOAL_REST_MINUTES*60:
-            return  # one is just behind them: nothing new for a while
+        if (len(wanted)>=len(GOAL_SLOTS) or any(played-g['ended']<GOAL_REST_MINUTES*60 for g in held if g['done'])
+                or any(played-g['played']<GOAL_APART_MINUTES*60 for g in wanted)):
+            return  # no room for another, or one is just behind them, or one has only just come to them
         facts=dict(self._goal_facts(context,profile,full=True),**more)
         chosen=goals.arise(self.goal_rng,event,facts,recent=profile.get('goal_log') or [],
-                           had=[g['kind'] for g in (profile.get('goal_past') or [])+([goal] if goal else [])])
+                           had=[g['kind'] for g in (profile.get('goal_past') or [])+held],
+                           open_now=[goals.horizon(g) for g in wanted])
         if chosen:
             self.goal_due=dict(chosen=chosen,born=goals.born_words(event,facts),facts=facts,until=now+GOAL_DUE_SECONDS)
 
@@ -872,7 +883,9 @@ class Controller:
         if not due:
             return
         profile=self.profile.snapshot()
-        if now>due['until'] or not profile.get('sheet') or (profile.get('goal') and not profile['goal']['done']):
+        wanted=[profile[slot] for slot in GOAL_SLOTS if profile.get(slot) and not profile[slot]['done']]
+        if (now>due['until'] or not profile.get('sheet') or len(wanted)>=len(GOAL_SLOTS)
+                or goals.horizon(due['chosen']) in [goals.horizon(g) for g in wanted]):
             self.goal_due=None
             return
         if (self.state['mode']!='player2' or not context.get('connected') or not profile['game_client_id'] or self.pending
@@ -902,27 +915,27 @@ class Controller:
         """They have just said something while their partner does not know what they have set their heart on: it is
         read, off to the side, whether that told them."""
         profile=self.profile.snapshot()
-        goal=profile.get('goal')
-        if (not said or not goal or goal['done'] or goal['known'] or self.told_pending or self.state['mode']!='player2'
-                or not profile['game_client_id']):
+        slot=next((s for s in GOAL_SLOTS if profile.get(s) and not profile[s]['done'] and not profile[s]['known']),None)
+        if (not said or not slot or self.told_pending or self.state['mode']!='player2' or not profile['game_client_id']):
             return
+        goal=profile[slot]
         client=self.client_factory(profile['game_client_id'])
         if hasattr(client,'told_goal'):
-            self.told_pending=(self.life_executor.submit(client.told_goal,profile['name'],goal,said),goal['played'],goal['kind'])
+            self.told_pending=(self.life_executor.submit(client.told_goal,profile['name'],goal,said),slot,goal['played'],goal['kind'])
 
     def _told_done(self):
         """What that reading came back with. Told, the player is told what it is, and from then on how it goes."""
         if not self.told_pending or not self.told_pending[0].done():
             return
-        future,played,kind=self.told_pending
+        future,slot,played,kind=self.told_pending
         self.told_pending=None
         try:
             told=future.result()
         except Exception:
             return  # not read: it is read again the next time they say something
-        goal=self.profile.snapshot().get('goal')
+        goal=self.profile.snapshot().get(slot)
         if told is True and goal and (goal['played'],goal['kind'])==(played,kind):
-            known=self.profile.goal_known()
+            known=self.profile.goal_known(slot)
             if known:
                 self._tell(goals.given_notice(self.profile.snapshot()['name'],known))
 
@@ -951,10 +964,10 @@ class Controller:
         new=[name for name in names if name not in seen['names']]
         if new:
             self._goal_event('joined',context,now,joined=new[0])
-        goal=profile.get('goal')
-        quiet_from=max(self.goal_quiet_from or 0,goal['ended'] if goal else 0)
-        if ((not goal or goal['done']) and self.goal_quiet_from is not None and now-self.last_goal_try>=120
-                and facts['played']-quiet_from>=GOAL_QUIET_MINUTES*60):
+        held=[profile[slot] for slot in GOAL_SLOTS if profile.get(slot)]
+        quiet_from=max([self.goal_quiet_from or 0]+[max(g['ended'],g['played']) for g in held])
+        if (len([g for g in held if not g['done']])<len(GOAL_SLOTS) and self.goal_quiet_from is not None
+                and now-self.last_goal_try>=120 and facts['played']-quiet_from>=GOAL_QUIET_MINUTES*60):
             self.last_goal_try=now
             self._goal_event('time',context,now)
 
@@ -974,10 +987,10 @@ class Controller:
                              source=source,text=entry['text'],beaten=source.get('beaten') or {},
                              partner=source.get('leader') or partner)
 
-    def _goal_done(self,context):
+    def _goal_done(self,context,slot='goal'):
         """It is met, once. Something moves between the two, with its cause; it goes into their record; the player
         is told; and they are given the opening to speak of it."""
-        goal=self.profile.goal_done()
+        goal=self.profile.goal_done(slot)
         if not goal:
             return
         name=self.profile.snapshot()['name']

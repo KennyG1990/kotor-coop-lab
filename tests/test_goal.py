@@ -160,6 +160,16 @@ class BornFromWhatHappens(unittest.TestCase):
         goals.arise(rng, 'joined', FACTS, recent=old)                     # only the last few are passed over
         self.assertEqual(rng.offered[0], ['crew'])
 
+    def test_another_of_the_horizon_they_have_open_is_not_given(self):
+        rng = Picks('stand', '', 5)
+        goals.arise(rng, 'fell', FACTS, open_now=['long'])
+        self.assertEqual(rng.offered[0], ['stand'] * 4 + ['foe'])           # both short: a long one open does not stand in their way
+        self.assertIsNone(goals.arise(Picks(), 'fight', FACTS, open_now=['short']))
+        rng = Picks('company', '', 30)
+        goals.arise(rng, 'time', FACTS, open_now=['short'])
+        self.assertNotIn('stand', rng.offered[0])
+        self.assertIsNone(goals.arise(Picks(), 'time', FACTS, open_now=['short', 'long']))
+
     def test_a_place_lately_set_out_for_is_not_the_next_ones_place(self):
         rng = Picks('reach', 'Kashyyyk', 1)
         goals.arise(rng, 'time', dict(FACTS, homeworld='Telos'), recent=[dict(kind='reach', detail='Tatooine'), dict(kind='stand', detail=''),
@@ -415,15 +425,25 @@ class Kept(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_one_at_a_time_and_the_next_only_when_the_last_is_done(self):
+    def test_two_at_once_a_short_one_and_a_long_one_and_the_next_only_when_one_is_done(self):
+        """The owner agreed, 2026-11-14: "two at once, a short one and a long one, so something is always moving"."""
         self.assertIsNone(self.profile.snapshot()['goal'])
         self.assertEqual(self.profile.set_goal(a(REACH))['detail'], 'Tatooine')
-        self.assertIsNone(self.profile.set_goal(a(STAND)))                 # one is open
+        self.assertIsNone(self.profile.set_goal(a(EVERY[2])))              # another long one: no
+        self.assertEqual(self.profile.set_goal(a(STAND))['kind'], 'stand') # a short one beside it: yes
+        self.assertIsNone(self.profile.set_goal(a(EVERY[4])))              # a third: no
         self.assertIsNone(self.profile.set_goal('to be rich'))
-        self.profile.goal_done()
-        self.assertEqual(self.profile.set_goal(a(STAND))['kind'], 'stand')
+        now = self.profile.snapshot()
+        self.assertEqual((now['goal']['kind'], now['goal_two']['kind']), ('reach', 'stand'))
+        self.assertEqual(self.profile.goal_update(dict(progress=2), 'goal_two')[1]['progress'], 2)
+        self.assertEqual(self.profile.goal_known('goal_two')['kind'], 'stand')
+        self.assertEqual(self.profile.goal_done('goal_two')['kind'], 'stand')
+        self.assertEqual(self.profile.set_goal(a(EVERY[4]))['kind'], 'foe')         # in the place of the one that is done
         kept = ProfileStore(self.profile.path).snapshot()
-        self.assertEqual((kept['goal']['kind'], [g['kind'] for g in kept['goal_past']], kept['goal_past'][0]['done']), ('stand', ['reach'], True))
+        self.assertEqual((kept['goal']['kind'], kept['goal_two']['kind'], [g['kind'] for g in kept['goal_past']], kept['goal_past'][0]['done']),
+                         ('reach', 'foe', ['stand'], True))
+        self.assertEqual([goals.horizon(dict(kind=k)) for k in goals.KINDS],
+                         ['long', 'long', 'long', 'short', 'short', 'short', 'short', 'long', 'long', 'short', 'short'])
 
     def test_a_new_person_has_none_but_what_the_last_one_was_given_is_remembered(self):
         self.profile.set_goal(a(REACH))
@@ -623,6 +643,7 @@ class InTheGame(unittest.TestCase):
         self.controller.hinted = True
         self.controller.client_factory = Dreamer
         self.controller.goal_rng = self.rng = Picks()
+        self.controller.last_goal_try = float('inf')         # no want comes of a quiet stretch unless a test lets it
         self.name = self.profile.snapshot()['name']
         self.later_look()
 
@@ -719,6 +740,7 @@ class BornInPlay(InTheGame):
         self.assertEqual(Dreamer.asked[0][1], 'You have just seen Kaela do something that counted toward the dark.')
 
     def test_a_long_quiet_stretch_always_does(self):
+        self.controller.last_goal_try = float('-inf')
         self.rng.roll, self.rng.picks = 0.99, ['company', '', 30]
         self.profile.add_played(GOAL_QUIET_MINUTES * 60 - 30)
         self.later_look(2)
@@ -728,7 +750,7 @@ class BornInPlay(InTheGame):
         self.assertEqual(self.goal()['kind'], 'company')
         self.assertIn('nothing much has happened lately', Dreamer.asked[0][1])
 
-    def test_not_before_they_have_introduced_themselves_and_not_while_one_is_open(self):
+    def test_not_before_they_have_introduced_themselves_and_not_another_of_the_same_horizon(self):
         with self.profile.lock:
             self.profile.data['introduced'] = False
         self.controller.last_think = float('inf')            # and they are not introducing themselves in this test
@@ -857,6 +879,48 @@ class LearnedByTalking(InTheGame):
         self.assertEqual(user, 'Dessa: I want my hands on a lock again.')
         client = Player2Client(GAME_ID, opener=Wire(reply(json.dumps(dict(told=True)))))
         self.assertIs(client.told_goal('Dessa', a(EVERY[9]), 'x'), True)
+
+
+class TwoAtOnce(InTheGame):
+    def test_with_a_long_one_open_what_happens_may_still_give_rise_to_a_short_one_but_not_at_once(self):
+        self.given(REACH)
+        self.rng.picks = ['foe', 'Sith Soldier', 6]
+        self.fight()
+        self.later_look(3)
+        self.assertIsNone(self.profile.snapshot()['goal_two'])              # one has only just come to them
+        self.profile.add_played(5 * 60)
+        self.fight()
+        self.later_look(6)
+        now = self.profile.snapshot()
+        self.assertEqual((now['goal']['kind'], now['goal_two']['kind'], now['goal_two']['known']), ('reach', 'foe', True))
+        text = briefing(now)
+        self.assertIn('To reach Tatooine with your partner.', text)
+        self.assertIn('To see six more Sith Soldiers go down', text)
+        self.assertEqual(text.count('WHAT YOU HAVE SET YOUR HEART ON'), 1)
+
+    def test_each_is_counted_by_its_own_facts_and_one_met_leaves_the_other_open(self):
+        self.given(REACH)
+        self.profile.set_goal(dict(a(dict(kind='foe', detail='Sith Soldier', count=2)), known=True))
+        self.rng.roll = 0.99
+        self.fight()
+        self.later_look(4)
+        now = self.profile.snapshot()
+        self.assertEqual((now['goal']['done'], now['goal_two']['done']), (False, True))
+        self.assertIn(f'{self.name} has seen two Sith Soldiers go down, as they set out to.', self.shown)
+        self.bridge.module = 'tat_m17aa'
+        self.later_look(4)
+        self.assertTrue(self.profile.snapshot()['goal']['done'])
+        self.assertIn(f'{self.name} has reached Tatooine, as they set out to.', self.shown)
+
+    def test_with_both_open_nothing_more_arises(self):
+        self.given(REACH)
+        self.profile.set_goal(a(STAND))
+        self.profile.add_played(60 * 60)
+        self.controller.last_goal_try = float('-inf')
+        self.rng.picks = ['skill', 'security', 3]
+        self.happens('skill', skill='security')
+        self.later_look(2)
+        self.assertEqual((Dreamer.asked, self.rng.offered), ([], []))
 
 
 class ReachingThePlace(InTheGame):

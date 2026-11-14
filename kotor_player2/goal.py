@@ -42,6 +42,13 @@ WORLDS = ('Taris',) + REACH_PLACES          # what counts as a world to have set
 COUNTS = dict(worlds=(2, 3), stand=(5, 8, 12), foe=(6, 10, 15), side=(3, 5), grow=(2, 3), company=(30, 60, 90),
               crew=(1, 2), skill=(3, 5), ground=(2, 3))   # grow: levels above theirs; crew: more than travel with them now
 CREW_MOST = 2                               # the game lets two travel with the player besides the companion
+# Two may be open at once, one of each (the owner agreed, 2026-11-14: "a short one and a long one, so something is
+# always moving"). Long: what a journey brings about over hours. Short: what a few fights or an hour can.
+LONG = ('reach', 'home', 'worlds', 'crew', 'company')
+
+
+def horizon(goal):
+    return 'long' if goal['kind'] in LONG else 'short'
 SIDES = ('light', 'dark')
 SKILL_WORDS = dict(security='lock-picking', computeruse='slicing', repair='repair work', demolitions='work with mines',
                    stealth='stealth', awareness='watchfulness', persuade='persuasion', treatinjury='doctoring')
@@ -124,7 +131,7 @@ def possible(kind, facts):
     return None
 
 
-def arise(rng, event, facts, recent=(), had=()):
+def arise(rng, event, facts, recent=(), had=(), open_now=()):
     """A want that what has just happened gives rise to: dict(kind, detail, count), or None when it gives rise to
     none. event: one of ARISES. recent: what was lately given, to this companion or those before them, newest last
     (dict(kind, detail)). had: the kinds this companion has had. Whether anything arises is a roll; which kind is a
@@ -133,7 +140,8 @@ def arise(rng, event, facts, recent=(), had=()):
     if event not in ARISES or rng.random() >= CHANCE[event]:
         return None
     offers = {kind: possible(kind, facts) for kind in ARISES[event]}
-    kinds = [kind for kind in ARISES[event] if offers[kind]]
+    # open_now: the horizons ('short', 'long') of the wants they have open: another of the same is not given.
+    kinds = [kind for kind in ARISES[event] if offers[kind] and horizon(dict(kind=kind)) not in open_now]
     lately = [g.get('kind') for g in list(recent)[-RECENT_KINDS:] if isinstance(g, dict)]
     for passed_over in (set(lately) | set(had), set(lately), set(had)):
         fresh = [kind for kind in kinds if kind not in passed_over]
@@ -303,18 +311,19 @@ def _stands(goal):
     return f'So far: {done} of {count}.'
 
 
-def goal_lines(goal, past=()):
+def goal_lines(goal, past=(), also=None):
     """What they have set their heart on and how it stands, as they read it before every reply; and, in a line each,
-    what they wanted before and got. [] when there is nothing of the kind."""
-    goal = clean_goal(goal)
-    behind = [g for g in (clean_goal(p) for p in past or ()) if g and g['done']] + ([goal] if goal and goal['done'] else [])
+    what they wanted before and got. also: the second want, when two are open. [] when there is nothing of the kind."""
+    both = [g for g in (clean_goal(goal), clean_goal(also)) if g]
+    behind = [g for g in (clean_goal(p) for p in past or ()) if g and g['done']] + [g for g in both if g['done']]
     lines = []
-    if goal and not goal['done']:
-        lines += ['', 'WHAT YOU HAVE SET YOUR HEART ON (the one thing you mean to get out of this journey just now. It is '
+    wanted = [g for g in both if not g['done']]
+    if wanted:
+        lines += ['', 'WHAT YOU HAVE SET YOUR HEART ON (what you mean to get out of this journey just now. It is '
                       'counted as it happens, so how it stands is exactly as written here and no further. Speak of it when '
-                      'it is natural: it is yours, not a task your partner gave you)',
-                  aim(goal)[0].upper() + aim(goal)[1:] + '.' + (' Why: ' + goal['why'] if goal['why'] else ''),
-                  _stands(goal)]
+                      'it is natural: it is yours, not a task your partner gave you)']
+    for goal in wanted:
+        lines += [aim(goal)[0].upper() + aim(goal)[1:] + '.' + (' Why: ' + goal['why'] if goal['why'] else ''), _stands(goal)]
         if not goal['known']:
             lines.append('Your partner does not know this yet. If they ask what is on your mind, or the moment is right, tell '
                          'them plainly what it is you want; or keep it to yourself, if that is how things stand between you.')

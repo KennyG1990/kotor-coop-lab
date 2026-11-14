@@ -213,6 +213,7 @@ class InAGame(unittest.TestCase):
         self.controller.hinted = True
         self.controller.client_factory = Dreamer
         self.controller.goal_rng = Picks(roll=0.99)
+        self.controller.last_goal_try = float('inf')         # no want comes of a quiet stretch in these
         self.name = self.profile.snapshot()['name']
         self.bridge.where_in_journey = lambda: self.bridge.last_place
         self.at(60)

@@ -6,7 +6,9 @@ import re
 import threading
 from uuid import UUID
 
-from .goal import KINDS as GOAL_KINDS, clean_goal
+from .goal import KINDS as GOAL_KINDS, clean_goal, horizon
+
+GOAL_SLOTS = ('goal', 'goal_two')   # two wants may be open at once, a short one and a long one
 from .timeline import KEPT_ACROSS, journey_part
 
 GOALS_KEPT = 4        # the wants behind them that are kept
@@ -552,6 +554,7 @@ class ProfileStore:
                 self.data['task'] = None  # the job they have taken on, if any
             validate_alignment(self.data['alignment'])
             self.data['goal'] = clean_goal(self.data.get('goal'))  # what they have set their heart on (goal.py), or not given yet
+            self.data['goal_two'] = clean_goal(self.data.get('goal_two'))
             self.data['goal_past'] = [g for g in map(clean_goal, self.data.get('goal_past') or []) if g][-GOALS_KEPT:]
             # What was lately given, to this companion and the ones before: it outlives them, so that the next
             # one written is not given the same again.
@@ -568,7 +571,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
-                             notices=True, goal=None, goal_past=[], goal_log=[],
+                             notices=True, goal=None, goal_two=None, goal_past=[], goal_log=[],
                              played=0.0, task=None)
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
@@ -745,7 +748,7 @@ class ProfileStore:
             self.data['life'] = None  # and has a life of their own still to be set down
             self.data['nature'] = None  # and a temperament of their own, stated once
             self.data['task'] = None  # and no job in hand
-            self.data['goal'] = None  # and nothing yet that they have set their heart on
+            self.data['goal'] = self.data['goal_two'] = None  # and nothing yet that they have set their heart on
             self.data['goal_past'] = []
             self.data.setdefault('goal_log', [])  # what those before them were given is kept, so it is not given again
             self.data['alignment'] = first_alignment(stated)
@@ -753,55 +756,61 @@ class ProfileStore:
             return self.snapshot()
 
     def set_goal(self, goal):
-        """What they have set their heart on (goal.py). Never replaces one that is still open: one that is done
-        goes with the ones behind them. Returns it as kept, or None when it is not a goal or one is open."""
+        """What they have set their heart on (goal.py). Two may be open at once, a short one and a long one; it
+        takes the place of one that is done (which goes with the ones behind them) or an empty one. Returns it as
+        kept, or None when it is not a goal, both places are taken, or one of its own horizon is open."""
         clean = clean_goal(goal)
         with self.lock:
-            now = self.data.get('goal')
-            if clean is None or clean['done'] or (now and not now['done']):
+            if clean is None or clean['done']:
                 return None
-            if now:
-                self.data['goal_past'] = (self.data.get('goal_past') or [])[-(GOALS_KEPT - 1):] + [now]
-            self.data['goal'] = clean
+            now = {slot: self.data.get(slot) for slot in GOAL_SLOTS}
+            if any(g and not g['done'] and horizon(g) == horizon(clean) for g in now.values()):
+                return None
+            slot = next((s for s in GOAL_SLOTS if now[s] and now[s]['done']), None) or next((s for s in GOAL_SLOTS if not now[s]), None)
+            if slot is None:
+                return None
+            if now[slot]:
+                self.data['goal_past'] = (self.data.get('goal_past') or [])[-(GOALS_KEPT - 1):] + [now[slot]]
+            self.data[slot] = clean
             self.data['goal_log'] = (self.data.get('goal_log') or [])[-(GOAL_LOG_KEPT - 1):] + [dict(kind=clean['kind'], detail=clean['detail'])]
             self._save()
             return copy.deepcopy(clean)
 
-    def goal_update(self, changes):
+    def goal_update(self, changes, slot='goal'):
         """What has just happened changes how an open goal stands (goal.advance: progress, seen, since). Returns
-        (as it stood, as it stands), or None when there is none open. Reaching the count does not finish it: that
-        is goal_done."""
+        (as it stood, as it stands), or None when there is none open there. Reaching the count does not finish it:
+        that is goal_done."""
         with self.lock:
-            goal = self.data.get('goal')
+            goal = self.data.get(slot) if slot in GOAL_SLOTS else None
             if not goal or goal['done'] or not isinstance(changes, dict) or not set(changes) <= {'progress', 'seen', 'since'}:
                 return None
             after = clean_goal(dict(goal, **changes))
             if after is None:
                 return None
-            before, self.data['goal'] = copy.deepcopy(goal), after
+            before, self.data[slot] = copy.deepcopy(goal), after
             self._save()
             return before, copy.deepcopy(after)
 
-    def goal_known(self):
+    def goal_known(self, slot='goal'):
         """Their partner has been told what they have set their heart on. Returns the goal, once: None when there
-        is none open or it was known already."""
+        is none open there or it was known already."""
         with self.lock:
-            goal = self.data.get('goal')
+            goal = self.data.get(slot) if slot in GOAL_SLOTS else None
             if not goal or goal['done'] or goal['known']:
                 return None
             goal['known'] = True
             self._save()
             return copy.deepcopy(goal)
 
-    def goal_done(self):
-        """Their goal is met. Returns it as it now stands, once: None when there is none or it was done already."""
+    def goal_done(self, slot='goal'):
+        """Their goal is met. Returns it as it now stands, once: None when there is none there or it was done already."""
         with self.lock:
-            goal = self.data.get('goal')
+            goal = self.data.get(slot) if slot in GOAL_SLOTS else None
             if not goal or goal['done']:
                 return None
-            self.data['goal'] = clean_goal(dict(goal, done=True, ended=float(self.data.get('played') or 0)))
+            self.data[slot] = clean_goal(dict(goal, done=True, ended=float(self.data.get('played') or 0)))
             self._save()
-            return copy.deepcopy(self.data['goal'])
+            return copy.deepcopy(self.data[slot])
 
     def set_alignment(self, stated):
         """A stand stated later, for a character written before stands were kept. Never replaces one."""
