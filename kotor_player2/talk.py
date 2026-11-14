@@ -221,6 +221,19 @@ def creation_exchange(step, player_tag='', hold=45):
     return dict(line='(' + question + ')', playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
 
 
+TURNING = '({name} turns to you.)'
+NEVER_MIND = 'Never mind.'
+
+
+def turning_exchange(name, player_tag=''):
+    """The screen from the moment the player clicks them until their answer comes. Seen in a hidden game,
+    2026-11-14: the answer took 18 seconds on the free model, nothing showed that the click had been taken, and the
+    game's own lesson took the conversation screen meanwhile, so the conversation never opened. The screen is
+    theirs at once; one row leaves it."""
+    return (dict(line=TURNING.format(name=name), playerTag=player_tag or '', hold=120, read=1, mouth=0.1,
+                 options=[dict(label=NEVER_MIND, line=NEVER_MIND, end=True)]), [dict(kind='leave')])
+
+
 def creation_wait(player_tag=''):
     """The screen while they are being written: one thing to choose, which holds the screen until they arrive."""
     return (dict(line=ON_THEIR_WAY, playerTag=player_tag or '', hold=120, read=2, mouth=0.1,

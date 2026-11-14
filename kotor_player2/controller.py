@@ -62,6 +62,7 @@ TALK_DEED_LAUGHED=('pleased','warmed')                   # a "threat" that lande
 TALK_DEED_SECONDS=300
 # Several actions in one reply (the owner's ruling, 2026-11-12): the first is sent to the game at once, the next
 # when the one before is done. If one fails, the rest are dropped and they are told what happened.
+TALK_CLICK_KEPT=20     # seconds a click on them is kept while they are busy; after that it is no longer wanted
 PLAN_REACH=2.5         # paces: within this of a thing, they have reached it
 PLAN_REACH_SOMEONE=3.5 # and of a person, who is not walked into (seen in a hidden game: they stop 2.6 from Trask)
 PLAN_STEP_SECONDS=12   # what a step may take, beyond a second for every pace it was away
@@ -172,6 +173,7 @@ class Controller:
         # The conversation on the game's own screen: None, or where it stands (see _talk_turn).
         self.talk=None
         self.talk_seen=0
+        self.talk_wanted=None               # when a click on them was first seen that could not be answered yet
         self.talk_marked=False
         # Their stand between light and dark: where the game last put the player, and when they were last asked.
         self.partner_stood=None
@@ -2011,6 +2013,16 @@ class Controller:
         self.talk_last=(reply,options)   # what "Back to talking" returns to
         return True
 
+    def _show_turning(self):
+        """Take the conversation screen the moment they are clicked, before their answer has come. Returns what
+        the game calls that screen, or None when it could not be opened (their answer then opens it, as before)."""
+        try:
+            stats=self.bridge.player_stats() or {}
+            spec,_=talking.turning_exchange(self.profile.snapshot()['name'],stats.get('tag',''))
+            return self.bridge.talk_open(talking.encode(spec)).get('opened')
+        except (ValueError,RuntimeError,AttributeError):
+            return None
+
     def _show_settings(self):
         """Put how the two work together on the conversation screen, as it stands now. False when the screen
         cannot be opened."""
@@ -2059,10 +2071,18 @@ class Controller:
         if self.talk is None:
             asked=self.bridge.talk_requests()
             if asked>self.talk_seen:
-                self.talk_seen=asked
                 if not self.pending and context.get('actions_allowed'):
-                    self.talk=dict(phase='answering')
+                    self.talk_seen,self.talk_wanted=asked,None
+                    self.talk=dict(phase='answering',turned=self._show_turning())
                     self._chat(talking.TURN_TO_TALK,talk=dict(note='',pick=False))
+                else:
+                    # They were clicked while still answering something, or with a menu up. The click is not lost:
+                    # it is answered as soon as they are free, unless that takes so long it is no longer wanted.
+                    now=time.monotonic()
+                    if self.talk_wanted is None:
+                        self.talk_wanted=now
+                    elif now-self.talk_wanted>TALK_CLICK_KEPT:
+                        self.talk_seen,self.talk_wanted=asked,None
             return
         if self.talk['phase']=='typing' and not self.talk.get('box') and context.get('actions_allowed'):
             # They chose to say something of their own. The game's chat box is opened for them as soon as the
@@ -2070,6 +2090,12 @@ class Controller:
             self.talk['box']=True
             if hasattr(self.bridge,'open_chat'):
                 self.bridge.open_chat()
+        if self.talk['phase']=='answering' and self.talk.get('turned') is not None:
+            # The screen that holds while they think. If the player left it, their answer goes to the chat.
+            state=self.bridge.talk_state()
+            if state.get('opened')==self.talk['turned'] and (not state.get('running') or state.get('node') in ('said','waiting')):
+                self.talk=None
+            return
         if self.talk['phase']!='choosing':
             return
         state=self.bridge.talk_state()

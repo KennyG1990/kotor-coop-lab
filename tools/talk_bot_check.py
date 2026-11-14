@@ -118,7 +118,9 @@ def main():
 
         def choosing(opened):
             state = host.state('talkstate')
-            return state.get('opened') == opened and state.get('choosing')
+            # One more than the exchanges counted here: the first screen is the one that holds from the click
+            # until their answer comes ("(they turn to you.)").
+            return state.get('opened') == opened + 1 and state.get('choosing')
 
         def pick(label_start):
             """Click the reply whose text starts so, as the player would."""

@@ -147,6 +147,7 @@ class Bridge(PlainBridge):
     def __init__(self):
         super().__init__()
         self.clicks, self.opened, self.state, self.closed, self.refuse = 0, [], dict(running=False, node='none', option=-1, opened=0), 0, ''
+        self.turned = []     # the screens that held while they thought, kept apart from what they said
 
     def talk_mark(self, on=True):
         self.marked = on
@@ -161,7 +162,12 @@ class Bridge(PlainBridge):
     def talk_open(self, word):
         if self.refuse:
             raise ValueError(self.refuse)
-        self.opened.append(json.loads(base64.b64decode(word).decode('utf-8')))
+        spec = json.loads(base64.b64decode(word).decode('utf-8'))
+        if spec['line'].endswith(' turns to you.)'):
+            self.turned.append(spec)
+            self.state = dict(running=True, node='line', option=-1, checked=False, passed=False, opened=-len(self.turned))
+            return dict(self.state)
+        self.opened.append(spec)
         self.state = dict(running=True, node='line', option=-1, checked=False, passed=False, opened=len(self.opened))
         return dict(self.state)
 
@@ -187,12 +193,17 @@ class Mind:
 
     def decide(self, profile, message, context, memory=None, talk=False):
         Mind.calls.append(dict(message=message, memory=copy.deepcopy(memory), talk=talk))
+        Mind.gate.wait(5)                                           # held shut by a test while they are still thinking
         if Mind.fail:
             raise Mind.fail
         decision = dict(reply='Reply %d.' % len(Mind.calls), intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
         if talk:
             decision['options'] = copy.deepcopy(OPTIONS)
         return decision
+
+
+Mind.gate = __import__('threading').Event()
+Mind.gate.set()
 
 
 class AConversationOnTheGamesScreen(unittest.TestCase):
@@ -252,6 +263,61 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.assertEqual(Mind.calls[0]['message'], talk.TURN_TO_TALK)
         self.assertTrue(Mind.calls[0]['talk'])
         self.assertEqual(self.spoken_in_chat(), [])                 # on the screen, not also in the chat
+
+    def test_the_screen_is_theirs_from_the_click_before_their_answer_has_come(self):
+        Mind.gate.clear()                                           # they are still thinking
+        try:
+            self.look()
+            self.bridge.clicks += 1
+            self.controller.last_observe = 0
+            self.controller.tick()
+            self.assertEqual(self.bridge.turned, [dict(line='(Dessa turns to you.)', playerTag='player', hold=120, read=1, mouth=0.1,
+                                                       options=[dict(label='Never mind.', line='Never mind.', end=True)])])
+            self.assertEqual(self.bridge.opened, [])
+        finally:
+            Mind.gate.set()
+        self.look()
+        self.assertEqual(len(self.bridge.opened), 1)                # and their answer takes it over
+
+    def test_leaving_that_screen_before_they_answer_sends_the_answer_to_the_chat(self):
+        Mind.gate.clear()
+        try:
+            self.look()
+            self.bridge.clicks += 1
+            self.controller.last_observe = 0
+            self.controller.tick()
+            self.bridge.pick(0)                                     # Never mind.
+            self.controller.last_observe = 0
+            self.controller.tick()
+            self.assertIsNone(self.controller.talk)
+        finally:
+            Mind.gate.set()
+        self.look()
+        self.assertEqual(self.bridge.opened, [])
+        self.assertEqual(self.spoken_in_chat(), ['coopsay Reply 1.'])
+
+    def test_a_click_while_a_menu_is_up_is_answered_when_they_are_free_and_not_lost(self):
+        self.look()
+        seen = self.bridge.observe
+        self.bridge.observe = lambda: dict(seen(), actions_allowed=False)
+        self.bridge.clicks += 1
+        self.look()
+        self.assertEqual(self.bridge.opened, [])
+        self.bridge.observe = seen
+        self.look()
+        self.assertEqual(len(self.bridge.opened), 1)                # seen in a hidden game: the click had been lost
+
+    def test_a_click_they_could_not_answer_for_too_long_is_no_longer_wanted(self):
+        self.look()
+        seen = self.bridge.observe
+        self.bridge.observe = lambda: dict(seen(), actions_allowed=False)
+        self.bridge.clicks += 1
+        self.look()
+        self.controller.talk_wanted -= 60
+        self.look()
+        self.bridge.observe = seen
+        self.look()
+        self.assertEqual(self.bridge.opened, [])
 
     def test_a_picked_option_is_said_in_full_and_answered_on_the_screen(self):
         self.open()
