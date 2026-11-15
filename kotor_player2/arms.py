@@ -175,7 +175,7 @@ def feat_notes(options, facts, own, gear):
     return notes, wasted
 
 
-STRENGTH = 0        # the game's number for it
+STRENGTH, DEXTERITY = 0, 1   # the game's numbers for them
 
 
 def ability_notes(facts, gear):
@@ -186,6 +186,10 @@ def ability_notes(facts, gear):
     held, _ = weapons(gear, t)
     if held and all(kind.get('ranged') for _, kind in held):
         return {STRENGTH: 'adds to striking in close; you fight by shooting, so it does nothing for how you fight'}, {STRENGTH}
+    if held and not any(kind.get('ranged') for _, kind in held):
+        # Seen with Player2 answering on the free model, 2026-11-15: a blade in hand, and every point into dexterity.
+        return {STRENGTH: 'your aim and the harm you do with the weapon in your hand',
+                DEXTERITY: 'how hard you are to hit; it adds nothing to your aim or harm with a blade'}, set()
     return {}, set()
 
 

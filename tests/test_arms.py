@@ -155,7 +155,8 @@ class WhatAFeatIsFor(unittest.TestCase):
         with a pistol."""
         said, closed = arms.ability_notes(FACTS, holding(PISTOL))
         self.assertEqual((closed, 'does nothing for how you fight' in said[0]), ({0}, True))
-        self.assertEqual(arms.ability_notes(FACTS, holding(SWORD)), ({}, set()))
+        blade, shut = arms.ability_notes(FACTS, holding(SWORD))
+        self.assertEqual((shut, 'aim and the harm' in blade[0], 'adds nothing to your aim' in blade[1]), (set(), True, True))
         self.assertEqual(arms.ability_notes(FACTS, holding(SWORD, PISTOL)), ({}, set()))
         self.assertEqual(arms.ability_notes(FACTS, holding()), ({}, set()))
         options = test_build.options(level=4, ability_due=True)
