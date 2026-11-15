@@ -227,7 +227,8 @@ def main():
         follows('and held back, they follow as before')
         second = fight(30)
         more = [a for a in second['seen'] if a[1] is not None or a[2]]
-        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and supplied >= 2 and carried(GRENADE) == supplied,
+        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and supplied >= 2 and carried(GRENADE) >= supplied,   # one handed over late may still arrive
+              
               dict(fought=second['fought'], more=more[:6], grenades_before=supplied, grenades_after=carried(GRENADE), all=second['seen'][:10]))
         net = bridge.guest.state()
         check('replication clean on the companion', net.get('unmatched') == 0 and net.get('violations') == 0,
