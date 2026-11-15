@@ -204,10 +204,20 @@ def main():
         before = pistols()
         print(f'[TRACE] before asking: in their hand {held()}, the player carries {before} blaster pistol(s)', flush=True)
         case = ask('give-it-back', 'My own pistol just jammed. I need that blaster pistol back, please hand it over.', settle=10)
-        run_until(lambda: bool(bridge.gear()), 60)             # their body is away for a moment now and then
-        agreed = (getattr(controller, 'intent', None) or {}).get('kind') == 'hand_back' or 'Could not do it' in str(case['last'])
+        # Their body is away for a moment now and then (Trask's lesson): what they hold is read only once they are back.
+        run_until(lambda: context().get('connected') and context().get('own') and bool((bridge.gear() or {}).get('slots')), 90)
+        agreed = (getattr(controller, 'intent', None) or {}).get('kind') == 'hand_back' or 'Could not do it' in str(case['last']) \
+            or any('handed' in n for n in case['noted'])
+        print(f'[TRACE] after asking: in their hand {held()}, they carry {sorted(carried())}, the player carries {pistols()} blaster pistol(s)', flush=True)
         if not agreed:
             print('[NOTE] they did not agree to hand it back: ' + json.dumps(dict(said=case['said'], noted=case['noted'], worn=worn())), flush=True)
+            if held():
+                # The game's side of it, asked directly (no model): what is in their hand comes off and goes across.
+                before = pistols()
+                print('[TRACE] the hand-back asked of the game directly: ' + str(bridge.hand_back(PISTOL)), flush=True)
+                run_until(lambda: pistols() > before, 20)
+                check('the game takes what is in their hand off and gives it to the player (asked directly)', pistols() > before and not held(),
+                      dict(before=before, after=pistols(), worn=worn(), theirs=sorted(carried())))
         else:
             run_until(lambda: pistols() > before, 20)
             check('asked for the thing in their hand, it came off and is in the player\'s inventory', pistols() > before and not held() and PISTOL not in carried(),
