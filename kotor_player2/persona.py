@@ -84,7 +84,7 @@ def resolve_creation(choices, rng=None):
     temperament 'own'|one of TEMPERAMENTS. A temperament is never rolled: left on 'own' (the owner's ruling,
     2026-11-12), they say which is theirs once they exist, and the result carries None.
     """
-    allowed = {'gender', 'class_name', 'name', 'notes', 'temperament'}
+    allowed = {'gender', 'class_name', 'name', 'notes', 'temperament', 'arms'}
     if not isinstance(choices, dict) or not set(choices) <= allowed:
         raise ValueError('Unknown character creation setting.')
     rng = rng or random.SystemRandom()

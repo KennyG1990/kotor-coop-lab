@@ -12,6 +12,7 @@ from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA,
                    want_told_messages)
 from . import loot
 from . import fight as fighting
+from . import discipline as disciplines
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
@@ -502,6 +503,12 @@ class Player2Client:
             'companion_gear',GEAR_SCHEMA,'companion-build',check,temperature=0.8,max_tokens=400,
             failed='They kept what they had on.')
 
+    def choose_discipline(self, profile, own=None, chosen=None):
+        """What they fight with and why, from their own life (discipline.py); chosen: what the player picked."""
+        return self._structured(disciplines.messages(briefing(profile), can_do(own) if own else '', chosen), 'companion_discipline',
+                                disciplines.SCHEMA, 'companion-build', disciplines.check, temperature=0.8, max_tokens=500,
+                                failed='What they fight with was not stated.')
+
     def choose_style(self, profile, own=None, gear=None):
         """How they fight, as themselves: whether they use their trained attacks, the Force and grenades, and why
         (fight.py). A small call of its own, made once and again when what they can do has changed."""
@@ -781,6 +788,7 @@ class Player2Client:
             '"connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment (a scene is '
             'playing, or the game is paused) and nothing is listed around you: say that you cannot just now instead '
             'of promising, and use keep.\n' + loot.RULE + GEAR_RULE +
+            ('- ' + disciplines.rule(profile.get('discipline')) + '\n' if profile.get('discipline') else '') +
             '- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
             'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '

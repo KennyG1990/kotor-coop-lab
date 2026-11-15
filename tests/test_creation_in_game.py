@@ -29,9 +29,16 @@ class TheQuestions(unittest.TestCase):
 
     def test_one_left_to_say_for_themselves_how_they_take_things_is_not_asked_the_rest_of_it(self):
         self.assertEqual(talk.creation_next(0, dict(gender='male')), 1)
-        self.assertEqual(talk.creation_next(2, dict(moved='own')), None)
-        self.assertEqual(talk.creation_next(2, dict(moved='easily')), 3)
-        self.assertEqual(talk.creation_next(3, dict(moved='easily', holds='lets_go')), None)
+        self.assertEqual(talk.creation_next(3, dict(moved='own')), None)
+        self.assertEqual(talk.creation_next(3, dict(moved='easily')), 4)
+        self.assertEqual(talk.creation_next(4, dict(moved='easily', holds='lets_go')), None)
+
+    def test_what_they_fight_with_is_asked_and_may_be_left_to_them(self):
+        key, question, choices = talk.CREATION[2]
+        self.assertEqual((key, question), ('arms', 'What do they fight with?'))
+        self.assertEqual(talk.creation_choices(dict(arms='rifle'))['arms'], 'rifle')
+        self.assertNotIn('arms', talk.creation_choices(dict(arms='own')))           # theirs to say, from their own life
+        self.assertNotIn('arms', talk.creation_choices({}))
 
     def test_what_was_picked_is_what_is_made_and_the_rest_is_left_to_chance(self):
         self.assertEqual(talk.creation_choices({}), dict(gender='random', class_name='random', temperament='own'))
@@ -137,7 +144,7 @@ class OnTheGamesScreen(unittest.TestCase):
     def test_every_choice_made_they_are_written_as_chosen_and_walk_in(self):
         self.controller.make_in_game = True
         self.look()
-        for row in (0, 1, 2, 1):                                    # a woman, a soldier, easily moved, carries it a while
+        for row in (0, 1, 1, 2, 1):                                 # a woman, a soldier, a rifle, easily moved, carries it a while
             self.bridge.pick(row)
             self.look()
         self.assertEqual([spec['line'] for spec in self.bridge.opened][-1], talk.ON_THEIR_WAY)
@@ -145,6 +152,7 @@ class OnTheGamesScreen(unittest.TestCase):
                          ('female', 'soldier', 'sensitive'))
         self.look(2)
         self.assertEqual(self.profile.snapshot()['name'], 'Marn')
+        self.assertEqual(self.profile.snapshot()['arms_chosen'], 'rifle')         # what they fight with, as picked
         self.assertEqual((self.bridge.closed, self.asked[-1]), (1, 'connect'))
         self.assertIsNone(self.controller.making)
 

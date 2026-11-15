@@ -82,18 +82,37 @@ def how(row):
     return 'shoots' if row.get('ranged') else 'for striking in close'
 
 
+def frame(facts, gear, way=None):
+    """What their fighting is judged by: dict(ranged={True|False}, bases={base items}, stance='two'|'one'|None, way).
+    With a discipline (discipline.py) it is the discipline, whatever is in their hands now, so that they build toward
+    it before they find such a weapon; without one, what is in their hands."""
+    from . import discipline as disciplines
+    t = tables(facts)
+    held, _ = weapons(gear, t)
+    if way in disciplines.ARMS:
+        ranged = way in ('pistol', 'two_pistols', 'rifle', 'heavy')
+        bases = {k['base'] for k in t['kind'].values() if k.get('weapon') and disciplines.fits(way, k)}
+        stance = disciplines.hands(way)
+        return dict(ranged={ranged}, bases=bases, stance=stance, way=way, any=True)
+    return dict(ranged={bool(kind.get('ranged')) for _, kind in held}, bases={kind['base'] for _, kind in held},
+                stance=hands_now(facts, held), way=None, any=bool(held))
+
+
 def owned(own):
     return {f.get('id'): f.get('name') for f in (own or {}).get('feats') or [] if isinstance(f, dict)}
 
 
-def feat_notes(options, facts, own, gear):
+def feat_notes(options, facts, own, gear, way=None):
     """({feat id: what it is for, in a few words}, the ids that are for a weapon they do not have) for the feats
-    offered at a level. With no weapon at all, held or carried, nothing is kept out: there is nothing yet to fit."""
+    offered at a level. With no weapon at all, held or carried, and no discipline, nothing is kept out. With a
+    discipline, what fits it is open and what does not is closed, whatever they hold now."""
+    from . import discipline as disciplines
     facts = facts if isinstance(facts, dict) else {}
     t = tables(facts)
     held, carried = weapons(gear, t)
     have = owned(own)
     notes, wasted = {}, set()
+    f = frame(facts, gear, way)
     for candidate in ((options or {}).get('feats') or {}).get('candidates') or []:
         feat_id = candidate.get('id')
         row = t['feat'].get(feat_id) or {}
@@ -117,7 +136,14 @@ def feat_notes(options, facts, own, gear):
                 parts.append('lets you wear a kind of thing you do not have')
                 if held or carried:
                     wasted.add(feat_id)
-        if kinds:
+        if kinds and f['way']:
+            # Their discipline decides: training for its weapons is open, for any other closed.
+            if {k['base'] for k in kinds} & f['bases']:
+                parts.append('for ' + disciplines.WORDS[f['way']] + ', your discipline')
+            else:
+                parts.append('for a kind of weapon that is not your discipline')
+                wasted.add(feat_id)
+        elif kinds:
             bases = {k['base'] for k in kinds}
             in_hand = [item for item, kind in held if kind['base'] in bases]
             in_pack = [item for item, kind in carried if kind['base'] in bases]
@@ -135,18 +161,23 @@ def feat_notes(options, facts, own, gear):
             # Seen with Player2 answering on the free model, 2026-11-15: Two-Weapon Fighting taken twice by one
             # holding a single pistol.
             two = root_of(feat_id, t) == facts.get('twoWeaponFeat')
-            now = hands_now(facts, held)
+            now = f['stance']
             said = 'for fighting with a weapon in each hand' if two else 'for fighting with a single weapon and the other hand empty'
             if now == ('two' if two else 'one'):
                 said += ', which is how you fight'
-            elif held:
+            elif held or f['way']:
                 said += '; that is not how you hold your weapons'
                 wasted.add(feat_id)
             parts.append(said)
         elif use_of(feat_id, t):
             ranged = use_of(feat_id, t) == 'ranged'
             said = 'a way of shooting' if ranged else 'a way of striking in close'
-            if any(bool(kind.get('ranged')) == ranged for _, kind in held) or (not ranged and not held):
+            if f['way'] and ranged not in f['ranged']:
+                said += '; it is not your discipline'
+                wasted.add(feat_id)
+            elif f['way']:
+                said += ', which is your discipline'
+            elif any(bool(kind.get('ranged')) == ranged for _, kind in held) or (not ranged and not held):
                 said += ', which suits what is in your hand' if held else ', which suits bare hands'
             elif any(bool(kind.get('ranged')) == ranged for _, kind in carried):
                 said += '; you carry a weapon for it but do not hold it'
@@ -196,20 +227,19 @@ def ability_notes(facts, gear):
 FIGHT_EVERY = 6     # levels: by each of these they have put at least one more feat into how they fight
 
 
-def behind(options, facts, own, gear):
+def behind(options, facts, own, gear, way=None):
     """Whether they have fallen behind in how they fight: fewer feats for it than one for every FIGHT_EVERY levels,
     with something for it on offer now. Seen with Player2 answering on the free model, 2026-11-15: twenty levels
     and not one further step of the attack in their hand. When they are behind, this level's feat is chosen from
     those that are for fighting."""
-    choice = preferred(options, facts, own, gear)
+    choice = preferred(options, facts, own, gear, way)
     if not choice:
         return False
     t = tables(facts)
-    held, _ = weapons(gear, t)
-    ranged = {bool(kind.get('ranged')) for _, kind in held}
-    bases = {kind['base'] for _, kind in held}
+    f = frame(facts, gear, way)
+    ranged, bases = f['ranged'], f['bases']
     put = 0
-    stance = stance_root(facts, held)
+    stance = root_for(facts, f['stance'])
     for feat_id in owned(own):
         row = t['feat'].get(feat_id) or {}
         use = use_of(feat_id, t)
@@ -224,19 +254,23 @@ def behind(options, facts, own, gear):
     return type(level) is int and put < level // FIGHT_EVERY
 
 
-def preferred(options, facts, own, gear):
+def root_for(facts, stance):
+    facts = facts if isinstance(facts, dict) else {}
+    return facts.get('twoWeaponFeat') if stance == 'two' else facts.get('duelFeat') if stance == 'one' else None
+
+
+def preferred(options, facts, own, gear, way=None):
     """The feats that most plainly go with how they fight, best first: a further step of an attack they have that
     goes with what is in their hand, then the focus or specialisation for the weapon in their hand. Used only to
     fill a place they left empty or asked for something that cannot be taken."""
     t = tables(facts)
-    held, _ = weapons(gear, t)
     have = owned(own)
-    if not held:
+    f = frame(facts, gear, way)
+    if not f['any']:
         return []
-    ranged = {bool(kind.get('ranged')) for _, kind in held}
-    bases = {kind['base'] for _, kind in held}
+    ranged, bases = f['ranged'], f['bases']
     steps, focus, stance = [], [], []
-    root = stance_root(facts, held)
+    root = root_for(facts, f['stance'])
     for candidate in ((options or {}).get('feats') or {}).get('candidates') or []:
         feat_id = candidate.get('id')
         row = t['feat'].get(feat_id) or {}
@@ -298,7 +332,7 @@ def gear_notes(facts, own, gear):
     return notes
 
 
-def to_hand(facts, own, gear):
+def to_hand(facts, own, gear, way=None):
     """With nothing in their main hand and a weapon they can use in their pack, the one their training goes with:
     (template, name), or None. Seen with Player2 answering on the free model, 2026-11-15: handed a short sword and a
     stun baton, they kept both in the pack and fought with bare hands. A weapon they can use and do not hold is not
@@ -321,6 +355,11 @@ def to_hand(facts, own, gear):
         score += sum(1 for feat_id in have if use_of(feat_id, t) == ('ranged' if kind.get('ranged') else 'melee'))
         return score
 
+    if way:
+        from . import discipline as disciplines
+        theirs = [item for item in fits if disciplines.fits(way, t['kind'].get(item.get('baseItem')))]
+        if theirs:
+            fits = theirs          # a weapon of their discipline first
     best = max(fits, key=trained)
     if t['kind'] and trained(best) < 0:
         return None

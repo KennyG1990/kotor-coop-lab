@@ -1060,6 +1060,19 @@ class GameBridge:
         except (RuntimeError,OSError):
             return False
 
+    def own_alignment(self):
+        """The game's own measure of them, 0 dark to 100 light, from the host's list of players; None when it cannot say."""
+        if not self.host:
+            return None
+        try:
+            for client in self.host.state().get('clients',[]):
+                if client.get('name')==self.profile.snapshot()['name']:
+                    value=(client.get('guest') or {}).get('alignment')
+                    return value if type(value) is int else None
+        except (RuntimeError,OSError,ValueError):
+            return None
+        return None
+
     def fight_facts(self):
         """The game's tables behind a fighter's choices (the engine fork's coopfightfacts), read once. None for an
         engine that cannot say."""

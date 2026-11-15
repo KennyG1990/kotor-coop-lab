@@ -15,6 +15,7 @@ from . import goal as goals
 from . import heal
 from . import fight as fighting
 from . import arms
+from . import discipline as disciplines
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
@@ -196,6 +197,9 @@ class Controller:
         self.heal_since=None                # (whose wound, when it was first seen) while the game's brain may see to it
         self.fight_pause=0                  # until then the game's brain is off duty: they are using something themselves
         self.style_future=None              # their way of fighting, while it is being stated (fight.py)
+        self.discipline_future=None         # what they fight with, while it is being stated (discipline.py)
+        self.discipline_tried=float('-inf')
+        self.alignment_seen=None            # (when, the game's measure of them) for the holds by side
         self.style_stamp=None               # what they could fight with when it was last stated
         self.style_tried=float('-inf')
         self.fight_used_now=None                # what the game queued for them in the fight now on: dict(feats, powers, items)
@@ -2135,20 +2139,21 @@ class Controller:
         if not facts:
             return options
         own,gear=self.state['context'].get('own_sheet'),self.state.get('gear') or {}
-        notes,wasted=arms.feat_notes(options,facts,own,gear)
+        way=(self.profile.snapshot().get('discipline') or {}).get('arms')
+        notes,wasted=arms.feat_notes(options,facts,own,gear,way)
         used=[]
         try:
             used=[e['text'] for e in self._memory().select(kinds=('noted',),limit=40) if e['text'].startswith('In that fight')][:3][::-1]
         except Exception:
             pass
-        prefer=arms.preferred(options,facts,own,gear)
-        due=arms.behind(options,facts,own,gear)
+        prefer=arms.preferred(options,facts,own,gear,way)
+        due=arms.behind(options,facts,own,gear,way)
         if due:
             # Behind in how they fight: this level's feat is chosen among those that are for it.
             wasted|={c['id'] for c in options['feats']['candidates'] if c['id'] not in prefer}
         said,closed=arms.ability_notes(facts,gear)
         return dict(options,notes=notes,wasted=sorted(wasted),prefer=prefer,ability_notes=said,ability_barred=sorted(closed),
-                    fight_now=arms.fight_now(facts,own,gear,used,due=due))
+                    fight_now=disciplines.rule(self.profile.snapshot().get('discipline'),self._own_alignment())+'\n'+arms.fight_now(facts,own,gear,used,due=due))
 
     def _take_level(self,options,picked,note):
         choice,summary=legal_level_choice(options,picked)
@@ -2232,6 +2237,9 @@ class Controller:
             facts=self._arms_facts()
             if facts:
                 gear=dict(gear,notes=arms.gear_notes(facts,own,gear))   # what each weapon is for, and their training for it
+            way=disciplines.rule(profile.get('discipline'),self._own_alignment())
+            if way:
+                asked.append(way)
             if self.gear_asked:
                 asked.append('Just now your partner said to you: "'+self.gear_asked+'"')
                 self.gear_asked=None
@@ -2280,7 +2288,7 @@ class Controller:
             gear=now
         facts=self._arms_facts()
         if facts and not any(c['slot']==4 and c['tpl'] for c in changes):
-            armed=arms.to_hand(facts,self.state['context'].get('own_sheet'),gear)
+            armed=arms.to_hand(facts,self.state['context'].get('own_sheet'),gear,(self.profile.snapshot().get('discipline') or {}).get('arms'))
             if armed:
                 changes=[c for c in changes if c['slot']!=4]+[dict(slot=4,tpl=armed[0],name=armed[1])]
                 note+=' Nothing was in their hand, so they took up '+armed[1]+'.'
@@ -2360,7 +2368,9 @@ class Controller:
         """Write the character sheet: resolve anything left to chance, then ask Player2 in the background."""
         if self.pending:
             raise ValueError('Wait for the current answer before creating a character.')
-        seed=resolve_creation(choices if choices is not None else {})
+        choices=dict(choices or {})
+        self.profile.choose_arms(choices.pop('arms',None))      # theirs to say once they exist, unless picked here
+        seed=resolve_creation(choices)
         profile=self.profile.snapshot()
         note=''
         if profile['actual_build']:
@@ -2828,7 +2838,7 @@ class Controller:
         if time.monotonic()<self.fight_pause:
             return
         profile=self.profile.snapshot()
-        mask=fighting.holds(profile.get('fight_style'),profile.get('heals',True))
+        mask=fighting.holds(profile.get('fight_style'),profile.get('heals',True))|disciplines.holds(self._own_alignment())
         wanted=(body,bool(profile.get('fights',True)),mask)
         if wanted==self.fight_set:
             return
@@ -2837,6 +2847,51 @@ class Controller:
             hold(body,mask)   # an engine that cannot hold anything back fights with all they have, as before
         if ask(wanted[1]):
             self.fight_set=wanted
+
+    def _own_alignment(self):
+        """The game's own measure of them, read at most every few seconds."""
+        read=getattr(self.bridge,'own_alignment',None)
+        now=time.monotonic()
+        if read is not None and (self.alignment_seen is None or now-self.alignment_seen[0]>5):
+            try:
+                self.alignment_seen=(now,read())
+            except Exception:
+                self.alignment_seen=(now,None)
+        return (self.alignment_seen or (0,None))[1]
+
+    def _maybe_discipline(self,context,now):
+        """What they fight with is theirs to state, once, from their own life, or to explain when the player picked
+        it at creation (discipline.py). A small call of its own."""
+        if self.discipline_future is not None:
+            if not self.discipline_future.done():
+                return
+            future,self.discipline_future=self.discipline_future,None
+            try:
+                kept=future.result()
+            except Exception as error:
+                self._set(last_action='What they fight with was not stated: '+str(error)[:120])
+                return
+            profile=self.profile.snapshot()
+            if profile.get('arms_chosen'):
+                kept=dict(kept,arms=profile['arms_chosen'],chosen_by='player')
+            kept=self.profile.set_discipline(disciplines.clean(kept))
+            line=disciplines.line(profile['name'],kept)
+            try:
+                self._memory().append('noted',line,how='said',module=context.get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+            self._set(last_action=line)
+            self.gear_considered=None      # what they hold is looked at again in the light of it
+            return
+        profile=self.profile.snapshot()
+        if (profile.get('discipline') or self.state['mode']!='player2' or not profile.get('game_client_id') or not profile.get('sheet')
+                or now-self.discipline_tried<60):
+            return
+        self.discipline_tried=now
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'choose_discipline'):
+            return
+        self.discipline_future=self.life_executor.submit(client.choose_discipline,profile,context.get('own_sheet'),profile.get('arms_chosen'))
 
     def _maybe_style(self,context,now):
         """Their way of fighting is theirs to state: once, and again when what they can do has changed (fight.py).
@@ -3241,6 +3296,7 @@ class Controller:
             self._maybe_introduce(context,now)
             self._wear_handed(context)
             self._maybe_gear(now)
+            self._maybe_discipline(context,now)
             self._maybe_style(context,now)
             self._fight_mode(context)
             self._fight_used(context)

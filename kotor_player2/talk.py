@@ -233,6 +233,8 @@ CREATION = (
     ('class_name', 'What have they lived by?', (('scout', 'Their hands and their wits: a scout.'),
                                                ('soldier', 'Their training: a soldier.'),
                                                ('scoundrel', 'Their luck and a quick tongue: a scoundrel.'))),
+    ('arms', 'What do they fight with?', (('pistol', 'A blaster pistol.'), ('rifle', 'A blaster rifle.'), ('blade', 'A blade.'),
+                                          ('two_blades', 'A blade in each hand.'), ('own', THEIRS))),
     ('moved', 'How easily do things get to them?', (('rarely', 'Hardly ever.'), ('sometimes', 'Now and then.'),
                                                     ('easily', 'At almost anything.'), ('own', THEIRS))),
     ('holds', 'And once something has got to them, how long do they hold on to it?',
@@ -284,7 +286,10 @@ def creation_choices(picked):
     """What was picked on the screen, as persona.resolve_creation takes it. Anything not picked is left to chance,
     and a temperament not picked in full is left to them."""
     temperament = TEMPERAMENT_OF.get((picked.get('moved'), picked.get('holds')), 'own')
-    return dict(gender=picked.get('gender', 'random'), class_name=picked.get('class_name', 'random'), temperament=temperament)
+    chosen = dict(gender=picked.get('gender', 'random'), class_name=picked.get('class_name', 'random'), temperament=temperament)
+    if picked.get('arms') not in (None, 'own'):
+        chosen['arms'] = picked['arms']
+    return chosen
 
 
 SETTINGS_SHOWN = ROWS - 3    # choices on one screen of them, beside more, back and leave

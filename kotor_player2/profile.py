@@ -527,6 +527,8 @@ class ProfileStore:
             self.data.setdefault('fights', True)
             self.data.setdefault('heals', True)
             self.data.setdefault('fight_style', None)
+            self.data.setdefault('discipline', None)
+            self.data.setdefault('arms_chosen', None)
             self.data.setdefault('level_ups', 'companion')
             self.data.setdefault('equipment', 'companion')
             self.data.setdefault('alignment', None)
@@ -576,7 +578,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
-                             notices=True, fights=True, heals=True, fight_style=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
+                             notices=True, fights=True, heals=True, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None)
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
@@ -892,6 +894,23 @@ class ProfileStore:
             stand['pressure'][toward] = []
             self._save()
             return was, now
+
+    def set_discipline(self, kept):
+        """Their discipline (discipline.clean): what they fight with and why."""
+        with self.lock:
+            self.data['discipline'] = copy.deepcopy(kept) if isinstance(kept, dict) else None
+            self._save()
+            return copy.deepcopy(self.data['discipline'])
+
+    def choose_arms(self, arms):
+        """What the player picked for them to fight with at creation, or None to leave it to them."""
+        from .discipline import ARMS
+        if arms is not None and arms not in ARMS:
+            raise ValueError('That is not a way of fighting.')
+        with self.lock:
+            self.data['arms_chosen'] = arms
+            self.data['discipline'] = None
+            self._save()
 
     def set_fight_style(self, style):
         """How they fight, as they stated it (fight.clean_style). Stated again when what they can do has changed."""
