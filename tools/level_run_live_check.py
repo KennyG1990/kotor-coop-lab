@@ -96,6 +96,15 @@ def main():
         return take(options, picked, note)
 
     controller._take_level = watched
+    send = bridge.take_level
+
+    def sending(choice):
+        accepted, reason = send(choice)
+        if not accepted:
+            print(f'[SENT] {choice} -> refused: {reason}', flush=True)
+        return accepted, reason
+
+    bridge.take_level = sending
     try:
         name = profile.snapshot()['name']
         bridge.launch_host()
