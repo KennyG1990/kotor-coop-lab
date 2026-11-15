@@ -168,6 +168,20 @@ def feat_notes(options, facts, own, gear):
     return notes, wasted
 
 
+STRENGTH = 0        # the game's number for it
+
+
+def ability_notes(facts, gear):
+    """({ability id: what it does for how they fight}, the ids that do nothing for it). By the game's rules strength
+    adds to striking in close and nothing to shooting. Seen with Player2 answering on the free model, 2026-11-15:
+    a point put into strength by one who fights with a pistol."""
+    t = tables(facts)
+    held, _ = weapons(gear, t)
+    if held and all(kind.get('ranged') for _, kind in held):
+        return {STRENGTH: 'adds to striking in close; you fight by shooting, so it does nothing for how you fight'}, {STRENGTH}
+    return {}, set()
+
+
 FIGHT_EVERY = 6     # levels: by each of these they have put at least one more feat into how they fight
 
 

@@ -2131,7 +2131,9 @@ class Controller:
         if due:
             # Behind in how they fight: this level's feat is chosen among those that are for it.
             wasted|={c['id'] for c in options['feats']['candidates'] if c['id'] not in prefer}
-        return dict(options,notes=notes,wasted=sorted(wasted),prefer=prefer,fight_now=arms.fight_now(facts,own,gear,used,due=due))
+        said,closed=arms.ability_notes(facts,gear)
+        return dict(options,notes=notes,wasted=sorted(wasted),prefer=prefer,ability_notes=said,ability_barred=sorted(closed),
+                    fight_now=arms.fight_now(facts,own,gear,used,due=due))
 
     def _take_level(self,options,picked,note):
         choice,summary=legal_level_choice(options,picked)

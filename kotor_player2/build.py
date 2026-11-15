@@ -44,10 +44,13 @@ def legal_level_choice(options, picked=None):
     ability = -1
     if options['ability']['due']:
         ask = wanted.get('ability')
-        if type(ask) is int and 0 <= ask <= 5:
+        closed = set(options.get('ability_barred') or ())
+        if type(ask) is int and 0 <= ask <= 5 and ask not in closed:
             ability, used_theirs = ask, True
         else:
-            ability = recommended['ability'] if 0 <= recommended['ability'] <= 5 else 0
+            fallback = [a for a in [recommended['ability']] + [s['id'] for s in sorted(options['ability']['scores'], key=lambda s: -s['score'])]
+                        if type(a) is int and 0 <= a <= 5 and a not in closed]
+            ability = fallback[0] if fallback else (recommended['ability'] if 0 <= recommended['ability'] <= 5 else 0)
 
     by_id = {s['id']: s for s in options['skills']['list']}
     points = int(options['skills']['points'])
@@ -159,8 +162,11 @@ def level_request(options, short=160):
         # change nothing until the next one.
         lines.append('ABILITY: raise one by 1, by id. What an ability adds to everything that rests on it is its modifier, '
                      'and that rises only when the score reaches an even number.')
+        said = options.get('ability_notes') if isinstance(options.get('ability_notes'), dict) else {}
+        closed = set(options.get('ability_barred') or ())
         lines += [f"  id {a['id']} {a['name']}: {a['score']} (modifier {modifier(a['score']):+d}); one more makes "
-                  f"{a['score'] + 1} (modifier {modifier(a['score'] + 1):+d})" for a in options['ability']['scores']]
+                  f"{a['score'] + 1} (modifier {modifier(a['score'] + 1):+d})" + (f" [{said[a['id']]}]" if said.get(a['id']) else '')
+                  + (' [CANNOT BE TAKEN NOW]' if a['id'] in closed else '') for a in options['ability']['scores']]
     else:
         lines.append('ABILITY: none this level; answer null.')
     lines.append(f"SKILLS: {skills['points']} point(s) to spend. For each skill you raise, \"ranks\" is how many ranks you ADD "

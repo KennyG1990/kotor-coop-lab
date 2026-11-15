@@ -134,6 +134,22 @@ class WhatAFeatIsFor(unittest.TestCase):
         self.assertFalse(arms.behind(dict(options, level=12), FACTS, OWN, holding()))       # nothing in their hands: nothing to keep up
         self.assertIn('This time the feat is for that', arms.fight_now(FACTS, OWN, gear, due=True))
 
+    def test_strength_is_not_for_one_who_fights_by_shooting(self):
+        """Seen with Player2 answering on the free model, 2026-11-15: a point put into strength by one who fights
+        with a pistol."""
+        said, closed = arms.ability_notes(FACTS, holding(PISTOL))
+        self.assertEqual((closed, 'does nothing for how you fight' in said[0]), ({0}, True))
+        self.assertEqual(arms.ability_notes(FACTS, holding(SWORD)), ({}, set()))
+        self.assertEqual(arms.ability_notes(FACTS, holding(SWORD, PISTOL)), ({}, set()))
+        self.assertEqual(arms.ability_notes(FACTS, holding()), ({}, set()))
+        options = test_build.options(level=4, ability_due=True)
+        options.update(ability_notes=said, ability_barred=sorted(closed))
+        self.assertIn('[CANNOT BE TAKEN NOW]', [line for line in level_request(options).splitlines() if 'id 0 strength' in line][0])
+        _, summary = legal_level_choice(options, dict(ability=0))
+        self.assertNotEqual(summary['ability'], 'Strength')
+        _, summary = legal_level_choice(options, dict(ability=1))
+        self.assertEqual(summary['ability'], 'Dexterity')
+
     def test_training_for_a_weapon_they_carry_and_cannot_yet_hold_is_not_kept_out(self):
         repeater = dict(tpl='g_w_hvrptbltr01', name='Heavy Repeater', baseItem=20, slots=[])
         notes, wasted = arms.feat_notes(offered(41), FACTS, OWN, holding(PISTOL, bag=[repeater]))
