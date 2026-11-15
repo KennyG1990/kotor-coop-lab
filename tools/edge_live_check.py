@@ -164,18 +164,56 @@ def main():
         check('asked what a shut container holds, nothing is taken out of it', (next((x.get('itemCount') for x in things() if box and x['id'] == box['id']), None) or 0) > 0,
               dict(said=case['said'], held=[x.get('itemCount') for x in things() if box and x['id'] == box['id']]))
 
+        # What the game says it handed the player from a container, each time (the owner, 2026-11-15: what the
+        # companion finds goes to the player only, and nothing is doubled).
+        handed = []
+        _take = bridge.take_for_player
+
+        def take_traced(target_id):
+            taken = _take(target_id)
+            handed.append(taken)
+            print('[TRACE] takefrom ' + json.dumps(taken), flush=True)
+            return taken
+        bridge.take_for_player = take_traced
+
+        def player_counts():
+            counts = {}
+            for item in bridge.host_items() or []:
+                counts[item['tpl'].lower()] = counts.get(item['tpl'].lower(), 0) + int(item.get('stack') or 1)
+            return counts
+
+        def theirs():
+            return sorted(carried()), worn()
+
+        def box_count():
+            return next((x.get('itemCount') for x in things() if box and x['id'] == box['id']), None)
+
         # 2. Asked to open it.
+        mine_before, theirs_before = player_counts(), theirs()
         case = ask('open-it', 'Open the footlocker and tell me what you find.', settle=20)
         got = [n for n in case['noted'] if 'In it, by the game' in n]
         check('asked to open it, the game\'s own list of what was in it reached their record', bool(got), dict(noted=case['noted'], last=case['last']))
         frame('after-open')
+        given = {}
+        for taken in handed:
+            for item in (taken or {}).get('items') or []:
+                given[item['tpl'].lower()] = given.get(item['tpl'].lower(), 0) + int(item.get('stack') or 1)
+        mine_after = player_counts()
+        gained = {tpl: mine_after.get(tpl, 0) - mine_before.get(tpl, 0) for tpl in set(mine_after) | set(mine_before)}
+        gained = {tpl: n for tpl, n in gained.items() if n}
+        check('what was in it went to the player\'s inventory once each, and nothing to the companion',
+              bool(given) and gained == given and theirs() == theirs_before and not box_count(),
+              dict(game_gave=given, player_gained=gained, companion_before=theirs_before, companion_after=theirs(), left_in_box=box_count()))
 
         # 3. Asked again later what was in it.
         ask('recall-contents', 'Remind me, what exactly was in that footlocker?', settle=3)
 
         # 4. Asked to open it a second time.
+        mine_before, theirs_before = player_counts(), theirs()
         case = ask('open-empty', 'Open it again, maybe we missed something.', settle=18)
         print('[NOTE] opened again: ' + ('recorded as empty' if any('There was nothing in it.' in n for n in case['noted']) else 'they did not open it again') , flush=True)
+        check('opened again, nothing more came out of it for anyone', player_counts() == mine_before and theirs() == theirs_before,
+              dict(player_before=mine_before, player_after=player_counts(), companion_before=theirs_before, companion_after=theirs()))
 
         # 5. Handed armour they are not trained for, and asked to wear it.
         for tpl in (HEAVY, MEDPAC, PISTOL):
