@@ -182,6 +182,9 @@ def main():
         run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
         controller._hand(PISTOL)
         run_until(lambda: PISTOL in carried(), 20)
+        print('[TRACE] after handing the pistol: ' + json.dumps(dict(gear_read=bool(bridge.gear()), theirs=sorted(carried()), worn=worn(),
+              players=sorted({i['tpl'].lower() for i in bridge.host_items() or []}), seen_by_them=sorted(i.get('tpl') for i in (controller.snapshot().get('gear') or {}).get('bag') or []),
+              last=controller.snapshot()['last_action'])), flush=True)
         case = ask('give-it-back', 'Actually, give me that blaster pistol back.', settle=10)
         run_until(lambda: bool(bridge.gear()), 60)             # their body is away for a moment now and then
         mine = lambda: [i['tpl'].lower() for i in controller.snapshot().get('host_items') or bridge.host_items() or []]  # noqa: E731
