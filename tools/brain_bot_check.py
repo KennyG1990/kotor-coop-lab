@@ -176,7 +176,7 @@ def main():
         for tpl in (PISTOL, GRENADE):
             host.cmd(f'coopgive {name} {tpl}')
         run_until(lambda: carried(GRENADE) >= 1 and carried(PISTOL) >= 1, 20)
-        armed = bridge.wear(PISTOL, 4)
+        armed = bridge.wear(PISTOL, 4) or any(str((sl.get('item') or {}).get('tpl') or '').lower() == PISTOL for sl in (bridge.gear() or {}).get('slots', []) if sl.get('slot') == 4)   # taken up already, with nothing in their hand
         feats = [(f.get('id'), f.get('name')) for f in (context().get('own_sheet') or {}).get('feats', [])]
         check('they are armed, carry grenades, and have feats to use', armed and carried(GRENADE) >= 1 and bool(feats),
               dict(armed=armed, grenades=carried(GRENADE), feats=feats[:12]))

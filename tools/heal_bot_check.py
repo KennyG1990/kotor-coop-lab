@@ -140,6 +140,7 @@ def main():
         # ---- 4. Nothing more, and never the grenade.
         left = carried(MEDPAC)
         run_until(lambda: False, heal.AGAIN + 4)
+        run_until(lambda: (controller.snapshot().get('context') or {}).get('own') and bridge.gear(), 60)   # their body back, if a scene took it
         check('healed, nothing more is used', carried(MEDPAC) == left, dict(medpacs=carried(MEDPAC), own=seen('own'), partner=seen('leader')))
         check('a grenade is never used for it', carried(GRENADE) == 1, carried(GRENADE))
         net = bridge.guest.state()
