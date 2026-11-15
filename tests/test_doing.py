@@ -62,6 +62,14 @@ class TheHostsAnswerToAnAttempt(unittest.TestCase):
         self.assertEqual(said, 'The game refused the use skill: target too far.')
         self.assertEqual(bridge.last_attempt['refused'], 'target too far')
 
+    def test_no_body_of_theirs_at_that_moment_is_away_not_a_refusal(self):
+        # Seen in a hidden game, 2026-11-15: "Can't open it, no slot", and the footlocker was never opened.
+        bridge = bridge_at_a_door(self.temp.name, dict(seq=5, accepted=False, reason='no_slot'))
+        with self.assertRaises(ValueError) as raised:
+            bridge.intent(dict(kind='use_skill', target_id=77, skill='security'))
+        self.assertTrue(str(raised.exception).startswith(__import__('kotor_player2.controller').controller.AWAY_REFUSALS))
+        self.assertIsNone(getattr(bridge, 'last_attempt', None))
+
     def test_an_accepted_attempt_is_watched_and_nothing_is_claimed_yet(self):
         bridge = bridge_at_a_door(self.temp.name, dict(seq=5, accepted=True, reason='none'))
         said = bridge.intent(dict(kind='use_skill', target_id=77, skill='security'))

@@ -741,6 +741,10 @@ class GameBridge:
                        locked=target.get('locked'),open=target.get('open'),since=time.monotonic(),
                        type=target.get('type'),far=target.get('dist') or 0,  # they may have to walk to it first
                        container=bool(target.get('container')))
+            if accepted is False and reason=='no slot':
+                # No body of theirs at that moment (a scene of the game's own had it; seen in a hidden game,
+                # 2026-11-15, as "Can't open it, no slot"): the same as not here, so it is done once they are back.
+                raise ValueError("that player's character is not here (no slot)")
             if accepted is False:
                 self.last_attempt=dict(tried,refused=reason or 'no reason given')
                 return 'The game refused the '+kind.replace('_',' ')+': '+(reason or 'no reason given')+'.'
