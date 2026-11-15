@@ -53,6 +53,7 @@ def main():
     parser.add_argument('--side', default='light', choices=('light', 'dark'))
     parser.add_argument('--arms', default=None, choices=discipline.ARMS)
     parser.add_argument('--waves', type=int, default=4)
+    parser.add_argument('--warp', default='tar_m02aa', help='an area away from the first room, whose scripted lesson keeps taking their body out of the world')
     parser.add_argument('--engine-dir', default=None)
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
@@ -138,6 +139,15 @@ def main():
         while (own().get('level') or 1) < 20 and time.monotonic() - began < 60 * 15:
             run_until(lambda: (own().get('level') or 1) >= 20, 30)
         check('they reached level 20 by their own choices', own().get('level') == 20, dict(level=own().get('level'), minutes=round((time.monotonic() - began) / 60, 1)))
+
+        # Away from the first room: its scripted lesson takes their body out of the world again and again, and they come
+        # back as a new body without what was given to the old one.
+        if args.warp:
+            host.cmd('warp ' + args.warp)
+            run_until(lambda: context().get('module') == args.warp and context().get('connected') and body(), 120)
+            gameplay(host)
+            run_until(lambda: context().get('connected') and context().get('actions_allowed') and body(), 60)
+        detail['module'] = context().get('module')
 
         # Everything there is, and the side.
         reply = host.cmd(f'grantall {body()} 20 200')
