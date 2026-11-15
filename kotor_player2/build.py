@@ -332,4 +332,42 @@ def can_do(own, gear=None, short=110):
         lines.append('WHAT YOU HAVE ON: ' + '; '.join(
             f"{SLOT_NAMES[slot]} {has[slot]['name'] if slot in has else 'nothing'}"
             for slot in SLOT_ORDER if slot in has or slot in (4, 5)))
+        packed = carried_line(gear)
+        if packed:
+            lines.append(packed)
     return '\n'.join(lines)
+
+
+USES = dict(heal='heals', attack='is thrown', guard='shields or steadies you')
+# What every reply is told about what they wear. Seen on the free model in a hidden game, 2026-11-15: handed heavy
+# armour they have no training for and told to put it on, they said "Got it, I'll suit up now", and nothing happened:
+# they were not shown what they carry, and a reply cannot put anything on.
+GEAR_RULE = ('- What you carry is under "WHAT YOU CARRY", with what each thing is good for; it is the game\'s own record. You '
+             'cannot put anything on or take it off in the middle of an answer: you see to what you wear yourself, straight '
+             'after, if you choose to. So never say it is done. Say what you mean to do, or that you will not, and never '
+             'agree to wear what the record says you cannot.\n')
+
+
+def carried_line(gear, most=10):
+    """'WHAT YOU CARRY: Battle Armor (you cannot wear it: needs training ...); Blaster Pistol (can go in your main
+    hand); Medpac x2 (heals)', from the game's own gear report, or '' when they carry nothing."""
+    seen, parts = {}, []
+    for item in (gear or {}).get('bag') or []:
+        if not isinstance(item, dict) or not item.get('name'):
+            continue
+        entry = seen.get(item.get('tpl'))
+        if entry:
+            entry['count'] += item['stack'] if type(item.get('stack')) is int and item['stack'] > 0 else 1
+            continue
+        if item.get('cannot'):
+            note = 'you cannot wear it: ' + item['cannot']
+        elif item.get('slots'):
+            note = 'can go on your ' + ' or '.join(SLOT_NAMES.get(slot, 'body') for slot in item['slots'][:2])
+        else:
+            note = USES.get(item.get('use'), '')
+        entry = seen[item.get('tpl')] = dict(name=item['name'], count=item['stack'] if type(item.get('stack')) is int and item['stack'] > 0 else 1, note=note)
+        parts.append(entry)
+    if not parts:
+        return ''
+    return 'WHAT YOU CARRY: ' + '; '.join(e['name'] + (f" x{e['count']}" if e['count'] > 1 else '') + (f" ({e['note']})" if e['note'] else '')
+                                         for e in parts[:most]) + ('; and more' if len(parts) > most else '')

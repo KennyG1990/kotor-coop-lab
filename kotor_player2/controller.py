@@ -195,6 +195,7 @@ class Controller:
         self.style_tried=float('-inf')
         self.fight_used_now=None                # what the game queued for them in the fight now on: dict(feats, powers, items)
         self.item_names={}                  # names of things they have carried, for one used up since
+        self.gear_asked=None                # what their partner last said while they carried something they could wear
         self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
         self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
@@ -295,6 +296,11 @@ class Controller:
         if not isinstance(message,str) or not 1<=len(message.strip())<=2000:
             raise ValueError('Message must contain 1-2000 characters.')
         profile=self.profile.snapshot()
+        if (not message.startswith('[') and profile.get('equipment','companion')=='companion'
+                and wearable(self.state.get('gear') or {})):
+            # They carry something they could wear, and what they wear is theirs to settle, apart from talk. What
+            # their partner has just said is put to them when they next look over what they carry (_maybe_gear).
+            self.gear_asked=' '.join(message.split())[:240]
         client=self.client_factory(profile['game_client_id'])
         context=copy.deepcopy(self.state['context'])
         context['custom_skill_controls_available']=bool(profile['actual_build'] and
@@ -2153,11 +2159,12 @@ class Controller:
         if not gear:
             return
         stamp=self._gear_stamp(gear)
-        if stamp==self.gear_considered:
+        if stamp==self.gear_considered and not (self.gear_asked and not self.pending and not self.unanswered):
             return
         profile=self.profile.snapshot()
         if profile.get('equipment','companion')!='companion' or not wearable(gear):
             self.gear_considered=stamp  # the player's call, or nothing to choose from
+            self.gear_asked=None
             return
         if (self.pending or self.unanswered or self.state['mode']=='off' or not self.state['context'].get('actions_allowed') or
             not self.state['context'].get('connected',True) or now-self.last_gear_try<20):
@@ -2172,10 +2179,14 @@ class Controller:
                 pass  # a memory fault does not stop them dressing
             client=self.client_factory(profile['game_client_id'])
             own=self.state['context'].get('own_sheet')
+            asked=list(profile['memories'][-8:])
+            if self.gear_asked:
+                asked.append('Just now your partner said to you: "'+self.gear_asked+'"')
+                self.gear_asked=None
             if own:
-                future=self.executor.submit(client.choose_gear,profile,gear,recent,profile['memories'][-8:],own=own)
+                future=self.executor.submit(client.choose_gear,profile,gear,recent,asked,own=own)
             else:
-                future=self.executor.submit(client.choose_gear,profile,gear,recent,profile['memories'][-8:])
+                future=self.executor.submit(client.choose_gear,profile,gear,recent,asked)
             self.pending=(future,self.epoch,('gear',gear))
             self.last_think=now
             self._set(busy=True,error='',last_action='They are looking over what they carry.')
@@ -2741,12 +2752,12 @@ class Controller:
                 self._set(last_action='How they fight was not stated: '+str(error)[:120])
                 return
             kept=self.profile.set_fight_style(style)
+            line=fighting.style_line(self.profile.snapshot()['name'],kept,powers=bool((context.get('own_sheet') or {}).get('powers')))
             try:
-                self._memory().append('noted',fighting.style_line(self.profile.snapshot()['name'],kept),how='said',
-                                      module=context.get('module') or '')
+                self._memory().append('noted',line,how='said',module=context.get('module') or '')
             except Exception as error:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
-            self._set(last_action=fighting.style_line(self.profile.snapshot()['name'],kept))
+            self._set(last_action=line)
             return
         profile=self.profile.snapshot()
         own=context.get('own_sheet')

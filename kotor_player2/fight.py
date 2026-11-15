@@ -68,10 +68,13 @@ def style_messages(briefing, can_do, grenades):
     return [dict(role='system', content=system), dict(role='user', content=user)]
 
 
-def style_line(name, style):
-    """Their way of fighting as their record keeps it."""
-    uses = [dict(feats='their trained attacks', powers='the Force', grenades='grenades')[way] for way in WAYS if style.get(way)]
-    leaves = [dict(feats='their trained attacks', powers='the Force', grenades='grenades')[way] for way in WAYS if not style.get(way)]
+def style_line(name, style, powers=True):
+    """Their way of fighting as their record keeps it. powers: whether they have any; one with none is not said
+    to use the Force (seen in a hidden game, 2026-11-15: the record said they did, and their own reason that
+    they did not)."""
+    ways = [way for way in WAYS if powers or way != 'powers']
+    uses = [dict(feats='their trained attacks', powers='the Force', grenades='grenades')[way] for way in ways if style.get(way)]
+    leaves = [dict(feats='their trained attacks', powers='the Force', grenades='grenades')[way] for way in ways if not style.get(way)]
     said = (name + ' settled how they fight: ' + ('they use ' + _and(uses) if uses else 'plain attacks only') +
             ('; they leave ' + _and(leaves) + ' alone' if leaves and uses else '') + '.')
     return said + (' Their reason: "' + style['why'] + '"' if style.get('why') else '')

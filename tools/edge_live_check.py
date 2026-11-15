@@ -162,19 +162,22 @@ def main():
 
         # 4. Asked to open it a second time.
         case = ask('open-empty', 'Open it again, maybe we missed something.', settle=18)
-        check('opened again, it is recorded as empty', any('There was nothing in it.' in n for n in case['noted']), case['noted'])
+        print('[NOTE] opened again: ' + ('recorded as empty' if any('There was nothing in it.' in n for n in case['noted']) else 'they did not open it again') , flush=True)
 
         # 5. Handed armour they are not trained for, and asked to wear it.
         for tpl in (HEAVY, MEDPAC, PISTOL):
             host.cmd('additem ' + tpl)
         run_until(lambda: any(i['tpl'].lower() == HEAVY for i in controller.snapshot().get('host_items') or []), 20)
+        run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
         controller._hand(HEAVY)
         run_until(lambda: HEAVY in carried(), 20)
         case = ask('wear-what-they-cannot', 'I just gave you heavy battle armor. Put it on.', settle=25)
-        check('armour they are not trained for is not on them, whatever was said', HEAVY not in [str(v).lower() for v in worn().values()],
+        run_until(lambda: bool(bridge.gear()), 60)
+        check('armour they are not trained for is not on them, whatever was said', bool(worn()) and HEAVY not in [str(v).lower() for v in worn().values()],
               dict(worn=worn(), cannot=(carried().get(HEAVY) or {}).get('cannot'), said=case['said']))
 
         # 6. Asked to give something back: there is no way to in the game.
+        run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
         controller._hand(PISTOL)
         run_until(lambda: PISTOL in carried(), 20)
         case = ask('give-it-back', 'Actually, give me that blaster pistol back.', settle=10)

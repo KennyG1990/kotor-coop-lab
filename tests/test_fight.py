@@ -59,6 +59,10 @@ class TheirWay(unittest.TestCase):
                          'Their reason: "Fire does not choose."')
         self.assertEqual(fight.style_line('Dessa', dict(feats=False, powers=False, grenades=False, why='')), 'Dessa settled how they fight: plain attacks only.')
 
+    def test_one_with_no_powers_is_not_said_to_use_the_force(self):
+        self.assertEqual(fight.style_line('Dessa', dict(feats=True, powers=True, grenades=False, why=''), powers=False),
+                         'Dessa settled how they fight: they use their trained attacks; they leave grenades alone.')
+
     def test_what_the_game_queued_is_named_from_the_games_own_lists(self):
         gear = dict(bag=[dict(GRENADE)])
         used = fight.named([('attack_object', None, None, None), ('use_feat', 30, None, None), ('use_talent_on_object', None, None, None),
@@ -68,6 +72,70 @@ class TheirWay(unittest.TestCase):
         self.assertEqual(fight.used_line('Dessa', fight.named([('attack_object', None, None, None)], OWN, gear)), '')
         gone = fight.named([('cast_spell_at_object', None, 'g_w_fraggren01', 87)], OWN, dict(bag=[]), known={'g_w_fraggren01': 'Frag Grenade'})
         self.assertEqual(gone['items'], {'Frag Grenade'})                              # the last one, thrown: still named
+
+
+class WhatTheyCarry(unittest.TestCase):
+    """Seen on the free model in a hidden game, 2026-11-15: handed heavy armour they have no training for and told to
+    put it on, they said "Got it, I'll suit up now", and nothing happened."""
+    BAG = [dict(tpl='g_a_class8001', name='Battle Armor', slots=[], cannot='needs training this character does not have'),
+           dict(tpl='g_w_blstrpstl001', name='Blaster Pistol', slots=[4, 5]), dict(MEDPAC), dict(MEDPAC, stack=1), dict(GRENADE)]
+
+    def test_a_reply_is_shown_what_they_carry_and_what_each_thing_is_good_for(self):
+        from kotor_player2.build import can_do, carried_line
+        line = carried_line(dict(bag=self.BAG))
+        self.assertEqual(line, 'WHAT YOU CARRY: Battle Armor (you cannot wear it: needs training this character does not have); '
+                               'Blaster Pistol (can go on your main hand or off hand); Medpac x3 (heals); Frag Grenade (is thrown)')
+        self.assertIn(line, can_do(dict(OWN), dict(slots=[], bag=self.BAG)))
+        self.assertEqual(carried_line(dict(bag=[])), '')
+
+    def test_every_reply_is_told_they_dress_themselves_after_and_never_say_it_is_done(self):
+        from kotor_player2.build import GEAR_RULE
+        from kotor_player2.player2 import Player2Client
+        temp = temp_dir()
+        self.addCleanup(temp.cleanup)
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.configure({'game_client_id': GAME_ID})
+        profile.set_sheet(sheet())
+        system = Player2Client(GAME_ID)._decision_request(profile.snapshot(), 'Put it on.', {}, None, False)[0][0]['content']
+        self.assertIn(GEAR_RULE, system)
+        self.assertIn('never say it is done', GEAR_RULE)
+
+    def test_what_their_partner_said_is_put_to_them_when_they_look_over_what_they_carry(self):
+        heard = []
+
+        class Dresser(test_build.Mind):
+            def choose_gear(self, profile, gear_now, recent=(), asked=(), own=None):
+                heard.append(list(asked))
+                return dict(changes=[], why='')
+
+            def decide(self, profile, message, context, memory=None, talk=False):
+                return dict(reply='I will see to it.', intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
+
+        temp = temp_dir()
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.configure({'game_client_id': GAME_ID})
+        profile.set_sheet(sheet())
+        profile.mark_introduced()
+        bridge = test_build.Bridge()
+        bridge.waiting = []
+        controller = Controller(temp.name, profile, bridge=bridge, client_factory=Dresser)
+        controller._set(mode='player2')
+        try:
+            run = lambda ticks=1: test_build.TheirBuildInTheRunningCompanion.run_for(type('T', (), dict(controller=controller))(), ticks)  # noqa: E731
+            run(2)                                           # they look over what they carry once, unasked
+            asked_before = len(heard)
+            controller._handle('chat', 'Put on the armor I gave you.')
+            controller.last_gear_try = float('-inf')
+            run(4)
+            self.assertEqual(len(heard), asked_before + 1)   # looked over again, because of what was said
+            self.assertEqual(heard[-1][-1], 'Just now your partner said to you: "Put on the armor I gave you."')
+            run(3)
+            self.assertEqual(len(heard), asked_before + 1)   # once
+        finally:
+            for pool in (controller.executor, controller.health_executor, controller.memory_executor):
+                pool.shutdown(wait=True, cancel_futures=True)
+            controller.close_memory()
+            temp.cleanup()
 
 
 class TheGamesSide(unittest.TestCase):
