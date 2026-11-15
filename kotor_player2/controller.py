@@ -303,6 +303,17 @@ class Controller:
         if not isinstance(message,str) or not 1<=len(message.strip())<=2000:
             raise ValueError('Message must contain 1-2000 characters.')
         profile=self.profile.snapshot()
+        read=getattr(self.bridge,'gear',None)
+        if read is not None and self.bridge.guest:
+            # What they carry is read afresh for every answer. Seen with Player2 answering on Haiku, 2026-11-15: a
+            # pistol handed to them a moment before was in their bag, but their view of it was older, and asked for
+            # it back they said, truthfully by what they were shown, that they did not have it.
+            try:
+                seen=read()
+            except Exception:
+                seen=None
+            if seen:
+                self._set(gear=seen)
         if (not message.startswith('[') and profile.get('equipment','companion')=='companion'
                 and self.handed_at is not None and time.monotonic()-self.handed_at<HANDED_SECONDS):
             # They were handed something a moment ago, and what they wear is theirs to settle, apart from talk. What

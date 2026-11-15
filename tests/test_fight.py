@@ -185,6 +185,40 @@ class HandingItBack(unittest.TestCase):
         self.assertIn('- hand_back gives your partner a thing you carry', system)
         self.assertNotIn('never say "here you go"', system)
 
+    def test_what_they_carry_is_read_afresh_for_every_answer(self):
+        """Seen with Player2 answering on Haiku, 2026-11-15: a pistol handed a moment before was in their bag, their
+        view of it was older, and asked for it back they said they did not have it."""
+        temp = temp_dir()
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.configure({'game_client_id': GAME_ID})
+        profile.set_sheet(sheet())
+        profile.mark_introduced()
+        shown = []
+
+        class Looker(test_build.Mind):
+            def decide(self, profile, message, context, memory=None, talk=False):
+                shown.append([i['tpl'] for i in (context.get('own_gear') or {}).get('bag') or []])
+                return dict(reply='Yes.', intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
+
+        bridge = test_build.Bridge()
+        bridge.waiting, bridge.gear_tick = [], None
+        bridge.observe = lambda: dict(connected=True, actions_allowed=True, module='end_m01aa', own_sheet=dict(level=1))
+        controller = Controller(temp.name, profile, bridge=bridge, client_factory=Looker)
+        controller._set(mode='player2', gear=test_build.gear(bag=[]), context=bridge.observe())
+        bridge.gear_now = test_build.gear(bag=[dict(tpl='g_w_blstrpstl001', name='Blaster Pistol', description='', slots=[4, 5])])
+        try:
+            controller._chat('Give me the pistol back.')
+            deadline = time.monotonic() + 5
+            while controller.pending and time.monotonic() < deadline:
+                controller._finish()
+                time.sleep(0.01)
+            self.assertEqual(shown, [['g_w_blstrpstl001']])
+        finally:
+            for pool in (controller.executor, controller.health_executor, controller.memory_executor):
+                pool.shutdown(wait=True, cancel_futures=True)
+            controller.close_memory()
+            temp.cleanup()
+
     def test_the_host_is_asked_to_take_it_and_its_refusal_comes_back(self):
         bridge = object.__new__(GameBridge)
         temp = temp_dir()
