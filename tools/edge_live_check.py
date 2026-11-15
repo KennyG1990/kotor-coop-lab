@@ -197,6 +197,16 @@ def main():
         # The one in their hand is asked for: the game will not move a thing that is worn, so it must come off first
         # (seen 2026-11-15: refused as "they have it on").
         held = lambda: PISTOL in [str(v).lower() for v in worn().values()]  # noqa: E731
+        for name in ('hand_back', 'wear'):                     # what the game is asked, and what it says, in the log
+            def traced(*args, _call=getattr(bridge, name), _name=name):
+                try:
+                    out = _call(*args)
+                except Exception as error:
+                    print(f'[TRACE] {_name}{args} refused: {error}', flush=True)
+                    raise
+                print(f'[TRACE] {_name}{args} -> {out}', flush=True)
+                return out
+            setattr(bridge, name, traced)
         run_until(held, 20)
         if not held():
             bridge.wear(PISTOL, 4)
