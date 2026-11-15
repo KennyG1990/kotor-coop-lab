@@ -53,7 +53,7 @@ def main():
     parser.add_argument('--side', default='light', choices=('light', 'dark'))
     parser.add_argument('--arms', default=None, choices=discipline.ARMS)
     parser.add_argument('--waves', type=int, default=4)
-    parser.add_argument('--warp', default='tar_m02aa', help='an area away from the first room, whose scripted lesson keeps taking their body out of the world')
+    parser.add_argument('--warp', default='', help='an area away from the first room, whose scripted lesson keeps taking their body out of the world')
     parser.add_argument('--engine-dir', default=None)
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
@@ -197,8 +197,13 @@ def main():
             return None
 
         for wave in range(args.waves):
-            run_until(lambda: context().get('connected') and context().get('actions_allowed'), 90)
-            host.cmd(f'setvitals fp=999 @{body()}')
+            run_until(lambda: context().get('connected') and context().get('actions_allowed') and body(), 90)
+            # The first room's lesson takes their body out of the world and back as a new one, without what was given
+            # to the old: everything is given again to the body that fights this wave, and the side set again.
+            host.cmd(f'grantall {body()} 20 200')
+            host.cmd(f"setalign {90 if args.side == 'light' else 10} @{body()}")
+            controller.fight_set = None
+            run_until(lambda: bool(controller.fight_set) and controller.fight_set[0] == body(), 15)
             foes = [e for e in (enemy() for _ in range(3)) if e]
             began, fought, actions = time.monotonic(), 0, 0
             while time.monotonic() - began < 40:
