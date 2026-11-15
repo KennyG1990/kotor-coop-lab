@@ -376,13 +376,18 @@ GEAR_RULE = ('- What you carry is under "WHAT YOU CARRY", with what each thing i
 HANDED_SECONDS = 180   # after being handed a thing, what their partner says next is put to them when they look it over
 
 
-def looked_over(done_line, gear):
-    """What they are told came of looking over what they carry because their partner spoke of it: what they changed,
-    or that nothing changed, with what the game will not let them wear. They then say it as it was."""
-    cannot = [f"{i['name']} ({i['cannot']})" for i in (gear or {}).get('bag') or [] if isinstance(i, dict) and i.get('cannot') and i.get('name')]
+def looked_over(done_line, gear, handed=None):
+    """What they are told came of looking over what they carry because their partner spoke of it, or None when there
+    is nothing to put right: what they changed, or that the thing just handed to them is one they cannot wear. Seen
+    with Player2 answering, 2026-11-15: told every time of all they could not wear, they said again after each later
+    line that they still could not wear the armour."""
+    cannot = [f"{i['name']} ({i['cannot']})" for i in (gear or {}).get('bag') or [] if isinstance(i, dict) and i.get('cannot')
+              and i.get('name') and str(i.get('tpl') or '').lower() == str(handed or '').lower()]
+    if not done_line and not cannot:
+        return None
     return ('looked over what you carry, as your partner spoke of it, and ' +
             ('changed what you wear: ' + done_line if done_line else 'changed nothing.') +
-            (' What you carry that you cannot wear: ' + '; '.join(cannot[:3]) + '.' if cannot else ''))
+            (' What they just gave you, you cannot wear: ' + '; '.join(cannot[:1]) + '.' if cannot else ''))
 
 
 def carried_line(gear, most=10):

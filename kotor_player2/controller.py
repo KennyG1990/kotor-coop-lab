@@ -2282,8 +2282,10 @@ class Controller:
         if asked and self.state['mode']=='player2':
             # Their partner spoke of it: what came of the look is told to them as what happened, and they say it
             # as it was (an answer given before the look may have promised what the game does not allow).
-            self.attempt_line='You '+looked_over(gear_line(done) if done else '',after)
-            self.attempt_of_list=False
+            told=looked_over(gear_line(done) if done else '',after,getattr(self,'handed_tpl',None))
+            if told:
+                self.attempt_line='You '+told
+                self.attempt_of_list=False
         elif why and self.bridge.guest:
             say(self.bridge.guest,why)
 
@@ -2750,6 +2752,7 @@ class Controller:
         self.bridge.give(tpl)
         self.last_bag=float('-inf')
         self.handed_at=time.monotonic()
+        self.handed_tpl=tpl
         self._set(error='',last_action='You handed them something. What they do with it is '+
                   ('up to them.' if self.profile.snapshot().get('equipment','companion')=='companion' else 'up to you.'))
         try:

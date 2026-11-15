@@ -89,6 +89,16 @@ class WhatTheyCarry(unittest.TestCase):
         self.assertIn(line, can_do(dict(OWN), dict(slots=[], bag=self.BAG)))
         self.assertEqual(carried_line(dict(bag=[])), '')
 
+    def test_what_came_of_the_look_is_told_only_when_there_is_something_to_put_right(self):
+        from kotor_player2.build import looked_over
+        gear = dict(bag=self.BAG)
+        self.assertIsNone(looked_over('', gear, 'g_w_blstrpstl001'))              # nothing changed, nothing they cannot wear just given
+        self.assertEqual(looked_over('', gear, 'g_a_class8001'),
+                         'looked over what you carry, as your partner spoke of it, and changed nothing. What they just gave you, '
+                         'you cannot wear: Battle Armor (needs training this character does not have).')
+        self.assertEqual(looked_over('Blaster Pistol in main hand.', gear, 'g_w_blstrpstl001'),
+                         'looked over what you carry, as your partner spoke of it, and changed what you wear: Blaster Pistol in main hand.')
+
     def test_every_reply_is_told_they_dress_themselves_after_and_never_say_it_is_done(self):
         from kotor_player2.build import GEAR_RULE
         from kotor_player2.player2 import Player2Client
@@ -138,8 +148,7 @@ class WhatTheyCarry(unittest.TestCase):
             run(4)
             self.assertEqual(len(heard), asked_before + 1)   # looked over again, because of what was said
             self.assertEqual(heard[-1][-1], 'Just now your partner said to you: "Put on what I gave you."')
-            self.assertTrue((controller.attempt_line or '').startswith('You looked over what you carry, as your partner spoke of it, and changed nothing.')
-                            or any('looked over what you carry' in str(c) for c in said))
+            self.assertNotIn('looked over', getattr(controller, 'attempt_line', None) or '')   # a lightsaber they could wear and did not: nothing to put right
             controller._handle('chat', 'And another thing.') if not controller.pending else None
             controller.last_gear_try = float('-inf')
             run(3)
