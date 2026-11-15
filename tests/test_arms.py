@@ -110,6 +110,22 @@ class WhatAFeatIsFor(unittest.TestCase):
         self.assertEqual(arms.feat_notes(options, facts, OWN, holding(rifle))[1], {3, 9, 113, 114})        # both hands on one weapon
         self.assertEqual(arms.feat_notes(options, facts, OWN, holding())[1], set())                         # nothing held: nothing kept out
 
+    def test_fighting_with_one_weapon_counts_as_put_into_how_they_fight(self):
+        """Seen with Player2 answering on Haiku, 2026-11-15: two duelling feats counted for nothing, and Master
+        Dueling was refused as not being for fighting."""
+        facts = dict(FACTS, twoWeaponFeat=3, duelFeat=113, doubleWield=3, bothHandsWield=[5, 6],
+                     feats=FACTS['feats'] + [dict(id=113, name='Dueling'), dict(id=114, name='Improved Dueling', after=[113]),
+                                             dict(id=115, name='Master Dueling', after=[114])],
+                     kinds=[dict(k, wield={12: 4, 14: 5, 1: 2}.get(k['base'], 0)) for k in FACTS['kinds']])
+        own = dict(feats=OWN['feats'] + [dict(id=113, name='Dueling'), dict(id=114, name='Improved Dueling')])
+        options = offered(84, 92)
+        options['feats']['candidates'].append(dict(id=115, name='Master Dueling', description=''))
+        gear = holding(PISTOL)
+        self.assertFalse(arms.behind(dict(options, level=11), facts, own, gear))          # two for how they fight by level eleven
+        self.assertEqual(arms.preferred(options, facts, own, gear), [92, 115])
+        self.assertTrue(arms.behind(dict(options, level=18), facts, own, gear))           # and by eighteen a third is due
+        self.assertIn(115, arms.preferred(options, facts, own, gear))                     # which Master Dueling would be
+
     def test_training_to_wear_what_they_do_not_have_is_kept_out(self):
         facts = dict(FACTS, feats=FACTS['feats'] + [dict(id=7, name='Armor Proficiency: Heavy')])
         options = offered(84)

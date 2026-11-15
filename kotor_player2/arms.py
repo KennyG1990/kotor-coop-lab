@@ -60,6 +60,13 @@ def root_of(feat_id, t):
     return feat_id
 
 
+def stance_root(facts, held):
+    """The first feat of the line that goes with how they hold their weapons (two, or one), or None."""
+    facts = facts if isinstance(facts, dict) else {}
+    now = hands_now(facts, held)
+    return facts.get('twoWeaponFeat') if now == 'two' else facts.get('duelFeat') if now == 'one' else None
+
+
 def hands_now(facts, held):
     """How they are fighting by what is in their hands: 'two' (a weapon in each, or a double blade), 'one' (a single
     one-handed weapon and the other hand empty), or None (nothing held, or one weapon that takes both hands)."""
@@ -198,6 +205,7 @@ def behind(options, facts, own, gear):
     ranged = {bool(kind.get('ranged')) for _, kind in held}
     bases = {kind['base'] for _, kind in held}
     put = 0
+    stance = stance_root(facts, held)
     for feat_id in owned(own):
         row = t['feat'].get(feat_id) or {}
         use = use_of(feat_id, t)
@@ -205,6 +213,9 @@ def behind(options, facts, own, gear):
             put += 1          # a further step of an attack that goes with their hand
         elif any(feat_id in (t['kind'][b].get('focus'), t['kind'][b].get('spec')) for b in bases):
             put += 1
+        elif stance is not None and root_of(feat_id, t) == stance:
+            put += 1          # fighting with one weapon, or with two, as they do (seen with Player2 answering on
+                              # Haiku, 2026-11-15: two duelling feats counted for nothing, and the third was refused)
     level = (options or {}).get('level')
     return type(level) is int and put < level // FIGHT_EVERY
 
@@ -220,7 +231,8 @@ def preferred(options, facts, own, gear):
         return []
     ranged = {bool(kind.get('ranged')) for _, kind in held}
     bases = {kind['base'] for _, kind in held}
-    steps, focus = [], []
+    steps, focus, stance = [], [], []
+    root = stance_root(facts, held)
     for candidate in ((options or {}).get('feats') or {}).get('candidates') or []:
         feat_id = candidate.get('id')
         row = t['feat'].get(feat_id) or {}
@@ -229,7 +241,9 @@ def preferred(options, facts, own, gear):
             steps.append(feat_id)
         elif any(feat_id in (t['kind'][b].get('focus'), t['kind'][b].get('spec')) for b in bases):
             focus.append(feat_id)
-    return steps + focus
+        elif root is not None and root_of(feat_id, t) == root:
+            stance.append(feat_id)
+    return steps + focus + stance
 
 
 def fight_now(facts, own, gear, used=(), due=False):
