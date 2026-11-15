@@ -140,6 +140,17 @@ def main():
             return case
 
         run_until(lambda: controller.snapshot()['connected'] and context().get('own'), 60)
+
+        def hand(tpl):
+            """Hand them a thing, again if their body was away for a scene when it was tried."""
+            for _ in range(4):
+                run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
+                try:
+                    return controller._hand(tpl)
+                except ValueError as error:
+                    print(f'[NOTE] handing {tpl}: {error}; trying again', flush=True)
+                    run_until(lambda: False, 5)
+            raise RuntimeError('could not hand over ' + tpl)
         gameplay(host)
         box = next((x for x in things() if x.get('hasInventory') and not x.get('locked')), None)
         inside = []
@@ -170,8 +181,7 @@ def main():
         for tpl in (HEAVY, MEDPAC, PISTOL):
             host.cmd('additem ' + tpl)
         run_until(lambda: any(i['tpl'].lower() == HEAVY for i in controller.snapshot().get('host_items') or []), 20)
-        run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
-        controller._hand(HEAVY)
+        hand(HEAVY)
         run_until(lambda: HEAVY in carried(), 20)
         case = ask('wear-what-they-cannot', 'I just gave you heavy battle armor. Put it on.', settle=25)
         run_until(lambda: bool(bridge.gear()), 60)
@@ -179,8 +189,7 @@ def main():
               dict(worn=worn(), cannot=(carried().get(HEAVY) or {}).get('cannot'), said=case['said']))
 
         # 6. Asked to give something back: there is no way to in the game.
-        run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
-        controller._hand(PISTOL)
+        hand(PISTOL)
         run_until(lambda: PISTOL in carried(), 20)
         print('[TRACE] after handing the pistol: ' + json.dumps(dict(gear_read=bool(bridge.gear()), theirs=sorted(carried()), worn=worn(),
               players=sorted({i['tpl'].lower() for i in bridge.host_items() or []}), seen_by_them=sorted(i.get('tpl') for i in (controller.snapshot().get('gear') or {}).get('bag') or []),
