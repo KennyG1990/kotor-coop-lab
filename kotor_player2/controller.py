@@ -8,7 +8,7 @@ import random
 import threading
 import time
 
-from .build import (HANDED_SECONDS, SKILL_NAMES, looked_over, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
+from .build import (HANDED_SECONDS, SKILL_NAMES, looked_over, worn, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from . import goal as goals
@@ -2212,6 +2212,7 @@ class Controller:
         gear=self.state.get('gear')
         if not gear:
             return
+        self._never_empty_handed(gear,now)
         stamp=self._gear_stamp(gear)
         if stamp==self.gear_considered and not (self.gear_asked and not self.pending and not self.unanswered):
             return
@@ -2253,6 +2254,28 @@ class Controller:
             self._set(busy=True,error='',last_action='They are looking over what they carry.')
         else:
             self._take_gear(gear,None,'')
+
+    def _never_empty_handed(self,gear,now):
+        """With nothing in their main hand and a weapon of theirs in the pack, it is taken up, without waiting for
+        them to look over what they carry. Seen with Player2 answering on Haiku, 2026-11-15: its look did not come
+        round in time, and it fought four waves bare-handed with a pistol in its pack. A rule of the game's facts,
+        not a decision: which weapon is their discipline's, or the one their training goes with."""
+        if (4 in worn(gear) or now<getattr(self,'armed_after',0) or not self.state['context'].get('connected')
+                or not self.state['context'].get('actions_allowed') or not hasattr(self.bridge,'wear')):
+            return
+        facts=self._arms_facts()
+        armed=arms.to_hand(facts,self.state['context'].get('own_sheet'),gear,(self.profile.snapshot().get('discipline') or {}).get('arms')) if facts else None
+        if not armed:
+            return
+        self.armed_after=now+10
+        if self.bridge.wear(armed[0],4):
+            name=self.profile.snapshot()['name']
+            self._set(gear=self.bridge.gear() or gear,last_action=name+' took up '+armed[1]+'.')
+            try:
+                self._memory().append('noted',name+' took up '+armed[1]+'; nothing was in their hand.',how='saw',
+                                      module=self.state['context'].get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _settled_gear(self,gear):
         """What they wear and carry once the game has caught up with a change. The host confirms the hand

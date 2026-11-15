@@ -111,6 +111,9 @@ class Stating(test_build.Mind):
     def choose_style(self, profile, own=None, gear=None):
         return dict(feats=True, powers=True, grenades=True, why='')
 
+    def choose_gear(self, profile, gear_now, recent=(), asked=(), own=None):
+        return dict(changes=[], why='')
+
 
 class Sided(test_build.Bridge):
     def __init__(self):
@@ -178,6 +181,17 @@ class InTheRunningCompanion(unittest.TestCase):
         self.controller.fight_set = None
         self.run_for(2)
         self.assertTrue(self.bridge.held[-1] & discipline.HOLD_DARK)
+
+    def test_an_empty_hand_takes_up_a_weapon_of_their_discipline_without_waiting(self):
+        """Seen with Player2 answering on Haiku, 2026-11-15: its look over its gear did not come round in time, and
+        it fought four waves bare-handed with a pistol in its pack."""
+        self.profile.set_discipline(dict(arms='blade', why='', chosen_by='them'))
+        self.bridge.fight_facts = lambda: KINDS
+        self.bridge.gear_now = test_build.gear(bag=[dict(PISTOL, description=''), dict(SWORD, description='')], on={})
+        self.bridge.gear_tick = (1, 1)
+        self.run_for(2)
+        self.assertIn(('g_w_shortswrd01', 4), self.bridge.worn)
+        self.assertIn('Dessa took up Short Sword; nothing was in their hand.', self.remembered())
 
     def test_on_the_light_side_the_dark_sides_powers_are_held_back_and_it_follows_them(self):
         self.run_for(3)
