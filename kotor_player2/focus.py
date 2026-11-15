@@ -13,24 +13,31 @@ fault), everything is sent, as before.
 """
 import math
 
-# What each situational rule is for, as the line it would serve. Compared by meaning, never by words.
+# What each situational rule is for: a few moments it serves, said as a player might say them. They are anchors for
+# meaning, compared by embeddings and the closest one taken; they are never matched as words.
 FOR = dict(
-    party='Talking about the other people travelling with us, the companions in the party, who they are and what you think of them.',
-    self='Asking what you can do or how good you are: your skills, training, feats, Force powers, whether you could pick a lock, '
-         'slice a computer, heal someone or fight.',
-    loot='A chest, footlocker, locker or crate: what is inside, searching it, opening it, taking what is in it.',
-    gear='Weapons, armour or equipment: what you have on or carry, putting something on, taking it off, an item handed to you.',
-    discipline='How you fight: your weapon of choice, your fighting style, the Force in a fight, light side and dark side powers.',
-    nearby='Things or people around us, going over to something, a door, where something is, what you can see in the room.',
-    then='Doing several things in a row: go over there and then do this, a plan of steps.',
-    task='Taking on a job that goes on: search the whole area, try every door, keep at something until it is done.',
-    fighting='A fight going on, enemies, attacking someone, staying alive in combat.',
-    hand_back='Asking you for an item back, or you giving something to your partner.',
-    use_skill='Picking a lock, slicing a terminal, repairing a droid or machine, disarming a mine.',
-    build='Your class, how you grow, what you learn at a new level, changing your skills or build.',
+    party=('What do you think of the others travelling with us?', 'Tell me what you make of our companions.',
+           'Do you trust the people in our group?', 'What do you think of him?', 'Is she someone you would rely on?'),
+    self=('What are you good at?', 'Could you handle that, with your training?', 'What can you do that I cannot?',
+          'Are you any good with that skill?'),
+    loot=('What is in that chest?', 'Open the footlocker and see what is inside.', 'Search that crate for anything useful.',
+          'Did you find anything in the locker?'),
+    gear=('Put on the armour I gave you.', 'What are you wearing?', 'Use the better weapon.', 'Take that off and wear this.'),
+    discipline=('How do you fight?', 'What weapon do you prefer?', 'Would you use the Force in a fight?',
+                'Do you use light side or dark side powers?'),
+    nearby=('Go over to that console.', 'What can you see around here?', 'Where is the door?', 'Walk over to him.'),
+    then=('Go to the door and then open it.', 'First check the crate, then come back to me.',
+          'Do this, and after that do that.'),
+    task=('Search this whole room.', 'Try every door along this corridor.', 'Keep at it until you have checked everything.'),
+    fighting=('Watch out, they are attacking!', 'Kill that one first.', 'Stay alive in this fight.'),
+    hand_back=('Give me that back.', 'Hand me the pistol you are carrying.', 'Can I have my rifle back?',
+               'Pass that over to me.'),
+    use_skill=('Pick the lock on that door.', 'Slice into that terminal.', 'Repair that droid.', 'Disarm the mine.'),
+    build=('What will you learn when you get stronger?', 'Change your skills.', 'How do you want to grow at your next level?'),
 )
-MOST = 4            # situational rules chosen by meaning, at most
-FLOOR = 0.20        # and only those at least this close to the line
+MOST = 3            # situational rules chosen by meaning, at most
+FLOOR = 0.45        # and only those this close to the line (measured: small talk stays under it)
+SPREAD = 0.15       # and within this of the closest one
 CARRY = ('self', 'gear', 'hand_back', 'discipline', 'use_skill', 'loot', 'build')   # rules that need their sheet and pack in front of them
 _vectors = {}
 
@@ -40,20 +47,30 @@ def _unit(values):
     return [v / norm for v in values]
 
 
-def by_meaning(line, embed):
-    """The situational rules closest in meaning to the line: a set of keys, or None when meaning cannot be had."""
+def scores(line, embed):
+    """{rule: how close the line is to the nearest of its moments}, or None when meaning cannot be had."""
     if embed is None or not isinstance(line, str) or not line.strip():
         return None
     try:
-        missing = [key for key in FOR if key not in _vectors]
-        if missing:
-            for key, vector in zip(missing, embed([FOR[key] for key in missing])):
-                _vectors[key] = _unit(vector)
+        missing = [(key, text) for key, texts in FOR.items() for text in texts if (key, text) not in _vectors]
+        for start in range(0, len(missing), 90):
+            part = missing[start:start + 90]
+            for pair, vector in zip(part, embed([text for _, text in part])):
+                _vectors[pair] = _unit(vector)
         query = _unit(embed([line[:600]])[0])
     except Exception:
         return None
-    scored = sorted(((sum(a * b for a, b in zip(query, _vectors[key])), key) for key in FOR), reverse=True)
-    return {key for score, key in scored[:MOST] if score >= FLOOR}
+    return {key: max(sum(a * b for a, b in zip(query, _vectors[(key, text)])) for text in texts) for key, texts in FOR.items()}
+
+
+def by_meaning(line, embed):
+    """The situational rules closest in meaning to the line: a set of keys, or None when meaning cannot be had."""
+    scored = scores(line, embed)
+    if scored is None:
+        return None
+    best = max(scored.values())
+    ranked = sorted(scored, key=scored.get, reverse=True)
+    return {key for key in ranked[:MOST] if scored[key] >= FLOOR and scored[key] >= best - SPREAD}
 
 
 def by_facts(context, reading, task_on):
@@ -64,6 +81,8 @@ def by_facts(context, reading, task_on):
         keys |= {'fighting', 'discipline'}
     if task_on:
         keys |= {'task', 'then', 'nearby'}
+    if reading.get('people'):
+        keys.add('party')                            # someone named, by their first reading of the line: who travels with them
     if reading.get('ask') not in (None, 'none') or reading.get('attempt') in ('direct', 'pressure'):
         keys |= {'nearby', 'then', 'self'}           # asked to do something: what is around, how to go about it, whether they can
     return keys
