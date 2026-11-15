@@ -48,6 +48,29 @@ def use_of(feat_id, t, seen=()):
     return None
 
 
+def root_of(feat_id, t):
+    """The first step of the line a feat belongs to."""
+    seen = set()
+    while feat_id not in seen:
+        seen.add(feat_id)
+        before = (t['feat'].get(feat_id) or {}).get('after') or []
+        if not before:
+            break
+        feat_id = before[0]
+    return feat_id
+
+
+def hands_now(facts, held):
+    """How they are fighting by what is in their hands: 'two' (a weapon in each, or a double blade), 'one' (a single
+    one-handed weapon and the other hand empty), or None (nothing held, or one weapon that takes both hands)."""
+    facts = facts if isinstance(facts, dict) else {}
+    if len(held) >= 2 or any(kind.get('wield') == facts.get('doubleWield') for _, kind in held):
+        return 'two'
+    if len(held) == 1 and held[0][1].get('wield') not in (facts.get('bothHandsWield') or []):
+        return 'one'
+    return None
+
+
 def how(row):
     return 'shoots' if row.get('ranged') else 'for striking in close'
 
@@ -59,6 +82,7 @@ def owned(own):
 def feat_notes(options, facts, own, gear):
     """({feat id: what it is for, in a few words}, the ids that are for a weapon they do not have) for the feats
     offered at a level. With no weapon at all, held or carried, nothing is kept out: there is nothing yet to fit."""
+    facts = facts if isinstance(facts, dict) else {}
     t = tables(facts)
     held, carried = weapons(gear, t)
     have = owned(own)
@@ -87,6 +111,18 @@ def feat_notes(options, facts, own, gear):
                 parts.append('for a kind of weapon you do not have')
                 if held or carried:
                     wasted.add(feat_id)
+        elif root_of(feat_id, t) in (facts.get('twoWeaponFeat'), facts.get('duelFeat')) and facts.get('twoWeaponFeat'):
+            # Seen with Player2 answering on the free model, 2026-11-15: Two-Weapon Fighting taken twice by one
+            # holding a single pistol.
+            two = root_of(feat_id, t) == facts.get('twoWeaponFeat')
+            now = hands_now(facts, held)
+            said = 'for fighting with a weapon in each hand' if two else 'for fighting with a single weapon and the other hand empty'
+            if now == ('two' if two else 'one'):
+                said += ', which is how you fight'
+            elif held:
+                said += '; that is not how you hold your weapons'
+                wasted.add(feat_id)
+            parts.append(said)
         elif use_of(feat_id, t):
             ranged = use_of(feat_id, t) == 'ranged'
             said = 'a way of shooting' if ranged else 'a way of striking in close'

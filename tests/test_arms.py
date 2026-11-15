@@ -91,6 +91,25 @@ class WhatAFeatIsFor(unittest.TestCase):
         _, summary = legal_level_choice(options, dict(feats=[84]))
         self.assertEqual(summary['feats'], ['Toughness'])                           # what they may take is still theirs to take
 
+    def test_fighting_with_two_weapons_or_with_one_is_for_those_who_hold_them_so(self):
+        """Seen with Player2 answering on the free model, 2026-11-15: Two-Weapon Fighting taken twice by one holding
+        a single pistol."""
+        facts = dict(FACTS, twoWeaponFeat=3, duelFeat=113, doubleWield=3, bothHandsWield=[5, 6],
+                     feats=FACTS['feats'] + [dict(id=3, name='Two-Weapon Fighting'), dict(id=9, name='Improved Two-Weapon Fighting', after=[3]),
+                                             dict(id=113, name='Dueling'), dict(id=114, name='Improved Dueling', after=[113])],
+                     kinds=[dict(k, wield={12: 4, 14: 5, 1: 2}.get(k['base'], 0)) for k in FACTS['kinds']])
+        options = offered(84)
+        options['feats']['candidates'] += [dict(id=i, name=n, description='') for i, n in ((3, 'Two-Weapon Fighting'), (9, 'Improved Two-Weapon Fighting'),
+                                                                                             (113, 'Dueling'), (114, 'Improved Dueling'))]
+        notes, wasted = arms.feat_notes(options, facts, OWN, holding(PISTOL))
+        self.assertEqual(notes[3], 'for fighting with a weapon in each hand; that is not how you hold your weapons')
+        self.assertEqual(notes[113], 'for fighting with a single weapon and the other hand empty, which is how you fight')
+        self.assertEqual(wasted, {3, 9})
+        self.assertEqual(arms.feat_notes(options, facts, OWN, holding(PISTOL, PISTOL))[1], {113, 114})     # a pistol in each hand
+        rifle = dict(tpl='g_w_blstrrfl001', name='Blaster Rifle', baseItem=14, slots=[4])
+        self.assertEqual(arms.feat_notes(options, facts, OWN, holding(rifle))[1], {3, 9, 113, 114})        # both hands on one weapon
+        self.assertEqual(arms.feat_notes(options, facts, OWN, holding())[1], set())                         # nothing held: nothing kept out
+
     def test_training_for_a_weapon_they_carry_and_cannot_yet_hold_is_not_kept_out(self):
         repeater = dict(tpl='g_w_hvrptbltr01', name='Heavy Repeater', baseItem=20, slots=[])
         notes, wasted = arms.feat_notes(offered(41), FACTS, OWN, holding(PISTOL, bag=[repeater]))
