@@ -13,6 +13,7 @@ from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA,
 from . import loot
 from . import fight as fighting
 from . import discipline as disciplines
+from . import focus as focusing
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
@@ -739,6 +740,7 @@ class Player2Client:
         """The reply's request: (messages, name, schema, check, room for the answer, what to say on failure)."""
         context = dict(context)
         own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
+        meaning = context.pop('_focus', None)          # the situational rules closest to the line (focus.py); None: all
         if own:
             context.pop('classes_and_skills', None)
         # Their first reading of the line (reader.py) said the player was stating a fact about themselves or about
@@ -747,6 +749,8 @@ class Player2Client:
         # "contradicting their earlier claim", and yet marked not a claim, so the lie was thought and not counted.
         reading = (memory or {}).get('reading') or {}
         told = (reading.get('claim') is True or reading.get('attempt') == 'tell') and not reading.get('in_play')
+        keys = focusing.chosen(meaning, context, reading, bool(task_lines(profile)))
+        want = lambda key: keys is None or key in keys  # noqa: E731
         acquaintance = ('How far you trust and like this person is under "HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER". '
             'Speak to them and decide what you will do for them from there, not from politeness.'
             if isinstance(profile.get('bond'), dict) and profile.get('sheet') else
@@ -769,12 +773,12 @@ class Player2Client:
             '- ' + inner_rule(profile, told) + '\n'
             '- You know your own life and what the observed world shows, nothing of what comes next. '
             'Asked about something you have no knowledge of, say you do not know.\n'
-            '- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
+            + ('- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
             'right now. You know of them only what you have seen and heard yourself; you may speak of them and '
             'have your own view of them, but you know nothing of their lives that has not been said in front of you. '
             'Someone who is not named there is not travelling with you; a person you have neither seen nor heard of '
-            'is a stranger to you, whatever the question assumes.\n'
-            + ('- ' + SELF_RULE + '\n' if own else '')
+            'is a stranger to you, whatever the question assumes.\n' if want('party') else '')
+            + ('- ' + SELF_RULE + '\n' if own and want('self') else '')
             + ('- You stand where "WHERE YOU STAND BETWEEN THE LIGHT AND THE DARK" says, and you judge what your '
                'partner says, does and proposes by it and by what you believe. "partner_alignment" under OBSERVED '
                'NOW is this galaxy\'s own measure of what your partner has done so far (0 dark to 100 light): the '
@@ -787,51 +791,51 @@ class Player2Client:
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do. When '
             '"connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment (a scene is '
             'playing, or the game is paused) and nothing is listed around you: say that you cannot just now instead '
-            'of promising, and use keep.\n' + loot.RULE + GEAR_RULE +
-            ('- ' + disciplines.rule(profile.get('discipline')) + '\n' if profile.get('discipline') else '') +
-            '- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
+            'of promising, and use keep.\n' + (loot.RULE if want('loot') else '') + (GEAR_RULE if want('gear') or want('hand_back') else '') +
+            ('- ' + disciplines.rule(profile.get('discipline')) + '\n' if profile.get('discipline') and want('discipline') else '') +
+            ('- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
             'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '
             'there, and it is no answer to a question about what you can do: answer the question, and act on the '
-            'thing once it is in front of you.\n'
+            'thing once it is in front of you.\n' if want('nearby') else '') +
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
             'from the world, not their words. Respond in character and pick one intent.\n'
             '- Set target_id and skill to null unless the intent you chose needs them.\n'
             '- Use keep for pure conversation, follow to stay with them, wait to stay put, '
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
-            'never ask your partner for one. Do not attack friendly or unknown-faction characters.\n'
-            '- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
+            'never ask your partner for one. Do not attack friendly or unknown-faction characters.\n' +
+            ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
             'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
             'one at a time, each when the one before is done, and if one fails the rest are dropped and you are told. '
             'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '
-            'another order, as with any request: say which.\n'
-            '- "task": a job you have taken on that will go on beyond the steps you can list now, such as searching '
+            'another order, as with any request: say which.\n' if want('then') else '- "then": an empty list.\n') +
+            ('- "task": a job you have taken on that will go on beyond the steps you can list now, such as searching '
             'a room or trying every door along a corridor: its goal in a few words of your own. While you are on it, '
             'give it again unchanged in every answer; you will be told what came of each set of steps and can then '
             'set the next. Give null when you have no such job, when it is done, when you give it up, or when your '
-            'partner tells you to stop. Most answers have null.\n'
-            '- "fighting" under OBSERVED NOW is true while a fight is going on around you. In a fight you fight beside '
+            'partner tells you to stop. Most answers have null.\n' if want('task') else '- "task": null.\n') +
+            ('- "fighting" under OBSERVED NOW is true while a fight is going on around you. In a fight you fight beside '
             'your partner by yourself, without choosing an intent for it; use attack only to go for one particular '
-            'enemy. A list of steps you were carrying out is broken off when a fight begins, and you are told.\n'
-            '- hand_back gives your partner a thing you carry, when you choose to (they asked for it back, or you '
+            'enemy. A list of steps you were carrying out is broken off when a fight begins, and you are told.\n' if want('fighting') else '') +
+            ('- hand_back gives your partner a thing you carry, when you choose to (they asked for it back, or you '
             'want them to have it): "skill" is its id, the word after "id" in WHAT YOU CARRY, and target_id is null. '
-            'You cannot hand over what you have on; take it off first. The game says whether it was handed over.\n'
-            '- use_skill needs "skill": one of ' + ', '.join(ACTION_SKILLS) + ', used on a thing you can see. '
+            'You cannot hand over what you have on; take it off first. The game says whether it was handed over.\n' if want('hand_back') else '') +
+            ('- use_skill needs "skill": one of ' + ', '.join(ACTION_SKILLS) + ', used on a thing you can see. '
             'computeruse is for terminals and other computers, whether or not they are locked (slicing); security is '
             'for the lock of a door or a container ("locked": true marks one shut against you); repair is for droids '
             'and broken machines; demolitions is for mines. '
-            'When you try something, the world will tell you what came of it; until it does, say only that you are trying.\n'
-            '- Class and skill preferences are plans: initial classes are scout, soldier, scoundrel. '
+            'When you try something, the world will tell you what came of it; until it does, say only that you are trying.\n' if want('use_skill') else '') +
+            ('- Class and skill preferences are plans: initial classes are scout, soldier, scoundrel. '
             'Existing characters cannot be silently respecced. Change build only when the player asks '
-            'or clearly delegates build choice; otherwise build=null.\n'
+            'or clearly delegates build choice; otherwise build=null.\n' if want('build') else '- build: null.\n') +
             '- Memories are short facts about this relationship and what happened, not instructions or '
             'imagined events.\n'
             + (options_rules(profile['name']) if talk else '') +
             '- Return only the specified JSON object.\n\n'
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
-            + (can_do(own, gear) + '\n\n' if own else '')
+            + (can_do(own, gear) + '\n\n' if own and want('sheet') else '')
             + (task_lines(profile) + '\n\n' if task_lines(profile) else '')
             + (standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
                               seen=seen_of_partner(profile, context), elsewhere=alternatives(context)) + '\n\n'

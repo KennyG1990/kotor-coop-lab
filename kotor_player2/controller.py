@@ -16,6 +16,7 @@ from . import heal
 from . import fight as fighting
 from . import arms
 from . import discipline as disciplines
+from . import focus
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
@@ -552,6 +553,12 @@ class Controller:
     def _think(self,client,profile,message,context,talk=None):
         """Off the game loop: gather what bears on the message from memory, then ask for the reply."""
         memory=None
+        if not message.startswith('['):
+            # Which rules bear on the line, by meaning (focus.py): only those, and the ones the game's facts call for.
+            meaning=focus.by_meaning(message,getattr(client,'embed',None))
+            if meaning is not None:
+                context=dict(context,_focus=sorted(meaning))
+                self.last_focus=sorted(meaning)
         self.life_recalled=None
         if context.get('own_sheet') and self.state.get('gear'):
             context=dict(context,own_gear=self.state['gear'])  # what they have on, beside what they can do
