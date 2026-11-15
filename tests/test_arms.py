@@ -1,0 +1,123 @@
+"""What they fight with, and whether a thing they might learn or hold fits it (arms.py)."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_build  # noqa: E402
+
+from kotor_player2 import arms  # noqa: E402
+from kotor_player2.build import gear_request, legal_level_choice, level_request  # noqa: E402
+
+# The game's tables, as coopfightfacts prints them (cut down to what these tests need).
+FACTS = dict(
+    feats=[dict(id=11, name='Flurry', use='melee'), dict(id=91, name='Improved Flurry', use='melee', after=[11]),
+           dict(id=30, name='Rapid Shot', use='ranged'), dict(id=92, name='Improved Rapid Shot', use='ranged', after=[30]),
+           dict(id=32, name='Weapon Focus: Blaster Pistol'), dict(id=33, name='Weapon Focus: Blaster Rifle'),
+           dict(id=35, name='Weapon Focus: Melee Weapons'), dict(id=84, name='Toughness'), dict(id=41, name='Weapon Proficiency: Heavy Weapons')],
+    kinds=[dict(base=12, label='Blaster_Pistol', weapon=True, ranged=True, focus=32, needs=[39]),
+           dict(base=14, label='Blaster_Rifle', weapon=True, ranged=True, focus=33, needs=[40]),
+           dict(base=1, label='Short_Sword', weapon=True, ranged=False, focus=35, needs=[44]),
+           dict(base=20, label='Heavy_Repeater', weapon=True, ranged=True, needs=[41]),
+           dict(base=40, label='Armor_Class_8', weapon=False, ranged=False, needs=[7])])
+PISTOL = dict(tpl='g_w_blstrpstl001', name='Blaster Pistol', baseItem=12, slots=[4, 5])
+SWORD = dict(tpl='g_w_shortswrd01', name='Short Sword', baseItem=1, slots=[4, 5])
+OWN = dict(feats=[dict(id=11, name='Flurry'), dict(id=30, name='Rapid Shot'), dict(id=39, name='Weapon Proficiency: Blaster Pistol')])
+
+
+def holding(*held, bag=()):
+    return test_build.gear(bag=[dict(i) for i in bag], on={1: dict(tpl='g_a_clothes01', name='Clothing', description=''),
+                                                           **{slot: dict(item) for slot, item in zip((4, 5), held)}})
+
+
+def offered(*ids):
+    names = {f['id']: f['name'] for f in FACTS['feats']}
+    options = test_build.options()
+    options['feats'] = dict(choices=1, candidates=[dict(id=i, name=names[i], description='') for i in ids])
+    options['recommended'] = options['recommended'].rsplit('|f', 1)[0] + f'|f{ids[0]}|p'
+    return options
+
+
+class WhatAFeatIsFor(unittest.TestCase):
+    """The owner, 2026-11-15: no "speccing into swords and guns and using neither"."""
+    def test_a_weapon_feat_is_marked_with_whether_they_hold_that_weapon(self):
+        notes, wasted = arms.feat_notes(offered(32, 33, 35, 84), FACTS, OWN, holding(PISTOL, bag=[SWORD]))
+        self.assertEqual(notes[32], 'for the Blaster Pistol in your hand')
+        self.assertEqual(notes[33], 'for a kind of weapon you do not have')
+        self.assertEqual(notes[35], 'for the Short Sword you carry but do not hold')
+        self.assertNotIn(84, notes)
+        self.assertEqual(wasted, {33, 35})          # neither a rifle they do not have, nor a blade kept in the pack
+
+    def test_an_attack_is_marked_with_whether_it_goes_with_what_they_hold(self):
+        notes, wasted = arms.feat_notes(offered(91, 92), FACTS, OWN, holding(PISTOL))
+        self.assertEqual(notes[92], 'the next step of Rapid Shot, which you have; a way of shooting, which suits what is in your hand')
+        self.assertEqual(notes[91], 'the next step of Flurry, which you have; a way of striking in close; you have no weapon it works with')
+        self.assertEqual(wasted, {91})
+        notes, wasted = arms.feat_notes(offered(91, 92), FACTS, OWN, holding(PISTOL, bag=[SWORD]))
+        self.assertIn('you carry a weapon for it but do not hold it', notes[91])
+        self.assertEqual(wasted, set())             # a blade in the pack: theirs to judge, and they are told
+
+    def test_training_for_a_weapon_they_carry_and_cannot_yet_hold_is_not_kept_out(self):
+        repeater = dict(tpl='g_w_hvrptbltr01', name='Heavy Repeater', baseItem=20, slots=[])
+        notes, wasted = arms.feat_notes(offered(41), FACTS, OWN, holding(PISTOL, bag=[repeater]))
+        self.assertEqual((notes[41], wasted), ('for the Heavy Repeater you carry but do not hold', set()))
+        self.assertEqual(arms.feat_notes(offered(41), FACTS, OWN, holding(PISTOL))[1], {41})
+
+    def test_with_no_weapon_at_all_nothing_is_kept_out(self):
+        notes, wasted = arms.feat_notes(offered(32, 91, 92), FACTS, OWN, holding())
+        self.assertEqual(wasted, set())
+        self.assertIn('which suits bare hands', notes[91])
+
+    def test_without_the_games_tables_nothing_is_said_or_kept_out(self):
+        self.assertEqual(arms.feat_notes(offered(32, 33), None, OWN, holding(PISTOL)), ({}, set()))
+        self.assertEqual(arms.fight_now(None, OWN, holding(PISTOL)), '')
+
+
+class AtALevel(unittest.TestCase):
+    def options(self):
+        options = offered(33, 32, 84)
+        notes, wasted = arms.feat_notes(options, FACTS, OWN, holding(PISTOL))
+        return dict(options, notes=notes, wasted=sorted(wasted), fight_now=arms.fight_now(FACTS, OWN, holding(PISTOL), ['In that fight Dessa used Rapid Shot.']))
+
+    def test_they_are_shown_how_they_fight_and_what_each_feat_is_for(self):
+        text = level_request(self.options())
+        self.assertIn('id 32 Weapon Focus: Blaster Pistol:  [for the Blaster Pistol in your hand]', text)
+        self.assertIn('id 33 Weapon Focus: Blaster Rifle:  [for a kind of weapon you do not have] [CANNOT BE TAKEN NOW]', text)
+        self.assertIn('In your hands: Blaster Pistol (shoots)', text)
+        self.assertIn('Rapid Shot (shooting; goes with what you hold)', text)
+        self.assertIn('Flurry (in close; does not go with what you hold)', text)
+        self.assertIn('In that fight Dessa used Rapid Shot.', text)
+
+    def test_a_feat_for_a_weapon_they_do_not_have_is_not_taken_even_when_asked_for(self):
+        _, summary = legal_level_choice(self.options(), dict(feats=[33]))
+        self.assertEqual(summary['feats'], ['Weapon Focus: Blaster Pistol'])      # the next that is not wasted, here the game's own
+        self.assertTrue(summary['trimmed'])
+        _, summary = legal_level_choice(self.options(), dict(feats=[84]))
+        self.assertEqual((summary['feats'], summary['trimmed']), (['Toughness'], False))
+
+    def test_the_games_own_pick_is_passed_over_too_when_it_is_for_a_weapon_they_do_not_have(self):
+        options = self.options()                    # the game recommends id 33, the rifle feat
+        _, summary = legal_level_choice(options, None)
+        self.assertNotIn('Weapon Focus: Blaster Rifle', summary['feats'])
+
+    def test_when_everything_offered_is_for_weapons_they_lack_the_level_is_still_taken(self):
+        options = offered(33)
+        options.update(wasted=[33])
+        _, summary = legal_level_choice(options, dict(feats=[33]))
+        self.assertEqual(summary['feats'], ['Weapon Focus: Blaster Rifle'])
+
+
+class WhatTheyHold(unittest.TestCase):
+    def test_a_weapon_is_shown_with_their_training_for_it(self):
+        own = dict(feats=OWN['feats'] + [dict(id=32, name='Weapon Focus: Blaster Pistol')])
+        gear = holding(SWORD, bag=[PISTOL])
+        notes = arms.gear_notes(FACTS, own, gear)
+        self.assertEqual(notes['g_w_blstrpstl001'], 'shoots; you have Weapon Focus: Blaster Pistol; your trained attacks that go with it: Rapid Shot')
+        self.assertEqual(notes['g_w_shortswrd01'], 'for striking in close; your trained attacks that go with it: Flurry')
+        text = gear_request(dict(gear, notes=notes))
+        self.assertIn('[shoots; you have Weapon Focus: Blaster Pistol; your trained attacks that go with it: Rapid Shot]', text)
+        self.assertIn('WHAT IS IN YOUR HANDS, AND YOUR TRAINING FOR IT\n  Short Sword: for striking in close; your trained attacks that go with it: Flurry', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

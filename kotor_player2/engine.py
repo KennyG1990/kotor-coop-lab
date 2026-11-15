@@ -1058,6 +1058,16 @@ class GameBridge:
         except (RuntimeError,OSError):
             return False
 
+    def fight_facts(self):
+        """The game's tables behind a fighter's choices (the engine fork's coopfightfacts), read once. None for an
+        engine that cannot say."""
+        if getattr(self,'_fight_facts',None) is None and self.guest is not None:
+            try:
+                self._fight_facts=self.guest.state('coopfightfacts')
+            except (RuntimeError,OSError,ValueError):
+                return None
+        return getattr(self,'_fight_facts',None)
+
     def brain_holds(self,body_id,mask):
         """Tell the game what its brain holds back for their character (the engine fork's brainholds: 1 attack
         feats, 2 Force powers, 4 grenades, 8 healing items). True once the game has taken it; False for an engine

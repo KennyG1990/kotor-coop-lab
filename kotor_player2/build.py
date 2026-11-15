@@ -99,16 +99,23 @@ def legal_level_choice(options, picked=None):
         while raise_skill(skill['id']):
             pass
 
+    # Feats for a weapon they do not have (arms.feat_notes, from the game's own tables): not taken, whoever asks.
+    wasted = set(options.get('wasted') or ()) if isinstance(options.get('wasted'), (list, tuple, set)) else set()
+
     def take(kind):
-        nonlocal used_theirs
+        nonlocal used_theirs, trimmed
         allowed = [c['id'] for c in options[kind]['candidates']]
         count = int(options[kind]['choices'])
         chosen = []
         for pick in wanted.get(kind) or []:
             if type(pick) is int and pick in allowed and pick not in chosen and len(chosen) < count:
+                if kind == 'feats' and pick in wasted:
+                    trimmed = True
+                    continue
                 chosen.append(pick)
                 used_theirs = True
-        for pick in recommended[kind] + allowed:
+        fill = recommended[kind] + allowed
+        for pick in [p for p in fill if p not in wasted] + (fill if kind == 'feats' else []):
             if len(chosen) >= count:
                 break
             if pick in allowed and pick not in chosen:
@@ -169,8 +176,13 @@ def level_request(options, short=160):
             lines.append(f'{label}: none this level; answer an empty list.')
             continue
         lines.append(f'{label}: choose {count} by id.')
+        notes = options.get('notes') if kind == 'feats' and isinstance(options.get('notes'), dict) else {}
+        barred = set(options.get('wasted') or ()) if kind == 'feats' else set()
         lines += [f"  id {c['id']} {c.get('name') or 'unnamed'}: {gist(c.get('description'), short)}"
+                  + (f" [{notes[c['id']]}]" if notes.get(c['id']) else '') + (' [CANNOT BE TAKEN NOW]' if c['id'] in barred else '')
                   for c in options[kind]['candidates']]
+    if options.get('fight_now'):
+        lines.append(options['fight_now'])
     return '\n'.join(lines)
 
 
@@ -212,10 +224,17 @@ def gear_request(gear, short=200):
         lines.append(f"  slot {slot} {SLOT_NAMES[slot]}: " + (
             f"{item['name']} - {' '.join((item.get('description') or '').split())[:short]}" if item else 'nothing'))
     lines.append('WHAT YOU CARRY AND COULD PUT ON')
+    notes = gear.get('notes') if isinstance(gear.get('notes'), dict) else {}
     for number, item in enumerate(wearable(gear), 1):
         fits = ', '.join(f'{s} {SLOT_NAMES[s]}' for s in item['slots'] if s in SLOT_NAMES)
+        note = notes.get(str(item.get('tpl')).lower())
         lines.append(f"  item {number} {item['name']} (fits slot {fits}): "
-                     f"{' '.join((item.get('description') or '').split())[:short]}")
+                     f"{' '.join((item.get('description') or '').split())[:short]}" + (f' [{note}]' if note else ''))
+    held = [f"{has[slot]['name']}: {notes[str(has[slot].get('tpl')).lower()]}" for slot in (4, 5)
+            if slot in has and notes.get(str(has[slot].get('tpl')).lower())]
+    if held:
+        lines.append('WHAT IS IN YOUR HANDS, AND YOUR TRAINING FOR IT')
+        lines += ['  ' + line for line in held]
     cannot = [i for i in gear.get('bag', []) if not i.get('slots') and i.get('cannot')]
     if cannot:
         lines.append('WHAT YOU CARRY BUT CANNOT USE')

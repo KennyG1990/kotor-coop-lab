@@ -478,7 +478,9 @@ class Player2Client:
             'them: you may take it up, or decline and say why.\n'
             + ('What you are trained in is under "WHAT YOU ARE AND CAN DO"; it is the game\'s own record and is fact. '
                'Arm and dress yourself in keeping with it: training you took and never use is wasted, and what you '
-               'have no training for will hinder you.\n' if own else '') +
+               'have no training for will hinder you. Where a weapon is marked with your training for it, hold the '
+               'one your training is for: do not carry a blade you never trained with in your hand while the '
+               'attacks you learned are for shooting, or the other way about.\n' if own else '') +
             'To put a carried item on, give the slot number and the item number from the list; the slot must be '
             'one that item fits. Item 0 takes off what is in that slot. "why" is one or two sentences in your own '
             'voice, said aloud to your partner, about what you changed or why you would not; leave it empty if '

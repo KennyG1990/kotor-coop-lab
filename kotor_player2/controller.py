@@ -14,6 +14,7 @@ from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
 from . import fight as fighting
+from . import arms
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
@@ -2067,7 +2068,7 @@ class Controller:
             return
         self.last_level_try=now
         profile=self.profile.snapshot()
-        options=self.bridge.level_options()
+        options=self._with_arms(self.bridge.level_options())
         if not options:
             return
         if options.get('level')==getattr(self,'level_done',None):
@@ -2104,6 +2105,28 @@ class Controller:
             self._set(busy=True,error='',last_action='They have grown and are deciding what to get better at.')
         else:
             self._take_level(options,None,'')
+
+    def _arms_facts(self):
+        read=getattr(self.bridge,'fight_facts',None)
+        try:
+            return read() if read is not None else None
+        except Exception:
+            return None
+
+    def _with_arms(self,options):
+        """The level's choices with what each feat is for, by the game's own tables and what they hold and carry
+        (arms.py): notes for them to read, and the feats for a weapon they do not have, which are not taken."""
+        facts=self._arms_facts() if options else None
+        if not facts:
+            return options
+        own,gear=self.state['context'].get('own_sheet'),self.state.get('gear') or {}
+        notes,wasted=arms.feat_notes(options,facts,own,gear)
+        used=[]
+        try:
+            used=[e['text'] for e in self._memory().select(kinds=('noted',),limit=40) if e['text'].startswith('In that fight')][:3][::-1]
+        except Exception:
+            pass
+        return dict(options,notes=notes,wasted=sorted(wasted),fight_now=arms.fight_now(facts,own,gear,used))
 
     def _take_level(self,options,picked,note):
         choice,summary=legal_level_choice(options,picked)
@@ -2184,6 +2207,9 @@ class Controller:
             client=self.client_factory(profile['game_client_id'])
             own=self.state['context'].get('own_sheet')
             asked=list(profile['memories'][-8:])
+            facts=self._arms_facts()
+            if facts:
+                gear=dict(gear,notes=arms.gear_notes(facts,own,gear))   # what each weapon is for, and their training for it
             if self.gear_asked:
                 asked.append('Just now your partner said to you: "'+self.gear_asked+'"')
                 self.gear_asked=None
