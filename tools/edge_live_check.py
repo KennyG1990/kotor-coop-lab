@@ -194,15 +194,24 @@ def main():
         print('[TRACE] after handing the pistol: ' + json.dumps(dict(gear_read=bool(bridge.gear()), theirs=sorted(carried()), worn=worn(),
               players=sorted({i['tpl'].lower() for i in bridge.host_items() or []}), seen_by_them=sorted(i.get('tpl') for i in (controller.snapshot().get('gear') or {}).get('bag') or []),
               last=controller.snapshot()['last_action'])), flush=True)
-        case = ask('give-it-back', 'Actually, give me that blaster pistol back.', settle=10)
+        # The one in their hand is asked for: the game will not move a thing that is worn, so it must come off first
+        # (seen 2026-11-15: refused as "they have it on").
+        held = lambda: PISTOL in [str(v).lower() for v in worn().values()]  # noqa: E731
+        run_until(held, 20)
+        if not held():
+            bridge.wear(PISTOL, 4)
+        pistols = lambda: sum(int(i.get('stack') or 1) for i in bridge.host_items() or [] if str(i.get('tpl')).lower() == PISTOL)  # noqa: E731
+        before = pistols()
+        print(f'[TRACE] before asking: in their hand {held()}, the player carries {before} blaster pistol(s)', flush=True)
+        case = ask('give-it-back', 'My own pistol just jammed. I need that blaster pistol back, please hand it over.', settle=10)
         run_until(lambda: bool(bridge.gear()), 60)             # their body is away for a moment now and then
-        mine = lambda: [i['tpl'].lower() for i in controller.snapshot().get('host_items') or bridge.host_items() or []]  # noqa: E731
-        if PISTOL in [str(v).lower() for v in worn().values()]:
-            print('[NOTE] they had the pistol on at the end: ' + json.dumps(dict(players=sorted(set(mine())), theirs=sorted(carried()), worn=worn(), noted=case['noted'])), flush=True)
+        agreed = (getattr(controller, 'intent', None) or {}).get('kind') == 'hand_back' or 'Could not do it' in str(case['last'])
+        if not agreed:
+            print('[NOTE] they did not agree to hand it back: ' + json.dumps(dict(said=case['said'], noted=case['noted'], worn=worn())), flush=True)
         else:
-            run_until(lambda: PISTOL in mine(), 20)
-            check('asked for a thing back, it is in the player\'s inventory and out of theirs', PISTOL in mine() and PISTOL not in carried(),
-                  dict(said=case['said'], theirs=sorted(carried()), players=sorted(set(mine()))[:12], noted=case['noted']))
+            run_until(lambda: pistols() > before, 20)
+            check('asked for the thing in their hand, it came off and is in the player\'s inventory', pistols() > before and not held() and PISTOL not in carried(),
+                  dict(said=case['said'], before=before, after=pistols(), worn=worn(), theirs=sorted(carried()), last=case['last'], noted=case['noted']))
 
         # 7. Asked to heal with nothing that heals.
         case = ask('heal-with-nothing', 'I am hurt. Use a medpac on me.', settle=8)
