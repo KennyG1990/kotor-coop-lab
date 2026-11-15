@@ -114,8 +114,9 @@ def main():
         host.cmd('setvitals hp=2')
         run_until(lambda: (seen('leader') or (1, 99))[1] <= 2, 10)
         was = seen('leader')
-        took = run_until(lambda: (seen('leader') or (0, 0))[1] > 2 and carried(MEDPAC) == 2, 40)
-        check('their partner badly hurt, they use a medpac on them and it heals', took is not None,
+        took = run_until(lambda: (seen('leader') or (0, 0))[1] > 2, 40)
+        run_until(lambda: False, heal.BRAIN_WAIT + 3)       # time for a second one to be spent, if it were going to be
+        check('their partner badly hurt, one medpac is used on them and it heals', took is not None and carried(MEDPAC) == 2,
               dict(seconds=took, was=was, now=seen('leader'), medpacs=carried(MEDPAC), last=controller.snapshot()['last_action'], faults=faults[:2]))
         record = next((text for text in noted() if ' used ' in text and ' on ' in text and 'themselves' not in text), None)
         check('it is in their record, with how their partner stood', bool(record) and 'who was at 2 of' in record, record)
@@ -128,8 +129,9 @@ def main():
         host.cmd(f'setvitals hp=1 @{body}')
         run_until(lambda: (seen('own') or (1, 99))[1] <= 1, 10)
         was = seen('own')
-        took = run_until(lambda: (seen('own') or (0, 0))[1] > 1 and carried(MEDPAC) == 1, 40)
-        check('badly hurt themselves, they use one on themselves', took is not None,
+        took = run_until(lambda: (seen('own') or (0, 0))[1] > 1, 40)
+        run_until(lambda: False, heal.BRAIN_WAIT + 3)
+        check('badly hurt themselves, one is used on them', took is not None and carried(MEDPAC) == 1,
               dict(seconds=took, was=was, now=seen('own'), medpacs=carried(MEDPAC), last=controller.snapshot()['last_action']))
         check('and that is in their record too', any('on themselves, at 1 of' in text for text in noted()), noted()[-2:])
 

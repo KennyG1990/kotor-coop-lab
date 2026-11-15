@@ -187,7 +187,7 @@ class Controller:
         self.to_wear=[]                     # things handed over that the player chose for them to put on (_wear_handed)
         self.heal_after=0                   # no one is seen to again before this (heal.AGAIN)
         self.fight_set=None                 # (their body, how they fight) as last asked of the game (_fight_mode)
-        self.heal_own_since=None            # when their own wound was first seen, while the game's brain may see to it
+        self.heal_since=None                # (whose wound, when it was first seen) while the game's brain may see to it
         self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
         self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
@@ -2715,10 +2715,21 @@ class Controller:
     def _maybe_heal(self,context,now):
         """One of the two is badly hurt and they carry something that heals: they use it (heal.py). A reflex, as the
         game's own companions have it; what they did goes into their record. A thing that was used and left the
-        wound as it was is not used again."""
+        wound as it was is not used again. Where the game's brain fights for them it sees to wounds too, so it is
+        given a moment first; a wound it saw to with something of theirs is recorded as their doing all the same."""
         use=getattr(self.bridge,'use_item',None)
-        if (use is None or self.state['mode']=='off' or not context.get('connected') or not context.get('actions_allowed')
-                or now<self.heal_after or not self.profile.snapshot().get('heals',True)):
+        if use is None or self.state['mode']=='off' or not context.get('connected') or not context.get('actions_allowed'):
+            return
+        whom=heal.who(context)
+        carried=heal.healing(self.state.get('gear'))
+        watched=self.heal_since
+        if watched and (not whom or whom['own']!=watched[0]):
+            # The wound they were watching is no longer one. If something of theirs that heals is gone, the game's
+            # brain used it for them: that is theirs to know.
+            self.heal_since=None
+            if sum(i.get('stack',1) for i in carried)<watched[3]:
+                self._healed(watched[2],watched[4],context)
+        if now<self.heal_after or not self.profile.snapshot().get('heals',True):
             return
         tried,self.heal_tried=self.heal_tried,None
         if tried:
@@ -2726,28 +2737,32 @@ class Controller:
             seen=heal.state_of(context.get(key))
             if seen and 0<seen[1]<=was:
                 self.heal_useless.add(thing)
-        whom=heal.who(context)
-        things=[item for item in heal.healing(self.state.get('gear')) if item['tpl'].lower() not in self.heal_useless]
-        if not whom or not whom['own']:
-            self.heal_own_since=None
+        things=[item for item in carried if item['tpl'].lower() not in self.heal_useless]
         if not whom or not things:
             return
-        if whom['own'] and self.fight_set and self.fight_set[1]:
-            # The game's brain fights for them and sees to their own wounds itself. Seen in a hidden game,
-            # 2026-11-14: both used a medpac on the one wound. It is given a moment first.
-            if self.heal_own_since is None:
-                self.heal_own_since=now
-            if now-self.heal_own_since<heal.OWN_WAIT:
-                return
-        self.heal_after=now+heal.AGAIN
         item=things[0]
+        called=item.get('name') or 'a medpac'
+        if self.fight_set and self.fight_set[1]:
+            # The game's brain fights for them and sees to wounds itself, theirs and their partner's. Seen in a
+            # hidden game, 2026-11-14: it and this each used a medpac on the one wound. It is given a moment first.
+            if self.heal_since is None:
+                self.heal_since=(whom['own'],now,whom,sum(i.get('stack',1) for i in carried),called)
+            if now-self.heal_since[1]<heal.BRAIN_WAIT:
+                return
+        self.heal_since=None
+        self.heal_after=now+heal.AGAIN
         accepted,reason=use(item['tpl'],None if whom['own'] else whom['id'])
-        name,called=self.profile.snapshot()['name'],item.get('name') or 'a medpac'
         if accepted is False:
             self._set(last_action='They went to use '+called+' and the game refused it: '+(reason or 'no reason given')+'.')
             return
         self.heal_tried=(item['tpl'].lower(),'own' if whom['own'] else 'leader',whom['hp'])
         self.gear_tick_seen=None    # what they carry has changed: read again
+        self._healed(whom,called,context)
+
+    def _healed(self,whom,called,context):
+        """They used something that heals on one of the two: it goes into their record, and their partner owes them
+        for it when it was their partner."""
+        name=self.profile.snapshot()['name']
         self._set(error='',last_action=heal.record(name,called,whom))
         try:
             self._memory().append('noted',heal.record(name,called,whom),how='saw',module=context.get('module') or '')

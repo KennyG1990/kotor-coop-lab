@@ -183,6 +183,10 @@ class HowTheyFight(InTheRunningCompanion):
         self.bridge = self.controller.bridge = Fighter()
 
     test_badly_hurt_themselves_they_use_it_on_themselves = None    # here the game's brain is given a moment first (below)
+    test_their_partner_badly_hurt_is_seen_to_and_it_is_in_their_record = None
+    test_they_are_not_seen_to_again_at_once = None
+    test_a_thing_that_left_the_wound_as_it_was_is_not_used_again = None
+    test_a_refusal_is_noted_and_nothing_is_claimed = None
 
     def test_their_character_is_put_on_it_once(self):
         self.run_for(3)
@@ -216,30 +220,58 @@ class HowTheyFight(InTheRunningCompanion):
         self.run_for()
         self.assertEqual(self.bridge.asked, [])
 
-    def test_their_own_wound_is_left_to_the_games_brain_for_a_moment_first(self):
-        self.run_for()                                        # their character is on auto-combat
-        self.bridge.seen = bodies(own=(2, 9))
-        self.run_for(2)
-        self.assertEqual(self.bridge.used, [])                # the brain may be seeing to it: two medpacs are not spent on one wound
-        self.controller.heal_own_since -= heal.OWN_WAIT
-        self.run_for()
-        self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', None)])   # still as it was: they see to it themselves
+    def later(self):
+        since = self.controller.heal_since
+        self.controller.heal_since = (since[0], since[1] - heal.BRAIN_WAIT) + since[2:]
 
-    def test_a_wound_of_theirs_that_the_brain_saw_to_is_left(self):
+    def test_a_wound_is_left_to_the_games_brain_for_a_moment_first(self):
+        self.run_for()                                        # their character is on auto-combat
+        for hurt, on in ((bodies(own=(2, 9)), None), (bodies(partner=(8, 30)), 2)):
+            self.bridge.used, self.controller.heal_after = [], 0
+            self.bridge.seen = hurt
+            self.run_for(2)
+            self.assertEqual(self.bridge.used, [])            # the brain may be seeing to it: two medpacs are not spent on one wound
+            self.later()
+            self.run_for()
+            self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', on)])   # still as it was: they see to it themselves
+
+    def test_a_wound_the_brain_saw_to_is_left(self):
         self.run_for()
         self.bridge.seen = bodies(own=(2, 9))
         self.run_for()
         self.bridge.seen = bodies(own=(9, 9))
-        self.controller.heal_own_since -= heal.OWN_WAIT
         self.run_for(2)
         self.assertEqual(self.bridge.used, [])
-        self.assertIsNone(self.controller.heal_own_since)
+        self.assertIsNone(self.controller.heal_since)
 
-    def test_their_partners_wound_is_not_waited_on(self):
+    def test_a_wound_the_brain_saw_to_with_something_of_theirs_is_theirs_to_know(self):
         self.run_for()
         self.bridge.seen = bodies(partner=(8, 30))
         self.run_for()
-        self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', 2)])
+        self.bridge.gear_now = test_build.gear(bag=[dict(GRENADE), dict(MEDPAC, stack=1)])     # one medpac fewer: the brain used it
+        self.bridge.gear_tick = (self.bridge.gear_tick[0] + 1, self.bridge.gear_tick[1])
+        self.bridge.seen = bodies(partner=(23, 30))
+        self.run_for()
+        self.assertEqual(self.bridge.used, [])                # they did not use another
+        self.assertIn('Dessa used Medpac on Kaela, who was at 8 of 30 health.', self.remembered())
+        self.assertEqual(debt(self.profile.snapshot()['bond'])['by_partner'][-1], 'You used Medpac on them when they were at 8 of 30 health.')
+
+    def test_a_wound_that_mended_with_nothing_of_theirs_gone_is_not_claimed(self):
+        self.run_for()
+        self.bridge.seen = bodies(partner=(8, 30))
+        self.run_for()
+        self.bridge.seen = bodies(partner=(23, 30))           # their partner saw to it themselves
+        self.run_for()
+        self.assertEqual(self.remembered(), [])
+
+    def test_another_ones_wound_is_waited_on_afresh(self):
+        self.run_for()
+        self.bridge.seen = bodies(own=(2, 9))
+        self.run_for()
+        self.later()
+        self.bridge.seen = bodies(partner=(8, 30))            # theirs was seen to; now their partner is hurt
+        self.run_for()
+        self.assertEqual(self.bridge.used, [])
 
     def test_told_to_leave_the_medpacs_be_they_do(self):
         self.profile.configure({'heals': False})
