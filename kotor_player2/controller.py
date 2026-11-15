@@ -137,6 +137,8 @@ def new_chat_lines(previous,current):
 # in a menu. Such an action is held and done once it can be (Controller._carry_out_held), for so long.
 HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
 HELD_SECONDS = 90
+# What the game says when their body has just left the world for a scene of its own: held, as above.
+AWAY_REFUSALS = ("that player's character is not here",)
 HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing in their hand is handed back
 
 
@@ -2735,12 +2737,18 @@ class Controller:
                 self._hold_reflex_for(intent)
                 action=self.bridge.intent(intent)
             except ValueError as error:
-                # What they meant to act on is no longer there: their answer took seconds to come, and the game
-                # moved on. Seen in a hidden game, 2026-11-14: the fault stopped the reply from being said at all.
-                # They still say what they said; nothing is done, and they go on as they were.
-                self.intent=before_it
-                action='Could not do it: '+str(error)[:120]
-                if intent['kind']=='hand_back':
+                if str(error).startswith(AWAY_REFUSALS):
+                    # Their body left for a scene of the game's own just as it was being done (seen in a hidden game,
+                    # 2026-11-15: a hand-back refused as "that player's character is not here"): done once they are back.
+                    self.held_intent=(intent,time.monotonic())
+                    action='Intent remembered; their body is away for a moment.'
+                else:
+                    # What they meant to act on is no longer there: their answer took seconds to come, and the game
+                    # moved on. Seen in a hidden game, 2026-11-14: the fault stopped the reply from being said at all.
+                    # They still say what they said; nothing is done, and they go on as they were.
+                    self.intent=before_it
+                    action='Could not do it: '+str(error)[:120]
+                if intent['kind']=='hand_back' and not action.startswith(HELD_ACTIONS):
                     # They may have said "here you go": what the game made of it is told to them, so they put it right.
                     self.attempt_line='You went to hand '+self._carried_name(intent.get('skill'))+' to your partner, and the game would not: '+str(error)[:120]+'.'
                     self.attempt_of_list=False
@@ -2853,6 +2861,9 @@ class Controller:
             self._hold_reflex_for(intent)
             action=self.bridge.intent(intent)
         except ValueError as error:
+            if str(error).startswith(AWAY_REFUSALS):
+                self.held_intent=(intent,at)  # away again: tried again once they are back
+                return
             self.attempt_line='You went to '+words+', and the game would not: '+str(error)[:120]+'.'
             self.attempt_of_list=False
             self._set(last_action='Could not do it: '+str(error)[:120])

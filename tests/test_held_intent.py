@@ -73,6 +73,17 @@ class HeldIntentTests(unittest.TestCase):
         self.assertIsNone(c.held_intent)
         self.assertIsNone(c.attempt_line)
 
+    def test_away_again_it_is_tried_again(self):
+        # Seen in a hidden game, 2026-11-15: a hand-back refused as "that player's character is not here".
+        c = companion([ValueError("that player's character is not here"), 'Done.'])
+        c.held_intent = (c.intent, 100.0)
+        c._carry_out_held(HERE, 101.0)
+        self.assertIsNotNone(c.held_intent)
+        self.assertIsNone(c.attempt_line)
+        c._carry_out_held(HERE, 103.0)
+        self.assertIsNone(c.held_intent)
+        self.assertEqual(c.bridge.asked, ['interact', 'interact'])
+
     def test_a_refusal_is_told_to_them(self):
         c = companion([ValueError('that is locked')])
         c.held_intent = (c.intent, 100.0)
