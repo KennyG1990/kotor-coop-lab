@@ -250,7 +250,7 @@ def main():
         pick(talk.BACK)
         took = run_until(lambda: choosing(10), 15)
         check('"Back to talking" returns to what they last said, and no model was asked for any of it',
-              took is not None and labels()[-3:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.LEAVE] and len(Scripted.asked) == asked_before,
+              took is not None and labels()[-4:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.GIVE, talk.LEAVE] and len(Scripted.asked) == asked_before,
               dict(seconds=took, rows=labels(), asked=len(Scripted.asked) - asked_before))
 
         # ---- 7. Leaving, and a seat that is not marked.
