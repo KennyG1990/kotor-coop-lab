@@ -1041,6 +1041,17 @@ class GameBridge:
         except RuntimeError as error:
             raise ValueError('Could not hand it over: '+(str(error).partition('Command failed: ')[2] or str(error)))
 
+    def use_item(self,tpl,target_id=None):
+        """They use a thing they carry, on themselves or on the one named. (True or False, the game's reason), or
+        (None, '') when the host gave no answer in time."""
+        if not isinstance(tpl,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',tpl):
+            return False,'that is not an item'
+        try:
+            reply=self.guest.cmd('coopitem '+tpl+('' if target_id is None else ' '+str(int(target_id))))
+        except RuntimeError as error:
+            return False,(str(error).partition('Command failed: ')[2] or str(error))[:120]
+        return self._verdict(reply)
+
     def take_for_player(self,target_id):
         """Have the game give the player what is in a container someone has opened, as its own screen's button
         does (the engine fork's takefrom). Returns what the game says it gave: dict(container, items, credits).

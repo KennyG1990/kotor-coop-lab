@@ -12,6 +12,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from . import goal as goals
+from . import heal
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
@@ -184,6 +185,9 @@ class Controller:
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
         self.to_wear=[]                     # things handed over that the player chose for them to put on (_wear_handed)
+        self.heal_after=0                   # no one is seen to again before this (heal.AGAIN)
+        self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
+        self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
         self.plan_done=[]                   # what came of the steps so far, in words
         self.step=None                      # the step of that list now being carried out
@@ -2694,6 +2698,41 @@ class Controller:
                 pass  # handed over all the same; what they wear stays as it was
         return self._show_give(0,talking.handed_line(name,held,worn))
 
+    def _maybe_heal(self,context,now):
+        """One of the two is badly hurt and they carry something that heals: they use it (heal.py). A reflex, as the
+        game's own companions have it; what they did goes into their record. A thing that was used and left the
+        wound as it was is not used again."""
+        use=getattr(self.bridge,'use_item',None)
+        if (use is None or self.state['mode']=='off' or not context.get('connected') or not context.get('actions_allowed')
+                or now<self.heal_after):
+            return
+        tried,self.heal_tried=self.heal_tried,None
+        if tried:
+            thing,key,was=tried
+            seen=heal.state_of(context.get(key))
+            if seen and 0<seen[1]<=was:
+                self.heal_useless.add(thing)
+        whom=heal.who(context)
+        things=[item for item in heal.healing(self.state.get('gear')) if item['tpl'].lower() not in self.heal_useless]
+        if not whom or not things:
+            return
+        self.heal_after=now+heal.AGAIN
+        item=things[0]
+        accepted,reason=use(item['tpl'],None if whom['own'] else whom['id'])
+        name,called=self.profile.snapshot()['name'],item.get('name') or 'a medpac'
+        if accepted is False:
+            self._set(last_action='They went to use '+called+' and the game refused it: '+(reason or 'no reason given')+'.')
+            return
+        self.heal_tried=(item['tpl'].lower(),'own' if whom['own'] else 'leader',whom['hp'])
+        self.gear_tick_seen=None    # what they carry has changed: read again
+        self._set(error='',last_action=heal.record(name,called,whom))
+        try:
+            self._memory().append('noted',heal.record(name,called,whom),how='saw',module=context.get('module') or '')
+            if not whom['own']:
+                self.profile.owe('by_partner',1,heal.cause(called,whom))
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+
     def _wear_handed(self,context):
         """What the player handed them to put on is put on, as soon as they are free to act."""
         if not self.to_wear or not context.get('actions_allowed') or not context.get('connected',True) or not self.bridge.guest:
@@ -2942,7 +2981,7 @@ class Controller:
             # The companion never holds up an area exit, whatever mode it is in.
             if self.bridge.ready():
                 self._set(last_action='Voted ready for the area exit.')
-            if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context):
+            if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context) and now>=self.heal_after-heal.AGAIN+heal.HOLD:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
             self._first_look(context,now)
@@ -2971,6 +3010,7 @@ class Controller:
             self._maybe_introduce(context,now)
             self._wear_handed(context)
             self._maybe_gear(now)
+            self._maybe_heal(context,now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
             # meanwhile is known for one before anybody joins it.
