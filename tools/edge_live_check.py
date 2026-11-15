@@ -202,7 +202,7 @@ def main():
         body = next((c.get('guest') or {} for c in host.state().get('clients', []) if c.get('name') == name), {}).get('id')
         if body:
             host.cmd(f'click {body} now')
-            run_until(lambda: bool((host.state('dumpstate').get('conversation') or {}).get('replies')), 60)
+            run_until(lambda: (host.state('dumpstate').get('conversation') or {}).get('dialog') == 'p2talk' and bool((host.state('dumpstate').get('conversation') or {}).get('replies')), 90)
             frame('talk')
             rows = [r['text'] for r in (host.state('dumpstate').get('conversation') or {}).get('replies', [])]
             row = next((i for i, text in enumerate(rows) if text.startswith('[How we work')), None)

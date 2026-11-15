@@ -217,6 +217,8 @@ def main():
         rows = labels()
         check('the player\'s pack is listed on the game\'s own screen, by name', line() == f'(What do you hand {name}?)' and any(r.startswith('Blaster Pistol') for r in rows)
               and rows[-2:] == [talk.BACK, talk.LEAVE], dict(line=line(), rows=rows))
+        time.sleep(1.5)
+        host.cmd('capture give-list.tga')            # a frame of the pack on the game's own screen, for a person to look at
         pick('Blaster Pistol')
         run_until(lambda: PISTOL in carried() and line().startswith('(You handed'), 25)
         check('a thing chosen is in their bag and out of the player\'s', PISTOL in carried() and count(PISTOL) == 0,
@@ -232,6 +234,14 @@ def main():
         run_until(lambda: line().startswith('(You handed ' + name + ' Short Sword'), 25)
         check('where the player chooses what they wear, the screen says a thing handed over will be put on',
               line() == f'(You handed {name} Short Sword. They will put it on. Anything else?)', line())
+        pick(talk.BACK)
+        run_until(lambda: talk.GIVE in labels(), 20)
+        time.sleep(1.5)
+        host.cmd('capture talk-rows.tga')
+        pick(talk.HOW_WE_WORK)
+        run_until(lambda: any(r.startswith('In a fight') for r in labels()), 20)
+        time.sleep(1.5)
+        host.cmd('capture settings.tga')
         pick(talk.BACK)
         run_until(lambda: talk.GIVE in labels(), 20)
         check('back returns to the conversation', talk.GIVE in labels(), dict(line=line(), rows=labels()))
