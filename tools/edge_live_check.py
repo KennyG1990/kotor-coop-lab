@@ -205,6 +205,22 @@ def main():
               bool(given) and gained == given and theirs() == theirs_before and not box_count(),
               dict(game_gave=given, player_gained=gained, companion_before=theirs_before, companion_after=theirs(), left_in_box=box_count()))
 
+        # The companion's own client opens the emptied box and takes everything it shows them: the only way a
+        # second copy could ever come out (Free Mode keeps one per guest). The engine marks it taken on takefrom.
+        if given and box:
+            cleared = [name for taken in handed for name in (taken or {}).get('guests_cleared') or []]
+            carried_before = sorted(carried())
+            probe = []
+            for command in (f"coopuse {box['id']}", 'cooptake all', 'coopclose'):
+                try:
+                    probe.append(' '.join(bridge.guest.cmd(command).get('output', [])))
+                except (RuntimeError, OSError) as error:
+                    probe.append('refused: ' + str(error))
+                time.sleep(3)
+            check('their own copy of the box was cleared, so taking from it themselves gives them nothing',
+                  bool(cleared) and sorted(carried()) == carried_before,
+                  dict(guests_cleared=cleared, carried_before=carried_before, carried_after=sorted(carried()), probe=probe))
+
         # 3. Asked again later what was in it.
         ask('recall-contents', 'Remind me, what exactly was in that footlocker?', settle=3)
 
