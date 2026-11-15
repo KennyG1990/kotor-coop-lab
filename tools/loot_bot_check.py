@@ -197,8 +197,19 @@ def main():
             return [r['text'] for r in (host.state('dumpstate').get('conversation') or {}).get('replies', [])]
 
         def pick(label_start):
-            row = next(i for i, text in enumerate(labels()) if text.startswith(label_start))
-            return host.cmd(f'pickreply {row}')
+            """Click the row that starts so, going on through further screens of the pack when it is not on this one."""
+            for _ in range(6):
+                rows = labels()
+                row = next((i for i, text in enumerate(rows) if text.startswith(label_start)), None)
+                if row is not None:
+                    return host.cmd(f'pickreply {row}')
+                more = next((i for i, text in enumerate(rows) if text == talk.GIVE_MORE), None)
+                if more is None:
+                    break
+                shown = list(rows)
+                host.cmd(f'pickreply {more}')
+                run_until(lambda: labels() and labels() != shown, 15)
+            raise RuntimeError(f'no row starting {label_start!r} in {labels()}')
 
         def line():
             return (host.state('dumpstate').get('conversation') or {}).get('text', '')
@@ -207,6 +218,7 @@ def main():
             return {i['tpl'].lower(): i for i in (bridge.gear() or {}).get('bag', [])}
 
         host.cmd('additem ' + PISTOL)
+        pistols_before = None
         run_until(lambda: any(i['tpl'].lower() == PISTOL for i in controller.snapshot().get('host_items') or []), 20)
         body = seat()['id']
         host.cmd(f'click {body} now')
@@ -219,10 +231,11 @@ def main():
               and rows[-2:] == [talk.BACK, talk.LEAVE], dict(line=line(), rows=rows))
         time.sleep(1.5)
         host.cmd('capture give-list.tga')            # a frame of the pack on the game's own screen, for a person to look at
+        pistols_before = count(PISTOL)
         pick('Blaster Pistol')
         run_until(lambda: PISTOL in carried() and line().startswith('(You handed'), 25)
-        check('a thing chosen is in their bag and out of the player\'s', PISTOL in carried() and count(PISTOL) == 0,
-              dict(theirs=sorted(carried()), players=count(PISTOL), line=line()))
+        check('one thing chosen is in their bag, and one fewer in the player\'s', PISTOL in carried() and count(PISTOL) == (pistols_before or 1) - 1,
+              dict(theirs=sorted(carried()), players_before=pistols_before, players_after=count(PISTOL), line=line()))
         check('the screen says so, and offers the pack again', line() == f'(You handed {name} Blaster Pistol. Anything else?)', dict(line=line(), rows=labels()))
         check('it is in their record', any('handed ' + name + ' Blaster Pistol' in text for text in noted()), noted()[-3:])
         worn = lambda: {str(s['slot']): s['item']['tpl'] for s in (bridge.gear() or {}).get('slots', []) if s.get('item')}  # noqa: E731
