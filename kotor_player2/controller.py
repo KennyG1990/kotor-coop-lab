@@ -133,6 +133,12 @@ def new_chat_lines(previous,current):
     return current
 
 
+# What the game says when it cannot take an action yet: their body is away for a moment, or the host is paused or
+# in a menu. Such an action is held and done once it can be (Controller._carry_out_held), for so long.
+HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
+HELD_SECONDS = 90
+
+
 class Controller:
     def __init__(self,root,profile,*,bridge=None,client_factory=Player2Client):
         self.profile=profile
@@ -192,6 +198,8 @@ class Controller:
         self.task=profile.snapshot().get('task')   # the job they have taken on, as their profile keeps it (None for none)
         self.attempt_suffix=None            # what the next "what happened" asks of them, when not the usual
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
+        self.held_intent=None               # (intent, when): what they agreed to do while their body was away or the game
+                                            # was paused; it is done once they can, or they are told it lapsed
         self.to_wear=[]                     # things handed over that the player chose for them to put on (_wear_handed)
         self.heal_after=0                   # no one is seen to again before this (heal.AGAIN)
         self.fight_set=None                 # (their body, how they fight) as last asked of the game (_fight_mode)
@@ -2735,7 +2743,8 @@ class Controller:
                     self.attempt_line='You went to hand '+self._carried_name(intent.get('skill'))+' to your partner, and the game would not: '+str(error)[:120]+'.'
                     self.attempt_of_list=False
             else:
-                if intent['kind']=='hand_back':
+                self.held_intent=(intent,time.monotonic()) if action.startswith(HELD_ACTIONS) else None
+                if intent['kind']=='hand_back' and not self.held_intent:
                     self._handed_back(intent.get('skill'))
                 if intent['kind']=='level_up':
                     self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
@@ -2815,6 +2824,37 @@ class Controller:
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         return True
+
+    def _carry_out_held(self,context,now):
+        """What they agreed to do while their body was away (a scene of the game's own) or the game was paused is done
+        as soon as they can; if the moment has passed, or something else has been asked of them since, it is let go
+        and they are told. Seen in a hidden game, 2026-11-15: asked to open a footlocker as Trask's lesson took them
+        out of the world for a moment, they said "Opening it now" and nothing was ever done."""
+        if not self.held_intent or not context.get('connected') or not context.get('actions_allowed'):
+            return
+        intent,at=self.held_intent
+        self.held_intent=None
+        if self.intent is not intent:
+            return  # something else has been asked of them since: that stands instead
+        words=self._step_words(intent,context)
+        if now-at>HELD_SECONDS:
+            self.attempt_line='You meant to '+words+', but the game held you back too long, and it was not done.'
+            self.attempt_of_list=False
+            return
+        try:
+            action=self.bridge.intent(intent)
+        except ValueError as error:
+            self.attempt_line='You went to '+words+', and the game would not: '+str(error)[:120]+'.'
+            self.attempt_of_list=False
+            self._set(last_action='Could not do it: '+str(error)[:120])
+            return
+        if action.startswith(HELD_ACTIONS):
+            self.held_intent=(intent,at)  # still held back: tried again on the next look
+            return
+        if intent['kind']=='hand_back':
+            self._handed_back(intent.get('skill'))
+        else:
+            self._set(last_action=action)
 
     def _carried_name(self,tpl):
         # What they carry, what they have on, or (once it has gone across) what their partner now holds: the game's
@@ -3340,6 +3380,7 @@ class Controller:
             self._maybe_hint(context,now)
             self._maybe_notice(context,now)
             self._note_return(context)
+            self._carry_out_held(context,now)
             self._talk_turn(context)
             self._hold(context,now)
             if self.task and context.get('module') and self.task.get('module') and context['module']!=self.task['module']:
