@@ -1058,6 +1058,33 @@ class GameBridge:
         except (RuntimeError,OSError):
             return False
 
+    def brain_holds(self,body_id,mask):
+        """Tell the game what its brain holds back for their character (the engine fork's brainholds: 1 attack
+        feats, 2 Force powers, 4 grenades, 8 healing items). True once the game has taken it; False for an engine
+        that cannot."""
+        if not self.host:
+            return False
+        try:
+            self.host.cmd(f'brainholds {int(body_id)} {int(mask)}')
+            return True
+        except (RuntimeError,OSError,ValueError):
+            return False
+
+    def own_actions(self,body_id):
+        """What the game has queued for their character just now: [(type, feat id, item template, spell id)]."""
+        if not self.host:
+            return []
+        try:
+            thing=self.host.state(f'dumpobject {int(body_id)}')
+        except (RuntimeError,OSError,ValueError):
+            return []
+        out=[]
+        for action in (thing or {}).get('actions') or []:
+            while isinstance(action,dict):
+                out.append((action.get('type'),action.get('feat'),action.get('item'),action.get('spell')))
+                action=action.get('sub')
+        return out
+
     def use_item(self,tpl,target_id=None):
         """They use a thing they carry, on themselves or on the one named. (True or False, the game's reason), or
         (None, '') when the host gave no answer in time."""

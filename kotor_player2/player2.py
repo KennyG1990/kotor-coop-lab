@@ -11,6 +11,7 @@ from .build import SELF_RULE, can_do, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
 from . import loot
+from . import fight as fighting
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
@@ -438,6 +439,10 @@ class Player2Client:
             + ('What you already are, and what you carry and fight with, is under "WHAT YOU ARE AND CAN DO"; it is the '
                'game\'s own record and is fact. Build on the person that record shows, or turn from it on purpose.\n'
                if own else '') +
+            ('You also fight beside your partner, most days, and this is the only time you get better at it. Weigh that '
+               'honestly against the rest: what you care about comes first, but someone who never learns to fight '
+               'better has to be carried by the other. What you chose before is among what has happened lately; '
+               'build on it, and do not give the same reason again.\n' if not start else '') +
             'Answer with ids from the lists only. Spend your skill points; do not exceed a cap. "why" is one or two '
             'sentences in your own voice, ' + ('about how you came by what you can do' if start else
             'said aloud to your partner, about what you chose and why') + ', without numbers '
@@ -489,6 +494,14 @@ class Player2Client:
         return self._structured([dict(role='system',content=rules),dict(role='user',content=gear_request(gear))],
             'companion_gear',GEAR_SCHEMA,'companion-build',check,temperature=0.8,max_tokens=400,
             failed='They kept what they had on.')
+
+    def choose_style(self, profile, own=None, gear=None):
+        """How they fight, as themselves: whether they use their trained attacks, the Force and grenades, and why
+        (fight.py). A small call of its own, made once and again when what they can do has changed."""
+        grenades = sorted({i.get('name') for i in (gear or {}).get('bag') or [] if isinstance(i, dict) and i.get('use') == 'attack' and i.get('name')})
+        return self._structured(fighting.style_messages(briefing(profile), can_do(own) if own else '', grenades), 'companion_fight_style',
+                                fighting.STYLE_SCHEMA, 'companion-build', fighting.check_style, temperature=0.7, max_tokens=600,
+                                failed='How they fight was not stated.')
 
     def create_sheet(self, seed):
         """Write the companion's character sheet from resolved creation choices (persona.resolve_creation).

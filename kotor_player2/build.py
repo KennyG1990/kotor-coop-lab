@@ -64,11 +64,34 @@ def legal_level_choice(options, picked=None):
         ranks[skill_id] = ranks.get(skill_id, 0) + 1
         return True
 
-    for entry in wanted.get('skills') or []:
-        if isinstance(entry, dict) and type(entry.get('id')) is int and type(entry.get('ranks')) is int:
-            for _ in range(max(0, min(entry['ranks'], 10))):
-                if raise_skill(entry['id']):
-                    used_theirs = True
+    asked = [(entry['id'], entry['ranks']) for entry in wanted.get('skills') or []
+             if isinstance(entry, dict) and type(entry.get('id')) is int and type(entry.get('ranks')) is int and entry['id'] in by_id]
+    # "ranks" is how many they add. Seen on the free model over a run from level 1 to 20, 2026-11-15: it often gave
+    # the rank it meant to END at instead (awareness 9 for one more rank on 8), for every skill it had. Read as ranks
+    # to add, the first skill named swallowed every point. Where the numbers cannot be ranks to add (they cost more
+    # than there is to spend) and can be ranks to end at (none is below what they have), they are read as that.
+    if (sum(max(0, ranks_) * by_id[skill_id]['cost'] for skill_id, ranks_ in asked) > points
+            and all(ranks_ >= by_id[skill_id]['rank'] for skill_id, ranks_ in asked)
+            and any(ranks_ > by_id[skill_id]['rank'] for skill_id, ranks_ in asked)):
+        asked = [(skill_id, ranks_ - by_id[skill_id]['rank']) for skill_id, ranks_ in asked]
+    asked = [(skill_id, min(ranks_, 10)) for skill_id, ranks_ in asked if ranks_ > 0]
+    trimmed = False
+    for skill_id, count in asked:
+        for _ in range(count):
+            if raise_skill(skill_id):
+                used_theirs = True
+            else:
+                trimmed = True
+    # What is left over goes first to what they are already practised in (the skills of their trade they have most
+    # of, a rank each in turn), so that it follows the person the record shows; only then the way the game
+    # recommends. (It used to go to the cheapest skill there is: the same run ended with Computer Use at its cap
+    # and their own trade half learned.)
+    trade = [s['id'] for s in sorted(by_id.values(), key=lambda s: (-s['rank'], s['id'])) if s['rank'] > 0 and s['cost'] == 1]
+    again = bool(asked)
+    while again:
+        again = False
+        for skill_id in trade:
+            again = raise_skill(skill_id) or again
     for skill_id, count in recommended['skills'].items():
         for _ in range(count):
             raise_skill(skill_id)
@@ -95,7 +118,7 @@ def legal_level_choice(options, picked=None):
     feats, powers = take('feats'), take('powers')
     names = {kind: {c['id']: c.get('name') or f'#{c["id"]}' for c in options[kind]['candidates']} for kind in ('feats', 'powers')}
     summary = dict(
-        level=options['level'], theirs=used_theirs,
+        level=options['level'], theirs=used_theirs, trimmed=trimmed,
         ability=ABILITIES[ability] if ability >= 0 else None,
         skills={SKILL_NAMES.get(by_id[k]['name'], by_id[k]['name']): v for k, v in sorted(ranks.items())},
         feats=[names['feats'][f] for f in feats], powers=[names['powers'][p] for p in powers])
@@ -113,18 +136,33 @@ def level_line(summary):
     return f"Level {summary['level']}: " + ('; '.join(parts) if parts else 'nothing to choose') + '.'
 
 
+def modifier(score):
+    """What the game adds for an ability score."""
+    return (int(score) - 10) // 2
+
+
 def level_request(options, short=160):
     """The options as the model reads them: what there is to choose from, and the limits."""
     skills = options['skills']
     lines = [f"You are a new {options['className']}: this is what you start with." if options['level'] == 1 else
              f"You are becoming level {options['level']} ({options['className']})."]
     if options['ability']['due']:
-        lines.append('ABILITY: raise one by 1. ' + ', '.join(f"{a['id']}={a['name']} ({a['score']})" for a in options['ability']['scores']))
+        # The fact a player knows and they did not: in the same run four of five points went on odd scores, which
+        # change nothing until the next one.
+        lines.append('ABILITY: raise one by 1, by id. What an ability adds to everything that rests on it is its modifier, '
+                     'and that rises only when the score reaches an even number.')
+        lines += [f"  id {a['id']} {a['name']}: {a['score']} (modifier {modifier(a['score']):+d}); one more makes "
+                  f"{a['score'] + 1} (modifier {modifier(a['score'] + 1):+d})" for a in options['ability']['scores']]
     else:
         lines.append('ABILITY: none this level; answer null.')
-    lines.append(f"SKILLS: {skills['points']} point(s). Each rank costs the points shown and cannot pass its cap.")
-    lines += [f"  id {s['id']} {SKILL_NAMES.get(s['name'], s['name'])}: rank {s['rank']}, cost {s['cost']}, cap {s['cap']}"
-              for s in skills['list']]
+    lines.append(f"SKILLS: {skills['points']} point(s) to spend. For each skill you raise, \"ranks\" is how many ranks you ADD "
+                 'now (1 or 2, say), never the rank you end at. Leave out a skill you do not raise.')
+    for s in skills['list']:
+        room = max(0, min(s['cap'] - s['rank'], skills['points'] // max(1, s['cost'])))
+        lines.append(f"  id {s['id']} {SKILL_NAMES.get(s['name'], s['name'])}: you have {s['rank']}; "
+                     + (f"{s['cost']} point a rank" if s['cost'] == 1 else f"{s['cost']} points a rank"
+                        + ('' if s.get('classSkill', True) else ' (not a skill of your trade, so it comes dearer)'))
+                     + (f"; you may add up to {room}" if room else '; you cannot add to it now'))
     for kind, label in (('feats', 'FEATS'), ('powers', 'FORCE POWERS')):
         count = options[kind]['choices']
         if not count:

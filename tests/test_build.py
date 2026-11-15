@@ -117,11 +117,56 @@ class LevelChoices(unittest.TestCase):
 
     def test_the_request_lists_what_can_be_chosen_and_the_limits(self):
         text = level_request(options(level=4, ability_due=True, power_choices=1))
-        for expected in ('level 4 (Scoundrel)', 'ABILITY: raise one', '5=charisma (15)', 'SKILLS: 5 point(s)',
-                         'id 4 Persuade: rank 0, cost 1, cap 7', 'id 0 Computer Use: rank 0, cost 2, cap 3',
+        for expected in ('level 4 (Scoundrel)', 'ABILITY: raise one', 'id 5 charisma: 15 (modifier +2); one more makes 16 (modifier +3)',
+                         'rises only when the score reaches an even number', 'SKILLS: 5 point(s) to spend',
+                         '"ranks" is how many ranks you ADD now', 'id 4 Persuade: you have 0; 1 point a rank; you may add up to 5',
+                         'id 0 Computer Use: you have 0; 2 points a rank', '; you may add up to 2',
                          'FEATS: choose 1 by id', 'id 84 Toughness: More vitality.', 'FORCE POWERS: choose 1', 'id 31 Stun'):
             self.assertIn(expected, text)
         self.assertIn('FORCE POWERS: none this level', level_request(options()))
+
+    def test_ranks_given_as_where_they_mean_to_end_are_read_as_that(self):
+        """Seen on the free model over a run from level 1 to 20, 2026-11-15: asked how many ranks to add, it often gave
+        the rank it meant to end at, for every skill it had. Read as ranks to add, the first skill named took
+        every point; their reasons then spoke of skills they never got."""
+        have = options()
+        for skill in have['skills']['list']:
+            skill.update(rank=dict(persuade=4, stealth=2).get(skill['name'], 0), cap=9)
+        ids = {s['name']: s['id'] for s in have['skills']['list']}
+        ends = [dict(id=s['id'], ranks=s['rank']) for s in have['skills']['list'] if s['name'] not in ('persuade', 'stealth')]
+        choice, summary = legal_level_choice(have, dict(skills=[dict(id=ids['persuade'], ranks=6), dict(id=ids['stealth'], ranks=3)] + ends))
+        self.assertEqual(set(summary['skills']), {'Persuade', 'Stealth'})          # not the first skill named, with every point
+        self.assertGreaterEqual(summary['skills']['Persuade'], 2)
+        self.assertGreaterEqual(summary['skills']['Stealth'], 1)
+        self.assertEqual(sum(summary['skills'].values()), have['skills']['points'])
+        self.assertFalse(summary['trimmed'])
+
+    def test_ranks_that_can_be_ranks_to_add_are_still_read_as_that(self):
+        have = options()
+        ids = {s['name']: s['id'] for s in have['skills']['list']}
+        _, summary = legal_level_choice(have, dict(skills=[dict(id=ids['persuade'], ranks=2), dict(id=ids['stealth'], ranks=1)]))
+        self.assertEqual(summary['skills'].get('Persuade'), 2)
+        self.assertGreaterEqual(summary['skills'].get('Stealth'), 1)
+        self.assertFalse(summary['trimmed'])
+
+    def test_asking_for_more_than_there_is_marks_what_was_sent_as_cut_down(self):
+        have = options()
+        ids = {s['name']: s['id'] for s in have['skills']['list']}
+        _, summary = legal_level_choice(have, dict(skills=[dict(id=ids['persuade'], ranks=1), dict(id=ids['stealth'], ranks=10)]))
+        self.assertTrue(summary['trimmed'])
+
+    def test_points_left_over_go_to_what_they_are_practised_in_not_to_the_cheapest_skill(self):
+        have = options()
+        for skill in have['skills']['list']:
+            skill.update(rank=dict(persuade=5, awareness=3).get(skill['name'], 0), cap=9, cost=1)
+        ids = {s['name']: s['id'] for s in have['skills']['list']}
+        _, summary = legal_level_choice(have, dict(skills=[dict(id=ids['persuade'], ranks=1)]))
+        self.assertEqual(sum(summary['skills'].values()), have['skills']['points'])
+        self.assertEqual(set(summary['skills']), {'Persuade', 'Awareness'})        # their trade, as their record shows it
+
+    def test_an_ability_is_shown_with_what_one_more_point_does(self):
+        text = level_request(options(level=4, ability_due=True))
+        self.assertIn('id 0 strength: 10 (modifier +0); one more makes 11 (modifier +0)', text)   # an odd score changes nothing
 
     def test_the_schema_asks_for_every_part_and_a_reason(self):
         self.assertEqual(set(LEVEL_SCHEMA['required']), {'ability', 'skills', 'feats', 'powers', 'why'})

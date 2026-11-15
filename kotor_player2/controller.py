@@ -13,6 +13,7 @@ from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, lega
 from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
+from . import fight as fighting
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
@@ -189,6 +190,11 @@ class Controller:
         self.fight_set=None                 # (their body, how they fight) as last asked of the game (_fight_mode)
         self.heal_since=None                # (whose wound, when it was first seen) while the game's brain may see to it
         self.fight_pause=0                  # until then the game's brain is off duty: they are using something themselves
+        self.style_future=None              # their way of fighting, while it is being stated (fight.py)
+        self.style_stamp=None               # what they could fight with when it was last stated
+        self.style_tried=float('-inf')
+        self.fight_used_now=None                # what the game queued for them in the fight now on: dict(feats, powers, items)
+        self.item_names={}                  # names of things they have carried, for one used up since
         self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
         self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
@@ -2073,7 +2079,7 @@ class Controller:
             recent=[]
             try:
                 recent=[e['text'] for e in reversed(self._memory().select(
-                    kinds=('fight','fell','arrival','opinion','conversation'),limit=8))]
+                    kinds=('fight','fell','arrival','opinion','conversation','level'),limit=10))]
             except Exception:
                 pass  # a memory fault does not stop them levelling
             client=self.client_factory(profile['game_client_id'])
@@ -2711,9 +2717,77 @@ class Controller:
             return
         if time.monotonic()<self.fight_pause:
             return
-        wanted=(body,bool(self.profile.snapshot().get('fights',True)))
-        if wanted!=self.fight_set and ask(wanted[1]):
+        profile=self.profile.snapshot()
+        mask=fighting.holds(profile.get('fight_style'),profile.get('heals',True))
+        wanted=(body,bool(profile.get('fights',True)),mask)
+        if wanted==self.fight_set:
+            return
+        hold=getattr(self.bridge,'brain_holds',None)
+        if wanted[1] and hold is not None:
+            hold(body,mask)   # an engine that cannot hold anything back fights with all they have, as before
+        if ask(wanted[1]):
             self.fight_set=wanted
+
+    def _maybe_style(self,context,now):
+        """Their way of fighting is theirs to state: once, and again when what they can do has changed (fight.py).
+        A small call of its own; until it is answered the game uses what they have."""
+        if self.style_future is not None:
+            if not self.style_future.done():
+                return
+            future,self.style_future=self.style_future,None
+            try:
+                style=future.result()
+            except Exception as error:
+                self._set(last_action='How they fight was not stated: '+str(error)[:120])
+                return
+            kept=self.profile.set_fight_style(style)
+            try:
+                self._memory().append('noted',fighting.style_line(self.profile.snapshot()['name'],kept),how='said',
+                                      module=context.get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+            self._set(last_action=fighting.style_line(self.profile.snapshot()['name'],kept))
+            return
+        profile=self.profile.snapshot()
+        own=context.get('own_sheet')
+        if (self.state['mode']!='player2' or not profile.get('game_client_id') or not profile.get('sheet') or not own
+                or not context.get('connected') or not profile.get('fights',True) or getattr(self.bridge,'brain_holds',None) is None
+                or context.get('fighting') or now-self.style_tried<60):
+            return
+        seen=fighting.stamp(own,self.state.get('gear'))
+        if profile.get('fight_style') and seen==self.style_stamp:
+            return
+        if profile.get('fight_style') and self.style_stamp is None:
+            self.style_stamp=seen     # stated in an earlier sitting: kept until what they can do changes
+            return
+        self.style_stamp,self.style_tried=seen,now
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'choose_style'):
+            return
+        self.style_future=self.life_executor.submit(client.choose_style,profile,own,self.state.get('gear') or None)
+
+    def _fight_used(self,context):
+        """What the game queued for them while a fight lasted is read from the game, and goes into their record
+        when it is over, so that they know what they did."""
+        read=getattr(self.bridge,'own_actions',None)
+        body=(context.get('own') or {}).get('id')
+        for item in (self.state.get('gear') or {}).get('bag') or []:
+            if isinstance(item,dict) and item.get('tpl') and item.get('name'):
+                self.item_names[str(item['tpl']).lower()]=item['name']
+        if context.get('fighting') and read is not None and body is not None:
+            if self.fight_used_now is None:
+                self.fight_used_now=dict(feats=set(),powers=set(),items=set())
+            now_used=fighting.named(read(body),context.get('own_sheet'),self.state.get('gear'),self.item_names)
+            for key in self.fight_used_now:
+                self.fight_used_now[key]|=now_used[key]
+        elif not context.get('fighting') and self.fight_used_now is not None and context.get('connected'):
+            used,self.fight_used_now=self.fight_used_now,None
+            line=fighting.used_line(self.profile.snapshot()['name'],used)
+            if line:
+                try:
+                    self._memory().append('noted',line,how='saw',module=context.get('module') or '')
+                except Exception as error:
+                    self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _maybe_heal(self,context,now):
         """One of the two is badly hurt and they carry something that heals: they use it (heal.py). A reflex, as the
@@ -3057,7 +3131,9 @@ class Controller:
             self._maybe_introduce(context,now)
             self._wear_handed(context)
             self._maybe_gear(now)
+            self._maybe_style(context,now)
             self._fight_mode(context)
+            self._fight_used(context)
             self._maybe_heal(context,now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
