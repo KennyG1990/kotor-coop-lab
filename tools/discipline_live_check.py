@@ -190,16 +190,23 @@ def main():
             run_until(lambda: context().get('connected') and context().get('actions_allowed'), 90)
             host.cmd(f'setvitals fp=999 @{body()}')
             foes = [e for e in (enemy() for _ in range(3)) if e]
-            began = time.monotonic()
+            began, fought, actions = time.monotonic(), 0, 0
             while time.monotonic() - began < 40:
                 advance_dialogue(host)
                 host.cmd('selectleader')
                 host.cmd('setvitals hp=400')
                 host.cmd(f'setvitals hp=400 @{body()}')
                 tick()
-                for action in bridge.own_actions(body() or 0):
+                now_actions = bridge.own_actions(body() or 0)
+                actions += len(now_actions)
+                fought += bool(context().get('fighting'))
+                for action in now_actions:
                     seen.append((wave,) + tuple(action))
                 time.sleep(0.2)
+            slot = next((c for c in host.state().get('clients', []) if c.get('name') == name), {})
+            print('[WAVE] ' + json.dumps(dict(wave=wave, foes=foes, fought=fought, actions=actions, body=body(), own=(context().get('own') or {}).get('id'),
+                                              fight_set=controller.fight_set, force=next((x.get('fp') for x in host.state('dumpstate 80').get('nearby', []) if x.get('id') == body()), None),
+                                              guest=(slot.get('guest') or {}).get('hp'))), flush=True)
             for foe in foes:
                 host.cmd('selectobjectbyid ' + str(foe))
                 host.cmd('kill')
