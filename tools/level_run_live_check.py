@@ -148,10 +148,16 @@ def main():
         handing = [t.strip().lower() for t in args.hand.split(',') if t.strip()]
         for tpl in handing:
             host.cmd('additem ' + tpl)
-        run_until(lambda: set(handing) <= {i['tpl'].lower() for i in controller.snapshot().get('host_items') or []}, 30)
+        def count(tpl):
+            return sum(1 for i in bridge.host_items() or [] if i['tpl'].lower() == tpl)
+        need = {tpl: handing.count(tpl) for tpl in handing}
+        run_until(lambda: all(count(tpl) >= n for tpl, n in need.items()), 30)
+        controller._set(host_items=bridge.host_items())
         for tpl in handing:
             run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
+            before_count = count(tpl)
             controller._hand(tpl)
+            run_until(lambda: count(tpl) < before_count, 20)   # gone from the player's pack before the next
         run_until(lambda: bool(in_hands()) and not controller.pending, 120)
         detail['armed'] = {str(slot): item['name'] for slot, item in in_hands().items()}
         detail['handed'] = handing
