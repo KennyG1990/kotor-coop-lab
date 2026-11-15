@@ -189,7 +189,7 @@ def main():
         run_until(lambda: bool(bridge.gear()), 60)             # their body is away for a moment now and then
         mine = lambda: [i['tpl'].lower() for i in controller.snapshot().get('host_items') or bridge.host_items() or []]  # noqa: E731
         if PISTOL in [str(v).lower() for v in worn().values()]:
-            print('[NOTE] they had put the pistol on, so it could not be handed back without taking it off first', flush=True)
+            print('[NOTE] they had the pistol on at the end: ' + json.dumps(dict(players=sorted(set(mine())), theirs=sorted(carried()), worn=worn(), noted=case['noted'])), flush=True)
         else:
             run_until(lambda: PISTOL in mine(), 20)
             check('asked for a thing back, it is in the player\'s inventory and out of theirs', PISTOL in mine() and PISTOL not in carried(),

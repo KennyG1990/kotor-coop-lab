@@ -219,6 +219,27 @@ class HandingItBack(unittest.TestCase):
             controller.close_memory()
             temp.cleanup()
 
+    def test_a_thing_handed_back_while_they_were_choosing_is_not_put_on(self):
+        """Seen with Player2 answering, 2026-11-15: a pistol handed back was put on again from the older view."""
+        temp = temp_dir()
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.configure({'game_client_id': GAME_ID})
+        profile.set_sheet(sheet())
+        bridge = test_build.Bridge()
+        bridge.waiting, bridge.gear_tick = [], None
+        pistol = dict(tpl='g_w_blstrpstl001', name='Blaster Pistol', description='', slots=[4, 5])
+        shown = test_build.gear(bag=[dict(pistol)])
+        bridge.gear_now = test_build.gear(bag=[])                 # handed back while they were choosing
+        controller = Controller(temp.name, profile, bridge=bridge, client_factory=test_build.Mind)
+        try:
+            controller._take_gear(shown, dict(changes=[dict(slot=4, item=1)], why='I will hold it.'), '')
+            self.assertEqual(bridge.worn, [])
+        finally:
+            for pool in (controller.executor, controller.health_executor, controller.memory_executor):
+                pool.shutdown(wait=True, cancel_futures=True)
+            controller.close_memory()
+            temp.cleanup()
+
     def test_the_host_is_asked_to_take_it_and_its_refusal_comes_back(self):
         bridge = object.__new__(GameBridge)
         temp = temp_dir()

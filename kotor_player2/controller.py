@@ -2268,7 +2268,16 @@ class Controller:
         return gear_stamp(gear),trained_in(own)
 
     def _take_gear(self,gear,picked,note):
+        # What they carry is read again before anything is put on: the look began seconds ago, and since then they
+        # may have handed a thing over. Seen with Player2 answering, 2026-11-15: a pistol handed back was put on
+        # again from the older view of the bag. A change for a thing no longer carried is dropped.
+        now=self.bridge.gear() if hasattr(self.bridge,'gear') else None
+        # Their picks are numbered by the list they were shown, so they are read against that list first.
         changes=legal_gear_changes(gear,picked) if isinstance(picked,dict) else plain_gear_changes(gear)
+        if now:
+            still={str(i.get('tpl') or '').lower() for i in now.get('bag') or []}
+            changes=[c for c in changes if not c['tpl'] or str(c['tpl']).lower() in still]
+            gear=now
         facts=self._arms_facts()
         if facts and not any(c['slot']==4 and c['tpl'] for c in changes):
             armed=arms.to_hand(facts,self.state['context'].get('own_sheet'),gear)
