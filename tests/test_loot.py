@@ -240,12 +240,13 @@ class TheScreenForHandingOver(unittest.TestCase):
                                 dict(kind='back'), dict(kind='leave')])
 
     def test_more_than_fits_goes_on_to_further_screens_and_round_again(self):
-        many = [dict(tpl=f'item{n:02d}', name=f'Thing {n:02d}', stack=1) for n in range(19)]
+        many = [dict(tpl=f'item{n:02d}', name=f'Thing {n:02d}', stack=1) for n in range(2 * talk.GIVE_SHOWN + 3)]
         first, rows = talk.give_exchange('Dessa', many)
         self.assertEqual(len([r for r in rows if r['kind'] == 'hand']), talk.GIVE_SHOWN)
         self.assertEqual(rows[talk.GIVE_SHOWN], dict(kind='give', page=1))
         last, rows = talk.give_exchange('Dessa', many, page=2)
-        self.assertEqual([o['label'] for o in last['options']][:4], ['Thing 16', 'Thing 17', 'Thing 18', talk.GIVE_MORE])
+        self.assertEqual([o['label'] for o in last['options']][:4], ['Thing 10', 'Thing 11', 'Thing 12', talk.GIVE_MORE])
+        self.assertLessEqual(len(first['options']), talk.ROWS)               # the game's screen takes eight rows
         self.assertEqual(rows[3], dict(kind='give', page=0))
 
     def test_an_empty_pack_says_so(self):

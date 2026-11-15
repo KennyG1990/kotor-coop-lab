@@ -378,18 +378,29 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.assertEqual([o['label'] for o in shown['options']], [
             'What they wear: they choose for themselves. [Change to: you choose for them]',
             'What they learn at a new level: they choose for themselves. [Change to: you choose for them]',
+            'In a fight: they use all they have. [Change to: plain attacks only]',
+            'Medpacs when one of you is badly hurt: they use them. [Change to: they leave them be]',
             'Speaking without being spoken to: sometimes. [Change to: never]',
-            'Their private thoughts put into words: on. [Change to: off]',
-            'Notices when something changes between you: on. [Change to: off]',
-            'Back to talking.', "That's all for now."])
+            'More choices.', 'Back to talking.', "That's all for now."])
         self.bridge.pick(0)                                         # what they wear: you choose for them
         self.look()
         self.assertEqual(self.profile.snapshot()['equipment'], 'player')
         self.assertEqual(self.bridge.opened[-1]['options'][0]['label'], 'What they wear: you choose for them. [Change to: they choose for themselves]')
         self.assertIn('decided to choose what Dessa wears from now on.', ' '.join(self.remembered()))   # and they know of it
-        self.bridge.pick(3)                                         # their thoughts off: not something they are told of
+        self.bridge.pick(2)                                         # in a fight: plain attacks only, and they know of it
+        self.look()
+        self.assertIs(self.profile.snapshot()['fights'], False)
+        self.assertIn('asked Dessa to hold back in a fight', ' '.join(self.remembered()))
+        self.bridge.pick(5)                                         # More choices.
+        self.look()
+        self.assertEqual([o['label'] for o in self.bridge.opened[-1]['options']], [
+            'Their private thoughts put into words: on. [Change to: off]',
+            'Notices when something changes between you: on. [Change to: off]',
+            'More choices.', 'Back to talking.', "That's all for now."])
+        self.bridge.pick(0)                                         # their thoughts off: not something they are told of
         self.look()
         self.assertFalse(self.profile.snapshot()['thoughts'])
+        self.assertEqual(self.bridge.opened[-1]['options'][0]['label'], 'Their private thoughts put into words: off. [Change to: on]')   # the same screen of them
         self.assertEqual(len(Mind.calls), 1)                        # the one reply that opened the conversation
 
     def test_back_returns_to_what_they_last_said_and_its_options(self):
@@ -397,7 +408,7 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         first = self.bridge.opened[0]
         self.bridge.pick(5)
         self.look()
-        self.bridge.pick(5)                                         # Back to talking.
+        self.bridge.pick(6)                                         # Back to talking.
         self.look()
         self.assertEqual((self.bridge.opened[-1]['line'], self.bridge.opened[-1]['options']), (first['line'], first['options']))
         self.assertEqual(len(Mind.calls), 1)

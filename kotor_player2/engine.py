@@ -131,8 +131,13 @@ def engine_set(root):
     name=data.get('name','engine fork build')
     if not isinstance(name,str) or not 1<=len(name)<=120:
         raise ValueError('Fork engine manifest name must be 1-120 characters.')
+    brain=data.get('guest_brain',False)
+    if type(brain) is not bool:
+        raise ValueError('guest_brain must be true or false.')
+    # guest_brain: the host lets a guest's own character on auto-combat be fought for by the game's companion brain.
     return dict(name=name,host=root/'play/fork/host',join=root/'play/fork/join',sha256=sha,
-                host_args=['--coop-party-seats',str(seats)] if seats else [],guest_dir='guest-fork')
+                host_args=(['--coop-party-seats',str(seats)] if seats else [])+(['--coop-guest-brain'] if brain else []),
+                guest_dir='guest-fork')
 
 
 def verify_engine(path,sha256=ENGINE_SHA256):
@@ -1040,6 +1045,18 @@ class GameBridge:
             self.host.cmd('coopgive '+self.profile.snapshot()['name']+' '+tpl)
         except RuntimeError as error:
             raise ValueError('Could not hand it over: '+(str(error).partition('Command failed: ')[2] or str(error)))
+
+    def auto_fight(self,on):
+        """Put their character on the game's auto-combat, or take it off. On it, and with a host started with the
+        guest brain, the game's own companion brain fights for them in a fight (attack feats, Force powers,
+        grenades) and leaves them alone out of one. True once the game has taken the request."""
+        if not self.guest:
+            return False
+        try:
+            self.guest.cmd('autocombat '+('1' if on else '0'))
+            return True
+        except (RuntimeError,OSError):
+            return False
 
     def use_item(self,tpl,target_id=None):
         """They use a thing they carry, on themselves or on the one named. (True or False, the game's reason), or

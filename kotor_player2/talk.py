@@ -41,7 +41,8 @@ CALL_IT_IN = '[Call in what they owe you]'
 # a thing chosen there is handed over by the game. No model is asked for any of it.
 GIVE = '[Give them something]'
 GIVE_SAID = 'I have something for you.'
-GIVE_SHOWN = 8          # things on one screen of it
+ROWS = 8                # the game's conversation screen takes eight rows
+GIVE_SHOWN = ROWS - 3   # things on one screen of it, beside more, back and leave
 GIVE_MORE = 'Show me more of what I carry.'
 CALL_IT_IN_SAID = 'You owe me. I am calling it in.'
 
@@ -54,6 +55,8 @@ def favour_note(causes):
 SETTINGS = (
     ('equipment', 'What they wear', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
     ('level_ups', 'What they learn at a new level', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
+    ('fights', 'In a fight', ((True, 'they use all they have'), (False, 'plain attacks only'))),
+    ('heals', 'Medpacs when one of you is badly hurt', ((True, 'they use them'), (False, 'they leave them be'))),
     ('speaks_first', 'Speaking without being spoken to', (('sometimes', 'sometimes'), ('never', 'never'))),
     ('thoughts', 'Their private thoughts put into words', ((True, 'on'), (False, 'off'))),
     ('notices', 'Notices when something changes between you', ((True, 'on'), (False, 'off'))),
@@ -65,6 +68,10 @@ SETTING_NOTED = {
     ('equipment', 'companion'): '{partner} left what {name} wears to {name} again.',
     ('level_ups', 'player'): '{partner} decided to choose what {name} learns at each new level from now on.',
     ('level_ups', 'companion'): '{partner} left what {name} learns at each new level to {name} again.',
+    ('fights', False): '{partner} asked {name} to hold back in a fight: plain attacks only, no feats, powers or grenades.',
+    ('fights', True): '{partner} told {name} to fight with all they have again.',
+    ('heals', False): '{partner} asked {name} to leave the medpacs alone.',
+    ('heals', True): '{partner} told {name} to use the medpacs again when one of them is badly hurt.',
 }
 # What starts a conversation when the player turns to the companion. A stage direction, not the player's words.
 TURN_TO_TALK = '[Your partner has turned to you to talk. Say what you would say to them now, as yourself: a word of greeting, or what is on your mind.]'
@@ -276,16 +283,25 @@ def creation_choices(picked):
     return dict(gender=picked.get('gender', 'random'), class_name=picked.get('class_name', 'random'), temperament=temperament)
 
 
-def settings_exchange(profile, player_tag='', hold=45):
+SETTINGS_SHOWN = ROWS - 3    # choices on one screen of them, beside more, back and leave
+SETTINGS_MORE = 'More choices.'
+
+
+def settings_exchange(profile, player_tag='', hold=45, page=0):
     """(what talkopen takes, what each row means) for the exchange that shows how the two work together. A row that
-    changes something is dict(kind='set', key=..., value=the value it would be turned to); then dict(kind='back')
-    and dict(kind='leave')."""
+    changes something is dict(kind='set', key=..., value=the value it would be turned to, page=this screen); then
+    dict(kind='settings', page=the next) when there are more than fit, dict(kind='back') and dict(kind='leave')."""
     rows, wire = [], []
-    for key, title, choices in SETTINGS:
+    pages = max(1, -(-len(SETTINGS) // SETTINGS_SHOWN))
+    page = page % pages if type(page) is int else 0
+    for key, title, choices in SETTINGS[page * SETTINGS_SHOWN:(page + 1) * SETTINGS_SHOWN]:
         at = next((i for i, (value, _) in enumerate(choices) if value == profile.get(key)), 0)
         other = choices[(at + 1) % len(choices)]
         wire.append(dict(label=f'{title}: {choices[at][1]}. [Change to: {other[1]}]', line=f'{title}: {other[1]}.'))
-        rows.append(dict(kind='set', key=key, value=other[0]))
+        rows.append(dict(kind='set', key=key, value=other[0], page=page))
+    if pages > 1:
+        wire.append(dict(label=SETTINGS_MORE, line=SETTINGS_MORE))
+        rows.append(dict(kind='settings', page=(page + 1) % pages))
     wire.append(dict(label=BACK, line=BACK))
     rows.append(dict(kind='back'))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))

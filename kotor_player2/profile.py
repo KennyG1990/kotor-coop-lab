@@ -524,6 +524,8 @@ class ProfileStore:
             self.data.setdefault('reads_you', 'reader')
             self.data.setdefault('speaks_first', 'sometimes')
             self.data.setdefault('notices', True)
+            self.data.setdefault('fights', True)
+            self.data.setdefault('heals', True)
             self.data.setdefault('level_ups', 'companion')
             self.data.setdefault('equipment', 'companion')
             self.data.setdefault('alignment', None)
@@ -573,7 +575,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
-                             notices=True, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
+                             notices=True, fights=True, heals=True, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None)
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
@@ -626,7 +628,7 @@ class ProfileStore:
 
     def configure(self, changes):
         allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',
-                   'answers', 'thoughts', 'speaks_first', 'notices'}
+                   'answers', 'thoughts', 'speaks_first', 'notices', 'fights', 'heals'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -675,6 +677,17 @@ class ProfileStore:
                 if not isinstance(changes['notices'], bool):
                     raise ValueError('Notices are on or off.')
                 update['notices'] = changes['notices']
+            if 'fights' in changes:
+                # In a fight: with all they have (the game's own companion brain chooses feats, powers and
+                # grenades for them), or plain attacks only. The player's say; they are told of it.
+                if not isinstance(changes['fights'], bool):
+                    raise ValueError('In a fight they use all they have, or plain attacks only.')
+                update['fights'] = changes['fights']
+            if 'heals' in changes:
+                # Whether they use what heals when one of the two is badly hurt (heal.py).
+                if not isinstance(changes['heals'], bool):
+                    raise ValueError('They use medpacs or leave them be.')
+                update['heals'] = changes['heals']
             if 'thoughts' in changes:
                 # Whether they also put what they privately think into words before each reply (shown in the panel,
                 # read back to them later). On by default (the owner's decision); measured on the free model it makes

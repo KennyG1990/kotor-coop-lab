@@ -127,7 +127,7 @@ class ToldWhenSomethingChangesBetweenThem(InPlay):
                                       f'{self.name}\'s job ("Search this room for anything we can use ag\u2026") is over: they said it was done.'])
 
     def test_it_is_a_choice_on_the_conversation_screen(self):
-        spec, rows = talk.settings_exchange(self.profile.snapshot())
+        spec, rows = talk.settings_exchange(self.profile.snapshot(), page=1)
         at = next(i for i, row in enumerate(rows) if row.get('key') == 'notices')
         self.assertEqual((spec['options'][at]['label'], rows[at]['value']),
                          ('Notices when something changes between you: on. [Change to: off]', False))

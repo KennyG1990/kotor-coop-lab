@@ -186,6 +186,7 @@ class Controller:
         self.attempt_of_list=False          # whether what is waiting to be told them is how a list of theirs ended
         self.to_wear=[]                     # things handed over that the player chose for them to put on (_wear_handed)
         self.heal_after=0                   # no one is seen to again before this (heal.AGAIN)
+        self.fight_set=None                 # (their body, how they fight) as last asked of the game (_fight_mode)
         self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
         self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
@@ -2622,12 +2623,12 @@ class Controller:
         except (ValueError,RuntimeError,AttributeError):
             return None
 
-    def _show_settings(self):
+    def _show_settings(self,page=0):
         """Put how the two work together on the conversation screen, as it stands now. False when the screen
         cannot be opened."""
         try:
             stats=self.bridge.player_stats() or {}
-            spec,rows=talking.settings_exchange(self.profile.snapshot(),stats.get('tag',''))
+            spec,rows=talking.settings_exchange(self.profile.snapshot(),stats.get('tag',''),page=page)
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
@@ -2698,13 +2699,25 @@ class Controller:
                 pass  # handed over all the same; what they wear stays as it was
         return self._show_give(0,talking.handed_line(name,held,worn))
 
+    def _fight_mode(self,context):
+        """How they fight is asked of the game whenever it may have been lost: with all they have (the game's own
+        companion brain chooses their feats, powers and grenades in a fight) or plain attacks only. A new body
+        (another area, coming back from a scene) is asked again; so is a change of the player's setting."""
+        ask=getattr(self.bridge,'auto_fight',None)
+        body=(context.get('own') or {}).get('id')
+        if ask is None or body is None or self.state['mode']=='off' or not context.get('connected'):
+            return
+        wanted=(body,bool(self.profile.snapshot().get('fights',True)))
+        if wanted!=self.fight_set and ask(wanted[1]):
+            self.fight_set=wanted
+
     def _maybe_heal(self,context,now):
         """One of the two is badly hurt and they carry something that heals: they use it (heal.py). A reflex, as the
         game's own companions have it; what they did goes into their record. A thing that was used and left the
         wound as it was is not used again."""
         use=getattr(self.bridge,'use_item',None)
         if (use is None or self.state['mode']=='off' or not context.get('connected') or not context.get('actions_allowed')
-                or now<self.heal_after):
+                or now<self.heal_after or not self.profile.snapshot().get('heals',True)):
             return
         tried,self.heal_tried=self.heal_tried,None
         if tried:
@@ -2829,7 +2842,7 @@ class Controller:
         elif done['kind'] in ('settings','set'):
             if done['kind']=='set':
                 self._change_setting(done['row'],context)
-            self._show_settings()
+            self._show_settings((done.get('row') or {}).get('page',0))
         elif done['kind']=='give':
             self._show_give(done['row'].get('page',0))
         elif done['kind']=='hand':
@@ -3010,6 +3023,7 @@ class Controller:
             self._maybe_introduce(context,now)
             self._wear_handed(context)
             self._maybe_gear(now)
+            self._fight_mode(context)
             self._maybe_heal(context,now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun

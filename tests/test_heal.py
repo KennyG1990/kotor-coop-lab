@@ -164,5 +164,95 @@ class InTheRunningCompanion(unittest.TestCase):
         self.assertEqual(self.bridge.used, [])
 
 
+class Fighter(Carrying):
+    """Also takes the request to fight with all they have, or to hold back."""
+    def __init__(self):
+        super().__init__()
+        self.asked, self.takes = [], True
+
+    def auto_fight(self, on):
+        self.asked.append(on)
+        return self.takes
+
+
+class HowTheyFight(InTheRunningCompanion):
+    """Found in the gap audit of 2026-11-14: in a fight they only ever made plain attacks. The game's own companion
+    brain chooses feats, powers and grenades for a character on auto-combat; theirs is put on it."""
+    def setUp(self):
+        super().setUp()
+        self.bridge = self.controller.bridge = Fighter()
+
+    def test_their_character_is_put_on_it_once(self):
+        self.run_for(3)
+        self.assertEqual(self.bridge.asked, [True])
+
+    def test_a_new_body_is_asked_again(self):
+        self.run_for()
+        self.bridge.seen = dict(self.bridge.seen, own=dict(id=512, name='Dessa', hp=9, maxhp=9))    # another area, or back from a scene
+        self.run_for(2)
+        self.assertEqual(self.bridge.asked, [True, True])
+
+    def test_the_players_say_is_passed_on_and_kept(self):
+        self.run_for()
+        self.profile.configure({'fights': False})
+        self.run_for(2)
+        self.assertEqual(self.bridge.asked, [True, False])
+        self.profile.configure({'fights': True})
+        self.run_for()
+        self.assertEqual(self.bridge.asked, [True, False, True])
+
+    def test_a_request_the_game_did_not_take_is_made_again(self):
+        self.bridge.takes = False
+        self.run_for(2)
+        self.assertEqual(self.bridge.asked, [True, True])
+
+    def test_switched_off_or_without_a_body_nothing_is_asked(self):
+        self.controller._set(mode='off')
+        self.run_for()
+        self.controller._set(mode='player2')
+        self.bridge.seen = dict(leader=self.bridge.seen['leader'])
+        self.run_for()
+        self.assertEqual(self.bridge.asked, [])
+
+    def test_told_to_leave_the_medpacs_be_they_do(self):
+        self.profile.configure({'heals': False})
+        self.bridge.seen = bodies(partner=(8, 30))
+        self.run_for(2)
+        self.assertEqual(self.bridge.used, [])
+
+    def test_the_settings_are_yes_or_no(self):
+        for key in ('fights', 'heals'):
+            with self.assertRaises(ValueError):
+                self.profile.configure({key: 'sometimes'})
+        self.assertEqual((self.profile.snapshot()['fights'], self.profile.snapshot()['heals']), (True, True))
+
+
+class TheHostIsStartedForIt(unittest.TestCase):
+    def manifest(self, **more):
+        import json
+        temp = temp_dir()
+        self.addCleanup(temp.cleanup)
+        fork = Path(temp.name) / 'play/fork'
+        fork.mkdir(parents=True)
+        (fork / 'engine.json').write_text(json.dumps(dict(sha256='a' * 64, party_seats=1, **more)), encoding='utf-8')
+        return temp.name
+
+    def test_the_manifest_can_ask_for_the_guest_brain(self):
+        from kotor_player2.engine import engine_set
+        self.assertEqual(engine_set(self.manifest())['host_args'], ['--coop-party-seats', '1'])
+        self.assertEqual(engine_set(self.manifest(guest_brain=True))['host_args'], ['--coop-party-seats', '1', '--coop-guest-brain'])
+        with self.assertRaises(ValueError):
+            engine_set(self.manifest(guest_brain='yes'))
+
+    def test_auto_fight_is_the_games_own_auto_combat(self):
+        bridge = object.__new__(GameBridge)
+        bridge.guest = Port({})
+        self.assertTrue(bridge.auto_fight(True))
+        self.assertTrue(bridge.auto_fight(False))
+        self.assertEqual(bridge.guest.commands, ['autocombat 1', 'autocombat 0'])
+        bridge.guest = None
+        self.assertFalse(bridge.auto_fight(True))
+
+
 if __name__ == '__main__':
     unittest.main()
