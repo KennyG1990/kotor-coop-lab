@@ -101,7 +101,7 @@ class WhatTheyCarry(unittest.TestCase):
         self.assertIn('never say it is done', GEAR_RULE)
 
     def test_what_their_partner_said_is_put_to_them_when_they_look_over_what_they_carry(self):
-        heard = []
+        heard, said = [], []
 
         class Dresser(test_build.Mind):
             def choose_gear(self, profile, gear_now, recent=(), asked=(), own=None):
@@ -109,6 +109,7 @@ class WhatTheyCarry(unittest.TestCase):
                 return dict(changes=[], why='')
 
             def decide(self, profile, message, context, memory=None, talk=False):
+                said.append(message)
                 return dict(reply='I will see to it.', intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
 
         temp = temp_dir()
@@ -124,11 +125,22 @@ class WhatTheyCarry(unittest.TestCase):
             run = lambda ticks=1: test_build.TheirBuildInTheRunningCompanion.run_for(type('T', (), dict(controller=controller))(), ticks)  # noqa: E731
             run(2)                                           # they look over what they carry once, unasked
             asked_before = len(heard)
-            controller._handle('chat', 'Put on the armor I gave you.')
+            controller._handle('chat', 'Nice weather.')
+            controller.last_gear_try = float('-inf')
+            run(3)
+            self.assertEqual(len(heard), asked_before)       # not after any line: only after being handed something
+            controller._hand('g_w_lghtsbr01')
+            run(3)
+            asked_before = len(heard)                        # (a new thing in their bag is looked over, unasked)
+            controller._handle('chat', 'Put on what I gave you.')
             controller.last_gear_try = float('-inf')
             run(4)
             self.assertEqual(len(heard), asked_before + 1)   # looked over again, because of what was said
-            self.assertEqual(heard[-1][-1], 'Just now your partner said to you: "Put on the armor I gave you."')
+            self.assertEqual(heard[-1][-1], 'Just now your partner said to you: "Put on what I gave you."')
+            self.assertTrue((controller.attempt_line or '').startswith('You looked over what you carry, as your partner spoke of it, and changed nothing.')
+                            or any('looked over what you carry' in str(c) for c in said))
+            controller._handle('chat', 'And another thing.') if not controller.pending else None
+            controller.last_gear_try = float('-inf')
             run(3)
             self.assertEqual(len(heard), asked_before + 1)   # once
         finally:

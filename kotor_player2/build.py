@@ -345,7 +345,19 @@ USES = dict(heal='heals', attack='is thrown', guard='shields or steadies you')
 GEAR_RULE = ('- What you carry is under "WHAT YOU CARRY", with what each thing is good for; it is the game\'s own record. You '
              'cannot put anything on or take it off in the middle of an answer: you see to what you wear yourself, straight '
              'after, if you choose to. So never say it is done. Say what you mean to do, or that you will not, and never '
-             'agree to wear what the record says you cannot.\n')
+             'agree to wear what the record says you cannot. There is no way yet for you to hand a thing back to your '
+             'partner: if they ask for something you carry, say plainly that you cannot pass it over, and never say '
+             '"here you go".\n')
+HANDED_SECONDS = 180   # after being handed a thing, what their partner says next is put to them when they look it over
+
+
+def looked_over(done_line, gear):
+    """What they are told came of looking over what they carry because their partner spoke of it: what they changed,
+    or that nothing changed, with what the game will not let them wear. They then say it as it was."""
+    cannot = [f"{i['name']} ({i['cannot']})" for i in (gear or {}).get('bag') or [] if isinstance(i, dict) and i.get('cannot') and i.get('name')]
+    return ('looked over what you carry, as your partner spoke of it, and ' +
+            ('changed what you wear: ' + done_line if done_line else 'changed nothing.') +
+            (' What you carry that you cannot wear: ' + '; '.join(cannot[:3]) + '.' if cannot else ''))
 
 
 def carried_line(gear, most=10):

@@ -8,7 +8,7 @@ import random
 import threading
 import time
 
-from .build import (SKILL_NAMES, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
+from .build import (HANDED_SECONDS, SKILL_NAMES, looked_over, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
 from .engine import GameBridge, say
 from . import goal as goals
@@ -195,7 +195,9 @@ class Controller:
         self.style_tried=float('-inf')
         self.fight_used_now=None                # what the game queued for them in the fight now on: dict(feats, powers, items)
         self.item_names={}                  # names of things they have carried, for one used up since
-        self.gear_asked=None                # what their partner last said while they carried something they could wear
+        self.gear_asked=None                # what their partner said next after handing them a thing (_maybe_gear)
+        self.handed_at=None                 # when they were last handed a thing; cleared once that has been put to them
+        self.gear_look_asked=False          # the look over what they carry now under way was because of what was said
         self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
         self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
@@ -297,10 +299,12 @@ class Controller:
             raise ValueError('Message must contain 1-2000 characters.')
         profile=self.profile.snapshot()
         if (not message.startswith('[') and profile.get('equipment','companion')=='companion'
-                and wearable(self.state.get('gear') or {})):
-            # They carry something they could wear, and what they wear is theirs to settle, apart from talk. What
-            # their partner has just said is put to them when they next look over what they carry (_maybe_gear).
+                and self.handed_at is not None and time.monotonic()-self.handed_at<HANDED_SECONDS):
+            # They were handed something a moment ago, and what they wear is theirs to settle, apart from talk. What
+            # their partner says next is put to them when they look over what they carry (_maybe_gear). Once: seen
+            # in a hidden game, 2026-11-15, when it was every line, they spoke of their sidearm after each answer.
             self.gear_asked=' '.join(message.split())[:240]
+            self.handed_at=None
         client=self.client_factory(profile['game_client_id'])
         context=copy.deepcopy(self.state['context'])
         context['custom_skill_controls_available']=bool(profile['actual_build'] and
@@ -2162,7 +2166,7 @@ class Controller:
         if stamp==self.gear_considered and not (self.gear_asked and not self.pending and not self.unanswered):
             return
         profile=self.profile.snapshot()
-        if profile.get('equipment','companion')!='companion' or not wearable(gear):
+        if profile.get('equipment','companion')!='companion' or not (wearable(gear) or self.gear_asked):
             self.gear_considered=stamp  # the player's call, or nothing to choose from
             self.gear_asked=None
             return
@@ -2183,6 +2187,7 @@ class Controller:
             if self.gear_asked:
                 asked.append('Just now your partner said to you: "'+self.gear_asked+'"')
                 self.gear_asked=None
+                self.gear_look_asked=True
             if own:
                 future=self.executor.submit(client.choose_gear,profile,gear,recent,asked,own=own)
             else:
@@ -2236,7 +2241,13 @@ class Controller:
         if refused:
             note+=' The host refused: '+', '.join(refused)+'.'
         self._set(error='',last_action=line+note)
-        if why and self.bridge.guest:
+        asked,self.gear_look_asked=self.gear_look_asked,False
+        if asked and self.state['mode']=='player2':
+            # Their partner spoke of it: what came of the look is told to them as what happened, and they say it
+            # as it was (an answer given before the look may have promised what the game does not allow).
+            self.attempt_line='You '+looked_over(gear_line(done) if done else '',after)
+            self.attempt_of_list=False
+        elif why and self.bridge.guest:
             say(self.bridge.guest,why)
 
     def _player_equips(self,payload):
@@ -2680,6 +2691,7 @@ class Controller:
         held=next((i['name'] for i in (self.state.get('host_items') or []) if i['tpl']==tpl),tpl)
         self.bridge.give(tpl)
         self.last_bag=float('-inf')
+        self.handed_at=time.monotonic()
         self._set(error='',last_action='You handed them something. What they do with it is '+
                   ('up to them.' if self.profile.snapshot().get('equipment','companion')=='companion' else 'up to you.'))
         try:
