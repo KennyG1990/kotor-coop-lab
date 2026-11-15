@@ -257,9 +257,14 @@ class HandingItBack(unittest.TestCase):
             bridge.hand_back('g_w_blstrpstl001')
         with self.assertRaises(ValueError):
             bridge.hand_back('pistol; quit')
+        bridge.gear = lambda: dict(slots=[])
+        bridge.host.cmd = lambda command: (_ for _ in ()).throw(RuntimeError('Game refused cooptakeback: Command failed: they carry no such item'))
+        with self.assertRaisesRegex(ValueError, '^they carry no such item$'):
+            bridge.hand_back('g_w_blstrpstl001')            # not carried and not on them either: the game's word stands
 
     def test_what_they_hold_is_taken_off_before_it_is_handed_over(self):
-        # Seen in a hidden game, 2026-11-15: the pistol in their hand was refused as "they have it on".
+        # Seen in a hidden game, 2026-11-15: the pistol in their hand was refused as "they carry no such item" (the
+        # game does not count what is worn as carried).
         bridge = object.__new__(GameBridge)
         temp = temp_dir()
         self.addCleanup(temp.cleanup)
@@ -269,7 +274,7 @@ class HandingItBack(unittest.TestCase):
         def cmd(command):
             sent.append(command)
             if 4 in worn:
-                raise RuntimeError('Game refused cooptakeback: Command failed: they have it on')
+                raise RuntimeError('Game refused cooptakeback: Command failed: they carry no such item')
         bridge.host = Port({})
         bridge.host.cmd = cmd
         bridge.gear = lambda: dict(slots=[dict(slot=s, item=dict(tpl=t)) for s, t in worn.items()])

@@ -1133,12 +1133,17 @@ class GameBridge:
             except RuntimeError as error:
                 said=str(error).partition('Command failed: ')[2] or str(error)
                 said=said.partition('Game refused cooptakeback: ')[2] or said
-            # What they have in hand or on their back is taken off first, as anyone would before passing it over
-            # (seen in a hidden game, 2026-11-15: the pistol they held was refused as "they have it on").
-            slot=next((s.get('slot') for s in ((self.gear() or {}).get('slots') or [])
-                       if str((s.get('item') or {}).get('tpl') or '').lower()==tpl.lower()),None) if 'have it on' in said and not attempt else None
-            if slot is None or not self.wear(None,slot):
-                raise ValueError('it is still in your hand or on you, and would not come off' if 'have it on' in said else said)
+            # What they have in hand or on their back is taken off first, as anyone would before passing it over. The
+            # game does not count what is worn as carried: seen in a hidden game, 2026-11-15, the pistol in their hand
+            # was refused as "they carry no such item" (or, where the game sees it, "they have it on").
+            slot=None
+            if not attempt and ('have it on' in said or 'no such item' in said):
+                slot=next((s.get('slot') for s in ((self.gear() or {}).get('slots') or [])
+                           if str((s.get('item') or {}).get('tpl') or '').lower()==tpl.lower()),None)
+            if slot is None:
+                raise ValueError(said)
+            if not self.wear(None,slot):
+                raise ValueError('it is still in your hand or on you, and would not come off')
         raise ValueError(said)
 
     def take_for_player(self,target_id):
