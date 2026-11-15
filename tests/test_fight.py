@@ -379,6 +379,21 @@ class InTheRunningCompanion(unittest.TestCase):
         self.assertIn('Dessa settled how they fight: they use their trained attacks and the Force; they leave grenades alone. '
                       'Their reason: "I will not throw fire into a room I am standing in."', self.remembered())
 
+    def test_a_word_about_the_force_said_with_no_powers_decides_nothing(self):
+        """Seen with Player2 answering on Haiku, 2026-11-15: "I don't reach for the Force", said with no powers, kept
+        every power unused later."""
+        Styled.answer = dict(feats=True, powers=False, grenades=True, why='I do not reach for the Force.')
+        self.bridge.observe = lambda: dict(Armed.observe(self.bridge), own_sheet=dict(OWN, powers=[]))
+        self.run_for(3)
+        self.assertIs(self.profile.snapshot()['fight_style']['powers'], True)
+        self.assertEqual(self.bridge.held[-1], (340, 0))
+
+    def test_said_with_powers_to_their_name_it_stands(self):
+        Styled.answer = dict(feats=True, powers=False, grenades=True, why='The Force is not a weapon.')
+        self.run_for(3)
+        self.assertIs(self.profile.snapshot()['fight_style']['powers'], False)
+        self.assertEqual(self.bridge.held[-1], (340, 2))
+
     def test_until_they_have_said_the_game_uses_what_they_have(self):
         Styled.answer = RuntimeError('no answer')
         self.run_for(3)

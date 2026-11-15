@@ -2909,8 +2909,14 @@ class Controller:
             except Exception as error:
                 self._set(last_action='How they fight was not stated: '+str(error)[:120])
                 return
+            has_powers=bool((context.get('own_sheet') or {}).get('powers'))
+            if not has_powers and isinstance(style,dict):
+                # Said with no powers to their name, a word about the Force decides nothing: it is left open until they
+                # have some, and asked again then. Seen with Player2 answering on Haiku, 2026-11-15: "I don't reach for
+                # the Force", said at level one, kept forty-four powers unused at level twenty.
+                style=dict(style,powers=True)
             kept=self.profile.set_fight_style(style)
-            line=fighting.style_line(self.profile.snapshot()['name'],kept,powers=bool((context.get('own_sheet') or {}).get('powers')))
+            line=fighting.style_line(self.profile.snapshot()['name'],kept,powers=has_powers)
             try:
                 self._memory().append('noted',line,how='said',module=context.get('module') or '')
             except Exception as error:
