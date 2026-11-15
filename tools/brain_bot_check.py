@@ -194,6 +194,7 @@ def main():
         def follows(label):
             gameplay(host)
             run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own') and not context().get('fighting'), 60)
+            controller.intent = dict(kind='follow', target_id=None, skill=None)   # as when their partner says "come with me"
             own = (context().get('own') or {}).get('pos')
             leader = (context().get('leader') or {}).get('pos')
             spots = [x for x in context().get('nearby') or [] if x.get('pos') and leader and 9 < math.dist(leader[:2], x['pos'][:2]) < 16]
