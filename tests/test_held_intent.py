@@ -79,6 +79,15 @@ class HeldIntentTests(unittest.TestCase):
         c._carry_out_held(HERE, 101.0)
         self.assertIn('that is locked', c.attempt_line)
 
+    def test_the_empty_hand_reflex_waits_while_a_thing_is_handed_back(self):
+        # Seen in a hidden game, 2026-11-15: the reflex took the pistol up again before it could go across.
+        c = companion([])
+        c.armed_after = 0
+        c._hold_reflex_for(dict(kind='interact'))
+        self.assertEqual(c.armed_after, 0)
+        c._hold_reflex_for(dict(kind='hand_back', skill='g_w_blstrpstl001'))
+        self.assertGreater(c.armed_after, controlling.time.monotonic() + controlling.HAND_BACK_SECONDS - 2)
+
     def test_a_held_hand_back_is_recorded_only_once_done(self):
         c = companion(['Handed over: g_w_blstrpstl001.'])
         c.intent = dict(kind='hand_back', target_id=None, skill='g_w_blstrpstl001')

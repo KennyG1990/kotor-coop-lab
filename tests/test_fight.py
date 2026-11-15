@@ -253,7 +253,7 @@ class HandingItBack(unittest.TestCase):
         bridge.host.cmd = refuse
         bridge.gear = lambda: dict(slots=[dict(slot=4, item=dict(tpl='g_w_blstrpstl001'))])
         bridge.wear = lambda tpl, slot: False
-        with self.assertRaisesRegex(ValueError, 'could not take it off'):
+        with self.assertRaisesRegex(ValueError, 'would not come off'):
             bridge.hand_back('g_w_blstrpstl001')
         with self.assertRaises(ValueError):
             bridge.hand_back('pistol; quit')

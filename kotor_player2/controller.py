@@ -137,6 +137,7 @@ def new_chat_lines(previous,current):
 # in a menu. Such an action is held and done once it can be (Controller._carry_out_held), for so long.
 HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
 HELD_SECONDS = 90
+HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing in their hand is handed back
 
 
 class Controller:
@@ -2731,6 +2732,7 @@ class Controller:
         action='Conversation only.'
         if self.bridge.guest and intent['kind']!='keep':
             try:
+                self._hold_reflex_for(intent)
                 action=self.bridge.intent(intent)
             except ValueError as error:
                 # What they meant to act on is no longer there: their answer took seconds to come, and the game
@@ -2825,6 +2827,12 @@ class Controller:
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         return True
 
+    def _hold_reflex_for(self,intent):
+        """A thing being handed back is taken out of their hand first: the empty-hand reflex is held off a while, or it
+        takes the thing up again before it can go across (seen in a hidden game, 2026-11-15: "they have it on")."""
+        if intent.get('kind')=='hand_back':
+            self.armed_after=max(getattr(self,'armed_after',0),time.monotonic()+HAND_BACK_SECONDS)
+
     def _carry_out_held(self,context,now):
         """What they agreed to do while their body was away (a scene of the game's own) or the game was paused is done
         as soon as they can; if the moment has passed, or something else has been asked of them since, it is let go
@@ -2842,6 +2850,7 @@ class Controller:
             self.attempt_of_list=False
             return
         try:
+            self._hold_reflex_for(intent)
             action=self.bridge.intent(intent)
         except ValueError as error:
             self.attempt_line='You went to '+words+', and the game would not: '+str(error)[:120]+'.'

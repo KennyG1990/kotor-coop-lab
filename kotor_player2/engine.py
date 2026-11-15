@@ -1138,7 +1138,7 @@ class GameBridge:
             slot=next((s.get('slot') for s in ((self.gear() or {}).get('slots') or [])
                        if str((s.get('item') or {}).get('tpl') or '').lower()==tpl.lower()),None) if 'have it on' in said and not attempt else None
             if slot is None or not self.wear(None,slot):
-                raise ValueError('they have it on and could not take it off' if 'have it on' in said else said)
+                raise ValueError('it is still in your hand or on you, and would not come off' if 'have it on' in said else said)
         raise ValueError(said)
 
     def take_for_player(self,target_id):
