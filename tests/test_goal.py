@@ -948,6 +948,8 @@ class SayingNoIsReadNotAssumed(InTheGame):
     def asked(self, line, answer, attempt='direct', ask='effort'):
         self.controller.ask_read = (line, attempt, ask)
         self.controller._note_yes(line, self.KEEP, answer)
+        for reading, _ in list(self.controller.refusals):       # read in the background: on a busy machine it can outlast two looks
+            reading.result(timeout=10)
         self.later_look(2)
 
     def test_agreeing_to_something_the_game_has_nothing_to_do_for_is_no_refusal(self):

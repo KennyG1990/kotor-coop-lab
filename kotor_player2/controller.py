@@ -188,6 +188,7 @@ class Controller:
         self.heal_after=0                   # no one is seen to again before this (heal.AGAIN)
         self.fight_set=None                 # (their body, how they fight) as last asked of the game (_fight_mode)
         self.heal_since=None                # (whose wound, when it was first seen) while the game's brain may see to it
+        self.fight_pause=0                  # until then the game's brain is off duty: they are using something themselves
         self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
         self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
@@ -2708,6 +2709,8 @@ class Controller:
         body=(context.get('own') or {}).get('id')
         if ask is None or body is None or self.state['mode']=='off' or not context.get('connected'):
             return
+        if time.monotonic()<self.fight_pause:
+            return
         wanted=(body,bool(self.profile.snapshot().get('fights',True)))
         if wanted!=self.fight_set and ask(wanted[1]):
             self.fight_set=wanted
@@ -2742,7 +2745,7 @@ class Controller:
             return
         item=things[0]
         called=item.get('name') or 'a medpac'
-        if self.fight_set and self.fight_set[1]:
+        if (self.fight_set and self.fight_set[1]) or time.monotonic()<self.fight_pause:
             # The game's brain fights for them and sees to wounds itself, theirs and their partner's. Seen in a
             # hidden game, 2026-11-14: it and this each used a medpac on the one wound. It is given a moment first.
             if self.heal_since is None:
@@ -2751,6 +2754,12 @@ class Controller:
                 return
         self.heal_since=None
         self.heal_after=now+heal.AGAIN
+        if self.fight_set and self.fight_set[1] and getattr(self.bridge,'auto_fight',None) and self.bridge.auto_fight(False):
+            # While they use it themselves the game's brain is off duty, and is asked back after. Seen in a hidden
+            # game, 2026-11-14: called to its round by their doing something, it used a second one on a wound whose
+            # mending had not yet shown.
+            self.fight_set=None
+            self.fight_pause=time.monotonic()+heal.HOLD
         accepted,reason=use(item['tpl'],None if whom['own'] else whom['id'])
         if accepted is False:
             self._set(last_action='They went to use '+called+' and the game refused it: '+(reason or 'no reason given')+'.')

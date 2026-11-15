@@ -235,6 +235,19 @@ class HowTheyFight(InTheRunningCompanion):
             self.run_for()
             self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', on)])   # still as it was: they see to it themselves
 
+    def test_while_they_use_it_themselves_the_brain_is_off_duty_and_then_asked_back(self):
+        self.run_for()
+        self.bridge.seen = bodies(partner=(8, 30))
+        self.run_for()
+        self.later()
+        self.run_for()
+        self.assertEqual((self.bridge.asked, len(self.bridge.used)), ([True, False], 1))
+        self.run_for(2)
+        self.assertEqual(self.bridge.asked, [True, False])    # not yet
+        self.controller.fight_pause = 0
+        self.run_for()
+        self.assertEqual(self.bridge.asked, [True, False, True])
+
     def test_a_wound_the_brain_saw_to_is_left(self):
         self.run_for()
         self.bridge.seen = bodies(own=(2, 9))
