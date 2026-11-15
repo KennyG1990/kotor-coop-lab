@@ -2269,6 +2269,12 @@ class Controller:
 
     def _take_gear(self,gear,picked,note):
         changes=legal_gear_changes(gear,picked) if isinstance(picked,dict) else plain_gear_changes(gear)
+        facts=self._arms_facts()
+        if facts and not any(c['slot']==4 and c['tpl'] for c in changes):
+            armed=arms.to_hand(facts,self.state['context'].get('own_sheet'),gear)
+            if armed:
+                changes=[c for c in changes if c['slot']!=4]+[dict(slot=4,tpl=armed[0],name=armed[1])]
+                note+=' Nothing was in their hand, so they took up '+armed[1]+'.'
         done=[c for c in changes if self.bridge.wear(c['tpl'],c['slot'])]
         refused=[c['name'] for c in changes if c not in done]
         after=self._settled_gear(gear) if done else (self.bridge.gear() or gear)

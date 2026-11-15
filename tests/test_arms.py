@@ -182,6 +182,24 @@ class WhatAFeatIsFor(unittest.TestCase):
         self.assertEqual(arms.fight_now(None, OWN, holding(PISTOL)), '')
 
 
+class NeverEmptyHanded(unittest.TestCase):
+    """Seen with Player2 answering on the free model, 2026-11-15: handed a short sword and a stun baton, they kept
+    both in the pack and fought with bare hands."""
+    BATON = dict(tpl='g_w_stunbaton01', name='Stun Baton', baseItem=1, slots=[4, 5])
+
+    def test_a_weapon_they_can_use_is_taken_up_when_the_hand_is_empty(self):
+        self.assertEqual(arms.to_hand(FACTS, OWN, holding(bag=[SWORD, self.BATON])), ('g_w_shortswrd01', 'Short Sword'))
+
+    def test_the_one_their_training_goes_with_comes_first(self):
+        trained = dict(feats=OWN['feats'] + [dict(id=32, name='Weapon Focus: Blaster Pistol')])
+        self.assertEqual(arms.to_hand(FACTS, trained, holding(bag=[SWORD, PISTOL]))[0], 'g_w_blstrpstl001')
+
+    def test_nothing_is_changed_when_something_is_in_hand_or_nothing_fits(self):
+        self.assertIsNone(arms.to_hand(FACTS, OWN, holding(PISTOL, bag=[SWORD])))
+        self.assertIsNone(arms.to_hand(FACTS, OWN, holding(bag=[dict(SWORD, cannot='needs training', slots=[])])))
+        self.assertIsNone(arms.to_hand(FACTS, OWN, holding()))
+
+
 class AtALevel(unittest.TestCase):
     def options(self):
         options = offered(33, 32, 84)

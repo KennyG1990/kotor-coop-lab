@@ -292,3 +292,32 @@ def gear_notes(facts, own, gear):
         parts.append('your trained attacks that go with it: ' + (', '.join(sorted(attacks)) if attacks else 'none'))
         notes[str(item.get('tpl')).lower()] = '; '.join(parts)
     return notes
+
+
+def to_hand(facts, own, gear):
+    """With nothing in their main hand and a weapon they can use in their pack, the one their training goes with:
+    (template, name), or None. Seen with Player2 answering on the free model, 2026-11-15: handed a short sword and a
+    stun baton, they kept both in the pack and fought with bare hands. A weapon they can use and do not hold is not
+    a choice anyone would make with the facts in front of them."""
+    from .build import wearable
+    has = worn(gear or {})
+    if 4 in has:
+        return None
+    t = tables(facts)
+    have = owned(own)
+    fits = [item for item in wearable(gear or {}) if 4 in (item.get('slots') or []) and not item.get('cannot')]
+    if not fits:
+        return None
+
+    def trained(item):
+        kind = t['kind'].get(item.get('baseItem')) or {}
+        if not kind.get('weapon'):
+            return -1
+        score = sum(2 for f in (kind.get('focus'), kind.get('spec')) if have.get(f))
+        score += sum(1 for feat_id in have if use_of(feat_id, t) == ('ranged' if kind.get('ranged') else 'melee'))
+        return score
+
+    best = max(fits, key=trained)
+    if t['kind'] and trained(best) < 0:
+        return None
+    return best['tpl'], best['name']
