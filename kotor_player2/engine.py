@@ -1011,6 +1011,15 @@ class GameBridge:
             held=self.guest.state().get('sheet',{}).get('equipment',{}).get(str(slot),'')
             if held.lower()==(tpl or '').lower():
                 return True
+            # Their sheet can run many seconds behind what they have on (seen in a hidden game, 2026-11-14: a change
+            # the host had made was told as refused). What the game lists as worn is asked as well.
+            try:
+                seen=self.gear() or {}
+            except (RuntimeError,OSError,ValueError):
+                seen={}
+            on=next((s.get('item') or {} for s in seen.get('slots',[]) if s.get('slot')==slot),None)
+            if on is not None and str(on.get('tpl') or '').lower()==(tpl or '').lower():
+                return True
             time.sleep(0.15)
         return False
 

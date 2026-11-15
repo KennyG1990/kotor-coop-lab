@@ -2709,11 +2709,8 @@ class Controller:
                 item=next((i for i in wearable(gear) if i['tpl'].lower()==tpl.lower()),None)
                 if item and type(item['slots'][0]) is int:
                     self._player_equips(dict(tpl=item['tpl'],slot=item['slots'][0]))
-                    after=self.bridge.gear() or {}
-                    if any(i['tpl'].lower()==tpl.lower() for i in wearable(after)) and tries<WEAR_TRIES-1:
-                        # Still in their bag: the game let it go by. Seen in a hidden game, 2026-11-14, with the
-                        # conversation only just closed; the same change a few seconds later was made.
-                        self.to_wear.append((tpl,tries+1))
+                    if not self.state.get('last_action','').startswith('You chose for them') and tries<WEAR_TRIES-1:
+                        self.to_wear.append((tpl,tries+1))   # the game let it go by: once more, a little later
                         self.wear_after=now+WEAR_AGAIN
             except (ValueError,RuntimeError,AttributeError,KeyError,IndexError,TypeError) as error:
                 self._set(last_action='What you handed them could not be put on: '+str(error)[:120])

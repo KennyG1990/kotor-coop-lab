@@ -223,7 +223,7 @@ def main():
               dict(theirs=sorted(carried()), players=count(PISTOL), line=line()))
         check('the screen says so, and offers the pack again', line() == f'(You handed {name} Blaster Pistol. Anything else?)', dict(line=line(), rows=labels()))
         check('it is in their record', any('handed ' + name + ' Blaster Pistol' in text for text in noted()), noted()[-3:])
-        worn = lambda: {str(k): v for k, v in (bridge.guest.state().get('sheet', {}).get('equipment', {}) or {}).items()}  # noqa: E731
+        worn = lambda: {str(s['slot']): s['item']['tpl'] for s in (bridge.gear() or {}).get('slots', []) if s.get('item')}  # noqa: E731
         check('left to themselves, they are not made to put it on', PISTOL not in [str(v).lower() for v in worn().values()], worn())
 
         # ---- 5. Where the player chooses what they wear, handing a thing over is choosing it.
