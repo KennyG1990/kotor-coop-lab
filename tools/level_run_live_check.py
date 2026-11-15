@@ -156,11 +156,16 @@ def main():
         for tpl in handing:
             run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
             before_count = count(tpl)
+            if not before_count:
+                print(f'[NOTE] {tpl}: none left in the player's pack to hand over (the game stacked them, and the stack went with the first)', flush=True)
+                continue
             controller._hand(tpl)
             run_until(lambda: count(tpl) < before_count, 20)   # gone from the player's pack before the next
         run_until(lambda: bool(in_hands()) and not controller.pending, 120)
         detail['armed'] = {str(slot): item['name'] for slot, item in in_hands().items()}
         detail['handed'] = handing
+        detail['bag_after_handing'] = [(i.get('name'), i.get('stack')) for i in (bridge.gear() or {}).get('bag', [])]
+        print('[BAG] ' + json.dumps(detail['bag_after_handing']), flush=True)
         check('handed ' + ', '.join(handing) + ', they took something in hand themselves', bool(in_hands()),
               dict(hands=detail['armed'], last=controller.snapshot()['last_action']))
         first = own()
