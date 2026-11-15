@@ -2126,8 +2126,12 @@ class Controller:
             used=[e['text'] for e in self._memory().select(kinds=('noted',),limit=40) if e['text'].startswith('In that fight')][:3][::-1]
         except Exception:
             pass
-        return dict(options,notes=notes,wasted=sorted(wasted),prefer=arms.preferred(options,facts,own,gear),
-                    fight_now=arms.fight_now(facts,own,gear,used))
+        prefer=arms.preferred(options,facts,own,gear)
+        due=arms.behind(options,facts,own,gear)
+        if due:
+            # Behind in how they fight: this level's feat is chosen among those that are for it.
+            wasted|={c['id'] for c in options['feats']['candidates'] if c['id'] not in prefer}
+        return dict(options,notes=notes,wasted=sorted(wasted),prefer=prefer,fight_now=arms.fight_now(facts,own,gear,used,due=due))
 
     def _take_level(self,options,picked,note):
         choice,summary=legal_level_choice(options,picked)

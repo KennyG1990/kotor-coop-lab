@@ -97,6 +97,19 @@ def feat_notes(options, facts, own, gear):
         focus = [k for k in t['kind'].values() if k.get('weapon') and feat_id in (k.get('focus'), k.get('spec'))]
         needs = [k for k in t['kind'].values() if k.get('weapon') and feat_id in (k.get('needs') or [])]
         kinds = focus or needs
+        worn_kinds = [k for k in t['kind'].values() if not k.get('weapon') and feat_id in (k.get('needs') or [])]
+        if worn_kinds and not kinds:
+            # Training to wear a kind of thing (seen with Player2 answering, 2026-11-15: heavy armour training taken
+            # by one who had no heavy armour). Kept out unless they wear or carry such a thing.
+            bases = {k['base'] for k in worn_kinds}
+            theirs = [i for i in list(worn(gear or {}).values()) + list((gear or {}).get('bag') or [])
+                      if isinstance(i, dict) and i.get('baseItem') in bases]
+            if theirs:
+                parts.append(f"lets you wear the {theirs[0]['name']} you have")
+            else:
+                parts.append('lets you wear a kind of thing you do not have')
+                if held or carried:
+                    wasted.add(feat_id)
         if kinds:
             bases = {k['base'] for k in kinds}
             in_hand = [item for item, kind in held if kind['base'] in bases]
@@ -155,6 +168,33 @@ def feat_notes(options, facts, own, gear):
     return notes, wasted
 
 
+FIGHT_EVERY = 6     # levels: by each of these they have put at least one more feat into how they fight
+
+
+def behind(options, facts, own, gear):
+    """Whether they have fallen behind in how they fight: fewer feats for it than one for every FIGHT_EVERY levels,
+    with something for it on offer now. Seen with Player2 answering on the free model, 2026-11-15: twenty levels
+    and not one further step of the attack in their hand. When they are behind, this level's feat is chosen from
+    those that are for fighting."""
+    choice = preferred(options, facts, own, gear)
+    if not choice:
+        return False
+    t = tables(facts)
+    held, _ = weapons(gear, t)
+    ranged = {bool(kind.get('ranged')) for _, kind in held}
+    bases = {kind['base'] for _, kind in held}
+    put = 0
+    for feat_id in owned(own):
+        row = t['feat'].get(feat_id) or {}
+        use = use_of(feat_id, t)
+        if use and (use == 'ranged') in ranged and row.get('after'):
+            put += 1          # a further step of an attack that goes with their hand
+        elif any(feat_id in (t['kind'][b].get('focus'), t['kind'][b].get('spec')) for b in bases):
+            put += 1
+    level = (options or {}).get('level')
+    return type(level) is int and put < level // FIGHT_EVERY
+
+
 def preferred(options, facts, own, gear):
     """The feats that most plainly go with how they fight, best first: a further step of an attack they have that
     goes with what is in their hand, then the focus or specialisation for the weapon in their hand. Used only to
@@ -178,7 +218,7 @@ def preferred(options, facts, own, gear):
     return steps + focus
 
 
-def fight_now(facts, own, gear, used=()):
+def fight_now(facts, own, gear, used=(), due=False):
     """'HOW YOU FIGHT NOW': what is in their hands, what else they carry to fight with, which of their trained
     attacks go with it, and what they used in their last fights. '' when the game's tables are not to be had."""
     t = tables(facts)
@@ -200,6 +240,9 @@ def fight_now(facts, own, gear, used=()):
         lines.append('  Your trained attacks: ' + ', '.join(attacks))
     if used:
         lines.append('  ' + ' '.join(used[-3:]))
+    if due:
+        lines.append('  You have put little into how you fight, and your partner fights beside you every day. This time the '
+                     'feat is for that: choose among the ones not marked CANNOT BE TAKEN NOW.')
     lines.append('  A feat marked as for a weapon you do not have, or for one you carry while another is in your hand, cannot be '
                  'taken now. Get better at what you fight with; if you mean to fight another way, change what you hold first. '
                  'One trained attack taken further serves better than several left at their first step.')

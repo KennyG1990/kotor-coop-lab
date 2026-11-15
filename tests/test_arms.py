@@ -110,6 +110,30 @@ class WhatAFeatIsFor(unittest.TestCase):
         self.assertEqual(arms.feat_notes(options, facts, OWN, holding(rifle))[1], {3, 9, 113, 114})        # both hands on one weapon
         self.assertEqual(arms.feat_notes(options, facts, OWN, holding())[1], set())                         # nothing held: nothing kept out
 
+    def test_training_to_wear_what_they_do_not_have_is_kept_out(self):
+        facts = dict(FACTS, feats=FACTS['feats'] + [dict(id=7, name='Armor Proficiency: Heavy')])
+        options = offered(84)
+        options['feats']['candidates'].append(dict(id=7, name='Armor Proficiency: Heavy', description=''))
+        notes, wasted = arms.feat_notes(options, facts, OWN, holding(PISTOL))
+        self.assertEqual((notes[7], wasted), ('lets you wear a kind of thing you do not have', {7}))
+        armour = dict(tpl='g_a_class8001', name='Battle Armor', baseItem=40, slots=[], cannot='needs training this character does not have')
+        notes, wasted = arms.feat_notes(options, facts, OWN, holding(PISTOL, bag=[armour]))
+        self.assertEqual((notes[7], wasted), ('lets you wear the Battle Armor you have', set()))
+
+    def test_one_who_has_put_nothing_into_how_they_fight_is_behind(self):
+        """Seen with Player2 answering on the free model, 2026-11-15: twenty levels, a pistol in their hand, and not
+        one further step of the attack they use."""
+        options = offered(84, 92, 32)
+        gear = holding(PISTOL)
+        self.assertFalse(arms.behind(dict(options, level=5), FACTS, OWN, gear))             # early days
+        self.assertTrue(arms.behind(dict(options, level=6), FACTS, OWN, gear))
+        trained = dict(feats=OWN['feats'] + [dict(id=32, name='Weapon Focus: Blaster Pistol')])
+        self.assertFalse(arms.behind(dict(options, level=6), FACTS, trained, gear))         # one for their hand by level six
+        self.assertTrue(arms.behind(dict(options, level=12), FACTS, trained, gear))
+        self.assertFalse(arms.behind(dict(offered(84), level=12), FACTS, OWN, gear))        # nothing for it on offer: not held against them
+        self.assertFalse(arms.behind(dict(options, level=12), FACTS, OWN, holding()))       # nothing in their hands: nothing to keep up
+        self.assertIn('This time the feat is for that', arms.fight_now(FACTS, OWN, gear, due=True))
+
     def test_training_for_a_weapon_they_carry_and_cannot_yet_hold_is_not_kept_out(self):
         repeater = dict(tpl='g_w_hvrptbltr01', name='Heavy Repeater', baseItem=20, slots=[])
         notes, wasted = arms.feat_notes(offered(41), FACTS, OWN, holding(PISTOL, bag=[repeater]))

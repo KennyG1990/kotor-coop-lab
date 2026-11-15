@@ -114,7 +114,7 @@ def legal_level_choice(options, picked=None):
                     continue
                 chosen.append(pick)
                 used_theirs = True
-        prefer = [p for p in options.get('prefer') or [] if type(p) is int] if kind == 'feats' and trimmed else []
+        prefer = [p for p in options.get('prefer') or [] if type(p) is int] if kind == 'feats' and (trimmed or wasted) else []
         fill = prefer + recommended[kind] + allowed
         for pick in [p for p in fill if p not in wasted] + (fill if kind == 'feats' else []):
             if len(chosen) >= count:
