@@ -193,6 +193,25 @@ class InTheRunningCompanion(unittest.TestCase):
         self.assertIn(('g_w_shortswrd01', 4), self.bridge.worn)
         self.assertIn('Dessa took up Short Sword; nothing was in their hand.', self.remembered())
 
+    def test_a_weapon_not_of_their_discipline_in_hand_is_changed_for_one_that_is(self):
+        """Seen with Player2 answering on Haiku, 2026-11-15: a blade discipline, and a rifle in hand."""
+        self.profile.set_discipline(dict(arms='blade', why='', chosen_by='player'))
+        self.bridge.fight_facts = lambda: KINDS
+        self.bridge.gear_now = test_build.gear(bag=[dict(SWORD, description='')], on={4: dict(RIFLE, description='')})
+        self.bridge.gear_tick = (1, 1)
+        self.run_for(2)
+        self.assertIn(('g_w_shortswrd01', 4), self.bridge.worn)
+        self.assertIn('Dessa took up Short Sword in place of Blaster Rifle, which is not how they fight.', self.remembered())
+
+    def test_when_the_player_chooses_what_they_wear_it_is_left_as_the_player_set_it(self):
+        self.profile.configure({'equipment': 'player'})
+        self.profile.set_discipline(dict(arms='blade', why='', chosen_by='player'))
+        self.bridge.fight_facts = lambda: KINDS
+        self.bridge.gear_now = test_build.gear(bag=[dict(SWORD, description='')], on={4: dict(RIFLE, description='')})
+        self.bridge.gear_tick = (1, 1)
+        self.run_for(2)
+        self.assertEqual(self.bridge.worn, [])
+
     def test_on_the_light_side_the_dark_sides_powers_are_held_back_and_it_follows_them(self):
         self.run_for(3)
         self.assertTrue(self.bridge.held[-1] & discipline.HOLD_DARK)

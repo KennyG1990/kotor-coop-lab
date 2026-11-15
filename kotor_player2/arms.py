@@ -364,3 +364,20 @@ def to_hand(facts, own, gear, way=None):
     if t['kind'] and trained(best) < 0:
         return None
     return best['tpl'], best['name']
+
+
+def to_discipline(facts, own, gear, way):
+    """With a weapon in their main hand that is not of their discipline, and one that is in the pack: that one,
+    (template, name), or None. Seen with Player2 answering on Haiku, 2026-11-15: a blade discipline, and a rifle in
+    hand from the pack's pistol, rifle and two swords."""
+    from . import discipline as disciplines
+    from .build import wearable
+    if way not in disciplines.ARMS:
+        return None
+    t = tables(facts)
+    hand = worn(gear or {}).get(4)
+    if not hand or disciplines.fits(way, t['kind'].get(hand.get('baseItem'))):
+        return None
+    theirs = [item for item in wearable(gear or {}) if 4 in (item.get('slots') or []) and not item.get('cannot')
+              and disciplines.fits(way, t['kind'].get(item.get('baseItem')))]
+    return (theirs[0]['tpl'], theirs[0]['name']) if theirs else None

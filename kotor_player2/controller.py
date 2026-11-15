@@ -2260,19 +2260,32 @@ class Controller:
         them to look over what they carry. Seen with Player2 answering on Haiku, 2026-11-15: its look did not come
         round in time, and it fought four waves bare-handed with a pistol in its pack. A rule of the game's facts,
         not a decision: which weapon is their discipline's, or the one their training goes with."""
-        if (4 in worn(gear) or now<getattr(self,'armed_after',0) or not self.state['context'].get('connected')
+        if (now<getattr(self,'armed_after',0) or not self.state['context'].get('connected')
                 or not self.state['context'].get('actions_allowed') or not hasattr(self.bridge,'wear')):
             return
         facts=self._arms_facts()
-        armed=arms.to_hand(facts,self.state['context'].get('own_sheet'),gear,(self.profile.snapshot().get('discipline') or {}).get('arms')) if facts else None
+        if not facts:
+            return
+        own,way=self.state['context'].get('own_sheet'),(self.profile.snapshot().get('discipline') or {}).get('arms')
+        if 4 in worn(gear):
+            # Their discipline dictates what is in their hand, while what they wear is theirs to choose: a weapon of
+            # another kind is changed for one of theirs from the pack. Never when the player chooses for them.
+            if self.profile.snapshot().get('equipment','companion')!='companion':
+                return
+            armed=arms.to_discipline(facts,own,gear,way)
+        else:
+            armed=arms.to_hand(facts,own,gear,way)
         if not armed:
             return
         self.armed_after=now+10
         if self.bridge.wear(armed[0],4):
             name=self.profile.snapshot()['name']
+            had=worn(gear).get(4)
             self._set(gear=self.bridge.gear() or gear,last_action=name+' took up '+armed[1]+'.')
+            self.gear_considered=self._gear_stamp(self.state.get('gear') or gear)
             try:
-                self._memory().append('noted',name+' took up '+armed[1]+'; nothing was in their hand.',how='saw',
+                self._memory().append('noted',name+' took up '+armed[1]+('; nothing was in their hand.' if not had else
+                                      ' in place of '+had.get('name','what they held')+', which is not how they fight.'),how='saw',
                                       module=self.state['context'].get('module') or '')
             except Exception as error:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
@@ -2310,6 +2323,15 @@ class Controller:
             changes=[c for c in changes if not c['tpl'] or str(c['tpl']).lower() in still]
             gear=now
         facts=self._arms_facts()
+        way=(self.profile.snapshot().get('discipline') or {}).get('arms')
+        if facts and way and self.profile.snapshot().get('equipment','companion')=='companion':
+            # A weapon not of their discipline is not put in their hand while one of theirs is in the pack.
+            kinds=arms.tables(facts)['kind']
+            bag={str(i.get('tpl') or '').lower():i for i in (gear.get('bag') or [])}
+            theirs=any(disciplines.fits(way,kinds.get(i.get('baseItem'))) and 4 in (i.get('slots') or []) for i in bag.values())
+            if theirs:
+                changes=[c for c in changes if not (c['slot']==4 and c['tpl'] and
+                         not disciplines.fits(way,kinds.get((bag.get(str(c['tpl']).lower()) or {}).get('baseItem'))))]
         if facts and not any(c['slot']==4 and c['tpl'] for c in changes):
             armed=arms.to_hand(facts,self.state['context'].get('own_sheet'),gear,(self.profile.snapshot().get('discipline') or {}).get('arms'))
             if armed:
