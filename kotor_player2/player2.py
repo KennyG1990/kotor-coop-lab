@@ -29,7 +29,8 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
-KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up')
+KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back')
+ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
 SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill')
@@ -170,12 +171,13 @@ def soften_decision(value):
     needs_target = kind in ('approach', 'attack', 'interact', 'use_skill')
     good_target = type(target) is int and 0 < target < 2**32
     usable = (kind in KINDS and (not needs_target or good_target)
-              and (kind != 'use_skill' or skill in ACTION_SKILLS))
+              and (kind != 'use_skill' or skill in ACTION_SKILLS)
+              and (kind != 'hand_back' or (isinstance(skill, str) and ITEM_ID.fullmatch(skill))))
     if not usable:
         value['intent'] = dict(kind='keep', target_id=None, skill=None)
     else:
         value['intent'] = dict(kind=kind, target_id=target if needs_target else None,
-                               skill=skill if kind == 'use_skill' else None)
+                               skill=skill if kind in ('use_skill', 'hand_back') else None)
     if value.get('build') is not None:
         try:
             validate_build(value['build'])
@@ -205,7 +207,10 @@ def validate_decision(value):
         raise ValueError('Invalid target ID.')
     if intent['kind'] in ('approach','attack','interact','use_skill') and target is None:
         raise ValueError('This intent needs an observed target.')
-    if skill is not None and skill not in ACTION_SKILLS:
+    if intent['kind'] == 'hand_back':
+        if not isinstance(skill, str) or not ITEM_ID.fullmatch(skill):
+            raise ValueError('Handing a thing back needs its id.')
+    elif skill is not None and skill not in ACTION_SKILLS:
         raise ValueError('This skill is not exposed by the guest command API.')
     if intent['kind'] == 'use_skill' and skill is None:
         raise ValueError('Skill intent needs a supported skill.')
@@ -802,6 +807,9 @@ class Player2Client:
             '- "fighting" under OBSERVED NOW is true while a fight is going on around you. In a fight you fight beside '
             'your partner by yourself, without choosing an intent for it; use attack only to go for one particular '
             'enemy. A list of steps you were carrying out is broken off when a fight begins, and you are told.\n'
+            '- hand_back gives your partner a thing you carry, when you choose to (they asked for it back, or you '
+            'want them to have it): "skill" is its id, the word after "id" in WHAT YOU CARRY, and target_id is null. '
+            'You cannot hand over what you have on; take it off first. The game says whether it was handed over.\n'
             '- use_skill needs "skill": one of ' + ', '.join(ACTION_SKILLS) + ', used on a thing you can see. '
             'computeruse is for terminals and other computers, whether or not they are locked (slicing); security is '
             'for the lock of a door or a container ("locked": true marks one shut against you); repair is for droids '

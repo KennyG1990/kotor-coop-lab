@@ -83,8 +83,9 @@ class WhatTheyCarry(unittest.TestCase):
     def test_a_reply_is_shown_what_they_carry_and_what_each_thing_is_good_for(self):
         from kotor_player2.build import can_do, carried_line
         line = carried_line(dict(bag=self.BAG))
-        self.assertEqual(line, 'WHAT YOU CARRY: Battle Armor (you cannot wear it: needs training this character does not have); '
-                               'Blaster Pistol (can go on your main hand or off hand); Medpac x3 (heals); Frag Grenade (is thrown)')
+        self.assertEqual(line, 'WHAT YOU CARRY: Battle Armor (id g_a_class8001; you cannot wear it: needs training this character does not have); '
+                               'Blaster Pistol (id g_w_blstrpstl001; can go on your main hand or off hand); Medpac x3 (id g_i_medeqpmnt01; heals); '
+                               'Frag Grenade (id g_w_fraggren01; is thrown)')
         self.assertIn(line, can_do(dict(OWN), dict(slots=[], bag=self.BAG)))
         self.assertEqual(carried_line(dict(bag=[])), '')
 
@@ -143,6 +144,96 @@ class WhatTheyCarry(unittest.TestCase):
             controller.last_gear_try = float('-inf')
             run(3)
             self.assertEqual(len(heard), asked_before + 1)   # once
+        finally:
+            for pool in (controller.executor, controller.health_executor, controller.memory_executor):
+                pool.shutdown(wait=True, cancel_futures=True)
+            controller.close_memory()
+            temp.cleanup()
+
+
+
+class HandingItBack(unittest.TestCase):
+    """The owner, 2026-11-15: asked for a thing back, they hand it over at once; the item itself moves, with
+    whatever was done to it (the engine fork's cooptakeback)."""
+    def test_a_reply_may_hand_a_thing_back_by_its_id(self):
+        from kotor_player2.player2 import soften_decision as sanitize_decision, validate_decision
+        good = dict(reply='Here.', intent=dict(kind='hand_back', target_id=None, skill='g_w_blstrpstl001'), build=None, remember=[])
+        self.assertEqual(validate_decision(dict(good))['intent']['skill'], 'g_w_blstrpstl001')
+        for bad in ('', 'pistol; quit', None, 'x' * 40):
+            cleaned = sanitize_decision(dict(good, intent=dict(kind='hand_back', target_id=None, skill=bad)))
+            self.assertEqual(cleaned['intent']['kind'], 'keep')
+        kept = sanitize_decision(dict(good, intent=dict(kind='hand_back', target_id=77, skill='g_w_blstrpstl001')))
+        self.assertEqual(kept['intent'], dict(kind='hand_back', target_id=None, skill='g_w_blstrpstl001'))
+
+    def test_every_reply_is_told_how_to_hand_a_thing_back(self):
+        from kotor_player2.player2 import Player2Client
+        temp = temp_dir()
+        self.addCleanup(temp.cleanup)
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.configure({'game_client_id': GAME_ID})
+        profile.set_sheet(sheet())
+        system = Player2Client(GAME_ID)._decision_request(profile.snapshot(), 'Give it back.', {}, None, False)[0][0]['content']
+        self.assertIn('- hand_back gives your partner a thing you carry', system)
+        self.assertNotIn('never say "here you go"', system)
+
+    def test_the_host_is_asked_to_take_it_and_its_refusal_comes_back(self):
+        bridge = object.__new__(GameBridge)
+        temp = temp_dir()
+        self.addCleanup(temp.cleanup)
+        bridge.profile = ProfileStore(Path(temp.name) / 'p.json')
+        bridge.host = Port({})
+        self.assertEqual(bridge.hand_back('g_w_blstrpstl001'), 'Handed over: g_w_blstrpstl001.')
+        self.assertEqual(bridge.host.commands, ['cooptakeback Companion g_w_blstrpstl001'.replace('Companion', bridge.profile.snapshot()['name'])])
+        def refuse(command):
+            raise RuntimeError('Game refused cooptakeback: Command failed: they have it on')
+        bridge.host.cmd = refuse
+        with self.assertRaisesRegex(ValueError, '^they have it on$'):
+            bridge.hand_back('g_w_blstrpstl001')
+        with self.assertRaises(ValueError):
+            bridge.hand_back('pistol; quit')
+
+    def test_in_the_running_companion_it_is_recorded_and_a_refusal_is_told_to_them(self):
+        temp = temp_dir()
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.configure({'game_client_id': GAME_ID})
+        profile.set_sheet(sheet())
+        profile.mark_introduced()
+        answer = dict(reply='Here you go.', intent=dict(kind='hand_back', target_id=None, skill='g_w_blstrpstl001'), build=None, remember=[])
+
+        class Giver(test_build.Mind):
+            def decide(self, profile, message, context, memory=None, talk=False):
+                return dict(answer)
+
+        bridge = test_build.Bridge()
+        bridge.waiting, bridge.gear_tick = [], None
+        bridge.gear_now = test_build.gear(bag=[dict(tpl='g_w_blstrpstl001', name='Blaster Pistol', description='', slots=[4, 5])])
+        handed, refusal = [], []
+
+        def intent(i):
+            if refusal:
+                raise ValueError(refusal[0])
+            handed.append(i['skill'])
+            return 'Handed over.'
+        bridge.intent = intent
+        bridge.observe = lambda: dict(connected=True, actions_allowed=True, module='end_m01aa')
+        controller = Controller(temp.name, profile, bridge=bridge, client_factory=Giver)
+        controller._set(mode='player2', gear=bridge.gear_now)
+        try:
+            controller._chat('Give me the pistol back.')
+            deadline = time.monotonic() + 5
+            while controller.pending and time.monotonic() < deadline:
+                controller._finish()
+                time.sleep(0.01)
+            self.assertEqual(handed, ['g_w_blstrpstl001'])
+            noted = [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False)]
+            self.assertIn('Dessa handed Blaster Pistol to their partner.', noted)
+            refusal.append('they have it on')
+            controller._chat('And the other one.')
+            deadline = time.monotonic() + 5
+            while controller.pending and time.monotonic() < deadline:
+                controller._finish()
+                time.sleep(0.01)
+            self.assertEqual(controller.attempt_line, 'You went to hand Blaster Pistol to your partner, and the game would not: they have it on.')
         finally:
             for pool in (controller.executor, controller.health_executor, controller.memory_executor):
                 pool.shutdown(wait=True, cancel_futures=True)

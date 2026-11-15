@@ -710,6 +710,8 @@ class GameBridge:
             return 'Guest action queue cleared; waiting.'
         if kind=='follow':
             return self.follow()
+        if kind=='hand_back':
+            return self.hand_back(intent.get('skill'))
         if kind=='level_up' and self.level_options():
             return 'A level is waiting; they are deciding what to take.'
         if kind=='level_up':
@@ -1105,6 +1107,18 @@ class GameBridge:
         except RuntimeError as error:
             return False,(str(error).partition('Command failed: ')[2] or str(error))[:120]
         return self._verdict(reply)
+
+    def hand_back(self,tpl):
+        """They hand the player a thing they carry: the item itself moves, with whatever was done to it (the engine
+        fork's cooptakeback). Returns what is said of it. Raises ValueError with the game's reason when it will not."""
+        if not isinstance(tpl,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',tpl):
+            raise ValueError('that is not an item')
+        try:
+            self.host.cmd('cooptakeback '+self.profile.snapshot()['name']+' '+tpl)
+        except RuntimeError as error:
+            said=str(error).partition('Command failed: ')[2] or str(error)
+            raise ValueError(said.partition('Game refused cooptakeback: ')[2] or said)
+        return 'Handed over: '+tpl+'.'
 
     def take_for_player(self,target_id):
         """Have the game give the player what is in a container someone has opened, as its own screen's button

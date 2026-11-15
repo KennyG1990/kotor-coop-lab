@@ -2640,7 +2640,13 @@ class Controller:
                 # They still say what they said; nothing is done, and they go on as they were.
                 self.intent=before_it
                 action='Could not do it: '+str(error)[:120]
+                if intent['kind']=='hand_back':
+                    # They may have said "here you go": what the game made of it is told to them, so they put it right.
+                    self.attempt_line='You went to hand '+self._carried_name(intent.get('skill'))+' to your partner, and the game would not: '+str(error)[:120]+'.'
+                    self.attempt_of_list=False
             else:
+                if intent['kind']=='hand_back':
+                    self._handed_back(intent.get('skill'))
                 if intent['kind']=='level_up':
                     self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
                 if (then or on_task) and intent['kind'] in SAFE_KINDS:
@@ -2719,6 +2725,21 @@ class Controller:
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         return True
+
+    def _carried_name(self,tpl):
+        return next((i.get('name') for i in (self.state.get('gear') or {}).get('bag') or []
+                     if str(i.get('tpl') or '').lower()==str(tpl or '').lower() and i.get('name')),tpl or 'it')
+
+    def _handed_back(self,tpl):
+        """They handed their partner a thing they carried: it goes into their record, and what they carry is read again."""
+        name,thing=self.profile.snapshot()['name'],self._carried_name(tpl)
+        self.gear_tick_seen=None
+        self.last_bag=float('-inf')
+        self._set(last_action=name+' handed you '+thing+'.')
+        try:
+            self._memory().append('noted',name+' handed '+thing+' to their partner.',how='saw',module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _hand(self,tpl):
         """The player hands them a thing from their own pack: the game moves it, they owe a little for it, and it

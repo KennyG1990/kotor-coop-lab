@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tests'))
 from smoke_reone import advance_dialogue, gameplay  # noqa: E402
 from companion_launch_bot_check import Soft  # noqa: E402
+from loot_bot_check import use_build  # noqa: E402
 from played_session_check import joules  # noqa: E402
 from test_character_sheet import sheet as persona  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
@@ -30,7 +31,7 @@ from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa:
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
-FLOOR = 3000
+FLOOR = 500
 MEDPAC, HEAVY, PISTOL = 'g_i_medeqpmnt01', 'g_a_class8001', 'g_w_blstrpstl001'
 
 
@@ -39,11 +40,12 @@ def main():
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None)
+    parser.add_argument('--engine-dir', default=None)
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run = ROOT / 'local/player2-engine-runs' / f'{stamp}-edge'
     run.mkdir(parents=True)
-    chosen = engine_set(ROOT)
+    chosen = use_build(args.engine_dir) if args.engine_dir else engine_set(ROOT)
     udp = available_port(socket.SOCK_DGRAM)
     if udp == 27015:
         raise RuntimeError('Refusing the play port.')
@@ -182,8 +184,13 @@ def main():
         run_until(lambda: PISTOL in carried(), 20)
         case = ask('give-it-back', 'Actually, give me that blaster pistol back.', settle=10)
         run_until(lambda: bool(bridge.gear()), 60)             # their body is away for a moment now and then
-        check('asked to hand a thing back, it is still theirs (the game has no way to hand it back)', PISTOL in carried() or PISTOL in [str(v).lower() for v in worn().values()],
-              dict(said=case['said'], bag=sorted(carried())))
+        mine = lambda: [i['tpl'].lower() for i in controller.snapshot().get('host_items') or bridge.host_items() or []]  # noqa: E731
+        if PISTOL in [str(v).lower() for v in worn().values()]:
+            print('[NOTE] they had put the pistol on, so it could not be handed back without taking it off first', flush=True)
+        else:
+            run_until(lambda: PISTOL in mine(), 20)
+            check('asked for a thing back, it is in the player\'s inventory and out of theirs', PISTOL in mine() and PISTOL not in carried(),
+                  dict(said=case['said'], theirs=sorted(carried()), players=sorted(set(mine()))[:12], noted=case['noted']))
 
         # 7. Asked to heal with nothing that heals.
         case = ask('heal-with-nothing', 'I am hurt. Use a medpac on me.', settle=8)

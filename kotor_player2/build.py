@@ -371,9 +371,8 @@ USES = dict(heal='heals', attack='is thrown', guard='shields or steadies you')
 GEAR_RULE = ('- What you carry is under "WHAT YOU CARRY", with what each thing is good for; it is the game\'s own record. You '
              'cannot put anything on or take it off in the middle of an answer: you see to what you wear yourself, straight '
              'after, if you choose to. So never say it is done. Say what you mean to do, or that you will not, and never '
-             'agree to wear what the record says you cannot. There is no way yet for you to hand a thing back to your '
-             'partner: if they ask for something you carry, say plainly that you cannot pass it over, and never say '
-             '"here you go".\n')
+             'agree to wear what the record says you cannot. To give your partner a thing you carry, use the intent '
+             'hand_back with its id; you cannot hand over what you have on.\n')
 HANDED_SECONDS = 180   # after being handed a thing, what their partner says next is put to them when they look it over
 
 
@@ -403,6 +402,7 @@ def carried_line(gear, most=10):
             note = 'can go on your ' + ' or '.join(SLOT_NAMES.get(slot, 'body') for slot in item['slots'][:2])
         else:
             note = USES.get(item.get('use'), '')
+        note = (f"id {item['tpl']}" if item.get('tpl') else '') + ('; ' + note if note and item.get('tpl') else note)
         entry = seen[item.get('tpl')] = dict(name=item['name'], count=item['stack'] if type(item.get('stack')) is int and item['stack'] > 0 else 1, note=note)
         parts.append(entry)
     if not parts:
