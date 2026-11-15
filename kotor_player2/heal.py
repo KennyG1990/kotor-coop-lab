@@ -12,6 +12,7 @@ from .persona import HURT_BADLY
 
 AGAIN = 8        # seconds before anyone is seen to again: the game takes a round to use a thing and show it
 HOLD = 4         # seconds they are not walked after their partner once they have gone to use it
+OWN_WAIT = 4     # seconds their own wound is left to the game's brain first, where that fights for them
 BODIES = (('leader', False), ('own', True))    # their partner first when both are as badly off
 
 

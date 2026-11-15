@@ -182,6 +182,8 @@ class HowTheyFight(InTheRunningCompanion):
         super().setUp()
         self.bridge = self.controller.bridge = Fighter()
 
+    test_badly_hurt_themselves_they_use_it_on_themselves = None    # here the game's brain is given a moment first (below)
+
     def test_their_character_is_put_on_it_once(self):
         self.run_for(3)
         self.assertEqual(self.bridge.asked, [True])
@@ -213,6 +215,31 @@ class HowTheyFight(InTheRunningCompanion):
         self.bridge.seen = dict(leader=self.bridge.seen['leader'])
         self.run_for()
         self.assertEqual(self.bridge.asked, [])
+
+    def test_their_own_wound_is_left_to_the_games_brain_for_a_moment_first(self):
+        self.run_for()                                        # their character is on auto-combat
+        self.bridge.seen = bodies(own=(2, 9))
+        self.run_for(2)
+        self.assertEqual(self.bridge.used, [])                # the brain may be seeing to it: two medpacs are not spent on one wound
+        self.controller.heal_own_since -= heal.OWN_WAIT
+        self.run_for()
+        self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', None)])   # still as it was: they see to it themselves
+
+    def test_a_wound_of_theirs_that_the_brain_saw_to_is_left(self):
+        self.run_for()
+        self.bridge.seen = bodies(own=(2, 9))
+        self.run_for()
+        self.bridge.seen = bodies(own=(9, 9))
+        self.controller.heal_own_since -= heal.OWN_WAIT
+        self.run_for(2)
+        self.assertEqual(self.bridge.used, [])
+        self.assertIsNone(self.controller.heal_own_since)
+
+    def test_their_partners_wound_is_not_waited_on(self):
+        self.run_for()
+        self.bridge.seen = bodies(partner=(8, 30))
+        self.run_for()
+        self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', 2)])
 
     def test_told_to_leave_the_medpacs_be_they_do(self):
         self.profile.configure({'heals': False})

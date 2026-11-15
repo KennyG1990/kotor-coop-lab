@@ -187,6 +187,7 @@ class Controller:
         self.to_wear=[]                     # things handed over that the player chose for them to put on (_wear_handed)
         self.heal_after=0                   # no one is seen to again before this (heal.AGAIN)
         self.fight_set=None                 # (their body, how they fight) as last asked of the game (_fight_mode)
+        self.heal_own_since=None            # when their own wound was first seen, while the game's brain may see to it
         self.heal_tried=None                # (thing, whose body, their health then): what was last used, to see that it helped
         self.heal_useless=set()             # things the game sorts as healing that did nothing for a wound
         self.plan=[]                        # the steps still to come of a list of actions they set themselves
@@ -2727,8 +2728,17 @@ class Controller:
                 self.heal_useless.add(thing)
         whom=heal.who(context)
         things=[item for item in heal.healing(self.state.get('gear')) if item['tpl'].lower() not in self.heal_useless]
+        if not whom or not whom['own']:
+            self.heal_own_since=None
         if not whom or not things:
             return
+        if whom['own'] and self.fight_set and self.fight_set[1]:
+            # The game's brain fights for them and sees to their own wounds itself. Seen in a hidden game,
+            # 2026-11-14: both used a medpac on the one wound. It is given a moment first.
+            if self.heal_own_since is None:
+                self.heal_own_since=now
+            if now-self.heal_own_since<heal.OWN_WAIT:
+                return
         self.heal_after=now+heal.AGAIN
         item=things[0]
         accepted,reason=use(item['tpl'],None if whom['own'] else whom['id'])
