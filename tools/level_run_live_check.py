@@ -157,7 +157,7 @@ def main():
             run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
             before_count = count(tpl)
             if not before_count:
-                print(f'[NOTE] {tpl}: none left in the player's pack to hand over (the game stacked them, and the stack went with the first)', flush=True)
+                print(f'[NOTE] {tpl}: none left in the pack of the player to hand over', flush=True)
                 continue
             controller._hand(tpl)
             run_until(lambda: count(tpl) < before_count, 20)   # gone from the player's pack before the next
