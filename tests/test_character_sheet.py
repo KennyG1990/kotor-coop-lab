@@ -268,6 +268,14 @@ class WritingAndBriefing(unittest.TestCase):
         self.assertEqual(briefing(dict(name='Veya', personality='Dry and practical.', sheet=None)),
                          'Your name is Veya. Dry and practical.')
 
+    def test_the_body_the_game_gave_them_is_told_so_it_is_never_guessed_from_the_name(self):
+        # Seen with Claude Haiku, 2026-11-15: "she" in its records, right only because of the name.
+        text = briefing(dict(name='Dessa', personality='unused', sheet=sheet(), build=dict(gender='male')))
+        self.assertIn('In the game you are a man: he and him', text.split('YOUR PAST')[0])
+        self.assertIn('you are a woman: she and her',
+                      briefing(dict(name='Veya', personality='Dry.', sheet=None, build=dict(gender='female'))))
+        self.assertNotIn('In the game you are', briefing(dict(name='Dessa', personality='unused', sheet=sheet())))
+
 
 class Player2Calls(unittest.TestCase):
     class Opener:

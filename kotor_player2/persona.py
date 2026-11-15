@@ -733,15 +733,27 @@ def secret_line(profile, secret):
             'if they ask in earnest or the moment calls for it. It is still yours to choose: ' + secret)
 
 
+GENDER_LINES = dict(female='In the game you are a woman: she and her, to anyone speaking of you.',
+                    male='In the game you are a man: he and him, to anyone speaking of you.')
+
+
+def gender_line(profile):
+    """The body's gender as the game has it, so it is never guessed from the name.
+    (Seen with Claude Haiku, 2026-11-15: the model wrote "she" in its records, right only because of the name.)"""
+    return GENDER_LINES.get((profile.get('build') or {}).get('gender'), '')
+
+
 def briefing(profile):
     """Who the companion is, as the model reads it before every reply."""
     sheet = profile.get('sheet')
     if not sheet:
-        return 'Your name is ' + profile['name'] + '. ' + profile['personality']
+        return ' '.join(part for part in ('Your name is ' + profile['name'] + '.', gender_line(profile),
+                                          profile['personality']) if part)
     identity, history, nature = sheet['identity'], sheet['history'], sheet['temperament']
     lines = [
         'WHO YOU ARE',
-        f"{identity['name']}, {identity['age']}, from {identity['homeworld']}. {identity['occupation']}.",
+        f"{identity['name']}, {identity['age']}, from {identity['homeworld']}. {identity['occupation']}."
+        + (' ' + gender_line(profile) if gender_line(profile) else ''),
         'You look like: ' + identity['appearance'],
         'How you speak: ' + identity['voice'],
         '',
