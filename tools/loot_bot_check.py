@@ -199,6 +199,7 @@ def main():
         def pick(label_start):
             """Click the row that starts so, going on through further screens of the pack when it is not on this one."""
             for _ in range(6):
+                run_until(lambda: labels() and all(labels()), 20)
                 rows = labels()
                 row = next((i for i, text in enumerate(rows) if text.startswith(label_start)), None)
                 if row is not None:
@@ -208,7 +209,7 @@ def main():
                     break
                 shown = list(rows)
                 host.cmd(f'pickreply {more}')
-                run_until(lambda: labels() and labels() != shown, 15)
+                run_until(lambda: labels() and all(labels()) and labels() != shown, 20)   # the next screen, its rows drawn
             raise RuntimeError(f'no row starting {label_start!r} in {labels()}')
 
         def line():
