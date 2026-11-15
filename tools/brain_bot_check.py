@@ -219,11 +219,12 @@ def main():
         time.sleep(0.5)
         host.cmd(f'coopgive {name} {GRENADE}')
         run_until(lambda: carried(GRENADE) >= 2, 20)
+        supplied = carried(GRENADE)
         follows('and held back, they follow as before')
         second = fight(30)
         more = [a for a in second['seen'] if a[1] is not None or a[2]]
-        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and carried(GRENADE) == 2,
-              dict(fought=second['fought'], more=more[:6], grenades_left_of_2=carried(GRENADE), all=second['seen'][:10]))
+        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and supplied >= 2 and carried(GRENADE) == supplied,
+              dict(fought=second['fought'], more=more[:6], grenades_before=supplied, grenades_after=carried(GRENADE), all=second['seen'][:10]))
         net = bridge.guest.state()
         check('replication clean on the companion', net.get('unmatched') == 0 and net.get('violations') == 0,
               dict(unmatched=net.get('unmatched'), violations=net.get('violations')))
