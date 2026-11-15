@@ -178,6 +178,7 @@ def main():
         run_until(lambda: not controller.pending, 90)
         facts = bridge.fight_facts() or {}
         t = arms.tables(facts)
+        run_until(lambda: body() and bridge.gear() and any(s in worn(bridge.gear() or {}) for s in (4, 5)), 90)   # their body back, if a scene took it
         held = {slot: item for slot, item in worn(bridge.gear() or {}).items() if slot in (4, 5)}
         kinds = [t['kind'].get(item.get('baseItem')) for item in held.values()]
         detail['held'] = {str(slot): item['name'] for slot, item in held.items()}
