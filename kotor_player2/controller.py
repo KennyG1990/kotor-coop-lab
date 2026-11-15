@@ -35,6 +35,10 @@ from .witness import Witness
 # scale of 100. The model says how deep an event went; these numbers are the rule it is held to.
 # They are first settings, to be confirmed by the owner.
 LEVEL_RETRY_SECONDS=2  # how often a level already decided on is tried again while the game is not allowing it
+# The host's answers that mean "not at this moment", not "not these picks". Seen with Player2 answering, 2026-11-15:
+# with their body out of the world for a scene the host said no_slot; that was taken for a refusal, their decision
+# was thrown away and they were asked again, and chose differently.
+LEVEL_NOT_NOW=('no_slot','actor_unavailable','busy','the_host_did_not_answer','the_request_was_not_sent')
 FIGHT_VIEW_SECONDS=60  # they form a view of at most one fight in this long; fights that end sooner pass without one
 # Speaking first. Something gives them an opening; whether they take it is chance, then theirs to decide (they may
 # still say nothing). The owner's numbers to change: how likely each opening is to be taken up, how long after
@@ -2138,7 +2142,7 @@ class Controller:
     def _take_level(self,options,picked,note):
         choice,summary=legal_level_choice(options,picked)
         accepted,reason=self.bridge.take_level(choice)
-        if not accepted and 'no level-up allowed' in reason:
+        if not accepted and ('no level-up allowed' in reason or reason.replace(' ','_') in LEVEL_NOT_NOW):
             # The game is not letting a level be taken at this moment (a conversation or a fight on the host's
             # side), or this level is no longer waiting. Nothing went wrong. What they decided is kept and is
             # taken, without asking them again, when the game next offers this same level.

@@ -388,6 +388,24 @@ class TheirBuildInTheRunningCompanion(unittest.TestCase):
         self.assertNotIn('refused', self.controller.snapshot()['last_action'])
         self.assertEqual(self.spoken(), [])
 
+    def test_with_their_body_out_of_the_world_the_decision_is_kept_and_they_are_not_asked_again(self):
+        """Seen with Player2 answering, 2026-11-15: during a scene the host said no_slot; it was taken for a refusal
+        of their picks, the decision was thrown away, and they were asked again and chose differently."""
+        self.bridge.gear_tick = None
+        self.bridge.waiting = self.bridge.waiting[:1]
+        sent, take = [], self.bridge.take_level
+        self.bridge.take_level = lambda choice: (sent.append(choice), (False, 'no_slot'))[1]
+        self.controller._set(mode='player2')
+        self.run_for(3)
+        self.assertEqual(len([c for c in Mind.calls if c[0] == 'level']), 1)      # asked once
+        self.assertEqual(len(set(sent)), 1)                                       # the same picks each time; never the game's instead
+        self.assertNotIn('refused', self.controller.snapshot()['last_action'])
+        self.bridge.take_level = take
+        self.controller.last_level_try = float('-inf')
+        self.run_for(2)
+        self.assertEqual(self.bridge.taken, [sent[0]])                            # taken as they decided, once they are back
+        self.assertEqual(len([c for c in Mind.calls if c[0] == 'level']), 1)
+
     def test_without_player2_they_take_the_games_picks_and_that_is_said(self):
         self.bridge.gear_tick = None
         self.bridge.waiting = self.bridge.waiting[:1]
