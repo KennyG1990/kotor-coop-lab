@@ -41,7 +41,9 @@ CALL_IT_IN = '[Call in what they owe you]'
 # a thing chosen there is handed over by the game. No model is asked for any of it.
 GIVE = '[Give them something]'
 GIVE_SAID = 'I have something for you.'
-ROWS = 8                # the game's conversation screen takes eight rows
+# Seen in a frame of a hidden game, 2026-11-15: the screen shows seven rows; an eighth is there only after scrolling,
+# and the row that leaves the conversation was the one out of sight.
+ROWS = 7                # rows of the game's conversation screen that are in sight
 GIVE_SHOWN = ROWS - 3   # things on one screen of it, beside more, back and leave
 GIVE_MORE = 'Show me more of what I carry.'
 CALL_IT_IN_SAID = 'You owe me. I am calling it in.'
@@ -193,7 +195,9 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False):
     always there. A row is dict(kind='option', option=...) or dict(kind='type') or dict(kind='leave').
     """
     rows, wire = [], []
-    for option in options:
+    # Every row stays in sight: the rows that are always there come first in the count, and of what they might
+    # say next only as many as still fit are offered.
+    for option in list(options)[:max(0, ROWS - 3 - bool(give) - bool(owed))]:
         entry = dict(label=TAG.get(option['attempt'], '') + option['label'], line=option['line'])
         if option['attempt'] in ('persuade', 'lie'):
             entry['check'] = PERSUADE_CHECK[option['hard']]

@@ -145,7 +145,7 @@ def main():
               and conversation.get('owner') == body, dict(text=conversation.get('text'), owner=conversation.get('owner'), companion=body))
         rows = labels()
         check('the reply list shows the options, a way to type and a way to leave', rows[:2] == ['Ask about her past', '[Persuade] Come to the lower city']
-              and rows[-3:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.LEAVE], rows)
+              and rows[-4:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.GIVE, talk.LEAVE] and len(rows) <= talk.ROWS, rows)
         check('a Force option is not offered to a character without the power', not any('Force Persuade' in r for r in rows), rows)
         check('they were asked as someone turned to, not with words put in the player\'s mouth', Scripted.asked[0]['message'] == talk.TURN_TO_TALK)
 

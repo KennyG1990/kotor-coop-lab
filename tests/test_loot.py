@@ -232,6 +232,15 @@ class TheScreenForHandingOver(unittest.TestCase):
         self.assertEqual(rows[2], dict(kind='give', page=0))
         self.assertTrue(spec['options'][2]['line'])       # words to say, or the game passes over the row unread
 
+    def test_every_row_stays_in_sight_whatever_else_is_offered(self):
+        """Seen in a frame of a hidden game, 2026-11-15: the screen shows seven rows, and the row that leaves the
+        conversation had been pushed out of sight."""
+        options = [dict(label=f'Option {n}', line=f'Line {n}.', attempt='none', hard='easy') for n in range(4)]
+        spec, rows = talk.exchange('Yes?', options, 'player', owed=('They gave you a medpac.',), give=True)
+        self.assertEqual(len(spec['options']), talk.ROWS)
+        self.assertEqual(([r['kind'] for r in rows][-5:], spec['options'][-1]['label']), (['type', 'settings', 'give', 'favour', 'leave'], talk.LEAVE))
+        self.assertEqual(len(talk.exchange('Yes?', options, 'player')[0]['options']), talk.ROWS)      # four of theirs fit when nothing else is offered
+
     def test_what_they_carry_is_listed_one_row_a_kind_by_name(self):
         spec, rows = talk.give_exchange('Dessa', PACK, player_tag='player')
         self.assertEqual(spec['line'], '(What do you hand Dessa?)')
@@ -245,7 +254,8 @@ class TheScreenForHandingOver(unittest.TestCase):
         self.assertEqual(len([r for r in rows if r['kind'] == 'hand']), talk.GIVE_SHOWN)
         self.assertEqual(rows[talk.GIVE_SHOWN], dict(kind='give', page=1))
         last, rows = talk.give_exchange('Dessa', many, page=2)
-        self.assertEqual([o['label'] for o in last['options']][:4], ['Thing 10', 'Thing 11', 'Thing 12', talk.GIVE_MORE])
+        start = 2 * talk.GIVE_SHOWN
+        self.assertEqual([o['label'] for o in last['options']][:4], [f'Thing {start:02d}', f'Thing {start + 1:02d}', f'Thing {start + 2:02d}', talk.GIVE_MORE])
         self.assertLessEqual(len(first['options']), talk.ROWS)               # the game's screen takes eight rows
         self.assertEqual(rows[3], dict(kind='give', page=0))
 
