@@ -83,6 +83,8 @@ THREAD_TRUST=4          # what learning the whole of the hidden answer beside th
 ARRIVAL_SETTLE=5
 NOTICES_KEPT=6         # notices waiting their turn; older ones are let go
 TALK_CLICK_KEPT=20     # seconds a click on them is kept while they are busy; after that it is no longer wanted
+WEAR_TRIES=4           # times a thing the player chose for them is tried before it is left in their bag
+WEAR_AGAIN=3           # seconds between those tries
 PLAN_REACH=2.5         # paces: within this of a thing, they have reached it
 PLAN_REACH_SOMEONE=3.5 # and of a person, who is not walked into (seen in a hidden game: they stop 2.6 from Trask)
 PLAN_STEP_SECONDS=12   # what a step may take, beyond a second for every pace it was away
@@ -2696,12 +2698,23 @@ class Controller:
         """What the player handed them to put on is put on, as soon as they are free to act."""
         if not self.to_wear or not context.get('actions_allowed') or not context.get('connected',True) or not self.bridge.guest:
             return
+        now=time.monotonic()
+        if now<getattr(self,'wear_after',0):
+            return
         handed,self.to_wear=self.to_wear,[]
-        for tpl in handed:
+        for entry in handed:
+            tpl,tries=entry if isinstance(entry,tuple) else (entry,0)
             try:
-                item=next((i for i in wearable(self.bridge.gear() or {}) if i['tpl'].lower()==tpl.lower()),None)
+                gear=self.bridge.gear() or {}
+                item=next((i for i in wearable(gear) if i['tpl'].lower()==tpl.lower()),None)
                 if item and type(item['slots'][0]) is int:
                     self._player_equips(dict(tpl=item['tpl'],slot=item['slots'][0]))
+                    after=self.bridge.gear() or {}
+                    if any(i['tpl'].lower()==tpl.lower() for i in wearable(after)) and tries<WEAR_TRIES-1:
+                        # Still in their bag: the game let it go by. Seen in a hidden game, 2026-11-14, with the
+                        # conversation only just closed; the same change a few seconds later was made.
+                        self.to_wear.append((tpl,tries+1))
+                        self.wear_after=now+WEAR_AGAIN
             except (ValueError,RuntimeError,AttributeError,KeyError,IndexError,TypeError) as error:
                 self._set(last_action='What you handed them could not be put on: '+str(error)[:120])
 

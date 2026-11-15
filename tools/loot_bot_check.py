@@ -167,6 +167,8 @@ def main():
         before = dict(medpac=count(MEDPAC), blade=count(BLADE), held=next((x.get('itemCount') for x in things() if x['id'] == box['id']), None))
         check('the container holds things and the player does not yet have them', before['held'] and before['held'] >= 2 and before['blade'] == 0,
               dict(before, put=[p.get('output') for p in put]))
+        seen = run_until(lambda: any(x.get('id') == box['id'] for x in controller.snapshot().get('context', {}).get('nearby', [])), 60)
+        check('they are in the room and can see it', seen is not None, dict(seconds=seen))
         controller._handle('chat', OPEN_IT)
         took = run_until(lambda: any('In it, by the game' in text for text in noted()), 60)
         record = next((text for text in noted() if 'In it, by the game' in text), None)
