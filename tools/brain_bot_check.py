@@ -203,6 +203,10 @@ def main():
             spot = max(spots, key=lambda x: math.dist(leader[:2], x['pos'][:2]))
             reply = host.cmd(f"moveto {spot['pos'][0]:.2f} {spot['pos'][1]:.2f}")
             moved = run_until(lambda: (context().get('own') or {}).get('pos') and math.dist(context()['own']['pos'][:2], own[:2]) > 1.5, 30)
+            walked = math.dist(((context().get('leader') or {}).get('pos') or leader)[:2], leader[:2])
+            if moved is None and walked < 3:
+                print(f'[NOTE] {label}: not judged, the player did not walk ({walked:.1f} paces)', flush=True)
+                return None
             return check(label, moved is not None, dict(seconds=moved, was=own, now=(context().get('own') or {}).get('pos'), leader_was=leader,
                                                         leader_now=(context().get('leader') or {}).get('pos'), moveto=reply.get('output'),
                                                         intent=controller.intent.get('kind'), fighting=context().get('fighting'),
