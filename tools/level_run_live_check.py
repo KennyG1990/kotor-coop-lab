@@ -51,6 +51,7 @@ def main():
     parser.add_argument('--profile', default=None, help='a Player2 AI config profile (default: the app\'s own model)')
     parser.add_argument('--levels', type=int, default=20)
     parser.add_argument('--engine-dir', default=None)
+    parser.add_argument('--hand', default=f'{PISTOL},{SWORD}', help='templates handed to them before the levels, comma-separated (a pair of the same makes two)')
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run = ROOT / 'local/player2-engine-runs' / f'{stamp}-level-run'
@@ -144,15 +145,17 @@ def main():
 
         # A pistol and a blade, both theirs: which they hold is for them to settle.
         gameplay(host)
-        for tpl in (PISTOL, SWORD):
+        handing = [t.strip().lower() for t in args.hand.split(',') if t.strip()]
+        for tpl in handing:
             host.cmd('additem ' + tpl)
-        run_until(lambda: {PISTOL, SWORD} <= {i['tpl'].lower() for i in controller.snapshot().get('host_items') or []}, 30)
-        for tpl in (PISTOL, SWORD):
+        run_until(lambda: set(handing) <= {i['tpl'].lower() for i in controller.snapshot().get('host_items') or []}, 30)
+        for tpl in handing:
             run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own'), 90)
             controller._hand(tpl)
         run_until(lambda: bool(in_hands()) and not controller.pending, 120)
         detail['armed'] = {str(slot): item['name'] for slot, item in in_hands().items()}
-        check('handed a pistol and a blade, they took one of them in hand themselves', bool(in_hands()),
+        detail['handed'] = handing
+        check('handed ' + ', '.join(handing) + ', they took something in hand themselves', bool(in_hands()),
               dict(hands=detail['armed'], last=controller.snapshot()['last_action']))
         first = own()
         check('they start at level 1', first.get('level') == 1, dict(level=first.get('level'), classes=first.get('classes')))
