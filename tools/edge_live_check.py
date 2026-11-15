@@ -181,6 +181,7 @@ def main():
         controller._hand(PISTOL)
         run_until(lambda: PISTOL in carried(), 20)
         case = ask('give-it-back', 'Actually, give me that blaster pistol back.', settle=10)
+        run_until(lambda: bool(bridge.gear()), 60)             # their body is away for a moment now and then
         check('asked to hand a thing back, it is still theirs (the game has no way to hand it back)', PISTOL in carried() or PISTOL in [str(v).lower() for v in worn().values()],
               dict(said=case['said'], bag=sorted(carried())))
 
