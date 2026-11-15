@@ -59,7 +59,7 @@ def main():
         return bool(passed)
 
     profile = ProfileStore(run / 'profile.json')
-    profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword', 'reads_you': 'words', 'equipment': 'player', 'heals': False})
+    profile.configure({'game_client_id': GAME_ID, 'long_memory': 'keyword', 'reads_you': 'words', 'equipment': 'player', 'level_ups': 'player', 'heals': False})
     profile.set_sheet(sheet())
     profile.mark_introduced()
     bridge = GameBridge(ROOT, profile, host_port=udp, visible=False, host_runtime=run / 'host', guest_runtime=run / 'guest')
@@ -102,13 +102,16 @@ def main():
             """What the host has queued for their character just now, flattened: [(type, feat, item)]."""
             body = (context().get('own') or {}).get('id')
             out = []
-            for thing in host.state('dumpstate 200').get('nearby', []):
-                if thing.get('id') != body:
-                    continue
-                for action in thing.get('actions') or []:
-                    while isinstance(action, dict):
-                        out.append((action.get('type'), action.get('feat'), action.get('item')))
-                        action = action.get('sub')
+            if body is None:
+                return out
+            try:
+                thing = host.state(f'dumpobject {body}')
+            except RuntimeError:
+                return out
+            for action in thing.get('actions') or []:
+                while isinstance(action, dict):
+                    out.append((action.get('type'), action.get('feat'), action.get('item')))
+                    action = action.get('sub')
             return out
 
         def end(object_id):
@@ -178,7 +181,8 @@ def main():
         check('the fight was theirs', first['fought'] > 10, dict(fought=first['fought'], seen=first['seen'][:12]))
         check('in a fight the game queues more for them than a plain attack: a feat, or a grenade', bool(more) or first['grenades'] > 0,
               dict(more=more[:8], grenades_thrown=first['grenades'], all=first['seen'][:12]))
-        check('they are still on auto-combat after it', on_auto() is True, on_auto())
+        took = run_until(lambda: on_auto() is True, 40)       # a new body after a scene is asked again
+        check('they are still on auto-combat after it', took is not None, dict(seconds=took, slot=bridge.guest.state().get('slot')))
 
         # ---- 4. Out of a fight they follow.
         gameplay(host)
@@ -193,9 +197,14 @@ def main():
         profile.configure({'fights': False})
         took = run_until(lambda: on_auto() is False, 30)
         check('told to hold back, they are taken off it', took is not None, dict(seconds=took, slot=bridge.guest.state().get('slot')))
+        for _ in range(2):
+            host.cmd('additem ' + GRENADE)
+        time.sleep(0.5)
+        host.cmd(f'coopgive {name} {GRENADE}')
+        run_until(lambda: carried(GRENADE) >= 1, 20)
         second = fight(30)
         more = [a for a in second['seen'] if a[1] is not None or a[2]]
-        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and second['grenades'] == 0,
+        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and second['grenades'] == 0 and carried(GRENADE) >= 1,
               dict(fought=second['fought'], more=more[:6], grenades_thrown=second['grenades'], all=second['seen'][:10]))
         net = bridge.guest.state()
         check('replication clean on the companion', net.get('unmatched') == 0 and net.get('violations') == 0,
