@@ -224,7 +224,17 @@ def main():
             if held():
                 # The game's side of it, asked directly (no model): what is in their hand comes off and goes across.
                 before = pistols()
-                print('[TRACE] the hand-back asked of the game directly: ' + str(bridge.hand_back(PISTOL)), flush=True)
+                for _ in range(4):
+                    try:
+                        print('[TRACE] the hand-back asked of the game directly: ' + str(bridge.hand_back(PISTOL)), flush=True)
+                        break
+                    except ValueError as error:
+                        # Their body went away again (Trask's lesson): asked again once they are back.
+                        if "not here" not in str(error):
+                            raise
+                        print('[TRACE] body away, asked again once back', flush=True)
+                        run_until(lambda: False, 5)
+                        run_until(lambda: context().get('connected') and context().get('own') and bool((bridge.gear() or {}).get('slots')), 90)
                 run_until(lambda: pistols() > before, 20)
                 check('the game takes what is in their hand off and gives it to the player (asked directly)', pistols() > before and not held(),
                       dict(before=before, after=pistols(), worn=worn(), theirs=sorted(carried())))
