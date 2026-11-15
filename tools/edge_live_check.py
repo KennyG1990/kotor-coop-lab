@@ -211,16 +211,44 @@ def main():
             cleared = [name for taken in handed for name in (taken or {}).get('guests_cleared') or []]
             carried_before = theirs()   # carried and worn: a weapon that came out of it may go straight into their hand
             probe = []
-            for command in (f"coopuse {box['id']}", 'cooptake all', 'coopclose'):
+
+            def send(command):
                 try:
                     probe.append(' '.join(bridge.guest.cmd(command).get('output', [])))
                 except (RuntimeError, OSError) as error:
                     probe.append('refused: ' + str(error))
-                time.sleep(3)
-            time.sleep(6)   # seen 2026-11-15: what the take gave them showed only after the first look
+
+            def viewing():
+                try:
+                    return bridge.guest.state().get('viewing')
+                except (RuntimeError, OSError):
+                    return None
+
+            def settled_theirs():
+                # Their gear can read empty for a moment (seen 2026-11-15): read again until it does not.
+                for _ in range(6):
+                    now = theirs()
+                    if now[1]:
+                        return now
+                    time.sleep(2)
+                return now
+            carried_before = settled_theirs()
+            send(f"coopuse {box['id']}")
+            opened = False
+            for _ in range(15):   # they may have to turn to it; the take is only asked once their view is open
+                if viewing():
+                    opened = True
+                    break
+                time.sleep(1)
+            probe.append('their view open' if opened else 'their view never opened')
+            if opened:
+                send('cooptake all')
+                time.sleep(8)   # seen 2026-11-15: what a take gave them showed only after a few seconds
+            send('coopclose')
+            after = settled_theirs()
             check('their own copy of the box was cleared, so taking from it themselves gives them nothing',
-                  bool(cleared) and theirs() == carried_before,
-                  dict(guests_cleared=cleared, theirs_before=carried_before, theirs_after=theirs(), probe=probe))
+                  bool(cleared) and opened and after == carried_before,
+                  dict(guests_cleared=cleared, theirs_before=carried_before, theirs_after=after, probe=probe))
 
         # 3. Asked again later what was in it.
         ask('recall-contents', 'Remind me, what exactly was in that footlocker?', settle=3)
