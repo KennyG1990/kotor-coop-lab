@@ -2126,7 +2126,8 @@ class Controller:
             used=[e['text'] for e in self._memory().select(kinds=('noted',),limit=40) if e['text'].startswith('In that fight')][:3][::-1]
         except Exception:
             pass
-        return dict(options,notes=notes,wasted=sorted(wasted),fight_now=arms.fight_now(facts,own,gear,used))
+        return dict(options,notes=notes,wasted=sorted(wasted),prefer=arms.preferred(options,facts,own,gear),
+                    fight_now=arms.fight_now(facts,own,gear,used))
 
     def _take_level(self,options,picked,note):
         choice,summary=legal_level_choice(options,picked)

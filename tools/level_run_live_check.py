@@ -195,6 +195,14 @@ def main():
         check('they hold a weapon', bool(held), detail['build']['hands'])
         check('no weapon feat they have is for a weapon they do not hold', not off, off)
         learned = list(dict.fromkeys(f['name'] for x in taken for f in x.get('feats') or []))   # a level tried twice is one level
+        use_now = {name: arms.use_of(feat_id, t) for feat_id, name in mine.items()}
+        attacks = {name: use for name, use in use_now.items() if use}
+        with_hand = sorted(name for name, use in attacks.items() if (use == 'ranged') in hold_ranged)
+        stray = [name for name in learned if attacks.get(name) and (attacks[name] == 'ranged') not in hold_ranged]
+        check('no attack they learned on the way is for a kind of weapon they do not hold', not stray, stray)
+        firsts = [name for name in learned if attacks.get(name) and (attacks[name] == 'ranged') in hold_ranged
+                  and not any(mine.get(b) for b in (t['feat'].get(next(i for i, n in mine.items() if n == name)) or {}).get('after') or [])]
+        detail['build'].update(attacks=attacks, attacks_that_go_with_their_hands=with_hand, new_attack_lines_learned=firsts, attacks_for_other_weapons_learned=stray)
         improved = [name for name in learned if attacks.get(name) and (attacks[name] == 'ranged') in hold_ranged]
         check('the attacks that go with what they hold were improved at least once', bool(improved), dict(improved=improved, learned=learned))
 

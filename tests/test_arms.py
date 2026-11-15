@@ -55,7 +55,8 @@ class WhatAFeatIsFor(unittest.TestCase):
         self.assertEqual(wasted, {91})
         notes, wasted = arms.feat_notes(offered(91, 92), FACTS, OWN, holding(PISTOL, bag=[SWORD]))
         self.assertIn('you carry a weapon for it but do not hold it', notes[91])
-        self.assertEqual(wasted, set())             # a blade in the pack: theirs to judge, and they are told
+        self.assertEqual(wasted, {91})              # a blade in the pack and a pistol in the hand: not until they hold the blade
+        self.assertEqual(arms.feat_notes(offered(91, 92), FACTS, OWN, holding(SWORD, bag=[PISTOL]))[1], {92})   # and the other way about
 
     def test_a_later_step_of_an_attack_is_what_the_first_step_is(self):
         facts = dict(FACTS, feats=[dict(f) for f in FACTS['feats']])
@@ -76,7 +77,19 @@ class WhatAFeatIsFor(unittest.TestCase):
         self.assertEqual(notes[29], 'a way of shooting, which suits what is in your hand; it is another way beside Rapid Shot, which you '
                                     'have: only one is used at a time, and taking the one you have further makes it stronger')
         self.assertNotIn('another way', notes[92])
-        self.assertEqual(wasted, set())
+        self.assertEqual(wasted, {29})              # not while a further step of the one they have is on offer
+        del options['feats']['candidates'][0]       # Rapid Shot taken as far as it goes: now a second line may be learned
+        self.assertEqual(arms.feat_notes(options, facts, OWN, holding(PISTOL))[1], set())
+
+    def test_a_place_they_cannot_fill_as_asked_goes_to_what_they_fight_with(self):
+        options = offered(91, 84, 32, 92)           # the game recommends Improved Flurry
+        notes, wasted = arms.feat_notes(options, FACTS, OWN, holding(PISTOL))
+        options.update(notes=notes, wasted=sorted(wasted), prefer=arms.preferred(options, FACTS, OWN, holding(PISTOL)))
+        self.assertEqual(options['prefer'], [92, 32])
+        _, summary = legal_level_choice(options, dict(feats=[91]))
+        self.assertEqual(summary['feats'], ['Improved Rapid Shot'])                 # not the first thing on the list
+        _, summary = legal_level_choice(options, dict(feats=[84]))
+        self.assertEqual(summary['feats'], ['Toughness'])                           # what they may take is still theirs to take
 
     def test_training_for_a_weapon_they_carry_and_cannot_yet_hold_is_not_kept_out(self):
         repeater = dict(tpl='g_w_hvrptbltr01', name='Heavy Repeater', baseItem=20, slots=[])

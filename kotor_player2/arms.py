@@ -94,6 +94,11 @@ def feat_notes(options, facts, own, gear):
                 said += ', which suits what is in your hand' if held else ', which suits bare hands'
             elif any(bool(kind.get('ranged')) == ranged for _, kind in carried):
                 said += '; you carry a weapon for it but do not hold it'
+                if held:
+                    # Seen with Player2 answering, 2026-11-15: a pistol in their hand, a blade in the pack, and
+                    # Power Attack taken at level 3. Marked, it was taken all the same; now it is not to be had
+                    # until the blade is what they hold.
+                    wasted.add(feat_id)
             else:
                 said += '; you have no weapon it works with'
                 if held or carried:
@@ -105,10 +110,36 @@ def feat_notes(options, facts, own, gear):
                 # taken at level 17 with Rapid Shot, the attack they use, still at its first step).
                 said += ('; it is another way beside ' + ' and '.join(others) + ', which you have: only one is used at a time, '
                          'and taking the one you have further makes it stronger')
+                if any(use_of(c.get('id'), t) == use_of(feat_id, t) and any(have.get(b) for b in (t['feat'].get(c.get('id')) or {}).get('after') or [])
+                       for c in options['feats']['candidates']):
+                    wasted.add(feat_id)     # while a further step of the one they have is on offer, a second line is not
             parts.append(said)
         if parts:
             notes[feat_id] = '; '.join(parts)
     return notes, wasted
+
+
+def preferred(options, facts, own, gear):
+    """The feats that most plainly go with how they fight, best first: a further step of an attack they have that
+    goes with what is in their hand, then the focus or specialisation for the weapon in their hand. Used only to
+    fill a place they left empty or asked for something that cannot be taken."""
+    t = tables(facts)
+    held, _ = weapons(gear, t)
+    have = owned(own)
+    if not held:
+        return []
+    ranged = {bool(kind.get('ranged')) for _, kind in held}
+    bases = {kind['base'] for _, kind in held}
+    steps, focus = [], []
+    for candidate in ((options or {}).get('feats') or {}).get('candidates') or []:
+        feat_id = candidate.get('id')
+        row = t['feat'].get(feat_id) or {}
+        use = use_of(feat_id, t)
+        if use and (use == 'ranged') in ranged and any(have.get(b) for b in row.get('after') or []):
+            steps.append(feat_id)
+        elif any(feat_id in (t['kind'][b].get('focus'), t['kind'][b].get('spec')) for b in bases):
+            focus.append(feat_id)
+    return steps + focus
 
 
 def fight_now(facts, own, gear, used=()):
