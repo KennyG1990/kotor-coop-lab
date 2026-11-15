@@ -190,6 +190,30 @@ def main():
         took = run_until(lambda: on_auto() is True, 40)       # a new body after a scene is asked again
         check('they are still on auto-combat after it', took is not None, dict(seconds=took, slot=bridge.guest.state().get('slot')))
 
+        def noted():
+            return [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False)]
+
+        run_until(lambda: any(t.startswith('In that fight') for t in noted()), 20)
+        told = [t for t in noted() if t.startswith('In that fight')]
+        check('what they used in it is in their record, by name', bool(told) and 'Rapid Shot' in told[-1], told[-2:])
+
+        # ---- 2b. Their own way: they leave grenades alone. The game holds those back and still uses the rest.
+        for _ in range(2):
+            host.cmd('additem ' + GRENADE)
+        time.sleep(0.5)
+        host.cmd(f'coopgive {name} {GRENADE}')
+        run_until(lambda: carried(GRENADE) >= 2, 20)
+        profile.set_fight_style(dict(feats=True, powers=True, grenades=False, why='I will not throw fire into a room I am standing in.'))
+        took = run_until(lambda: bool(controller.fight_set) and controller.fight_set[2] == 12, 20)   # grenades, and healing items by the partner's say in this check
+        said = host.cmd(f"brainholds {(context().get('own') or {}).get('id')}")
+        check('the game is told what they hold back', took is not None and 'holds=12' in ' '.join(said.get('output', [])), dict(seconds=took, game=said.get('output')))
+        kept = carried(GRENADE)
+        own_way = fight(35)
+        feats_used = [a for a in own_way['seen'] if a[1] is not None]
+        check('fighting their own way, no grenade is thrown and their trained attack is still used',
+              own_way['fought'] > 10 and carried(GRENADE) >= kept and bool(feats_used) and not [a for a in own_way['seen'] if a[2]],
+              dict(fought=own_way['fought'], grenades_before=kept, grenades_after=carried(GRENADE), seen=own_way['seen'][:8]))
+
         # ---- 4. Out of a fight they follow.
         def follows(label):
             gameplay(host)
