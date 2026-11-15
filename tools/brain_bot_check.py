@@ -13,6 +13,7 @@ disposable copies, with the host started for it (--coop-guest-brain). No Player2
 import argparse
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 import socket
 import subprocess
@@ -190,16 +191,23 @@ def main():
         check('they are still on auto-combat after it', took is not None, dict(seconds=took, slot=bridge.guest.state().get('slot')))
 
         # ---- 4. Out of a fight they follow.
-        gameplay(host)
-        own = (context().get('own') or {}).get('pos')
-        leader = (context().get('leader') or {}).get('pos')
-        import math
-        spots = [x for x in context().get('nearby') or [] if x.get('pos') and leader and 9 < math.dist(leader[:2], x['pos'][:2]) < 16]
-        if own and leader and spots:
+        def follows(label):
+            gameplay(host)
+            run_until(lambda: context().get('connected') and context().get('actions_allowed') and context().get('own') and not context().get('fighting'), 60)
+            own = (context().get('own') or {}).get('pos')
+            leader = (context().get('leader') or {}).get('pos')
+            spots = [x for x in context().get('nearby') or [] if x.get('pos') and leader and 9 < math.dist(leader[:2], x['pos'][:2]) < 16]
+            if not (own and leader and spots):
+                return check(label, False, dict(own=own, leader=leader, spots=len(spots)))
             spot = max(spots, key=lambda x: math.dist(leader[:2], x['pos'][:2]))
-            host.cmd(f"moveto {spot['pos'][0]:.2f} {spot['pos'][1]:.2f}")
-            moved = run_until(lambda: (context().get('own') or {}).get('pos') and abs((context()['own']['pos'][0]) - own[0]) + abs(context()['own']['pos'][1] - own[1]) > 1.5, 25)
-            check('out of a fight they still follow their partner', moved is not None, dict(seconds=moved, was=own, now=(context().get('own') or {}).get('pos')))
+            reply = host.cmd(f"moveto {spot['pos'][0]:.2f} {spot['pos'][1]:.2f}")
+            moved = run_until(lambda: (context().get('own') or {}).get('pos') and math.dist(context()['own']['pos'][:2], own[:2]) > 1.5, 30)
+            return check(label, moved is not None, dict(seconds=moved, was=own, now=(context().get('own') or {}).get('pos'), leader_was=leader,
+                                                        leader_now=(context().get('leader') or {}).get('pos'), moveto=reply.get('output'),
+                                                        intent=controller.intent.get('kind'), fighting=context().get('fighting'),
+                                                        slot=bridge.guest.state().get('slot'), last=controller.snapshot()['last_action']))
+
+        follows('out of a fight they still follow their partner')
 
         # ---- 3. Told to hold back.
         profile.configure({'fights': False})
@@ -210,10 +218,11 @@ def main():
         time.sleep(0.5)
         host.cmd(f'coopgive {name} {GRENADE}')
         run_until(lambda: carried(GRENADE) >= 2, 20)
+        follows('and held back, they follow as before')
         second = fight(30)
         more = [a for a in second['seen'] if a[1] is not None or a[2]]
-        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and second['grenades'] == 0 and carried(GRENADE) >= 1,
-              dict(fought=second['fought'], more=more[:6], grenades_thrown=second['grenades'], all=second['seen'][:10]))
+        check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and carried(GRENADE) == 2,
+              dict(fought=second['fought'], more=more[:6], grenades_left_of_2=carried(GRENADE), all=second['seen'][:10]))
         net = bridge.guest.state()
         check('replication clean on the companion', net.get('unmatched') == 0 and net.get('violations') == 0,
               dict(unmatched=net.get('unmatched'), violations=net.get('violations')))
