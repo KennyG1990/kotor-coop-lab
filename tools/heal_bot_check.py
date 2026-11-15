@@ -110,34 +110,37 @@ def main():
         run_until(lambda: False, 6)
         check('with nobody badly hurt nothing is used', carried(MEDPAC) == 3 and not noted(), dict(medpacs=carried(MEDPAC), noted=noted()))
 
+        def wounded(who, hp, target=''):
+            """Hold one of them badly hurt until something that heals has been used (health comes back by itself
+            here, faster than a small test character can be seen to), then let go and see what it took."""
+            had = carried(MEDPAC)
+            began = time.monotonic()
+            while time.monotonic() - began < 30 and carried(MEDPAC) == had:
+                host.cmd(f'setvitals hp={hp}{target}')
+                tick()
+                time.sleep(0.2)
+            took = round(time.monotonic() - began, 1)
+            run_until(lambda: False, heal.BRAIN_WAIT + heal.AGAIN + 2)      # time for a second one to be spent, if it were going to be
+            return dict(seconds=took, used=had - carried(MEDPAC), now=seen(who), last=controller.snapshot()['last_action'], faults=faults[:2])
+
         # ---- 2. Their partner is badly hurt.
-        host.cmd('setvitals hp=2')
-        run_until(lambda: (seen('leader') or (1, 99))[1] <= 2, 10)
-        was = seen('leader')
-        took = run_until(lambda: (seen('leader') or (0, 0))[1] > 2, 40)
-        run_until(lambda: False, heal.BRAIN_WAIT + 3)       # time for a second one to be spent, if it were going to be
-        check('their partner badly hurt, one medpac is used on them and it heals', took is not None and carried(MEDPAC) == 2,
-              dict(seconds=took, was=was, now=seen('leader'), medpacs=carried(MEDPAC), last=controller.snapshot()['last_action'], faults=faults[:2]))
+        result = wounded('leader', 2)
+        check('their partner badly hurt, one medpac is used on them and it heals', result['used'] == 1 and (result['now'] or (0, 0))[1] > 2, result)
         record = next((text for text in noted() if ' used ' in text and ' on ' in text and 'themselves' not in text), None)
         check('it is in their record, with how their partner stood', bool(record) and 'who was at 2 of' in record, record)
         owed = debt(profile.snapshot()['bond'])
         check('and their partner owes them for it', any('when they were at 2 of' in cause for cause in owed['by_partner']), owed['by_partner'][-2:])
 
         # ---- 3. They are badly hurt themselves.
-        run_until(lambda: False, heal.AGAIN + 1)
         body = (controller.snapshot().get('context') or {}).get('own', {}).get('id')
-        host.cmd(f'setvitals hp=1 @{body}')
-        run_until(lambda: (seen('own') or (1, 99))[1] <= 1, 10)
-        was = seen('own')
-        took = run_until(lambda: (seen('own') or (0, 0))[1] > 1, 40)
-        run_until(lambda: False, heal.BRAIN_WAIT + 3)
-        check('badly hurt themselves, one is used on them', took is not None and carried(MEDPAC) == 1,
-              dict(seconds=took, was=was, now=seen('own'), medpacs=carried(MEDPAC), last=controller.snapshot()['last_action']))
+        result = wounded('own', 1, f' @{body}')
+        check('badly hurt themselves, one is used on them', result['used'] == 1 and (result['now'] or (0, 0))[1] > 1, result)
         check('and that is in their record too', any('on themselves, at 1 of' in text for text in noted()), noted()[-2:])
 
         # ---- 4. Nothing more, and never the grenade.
+        left = carried(MEDPAC)
         run_until(lambda: False, heal.AGAIN + 4)
-        check('healed, nothing more is used', carried(MEDPAC) == 1, dict(medpacs=carried(MEDPAC), own=seen('own'), partner=seen('leader')))
+        check('healed, nothing more is used', carried(MEDPAC) == left, dict(medpacs=carried(MEDPAC), own=seen('own'), partner=seen('leader')))
         check('a grenade is never used for it', carried(GRENADE) == 1, carried(GRENADE))
         net = bridge.guest.state()
         check('replication clean on the companion', net.get('unmatched') == 0 and net.get('violations') == 0,
