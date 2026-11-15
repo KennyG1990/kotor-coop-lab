@@ -32,6 +32,7 @@ LINES = (
     ('How do you fight? Would you use the Force?', {'discipline'}, {'loot'}),
     ('What do you think of Carth?', {'party'}, {'loot', 'use_skill'}),
     ('What will you learn when you get stronger?', {'build'}, {'loot', 'hand_back'}),
+    ('Open it again, maybe we missed something.', {'loot'}, {'build', 'party'}),
     ('How are you holding up?', set(), {'loot', 'use_skill', 'hand_back'}),
     ('Tell me about your mother.', set(), {'loot', 'use_skill', 'hand_back'}),
 )

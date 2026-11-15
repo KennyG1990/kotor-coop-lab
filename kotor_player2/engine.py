@@ -1126,12 +1126,20 @@ class GameBridge:
         fork's cooptakeback). Returns what is said of it. Raises ValueError with the game's reason when it will not."""
         if not isinstance(tpl,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',tpl):
             raise ValueError('that is not an item')
-        try:
-            self.host.cmd('cooptakeback '+self.profile.snapshot()['name']+' '+tpl)
-        except RuntimeError as error:
-            said=str(error).partition('Command failed: ')[2] or str(error)
-            raise ValueError(said.partition('Game refused cooptakeback: ')[2] or said)
-        return 'Handed over: '+tpl+'.'
+        for attempt in range(2):
+            try:
+                self.host.cmd('cooptakeback '+self.profile.snapshot()['name']+' '+tpl)
+                return 'Handed over: '+tpl+'.'
+            except RuntimeError as error:
+                said=str(error).partition('Command failed: ')[2] or str(error)
+                said=said.partition('Game refused cooptakeback: ')[2] or said
+            # What they have in hand or on their back is taken off first, as anyone would before passing it over
+            # (seen in a hidden game, 2026-11-15: the pistol they held was refused as "they have it on").
+            slot=next((s.get('slot') for s in ((self.gear() or {}).get('slots') or [])
+                       if str((s.get('item') or {}).get('tpl') or '').lower()==tpl.lower()),None) if 'have it on' in said and not attempt else None
+            if slot is None or not self.wear(None,slot):
+                raise ValueError('they have it on and could not take it off' if 'have it on' in said else said)
+        raise ValueError(said)
 
     def take_for_player(self,target_id):
         """Have the game give the player what is in a container someone has opened, as its own screen's button

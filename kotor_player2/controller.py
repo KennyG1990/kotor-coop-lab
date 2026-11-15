@@ -2817,7 +2817,11 @@ class Controller:
         return True
 
     def _carried_name(self,tpl):
-        return next((i.get('name') for i in (self.state.get('gear') or {}).get('bag') or []
+        # What they carry, what they have on, or (once it has gone across) what their partner now holds: the game's
+        # name for it, never its template (seen in a hidden game, 2026-11-15: "handed g_w_blstrpstl001").
+        gear=self.state.get('gear') or {}
+        known=list(gear.get('bag') or [])+[s.get('item') or {} for s in gear.get('slots') or []]+list(self.state.get('host_items') or [])
+        return next((i.get('name') for i in known
                      if str(i.get('tpl') or '').lower()==str(tpl or '').lower() and i.get('name')),tpl or 'it')
 
     def _handed_back(self,tpl):

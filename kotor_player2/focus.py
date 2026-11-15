@@ -21,7 +21,7 @@ FOR = dict(
     self=('What are you good at?', 'Could you handle that, with your training?', 'What can you do that I cannot?',
           'Are you any good with that skill?'),
     loot=('What is in that chest?', 'Open the footlocker and see what is inside.', 'Search that crate for anything useful.',
-          'Did you find anything in the locker?'),
+          'Did you find anything in the locker?', 'Look in it again, maybe we missed something.'),
     gear=('Put on the armour I gave you.', 'What are you wearing?', 'Use the better weapon.', 'Take that off and wear this.'),
     discipline=('How do you fight?', 'What weapon do you prefer?', 'Would you use the Force in a fight?',
                 'Do you use light side or dark side powers?'),

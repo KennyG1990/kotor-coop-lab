@@ -251,10 +251,36 @@ class HandingItBack(unittest.TestCase):
         def refuse(command):
             raise RuntimeError('Game refused cooptakeback: Command failed: they have it on')
         bridge.host.cmd = refuse
-        with self.assertRaisesRegex(ValueError, '^they have it on$'):
+        bridge.gear = lambda: dict(slots=[dict(slot=4, item=dict(tpl='g_w_blstrpstl001'))])
+        bridge.wear = lambda tpl, slot: False
+        with self.assertRaisesRegex(ValueError, 'could not take it off'):
             bridge.hand_back('g_w_blstrpstl001')
         with self.assertRaises(ValueError):
             bridge.hand_back('pistol; quit')
+
+    def test_what_they_hold_is_taken_off_before_it_is_handed_over(self):
+        # Seen in a hidden game, 2026-11-15: the pistol in their hand was refused as "they have it on".
+        bridge = object.__new__(GameBridge)
+        temp = temp_dir()
+        self.addCleanup(temp.cleanup)
+        bridge.profile = ProfileStore(Path(temp.name) / 'p.json')
+        sent, off = [], []
+        worn = {4: 'g_w_blstrpstl001'}
+        def cmd(command):
+            sent.append(command)
+            if 4 in worn:
+                raise RuntimeError('Game refused cooptakeback: Command failed: they have it on')
+        bridge.host = Port({})
+        bridge.host.cmd = cmd
+        bridge.gear = lambda: dict(slots=[dict(slot=s, item=dict(tpl=t)) for s, t in worn.items()])
+        def wear(tpl, slot):
+            off.append((tpl, slot))
+            worn.pop(slot)
+            return True
+        bridge.wear = wear
+        self.assertEqual(bridge.hand_back('g_w_blstrpstl001'), 'Handed over: g_w_blstrpstl001.')
+        self.assertEqual(off, [(None, 4)])
+        self.assertEqual(len(sent), 2)
 
     def test_in_the_running_companion_it_is_recorded_and_a_refusal_is_told_to_them(self):
         temp = temp_dir()
