@@ -194,7 +194,7 @@ def main():
         check('the game\'s tables were to be had', bool(t['kind']) and bool(t['feat']), dict(kinds=len(t['kind']), feats=len(t['feat'])))
         check('they hold a weapon', bool(held), detail['build']['hands'])
         check('no weapon feat they have is for a weapon they do not hold', not off, off)
-        learned = [f['name'] for x in taken for f in x.get('feats') or []]
+        learned = list(dict.fromkeys(f['name'] for x in taken for f in x.get('feats') or []))   # a level tried twice is one level
         improved = [name for name in learned if attacks.get(name) and (attacks[name] == 'ranged') in hold_ranged]
         check('the attacks that go with what they hold were improved at least once', bool(improved), dict(improved=improved, learned=learned))
 
@@ -232,7 +232,7 @@ def main():
         run_until(lambda: not context().get('fighting'), 30)
         run_until(lambda: False, 4)
         used = arms.tables(facts) and [mine.get(feat) for _, feat, _, _ in seen if feat is not None and mine.get(feat)]
-        record = [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False) if e['text'].startswith('In that fight')]
+        record = [e['text'] for e in controller._memory().select(kinds=('noted',), limit=40) if e['text'].startswith('In that fight')][::-1]
         detail['fight'] = dict(queued=[list(a) for a in seen][:10], feats_used=sorted(set(used or [])), record=record[-1:])
         print('[FIGHT] ' + json.dumps(detail['fight'], ensure_ascii=False), flush=True)
         check('in a fight they used a trained attack that goes with what they hold', any(name in with_hand for name in used or []),

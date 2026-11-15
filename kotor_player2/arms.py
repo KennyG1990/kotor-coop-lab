@@ -34,6 +34,20 @@ def weapons(gear, t):
     return held, carried
 
 
+def use_of(feat_id, t, seen=()):
+    """'melee', 'ranged' or None for a feat. The game marks only the first step of a line of attacks (Rapid Shot,
+    not Improved Rapid Shot); a later step is what the one it follows is."""
+    row = t['feat'].get(feat_id) or {}
+    if row.get('use') in ('melee', 'ranged'):
+        return row['use']
+    for before in row.get('after') or []:
+        if before not in seen:
+            found = use_of(before, t, tuple(seen) + (feat_id,))
+            if found:
+                return found
+    return None
+
+
 def how(row):
     return 'shoots' if row.get('ranged') else 'for striking in close'
 
@@ -73,8 +87,8 @@ def feat_notes(options, facts, own, gear):
                 parts.append('for a kind of weapon you do not have')
                 if held or carried:
                     wasted.add(feat_id)
-        elif row.get('use') in ('melee', 'ranged'):
-            ranged = row['use'] == 'ranged'
+        elif use_of(feat_id, t):
+            ranged = use_of(feat_id, t) == 'ranged'
             said = 'a way of shooting' if ranged else 'a way of striking in close'
             if any(bool(kind.get('ranged')) == ranged for _, kind in held) or (not ranged and not held):
                 said += ', which suits what is in your hand' if held else ', which suits bare hands'
@@ -84,6 +98,13 @@ def feat_notes(options, facts, own, gear):
                 said += '; you have no weapon it works with'
                 if held or carried:
                     wasted.add(feat_id)
+            others = sorted(name for other, name in have.items() if other != feat_id and other not in (row.get('after') or [])
+                            and use_of(other, t) == use_of(feat_id, t))
+            if others and not before:
+                # A second line beside the one they have (seen with Player2 answering, 2026-11-15: Power Blast
+                # taken at level 17 with Rapid Shot, the attack they use, still at its first step).
+                said += ('; it is another way beside ' + ' and '.join(others) + ', which you have: only one is used at a time, '
+                         'and taking the one you have further makes it stronger')
             parts.append(said)
         if parts:
             notes[feat_id] = '; '.join(parts)
@@ -103,7 +124,7 @@ def fight_now(facts, own, gear, used=()):
         lines.append('  You also carry: ' + ', '.join(f"{item['name']} ({how(kind)})" for item, kind in carried[:5]))
     attacks = []
     for feat_id, name in owned(own).items():
-        use = (t['feat'].get(feat_id) or {}).get('use')
+        use = use_of(feat_id, t)
         if use in ('melee', 'ranged'):
             ranged = use == 'ranged'
             fits = any(bool(kind.get('ranged')) == ranged for _, kind in held) or (not ranged and not held)
@@ -113,7 +134,8 @@ def fight_now(facts, own, gear, used=()):
     if used:
         lines.append('  ' + ' '.join(used[-3:]))
     lines.append('  A feat marked as for a weapon you do not have, or for one you carry while another is in your hand, cannot be '
-                 'taken now. Get better at what you fight with; if you mean to fight another way, change what you hold first.')
+                 'taken now. Get better at what you fight with; if you mean to fight another way, change what you hold first. '
+                 'One trained attack taken further serves better than several left at their first step.')
     return '\n'.join(lines)
 
 
@@ -128,8 +150,7 @@ def gear_notes(facts, own, gear):
         trained = [have[f] for f in (kind.get('focus'), kind.get('spec')) if have.get(f)]
         if trained:
             parts.append('you have ' + ' and '.join(trained))
-        attacks = [name for feat_id, name in have.items()
-                   if (t['feat'].get(feat_id) or {}).get('use') == ('ranged' if kind.get('ranged') else 'melee')]
+        attacks = [name for feat_id, name in have.items() if use_of(feat_id, t) == ('ranged' if kind.get('ranged') else 'melee')]
         parts.append('your trained attacks that go with it: ' + (', '.join(sorted(attacks)) if attacks else 'none'))
         notes[str(item.get('tpl')).lower()] = '; '.join(parts)
     return notes

@@ -57,6 +57,27 @@ class WhatAFeatIsFor(unittest.TestCase):
         self.assertIn('you carry a weapon for it but do not hold it', notes[91])
         self.assertEqual(wasted, set())             # a blade in the pack: theirs to judge, and they are told
 
+    def test_a_later_step_of_an_attack_is_what_the_first_step_is(self):
+        facts = dict(FACTS, feats=[dict(f) for f in FACTS['feats']])
+        for feat in facts['feats']:
+            if feat['id'] in (91, 92):
+                del feat['use']                       # as the game has it: only the first step is marked
+        notes, wasted = arms.feat_notes(offered(91, 92), facts, OWN, holding(PISTOL))
+        self.assertEqual(notes[92], 'the next step of Rapid Shot, which you have; a way of shooting, which suits what is in your hand')
+        self.assertEqual(wasted, {91})
+
+    def test_a_second_line_of_attack_beside_the_one_they_have_is_called_that(self):
+        """Seen with Player2 answering, 2026-11-15: Power Blast taken at level 17, with Rapid Shot, the attack they
+        use, still at its first step."""
+        facts = dict(FACTS, feats=FACTS['feats'] + [dict(id=29, name='Power Blast', use='ranged')])
+        options = offered(92, 84)
+        options['feats']['candidates'].append(dict(id=29, name='Power Blast', description=''))
+        notes, wasted = arms.feat_notes(options, facts, OWN, holding(PISTOL))
+        self.assertEqual(notes[29], 'a way of shooting, which suits what is in your hand; it is another way beside Rapid Shot, which you '
+                                    'have: only one is used at a time, and taking the one you have further makes it stronger')
+        self.assertNotIn('another way', notes[92])
+        self.assertEqual(wasted, set())
+
     def test_training_for_a_weapon_they_carry_and_cannot_yet_hold_is_not_kept_out(self):
         repeater = dict(tpl='g_w_hvrptbltr01', name='Heavy Repeater', baseItem=20, slots=[])
         notes, wasted = arms.feat_notes(offered(41), FACTS, OWN, holding(PISTOL, bag=[repeater]))
