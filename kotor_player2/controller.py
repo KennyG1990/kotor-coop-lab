@@ -2854,9 +2854,13 @@ class Controller:
         now=time.monotonic()
         if read is not None and (self.alignment_seen is None or now-self.alignment_seen[0]>5):
             try:
-                self.alignment_seen=(now,read())
+                value=read()
             except Exception:
-                self.alignment_seen=(now,None)
+                value=None
+            # While their body is out of the world the game cannot say; the last thing it said stands. Seen in a
+            # hidden game, 2026-11-15: with nothing read, the hold on the other side's powers fell away.
+            last=(self.alignment_seen or (0,None))[1]
+            self.alignment_seen=(now,value if value is not None else last)
         return (self.alignment_seen or (0,None))[1]
 
     def _maybe_discipline(self,context,now):

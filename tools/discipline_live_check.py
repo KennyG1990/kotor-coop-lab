@@ -126,6 +126,11 @@ def main():
             return context().get('own_sheet') or {}
 
         run_until(lambda: controller.snapshot()['connected'] and own().get('level'), 60)
+        # The first room's lesson takes their body out of the world, again and again. Its teacher is put out of it.
+        for tag in ('end_trask01', 'end_trask'):
+            host.cmd('selectobjectbytag ' + tag)
+            host.cmd('kill')
+        host.cmd('selectleader')
         took = run_until(lambda: bool(profile.snapshot().get('discipline')), 120)
         kept = profile.snapshot().get('discipline') or {}
         check('their discipline was stated' + (' (picked: ' + args.arms + ')' if args.arms else ' by them, from their life'),

@@ -169,6 +169,16 @@ class InTheRunningCompanion(unittest.TestCase):
         self.assertEqual(self.profile.snapshot()['discipline']['arms'], 'pistol')
         self.assertEqual(self.profile.snapshot()['discipline']['chosen_by'], 'player')
 
+    def test_while_the_game_cannot_say_the_last_side_it_said_stands(self):
+        """Seen in a hidden game, 2026-11-15: with their body out of the world nothing was read, and the hold on the
+        dark side's powers fell away."""
+        self.run_for(3)
+        self.bridge.alignment = None
+        self.controller.alignment_seen = (0, self.controller.alignment_seen[1])
+        self.controller.fight_set = None
+        self.run_for(2)
+        self.assertTrue(self.bridge.held[-1] & discipline.HOLD_DARK)
+
     def test_on_the_light_side_the_dark_sides_powers_are_held_back_and_it_follows_them(self):
         self.run_for(3)
         self.assertTrue(self.bridge.held[-1] & discipline.HOLD_DARK)
