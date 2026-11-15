@@ -96,7 +96,12 @@ def main():
             return (bridge.guest.state().get('slot') or {}).get('autoCombat')
 
         def carried(tpl):
-            return sum(i.get('stack', 1) for i in (bridge.gear() or {}).get('bag', []) if i['tpl'].lower() == tpl)
+            deadline = time.monotonic() + 8                   # their body is away for a moment now and then: ask again
+            while True:
+                gear = bridge.gear()
+                if gear or time.monotonic() > deadline:
+                    return sum(i.get('stack', 1) for i in (gear or {}).get('bag', []) if i['tpl'].lower() == tpl)
+                time.sleep(0.3)
 
         def queued():
             """What the host has queued for their character just now, flattened: [(type, feat, item)]."""
@@ -188,8 +193,11 @@ def main():
         gameplay(host)
         own = (context().get('own') or {}).get('pos')
         leader = (context().get('leader') or {}).get('pos')
-        if own and leader:
-            host.cmd(f'moveto {leader[0] + 6:.2f} {leader[1]:.2f}')
+        import math
+        spots = [x for x in context().get('nearby') or [] if x.get('pos') and leader and 9 < math.dist(leader[:2], x['pos'][:2]) < 16]
+        if own and leader and spots:
+            spot = max(spots, key=lambda x: math.dist(leader[:2], x['pos'][:2]))
+            host.cmd(f"moveto {spot['pos'][0]:.2f} {spot['pos'][1]:.2f}")
             moved = run_until(lambda: (context().get('own') or {}).get('pos') and abs((context()['own']['pos'][0]) - own[0]) + abs(context()['own']['pos'][1] - own[1]) > 1.5, 25)
             check('out of a fight they still follow their partner', moved is not None, dict(seconds=moved, was=own, now=(context().get('own') or {}).get('pos')))
 
@@ -201,7 +209,7 @@ def main():
             host.cmd('additem ' + GRENADE)
         time.sleep(0.5)
         host.cmd(f'coopgive {name} {GRENADE}')
-        run_until(lambda: carried(GRENADE) >= 1, 20)
+        run_until(lambda: carried(GRENADE) >= 2, 20)
         second = fight(30)
         more = [a for a in second['seen'] if a[1] is not None or a[2]]
         check('and in the next fight only plain attacks are seen, with no grenade thrown', second['fought'] > 10 and not more and second['grenades'] == 0 and carried(GRENADE) >= 1,
