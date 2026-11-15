@@ -85,8 +85,21 @@ class TheGamesAnswer(unittest.TestCase):
     def test_what_the_game_gave_the_player_is_read_and_their_own_view_is_closed(self):
         bridge = bridge_at_a_locker(self.temp.name, replies=dict(takefrom=['{"container":"Footlocker","items":[{"tpl":"g_i_medeqpmnt01","name":"Medpac","stack":2}],"credits":50}']))
         self.assertEqual(bridge.take_for_player(77), dict(container='Footlocker', items=[dict(tpl='g_i_medeqpmnt01', name='Medpac', stack=2)], credits=50))
-        self.assertEqual(bridge.host.commands, ['takefrom 77'])
+        self.assertEqual(bridge.host.commands, ['takefrom 77 Veya'])   # named: their own copy of it is cleared
         self.assertEqual(bridge.guest.commands, ['coopclose'])
+
+    def test_an_engine_before_names_is_asked_without_one(self):
+        bridge = bridge_at_a_locker(self.temp.name)
+        sent = []
+
+        def cmd(command):
+            sent.append(command)
+            if command != 'takefrom 77':
+                raise RuntimeError('Game refused takefrom: Command failed: Usage: takefrom <object id|tag>')
+            return dict(ok=True, output=['{"container":"Footlocker","items":[],"credits":0}'])
+        bridge.host.cmd = cmd
+        self.assertEqual(bridge.take_for_player(77), dict(container='Footlocker', items=[], credits=0))
+        self.assertEqual(sent, ['takefrom 77 Veya', 'takefrom 77'])
 
     def test_the_games_reason_for_not_yet_is_raised(self):
         bridge = bridge_at_a_locker(self.temp.name, fail='Game refused takefrom: Command failed: takefrom: it has not been opened')

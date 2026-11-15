@@ -209,7 +209,7 @@ def main():
         # second copy could ever come out (Free Mode keeps one per guest). The engine marks it taken on takefrom.
         if given and box:
             cleared = [name for taken in handed for name in (taken or {}).get('guests_cleared') or []]
-            carried_before = sorted(carried())
+            carried_before = theirs()   # carried and worn: a weapon that came out of it may go straight into their hand
             probe = []
             for command in (f"coopuse {box['id']}", 'cooptake all', 'coopclose'):
                 try:
@@ -217,9 +217,10 @@ def main():
                 except (RuntimeError, OSError) as error:
                     probe.append('refused: ' + str(error))
                 time.sleep(3)
+            time.sleep(6)   # seen 2026-11-15: what the take gave them showed only after the first look
             check('their own copy of the box was cleared, so taking from it themselves gives them nothing',
-                  bool(cleared) and sorted(carried()) == carried_before,
-                  dict(guests_cleared=cleared, carried_before=carried_before, carried_after=sorted(carried()), probe=probe))
+                  bool(cleared) and theirs() == carried_before,
+                  dict(guests_cleared=cleared, theirs_before=carried_before, theirs_after=theirs(), probe=probe))
 
         # 3. Asked again later what was in it.
         ask('recall-contents', 'Remind me, what exactly was in that footlocker?', settle=3)

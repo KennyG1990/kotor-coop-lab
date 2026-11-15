@@ -1157,8 +1157,15 @@ class GameBridge:
         been opened, it is locked, or the player has a container screen up."""
         if not self.host:
             return None
+        # Named, the companion's own Free Mode copy of it is cleared too, so nothing can come out of it twice.
+        name=str(self.profile.snapshot().get('name') or '').strip()
         try:
-            taken=json.loads(''.join(self.host.cmd(f'takefrom {int(target_id)}').get('output',[])))
+            try:
+                taken=json.loads(''.join(self.host.cmd(f'takefrom {int(target_id)} {name}'.rstrip()).get('output',[])))
+            except RuntimeError as error:
+                if not (name and 'Usage' in str(error)):
+                    raise
+                taken=json.loads(''.join(self.host.cmd(f'takefrom {int(target_id)}').get('output',[])))  # an engine before names
         except RuntimeError as error:
             said=str(error).partition('Game refused takefrom: ')[2] or str(error)
             reason=said.partition('takefrom: ')[2]   # its own refusal; anything else is an engine without the command
