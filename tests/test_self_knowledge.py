@@ -71,7 +71,7 @@ class WhatTheyAreAsTheModelReadsIt(unittest.TestCase):
     def test_what_they_have_on_is_named_and_empty_hands_are_said(self):
         on = {1: dict(tpl='g_a_clothes01', name='Clothing'), 4: dict(tpl='g_w_blstrpstl001', name='Blaster Pistol')}
         text = can_do(own(), gear(on=on))
-        self.assertIn('WHAT YOU HAVE ON: body Clothing; main hand Blaster Pistol; off hand nothing', text)
+        self.assertIn('WHAT YOU HAVE ON: body Clothing (id g_a_clothes01); main hand Blaster Pistol (id g_w_blstrpstl001); off hand nothing', text)
         self.assertNotIn('WHAT YOU HAVE ON', can_do(own()))
 
     def test_nothing_from_the_game_means_nothing_is_said(self):
@@ -113,7 +113,7 @@ class TheSheetReachesEveryChoice(unittest.TestCase):
         self.assertIn('the first words of your reply say whether you have the training for it', system)
         self.assertIn('Computer Use: 6', system)
         self.assertIn('Two-Weapon Fighting', system)
-        self.assertIn('WHAT YOU HAVE ON: body Clothing; main hand nothing; off hand nothing', system)
+        self.assertIn('WHAT YOU HAVE ON: body Clothing (id g_a_clothes01); main hand nothing; off hand nothing', system)
         # The raw report is not also dumped into the observed state, and the creation-time build is gone.
         self.assertNotIn('own_sheet', system)
         self.assertNotIn('own_gear', system)

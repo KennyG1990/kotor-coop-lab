@@ -356,7 +356,7 @@ def can_do(own, gear=None, short=110):
     if gear:
         has = worn(gear)
         lines.append('WHAT YOU HAVE ON: ' + '; '.join(
-            f"{SLOT_NAMES[slot]} {has[slot]['name'] if slot in has else 'nothing'}"
+            f"{SLOT_NAMES[slot]} {has[slot]['name'] + (' (id ' + has[slot]['tpl'] + ')' if has[slot].get('tpl') else '') if slot in has else 'nothing'}"
             for slot in SLOT_ORDER if slot in has or slot in (4, 5)))
         packed = carried_line(gear)
         if packed:
@@ -371,8 +371,8 @@ USES = dict(heal='heals', attack='is thrown', guard='shields or steadies you')
 GEAR_RULE = ('- What you carry is under "WHAT YOU CARRY", with what each thing is good for; it is the game\'s own record. You '
              'cannot put anything on or take it off in the middle of an answer: you see to what you wear yourself, straight '
              'after, if you choose to. So never say it is done. Say what you mean to do, or that you will not, and never '
-             'agree to wear what the record says you cannot. To give your partner a thing you carry, use the intent '
-             'hand_back with its id; you cannot hand over what you have on.\n')
+             'agree to wear what the record says you cannot. To give your partner a thing you carry or have on, use the '
+             'intent hand_back with its id; what you have on comes off as you hand it over.\n')
 HANDED_SECONDS = 180   # after being handed a thing, what their partner says next is put to them when they look it over
 
 

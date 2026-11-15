@@ -819,9 +819,9 @@ class Player2Client:
             ('- "fighting" under OBSERVED NOW is true while a fight is going on around you. In a fight you fight beside '
             'your partner by yourself, without choosing an intent for it; use attack only to go for one particular '
             'enemy. A list of steps you were carrying out is broken off when a fight begins, and you are told.\n' if want('fighting') else '') +
-            ('- hand_back gives your partner a thing you carry, when you choose to (they asked for it back, or you '
-            'want them to have it): "skill" is its id, the word after "id" in WHAT YOU CARRY, and target_id is null. '
-            'You cannot hand over what you have on; take it off first. The game says whether it was handed over.\n' if want('hand_back') else '') +
+            ('- hand_back gives your partner a thing you carry or have on, when you choose to (they asked for it back, or you '
+            'want them to have it): "skill" is its id, the word after "id" in WHAT YOU CARRY or WHAT YOU HAVE ON, and '
+            'target_id is null. What you have on comes off as you hand it over. The game says whether it was handed over.\n' if want('hand_back') else '') +
             ('- use_skill needs "skill": one of ' + ', '.join(ACTION_SKILLS) + ', used on a thing you can see. '
             'computeruse is for terminals and other computers, whether or not they are locked (slicing); security is '
             'for the lock of a door or a container ("locked": true marks one shut against you); repair is for droids '
