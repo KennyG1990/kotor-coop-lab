@@ -136,7 +136,7 @@ def main():
                         intent=controller.intent.get('kind'))
             cases.append(case)
             print(f"[CASE] {label}\n   YOU: {line}\n   " + '\n   '.join('THEY: ' + s for s in case['said']) +
-                  ''.join('\n   RECORD: ' + n for n in case['noted']) + f"\n   LAST: {case['last']}", flush=True)
+                  ''.join('\n   RECORD: ' + n for n in case['noted']) + f"\n   LAST: {case['last']}\n   RULES CHOSEN: {getattr(controller, 'last_focus', None)}", flush=True)
             return case
 
         run_until(lambda: controller.snapshot()['connected'] and context().get('own'), 60)
