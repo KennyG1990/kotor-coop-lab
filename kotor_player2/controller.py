@@ -2912,8 +2912,12 @@ class Controller:
             return
         intent,at=self.held_intent
         self.held_intent=None
-        if self.intent is not intent:
-            return  # something else has been asked of them since: that stands instead
+        stance=(self.intent or {}).get('kind') in ('follow','wait')
+        if self.intent is not intent and not (stance and intent['kind'] in ('gift','hand_back')):
+            # Something else has been asked of them since: that stands instead. Keeping on at their partner's side is
+            # not something else: seen in a hidden game, 2026-11-16, a medpac held for the other companion (away for a
+            # moment) was let go when the next answer said to keep following, and never given.
+            return
         words=self._step_words(intent,context)
         if now-at>HELD_SECONDS:
             self.attempt_line='You meant to '+words+', but the moment passed before you could, and it was not done.'

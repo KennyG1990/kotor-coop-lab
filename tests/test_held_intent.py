@@ -47,6 +47,20 @@ class HeldIntentTests(unittest.TestCase):
         self.assertIsNone(c.held_intent)
         self.assertEqual(c.state['last_action'], 'The game accepted the interact.')
 
+    def test_a_gift_held_for_one_away_is_not_let_go_for_keeping_on_at_their_side(self):
+        """Seen 2026-11-16: a medpac held for the other companion was dropped when the next answer said to follow."""
+        c = companion(['Given to Veya: g_i_medeqpmnt01.'])
+        gift = dict(kind='gift', target_id=12, skill='g_i_medeqpmnt01')
+        c.held_intent = (gift, 100.0)
+        c.intent = dict(kind='follow', target_id=None, skill=None)
+        c._carry_out_held(HERE, 101.0)
+        self.assertEqual(c.bridge.asked, ['gift'])
+        c = companion([])
+        c.held_intent = (gift, 100.0)
+        c.intent = dict(kind='attack', target_id=9, skill=None)          # something else asked of them: that stands
+        c._carry_out_held(HERE, 101.0)
+        self.assertEqual(c.bridge.asked, [])
+
     def test_still_held_back_it_is_tried_again(self):
         c = companion(['Intent deferred while the host is paused, in a menu or in dialogue.', 'Done.'])
         c.held_intent = (c.intent, 100.0)
