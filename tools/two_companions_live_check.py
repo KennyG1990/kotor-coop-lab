@@ -95,11 +95,16 @@ def main():
 
         for controller, store, cls in zip(controllers, stores, ('scoundrel', 'soldier')):
             controller.submit('create', {'class_name': cls, 'gender': 'random'})
-        began = time.monotonic()
-        while time.monotonic() - began < 240 and not all(s.snapshot()['sheet'] for s in stores):
-            for c in controllers:
-                c.tick()
-            time.sleep(0.2)
+        for attempt in (1, 2):
+            began = time.monotonic()
+            while time.monotonic() - began < 240 and not all(s.snapshot()['sheet'] for s in stores):
+                for c in controllers:
+                    c.tick()
+                time.sleep(0.2)
+            for c, store, cls in zip(controllers, stores, ('scoundrel', 'soldier')):
+                if not store.snapshot()['sheet'] and attempt == 1:
+                    print(f"[NOTE] no character written yet ({c.snapshot()['error']}); asked again", flush=True)
+                    c.submit('create', {'class_name': cls, 'gender': 'random'})
         names = [s.snapshot()['name'] for s in stores]
         check('each companion was written afresh, with a life of its own', all(s.snapshot()['sheet'] for s in stores) and names[0] != names[1],
               dict(names=names, occupations=[(s.snapshot()['sheet'] or {}).get('identity', {}).get('occupation') for s in stores]))

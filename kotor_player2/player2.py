@@ -535,13 +535,15 @@ class Player2Client:
             if first_alignment(stated):
                 sheet['alignment']=dict(leaning=first_alignment(stated)['value'],why=first_alignment(stated)['why'])
             return sheet
-        for attempt in (1,2):
+        # Three tries: seen 2026-11-16 on the free model, two sheets in a row each with a single need where two to
+        # three are asked for, and no character at all for the player.
+        for attempt in (1,2,3):
             try:
                 return self._structured(creation_messages(seed),'companion_character',sheet_schema(),
                     'companion-persona',check,temperature=1.0,max_tokens=1800,failed='No character was written.')
             except Player2Error as error:
                 # A sheet that breaks a rule is asked for once more; any other failure is final.
-                if attempt==2 or 'invalid structured answer' not in str(error):
+                if attempt==3 or 'invalid structured answer' not in str(error):
                     raise
 
     def state_alignment(self, profile):
