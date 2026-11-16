@@ -44,10 +44,10 @@ class PutInFrontOfThem(unittest.TestCase):
 
     def test_badly_hurt_they_are_told_what_need_does_to_a_bargain(self):
         text = standing_lines(self.profile(), 'effort', now=pressing(game(own=(3, 12))))
-        self.assertIn('You are badly hurt (3 of 12 health). You need help more than you need your pride just now.', text)
+        self.assertIn('You are badly hurt. You need help more than you need your pride just now.', text)
         self.assertIn('There is no time to weigh this at leisure', text)
         text = standing_lines(self.profile(), 'effort', now=pressing(game(own=(8, 12))))
-        self.assertIn('You are hurt (8 of 12 health). It is on your mind', text)
+        self.assertIn('You are hurt. It is on your mind', text)
         self.assertNotIn('no time to weigh', text)
 
     def test_a_fight_or_a_partner_badly_hurt_is_named_as_having_no_time(self):

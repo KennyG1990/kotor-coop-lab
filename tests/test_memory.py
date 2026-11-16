@@ -200,7 +200,7 @@ class TheWitnessWritesWhatHappened(RecordCase):
         self.assertEqual(len(fights), 1)
         self.assertIn('two Sith Troopers and a Sith Officer', fights[0])
         self.assertIn('All of them went down.', fights[0])
-        self.assertIn('Ganis came out of it at 11 of 20 health.', fights[0])
+        self.assertIn('Ganis came out of it hurt.', fights[0])
 
     def test_someone_falling_and_someone_levelling_are_written(self):
         leader = dict(id=2, name='Ganis', hp=20, maxhp=20, level=3, inCombat=True, dead=False)

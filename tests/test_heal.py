@@ -45,8 +45,8 @@ class WhoAndWithWhat(unittest.TestCase):
         self.assertIsNone(heal.who(bodies(partner=(0, 30))))
 
     def test_the_record_says_who_and_how_they_stood(self):
-        self.assertEqual(heal.record('Dessa', 'Medpac', dict(own=False, name='Kaela', hp=8, full=30)), 'Dessa used Medpac on Kaela, who was at 8 of 30 health.')
-        self.assertEqual(heal.record('Dessa', 'Medpac', dict(own=True, name='Dessa', hp=3, full=9)), 'Dessa used Medpac on themselves, at 3 of 9 health.')
+        self.assertEqual(heal.record('Dessa', 'Medpac', dict(own=False, name='Kaela', hp=8, full=30)), 'Dessa used Medpac on Kaela, who was badly hurt.')
+        self.assertEqual(heal.record('Dessa', 'Medpac', dict(own=True, name='Dessa', hp=3, full=9)), 'Dessa used Medpac on themselves when they were badly hurt.')
 
 
 class TheGamesAnswer(unittest.TestCase):
@@ -111,15 +111,15 @@ class InTheRunningCompanion(unittest.TestCase):
         self.bridge.seen = bodies(partner=(8, 30))
         self.run_for()
         self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', 2)])
-        self.assertIn('Dessa used Medpac on Kaela, who was at 8 of 30 health.', self.remembered())
-        self.assertEqual(debt(self.profile.snapshot()['bond'])['by_partner'][-1], 'You used Medpac on them when they were at 8 of 30 health.')
+        self.assertIn('Dessa used Medpac on Kaela, who was badly hurt.', self.remembered())
+        self.assertEqual(debt(self.profile.snapshot()['bond'])['by_partner'][-1], 'You used Medpac on them when they were badly hurt.')
         self.assertEqual(Mind.calls, [])                    # a reflex: no model is asked
 
     def test_badly_hurt_themselves_they_use_it_on_themselves(self):
         self.bridge.seen = bodies(own=(2, 9))
         self.run_for()
         self.assertEqual(self.bridge.used, [('g_i_medeqpmnt01', None)])
-        self.assertIn('Dessa used Medpac on themselves, at 2 of 9 health.', self.remembered())
+        self.assertIn('Dessa used Medpac on themselves when they were badly hurt.', self.remembered())
 
     def test_they_are_not_seen_to_again_at_once(self):
         self.bridge.seen = bodies(partner=(8, 30))
@@ -266,8 +266,8 @@ class HowTheyFight(InTheRunningCompanion):
         self.bridge.seen = bodies(partner=(23, 30))
         self.run_for()
         self.assertEqual(self.bridge.used, [])                # they did not use another
-        self.assertIn('Dessa used Medpac on Kaela, who was at 8 of 30 health.', self.remembered())
-        self.assertEqual(debt(self.profile.snapshot()['bond'])['by_partner'][-1], 'You used Medpac on them when they were at 8 of 30 health.')
+        self.assertIn('Dessa used Medpac on Kaela, who was badly hurt.', self.remembered())
+        self.assertEqual(debt(self.profile.snapshot()['bond'])['by_partner'][-1], 'You used Medpac on them when they were badly hurt.')
 
     def test_a_wound_that_mended_with_nothing_of_theirs_gone_is_not_claimed(self):
         self.run_for()

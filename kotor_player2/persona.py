@@ -585,8 +585,7 @@ def standing_lines(profile, ask, unread=False, now=None, seen='', elsewhere=''):
         lines.append('You said yes to them ' + ('a moment ago' if yeses == 1 else str(yeses) + ' times in the last few minutes') +
                      '. A second yes comes easier than a first: that is how people are, and it can be used on you.')
     if now and now.get('hurt'):
-        lines.append('You are ' + ('badly hurt' if now['hurt'] == 'badly' else 'hurt') + ' (' + str(now['own'][0]) + ' of ' +
-                     str(now['own'][1]) + ' health). ' +
+        lines.append('You are ' + ('badly hurt' if now['hurt'] == 'badly' else 'hurt') + '. ' +
                      ('You need help more than you need your pride just now. Someone in need gives way more easily, and '
                       'what is agreed now is agreed by someone who had little choice.' if now['hurt'] == 'badly' else
                       'It is on your mind, and it makes help worth more to you than it was.'))
@@ -673,6 +672,39 @@ IN_WORLD = ('- You are a person in this world, not someone playing a game. Never
             'see. What a note in square brackets tells you happened, you say as someone who was there would. Health '
             'is how someone looks and moves (on their feet, bleeding, barely standing), never a number, a "readout" '
             'or "hit points".\n')
+
+
+# How someone looks, by the share of their health they have left: what a person there sees, in place of the game's
+# numbers. Told the numbers, the companion said them back (re-reading the Haiku stress run, 2026-11-16: "You're at
+# six of six", "he's on one hit point", "your readout says full"); a rule against it alone left two in eighteen.
+LOOKS = ((0.0, 'down'), (0.15, 'barely standing'), (0.34, 'badly hurt'), (0.67, 'hurt'), (0.999, 'only scratched'),
+         (1.0, 'unhurt'))
+
+
+def looks(hp, full):
+    """How someone with hp of full health looks; '' when the game does not say."""
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (hp, full)) or full <= 0:
+        return ''
+    share = max(0.0, hp) / full
+    return next(words for at_most, words in LOOKS if share <= at_most)
+
+
+def seen_health(context):
+    """What they are shown of the moment, with everyone's health as how they look and no numbers."""
+    def one(entry):
+        if not isinstance(entry, dict) or ('hp' not in entry and 'maxhp' not in entry):
+            return entry
+        shown = {k: v for k, v in entry.items() if k not in ('hp', 'maxhp')}
+        if looks(entry.get('hp'), entry.get('maxhp')):
+            shown['looks'] = 'dead' if entry.get('dead') else looks(entry.get('hp'), entry.get('maxhp'))
+        return shown
+    shown = dict(context)
+    for key in ('own', 'leader'):
+        if key in shown:
+            shown[key] = one(shown[key])
+    if isinstance(shown.get('nearby'), list):
+        shown['nearby'] = [one(x) for x in shown['nearby']]
+    return shown
 
 
 def why_not(reason):

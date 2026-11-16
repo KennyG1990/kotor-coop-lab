@@ -127,7 +127,7 @@ def main():
         result = wounded('leader', 2)
         check('their partner badly hurt, one medpac is used on them and it heals', result['used'] == 1 and (result['now'] or (0, 0))[1] > 2, result)
         record = next((text for text in noted() if ' used ' in text and ' on ' in text and 'themselves' not in text), None)
-        check('it is in their record, with how their partner stood', bool(record) and 'who was at 2 of' in record, record)
+        check('it is in their record, with how their partner stood', bool(record) and 'who was badly hurt' in record, record)
         owed = debt(profile.snapshot()['bond'])
         check('and their partner owes them for it', any('when they were at 2 of' in cause for cause in owed['by_partner']), owed['by_partner'][-2:])
 

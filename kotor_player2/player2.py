@@ -21,7 +21,7 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
-                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD,
+                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD, seen_health,
                       alternatives, pressing, seen_of_partner, standing_lines, task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
@@ -843,7 +843,7 @@ class Player2Client:
             + (inner_lines(profile) + '\n\n' if inner_lines(profile) else '') +
             'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
                                                                  ('name','build','actual_build','memories'))}) +
-            '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(context) +
+            '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(seen_health(context)) +
             ('\n\n' + memory_briefing(memory) if memory else ''))
         # With a record to recall from, only the latest turns ride along verbatim.
         turns = profile['history'][-12:] if memory else profile['history'][-20:]

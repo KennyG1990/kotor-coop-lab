@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_character_sheet import sheet, temp_dir  # noqa: E402
 from test_mood import Line, reply, said, who  # noqa: E402
 from kotor_player2.engine import GameBridge  # noqa: E402
-from kotor_player2.persona import IN_WORLD, WHY_NOT, why_not  # noqa: E402
+from kotor_player2.persona import IN_WORLD, WHY_NOT, looks, seen_health, why_not  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
@@ -64,6 +64,30 @@ class TheRule(unittest.TestCase):
         rules = wire.sent[0]['payload']['messages'][0]['content']
         self.assertIn(IN_WORLD.strip(), rules)
         self.assertNotIn('the game is paused', rules)
+
+
+class HealthAsTheyLook(unittest.TestCase):
+    def test_how_someone_looks_by_what_they_have_left(self):
+        self.assertEqual([looks(hp, 48) for hp in (48, 47, 30, 16, 7, 0)],
+                         ['unhurt', 'only scratched', 'hurt', 'badly hurt', 'barely standing', 'down'])
+        self.assertEqual(looks(None, 48), '')
+
+    def test_what_they_are_shown_has_no_numbers_for_anyone(self):
+        context = dict(own=dict(id=1, name='Dessa', hp=6, maxhp=6), leader=dict(id=2, name='Kaela', hp=14, maxhp=48),
+                       nearby=[dict(id=5, name='Republic Soldier', hp=1, maxhp=20), dict(id=6, name='Remains', hp=0, maxhp=20, dead=True),
+                               dict(id=7, name='Door', type='door', locked=True)], fighting=True)
+        shown = seen_health(context)
+        self.assertNotIn('hp', json.dumps(shown))
+        self.assertEqual((shown['own']['looks'], shown['leader']['looks']), ('unhurt', 'badly hurt'))
+        self.assertEqual([x.get('looks') for x in shown['nearby']], ['barely standing', 'dead', None])
+        self.assertEqual(context['leader']['hp'], 14)      # what the program itself goes by is left as it was
+
+    def test_the_reply_is_sent_no_health_numbers(self):
+        wire = Line(reply(json.dumps(said())))
+        Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', dict(leader=dict(id=2, name='Kaela', hp=14, maxhp=48)))
+        rules = wire.sent[0]['payload']['messages'][0]['content']
+        self.assertIn('"looks": "badly hurt"', rules)
+        self.assertNotIn('"hp"', rules)
 
 
 class NotesAreNotTheirPartner(unittest.TestCase):

@@ -6,6 +6,7 @@ someone falling, someone gaining a level, someone joining or leaving.
 """
 from collections import Counter
 
+from .persona import looks
 from .record import planet_of
 
 CALM_SECONDS = 3  # this long without fighting and the fight is over
@@ -212,7 +213,7 @@ class Witness:
                     text += ' ' + ' and '.join(sorted(self.fight['fell'])) + ' fell during it.'
                 leader = by_id.get(host.get('leader'))
                 if leader and isinstance(leader.get('hp'), (int, float)) and leader.get('maxhp'):
-                    text += f" {leader.get('name', 'The leader')} came out of it at {int(leader['hp'])} of {int(leader['maxhp'])} health."
+                    text += f" {leader.get('name', 'The leader')} came out of it {looks(leader['hp'], leader['maxhp'])}."
                 write('fight', text, 'saw', people=list(enemies)[:8],
                       source=dict(enemies=sum(enemies.values()), defeated=sum(defeated.values()), beaten=dict(defeated),
                                   fell=sorted(self.fight['fell']), leader=(leader or {}).get('name') or ''))

@@ -8,7 +8,7 @@ badly hurt and which of the things they carry heal (the engine fork's coopgear m
 sorted as the game sorts them for its own companions); code only puts the two together. What they did goes into
 their record, so that they know of it and can speak of it truthfully.
 """
-from .persona import HURT_BADLY
+from .persona import HURT_BADLY, looks
 
 AGAIN = 8        # seconds before anyone is seen to again: the game takes a round to use a thing and show it
 HOLD = 4         # seconds they are not walked after their partner once they have gone to use it
@@ -46,10 +46,10 @@ def who(context):
 def record(name, thing, whom):
     """What goes into their record once the game has taken it."""
     if whom['own']:
-        return f"{name} used {thing} on themselves, at {whom['hp']} of {whom['full']} health."
-    return f"{name} used {thing} on {whom['name']}, who was at {whom['hp']} of {whom['full']} health."
+        return f"{name} used {thing} on themselves when they were {looks(whom['hp'], whom['full'])}."
+    return f"{name} used {thing} on {whom['name']}, who was {looks(whom['hp'], whom['full'])}."
 
 
 def cause(thing, whom):
     """Why their partner owes them a little for it."""
-    return f"You used {thing} on them when they were at {whom['hp']} of {whom['full']} health."
+    return f"You used {thing} on them when they were {looks(whom['hp'], whom['full'])}."
