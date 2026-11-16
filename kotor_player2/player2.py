@@ -20,6 +20,7 @@ from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, a
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
+from .persona import roll_sparks  # noqa: E402
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
                       creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD, seen_health, since_note,
@@ -549,9 +550,15 @@ class Player2Client:
                 return self._structured(creation_messages(seed),'companion_character',sheet_schema(),
                     'companion-persona',check,temperature=1.0,max_tokens=1800,failed='No character was written.')
             except Player2Error as error:
-                # A sheet that breaks a rule is asked for once more; any other failure is final.
-                if attempt==3 or 'invalid structured answer' not in str(error):
+                # A sheet that breaks a rule is asked for once more. A request the provider itself turns away is
+                # asked again with fresh sparks: seen 2026-11-16, one sheet request in three answered "user input
+                # rejected" on every retry of the same words, and written at once from another roll. The player's
+                # own choices (class, gender, name, notes) are kept. Any other failure is final.
+                rejected='HTTP 400' in str(error) and 'rejected' in str(error)
+                if attempt==3 or not (rejected or 'invalid structured answer' in str(error)):
                     raise
+                if rejected:
+                    seed=dict(seed,sparks=roll_sparks(seed['class_name']))
 
     def state_alignment(self, profile):
         """Where a character written before stands were kept stands between light and dark: dict(leaning, why)."""

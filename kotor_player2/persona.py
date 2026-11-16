@@ -107,10 +107,15 @@ def resolve_creation(choices, rng=None):
         class_name = rng.choice(CLASSES)
     if not name:
         name = random_name(gender, rng)
-    sparks = dict(homeworld=rng.choice(HOMEWORLDS), background=rng.choice(BACKGROUNDS[class_name]),
-                  temperament=rng.choice(TEMPERS), flaw=rng.choice(FLAWS), drive=rng.choice(DRIVES))
-    return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=sparks,
+    return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=roll_sparks(class_name, rng),
                 temperament=None if temperament == 'own' else temperament)
+
+
+def roll_sparks(class_name, rng=None):
+    """The raw material a character is written from, left to chance: never a choice of the player's."""
+    rng = rng or random.SystemRandom()
+    return dict(homeworld=rng.choice(HOMEWORLDS), background=rng.choice(BACKGROUNDS[class_name]),
+                temperament=rng.choice(TEMPERS), flaw=rng.choice(FLAWS), drive=rng.choice(DRIVES))
 
 
 # The scale is the game's own: every character in it has a place between dark and light.

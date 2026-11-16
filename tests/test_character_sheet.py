@@ -286,6 +286,29 @@ class Player2Calls(unittest.TestCase):
             self.request = request
             return io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(self.content)}}]}).encode())
 
+    def test_a_request_the_provider_turns_away_is_written_again_from_fresh_sparks(self):
+        """Seen 2026-11-16: one sheet request in three answered "user input rejected" on every retry of the same
+        words, and written at once from another roll."""
+        from urllib.error import HTTPError
+
+        class Picky:
+            def __init__(self):
+                self.first, self.sent = None, []
+
+            def open(self, request, timeout):
+                words = json.loads(request.data)['messages'][-1]['content']
+                self.sent.append(words)
+                self.first = self.first or words
+                if words == self.first:
+                    raise HTTPError('local', 400, 'Bad Request', {}, io.BytesIO(b'{"message": "user input rejected (HTTP 400)"}'))
+                return io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(sheet('Kira'))}}]}).encode())
+        opener = Picky()
+        seed = resolve_creation(dict(name='Kira', gender='female', class_name='scout'), random.Random(2))
+        written = Player2Client(GAME_ID, opener=opener).create_sheet(seed)
+        self.assertEqual(written['identity']['name'], 'Kira')
+        self.assertNotEqual(opener.sent[-1], opener.first)
+        self.assertIn('"starting_class": "scout"', opener.sent[-1])     # the player's own choice kept
+
     def test_the_sheet_is_written_as_this_game_under_its_own_feature_key(self):
         opener = self.Opener(sheet('Wrongname'))
         seed = resolve_creation(dict(name='Kira', gender='female', class_name='scout'), random.Random(2))
