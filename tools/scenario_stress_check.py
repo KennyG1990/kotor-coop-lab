@@ -207,12 +207,15 @@ def play(out, index, class_name, key, ai_profile, only):
             return next((x for x in state.get('party', []) if x.get('id') == state.get('leader')), {}) or {}
 
         def gear():
-            for _ in range(6):
-                seen = bridge.gear()
-                if seen:
+            # Their gear can read empty for a moment, slots and all (seen 2026-11-15 and again here: a soldier said the
+            # armour was on, twice, while one read said nothing was worn): read again until something is worn.
+            seen = {}
+            for _ in range(8):
+                seen = bridge.gear() or {}
+                if any(s.get('item') for s in seen.get('slots', [])):
                     return seen
                 time.sleep(1.5)
-            return {}
+            return seen
 
         def carried():
             return {i['tpl'].lower(): i for i in gear().get('bag', [])}
