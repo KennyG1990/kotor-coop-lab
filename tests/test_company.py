@@ -69,6 +69,26 @@ class EachOther(unittest.TestCase):
         self.assertFalse(company.answers_peer('Dessa', 'Veya', 'Dessa!'))
 
 
+class TheSaveMark(unittest.TestCase):
+    """Seen in a hidden game, 2026-11-16: with one mark between them, each took the other's for another journey."""
+    def test_each_reads_and_writes_only_its_own_part(self):
+        company, _ = two()
+        raw = company.compose_mark('Veya', 'store1.0', '')
+        raw = company.compose_mark('Dessa', 'store2.3', raw)
+        self.assertEqual(company.own_mark('Veya', raw), 'store1.0')
+        self.assertEqual(company.own_mark('Dessa', raw), 'store2.3')
+        raw = company.compose_mark('Veya', 'store1.1', raw)
+        self.assertEqual((company.own_mark('Veya', raw), company.own_mark('Dessa', raw)), ('store1.1', 'store2.3'))
+
+    def test_a_mark_from_before_there_were_two_is_the_first_ones(self):
+        company, _ = two()
+        self.assertEqual(company.own_mark('Veya', 'store1.0'), 'store1.0')
+        self.assertIsNone(company.own_mark('Dessa', 'store1.0'))
+        raw = company.compose_mark('Dessa', 'store2.0', 'store1.0')
+        self.assertEqual((company.own_mark('Veya', raw), company.own_mark('Dessa', raw)), ('store1.0', 'store2.0'))
+        self.assertIsNone(company.own_mark('Dessa', None))
+
+
 class Seats(unittest.TestCase):
     def test_two_seats_asked_for_replace_what_the_engine_set_had(self):
         self.assertEqual(with_seats(['--coop-party-seats', '1', '--coop-guest-brain'], 2), ['--coop-party-seats', '2', '--coop-guest-brain'])

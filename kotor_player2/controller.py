@@ -411,6 +411,10 @@ class Controller:
         try:
             record,timeline=self._memory(),self._timeline()
             tag=place.get('tag') if isinstance(place.get('tag'),str) and not self.mark_refused else None
+            raw_tag=tag
+            if self.company is not None and tag is not None:
+                self.company.join(self.profile.snapshot()['name'],self)
+                tag=self.company.own_mark(self.profile.snapshot()['name'],raw_tag)   # their own part of it (company.py)
             player=place.get('player') if isinstance(place.get('player'),str) else None
             whose=record.player()
             happened,branch=what_happened(played,record.last_played,tag,(record.store_id(),record.branch),record.known,
@@ -428,9 +432,10 @@ class Controller:
             self.profile.place(record.branch,played)
             self.profile._keep()   # as they are at this second, if that differs from what was last kept
             mark=record.store_id()+'.'+str(record.branch)
-            if tag is not None and tag!=mark:
+            if raw_tag is not None and tag!=mark:
                 # The save the player makes next carries this, so that loading it says which branch it was made on.
-                if getattr(self.bridge,'mark_save',lambda value:False)(mark):
+                full=mark if self.company is None else self.company.compose_mark(self.profile.snapshot()['name'],mark,raw_tag)
+                if getattr(self.bridge,'mark_save',lambda value:False)(full):
                     record.tagged(now=True)
                 else:
                     self.mark_refused=True

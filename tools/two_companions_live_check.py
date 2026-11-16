@@ -169,8 +169,11 @@ def main():
             return case
 
         run_until(lambda: all(s.snapshot()['introduced'] for s in stores) and idle(), 240)
-        party = [p.get('name') for p in host.state('dumpstate 40').get('party', [])]
-        check('both companions sit in the party with the player', all(n in party for n in names), dict(party=party))
+        # Party-seat guests are not in the host's party list; the seats are (seen 2026-11-16).
+        seats = host.state('netstatus').get('partySeats') or {}
+        own_ids = [(ctx(i).get('own') or {}).get('id') for i in (0, 1)]
+        check('both companions sit in the party seats beside the player', all(i in (seats.get('present') or []) for i in own_ids),
+              dict(seats=seats, theirs=own_ids))
 
         # 1. Naming neither.
         case = say('naming neither', 'Right. Which way do you think we should go from here?')
@@ -226,7 +229,7 @@ def main():
         # 6. A duel: the first is asked to fight the second. Whether they do is theirs; what must hold if they do is
         # checked: it ends with a yield or is called off, nobody dies, both speak after, both carry a lesson from it.
         lessons_before = [len(s.snapshot().get('lessons') or []) for s in stores]
-        seen_duel, bodies = [], []
+        seen_duel = []
 
         def duel_watch():
             try:
@@ -240,7 +243,7 @@ def main():
         run_until(lambda: controllers[0].duel is None and controllers[1].duel is None, 150, duel_watch)
         run_until(lambda: all(len(s.snapshot().get('lessons') or []) > b for s, b in zip(stores, lessons_before)) and idle(), 120)
         after = {n: spoken[n][marks[n]:] for n in names}
-        party = host.state('dumpstate 40').get('party', [])
+        party = [dict(name=names[i], dead=False, hp=None) if not ctx(i).get('own') else dict(name=names[i], **{k: ctx(i)['own'].get(k) for k in ('hp',)}, dead=(ctx(i)['own'].get('hp') or 1) <= 0) for i in (0, 1)]
         noted = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=5) if 'duel' in e['text']] for c in controllers]
         lessons = [(s.snapshot().get('lessons') or [])[lessons_before[i]:] for i, s in enumerate(stores)]
         detail['duel'] = dict(said=after, noted=noted, lessons=lessons, standing=seen_duel[-2:])

@@ -45,6 +45,37 @@ class Company:
         with self.lock:
             return list(self.by_name.values())
 
+    # The mark a save carries (which point of which journey it was made at): one part a companion, so that each
+    # reads its own. Seen in a hidden game, 2026-11-16: with one mark between them, each took the other's for a
+    # different journey loaded, put itself back to it, and stepped out of the game.
+
+    @staticmethod
+    def _marks(raw):
+        if not isinstance(raw, str) or '=' not in raw:
+            return {}
+        return dict(part.split('=', 1) for part in raw.split(';') if '=' in part)
+
+    def own_mark(self, name, raw):
+        """This companion's part of the game's mark, or None. A mark made before there were two (one plain mark) is
+        the first companion's."""
+        if not isinstance(raw, str) or not raw:
+            return None
+        if '=' not in raw:
+            with self.lock:
+                return raw if self.members and self.members[0] == name else None
+        return self._marks(raw).get(name)
+
+    def compose_mark(self, name, mark, raw):
+        """The game's mark with this companion's part set to theirs, the others' parts kept."""
+        parts = self._marks(raw)
+        if isinstance(raw, str) and raw and '=' not in raw:
+            with self.lock:
+                first = self.members[0] if self.members else None
+            if first and first != name:
+                parts[first] = raw
+        parts[name] = mark
+        return ';'.join(f'{k}={v}' for k, v in parts.items())
+
     def others(self, name):
         return [m for m in self.members if m != name]
 
