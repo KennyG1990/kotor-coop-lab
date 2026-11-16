@@ -228,9 +228,9 @@ class TwoInADuel(unittest.TestCase):
         dessa, veya = self.controllers
         veya.state['context'] = dict(veya.state['context'], own=None)
         dessa.bridge.last_duel = dict(a=11, b=12, against='Veya', started=time.monotonic() - duel.DUEL_SECONDS - 1)
-        dessa._watch_duel(dessa.state['context'], time.monotonic())
-        self.assertTrue(veya.peer_waiting and veya.peer_waiting[0].startswith('[Dessa has just squared up to you'))
-        dessa._watch_duel(dessa.state['context'], time.monotonic() + 2)
+        dessa._watch_duel(dessa.state['context'], time.monotonic())        # begun and, long over, called off
+        self.assertTrue(any(n.startswith('[Dessa has just squared up to you') for n in veya.peer_waiting))
+        self.assertTrue(any('neither of you yielded' in n for n in veya.peer_waiting))
         self.assertTrue(any('neither yielded' in e['text'] for e in veya._memory().select(kinds=('noted',))))
 
     def test_called_off_when_nobody_yields(self):
