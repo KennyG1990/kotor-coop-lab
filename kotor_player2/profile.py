@@ -544,6 +544,7 @@ class ProfileStore:
             self.data.setdefault('answers', ANSWERS_DEFAULT)
             self.data.setdefault('inner', [])
             self.data.setdefault('lessons', [])
+            self.data.setdefault('rivals', {})
             played = self.data.get('played')   # seconds with them in the game: what a mood fades by, besides what is said
             if not isinstance(played, (int, float)) or isinstance(played, bool) or played < 0:
                 self.data['played'] = 0.0
@@ -582,7 +583,7 @@ class ProfileStore:
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
-                             played=0.0, task=None, lessons=[])
+                             played=0.0, task=None, lessons=[], rivals={})
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -780,6 +781,23 @@ class ProfileStore:
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
+
+    def count_bout(self, against, won):
+        """One more bout against them on their record (duel.rivalry_lines): won True, False, or None for one called
+        off. Returns the tally as it now stands."""
+        name = str(against or '')[:40]
+        if not name:
+            raise ValueError('A bout needs someone it was against.')
+        key = 'won' if won is True else 'lost' if won is False else 'drawn'
+        with self.lock:
+            rivals = dict(self.data.get('rivals') or {})
+            tally = dict(rivals.get(name) or dict(won=0, lost=0, drawn=0))
+            tally[key] = int(tally.get(key) or 0) + 1
+            tally['last'] = key
+            rivals[name] = tally
+            self.data['rivals'] = rivals
+            self._save()
+        return dict(tally)
 
     def add_lesson(self, lesson, about, against, won):
         """What a duel taught them (duel.py), kept for the rest of the journey: the newest few. won: True, False, or

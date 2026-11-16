@@ -37,22 +37,24 @@ def outcome_words(own, other, yielded, drawn=False):
     return f'{own} and {other} fought a duel to the first to yield. {yielded} yielded to {winner}.'
 
 
-def over_note(own, other, yielded, drawn=False):
-    """The stage direction that gives them the opening to speak once it is over."""
+def over_note(own, other, yielded, drawn=False, tally=None):
+    """The stage direction that gives them the opening to speak once it is over. tally: their record against the
+    other, this bout counted."""
+    history = standing_words(tally).replace('You have fought them', 'All told you have fought them').replace(' before', '')
     if drawn or not yielded:
         how = 'It was called off; neither of you yielded.'
     elif yielded == own:
         how = f'You yielded: {other} had the better of you.'
     else:
         how = f'{other} yielded to you.'
-    return (f'[The duel with {other} is over. {how} Nobody is dying of it. Say what you have to say to {other} now, '
-            f'by name, as you are and as it went.]')
+    return (f'[The duel with {other} is over. {how}{history} Nobody is dying of it. Say what you have to say to {other} '
+            f'now, by name, as you are and as it went.]')
 
 
-def drawn_on_note(challenger):
-    """For the one a companion has just drawn on."""
-    return (f'[{challenger} has just squared up to you: a bout, to the first to yield; nobody dies of it. You are fighting '
-            f'{challenger} now. Say what you say to that, as you raise your guard.]')
+def drawn_on_note(challenger, tally=None):
+    """For the one a companion has just drawn on. tally: their record against the challenger so far."""
+    return (f'[{challenger} has just squared up to you: a bout, to the first to yield; nobody dies of it.'
+            f'{standing_words(tally)} You are fighting {challenger} now. Say what you say to that, as you raise your guard.]')
 
 
 def lesson_messages(briefing, happened, history):
@@ -73,6 +75,36 @@ def check_lesson(value):
     if not 8 <= len(lesson) <= LESSON_LENGTH:
         raise ValueError('A lesson is a sentence or two.')
     return dict(lesson=lesson, about=value['about'])
+
+
+def rivalry_lines(profile):
+    """Their record against each one they have fought, as they read it before every reply (idea 2, approved
+    2026-11-16: wins, losses and grudges add up, and rematches carry history). '' when they have fought nobody."""
+    rivals = profile.get('rivals') or {}
+    rows = []
+    for name, tally in sorted(rivals.items()):
+        if not isinstance(tally, dict):
+            continue
+        won, lost, drawn = int(tally.get('won') or 0), int(tally.get('lost') or 0), int(tally.get('drawn') or 0)
+        bouts = won + lost + drawn
+        if not bouts:
+            continue
+        last = {'won': 'you won', 'lost': 'you yielded', 'drawn': 'it was called off'}.get(tally.get('last'), '')
+        rows.append(f"- {name}: {bouts} bout{'s' if bouts != 1 else ''}; you won {won}, yielded {lost}"
+                    + (f", {drawn} called off" if drawn else '') + (f". The last time {last}." if last else '.'))
+    if not rows:
+        return ''
+    return '\n'.join(['YOUR BOUTS WITH THOSE YOU TRAVEL WITH (it adds up; a rematch carries all of it)'] + rows)
+
+
+def standing_words(tally):
+    """How things stand between them before a bout, for the note that starts it; '' for a first bout."""
+    if not isinstance(tally, dict):
+        return ''
+    won, lost, drawn = int(tally.get('won') or 0), int(tally.get('lost') or 0), int(tally.get('drawn') or 0)
+    if not won + lost + drawn:
+        return ''
+    return f' You have fought them {won + lost + drawn} time{"s" if won + lost + drawn != 1 else ""} before: you won {won}, yielded {lost}.'
 
 
 def lessons_lines(profile):

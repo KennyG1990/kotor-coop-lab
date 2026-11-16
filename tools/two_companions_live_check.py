@@ -285,6 +285,12 @@ def main():
         check('nobody died of it', all((a['hp'] or 0) > 0 for a in alive), alive)
         check('both spoke after it', all(after[n] for n in names), after)
         check('each took a lesson from it, kept for the rest of the game', all(lessons), lessons)
+        # Idea 2: the rivalry adds up. Idea 1: a lesson has them think again about how they fight.
+        rivals = [s.snapshot().get('rivals') or {} for s in stores]
+        check('each has the other on their bout record', all(names[1 - i] in rivals[i] for i in (0, 1)), rivals)
+        run_until(lambda: any('after the duel' in e['text'] for c in controllers for e in c._memory().select(kinds=('noted',), limit=8)), 120)
+        restated = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=8) if 'after the duel' in e['text']] for c in controllers]
+        check('after a lesson, at least one thought again about how they fight', any(restated), restated)
 
         # 5. What one makes of the other.
         case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)

@@ -38,6 +38,31 @@ class Words(unittest.TestCase):
                 duel.check_lesson(bad)
 
 
+class Rivalry(unittest.TestCase):
+    """Idea 2, approved 2026-11-16: wins, losses and grudges add up, and a rematch carries history."""
+    def test_bouts_add_up_and_are_in_front_of_them(self):
+        with temp_dir() as folder:
+            store = ProfileStore(Path(folder) / 'p.json')
+            store.set_sheet(sheet())
+            store.count_bout('Veya', True)
+            store.count_bout('Veya', False)
+            tally = store.count_bout('Veya', True)
+            self.assertEqual({k: tally[k] for k in ('won', 'lost', 'drawn', 'last')}, dict(won=2, lost=1, drawn=0, last='won'))
+            text = briefing(ProfileStore(Path(folder) / 'p.json').snapshot())
+            self.assertIn('YOUR BOUTS WITH THOSE YOU TRAVEL WITH', text)
+            self.assertIn('- Veya: 3 bouts; you won 2, yielded 1. The last time you won.', text)
+
+    def test_a_rematch_says_how_things_stand(self):
+        tally = dict(won=1, lost=2, drawn=0, last='lost')
+        self.assertIn('You have fought them 3 times before: you won 1, yielded 2.', duel.drawn_on_note('Veya', tally))
+        self.assertIn('All told you have fought them 3 times: you won 1, yielded 2.', duel.over_note('Dessa', 'Veya', 'Dessa', tally=tally))
+        self.assertNotIn('fought them', duel.drawn_on_note('Veya'))
+        with temp_dir() as folder:
+            store = ProfileStore(Path(folder) / 'p.json')
+            with self.assertRaises(ValueError):
+                store.count_bout('', True)
+
+
 class TheIntent(unittest.TestCase):
     def test_a_duel_needs_someone_to_fight(self):
         good = dict(reply='Draw.', intent=dict(kind='duel', target_id=7, skill=None), build=None, remember=[])

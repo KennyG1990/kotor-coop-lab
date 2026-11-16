@@ -882,7 +882,9 @@ def briefing(profile):
     from .life import life_brief  # here, not at the top: life.py reads this module's lore
     if life_brief(profile):
         lines += ['', life_brief(profile)]
-    from .duel import lessons_lines   # what their duels taught them: carried for the rest of the journey
+    from .duel import lessons_lines, rivalry_lines   # what their duels taught them, and how they stand: carried on
+    if rivalry_lines(profile):
+        lines += ['', rivalry_lines(profile)]
     if lessons_lines(profile):
         lines += ['', lessons_lines(profile)]
     return '\n'.join(lines)

@@ -3568,7 +3568,8 @@ class Controller:
     def duel_drawn_on(self,challenger,started):
         """Another companion has drawn on them: they are in it, and say what they say to it."""
         self.duel=dict(started,mine=False,last_look=0.0)
-        self.peer_waiting.insert(0,duels.drawn_on_note(challenger))
+        tally=(self.profile.snapshot().get('rivals') or {}).get(challenger)
+        self.peer_waiting.insert(0,duels.drawn_on_note(challenger,tally))
         self._set(last_action=challenger+' has drawn on them: a duel.')
 
     def duel_over(self,own,other,yielded,drawn=False):
@@ -3581,8 +3582,12 @@ class Controller:
             self._memory().append('noted',happened,how='saw',people=[other],module=self.state['context'].get('module') or '')
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
-        self.peer_waiting.insert(0,duels.over_note(own,other,yielded,drawn))
         won=None if drawn or not yielded else yielded!=own
+        try:
+            tally=self.profile.count_bout(other,won)    # the rivalry adds up (idea 2)
+        except ValueError:
+            tally=None
+        self.peer_waiting.insert(0,duels.over_note(own,other,yielded,drawn,tally))
         self.lesson_due=(time.monotonic()+LESSON_AFTER,happened,other,won)
         self._set(last_action=happened)
 
