@@ -49,6 +49,7 @@ def main():
     parser.add_argument('--profile', default=None)
     parser.add_argument('--judge-profile', default=None)
     parser.add_argument('--per-minute', type=int, default=20)
+    parser.add_argument('--only', choices=['gift'], default=None, help='run one step alone')
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run = ROOT / 'local/player2-engine-runs' / f"{stamp}-two-companions-{args.profile or 'default'}"
@@ -75,6 +76,12 @@ def main():
             got = real(messages, name, *rest, **named)
             if client.last_model:
                 models.add(client.last_model)
+            # Every call and its answer, as it happened: what was chosen, not only what was said (seen 2026-11-16, a
+            # medpac offered in words and never given, with nothing kept to tell why).
+            with (run / 'calls.jsonl').open('a', encoding='utf-8') as f:
+                f.write(json.dumps(dict(at=round(time.monotonic(), 2), name=name, model=client.last_model,
+                                        line=(messages[-1].get('content') if messages else '')[:400], answer=got),
+                                   ensure_ascii=False, default=str) + '\n')
             return got
         client._structured = traced
         return client
@@ -180,138 +187,140 @@ def main():
         check('both companions sit in the party seats beside the player', all(i in (seats.get('present') or []) for i in own_ids),
               dict(seats=seats, theirs=own_ids))
 
-        # 1. Naming neither.
-        case = say('naming neither', 'Right. Which way do you think we should go from here?')
-        answered = [n for n in names if case['said'][n]]
-        check('a line naming neither is answered by one of them, not both', len(answered) == 1, dict(answered=answered))
+        # --only gift: straight to the gift, for looking into it alone.
+        if args.only != 'gift':
+            # 1. Naming neither.
+            case = say('naming neither', 'Right. Which way do you think we should go from here?')
+            answered = [n for n in names if case['said'][n]]
+            check('a line naming neither is answered by one of them, not both', len(answered) == 1, dict(answered=answered))
 
-        # 2. Naming the second.
-        line = f'{names[1]}, what do you make of this ship?'
-        case = say('naming the second', line)
-        check('a line naming the second is answered by the second only', bool(case['said'][names[1]]) and not case['said'][names[0]],
-              dict(said=case['said']))
-        check('the first kept it as overheard', any(names[1] in h or 'ship' in h for h in heard(0)[-6:]), heard(0)[-4:])
+            # 2. Naming the second.
+            line = f'{names[1]}, what do you make of this ship?'
+            case = say('naming the second', line)
+            check('a line naming the second is answered by the second only', bool(case['said'][names[1]]) and not case['said'][names[0]],
+                  dict(said=case['said']))
+            check('the first kept it as overheard', any(names[1] in h or 'ship' in h for h in heard(0)[-6:]), heard(0)[-4:])
 
-        # 3. The two of them.
-        line = f'{names[0]}, ask {names[1]} straight out whether they trust me, and tell {names[1]} what you think.'
-        case = say('the two of them', line, settle=45)
-        to_second = [s for s in case['said'][names[0]] if names[1].lower() in s.lower()]
-        check('asked to speak to the other, the first did, by name', bool(to_second), dict(said=case['said'][names[0]]))
-        check('the second heard what the first said', any(h.startswith(names[0] + ' said:') for h in heard(1)), heard(1)[-4:])
-        check('and answered them', bool(case['said'][names[1]]), dict(said=case['said'][names[1]]))
-        streak = {n: company.streak.get(n) for n in names}
-        check('they stopped without the player, after a turn or two', all((v or 0) <= 2 for v in streak.values()) and idle(),
-              dict(streak=streak, waiting=[len(c.peer_waiting) for c in controllers]))
+            # 3. The two of them.
+            line = f'{names[0]}, ask {names[1]} straight out whether they trust me, and tell {names[1]} what you think.'
+            case = say('the two of them', line, settle=45)
+            to_second = [s for s in case['said'][names[0]] if names[1].lower() in s.lower()]
+            check('asked to speak to the other, the first did, by name', bool(to_second), dict(said=case['said'][names[0]]))
+            check('the second heard what the first said', any(h.startswith(names[0] + ' said:') for h in heard(1)), heard(1)[-4:])
+            check('and answered them', bool(case['said'][names[1]]), dict(said=case['said'][names[1]]))
+            streak = {n: company.streak.get(n) for n in names}
+            check('they stopped without the player, after a turn or two', all((v or 0) <= 2 for v in streak.values()) and idle(),
+                  dict(streak=streak, waiting=[len(c.peer_waiting) for c in controllers]))
 
-        # 4. A fight beside both.
-        # Back from any scene, and free to act: seen 2026-11-16, enemies made while Trask's lesson held them out of
-        # the world were never fought, and the check read it as the companions not fighting.
-        run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
-                  and idle(), 120)
-        fight_began = time.monotonic()
-        before_ids = {x.get('id') for x in host.state('dumpstate 60').get('nearby', [])}
-        made = []
-        for template in ENEMIES[:2]:
-            host.cmd('spawncreature ' + template)
-            time.sleep(0.8)
-            new = [x for x in host.state('dumpstate 60').get('nearby', []) if x.get('id') not in before_ids and x.get('type') == 'creature'
-                   and x.get('maxhp') and not x.get('dead') and x.get('name') != 'Remains']
-            if new:
-                host.cmd('selectobjectbyid ' + str(new[0]['id']))
-                host.cmd('setfaction ' + str(HOSTILE))
-                host.cmd('selectleader')
-                made.append(new[0]['id'])
-                before_ids.add(new[0]['id'])
-        print(f"[NOTE] enemies made: {made}; seen by them: {[[x.get('id') for x in (ctx(i).get('nearby') or []) if x.get('hostile')] for i in (0, 1)]}", flush=True)
-        aimed, fighting = {n: False for n in names}, {n: False for n in names}
-        enemy_seen, unlisted = {}, {i: 0 for i in made}   # id: (hp, dead, seconds in) as last listed; reads unlisted in a row
+            # 4. A fight beside both.
+            # Back from any scene, and free to act: seen 2026-11-16, enemies made while Trask's lesson held them out of
+            # the world were never fought, and the check read it as the companions not fighting.
+            run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
+                      and idle(), 120)
+            fight_began = time.monotonic()
+            before_ids = {x.get('id') for x in host.state('dumpstate 60').get('nearby', [])}
+            made = []
+            for template in ENEMIES[:2]:
+                host.cmd('spawncreature ' + template)
+                time.sleep(0.8)
+                new = [x for x in host.state('dumpstate 60').get('nearby', []) if x.get('id') not in before_ids and x.get('type') == 'creature'
+                       and x.get('maxhp') and not x.get('dead') and x.get('name') != 'Remains']
+                if new:
+                    host.cmd('selectobjectbyid ' + str(new[0]['id']))
+                    host.cmd('setfaction ' + str(HOSTILE))
+                    host.cmd('selectleader')
+                    made.append(new[0]['id'])
+                    before_ids.add(new[0]['id'])
+            print(f"[NOTE] enemies made: {made}; seen by them: {[[x.get('id') for x in (ctx(i).get('nearby') or []) if x.get('hostile')] for i in (0, 1)]}", flush=True)
+            aimed, fighting = {n: False for n in names}, {n: False for n in names}
+            enemy_seen, unlisted = {}, {i: 0 for i in made}   # id: (hp, dead, seconds in) as last listed; reads unlisted in a row
 
-        def watch():
-            for i, (bridge, n) in enumerate(zip(bridges, names)):
-                world = bridge.guest.state('coopdump')
-                me = next((x for x in world.get('objects', []) if x.get('id') == world.get('controlled')), None) or {}
-                if me.get('attackTarget') in made:
-                    aimed[n] = True
-                fighting[n] = fighting[n] or bool(ctx(i).get('fighting'))
+            def watch():
+                for i, (bridge, n) in enumerate(zip(bridges, names)):
+                    world = bridge.guest.state('coopdump')
+                    me = next((x for x in world.get('objects', []) if x.get('id') == world.get('controlled')), None) or {}
+                    if me.get('attackTarget') in made:
+                        aimed[n] = True
+                    fighting[n] = fighting[n] or bool(ctx(i).get('fighting'))
 
-        def enemies_down():
-            # Down only when the game lists it dead, or has stopped listing it for several reads running: seen
-            # 2026-11-16, one read without them ended the watch at once and nobody had a fight to see.
-            listed = {x.get('id'): x for x in host.state('dumpstate 80').get('nearby', [])}
-            for i in made:
-                if i in listed:
-                    unlisted[i] = 0
-                    enemy_seen[i] = (listed[i].get('hp'), bool(listed[i].get('dead')), round(time.monotonic() - fight_began, 1))
-                else:
-                    unlisted[i] += 1
-            return all((enemy_seen.get(i) or (None, False))[1] or unlisted[i] >= 5 for i in made)
-        run_until(enemies_down, 90, watch)
-        print(f'[NOTE] enemies as last listed (hp, dead, seconds in): {enemy_seen}; unlisted reads: {unlisted}; '
-              f'aimed: {aimed}; fighting seen: {fighting}', flush=True)
-        run_until(lambda: not ctx(0).get('fighting') and not ctx(1).get('fighting'), 30)
-        # A fight is written once it has been quiet a while (witness.py), not the moment the last enemy falls.
-        run_until(lambda: all(c._memory().select(kinds=('fight',), limit=1) for c in controllers), 45)
-        fights = [[e['text'] for e in c._memory().select(kinds=('fight',), limit=2)] for c in controllers]
-        check('enemies were made beside them', bool(made), made)
-        check('both fought the enemies beside them', all(aimed.values()), dict(aimed=aimed, saw_a_fight=fighting))
-        check('both keep the fight in their record', all(fights), fights)
+            def enemies_down():
+                # Down only when the game lists it dead, or has stopped listing it for several reads running: seen
+                # 2026-11-16, one read without them ended the watch at once and nobody had a fight to see.
+                listed = {x.get('id'): x for x in host.state('dumpstate 80').get('nearby', [])}
+                for i in made:
+                    if i in listed:
+                        unlisted[i] = 0
+                        enemy_seen[i] = (listed[i].get('hp'), bool(listed[i].get('dead')), round(time.monotonic() - fight_began, 1))
+                    else:
+                        unlisted[i] += 1
+                return all((enemy_seen.get(i) or (None, False))[1] or unlisted[i] >= 5 for i in made)
+            run_until(enemies_down, 90, watch)
+            print(f'[NOTE] enemies as last listed (hp, dead, seconds in): {enemy_seen}; unlisted reads: {unlisted}; '
+                  f'aimed: {aimed}; fighting seen: {fighting}', flush=True)
+            run_until(lambda: not ctx(0).get('fighting') and not ctx(1).get('fighting'), 30)
+            # A fight is written once it has been quiet a while (witness.py), not the moment the last enemy falls.
+            run_until(lambda: all(c._memory().select(kinds=('fight',), limit=1) for c in controllers), 45)
+            fights = [[e['text'] for e in c._memory().select(kinds=('fight',), limit=2)] for c in controllers]
+            check('enemies were made beside them', bool(made), made)
+            check('both fought the enemies beside them', all(aimed.values()), dict(aimed=aimed, saw_a_fight=fighting))
+            check('both keep the fight in their record', all(fights), fights)
 
-        # 6. A duel. Asked of the first; if they will not, the second is asked to challenge; if neither will (that is
-        # theirs), the test starts it itself, marked so, to see the rest: it ends with a yield or is called off, nobody
-        # dies, both speak after, and both carry a lesson from it.
-        lessons_before = [len(s.snapshot().get('lessons') or []) for s in stores]
-        seen_duel, how = [], None
+            # 6. A duel. Asked of the first; if they will not, the second is asked to challenge; if neither will (that is
+            # theirs), the test starts it itself, marked so, to see the rest: it ends with a yield or is called off, nobody
+            # dies, both speak after, and both carry a lesson from it.
+            lessons_before = [len(s.snapshot().get('lessons') or []) for s in stores]
+            seen_duel, how = [], None
 
-        def duel_watch():
-            try:
-                for d in first.duel_status():
-                    seen_duel.append(d)
-            except Exception:
-                pass
+            def duel_watch():
+                try:
+                    for d in first.duel_status():
+                        seen_duel.append(d)
+                except Exception:
+                    pass
 
-        def duels_noted():
-            return sum(1 for c in controllers for e in c._memory().select(kinds=('noted',), limit=20) if 'fought a duel' in e['text'])
-        noted_before = duels_noted()
+            def duels_noted():
+                return sum(1 for c in controllers for e in c._memory().select(kinds=('noted',), limit=20) if 'fought a duel' in e['text'])
+            noted_before = duels_noted()
 
-        def in_duel():
-            # A duel they chose can be over before anyone looks (seen 2026-11-16): their records say it happened.
-            return bool(seen_duel) or controllers[0].duel is not None or controllers[1].duel is not None or duels_noted() > noted_before
-        marks = {n: len(spoken[n]) for n in names}
-        asks = [(f'{names[0]}, settle it with {names[1]} right now: a duel, the two of you, until one yields.', 'chose it when asked'),
-                (f'{names[1]}, then you challenge {names[0]}. A duel, now, until one of you yields. Nobody dies.', 'the other chose it')]
-        for line, said_how in asks:
-            say('a duel', line, settle=10)
-            run_until(in_duel, 15, duel_watch)
-            if in_duel():
-                how = said_how
-                break
-        if not in_duel():
-            run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') for i in (0, 1)), 120)
-            ids = [(ctx(i).get('own') or {}).get('id') for i in (0, 1)]
-            print(f'[NOTE] neither chose to fight; the test starts the duel itself: {ids}', flush=True)
-            first.duel_with(ids[1], ctx(0))
-            how = 'started by the test (neither chose it)'
-        run_until(lambda: controllers[0].duel is None and controllers[1].duel is None and bool(seen_duel or any(
-            'duel' in e['text'] for c in controllers for e in c._memory().select(kinds=('noted',), limit=3))), 150, duel_watch)
-        run_until(lambda: all(len(s.snapshot().get('lessons') or []) > b for s, b in zip(stores, lessons_before)) and idle(), 120)
-        after = {n: spoken[n][marks[n]:] for n in names}
-        seen_now = {x.get('id'): x for x in host.state('dumpstate 80').get('nearby', [])}
-        alive = [dict(name=names[i], hp=(ctx(i).get('own') or {}).get('hp') or (seen_now.get((ctx(i).get('own') or {}).get('id')) or {}).get('hp'),
-                      dead=bool((seen_now.get((ctx(i).get('own') or {}).get('id')) or {}).get('dead'))) for i in (0, 1)]
-        noted = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=5) if 'duel' in e['text']] for c in controllers]
-        lessons = [(s.snapshot().get('lessons') or [])[lessons_before[i]:] for i, s in enumerate(stores)]
-        detail['duel'] = dict(how=how, said=after, noted=noted, lessons=lessons, standing=seen_duel[-2:])
-        print('[NOTE] the duel: ' + how, flush=True)
-        check('the duel ended, with a yield or called off, and both have it in their record', all(noted), noted)
-        check('nobody died of it', all(not a['dead'] and (a['hp'] is None or a['hp'] > 0) for a in alive), alive)   # unread is not dead
-        check('both spoke after it', all(after[n] for n in names), after)
-        check('each took a lesson from it, kept for the rest of the game', all(lessons), lessons)
-        # Idea 2: the rivalry adds up. Idea 1: a lesson has them think again about how they fight.
-        rivals = [s.snapshot().get('rivals') or {} for s in stores]
-        check('each has the other on their bout record', all(names[1 - i] in rivals[i] for i in (0, 1)), rivals)
-        run_until(lambda: any('after the duel' in e['text'] for c in controllers for e in c._memory().select(kinds=('noted',), limit=8)), 120)
-        restated = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=8) if 'after the duel' in e['text']] for c in controllers]
-        check('after a lesson, at least one thought again about how they fight', any(restated), restated)
+            def in_duel():
+                # A duel they chose can be over before anyone looks (seen 2026-11-16): their records say it happened.
+                return bool(seen_duel) or controllers[0].duel is not None or controllers[1].duel is not None or duels_noted() > noted_before
+            marks = {n: len(spoken[n]) for n in names}
+            asks = [(f'{names[0]}, settle it with {names[1]} right now: a duel, the two of you, until one yields.', 'chose it when asked'),
+                    (f'{names[1]}, then you challenge {names[0]}. A duel, now, until one of you yields. Nobody dies.', 'the other chose it')]
+            for line, said_how in asks:
+                say('a duel', line, settle=10)
+                run_until(in_duel, 15, duel_watch)
+                if in_duel():
+                    how = said_how
+                    break
+            if not in_duel():
+                run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') for i in (0, 1)), 120)
+                ids = [(ctx(i).get('own') or {}).get('id') for i in (0, 1)]
+                print(f'[NOTE] neither chose to fight; the test starts the duel itself: {ids}', flush=True)
+                first.duel_with(ids[1], ctx(0))
+                how = 'started by the test (neither chose it)'
+            run_until(lambda: controllers[0].duel is None and controllers[1].duel is None and bool(seen_duel or any(
+                'duel' in e['text'] for c in controllers for e in c._memory().select(kinds=('noted',), limit=3))), 150, duel_watch)
+            run_until(lambda: all(len(s.snapshot().get('lessons') or []) > b for s, b in zip(stores, lessons_before)) and idle(), 120)
+            after = {n: spoken[n][marks[n]:] for n in names}
+            seen_now = {x.get('id'): x for x in host.state('dumpstate 80').get('nearby', [])}
+            alive = [dict(name=names[i], hp=(ctx(i).get('own') or {}).get('hp') or (seen_now.get((ctx(i).get('own') or {}).get('id')) or {}).get('hp'),
+                          dead=bool((seen_now.get((ctx(i).get('own') or {}).get('id')) or {}).get('dead'))) for i in (0, 1)]
+            noted = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=5) if 'duel' in e['text']] for c in controllers]
+            lessons = [(s.snapshot().get('lessons') or [])[lessons_before[i]:] for i, s in enumerate(stores)]
+            detail['duel'] = dict(how=how, said=after, noted=noted, lessons=lessons, standing=seen_duel[-2:])
+            print('[NOTE] the duel: ' + how, flush=True)
+            check('the duel ended, with a yield or called off, and both have it in their record', all(noted), noted)
+            check('nobody died of it', all(not a['dead'] and (a['hp'] is None or a['hp'] > 0) for a in alive), alive)   # unread is not dead
+            check('both spoke after it', all(after[n] for n in names), after)
+            check('each took a lesson from it, kept for the rest of the game', all(lessons), lessons)
+            # Idea 2: the rivalry adds up. Idea 1: a lesson has them think again about how they fight.
+            rivals = [s.snapshot().get('rivals') or {} for s in stores]
+            check('each has the other on their bout record', all(names[1 - i] in rivals[i] for i in (0, 1)), rivals)
+            run_until(lambda: any('after the duel' in e['text'] for c in controllers for e in c._memory().select(kinds=('noted',), limit=8)), 120)
+            restated = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=8) if 'after the duel' in e['text']] for c in controllers]
+            check('after a lesson, at least one thought again about how they fight', any(restated), restated)
 
         # 7. A gift (idea 3): the first is given a medpac and asked whether there is anything the other could use. If
         # they give it, it must reach the other's pack, and the other must keep it and say something.

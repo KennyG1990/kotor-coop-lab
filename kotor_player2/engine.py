@@ -1402,6 +1402,11 @@ class GameBridge:
         for x in state.get('nearby',[]):
             if x.get('id') in seated:
                 party.setdefault(x['id'],x)
+        # Seated but not among the forty nearest things the host lists (seen in a hidden game, 2026-11-16: "Quimus isn't
+        # traveling with us"): still travelling with them, known by the name they go by.
+        for name,i in (context.get('travellers') or {}).items():
+            if i in seated:
+                party.setdefault(i,dict(id=i,name=name))
         leader=context.get('leader') or {}
         if target_id==leader.get('id'):
             party.setdefault(target_id,leader)

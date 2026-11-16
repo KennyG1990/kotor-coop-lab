@@ -138,6 +138,16 @@ class TheBridge(unittest.TestCase):
         self.assertEqual((bridge.last_duel['a'], bridge.last_duel['b'], bridge.last_duel['against']), (11, 12, 'Veya'))
         self.assertEqual(bridge.duel_with(2, context), 'Duel begun with Kaela.')     # their partner too
 
+    def test_seated_but_beyond_what_the_host_lists_near_is_still_travelling_with_them(self):
+        """Seen 2026-11-16: "Quimus isn't traveling with us"."""
+        bridge = self.bridge()
+        bridge.host.state = lambda command: (dict(partySeats=dict(taken=2, present=[11, 13])) if command == 'netstatus'
+                                             else dict(party=[dict(id=2, name='Kaela')], nearby=[dict(id=11, name='Dessa')]))
+        context = dict(own=dict(id=11), leader=dict(id=2), travellers={'Quimus': 13, 'Carth Onasi': 7})
+        self.assertEqual(bridge.duel_with(13, context), 'Duel begun with Quimus.')
+        with self.assertRaises(ValueError):
+            bridge.duel_with(7, context)             # in the game's own party, not a seat: as before
+
     def test_not_with_a_stranger_or_themselves(self):
         bridge = self.bridge()
         context = dict(own=dict(id=11), leader=dict(id=2))
