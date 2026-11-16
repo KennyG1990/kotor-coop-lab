@@ -1906,10 +1906,20 @@ class Controller:
 
     def _step_words(self,intent,context=None):
         """A step in plain words, for what they are told of it and what the panel shows."""
-        nearby=(context if context is not None else self.state['context']).get('nearby') or []
+        context=context if context is not None else self.state['context']
+        nearby=context.get('nearby') or []
         target=next((x for x in nearby if x.get('id')==intent.get('target_id')),None) or {}
-        name=target.get('name') or target.get('tag') or 'it'
+        name=target.get('name') or target.get('tag')
+        if not name:   # someone travelling with them, out of sight for the moment
+            leader=context.get('leader') or {}
+            name=(leader.get('name') if leader.get('id') is not None and leader.get('id')==intent.get('target_id') else
+                  next((n for n,i in (context.get('travellers') or {}).items() if i==intent.get('target_id')),None))
+        name=name or 'it'
         kind=intent['kind']
+        if kind=='gift':
+            return 'hand '+self._carried_name(intent.get('skill'))+' to '+(name if name!='it' else 'them')
+        if kind=='duel':
+            return 'square up to '+(name if name!='it' else 'them')
         if kind=='follow':
             return 'take up following again'
         if kind=='wait':

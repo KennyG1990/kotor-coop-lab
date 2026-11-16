@@ -204,7 +204,11 @@ def main():
               dict(streak=streak, waiting=[len(c.peer_waiting) for c in controllers]))
 
         # 4. A fight beside both.
-        run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') for i in (0, 1)) and idle(), 120)   # back from any scene
+        # Back from any scene, and free to act: seen 2026-11-16, enemies made while Trask's lesson held them out of
+        # the world were never fought, and the check read it as the companions not fighting.
+        run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
+                  and idle(), 120)
+        fight_began = time.monotonic()
         before_ids = {x.get('id') for x in host.state('dumpstate 60').get('nearby', [])}
         made = []
         for template in ENEMIES[:2]:
@@ -220,6 +224,7 @@ def main():
                 before_ids.add(new[0]['id'])
         print(f"[NOTE] enemies made: {made}; seen by them: {[[x.get('id') for x in (ctx(i).get('nearby') or []) if x.get('hostile')] for i in (0, 1)]}", flush=True)
         aimed, fighting = {n: False for n in names}, {n: False for n in names}
+        enemy_seen, unlisted = {}, {i: 0 for i in made}   # id: (hp, dead, seconds in) as last listed; reads unlisted in a row
 
         def watch():
             for i, (bridge, n) in enumerate(zip(bridges, names)):
@@ -228,7 +233,21 @@ def main():
                 if me.get('attackTarget') in made:
                     aimed[n] = True
                 fighting[n] = fighting[n] or bool(ctx(i).get('fighting'))
-        run_until(lambda: all(next((x.get('dead') for x in host.state('dumpstate 80').get('nearby', []) if x.get('id') == i), True) for i in made), 70, watch)
+
+        def enemies_down():
+            # Down only when the game lists it dead, or has stopped listing it for several reads running: seen
+            # 2026-11-16, one read without them ended the watch at once and nobody had a fight to see.
+            listed = {x.get('id'): x for x in host.state('dumpstate 80').get('nearby', [])}
+            for i in made:
+                if i in listed:
+                    unlisted[i] = 0
+                    enemy_seen[i] = (listed[i].get('hp'), bool(listed[i].get('dead')), round(time.monotonic() - fight_began, 1))
+                else:
+                    unlisted[i] += 1
+            return all((enemy_seen.get(i) or (None, False))[1] or unlisted[i] >= 5 for i in made)
+        run_until(enemies_down, 90, watch)
+        print(f'[NOTE] enemies as last listed (hp, dead, seconds in): {enemy_seen}; unlisted reads: {unlisted}; '
+              f'aimed: {aimed}; fighting seen: {fighting}', flush=True)
         run_until(lambda: not ctx(0).get('fighting') and not ctx(1).get('fighting'), 30)
         # A fight is written once it has been quiet a while (witness.py), not the moment the last enemy falls.
         run_until(lambda: all(c._memory().select(kinds=('fight',), limit=1) for c in controllers), 45)

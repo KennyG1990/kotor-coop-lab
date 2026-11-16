@@ -39,7 +39,8 @@ ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY g
 SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill')
 # Idea 3 of the approved list (2026-11-16): gifts that land.
 GIFT_RULE = ('- gift: you give something you carry (skill is its id, the word after "id" in WHAT YOU CARRY) to someone '
-             'travelling with you (target_id is theirs: your partner, or the other companion). Give when it suits '
+             'travelling with you (target_id is theirs: your partner\'s "id" under "leader", or another\'s under '
+             '"travellers", by name). Give when it suits '
              'them, when you owe them, or when you want them to have it, as the person you are would; say why as you '
              'hand it over. Never give what you are wearing without saying you are taking it off.\n')
 THEN_MOST = 2   # steps after the first

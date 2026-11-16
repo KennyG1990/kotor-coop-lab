@@ -24,6 +24,10 @@ class TheIntent(unittest.TestCase):
                 validate_decision(dict(good, intent=bad))
             self.assertEqual(soften_decision(dict(good, intent=dict(bad)))['intent']['kind'], 'keep')
 
+    def test_the_rule_says_where_their_id_is(self):
+        self.assertIn('"travellers"', GIFT_RULE)
+        self.assertIn('"leader"', GIFT_RULE)
+
     def test_every_reply_knows_what_a_gift_is(self):
         wire = Line(reply(json.dumps(said())))
         Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', {})
@@ -85,6 +89,15 @@ class BetweenTwo(test_duel.TwoInADuel):
         self.assertIn('Dessa: no bouts yet; they have given you 1 thing.', briefing(veya.profile.snapshot()))
         bond_before = dessa.profile.snapshot()['bond']
         self.assertEqual(veya.profile.snapshot()['bond']['regard'], bond_before['regard'])   # not their regard for the player
+
+    def test_a_gift_that_could_not_be_given_is_told_as_a_gift_to_them(self):
+        """Seen 2026-11-16: refused, they were told "You went to use it", and could not say what had gone wrong."""
+        dessa, _ = self.controllers
+        context = dict(dessa.state['context'], nearby=[], travellers={'Veya': 12}, leader=dict(id=2, name='Kaela'))
+        self.assertEqual(dessa._step_words(dict(kind='gift', target_id=12, skill='g_i_medeqpmnt01'), context),
+                         'hand g_i_medeqpmnt01 to Veya')
+        self.assertEqual(dessa._step_words(dict(kind='duel', target_id=2), context), 'square up to Kaela')
+        self.assertEqual(dessa._step_words(dict(kind='gift', target_id=99, skill='x'), context), 'hand x to them')
 
 
 

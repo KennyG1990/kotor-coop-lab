@@ -49,6 +49,16 @@ class WhoElseIsHere(unittest.TestCase):
         self.assertEqual(context['party_with_you'], ['Carth Onasi', 'bastila'])
         self.assertEqual(context['leader']['name'], 'TalkHost')
 
+    def test_each_traveller_comes_with_the_id_a_gift_or_a_bout_is_aimed_by(self):
+        """Seen 2026-11-16: with names alone, asked to give the other companion a medpac, one guessed an id and was
+        refused, then handed it to the player."""
+        bridge = bridge_with([dict(id=7, name='Carth Onasi', tag='carth')], self.temp.name)
+        bridge.host.answers['netstatus'] = dict(partySeats=dict(present=[340, 341]), clients=[
+            dict(name='Self', guest=dict(id=340)), dict(name='Renlessa', guest=dict(id=341)), dict(name='Lurker', guest=dict(id=5))])
+        context = bridge.observe()
+        self.assertEqual(context['travellers'], {'Carth Onasi': 7, 'Renlessa': 341})
+        self.assertEqual(context['party_with_you'], ['Carth Onasi', 'Renlessa'])
+
     def test_travelling_alone_the_list_is_empty(self):
         self.assertEqual(bridge_with([], self.temp.name).observe()['party_with_you'], [])
 

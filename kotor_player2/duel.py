@@ -17,7 +17,8 @@ ABOUT = ('myself', 'them', 'fighting')
 
 # Made more willing on the owner's word (2026-11-16, "make them more willing to duel each other"): asked to, all four
 # companions on both models had refused, as if a duel were a grudge match and not what fighters do.
-RULE = ('- duel: you fight someone travelling with you (the other companion, or your partner; target_id is theirs) '
+RULE = ('- duel: you fight someone travelling with you (the other companion, or your partner; target_id is theirs: '
+        'your partner\'s "id" under "leader", or another\'s under "travellers", by name) '
         'until one of you yields. Nobody dies of it and nobody is hurt past a few bruises. Among people who fight '
         'for their lives, a bout like this is ordinary, not a grudge: it is how you learn what someone is worth '
         'before you trust them at your back, how you keep sharp, settle an argument, answer a boast, earn respect, '

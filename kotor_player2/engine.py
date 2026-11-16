@@ -701,8 +701,15 @@ class GameBridge:
         # party list never has them (seen 2026-11-16: asked to duel the other companion, one said "Renlessa isn't in
         # our party").
         others+=[name for name in self.seated_others(actor) if name not in others]
+        # Each of them with the id a gift or a bout is aimed by (seen in a hidden game, 2026-11-16: with names alone,
+        # a companion asked to give the other a medpac guessed an id, was refused as "not travelling with you", and
+        # then handed it to their partner instead).
+        travellers={x.get('name') or x.get('tag'):x.get('id') for x in host.get('party',[])
+                    if x.get('id')!=host.get('leader') and (x.get('name') or x.get('tag')) and x.get('id') is not None}
+        travellers.update({n:i for n,i in getattr(self,'seats_ids',{}).items() if n in others})
         self.last_context=dict(connected=bool(actor),module=net.get('module'),
-            actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],nearby=objects[:24],
+            actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],travellers=travellers,
+            nearby=objects[:24],
             fighting=fighting,
             level_up_available=net.get('sheet',{}).get('levelUp',False),
             screen=host.get('screen'),paused=host.get('paused'),
@@ -1363,13 +1370,15 @@ class GameBridge:
         try:
             state=self.host.state('netstatus')
         except Exception:   # a host that cannot say who sits where has nobody else seated, as far as they know
-            self.seats_seen=[]
+            self.seats_seen,self.seats_ids=[],{}
             return []
         present=set((state.get('partySeats') or {}).get('present') or [])
         own=(actor or {}).get('id')
         mine=self.profile.snapshot()['name']
-        self.seats_seen=[c.get('name') for c in state.get('clients',[]) if c.get('name') and c.get('name')!=mine
-                         and (c.get('guest') or {}).get('id') in present and (c.get('guest') or {}).get('id')!=own]
+        seated=[(c.get('name'),(c.get('guest') or {}).get('id')) for c in state.get('clients',[])]
+        seated=[(n,i) for n,i in seated if n and n!=mine and i in present and i!=own]
+        self.seats_seen=[n for n,_ in seated]
+        self.seats_ids=dict(seated)
         return self.seats_seen
 
     # Duels (duel.py): the engine fork's coopduel, which does nothing unless called.
