@@ -140,6 +140,20 @@ def engine_set(root):
                 guest_dir='guest-fork')
 
 
+def with_seats(host_args,seats):
+    """The host's arguments with the number of party seats asked for (two companions need two). None leaves them as
+    the engine set has them. Only the fork's host knows the option; the upstream engine is never given it."""
+    args=list(host_args or [])
+    if seats is None:
+        return args
+    if type(seats) is not int or not 0<=seats<=2:
+        raise ValueError('party_seats must be 0, 1 or 2.')
+    if '--coop-party-seats' in args:
+        at=args.index('--coop-party-seats')
+        del args[at:at+2]
+    return (['--coop-party-seats',str(seats)] if seats else [])+args
+
+
 def verify_engine(path,sha256=ENGINE_SHA256):
     path=Path(path)
     if path.is_symlink() or not path.is_file():
@@ -560,7 +574,8 @@ class GameBridge:
         local=not self.visible or (bool(for_companion) and self.this_pc_only)
         self.host_proc,self.host=start_engine(runtime/'engine.exe',self.root/'test-install',runtime,
             'HostPlayer',available_port(),host_port=self.host_port,visible=self.visible,
-            sha256=self.engine['sha256'],host_args=self.engine['host_args'],this_pc_only=local)
+            sha256=self.engine['sha256'],host_args=with_seats(self.engine['host_args'],getattr(self,'party_seats',None) if self.engine.get('guest_dir')=='guest-fork' else None),
+            this_pc_only=local)
         self.host_local=local
         self.host_pid=self.host_proc.pid
 
@@ -1293,5 +1308,15 @@ class GameBridge:
 
     def close(self):
         self.leave()
-        if self.host:
+        if self.host and not getattr(self,'host_shared',False):
             self.host.close()  # The visible host is left running.
+
+    @classmethod
+    def beside(cls,first,profile,*,guest_runtime=None):
+        """A second companion's bridge, in the game the first one's bridge runs: the same host, its own hidden
+        client and seat. Closing it takes only its own companion out; the host stays the first bridge's."""
+        bridge=cls(first.root,profile,host_port=first.host_port,visible=first.visible,host_runtime=None,
+                   guest_runtime=guest_runtime,this_pc_only=first.this_pc_only)
+        bridge.host,bridge.engine,bridge.host_local,bridge.host_pid=first.host,first.engine,first.host_local,first.host_pid
+        bridge.host_shared=True
+        return bridge

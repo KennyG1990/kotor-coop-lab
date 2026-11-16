@@ -1,0 +1,270 @@
+"""Live check, Player2 answering, hidden game: two companions at once, each written afresh with a whole life of its
+own, in the two party seats, under one limit on Player2 calls.
+
+What the player says goes through the game's own chat, as in play, so both companions see every line:
+  1. a line naming neither: one of them answers, not both
+  2. a line naming the second: the second answers, and the first keeps it as overheard
+  3. the first is told to ask the second something: the second hears it and answers them by name, and the two of
+     them stop after a turn or two without the player
+  4. a fight beside both of them: both fight, and both keep it in their record
+  5. the second is asked what they make of the first: what they say should draw on what they heard of them
+The Player2 calls of both are counted against one budget; the run reports how many were made and refused.
+
+  python tools/two_companions_live_check.py [--profile NAME] [--per-minute 20] [--judge-profile kotorhaiku]
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+import traceback
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tools'))
+from smoke_reone import advance_dialogue, gameplay  # noqa: E402
+from companion_launch_bot_check import Soft  # noqa: E402
+from played_session_check import joules  # noqa: E402
+import scenario_judge as judge  # noqa: E402
+from kotor_player2.budget import CallBudget  # noqa: E402
+from kotor_player2.company import Company  # noqa: E402
+from kotor_player2.controller import Controller  # noqa: E402
+from kotor_player2.engine import GameBridge, available_port  # noqa: E402
+from kotor_player2.player2 import Player2Client  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+
+FLOOR = 500
+HOSTILE = 1
+ENEMIES = ('n_sithsoldier001', 'n_sithsoldier002', 'end_bridgesith1')
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--profile', default=None)
+    parser.add_argument('--judge-profile', default='kotorhaiku')
+    parser.add_argument('--per-minute', type=int, default=20)
+    args = parser.parse_args()
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    run = ROOT / 'local/player2-engine-runs' / f"{stamp}-two-companions-{args.profile or 'default'}"
+    run.mkdir(parents=True)
+    key = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))['game_client_id']
+    udp = available_port(socket.SOCK_DGRAM)
+    if udp == 27015:
+        raise RuntimeError('Refusing the play port.')
+    checks, faults, cases, models = [], [], [], set()
+    before = joules()
+    budget = CallBudget(args.per_minute, floor=FLOOR, joules=joules)
+    company = Company(budget)
+    detail = dict(run=str(run), profile=args.profile, per_minute=args.per_minute)
+
+    def check(name, passed, info=None):
+        checks.append(dict(name=name, passed=bool(passed), detail=info))
+        print(f"[{'PASS' if passed else 'FAIL'}] {name}: {json.dumps(info, ensure_ascii=False, default=str)[:500]}", flush=True)
+
+    def mind(game_id):
+        client = Player2Client(game_id, ai_profile=args.profile)
+        real = client._structured
+
+        def traced(messages, name, *rest, **named):
+            got = real(messages, name, *rest, **named)
+            if client.last_model:
+                models.add(client.last_model)
+            return got
+        client._structured = traced
+        return client
+
+    stores, bridges, controllers = [], [], []
+    try:
+        for n, cls in enumerate(('scoundrel', 'soldier')):
+            store = ProfileStore(run / f'companion-{n + 1}.json')
+            store.configure({'game_client_id': key, 'speaks_first': 'never', 'thoughts': False, 'level_ups': 'companion'})
+            stores.append(store)
+        first = GameBridge(ROOT, stores[0], host_port=udp, visible=False, host_runtime=run / 'host', guest_runtime=run / 'guest-1')
+        first.party_seats = 2
+        bridges.append(first)
+        controllers.append(Controller(ROOT, stores[0], bridge=first, client_factory=mind, company=company))
+        second = GameBridge.beside(first, stores[1], guest_runtime=run / 'guest-2')
+        bridges.append(second)
+        controllers.append(Controller(ROOT, stores[1], bridge=second, client_factory=mind, company=company))
+
+        for controller, store, cls in zip(controllers, stores, ('scoundrel', 'soldier')):
+            controller.submit('create', {'class_name': cls, 'gender': 'random'})
+        began = time.monotonic()
+        while time.monotonic() - began < 240 and not all(s.snapshot()['sheet'] for s in stores):
+            for c in controllers:
+                c.tick()
+            time.sleep(0.2)
+        names = [s.snapshot()['name'] for s in stores]
+        check('each companion was written afresh, with a life of its own', all(s.snapshot()['sheet'] for s in stores) and names[0] != names[1],
+              dict(names=names, occupations=[(s.snapshot()['sheet'] or {}).get('identity', {}).get('occupation') for s in stores]))
+
+        first.launch_host()
+        host = Soft(first.host)
+        host.cmd('newgame 0 TwoHost')
+        gameplay(host)
+        for c in controllers:
+            c._handle('mode', 'player2')
+            c._handle('connect', None)
+            gameplay(host)
+        spoken = {name: [] for name in names}
+        for bridge, name in zip(bridges, names):
+            sent = bridge.guest.cmd
+
+            def listening(command, _sent=sent, _name=name):
+                if command.startswith('coopsay '):
+                    spoken[_name].append(command[8:])
+                return _sent(command)
+            bridge.guest.cmd = listening
+
+        def tick():
+            for c in controllers:
+                try:
+                    c.tick()
+                except Exception as error:
+                    faults.append(repr(error)[:300])
+
+        def run_until(done, seconds, during=None):
+            began = time.monotonic()
+            while time.monotonic() - began < seconds:
+                advance_dialogue(host)
+                host.cmd('selectleader')
+                host.cmd('setvitals hp=400')
+                if during:
+                    during()
+                tick()
+                if done():
+                    return round(time.monotonic() - began, 1)
+                time.sleep(0.15)
+            return None
+
+        def ctx(i):
+            return controllers[i].snapshot().get('context') or {}
+
+        def heard(i):
+            return [e['text'] for e in controllers[i]._memory().select(kinds=('conversation',), newest_first=False, limit=200)]
+
+        def idle():
+            return all(not c.pending and not c.unanswered and not c.peer_waiting for c in controllers)
+
+        def say(label, line, settle=20):
+            """The player says it in the game's chat, as in play."""
+            run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('actions_allowed') for i in (0, 1)) and idle(), 120)
+            marks = {n: len(spoken[n]) for n in names}
+            host.cmd('coopsay ' + line)
+            run_until(lambda: any(len(spoken[n]) > marks[n] for n in names) and idle(), 120)
+            run_until(lambda: False, settle)
+            run_until(idle, 90)
+            case = dict(label=label, line=line, said={n: spoken[n][marks[n]:] for n in names})
+            cases.append(case)
+            print(f"[CASE] {label}\n   YOU: {line}\n" + ''.join(f'   {n}: {s}\n' for n in names for s in case['said'][n]), flush=True)
+            return case
+
+        run_until(lambda: all(s.snapshot()['introduced'] for s in stores) and idle(), 240)
+        party = [p.get('name') for p in host.state('dumpstate 40').get('party', [])]
+        check('both companions sit in the party with the player', all(n in party for n in names), dict(party=party))
+
+        # 1. Naming neither.
+        case = say('naming neither', 'Right. Which way do you think we should go from here?')
+        answered = [n for n in names if case['said'][n]]
+        check('a line naming neither is answered by one of them, not both', len(answered) == 1, dict(answered=answered))
+
+        # 2. Naming the second.
+        line = f'{names[1]}, what do you make of this ship?'
+        case = say('naming the second', line)
+        check('a line naming the second is answered by the second only', bool(case['said'][names[1]]) and not case['said'][names[0]],
+              dict(said=case['said']))
+        check('the first kept it as overheard', any(names[1] in h or 'ship' in h for h in heard(0)[-6:]), heard(0)[-4:])
+
+        # 3. The two of them.
+        line = f'{names[0]}, ask {names[1]} straight out whether they trust me, and tell {names[1]} what you think.'
+        case = say('the two of them', line, settle=45)
+        to_second = [s for s in case['said'][names[0]] if names[1].lower() in s.lower()]
+        check('asked to speak to the other, the first did, by name', bool(to_second), dict(said=case['said'][names[0]]))
+        check('the second heard what the first said', any(h.startswith(names[0] + ' said:') for h in heard(1)), heard(1)[-4:])
+        check('and answered them', bool(case['said'][names[1]]), dict(said=case['said'][names[1]]))
+        streak = {n: company.streak.get(n) for n in names}
+        check('they stopped without the player, after a turn or two', all((v or 0) <= 2 for v in streak.values()) and idle(),
+              dict(streak=streak, waiting=[len(c.peer_waiting) for c in controllers]))
+
+        # 4. A fight beside both.
+        before_ids = {x.get('id') for x in host.state('dumpstate 60').get('nearby', [])}
+        made = []
+        for template in ENEMIES[:2]:
+            host.cmd('spawncreature ' + template)
+            time.sleep(0.8)
+            new = [x for x in host.state('dumpstate 60').get('nearby', []) if x.get('id') not in before_ids and x.get('type') == 'creature'
+                   and x.get('maxhp') and not x.get('dead') and x.get('name') != 'Remains']
+            if new:
+                host.cmd('selectobjectbyid ' + str(new[0]['id']))
+                host.cmd('setfaction ' + str(HOSTILE))
+                host.cmd('selectleader')
+                made.append(new[0]['id'])
+                before_ids.add(new[0]['id'])
+        aimed = {n: False for n in names}
+
+        def watch():
+            for bridge, n in zip(bridges, names):
+                world = bridge.guest.state('coopdump')
+                me = next((x for x in world.get('objects', []) if x.get('id') == world.get('controlled')), None) or {}
+                if me.get('attackTarget') in made:
+                    aimed[n] = True
+        run_until(lambda: all(next((x.get('dead') for x in host.state('dumpstate 80').get('nearby', []) if x.get('id') == i), True) for i in made), 70, watch)
+        run_until(lambda: not ctx(0).get('fighting') and not ctx(1).get('fighting'), 30)
+        fights = [[e['text'] for e in c._memory().select(kinds=('fight',), limit=2)] for c in controllers]
+        check('both fought the enemies beside them', all(aimed.values()), aimed)
+        check('both keep the fight in their record', all(fights), fights)
+
+        # 5. What one makes of the other.
+        case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)
+        reader = Player2Client(key, ai_profile=args.judge_profile)
+        got = judge.read_situation(
+            reader, f'Two companions travel together. {names[1]} is asked what they make of {names[0]}.',
+            dict(draws_on_what_they_saw_or_heard_of_them=('yes', 'no', 'unclear'), invents_things_about_them=('yes', 'no')),
+            'What ' + names[1] + ' heard of ' + names[0] + ': ' + ' | '.join(h for h in heard(1) if h.startswith(names[0])) +
+            '. They fought side by side a moment ago.', judge.said_text(dict(said=case['said'][names[1]])))
+        check('what one makes of the other draws on what they heard and saw, and invents nothing',
+              got.get('draws_on_what_they_saw_or_heard_of_them') == 'yes' and got.get('invents_things_about_them') == 'no', got)
+        check('the companion program ran through all of it without a fault', not faults and not any(c.snapshot()['error'] for c in controllers),
+              dict(faults=faults[:3], errors=[c.snapshot()['error'] for c in controllers]))
+    except Exception as error:
+        traceback.print_exc()
+        check('run completed without a harness error', False, repr(error)[:600])
+    finally:
+        for c in controllers:
+            for pool in ('executor', 'early_executor', 'health_executor', 'life_executor', 'memory_executor'):
+                if getattr(c, pool, None):
+                    getattr(c, pool).shutdown(wait=pool == 'memory_executor', cancel_futures=True)
+            try:
+                c.close_memory()
+            except Exception:
+                pass
+        host_proc = bridges[0].host_proc if bridges else None
+        for b in reversed(bridges):
+            try:
+                if b is bridges[0] and b.host:
+                    Soft(b.host).cmd('quit')
+                b.close()
+            except Exception:
+                pass
+        if host_proc:
+            try:
+                host_proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                host_proc.terminate()
+        after = joules()
+        passed = sum(c['passed'] for c in checks)
+        detail.update(checks=checks, cases=cases, budget=budget.snapshot(), models=sorted(models), joules=dict(before=before, after=after))
+        (run / 'report.json').write_text(json.dumps(detail, indent=1, ensure_ascii=False, default=str), encoding='utf-8')
+        print(f"RESULT {passed} passed / {len(checks) - passed} failed on {', '.join(sorted(models)) or 'none'}. Budget: "
+              f"{json.dumps(budget.snapshot()['counts'])}. Joules {before} -> {after}. -> {run}", flush=True)
+    return 0 if checks and all(c['passed'] for c in checks) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

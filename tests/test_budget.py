@@ -1,0 +1,105 @@
+"""The limit on Player2 calls shared by every companion (budget.py)."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kotor_player2.budget import BACKGROUND_SHARE, OverBudget, CallBudget, WAIT_SECONDS  # noqa: E402
+from kotor_player2.player2 import Player2Error  # noqa: E402
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def budget(per_minute=4, **more):
+    clock = Clock()
+    return CallBudget(per_minute, clock=clock, sleep=clock.sleep, **more), clock
+
+
+class Answering(unittest.TestCase):
+    def test_up_to_the_limit_goes_through_at_once(self):
+        b, clock = budget(4)
+        for _ in range(4):
+            b.take('companion_decision', 'A')
+        self.assertEqual(clock.now, 1000.0)
+        self.assertEqual(b.snapshot()['counts']['A'], dict(made=4, refused=0))
+
+    def test_past_the_limit_a_reply_waits_for_room_instead_of_being_dropped(self):
+        b, clock = budget(2)
+        b.take('companion_decision', 'A')
+        clock.now += 35
+        b.take('companion_decision', 'B')
+        b.take('companion_read_and_answer', 'A')       # waits until the first call is a minute old
+        self.assertGreaterEqual(clock.now, 1060.0)
+        self.assertLess(clock.now, 1000.0 + 35 + WAIT_SECONDS + 1)
+
+    def test_a_reply_that_cannot_get_room_in_time_is_refused(self):
+        b, clock = budget(1)
+        b.take('companion_decision', 'A')
+        clock.now += 1
+        with self.assertRaises(OverBudget):
+            b.take('companion_decision', 'B')
+        self.assertEqual(b.snapshot()['counts']['B'], dict(made=0, refused=1))
+
+
+class Background(unittest.TestCase):
+    def test_background_only_while_the_minute_is_less_than_half_spent(self):
+        b, clock = budget(4)
+        self.assertEqual(BACKGROUND_SHARE, 0.5)
+        b.take('companion_life_chapter', 'A')
+        b.take('companion_appraisal', 'B')
+        with self.assertRaises(OverBudget):
+            b.take('companion_thread', 'A')                 # refused at once, no waiting
+        self.assertEqual(clock.now, 1000.0)
+        b.take('companion_decision', 'A')                   # the player's reply still has room
+        b.take('companion_decision', 'B')
+
+    def test_a_refusal_is_a_player2_error_the_program_already_handles(self):
+        self.assertTrue(issubclass(OverBudget, Player2Error))
+
+
+class Floor(unittest.TestCase):
+    def test_below_the_floor_nothing_is_called(self):
+        balance = [3200]
+        b, clock = budget(10, floor=3000, joules=lambda: balance[0])
+        b.take('companion_decision', 'A')
+        balance[0] = 2900
+        clock.now += 31                                     # the balance is looked at again
+        with self.assertRaises(OverBudget):
+            b.take('companion_decision', 'A')
+
+    def test_an_unreadable_balance_does_not_stop_them(self):
+        def broken():
+            raise OSError('no app')
+        b, _ = budget(10, floor=3000, joules=broken)
+        b.take('companion_decision', 'A')
+
+
+class Guard(unittest.TestCase):
+    def test_every_structured_call_of_a_client_is_counted(self):
+        class Client:
+            def _structured(self, messages, name, *rest, **named):
+                return name
+        b, _ = budget(1)
+        one, two = b.guard(Client(), 'A'), b.guard(Client(), 'B')
+        self.assertEqual(one._structured([], 'companion_decision'), 'companion_decision')
+        with self.assertRaises(OverBudget):
+            two._structured([], 'companion_life_chapter')
+        self.assertIs(one.budget, b)
+
+    def test_a_limit_must_be_a_whole_number(self):
+        for bad in (0, -1, 2.5, None):
+            with self.assertRaises(ValueError):
+                CallBudget(bad)
+
+
+if __name__ == '__main__':
+    unittest.main()

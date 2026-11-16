@@ -148,9 +148,16 @@ HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing i
 
 
 class Controller:
-    def __init__(self,root,profile,*,bridge=None,client_factory=Player2Client):
+    def __init__(self,root,profile,*,bridge=None,client_factory=Player2Client,company=None):
+        """company: what this companion shares with another one in the same game (company.py): who answers the
+        player, hearing each other, and one limit on Player2 calls for both. None for a companion on its own."""
         self.profile=profile
         self.bridge=bridge or GameBridge(root,profile)
+        self.company=company
+        self.peer_waiting=[]
+        if company is not None and company.budget is not None:
+            made=client_factory
+            client_factory=lambda game_id:company.budget.guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
         self.client_factory=client_factory
         self.queue=queue.Queue(maxsize=24)
         self.lock=threading.RLock()
@@ -3471,11 +3478,43 @@ class Controller:
             # own replies cannot feed back into another completion.
             text='\n'.join(x.partition(': ')[2] for x in fresh if x.startswith('HostPlayer: '))
             if text and self.state['mode']=='player2':
-                self.unanswered.append(text)
+                if self.company is not None:
+                    self.company.join(self.profile.snapshot()['name'])
+                if self.company is None or self.company.answers_player(self.profile.snapshot()['name'],text):
+                    self.unanswered.append(text)
+                else:
+                    self._overheard(self._partner_name(),text)   # spoken to the other one: theirs to answer
+            if self.company is not None and self.state['mode']=='player2':
+                self._hear_companions(fresh)
         self._answer_waiting()
         if (self.state['mode']=='player2' and self.state['autonomy'] and not self.pending and not self.unanswered and
             self.state['context'].get('actions_allowed') and now-self.last_think>=30):
             self._chat('[World observation, not a new player command] Choose a useful next intent from the observed state, or keep the current one. Speak only if you have something useful to say.')
+
+    def _partner_name(self):
+        return (self.state['context'].get('leader') or {}).get('name') or 'Your partner'
+
+    def _overheard(self,speaker,words):
+        """Something said aloud near them that was not said to them: it goes into their record as heard."""
+        try:
+            self._memory().append('conversation',speaker+' said: "'+' '.join(words.split())[:500]+'"','heard',people=[speaker],
+                                  module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    def _hear_companions(self,fresh):
+        """What the other companion said aloud: heard and kept; answered when it was said to them by name (company.py
+        says when, so that the two of them cannot talk on and on between themselves)."""
+        own=self.profile.snapshot()['name']
+        self.company.join(own)
+        for line in fresh:
+            speaker,found,words=line.partition(': ')
+            if not found or speaker not in self.company.others(own) or not words.strip():
+                continue
+            self._overheard(speaker,words)
+            if self.company.answers_peer(own,speaker,words):
+                self.peer_waiting.append('['+speaker+', who travels with you and your partner, says to you: "'+
+                                         ' '.join(words.split())[:500]+'"]')
 
     def _answer_waiting(self):
         """Answer what the player has said, as soon as nothing else is being thought over."""
@@ -3490,6 +3529,10 @@ class Controller:
                 self._chat(text,talk=dict(note='',pick=False))
             else:
                 self._chat(text)
+        elif self.peer_waiting and not self.pending:
+            # What the other companion said to them, by name: answered when nothing of the player's is waiting.
+            self._chat(self.peer_waiting.pop(0))
+            self.peer_waiting=self.peer_waiting[-2:]
 
     def _heartbeat(self,now):
         """Ping Player2 every 60 s while Player2 mode is on, off the game-control loop."""

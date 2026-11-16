@@ -1,0 +1,102 @@
+"""Two companions in one game (company.py, and the bridge and seats they need)."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kotor_player2.company import PEER_GAP, PEER_STREAK, Company, names_in  # noqa: E402
+from kotor_player2.engine import GameBridge, with_seats  # noqa: E402
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def two():
+    clock = Clock()
+    company = Company(clock=clock)
+    company.join('Veya')
+    company.join('Dessa')
+    return company, clock
+
+
+class WhoAnswersThePlayer(unittest.TestCase):
+    def test_exactly_one_answers_each_line(self):
+        company, _ = two()
+        for line in ('Veya, open that door.', 'Dessa, what do you think?', 'Keep moving.', 'Veya and Dessa, both of you.'):
+            self.assertEqual(sum(company.answers_player(n, line) for n in ('Veya', 'Dessa')), 1, line)
+
+    def test_the_one_named_answers_and_an_unnamed_line_goes_to_the_one_last_spoken_to(self):
+        company, _ = two()
+        self.assertTrue(company.answers_player('Veya', 'Keep moving.'))         # the first to join, to begin with
+        self.assertTrue(company.answers_player('Dessa', 'Dessa, cover me.'))
+        self.assertFalse(company.answers_player('Veya', 'Dessa, cover me.'))
+        self.assertTrue(company.answers_player('Dessa', 'And watch the left.'))
+        self.assertFalse(company.answers_player('Veya', 'And watch the left.'))
+
+    def test_a_name_is_a_whole_word_in_any_case(self):
+        self.assertEqual(names_in('veya? VEYA!', ['Veya']), ['Veya'])
+        self.assertEqual(names_in('Veyana is not her.', ['Veya']), [])
+
+
+class EachOther(unittest.TestCase):
+    def test_answered_only_when_named_by_the_other(self):
+        company, clock = two()
+        self.assertFalse(company.answers_peer('Dessa', 'Veya', 'That door will not open.'))
+        self.assertTrue(company.answers_peer('Dessa', 'Veya', 'Dessa, can you open it?'))
+        self.assertFalse(company.answers_peer('Dessa', 'Dessa', 'Dessa, talking to myself.'))
+        self.assertFalse(company.answers_peer('Dessa', 'HostPlayer', 'Dessa, from the player.'))
+
+    def test_they_cannot_talk_on_and_on_between_themselves(self):
+        company, clock = two()
+        answered = 0
+        for _ in range(6):
+            clock.now += PEER_GAP + 1
+            answered += company.answers_peer('Dessa', 'Veya', 'Dessa, again.')
+        self.assertEqual(answered, PEER_STREAK)
+        company.answers_player('Dessa', 'Right, both of you, listen.')             # the player speaks: a new run may start
+        clock.now += PEER_GAP + 1
+        self.assertTrue(company.answers_peer('Dessa', 'Veya', 'Dessa, as I said.'))
+
+    def test_not_twice_inside_the_gap(self):
+        company, clock = two()
+        self.assertTrue(company.answers_peer('Dessa', 'Veya', 'Dessa?'))
+        clock.now += PEER_GAP - 1
+        self.assertFalse(company.answers_peer('Dessa', 'Veya', 'Dessa!'))
+
+
+class Seats(unittest.TestCase):
+    def test_two_seats_asked_for_replace_what_the_engine_set_had(self):
+        self.assertEqual(with_seats(['--coop-party-seats', '1', '--coop-guest-brain'], 2), ['--coop-party-seats', '2', '--coop-guest-brain'])
+        self.assertEqual(with_seats(['--coop-guest-brain'], 2), ['--coop-party-seats', '2', '--coop-guest-brain'])
+        self.assertEqual(with_seats(['--coop-party-seats', '1'], None), ['--coop-party-seats', '1'])
+        with self.assertRaises(ValueError):
+            with_seats([], 3)
+
+
+class Beside(unittest.TestCase):
+    def test_the_second_bridge_shares_the_host_and_never_closes_it(self):
+        class Host:
+            closed = False
+
+            def close(self):
+                Host.closed = True
+
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa')
+        first = GameBridge(Path('.'), Profile(), host_port=40123, visible=False)
+        first.host, first.engine = Host(), dict(name='fork', guest_dir='guest-fork')
+        second = GameBridge.beside(first, Profile())
+        self.assertIs(second.host, first.host)
+        self.assertEqual(second.host_port, 40123)
+        second.close()
+        self.assertFalse(Host.closed)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,69 @@
+"""Two companions in one game (the owner, 2026-11-16: "an ability to have two companions ... each companion gets its
+own generation, faithful to the original system ... see if we can get them to fight each other, to learn from each
+other"). Each is a whole companion of its own (its own sheet, record and controller); this is only what they share:
+
+  who answers   a line of the player's that names one of them is theirs to answer; one that names neither goes to
+                the one the player last spoke to (the first, to begin with). The other hears it.
+  each other    what one says aloud, the other hears and keeps. One answers the other only when named by them, no
+                sooner than PEER_GAP seconds after its last answer to them, and no more than PEER_STREAK times in a
+                row before the player speaks again, so that two of them cannot talk the joules away between them.
+  the budget    one limit on Player2 calls for both (budget.py).
+
+A name is matched as a whole word, in any case: it is who is being spoken to, not what is meant.
+"""
+import re
+import threading
+import time
+
+PEER_GAP = 15
+PEER_STREAK = 2
+
+
+def names_in(text, names):
+    """The names among these that the text speaks, as whole words."""
+    return [n for n in names if n and re.search(r'\b' + re.escape(n) + r'\b', text or '', re.IGNORECASE)]
+
+
+class Company:
+    def __init__(self, budget=None, clock=time.monotonic):
+        self.budget, self.clock = budget, clock
+        self.lock = threading.Lock()
+        self.members = []          # their names, in the order they joined
+        self.last_addressed = None
+        self.streak = {}           # name: answers to the other since the player last spoke
+        self.last_peer = {}        # name: when they last answered the other
+
+    def join(self, name):
+        with self.lock:
+            if name and name not in self.members:
+                self.members.append(name)
+
+    def others(self, name):
+        return [m for m in self.members if m != name]
+
+    def answers_player(self, name, text):
+        """Whether this companion is the one to answer this line of the player's. Every member asks; exactly one is
+        told yes. The player speaking ends any run of the two of them answering each other."""
+        with self.lock:
+            named = names_in(text, self.members)
+            if len(named) == 1:
+                self.last_addressed = named[0]
+            elif not named and self.last_addressed not in self.members:
+                self.last_addressed = self.members[0] if self.members else None
+            self.streak[name] = 0
+            if len(named) > 1:
+                # Both named: the first named answers, and the other may answer what the first said.
+                return name == named[0]
+            return name == (named[0] if named else self.last_addressed)
+
+    def answers_peer(self, name, speaker, text):
+        """Whether this companion answers what the other just said aloud."""
+        with self.lock:
+            if speaker == name or speaker not in self.members or not names_in(text, [name]):
+                return False
+            now = self.clock()
+            if self.streak.get(name, 0) >= PEER_STREAK or now - self.last_peer.get(name, float('-inf')) < PEER_GAP:
+                return False
+            self.streak[name] = self.streak.get(name, 0) + 1
+            self.last_peer[name] = now
+            return True
