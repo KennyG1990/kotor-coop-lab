@@ -68,6 +68,13 @@ class EachOther(unittest.TestCase):
         clock.now += PEER_GAP + 1
         self.assertTrue(company.answers_peer('Dessa', 'Veya', 'Dessa, as I said.'))
 
+    def test_asked_to_speak_to_the_other_their_reply_counts_as_said_to_them_once(self):
+        company, clock = two()
+        self.assertTrue(company.answers_player('Veya', 'Veya, ask Dessa whether she trusts me.'))
+        self.assertTrue(company.answers_peer('Dessa', 'Veya', 'Do you trust them?'))       # no name, still for her
+        clock.now += PEER_GAP + 1
+        self.assertFalse(company.answers_peer('Dessa', 'Veya', 'And another thing.'))       # once
+
     def test_not_twice_inside_the_gap(self):
         company, clock = two()
         self.assertTrue(company.answers_peer('Dessa', 'Veya', 'Dessa?'))

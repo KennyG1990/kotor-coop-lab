@@ -17,6 +17,7 @@ import time
 
 PEER_GAP = 15
 PEER_STREAK = 2
+RELAY_SECONDS = 90   # how long what the one asked says still counts as said to the other
 
 
 def names_in(text, names):
@@ -37,6 +38,7 @@ class Company:
         self.members = []          # their names, in the order they joined
         self.by_name = {}          # name: their controller, once they have joined with one
         self.last_addressed = None
+        self.relay = None          # (speaker, to, until): the player asked one to speak to the other
         self.streak = {}           # name: answers to the other since the player last spoke
         self.last_peer = {}        # name: when they last answered the other
 
@@ -96,15 +98,21 @@ class Company:
                 self.last_addressed = self.members[0] if self.members else None
             self.streak[name] = 0
             if len(named) > 1:
-                # Both named: the first named answers, and the other may answer what the first said.
+                # Both named: the first named answers, and what they say next counts as said to the other, by name or
+                # not (seen 2026-11-16: told to ask the other something, one asked it without the name, and the other
+                # never answered).
+                self.relay = (named[0], named[1], self.clock() + RELAY_SECONDS)
                 return name == named[0]
             return name == (named[0] if named else self.last_addressed)
 
     def answers_peer(self, name, speaker, text):
         """Whether this companion answers what the other just said aloud."""
         with self.lock:
-            if speaker == name or speaker not in self.members or not names_in(text, [name]):
+            relayed = bool(self.relay) and self.relay[:2] == (speaker, name) and self.clock() < self.relay[2]
+            if speaker == name or speaker not in self.members or not (relayed or names_in(text, [name])):
                 return False
+            if relayed:
+                self.relay = None
             now = self.clock()
             if self.streak.get(name, 0) >= PEER_STREAK or now - self.last_peer.get(name, float('-inf')) < PEER_GAP:
                 return False

@@ -305,6 +305,9 @@ def main():
         marks = {n: len(spoken[n]) for n in names}
         say('a gift', f'{names[0]}, you have a medpac now. If there is anything {names[1]} could use, it is yours to give.', settle=20)
         run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
+        if bag(1).count('g_i_medeqpmnt01') <= had:
+            say('a gift', f'{names[0]}, give that medpac to {names[1]}, please.', settle=20)
+            run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
         given = bag(1).count('g_i_medeqpmnt01') > had
         gifts = (stores[1].snapshot().get('rivals') or {}).get(names[0], {}).get('gifts')
         detail['gift'] = dict(given=given, gifts=gifts, said={n: spoken[n][marks[n]:] for n in names})
