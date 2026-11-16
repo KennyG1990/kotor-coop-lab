@@ -143,6 +143,7 @@ AWAY_REFUSALS = ("that player's character is not here",)
 # and how many of the newest entries are looked at for it.
 SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
 SINCE_LOOK = 12
+BODY_TAG = 'body bag'   # the game's own tag for what is left where someone died
 HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing in their hand is handed back
 
 
@@ -575,7 +576,10 @@ class Controller:
         mark=self.spoke_mark
         self.spoke_mark=max([e['id'] for e in newest]+[mark or 0])
         lines=[e['text'] for e in reversed(newest) if mark is not None and e['id']>mark]
-        for body in (x for x in context.get('nearby') or [] if x.get('dead') and x.get('type','creature')=='creature'):
+        # A body is a dead creature, or what the game leaves of one: a body bag (seen in a hidden game, 2026-11-16, a
+        # Republic soldier killed beside them showed as a placeable "Remains", tag "body bag", not as a creature).
+        for body in (x for x in context.get('nearby') or [] if (x.get('dead') and x.get('type','creature')=='creature')
+                     or (x.get('type')=='placeable' and x.get('tag')==BODY_TAG)):
             if body.get('id') not in self.bodies_seen:
                 self.bodies_seen.add(body.get('id'))
                 lines.append(body_line(body))

@@ -734,7 +734,7 @@ def since_note(lines):
     if not lines:
         return ''
     return ('[Since you last spoke, around you: ' + ' '.join(x if x.endswith(('.', '!', '?', '"')) else x + '.' for x in lines) +
-            ' It is on your mind, whether or not they speak of it.]')
+            ' Whatever of it would stay with someone like you is in your thought, and your answer shows it.]')
 
 
 def body_line(entry):

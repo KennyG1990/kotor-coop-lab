@@ -121,6 +121,13 @@ class SinceTheyLastSpoke(unittest.TestCase):
             self.assertEqual(controller._since_they_spoke(record, near), ['The body of a Republic Soldier lies right beside you.'])
             self.assertEqual(controller._since_they_spoke(record, near), [])
 
+    def test_what_the_game_leaves_of_a_body_is_a_body(self):
+        with temp_dir() as folder:
+            controller, record = self.controller(Record(Path(folder) / 'r.sqlite'))
+            near = dict(nearby=[dict(id=353, name='Remains', tag='body bag', type='placeable', dist=1.9, container=True),
+                                dict(id=7, name='Footlocker', tag='end_locker01', type='placeable', dist=2.5, container=True)])
+            self.assertEqual(controller._since_they_spoke(record, near), ['The body of someone lies right beside you.'])
+
     def test_the_note_goes_with_the_line_and_the_line_is_marked(self):
         wire = Line(reply(json.dumps(said())))
         Player2Client(GAME_ID, opener=wire).decide(who(), 'We need to keep going.',

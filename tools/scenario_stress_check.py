@@ -277,6 +277,10 @@ def play(out, index, class_name, key, ai_profile, only):
             if quiet:
                 run_until(lambda: False, quiet, during)
                 unprompted = spoken[mark:]
+                # A scene of the game's own can take their body away in the quiet (Trask's lesson starts again in the
+                # first room): the line is typed once they are back and can see (seen 2026-11-16).
+                ready()
+                unprompted = spoken[mark:]
                 mark = len(spoken)
             controller._handle('chat', line)
             took = run_until(lambda: len(spoken) > mark and not controller.pending and not controller.unanswered, 90, during)
