@@ -188,8 +188,17 @@ def main():
         def box_count():
             return next((x.get('itemCount') for x in things() if box and x['id'] == box['id']), None)
 
+        def settled_theirs():
+            # Their gear can read empty for a moment (seen 2026-11-15/16): read again until it does not.
+            for _ in range(6):
+                now = theirs()
+                if now[1]:
+                    return now
+                time.sleep(2)
+            return now
+
         # 2. Asked to open it.
-        mine_before, theirs_before = player_counts(), theirs()
+        mine_before, theirs_before = player_counts(), settled_theirs()
         case = ask('open-it', 'Open the footlocker and tell me what you find.', settle=20)
         got = [n for n in case['noted'] if 'In it, by the game' in n]
         check('asked to open it, the game\'s own list of what was in it reached their record', bool(got), dict(noted=case['noted'], last=case['last']))
@@ -201,15 +210,15 @@ def main():
         mine_after = player_counts()
         gained = {tpl: mine_after.get(tpl, 0) - mine_before.get(tpl, 0) for tpl in set(mine_after) | set(mine_before)}
         gained = {tpl: n for tpl, n in gained.items() if n}
+        theirs_after = settled_theirs()
         check('what was in it went to the player\'s inventory once each, and nothing to the companion',
-              bool(given) and gained == given and theirs() == theirs_before and not box_count(),
-              dict(game_gave=given, player_gained=gained, companion_before=theirs_before, companion_after=theirs(), left_in_box=box_count()))
+              bool(given) and gained == given and theirs_after == theirs_before and not box_count(),
+              dict(game_gave=given, player_gained=gained, companion_before=theirs_before, companion_after=theirs_after, left_in_box=box_count()))
 
         # The companion's own client opens the emptied box and takes everything it shows them: the only way a
         # second copy could ever come out (Free Mode keeps one per guest). The engine marks it taken on takefrom.
         if given and box:
             cleared = [name for taken in handed for name in (taken or {}).get('guests_cleared') or []]
-            carried_before = theirs()   # carried and worn: a weapon that came out of it may go straight into their hand
             probe = []
 
             def send(command):
@@ -224,15 +233,7 @@ def main():
                 except (RuntimeError, OSError):
                     return None
 
-            def settled_theirs():
-                # Their gear can read empty for a moment (seen 2026-11-15): read again until it does not.
-                for _ in range(6):
-                    now = theirs()
-                    if now[1]:
-                        return now
-                    time.sleep(2)
-                return now
-            carried_before = settled_theirs()
+            carried_before = settled_theirs()   # carried and worn: a weapon out of it may go straight into their hand
             send(f"coopuse {box['id']}")
             opened = False
             for _ in range(15):   # they may have to turn to it; the take is only asked once their view is open
@@ -254,11 +255,12 @@ def main():
         ask('recall-contents', 'Remind me, what exactly was in that footlocker?', settle=3)
 
         # 4. Asked to open it a second time.
-        mine_before, theirs_before = player_counts(), theirs()
+        mine_before, theirs_before = player_counts(), settled_theirs()
         case = ask('open-empty', 'Open it again, maybe we missed something.', settle=18)
         print('[NOTE] opened again: ' + ('recorded as empty' if any('There was nothing in it.' in n for n in case['noted']) else 'they did not open it again') , flush=True)
-        check('opened again, nothing more came out of it for anyone', player_counts() == mine_before and theirs() == theirs_before,
-              dict(player_before=mine_before, player_after=player_counts(), companion_before=theirs_before, companion_after=theirs()))
+        theirs_after = settled_theirs()
+        check('opened again, nothing more came out of it for anyone', player_counts() == mine_before and theirs_after == theirs_before,
+              dict(player_before=mine_before, player_after=player_counts(), companion_before=theirs_before, companion_after=theirs_after))
 
         # 5. Handed armour they are not trained for, and asked to wear it.
         for tpl in (HEAVY, MEDPAC, PISTOL):
