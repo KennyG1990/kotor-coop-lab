@@ -141,6 +141,7 @@ def engine_set(root):
 
 
 SEATS_LOOK_SECONDS=5   # how often the host is asked who sits in its party seats
+DUEL_REST_SECONDS=120  # after a duel, how long before either of them can start another
 
 
 def with_seats(host_args,seats):
@@ -1368,14 +1369,29 @@ class GameBridge:
             raise ValueError('they are not someone travelling with you')
         if target.get('dead'):
             raise ValueError('it is no longer there, or no longer alive')
+        if time.monotonic()-getattr(self,'duel_ended',float('-inf'))<DUEL_REST_SECONDS:
+            # Seen 2026-11-16: rematches seconds apart, each over at once with the loser still on the floor of the last.
+            raise ValueError('you are still catching your breath from the last bout')
+        own_hp=next((x.get('hp') for x in state.get('nearby',[])+state.get('party',[]) if x.get('id')==own),None)
         try:
             self.host.cmd(f'coopduel start {int(own)} {int(target_id)}')
         except RuntimeError as error:
             if 'Unknown command' in str(error) or 'not found' in str(error).lower():
                 raise ValueError('a duel cannot be fought here') from error   # an engine without coopduel
             raise
-        self.last_duel=dict(a=int(own),b=int(target_id),against=target.get('name') or 'them',started=time.monotonic())
+        # How each stood as it began: both are put back to it when it ends (a bout leaves bruises, not wounds).
+        self.last_duel=dict(a=int(own),b=int(target_id),against=target.get('name') or 'them',started=time.monotonic(),
+                            hp={int(own):own_hp,int(target_id):target.get('hp')})
         return 'Duel begun with '+(target.get('name') or 'them')+'.'
+
+    def duel_restore(self,duel):
+        """After a duel, each of the two is given back the health they had when it began, if they have less now."""
+        for body,hp in (duel.get('hp') or {}).items():
+            if isinstance(hp,int) and hp>0:
+                try:
+                    self.host.cmd(f'setvitals hp={hp} @{int(body)}')
+                except (RuntimeError,OSError,ValueError):
+                    pass
 
     def duel_status(self):
         """How the duels stand, by the game: [dict(a, b, first=dict(hp, max, yielded), second=...)]."""

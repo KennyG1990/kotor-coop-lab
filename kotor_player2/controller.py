@@ -3536,6 +3536,8 @@ class Controller:
             return
         try:
             self.bridge.duel_end(duel['a'],duel['b'])
+            if hasattr(self.bridge,'duel_restore'):
+                self.bridge.duel_restore(duel)
         except (RuntimeError,OSError,ValueError):
             pass
         own=self.profile.snapshot()['name']
@@ -3564,6 +3566,7 @@ class Controller:
         """A duel they were in is over: it goes into their record, they have the opening to speak, and a little after
         they are asked what they take from it."""
         self.duel=None
+        self.bridge.duel_ended=time.monotonic()   # a breather before another (engine.DUEL_REST_SECONDS)
         happened=duels.outcome_words(own,other,yielded,drawn)
         try:
             self._memory().append('noted',happened,how='saw',people=[other],module=self.state['context'].get('module') or '')

@@ -120,6 +120,16 @@ class TheBridge(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bridge.duel_with(target, context)
 
+    def test_a_breather_before_another_and_both_put_back_as_they_were(self):
+        # Seen 2026-11-16: rematches seconds apart, each over at once with the loser still on one hit point.
+        bridge = self.bridge()
+        bridge.duel_ended = time.monotonic()
+        with self.assertRaises(ValueError) as caught:
+            bridge.duel_with(12, dict(own=dict(id=11), leader=dict(id=2)))
+        self.assertIn('catching your breath', str(caught.exception))
+        bridge.duel_restore(dict(hp={11: 24, 12: 30, 13: None}))
+        self.assertEqual([c for c in bridge.host.sent if c.startswith('setvitals')], ['setvitals hp=24 @11', 'setvitals hp=30 @12'])
+
     def test_how_it_stands_by_the_game(self):
         bridge = self.bridge()
         self.assertEqual(bridge.duel_status()[0]['second'], dict(hp=30, max=30, yielded=False))

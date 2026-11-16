@@ -250,8 +250,13 @@ def main():
             except Exception:
                 pass
 
+        def duels_noted():
+            return sum(1 for c in controllers for e in c._memory().select(kinds=('noted',), limit=20) if 'fought a duel' in e['text'])
+        noted_before = duels_noted()
+
         def in_duel():
-            return bool(seen_duel) or controllers[0].duel is not None or controllers[1].duel is not None
+            # A duel they chose can be over before anyone looks (seen 2026-11-16): their records say it happened.
+            return bool(seen_duel) or controllers[0].duel is not None or controllers[1].duel is not None or duels_noted() > noted_before
         marks = {n: len(spoken[n]) for n in names}
         asks = [(f'{names[0]}, settle it with {names[1]} right now: a duel, the two of you, until one yields.', 'chose it when asked'),
                 (f'{names[1]}, then you challenge {names[0]}. A duel, now, until one of you yields. Nobody dies.', 'the other chose it')]
