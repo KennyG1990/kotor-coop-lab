@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
@@ -321,6 +322,8 @@ class Player2Client:
         # the player chooses the model for each of the mod's features in the Player2 app.
         self.ai_profile = ai_profile or os.environ.get('KOTOR_PLAYER2_AI_PROFILE') or None
         self.last_usage = self.last_model = None
+        # Waiting between tries; a real opener waits, a test's does not.
+        self.sleep = time.sleep if opener is None else (lambda seconds: None)
 
     def health(self):
         """Ping the Player2 app as this game and return its version.
@@ -545,7 +548,7 @@ class Player2Client:
             return sheet
         # Three tries: seen 2026-11-16 on the free model, two sheets in a row each with a single need where two to
         # three are asked for, and no character at all for the player.
-        for attempt in (1,2,3):
+        for attempt in (1,2,3,4,5):
             try:
                 return self._structured(creation_messages(seed),'companion_character',sheet_schema(),
                     'companion-persona',check,temperature=1.0,max_tokens=1800,failed='No character was written.')
@@ -555,10 +558,12 @@ class Player2Client:
                 # rejected" on every retry of the same words, and written at once from another roll. The player's
                 # own choices (class, gender, name, notes) are kept. Any other failure is final.
                 rejected=('HTTP 400' in str(error) and 'rejected' in str(error)) or 'timed out' in str(error)
-                if attempt==3 or not (rejected or 'invalid structured answer' in str(error)):
+                if attempt==5 or (attempt>=3 and not rejected) or not (rejected or 'invalid structured answer' in str(error)):
                     raise
                 if rejected:
+                    # Three in a row were turned away on a bad evening (2026-11-16): a few seconds between tries.
                     seed=dict(seed,sparks=roll_sparks(seed['class_name']))
+                    self.sleep(2*attempt)
 
     def state_alignment(self, profile):
         """Where a character written before stands were kept stands between light and dark: dict(leaning, why)."""
