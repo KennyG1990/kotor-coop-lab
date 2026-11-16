@@ -441,7 +441,8 @@ class Player2Client:
             'Choose as the person described below would: from who you are, what you want, what you believe, and '
             'what the journey so far has shown you need. Do not choose what is merely strongest, and do not choose '
             'to please anyone. If your travelling partner asked something of you, weigh it as you would weigh any '
-            'request from them: you may follow it or not.\n')
+            'request from them: you may follow it or not. What your fights with those you travel with have taught you, '
+            'if anything, is yours to act on here: train toward it or against the weakness it showed you.\n')
         rules = (
             opening
             + ('What you already are, and what you carry and fight with, is under "WHAT YOU ARE AND CAN DO"; it is the '

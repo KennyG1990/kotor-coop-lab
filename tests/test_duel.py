@@ -233,6 +233,21 @@ class TwoInADuel(unittest.TestCase):
         self.assertTrue(any('neither of you yielded' in n for n in veya.peer_waiting))
         self.assertTrue(any('neither yielded' in e['text'] for e in veya._memory().select(kinds=('noted',))))
 
+    def test_a_lesson_has_them_think_again_about_how_they_fight(self):
+        # Idea 1, approved 2026-11-16: what a duel taught them shapes how they fight and what they train.
+        from kotor_player2.fight import style_messages
+        dessa, _ = self.controllers
+        dessa.duel_over('Dessa', 'Veya', 'Dessa')
+        dessa.lesson_due = (0,) + dessa.lesson_due[1:]
+        dessa._maybe_lesson(time.monotonic())
+        dessa.lesson_pending[0].result(timeout=10)
+        dessa._maybe_lesson(time.monotonic())
+        self.assertEqual(dessa.style_stamp, 'after a lesson')
+        self.assertEqual(dessa.style_after_lesson['against'], 'Veya')
+        asked = style_messages(briefing(dessa.profile.snapshot()), '', [])[0]['content']
+        self.assertIn('WHAT YOUR FIGHTS WITH THOSE YOU TRAVEL WITH HAVE TAUGHT YOU', asked)
+        self.assertIn('may change your habit', asked)
+
     def test_called_off_when_nobody_yields(self):
         dessa, veya = self.controllers
         dessa.bridge.last_duel = dict(a=11, b=12, against='Veya', started=time.monotonic() - duel.DUEL_SECONDS - 1)

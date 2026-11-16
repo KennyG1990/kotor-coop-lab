@@ -60,7 +60,8 @@ def style_messages(briefing, can_do, grenades):
               '- grenades: what you carry that is thrown. They are spent when used and hit everything near where they land.\n'
               'true means you use it whenever it serves; false means you never do, and fight without it. Decide from '
               'what you believe, what you are practised in and what you have lived through, not from what would win '
-              'fastest. Most people use what they have trained; leaving something alone should have a reason of yours.\n'
+              'fastest. Most people use what they have trained; leaving something alone should have a reason of yours. '
+              'What your fights with those you travel with have taught you, if anything, may change your habit: let it.\n'
               '"why" is one or two sentences in your own voice, as you would say it to the one you travel with. No '
               'numbers and no game terms.\n\n' + briefing + ('\n\n' + can_do if can_do else ''))
     user = ('What you carry that is thrown: ' + (', '.join(grenades) if grenades else 'nothing just now') +

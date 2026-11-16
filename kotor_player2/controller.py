@@ -3079,6 +3079,10 @@ class Controller:
                 style=dict(style,powers=True)
             kept=self.profile.set_fight_style(style)
             line=fighting.style_line(self.profile.snapshot()['name'],kept,powers=has_powers)
+            lesson=getattr(self,'style_after_lesson',None)
+            if lesson:
+                self.style_after_lesson=None
+                line+=' They thought it over after the duel with '+(lesson.get('against') or 'the one they fought')+'.'
             try:
                 self._memory().append('noted',line,how='said',module=context.get('module') or '')
             except Exception as error:
@@ -3592,6 +3596,10 @@ class Controller:
                 got=future.result()
                 kept=self.profile.add_lesson(got['lesson'],got['about'],against,won)
                 self._set(last_action='They took something from the duel: '+kept['lesson'])
+                # What it taught them may change how they fight: they are asked again (idea 1, approved 2026-11-16).
+                self.style_stamp='after a lesson'
+                self.style_tried=float('-inf')
+                self.style_after_lesson=kept
             except Exception as error:
                 self._set(last_action='No lesson was taken from the duel: '+str(error)[:120])
         due=self.lesson_due
