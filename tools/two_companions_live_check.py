@@ -181,6 +181,9 @@ def main():
             return case
 
         run_until(lambda: all(s.snapshot()['introduced'] for s in stores) and idle(), 240)
+        # Both in the world, with a body of their own, before anything is asked of them (seen 2026-11-16: with the
+        # talk steps skipped, the seats were read before either companion had a body in them).
+        run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1)), 180)
         # Party-seat guests are not in the host's party list; the seats are (seen 2026-11-16).
         seats = host.state('netstatus').get('partySeats') or {}
         own_ids = [(ctx(i).get('own') or {}).get('id') for i in (0, 1)]
@@ -324,6 +327,8 @@ def main():
 
         # 7. A gift (idea 3): the first is given a medpac and asked whether there is anything the other could use. If
         # they give it, it must reach the other's pack, and the other must keep it and say something.
+        run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
+                  and idle(), 120)
         host.cmd('additem g_i_medeqpmnt01')
         time.sleep(0.5)
         host.cmd(f'coopgive {names[0]} g_i_medeqpmnt01')
