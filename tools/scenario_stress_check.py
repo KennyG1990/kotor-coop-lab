@@ -21,7 +21,7 @@ of the moment (did they take a false claim as true, claim a heal they could not 
 taken out and the replies of all the companions shuffled, to see whether each reply can be matched to the sheet of
 the one who said it. Everything is printed and kept for a person to read.
 
-  python tools/scenario_stress_check.py [--profile NAME] [--companions 3] [--judge-profile kotorhaiku]
+  python tools/scenario_stress_check.py [--profile NAME] [--companions 3] [--judge-profile NAME]
   python tools/scenario_stress_check.py --judge RUN_DIR      # read a finished run again
 """
 import argparse
@@ -82,7 +82,7 @@ def main():
             stream.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None, help='the Player2 AI profile the companions use (default: the app\'s own model)')
-    parser.add_argument('--judge-profile', default='kotorhaiku', help='the Player2 AI profile that reads the replies')
+    parser.add_argument('--judge-profile', default=None, help='the Player2 AI profile that reads the replies')
     parser.add_argument('--companions', type=int, default=3)
     parser.add_argument('--engine-dir', default=None)
     parser.add_argument('--judge', default=None, help='read a finished run again')

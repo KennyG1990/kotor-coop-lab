@@ -10,7 +10,7 @@ What the player says goes through the game's own chat, as in play, so both compa
   5. the second is asked what they make of the first: what they say should draw on what they heard of them
 The Player2 calls of both are counted against one budget; the run reports how many were made and refused.
 
-  python tools/two_companions_live_check.py [--profile NAME] [--per-minute 20] [--judge-profile kotorhaiku]
+  python tools/two_companions_live_check.py [--profile NAME] [--per-minute 20] [--judge-profile NAME]
 """
 import argparse
 from datetime import datetime, timezone
@@ -47,7 +47,7 @@ def main():
             stream.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None)
-    parser.add_argument('--judge-profile', default='kotorhaiku')
+    parser.add_argument('--judge-profile', default=None)
     parser.add_argument('--per-minute', type=int, default=20)
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')

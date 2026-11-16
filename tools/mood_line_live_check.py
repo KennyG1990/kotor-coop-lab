@@ -9,7 +9,7 @@ The same moment is put several times with the note joined the old way (straight 
 (persona.with_mood: the new line marked as the one to read and answer). A second model reads each reading and reply
 and says which line they answered.
 
-  python tools/mood_line_live_check.py [--profile NAME] [--judge-profile kotorhaiku] [--times 6] [--replay calls.jsonl@AT]
+  python tools/mood_line_live_check.py [--profile NAME] [--judge-profile NAME] [--times 6] [--replay calls.jsonl@AT]
 """
 import argparse
 from datetime import datetime, timezone
@@ -76,7 +76,7 @@ def main():
             stream.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None)
-    parser.add_argument('--judge-profile', default='kotorhaiku')
+    parser.add_argument('--judge-profile', default=None)
     parser.add_argument('--times', type=int, default=6)
     parser.add_argument('--replay', default=None, help='PATH@AT: put a recorded call again, word for word')
     args = parser.parse_args()

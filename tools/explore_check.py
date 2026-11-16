@@ -14,7 +14,7 @@ Each place starts with whatever the game does there (a scene, a conversation); c
 player would. The player is kept on their feet. Everything odd is collected as a finding: a fault in the companion
 program, a probe the harness could not stage, a game fact that broke, or a reply the reader marked.
 
-  python tools/explore_check.py [--profile NAME] [--places 3] [--companions 1] [--seed N] [--judge-profile kotorhaiku]
+  python tools/explore_check.py [--profile NAME] [--places 3] [--companions 1] [--seed N] [--judge-profile NAME]
 """
 import argparse
 from contextlib import contextmanager
@@ -81,7 +81,7 @@ def main():
             stream.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None)
-    parser.add_argument('--judge-profile', default='kotorhaiku')
+    parser.add_argument('--judge-profile', default=None)
     parser.add_argument('--places', type=int, default=3)
     parser.add_argument('--companions', type=int, default=1)
     parser.add_argument('--seed', type=int, default=None)
