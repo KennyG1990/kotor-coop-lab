@@ -10,6 +10,7 @@ import time
 
 from .build import (HANDED_SECONDS, SKILL_NAMES, looked_over, worn, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
+from .budget import day_budget
 from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
@@ -165,6 +166,16 @@ class Controller:
         if company is not None and company.budget is not None:
             made=client_factory
             client_factory=lambda game_id:company.budget.guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
+        else:
+            # On their own too, every real call draws on the day's allowance (the owner, 2026-11-16: under 200 joules a
+            # day). A stand-in for Player2 in a test does not.
+            made=client_factory
+
+            def client_factory(game_id):
+                client=made(game_id)
+                if getattr(client,'live',False) and not getattr(client,'budget',None):
+                    client=day_budget(root).guard(client,self.profile.snapshot()['name'])
+                return client
         self.client_factory=client_factory
         self.queue=queue.Queue(maxsize=24)
         self.lock=threading.RLock()

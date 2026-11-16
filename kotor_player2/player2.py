@@ -322,8 +322,10 @@ class Player2Client:
         # the player chooses the model for each of the mod's features in the Player2 app.
         self.ai_profile = ai_profile or os.environ.get('KOTOR_PLAYER2_AI_PROFILE') or None
         self.last_usage = self.last_model = None
-        # Waiting between tries; a real opener waits, a test's does not.
-        self.sleep = time.sleep if opener is None else (lambda seconds: None)
+        # Waiting between tries; a real opener waits, a test's does not. Only a real one counts against the day's
+        # allowance (budget.py).
+        self.live = opener is None
+        self.sleep = time.sleep if self.live else (lambda seconds: None)
 
     def health(self):
         """Ping the Player2 app as this game and return its version.

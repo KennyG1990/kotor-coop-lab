@@ -29,7 +29,7 @@ from smoke_reone import advance_dialogue, gameplay  # noqa: E402
 from companion_launch_bot_check import Soft  # noqa: E402
 from played_session_check import joules  # noqa: E402
 import scenario_judge as judge  # noqa: E402
-from kotor_player2.budget import CallBudget  # noqa: E402
+from kotor_player2.budget import PER_MINUTE, day_budget  # noqa: E402
 from kotor_player2.company import Company  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port  # noqa: E402
@@ -48,7 +48,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None)
     parser.add_argument('--judge-profile', default=None)
-    parser.add_argument('--per-minute', type=int, default=20)
+    parser.add_argument('--per-minute', type=int, default=PER_MINUTE)
     parser.add_argument('--only', choices=['gift'], default=None, help='run one step alone')
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
@@ -60,7 +60,7 @@ def main():
         raise RuntimeError('Refusing the play port.')
     checks, faults, cases, models = [], [], [], set()
     before = joules()
-    budget = CallBudget(args.per_minute, floor=FLOOR, joules=joules)
+    budget = day_budget(ROOT, per_minute=args.per_minute, floor=FLOOR)   # today's allowance, shared with every other run
     company = Company(budget)
     detail = dict(run=str(run), profile=args.profile, per_minute=args.per_minute)
 
