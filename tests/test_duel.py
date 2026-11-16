@@ -223,6 +223,16 @@ class TwoInADuel(unittest.TestCase):
             kept = c.profile.snapshot()['lessons']
             self.assertEqual((len(kept), kept[0]['won']), (1, won))
 
+    def test_the_one_fought_is_told_even_while_their_body_is_away(self):
+        # Seen 2026-11-16: matched by body alone, the one fought kept nothing of the duel.
+        dessa, veya = self.controllers
+        veya.state['context'] = dict(veya.state['context'], own=None)
+        dessa.bridge.last_duel = dict(a=11, b=12, against='Veya', started=time.monotonic() - duel.DUEL_SECONDS - 1)
+        dessa._watch_duel(dessa.state['context'], time.monotonic())
+        self.assertTrue(veya.peer_waiting and veya.peer_waiting[0].startswith('[Dessa has just squared up to you'))
+        dessa._watch_duel(dessa.state['context'], time.monotonic() + 2)
+        self.assertTrue(any('neither yielded' in e['text'] for e in veya._memory().select(kinds=('noted',))))
+
     def test_called_off_when_nobody_yields(self):
         dessa, veya = self.controllers
         dessa.bridge.last_duel = dict(a=11, b=12, against='Veya', started=time.monotonic() - duel.DUEL_SECONDS - 1)

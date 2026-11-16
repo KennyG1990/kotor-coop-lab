@@ -3516,7 +3516,7 @@ class Controller:
             self.bridge.last_duel=None
             self.duel=dict(started,mine=True,last_look=0.0)
             own=self.profile.snapshot()['name']
-            other=self._duel_peer(started['b'])
+            other=self._duel_peer(started['b'],started.get('against'))
             if other is not None:
                 other.duel_drawn_on(own,started)
             self._set(last_action='In a duel with '+started['against']+'.')
@@ -3543,16 +3543,21 @@ class Controller:
         own=self.profile.snapshot()['name']
         yielded=own if own_side.get('yielded') else duel['against'] if their_side.get('yielded') else ''
         self.duel_over(own,duel['against'],yielded,drawn=not yielded)
-        other=self._duel_peer(duel['b'])
+        other=self._duel_peer(duel['b'],duel.get('against'))
         if other is not None:
             other.duel_over(other.profile.snapshot()['name'],own,yielded,drawn=not yielded)
 
-    def _duel_peer(self,body_id):
-        """The other companion in this game whose body that is, or None (their partner, or nobody's)."""
+    def _duel_peer(self,body_id,name=None):
+        """The other companion in this game whose body that is (or, while their body is away for a moment, who has
+        that name), or None: their partner, or nobody's. Seen 2026-11-16: matched by body alone, the one fought was
+        never told it was over, and kept nothing of it."""
         if self.company is None:
             return None
         for controller in self.company.controllers():
-            if controller is not self and ((controller.state.get('context') or {}).get('own') or {}).get('id')==body_id:
+            if controller is self:
+                continue
+            if ((controller.state.get('context') or {}).get('own') or {}).get('id')==body_id or (
+                    name and controller.profile.snapshot().get('name')==name):
                 return controller
         return None
 
