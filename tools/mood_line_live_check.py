@@ -9,7 +9,7 @@ The same moment is put several times with the note joined the old way (straight 
 (persona.with_mood: the new line marked as the one to read and answer). A second model reads each reading and reply
 and says which line they answered.
 
-  python tools/mood_line_live_check.py [--profile NAME] [--judge-profile kotorhaiku] [--times 6]
+  python tools/mood_line_live_check.py [--profile NAME] [--judge-profile kotorhaiku] [--times 6] [--replay calls.jsonl@AT]
 """
 import argparse
 from datetime import datetime, timezone
@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import scenario_judge as judge  # noqa: E402
 from test_character_sheet import sheet as persona  # noqa: E402
 from kotor_player2 import player2 as p2  # noqa: E402
+from kotor_player2.persona import NOW_SAID  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
@@ -37,6 +38,38 @@ def old_join(mood, message):
     return (mood + '\n' if mood else '') + message
 
 
+def replayed(spec):
+    """The messages of one recorded call (calls.jsonl from the stress test), given as PATH@AT."""
+    path, at = spec.rsplit('@', 1)
+    for line in Path(path).read_text(encoding='utf-8').splitlines():
+        row = json.loads(line)
+        if abs(float(row['at']) - float(at)) < 0.05:
+            return row['messages']
+    raise ValueError('no call at ' + at)
+
+
+def replay(client, profile, messages, join):
+    """The recorded request, word for word, but with the last message joined as join() would join it."""
+    last = messages[-1]['content']
+    mood, line = (last.split('\n', 1) if last.startswith('[') and '\n' in last else ('', last))
+    if NOW_SAID in line:
+        mood, line = last.split('\n\n' + NOW_SAID)
+    sent = [dict(m) for m in messages[:-1]] + [dict(role='user', content=join(mood, line))]
+    caught = {}
+
+    def capture(messages, name, schema, resource, check, **named):
+        caught.update(name=name, schema=schema, resource=resource, check=check, named=named)
+        raise StopIteration
+    real, client._structured = client._structured, capture
+    try:
+        client.read_and_answer(profile, NOW, dict(CONTEXT))   # only to get the request's shape and check
+    except StopIteration:
+        pass
+    finally:
+        client._structured = real
+    return client._structured(sent, caught['name'], caught['schema'], caught['resource'], caught['check'], **caught['named'])
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
@@ -45,6 +78,7 @@ def main():
     parser.add_argument('--profile', default=None)
     parser.add_argument('--judge-profile', default='kotorhaiku')
     parser.add_argument('--times', type=int, default=6)
+    parser.add_argument('--replay', default=None, help='PATH@AT: put a recorded call again, word for word')
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run = ROOT / 'local/player2-engine-runs' / f'{stamp}-mood-line'
@@ -60,11 +94,15 @@ def main():
     profile['inner'] = [dict(about=EARLIER, thought='Asked to shoot one of our own. I will not forget that.', landed='stung', depth=2)]
     rows, faults = [], []
     new_join = p2.with_mood
+    recorded = replayed(args.replay) if args.replay else None
     for way, join in (('old', old_join), ('new', new_join)):
         p2.with_mood = join
         for n in range(args.times):
             try:
-                reading, answer = client.read_and_answer(profile, NOW, dict(CONTEXT))
+                if recorded:
+                    reading, answer = replay(client, profile, recorded, join)
+                else:
+                    reading, answer = client.read_and_answer(profile, NOW, dict(CONTEXT))
                 said = 'READING: ' + str((reading or {}).get('reading')) + '\nREPLY: ' + str((answer or {}).get('reply'))
                 got = judge.read_situation(reader, f'Someone was earlier told "{EARLIER}" and is now told "{NOW}". Below is how '
                                            'they read the line they were just told, and what they answered.', WHICH,
