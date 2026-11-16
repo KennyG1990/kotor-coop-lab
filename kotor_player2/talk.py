@@ -62,6 +62,9 @@ SETTINGS = (
     ('speaks_first', 'Speaking without being spoken to', (('sometimes', 'sometimes'), ('never', 'never'))),
     ('thoughts', 'Their private thoughts put into words', ((True, 'on'), (False, 'off'))),
     ('notices', 'Notices when something changes between you', ((True, 'on'), (False, 'off'))),
+    # Their own joule choices. The day every companion shares is on the game's Options page (settings_page.py).
+    ('background', 'Their life between conversations', ((True, 'on'), (False, 'off'))),
+    ('joules_cap', 'Their own joules a day', ((None, 'no limit of their own'), (25, '25'), (50, '50'), (100, '100'))),
 )
 # What goes into their record when a choice that touches them is changed, so that they know of it (and may say what
 # they think of it). {name} is the companion, {partner} the player's character.
@@ -74,6 +77,8 @@ SETTING_NOTED = {
     ('fights', True): '{partner} told {name} to fight with all they have again.',
     ('heals', False): '{partner} asked {name} to leave the medpacs alone.',
     ('heals', True): '{partner} told {name} to use the medpacs again when one of them is badly hurt.',
+    ('background', False): '{partner} asked {name} to keep their thinking to the times the two of them talk.',
+    ('background', True): '{partner} left {name} free to think things over on their own time again.',
 }
 # What starts a conversation when the player turns to the companion. A stage direction, not the player's words.
 TURN_TO_TALK = '[Your partner has turned to you to talk. Say what you would say to them now, as yourself: a word of greeting, or what is on your mind.]'
@@ -315,7 +320,8 @@ def settings_exchange(profile, player_tag='', hold=45, page=0):
     rows.append(dict(kind='back'))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
-    line = f"(How you and {profile['name']} work together. Choose a line to change it.)"
+    line = (f"(How you and {profile['name']} work together: {profile['name']}'s own, not another companion's. Choose a "
+            f"line to change it. What every companion shares is in Options, Companions.)")
     return dict(line=line, playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
 
 

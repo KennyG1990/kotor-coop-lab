@@ -11,6 +11,7 @@ import time
 from .build import (HANDED_SECONDS, SKILL_NAMES, looked_over, worn, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
 from .budget import day_budget
+from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
@@ -22,6 +23,7 @@ from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from . import duel as duels
+from . import pazaak as pazaaks
 from .persona import INTRODUCTION, body_line, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
@@ -138,7 +140,7 @@ def new_chat_lines(previous,current):
 # What the game says when it cannot take an action yet: their body is away for a moment, or the host is paused or
 # in a menu. Such an action is held and done once it can be (Controller._carry_out_held), for so long.
 HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
-TOLD_IF_REFUSED = ('gift', 'duel')   # refused as they set about it: they are told, so they do not speak as if it was done
+TOLD_IF_REFUSED = ('gift', 'duel', 'pazaak')   # refused as they set about it: they are told, so they do not speak as if it was done
 HELD_SECONDS = 90
 # What the game says when their body has just left the world for a scene of its own: held, as above.
 AWAY_REFUSALS = ("that player's character is not here",)
@@ -161,11 +163,12 @@ class Controller:
         self.company=company
         self.peer_waiting=[]
         self.duel=None                      # a duel they are in: dict(a, b, against, started, mine, last_look)
+        self.pazaak=None                    # a game of pazaak they are playing: dict(partner, calls, pending, last_look, ...)
         self.lesson_due=None                # (when, what happened, against, won): the lesson they are to take from one
         self.lesson_pending=None
         if company is not None and company.budget is not None:
             made=client_factory
-            client_factory=lambda game_id:company.budget.guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
+            client_factory=lambda game_id:self._own_limits(company.budget).guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
         else:
             # On their own too, every real call draws on the day's allowance (the owner, 2026-11-16: under 200 joules a
             # day). A stand-in for Player2 in a test does not.
@@ -174,9 +177,13 @@ class Controller:
             def client_factory(game_id):
                 client=made(game_id)
                 if getattr(client,'live',False) and not getattr(client,'budget',None):
-                    client=day_budget(root).guard(client,self.profile.snapshot()['name'])
+                    client=self._own_limits(day_budget(root)).guard(client,self.profile.snapshot()['name'])
                 return client
         self.client_factory=client_factory
+        self.root=root
+        # Whether calls go to the real Player2 (the shared day's budget then shows on the Options page).
+        self.client_factory_live=company is None and made is Player2Client
+        self.settings_page=None
         self.queue=queue.Queue(maxsize=24)
         self.lock=threading.RLock()
         self.stop_event=threading.Event()
@@ -1932,6 +1939,8 @@ class Controller:
             return 'hand '+self._carried_name(intent.get('skill'))+' to '+(name if name!='it' else 'them')
         if kind=='duel':
             return 'square up to '+(name if name!='it' else 'them')
+        if kind=='pazaak':
+            return 'sit down to pazaak with '+(name if name!='it' else 'them')
         if kind=='follow':
             return 'take up following again'
         if kind=='wait':
@@ -3249,6 +3258,30 @@ class Controller:
             except (ValueError,RuntimeError,AttributeError,KeyError,IndexError,TypeError) as error:
                 self._set(last_action='What you handed them could not be put on: '+str(error)[:120])
 
+    def _own_limits(self,budget):
+        """This companion's own joule choices (their profile) for the budget they share with any other: their own
+        share of the day, and whether they think in the background. Read each time a client is made, so that a
+        change made in conversation counts from the next call."""
+        profile=self.profile.snapshot()
+        try:
+            budget.member(profile['name'],joules_cap=profile.get('joules_cap'),background=profile.get('background',True))
+        except (ValueError,AttributeError):
+            pass
+        return budget
+
+    def _settings_page(self,now):
+        """The mod's page in the game's Options (settings_page.py), kept by one companion of the program: the first
+        to join when two share it."""
+        if not self.bridge.host or (self.company is not None and self.company.members[:1]!=[self.profile.snapshot()['name']]):
+            return
+        if self.settings_page is None:
+            budget=self.company.budget if self.company is not None and self.company.budget is not None else (
+                day_budget(self.root) if self.client_factory_live else None)
+            self.settings_page=SettingsPage(self.root,lambda command:self.bridge.host.cmd(command),budget)
+        changed=self.settings_page.tick(now)
+        if changed is not None:
+            self._set(last_action='Changed on the game\'s Options page (Companions), for every companion.')
+
     def _change_setting(self,row,context):
         """The player changed how the two work together, on the conversation screen. It is kept, and where it
         touches the companion it goes into their record, so that they know."""
@@ -3463,6 +3496,7 @@ class Controller:
         self._refusals_done()
         self._life_sides_done()
         self._making_turn(now)
+        self._settings_page(now)
         if self.bridge.host and self.bridge.guest and now-self.last_observe>1:
             context=self.bridge.observe()
             if self._journey(now):
@@ -3512,6 +3546,7 @@ class Controller:
             self._fight_used(context)
             self._maybe_heal(context,now)
             self._watch_duel(context,now)
+            self._watch_pazaak(context,now)
             self._maybe_lesson(now)
             self._watch_gift(context)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
@@ -3620,6 +3655,78 @@ class Controller:
         self.peer_waiting.insert(0,'['+giver+' has just given you '+thing+(', saying: "'+why+'"' if why else '')+
                                  '. It is in your pack now. Say what you say to '+giver+', by name.]')
         self._set(last_action=giver+' gave them '+thing+'.')
+
+    # Pazaak (pazaak.py)
+
+    def _watch_pazaak(self,context,now):
+        """A game of pazaak they sat down to: on their turn they are asked their move (one small call), the game
+        takes it if it is legal, and once it is over it goes into their record and they have the opening to speak."""
+        started=getattr(self.bridge,'last_pazaak',None)
+        if started and not self.pazaak:
+            self.bridge.last_pazaak=None
+            self.pazaak=dict(started,calls=0,pending=None,last_look=0.0,moves=0,refused=0,said=0)
+            self._set(last_action='At the pazaak table with '+started['partner']+'.')
+        game=self.pazaak
+        if not game:
+            return
+        if game['pending'] is not None:
+            if not game['pending'][0].done():
+                return
+            future,state=game['pending']
+            game['pending']=None
+            try:
+                move=future.result()
+                command=pazaaks.check_move(move,state)
+            except Exception as error:
+                game['refused']+=1
+                self._set(last_action='Their pazaak move was not one the table allows: '+str(error)[:100])
+                command=None
+                move=None
+            if command and self.bridge.pazaak_move(command):
+                game['moves']+=1
+                said=pazaaks.clean_say(move)
+                if said:
+                    game['said']+=1
+                    try:
+                        say(self.bridge.guest,said)
+                    except (RuntimeError,OSError,ValueError,AttributeError):
+                        pass
+        if now-game['last_look']<pazaaks.PLAY_LOOK:
+            return
+        game['last_look']=now
+        try:
+            state=self.bridge.pazaak_state()
+        except (RuntimeError,OSError,ValueError):
+            return
+        if not state.get('active'):
+            last=state.get('last') or {}
+            self.pazaak=None
+            if last:
+                self._pazaak_over(game,last)
+            return
+        if not state.get('companionTurn') or game['calls']>=pazaaks.MOVE_CALLS or self.state['mode']!='player2':
+            return
+        profile=self.profile.snapshot()
+        client=self.client_factory(profile['game_client_id']) if profile['game_client_id'] else None
+        if client is None or not hasattr(client,'pazaak_move'):
+            return
+        game['calls']+=1
+        said='\n'.join(t['role'].replace('assistant','you').replace('user','them')+': '+t['content'] for t in profile['history'][-2:])
+        game['pending']=(self.life_executor.submit(client.pazaak_move,profile,state,game['partner'],said),state)
+
+    def _pazaak_over(self,game,last):
+        """A game of pazaak is over: it goes into their record, the games add up, and they have the opening to speak."""
+        own=self.profile.snapshot()['name']
+        partner=game['partner']
+        happened=pazaaks.outcome_words(own,partner,last)
+        try:
+            self._memory().append('noted',happened,how='saw',people=[partner],module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        tally=self.profile.count_game(partner,last.get('result') in ('companion_won','player_forfeited'))
+        self.pazaak_last=dict(last,moves=game['moves'],calls=game['calls'],refused=game['refused'],said=game['said'])
+        self.peer_waiting.insert(0,pazaaks.over_note(own,partner,last,tally))
+        self._set(last_action=happened)
 
     def _duel_peer(self,body_id,name=None):
         """The other companion in this game whose body that is (or, while their body is away for a moment, who has
@@ -3766,3 +3873,5 @@ class Controller:
         self.stop_event.set()
         if self.thread.is_alive():
             self.thread.join(timeout=12)
+        if self.settings_page is not None and self.bridge.host:
+            self.settings_page.close()   # the Companions button goes with the program

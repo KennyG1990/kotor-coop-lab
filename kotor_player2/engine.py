@@ -759,6 +759,8 @@ class GameBridge:
             return self.duel_with(intent['target_id'],context)
         if kind=='gift':
             return self.gift(intent.get('skill'),intent['target_id'],context)
+        if kind=='pazaak':
+            return self.pazaak_start(intent['target_id'],intent.get('skill'),context)
         target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
         if not target or target.get('dead'):
             # These words reach the companion (controller attempt_line): they are the world's, not the program's.
@@ -1513,6 +1515,42 @@ class GameBridge:
 
     def duel_end(self,a,b):
         self.host.cmd(f'coopduel end {int(a)} {int(b)}')
+
+    # Pazaak with their partner (pazaak.py; the engine's companionpazaak, off unless called)
+
+    def pazaak_start(self,target_id,skill,context=None):
+        """Sit the companion down to pazaak with their partner. Raises ValueError, in the world's words, when it
+        cannot be now; the game itself limits a stake to what the companion's own purse holds."""
+        context=context or self.observe()
+        leader=context.get('leader') or {}
+        if target_id!=leader.get('id'):
+            raise ValueError('pazaak is played with your partner')
+        if context.get('fighting') or any(x.get('hostile') and not x.get('dead') for x in context.get('nearby') or []):
+            raise ValueError('not with enemies about')
+        own=(context.get('own') or {}).get('id')
+        if not own:
+            raise ValueError('you are not at the table')
+        from .pazaak import stake_of
+        stake=stake_of(skill)
+        try:
+            out=self.host.cmd(f'companionpazaak start {int(own)} {stake}').get('output',[])
+        except RuntimeError as error:
+            raise ValueError(str(error).partition('companionpazaak: ')[2] or 'the cards could not be dealt now')
+        started=next((json.loads(line) for line in out if line.strip().startswith('{')),{})
+        self.last_pazaak=dict(started,partner=leader.get('name') or 'your partner',stake=stake,own=own)
+        limit=started.get('wagerLimit',0)
+        return ('Sat down to pazaak with '+(leader.get('name') or 'their partner')+
+                (f', for up to {limit} credits.' if limit else ', for fun.'))
+
+    def pazaak_state(self):
+        """How the table stands, as the game reports it (companionpazaak state)."""
+        out=self.host.cmd('companionpazaak state').get('output',[])
+        return next((json.loads(line) for line in out if line.strip().startswith('{')),{})
+
+    def pazaak_move(self,command):
+        """One move of the companion's (check_move's command). True when the game took it."""
+        out=self.host.cmd('companionpazaak '+command).get('output',[])
+        return any(line.strip().endswith(' ok') for line in out)
 
     @classmethod
     def beside(cls,first,profile,*,guest_runtime=None):

@@ -18,6 +18,10 @@ recover them"): every companion in the game, and every test run, share DAILY_JOU
 spent is the larger of how far the balance has fallen since the day began and CALL_JOULES for every call made (the
 balance can be read late). Background calls stop once DAY_BACKGROUND_SHARE of the day is spent; every call stops when
 all of it is. The companions still follow and fight then (the engine does that); they only go quiet until tomorrow.
+
+The numbers are the mod's own settings (settings.py: the game's Options page, Companions), shared by every companion.
+Each companion may also have its own (its profile, set in conversation with them): its own joules a day, counted
+from its own calls, and whether it thinks in the background at all (member()).
 """
 from collections import deque
 from datetime import date
@@ -38,7 +42,8 @@ WAIT_SECONDS = 30        # how long a call the player is waiting on may wait for
 JOULES_LOOK_SECONDS = 30 # how often the balance is looked at, when there is a floor
 BACKGROUND = frozenset(('companion_life_chapter', 'companion_life_bones', 'companion_life_asked', 'companion_life_told',
                         'companion_appraisal', 'companion_thread', 'companion_told', 'companion_weigh',
-                        'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand'))
+                        'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand',
+                        'companion_pazaak'))   # a pazaak turn: the game's own play takes it when refused
 
 
 class OverBudget(Player2Error):
@@ -47,7 +52,7 @@ class OverBudget(Player2Error):
 
 class CallBudget:
     def __init__(self, per_minute=PER_MINUTE, *, floor=None, joules=None, clock=time.monotonic, sleep=time.sleep,
-                 daily=None, day_file=None, today=date.today):
+                 daily=None, day_file=None, today=date.today, day_share=DAY_BACKGROUND_SHARE):
         """floor and joules: a joule balance below which nothing is called, and how to read the balance.
         daily: joules a calendar day for all of them (None: no allowance); day_file: where the day is kept, so that
         a restart does not begin it again."""
@@ -55,7 +60,9 @@ class CallBudget:
             raise ValueError('per_minute must be a whole number of calls, at least 1.')
         self.per_minute, self.floor, self.joules = per_minute, floor, joules
         self.daily, self.day_file, self.today = daily, Path(day_file) if day_file else None, today
+        self.day_share = day_share
         self.day = None
+        self.members = {}                     # who: dict(cap=joules a day of their own or None, background=bool)
         self.clock, self.sleep = clock, sleep
         self.lock = threading.Lock()
         self.calls = deque()                  # when each call in the last minute was let through
@@ -92,6 +99,8 @@ class CallBudget:
             self.balance_at = float('-inf')
             self._poor(now)                                # the balance as the day begins
             day = dict(date=today, start=self.balance, calls=0)
+        if not isinstance(day.get('by'), dict):
+            day['by'] = {}                                 # who: calls they made today
         self.day = day
         return day
 
@@ -116,15 +125,52 @@ class CallBudget:
         fallen = (day['start'] - self.balance) if day.get('start') is not None and self.balance is not None else 0.0
         return max(float(fallen), day['calls'] * CALL_JOULES)
 
-    def _over_day(self, now, background):
+    def spent_by(self, who, now=None):
+        """Joules today counted to one companion: CALL_JOULES for each call they made (the balance cannot say whose
+        a joule was)."""
+        if not self.daily:
+            return 0.0
+        day = self._day(self.clock() if now is None else now)
+        return day['by'].get(who, 0) * CALL_JOULES
+
+    def member(self, who, *, joules_cap=None, background=True):
+        """One companion's own limits, from their profile: joules_cap, joules a day of their own (None: only the
+        shared day); background, whether they think in the background at all."""
+        if joules_cap is not None and (type(joules_cap) not in (int, float) or joules_cap <= 0):
+            raise ValueError('A companion\'s own joules a day is a number above 0, or none.')
+        with self.lock:
+            self.members[who] = dict(cap=joules_cap, background=bool(background))
+
+    def configure(self, *, daily=None, per_minute=None, day_share=None, floor=None, set_floor=False):
+        """The mod's settings changed (settings.py): the new numbers apply from the next call."""
+        with self.lock:
+            if daily is not None:
+                self.daily = daily
+            if per_minute is not None:
+                if type(per_minute) is not int or per_minute < 1:
+                    raise ValueError('per_minute must be a whole number of calls, at least 1.')
+                self.per_minute = per_minute
+            if day_share is not None:
+                self.day_share = day_share
+            if set_floor:
+                self.floor = floor
+
+    def _over_day(self, now, background, who=''):
+        mine = self.members.get(who)
+        if background and mine and not mine['background']:
+            return f'{who} does not think in the background (their own choice, set in conversation with them).'
         if not self.daily:
             return None
         self._poor(now)                                    # keeps the balance fresh, floor or not
         spent = self.spent_today(now)
         if spent >= self.daily:
             return f"Today's Player2 allowance ({self.daily:g} joules) is used up; they are quiet until tomorrow."
-        if background and spent >= self.daily * DAY_BACKGROUND_SHARE:
-            return f"Background calls stop once half of today's {self.daily:g} joules is spent."
+        if background and spent >= self.daily * self.day_share:
+            if not self.day_share:
+                return 'Background thinking is off for every companion (the mod\'s settings).'
+            return f"Background calls stop once {self.day_share:.0%} of today's {self.daily:g} joules is spent."
+        if mine and mine['cap'] is not None and self.spent_by(who, now) >= mine['cap']:
+            return f"{who}'s own share of today ({mine['cap']:g} joules) is used up; they are quiet until tomorrow."
         return None
 
     def _count(self, who, key):
@@ -141,7 +187,7 @@ class CallBudget:
                 if self._poor(now):
                     self._count(who, 'refused')
                     raise OverBudget(f'Player2 calls stopped: the balance is below {self.floor} joules.')
-                over = self._over_day(now, background)
+                over = self._over_day(now, background, who)
                 if over:
                     self._count(who, 'refused')
                     raise OverBudget(over)
@@ -151,6 +197,7 @@ class CallBudget:
                     self._count(who, 'made')
                     if self.daily:
                         self.day['calls'] += 1
+                        self.day['by'][who] = self.day['by'].get(who, 0) + 1
                         self._keep_day()
                     return
                 if background or now - waited_from >= WAIT_SECONDS:
@@ -175,33 +222,51 @@ class CallBudget:
         with self.lock:
             self._forget_old(self.clock())
             return dict(per_minute=self.per_minute, last_minute=len(self.calls), counts={k: dict(v) for k, v in self.counts.items()},
-                        balance=self.balance, floor=self.floor, daily=self.daily,
-                        spent_today=round(self.spent_today(), 1) if self.daily else None)
+                        balance=self.balance, floor=self.floor, daily=self.daily, day_share=self.day_share,
+                        spent_today=round(self.spent_today(), 1) if self.daily else None,
+                        by={who: dict(spent=round(self.spent_by(who), 1), **limits) for who, limits in self.members.items()}
+                        if self.daily else {})
 
 
 _DAYS = {}
 _DAYS_LOCK = threading.Lock()
 
 
-def day_budget(root, *, per_minute=PER_MINUTE, floor=None):
+def day_budget(root, *, per_minute=None, floor=None):
     """The one budget everything in this program shares for the day, kept in local/player2/joules-today.json under
-    root (a second companion, a test tool and play in one program all draw on the same day)."""
+    root (a second companion, a test tool and play in one program all draw on the same day). Its numbers are the
+    mod's settings (settings.py) unless a test tool gives its own per_minute or floor."""
+    from .settings import GlobalSettings
     day_file = Path(root) / 'local' / 'player2' / 'joules-today.json'
     with _DAYS_LOCK:
         budget = _DAYS.get(str(day_file))
         if budget is None:
-            budget = _DAYS[str(day_file)] = CallBudget(per_minute, floor=floor, joules=joules_balance,
-                                                       daily=daily_joules(), day_file=day_file)
+            chosen = GlobalSettings(root).snapshot()
+            budget = _DAYS[str(day_file)] = CallBudget(per_minute or chosen['calls_per_minute'],
+                                                       floor=floor if floor is not None else chosen['joule_floor'],
+                                                       joules=joules_balance, daily=daily_joules(chosen['joules_per_day']),
+                                                       day_file=day_file, day_share=chosen['background_share'])
+            budget.forced = dict(per_minute=per_minute, floor=floor)
         return budget
 
 
-def daily_joules():
-    """The day's allowance: KOTOR_PLAYER2_JOULES_PER_DAY when set to a number, DAILY_JOULES otherwise."""
+def apply_settings(budget, chosen):
+    """The mod's settings were changed on the game's Options page: the shared budget takes them now (what a test
+    tool set for itself stays)."""
+    forced = getattr(budget, 'forced', {})
+    budget.configure(daily=daily_joules(chosen['joules_per_day']),
+                     per_minute=forced.get('per_minute') or chosen['calls_per_minute'],
+                     day_share=chosen['background_share'],
+                     floor=forced['floor'] if forced.get('floor') is not None else chosen['joule_floor'], set_floor=True)
+
+
+def daily_joules(chosen=DAILY_JOULES):
+    """The day's allowance: KOTOR_PLAYER2_JOULES_PER_DAY when set to a number, the mod's setting otherwise."""
     try:
         value = float(os.environ.get('KOTOR_PLAYER2_JOULES_PER_DAY', ''))
-        return value if value > 0 else DAILY_JOULES
+        return value if value > 0 else chosen
     except ValueError:
-        return DAILY_JOULES
+        return chosen
 
 
 def joules_balance():

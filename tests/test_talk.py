@@ -374,7 +374,8 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.bridge.pick(5)                                         # [How we work together]
         self.look()
         shown = self.bridge.opened[-1]
-        self.assertEqual(shown['line'], '(How you and Dessa work together. Choose a line to change it.)')
+        self.assertEqual(shown['line'], "(How you and Dessa work together: Dessa's own, not another companion's. Choose a line "
+                                        "to change it. What every companion shares is in Options, Companions.)")
         self.assertEqual([o['label'] for o in shown['options']], [
             'What they wear: they choose for themselves. [Change to: you choose for them]',
             'What they learn at a new level: they choose for themselves. [Change to: you choose for them]',
@@ -397,11 +398,18 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
             'Speaking without being spoken to: sometimes. [Change to: never]',
             'Their private thoughts put into words: on. [Change to: off]',
             'Notices when something changes between you: on. [Change to: off]',
+            'Their life between conversations: on. [Change to: off]',
             'More choices.', 'Back to talking.', "That's all for now."])
         self.bridge.pick(1)                                         # their thoughts off: not something they are told of
         self.look()
         self.assertFalse(self.profile.snapshot()['thoughts'])
         self.assertEqual(self.bridge.opened[-1]['options'][1]['label'], 'Their private thoughts put into words: off. [Change to: on]')   # the same screen of them
+        self.bridge.pick(4)                                         # More choices: their own joules a day, theirs alone
+        self.look()
+        self.assertEqual(self.bridge.opened[-1]['options'][0]['label'], 'Their own joules a day: no limit of their own. [Change to: 25]')
+        self.bridge.pick(0)
+        self.look()
+        self.assertEqual(self.profile.snapshot()['joules_cap'], 25)
         self.assertEqual(len(Mind.calls), 1)                        # the one reply that opened the conversation
 
     def test_back_returns_to_what_they_last_said_and_its_options(self):

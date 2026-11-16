@@ -9,6 +9,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from . import duel
+from . import pazaak as pazaaks
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
@@ -34,7 +35,7 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
-KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back', 'duel', 'gift')
+KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
 ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
@@ -179,16 +180,19 @@ def soften_decision(value):
         return value
     intent = value['intent']
     kind, target, skill = intent.get('kind'), intent.get('target_id'), intent.get('skill')
-    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'duel', 'gift')
+    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'duel', 'gift', 'pazaak')
     good_target = type(target) is int and 0 < target < 2**32
+    if kind == 'pazaak' and skill in (None, ''):
+        skill = '0'                                   # no stake named: a game for fun
     usable = (kind in KINDS and (not needs_target or good_target)
               and (kind != 'use_skill' or skill in ACTION_SKILLS)
-              and (kind not in ('hand_back', 'gift') or (isinstance(skill, str) and ITEM_ID.fullmatch(skill))))
+              and (kind not in ('hand_back', 'gift') or (isinstance(skill, str) and ITEM_ID.fullmatch(skill)))
+              and (kind != 'pazaak' or (isinstance(skill, str) and skill.strip().isdigit() and len(skill.strip()) <= 6)))
     if not usable:
         value['intent'] = dict(kind='keep', target_id=None, skill=None)
     else:
         value['intent'] = dict(kind=kind, target_id=target if needs_target else None,
-                               skill=skill if kind in ('use_skill', 'hand_back', 'gift') else None)
+                               skill=skill if kind in ('use_skill', 'hand_back', 'gift', 'pazaak') else None)
     if value.get('build') is not None:
         try:
             validate_build(value['build'])
@@ -216,9 +220,11 @@ def validate_decision(value):
     target, skill = intent['target_id'], intent['skill']
     if target is not None and (type(target) is not int or not 0 < target < 2**32):
         raise ValueError('Invalid target ID.')
-    if intent['kind'] in ('approach','attack','interact','use_skill','duel','gift') and target is None:
+    if intent['kind'] in ('approach','attack','interact','use_skill','duel','gift','pazaak') and target is None:
         raise ValueError('This intent needs an observed target.')
-    if intent['kind'] in ('hand_back', 'gift'):
+    if intent['kind'] == 'pazaak':
+        pazaaks.stake_of(skill)
+    elif intent['kind'] in ('hand_back', 'gift'):
         if not isinstance(skill, str) or not ITEM_ID.fullmatch(skill):
             raise ValueError('Handing a thing over needs its id.')
     elif skill is not None and skill not in ACTION_SKILLS:
@@ -704,6 +710,16 @@ class Player2Client:
         return self._structured(want_told_messages(name, goal, said), 'companion_told', WANT_TOLD_SCHEMA, 'companion-reader', check,
                                 temperature=0.0, max_tokens=600, failed='Whether they told it was not read.')
 
+    def pazaak_move(self, profile, state, partner, history=''):
+        """Their move in a game of pazaak with their partner (pazaak.py): dict(action, hand_index, how, say)."""
+        def check(value):
+            if not isinstance(value, dict) or value.get('action') not in ('play', 'end', 'stand'):
+                raise ValueError('No move.')
+            return value
+        return self._structured(pazaaks.move_messages(briefing(profile), profile['name'], partner, state, history),
+                                'companion_pazaak', pazaaks.MOVE_SCHEMA, 'companion-intent', check, temperature=0.6,
+                                max_tokens=700, failed='The game took their turn for them.')
+
     def duel_lesson(self, profile, happened, history=''):
         """One thing they take from a duel they were just in, for the rest of the journey (duel.py)."""
         return self._structured(duel.lesson_messages(briefing(profile), happened, history), 'companion_duel_lesson',
@@ -838,7 +854,7 @@ class Player2Client:
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
             'never ask your partner for one. Do not attack friendly or unknown-faction characters: the one way to fight '
-            'someone travelling with you is a duel.\n' + duel.RULE + GIFT_RULE +
+            'someone travelling with you is a duel.\n' + duel.RULE + GIFT_RULE + pazaaks.RULE +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
             'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '

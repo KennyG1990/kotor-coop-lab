@@ -506,6 +506,10 @@ ANSWERS_DEFAULT = 'together'
 THOUGHTS_DEFAULT = True
 
 
+# A companion's own joules a day, besides the day every companion shares (budget.py): none, or one of these.
+JOULES_CAPS = (None, 25, 50, 100)
+
+
 class ProfileStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -528,6 +532,11 @@ class ProfileStore:
             self.data.setdefault('notices', True)
             self.data.setdefault('fights', True)
             self.data.setdefault('heals', True)
+            # Each companion's own joule choices (the owner, 2026-11-16): whether they think in the background at all,
+            # and a share of the day's joules of their own (None: only the day every companion shares).
+            self.data.setdefault('background', True)
+            if self.data.get('joules_cap') not in JOULES_CAPS:
+                self.data['joules_cap'] = None
             self.data.setdefault('fight_style', None)
             self.data.setdefault('discipline', None)
             self.data.setdefault('arms_chosen', None)
@@ -582,7 +591,7 @@ class ProfileStore:
                              level_ups='companion', equipment='companion', alignment=None, answers=ANSWERS_DEFAULT,
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
-                             notices=True, fights=True, heals=True, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
+                             notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={})
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
@@ -635,7 +644,7 @@ class ProfileStore:
 
     def configure(self, changes):
         allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',
-                   'answers', 'thoughts', 'speaks_first', 'notices', 'fights', 'heals'}
+                   'answers', 'thoughts', 'speaks_first', 'notices', 'fights', 'heals', 'background', 'joules_cap'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -695,6 +704,16 @@ class ProfileStore:
                 if not isinstance(changes['heals'], bool):
                     raise ValueError('They use medpacs or leave them be.')
                 update['heals'] = changes['heals']
+            if 'background' in changes:
+                # Whether they think on their own time (life chapters, opinions, hidden goals): Player2 calls of
+                # their own, apart from answering. Off, they still answer and act.
+                if not isinstance(changes['background'], bool):
+                    raise ValueError('Their life between conversations is on or off.')
+                update['background'] = changes['background']
+            if 'joules_cap' in changes:
+                if changes['joules_cap'] not in JOULES_CAPS or isinstance(changes['joules_cap'], bool):
+                    raise ValueError('Their own joules a day is none, 25, 50 or 100.')
+                update['joules_cap'] = changes['joules_cap']
             if 'thoughts' in changes:
                 # Whether they also put what they privately think into words before each reply (shown in the panel,
                 # read back to them later). On by default (the owner's decision); measured on the free model it makes
@@ -791,6 +810,19 @@ class ProfileStore:
             rivals = dict(self.data.get('rivals') or {})
             tally = dict(rivals.get(name) or dict(won=0, lost=0, drawn=0))
             tally['gifts'] = int(tally.get('gifts') or 0) + 1
+            rivals[name] = tally
+            self.data['rivals'] = rivals
+            self._save()
+        return dict(tally)
+
+    def count_game(self, against, won):
+        """One more game of pazaak with them on their record (pazaak.py). Returns the tally as it now stands."""
+        name = str(against or '')[:40] or 'their partner'
+        key = 'pazaak_won' if won else 'pazaak_lost'
+        with self.lock:
+            rivals = dict(self.data.get('rivals') or {})
+            tally = dict(rivals.get(name) or dict(won=0, lost=0, drawn=0))
+            tally[key] = int(tally.get(key) or 0) + 1
             rivals[name] = tally
             self.data['rivals'] = rivals
             self._save()
