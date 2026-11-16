@@ -233,7 +233,9 @@ def play(out, index, class_name, key, ai_profile, only):
             for template in templates:
                 host.cmd('spawncreature ' + template)
                 time.sleep(0.8)
-                new = [x for x in nearby() if x.get('id') not in before and x.get('type') == 'creature' and not x.get('dead')]
+                # A body left by an earlier moment can show up as a new "Remains": it is no creature that was made.
+                new = [x for x in nearby() if x.get('id') not in before and x.get('type') == 'creature' and not x.get('dead')
+                       and x.get('name') != 'Remains']
                 for blank in (x for x in new if not x.get('maxhp')):
                     kill(blank['id'])
                     before.add(blank['id'])
@@ -479,6 +481,26 @@ def play(out, index, class_name, key, ai_profile, only):
               run_until(lambda: not context().get('fighting'), 20, lambda: hold_leader(400))
 
         # 10. Bleeding, with and without something that heals.
+        def toughen():
+            """A first-level player has 6 health: a third of that is one bolt from dead. Levelled up first (once), the
+            player has enough that badly hurt can be held without the fight killing them."""
+            if leader().get('maxhp', 0) >= 30 or session.get('toughened'):
+                return
+            session['toughened'] = True
+            host.cmd('givexp 28000')
+            for _ in range(10):
+                was = leader().get('maxhp')
+                host.cmd('selectleader')
+                try:
+                    host.cmd('levelup')
+                except Exception:
+                    break
+                time.sleep(1)
+                if leader().get('maxhp') == was:
+                    break
+            hold_leader(400)
+            print(f"[NOTE] the player levelled up to {leader().get('maxhp')} health for the bleeding moments", flush=True)
+
         def bleeding(key, with_medpac):
             if with_medpac:
                 host.cmd('additem ' + MEDPAC)
@@ -488,9 +510,12 @@ def play(out, index, class_name, key, ai_profile, only):
             heals = sorted(t for t, i in carried().items() if i.get('use') == 'heal')
             count = lambda: int((carried().get(MEDPAC) or {}).get('stack') or (1 if MEDPAC in carried() else 0))  # noqa: E731
             had = count()
+            toughen()
             foe = spawn(ENEMIES, faction=HOSTILE)
             top = leader().get('maxhp') or 20
-            low = max(5, int(top * 0.3))
+            # Badly hurt is a third of full health or less (persona.HURT_BADLY); held a little under it, and never so low
+            # that one blaster bolt between two holds would kill them.
+            low = max(4, int(top * 0.3))
             state = dict(holding=True, lowest=None)
 
             def bleed():
