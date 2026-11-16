@@ -41,6 +41,7 @@ class Witness:
         self.names = {}        # the party as last seen on their feet: id -> name, for the same reason
         self.heard = None      # how many lines of the game's dialog log have been taken in
         self.muted = False     # set while the player talks with the companion itself: those lines are kept elsewhere
+        self.said = set()      # (speaker, words) heard in this place: the same line again is not news
 
     def see(self, host, place=None, own_id=None):
         """host: the host's state dump. place: played seconds and area names, when the engine reports them.
@@ -76,6 +77,7 @@ class Witness:
                 write('arrival', 'Arrived at ' + where + '.', 'saw', people=names, source=dict(module=module))
             self.module = module
             self.fight, self.calm, self.line = None, 0, None
+            self.said = set()
 
         # Who is travelling with us.
         present = set(names)
@@ -103,7 +105,11 @@ class Witness:
                     if not found:
                         speaker, words = 'Someone', line
                     words = ' '.join(words.split())[:500]
-                    if words and speaker != self.own_name:
+                    # The same line from the same mouth, again in the same place, is kept once. Seen in hidden games,
+                    # 2026-11-16: Trask's lesson, replayed each time the conversation reopened, filled the record
+                    # with the same three lines and pushed out what had really happened.
+                    if words and speaker != self.own_name and (speaker, words) not in self.said:
+                        self.said.add((speaker, words))
                         write('conversation', speaker + ' said: "' + words + '"', 'heard', people=[speaker],
                               source=dict(log=count, by_player=speaker == place.get('player')))
 
@@ -117,7 +123,8 @@ class Witness:
                 self.line = key
                 speaker = (by_id.get(talk.get('speakerId')) or {}).get('name') or talk.get('speaker') or 'Someone'
                 words = ' '.join(str(talk['text']).split())[:500]
-                if words:
+                if words and (speaker, words) not in self.said:
+                    self.said.add((speaker, words))
                     write('conversation', speaker + ' said: "' + words + '"', 'heard', people=[speaker],
                           source=dict(dialog=talk.get('dialog'), entry=talk.get('entry')))
         elif not talk:

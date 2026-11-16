@@ -403,6 +403,18 @@ class TheGamesDialogLog(unittest.TestCase):
         self.witness.see(self.host, self.place(3, ['Kaela: Ask about their past', 'Guard: Move along.'], 13))
         self.assertEqual(self.said(), ['Guard said: "Move along."'])
 
+    def test_the_same_line_again_in_the_same_place_is_kept_once(self):
+        """Seen 2026-11-16: Trask's lesson, replayed as the conversation reopened, filled the record."""
+        self.witness.see(self.host, self.place(0, []))
+        lesson = 'Trask: Left-click on an object to select it.'
+        self.witness.see(self.host, self.place(2, [lesson, 'Kaela: Okay.'], 11))
+        self.witness.see(self.host, self.place(4, [lesson, 'Kaela: Okay.', lesson, 'Kaela: Okay.'], 12))
+        self.witness.see(self.host, self.place(5, [lesson, 'Trask: Now open it.'], 13))
+        self.assertEqual(self.said(), ['Trask said: "Left-click on an object to select it."', 'Kaela said: "Okay."',
+                                       'Trask said: "Now open it."'])
+        self.witness.see(dict(self.host, module='tar_m02ad'), self.place(6, [lesson], 14))   # somewhere else: heard anew
+        self.assertEqual(self.said()[-1], 'Trask said: "Left-click on an object to select it."')
+
     def test_more_new_lines_than_the_log_shows_takes_what_it_shows(self):
         self.witness.see(self.host, self.place(0, []))
         self.witness.see(self.host, self.place(30, ['Guard: One.', 'Guard: Two.'], 11))
