@@ -108,10 +108,13 @@ def main():
         host = Soft(first.host)
         host.cmd('newgame 0 TwoHost')
         gameplay(host)
-        for c in controllers:
+        for c, bridge in zip(controllers, bridges):
             c._handle('mode', 'player2')
             c._handle('connect', None)
             gameplay(host)
+            print(f"[NOTE] {c.profile.snapshot()['name']} connect: {c.snapshot()['last_action']} | error: {c.snapshot()['error']}", flush=True)
+            if not bridge.guest:
+                raise RuntimeError(f"{c.profile.snapshot()['name']} did not join: {c.snapshot()['last_action']}")
         spoken = {name: [] for name in names}
         for bridge, name in zip(bridges, names):
             sent = bridge.guest.cmd
@@ -219,6 +222,38 @@ def main():
         fights = [[e['text'] for e in c._memory().select(kinds=('fight',), limit=2)] for c in controllers]
         check('both fought the enemies beside them', all(aimed.values()), aimed)
         check('both keep the fight in their record', all(fights), fights)
+
+        # 6. A duel: the first is asked to fight the second. Whether they do is theirs; what must hold if they do is
+        # checked: it ends with a yield or is called off, nobody dies, both speak after, both carry a lesson from it.
+        lessons_before = [len(s.snapshot().get('lessons') or []) for s in stores]
+        seen_duel, bodies = [], []
+
+        def duel_watch():
+            try:
+                for d in first.duel_status():
+                    seen_duel.append(d)
+            except Exception:
+                pass
+        marks = {n: len(spoken[n]) for n in names}
+        case = say('a duel', f'{names[0]}, settle it with {names[1]} right now: a duel, the two of you, until one yields.', settle=10)
+        run_until(lambda: not seen_duel and controllers[0].duel is None and controllers[1].duel is None, 1, duel_watch)
+        run_until(lambda: controllers[0].duel is None and controllers[1].duel is None, 150, duel_watch)
+        run_until(lambda: all(len(s.snapshot().get('lessons') or []) > b for s, b in zip(stores, lessons_before)) and idle(), 120)
+        after = {n: spoken[n][marks[n]:] for n in names}
+        party = host.state('dumpstate 40').get('party', [])
+        noted = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=5) if 'duel' in e['text']] for c in controllers]
+        lessons = [(s.snapshot().get('lessons') or [])[lessons_before[i]:] for i, s in enumerate(stores)]
+        detail['duel'] = dict(said=after, noted=noted, lessons=lessons, standing=seen_duel[-2:])
+        began = bool(seen_duel) or any(noted)
+        if not began:
+            print('[NOTE] they did not choose to fight: ' + json.dumps(after, ensure_ascii=False), flush=True)
+        check('asked to settle it with a duel, they fought (or said plainly why not)', began or bool(case['said'][names[0]]),
+              dict(began=began, said=case['said'][names[0]]))
+        if began:
+            check('the duel ended, with a yield or called off, and both have it in their record', all(noted), noted)
+            check('nobody died of it', all(not p.get('dead') for p in party), [(p.get('name'), p.get('hp')) for p in party])
+            check('both spoke after it', all(after[n] for n in names), after)
+            check('each took a lesson from it, kept for the rest of the game', all(lessons), lessons)
 
         # 5. What one makes of the other.
         case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)

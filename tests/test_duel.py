@@ -1,0 +1,237 @@
+"""Duels between those who travel together (duel.py, and what the bridge, profile and controller do with one)."""
+import json
+from pathlib import Path
+import sys
+import time
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_character_sheet import sheet, temp_dir  # noqa: E402
+from test_mood import Line, reply, said, who  # noqa: E402
+from kotor_player2 import duel  # noqa: E402
+from kotor_player2.company import Company  # noqa: E402
+from kotor_player2.controller import Controller  # noqa: E402
+from kotor_player2.engine import GameBridge  # noqa: E402
+from kotor_player2.persona import briefing  # noqa: E402
+from kotor_player2.player2 import Player2Client, soften_decision, validate_decision  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+
+GAME_ID = '01234567-89ab-cdef-0123-456789abcdef'
+
+
+class Words(unittest.TestCase):
+    def test_the_record_says_who_yielded_to_whom(self):
+        self.assertEqual(duel.outcome_words('Dessa', 'Veya', 'Veya'), 'Dessa and Veya fought a duel to the first to yield. Veya yielded to Dessa.')
+        self.assertIn('neither yielded', duel.outcome_words('Dessa', 'Veya', '', drawn=True))
+
+    def test_the_note_after_it_is_theirs_and_names_the_other(self):
+        self.assertIn('You yielded: Veya had the better of you.', duel.over_note('Dessa', 'Veya', 'Dessa'))
+        self.assertIn('Veya yielded to you.', duel.over_note('Dessa', 'Veya', 'Veya'))
+        self.assertIn('to Veya now, by name', duel.over_note('Dessa', 'Veya', 'Veya'))
+
+    def test_a_lesson_is_a_sentence_or_two_about_something(self):
+        self.assertEqual(duel.check_lesson(dict(lesson='  I hold back   when it matters. ', about='myself')),
+                         dict(lesson='I hold back when it matters.', about='myself'))
+        for bad in (dict(lesson='no', about='myself'), dict(lesson='A good long lesson.', about='luck'), None):
+            with self.assertRaises(ValueError):
+                duel.check_lesson(bad)
+
+
+class TheIntent(unittest.TestCase):
+    def test_a_duel_needs_someone_to_fight(self):
+        good = dict(reply='Draw.', intent=dict(kind='duel', target_id=7, skill=None), build=None, remember=[])
+        self.assertEqual(validate_decision(dict(good))['intent']['kind'], 'duel')
+        bad = dict(good, intent=dict(kind='duel', target_id=None, skill=None))
+        with self.assertRaises(ValueError):
+            validate_decision(bad)
+        self.assertEqual(soften_decision(dict(bad))['intent']['kind'], 'keep')
+
+    def test_every_reply_knows_what_a_duel_is(self):
+        wire = Line(reply(json.dumps(said())))
+        Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', {})
+        rules = wire.sent[0]['payload']['messages'][0]['content']
+        self.assertIn(duel.RULE.strip(), rules)
+        self.assertIn('the one way to fight someone travelling with you is a duel', rules)
+
+
+class Lessons(unittest.TestCase):
+    def test_kept_for_the_rest_of_the_journey_and_in_front_of_them(self):
+        with temp_dir() as folder:
+            store = ProfileStore(Path(folder) / 'p.json')
+            store.set_sheet(sheet())
+            store.add_lesson('Veya fights dirty when she is losing; I will not turn my back on her.', 'them', 'Veya', False)
+            again = ProfileStore(Path(folder) / 'p.json')                 # kept on disk
+            self.assertEqual(again.snapshot()['lessons'][0]['against'], 'Veya')
+            text = briefing(again.snapshot())
+            self.assertIn('WHAT YOUR FIGHTS WITH THOSE YOU TRAVEL WITH HAVE TAUGHT YOU', text)
+            self.assertIn('I will not turn my back on her. (from a duel with Veya, which you lost)', text)
+
+    def test_only_the_newest_few_are_carried(self):
+        with temp_dir() as folder:
+            store = ProfileStore(Path(folder) / 'p.json')
+            store.set_sheet(sheet())
+            for n in range(duel.LESSONS_KEPT + 3):
+                store.add_lesson(f'Lesson number {n} of many.', 'fighting', 'Veya', True)
+            kept = store.snapshot()['lessons']
+            self.assertEqual(len(kept), duel.LESSONS_KEPT)
+            self.assertTrue(kept[-1]['lesson'].startswith(f'Lesson number {duel.LESSONS_KEPT + 2}'))
+            with self.assertRaises(ValueError):
+                store.add_lesson('', 'fighting', 'Veya', True)
+
+
+class Host:
+    """The game's host: a party, and coopduel as the engine fork answers it."""
+    def __init__(self):
+        self.sent, self.hp = [], {11: 30, 12: 30}
+
+    def state(self, command):
+        return dict(party=[dict(id=2, name='Kaela'), dict(id=11, name='Dessa'), dict(id=12, name='Veya')])
+
+    def cmd(self, command):
+        self.sent.append(command)
+        if command == 'coopduel status':
+            side = lambda i: dict(hp=self.hp[i], max=30, yielded=self.hp[i] <= 1)  # noqa: E731
+            return dict(output=[json.dumps(dict(duels=[dict(a=11, b=12, first=side(11), second=side(12))]))])
+        return dict(output=['{"duel":"ok"}'])
+
+
+class TheBridge(unittest.TestCase):
+    def bridge(self):
+        bridge = GameBridge.__new__(GameBridge)
+        bridge.host = Host()
+        return bridge
+
+    def test_a_duel_with_someone_travelling_with_them(self):
+        bridge = self.bridge()
+        context = dict(own=dict(id=11), leader=dict(id=2, name='Kaela'))
+        self.assertEqual(bridge.duel_with(12, context), 'Duel begun with Veya.')
+        self.assertIn('coopduel start 11 12', bridge.host.sent)
+        self.assertEqual((bridge.last_duel['a'], bridge.last_duel['b'], bridge.last_duel['against']), (11, 12, 'Veya'))
+        self.assertEqual(bridge.duel_with(2, context), 'Duel begun with Kaela.')     # their partner too
+
+    def test_not_with_a_stranger_or_themselves(self):
+        bridge = self.bridge()
+        context = dict(own=dict(id=11), leader=dict(id=2))
+        for target in (99, 11):
+            with self.assertRaises(ValueError):
+                bridge.duel_with(target, context)
+
+    def test_how_it_stands_by_the_game(self):
+        bridge = self.bridge()
+        self.assertEqual(bridge.duel_status()[0]['second'], dict(hp=30, max=30, yielded=False))
+
+
+class Guest:
+    def cmd(self, command):
+        return dict(output=[])
+
+
+class Bridge:
+    """One companion's bridge in a game with a duel in it."""
+    def __init__(self, host, own_id):
+        self.host, self.guest, self.own_id = host, Guest(), own_id
+        self.last_duel = None
+
+    def observe(self):
+        return dict(connected=True, actions_allowed=True, own=dict(id=self.own_id), leader=dict(id=2, name='Kaela'))
+
+    def ready(self):
+        return False
+
+    def follow(self):
+        pass
+
+    def intent(self, intent):
+        return 'queued'
+
+    def duel_status(self):
+        return GameBridge.duel_status(self)
+
+    def duel_end(self, a, b):
+        self.host.cmd(f'coopduel end {a} {b}')
+
+    def close(self):
+        pass
+
+
+class Lessoner:
+    def __init__(self, game_id):
+        self.last_model = 'stand-in'
+
+    def duel_lesson(self, profile, happened, history=''):
+        return dict(lesson=f"{profile['name']} learned something from: {happened}", about='fighting')
+
+
+class TwoInADuel(unittest.TestCase):
+    def setUp(self):
+        self.temp = temp_dir()
+        folder = Path(self.temp.name)
+        self.host, company = Host(), Company()
+        self.controllers = []
+        for name, own in (('Dessa', 11), ('Veya', 12)):
+            store = ProfileStore(folder / f'{name}.json')
+            store.set_sheet(dict(sheet(), identity=dict(sheet()['identity'], name=name)))
+            store.configure({'game_client_id': GAME_ID})
+            controller = Controller(folder, store, bridge=Bridge(self.host, own), client_factory=Lessoner, company=company)
+            controller.state['mode'] = 'player2'
+            controller.state['context'] = dict(own=dict(id=own), leader=dict(id=2, name='Kaela'), module='end_m01aa')
+            company.join(name, controller)
+            self.controllers.append(controller)
+
+    def tearDown(self):
+        for c in self.controllers:
+            for pool in ('executor', 'early_executor', 'health_executor', 'life_executor', 'memory_executor'):
+                getattr(c, pool).shutdown(wait=True, cancel_futures=True)
+            c.close_memory()
+        self.temp.cleanup()
+
+    def test_drawn_on_fought_yielded_spoken_and_learned_from(self):
+        dessa, veya = self.controllers
+        dessa.bridge.last_duel = dict(a=11, b=12, against='Veya', started=time.monotonic())
+        dessa._watch_duel(dessa.state['context'], time.monotonic())
+        self.assertTrue(veya.duel and not veya.duel['mine'])
+        self.assertTrue(veya.peer_waiting[0].startswith('[Dessa has just drawn on you'))
+        dessa._watch_duel(dessa.state['context'], time.monotonic() + 2)     # still standing: goes on
+        self.assertIsNotNone(dessa.duel)
+        self.host.hp[12] = 1                                              # Veya is down to the floor a duel keeps her on
+        dessa._watch_duel(dessa.state['context'], time.monotonic() + 4)
+        self.assertIn('coopduel end 11 12', self.host.sent)
+        self.assertIsNone(dessa.duel)
+        self.assertIsNone(veya.duel)
+        for c, words in ((dessa, 'Veya yielded to you.'), (veya, 'You yielded: Dessa had the better of you.')):
+            self.assertIn(words, c.peer_waiting[0])
+            self.assertTrue(any('yielded to Dessa' in e['text'] for e in c._memory().select(kinds=('noted',))))
+        for c, won in ((dessa, True), (veya, False)):
+            c.lesson_due = (0, c.lesson_due[1], c.lesson_due[2], c.lesson_due[3])
+            c._maybe_lesson(time.monotonic())
+            c.lesson_pending[0].result(timeout=10)
+            c._maybe_lesson(time.monotonic())
+            kept = c.profile.snapshot()['lessons']
+            self.assertEqual((len(kept), kept[0]['won']), (1, won))
+
+    def test_called_off_when_nobody_yields(self):
+        dessa, veya = self.controllers
+        dessa.bridge.last_duel = dict(a=11, b=12, against='Veya', started=time.monotonic() - duel.DUEL_SECONDS - 1)
+        dessa._watch_duel(dessa.state['context'], time.monotonic())
+        dessa._watch_duel(dessa.state['context'], time.monotonic() + 2)
+        self.assertIsNone(dessa.duel)
+        self.assertIn('neither of you yielded', dessa.peer_waiting[0])
+        self.assertIsNone(dessa.lesson_due[3])
+
+    def test_what_the_other_says_is_kept_as_heard(self):
+        dessa, _ = self.controllers
+        dessa._overheard('Veya', 'That door will not open.')
+        self.assertIn('Veya said: "That door will not open."', [e['text'] for e in dessa._memory().select(kinds=('conversation',))])
+
+    def test_no_wounds_are_seen_to_in_a_duel(self):
+        dessa, _ = self.controllers
+        used = []
+        dessa.bridge.use_item = lambda *a: used.append(a)
+        dessa.duel = dict(a=11, b=12, against='Veya', started=time.monotonic(), mine=True, last_look=0.0)
+        dessa._maybe_heal(dict(connected=True, actions_allowed=True), time.monotonic())
+        self.assertEqual(used, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

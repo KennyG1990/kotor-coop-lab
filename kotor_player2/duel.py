@@ -1,0 +1,82 @@
+"""Duels: a companion may choose to fight someone travelling with them, the other companion or the player, to the
+first one to yield (the owner, 2026-11-16: "go hostile on friendly targets if they choose to, they converse after
+one loses. They learn something from each fight, something they take with them for the rest of the game").
+
+The engine's coopduel command (off unless called) makes the two of them enemies to each other alone and holds both
+at one hit point at the least, so nobody dies: whoever is brought down to it has yielded. The companion program
+starts it when a companion chooses the duel intent, watches it, ends it when one yields (or after DUEL_SECONDS),
+writes what happened into the record of each companion in it, gives each the opening to speak, and asks each, once,
+what they take from it. That lesson is theirs for the rest of the game: it is in front of them in every reply.
+"""
+
+DUEL_SECONDS = 90         # a duel nobody has yielded in by then is called off, as a draw
+LOOK_SECONDS = 1.0        # how often the game is asked how it stands
+LESSONS_KEPT = 12         # the lessons a companion carries; the oldest goes when there are more
+LESSON_LENGTH = 220
+ABOUT = ('myself', 'them', 'fighting')
+
+RULE = ('- duel: you choose to fight someone travelling with you (the other companion, or your partner; target_id '
+        'is theirs) until one of you yields. Nobody dies of it. It is a real fight between people who are not '
+        'enemies: to settle something, out of anger or pride, to prove a point, to test them, or to train. Choose '
+        'it only when you, as you are, would; you may refuse a duel you are asked for, and you may start one nobody '
+        'asked for. Say so as you do it.\n')
+
+LESSON_SCHEMA = dict(type='object', additionalProperties=False, required=['lesson', 'about'], properties=dict(
+    lesson=dict(type='string', maxLength=LESSON_LENGTH), about=dict(type='string', enum=list(ABOUT))))
+
+
+def outcome_words(own, other, yielded, drawn=False):
+    """What happened, as their record has it. yielded: the name of the one who yielded, or ''."""
+    if drawn or not yielded:
+        return f'{own} and {other} fought a duel until it was called off; neither yielded.'
+    winner = other if yielded == own else own
+    return f'{own} and {other} fought a duel to the first to yield. {yielded} yielded to {winner}.'
+
+
+def over_note(own, other, yielded, drawn=False):
+    """The stage direction that gives them the opening to speak once it is over."""
+    if drawn or not yielded:
+        how = 'It was called off; neither of you yielded.'
+    elif yielded == own:
+        how = f'You yielded: {other} had the better of you.'
+    else:
+        how = f'{other} yielded to you.'
+    return (f'[The duel with {other} is over. {how} Nobody is dying of it. Say what you have to say to {other} now, '
+            f'by name, as you are and as it went.]')
+
+
+def drawn_on_note(challenger):
+    """For the one a companion has just drawn on."""
+    return (f'[{challenger} has just drawn on you: a duel, to the first to yield; nobody dies of it. You are fighting '
+            f'{challenger} now whether you like it or not. Say what you say to that.]')
+
+
+def lesson_messages(briefing, happened, history):
+    """What they are asked once a duel is over: one thing they take from it, for the rest of the journey."""
+    return [dict(role='system', content=(
+        briefing + '\n\nA duel you were in has just ended. Say, as yourself, one thing you take from it that you will '
+        'carry for the rest of the journey: about yourself, about the one you fought, or about fighting. It must '
+        'follow from how it went and from who you are; a loser and a winner learn different things, and so do a '
+        'proud person and a humble one. lesson: one or two sentences in your own words, in the first person. about: '
+        'myself, them or fighting.')),
+        dict(role='user', content='WHAT HAPPENED\n' + happened + ('\n\nWHAT WAS SAID AFTER\n' + history if history else ''))]
+
+
+def check_lesson(value):
+    if not isinstance(value, dict) or not isinstance(value.get('lesson'), str) or value.get('about') not in ABOUT:
+        raise ValueError('No lesson.')
+    lesson = ' '.join(value['lesson'].split())
+    if not 8 <= len(lesson) <= LESSON_LENGTH:
+        raise ValueError('A lesson is a sentence or two.')
+    return dict(lesson=lesson, about=value['about'])
+
+
+def lessons_lines(profile):
+    """What their duels have taught them, as they read it before every reply; '' when nothing yet."""
+    kept = [x for x in profile.get('lessons') or [] if isinstance(x, dict) and x.get('lesson')]
+    if not kept:
+        return ''
+    return '\n'.join(['WHAT YOUR FIGHTS WITH THOSE YOU TRAVEL WITH HAVE TAUGHT YOU (yours; you carry it)'] +
+                     [f"- {x['lesson']} (from a duel with {x.get('against') or 'someone'}, which you "
+                      f"{'won' if x.get('won') is True else 'lost' if x.get('won') is False else 'did not finish'})"
+                      for x in kept[-LESSONS_KEPT:]])

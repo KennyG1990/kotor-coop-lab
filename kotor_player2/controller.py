@@ -20,6 +20,7 @@ from . import focus
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
+from . import duel as duels
 from .persona import INTRODUCTION, body_line, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
@@ -144,6 +145,8 @@ AWAY_REFUSALS = ("that player's character is not here",)
 SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
 SINCE_LOOK = 12
 BODY_TAG = 'body bag'   # the game's own tag for what is left where someone died
+DUEL_LOOK = 1.0          # how often a duel's standing is asked of the game
+LESSON_AFTER = 20        # seconds after a duel before they are asked what they take from it
 HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing in their hand is handed back
 
 
@@ -155,6 +158,9 @@ class Controller:
         self.bridge=bridge or GameBridge(root,profile)
         self.company=company
         self.peer_waiting=[]
+        self.duel=None                      # a duel they are in: dict(a, b, against, started, mine, last_look)
+        self.lesson_due=None                # (when, what happened, against, won): the lesson they are to take from one
+        self.lesson_pending=None
         if company is not None and company.budget is not None:
             made=client_factory
             client_factory=lambda game_id:company.budget.guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
@@ -3121,6 +3127,8 @@ class Controller:
         wound as it was is not used again. Where the game's brain fights for them it sees to wounds too, so it is
         given a moment first; a wound it saw to with something of theirs is recorded as their doing all the same."""
         use=getattr(self.bridge,'use_item',None)
+        if self.duel or getattr(self.bridge,'last_duel',None):
+            return   # in a duel nobody can die of, a wound is part of the fight and not a thing to be seen to
         if use is None or self.state['mode']=='off' or not context.get('connected') or not context.get('actions_allowed'):
             return
         whom=heal.who(context)
@@ -3463,6 +3471,8 @@ class Controller:
             self._fight_mode(context)
             self._fight_used(context)
             self._maybe_heal(context,now)
+            self._watch_duel(context,now)
+            self._maybe_lesson(now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
             # meanwhile is known for one before anybody joins it.
@@ -3479,7 +3489,7 @@ class Controller:
             text='\n'.join(x.partition(': ')[2] for x in fresh if x.startswith('HostPlayer: '))
             if text and self.state['mode']=='player2':
                 if self.company is not None:
-                    self.company.join(self.profile.snapshot()['name'])
+                    self.company.join(self.profile.snapshot()['name'],self)
                 if self.company is None or self.company.answers_player(self.profile.snapshot()['name'],text):
                     self.unanswered.append(text)
                 else:
@@ -3491,13 +3501,104 @@ class Controller:
             self.state['context'].get('actions_allowed') and now-self.last_think>=30):
             self._chat('[World observation, not a new player command] Choose a useful next intent from the observed state, or keep the current one. Speak only if you have something useful to say.')
 
+    # Duels (duel.py)
+
+    def _watch_duel(self,context,now):
+        """A duel they started: the one drawn on is told, the game is asked how it stands, and once one of them has
+        yielded (or it has gone on too long) it is ended, and both are given the opening to speak."""
+        started=getattr(self.bridge,'last_duel',None)
+        if started and not self.duel:
+            self.bridge.last_duel=None
+            self.duel=dict(started,mine=True,last_look=0.0)
+            own=self.profile.snapshot()['name']
+            other=self._duel_peer(started['b'])
+            if other is not None:
+                other.duel_drawn_on(own,started)
+            self._set(last_action='In a duel with '+started['against']+'.')
+        duel=self.duel
+        if not duel or not duel.get('mine') or now-duel['last_look']<DUEL_LOOK:
+            return
+        duel['last_look']=now
+        try:
+            standing=next((d for d in self.bridge.duel_status() if {d.get('a'),d.get('b')}=={duel['a'],duel['b']}),None)
+        except (RuntimeError,OSError,ValueError):
+            return
+        a_side,b_side=(standing or {}).get('first') or {},(standing or {}).get('second') or {}
+        low=min(duel['a'],duel['b'])
+        own_side,their_side=(a_side,b_side) if duel['a']==low else (b_side,a_side)
+        too_long=now-duel["started"]>duels.DUEL_SECONDS
+        if standing and not (own_side.get('yielded') or their_side.get('yielded') or too_long):
+            return
+        try:
+            self.bridge.duel_end(duel['a'],duel['b'])
+        except (RuntimeError,OSError,ValueError):
+            pass
+        own=self.profile.snapshot()['name']
+        yielded=own if own_side.get('yielded') else duel['against'] if their_side.get('yielded') else ''
+        self.duel_over(own,duel['against'],yielded,drawn=not yielded)
+        other=self._duel_peer(duel['b'])
+        if other is not None:
+            other.duel_over(other.profile.snapshot()['name'],own,yielded,drawn=not yielded)
+
+    def _duel_peer(self,body_id):
+        """The other companion in this game whose body that is, or None (their partner, or nobody's)."""
+        if self.company is None:
+            return None
+        for controller in self.company.controllers():
+            if controller is not self and ((controller.state.get('context') or {}).get('own') or {}).get('id')==body_id:
+                return controller
+        return None
+
+    def duel_drawn_on(self,challenger,started):
+        """Another companion has drawn on them: they are in it, and say what they say to it."""
+        self.duel=dict(started,mine=False,last_look=0.0)
+        self.peer_waiting.insert(0,duels.drawn_on_note(challenger))
+        self._set(last_action=challenger+' has drawn on them: a duel.')
+
+    def duel_over(self,own,other,yielded,drawn=False):
+        """A duel they were in is over: it goes into their record, they have the opening to speak, and a little after
+        they are asked what they take from it."""
+        self.duel=None
+        happened=duels.outcome_words(own,other,yielded,drawn)
+        try:
+            self._memory().append('noted',happened,how='saw',people=[other],module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        self.peer_waiting.insert(0,duels.over_note(own,other,yielded,drawn))
+        won=None if drawn or not yielded else yielded!=own
+        self.lesson_due=(time.monotonic()+LESSON_AFTER,happened,other,won)
+        self._set(last_action=happened)
+
+    def _maybe_lesson(self,now):
+        """What a duel taught them, asked once, a little after it ended (when what was said after it is in the
+        conversation too); kept on their sheet for the rest of the journey."""
+        if self.lesson_pending and self.lesson_pending[0].done():
+            future,against,won=self.lesson_pending
+            self.lesson_pending=None
+            try:
+                got=future.result()
+                kept=self.profile.add_lesson(got['lesson'],got['about'],against,won)
+                self._set(last_action='They took something from the duel: '+kept['lesson'])
+            except Exception as error:
+                self._set(last_action='No lesson was taken from the duel: '+str(error)[:120])
+        due=self.lesson_due
+        if not due or now<due[0] or self.lesson_pending or self.state['mode']!='player2':
+            return
+        self.lesson_due=None
+        profile=self.profile.snapshot()
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'duel_lesson'):
+            return
+        said='\n'.join(t['role'].replace('assistant','you').replace('user','them')+': '+t['content'] for t in profile['history'][-4:])
+        self.lesson_pending=(self.life_executor.submit(client.duel_lesson,profile,due[1],said),due[2],due[3])
+
     def _partner_name(self):
         return (self.state['context'].get('leader') or {}).get('name') or 'Your partner'
 
     def _overheard(self,speaker,words):
         """Something said aloud near them that was not said to them: it goes into their record as heard."""
         try:
-            self._memory().append('conversation',speaker+' said: "'+' '.join(words.split())[:500]+'"','heard',people=[speaker],
+            self._memory().append('conversation',speaker+' said: "'+' '.join(words.split())[:500]+'"',how='heard',people=[speaker],
                                   module=self.state['context'].get('module') or '')
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
@@ -3506,7 +3607,7 @@ class Controller:
         """What the other companion said aloud: heard and kept; answered when it was said to them by name (company.py
         says when, so that the two of them cannot talk on and on between themselves)."""
         own=self.profile.snapshot()['name']
-        self.company.join(own)
+        self.company.join(own,self)
         for line in fresh:
             speaker,found,words=line.partition(': ')
             if not found or speaker not in self.company.others(own) or not words.strip():

@@ -541,6 +541,7 @@ class ProfileStore:
                 self.data['answers_moved'] = True
             self.data.setdefault('answers', ANSWERS_DEFAULT)
             self.data.setdefault('inner', [])
+            self.data.setdefault('lessons', [])
             played = self.data.get('played')   # seconds with them in the game: what a mood fades by, besides what is said
             if not isinstance(played, (int, float)) or isinstance(played, bool) or played < 0:
                 self.data['played'] = 0.0
@@ -579,7 +580,7 @@ class ProfileStore:
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
-                             played=0.0, task=None)
+                             played=0.0, task=None, lessons=[])
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -777,6 +778,20 @@ class ProfileStore:
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
+
+    def add_lesson(self, lesson, about, against, won):
+        """What a duel taught them (duel.py), kept for the rest of the journey: the newest few. won: True, False, or
+        None for one called off. Returns it as kept."""
+        from .duel import ABOUT, LESSON_LENGTH, LESSONS_KEPT
+        text = ' '.join(str(lesson or '').split())[:LESSON_LENGTH]
+        if not text or about not in ABOUT:
+            raise ValueError('A lesson needs words and what it is about.')
+        kept = dict(lesson=text, about=about, against=str(against or '')[:40], won=won if won in (True, False) else None,
+                    played=round(float(self.data.get('played') or 0)))
+        with self.lock:
+            self.data['lessons'] = (self.data.get('lessons') or [])[-(LESSONS_KEPT - 1):] + [kept]
+            self._save()
+        return dict(kept)
 
     def set_goal(self, goal):
         """What they have set their heart on (goal.py). Two may be open at once, a short one and a long one; it

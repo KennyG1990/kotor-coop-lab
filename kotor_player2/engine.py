@@ -738,6 +738,8 @@ class GameBridge:
             actual.update(result)
             self.profile.record_actual(actual)
             return 'Level-up confirmed in the guest sheet: level '+str(result['level'])
+        if kind=='duel':
+            return self.duel_with(intent['target_id'],context)
         target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
         if not target or target.get('dead'):
             # These words reach the companion (controller attempt_line): they are the world's, not the program's.
@@ -1313,6 +1315,44 @@ class GameBridge:
         self.leave()
         if self.host and not getattr(self,'host_shared',False):
             self.host.close()  # The visible host is left running.
+
+    # Duels (duel.py): the engine fork's coopduel, which does nothing unless called.
+
+    def duel_with(self,target_id,context=None):
+        """Begin a duel between the companion and someone travelling with them: their partner, or another in the
+        party. Returns what the panel says; raises ValueError with the reason, in the world's words, otherwise."""
+        context=context or self.observe()
+        own=(context.get('own') or {}).get('id')
+        state=self.host.state('dumpstate 40')
+        party={x.get('id'):x for x in state.get('party',[])}
+        leader=context.get('leader') or {}
+        if target_id==leader.get('id'):
+            party.setdefault(target_id,leader)
+        target=party.get(target_id)
+        if not own or not target or target_id==own:
+            raise ValueError('they are not someone travelling with you')
+        if target.get('dead'):
+            raise ValueError('it is no longer there, or no longer alive')
+        try:
+            self.host.cmd(f'coopduel start {int(own)} {int(target_id)}')
+        except RuntimeError as error:
+            if 'Unknown command' in str(error) or 'not found' in str(error).lower():
+                raise ValueError('a duel cannot be fought here') from error   # an engine without coopduel
+            raise
+        self.last_duel=dict(a=int(own),b=int(target_id),against=target.get('name') or 'them',started=time.monotonic())
+        return 'Duel begun with '+(target.get('name') or 'them')+'.'
+
+    def duel_status(self):
+        """How the duels stand, by the game: [dict(a, b, first=dict(hp, max, yielded), second=...)]."""
+        out=self.host.cmd('coopduel status').get('output',[])
+        for line in out:
+            line=line.strip()
+            if line.startswith('{'):
+                return json.loads(line).get('duels',[])
+        return []
+
+    def duel_end(self,a,b):
+        self.host.cmd(f'coopduel end {int(a)} {int(b)}')
 
     @classmethod
     def beside(cls,first,profile,*,guest_runtime=None):

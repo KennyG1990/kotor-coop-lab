@@ -29,14 +29,21 @@ class Company:
         self.budget, self.clock = budget, clock
         self.lock = threading.Lock()
         self.members = []          # their names, in the order they joined
+        self.by_name = {}          # name: their controller, once they have joined with one
         self.last_addressed = None
         self.streak = {}           # name: answers to the other since the player last spoke
         self.last_peer = {}        # name: when they last answered the other
 
-    def join(self, name):
+    def join(self, name, controller=None):
         with self.lock:
             if name and name not in self.members:
                 self.members.append(name)
+            if name and controller is not None:
+                self.by_name[name] = controller
+
+    def controllers(self):
+        with self.lock:
+            return list(self.by_name.values())
 
     def others(self, name):
         return [m for m in self.members if m != name]

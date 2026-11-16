@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
+from . import duel
 from .build import GEAR_RULE, SELF_RULE, can_do, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
@@ -31,7 +32,7 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
-KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back')
+KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back', 'duel')
 ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
@@ -170,7 +171,7 @@ def soften_decision(value):
         return value
     intent = value['intent']
     kind, target, skill = intent.get('kind'), intent.get('target_id'), intent.get('skill')
-    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill')
+    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'duel')
     good_target = type(target) is int and 0 < target < 2**32
     usable = (kind in KINDS and (not needs_target or good_target)
               and (kind != 'use_skill' or skill in ACTION_SKILLS)
@@ -207,7 +208,7 @@ def validate_decision(value):
     target, skill = intent['target_id'], intent['skill']
     if target is not None and (type(target) is not int or not 0 < target < 2**32):
         raise ValueError('Invalid target ID.')
-    if intent['kind'] in ('approach','attack','interact','use_skill') and target is None:
+    if intent['kind'] in ('approach','attack','interact','use_skill','duel') and target is None:
         raise ValueError('This intent needs an observed target.')
     if intent['kind'] == 'hand_back':
         if not isinstance(skill, str) or not ITEM_ID.fullmatch(skill):
@@ -680,6 +681,12 @@ class Player2Client:
         return self._structured(want_told_messages(name, goal, said), 'companion_told', WANT_TOLD_SCHEMA, 'companion-reader', check,
                                 temperature=0.0, max_tokens=600, failed='Whether they told it was not read.')
 
+    def duel_lesson(self, profile, happened, history=''):
+        """One thing they take from a duel they were just in, for the rest of the journey (duel.py)."""
+        return self._structured(duel.lesson_messages(briefing(profile), happened, history), 'companion_duel_lesson',
+                                duel.LESSON_SCHEMA, 'companion-intent', duel.check_lesson, temperature=0.7, max_tokens=900,
+                                failed='No lesson was taken.')
+
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""
         return self.appraise(profile, happened, partner, 0, kind='fight')
@@ -807,7 +814,8 @@ class Player2Client:
             '- Use keep for pure conversation, follow to stay with them, wait to stay put, '
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
-            'never ask your partner for one. Do not attack friendly or unknown-faction characters.\n' +
+            'never ask your partner for one. Do not attack friendly or unknown-faction characters: the one way to fight '
+            'someone travelling with you is a duel.\n' + duel.RULE +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
             'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
