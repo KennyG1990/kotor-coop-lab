@@ -148,6 +148,12 @@ class TheBridge(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.duel_with(7, context)             # in the game's own party, not a seat: as before
 
+    def test_seen_under_an_id_their_body_has_since_lost_the_bout_is_with_who_they_are_now(self):
+        bridge = self.bridge()
+        context = dict(own=dict(id=11), leader=dict(id=2), travellers={'Veya': 351})
+        self.assertEqual(bridge.duel_with(351, context), 'Duel begun with Veya.')
+        self.assertIn('coopduel start 11 12', bridge.host.sent)
+
     def test_not_with_a_stranger_or_themselves(self):
         bridge = self.bridge()
         context = dict(own=dict(id=11), leader=dict(id=2))

@@ -1349,8 +1349,15 @@ class GameBridge:
         except (RuntimeError,OSError,ValueError):
             state={}
         present=set((state.get('partySeats') or {}).get('present') or [])
-        to=next((c.get('name') for c in state.get('clients',[]) if (c.get('guest') or {}).get('id')==target_id
-                 and target_id in present),None)
+        seated={c.get('name'):(c.get('guest') or {}).get('id') for c in state.get('clients',[])
+                if c.get('name') and (c.get('guest') or {}).get('id') in present}
+        to=next((n for n,i in seated.items() if i==target_id),None)
+        if not to:
+            # Known by the id they were seen with a moment ago: a body in a party seat is made anew now and then, under
+            # a new id (seen in a hidden game, 2026-11-16: 343, then 351, then 396 within minutes, and a gift refused
+            # as "not travelling with you"). Who they are is their name, and it is still in a seat.
+            named=next((n for n,i in (context.get('travellers') or {}).items() if i==target_id),None)
+            to=named if named in seated else None
         if not to or to==self.profile.snapshot()['name']:
             if target_id in (context.get('travellers') or {}).values():
                 # One of the party the game itself keeps (Carth, Mission): the game moves nothing from a guest to them.
@@ -1430,6 +1437,22 @@ class GameBridge:
         leader=context.get('leader') or {}
         if target_id==leader.get('id'):
             party.setdefault(target_id,leader)
+        if target_id not in party:
+            # Seen under an id their body has since lost (a party-seat body is made anew now and then): the same
+            # person, by name, under the id they have now.
+            named=next((n for n,i in (context.get('travellers') or {}).items() if i==target_id),None)
+            now=next((i for i,x in party.items() if named and x.get('name')==named),None)
+            if now is None and named:
+                try:
+                    clients=self.host.state('netstatus').get('clients') or []
+                except (RuntimeError,OSError,ValueError):
+                    clients=[]
+                now=next(((c.get('guest') or {}).get('id') for c in clients if c.get('name')==named
+                          and (c.get('guest') or {}).get('id') in seated),None)
+                if now is not None:
+                    party.setdefault(now,dict(id=now,name=named))
+            if now is not None:
+                target_id=now
         target=party.get(target_id)
         if not own or not target or target_id==own:
             raise ValueError('they are not someone travelling with you')

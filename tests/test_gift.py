@@ -94,6 +94,14 @@ class TheBridge(unittest.TestCase):
             bridge.gift('stimulant', 12, dict(leader=dict(id=2)))
         self.assertIn('not carrying', str(told.exception))
 
+    def test_seen_a_moment_ago_under_an_id_their_body_has_since_lost_it_still_reaches_them(self):
+        """Seen 2026-11-16: the other's body was 343, then 351, then 396 within minutes; a gift refused."""
+        bridge = self.bridge()
+        bridge.gift('g_i_medeqpmnt01', 351, dict(leader=dict(id=2), travellers={'Veya': 351}))   # Veya is 12 now
+        self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
+        with self.assertRaises(ValueError):
+            bridge.gift('g_i_medeqpmnt01', 351, dict(leader=dict(id=2), travellers={'Lurker': 351}))   # not seated
+
     def test_not_to_a_stranger_or_themselves(self):
         bridge = self.bridge()
         for target in (99, 11):
