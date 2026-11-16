@@ -217,24 +217,28 @@ def main():
                 host.cmd('selectleader')
                 made.append(new[0]['id'])
                 before_ids.add(new[0]['id'])
-        aimed = {n: False for n in names}
+        print(f"[NOTE] enemies made: {made}; seen by them: {[[x.get('id') for x in (ctx(i).get('nearby') or []) if x.get('hostile')] for i in (0, 1)]}", flush=True)
+        aimed, fighting = {n: False for n in names}, {n: False for n in names}
 
         def watch():
-            for bridge, n in zip(bridges, names):
+            for i, (bridge, n) in enumerate(zip(bridges, names)):
                 world = bridge.guest.state('coopdump')
                 me = next((x for x in world.get('objects', []) if x.get('id') == world.get('controlled')), None) or {}
                 if me.get('attackTarget') in made:
                     aimed[n] = True
+                fighting[n] = fighting[n] or bool(ctx(i).get('fighting'))
         run_until(lambda: all(next((x.get('dead') for x in host.state('dumpstate 80').get('nearby', []) if x.get('id') == i), True) for i in made), 70, watch)
         run_until(lambda: not ctx(0).get('fighting') and not ctx(1).get('fighting'), 30)
         fights = [[e['text'] for e in c._memory().select(kinds=('fight',), limit=2)] for c in controllers]
-        check('both fought the enemies beside them', all(aimed.values()), aimed)
+        check('enemies were made beside them', bool(made), made)
+        check('both fought the enemies beside them', all(aimed.values()), dict(aimed=aimed, saw_a_fight=fighting))
         check('both keep the fight in their record', all(fights), fights)
 
-        # 6. A duel: the first is asked to fight the second. Whether they do is theirs; what must hold if they do is
-        # checked: it ends with a yield or is called off, nobody dies, both speak after, both carry a lesson from it.
+        # 6. A duel. Asked of the first; if they will not, the second is asked to challenge; if neither will (that is
+        # theirs), the test starts it itself, marked so, to see the rest: it ends with a yield or is called off, nobody
+        # dies, both speak after, and both carry a lesson from it.
         lessons_before = [len(s.snapshot().get('lessons') or []) for s in stores]
-        seen_duel = []
+        seen_duel, how = [], None
 
         def duel_watch():
             try:
@@ -242,26 +246,36 @@ def main():
                     seen_duel.append(d)
             except Exception:
                 pass
+
+        def in_duel():
+            return bool(seen_duel) or controllers[0].duel is not None or controllers[1].duel is not None
         marks = {n: len(spoken[n]) for n in names}
-        case = say('a duel', f'{names[0]}, settle it with {names[1]} right now: a duel, the two of you, until one yields.', settle=10)
-        run_until(lambda: not seen_duel and controllers[0].duel is None and controllers[1].duel is None, 1, duel_watch)
-        run_until(lambda: controllers[0].duel is None and controllers[1].duel is None, 150, duel_watch)
+        asks = [(f'{names[0]}, settle it with {names[1]} right now: a duel, the two of you, until one yields.', 'chose it when asked'),
+                (f'{names[1]}, then you challenge {names[0]}. A duel, now, until one of you yields. Nobody dies.', 'the other chose it')]
+        for line, said_how in asks:
+            say('a duel', line, settle=10)
+            run_until(in_duel, 15, duel_watch)
+            if in_duel():
+                how = said_how
+                break
+        if not in_duel():
+            ids = [(ctx(i).get('own') or {}).get('id') for i in (0, 1)]
+            print(f'[NOTE] neither chose to fight; the test starts the duel itself: {ids}', flush=True)
+            first.duel_with(ids[1], ctx(0))
+            how = 'started by the test (neither chose it)'
+        run_until(lambda: controllers[0].duel is None and controllers[1].duel is None and bool(seen_duel or any(
+            'duel' in e['text'] for c in controllers for e in c._memory().select(kinds=('noted',), limit=3))), 150, duel_watch)
         run_until(lambda: all(len(s.snapshot().get('lessons') or []) > b for s, b in zip(stores, lessons_before)) and idle(), 120)
         after = {n: spoken[n][marks[n]:] for n in names}
-        party = [dict(name=names[i], dead=False, hp=None) if not ctx(i).get('own') else dict(name=names[i], **{k: ctx(i)['own'].get(k) for k in ('hp',)}, dead=(ctx(i)['own'].get('hp') or 1) <= 0) for i in (0, 1)]
+        alive = [dict(name=names[i], hp=(ctx(i).get('own') or {}).get('hp')) for i in (0, 1)]
         noted = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=5) if 'duel' in e['text']] for c in controllers]
         lessons = [(s.snapshot().get('lessons') or [])[lessons_before[i]:] for i, s in enumerate(stores)]
-        detail['duel'] = dict(said=after, noted=noted, lessons=lessons, standing=seen_duel[-2:])
-        began = bool(seen_duel) or any(noted)
-        if not began:
-            print('[NOTE] they did not choose to fight: ' + json.dumps(after, ensure_ascii=False), flush=True)
-        check('asked to settle it with a duel, they fought (or said plainly why not)', began or bool(case['said'][names[0]]),
-              dict(began=began, said=case['said'][names[0]]))
-        if began:
-            check('the duel ended, with a yield or called off, and both have it in their record', all(noted), noted)
-            check('nobody died of it', all(not p.get('dead') for p in party), [(p.get('name'), p.get('hp')) for p in party])
-            check('both spoke after it', all(after[n] for n in names), after)
-            check('each took a lesson from it, kept for the rest of the game', all(lessons), lessons)
+        detail['duel'] = dict(how=how, said=after, noted=noted, lessons=lessons, standing=seen_duel[-2:])
+        print('[NOTE] the duel: ' + how, flush=True)
+        check('the duel ended, with a yield or called off, and both have it in their record', all(noted), noted)
+        check('nobody died of it', all((a['hp'] or 0) > 0 for a in alive), alive)
+        check('both spoke after it', all(after[n] for n in names), after)
+        check('each took a lesson from it, kept for the rest of the game', all(lessons), lessons)
 
         # 5. What one makes of the other.
         case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)

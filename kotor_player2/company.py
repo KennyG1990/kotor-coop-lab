@@ -20,8 +20,14 @@ PEER_STREAK = 2
 
 
 def names_in(text, names):
-    """The names among these that the text speaks, as whole words."""
-    return [n for n in names if n and re.search(r'\b' + re.escape(n) + r'\b', text or '', re.IGNORECASE)]
+    """The names among these that the text speaks, as whole words, in the order they come in it: the first is the one
+    being spoken to (seen 2026-11-16: "Nevdara, what do you make of Cordelle?" was answered by Cordelle)."""
+    found = []
+    for n in names:
+        hit = re.search(r'\b' + re.escape(n) + r'\b', text or '', re.IGNORECASE) if n else None
+        if hit:
+            found.append((hit.start(), n))
+    return [n for _, n in sorted(found)]
 
 
 class Company:

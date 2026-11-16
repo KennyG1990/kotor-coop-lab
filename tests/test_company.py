@@ -38,6 +38,12 @@ class WhoAnswersThePlayer(unittest.TestCase):
         self.assertTrue(company.answers_player('Dessa', 'And watch the left.'))
         self.assertFalse(company.answers_player('Veya', 'And watch the left.'))
 
+    def test_with_both_named_the_one_spoken_to_first_answers(self):
+        company, _ = two()
+        line = 'Dessa, what do you make of Veya, honestly?'
+        self.assertTrue(company.answers_player('Dessa', line))
+        self.assertFalse(company.answers_player('Veya', line))
+
     def test_a_name_is_a_whole_word_in_any_case(self):
         self.assertEqual(names_in('veya? VEYA!', ['Veya']), ['Veya'])
         self.assertEqual(names_in('Veyana is not her.', ['Veya']), [])
