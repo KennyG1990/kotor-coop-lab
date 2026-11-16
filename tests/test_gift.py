@@ -28,6 +28,16 @@ class TheIntent(unittest.TestCase):
         self.assertIn('"travellers"', GIFT_RULE)
         self.assertIn('"leader"', GIFT_RULE)
 
+    def test_what_they_carry_goes_with_every_reply_even_without_their_sheet(self):
+        """Seen 2026-11-16: told a medpac was theirs to give, with no list of what they carried, they gave nothing."""
+        wire = Line(reply(json.dumps(said())))
+        gear = dict(bag=[dict(tpl='g_i_medeqpmnt01', name='Medpac', use='heal')])
+        Player2Client(GAME_ID, opener=wire).decide(who(), 'You have a medpac now; give it if you like.',
+                                                    dict(_focus=['party'], own_gear=gear))
+        system = wire.sent[0]['payload']['messages'][0]['content']
+        self.assertIn('WHAT YOU CARRY: Medpac (id g_i_medeqpmnt01', system)
+        self.assertEqual(system.count('WHAT YOU CARRY:'), 1)
+
     def test_every_reply_knows_what_a_gift_is(self):
         wire = Line(reply(json.dumps(said())))
         Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', {})

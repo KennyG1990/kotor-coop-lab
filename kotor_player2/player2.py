@@ -8,7 +8,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from . import duel
-from .build import GEAR_RULE, SELF_RULE, can_do, gear_request, level_request
+from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
 from . import loot
@@ -863,6 +863,10 @@ class Player2Client:
             '- Return only the specified JSON object.\n\n'
             'THE WORLD\n' + ERA + '\n\n' + briefing(profile) + '\n\n'
             + (can_do(own, gear) + '\n\n' if own and want('sheet') else '')
+            # What they carry goes with every reply, even when their sheet does not: a gift or a hand-over is always
+            # theirs to choose and names a thing by its id there. Seen in a hidden game, 2026-11-16: told a medpac was
+            # theirs to give, with no list of what they carried, they said "Here you go" and gave nothing.
+            + (carried_line(gear) + '\n\n' if gear and carried_line(gear) and not (own and want('sheet')) else '')
             + (task_lines(profile) + '\n\n' if task_lines(profile) else '')
             + (standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
                               seen=seen_of_partner(profile, context), elsewhere=alternatives(context)) + '\n\n'

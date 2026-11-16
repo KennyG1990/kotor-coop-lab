@@ -613,8 +613,8 @@ class Controller:
                 context=dict(context,_focus=sorted(meaning))
                 self.last_focus=sorted(meaning)
         self.life_recalled=None
-        if context.get('own_sheet') and self.state.get('gear'):
-            context=dict(context,own_gear=self.state['gear'])  # what they have on, beside what they can do
+        if self.state.get('gear'):
+            context=dict(context,own_gear=self.state['gear'])  # what they have on and carry, beside what they can do
         try:
             record=self._memory()
             if not message.startswith('['):
