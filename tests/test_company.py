@@ -97,6 +97,20 @@ class Beside(unittest.TestCase):
         second.close()
         self.assertFalse(Host.closed)
 
+    def test_made_before_the_host_it_takes_the_host_when_it_joins_and_never_starts_another(self):
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa')
+        first = GameBridge(Path('.'), Profile(), host_port=40124, visible=False)
+        second = GameBridge.beside(first, Profile())
+        self.assertIsNone(second.host)
+        with self.assertRaises(RuntimeError):
+            second.join()                     # no host yet: refused, not a second host on the same port
+        first.host, first.engine = object(), dict(name='fork', guest_dir='guest-fork')
+        second._start_guest = lambda runtime: 'joined'
+        self.assertEqual(second.join(), 'joined')
+        self.assertIs(second.host, first.host)
+
 
 if __name__ == '__main__':
     unittest.main()

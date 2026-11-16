@@ -582,6 +582,9 @@ class GameBridge:
     def join(self):
         if self.guest:
             return 'Companion is already connected.'
+        self._share_host()
+        if not self.host and getattr(self,'host_shared',False):
+            raise RuntimeError('Start the game for the first companion before the second one joins it.')
         if not self.host:
             return self.connect()
         engine=self.engine or engine_set(self.root)
@@ -1317,6 +1320,14 @@ class GameBridge:
         client and seat. Closing it takes only its own companion out; the host stays the first bridge's."""
         bridge=cls(first.root,profile,host_port=first.host_port,visible=first.visible,host_runtime=None,
                    guest_runtime=guest_runtime,this_pc_only=first.this_pc_only)
-        bridge.host,bridge.engine,bridge.host_local,bridge.host_pid=first.host,first.engine,first.host_local,first.host_pid
+        bridge.first=first
         bridge.host_shared=True
+        bridge._share_host()
         return bridge
+
+    def _share_host(self):
+        """A second companion's bridge takes the first one's host as it is now: made before the host was started,
+        it would otherwise start a second host on the same port (seen in a hidden game, 2026-11-16)."""
+        first=getattr(self,'first',None)
+        if first is not None:
+            self.host,self.engine,self.host_local,self.host_pid=first.host,first.engine,first.host_local,first.host_pid
