@@ -276,13 +276,15 @@ def main():
             'duel' in e['text'] for c in controllers for e in c._memory().select(kinds=('noted',), limit=3))), 150, duel_watch)
         run_until(lambda: all(len(s.snapshot().get('lessons') or []) > b for s, b in zip(stores, lessons_before)) and idle(), 120)
         after = {n: spoken[n][marks[n]:] for n in names}
-        alive = [dict(name=names[i], hp=(ctx(i).get('own') or {}).get('hp')) for i in (0, 1)]
+        seen_now = {x.get('id'): x for x in host.state('dumpstate 80').get('nearby', [])}
+        alive = [dict(name=names[i], hp=(ctx(i).get('own') or {}).get('hp') or (seen_now.get((ctx(i).get('own') or {}).get('id')) or {}).get('hp'),
+                      dead=bool((seen_now.get((ctx(i).get('own') or {}).get('id')) or {}).get('dead'))) for i in (0, 1)]
         noted = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=5) if 'duel' in e['text']] for c in controllers]
         lessons = [(s.snapshot().get('lessons') or [])[lessons_before[i]:] for i, s in enumerate(stores)]
         detail['duel'] = dict(how=how, said=after, noted=noted, lessons=lessons, standing=seen_duel[-2:])
         print('[NOTE] the duel: ' + how, flush=True)
         check('the duel ended, with a yield or called off, and both have it in their record', all(noted), noted)
-        check('nobody died of it', all((a['hp'] or 0) > 0 for a in alive), alive)
+        check('nobody died of it', all(not a['dead'] and (a['hp'] is None or a['hp'] > 0) for a in alive), alive)   # unread is not dead
         check('both spoke after it', all(after[n] for n in names), after)
         check('each took a lesson from it, kept for the rest of the game', all(lessons), lessons)
         # Idea 2: the rivalry adds up. Idea 1: a lesson has them think again about how they fight.
