@@ -141,6 +141,8 @@ def engine_set(root):
 
 
 SEATS_LOOK_SECONDS=5   # how often the host is asked who sits in its party seats
+SEAT_AWAY_SECONDS=120   # how long one seated a moment ago counts as still with them while their body is away
+AWAY_WORDS="that player's character is not here"   # the game's own words for a body away for a moment
 DUEL_REST_SECONDS=120  # after a duel, how long before either of them can start another
 
 
@@ -1358,6 +1360,12 @@ class GameBridge:
             # as "not travelling with you"). Who they are is their name, and it is still in a seat.
             named=next((n for n,i in (context.get('travellers') or {}).items() if i==target_id),None)
             to=named if named in seated else None
+            connected={c.get('name') for c in state.get('clients',[]) if c.get('name')}
+            if not to and named and named in connected and named!=self.profile.snapshot()['name']:
+                # Still with them, but their body is away for a moment (a scene of the game's own takes it, and it is
+                # made anew after): seen in a hidden game, 2026-11-16, a gift refused, and the next one, with the
+                # other gone from what they could see, handed to their partner instead. Held, and given once back.
+                raise ValueError(AWAY_WORDS)
         if not to or to==self.profile.snapshot()['name']:
             if target_id in (context.get('travellers') or {}).values():
                 # One of the party the game itself keeps (Carth, Mission): the game moves nothing from a guest to them.
@@ -1405,8 +1413,20 @@ class GameBridge:
         present=set((state.get('partySeats') or {}).get('present') or [])
         own=(actor or {}).get('id')
         mine=self.profile.snapshot()['name']
-        seated=[(c.get('name'),(c.get('guest') or {}).get('id')) for c in state.get('clients',[])]
-        seated=[(n,i) for n,i in seated if n and n!=mine and i in present and i!=own]
+        clients=[(c.get('name'),(c.get('guest') or {}).get('id')) for c in state.get('clients',[])]
+        seated=[(n,i) for n,i in clients if n and n!=mine and i in present and i!=own]
+        # Someone seated a moment ago and still connected is still travelling with them while their body is away
+        # (a scene takes it, and it is made anew under a new id): seen in a hidden game, 2026-11-16, the other
+        # companion gone from what one could see, and a gift meant for them handed to the player instead.
+        last=getattr(self,'seats_last',{})
+        last.update({n:(i,now) for n,i in seated})
+        connected={n for n,_ in clients if n}
+        for n,(i,when) in list(last.items()):
+            if n not in connected or now-when>SEAT_AWAY_SECONDS:
+                last.pop(n)
+            elif n not in dict(seated):
+                seated.append((n,i))
+        self.seats_last=last
         self.seats_seen=[n for n,_ in seated]
         self.seats_ids=dict(seated)
         return self.seats_seen

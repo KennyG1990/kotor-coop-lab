@@ -126,6 +126,26 @@ class WhoTravelsWithThem(unittest.TestCase):
         bridge.host = Host()
         self.assertEqual(bridge.seated_others(dict(id=11)), ['Veya'])
 
+    def test_one_seated_a_moment_ago_and_still_connected_is_still_with_them(self):
+        """Seen 2026-11-16: the other's body away for a scene, gone from what one could see, and a gift meant for
+        them handed to the player instead."""
+        seats = dict(present=[11, 12])
+
+        class Host:
+            def state(self, command):
+                return dict(partySeats=seats, clients=[dict(name='Dessa', guest=dict(id=11)), dict(name='Veya', guest=dict(id=12))])
+
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa')
+        bridge = GameBridge(Path('.'), Profile(), host_port=40127, visible=False)
+        bridge.host = Host()
+        self.assertEqual(bridge.seated_others(dict(id=11)), ['Veya'])
+        seats['present'] = [11]                     # Veya's body away for a moment
+        bridge.seats_at = float('-inf')
+        self.assertEqual(bridge.seated_others(dict(id=11)), ['Veya'])
+        self.assertEqual(bridge.seats_ids, {'Veya': 12})
+
     def test_a_host_that_cannot_say_has_nobody_else_seated(self):
         class Host:
             def state(self, command):

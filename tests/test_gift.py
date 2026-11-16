@@ -102,6 +102,16 @@ class TheBridge(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.gift('g_i_medeqpmnt01', 351, dict(leader=dict(id=2), travellers={'Lurker': 351}))   # not seated
 
+    def test_to_the_other_while_their_body_is_away_it_waits_for_them(self):
+        """Seen 2026-11-16: the other's seat empty for a moment; a gift refused, the next handed to the player."""
+        bridge = self.bridge()
+        bridge.host.state = lambda command: dict(partySeats=dict(present=[11]), clients=[
+            dict(name='Dessa', guest=dict(id=11)), dict(name='Veya', guest=dict(id=0))])
+        with self.assertRaises(ValueError) as told:
+            bridge.gift('g_i_medeqpmnt01', 351, dict(leader=dict(id=2), travellers={'Veya': 351}))
+        self.assertTrue(str(told.exception).startswith("that player's character is not here"))
+        self.assertEqual(bridge.host.sent, [])                      # nothing has left their hands
+
     def test_not_to_a_stranger_or_themselves(self):
         bridge = self.bridge()
         for target in (99, 11):
