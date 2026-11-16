@@ -80,7 +80,9 @@ def main():
             # medpac offered in words and never given, with nothing kept to tell why).
             with (run / 'calls.jsonl').open('a', encoding='utf-8') as f:
                 f.write(json.dumps(dict(at=round(time.monotonic(), 2), name=name, model=client.last_model,
-                                        line=(messages[-1].get('content') if messages else '')[:400], answer=got),
+                                        line=(messages[-1].get('content') if messages else '')[:400], answer=got,
+                                        observed=(messages[0].get('content') or '').partition('OBSERVED NOW')[2][:6000]
+                                        if messages else ''),
                                    ensure_ascii=False, default=str) + '\n')
             return got
         client._structured = traced

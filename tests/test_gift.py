@@ -74,6 +74,16 @@ class TheBridge(unittest.TestCase):
         self.assertIn('give it to your partner', str(told.exception))
         self.assertEqual(bridge.host.sent, [])
 
+    def test_a_thing_named_as_the_game_names_it_is_the_thing_they_carry(self):
+        """Seen 2026-11-16: a gift of "medpac" for g_i_medeqpmnt01."""
+        bridge = self.bridge()
+        bridge.gear = lambda: dict(bag=[dict(tpl='g_i_medeqpmnt01', name='Medpac')])
+        bridge.gift('medpac', 12, dict(leader=dict(id=2)))
+        self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
+        with self.assertRaises(ValueError) as told:
+            bridge.gift('stimulant', 12, dict(leader=dict(id=2)))
+        self.assertIn('not carrying', str(told.exception))
+
     def test_not_to_a_stranger_or_themselves(self):
         bridge = self.bridge()
         for target in (99, 11):

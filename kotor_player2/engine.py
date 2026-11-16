@@ -1338,6 +1338,7 @@ class GameBridge:
         one in the other party seat (it goes through their partner's pack to them, the only way the game moves a
         thing between two guests). Returns what the panel says; raises ValueError in the world's words."""
         context=context or self.observe()
+        tpl=self._carried_id(tpl)
         leader=context.get('leader') or {}
         if target_id==leader.get('id'):
             self.hand_back(tpl)
@@ -1362,6 +1363,25 @@ class GameBridge:
             raise ValueError('it reached your partner\'s hands but not '+to+'\'s') from error
         self.last_gift=dict(tpl=tpl,to=to,to_id=target_id,peer=True)
         return 'Given to '+to+': '+tpl+'.'
+
+    def _carried_id(self,thing):
+        """The id of a thing they carry, given its id or the game's own name for it (seen in a hidden game,
+        2026-11-16: a gift of "medpac" for g_i_medeqpmnt01). Unchanged when the game cannot say what they carry;
+        ValueError when they carry nothing by that id or name."""
+        try:
+            bag=(self.gear() or {}).get('bag') or []
+        except (RuntimeError,OSError,ValueError,AttributeError):   # no guest yet: cannot say
+            return thing
+        if not bag:
+            return thing
+        wanted=str(thing or '').strip().lower()
+        for item in bag:
+            if str(item.get('tpl') or '').lower()==wanted:
+                return item['tpl']
+        for item in bag:
+            if item.get('tpl') and str(item.get('name') or '').strip().lower()==wanted:
+                return item['tpl']
+        raise ValueError('you are not carrying that')
 
     def seated_others(self,actor=None):
         """The names of the others in the host's party seats, not this companion. [] when the engine keeps none or
