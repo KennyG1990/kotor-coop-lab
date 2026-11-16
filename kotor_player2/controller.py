@@ -20,7 +20,7 @@ from . import focus
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
-from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
+from .persona import INTRODUCTION, body_line, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
 from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
@@ -139,6 +139,10 @@ HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
 HELD_SECONDS = 90
 # What the game says when their body has just left the world for a scene of its own: held, as above.
 AWAY_REFUSALS = ("that player's character is not here",)
+# What happened around them since they last spoke, put with the player's next line (persona.since_note): the kinds,
+# and how many of the newest entries are looked at for it.
+SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
+SINCE_LOOK = 12
 HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing in their hand is handed back
 
 
@@ -270,6 +274,8 @@ class Controller:
         self.arrival_seen=None              # the newest arrival and the newest overheard line already looked at
         self.heard_seen=None
         self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
+        self.spoke_mark=None                # the newest record entry there was when they last answered their partner
+        self.bodies_seen=set()              # the bodies near them they have already been told of
         self.last_silence=float('-inf')
         self.last_play_tick=None            # when the play clock last looked
         self.played_unsaved=0.0             # seconds of play not yet written to their profile
@@ -561,6 +567,20 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
 
+    def _since_they_spoke(self,record,context):
+        """What has happened around them since they last answered their partner, newest last: what was said near
+        them, a fight, someone falling, a place reached, what they found; and any body newly lying near them. It
+        goes with the player's line (persona.since_note), so that it is on their mind when they answer."""
+        newest=record.select(kinds=SINCE_KINDS,limit=SINCE_LOOK)
+        mark=self.spoke_mark
+        self.spoke_mark=max([e['id'] for e in newest]+[mark or 0])
+        lines=[e['text'] for e in reversed(newest) if mark is not None and e['id']>mark]
+        for body in (x for x in context.get('nearby') or [] if x.get('dead') and x.get('type','creature')=='creature'):
+            if body.get('id') not in self.bodies_seen:
+                self.bodies_seen.add(body.get('id'))
+                lines.append(body_line(body))
+        return lines
+
     def _think(self,client,profile,message,context,talk=None):
         """Off the game loop: gather what bears on the message from memory, then ask for the reply."""
         memory=None
@@ -575,6 +595,10 @@ class Controller:
             context=dict(context,own_gear=self.state['gear'])  # what they have on, beside what they can do
         try:
             record=self._memory()
+            if not message.startswith('['):
+                since=self._since_they_spoke(record,context)
+                if since:
+                    context=dict(context,_since=since)
             mode=profile.get('long_memory','full')
             now=record.last_played or 0
             if talk and talk.get('pick'):

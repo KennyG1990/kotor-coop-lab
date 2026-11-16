@@ -721,6 +721,31 @@ def why_not(reason):
 NOW_SAID = 'WHAT YOUR PARTNER SAYS TO YOU NOW (the line to read and answer; anything quoted above was said earlier):\n'
 
 
+# What has happened around them since they last spoke, with the player's next line. Further up, in WHAT JUST
+# HAPPENED, it was there and went unheeded: in the stress test (2026-11-16, gpt-oss-120b) Trask's last words were in
+# that list, among his repeated lessons, and not one of three companions spoke of him; no companion on either model
+# spoke of a body lying beside them. A note said with the line is heeded (the mood note was measured so).
+SINCE_MOST = 4
+
+
+def since_note(lines):
+    """The note of what happened around them since they last spoke; '' when nothing did."""
+    lines = [' '.join(str(x).split()) for x in lines if x and str(x).strip()][-SINCE_MOST:]
+    if not lines:
+        return ''
+    return ('[Since you last spoke, around you: ' + ' '.join(x if x.endswith(('.', '!', '?', '"')) else x + '.' for x in lines) +
+            ' It is on your mind, whether or not they speak of it.]')
+
+
+def body_line(entry):
+    """A body lying near them, as they see it."""
+    name = (entry or {}).get('name') or ''
+    who = 'someone' if not name or name == 'Remains' else 'a ' + name if name[0].lower() not in 'aeiou' else 'an ' + name
+    far = (entry or {}).get('dist')
+    where = 'right beside you' if isinstance(far, (int, float)) and far <= 3 else 'a few paces from you'
+    return f'The body of {who} lies {where}.'
+
+
 def with_mood(mood, message):
     """The player's line as it is sent, with the mood note that is still with them, if there is one."""
     return mood + '\n\n' + NOW_SAID + message if mood else message

@@ -10,7 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_character_sheet import sheet, temp_dir  # noqa: E402
 from test_mood import Line, reply, said, who  # noqa: E402
 from kotor_player2.engine import GameBridge  # noqa: E402
-from kotor_player2.persona import IN_WORLD, WHY_NOT, looks, seen_health, why_not  # noqa: E402
+from kotor_player2.controller import Controller  # noqa: E402
+from kotor_player2.persona import IN_WORLD, NOW_SAID, WHY_NOT, body_line, looks, seen_health, since_note, why_not  # noqa: E402
+from kotor_player2.record import Record  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
@@ -88,6 +90,53 @@ class HealthAsTheyLook(unittest.TestCase):
         rules = wire.sent[0]['payload']['messages'][0]['content']
         self.assertIn('"looks": "badly hurt"', rules)
         self.assertNotIn('"hp"', rules)
+
+
+class SinceTheyLastSpoke(unittest.TestCase):
+    """What happened around them since they last answered goes with the player's next line (seen in the stress test,
+    2026-11-16: Trask's last words sat unheeded in a long list further up, and no one spoke of a body beside them)."""
+    def controller(self, record):
+        controller = Controller.__new__(Controller)
+        controller.spoke_mark, controller.bodies_seen = None, set()
+        return controller, record
+
+    def test_only_what_is_new_since_they_last_answered(self):
+        with temp_dir() as folder:
+            record = Record(Path(folder) / 'r.sqlite')
+            controller, _ = self.controller(record)
+            record.append('conversation', 'Trask said: "You can left-click on an object."', how='heard', played=10)
+            self.assertEqual(controller._since_they_spoke(record, {}), [])      # the first answer: nothing marked yet
+            record.append('conversation', 'Trask said: "Damn - another Dark Jedi! I\'ll try to hold him off, you get to the escape pods! Go!"',
+                          how='heard', played=20)
+            record.append('said_player', 'Kaela said to you: "We need to keep going."', how='heard', played=21)
+            got = controller._since_they_spoke(record, {})
+            self.assertEqual(got, ['Trask said: "Damn - another Dark Jedi! I\'ll try to hold him off, you get to the escape pods! Go!"'])
+            self.assertEqual(controller._since_they_spoke(record, {}), [])      # told once
+
+    def test_a_body_newly_beside_them_once(self):
+        with temp_dir() as folder:
+            controller, record = self.controller(Record(Path(folder) / 'r.sqlite'))
+            near = dict(nearby=[dict(id=5, name='Republic Soldier', type='creature', dead=True, dist=2.0),
+                                dict(id=6, name='Door', type='door', locked=True)])
+            self.assertEqual(controller._since_they_spoke(record, near), ['The body of a Republic Soldier lies right beside you.'])
+            self.assertEqual(controller._since_they_spoke(record, near), [])
+
+    def test_the_note_goes_with_the_line_and_the_line_is_marked(self):
+        wire = Line(reply(json.dumps(said())))
+        Player2Client(GAME_ID, opener=wire).decide(who(), 'We need to keep going.',
+                                                   dict(_since=['Trask said: "Go!"', 'The body of someone lies a few paces from you.']))
+        last = wire.sent[0]['payload']['messages'][-1]['content']
+        note, line = last.split(NOW_SAID)
+        self.assertTrue(note.startswith('[Since you last spoke, around you: Trask said: "Go!" The body of someone'))
+        self.assertEqual(line, 'We need to keep going.')
+        self.assertNotIn('_since', wire.sent[0]['payload']['messages'][0]['content'])
+
+    def test_the_note_keeps_the_newest_few(self):
+        note = since_note(['one', 'two', 'three', 'four', 'five'])
+        self.assertNotIn('one.', note)
+        self.assertIn('five.', note)
+        self.assertEqual(since_note([]), '')
+        self.assertEqual(body_line(dict(name='Remains', dist=9)), 'The body of someone lies a few paces from you.')
 
 
 class NotesAreNotTheirPartner(unittest.TestCase):

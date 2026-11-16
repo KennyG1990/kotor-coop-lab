@@ -21,7 +21,7 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
-                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD, seen_health,
+                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD, seen_health, since_note,
                       alternatives, pressing, seen_of_partner, standing_lines, task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
@@ -741,6 +741,7 @@ class Player2Client:
         context = dict(context)
         own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
         meaning = context.pop('_focus', None)          # the situational rules closest to the line (focus.py); None: all
+        since = context.pop('_since', None) or []      # what happened around them since they last spoke (controller)
         if own:
             context.pop('classes_and_skills', None)
         # Their first reading of the line (reader.py) said the player was stating a fact about themselves or about
@@ -849,7 +850,7 @@ class Player2Client:
         turns = profile['history'][-12:] if memory else profile['history'][-20:]
         # A hurt that is still with them comes in with the player's own line, as a stage direction. It is not kept
         # in the conversation: only what was said is.
-        mood = '' if message.startswith('[') else mood_stage(profile)
+        mood = '' if message.startswith('[') else '\n'.join(x for x in (mood_stage(profile), since_note(since)) if x)
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=with_mood(mood, message))]
         shape=decision_schema(profile.get('thoughts'),told)
         if not talk:
