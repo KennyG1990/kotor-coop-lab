@@ -229,6 +229,8 @@ def main():
                 fighting[n] = fighting[n] or bool(ctx(i).get('fighting'))
         run_until(lambda: all(next((x.get('dead') for x in host.state('dumpstate 80').get('nearby', []) if x.get('id') == i), True) for i in made), 70, watch)
         run_until(lambda: not ctx(0).get('fighting') and not ctx(1).get('fighting'), 30)
+        # A fight is written once it has been quiet a while (witness.py), not the moment the last enemy falls.
+        run_until(lambda: all(c._memory().select(kinds=('fight',), limit=1) for c in controllers), 45)
         fights = [[e['text'] for e in c._memory().select(kinds=('fight',), limit=2)] for c in controllers]
         check('enemies were made beside them', bool(made), made)
         check('both fought the enemies beside them', all(aimed.values()), dict(aimed=aimed, saw_a_fight=fighting))

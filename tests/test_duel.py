@@ -86,7 +86,10 @@ class Host:
         self.sent, self.hp = [], {11: 30, 12: 30}
 
     def state(self, command):
-        return dict(party=[dict(id=2, name='Kaela'), dict(id=11, name='Dessa'), dict(id=12, name='Veya')])
+        if command == 'netstatus':
+            return dict(partySeats=dict(taken=2, present=[11, 12]))
+        # As the game has it: those in the party seats are not in the host's party list, only around it.
+        return dict(party=[dict(id=2, name='Kaela')], nearby=[dict(id=11, name='Dessa'), dict(id=12, name='Veya'), dict(id=40, name='Trask')])
 
     def cmd(self, command):
         self.sent.append(command)
@@ -113,7 +116,7 @@ class TheBridge(unittest.TestCase):
     def test_not_with_a_stranger_or_themselves(self):
         bridge = self.bridge()
         context = dict(own=dict(id=11), leader=dict(id=2))
-        for target in (99, 11):
+        for target in (99, 11, 40):                     # a stranger, themselves, someone near who is not in the party
             with self.assertRaises(ValueError):
                 bridge.duel_with(target, context)
 

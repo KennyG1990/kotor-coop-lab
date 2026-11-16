@@ -1325,6 +1325,15 @@ class GameBridge:
         own=(context.get('own') or {}).get('id')
         state=self.host.state('dumpstate 40')
         party={x.get('id'):x for x in state.get('party',[])}
+        # Those in the party seats (the other companion, a friend) are not in the host's party list; the seats are
+        # (seen in a hidden game, 2026-11-16: a duel with the other companion refused as "not travelling with you").
+        try:
+            seated=(self.host.state('netstatus').get('partySeats') or {}).get('present') or []
+        except (RuntimeError,OSError,ValueError):
+            seated=[]
+        for x in state.get('nearby',[]):
+            if x.get('id') in seated:
+                party.setdefault(x['id'],x)
         leader=context.get('leader') or {}
         if target_id==leader.get('id'):
             party.setdefault(target_id,leader)
