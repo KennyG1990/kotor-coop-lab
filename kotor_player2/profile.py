@@ -32,7 +32,9 @@ SHEET_TEXT = {
     'history': dict(summary=500, loss=240, secret=240),
     'temperament': dict(humour=160, honesty=160, temper=160, loyalty=160),
 }
-SHEET_LISTS = dict(needs=(2, 3, 120), limits=(1, 3, 120))  # field -> (fewest, most, max length)
+# needs: one is enough (seen 2026-11-16, the free model wrote a single need three times running and no character
+# was made at all).
+SHEET_LISTS = dict(needs=(1, 3, 120), limits=(1, 3, 120))  # field -> (fewest, most, max length)
 NAME_PATTERN = r'[A-Za-z][A-Za-z0-9_]{0,19}'
 
 

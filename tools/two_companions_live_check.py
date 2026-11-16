@@ -204,6 +204,7 @@ def main():
               dict(streak=streak, waiting=[len(c.peer_waiting) for c in controllers]))
 
         # 4. A fight beside both.
+        run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') for i in (0, 1)) and idle(), 120)   # back from any scene
         before_ids = {x.get('id') for x in host.state('dumpstate 60').get('nearby', [])}
         made = []
         for template in ENEMIES[:2]:
@@ -261,6 +262,7 @@ def main():
                 how = said_how
                 break
         if not in_duel():
+            run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') for i in (0, 1)), 120)
             ids = [(ctx(i).get('own') or {}).get('id') for i in (0, 1)]
             print(f'[NOTE] neither chose to fight; the test starts the duel itself: {ids}', flush=True)
             first.duel_with(ids[1], ctx(0))
