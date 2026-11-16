@@ -1,0 +1,96 @@
+"""Gifts that land (idea 3 of the approved list, 2026-11-16)."""
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_duel  # noqa: E402
+from test_mood import Line, reply, said, who  # noqa: E402
+from kotor_player2.engine import GameBridge  # noqa: E402
+from kotor_player2.persona import briefing  # noqa: E402
+from kotor_player2.player2 import GIFT_RULE, Player2Client, soften_decision, validate_decision  # noqa: E402
+
+GAME_ID = '01234567-89ab-cdef-0123-456789abcdef'
+
+
+class TheIntent(unittest.TestCase):
+    def test_a_gift_needs_a_thing_and_someone(self):
+        good = dict(reply='For you.', intent=dict(kind='gift', target_id=12, skill='g_i_medeqpmnt01'), build=None, remember=[])
+        self.assertEqual(validate_decision(dict(good))['intent']['skill'], 'g_i_medeqpmnt01')
+        for bad in (dict(kind='gift', target_id=None, skill='g_i_medeqpmnt01'), dict(kind='gift', target_id=12, skill=None)):
+            with self.assertRaises(ValueError):
+                validate_decision(dict(good, intent=bad))
+            self.assertEqual(soften_decision(dict(good, intent=dict(bad)))['intent']['kind'], 'keep')
+
+    def test_every_reply_knows_what_a_gift_is(self):
+        wire = Line(reply(json.dumps(said())))
+        Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', {})
+        self.assertIn(GIFT_RULE.strip(), wire.sent[0]['payload']['messages'][0]['content'])
+
+
+class Host:
+    def __init__(self):
+        self.sent = []
+
+    def state(self, command):
+        return dict(partySeats=dict(present=[11, 12]), clients=[dict(name='Dessa', guest=dict(id=11)), dict(name='Veya', guest=dict(id=12))])
+
+    def cmd(self, command):
+        self.sent.append(command)
+        return dict(output=[])
+
+
+class TheBridge(unittest.TestCase):
+    def bridge(self):
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa')
+        bridge = GameBridge.__new__(GameBridge)
+        bridge.host, bridge.profile = Host(), Profile()
+        return bridge
+
+    def test_to_their_partner_it_is_handed_over(self):
+        bridge = self.bridge()
+        self.assertTrue(bridge.gift('g_i_medeqpmnt01', 2, dict(leader=dict(id=2, name='Kaela'))).startswith('Given to Kaela'))
+        self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01'])
+        self.assertFalse(bridge.last_gift['peer'])
+
+    def test_to_the_other_companion_it_goes_through_their_partners_pack(self):
+        bridge = self.bridge()
+        bridge.gift('g_i_medeqpmnt01', 12, dict(leader=dict(id=2)))
+        self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
+        self.assertEqual((bridge.last_gift['to'], bridge.last_gift['peer']), ('Veya', True))
+
+    def test_not_to_a_stranger_or_themselves(self):
+        bridge = self.bridge()
+        for target in (99, 11):
+            with self.assertRaises(ValueError):
+                bridge.gift('g_i_medeqpmnt01', target, dict(leader=dict(id=2)))
+        self.assertEqual(bridge.host.sent, [])
+
+
+class BetweenTwo(test_duel.TwoInADuel):
+    """Two companions in one game, as the duel tests set them up; only the gift test runs here."""
+    def test_the_one_given_to_is_told_keeps_it_and_counts_it(self):
+        dessa, veya = self.controllers
+        dessa.profile.record_turn('Anything for Veya?', 'Veya, take this medpac. You get hurt more than I do.', [])
+        dessa.bridge.last_gift = dict(tpl='g_i_medeqpmnt01', to='Veya', to_id=12, peer=True)
+        dessa._watch_gift(dessa.state['context'])
+        self.assertTrue(any('gave g_i_medeqpmnt01 to Veya' in e['text'] or 'gave' in e['text'] for e in dessa._memory().select(kinds=('noted',))))
+        self.assertTrue(veya.peer_waiting[0].startswith('[Dessa has just given you'))
+        self.assertIn('You get hurt more than I do.', veya.peer_waiting[0])
+        self.assertEqual(veya.profile.snapshot()['rivals']['Dessa']['gifts'], 1)
+        self.assertIn('Dessa: no bouts yet; they have given you 1 thing.', briefing(veya.profile.snapshot()))
+        bond_before = dessa.profile.snapshot()['bond']
+        self.assertEqual(veya.profile.snapshot()['bond']['regard'], bond_before['regard'])   # not their regard for the player
+
+
+
+for _name in [n for n in dir(test_duel.TwoInADuel) if n.startswith('test_')]:
+    setattr(BetweenTwo, _name, None)   # the duel tests run in their own file
+
+
+if __name__ == '__main__':
+    unittest.main()

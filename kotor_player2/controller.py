@@ -3482,6 +3482,7 @@ class Controller:
             self._maybe_heal(context,now)
             self._watch_duel(context,now)
             self._maybe_lesson(now)
+            self._watch_gift(context)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
             # meanwhile is known for one before anybody joins it.
@@ -3550,6 +3551,44 @@ class Controller:
         other=self._duel_peer(duel['b'],duel.get('against'))
         if other is not None:
             other.duel_over(other.profile.snapshot()['name'],own,yielded,drawn=not yielded)
+
+    # Gifts (idea 3)
+
+    def _watch_gift(self,context):
+        """A thing they just gave: it goes into their record; given to the other companion, that one is told who
+        gave it, keeps it in their record, thinks a little better of the giver, and has the opening to say so."""
+        given=getattr(self.bridge,'last_gift',None)
+        if not given:
+            return
+        self.bridge.last_gift=None
+        own,thing=self.profile.snapshot()['name'],self._carried_name(given['tpl'])
+        self.gear_tick_seen=None
+        self.last_bag=float('-inf')
+        why=next((t['content'] for t in reversed(self.profile.snapshot()['history']) if t['role']=='assistant'),'')[:200]
+        try:
+            self._memory().append('noted',own+' gave '+thing+' to '+given['to']+'.',how='saw',people=[given['to']],
+                                  module=context.get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        self._set(last_action=own+' gave '+thing+' to '+given['to']+'.')
+        other=self._duel_peer(given.get('to_id'),given['to']) if given.get('peer') else None
+        if other is not None:
+            other.gift_received(own,thing,why)
+
+    def gift_received(self,giver,thing,why=''):
+        """The other companion gave them something."""
+        own=self.profile.snapshot()['name']
+        try:
+            self._memory().append('noted',giver+' gave '+own+' '+thing+'.',how='saw',people=[giver],
+                                  module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+        self.profile.note_gift(giver)   # kept with what is between the two of them, not with their partner
+        self.gear_tick_seen=None
+        self.last_bag=float('-inf')
+        self.peer_waiting.insert(0,'['+giver+' has just given you '+thing+(', saying: "'+why+'"' if why else '')+
+                                 '. It is in your pack now. Say what you say to '+giver+', by name.]')
+        self._set(last_action=giver+' gave them '+thing+'.')
 
     def _duel_peer(self,body_id,name=None):
         """The other companion in this game whose body that is (or, while their body is away for a moment, who has

@@ -49,7 +49,7 @@ class Rivalry(unittest.TestCase):
             tally = store.count_bout('Veya', True)
             self.assertEqual({k: tally[k] for k in ('won', 'lost', 'drawn', 'last')}, dict(won=2, lost=1, drawn=0, last='won'))
             text = briefing(ProfileStore(Path(folder) / 'p.json').snapshot())
-            self.assertIn('YOUR BOUTS WITH THOSE YOU TRAVEL WITH', text)
+            self.assertIn('YOU AND THOSE YOU TRAVEL WITH: BOUTS AND GIFTS', text)
             self.assertIn('- Veya: 3 bouts; you won 2, yielded 1. The last time you won.', text)
 
     def test_a_rematch_says_how_things_stand(self):

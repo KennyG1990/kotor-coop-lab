@@ -748,6 +748,8 @@ class GameBridge:
             return 'Level-up confirmed in the guest sheet: level '+str(result['level'])
         if kind=='duel':
             return self.duel_with(intent['target_id'],context)
+        if kind=='gift':
+            return self.gift(intent.get('skill'),intent['target_id'],context)
         target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
         if not target or target.get('dead'):
             # These words reach the companion (controller attempt_line): they are the world's, not the program's.
@@ -1323,6 +1325,33 @@ class GameBridge:
         self.leave()
         if self.host and not getattr(self,'host_shared',False):
             self.host.close()  # The visible host is left running.
+
+    def gift(self,tpl,target_id,context=None):
+        """They give a thing they carry to someone travelling with them: their partner (it is handed over), or the
+        one in the other party seat (it goes through their partner's pack to them, the only way the game moves a
+        thing between two guests). Returns what the panel says; raises ValueError in the world's words."""
+        context=context or self.observe()
+        leader=context.get('leader') or {}
+        if target_id==leader.get('id'):
+            self.hand_back(tpl)
+            self.last_gift=dict(tpl=tpl,to=leader.get('name') or 'their partner',to_id=target_id,peer=False)
+            return 'Given to '+(leader.get('name') or 'their partner')+': '+tpl+'.'
+        try:
+            state=self.host.state('netstatus')
+        except (RuntimeError,OSError,ValueError):
+            state={}
+        present=set((state.get('partySeats') or {}).get('present') or [])
+        to=next((c.get('name') for c in state.get('clients',[]) if (c.get('guest') or {}).get('id')==target_id
+                 and target_id in present),None)
+        if not to or to==self.profile.snapshot()['name']:
+            raise ValueError('they are not someone travelling with you')
+        self.hand_back(tpl)
+        try:
+            self.host.cmd(f'coopgive {to} {tpl}')
+        except RuntimeError as error:
+            raise ValueError('it reached your partner\'s hands but not '+to+'\'s') from error
+        self.last_gift=dict(tpl=tpl,to=to,to_id=target_id,peer=True)
+        return 'Given to '+to+': '+tpl+'.'
 
     def seated_others(self,actor=None):
         """The names of the others in the host's party seats, not this companion. [] when the engine keeps none or

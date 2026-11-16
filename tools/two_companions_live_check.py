@@ -292,6 +292,25 @@ def main():
         restated = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=8) if 'after the duel' in e['text']] for c in controllers]
         check('after a lesson, at least one thought again about how they fight', any(restated), restated)
 
+        # 7. A gift (idea 3): the first is given a medpac and asked whether there is anything the other could use. If
+        # they give it, it must reach the other's pack, and the other must keep it and say something.
+        host.cmd('additem g_i_medeqpmnt01')
+        time.sleep(0.5)
+        host.cmd(f'coopgive {names[0]} g_i_medeqpmnt01')
+        run_until(lambda: False, 6)
+        bag = lambda i: [x['tpl'].lower() for x in (bridges[i].gear() or {}).get('bag', [])]  # noqa: E731
+        had = bag(1).count('g_i_medeqpmnt01')
+        marks = {n: len(spoken[n]) for n in names}
+        say('a gift', f'{names[0]}, you have a medpac now. If there is anything {names[1]} could use, it is yours to give.', settle=20)
+        run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
+        given = bag(1).count('g_i_medeqpmnt01') > had
+        gifts = (stores[1].snapshot().get('rivals') or {}).get(names[0], {}).get('gifts')
+        detail['gift'] = dict(given=given, gifts=gifts, said={n: spoken[n][marks[n]:] for n in names})
+        print(f"[NOTE] the gift: {'given' if given else 'not given (theirs to decide)'}", flush=True)
+        if given:
+            check('the gift reached the other, who keeps count of it and spoke', bool(gifts) and bool(spoken[names[1]][marks[names[1]]:]),
+                  detail['gift'])
+
         # 5. What one makes of the other.
         case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)
         reader = Player2Client(key, ai_profile=args.judge_profile)

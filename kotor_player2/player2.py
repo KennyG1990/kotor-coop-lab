@@ -32,11 +32,16 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
-KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back', 'duel')
+KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back', 'duel', 'gift')
 ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
 SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill')
+# Idea 3 of the approved list (2026-11-16): gifts that land.
+GIFT_RULE = ('- gift: you give something you carry (skill is its id, the word after "id" in WHAT YOU CARRY) to someone '
+             'travelling with you (target_id is theirs: your partner, or the other companion). Give when it suits '
+             'them, when you owe them, or when you want them to have it, as the person you are would; say why as you '
+             'hand it over. Never give what you are wearing without saying you are taking it off.\n')
 THEN_MOST = 2   # steps after the first
 BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     required=['class_name', 'gender', 'skill_priority'], properties=dict(
@@ -171,16 +176,16 @@ def soften_decision(value):
         return value
     intent = value['intent']
     kind, target, skill = intent.get('kind'), intent.get('target_id'), intent.get('skill')
-    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'duel')
+    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'duel', 'gift')
     good_target = type(target) is int and 0 < target < 2**32
     usable = (kind in KINDS and (not needs_target or good_target)
               and (kind != 'use_skill' or skill in ACTION_SKILLS)
-              and (kind != 'hand_back' or (isinstance(skill, str) and ITEM_ID.fullmatch(skill))))
+              and (kind not in ('hand_back', 'gift') or (isinstance(skill, str) and ITEM_ID.fullmatch(skill))))
     if not usable:
         value['intent'] = dict(kind='keep', target_id=None, skill=None)
     else:
         value['intent'] = dict(kind=kind, target_id=target if needs_target else None,
-                               skill=skill if kind in ('use_skill', 'hand_back') else None)
+                               skill=skill if kind in ('use_skill', 'hand_back', 'gift') else None)
     if value.get('build') is not None:
         try:
             validate_build(value['build'])
@@ -208,11 +213,11 @@ def validate_decision(value):
     target, skill = intent['target_id'], intent['skill']
     if target is not None and (type(target) is not int or not 0 < target < 2**32):
         raise ValueError('Invalid target ID.')
-    if intent['kind'] in ('approach','attack','interact','use_skill','duel') and target is None:
+    if intent['kind'] in ('approach','attack','interact','use_skill','duel','gift') and target is None:
         raise ValueError('This intent needs an observed target.')
-    if intent['kind'] == 'hand_back':
+    if intent['kind'] in ('hand_back', 'gift'):
         if not isinstance(skill, str) or not ITEM_ID.fullmatch(skill):
-            raise ValueError('Handing a thing back needs its id.')
+            raise ValueError('Handing a thing over needs its id.')
     elif skill is not None and skill not in ACTION_SKILLS:
         raise ValueError('This skill is not exposed by the guest command API.')
     if intent['kind'] == 'use_skill' and skill is None:
@@ -818,7 +823,7 @@ class Player2Client:
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
             'never ask your partner for one. Do not attack friendly or unknown-faction characters: the one way to fight '
-            'someone travelling with you is a duel.\n' + duel.RULE +
+            'someone travelling with you is a duel.\n' + duel.RULE + GIFT_RULE +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
             'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '

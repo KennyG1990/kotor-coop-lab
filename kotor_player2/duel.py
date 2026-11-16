@@ -87,14 +87,19 @@ def rivalry_lines(profile):
             continue
         won, lost, drawn = int(tally.get('won') or 0), int(tally.get('lost') or 0), int(tally.get('drawn') or 0)
         bouts = won + lost + drawn
+        gifts = int(tally.get('gifts') or 0)
+        if not bouts and gifts:
+            rows.append(f"- {name}: no bouts yet; they have given you {gifts} thing{'s' if gifts != 1 else ''}.")
+            continue
         if not bouts:
             continue
         last = {'won': 'you won', 'lost': 'you yielded', 'drawn': 'it was called off'}.get(tally.get('last'), '')
         rows.append(f"- {name}: {bouts} bout{'s' if bouts != 1 else ''}; you won {won}, yielded {lost}"
-                    + (f", {drawn} called off" if drawn else '') + (f". The last time {last}." if last else '.'))
+                    + (f", {drawn} called off" if drawn else '') + (f". The last time {last}." if last else '.')
+                    + (f" They have given you {gifts} thing{'s' if gifts != 1 else ''}." if gifts else ''))
     if not rows:
         return ''
-    return '\n'.join(['YOUR BOUTS WITH THOSE YOU TRAVEL WITH (it adds up; a rematch carries all of it)'] + rows)
+    return '\n'.join(['YOU AND THOSE YOU TRAVEL WITH: BOUTS AND GIFTS (it adds up; a rematch carries all of it)'] + rows)
 
 
 def standing_words(tally):

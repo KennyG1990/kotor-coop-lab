@@ -782,6 +782,20 @@ class ProfileStore:
             self._save()
             return self.snapshot()
 
+    def note_gift(self, giver):
+        """One more thing the other companion has given them (idea 3), kept beside their bouts with them."""
+        name = str(giver or '')[:40]
+        if not name:
+            return None
+        with self.lock:
+            rivals = dict(self.data.get('rivals') or {})
+            tally = dict(rivals.get(name) or dict(won=0, lost=0, drawn=0))
+            tally['gifts'] = int(tally.get('gifts') or 0) + 1
+            rivals[name] = tally
+            self.data['rivals'] = rivals
+            self._save()
+        return dict(tally)
+
     def count_bout(self, against, won):
         """One more bout against them on their record (duel.rivalry_lines): won True, False, or None for one called
         off. Returns the tally as it now stands."""
