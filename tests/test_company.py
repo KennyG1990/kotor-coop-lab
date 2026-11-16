@@ -104,6 +104,34 @@ class Seats(unittest.TestCase):
             with_seats([], 3)
 
 
+class WhoTravelsWithThem(unittest.TestCase):
+    """Seen 2026-11-16: asked to duel the other companion, one said "Renlessa isn't in our party"."""
+    def test_the_other_in_a_party_seat_travels_with_them(self):
+        class Host:
+            def state(self, command):
+                return dict(partySeats=dict(present=[11, 12]), clients=[dict(name='Dessa', guest=dict(id=11)),
+                            dict(name='Veya', guest=dict(id=12)), dict(name='Lurker', guest=dict(id=0))])
+
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa')
+        bridge = GameBridge(Path('.'), Profile(), host_port=40125, visible=False)
+        bridge.host = Host()
+        self.assertEqual(bridge.seated_others(dict(id=11)), ['Veya'])
+
+    def test_a_host_that_cannot_say_has_nobody_else_seated(self):
+        class Host:
+            def state(self, command):
+                raise KeyError(command)
+
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa')
+        bridge = GameBridge(Path('.'), Profile(), host_port=40126, visible=False)
+        bridge.host = Host()
+        self.assertEqual(bridge.seated_others(), [])
+
+
 class Beside(unittest.TestCase):
     def test_the_second_bridge_shares_the_host_and_never_closes_it(self):
         class Host:

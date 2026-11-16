@@ -140,6 +140,9 @@ def engine_set(root):
                 guest_dir='guest-fork')
 
 
+SEATS_LOOK_SECONDS=5   # how often the host is asked who sits in its party seats
+
+
 def with_seats(host_args,seats):
     """The host's arguments with the number of party seats asked for (two companions need two). None leaves them as
     the engine set has them. Only the fork's host knows the option; the upstream engine is never given it."""
@@ -693,6 +696,10 @@ class GameBridge:
         # Who else travels in the party right now, by the game's own list: the companion knows them by name.
         others=[x.get('name') or x.get('tag') for x in host.get('party',[])
                 if x.get('id')!=host.get('leader') and (x.get('name') or x.get('tag'))]
+        # Whoever sits in the other party seat (a second companion, a friend) travels with them too, though the host's
+        # party list never has them (seen 2026-11-16: asked to duel the other companion, one said "Renlessa isn't in
+        # our party").
+        others+=[name for name in self.seated_others(actor) if name not in others]
         self.last_context=dict(connected=bool(actor),module=net.get('module'),
             actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],nearby=objects[:24],
             fighting=fighting,
@@ -1315,6 +1322,25 @@ class GameBridge:
         self.leave()
         if self.host and not getattr(self,'host_shared',False):
             self.host.close()  # The visible host is left running.
+
+    def seated_others(self,actor=None):
+        """The names of the others in the host's party seats, not this companion. [] when the engine keeps none or
+        cannot say. Asked at most every few seconds: who sits in a seat changes seldom."""
+        now=time.monotonic()
+        if now-getattr(self,'seats_at',float('-inf'))<SEATS_LOOK_SECONDS:
+            return getattr(self,'seats_seen',[])
+        self.seats_at=now
+        try:
+            state=self.host.state('netstatus')
+        except Exception:   # a host that cannot say who sits where has nobody else seated, as far as they know
+            self.seats_seen=[]
+            return []
+        present=set((state.get('partySeats') or {}).get('present') or [])
+        own=(actor or {}).get('id')
+        mine=self.profile.snapshot()['name']
+        self.seats_seen=[c.get('name') for c in state.get('clients',[]) if c.get('name') and c.get('name')!=mine
+                         and (c.get('guest') or {}).get('id') in present and (c.get('guest') or {}).get('id')!=own]
+        return self.seats_seen
 
     # Duels (duel.py): the engine fork's coopduel, which does nothing unless called.
 
