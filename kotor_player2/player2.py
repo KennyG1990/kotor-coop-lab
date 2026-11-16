@@ -798,7 +798,9 @@ class Player2Client:
             'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '
             'there, and it is no answer to a question about what you can do: answer the question, and act on the '
-            'thing once it is in front of you.\n' if want('nearby') else '') +
+            'thing once it is in front of you. Act only on the very thing they mean: when it is not among what you '
+            'see, never do it to something else in its place (another door, another box); say you cannot see it.\n'
+            if want('nearby') else '') +
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
             'from the world, not their words. Respond in character and pick one intent.\n'
             '- Set target_id and skill to null unless the intent you chose needs them.\n'
