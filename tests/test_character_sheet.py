@@ -309,6 +309,18 @@ class Player2Calls(unittest.TestCase):
         self.assertNotEqual(opener.sent[-1], opener.first)
         self.assertIn('"starting_class": "scout"', opener.sent[-1])     # the player's own choice kept
 
+    def test_a_request_that_times_out_is_tried_again(self):
+        class Slow:
+            calls = 0
+
+            def open(self, request, timeout):
+                Slow.calls += 1
+                if Slow.calls == 1:
+                    raise TimeoutError('timed out')
+                return io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(sheet('Kira'))}}]}).encode())
+        seed = resolve_creation(dict(name='Kira', gender='female', class_name='scout'), random.Random(2))
+        self.assertEqual(Player2Client(GAME_ID, opener=Slow()).create_sheet(seed)['identity']['name'], 'Kira')
+
     def test_the_sheet_is_written_as_this_game_under_its_own_feature_key(self):
         opener = self.Opener(sheet('Wrongname'))
         seed = resolve_creation(dict(name='Kira', gender='female', class_name='scout'), random.Random(2))

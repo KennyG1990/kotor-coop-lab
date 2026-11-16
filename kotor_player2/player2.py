@@ -554,7 +554,7 @@ class Player2Client:
                 # asked again with fresh sparks: seen 2026-11-16, one sheet request in three answered "user input
                 # rejected" on every retry of the same words, and written at once from another roll. The player's
                 # own choices (class, gender, name, notes) are kept. Any other failure is final.
-                rejected='HTTP 400' in str(error) and 'rejected' in str(error)
+                rejected=('HTTP 400' in str(error) and 'rejected' in str(error)) or 'timed out' in str(error)
                 if attempt==3 or not (rejected or 'invalid structured answer' in str(error)):
                     raise
                 if rejected:
