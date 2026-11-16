@@ -1360,8 +1360,8 @@ class GameBridge:
             # as "not travelling with you"). Who they are is their name, and it is still in a seat.
             named=next((n for n,i in (context.get('travellers') or {}).items() if i==target_id),None)
             to=named if named in seated else None
-            connected={c.get('name') for c in state.get('clients',[]) if c.get('name')}
-            if not to and named and named in connected and named!=self.profile.snapshot()['name']:
+            party_names={x.get('name') for x in (self.last_host_state or {}).get('party',[])} if getattr(self,'last_host_state',None) else set()
+            if not to and named and named not in party_names and named!=self.profile.snapshot()['name']:
                 # Still with them, but their body is away for a moment (a scene of the game's own takes it, and it is
                 # made anew after): seen in a hidden game, 2026-11-16, a gift refused, and the next one, with the
                 # other gone from what they could see, handed to their partner instead. Held, and given once back.

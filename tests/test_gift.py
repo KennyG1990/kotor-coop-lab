@@ -79,6 +79,7 @@ class TheBridge(unittest.TestCase):
 
     def test_to_one_of_the_games_own_party_they_are_told_how_it_can_reach_them(self):
         bridge = self.bridge()
+        bridge.last_host_state = dict(party=[dict(id=2, name='Kaela'), dict(id=7, name='Carth Onasi')])
         with self.assertRaises(ValueError) as told:
             bridge.gift('g_i_medeqpmnt01', 7, dict(leader=dict(id=2), travellers={'Carth Onasi': 7}))
         self.assertIn('give it to your partner', str(told.exception))
@@ -100,7 +101,7 @@ class TheBridge(unittest.TestCase):
         bridge.gift('g_i_medeqpmnt01', 351, dict(leader=dict(id=2), travellers={'Veya': 351}))   # Veya is 12 now
         self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
         with self.assertRaises(ValueError):
-            bridge.gift('g_i_medeqpmnt01', 351, dict(leader=dict(id=2), travellers={'Lurker': 351}))   # not seated
+            bridge.gift('g_i_medeqpmnt01', 352, dict(leader=dict(id=2), travellers={'Veya': 351}))   # nobody they know
 
     def test_to_the_other_while_their_body_is_away_it_waits_for_them(self):
         """Seen 2026-11-16: the other's seat empty for a moment; a gift refused, the next handed to the player."""
