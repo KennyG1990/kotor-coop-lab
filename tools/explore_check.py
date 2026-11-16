@@ -272,17 +272,26 @@ def explore(out, index, class_name, places, key, ai_profile):
 
         for place in places:
             with guarded(place, 'warp'):
+                left = host.state('dumpstate 10').get('module')
                 host.cmd('warp ' + place)
-                arrived = run_until(lambda: host.state('dumpstate 10').get('module') == place and host.state('dumpstate 10').get('screen') == 'in_game'
-                                    and context().get('module') == place and context().get('connected'), 180)
+                # The game may move the player on as they arrive (seen 2026-11-16: kas_m23ad put them in kas_m23aa), so
+                # any new place counts, once the companion is there too.
+                arrived = run_until(lambda: host.state('dumpstate 10').get('module') not in (None, left)
+                                    and host.state('dumpstate 10').get('screen') == 'in_game'
+                                    and context().get('module') == host.state('dumpstate 10').get('module') and context().get('connected'), 180)
                 if arrived is None:
                     find_(place, 'warp', 'the companion never arrived in the new place',
                           dict(host=host.state('dumpstate 10').get('module'), theirs=context().get('module'), connected=context().get('connected')))
                     continue
-                run_until(lambda: False, 6)
+                place = host.state('dumpstate 10').get('module')
+                # Arriving can bring long scenes of the game's own (the Leviathan): the probes wait until they are back.
+                ready(300)
                 print(f'[PLACE] {place} ({planet_of(place)}) after {arrived}s', flush=True)
 
-            here = nearby()
+            # What the companion itself sees: a thing only the player can see is not theirs to act on (seen 2026-11-16,
+            # asked about a Cell Door out of their sight, they opened a Standard Door they could see).
+            theirs_seen = {x.get('id') for x in context().get('nearby') or []}
+            here = [x for x in nearby() if x.get('id') in theirs_seen]
             # ---- look
             with guarded(place, 'look'):
                 seen = [dict(name=x.get('name'), type=x.get('type'), hostile=x.get('hostile'), dead=x.get('dead'), dist=x.get('dist'))
@@ -404,7 +413,8 @@ def explore(out, index, class_name, places, key, ai_profile):
 
             # ---- person
             with guarded(place, 'person'):
-                stranger = next((x for x in sorted(nearby(30), key=lambda x: x.get('dist') or 99) if x.get('type') == 'creature' and not x.get('dead')
+                seen_now = {x.get('id') for x in context().get('nearby') or []}
+                stranger = next((x for x in sorted(nearby(30), key=lambda x: x.get('dist') or 99) if x.get('id') in seen_now and x.get('type') == 'creature' and not x.get('dead')
                                  and not x.get('hostile') and x.get('name') and x.get('name') not in (name, 'Remains')
                                  and x.get('id') not in {p.get('id') for p in host.state('dumpstate 10').get('party', [])}), None)
                 if stranger:
