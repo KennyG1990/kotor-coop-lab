@@ -670,7 +670,9 @@ WHY_NOT = dict(
     not_supported='that could not be done', none='it could not be done')
 IN_WORLD = ('- You are a person in this world, not someone playing a game. Never speak of the game, a screen, a '
             'menu, a command, a "target", a dialogue or conversation screen, or anything else only a player would '
-            'see. What a note in square brackets tells you happened, you say as someone who was there would.\n')
+            'see. What a note in square brackets tells you happened, you say as someone who was there would. Health '
+            'is how someone looks and moves (on their feet, bleeding, barely standing), never a number, a "readout" '
+            'or "hit points".\n')
 
 
 def why_not(reason):
