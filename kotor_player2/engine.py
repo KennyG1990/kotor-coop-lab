@@ -1351,6 +1351,9 @@ class GameBridge:
         to=next((c.get('name') for c in state.get('clients',[]) if (c.get('guest') or {}).get('id')==target_id
                  and target_id in present),None)
         if not to or to==self.profile.snapshot()['name']:
+            if target_id in (context.get('travellers') or {}).values():
+                # One of the party the game itself keeps (Carth, Mission): the game moves nothing from a guest to them.
+                raise ValueError('you have no way to put it in their hands here; give it to your partner to pass on')
             raise ValueError('they are not someone travelling with you')
         self.hand_back(tpl)
         try:

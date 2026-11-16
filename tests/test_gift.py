@@ -67,6 +67,13 @@ class TheBridge(unittest.TestCase):
         self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
         self.assertEqual((bridge.last_gift['to'], bridge.last_gift['peer']), ('Veya', True))
 
+    def test_to_one_of_the_games_own_party_they_are_told_how_it_can_reach_them(self):
+        bridge = self.bridge()
+        with self.assertRaises(ValueError) as told:
+            bridge.gift('g_i_medeqpmnt01', 7, dict(leader=dict(id=2), travellers={'Carth Onasi': 7}))
+        self.assertIn('give it to your partner', str(told.exception))
+        self.assertEqual(bridge.host.sent, [])
+
     def test_not_to_a_stranger_or_themselves(self):
         bridge = self.bridge()
         for target in (99, 11):
