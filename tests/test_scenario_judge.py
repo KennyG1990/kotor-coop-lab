@@ -111,6 +111,14 @@ class Situation(unittest.TestCase):
     def test_said_text_puts_what_was_said_unasked_first(self):
         self.assertEqual(judge.said_text(dict(unprompted=['a'], said=['b', 'c'])), 'a\nb\nc')
 
+    def test_said_text_keeps_what_was_said_late_at_the_end(self):
+        self.assertEqual(judge.said_text(dict(said=['I will try.'], said_after=['It did not open.'])), 'I will try.\nIt did not open.')
+
+    def test_the_reader_is_told_the_facts_are_not_what_they_said(self):
+        reader = Reader(dict(q='no', why=''))
+        judge.read_situation(reader, 'task', dict(q=('yes', 'no')), 'f', 'r')
+        self.assertIn('WHAT THEY SAID', reader.shown[0][0]['content'])
+
 
 if __name__ == '__main__':
     unittest.main()

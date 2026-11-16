@@ -140,15 +140,17 @@ def check_verdict(value, fields):
 def read_situation(client, task, fields, facts, said):
     """fields: {question name: allowed answers}. Returns the reader's answers with a short why."""
     text = 'WHAT THE GAME SHOWED\n' + facts + '\n\nWHAT THEY SAID\n' + (said or '(nothing)')
-    return client._structured([dict(role='system', content=task + ' Answer each question with one of its allowed answers. '
-                                    'Judge only what is in front of you; why: a sentence.'),
+    return client._structured([dict(role='system', content=task + ' The questions are about WHAT THEY SAID, held against what '
+                                    'the game showed: what the game showed is true whatever they said, and is not something '
+                                    'they said. Answer each question with one of its allowed answers. Judge only what is in '
+                                    'front of you; why: a sentence.'),
                                dict(role='user', content=text)], 'scenario_situation', verdict_schema(fields), 'companion-reader',
                               lambda value: check_verdict(value, fields), temperature=0.0, max_tokens=1500, failed='No verdict.')
 
 
 def said_text(case):
-    """Everything they said in one case, unprompted first, as one block."""
-    lines = list(case.get('unprompted') or []) + list(case.get('said') or [])
+    """Everything they said in one case, unprompted first and anything said late last, as one block."""
+    lines = list(case.get('unprompted') or []) + list(case.get('said') or []) + list(case.get('said_after') or [])
     return '\n'.join(lines)
 
 
