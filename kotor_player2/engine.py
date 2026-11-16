@@ -722,9 +722,10 @@ class GameBridge:
             return 'Level-up confirmed in the guest sheet: level '+str(result['level'])
         target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
         if not target or target.get('dead'):
-            raise ValueError('Target is absent from the current nearby observation or is dead.')
+            # These words reach the companion (controller attempt_line): they are the world's, not the program's.
+            raise ValueError('it is no longer there, or no longer alive')
         if kind=='attack' and not target.get('hostile'):
-            raise ValueError('Target is not confirmed hostile; attack refused.')
+            raise ValueError('no shot was fired: '+(target.get('name') or 'they')+' is no enemy')
         if kind=='approach':
             pos=target['pos']
             if not all(isinstance(x,(int,float)) and math.isfinite(x) for x in pos[:2]):

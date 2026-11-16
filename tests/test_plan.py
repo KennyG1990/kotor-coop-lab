@@ -63,7 +63,7 @@ class TheShapeOfAList(unittest.TestCase):
         # Seen in a hidden game: ordered about while a scene had taken their body out of the world, they said "On my
         # way" and nothing could be sent.
         self.assertIn('When "connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment', rules)
-        self.assertIn('say that you cannot just now instead of promising, and use keep', rules)
+        self.assertIn('say that you cannot just now, as someone there would, instead of promising, and use keep', rules)
 
     def test_the_steps_are_tidied_and_the_first_unusable_one_ends_the_list(self):
         self.assertEqual(take_then(dict(then=[dict(kind='interact', target_id=85, skill='security'), dict(kind='follow', target_id=9, skill=None)])),
@@ -249,7 +249,7 @@ class InPlay(unittest.TestCase):
         self.bridge.last_attempt['refused'] = 'target_too_far'
         self.look(3)
         self.assertEqual(self.bridge.sent, [use(LOCKER)])
-        self.assertIn('The game refused it: target_too_far. So you left the rest undone: stay put.', self.told()[0])
+        self.assertIn('It could not be done: it was out of your reach. So you left the rest undone: stay put.', self.told()[0])
 
     def test_a_door_they_went_to_open_that_stays_shut_is_a_failure(self):
         self.bridge.things[1]['locked'] = False

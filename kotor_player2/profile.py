@@ -720,7 +720,11 @@ class ProfileStore:
         with self.lock:
             if build is not None:
                 self.data['build'] = validate_build(build)
-            kept = clean_inner(inner)
+            # A note in square brackets (the introduction asked of them, what happened when they tried something) is
+            # not their partner speaking: how it sat with them is not kept as something their partner said. Seen in
+            # the stress test, 2026-11-16: 'What they said a moment ago left you in slightly better spirits: "[You
+            # have just come face to face with the other survivor..."'.
+            kept = None if user.startswith('[') else clean_inner(inner)
             if kept:
                 about = ' '.join(user.split())[:80]
                 # played: when it was said, on the clock of time with them in the game, so that it can fade by it

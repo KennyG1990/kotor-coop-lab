@@ -143,8 +143,8 @@ class WhatTheyAreToldHappened(unittest.TestCase):
     def test_a_refusal_is_told_with_the_games_reason(self):
         self.bridge.last_attempt = attempt(refused='target too far')
         self.run_for()
-        self.assertIn('Dessa tried Security on Metal Door. The game refused it: target too far.', self.remembered())
-        self.assertIn('The game refused it: target too far.', self.told()[0])
+        self.assertIn('Dessa tried Security on Metal Door. It could not be done: it was out of your reach.', self.remembered())
+        self.assertIn('It could not be done: it was out of your reach.', self.told()[0])
 
     def test_until_something_shows_nothing_is_said(self):
         self.bridge.last_attempt = attempt()

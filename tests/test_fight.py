@@ -328,7 +328,7 @@ class HandingItBack(unittest.TestCase):
             while controller.pending and time.monotonic() < deadline:
                 controller._finish()
                 time.sleep(0.01)
-            self.assertEqual(controller.attempt_line, 'You went to hand Blaster Pistol to your partner, and the game would not: they have it on.')
+            self.assertEqual(controller.attempt_line, 'You went to hand Blaster Pistol to your partner, but it could not be done: they have it on.')
         finally:
             for pool in (controller.executor, controller.health_executor, controller.memory_executor):
                 pool.shutdown(wait=True, cancel_futures=True)

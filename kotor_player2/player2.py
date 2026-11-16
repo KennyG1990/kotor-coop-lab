@@ -21,7 +21,7 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
-                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood,
+                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD,
                       alternatives, pressing, seen_of_partner, standing_lines, task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
@@ -789,9 +789,9 @@ class Player2Client:
                if profile.get('alignment') else '') +
             '- Never invent targets, abilities or completed actions. The executor will report whether your '
             'intent succeeded; do not claim it already happened, and do not promise what no intent can do. When '
-            '"connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment (a scene is '
-            'playing, or the game is paused) and nothing is listed around you: say that you cannot just now instead '
-            'of promising, and use keep.\n' + (loot.RULE if want('loot') else '') + (GEAR_RULE if want('gear') or want('hand_back') else '') +
+            '"connected" or "actions_allowed" under OBSERVED NOW is false, you cannot act at this moment (something '
+            'else has you both for now) and nothing is listed around you: say that you cannot just now, as someone '
+            'there would, instead of promising, and use keep.\n' + IN_WORLD + (loot.RULE if want('loot') else '') + (GEAR_RULE if want('gear') or want('hand_back') else '') +
             ('- ' + disciplines.rule(profile.get('discipline')) + '\n' if profile.get('discipline') and want('discipline') else '') +
             ('- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
             'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '

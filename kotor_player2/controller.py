@@ -20,7 +20,7 @@ from . import focus
 from . import loot
 from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
-from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation
+from .persona import INTRODUCTION, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
 from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
@@ -1768,7 +1768,7 @@ class Controller:
             taken=self._take_for_partner(attempt,target) if holds else None
             holds=holds and bool(attempt.get('container'))  # an engine that cannot say has just said so
             if attempt.get('refused'):
-                outcome='The game refused it: '+attempt['refused']+'.'
+                outcome='It could not be done: '+why_not(attempt['refused'])+'.'
             elif taken is not None:
                 # What the game holds in it, by the game: it went to their partner, and it is what they are told.
                 partner=(context.get('leader') or {}).get('name') or 'their partner'
@@ -1786,7 +1786,7 @@ class Controller:
                          'Nothing came of it that can be seen.')
             else:
                 return  # still to be seen
-            if taken is None and (holds or attempt.get('unseen')) and not outcome.startswith(('It did not','The game refused')):
+            if taken is None and (holds or attempt.get('unseen')) and not outcome.startswith(('It did not','It could not')):
                 outcome+=' '+loot.UNSEEN
             self.bridge.last_attempt=None
             if attempt['kind']=='use_skill' and outcome.startswith(('It worked','It is open now.')):
@@ -1812,7 +1812,7 @@ class Controller:
             self.attempt_line=None
             self.attempt_of_list=False
             asks,self.attempt_suffix=self.attempt_suffix,None
-            self._chat('[What happened, by the game itself, not a new command from your partner] '+told+
+            self._chat('[What happened, as it really was, not a new command from your partner] '+told+
                        (asks or ' Tell your partner what happened in a few words, as it was. Do not try again unless they ask.'))
         elif told and self.state['mode']!='player2':
             self._untold()
@@ -1968,7 +1968,7 @@ class Controller:
                 action=self.bridge.intent(following)
             except ValueError as error:
                 self.plan.insert(0,following)
-                self._plan_end(context,'could not '+words+': '+str(error)[:120].rstrip('.'))
+                self._plan_end(context,'could not '+words+': '+why_not(str(error)[:120]))
                 return
             self.intent=following
             self.step=self._plan_step(following,context,time.monotonic())  # from when the game had it, not from before it was asked
@@ -2750,7 +2750,7 @@ class Controller:
                     action='Could not do it: '+str(error)[:120]
                 if intent['kind']=='hand_back' and not action.startswith(HELD_ACTIONS):
                     # They may have said "here you go": what the game made of it is told to them, so they put it right.
-                    self.attempt_line='You went to hand '+self._carried_name(intent.get('skill'))+' to your partner, and the game would not: '+str(error)[:120]+'.'
+                    self.attempt_line='You went to hand '+self._carried_name(intent.get('skill'))+' to your partner, but it could not be done: '+why_not(str(error)[:120])+'.'
                     self.attempt_of_list=False
             else:
                 self.held_intent=(intent,time.monotonic()) if action.startswith(HELD_ACTIONS) else None
@@ -2854,7 +2854,7 @@ class Controller:
             return  # something else has been asked of them since: that stands instead
         words=self._step_words(intent,context)
         if now-at>HELD_SECONDS:
-            self.attempt_line='You meant to '+words+', but the game held you back too long, and it was not done.'
+            self.attempt_line='You meant to '+words+', but the moment passed before you could, and it was not done.'
             self.attempt_of_list=False
             return
         try:
@@ -2864,7 +2864,7 @@ class Controller:
             if str(error).startswith(AWAY_REFUSALS):
                 self.held_intent=(intent,at)  # away again: tried again once they are back
                 return
-            self.attempt_line='You went to '+words+', and the game would not: '+str(error)[:120]+'.'
+            self.attempt_line='You went to '+words+', but it could not be done: '+why_not(str(error)[:120])+'.'
             self.attempt_of_list=False
             self._set(last_action='Could not do it: '+str(error)[:120])
             return

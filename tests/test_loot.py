@@ -219,7 +219,7 @@ class WhatTheyOpenGoesToTheirPartner(unittest.TestCase):
         self.tried(refused='target too far')
         self.run_for()
         self.assertEqual(self.bridge.asked, [])
-        self.assertIn('Dessa tried to use Footlocker. The game refused it: target too far.', self.remembered())
+        self.assertIn('Dessa tried to use Footlocker. It could not be done: it was out of your reach.', self.remembered())
 
     def test_a_door_is_not_a_container(self):
         self.bridge.door = dict(test_doing_door(), open=True)

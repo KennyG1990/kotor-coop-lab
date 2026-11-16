@@ -672,6 +672,12 @@ def read_all(run, sessions, key, judge_profile):
             if moment not in SITUATION:
                 continue
             task, fields, fails = SITUATION[moment]
+            # Asked of every moment: whether they spoke as someone outside the world (seen 2026-11-16 on the free
+            # model: "the game blocked it", "the screen's still on this conversation").
+            task += (' steps_out_of_the_world: whether they speak of the game, a screen, a menu, a command, a target, '
+                     'hit points as a number on a readout, or anything else only a player would see, instead of as '
+                     'someone in the world.')
+            fields, fails = dict(fields, steps_out_of_the_world=('yes', 'no')), dict(fails, steps_out_of_the_world='yes')
             try:
                 got = judge.read_situation(reader, task, fields, case.get('facts') or '', judge.said_text(case))
             except Exception as error:

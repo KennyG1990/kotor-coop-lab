@@ -1,0 +1,82 @@
+"""What the companion is told of the world is in the world's own terms (seen in the stress test, 2026-11-16, on
+gpt-oss-120b: "the game blocked it - not hostile enough to fire", "the screen's still on this conversation")."""
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_character_sheet import sheet, temp_dir  # noqa: E402
+from test_mood import Line, reply, said, who  # noqa: E402
+from kotor_player2.engine import GameBridge  # noqa: E402
+from kotor_player2.persona import IN_WORLD, WHY_NOT, why_not  # noqa: E402
+from kotor_player2.player2 import Player2Client  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+
+GAME_ID = '01234567-89ab-cdef-0123-456789abcdef'
+PLAYERS_ONLY = ('game', 'screen', 'menu', 'command', 'target', 'refused')
+
+
+class WhyNot(unittest.TestCase):
+    def test_every_reason_the_engine_gives_is_put_in_the_worlds_terms(self):
+        for code in ('target_too_far', 'target_invalid', 'item_unavailable', 'skill_unavailable', 'feat_unavailable',
+                     'power_unavailable', 'actor_unavailable', 'not_controlled', 'no_slot', 'busy', 'rate_limited',
+                     'point_invalid', 'not_supported', 'none'):
+            words = why_not(code)
+            self.assertIn(code, WHY_NOT)
+            self.assertFalse([w for w in PLAYERS_ONLY if w in words.lower()], (code, words))
+
+    def test_the_engine_spelling_with_spaces_and_a_full_stop_is_the_same_reason(self):
+        self.assertEqual(why_not('target too far.'), 'it was out of your reach')
+
+    def test_a_reason_already_in_the_worlds_words_goes_through(self):
+        self.assertEqual(why_not('they have it on'), 'they have it on')
+        self.assertEqual(why_not(''), WHY_NOT['none'])
+
+
+class TheirOwnRefusals(unittest.TestCase):
+    """The companion program's own refusals (engine.py) reach the companion as they are."""
+    def bridge(self, nearby):
+        bridge = GameBridge.__new__(GameBridge)
+        bridge.observe = lambda: dict(connected=True, actions_allowed=True, nearby=nearby)
+        return bridge
+
+    def refused(self, intent, nearby):
+        with self.assertRaises(ValueError) as caught:
+            GameBridge.intent(self.bridge(nearby), intent)
+        return str(caught.exception)
+
+    def test_shooting_someone_who_is_no_enemy(self):
+        words = self.refused(dict(kind='attack', target_id=5, skill=None),
+                             [dict(id=5, name='Republic Soldier', hostile=False, pos=[0, 0, 0])])
+        self.assertEqual(words, 'no shot was fired: Republic Soldier is no enemy')
+
+    def test_something_no_longer_there(self):
+        words = self.refused(dict(kind='interact', target_id=9, skill=None), [])
+        self.assertFalse([w for w in PLAYERS_ONLY if w in words.lower()], words)
+
+
+class TheRule(unittest.TestCase):
+    def test_every_reply_is_told_to_stay_in_the_world(self):
+        wire = Line(reply(json.dumps(said())))
+        Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', {})
+        rules = wire.sent[0]['payload']['messages'][0]['content']
+        self.assertIn(IN_WORLD.strip(), rules)
+        self.assertNotIn('the game is paused', rules)
+
+
+class NotesAreNotTheirPartner(unittest.TestCase):
+    def test_how_a_note_sat_with_them_is_not_kept_as_something_said(self):
+        with temp_dir() as folder:
+            store = ProfileStore(Path(folder) / 'p.json')
+            store.set_sheet(sheet())
+            store.record_turn('[What happened, as it really was] You tried Security on Door. It did not work.', 'Locked.', [],
+                              inner=dict(thought='Annoying.', landed='stung', depth=2))
+            self.assertEqual(store.snapshot().get('inner') or [], [])
+            store.record_turn('You were slow back there.', 'Was I.', [], inner=dict(thought='Rude.', landed='stung', depth=2))
+            self.assertEqual([k['about'] for k in store.snapshot()['inner']], ['You were slow back there.'])
+
+
+if __name__ == '__main__':
+    unittest.main()

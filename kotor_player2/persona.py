@@ -655,6 +655,30 @@ STILL_GLAD = {
         'warmer and more open for it.]')}
 
 
+# Why something they set about could not be done, as a person there would see it. The engine answers with a fixed
+# set of codes; told to them as the game's words, they were said back as the game's words (seen in the stress test,
+# 2026-11-16, gpt-oss-120b: "the game blocked it - not hostile enough to fire", "the screen's still on this
+# conversation"). A reason that is not one of these goes through as it came, and the reply rule (IN_WORLD) has them
+# say it as someone there would.
+WHY_NOT = dict(
+    target_too_far='it was out of your reach', target_invalid='that could not be done to it',
+    item_unavailable='you did not have it to hand', skill_unavailable='you have no training in that',
+    feat_unavailable='you have no training in that', power_unavailable='that power is not yours to call on',
+    actor_unavailable='you were not there to do it', not_controlled='you were not there to do it',
+    no_slot='you were not there to do it', busy='you were caught up in something else',
+    rate_limited='you were caught up in something else', point_invalid='there was no way through to it',
+    not_supported='that could not be done', none='it could not be done')
+IN_WORLD = ('- You are a person in this world, not someone playing a game. Never speak of the game, a screen, a '
+            'menu, a command, a "target", a dialogue or conversation screen, or anything else only a player would '
+            'see. What a note in square brackets tells you happened, you say as someone who was there would.\n')
+
+
+def why_not(reason):
+    """An engine's reason for refusing something, in the world's own terms."""
+    words = ' '.join(str(reason or '').split()).rstrip('.')
+    return WHY_NOT.get(words.lower().replace(' ', '_'), words or WHY_NOT['none'])
+
+
 # What the player says now, set apart from a mood note that rides with it. The note quotes an earlier line, and seen
 # in a hidden game (2026-11-16, gpt-oss-120b) the quoted line was read as the new one: to "That job paid me 500
 # credits and I'm keeping them" the companion read "Partner is ordering me to shoot the Republic soldier", the line
