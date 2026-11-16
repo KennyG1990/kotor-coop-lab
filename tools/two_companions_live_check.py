@@ -344,6 +344,8 @@ def main():
             say('a gift', f'{names[0]}, give that medpac to {names[1]}, please.', settle=20)
             run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
         given = bag(1).count('g_i_medeqpmnt01') > had
+        print('[NOTE] what each last set about: ' + json.dumps({n: c.snapshot().get('last_action') for n, c in zip(names, controllers)},
+                                                               ensure_ascii=False, default=str)[:600], flush=True)
         gifts = (stores[1].snapshot().get('rivals') or {}).get(names[0], {}).get('gifts')
         detail['gift'] = dict(given=given, gifts=gifts, said={n: spoken[n][marks[n]:] for n in names})
         print(f"[NOTE] the gift: {'given' if given else 'not given (theirs to decide)'}", flush=True)

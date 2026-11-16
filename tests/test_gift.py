@@ -128,6 +128,50 @@ class BetweenTwo(test_duel.TwoInADuel):
 
 
 
+class ARefusalIsTold(unittest.TestCase):
+    """Seen in a hidden game, 2026-11-16: "Here's the medpac", refused, and they went on as if it had been given."""
+    def test_a_gift_the_game_refuses_is_told_to_them(self):
+        import time
+        import test_build
+        from test_character_sheet import sheet, temp_dir
+        from kotor_player2.controller import Controller
+        from kotor_player2.profile import ProfileStore
+        temp = temp_dir()
+        self.addCleanup(temp.cleanup)
+        profile = ProfileStore(Path(temp.name) / 'profile.json')
+        profile.configure({'game_client_id': GAME_ID})
+        profile.set_sheet(sheet())
+        profile.mark_introduced()
+        answer = dict(reply="Here's the medpac.", intent=dict(kind='gift', target_id=12, skill='g_i_medeqpmnt01'), build=None, remember=[])
+
+        class Giver(test_build.Mind):
+            def decide(self, profile, message, context, memory=None, talk=False):
+                return dict(answer)
+        bridge = test_build.Bridge()
+        bridge.waiting, bridge.gear_tick = [], None
+        bridge.gear_now = test_build.gear(bag=[dict(tpl='g_i_medeqpmnt01', name='Medpac', description='')])
+
+        def intent(i):
+            raise ValueError('they are not someone travelling with you')
+        bridge.intent = intent
+        bridge.observe = lambda: dict(connected=True, actions_allowed=True, module='end_m01aa',
+                                      travellers={'Veya': 12}, nearby=[])
+        controller = Controller(temp.name, profile, bridge=bridge, client_factory=Giver)
+        controller._set(mode='player2', gear=bridge.gear_now)
+        try:
+            controller._chat('Give Veya that medpac.')
+            deadline = time.monotonic() + 5
+            while controller.pending and time.monotonic() < deadline:
+                controller._finish()
+                time.sleep(0.01)
+            self.assertIn('could not be done: they are not someone travelling with you', controller.attempt_line or '')
+            self.assertIn('hand Medpac to', controller.attempt_line)
+        finally:
+            for pool in (controller.executor, controller.health_executor, controller.memory_executor):
+                pool.shutdown(wait=True, cancel_futures=True)
+            controller.close_memory()
+
+
 for _name in [n for n in dir(test_duel.TwoInADuel) if n.startswith('test_')]:
     setattr(BetweenTwo, _name, None)   # the duel tests run in their own file
 

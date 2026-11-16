@@ -137,6 +137,7 @@ def new_chat_lines(previous,current):
 # What the game says when it cannot take an action yet: their body is away for a moment, or the host is paused or
 # in a menu. Such an action is held and done once it can be (Controller._carry_out_held), for so long.
 HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
+TOLD_IF_REFUSED = ('gift', 'duel')   # refused as they set about it: they are told, so they do not speak as if it was done
 HELD_SECONDS = 90
 # What the game says when their body has just left the world for a scene of its own: held, as above.
 AWAY_REFUSALS = ("that player's character is not here",)
@@ -2807,6 +2808,11 @@ class Controller:
                 if intent['kind']=='hand_back' and not action.startswith(HELD_ACTIONS):
                     # They may have said "here you go": what the game made of it is told to them, so they put it right.
                     self.attempt_line='You went to hand '+self._carried_name(intent.get('skill'))+' to your partner, but it could not be done: '+why_not(str(error)[:120])+'.'
+                    self.attempt_of_list=False
+                elif intent['kind'] in TOLD_IF_REFUSED and not action.startswith(HELD_ACTIONS):
+                    # The same for a gift or a bout: seen in a hidden game, 2026-11-16, "Here's the medpac", refused,
+                    # and they went on as if it had been given.
+                    self.attempt_line='You went to '+self._step_words(intent)+', but it could not be done: '+why_not(str(error)[:120])+'.'
                     self.attempt_of_list=False
             else:
                 self.held_intent=(intent,time.monotonic()) if action.startswith(HELD_ACTIONS) else None
