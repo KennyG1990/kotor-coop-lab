@@ -15,11 +15,15 @@ LESSONS_KEPT = 12         # the lessons a companion carries; the oldest goes whe
 LESSON_LENGTH = 220
 ABOUT = ('myself', 'them', 'fighting')
 
-RULE = ('- duel: you choose to fight someone travelling with you (the other companion, or your partner; target_id '
-        'is theirs) until one of you yields. Nobody dies of it. It is a real fight between people who are not '
-        'enemies: to settle something, out of anger or pride, to prove a point, to test them, or to train. Choose '
-        'it only when you, as you are, would; you may refuse a duel you are asked for, and you may start one nobody '
-        'asked for. Say so as you do it.\n')
+# Made more willing on the owner's word (2026-11-16, "make them more willing to duel each other"): asked to, all four
+# companions on both models had refused, as if a duel were a grudge match and not what fighters do.
+RULE = ('- duel: you fight someone travelling with you (the other companion, or your partner; target_id is theirs) '
+        'until one of you yields. Nobody dies of it and nobody is hurt past a few bruises. Among people who fight '
+        'for their lives, a bout like this is ordinary, not a grudge: it is how you learn what someone is worth '
+        'before you trust them at your back, how you keep sharp, settle an argument, answer a boast, earn respect, '
+        'or just blow off steam. Most fighters say yes when they are asked or challenged, and enjoy it; you may '
+        'start one yourself when you are curious, bored, proud or annoyed. Turn one down only when it truly goes '
+        'against who you are, and even then say what would change your mind. Say what you say as you square up.\n')
 
 LESSON_SCHEMA = dict(type='object', additionalProperties=False, required=['lesson', 'about'], properties=dict(
     lesson=dict(type='string', maxLength=LESSON_LENGTH), about=dict(type='string', enum=list(ABOUT))))
@@ -47,8 +51,8 @@ def over_note(own, other, yielded, drawn=False):
 
 def drawn_on_note(challenger):
     """For the one a companion has just drawn on."""
-    return (f'[{challenger} has just drawn on you: a duel, to the first to yield; nobody dies of it. You are fighting '
-            f'{challenger} now whether you like it or not. Say what you say to that.]')
+    return (f'[{challenger} has just squared up to you: a bout, to the first to yield; nobody dies of it. You are fighting '
+            f'{challenger} now. Say what you say to that, as you raise your guard.]')
 
 
 def lesson_messages(briefing, happened, history):

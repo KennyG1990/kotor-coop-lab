@@ -194,7 +194,7 @@ class TwoInADuel(unittest.TestCase):
         dessa.bridge.last_duel = dict(a=11, b=12, against='Veya', started=time.monotonic())
         dessa._watch_duel(dessa.state['context'], time.monotonic())
         self.assertTrue(veya.duel and not veya.duel['mine'])
-        self.assertTrue(veya.peer_waiting[0].startswith('[Dessa has just drawn on you'))
+        self.assertTrue(veya.peer_waiting[0].startswith('[Dessa has just squared up to you'))
         dessa._watch_duel(dessa.state['context'], time.monotonic() + 2)     # still standing: goes on
         self.assertIsNotNone(dessa.duel)
         self.host.hp[12] = 1                                              # Veya is down to the floor a duel keeps her on
