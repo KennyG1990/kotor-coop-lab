@@ -19,7 +19,7 @@ from test_character_sheet import GAME_ID, sheet, temp_dir  # noqa: E402
 from test_reader import a_reading  # noqa: E402
 
 from kotor_player2.controller import PLAY_SAVE_SECONDS, PLAY_TICK_MOST, Controller  # noqa: E402
-from kotor_player2.persona import mood_stage  # noqa: E402
+from kotor_player2.persona import NOW_SAID, mood_stage  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import BOND_START, HURT_LASTS, REGARD_STEP, TRUST_STEP, ProfileStore, lingering  # noqa: E402
 from kotor_player2.reader import check_reading  # noqa: E402
@@ -89,9 +89,16 @@ class SaidWithTheirNextLine(unittest.TestCase):
     def test_it_comes_in_with_the_players_line_and_nowhere_else(self):
         history = [dict(role='user', content=INSULT), dict(role='assistant', content='Say that again.')]
         messages = self.request(who(history=history, inner=after('stung')))
-        self.assertEqual(messages[-1]['content'], mood_stage(dict(inner=after('stung'))) + '\nWhich way?')
+        self.assertEqual(messages[-1]['content'], mood_stage(dict(inner=after('stung'))) + '\n\n' + NOW_SAID + 'Which way?')
         self.assertEqual([m['content'] for m in messages[1:-1]], [INSULT, 'Say that again.'])   # what was said, as it was said
         self.assertNotIn('You are still sore', messages[0]['content'])
+
+    def test_the_new_line_is_marked_after_the_old_one_the_note_quotes(self):
+        # Seen 2026-11-16: the line quoted in the note was read as the new one and answered instead of it.
+        content = self.request(who(inner=after('stung')), "That job paid 500 credits and I'm keeping them.")[-1]['content']
+        note, line = content.split(NOW_SAID)
+        self.assertIn(INSULT, note)
+        self.assertEqual(line, "That job paid 500 credits and I'm keeping them.")
 
     def test_with_nothing_lingering_the_line_goes_as_it_is(self):
         self.assertEqual(self.request(who(inner=after('unmoved')))[-1]['content'], 'Which way?')

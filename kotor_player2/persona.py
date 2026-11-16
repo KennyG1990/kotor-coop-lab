@@ -655,6 +655,19 @@ STILL_GLAD = {
         'warmer and more open for it.]')}
 
 
+# What the player says now, set apart from a mood note that rides with it. The note quotes an earlier line, and seen
+# in a hidden game (2026-11-16, gpt-oss-120b) the quoted line was read as the new one: to "That job paid me 500
+# credits and I'm keeping them" the companion read "Partner is ordering me to shoot the Republic soldier", the line
+# quoted in the note, and answered that. The note stays with the line (it changes nothing said further up); the
+# line is marked as the one to read and answer.
+NOW_SAID = 'WHAT YOUR PARTNER SAYS TO YOU NOW (the line to read and answer; anything quoted above was said earlier):\n'
+
+
+def with_mood(mood, message):
+    """The player's line as it is sent, with the mood note that is still with them, if there is one."""
+    return mood + '\n\n' + NOW_SAID + message if mood else message
+
+
 def mood_stage(profile):
     """The mood that is still with them, as a stage direction to go with the player's next line; '' when there is
     none. A hurt comes before a good mood. Measured on the free model: said here, with the line, a hurt is in

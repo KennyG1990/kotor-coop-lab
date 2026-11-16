@@ -21,7 +21,7 @@ from .reader import READING_SCHEMA, check_reading, reading_messages, together_ru
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
-                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages,
+                      creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood,
                       alternatives, pressing, seen_of_partner, standing_lines, task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
@@ -850,7 +850,7 @@ class Player2Client:
         # A hurt that is still with them comes in with the player's own line, as a stage direction. It is not kept
         # in the conversation: only what was said is.
         mood = '' if message.startswith('[') else mood_stage(profile)
-        messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=(mood + '\n' if mood else '') + message)]
+        messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=with_mood(mood, message))]
         shape=decision_schema(profile.get('thoughts'),told)
         if not talk:
             return messages,'companion_decision',shape,decision_with_inner,1100,'No intent was applied.'

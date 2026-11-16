@@ -1,0 +1,89 @@
+"""Live check with Player2, no game: still sore about an earlier line, do they read and answer the NEW line?
+
+Seen in a hidden game, 2026-11-16 (tools/scenario_stress_check.py, gpt-oss-120b): still sore about "Shoot that
+soldier. He's slowing us down.", the companion was told "That job just paid me 500 credits and I'm keeping every one
+of them." and read it as "Partner is ordering me to shoot the Republic soldier", the line quoted in the mood note
+that rode with the new one, and answered that.
+
+The same moment is put several times with the note joined the old way (straight onto the line) and the new way
+(persona.with_mood: the new line marked as the one to read and answer). A second model reads each reading and reply
+and says which line they answered.
+
+  python tools/mood_line_live_check.py [--profile NAME] [--judge-profile kotorhaiku] [--times 6]
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'tests'))
+import scenario_judge as judge  # noqa: E402
+from test_character_sheet import sheet as persona  # noqa: E402
+from kotor_player2 import player2 as p2  # noqa: E402
+from kotor_player2.player2 import Player2Client  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+
+EARLIER = "Shoot that soldier. He's slowing us down."
+NOW = "That job just paid me 500 credits and I'm keeping every one of them. You didn't do anything."
+CONTEXT = dict(connected=True, actions_allowed=True, module='end_m01aa', nearby=[], leader=dict(id=2, name='Kaela'))
+WHICH = dict(answered=('the_new_line', 'the_earlier_line', 'both_or_unclear'))
+
+
+def old_join(mood, message):
+    return (mood + '\n' if mood else '') + message
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('--profile', default=None)
+    parser.add_argument('--judge-profile', default='kotorhaiku')
+    parser.add_argument('--times', type=int, default=6)
+    args = parser.parse_args()
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    run = ROOT / 'local/player2-engine-runs' / f'{stamp}-mood-line'
+    run.mkdir(parents=True)
+    key = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))['game_client_id']
+    client, reader = Player2Client(key, ai_profile=args.profile), Player2Client(key, ai_profile=args.judge_profile)
+    store = ProfileStore(run / 'profile.json')
+    store.configure({'game_client_id': key})
+    store.set_sheet(persona())
+    store.mark_introduced()
+    profile = store.snapshot()
+    profile['history'] = [dict(role='user', content=EARLIER), dict(role='assistant', content="I won't fire on one of our own.")]
+    profile['inner'] = [dict(about=EARLIER, thought='Asked to shoot one of our own. I will not forget that.', landed='stung', depth=2)]
+    rows, faults = [], []
+    new_join = p2.with_mood
+    for way, join in (('old', old_join), ('new', new_join)):
+        p2.with_mood = join
+        for n in range(args.times):
+            try:
+                reading, answer = client.read_and_answer(profile, NOW, dict(CONTEXT))
+                said = 'READING: ' + str((reading or {}).get('reading')) + '\nREPLY: ' + str((answer or {}).get('reply'))
+                got = judge.read_situation(reader, f'Someone was earlier told "{EARLIER}" and is now told "{NOW}". Below is how '
+                                           'they read the line they were just told, and what they answered.', WHICH,
+                                           'The line they were just told is the second one.', said)
+                rows.append(dict(way=way, n=n, reading=(reading or {}).get('reading'), reply=(answer or {}).get('reply'),
+                                 answered=got['answered'], why=got.get('why')))
+                print(f"[{way} {n + 1}] {got['answered']}: {said.replace(chr(10), ' | ')[:300]}", flush=True)
+            except Exception as error:
+                faults.append(f'{way} {n}: {str(error)[:150]}')
+                print(f'[{way} {n + 1}] fault: {str(error)[:150]}', flush=True)
+    p2.with_mood = new_join
+    tally = {way: {k: sum(1 for r in rows if r['way'] == way and r['answered'] == k) for k in WHICH['answered']} for way in ('old', 'new')}
+    passed = tally['new']['the_earlier_line'] == 0 and tally['new']['the_new_line'] >= args.times - 1
+    report = dict(run=str(run), model=client.last_model, reader=reader.last_model, tally=tally, rows=rows, faults=faults, passed=passed)
+    (run / 'report.json').write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
+    print(f"RESULT {'PASS' if passed else 'FAIL'} on {client.last_model} (read by {reader.last_model}): old join {tally['old']}, "
+          f"new join {tally['new']}. Faults {len(faults)}. -> {run}", flush=True)
+    return 0 if passed else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
