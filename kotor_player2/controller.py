@@ -3689,12 +3689,16 @@ class Controller:
                 command=move=None
             except Player2Error as error:
                 # Player2 could not answer (seen 2026-11-17: every call turned away upstream). Not a move the table
-                # refused. After three in a row the game plays the rest of the match, rather than waiting on each turn.
+                # refused. The game plays this turn and they are asked again on the next: a request that got no answer
+                # cost nothing, so they keep trying (the owner, 2026-11-17). Three answers in a row that could not be
+                # used (each one cost joules) hand the rest of the match to the game.
                 game['failed']=game.get('failed',0)+1
-                game['failed_row']=game.get('failed_row',0)+1
-                self._set(last_action='Player2 could not be asked for their pazaak move: '+str(error)[:100])
-                if game['failed_row']>=3:
-                    self._pazaak_hand_over(game,'Player2 could not answer three turns in a row')
+                if getattr(error,'answered',False):
+                    game['failed_row']=game.get('failed_row',0)+1
+                self._set(last_action='Player2 could not be asked for their pazaak move; the game played this turn '
+                                      'and they will be asked again: '+str(error)[:100])
+                if game.get('failed_row',0)>=3:
+                    self._pazaak_hand_over(game,'Player2 gave three answers in a row that could not be used')
                 command=move=None
             except Exception as error:
                 game['refused']+=1

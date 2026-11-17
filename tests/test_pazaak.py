@@ -64,12 +64,19 @@ class AtTheTable(unittest.TestCase):
             c._watch_pazaak({}, 100.0 + t * 10)       # asks
             c._watch_pazaak({}, 100.0 + t * 10 + 5)   # takes the answer
 
-    def test_player2_failing_is_not_a_refused_move_and_three_in_a_row_hand_the_match_to_the_game(self):
+    def test_player2_turning_requests_away_is_not_a_refused_move_and_they_keep_being_asked(self):
         from kotor_player2.player2 import Player2Error
         c, Bridge = self.table(Player2Error('Player2 HTTP 400. upstream turned it away'))
-        self.turns(c, 3)
+        self.turns(c, 6)
         self.assertEqual(c.pazaak['refused'], 0)
-        self.assertEqual(c.pazaak['failed'], 3)
+        self.assertGreaterEqual(c.pazaak['failed'], 6)
+        self.assertFalse(c.pazaak.get('handed'))
+        self.assertEqual(Bridge.handed, 0)
+
+    def test_three_unusable_answers_in_a_row_hand_the_match_to_the_game(self):
+        from kotor_player2.player2 import Player2Error, _with_answered
+        c, Bridge = self.table(_with_answered(Player2Error('Player2 returned an invalid structured answer'), True))
+        self.turns(c, 3)
         self.assertTrue(c.pazaak['handed'])
         self.assertEqual(Bridge.handed, 1)
 

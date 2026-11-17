@@ -188,7 +188,8 @@ class CallBudget:
         self.counts.setdefault(who, dict(made=0, refused=0))[key] += 1
 
     def take(self, name, who=''):
-        """Let one call through, or raise OverBudget. name: the call's kind (companion_decision and so on)."""
+        """Let one call through, or raise OverBudget. name: the call's kind (companion_decision and so on). Returns
+        the call's stamp, for give_back."""
         background = name in BACKGROUND
         patience = WAITS.get(name, WAIT_SECONDS)
         waited_from = self.clock()
@@ -211,7 +212,7 @@ class CallBudget:
                         self.day['calls'] += 1
                         self.day['by'][who] = self.day['by'].get(who, 0) + 1
                         self._keep_day()
-                    return
+                    return now
                 if background or now - waited_from >= patience:
                     self._count(who, 'refused')
                     raise OverBudget(f'Player2 call limit reached ({self.per_minute} a minute for all companions); '
@@ -219,13 +220,36 @@ class CallBudget:
                 wait = 60 - (now - self.calls[0])
             self.sleep(max(0.05, min(wait, patience - (now - waited_from), 1.0)))
 
+    def give_back(self, stamp, who=''):
+        """A call that was let through got no answer at all (Player2 turned it away, or it never reached a model): it
+        cost nothing, so it no longer counts against the minute or the day (the owner, 2026-11-17: "you can only eat
+        3 meals a day. But if you go and you try to get food and they don't give you any, then you didn't eat")."""
+        with self.lock:
+            try:
+                self.calls.remove(stamp)
+            except ValueError:
+                pass                                       # already older than the minute
+            mine = self.counts.setdefault(who, dict(made=0, refused=0))
+            mine['made'] = max(0, mine['made'] - 1)
+            mine['unanswered'] = mine.get('unanswered', 0) + 1
+            if self.daily and self.day:
+                self.day['calls'] = max(0, self.day['calls'] - 1)
+                self.day['by'][who] = max(0, self.day['by'].get(who, 0) - 1)
+                self._keep_day()
+
     def guard(self, client, who=''):
-        """The same client, with every structured call it makes counted against this budget."""
+        """The same client, with every structured call it makes counted against this budget. Only a call a model
+        answered stays counted; one that got no answer is given back (give_back), and the companion asks again."""
         real = client._structured
 
         def limited(messages, name, *rest, **named):
-            self.take(name, who)
-            return real(messages, name, *rest, **named)
+            stamp = self.take(name, who)
+            try:
+                return real(messages, name, *rest, **named)
+            except Player2Error as error:
+                if not isinstance(error, OverBudget) and not getattr(error, 'answered', True):
+                    self.give_back(stamp, who)
+                raise
         client._structured = limited
         client.budget = self
         return client

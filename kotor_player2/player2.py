@@ -94,7 +94,14 @@ GEAR_SCHEMA = dict(type='object', additionalProperties=False, required=['changes
 
 
 class Player2Error(RuntimeError):
-    pass
+    """answered: a model did answer (and its answer cost joules), but not usably. False when no answer came at all:
+    the request was turned away or never reached a model, which costs nothing and counts against no limit."""
+    answered = False
+
+
+def _with_answered(error, answered):
+    error.answered = bool(answered)
+    return error
 
 
 ACTION_SKILLS = ('computeruse', 'demolitions', 'repair', 'security')
@@ -375,6 +382,7 @@ class Player2Client:
         extras = dict(temperature=temperature, response_format=dict(type='json_object'))
         problem = None
         refusals = 0
+        got = False                                   # whether any try reached a model that answered
         for attempt in range(1, 3 + UPSTREAM_TRIES):
             if attempt - refusals > 3:
                 break  # three answers that could not be used; faults on the provider's side are counted apart
@@ -385,6 +393,7 @@ class Player2Client:
             try:
                 with self.opener.open(request,timeout=90) as response:
                     data=json.loads(response.read(1024*1024))
+                got = True
                 choice=data['choices'][0]
                 # Kept for measuring: what the last call cost and which model answered it.
                 self.last_usage=data.get('usage') if isinstance(data.get('usage'),dict) else None
@@ -411,10 +420,10 @@ class Player2Client:
                     continue
                 meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
                           429:'Player2 is rate limiting requests.'}
-                raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,failed)+
-                                   (' ('+reason+')' if reason and error.code not in meanings else '')) from error
+                raise _with_answered(Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,failed)+
+                                   (' ('+reason+')' if reason and error.code not in meanings else '')), got) from error
             except (URLError,TimeoutError,OSError) as error:
-                raise Player2Error('Player2 is unavailable or timed out; '+failed[0].lower()+failed[1:]) from error
+                raise _with_answered(Player2Error('Player2 is unavailable or timed out; '+failed[0].lower()+failed[1:]), got) from error
             except (KeyError,IndexError,TypeError,ValueError) as error:
                 if attempt == 2 and 'empty' in str(error) and 'empty' in str(problem):
                     # Empty twice with room to spare: the schema itself may be what this model chokes on.
@@ -422,7 +431,7 @@ class Player2Client:
                     extras = {}
                 problem = str(error)[:120]
                 room = min(room * 2, 8000)
-        raise Player2Error('Player2 returned an invalid structured answer ('+str(problem)+'); '+failed[0].lower()+failed[1:])
+        raise _with_answered(Player2Error('Player2 returned an invalid structured answer ('+str(problem)+'); '+failed[0].lower()+failed[1:]), got)
 
     def embed(self, texts):
         """Vectors for recall by meaning, one per text, as lists of floats. Up to 100 texts a call."""

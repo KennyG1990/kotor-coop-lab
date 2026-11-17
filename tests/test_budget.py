@@ -121,6 +121,40 @@ class Guard(unittest.TestCase):
             two._structured([], 'companion_life_chapter')
         self.assertIs(one.budget, b)
 
+    def test_only_a_call_a_model_answered_counts_against_the_minute_and_the_day(self):
+        from kotor_player2.player2 import _with_answered
+        outcome = []
+
+        class Client:
+            def _structured(self, messages, name, *rest, **named):
+                raise outcome[0]
+        b, clock = budget(2, daily=200)
+        c = b.guard(Client(), 'A')
+        outcome[:] = [Player2Error('Player2 HTTP 400. turned away upstream')]
+        for _ in range(10):                                # turned away ten times: none of it counted
+            with self.assertRaises(Player2Error):
+                c._structured([], 'companion_decision')
+        self.assertEqual(len(b.calls), 0)
+        self.assertEqual(b.day['calls'], 0)
+        self.assertEqual(clock.now, 1000.0)                # never waited for room
+        self.assertEqual(b.counts['A'], dict(made=0, refused=0, unanswered=10))
+        outcome[:] = [_with_answered(Player2Error('Player2 returned an invalid structured answer'), True)]
+        with self.assertRaises(Player2Error):
+            c._structured([], 'companion_decision')
+        self.assertEqual(len(b.calls), 1)                  # a model answered (and cost joules), even if unusably
+        self.assertEqual(b.day['calls'], 1)
+
+    def test_a_refusal_by_the_limit_itself_gives_nothing_back(self):
+        class Client:
+            def _structured(self, messages, name, *rest, **named):
+                return name
+        b, _ = budget(1)
+        c = b.guard(Client(), 'A')
+        c._structured([], 'companion_decision')
+        with self.assertRaises(OverBudget):
+            c._structured([], 'companion_life_chapter')
+        self.assertEqual(len(b.calls), 1)
+
     def test_a_limit_must_be_a_whole_number(self):
         for bad in (0, -1, 2.5, None):
             with self.assertRaises(ValueError):
