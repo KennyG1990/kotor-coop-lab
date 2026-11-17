@@ -189,6 +189,7 @@ def main():
         except ValueError as error:
             said = 'refused: ' + str(error)
         pazaak_rules.MOVE_CALLS = 4            # the first game runs them out of calls: the game takes over at once
+        body_before = seat().get('id')
         check('their pazaak intent sits them down at the table', 'Sat down to pazaak' in str(said), said)
         table = bridge.pazaak_state()
         check('the game is theirs and for fun', table.get('active') and table.get('guest') == name and not table.get('wager'),
@@ -220,6 +221,8 @@ def main():
         check('out of calls, the rest of the match was handed to the game with no wait', last.get('calls') == 4 and bool(last.get('handed')),
               dict(calls=last.get('calls'), handed=last.get('handed')))
         pazaak_rules.MOVE_CALLS = 24
+        check('they stayed at the table: the same body before and after the game', body_before and seat().get('id') == body_before,
+              dict(before=body_before, after=seat().get('id')))
         check('it is in their record', any('played a game of pazaak' in n for n in noted), [n for n in noted if 'pazaak' in n])
         tally = (profile.snapshot().get('rivals') or {})
         check('and on their tally', any(t.get('pazaak_won', 0) + t.get('pazaak_lost', 0) for t in tally.values()), tally)
