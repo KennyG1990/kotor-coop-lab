@@ -894,6 +894,8 @@ def briefing(profile):
     lines += [f"- ({entry['horizon']}) {entry['want']}" for entry in sheet['wants']]
     lines += goal_lines(profile.get('goal'), profile.get('goal_past'), profile.get('goal_two'))
     lines += thread_lines(profile.get('thread'))
+    from .quest import quest_lines   # their own quest after the rest of it
+    lines += quest_lines(profile.get('quest'))
     lines += ['', 'WHAT YOU NEED FROM A TRAVELLING PARTNER'] + ['- ' + need for need in sheet['needs']]
     lines += ['', 'WHAT YOU WILL NOT DO'] + ['- ' + limit for limit in sheet['limits']]
     lines += stand_lines(profile.get('alignment'))

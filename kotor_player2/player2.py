@@ -11,6 +11,7 @@ from uuid import UUID
 from . import diary as diaries
 from . import duel
 from . import loyalty as loyalties
+from . import quest as quests
 from . import pazaak as pazaaks
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
@@ -751,6 +752,21 @@ class Player2Client:
         return self._structured(loyalties.stance_messages(briefing(profile), which, partner, trust), 'companion_loyalty',
                                 loyalties.STANCE_SCHEMA, 'companion-intent', loyalties.check_stance, temperature=0.7,
                                 max_tokens=600, failed='They settled nothing.')
+
+    def start_quest(self, profile, thread, offered, partner=''):
+        """Which of the leads the game can give they will follow after the rest of the hidden answer (quest.py):
+        dict(title, leads), each lead one of those offered with their reason."""
+        left = len(thread['pieces']) - thread['found']
+        return self._structured(quests.quest_messages(briefing(profile), thread, offered, partner), 'companion_quest',
+                                quests.QUEST_SCHEMA, 'companion-intent',
+                                lambda value: quests.check_quest(value, offered, left), temperature=0.8, max_tokens=900,
+                                failed='They chose no lead.')
+
+    def quest_change(self, profile, quest, thread, partner=''):
+        """What following their own quest to the end has changed in them (quest.py): the sentence they keep."""
+        return self._structured(quests.change_messages(briefing(profile), quest, thread, partner), 'companion_quest_change',
+                                quests.CHANGE_SCHEMA, 'companion-intent', quests.check_change, temperature=0.8,
+                                max_tokens=600, failed='They said nothing of it.')
 
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""

@@ -10,6 +10,7 @@ from .goal import KINDS as GOAL_KINDS, clean_goal, horizon
 
 GOAL_SLOTS = ('goal', 'goal_two')   # two wants may be open at once, a short one and a long one
 from .thread import clean_thread, done as thread_done
+from .quest import clean_quest
 from .timeline import KEPT_ACROSS, journey_part
 
 GOALS_KEPT = 4        # the wants behind them that are kept
@@ -584,6 +585,7 @@ class ProfileStore:
             self.data['goal'] = clean_goal(self.data.get('goal'))  # what they have set their heart on (goal.py), or not given yet
             self.data['goal_two'] = clean_goal(self.data.get('goal_two'))
             self.data['thread'] = clean_thread(self.data.get('thread'))  # the hidden answer (thread.py), or not written yet
+            self.data['quest'] = clean_quest(self.data.get('quest'))  # their own quest after the rest of it (quest.py), or none
             self.data['goal_past'] = [g for g in map(clean_goal, self.data.get('goal_past') or []) if g][-GOALS_KEPT:]
             # What was lately given, to this companion and the ones before: it outlives them, so that the next
             # one written is not given the same again.
@@ -602,7 +604,7 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
-                             diary_mark=0, loyalty=None)
+                             diary_mark=0, loyalty=None, quest=None)
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -805,6 +807,10 @@ class ProfileStore:
             self.data['task'] = None  # and no job in hand
             self.data['goal'] = self.data['goal_two'] = None  # and nothing yet that they have set their heart on
             self.data['thread'] = None  # and the hidden answer of their life is still to be written
+            self.data['quest'] = None  # and no quest of their own after it
+            self.data['loyalty'] = None  # and nothing settled about how far they would go for their partner
+            # and a journal of their own still to be written (the one before was the last companion's)
+            self.data.update(diary=[], diary_count=0, diary_read=0, diary_mark=0)
             self.data['goal_past'] = []
             self.data.setdefault('goal_log', [])  # what those before them were given is kept, so it is not given again
             self.data['alignment'] = first_alignment(stated)
@@ -992,6 +998,45 @@ class ProfileStore:
             thread['last'] = round(float(self.data.get('played') or 0))
             self._save()
             return copy.deepcopy(thread)
+
+    def set_quest(self, quest):
+        """Their own quest, begun (quest.py). Never replaces one that is open. Returns it as kept, or None."""
+        from .quest import is_open
+        with self.lock:
+            played = round(float(self.data.get('played') or 0))
+            clean = clean_quest(dict(quest, begun=played, last=played, ended=0, done=False, lapsed=False, changed='')
+                                if isinstance(quest, dict) else None)
+            if clean is None or is_open(self.data.get('quest')):
+                return None
+            self.data['quest'] = clean
+            self._save()
+            return copy.deepcopy(clean)
+
+    def quest_update(self, leads=(), **fields):
+        """Changes to their quest: leads, [(index, lead as it now stands)]; fields: done, lapsed, changed. Anything
+        gained on a lead marks the time, so the trail is warm again. Returns it as it now stands, or None when there is none."""
+        with self.lock:
+            quest = self.data.get('quest')
+            if not quest:
+                return None
+            quest = copy.deepcopy(quest)
+            played = round(float(self.data.get('played') or 0))
+            for index, lead in leads:
+                if 0 <= index < len(quest['leads']):
+                    if lead != quest['leads'][index]:
+                        quest['last'] = played   # anything gained on a lead keeps the trail warm
+                    quest['leads'][index] = lead
+            for key in ('done', 'lapsed', 'changed'):
+                if key in fields:
+                    quest[key] = fields[key]
+            if fields.get('done') or fields.get('lapsed'):
+                quest['ended'] = played
+            clean = clean_quest(quest)
+            if clean is None:
+                return None
+            self.data['quest'] = clean
+            self._save()
+            return copy.deepcopy(clean)
 
     def set_alignment(self, stated):
         """A stand stated later, for a character written before stands were kept. Never replaces one."""

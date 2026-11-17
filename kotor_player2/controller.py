@@ -17,6 +17,7 @@ from . import goal as goals
 from . import heal
 from . import diary as diaries
 from . import loyalty as loyalties
+from . import quest as quests
 from . import fight as fighting
 from . import arms
 from . import discipline as disciplines
@@ -93,6 +94,8 @@ NOTICE_SECONDS=6       # how long one notice stays on the game's screen before t
 # What a goal met moves between the two (goal.py). Brought to the place they had set their heart on, they owe their
 # partner for it; fights come through side by side earn trust. Fixed steps, each kept with its cause.
 GOAL_OWED=2
+QUEST_OWED=2           # what their partner going where their own questions led is owed, once it is settled
+QUEST_DUE_SECONDS=300  # a quest they have decided on waits this long for them to be free to choose its leads
 GOAL_TRUST=3
 GOAL_REGARD=3
 GOAL_REST_MINUTES=10    # of play, after a want is met, before anything gives rise to another
@@ -179,6 +182,10 @@ class Controller:
         self.diary_last=None                # when the last entry was written, or when they were first seen here
         self.loyalty_pending=None           # (future, whose, band, epoch): how far they would go for their partner, being settled
         self.loyalty_tried=float('-inf')
+        self.quest_due=None                 # (offered leads, until): they have decided to go after the rest
+        self.quest_pending=None             # (future, whose, epoch): the leads being chosen
+        self.change_pending=None            # (future, whose, epoch): what following it to the end changed in them
+        self.quest_rng=random.SystemRandom()
         if company is not None and company.budget is not None:
             made=client_factory
             client_factory=lambda game_id:self._own_limits(company.budget).guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
@@ -545,6 +552,7 @@ class Controller:
         self.partner_stood=self.ask_read=self.life_pending=None
         self.diary_pending=self.diary_last=None
         self.loyalty_pending=None
+        self.quest_due=self.quest_pending=self.change_pending=None
         self.favour_due=0
 
     def _body_file(self,name):
@@ -1015,6 +1023,7 @@ class Controller:
                 self._goal_done(context,slot)
             elif moved and moved[1]['known'] and goals.worth_telling(*moved):
                 self._tell(goals.progress_notice(profile['name'],moved[1]))   # only of a want the player has been told of
+        self._quest_event(counted,context,now,more)
         if event!='look':
             self._thread_event(event,context,now,more)
         if event=='look' or self.goal_due or self.state['mode']!='player2' or not profile.get('introduced'):
@@ -1076,18 +1085,27 @@ class Controller:
         self._set(busy=True,error='')
 
     def _thread_event(self,event,context,now,facts):
-        """Something has happened, by the game, of a kind at which a piece of it can come to them. When it does:
-        it is theirs from now on, it goes into their record, the player is told that they learned something (never
-        what), and they are given the opening to speak of it. The last piece settles it."""
+        """Something has happened, by the game, of a kind at which a piece of it can come to them. While they follow
+        a quest of their own after the rest of it (quest.py), pieces come only from its leads."""
         profile=self.profile.snapshot()
-        if (self.state['mode']!='player2' or not profile.get('sheet')
+        if (self.state['mode']!='player2' or not profile.get('sheet') or quests.is_open(profile.get('quest'))
                 or not threads.may_release(self.thread_rng,profile.get('thread'),event,float(profile.get('played') or 0))):
             return
         seen=dict(self._goal_facts(context,profile),**(facts or {}))
-        thread=self.profile.thread_found(threads.how_words(event,seen))
+        thread=self._thread_release(threads.how_words(event,seen),context,now,seen.get('partner') or '',
+                                    ARRIVAL_SETTLE if event=='arrival' else 0)
+        if thread and not threads.done(thread) and self.quest_rng.random()<quests.CHANCE:   # a cold trail may be taken up again
+            self._quest_offer(context,now)
+
+    def _thread_release(self,how,context,now,partner,settle=0):
+        """The next piece is theirs from now on: it goes into their record, the player is told that they learned
+        something (never what), and they are given the opening to speak of it. The last piece settles it. Returns
+        the thread as it now stands, or None."""
+        profile=self.profile.snapshot()
+        thread=self.profile.thread_found(how)
         if not thread:
-            return
-        name,partner=profile['name'],seen.get('partner') or ''
+            return None
+        name=profile['name']
         try:
             self._memory().append('noted',threads.learned_record(name,thread),how='concluded',module=context.get('module') or '')
         except Exception as error:
@@ -1097,8 +1115,124 @@ class Controller:
         if settled:
             self.profile.move_bond('trust',THREAD_TRUST,threads.settled_cause(thread))
         self.goal_to_say.append(dict(occasion=threads.learned_occasion(thread,partner),kind='thread',partner=partner,
-                                     after=now+(ARRIVAL_SETTLE if event=='arrival' else 0)))
+                                     after=now+settle))
         self._set(last_action='They have learned something about their own past.')
+        return thread
+
+    # Their own quest (quest.py): the rest of the hidden answer, gone after on purpose, by leads the game can prove
+
+    def _quest_offer(self,context,now):
+        """A piece has come and there is more to it: they have decided to go after the rest. The leads the game can
+        give are gathered now, from their record and where they stand."""
+        try:
+            record=self._memory()
+            arrivals=record.select(kinds=('arrival',),limit=60)
+            been=record.planets_visited()
+            beaten={}
+            for entry in record.select(kinds=('fight',),limit=30):
+                for name,count in ((entry['source'] if isinstance(entry['source'],dict) else {}).get('beaten') or {}).items():
+                    if type(count) is int:
+                        beaten[name]=beaten.get(name,0)+count
+        except Exception:
+            return  # a memory fault does not stop them; the next piece may bring the thought again
+        module=context.get('module') or ''
+        offered=quests.offers(arrivals,planet_of(module),module,been,beaten,self.quest_rng)
+        if offered:
+            self.quest_due=(offered,now+QUEST_DUE_SECONDS)
+
+    def _maybe_quest(self,context,now):
+        """The leads they chose, and what following it to the end changed in them, as each comes back; and the
+        choosing itself, asked once they are free."""
+        profile=self.profile.snapshot()
+        if self.quest_pending and self.quest_pending[0].done():
+            future,whose,epoch=self.quest_pending
+            self.quest_pending=None
+            try:
+                got=future.result()
+                thread=profile.get('thread')
+                if epoch!=self.epoch or profile['name']!=whose or not thread or threads.done(thread):
+                    raise ValueError('it no longer stands as it did')
+                quest=self.profile.set_quest(dict(got,about=thread['about']))
+                if not quest:
+                    raise ValueError('they have one already')
+                partner=self._partner_name()
+                self._loyal_note(quests.begun_record(whose,quest),context)
+                self._tell(quests.begun_notice(whose,quest))
+                self.goal_to_say.append(dict(occasion=quests.begun_occasion(quest,partner),kind='quest',partner=partner,
+                                             after=now))
+            except Exception as error:
+                self._set(last_action='They chose no lead to follow: '+str(error)[:120])
+        if self.change_pending and self.change_pending[0].done():
+            future,whose,epoch=self.change_pending
+            self.change_pending=None
+            try:
+                changed=future.result()
+                if epoch!=self.epoch or profile['name']!=whose:
+                    raise ValueError('the game stands elsewhere now')
+                quest=self.profile.quest_update(changed=changed)
+                self._loyal_note(quests.changed_record(whose,quest,changed),context)
+                self._tell(quests.changed_notice(whose))
+            except Exception as error:
+                self._set(last_action='They said nothing of what it changed in them: '+str(error)[:120])
+        due=self.quest_due
+        if not due or self.quest_pending:
+            return
+        if now>due[1] or quests.is_open(profile.get('quest')) or threads.done(profile.get('thread')) or not profile.get('thread'):
+            self.quest_due=None
+            return
+        if (self.state['mode']!='player2' or not context.get('connected') or not profile.get('background',True)
+                or not profile['game_client_id'] or not profile.get('sheet') or not profile.get('introduced')):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'start_quest'):
+            self.quest_due=None
+            return
+        self.quest_due=None
+        self.quest_pending=(self.life_executor.submit(client.start_quest,profile,profile['thread'],due[0],self._partner_name()),
+                            profile['name'],self.epoch)
+
+    def _quest_event(self,event,context,now,facts):
+        """What the game has just shown, counted toward the leads of their quest. A lead done brings the next piece,
+        found there; the last lead brings the rest of it. Settled, their partner is owed for it, and they are asked
+        what it has changed in them. No lead done for a long stretch, and the trail goes cold."""
+        profile=self.profile.snapshot()
+        quest=profile.get('quest')
+        if not quests.is_open(quest) or self.state['mode']!='player2':
+            return
+        name,partner=profile['name'],self._partner_name()
+        if event=='look' and quests.lapsed(quest,float(profile.get('played') or 0)):
+            quest=self.profile.quest_update(lapsed=True)
+            self._loyal_note(quests.lapsed_record(name,quest),context)
+            self._tell(quests.lapsed_notice(name,quest))
+            return
+        module=context.get('module') or ''
+        moved=quests.advance(quest,event,dict(module=module,planet=planet_of(module),beaten=(facts or {}).get('beaten')))
+        if not moved:
+            return
+        quest=self.profile.quest_update(moved)
+        if not quest:
+            return
+        for _,lead in moved:
+            if not lead['done']:
+                continue
+            last=all(l['done'] for l in quest['leads'])
+            settle=ARRIVAL_SETTLE if lead['kind'] in ('place','world') else 0
+            before=len(self.goal_to_say)
+            thread=self._thread_release(quests.how_found(lead),context,now,partner,settle)
+            while last and thread and not threads.done(thread):
+                thread=self._thread_release(quests.how_found(lead),context,now,partner,settle)
+            # The rest of it all at once is one discovery: they are given one opening, the last, which holds it all.
+            fresh=self.goal_to_say[before:]
+            self.goal_to_say[before:]=fresh[-1:]
+            self._tell(quests.lead_notice(name,lead))
+        thread=self.profile.snapshot().get('thread')
+        if all(l['done'] for l in quest['leads']) or threads.done(thread):
+            quest=self.profile.quest_update(done=True)
+            self.profile.owe('to_partner',QUEST_OWED,quests.owed_cause(quest))
+            client=self.client_factory(profile['game_client_id']) if profile['game_client_id'] else None
+            if thread and threads.done(thread) and client is not None and hasattr(client,'quest_change') and not self.change_pending:
+                self.change_pending=(self.life_executor.submit(client.quest_change,self.profile.snapshot(),quest,thread,partner),
+                                     name,self.epoch)
 
     def _goal_given(self,chosen,why,born='',facts=None):
         profile=self.profile.snapshot()
@@ -3763,6 +3897,7 @@ class Controller:
             self._maybe_speak_first(context,now)
             self._maybe_ship_talk(context,now)
             self._maybe_diary(context,now)
+            self._maybe_quest(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._wear_handed(context)
