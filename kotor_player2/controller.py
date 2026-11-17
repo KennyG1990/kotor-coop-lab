@@ -3678,13 +3678,31 @@ class Controller:
                 move=future.result()
                 command=pazaaks.check_move(move,state)
             except OverBudget as error:
-                self._pazaak_hand_over(game,str(error))
+                if getattr(error,'minute',False):
+                    # Only the minute was full: the game plays this one turn (its own wait), they are asked again
+                    # on the next, and the refused call does not count against the game's calls.
+                    game['calls']=max(0,game['calls']-1)
+                    game['skipped']=game.get('skipped',0)+1
+                    self._set(last_action='The game played one pazaak turn for them: '+str(error)[:100])
+                else:
+                    self._pazaak_hand_over(game,str(error))
+                command=move=None
+            except Player2Error as error:
+                # Player2 could not answer (seen 2026-11-17: every call turned away upstream). Not a move the table
+                # refused. After three in a row the game plays the rest of the match, rather than waiting on each turn.
+                game['failed']=game.get('failed',0)+1
+                game['failed_row']=game.get('failed_row',0)+1
+                self._set(last_action='Player2 could not be asked for their pazaak move: '+str(error)[:100])
+                if game['failed_row']>=3:
+                    self._pazaak_hand_over(game,'Player2 could not answer three turns in a row')
                 command=move=None
             except Exception as error:
                 game['refused']+=1
                 self._set(last_action='Their pazaak move was not one the table allows: '+str(error)[:100])
                 command=None
                 move=None
+            if move is not None:
+                game['failed_row']=0
             if command and self.bridge.pazaak_move(command):
                 game['moves']+=1
                 said=pazaaks.clean_say(move)
@@ -3740,7 +3758,8 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         tally=self.profile.count_game(partner,last.get('result') in ('companion_won','player_forfeited'))
-        self.pazaak_last=dict(last,moves=game['moves'],calls=game['calls'],refused=game['refused'],said=game['said'],handed=game.get('handed'))
+        self.pazaak_last=dict(last,moves=game['moves'],calls=game['calls'],refused=game['refused'],said=game['said'],handed=game.get('handed'),
+                              skipped=game.get('skipped',0),failed=game.get('failed',0))
         self.peer_waiting.insert(0,pazaaks.over_note(own,partner,last,tally))
         self._set(last_action=happened)
 

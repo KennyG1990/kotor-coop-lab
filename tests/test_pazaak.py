@@ -15,6 +15,79 @@ TABLE = dict(active=True, screen='board', wager=0, companionTurn=True, canEndTur
              player=dict(total=17, stood=True, board=[10, 7], sets=0))
 
 
+class AtTheTable(unittest.TestCase):
+    """The controller's side of a game (_watch_pazaak), with a table and a Player2 that fails as told."""
+
+    def table(self, error):
+        from concurrent.futures import Future
+        from kotor_player2.controller import Controller
+
+        class Bridge:
+            last_pazaak = None
+            handed = 0
+
+            def pazaak_state(self):
+                return dict(TABLE)
+
+            def pazaak_move(self, command):
+                return True
+
+            def pazaak_builtin(self):
+                Bridge.handed += 1
+
+        class Client:
+            def pazaak_move(self, *args):
+                raise error
+
+        class Now:                                    # runs the call at once, as the life executor would later
+            def submit(self, fn, *args):
+                f = Future()
+                try:
+                    f.set_result(fn(*args))
+                except Exception as e:
+                    f.set_exception(e)
+                return f
+
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa', game_client_id='x', history=[])
+
+        c = Controller.__new__(Controller)
+        c.bridge, c.profile, c.client_factory, c.life_executor = Bridge(), Profile(), lambda key: Client(), Now()
+        c.state, c.said = dict(mode='player2'), []
+        c._set = lambda **kw: c.said.append(kw.get('last_action'))
+        c.pazaak = dict(partner='Host', calls=0, pending=None, last_look=0.0, moves=0, refused=0, said=0)
+        return c, Bridge
+
+    def turns(self, c, n):
+        for t in range(n):
+            c._watch_pazaak({}, 100.0 + t * 10)       # asks
+            c._watch_pazaak({}, 100.0 + t * 10 + 5)   # takes the answer
+
+    def test_player2_failing_is_not_a_refused_move_and_three_in_a_row_hand_the_match_to_the_game(self):
+        from kotor_player2.player2 import Player2Error
+        c, Bridge = self.table(Player2Error('Player2 HTTP 400. upstream turned it away'))
+        self.turns(c, 3)
+        self.assertEqual(c.pazaak['refused'], 0)
+        self.assertEqual(c.pazaak['failed'], 3)
+        self.assertTrue(c.pazaak['handed'])
+        self.assertEqual(Bridge.handed, 1)
+
+    def test_a_full_minute_lets_the_game_play_one_turn_and_does_not_hand_over(self):
+        from kotor_player2.budget import OverBudget
+        c, Bridge = self.table(OverBudget('Player2 call limit reached', minute=True))
+        self.turns(c, 4)
+        self.assertGreaterEqual(c.pazaak.get('skipped'), 4)     # each look takes the last answer and asks again
+        self.assertLessEqual(c.pazaak['calls'], 1)             # only the one still being asked counts
+        self.assertFalse(c.pazaak.get('handed'))
+
+    def test_the_day_used_up_hands_the_match_over_at_once(self):
+        from kotor_player2.budget import OverBudget
+        c, Bridge = self.table(OverBudget("Today's Player2 allowance is used up"))
+        self.turns(c, 1)
+        self.assertTrue(c.pazaak['handed'])
+
+
 class TheirMove(unittest.TestCase):
     def test_a_legal_move_is_the_engines_command(self):
         self.assertEqual(pazaak.check_move(dict(action='play', hand_index=0, how='none', say=''), TABLE), 'play 0')

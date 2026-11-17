@@ -4,7 +4,7 @@ allows (the owner, 2026-11-16: two companions, "with an LLM call limit so we don
 Calls are of two kinds:
 
   answering   what the player is waiting on or the game needs now: a reply, a reading of a line, a level, gear,
-              a character being written. These wait for room (up to WAIT_SECONDS) and are never dropped for being
+              a character being written. These wait for room (up to WAIT_SECONDS, or WAITS) and are never dropped for being
               many; the player would otherwise be left with no answer.
   background  what a companion does on its own time: chapters of its life, appraisals, the hidden thread, readings
               of whether something was told. These are taken only while the minute is less than half spent, and
@@ -39,15 +39,26 @@ CALL_JOULES = 0.5        # what a call is counted as at least: measured over 1,3
 DAY_BACKGROUND_SHARE = 0.5   # background calls only while less than this share of the day is spent
 BACKGROUND_SHARE = 0.5   # background calls only while the minute holds fewer than this share of PER_MINUTE
 WAIT_SECONDS = 30        # how long a call the player is waiting on may wait for room
+# Some answering calls wait longer or shorter than WAIT_SECONDS. A character being written waits a whole minute, so it
+# always finds room: seen 2026-11-17, two companions written at once, each sheet retried after Player2 turned one away,
+# used the six calls of the minute, and the next waited 30 s, found none, and no character was made. A pazaak turn
+# waits less than the game's own 20 s before it plays the turn itself.
+WAITS = {'companion_character': 61, 'companion_pazaak': 12}
 JOULES_LOOK_SECONDS = 30 # how often the balance is looked at, when there is a floor
+# A pazaak turn is not background: the player is at the table waiting on it. As background it got half the minute
+# (three calls at the default six), and a refused turn handed the whole match to the game after about three moves.
 BACKGROUND = frozenset(('companion_life_chapter', 'companion_life_bones', 'companion_life_asked', 'companion_life_told',
                         'companion_appraisal', 'companion_thread', 'companion_told', 'companion_weigh',
-                        'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand',
-                        'companion_pazaak'))   # a pazaak turn: the game's own play takes it when refused
+                        'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand'))
 
 
 class OverBudget(Player2Error):
-    """A call the shared limit would not let through."""
+    """A call the shared limit would not let through. minute: refused only for the minute's room (it may be asked
+    again shortly); otherwise the day, a companion's own share or the balance stopped it."""
+
+    def __init__(self, message, minute=False):
+        super().__init__(message)
+        self.minute = minute
 
 
 class CallBudget:
@@ -179,6 +190,7 @@ class CallBudget:
     def take(self, name, who=''):
         """Let one call through, or raise OverBudget. name: the call's kind (companion_decision and so on)."""
         background = name in BACKGROUND
+        patience = WAITS.get(name, WAIT_SECONDS)
         waited_from = self.clock()
         while True:
             with self.lock:
@@ -200,12 +212,12 @@ class CallBudget:
                         self.day['by'][who] = self.day['by'].get(who, 0) + 1
                         self._keep_day()
                     return
-                if background or now - waited_from >= WAIT_SECONDS:
+                if background or now - waited_from >= patience:
                     self._count(who, 'refused')
                     raise OverBudget(f'Player2 call limit reached ({self.per_minute} a minute for all companions); '
-                                     f'{name} was not made.')
+                                     f'{name} was not made.', minute=True)
                 wait = 60 - (now - self.calls[0])
-            self.sleep(max(0.05, min(wait, WAIT_SECONDS - (now - waited_from), 1.0)))
+            self.sleep(max(0.05, min(wait, patience - (now - waited_from), 1.0)))
 
     def guard(self, client, who=''):
         """The same client, with every structured call it makes counted against this budget."""

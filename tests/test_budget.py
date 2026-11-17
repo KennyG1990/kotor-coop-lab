@@ -50,6 +50,32 @@ class Answering(unittest.TestCase):
         self.assertEqual(b.snapshot()['counts']['B'], dict(made=0, refused=1))
 
 
+class Waits(unittest.TestCase):
+    def test_a_character_being_written_waits_the_whole_minute_and_always_finds_room(self):
+        b, clock = budget(1)
+        b.take('companion_character', 'A')
+        clock.now += 1
+        b.take('companion_character', 'B')             # 59 s more: past WAIT_SECONDS, still let through
+        self.assertGreaterEqual(clock.now, 1060.0)
+        self.assertGreater(clock.now - 1001.0, WAIT_SECONDS)
+
+    def test_a_pazaak_turn_is_answering_but_waits_less_than_the_games_own_20_s(self):
+        b, clock = budget(4)
+        for _ in range(3):
+            b.take('companion_decision', 'A')
+        b.take('companion_pazaak', 'A')                # past half the minute: background would be refused here
+        with self.assertRaises(OverBudget) as refused:
+            b.take('companion_pazaak', 'A')
+        self.assertTrue(refused.exception.minute)
+        self.assertLess(clock.now - 1000.0, 20)
+
+    def test_a_refusal_says_whether_only_the_minute_was_full(self):
+        b, clock = budget(1, floor=1000, joules=lambda: 10)
+        with self.assertRaises(OverBudget) as poor:
+            b.take('companion_decision', 'A')
+        self.assertFalse(poor.exception.minute)
+
+
 class Background(unittest.TestCase):
     def test_background_only_while_the_minute_is_less_than_half_spent(self):
         b, clock = budget(4)

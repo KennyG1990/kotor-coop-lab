@@ -50,6 +50,9 @@ def main():
     parser.add_argument('--judge-profile', default=None)
     parser.add_argument('--per-minute', type=int, default=PER_MINUTE)
     parser.add_argument('--only', choices=['gift'], default=None, help='run one step alone')
+    parser.add_argument('--ready-sheets', action='store_true',
+                        help='two ready-written characters from the tests instead of writing them with Player2 (seen '
+                             '2026-11-16/17: every sheet request turned away upstream, HTTP 400, while play calls went through)')
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run = ROOT / 'local/player2-engine-runs' / f"{stamp}-two-companions-{args.profile or 'default'}"
@@ -102,9 +105,15 @@ def main():
         bridges.append(second)
         controllers.append(Controller(ROOT, stores[1], bridge=second, client_factory=mind, company=company))
 
+        if args.ready_sheets:
+            sys.path.insert(0, str(ROOT / 'tests'))
+            from test_character_sheet import sheet as ready_sheet
+            for store, given in zip(stores, ('Dessa', 'Korvan')):
+                store.set_sheet(ready_sheet(given))
         for controller, store, cls in zip(controllers, stores, ('scoundrel', 'soldier')):
-            controller.submit('create', {'class_name': cls, 'gender': 'random'})
-        for attempt in (1, 2):
+            if not args.ready_sheets:
+                controller.submit('create', {'class_name': cls, 'gender': 'random'})
+        for attempt in (1, 2) if not args.ready_sheets else ():
             began = time.monotonic()
             while time.monotonic() - began < 240 and not all(s.snapshot()['sheet'] for s in stores):
                 for c in controllers:
