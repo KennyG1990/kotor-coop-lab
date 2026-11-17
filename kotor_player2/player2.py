@@ -746,8 +746,8 @@ class Player2Client:
                                 temperature=0.8, max_tokens=900, failed='No journal entry was written.')
 
     def loyalty_stance(self, profile, which, partner='', trust=0):
-        """Whether, in the band of trust they have come into, they would throw themselves at whoever is on their
-        partner ('high') or hang back as a fight begins ('low') (loyalty.py): dict(yes, why)."""
+        """Whether, in the band of trust they have come into, they would put themselves in harm's way for their
+        partner ('high') or keep their distance until it is earned back ('low') (loyalty.py): dict(yes, why)."""
         return self._structured(loyalties.stance_messages(briefing(profile), which, partner, trust), 'companion_loyalty',
                                 loyalties.STANCE_SCHEMA, 'companion-intent', loyalties.check_stance, temperature=0.7,
                                 max_tokens=600, failed='They settled nothing.')

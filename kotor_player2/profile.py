@@ -559,7 +559,7 @@ class ProfileStore:
             if not isinstance(self.data.get('diary'), list):
                 self.data['diary'] = []
             if not (isinstance(self.data.get('loyalty'), dict) and self.data['loyalty'].get('band') in ('low', 'high')):
-                self.data['loyalty'] = None   # how far they would go in a fight, by their trust (loyalty.py)
+                self.data['loyalty'] = None   # how far they would go for their partner, by their trust (loyalty.py)
             for key in ('diary_count', 'diary_read', 'diary_mark'):
                 if type(self.data.get(key)) is not int or self.data[key] < 0:
                     self.data[key] = 0

@@ -910,7 +910,7 @@ def briefing(profile):
         lines += ['', rivalry_lines(profile)]
     if lessons_lines(profile):
         lines += ['', lessons_lines(profile)]
-    from .loyalty import stance_brief   # how far they would go in a fight, by how far they trust their partner
+    from .loyalty import stance_brief   # how far they would go for their partner, by how far they trust them
     if stance_brief(profile):
         lines += ['', stance_brief(profile)]
     return '\n'.join(lines)
