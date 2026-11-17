@@ -53,6 +53,8 @@ class Company:
         self.ship = None           # (opener, other, until): a talk aboard under way
         self.ship_started = float('-inf')
         self.last_opener = None
+        self.spoken = {}                    # name -> the chat lines of the last thing they said aloud
+        self.opener_before = None
         self.ship_asked = {}       # name: when they first asked to open the coming talk
 
     def claim_ship_talk(self, name):
@@ -67,6 +69,7 @@ class Company:
                 return None
             other = others[0]
             self.ship_asked.clear()
+            self.opener_before = self.last_opener   # whose turn it was, if this talk does not happen after all
             self.last_opener, self.ship_started = name, now
             self.ship = (name, other, now + SHIP_SECONDS)
             self.relay = (name, other, now + RELAY_SECONDS)   # what they say next is said to the other, named or not
@@ -79,6 +82,24 @@ class Company:
             if self.ship and self.ship[0] == name:
                 self.ship, self.relay = None, None
                 self.ship_started = float('-inf')
+                # A talk that did not happen does not use up their turn to open one.
+                self.last_opener = getattr(self, 'opener_before', None)
+
+    def spoke(self, name, lines):
+        """What a companion is about to say aloud, as the chat lines it goes out as (engine.say)."""
+        with self.lock:
+            self.spoken[name] = [' '.join(str(l).split()) for l in lines or ()]
+
+    def whole(self, name, part):
+        """A chat line heard from a companion, as the whole of what they said: the whole line for its first part, None
+        for a later part of it (already heard with the first), and the line as it is when it is no part of one."""
+        heard = ' '.join(str(part).split())
+        with self.lock:
+            lines = self.spoken.get(name) or []
+        for index, line in enumerate(lines):
+            if line == heard:
+                return ' '.join(lines) if index == 0 else None
+        return heard
 
     def ship_talk_lately(self):
         """Whether a talk aboard has begun within SHIP_GAP: then this boarding has had its talk."""

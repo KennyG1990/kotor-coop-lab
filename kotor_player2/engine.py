@@ -488,10 +488,16 @@ def chat_lines(text,limit=CHAT_LINE_BYTES,most=CHAT_LINES_PER_REPLY):
 CHAT_LINE_READABLE=(90,5)
 
 
-def say(channel,text):
+def say(channel,text,heard=None):
+    """Says it aloud as chat lines; returns them. heard(lines) is told them all before the first is sent, so whoever
+    hears the first can be given the whole of it (a long line goes out as two or more)."""
     limit,most=getattr(channel,'chat_fit',None) or (CHAT_LINE_BYTES,CHAT_LINES_PER_REPLY)
-    for line in chat_lines(text,limit,most):
+    lines=chat_lines(text,limit,most)
+    if heard is not None:
+        heard(lines)
+    for line in lines:
         channel.cmd('coopsay '+line)
+    return lines
 
 
 def distance(a,b):

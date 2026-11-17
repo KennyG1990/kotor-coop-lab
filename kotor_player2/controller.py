@@ -1622,6 +1622,7 @@ class Controller:
         if not hasattr(client,'speak_first'):
             self.company.release_ship_talk(own)
             return
+        self.ship_asked=(boarding,self.ship_mark)   # given back if the call is turned away unanswered
         self.ship_boarding=(boarding,None)
         self.ship_mark=max(e['id'] for e in behind)
         partner=(context.get('leader') or {}).get('name') or ''
@@ -1726,7 +1727,7 @@ class Controller:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
             self._set(error='',last_action='Aboard, they turned to '+opening['to']+'.')
             if self.bridge.guest:
-                say(self.bridge.guest,line)
+                self._say(line)
             return
         self.last_spoken=self.last_unprompted=time.monotonic()
         about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet',
@@ -1742,7 +1743,7 @@ class Controller:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         self._set(error='',last_action='They spoke first.')
         if self.bridge.guest:
-            say(self.bridge.guest,line)
+            self._say(line)
 
     def _weigh_talk(self,line,inner):
         """After a reply: if the reader took the player's line as pressure or as an offer, it is weighed by a small
@@ -2115,7 +2116,7 @@ class Controller:
             self.profile.record_turn('[A fight has just ended.]' if fight else '[You watched what '+seen['partner']+' just did.]',
                                      view['say'],[])
             if self.bridge.guest:
-                say(self.bridge.guest,view['say'])
+                self._say(view['say'])
 
     # Doing: what came of something they tried
 
@@ -2586,7 +2587,7 @@ class Controller:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         self._set(error='',last_action=line+note)
         if why and self.bridge.guest:
-            say(self.bridge.guest,why)
+            self._say(why)
 
     # Build: who chooses what they wear
 
@@ -2762,7 +2763,7 @@ class Controller:
                 self.attempt_line='You '+told
                 self.attempt_of_list=False
         elif why and self.bridge.guest:
-            say(self.bridge.guest,why)
+            self._say(why)
 
     def _player_equips(self,payload):
         """The player dresses the companion from the panel (equipment set to "I decide")."""
@@ -3031,6 +3032,12 @@ class Controller:
                 except Player2Error as error:
                     if message[1].get('kind')=='ship' and self.company is not None:
                         self.company.release_ship_talk(self.profile.snapshot()['name'])
+                        asked=getattr(self,'ship_asked',None)
+                        if asked and not getattr(error,'answered',False):
+                            # Turned away with no answer (seen 2026-11-17: the minute's calls full as they came
+                            # aboard): the boarding is not used up. They try again once they have settled again.
+                            self.ship_boarding,self.ship_mark=(asked[0],time.monotonic()),asked[1]
+                        self.ship_asked=None
                     self._set(last_action='They had something on their mind and did not say it ('+str(error)[:80]+').')
             elif message[1].get('kind')=='ship' and self.company is not None:
                 self.company.release_ship_talk(self.profile.snapshot()['name'])
@@ -3156,7 +3163,7 @@ class Controller:
         if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(decision['reply'],options or []):
             return  # the reply is on the conversation screen; it is not also put in the chat
         if self.bridge.guest:
-            say(self.bridge.guest,decision['reply'])
+            self._say(decision['reply'])
 
     # Talking through the game's own conversation screen
 
@@ -4100,7 +4107,7 @@ class Controller:
                 if said:
                     game['said']+=1
                     try:
-                        say(self.bridge.guest,said)
+                        self._say(said)
                     except (RuntimeError,OSError,ValueError,AttributeError):
                         pass
         if now-game['last_look']<pazaaks.PLAY_LOOK:
@@ -4222,6 +4229,14 @@ class Controller:
         said='\n'.join(t['role'].replace('assistant','you').replace('user','them')+': '+t['content'] for t in profile['history'][-4:])
         self.lesson_pending=(self.life_executor.submit(client.duel_lesson,profile,due[1],said),due[2],due[3])
 
+    def _say(self,text):
+        """Says it aloud through their character. Another companion in this program is given the whole of it with the
+        first chat line, never the halves of a long one (seen 2026-11-17: the other answered half a sentence, "Unless
+        what, Dessa? You can't leave a sentence half-stitched.")."""
+        company=getattr(self,'company',None)
+        own=self.profile.snapshot()['name'] if company is not None else ''
+        return say(self.bridge.guest,text,heard=(lambda lines: company.spoke(own,lines)) if company is not None else None)
+
     def _partner_name(self):
         return (self.state['context'].get('leader') or {}).get('name') or 'Your partner'
 
@@ -4242,6 +4257,9 @@ class Controller:
             speaker,found,words=line.partition(': ')
             if not found or speaker not in self.company.others(own) or not words.strip():
                 continue
+            words=self.company.whole(speaker,words)
+            if words is None:
+                continue   # the rest of a line already heard whole
             self._overheard(speaker,words)
             if self.company.answers_peer(own,speaker,words):
                 self.peer_waiting.append('['+speaker+', who travels with you and your partner, says to you: "'+

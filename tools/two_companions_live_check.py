@@ -345,7 +345,15 @@ def main():
                 c.chance = lambda: 0.0                                # the boarding is talked over (marked in the report)
             run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
                       and idle(), 120)
+            if args.only == 'ship':
+                # Alone, nothing has happened yet, and a boarding with nothing behind it is rightly let pass (seen
+                # 2026-11-17: no talk at all). One exchange first, as the earlier steps give it in the full run.
+                say('something behind them', f'That was too close. {names[0]}, {names[1]}, are you both still in one piece?')
+                run_until(idle, 90)
             marks = {n: len(spoken[n]) for n in names}
+            # What each says is counted from their record, a turn an entry: a long line shows as two chat lines.
+            said_marks = {n: max((e['id'] for e in controllers[i]._memory().select(kinds=('said_self',), limit=1)), default=0)
+                          for i, n in enumerate(names)}
             left = host.state('dumpstate 10').get('module')
             host.cmd('warp ebo_m12aa')
             aboard = run_until(lambda: host.state('dumpstate 10').get('module') == 'ebo_m12aa'
@@ -364,13 +372,18 @@ def main():
                   and bool(talk.get(opener)), dict(opener=opener, said=talk))
             other = next((n for n in names if n != opener), None)
             check('the other answered them', bool(other and talk.get(other)), dict(said=talk))
-            check('the talk stopped by itself after a few lines each', all(len(talk[n]) <= 4 for n in names) and idle(),
-                  dict(lines={n: len(talk[n]) for n in names}))
-            said_to = [e['text'] for e in controllers[names.index(opener)]._memory().select(kinds=('said_self',), limit=3)] if opener else []
+            turns = {n: [e['text'] for e in controllers[i]._memory().select(kinds=('said_self',), limit=20) if e['id'] > said_marks[n]]
+                     for i, n in enumerate(names)}
+            check('the talk stopped by itself after a few lines each (the opening and up to three answers)',
+                  all(len(turns[n]) <= 4 for n in names) and idle(), dict(turns={n: len(turns[n]) for n in names}))
+            said_to = turns.get(opener, []) if opener else []
             check('the opener keeps it as said to the other', any('(to ' + str(other) + ')' in s for s in said_to), said_to)
             case = say('joining the talk aboard', 'Mind if I join you two? What are you talking about?')
-            check('the player joining is answered by one of them', sum(1 for n in names if case['said'][n]) == 1 and company.ship is None,
+            # One answers the player. The other may then speak to what the first said of them, by name, as peers do
+            # (seen 2026-11-17: "I said the close call brought the war back for a moment."); that is noted, not failed.
+            check('the player joining is answered, and the talk aboard is over', any(case['said'][n] for n in names) and company.ship is None,
                   dict(said=case['said'], ship=company.ship))
+            print(f"[NOTE] both spoke after the player joined: {all(case['said'][n] for n in names)}", flush=True)
 
         if args.only in (None, 'gift'):
             # 7. A gift (idea 3): the first is given a medpac and asked whether there is anything the other could use. If

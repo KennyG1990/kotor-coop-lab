@@ -226,12 +226,92 @@ class TheController(unittest.TestCase):
         self.assertIn('turned to Korvan', Profile.turns[-1][0])
         self.assertEqual(record.appended[-1][2]['people'], ['Korvan'])
 
+    def test_turned_away_unanswered_the_boarding_is_not_used_up(self):
+        # Seen 2026-11-17 on GPT-6 Luna: the opener was refused by the minute's limit as they came aboard, and the
+        # boarding was already marked talked over, so no talk came at all.
+        import time
+        from kotor_player2 import controller as controllers
+        from kotor_player2.budget import OverBudget
+        entries = [dict(id=1, kind='arrival', text='Arrived at Taris.')]
+        c, Client, _, record, context, company = self.make(entries, module='tar_m02aa')
+        c._maybe_ship_talk(context, 100.0)
+        record.entries += [dict(id=2, kind='fight', text='A fight with two droids.'), dict(id=3, kind='arrival', text='Aboard.')]
+        context['module'] = 'ebo_m12aa'
+        c._maybe_ship_talk(context, 110.0)
+        c._maybe_ship_talk(context, 120.0)
+        self.assertIsNotNone(c.pending)
+
+        class Bridge:
+            guest = object()
+        refused = Future()
+        refused.set_exception(OverBudget('Player2 call limit reached', minute=True))
+        c.bridge, c.pending = Bridge(), (refused, c.epoch, c.pending[2])
+        controllers.Controller._finish(c) if hasattr(controllers.Controller, '_finish') else None
+        self.assertFalse(company.ship_talk_lately())
+        self.assertEqual(c.ship_mark, 1)                         # the fight is still to be talked over
+        later = time.monotonic() + controllers.SHIP_SETTLE + 1
+        c.pending = None
+        c._maybe_ship_talk(context, later)
+        self.assertIsNotNone(c.pending)
+        self.assertEqual(Client.asked[-1]['recent'], ['A fight with two droids.'])
+
     def test_saying_nothing_gives_the_talk_back(self):
         from kotor_player2 import controller as controllers
         c, _, _, _, _, company = self.make([dict(id=1, kind='arrival', text='Aboard.')])
         company.claim_ship_talk('Dessa')
         controllers.Controller._take_opening(c, dict(kind='ship', module='ebo_m12aa', to='Korvan'), '')
         self.assertFalse(company.ship_talk_lately())
+
+
+
+class TheWholeLine(unittest.TestCase):
+    """A long line goes out as two chat lines; the other companion hears it whole, once (seen 2026-11-17 on GPT-6 Luna:
+    "Unless what, Dessa? You can't leave a sentence half-stitched.", an answer to the first half alone)."""
+
+    def test_the_first_part_brings_the_whole_and_the_rest_is_not_heard_again(self):
+        c = Company(clock=Clock())
+        c.join('Dessa')
+        c.join('Korvan')
+        c.spoke('Dessa', ['Join if you like. Korvan said it brought the war back I was', 'reminding him to tell me first.'])
+        self.assertEqual(c.whole('Dessa', 'Join if you like. Korvan said it brought the war back I was'),
+                         'Join if you like. Korvan said it brought the war back I was reminding him to tell me first.')
+        self.assertIsNone(c.whole('Dessa', 'reminding him to tell me first.'))
+        self.assertEqual(c.whole('Dessa', 'Something else entirely.'), 'Something else entirely.')
+        self.assertEqual(c.whole('Korvan', 'reminding him to tell me first.'), 'reminding him to tell me first.')
+
+    def test_say_tells_the_lines_before_the_first_goes_out(self):
+        from kotor_player2.engine import say
+        order = []
+
+        class Channel:
+            chat_fit = (40, 5)
+
+            def cmd(self, line):
+                order.append(('sent', line))
+        lines = say(Channel(), 'This is a line long enough to go out as two. And here is the rest of it.',
+                    heard=lambda parts: order.append(('heard', list(parts))))
+        self.assertEqual(order[0], ('heard', lines))
+        self.assertGreater(len(lines), 1)
+        self.assertEqual([o[1] for o in order[1:]], ['coopsay ' + line for line in lines])
+
+    def test_the_listener_keeps_and_answers_the_whole_line(self):
+        from kotor_player2.controller import Controller
+        company = Company(clock=Clock())
+        company.join('Dessa')
+        company.join('Korvan')
+
+        class Profile:
+            def snapshot(self):
+                return dict(name='Korvan')
+        c = Controller.__new__(Controller)
+        c.company, c.profile, c.peer_waiting, kept = company, Profile(), [], []
+        c._overheard = lambda speaker, words: kept.append((speaker, words))
+        company.answers_peer = lambda own, speaker, words: True
+        company.spoke('Dessa', ['Korvan, you went quiet back there and I', 'want to know why.'])
+        c._hear_companions(['Dessa: Korvan, you went quiet back there and I', 'Dessa: want to know why.'])
+        self.assertEqual(kept, [('Dessa', 'Korvan, you went quiet back there and I want to know why.')])
+        self.assertEqual(len(c.peer_waiting), 1)
+        self.assertIn('I want to know why.', c.peer_waiting[0])
 
 
 if __name__ == '__main__':
