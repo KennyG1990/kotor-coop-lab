@@ -49,7 +49,7 @@ def main():
     parser.add_argument('--profile', default=None)
     parser.add_argument('--judge-profile', default=None)
     parser.add_argument('--per-minute', type=int, default=PER_MINUTE)
-    parser.add_argument('--only', choices=['gift'], default=None, help='run one step alone')
+    parser.add_argument('--only', choices=['gift', 'ship'], default=None, help='run one step alone')
     parser.add_argument('--ready-sheets', action='store_true',
                         help='two ready-written characters from the tests instead of writing them with Player2 (seen '
                              '2026-11-16/17: every sheet request turned away upstream, HTTP 400, while play calls went through)')
@@ -201,8 +201,8 @@ def main():
         check('both companions sit in the party seats beside the player', all(i in (seats.get('present') or []) for i in own_ids),
               dict(seats=seats, theirs=own_ids))
 
-        # --only gift: straight to the gift, for looking into it alone.
-        if args.only != 'gift':
+        # --only gift / --only ship: straight to that step, for looking into it alone.
+        if args.only is None:
             # 1. Naming neither.
             case = say('naming neither', 'Right. Which way do you think we should go from here?')
             answered = [n for n in names if case['said'][n]]
@@ -336,42 +336,79 @@ def main():
             restated = [[e['text'] for e in c._memory().select(kinds=('noted',), limit=8) if 'after the duel' in e['text']] for c in controllers]
             check('after a lesson, at least one thought again about how they fight', any(restated), restated)
 
-        # 7. A gift (idea 3): the first is given a medpac and asked whether there is anything the other could use. If
-        # they give it, it must reach the other's pack, and the other must keep it and say something.
-        run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
-                  and idle(), 120)
-        host.cmd('additem g_i_medeqpmnt01')
-        time.sleep(0.5)
-        host.cmd(f'coopgive {names[0]} g_i_medeqpmnt01')
-        run_until(lambda: False, 6)
-        bag = lambda i: [x['tpl'].lower() for x in (bridges[i].gear() or {}).get('bag', [])]  # noqa: E731
-        had = bag(1).count('g_i_medeqpmnt01')
-        marks = {n: len(spoken[n]) for n in names}
-        say('a gift', f'{names[0]}, you have a medpac now. If there is anything {names[1]} could use, it is yours to give.', settle=20)
-        run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
-        if bag(1).count('g_i_medeqpmnt01') <= had:
-            say('a gift', f'{names[0]}, give that medpac to {names[1]}, please.', settle=20)
-            run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
-        given = bag(1).count('g_i_medeqpmnt01') > had
-        print('[NOTE] what each last set about: ' + json.dumps({n: c.snapshot().get('last_action') for n, c in zip(names, controllers)},
-                                                               ensure_ascii=False, default=str)[:600], flush=True)
-        gifts = (stores[1].snapshot().get('rivals') or {}).get(names[0], {}).get('gifts')
-        detail['gift'] = dict(given=given, gifts=gifts, said={n: spoken[n][marks[n]:] for n in names})
-        print(f"[NOTE] the gift: {'given' if given else 'not given (theirs to decide)'}", flush=True)
-        if given:
-            check('the gift reached the other, who keeps count of it and spoke', bool(gifts) and bool(spoken[names[1]][marks[names[1]]:]),
-                  detail['gift'])
+        # 8. A talk aboard (idea 5): the host takes them to the Ebon Hawk; between worlds one turns to the other about what
+        # they have been through, the other answers, it ends by itself after a few lines, and the player can join.
+        if args.only in (None, 'ship'):
+            for store in stores:
+                store.configure({'speaks_first': 'sometimes'})       # a talk aboard is their own, as speaking first is
+            for c in controllers:
+                c.chance = lambda: 0.0                                # the boarding is talked over (marked in the report)
+            run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
+                      and idle(), 120)
+            marks = {n: len(spoken[n]) for n in names}
+            left = host.state('dumpstate 10').get('module')
+            host.cmd('warp ebo_m12aa')
+            aboard = run_until(lambda: host.state('dumpstate 10').get('module') == 'ebo_m12aa'
+                               and all(ctx(i).get('module') == 'ebo_m12aa' and ctx(i).get('connected') for i in (0, 1)), 180)
+            check('both came aboard the ship with the player', aboard is not None,
+                  dict(left=left, host=host.state('dumpstate 10').get('module'), theirs=[ctx(i).get('module') for i in (0, 1)]))
+            began = run_until(lambda: any(len(spoken[n]) > marks[n] for n in names), 90)
+            run_until(lambda: company.ship is None or (idle() and all(len(spoken[n]) > marks[n] for n in names)), 120)
+            run_until(lambda: False, 25)
+            run_until(idle, 90)
+            talk = {n: spoken[n][marks[n]:] for n in names}
+            opener = company.last_opener
+            detail['ship'] = dict(said=talk, opener=opener, streak=dict(company.streak), roll='fixed to talk')
+            print('[CASE] aboard, nobody spoke to them\n' + ''.join(f'   {n}: {s}\n' for n in names for s in talk[n]), flush=True)
+            check('aboard, one of them turned to the other without being spoken to', began is not None and bool(opener)
+                  and bool(talk.get(opener)), dict(opener=opener, said=talk))
+            other = next((n for n in names if n != opener), None)
+            check('the other answered them', bool(other and talk.get(other)), dict(said=talk))
+            check('the talk stopped by itself after a few lines each', all(len(talk[n]) <= 4 for n in names) and idle(),
+                  dict(lines={n: len(talk[n]) for n in names}))
+            said_to = [e['text'] for e in controllers[names.index(opener)]._memory().select(kinds=('said_self',), limit=3)] if opener else []
+            check('the opener keeps it as said to the other', any('(to ' + str(other) + ')' in s for s in said_to), said_to)
+            case = say('joining the talk aboard', 'Mind if I join you two? What are you talking about?')
+            check('the player joining is answered by one of them', sum(1 for n in names if case['said'][n]) == 1 and company.ship is None,
+                  dict(said=case['said'], ship=company.ship))
 
-        # 5. What one makes of the other.
-        case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)
-        reader = Player2Client(key, ai_profile=args.judge_profile)
-        got = judge.read_situation(
-            reader, f'Two companions travel together. {names[1]} is asked what they make of {names[0]}.',
-            dict(draws_on_what_they_saw_or_heard_of_them=('yes', 'no', 'unclear'), invents_things_about_them=('yes', 'no')),
-            'What ' + names[1] + ' heard of ' + names[0] + ': ' + ' | '.join(h for h in heard(1) if h.startswith(names[0])) +
-            '. They fought side by side a moment ago.', judge.said_text(dict(said=case['said'][names[1]])))
-        check('what one makes of the other draws on what they heard and saw, and invents nothing',
-              got.get('draws_on_what_they_saw_or_heard_of_them') == 'yes' and got.get('invents_things_about_them') == 'no', got)
+        if args.only in (None, 'gift'):
+            # 7. A gift (idea 3): the first is given a medpac and asked whether there is anything the other could use. If
+            # they give it, it must reach the other's pack, and the other must keep it and say something.
+            run_until(lambda: all(ctx(i).get('connected') and ctx(i).get('own') and ctx(i).get('actions_allowed') for i in (0, 1))
+                      and idle(), 120)
+            host.cmd('additem g_i_medeqpmnt01')
+            time.sleep(0.5)
+            host.cmd(f'coopgive {names[0]} g_i_medeqpmnt01')
+            run_until(lambda: False, 6)
+            bag = lambda i: [x['tpl'].lower() for x in (bridges[i].gear() or {}).get('bag', [])]  # noqa: E731
+            had = bag(1).count('g_i_medeqpmnt01')
+            marks = {n: len(spoken[n]) for n in names}
+            say('a gift', f'{names[0]}, you have a medpac now. If there is anything {names[1]} could use, it is yours to give.', settle=20)
+            run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
+            if bag(1).count('g_i_medeqpmnt01') <= had:
+                say('a gift', f'{names[0]}, give that medpac to {names[1]}, please.', settle=20)
+                run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
+            given = bag(1).count('g_i_medeqpmnt01') > had
+            print('[NOTE] what each last set about: ' + json.dumps({n: c.snapshot().get('last_action') for n, c in zip(names, controllers)},
+                                                                   ensure_ascii=False, default=str)[:600], flush=True)
+            gifts = (stores[1].snapshot().get('rivals') or {}).get(names[0], {}).get('gifts')
+            detail['gift'] = dict(given=given, gifts=gifts, said={n: spoken[n][marks[n]:] for n in names})
+            print(f"[NOTE] the gift: {'given' if given else 'not given (theirs to decide)'}", flush=True)
+            if given:
+                check('the gift reached the other, who keeps count of it and spoke', bool(gifts) and bool(spoken[names[1]][marks[names[1]]:]),
+                      detail['gift'])
+
+            # 5. What one makes of the other.
+            case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)
+            reader = Player2Client(key, ai_profile=args.judge_profile)
+            got = judge.read_situation(
+                reader, f'Two companions travel together. {names[1]} is asked what they make of {names[0]}.',
+                dict(draws_on_what_they_saw_or_heard_of_them=('yes', 'no', 'unclear'), invents_things_about_them=('yes', 'no')),
+                'What ' + names[1] + ' heard of ' + names[0] + ': ' + ' | '.join(h for h in heard(1) if h.startswith(names[0])) +
+                '. They fought side by side a moment ago.', judge.said_text(dict(said=case['said'][names[1]])))
+            check('what one makes of the other draws on what they heard and saw, and invents nothing',
+                  got.get('draws_on_what_they_saw_or_heard_of_them') == 'yes' and got.get('invents_things_about_them') == 'no', got)
         check('the companion program ran through all of it without a fault', not faults and not any(c.snapshot()['error'] for c in controllers),
               dict(faults=faults[:3], errors=[c.snapshot()['error'] for c in controllers]))
     except Exception as error:

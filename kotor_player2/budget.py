@@ -49,7 +49,8 @@ JOULES_LOOK_SECONDS = 30 # how often the balance is looked at, when there is a f
 # (three calls at the default six), and a refused turn handed the whole match to the game after about three moves.
 BACKGROUND = frozenset(('companion_life_chapter', 'companion_life_bones', 'companion_life_asked', 'companion_life_told',
                         'companion_appraisal', 'companion_thread', 'companion_told', 'companion_weigh',
-                        'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand'))
+                        'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand',
+                        'companion_ship_talk'))
 
 
 class OverBudget(Player2Error):

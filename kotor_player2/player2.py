@@ -650,14 +650,16 @@ class Player2Client:
                                                             quiet=key in ((life.get('hidden') or {}).get('signs') or [])),
                                 temperature=0.8, max_tokens=1100, failed='The chapter was not written.')
 
-    def speak_first(self, profile, occasion, recent=(), partner=''):
+    def speak_first(self, profile, occasion, recent=(), partner='', *, to=''):
         """What they say, unasked, when something gives them an opening (persona.opening_messages). Returns the
-        line, or '' when they have nothing to say."""
+        line, or '' when they have nothing to say. to: the other companion, when it is them they turn to (a talk
+        aboard the ship, company.py); that call is background, since nobody is waiting on it (budget.py)."""
         def check(value):
             if not isinstance(value, dict) or not isinstance(value.get('say'), str):
                 raise ValueError('no line given')
             return ' '.join(value['say'].split())[:300]
-        return self._structured(opening_messages(profile, occasion, recent, partner), 'companion_opening', OPENING_SCHEMA,
+        return self._structured(opening_messages(profile, occasion, recent, partner, to=to),
+                                'companion_ship_talk' if to else 'companion_opening', OPENING_SCHEMA,
                                 'companion-intent', check, temperature=0.8, max_tokens=500, failed='They said nothing.')
 
     def found_out(self, name, claims, seen, partner=''):

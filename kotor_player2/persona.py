@@ -177,9 +177,27 @@ def found_out_messages(name, claims, seen, partner=''):
             dict(role='user', content='WHAT THEY TOLD YOU\n' + told + '\n\nWHAT YOU HAVE SEEN AND HEARD SINCE (oldest first)\n' + since)]
 
 
-def opening_messages(profile, occasion, recent=(), partner=''):
+def opening_messages(profile, occasion, recent=(), partner='', *, to=''):
     """The request when nobody has asked them anything and something has given them an opening to speak:
-    occasion says what (they have arrived somewhere, they heard the player talk to someone, it has been quiet)."""
+    occasion says what (they have arrived somewhere, they heard the player talk to someone, it has been quiet).
+    to: the other companion travelling with them, when it is them they turn to (a talk aboard the ship)."""
+    if to:
+        rules = (
+            'You are aboard the ship between worlds with ' + (partner or 'your partner') + ' and ' + to + ', who travels '
+            'with you both. Nobody has asked you anything. As the person described below, turn to ' + to + ' and start '
+            'talking about something the two of you have just been through, from "WHAT YOU HAVE BEEN THROUGH SINCE YOU '
+            'WERE LAST ABOARD": what you made of it, what it brought back to you, a question about how they took it, '
+            'or something about them it showed you. Speak to ' + to + ', not to ' + (partner or 'your partner') + ', '
+            'who may listen or join in. One or two sentences, in your own manner, so that ' + to + ' has something to '
+            'answer. It is not advice, an instruction, a warning or an offer of help. Do not narrate, and do not report '
+            'what is plain to you both. Only what is in your record happened; do not invent more of it. If nothing is on '
+            'your mind that is worth saying to them, "say" is an empty string.\n'
+            'Never mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
+            + briefing(profile))
+        lines = ['WHAT YOU HAVE BEEN THROUGH SINCE YOU WERE LAST ABOARD (oldest first)']
+        lines += ['- ' + line for line in recent] or ['- Nothing of note.']
+        lines += ['', 'YOUR OPENING NOW', occasion]
+        return [dict(role='system', content=rules), dict(role='user', content='\n'.join(lines))]
     rules = (
         'You are travelling with ' + (partner or 'your partner') + ', and nobody has asked you anything. Something has '
         'given you an opening to start talking, if you want it. As the person described below, say what is actually '

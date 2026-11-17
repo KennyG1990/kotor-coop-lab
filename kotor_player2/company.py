@@ -8,6 +8,10 @@ other"). Each is a whole companion of its own (its own sheet, record and control
                 sooner than PEER_GAP seconds after its last answer to them, and no more than PEER_STREAK times in a
                 row before the player speaks again, so that two of them cannot talk the joules away between them.
   the budget    one limit on Player2 calls for both (budget.py).
+  aboard        between worlds, on the ship, one of them may turn to the other and talk over what they have just been
+                through (approved idea 5, 2026-11-16: "Talks between planets"). One talk a boarding, opened by one of
+                them (taking turns where both could), with a few more lines each way than PEER_STREAK while it lasts.
+                The player may listen or join; the player speaking ends it, and the two of them answer the player.
 
 A name is matched as a whole word, in any case: it is who is being spoken to, not what is meant.
 """
@@ -18,6 +22,11 @@ import time
 PEER_GAP = 15
 PEER_STREAK = 2
 RELAY_SECONDS = 90   # how long what the one asked says still counts as said to the other
+SHIP_STREAK = 3      # answers each way in a talk aboard, before the player speaks
+SHIP_LINE_GAP = 3    # aboard, the least time between one's answers to the other (PEER_GAP elsewhere)
+SHIP_SECONDS = 240   # how long a talk aboard lasts once begun
+SHIP_GAP = 600       # at least this long between two talks aboard
+SHIP_YIELD = 30      # the one who opened the last talk waits this long for the other to open this one
 
 
 def names_in(text, names):
@@ -41,6 +50,43 @@ class Company:
         self.relay = None          # (speaker, to, until): the player asked one to speak to the other
         self.streak = {}           # name: answers to the other since the player last spoke
         self.last_peer = {}        # name: when they last answered the other
+        self.ship = None           # (opener, other, until): a talk aboard under way
+        self.ship_started = float('-inf')
+        self.last_opener = None
+        self.ship_asked = {}       # name: when they first asked to open the coming talk
+
+    def claim_ship_talk(self, name):
+        """This companion would open a talk aboard: the other's name if they may, else None. Only one talk a
+        SHIP_GAP; the one who opened the last waits SHIP_YIELD for the other to open this one first."""
+        with self.lock:
+            now = self.clock()
+            others = self.others(name)
+            if name not in self.members or not others or now - self.ship_started < SHIP_GAP:
+                return None
+            if name == self.last_opener and now - self.ship_asked.setdefault(name, now) < SHIP_YIELD:
+                return None
+            other = others[0]
+            self.ship_asked.clear()
+            self.last_opener, self.ship_started = name, now
+            self.ship = (name, other, now + SHIP_SECONDS)
+            self.relay = (name, other, now + RELAY_SECONDS)   # what they say next is said to the other, named or not
+            self.streak = {}
+            return other
+
+    def release_ship_talk(self, name):
+        """The one who opened it said nothing after all (or could not be asked): the talk did not happen."""
+        with self.lock:
+            if self.ship and self.ship[0] == name:
+                self.ship, self.relay = None, None
+                self.ship_started = float('-inf')
+
+    def ship_talk_lately(self):
+        """Whether a talk aboard has begun within SHIP_GAP: then this boarding has had its talk."""
+        with self.lock:
+            return self.clock() - self.ship_started < SHIP_GAP
+
+    def _aboard(self, a, b, now):
+        return bool(self.ship) and now < self.ship[2] and {a, b} == set(self.ship[:2])
 
     def join(self, name, controller=None):
         with self.lock:
@@ -97,6 +143,7 @@ class Company:
             elif not named and self.last_addressed not in self.members:
                 self.last_addressed = self.members[0] if self.members else None
             self.streak[name] = 0
+            self.ship = None          # the player has joined in: from here the two of them answer the player
             if len(named) > 1:
                 # Both named: the first named answers, and what they say next counts as said to the other, by name or
                 # not (seen 2026-11-16: told to ask the other something, one asked it without the name, and the other
@@ -108,13 +155,16 @@ class Company:
     def answers_peer(self, name, speaker, text):
         """Whether this companion answers what the other just said aloud."""
         with self.lock:
-            relayed = bool(self.relay) and self.relay[:2] == (speaker, name) and self.clock() < self.relay[2]
-            if speaker == name or speaker not in self.members or not (relayed or names_in(text, [name])):
+            now = self.clock()
+            relayed = bool(self.relay) and self.relay[:2] == (speaker, name) and now < self.relay[2]
+            aboard = speaker != name and self._aboard(speaker, name, now)   # in a talk aboard, said to the other, named or not
+            if speaker == name or speaker not in self.members or not (relayed or aboard or names_in(text, [name])):
                 return False
             if relayed:
                 self.relay = None
-            now = self.clock()
-            if self.streak.get(name, 0) >= PEER_STREAK or now - self.last_peer.get(name, float('-inf')) < PEER_GAP:
+            # Aboard, the two of them take turns, so the wait since one's last answer is only the other's reply.
+            streak, gap = (SHIP_STREAK, SHIP_LINE_GAP) if aboard else (PEER_STREAK, PEER_GAP)
+            if self.streak.get(name, 0) >= streak or now - self.last_peer.get(name, float('-inf')) < gap:
                 return False
             self.streak[name] = self.streak.get(name, 0) + 1
             self.last_peer[name] = now

@@ -56,6 +56,12 @@ OPENING_CHANCE=dict(overheard=0.6,arrival=0.5,silence=0.2)   # silence lowered f
 PLAY_TICK_MOST=5
 PLAY_SAVE_SECONDS=30
 OPENING_COOLDOWN=90
+# A talk aboard (approved idea 5): on the Ebon Hawk, between worlds, one companion turns to the other about what they
+# have just been through. The ship is this one module; the other ebo_ modules are the game's own cutscenes.
+SHIP_MODULE='ebo_m12aa'
+SHIP_KINDS=('fight','fell','conversation','opinion','noted','party','arrival')
+SHIP_CHANCE=0.8                     # a boarding with something behind it is not always talked over
+SHIP_SETTLE=8                       # seconds aboard before one of them turns to the other
 # The owner's rule (2026-11-12): they start talking, unasked, no more than once in this long, unless something
 # has just happened that changed their view of the player substantially. "Substantially" is read from their own
 # judgement of it: it mattered to them as much as anything can (3 of 3), or it shook where they stand.
@@ -304,6 +310,8 @@ class Controller:
         self.found_to_raise=None            # a lie they have just found out, which they may bring up themselves
         self.deed_pending=None              # (future, line, side it may count for, how it landed): a line being weighed
         self.own_shift_until=float('-inf')  # until then, a move of the player's alignment is one their own words caused
+        self.ship_boarding=None             # (the newest arrival aboard the ship already looked at, when it was first seen)
+        self.ship_mark=None                 # the newest record entry there was at the last talk aboard (or when they came)
         self.arrival_seen=None              # the newest arrival and the newest overheard line already looked at
         self.heard_seen=None
         self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
@@ -1416,6 +1424,69 @@ class Controller:
         self.last_think=now
         self._set(busy=True,error='',last_action='Something you told them is on their mind.')
 
+    def _maybe_ship_talk(self,context,now):
+        """A talk aboard (approved idea 5, company.py). With the other companion here, on the ship between worlds, and
+        something behind them since the last talk, one of them may turn to the other about it. One talk a boarding,
+        taken in turn; the player may listen or join. It is not held to the hourly rule, which is about starting to
+        talk to the player."""
+        if (self.company is None or self.state['mode']!='player2' or not context.get('connected')
+                or not context.get('actions_allowed') or self.pending or self.unanswered or self.peer_waiting or self.talk):
+            return
+        aboard=(context.get('module') or '').lower()==SHIP_MODULE
+        if self.ship_mark is not None and not aboard:
+            return
+        try:
+            record=self._memory()
+            arrived=record.select(kinds=('arrival',),limit=1)
+            newest=record.select(limit=1)
+        except Exception:
+            return  # a memory fault does not stop them
+        boarding=arrived[0]['id'] if arrived else 0
+        if self.ship_mark is None:
+            # What happened before they were here is not theirs to talk over, and a boarding they began on is no boarding.
+            self.ship_mark,self.ship_boarding=(newest[0]['id'] if newest else 0),(boarding,None if aboard else now)
+            return
+        profile=self.profile.snapshot()
+        own=profile['name']
+        if (profile.get('speaks_first','sometimes')!='sometimes' or not profile['game_client_id'] or not profile.get('sheet')
+                or not profile.get('introduced') or not self.company.others(own)):
+            return
+        if self.ship_boarding is None or self.ship_boarding[0]!=boarding:
+            # A new boarding. Whether it is talked over is rolled once for it (None: this one lets it pass).
+            self.ship_boarding=(boarding,now if self.chance()<SHIP_CHANCE else None)
+        if self.ship_boarding[1] is None or now-self.ship_boarding[1]<SHIP_SETTLE:
+            return
+        if self.company.ship_talk_lately():
+            # This boarding has had its talk, from one of them: what is behind them now has been talked over.
+            self.ship_boarding=(boarding,None)
+            self.ship_mark=max(self.ship_mark,newest[0]['id'] if newest else 0)
+            return
+        try:
+            behind=[e for e in record.select(kinds=SHIP_KINDS,limit=10) if e['id']>self.ship_mark]
+        except Exception:
+            return
+        behind=[e for e in behind if e['id']!=boarding]   # coming aboard is not itself something to talk over
+        if not behind:
+            self.ship_boarding=(boarding,None)
+            return
+        other=self.company.claim_ship_talk(own)
+        if not other:
+            return   # the other may open it, or this one will once the other has had the chance
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'speak_first'):
+            self.company.release_ship_talk(own)
+            return
+        self.ship_boarding=(boarding,None)
+        self.ship_mark=max(e['id'] for e in behind)
+        partner=(context.get('leader') or {}).get('name') or ''
+        happened=[e['text'] for e in reversed(behind)]
+        occasion=('You have just come aboard the ship with '+(partner or 'your partner')+' and '+other+
+                  '. You may turn to '+other+' and talk over what you have been through, or let it pass.')
+        self.pending=(self.executor.submit(client.speak_first,profile,occasion,happened,partner,to=other),self.epoch,
+                      ('opening',dict(kind='ship',module=context.get('module') or '',to=other)))
+        self.last_think=now
+        self._set(busy=True,error='',last_action='Aboard, they are thinking over what they have been through with '+other+'.')
+
     def _may_speak_unasked(self,view=None):
         """Whether they may begin talking now without being spoken to: once an hour at most, unless what has just
         happened (view: their own judgement of a deed or a fight) changed how they see the player substantially."""
@@ -1425,7 +1496,23 @@ class Controller:
     def _take_opening(self,opening,line):
         """What they chose to say, unasked. It is said, and kept as said; silence is kept as nothing at all."""
         if not line:
+            if opening['kind']=='ship' and self.company is not None:
+                self.company.release_ship_talk(self.profile.snapshot()['name'])
             self._set(error='',last_action='They had an opening to speak and let it pass.')
+            return
+        if opening['kind']=='ship':
+            # Said to the other companion, aboard: not a start of talk with the player, so the hourly rule is untouched.
+            # The other hears it aloud (_hear_companions) and answers it (company.py).
+            self.profile.record_turn('[Nobody had spoken to you. Aboard the ship you turned to '+opening['to']+
+                                     ', who travels with you, about what you had been through.]',line,[])
+            try:
+                self._memory().append('said_self','"'+line+'" (to '+opening['to']+')',how='said',module=opening['module'],
+                                      people=[opening['to']])
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+            self._set(error='',last_action='Aboard, they turned to '+opening['to']+'.')
+            if self.bridge.guest:
+                say(self.bridge.guest,line)
             return
         self.last_spoken=self.last_unprompted=time.monotonic()
         about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet',
@@ -2728,7 +2815,11 @@ class Controller:
                 try:
                     self._take_opening(message[1],future.result())
                 except Player2Error as error:
+                    if message[1].get('kind')=='ship' and self.company is not None:
+                        self.company.release_ship_talk(self.profile.snapshot()['name'])
                     self._set(last_action='They had something on their mind and did not say it ('+str(error)[:80]+').')
+            elif message[1].get('kind')=='ship' and self.company is not None:
+                self.company.release_ship_talk(self.profile.snapshot()['name'])
             return
         if isinstance(message,tuple) and message[0]=='gear':
             try:
@@ -3536,6 +3627,7 @@ class Controller:
             self._maybe_raise(context,now)
             self._maybe_goal_said(context,now)
             self._maybe_speak_first(context,now)
+            self._maybe_ship_talk(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._wear_handed(context)
