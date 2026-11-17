@@ -8,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
+from . import diary as diaries
 from . import duel
 from . import pazaak as pazaaks
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
@@ -736,6 +737,12 @@ class Player2Client:
         return self._structured(duel.lesson_messages(briefing(profile), happened, history), 'companion_duel_lesson',
                                 duel.LESSON_SCHEMA, 'companion-intent', duel.check_lesson, temperature=0.7, max_tokens=900,
                                 failed='No lesson was taken.')
+
+    def write_diary(self, profile, happened, said='', partner='', others=(), last=''):
+        """The next entry of their journal (diary.py): dict(title, entry)."""
+        return self._structured(diaries.entry_messages(briefing(profile), happened, said, partner, others, last),
+                                'companion_diary', diaries.ENTRY_SCHEMA, 'companion-intent', diaries.check_entry,
+                                temperature=0.8, max_tokens=900, failed='No journal entry was written.')
 
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""

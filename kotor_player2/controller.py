@@ -15,6 +15,7 @@ from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
+from . import diary as diaries
 from . import fight as fighting
 from . import arms
 from . import discipline as disciplines
@@ -172,6 +173,8 @@ class Controller:
         self.pazaak=None                    # a game of pazaak they are playing: dict(partner, calls, pending, last_look, ...)
         self.lesson_due=None                # (when, what happened, against, won): the lesson they are to take from one
         self.lesson_pending=None
+        self.diary_pending=None             # (future, whose, newest record entry it covers, where, epoch): an entry being written
+        self.diary_last=None                # when the last entry was written, or when they were first seen here
         if company is not None and company.budget is not None:
             made=client_factory
             client_factory=lambda game_id:self._own_limits(company.budget).guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
@@ -536,6 +539,7 @@ class Controller:
         self.bond_shown,self.to_tell=None,[]
         self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
         self.partner_stood=self.ask_read=self.life_pending=None
+        self.diary_pending=self.diary_last=None
         self.favour_due=0
 
     def _body_file(self,name):
@@ -1486,6 +1490,74 @@ class Controller:
                       ('opening',dict(kind='ship',module=context.get('module') or '',to=other)))
         self.last_think=now
         self._set(busy=True,error='',last_action='Aboard, they are thinking over what they have been through with '+other+'.')
+
+    def _maybe_diary(self,context,now):
+        """Their journal (approved idea 6, diary.py): when enough has happened since the last entry, they write the
+        next one in their own time. It is their life between conversations, so it follows that choice of theirs."""
+        if self.diary_pending and self.diary_pending[0].done():
+            future,whose,upto,place,epoch=self.diary_pending
+            self.diary_pending=None
+            try:
+                got=future.result()
+                if epoch!=self.epoch or self.profile.snapshot()['name']!=whose:
+                    raise ValueError('the game stands elsewhere now')
+                kept=self.profile.add_diary(got['title'],got['entry'],place,upto)
+                self._set(last_action='They wrote in their journal: '+kept['title']+'.')
+            except Exception as error:
+                self._set(last_action='No journal entry was written: '+str(error)[:120])
+            self.diary_last=now
+        if self.diary_last is None:
+            self.diary_last=now   # they have only just got here: time is counted from now
+        if (self.diary_pending or self.state['mode']!='player2' or not context.get('connected')):
+            return
+        profile=self.profile.snapshot()
+        if (not profile.get('background',True) or not profile['game_client_id'] or not profile.get('sheet')
+                or not profile.get('introduced')):
+            return
+        try:
+            record=self._memory()
+            behind=[e for e in record.select(kinds=diaries.KINDS,limit=diaries.LOOKED_AT) if e['id']>profile.get('diary_mark',0)]
+            arrived=record.select(kinds=('arrival',),limit=1)
+        except Exception:
+            return  # a memory fault does not stop them
+        aboard=((context.get('module') or '').lower()==SHIP_MODULE and bool(arrived)
+                and arrived[0]['id']>profile.get('diary_mark',0))
+        if not behind or not diaries.due(len(behind),now-self.diary_last,aboard):
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'write_diary'):
+            return
+        partner=(context.get('leader') or {}).get('name') or ''
+        others=list(self.company.others(profile['name'])) if self.company is not None else []
+        last=(profile.get('diary') or [{}])[-1].get('entry','')
+        said=diaries.said_lines(profile.get('history'),profile['name'],partner)
+        happened=[e['text'] for e in reversed(behind)]
+        self.diary_pending=(self.life_executor.submit(client.write_diary,profile,happened,said,partner,others,last),
+                            profile['name'],max(e['id'] for e in behind),
+                            (getattr(self.bridge,'last_place',None) or {}).get('areaName') or '',self.epoch)
+        self.diary_last=now
+
+    def _show_journal(self,page=0,opened=False):
+        """Put an entry of their journal on the conversation screen. opened: from the row of the conversation, so the
+        player has now read what is new, and they know it (the record says so; what they make of it is theirs).
+        False when the screen cannot be opened."""
+        try:
+            stats=self.bridge.player_stats() or {}
+            profile=self.profile.snapshot()
+            spec,rows=talking.journal_exchange(profile['name'],profile.get('diary') or [],page,stats.get('tag',''))
+            state=self.bridge.talk_open(talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self.talk=None
+            self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+').')
+            return False
+        self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
+        if opened and self.profile.read_diary():
+            try:
+                self._memory().append('noted',self._partner_name()+' read your journal, up to your newest entry.',how='saw',
+                                      people=[self._partner_name()],module=self.state['context'].get('module') or '')
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
+        return True
 
     def _may_speak_unasked(self,view=None):
         """Whether they may begin talking now without being spoken to: once an hour at most, unless what has just
@@ -2958,7 +3030,7 @@ class Controller:
                                  others=None if others is None else len(others))
             spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''),
                                        owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else (),
-                                       give=self.state.get('host_items') is not None)
+                                       give=self.state.get('host_items') is not None,journal=self._journal_row())
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
@@ -2967,6 +3039,13 @@ class Controller:
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         self.talk_last=(reply,options)   # what "Back to talking" returns to
         return True
+
+    def _journal_row(self):
+        """For the conversation's journal row: None while they have written nothing, else whether an entry is new."""
+        profile=self.profile.snapshot()
+        if not profile.get('diary'):
+            return None
+        return profile.get('diary_count',0)>profile.get('diary_read',0)
 
     def _show_turning(self):
         """Take the conversation screen the moment they are clicked, before their answer has come. Returns what
@@ -3451,6 +3530,8 @@ class Controller:
             self._show_settings((done.get('row') or {}).get('page',0))
         elif done['kind']=='give':
             self._show_give(done['row'].get('page',0))
+        elif done['kind']=='journal':
+            self._show_journal(done['row'].get('page',0),opened=bool(done['row'].get('opened')))
         elif done['kind']=='hand':
             self._hand_on_screen(done['row'])
         elif done['kind']=='back':
@@ -3628,6 +3709,7 @@ class Controller:
             self._maybe_goal_said(context,now)
             self._maybe_speak_first(context,now)
             self._maybe_ship_talk(context,now)
+            self._maybe_diary(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
             self._wear_handed(context)

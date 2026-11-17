@@ -554,6 +554,13 @@ class ProfileStore:
             self.data.setdefault('inner', [])
             self.data.setdefault('lessons', [])
             self.data.setdefault('rivals', {})
+            # Their journal (diary.py): the entries, how many were ever written, how many of those the player has
+            # read, and the newest record entry the last one covered.
+            if not isinstance(self.data.get('diary'), list):
+                self.data['diary'] = []
+            for key in ('diary_count', 'diary_read', 'diary_mark'):
+                if type(self.data.get(key)) is not int or self.data[key] < 0:
+                    self.data[key] = 0
             played = self.data.get('played')   # seconds with them in the game: what a mood fades by, besides what is said
             if not isinstance(played, (int, float)) or isinstance(played, bool) or played < 0:
                 self.data['played'] = 0.0
@@ -592,7 +599,8 @@ class ProfileStore:
                              answers_moved=True,
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
-                             played=0.0, task=None, lessons=[], rivals={})
+                             played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
+                             diary_mark=0)
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -858,6 +866,34 @@ class ProfileStore:
             self.data['lessons'] = (self.data.get('lessons') or [])[-(LESSONS_KEPT - 1):] + [kept]
             self._save()
         return dict(kept)
+
+    def add_diary(self, title, entry, place='', upto=0):
+        """An entry of their journal (diary.py), kept with the newest few. upto: the newest record entry it covers.
+        Returns it as kept."""
+        from .diary import ENTRIES_KEPT, ENTRY_LENGTH, TITLE_LENGTH
+        entry = ' '.join(str(entry or '').split())[:ENTRY_LENGTH + 3]
+        title = ' '.join(str(title or '').split())[:TITLE_LENGTH]
+        if not entry or not title:
+            raise ValueError('An entry needs a title and words.')
+        with self.lock:
+            number = self.data.get('diary_count', 0) + 1
+            kept = dict(n=number, title=title, entry=entry, place=str(place or '')[:60],
+                        played=round(float(self.data.get('played') or 0)))
+            self.data['diary'] = (self.data.get('diary') or [])[-(ENTRIES_KEPT - 1):] + [kept]
+            self.data['diary_count'] = number
+            if type(upto) is int and upto > self.data.get('diary_mark', 0):
+                self.data['diary_mark'] = upto
+            self._save()
+        return dict(kept)
+
+    def read_diary(self):
+        """The player has read their journal up to the newest entry. Returns how many entries were new to them."""
+        with self.lock:
+            new = self.data.get('diary_count', 0) - self.data.get('diary_read', 0)
+            if new > 0:
+                self.data['diary_read'] = self.data['diary_count']
+                self._save()
+        return max(0, new)
 
     def set_goal(self, goal):
         """What they have set their heart on (goal.py). Two may be open at once, a short one and a long one; it

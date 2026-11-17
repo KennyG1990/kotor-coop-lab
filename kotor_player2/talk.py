@@ -47,6 +47,13 @@ ROWS = 7                # rows of the game's conversation screen that are in sig
 GIVE_SHOWN = ROWS - 3   # things on one screen of it, beside more, back and leave
 GIVE_MORE = 'Show me more of what I carry.'
 CALL_IT_IN_SAID = 'You owe me. I am calling it in.'
+# Their journal (approved idea 6, diary.py): a row once there is an entry, marked when one is new to the player. Each
+# entry is one screen of it, newest first. No model is asked for any of it.
+JOURNAL = '[Read their journal]'
+JOURNAL_NEW = '[Read their journal (new)]'
+JOURNAL_SAID = 'I would like to read your journal.'
+JOURNAL_EARLIER = 'An earlier entry.'
+JOURNAL_LATER = 'A later entry.'
 
 
 def favour_note(causes):
@@ -193,16 +200,17 @@ def reading_seconds(text):
     return max(READ_LEAST, min(READ_MOST, round(2 + len(text) / READ_PACE)))
 
 
-def exchange(reply, options, player_tag='', hold=45, owed=(), give=False):
+def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journal=None):
     """(what talkopen takes, what each row of the reply list means) for one exchange.
 
     Every row the engine may show is in `rows`, in order: the generated options, then the two that are
     always there. A row is dict(kind='option', option=...) or dict(kind='type') or dict(kind='leave').
+    journal: None when they have written nothing yet, else whether an entry is new to the player.
     """
     rows, wire = [], []
     # Every row stays in sight: the rows that are always there come first in the count, and of what they might
     # say next only as many as still fit are offered.
-    for option in list(options)[:max(0, ROWS - 3 - bool(give) - bool(owed))]:
+    for option in list(options)[:max(0, ROWS - 3 - bool(give) - bool(owed) - (journal is not None))]:
         entry = dict(label=TAG.get(option['attempt'], '') + option['label'], line=option['line'])
         if option['attempt'] in ('persuade', 'lie'):
             entry['check'] = PERSUADE_CHECK[option['hard']]
@@ -220,10 +228,41 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False):
     if owed:   # what they owe their partner, by its causes: it may be called in
         wire.append(dict(label=CALL_IT_IN, line=CALL_IT_IN_SAID))
         rows.append(dict(kind='favour', causes=list(owed)))
+    if journal is not None:
+        wire.append(dict(label=JOURNAL_NEW if journal else JOURNAL, line=JOURNAL_SAID))
+        rows.append(dict(kind='journal', page=0, opened=True))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
     return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=reading_seconds(reply), mouth=MOUTH_SPEED,
                 options=wire), rows
+
+
+def journal_exchange(name, entries, page=0, player_tag='', hold=120):
+    """(what talkopen takes, what each row means) for one entry of their journal. entries: as kept, oldest first;
+    page 0 is the newest. Rows: dict(kind='journal', page=...) for an earlier and a later entry where there is one,
+    then dict(kind='back') and dict(kind='leave')."""
+    entries = [e for e in entries or [] if isinstance(e, dict) and e.get('entry')]
+    rows, wire = [], []
+    if not entries:
+        line = f'({name} has written nothing yet.)'
+    else:
+        page = page if type(page) is int and 0 <= page < len(entries) else 0
+        entry = entries[-1 - page]
+        heading = f"({name}'s journal, entry {entry.get('n') or len(entries) - page}" + (
+            f", {entry['place']}" if entry.get('place') else '') + f": {entry.get('title') or 'untitled'}.) "
+        line = screen_line(heading + entry['entry'])
+        if page + 1 < len(entries):
+            wire.append(dict(label=JOURNAL_EARLIER, line=JOURNAL_EARLIER))
+            rows.append(dict(kind='journal', page=page + 1))
+        if page > 0:
+            wire.append(dict(label=JOURNAL_LATER, line=JOURNAL_LATER))
+            rows.append(dict(kind='journal', page=page - 1))
+    wire.append(dict(label=BACK, line=BACK))
+    rows.append(dict(kind='back'))
+    wire.append(dict(label=LEAVE, line=LEAVE, end=True))
+    rows.append(dict(kind='leave'))
+    # Read at the player's own pace: the rows are there at once (nobody is speaking it), and the page holds a while.
+    return dict(line=line, playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
 
 
 # Making the companion, in the game (the owner's ruling, 2026-11-14: "a UI element where I get to pick how the
