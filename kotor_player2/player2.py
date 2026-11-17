@@ -10,6 +10,7 @@ from uuid import UUID
 
 from . import diary as diaries
 from . import duel
+from . import loyalty as loyalties
 from . import pazaak as pazaaks
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
@@ -743,6 +744,13 @@ class Player2Client:
         return self._structured(diaries.entry_messages(briefing(profile), happened, said, partner, others, last),
                                 'companion_diary', diaries.ENTRY_SCHEMA, 'companion-intent', diaries.check_entry,
                                 temperature=0.8, max_tokens=900, failed='No journal entry was written.')
+
+    def loyalty_stance(self, profile, which, partner='', trust=0):
+        """Whether, in the band of trust they have come into, they would throw themselves at whoever is on their
+        partner ('high') or hang back as a fight begins ('low') (loyalty.py): dict(yes, why)."""
+        return self._structured(loyalties.stance_messages(briefing(profile), which, partner, trust), 'companion_loyalty',
+                                loyalties.STANCE_SCHEMA, 'companion-intent', loyalties.check_stance, temperature=0.7,
+                                max_tokens=600, failed='They settled nothing.')
 
     def after_fight(self, profile, happened, partner=''):
         """Their own judgement of a fight they have just come through (the same answer as appraise)."""

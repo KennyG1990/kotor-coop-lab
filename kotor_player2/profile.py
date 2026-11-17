@@ -558,6 +558,8 @@ class ProfileStore:
             # read, and the newest record entry the last one covered.
             if not isinstance(self.data.get('diary'), list):
                 self.data['diary'] = []
+            if not (isinstance(self.data.get('loyalty'), dict) and self.data['loyalty'].get('band') in ('low', 'high')):
+                self.data['loyalty'] = None   # how far they would go in a fight, by their trust (loyalty.py)
             for key in ('diary_count', 'diary_read', 'diary_mark'):
                 if type(self.data.get(key)) is not int or self.data[key] < 0:
                     self.data[key] = 0
@@ -600,7 +602,7 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
-                             diary_mark=0)
+                             diary_mark=0, loyalty=None)
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -885,6 +887,20 @@ class ProfileStore:
                 self.data['diary_mark'] = upto
             self._save()
         return dict(kept)
+
+    def set_loyalty(self, band, yes, why=''):
+        """What they settled on coming into a band of trust (loyalty.py): band 'low' or 'high'; None clears it (they
+        are in the middle again). Returns it as kept."""
+        with self.lock:
+            if band is None:
+                self.data['loyalty'] = None
+            else:
+                if band not in ('low', 'high') or type(yes) is not bool:
+                    raise ValueError('A stance is for the low or the high band, yes or no.')
+                self.data['loyalty'] = dict(band=band, yes=yes, why=' '.join(str(why or '').split())[:240],
+                                            trust=(self.data.get('bond') or {}).get('trust'))
+            self._save()
+            return copy.deepcopy(self.data['loyalty'])
 
     def read_diary(self):
         """The player has read their journal up to the newest entry. Returns how many entries were new to them."""

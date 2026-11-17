@@ -50,7 +50,7 @@ JOULES_LOOK_SECONDS = 30 # how often the balance is looked at, when there is a f
 BACKGROUND = frozenset(('companion_life_chapter', 'companion_life_bones', 'companion_life_asked', 'companion_life_told',
                         'companion_appraisal', 'companion_thread', 'companion_told', 'companion_weigh',
                         'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand',
-                        'companion_ship_talk', 'companion_diary'))
+                        'companion_ship_talk', 'companion_diary', 'companion_loyalty'))
 
 
 class OverBudget(Player2Error):

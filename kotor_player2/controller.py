@@ -16,6 +16,7 @@ from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
 from . import diary as diaries
+from . import loyalty as loyalties
 from . import fight as fighting
 from . import arms
 from . import discipline as disciplines
@@ -62,7 +63,8 @@ OPENING_COOLDOWN=90
 SHIP_MODULE='ebo_m12aa'
 SHIP_KINDS=('fight','fell','conversation','opinion','noted','party','arrival')
 SHIP_CHANCE=0.8                     # a boarding with something behind it is not always talked over
-SHIP_SETTLE=8                       # seconds aboard before one of them turns to the other
+LOYALTY_RETRY=120                   # seconds before what they would do in a fight is asked again, after a failure
+SHIP_SETTLE=8                      # seconds aboard before one of them turns to the other
 # The owner's rule (2026-11-12): they start talking, unasked, no more than once in this long, unless something
 # has just happened that changed their view of the player substantially. "Substantially" is read from their own
 # judgement of it: it mattered to them as much as anything can (3 of 3), or it shook where they stand.
@@ -175,6 +177,11 @@ class Controller:
         self.lesson_pending=None
         self.diary_pending=None             # (future, whose, newest record entry it covers, where, epoch): an entry being written
         self.diary_last=None                # when the last entry was written, or when they were first seen here
+        self.loyalty_pending=None           # (future, whose, band, epoch): what they would do in a fight, being settled
+        self.loyalty_tried=float('-inf')
+        self.loyal_fighting=False           # whether a fight was going on at the last look (a new one may be hung back from)
+        self.hanging_until=0.0              # until then they hang back from the fight that began
+        self.guard_after=0.0
         if company is not None and company.budget is not None:
             made=client_factory
             client_factory=lambda game_id:self._own_limits(company.budget).guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
@@ -540,6 +547,9 @@ class Controller:
         self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
         self.partner_stood=self.ask_read=self.life_pending=None
         self.diary_pending=self.diary_last=None
+        self.loyalty_pending=None
+        self.loyal_fighting=False
+        self.hanging_until=0.0
         self.favour_due=0
 
     def _body_file(self,name):
@@ -3395,6 +3405,107 @@ class Controller:
         self.gear_tick_seen=None    # what they carry has changed: read again
         self._healed(whom,called,context)
 
+    def _maybe_loyalty(self,context,now):
+        """Loyalty moments (approved idea 7, loyalty.py): coming into the high or the low band of trust, they settle,
+        once, what they would do in a fight because of it. Back in the middle, it is over, and their record says so."""
+        if self.loyalty_pending and self.loyalty_pending[0].done():
+            future,whose,which,epoch=self.loyalty_pending
+            self.loyalty_pending=None
+            try:
+                got=future.result()
+                profile=self.profile.snapshot()
+                if epoch!=self.epoch or profile['name']!=whose:
+                    raise ValueError('the game stands elsewhere now')
+                if loyalties.band((profile.get('bond') or {}).get('trust'))!=which:
+                    raise ValueError('their trust has moved on since')
+                self.profile.set_loyalty(which,got['yes'],got['why'])
+                self._loyal_note(loyalties.stance_line(whose,self._partner_name(),which,got),context)
+            except Exception as error:
+                self._set(last_action='They settled nothing about how far they would go: '+str(error)[:120])
+        if self.loyalty_pending or self.state['mode']!='player2':
+            return
+        profile=self.profile.snapshot()
+        if not profile['game_client_id'] or not profile.get('sheet') or not profile.get('introduced'):
+            return
+        trust=(profile.get('bond') or {}).get('trust')
+        which=loyalties.band(trust)
+        stance=profile.get('loyalty')
+        if which=='middle':
+            if stance:
+                # Out of the band it was settled for: won back from the low one, or no longer trusted that far.
+                self.profile.set_loyalty(None,None)
+                partner=self._partner_name()
+                self._loyal_note(profile['name']+(' no longer hangs back in a fight at '+partner+"'s side: "+partner+
+                                                  ' has earned back some of their trust.' if stance['band']=='low' else
+                                                  ' no longer trusts '+partner+' as far as they did.'),context)
+            return
+        if (stance and stance.get('band')==which) or now-self.loyalty_tried<LOYALTY_RETRY:
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'loyalty_stance'):
+            return
+        self.loyalty_tried=now
+        self.loyalty_pending=(self.life_executor.submit(client.loyalty_stance,profile,which,self._partner_name(),trust),
+                              profile['name'],which,self.epoch)
+
+    def _loyal_in_fight(self,context,now):
+        """What their stance makes them do in a fight, as a reflex: hang back a moment as a fight begins (low trust),
+        or throw themselves at whoever is on their partner when their partner is badly hurt (high trust)."""
+        fighting=self._in_fight(context)
+        began=fighting and not self.loyal_fighting
+        self.loyal_fighting=fighting
+        if (self.state['mode']!='player2' or not context.get('connected') or not context.get('actions_allowed')
+                or self.duel or getattr(self.bridge,'last_duel',None) or not self.bridge.guest):
+            return
+        profile=self.profile.snapshot()
+        stance=profile.get('loyalty')
+        if not stance or not stance.get('yes') or stance.get('band')!=loyalties.band((profile.get('bond') or {}).get('trust')):
+            return
+        partner=self._partner_name()
+        if stance['band']=='low':
+            if began and self.chance()<loyalties.HANG_BACK_CHANCE:
+                self.hanging_until=now+loyalties.HANG_BACK
+                self._loyal_note(loyalties.hang_back_record(profile['name'],partner),context)
+            if fighting and now<self.hanging_until:
+                # The game sends an idle character of the party into a fight it stands in, so they are held each look.
+                self._brain_off(self.hanging_until)
+                self.bridge.guest.cmd('coopcancel')
+            return
+        leader=context.get('leader') or {}
+        if not fighting or now<self.guard_after or not loyalties.badly_hurt(leader):
+            return
+        on=loyalties.on_partner(getattr(self.bridge,'last_host_state',None),leader)
+        if not on:
+            return
+        enemy=on[0]
+        called=enemy.get('name') or enemy.get('tag') or 'the one attacking them'
+        self.guard_after=now+loyalties.GUARD_AGAIN
+        self._brain_off(time.monotonic()+loyalties.GUARD_HOLD)
+        reply=self.bridge.guest.cmd('coopattack '+str(enemy['id']))
+        verdict=getattr(self.bridge,'_verdict',None)
+        accepted,reason=verdict(reply) if verdict else (None,'')
+        if accepted is False:
+            self._set(last_action='They went for '+called+' and the game refused it: '+(reason or 'no reason given')+'.')
+            return
+        self._loyal_note(loyalties.guard_record(profile['name'],called,partner),context)
+        try:
+            self.profile.owe('by_partner',1,loyalties.guard_cause(called))
+        except Exception:
+            pass
+
+    def _brain_off(self,until):
+        """The game's own fight brain is off duty until then; _fight_mode asks it back afterwards."""
+        if self.fight_set and self.fight_set[1] and getattr(self.bridge,'auto_fight',None) and self.bridge.auto_fight(False):
+            self.fight_set=None
+        self.fight_pause=max(self.fight_pause,until)
+
+    def _loyal_note(self,line,context):
+        self._set(error='',last_action=line)
+        try:
+            self._memory().append('noted',line,how='saw',module=context.get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+
     def _healed(self,whom,called,context):
         """They used something that heals on one of the two: it goes into their record, and their partner owes them
         for it when it was their partner."""
@@ -3718,7 +3829,9 @@ class Controller:
             self._maybe_style(context,now)
             self._fight_mode(context)
             self._fight_used(context)
+            self._loyal_in_fight(context,now)
             self._maybe_heal(context,now)
+            self._maybe_loyalty(context,now)
             self._watch_duel(context,now)
             self._watch_pazaak(context,now)
             self._maybe_lesson(now)
