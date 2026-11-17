@@ -224,6 +224,9 @@ class Controller:
         # An answer begun while the line is still being read (see _think). Its own worker, so the two overlap.
         self.early_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-early')
         self.life_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-life')
+        # A pazaak move has its own worker: queued behind a background call, it came back after the game's own wait
+        # had played the turn (seen 2026-11-17, 7 of 11 turns).
+        self.table_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-table')
         self.life_pending=None              # (future, what is being written, whose life)
         self.last_life=float('-inf')
         self.life_tries={}
@@ -4070,7 +4073,28 @@ class Controller:
                 move=None
             if move is not None:
                 game['failed_row']=0
-            if command and self.bridge.pazaak_move(command):
+            if command:
+                # The table as it stands now: a move chosen for a turn the game has since played for them (its own
+                # wait ran out), or for a game that has ended, is dropped, never sent onto a different board.
+                try:
+                    fresh=self.bridge.pazaak_state()
+                except (RuntimeError,OSError,ValueError):
+                    fresh={}
+                if not pazaaks.same_turn(state,fresh):
+                    game['stale']=game.get('stale',0)+1
+                    game.setdefault('stale_why',[]).append(dict(
+                        why='ended' if not fresh.get('active') else 'turn over' if not fresh.get('companionTurn') else 'table changed',
+                        fallbacks=(state.get('fallbacks'),fresh.get('fallbacks')),waited=(state.get('waited'),fresh.get('waited'))))
+                    self._set(last_action='Their pazaak move came after the game had played that turn for them.')
+                    command=None
+            took=False
+            if command:
+                try:
+                    took=self.bridge.pazaak_move(command)
+                except (RuntimeError,OSError,ValueError) as error:
+                    game['stale']=game.get('stale',0)+1
+                    self._set(last_action='The table did not take their pazaak move: '+str(error)[:100])
+            if took:
                 game['moves']+=1
                 said=pazaaks.clean_say(move)
                 if said:
@@ -4101,7 +4125,7 @@ class Controller:
             return
         game['calls']+=1
         said='\n'.join(t['role'].replace('assistant','you').replace('user','them')+': '+t['content'] for t in profile['history'][-2:])
-        game['pending']=(self.life_executor.submit(client.pazaak_move,profile,state,game['partner'],said),state)
+        game['pending']=(self.table_executor.submit(client.pazaak_move,profile,state,game['partner'],said),state)
 
     def _pazaak_hand_over(self,game,why):
         """They cannot play on (out of calls for this game, or of joules): the game's own play takes their side for
@@ -4126,7 +4150,8 @@ class Controller:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         tally=self.profile.count_game(partner,last.get('result') in ('companion_won','player_forfeited'))
         self.pazaak_last=dict(last,moves=game['moves'],calls=game['calls'],refused=game['refused'],said=game['said'],handed=game.get('handed'),
-                              skipped=game.get('skipped',0),failed=game.get('failed',0))
+                              skipped=game.get('skipped',0),failed=game.get('failed',0),stale=game.get('stale',0),
+                              stale_why=game.get('stale_why',[])[-6:])
         self.peer_waiting.insert(0,pazaaks.over_note(own,partner,last,tally))
         self._set(last_action=happened)
 
@@ -4269,6 +4294,7 @@ class Controller:
         self.health_executor.shutdown(wait=False,cancel_futures=True)
         self.memory_executor.shutdown(wait=False,cancel_futures=True)
         self.early_executor.shutdown(wait=False,cancel_futures=True)
+        self.table_executor.shutdown(wait=False,cancel_futures=True)
         self.close_memory()
 
     def stop(self):

@@ -54,6 +54,7 @@ class AtTheTable(unittest.TestCase):
 
         c = Controller.__new__(Controller)
         c.bridge, c.profile, c.client_factory, c.life_executor = Bridge(), Profile(), lambda key: Client(), Now()
+        c.table_executor = Now()
         c.state, c.said = dict(mode='player2'), []
         c._set = lambda **kw: c.said.append(kw.get('last_action'))
         c.pazaak = dict(partner='Host', calls=0, pending=None, last_look=0.0, moves=0, refused=0, said=0)
@@ -112,11 +113,112 @@ class TheirMove(unittest.TestCase):
         with self.assertRaises(ValueError):
             pazaak.check_move(dict(action='stand'), dict(TABLE, canStand=False))
 
+    def test_a_card_that_only_adds_is_not_played_as_minus(self):
+        # Seen 2026-11-17 on GPT-6 Luna: a plain +3 asked for 'as minus' ("Three off") was played as +3.
+        with self.assertRaises(ValueError):
+            pazaak.check_move(dict(action='play', hand_index=0, how='minus'), TABLE)
+        hand = [dict(i=0, card='-4', used=False, playable=True)]
+        with self.assertRaises(ValueError):
+            pazaak.check_move(dict(action='play', hand_index=0, how='plus'), dict(TABLE, companion=dict(TABLE['companion'], hand=hand)))
+        self.assertEqual(pazaak.check_move(dict(action='play', hand_index=0, how='none'), dict(TABLE, companion=dict(TABLE['companion'], hand=hand))), 'play 0')
+
+
+class ALateMove(unittest.TestCase):
+    """A move that comes back after the game has played that turn for them (seen 2026-11-17: 7 of 11 turns, and
+    one move sent after the game had ended, which the table refused as a fault)."""
+
+    def table(self, states, refuse=False):
+        from concurrent.futures import Future
+        from kotor_player2.controller import Controller
+
+        class Bridge:
+            last_pazaak = None
+            sent = []
+
+            def pazaak_state(self):
+                return dict(states.pop(0) if len(states) > 1 else states[0])
+
+            def pazaak_move(self, command):
+                if refuse:
+                    raise RuntimeError('Game refused companionpazaak: no companion game is on the board')
+                Bridge.sent.append(command)
+                return True
+
+            def pazaak_builtin(self):
+                pass
+
+        class Client:
+            def pazaak_move(self, *args):
+                return dict(action='stand', hand_index=-1, how='none', say='')
+
+        class Now:
+            def submit(self, fn, *args):
+                f = Future()
+                f.set_result(fn(*args))
+                return f
+
+        class Profile:
+            def snapshot(self):
+                return dict(name='Dessa', game_client_id='x', history=[])
+
+        c = Controller.__new__(Controller)
+        c.bridge, c.profile, c.client_factory = Bridge(), Profile(), lambda key: Client()
+        c.life_executor = c.table_executor = Now()
+        c.state, c.said = dict(mode='player2'), []
+        c._set = lambda **kw: c.said.append(kw.get('last_action'))
+        c.pazaak = dict(partner='Host', calls=0, pending=None, last_look=0.0, moves=0, refused=0, said=0)
+        return c, Bridge
+
+    def test_a_move_for_a_board_that_has_moved_on_is_dropped(self):
+        moved = dict(TABLE, companion=dict(TABLE['companion'], board=[8, 6, 3], total=17))
+        c, Bridge = self.table([dict(TABLE), moved])
+        c._watch_pazaak({}, 100.0)        # asks, on TABLE
+        c._watch_pazaak({}, 105.0)        # the answer comes back; the board is now another
+        self.assertEqual(Bridge.sent, [])
+        self.assertEqual(c.pazaak['stale'], 1)
+        self.assertEqual(c.pazaak['moves'], 0)
+
+    def test_a_move_on_the_same_board_is_played(self):
+        c, Bridge = self.table([dict(TABLE)])
+        c._watch_pazaak({}, 100.0)
+        c._watch_pazaak({}, 105.0)
+        self.assertEqual(Bridge.sent, ['stand'])
+        self.assertEqual(c.pazaak['moves'], 1)
+
+    def test_a_move_after_the_game_has_ended_is_dropped_and_the_game_is_kept(self):
+        ended = dict(active=False, last=dict(result='player_won', wager=0, moved=0))
+        c, Bridge = self.table([dict(TABLE), ended])
+        kept = []
+        c._pazaak_over = lambda game, last: kept.append(last)
+        c._watch_pazaak({}, 100.0)
+        c._watch_pazaak({}, 105.0)
+        self.assertEqual(Bridge.sent, [])
+        self.assertEqual(kept, [ended['last']])
+
+    def test_the_table_refusing_a_move_is_no_fault(self):
+        c, Bridge = self.table([dict(TABLE)], refuse=True)
+        c._watch_pazaak({}, 100.0)
+        c._watch_pazaak({}, 105.0)        # must not raise
+        self.assertEqual(c.pazaak['moves'], 0)
+        self.assertEqual(c.pazaak['stale'], 1)
+
+    def test_same_turn(self):
+        self.assertTrue(pazaak.same_turn(TABLE, dict(TABLE)))
+        self.assertFalse(pazaak.same_turn(TABLE, dict(TABLE, companionTurn=False)))
+        self.assertFalse(pazaak.same_turn(TABLE, dict(TABLE, active=False)))
+        self.assertFalse(pazaak.same_turn(TABLE, {}))
+        self.assertFalse(pazaak.same_turn(TABLE, dict(TABLE, player=dict(TABLE['player'], sets=1))))
+        used = [dict(c, used=True) if c['i'] == 0 else c for c in TABLE['companion']['hand']]
+        self.assertFalse(pazaak.same_turn(TABLE, dict(TABLE, companion=dict(TABLE['companion'], hand=used))))
+
     def test_the_table_is_told_as_the_game_reports_it(self):
         words = pazaak.table_words(TABLE, 'Revan')
         self.assertIn('Your board: 8, 6 (total 14)', words)
         self.assertIn("Revan's board: 10, 7 (total 17); they have stood", words)
-        self.assertIn('[2] -4 (used)', words)
+        self.assertIn('[2] -4, takes away only (used)', words)
+        self.assertIn('[0] +3, adds only (playable)', words)
+        self.assertIn('[1] +-2, played as plus or minus (playable)', words)
+        self.assertIn('[3] special1 (playable)', words)
         self.assertIn('for fun', words)
 
 

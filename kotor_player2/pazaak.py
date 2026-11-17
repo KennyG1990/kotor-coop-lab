@@ -50,7 +50,7 @@ def table_words(state, partner):
     hand = []
     for card in me.get('hand') or []:
         state_word = 'used' if card.get('used') else 'playable' if card.get('playable') else 'not playable now'
-        hand.append(f'[{card.get("i")}] {card.get("card")} ({state_word})')
+        hand.append(f'[{card.get("i")}] {card.get("card")}{card_words(card.get("card"))} ({state_word})')
     lines = [f'Your board: {board(me)}' + ('; you have stood' if me.get('stood') else ''),
              f'{partner}\'s board: {board(them)}' + ('; they have stood' if them.get('stood') else ''),
              f'Sets won: you {me.get("sets", 0)}, {partner} {them.get("sets", 0)}. First to three takes the game.',
@@ -61,6 +61,32 @@ def table_words(state, partner):
     else:
         lines.append('Nothing is at stake: this one is for fun.')
     return '\n'.join(lines)
+
+
+def card_words(text):
+    """What a side-deck card does, from how the engine names it. Seen 2026-11-17: a plain +3 was played 'as minus'
+    (\"Three off\"), so the hand says which cards only add or only take away."""
+    text = str(text or '')
+    if text.startswith('+-'):
+        return ', played as plus or minus'
+    if text.startswith('+'):
+        return ', adds only'
+    if text.startswith('-'):
+        return ', takes away only'
+    return ''
+
+
+def same_turn(asked, now):
+    """Whether the table still stands as it did when they were asked: still their turn, with the same boards and
+    hand. A move chosen for one board is never played on another."""
+    if not now.get('active') or not now.get('companionTurn'):
+        return False
+
+    def seen(state):
+        me, them = state.get('companion') or {}, state.get('player') or {}
+        return ([list(side.get('board') or []) + [side.get('total'), bool(side.get('stood')), side.get('sets')] for side in (me, them)],
+                [(c.get('i'), c.get('card'), bool(c.get('used'))) for c in me.get('hand') or []])
+    return seen(asked) == seen(now)
 
 
 def move_messages(briefing, name, partner, state, history=''):
@@ -97,6 +123,8 @@ def check_move(value, state):
     text = str(card.get('card') or '')
     if text.startswith('+-'):
         return f'play {index} ' + ('minus' if how == 'minus' else 'plus')
+    if (text.startswith('+') and how == 'minus') or (text.startswith('-') and how == 'plus'):
+        raise ValueError('that card cannot be played that way: ' + text + (' only adds' if text.startswith('+') else ' only takes away'))
     if text.startswith('special') and how in ('+1', '+2', '-1', '-2'):
         return f'play {index} {how}'
     return f'play {index}'
