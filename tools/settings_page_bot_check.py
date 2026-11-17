@@ -25,6 +25,7 @@ from smoke_reone import gameplay  # noqa: E402
 from companion_launch_bot_check import Soft  # noqa: E402
 from test_character_sheet import sheet  # noqa: E402
 from kotor_player2 import settings as mod  # noqa: E402
+from kotor_player2 import pazaak as pazaak_rules  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
@@ -187,6 +188,7 @@ def main():
             said = bridge.intent(dict(kind='pazaak', target_id=leader, skill='0'))
         except ValueError as error:
             said = 'refused: ' + str(error)
+        pazaak_rules.MOVE_CALLS = 4            # the first game runs them out of calls: the game takes over at once
         check('their pazaak intent sits them down at the table', 'Sat down to pazaak' in str(said), said)
         table = bridge.pazaak_state()
         check('the game is theirs and for fun', table.get('active') and table.get('guest') == name and not table.get('wager'),
@@ -212,14 +214,62 @@ def main():
         run_until(lambda: getattr(controller, 'pazaak_last', None) is not None, 15)
         last = getattr(controller, 'pazaak_last', None) or {}
         check('the game ended', bool(last), dict(last=last, table=last_seen))
-        check('every companion turn was theirs (no turn left to the game)', last.get('moves', 0) > 0 and last.get('fallbacks', 1) == 0,
+        check('no turn waited on the game (theirs, or handed over at once)', last.get('moves', 0) > 0 and last.get('fallbacks', 1) == 0,
               dict(moves=last.get('moves'), fallbacks=last.get('fallbacks'), scripted=Scripted.moves[:12]))
         noted = [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False)]
+        check('out of calls, the rest of the match was handed to the game with no wait', last.get('calls') == 4 and bool(last.get('handed')),
+              dict(calls=last.get('calls'), handed=last.get('handed')))
+        pazaak_rules.MOVE_CALLS = 24
         check('it is in their record', any('played a game of pazaak' in n for n in noted), [n for n in noted if 'pazaak' in n])
         tally = (profile.snapshot().get('rivals') or {})
         check('and on their tally', any(t.get('pazaak_won', 0) + t.get('pazaak_lost', 0) for t in tally.values()), tally)
         check('they are given the opening to speak of it', any('pazaak' in str(w) for w in controller.peer_waiting) or bool(Scripted.moves),
               [str(w)[:160] for w in controller.peer_waiting[:2]])
+
+        # ---- 3. A game for credits: the stake moves between the player's credits and the companion's own, no more
+        # than either holds, and no credits are made.
+        client = next((c for c in host.state().get('clients', []) if c.get('name') == name), {})
+        host.cmd(f"coopcredits {client.get('id')} 100")
+        host.cmd('givegold 200')
+
+        def purses():
+            seen = host.state()
+            mine = next((c.get('guest') or {} for c in seen.get('clients', []) if c.get('name') == name), {})
+            return dict(player=seen.get('partyGold'), companion=mine.get('credits'))
+        before = purses()
+        check("the companion has a purse of its own, apart from the player's",before['companion'] == 100 and before['player'] and before['player'] >= 200, before)
+        controller.pazaak_last = None
+        run_until(lambda: controller.snapshot().get('context', {}).get('actions_allowed'), 20)
+        try:
+            said = bridge.intent(dict(kind='pazaak', target_id=(bridge.observe().get('leader') or {}).get('id'), skill='500'))
+        except ValueError as error:
+            said = 'refused: ' + str(error)
+        table = bridge.pazaak_state()
+        check('a stake of 500 is held to the 100 the companion has', 'up to 100 credits' in str(said), said)
+        if table.get('screen') == 'wager':
+            check('a frame of the wager screen is kept', True, frame(host, run, 'pazaak-wager'))
+            host.cmd('pazaakwager 50')
+        if host.state('pazaakstate').get('screen') == 'setup':
+            host.cmd('pazaakdeck auto')
+        began = time.monotonic()
+        while time.monotonic() - began < 240:
+            tick()
+            state = host.state('pazaakstate')
+            if not state.get('active'):
+                break
+            player = state.get('player') or {}
+            if player.get('active') and not player.get('stood'):
+                host.cmd('pazaakstand' if player.get('total', 0) >= 15 and state.get('canStand') else 'pazaakend')
+            time.sleep(0.4)
+        run_until(lambda: getattr(controller, 'pazaak_last', None) is not None, 15)
+        last = getattr(controller, 'pazaak_last', None) or {}
+        after = purses()
+        won = last.get('result') in ('companion_won', 'player_forfeited')
+        expected = dict(player=before['player'] + (-50 if won else 50), companion=before['companion'] + (50 if won else -50))
+        check('the 50 staked moved between the two purses, and no credits were made', last.get('wager') == 50 and after == expected and
+              sum(after.values()) == sum(before.values()), dict(before=before, after=after, last=last))
+        noted = [e['text'] for e in controller._memory().select(kinds=('noted',), newest_first=False)]
+        check('their record says whose credits moved', any('50 credits' in n for n in noted), [n for n in noted if 'pazaak' in n][-1:])
     except Exception as error:
         faults.append(repr(error)[:400])
         print('RUN FAILED:', error, flush=True)

@@ -1547,6 +1547,10 @@ class GameBridge:
         out=self.host.cmd('companionpazaak state').get('output',[])
         return next((json.loads(line) for line in out if line.strip().startswith('{')),{})
 
+    def pazaak_builtin(self):
+        """The game's own play takes the companion's side for the rest of the match (companionpazaak builtin)."""
+        self.host.cmd('companionpazaak builtin')
+
     def pazaak_move(self,command):
         """One move of the companion's (check_move's command). True when the game took it."""
         out=self.host.cmd('companionpazaak '+command).get('output',[])

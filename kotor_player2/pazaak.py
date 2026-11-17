@@ -13,7 +13,8 @@ says whether it was legal.
 """
 
 PLAY_LOOK = 1.0          # how often the game is asked how the table stands
-MOVE_CALLS = 16          # at most this many calls a game; the game's own play takes any turn after
+MOVE_CALLS = 24          # at most this many calls a game (about 12 joules); the game's own play takes the rest
+# (seen in a hidden game, 2026-11-17: a long first-to-three match took 16 calls and needed more)
 SAY_LENGTH = 160
 HOW = ('none', 'plus', 'minus', '+1', '+2', '-1', '-2')
 STAKE_MOST = 100000

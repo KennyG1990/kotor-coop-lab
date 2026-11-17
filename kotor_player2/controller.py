@@ -10,7 +10,7 @@ import time
 
 from .build import (HANDED_SECONDS, SKILL_NAMES, looked_over, worn, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
-from .budget import day_budget
+from .budget import OverBudget, day_budget
 from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
@@ -3677,6 +3677,9 @@ class Controller:
             try:
                 move=future.result()
                 command=pazaaks.check_move(move,state)
+            except OverBudget as error:
+                self._pazaak_hand_over(game,str(error))
+                command=move=None
             except Exception as error:
                 game['refused']+=1
                 self._set(last_action='Their pazaak move was not one the table allows: '+str(error)[:100])
@@ -3704,15 +3707,28 @@ class Controller:
             if last:
                 self._pazaak_over(game,last)
             return
-        if not state.get('companionTurn') or game['calls']>=pazaaks.MOVE_CALLS or self.state['mode']!='player2':
+        if not state.get('companionTurn') or game.get('handed'):
             return
         profile=self.profile.snapshot()
         client=self.client_factory(profile['game_client_id']) if profile['game_client_id'] else None
-        if client is None or not hasattr(client,'pazaak_move'):
+        if game['calls']>=pazaaks.MOVE_CALLS or self.state['mode']!='player2' or client is None or not hasattr(client,'pazaak_move'):
+            self._pazaak_hand_over(game,'no more calls for this game')
             return
         game['calls']+=1
         said='\n'.join(t['role'].replace('assistant','you').replace('user','them')+': '+t['content'] for t in profile['history'][-2:])
         game['pending']=(self.life_executor.submit(client.pazaak_move,profile,state,game['partner'],said),state)
+
+    def _pazaak_hand_over(self,game,why):
+        """They cannot play on (out of calls for this game, or of joules): the game's own play takes their side for
+        the rest of the match at once, rather than after its wait on each turn."""
+        if game.get('handed'):
+            return
+        game['handed']=why
+        try:
+            self.bridge.pazaak_builtin()
+        except (RuntimeError,OSError,ValueError,AttributeError):
+            pass
+        self._set(last_action='The game plays the rest of their pazaak match: '+why[:120])
 
     def _pazaak_over(self,game,last):
         """A game of pazaak is over: it goes into their record, the games add up, and they have the opening to speak."""
@@ -3724,7 +3740,7 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         tally=self.profile.count_game(partner,last.get('result') in ('companion_won','player_forfeited'))
-        self.pazaak_last=dict(last,moves=game['moves'],calls=game['calls'],refused=game['refused'],said=game['said'])
+        self.pazaak_last=dict(last,moves=game['moves'],calls=game['calls'],refused=game['refused'],said=game['said'],handed=game.get('handed'))
         self.peer_waiting.insert(0,pazaaks.over_note(own,partner,last,tally))
         self._set(last_action=happened)
 
