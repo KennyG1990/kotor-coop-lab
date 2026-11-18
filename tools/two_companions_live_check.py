@@ -396,13 +396,35 @@ def main():
             run_until(lambda: False, 6)
             bag = lambda i: [x['tpl'].lower() for x in (bridges[i].gear() or {}).get('bag', [])]  # noqa: E731
             had = bag(1).count('g_i_medeqpmnt01')
+            # The other is hurt, by the game, so there is a reason to give it (seen 2026-11-17 on GPT-6 Luna: unhurt,
+            # it was rightly kept: "No. Korvan says he isn't bleeding, and I need this kit."). Still theirs to decide.
+            # Their body may be away for a moment (made anew under a new id): wait for it.
+            run_until(lambda: bridges[1].guest.state('coopdump').get('controlled'), 40)
+            world = bridges[1].guest.state('coopdump')
+            theirs = world.get('controlled')
+            hurt = next((x for x in world.get('objects', []) if x.get('id') == theirs), None) or {}
+            most = hurt.get('maxhp') or hurt.get('maxHp') or hurt.get('hp') or 0
+            if theirs and most:
+                low = max(1, int(most) // 5)
+                # setvitals acts on the player unless named (seen: "setvitals player hp=2/6" after selecting them).
+                print('[NOTE] ' + json.dumps(host.cmd(f'setvitals hp={low} @{theirs}'), default=str)[:200], flush=True)
+                run_until(lambda: False, 8)
+                again = bridges[1].guest.state('coopdump')
+                now_hp = (next((x for x in again.get('objects', []) if x.get('id') == theirs), None) or {}).get('hp')
+                print(f'[NOTE] {names[1]} hurt by the game: hp set to {low} of {most}; their game reads {now_hp}', flush=True)
+            else:
+                print(f"[NOTE] {names[1]} could not be hurt: controlled {theirs}, keys {sorted(hurt)[:30]}", flush=True)
             marks = {n: len(spoken[n]) for n in names}
             say('a gift', f'{names[0]}, you have a medpac now. If there is anything {names[1]} could use, it is yours to give.', settle=20)
             run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
             if bag(1).count('g_i_medeqpmnt01') <= had:
                 say('a gift', f'{names[0]}, give that medpac to {names[1]}, please.', settle=20)
                 run_until(lambda: bag(1).count('g_i_medeqpmnt01') > had, 30)
-            given = bag(1).count('g_i_medeqpmnt01') > had
+            # Given when it reached their pack, or their record says so: hurt, they may use it at once (seen 2026-11-17:
+            # "Wrelo used Medpac on themselves when they were badly hurt" before the pack was looked at).
+            got_it = [e['text'] for e in controllers[1]._memory().select(kinds=('noted',), limit=12)
+                      if e['text'].startswith(names[0] + ' gave ' + names[1])]
+            given = bag(1).count('g_i_medeqpmnt01') > had or bool(got_it)
             print('[NOTE] what each last set about: ' + json.dumps({n: c.snapshot().get('last_action') for n, c in zip(names, controllers)},
                                                                    ensure_ascii=False, default=str)[:600], flush=True)
             gifts = (stores[1].snapshot().get('rivals') or {}).get(names[0], {}).get('gifts')

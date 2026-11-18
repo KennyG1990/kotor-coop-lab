@@ -241,6 +241,63 @@ class TheController(unittest.TestCase):
         self.assertEqual([o['kind'] for o in c.goal_to_say], ['thread', 'quest', 'thread'])
         self.assertIn('That settles it', c.goal_to_say[-1]['occasion'])
 
+    def test_turned_away_for_the_minute_they_choose_once_there_is_room(self):
+        from kotor_player2.budget import OverBudget
+        c, client, record, context = self.make()
+        real, turns = client.start_quest, []
+
+        def busy(*args, **kw):
+            turns.append(1)
+            if len(turns) == 1:
+                raise OverBudget('the minute is full', minute=True)
+            return real(*args, **kw)
+        client.start_quest = busy
+        c._thread_event('arrival', context, 100.0, {})
+        c._maybe_quest(context, 101.0)
+        c._maybe_quest(context, 102.0)
+        self.assertIsNone(c.profile.snapshot()['quest'])
+        self.assertIsNotNone(c.quest_due)                               # kept, with the time it had
+        c._maybe_quest(context, 103.0)                                  # not at once: the minute is still full
+        self.assertEqual(len(turns), 1)
+        from kotor_player2.controller import QUEST_AGAIN_SECONDS
+        c._maybe_quest(context, 102.0 + QUEST_AGAIN_SECONDS)
+        c._maybe_quest(context, 103.0 + QUEST_AGAIN_SECONDS)
+        self.assertEqual(len(turns), 2)
+        self.assertTrue(quest.is_open(c.profile.snapshot()['quest']))
+
+    def test_turned_away_for_the_day_the_thought_goes(self):
+        from kotor_player2.budget import OverBudget
+        c, client, record, context = self.make()
+
+        def spent(*args, **kw):
+            raise OverBudget('the day is spent')
+        client.start_quest = spent
+        c._thread_event('arrival', context, 100.0, {})
+        c._maybe_quest(context, 101.0)
+        c._maybe_quest(context, 102.0)
+        self.assertIsNone(c.quest_due)
+        self.assertIsNone(c.profile.snapshot()['quest'])
+
+    def test_what_it_changed_turned_away_for_the_minute_is_asked_again(self):
+        from kotor_player2.budget import OverBudget
+        from kotor_player2.controller import QUEST_AGAIN_SECONDS
+        c, client, record, context = self.make(pick=('place',))
+        real = client.quest_change
+
+        def busy(*args, **kw):
+            client.quest_change = real
+            raise OverBudget('the minute is full', minute=True)
+        client.quest_change = busy
+        self.begin(c, context)
+        c._quest_event('look', dict(context, module='tar_m02ac'), 300.0, {})
+        c._maybe_quest(context, 301.0)
+        self.assertEqual(c.profile.snapshot()['quest']['changed'], '')
+        c._maybe_quest(context, 302.0)                                  # not yet
+        self.assertIsNone(c.change_pending)
+        c._maybe_quest(context, 301.0 + QUEST_AGAIN_SECONDS)
+        c._maybe_quest(context, 302.0 + QUEST_AGAIN_SECONDS)
+        self.assertEqual(c.profile.snapshot()['quest']['changed'], 'I stop waiting for them to come home.')
+
     def test_a_cold_trail_lapses_and_the_game_brings_pieces_again(self):
         c, _, record, context = self.make()
         self.begin(c, context)

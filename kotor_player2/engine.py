@@ -690,7 +690,9 @@ class GameBridge:
                 continue
             far=distance(actor['pos'],obj['pos'])
             if far<=SEE_NEAR or (obj.get('type') in SEEN_FURTHER and far<=SEE_THINGS):
-                entry={k:obj.get(k) for k in ('id','name','tag','type','pos','hp','dead','faction')}
+                # hp with maxhp, so that how each of them looks can be shown (persona.seen_health). Seen 2026-11-17: with
+                # hp alone, the other companion at 2 of 12 showed no health at all, and was called "unhurt".
+                entry={k:obj.get(k) for k in ('id','name','tag','type','pos','hp','maxhp','dead','faction')}
                 entry['dist']=round(far,1)
                 entry['hostile']=bool(obj.get('hostile') or (obj.get('attackTarget') in protected))
                 for key in ('locked','open'):
@@ -1349,10 +1351,11 @@ class GameBridge:
         thing between two guests). Returns what the panel says; raises ValueError in the world's words."""
         context=context or self.observe()
         tpl=self._carried_id(tpl)
+        name=self._carried_label(tpl)   # named now: once it has left their pack, nothing of theirs says what it was
         leader=context.get('leader') or {}
         if target_id==leader.get('id'):
             self.hand_back(tpl)
-            self.last_gift=dict(tpl=tpl,to=leader.get('name') or 'their partner',to_id=target_id,peer=False)
+            self.last_gift=dict(tpl=tpl,name=name,to=leader.get('name') or 'their partner',to_id=target_id,peer=False)
             return 'Given to '+(leader.get('name') or 'their partner')+': '+tpl+'.'
         try:
             state=self.host.state('netstatus')
@@ -1367,6 +1370,10 @@ class GameBridge:
             # a new id (seen in a hidden game, 2026-11-16: 343, then 351, then 396 within minutes, and a gift refused
             # as "not travelling with you"). Who they are is their name, and it is still in a seat.
             named=next((n for n,i in (context.get('travellers') or {}).items() if i==target_id),None)
+            if named is None:
+                # Or by the id they were seen with among those near (seen 2026-11-17: the other companion, badly hurt,
+                # was aimed at by the id they stood near with, which the seat list had already moved on from).
+                named=next((x.get('name') for x in context.get('nearby') or [] if x.get('id')==target_id and x.get('name')),None)
             to=named if named in seated else None
             party_names={x.get('name') for x in (self.last_host_state or {}).get('party',[])} if getattr(self,'last_host_state',None) else set()
             if not to and named and named not in party_names and named!=self.profile.snapshot()['name']:
@@ -1384,8 +1391,16 @@ class GameBridge:
             self.host.cmd(f'coopgive {to} {tpl}')
         except RuntimeError as error:
             raise ValueError('it reached your partner\'s hands but not '+to+'\'s') from error
-        self.last_gift=dict(tpl=tpl,to=to,to_id=target_id,peer=True)
+        self.last_gift=dict(tpl=tpl,name=name,to=to,to_id=target_id,peer=True)
         return 'Given to '+to+': '+tpl+'.'
+
+    def _carried_label(self,tpl):
+        """The game's name for a thing they carry, or None when it cannot say."""
+        try:
+            bag=(self.gear() or {}).get('bag') or []
+        except (RuntimeError,OSError,ValueError,AttributeError):
+            return None
+        return next((i.get('name') for i in bag if str(i.get('tpl') or '').lower()==str(tpl or '').lower() and i.get('name')),None)
 
     def _carried_id(self,thing):
         """The id of a thing they carry, given its id or the game's own name for it (seen in a hidden game,

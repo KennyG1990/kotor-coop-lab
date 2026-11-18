@@ -96,6 +96,7 @@ NOTICE_SECONDS=6       # how long one notice stays on the game's screen before t
 GOAL_OWED=2
 QUEST_OWED=2           # what their partner going where their own questions led is owed, once it is settled
 QUEST_DUE_SECONDS=300  # a quest they have decided on waits this long for them to be free to choose its leads
+QUEST_AGAIN_SECONDS=20   # the choosing, or what the end of it changed in them, turned away for the minute's room: asked again after this
 GOAL_TRUST=3
 GOAL_REGARD=3
 GOAL_REST_MINUTES=10    # of play, after a want is met, before anything gives rise to another
@@ -185,6 +186,7 @@ class Controller:
         self.quest_due=None                 # (offered leads, until): they have decided to go after the rest
         self.quest_pending=None             # (future, whose, epoch): the leads being chosen
         self.change_pending=None            # (future, whose, epoch): what following it to the end changed in them
+        self.change_again=self.quest_again=None   # when to ask again, after the minute's room turned one away
         self.quest_rng=random.SystemRandom()
         if company is not None and company.budget is not None:
             made=client_factory
@@ -555,7 +557,7 @@ class Controller:
         self.partner_stood=self.ask_read=self.life_pending=None
         self.diary_pending=self.diary_last=None
         self.loyalty_pending=None
-        self.quest_due=self.quest_pending=self.change_pending=None
+        self.quest_due=self.quest_pending=self.change_pending=self.change_again=self.quest_again=None
         self.favour_due=0
 
     def _body_file(self,name):
@@ -1148,7 +1150,8 @@ class Controller:
         choosing itself, asked once they are free."""
         profile=self.profile.snapshot()
         if self.quest_pending and self.quest_pending[0].done():
-            future,whose,epoch=self.quest_pending
+            future,whose,epoch=self.quest_pending[:3]
+            due=self.quest_pending[3] if len(self.quest_pending)>3 else None
             self.quest_pending=None
             try:
                 got=future.result()
@@ -1164,9 +1167,12 @@ class Controller:
                 self.goal_to_say.append(dict(occasion=quests.begun_occasion(quest,partner),kind='quest',partner=partner,
                                              after=now))
             except Exception as error:
+                if (isinstance(error,OverBudget) and error.minute and due and epoch==self.epoch and profile['name']==whose):
+                    self.quest_due=due   # only the minute's room turned it away: they choose once there is room (until it lapses)
+                    self.quest_again=now+QUEST_AGAIN_SECONDS
                 self._set(last_action='They chose no lead to follow: '+str(error)[:120])
         if self.change_pending and self.change_pending[0].done():
-            future,whose,epoch=self.change_pending
+            future,whose,epoch=self.change_pending[:3]
             self.change_pending=None
             try:
                 changed=future.result()
@@ -1176,9 +1182,20 @@ class Controller:
                 self._loyal_note(quests.changed_record(whose,quest,changed),context)
                 self._tell(quests.changed_notice(whose))
             except Exception as error:
+                if isinstance(error,OverBudget) and error.minute and epoch==self.epoch and profile['name']==whose:
+                    self.change_again=now+QUEST_AGAIN_SECONDS   # only the minute's room turned it away: asked again shortly
                 self._set(last_action='They said nothing of what it changed in them: '+str(error)[:120])
+        again=getattr(self,'change_again',None)
+        if again is not None and now>=again and not self.change_pending:
+            self.change_again=None
+            quest,thread=profile.get('quest'),profile.get('thread')
+            client=self.client_factory(profile['game_client_id']) if profile['game_client_id'] else None
+            if (quest and quest['done'] and not quest.get('changed') and thread and threads.done(thread) and client is not None
+                    and hasattr(client,'quest_change')):
+                self.change_pending=(self.life_executor.submit(client.quest_change,profile,quest,thread,self._partner_name()),
+                                     profile['name'],self.epoch)
         due=self.quest_due
-        if not due or self.quest_pending:
+        if not due or self.quest_pending or now<(getattr(self,'quest_again',None) or 0):
             return
         if now>due[1] or quests.is_open(profile.get('quest')) or threads.done(profile.get('thread')) or not profile.get('thread'):
             self.quest_due=None
@@ -1192,7 +1209,7 @@ class Controller:
             return
         self.quest_due=None
         self.quest_pending=(self.life_executor.submit(client.start_quest,profile,profile['thread'],due[0],self._partner_name()),
-                            profile['name'],self.epoch)
+                            profile['name'],self.epoch,due)
 
     def _quest_event(self,event,context,now,facts):
         """What the game has just shown, counted toward the leads of their quest. A lead done brings the next piece,
@@ -4000,7 +4017,7 @@ class Controller:
         if not given:
             return
         self.bridge.last_gift=None
-        own,thing=self.profile.snapshot()['name'],self._carried_name(given['tpl'])
+        own,thing=self.profile.snapshot()['name'],given.get('name') or self._carried_name(given['tpl'])
         self.gear_tick_seen=None
         self.last_bag=float('-inf')
         why=next((t['content'] for t in reversed(self.profile.snapshot()['history']) if t['role']=='assistant'),'')[:200]

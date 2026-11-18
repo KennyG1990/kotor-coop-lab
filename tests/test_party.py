@@ -59,6 +59,16 @@ class WhoElseIsHere(unittest.TestCase):
         self.assertEqual(context['travellers'], {'Carth Onasi': 7, 'Renlessa': 341})
         self.assertEqual(context['party_with_you'], ['Carth Onasi', 'Renlessa'])
 
+    def test_the_other_companion_nearby_is_shown_as_hurt_as_the_game_has_them(self):
+        """Seen 2026-11-17 on GPT-6 Luna: the other companion at 2 of 12 was called "unhurt", because the game's
+        maxhp was dropped from what is nearby and how they look could not be told."""
+        from kotor_player2.persona import seen_health
+        bridge = bridge_with([], self.temp.name)
+        bridge.host.answers['dumpstate']['nearby'] = [dict(id=341, name='Talnan', type='creature', pos=[2, 0, 0], hp=2, maxhp=12)]
+        shown = seen_health(bridge.observe())
+        self.assertEqual([(x['name'], x.get('looks')) for x in shown['nearby']], [('Talnan', 'badly hurt')])
+        self.assertNotIn('"hp"', json.dumps(shown))
+
     def test_travelling_alone_the_list_is_empty(self):
         self.assertEqual(bridge_with([], self.temp.name).observe()['party_with_you'], [])
 

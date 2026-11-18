@@ -91,6 +91,9 @@ class TheBridge(unittest.TestCase):
         bridge.gear = lambda: dict(bag=[dict(tpl='g_i_medeqpmnt01', name='Medpac')])
         bridge.gift('medpac', 12, dict(leader=dict(id=2)))
         self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
+        # Named as it leaves: afterwards nothing of theirs says what it was (seen 2026-11-17: "Lokan gave Wrelo
+        # g_i_medeqpmnt01." in the record).
+        self.assertEqual(bridge.last_gift['name'], 'Medpac')
         with self.assertRaises(ValueError) as told:
             bridge.gift('stimulant', 12, dict(leader=dict(id=2)))
         self.assertIn('not carrying', str(told.exception))
@@ -102,6 +105,16 @@ class TheBridge(unittest.TestCase):
         self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
         with self.assertRaises(ValueError):
             bridge.gift('g_i_medeqpmnt01', 352, dict(leader=dict(id=2), travellers={'Veya': 351}))   # nobody they know
+
+    def test_aimed_by_the_id_they_stood_near_with_it_still_reaches_them(self):
+        """Seen 2026-11-17 on GPT-6 Luna: the other companion, badly hurt, was aimed at by the id they were near with
+        (352, then 367), which the seat list no longer had; refused as "not someone travelling with you", twice."""
+        bridge = self.bridge()
+        near = [dict(id=352, name='Veya', type='creature'), dict(id=40, name='Sith Trooper', type='creature')]
+        bridge.gift('g_i_medeqpmnt01', 352, dict(leader=dict(id=2), travellers={'Veya': 351}, nearby=near))   # Veya is 12 now
+        self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
+        with self.assertRaises(ValueError):
+            bridge.gift('g_i_medeqpmnt01', 40, dict(leader=dict(id=2), travellers={'Veya': 351}, nearby=near))   # not one of them
 
     def test_to_the_other_while_their_body_is_away_it_waits_for_them(self):
         """Seen 2026-11-16: the other's seat empty for a moment; a gift refused, the next handed to the player."""
