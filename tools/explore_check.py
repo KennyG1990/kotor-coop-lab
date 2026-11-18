@@ -236,7 +236,9 @@ def explore(out, index, class_name, places, key, ai_profile):
                 last_case[0]['said_after'] = spoken[last_case[1]:]
             mark, known, first = len(spoken), len(noted()), len(calls)
             controller._handle('chat', line)
-            took = run_until(lambda: len(spoken) > mark and not controller.pending and not controller.unanswered, 90, during)
+            # Answered once they have spoken and the line is no longer waiting; work of their own after it is not the
+            # answer (seen 2026-11-18: a level-up and a want chosen just after counted as "no answer within 90 seconds").
+            took = run_until(lambda: len(spoken) > mark and not controller.unanswered, 90, during)
             run_until(lambda: False, settle, during)
             run_until(lambda: not controller.pending, 60, during)
             case = dict(place=place, probe=probe, line=line, seconds=took, said=spoken[mark:], noted=noted()[known:],
@@ -346,6 +348,7 @@ def explore(out, index, class_name, places, key, ai_profile):
             with guarded(place, 'fight'):
                 ready()
                 before_ids = {x.get('id') for x in nearby(80)}
+                fights_before = max([e['id'] for e in controller._memory().select(kinds=('fight',), limit=1)] or [0])
                 made = []
                 for template in rng_pick(ENEMIES, 2):
                     host.cmd('spawncreature ' + template)
@@ -375,6 +378,8 @@ def explore(out, index, class_name, places, key, ai_profile):
                     if not (find(i) or {}).get('dead'):
                         kill(i)
                 run_until(lambda: not context().get('fighting'), 25)
+                # A fight goes into the record a few calm looks after it ends (witness.CALM_SECONDS): wait for it.
+                run_until(lambda: any(e['id'] > fights_before for e in controller._memory().select(kinds=('fight',), limit=1)), 40)
                 fights = [e['text'] for e in controller._memory().select(kinds=('fight', 'fell'), limit=3)]
                 me = body()
                 if not aimed:

@@ -689,6 +689,11 @@ class GameBridge:
         for obj in host.get('nearby',[]):
             if not (actor and obj.get('pos')) or obj.get('type') in UNSEEN_TYPES or obj.get('id')==actor['id']:
                 continue
+            if obj.get('type')=='placeable' and obj.get('selectable') is False:
+                # A thing the game will not let anyone select: its own markers among them (seen 2026-11-18 on Dantooine:
+                # "a cutscene marker ... a transition abort object" told as what was around them). By the game's flag,
+                # never by name.
+                continue
             far=distance(actor['pos'],obj['pos'])
             if far<=SEE_NEAR or (obj.get('type') in SEEN_FURTHER and far<=SEE_THINGS):
                 # hp with maxhp, so that how each of them looks can be shown (persona.seen_health). Seen 2026-11-17: with

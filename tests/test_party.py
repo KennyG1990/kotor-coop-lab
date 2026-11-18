@@ -69,6 +69,17 @@ class WhoElseIsHere(unittest.TestCase):
         self.assertEqual([(x['name'], x.get('looks')) for x in shown['nearby']], [('Talnan', 'badly hurt')])
         self.assertNotIn('"hp"', json.dumps(shown))
 
+    def test_what_the_game_will_not_let_anyone_select_is_not_among_what_they_see(self):
+        """Seen 2026-11-18 on Dantooine, gpt-oss-120b: "Around us I see a cutscene marker ... a transition abort
+        object", the game's own unselectable placeables."""
+        bridge = bridge_with([], self.temp.name)
+        bridge.host.answers['dumpstate']['nearby'] = [
+            dict(id=50, name='Cutscene', type='placeable', pos=[2, 0, 0], selectable=False),
+            dict(id=51, name='Footlocker', type='placeable', pos=[3, 0, 0], selectable=True, hasInventory=True),
+            dict(id=52, name='Door', type='door', pos=[4, 0, 0], selectable=False),
+            dict(id=53, name='Sandral Droid', type='creature', pos=[5, 0, 0], selectable=False, hp=10, maxhp=10)]
+        self.assertEqual([x['name'] for x in bridge.observe()['nearby']], ['Footlocker', 'Door', 'Sandral Droid'])
+
     def test_travelling_alone_the_list_is_empty(self):
         self.assertEqual(bridge_with([], self.temp.name).observe()['party_with_you'], [])
 
