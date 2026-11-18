@@ -352,6 +352,8 @@ def memory_briefing(memory):
         return ''
     lines = ['WHAT JUST HAPPENED (oldest first)']
     lines += ['- ' + line for line in memory['recent']] or ['- Nothing of note yet.']
+    lines += ['(Each line says how you know it. What you saw outweighs what you concluded: where they disagree, what '
+              'you saw is what happened.)']
     if memory.get('places'):
         lines += ['', 'WHERE YOU HAVE BEEN WITH THEM, IN ORDER: ' + ', '.join(memory['places']) + '.']
     if memory.get('unsearched'):

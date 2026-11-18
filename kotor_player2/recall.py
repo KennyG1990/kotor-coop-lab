@@ -32,6 +32,7 @@ MEANING_SPREAD = 0.06   # and a match must be this close to the best one
 KIND_WEIGHT = dict(life=0.08, summary=0.08, opinion=0.08, noted=0.05, fight=0.03, story=0.03, conversation=0.02,
                    party=0.02, level=0.02, fell=0.02, arrival=0.01, said_player=0.02, said_self=0.0)
 NOTABLE = ('summary', 'fight', 'arrival', 'party', 'level', 'fell', 'opinion', 'noted', 'story')
+WITNESSED = 4          # the game's own latest receipts, always shown: what was seen outweighs what was concluded
 HOW_WORDS = dict(saw='you saw this', heard='you heard this', told='they told you this', said='you said this',
                  concluded='you concluded this', lived='you lived this')
 
@@ -271,6 +272,11 @@ def remember_for(record, message, now, *, mode='keyword', embed=None, model=None
     """
     events = record.select(kinds=('arrival', 'fight', 'fell', 'level', 'party', 'conversation', 'opinion'),
                            limit=recent_events)
+    # What the game itself saw lately (who handed what to whom, jobs taken and ended): always in front of them, never
+    # left to win a search against their own conclusions. AiLive measured it (MEMORY-PAGES-1): most wrong answers were
+    # missing or stale facts about the present, not poor recall.
+    witnessed = [e for e in record.select(kinds=('noted',), limit=WITNESSED * 6) if e['how'] == 'saw'][:WITNESSED]
+    events = sorted(events + witnessed, key=lambda e: (e['played'], e['id']), reverse=True)
     recent = [label(e, now) for e in reversed(events)]
     result = dict(recent=recent, recalled=[], unknown=[], ids=[], places=record.planets_visited(),
                   count=record.count(), mode=mode, strangers=list((plan or {}).get('strangers') or []))

@@ -288,6 +288,30 @@ class RecallFindsWhatBearsOnTheQuestion(JourneyCase):
             self.assertIn(self.ids[key], with_meaning, question)
 
 
+class WhatTheGameSawComesFirst(RecordCase):
+    def test_the_games_receipt_is_always_shown_however_many_events_follow(self):
+        # The false belief seen in play: they "remembered" being handed a medpac that went to the player. The game
+        # wrote what happened; their own note said otherwise and could win a search. Now the receipt is always shown.
+        self.record.append('noted', 'Jia gave a medpac to the player.', how='saw', played=100, people=['Jia'])
+        self.record.append('noted', 'Jia handed me the medpac.', how='concluded', played=110)
+        for n in range(10):
+            self.record.append('arrival', f'Arrived in room {n}.', how='saw', played=200 + n, module='tar_m02aa')
+        memory = remember_for(self.record, 'Who has the medpac?', 300, mode='keyword')
+        shown = '\n'.join(memory['recent'])
+        self.assertIn('Jia gave a medpac to the player.', shown)
+        self.assertNotIn('Jia handed me the medpac.', shown)       # their own conclusion is not a receipt
+        self.assertLess(shown.index('medpac'), shown.index('room 9'))   # oldest first, in order of play
+        self.assertIn('What you saw outweighs what you concluded', memory_briefing(memory))
+
+    def test_only_the_latest_receipts_and_never_twice(self):
+        for n in range(8):
+            self.record.append('noted', f'The player handed over thing {n}.', how='saw', played=n)
+        memory = remember_for(self.record, 'What did I hand over?', 100, mode='keyword')
+        receipts = [line for line in memory['recent'] if 'handed over' in line]
+        self.assertEqual([line[-8:] for line in receipts], [f'thing {n}.' for n in (4, 5, 6, 7)])
+        self.assertFalse([line for line in memory['recalled'] if line in memory['recent']])
+
+
 class WhatGoesInFrontOfTheModel(JourneyCase):
     def test_the_memory_part_is_labelled_and_stays_inside_its_budget(self):
         memory = remember_for(self.record, 'What did we do on Tatooine?', self.now, mode='keyword')
@@ -300,7 +324,7 @@ class WhatGoesInFrontOfTheModel(JourneyCase):
 
     def test_the_packet_is_the_same_size_however_long_the_journey(self):
         long = remember_for(self.record, 'Who was Marek Vossen?', self.now, mode='keyword')
-        self.assertLessEqual(len(long['recent']), 6)
+        self.assertLessEqual(len(long['recent']), 6 + 4)   # six events and the game's four latest receipts
         self.assertLessEqual(len(long['recalled']), 6)
         self.assertLess(len(memory_briefing(long)), 6000)
 

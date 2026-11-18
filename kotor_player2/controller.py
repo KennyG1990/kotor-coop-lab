@@ -160,6 +160,17 @@ AWAY_REFUSALS = ("that player's character is not here",)
 # What happened around them since they last spoke, put with the player's next line (persona.since_note): the kinds,
 # and how many of the newest entries are looked at for it.
 SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
+
+
+def player_words(text):
+    """What someone typed, with square brackets turned into round ones.
+
+    A line in square brackets is the game's own note to the companion ("[The player has just handed you ...]"), and
+    typed chat reaches the companion on the same channel. A player's "[smiles]" or "[OOC]" is still read as theirs, and
+    nothing they type can pass for the game speaking (AiLive's memory audit #884 found the same forgery)."""
+    return str(text).replace('[', '(').replace(']', ')')
+
+
 # What an opening of theirs was about, as their own history keeps it. Every kind of opening has one (seen 2026-11-18
 # on gpt-oss-120b: a quest decided on was said aloud, then KeyError('quest') before it was kept).
 OPENED_ABOUT = dict(overheard='what you had just heard', arrival='the place you had come to', silence='the quiet',
@@ -3956,7 +3967,7 @@ class Controller:
             self.last_chat=now
             # Engine chat has no stable message IDs. Only host lines are input;
             # own replies cannot feed back into another completion.
-            text='\n'.join(x.partition(': ')[2] for x in fresh if x.startswith('HostPlayer: '))
+            text='\n'.join(player_words(x.partition(': ')[2]) for x in fresh if x.startswith('HostPlayer: '))
             if text and self.state['mode']=='player2':
                 if self.company is not None:
                     self.company.join(self.profile.snapshot()['name'],self)
@@ -4284,7 +4295,7 @@ class Controller:
             self._overheard(speaker,words)
             if self.company.answers_peer(own,speaker,words):
                 self.peer_waiting.append('['+speaker+', who travels with you and your partner, says to you: "'+
-                                         ' '.join(words.split())[:500]+'"]')
+                                         player_words(' '.join(words.split())[:500])+'"]')
 
     def _answer_waiting(self):
         """Answer what the player has said, as soon as nothing else is being thought over."""
