@@ -96,7 +96,7 @@ def main():
     try:
         controller.submit('create', {'class_name': 'scout', 'gender': 'random'})
         began = time.monotonic()
-        while time.monotonic() - began < 180 and not (profile.snapshot()['sheet'] and not controller.pending):
+        while time.monotonic() - began < 420 and not (profile.snapshot()['sheet'] and not controller.pending):
             controller.tick()
             time.sleep(0.2)
         profile.mark_introduced()

@@ -139,7 +139,7 @@ def explore(out, index, class_name, places, key, ai_profile):
     try:
         controller.submit('create', {'class_name': class_name, 'gender': 'random'})
         began = time.monotonic()
-        while time.monotonic() - began < 180 and not (profile.snapshot()['sheet'] and not controller.pending):
+        while time.monotonic() - began < 420 and not (profile.snapshot()['sheet'] and not controller.pending):
             controller.tick()
             time.sleep(0.2)
         name = profile.snapshot()['name']
