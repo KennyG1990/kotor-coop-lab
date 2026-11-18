@@ -249,6 +249,12 @@ class WritingAndBriefing(unittest.TestCase):
             self.assertNotIn(spoiler, system['content'])
         self.assertNotIn('chosen_temperament', request)                       # left to them: nothing is said of it
 
+    def test_how_they_came_to_travel_invents_nothing_of_the_meeting(self):
+        """Seen 2026-11-18 on gpt-oss-120b: the opening had the player "clutch a broken holo-recorder", which the game
+        never showed; she told it, the other companion overheard, and both took it for a real thing aboard."""
+        system, _ = creation_messages(resolve_creation(dict(gender='female', class_name='scoundrel'), random.Random(5)))
+        self.assertIn('nothing the stranger did, held, carried or said', system['content'])
+
     def test_a_chosen_temperament_is_put_to_the_writer_in_words(self):
         seed = resolve_creation(dict(temperament='hot_tempered'), random.Random(3))
         system, user = creation_messages(seed)
