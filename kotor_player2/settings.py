@@ -18,7 +18,7 @@ import threading
 # key, title, choices (value, label). The first choice is not the default; DEFAULTS is.
 GLOBAL = (
     ('joules_per_day', 'Joules a day', ((100, '100'), (150, '150'), (200, '200'), (300, '300'), (500, '500'))),
-    ('calls_per_minute', 'Calls a minute', ((3, '3'), (6, '6'), (10, '10'), (20, '20'))),
+    ('calls_per_minute', 'Calls a minute, each companion', ((3, '3'), (6, '6'), (10, '10'), (20, '20'))),
     ('background_share', 'Background thinking', ((0.25, 'to a quarter of the day'), (0.5, 'to half the day'),
                                                  (0.75, 'to three quarters'), (0.0, 'off'))),
     ('joule_floor', 'Stop below a balance of', ((None, 'no floor'), (500, '500'), (1000, '1,000'), (2000, '2,000'))),

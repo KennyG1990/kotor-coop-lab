@@ -36,7 +36,7 @@ class Answering(unittest.TestCase):
         b, clock = budget(2)
         b.take('companion_decision', 'A')
         clock.now += 35
-        b.take('companion_decision', 'B')
+        b.take('companion_decision', 'A')
         b.take('companion_read_and_answer', 'A')       # waits until the first call is a minute old
         self.assertGreaterEqual(clock.now, 1060.0)
         self.assertLess(clock.now, 1000.0 + 35 + WAIT_SECONDS + 1)
@@ -46,8 +46,43 @@ class Answering(unittest.TestCase):
         b.take('companion_decision', 'A')
         clock.now += 1
         with self.assertRaises(OverBudget):
+            b.take('companion_decision', 'A')
+        self.assertEqual(b.snapshot()['counts']['A'], dict(made=1, refused=1))
+
+
+class EachCompanion(unittest.TestCase):
+    """The owner, 2026-11-17: "Raise it for two". Seen that day on GPT-6 Luna: with two companions sharing 6 a minute,
+    a talk aboard never began and a reply waited 30 s for room and was dropped."""
+
+    def test_two_companions_in_play_have_the_limit_each(self):
+        b, clock = budget(3)
+        b.take('companion_decision', 'A')
+        for _ in range(5):
             b.take('companion_decision', 'B')
-        self.assertEqual(b.snapshot()['counts']['B'], dict(made=0, refused=1))
+        self.assertEqual(clock.now, 1000.0)                 # six between two, at once
+        self.assertEqual(b.snapshot()['minute_limit'], 6)
+        with self.assertRaises(OverBudget):
+            b.take('companion_appraisal', 'A')              # background still only below half of it
+
+    def test_one_who_has_stopped_asking_no_longer_counts(self):
+        from kotor_player2.budget import ACTIVE_SECONDS
+        b, clock = budget(3)
+        b.take('companion_decision', 'A')
+        b.take('companion_decision', 'B')
+        clock.now += ACTIVE_SECONDS
+        self.assertEqual(b.minute_limit(), 3)
+        b.take('companion_decision', 'A')
+        self.assertEqual(b.snapshot()['minute_limit'], 3)
+
+    def test_the_day_is_the_same_for_two(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            b, clock = budget(6, daily=2, day_file=Path(folder) / 'day.json')   # 2 J: four calls at 0.5
+            for who in 'ABAB':
+                b.take('companion_decision', who)
+            with self.assertRaises(OverBudget) as told:
+                b.take('companion_decision', 'A')
+            self.assertFalse(told.exception.minute)
 
 
 class Waits(unittest.TestCase):
@@ -55,7 +90,7 @@ class Waits(unittest.TestCase):
         b, clock = budget(1)
         b.take('companion_character', 'A')
         clock.now += 1
-        b.take('companion_character', 'B')             # 59 s more: past WAIT_SECONDS, still let through
+        b.take('companion_character', 'A')             # 59 s more: past WAIT_SECONDS, still let through
         self.assertGreaterEqual(clock.now, 1060.0)
         self.assertGreater(clock.now - 1001.0, WAIT_SECONDS)
 
@@ -81,12 +116,12 @@ class Background(unittest.TestCase):
         b, clock = budget(4)
         self.assertEqual(BACKGROUND_SHARE, 0.5)
         b.take('companion_life_chapter', 'A')
-        b.take('companion_appraisal', 'B')
+        b.take('companion_appraisal', 'A')
         with self.assertRaises(OverBudget):
             b.take('companion_thread', 'A')                 # refused at once, no waiting
         self.assertEqual(clock.now, 1000.0)
         b.take('companion_decision', 'A')                   # the player's reply still has room
-        b.take('companion_decision', 'B')
+        b.take('companion_decision', 'A')
 
     def test_a_refusal_is_a_player2_error_the_program_already_handles(self):
         self.assertTrue(issubclass(OverBudget, Player2Error))

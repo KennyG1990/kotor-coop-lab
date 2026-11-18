@@ -89,7 +89,7 @@ class ThePageInTheGamesOptions(unittest.TestCase):
             chosen = mod.GlobalSettings(root).snapshot()
             self.assertEqual((chosen['joules_per_day'], chosen['calls_per_minute']), (300, 10))
             self.assertEqual((shared.daily, shared.per_minute), (300, 10))
-            self.assertEqual(game.page['rows'][:2], ['Joules a day: 300', 'Calls a minute: 10'])
+            self.assertEqual(game.page['rows'][:2], ['Joules a day: 300', 'Calls a minute, each companion: 10'])
             game.picks = [4]                                     # Restore the defaults
             settings_page.tick(2)
             self.assertEqual(game.page['rows'][4], RESET)

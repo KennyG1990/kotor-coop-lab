@@ -33,7 +33,11 @@ import time
 
 from .player2 import Player2Error
 
-PER_MINUTE = 6           # calls a minute, all companions together (20 before the day's allowance, 2026-11-16)
+PER_MINUTE = 6           # calls a minute for each companion in play (20 before the day's allowance, 2026-11-16)
+# With two, 6 a minute between them crowded out what the player was waiting on (seen 2026-11-17 on GPT-6 Luna: a talk
+# aboard never began, 16 and 12 calls refused in one run, and a reply waited 30 s for room and was dropped). The owner,
+# 2026-11-17: "Raise it for two". The day's allowance is the same for any number of them.
+ACTIVE_SECONDS = 300     # a companion who has asked for a call within this long counts as in play
 DAILY_JOULES = 200       # joules a calendar day for every companion together; KOTOR_PLAYER2_JOULES_PER_DAY overrides it
 CALL_JOULES = 0.5        # what a call is counted as at least: measured over 1,380 calls on 2026-11-16, 0.49 on average
 DAY_BACKGROUND_SHARE = 0.5   # background calls only while less than this share of the day is spent
@@ -78,6 +82,7 @@ class CallBudget:
         self.clock, self.sleep = clock, sleep
         self.lock = threading.Lock()
         self.calls = deque()                  # when each call in the last minute was let through
+        self.asking = {}                      # who: when they last asked for a call (how many are in play)
         self.counts = {}                      # who: dict(made, refused)
         self.balance, self.balance_at = None, float('-inf')
 
@@ -205,7 +210,9 @@ class CallBudget:
                 if over:
                     self._count(who, 'refused')
                     raise OverBudget(over)
-                room = self.per_minute * (BACKGROUND_SHARE if background else 1.0)
+                self.asking[who] = now
+                limit = self.minute_limit(now)
+                room = limit * (BACKGROUND_SHARE if background else 1.0)
                 if len(self.calls) < room:
                     self.calls.append(now)
                     self._count(who, 'made')
@@ -216,10 +223,17 @@ class CallBudget:
                     return now
                 if background or now - waited_from >= patience:
                     self._count(who, 'refused')
-                    raise OverBudget(f'Player2 call limit reached ({self.per_minute} a minute for all companions); '
+                    raise OverBudget(f'Player2 call limit reached ({limit} a minute for all companions); '
                                      f'{name} was not made.', minute=True)
                 wait = 60 - (now - self.calls[0])
             self.sleep(max(0.05, min(wait, patience - (now - waited_from), 1.0)))
+
+    def minute_limit(self, now=None):
+        """Calls a minute for all of them together: per_minute for each companion who has asked within ACTIVE_SECONDS,
+        at least one's worth."""
+        now = self.clock() if now is None else now
+        with_us = sum(1 for at in self.asking.values() if now - at < ACTIVE_SECONDS)
+        return self.per_minute * max(1, with_us)
 
     def give_back(self, stamp, who=''):
         """A call that was let through got no answer at all (Player2 turned it away, or it never reached a model): it
@@ -258,7 +272,7 @@ class CallBudget:
     def snapshot(self):
         with self.lock:
             self._forget_old(self.clock())
-            return dict(per_minute=self.per_minute, last_minute=len(self.calls), counts={k: dict(v) for k, v in self.counts.items()},
+            return dict(per_minute=self.per_minute, minute_limit=self.minute_limit(), last_minute=len(self.calls), counts={k: dict(v) for k, v in self.counts.items()},
                         balance=self.balance, floor=self.floor, daily=self.daily, day_share=self.day_share,
                         spent_today=round(self.spent_today(), 1) if self.daily else None,
                         by={who: dict(spent=round(self.spent_by(who), 1), **limits) for who, limits in self.members.items()}
