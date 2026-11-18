@@ -141,6 +141,7 @@ def engine_set(root):
 
 
 SEATS_LOOK_SECONDS=5   # how often the host is asked who sits in its party seats
+IDS_KEPT_SECONDS=120   # how long who an id belonged to is kept, for a choice carried out after the body was made anew
 SEAT_AWAY_SECONDS=120   # how long one seated a moment ago counts as still with them while their body is away
 AWAY_WORDS="that player's character is not here"   # the game's own words for a body away for a moment
 DUEL_REST_SECONDS=120  # after a duel, how long before either of them can start another
@@ -717,6 +718,7 @@ class GameBridge:
         travellers={x.get('name') or x.get('tag'):x.get('id') for x in host.get('party',[])
                     if x.get('id')!=host.get('leader') and (x.get('name') or x.get('tag')) and x.get('id') is not None}
         travellers.update({n:i for n,i in getattr(self,'seats_ids',{}).items() if n in others})
+        self._seen_ids(travellers,objects)
         self.last_context=dict(connected=bool(actor),module=net.get('module'),
             actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],travellers=travellers,
             nearby=objects[:24],
@@ -1373,7 +1375,11 @@ class GameBridge:
             if named is None:
                 # Or by the id they were seen with among those near (seen 2026-11-17: the other companion, badly hurt,
                 # was aimed at by the id they stood near with, which the seat list had already moved on from).
-                named=next((x.get('name') for x in context.get('nearby') or [] if x.get('id')==target_id and x.get('name')),None)
+                travelling=set(context.get('travellers') or {})
+                named=next((x.get('name') for x in context.get('nearby') or [] if x.get('id')==target_id
+                            and x.get('name') in travelling),None)
+            if named is None:
+                named=(getattr(self,'ids_seen',None) or {}).get(target_id,(None,0))[0]   # an id they saw them by lately
             to=named if named in seated else None
             party_names={x.get('name') for x in (self.last_host_state or {}).get('party',[])} if getattr(self,'last_host_state',None) else set()
             if not to and named and named not in party_names and named!=self.profile.snapshot()['name']:
@@ -1393,6 +1399,22 @@ class GameBridge:
             raise ValueError('it reached your partner\'s hands but not '+to+'\'s') from error
         self.last_gift=dict(tpl=tpl,name=name,to=to,to_id=target_id,peer=True)
         return 'Given to '+to+': '+tpl+'.'
+
+    def _seen_ids(self,travellers,objects,now=None):
+        """Who each id they have lately seen was, for IDS_KEPT_SECONDS. A body in a party seat is made anew every few
+        seconds under a new id (seen 2026-11-17: 340, 345, 355, 360 within a minute), so the id a choice was made with
+        is often gone by the time it is carried out."""
+        now=time.monotonic() if now is None else now
+        known=getattr(self,'ids_seen',None)
+        if known is None:
+            known=self.ids_seen={}
+        for name,i in travellers.items():
+            known[i]=(name,now)
+        for obj in objects:   # only those travelling with them: an enemy's id is nobody a gift can go to
+            if obj.get('name') in travellers and obj.get('id') is not None:
+                known[obj['id']]=(obj['name'],now)
+        for i in [i for i,(_,at) in known.items() if now-at>IDS_KEPT_SECONDS]:
+            del known[i]
 
     def _carried_label(self,tpl):
         """The game's name for a thing they carry, or None when it cannot say."""

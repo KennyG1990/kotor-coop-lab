@@ -82,7 +82,7 @@ def main():
     if udp == 27015:
         raise RuntimeError('Refusing the play port.')
     profile = ProfileStore(out / 'profile.json')
-    profile.configure({'game_client_id': key, 'speaks_first': 'never', 'thoughts': False, 'level_ups': 'companion'})
+    profile.configure({'game_client_id': key, 'speaks_first': 'sometimes', 'thoughts': False, 'level_ups': 'companion'})
     bridge = GameBridge(ROOT, profile, host_port=udp, visible=False, host_runtime=out / 'host', guest_runtime=out / 'guest')
     controller = Controller(ROOT, profile, bridge=bridge, client_factory=mind)
     real_tell = controller._tell
@@ -244,7 +244,8 @@ def main():
                     check(f'lead "{words}": an enemy of that name could be made', False, lead['name'])
                     continue
                 fight(template, lead['count'] - lead['progress'])
-            run_until(lambda: quest()['leads'][index]['done'], 60)
+            # A fight goes into their record a while after it ends (seen on gpt-oss-120b: counted only on the next warp).
+            run_until(lambda: quest()['leads'][index]['done'], 180)
             run_until(lambda: len(spoken) > mark and not controller.pending, 120)
             now_lead = quest()['leads'][index]
             thread = profile.snapshot()['thread']

@@ -116,6 +116,21 @@ class TheBridge(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.gift('g_i_medeqpmnt01', 40, dict(leader=dict(id=2), travellers={'Veya': 351}, nearby=near))   # not one of them
 
+    def test_an_id_they_saw_the_other_by_lately_still_reaches_them(self):
+        """Seen 2026-11-17 on gpt-oss-120b: the other's body went 340, 345, 355, 360 within a minute; a gift aimed at
+        340, as seen when the choice was made, was refused by the time it was carried out."""
+        from kotor_player2.engine import IDS_KEPT_SECONDS
+        import time as clock
+        bridge = self.bridge()
+        bridge._seen_ids({'Veya': 340}, [dict(id=40, name='Sith Trooper', type='creature')])
+        bridge.gift('g_i_medeqpmnt01', 340, dict(leader=dict(id=2), travellers={'Veya': 345}))   # Veya is 12 now
+        self.assertEqual(bridge.host.sent, ['cooptakeback Dessa g_i_medeqpmnt01', 'coopgive Veya g_i_medeqpmnt01'])
+        with self.assertRaises(ValueError) as told:
+            bridge.gift('g_i_medeqpmnt01', 40, dict(leader=dict(id=2), travellers={'Veya': 345}))   # an enemy: nobody of theirs
+        self.assertIn('not someone travelling with you', str(told.exception))
+        bridge._seen_ids({}, [], now=clock.monotonic() + IDS_KEPT_SECONDS + 1)   # long ago: forgotten
+        self.assertNotIn(340, bridge.ids_seen)
+
     def test_to_the_other_while_their_body_is_away_it_waits_for_them(self):
         """Seen 2026-11-16: the other's seat empty for a moment; a gift refused, the next handed to the player."""
         bridge = self.bridge()

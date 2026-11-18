@@ -298,6 +298,15 @@ class TheController(unittest.TestCase):
         c._maybe_quest(context, 302.0 + QUEST_AGAIN_SECONDS)
         self.assertEqual(c.profile.snapshot()['quest']['changed'], 'I stop waiting for them to come home.')
 
+    def test_every_kind_of_opening_they_are_given_is_kept_with_what_it_was_about(self):
+        """Seen 2026-11-18 on gpt-oss-120b: the quest decided on was said aloud, then KeyError('quest')."""
+        import re
+        from kotor_player2.controller import OPENED_ABOUT
+        source = (Path(__file__).resolve().parents[1] / 'kotor_player2' / 'controller.py').read_text(encoding='utf-8')
+        given = set(re.findall(r"goal_to_say\.append\(dict\(.*?kind='([a-z_]+)'", source))
+        self.assertIn('quest', given)
+        self.assertEqual(given - set(OPENED_ABOUT), set())
+
     def test_a_cold_trail_lapses_and_the_game_brings_pieces_again(self):
         c, _, record, context = self.make()
         self.begin(c, context)

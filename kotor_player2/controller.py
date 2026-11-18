@@ -160,6 +160,14 @@ AWAY_REFUSALS = ("that player's character is not here",)
 # What happened around them since they last spoke, put with the player's next line (persona.since_note): the kinds,
 # and how many of the newest entries are looked at for it.
 SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
+# What an opening of theirs was about, as their own history keeps it. Every kind of opening has one (seen 2026-11-18
+# on gpt-oss-120b: a quest decided on was said aloud, then KeyError('quest') before it was kept).
+OPENED_ABOUT = dict(overheard='what you had just heard', arrival='the place you had come to', silence='the quiet',
+                    found_out='something they had told you that you had found to be untrue',
+                    goal='something you had set your heart on, now done',
+                    want='something that had just come to matter to you',
+                    thread='something you had just learned about your own past',
+                    quest='going after the rest of what happened in your own past')
 SINCE_LOOK = 12
 BODY_TAG = 'body bag'   # the game's own tag for what is left where someone died
 DUEL_LOOK = 1.0          # how often a duel's standing is asked of the game
@@ -1747,11 +1755,7 @@ class Controller:
                 self._say(line)
             return
         self.last_spoken=self.last_unprompted=time.monotonic()
-        about=dict(overheard='what you had just heard',arrival='the place you had come to',silence='the quiet',
-                   found_out='something they had told you that you had found to be untrue',
-                   goal='something you had set your heart on, now done',
-                   want='something that had just come to matter to you',
-                   thread='something you had just learned about your own past')[opening['kind']]
+        about=OPENED_ABOUT.get(opening['kind'],'what was on your mind')
         self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
         self._maybe_told(line)
         try:
