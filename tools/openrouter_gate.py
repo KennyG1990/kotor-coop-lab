@@ -30,8 +30,10 @@ def main():
     if args.model:
         os.environ['KOTOR_OPENROUTER_MODEL'] = args.model
     route = backend.active(ROOT)
-    print(f'service: {route.name}; model: {route.model or "(the account or app default)"}; '
-          f'key: {"set" if route.has_key else "none"}' if route.provider == 'openrouter' else f'service: {route.name}')
+    held = ('in the key locker, used by the locker' if route.auth == 'locker' and route.has_key else
+            'set' if route.has_key else 'none')
+    print(f'service: {route.name}; model: {route.model or "(the account or app default)"}; key: {held}'
+          if route.provider == 'openrouter' else f'service: {route.name}')
     profile = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))
     client = Player2Client(profile['game_client_id'], route=route)
     results = []

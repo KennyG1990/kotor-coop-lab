@@ -16,8 +16,10 @@ outside every repository, in local/player2/openrouter.json:
 
   {"use": true, "key": "sk-or-...", "model": "openai/gpt-oss-120b"}     model may be left out
 
-"use" false, or no file, is Player2. The environment overrides each for the test tools: KOTOR_PLAYER2_BACKEND
-(player2 | openrouter), OPENROUTER_API_KEY, KOTOR_OPENROUTER_MODEL. (Not a row on the game's Options page: the engine's
+"use" false, or no file, is Player2. The key is better kept in the key locker (locker.py: encrypted, and used for a
+call without being handed to the program making it): python tools/key_locker.py add openrouter. A key in the locker
+is used before one in the file. The environment overrides each for the test tools: KOTOR_PLAYER2_BACKEND
+(player2 | openrouter), OPENROUTER_API_KEY (used before the locker), KOTOR_OPENROUTER_MODEL. (Not a row on the game's Options page: the engine's
 page holds five rows and all five are taken; whether it should be one there is the owner's call.)
 """
 import json
@@ -34,17 +36,21 @@ OPENROUTER_FILE = Path('local') / 'player2' / 'openrouter.json'
 OPENROUTER_EMBED_MODEL = 'openai/text-embedding-3-small'
 TITLE = 'KotOR Player2 companion'      # OpenRouter's optional app name for a call (X-Title); nothing about the player
 MODEL_NAME = re.compile(r'[A-Za-z0-9._:/@+-]{1,120}')
-NO_KEY = ('OpenRouter is chosen as the model service, but no OpenRouter key is set. Put yours in '
-          'local/player2/openrouter.json as "key", or in OPENROUTER_API_KEY; or set "use" to false for Player2.')
+NO_KEY = ('OpenRouter is chosen as the model service, but no OpenRouter key is set. Put yours in the key locker '
+          '(python tools/key_locker.py add openrouter), or in local/player2/openrouter.json as "key"; or set "use" '
+          'to false for Player2.')
 
 
 class Route:
     """Where one client's calls go and how they say who they are from. Never shows the key."""
 
-    def __init__(self, provider, *, chat_url, embed_url, health_url, auth, key='', model='', name=None):
+    def __init__(self, provider, *, chat_url, embed_url, health_url, auth, key='', model='', name=None, no_key=None):
+        """auth: player2 (this game's ID), bearer (the key itself) or locker (key is only the open locker's token
+        for this run; the locker adds the real key). no_key: what to say when there is no key."""
         self.provider, self.chat_url, self.embed_url, self.health_url = provider, chat_url, embed_url, health_url
         self.auth, self.model = auth, model
         self.name = name or provider
+        self.no_key = no_key or NO_KEY
         self._key = key
 
     @property
@@ -61,6 +67,9 @@ class Route:
         elif self.auth == 'bearer':
             headers['Authorization'] = 'Bearer ' + self._key
             headers['X-Title'] = TITLE
+        elif self.auth == 'locker':
+            from .locker import TOKEN_HEADER
+            headers[TOKEN_HEADER] = self._key
         return headers
 
     def scrub(self, text):
@@ -75,7 +84,8 @@ class Route:
         return payload
 
     def __repr__(self):
-        return (f'Route({self.provider!r}, model={self.model!r}, key={"set" if self._key else "none"})')
+        held = ('the locker' if self.auth == 'locker' else 'set') if self._key else 'none'
+        return f'Route({self.provider!r}, model={self.model!r}, key={held})'
 
 
 def player2_route():
@@ -126,8 +136,21 @@ def openrouter_choice(root=None):
     return key, model
 
 
+def openrouter_key_set(root=None):
+    """Whether an OpenRouter key is there to use (the locker counts even while it waits for its passphrase)."""
+    from .locker import Locker
+    return bool(openrouter_choice(root)[0]) or Locker(root).has('openrouter')
+
+
 def active(root=None):
-    """The route the chosen service gives, read afresh (a change to the file applies from the next call)."""
-    if provider(root) == 'openrouter':
-        return openrouter_route(*openrouter_choice(root))
-    return player2_route()
+    """The route the chosen service gives, read afresh (a change to the file applies from the next call). For
+    OpenRouter: a key in the environment (the test tools), else the key locker's, else the file's."""
+    if provider(root) != 'openrouter':
+        return player2_route()
+    key, model = openrouter_choice(root)
+    if not os.environ.get('OPENROUTER_API_KEY'):
+        from . import locker
+        via = locker.route('openrouter', root, model)
+        if via is not None:
+            return via
+    return openrouter_route(key, model)

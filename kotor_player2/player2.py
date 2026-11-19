@@ -392,7 +392,7 @@ class Player2Client:
 
     def _openrouter_health(self):
         if not self.route.has_key:
-            raise Player2Error(backends.NO_KEY)
+            raise Player2Error(self.route.no_key)
         request = Request(self.route.health_url, headers=self.route.headers(self.game_client_id), method='GET')
         try:
             with self.opener.open(request,timeout=8) as response:
@@ -422,7 +422,7 @@ class Player2Client:
         """
         service = self.route.name
         if self.route.provider == 'openrouter' and not self.route.has_key:
-            raise _with_answered(Player2Error(backends.NO_KEY), False)
+            raise _with_answered(Player2Error(self.route.no_key), False)
         messages = [dict(m) for m in messages]
         note = shape_note(schema)
         if messages and messages[0].get('role') == 'system':
@@ -496,7 +496,7 @@ class Player2Client:
         service = self.route.name
         if self.route.provider == 'openrouter':
             if not self.route.has_key:
-                raise Player2Error(backends.NO_KEY)
+                raise Player2Error(self.route.no_key)
             payload = dict(input=texts, model=backends.OPENROUTER_EMBED_MODEL, dimensions=EMBED_DIMS)
             url = self.route.embed_url
         else:

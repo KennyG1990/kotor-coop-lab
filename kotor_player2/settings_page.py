@@ -10,7 +10,7 @@ import base64
 import json
 
 from . import settings as mod
-from .backend import openrouter_choice, provider
+from .backend import openrouter_key_set, provider
 from .budget import apply_settings
 from .talk import HOW_WE_WORK
 
@@ -71,7 +71,7 @@ class SettingsPage:
     def current(self):
         chosen = self.store.snapshot()
         service = provider(self.root)
-        has_key = bool(openrouter_choice(self.root)[0]) if service == 'openrouter' else False
+        has_key = openrouter_key_set(self.root) if service == 'openrouter' else False
         if self.budget is None:
             return page(chosen, service=service, has_key=has_key)
         seen = self.budget.snapshot()
