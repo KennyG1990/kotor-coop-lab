@@ -97,6 +97,13 @@ NOTICE_SECONDS=6       # how long one notice stays on the game's screen before t
 GOAL_OWED=2
 QUEST_OWED=2           # what their partner going where their own questions led is owed, once it is settled
 QUEST_DUE_SECONDS=300  # a quest they have decided on waits this long for them to be free to choose its leads
+# Choices nobody prompted (night-run queue item 4): what is looked up for them, by meaning, besides the newest notes.
+LEVEL_SITUATION=('What I have learned I need to get better at: what my partner asked of how I train or fight or what '
+                 'I should learn, lessons from fights and duels, and skills or powers I lacked when they were needed.')
+GEAR_SITUATION=('What I should wear, carry or fight with: weapons, armour and things my partner gave me or asked me to '
+                'use, and how fights went with what I had.')
+SITUATION_MOST=6   # memories found for such a choice
+NOTES_NEWEST=3     # and the newest of their own notes, whatever they are about
 APPRAISE_AGAIN_SECONDS=20   # a view of a fight or a deed turned away for the minute's room: asked again after this
 APPRAISE_KEEP_SECONDS=180   # and kept that long from when it was first turned away; after that the moment has passed
 QUEST_AGAIN_SECONDS=20   # the choosing, or what the end of it changed in them, turned away for the minute's room: asked again after this
@@ -2625,16 +2632,40 @@ class Controller:
                 pass  # a memory fault does not stop them levelling
             client=self.client_factory(profile['game_client_id'])
             own=self.state['context'].get('own_sheet')
-            if own:
-                future=self.executor.submit(client.choose_level,profile,options,recent,profile['memories'][-8:],
-                                            own=own,gear=self.state.get('gear') or None)
-            else:
-                future=self.executor.submit(client.choose_level,profile,options,recent,profile['memories'][-8:])
+            gear=self.state.get('gear') or None
+
+            def choose():
+                asked=self._noted_for(client,profile,LEVEL_SITUATION)
+                if own:
+                    return client.choose_level(profile,options,recent,asked,own=own,gear=gear)
+                return client.choose_level(profile,options,recent,asked)
+            future=self.executor.submit(choose)
             self.pending=(future,self.epoch,('level',options))
             self.last_think=now
             self._set(busy=True,error='',last_action='They have grown and are deciding what to get better at.')
         else:
             self._take_level(options,None,'')
+
+    def _noted_for(self,client,profile,situation):
+        """What bears on a choice nobody prompted (night-run queue item 4): memories found by relevance to its
+        situation, by meaning where Player2 is there and by words where not, and the newest of their own notes. Off
+        the game loop. A memory fault leaves the newest notes alone."""
+        newest=list(profile.get('memories') or [])[-NOTES_NEWEST:]
+        mode=profile.get('long_memory','full')
+        if mode=='off':
+            return list(profile.get('memories') or [])[-8:]
+        try:
+            record=self._memory()
+            now=record.last_played or 0
+            try:
+                got=remember_for(record,situation,now,mode=mode,embed=client.embed if mode=='full' else None,
+                                 model=EMBED_MODEL,index=self.vector_index)
+            except (Player2Error,AttributeError):
+                got=remember_for(record,situation,now,mode='keyword' if mode=='full' else mode)
+            found=list(got.get('recalled') or [])[:SITUATION_MOST]
+        except Exception:
+            found=[]
+        return found+[m for m in newest if not any(m in f for f in found)]
 
     def _arms_facts(self):
         read=getattr(self.bridge,'fight_facts',None)
@@ -2745,7 +2776,7 @@ class Controller:
                 pass  # a memory fault does not stop them dressing
             client=self.client_factory(profile['game_client_id'])
             own=self.state['context'].get('own_sheet')
-            asked=list(profile['memories'][-8:])
+            asked=[]
             facts=self._arms_facts()
             if facts:
                 gear=dict(gear,notes=arms.gear_notes(facts,own,gear))   # what each weapon is for, and their training for it
@@ -2756,10 +2787,12 @@ class Controller:
                 asked.append('Just now your partner said to you: "'+self.gear_asked+'"')
                 self.gear_asked=None
                 self.gear_look_asked=True
-            if own:
-                future=self.executor.submit(client.choose_gear,profile,gear,recent,asked,own=own)
-            else:
-                future=self.executor.submit(client.choose_gear,profile,gear,recent,asked)
+            def choose():
+                found=self._noted_for(client,profile,GEAR_SITUATION)+asked
+                if own:
+                    return client.choose_gear(profile,gear,recent,found,own=own)
+                return client.choose_gear(profile,gear,recent,found)
+            future=self.executor.submit(choose)
             self.pending=(future,self.epoch,('gear',gear))
             self.last_think=now
             self._set(busy=True,error='',last_action='They are looking over what they carry.')
