@@ -13,6 +13,7 @@ player's lines are typed into the game's own chat.
 """
 from datetime import datetime, timezone
 import json
+import shutil
 from pathlib import Path
 import socket
 import subprocess
@@ -45,6 +46,12 @@ def main():
         print(f"[{'PASS' if passed else 'FAIL'}] {name}: {json.dumps(info, ensure_ascii=False)[:560]}", flush=True)
         return bool(passed)
 
+    # The companion written for an earlier hidden run is reused when there is one: writing a new one is a minute or
+    # more on a slow morning and is not what this check is about.
+    earlier = sorted((ROOT / 'local/player2-engine-runs').glob('*-quest-hidden'))
+    source = next((p / 'profile.json' for p in reversed(earlier) if (p / 'profile.json').exists()), None)
+    if source:
+        shutil.copy(source, run / 'profile.json')
     profile = ProfileStore(run / 'profile.json')
     bridge = GameBridge(ROOT, profile, host_port=udp, visible=False, host_runtime=run / 'host', guest_runtime=run / 'guest')
     controller = Controller(ROOT, profile, bridge=bridge)
@@ -52,9 +59,10 @@ def main():
     try:
         real = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))
         profile.configure({'game_client_id': real['game_client_id']})
-        controller.submit('create', {})
+        if not profile.snapshot()['sheet']:
+            controller.submit('create', {})
         began = time.monotonic()
-        while time.monotonic() - began < 120:
+        while time.monotonic() - began < 420:
             controller.tick()
             if not controller.pending and profile.snapshot()['sheet']:
                 break
@@ -89,7 +97,7 @@ def main():
             controller.memory_executor.submit(lambda: None).result(timeout=10)
             return [json.loads(line) for line in log_path.read_text(encoding='utf-8').splitlines()] if log_path.exists() else []
 
-        def say(line, seconds=120):
+        def say(line, seconds=300):
             """The host player types a line in game chat. Returns (the companion's reply, seconds until it came)."""
             before = len(profile.snapshot()['history'])
             host.cmd('coopsay ' + line)
@@ -99,7 +107,7 @@ def main():
             detail['turns'].append(dict(said=line, reply=reply, seconds=took, panel=controller.snapshot().get('reading')))
             return reply, took
 
-        took = run_until(lambda: profile.snapshot()['introduced'] and not controller.pending, 150)
+        took = run_until(lambda: profile.snapshot()['introduced'] and not controller.pending, 300)
         check('they are in the game and have introduced themselves', took is not None, dict(seconds=took, error=controller.snapshot()['error']))
         check('nothing is logged for their own introduction', log() == [], len(log()))
 

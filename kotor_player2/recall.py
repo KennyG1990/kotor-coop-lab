@@ -29,8 +29,13 @@ NUMBER_WORDS = dict(a=1, an=1, one=1, two=2, three=3, four=4, five=5, six=6, sev
 # Measured on the recall test set with real embeddings (text-embedding-3-small, 256 dimensions).
 MEANING_FLOOR = 0.30    # below this a match is noise
 MEANING_SPREAD = 0.06   # and a match must be this close to the best one
-KIND_WEIGHT = dict(life=0.08, summary=0.08, opinion=0.08, noted=0.05, fight=0.03, story=0.03, conversation=0.02,
-                   party=0.02, level=0.02, fell=0.02, arrival=0.01, said_player=0.02, said_self=0.0)
+MEANING_RANGE = 0.25    # cosine above the floor that counts as a full match by meaning (uncapped: a line lost at three)
+# A match scores from 0 to 1 by words (its share of the best word score) or by meaning, whichever is higher. Weights by
+# kind, a bonus for being found both ways, separate bases and scales for the two legs and a lift for a place's notable
+# things were taken out 2026-11-19 (night-run queue item 5): with each removed in turn, and all together, not one line
+# of either test set came back differently (tools/recall_ablation.py). The floor and the spread cut stay: without the
+# floor 18 lines that need no memory were given some when searched by their own words (1 when searched by the reader's
+# reading); without the spread cut a search planned by the reading brought back 42% more (main set: 161 against 113).
 NOTABLE = ('summary', 'fight', 'arrival', 'party', 'level', 'fell', 'opinion', 'noted', 'story')
 WITNESSED = 4          # the game's own latest receipts, always shown: what was seen outweighs what was concluded
 HOW_WORDS = dict(saw='you saw this', heard='you heard this', told='they told you this', said='you said this',
@@ -205,10 +210,10 @@ def search(record, plan, now, *, limit=6, embed=None, model=None, index=None):
 
     def add(entry, score):
         entries[entry['id']] = entry
-        scores[entry['id']] = max(scores.get(entry['id'], 0.0), score + KIND_WEIGHT.get(entry['kind'], 0.0))
+        scores[entry['id']] = max(scores.get(entry['id'], 0.0), score)
 
     for entry, score in record.search_words(terms, limit=40, planet=planet, played_from=played_from, played_to=played_to):
-        add(entry, 0.35 + 0.45 * score)
+        add(entry, score)
 
     if embed and model and queries:
         index = (index or VectorIndex()).load(record, model)
@@ -230,9 +235,7 @@ def search(record, plan, now, *, limit=6, embed=None, model=None, index=None):
                     continue
                 if played_to is not None and entry['played'] > played_to:
                     continue
-                meaning = min(1.0, max(0.0, (cosine - MEANING_FLOOR) / 0.25))
-                both = entry_id in scores
-                add(entry, 0.25 + 0.6 * meaning + (0.15 if both else 0.0))
+                add(entry, min(1.0, max(0.0, (cosine - MEANING_FLOOR) / MEANING_RANGE)))
 
     scope = ''
     if planet or window:
@@ -246,7 +249,8 @@ def search(record, plan, now, *, limit=6, embed=None, model=None, index=None):
         step = max(1, len(others) // room) if room else 0
         picked = summaries[:2] + (others[::step][:room] if step else [])
         for entry in picked:
-            add(entry, 0.5 if entry['id'] not in scores else scores[entry['id']] + 0.1)
+            if entry['id'] not in scores:
+                add(entry, 0.0)    # after every match
 
     # Best first, and the same words only once (the latest time they were said or seen).
     best, seen_texts = [], set()
