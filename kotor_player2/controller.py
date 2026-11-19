@@ -657,7 +657,13 @@ class Controller:
     def _witness(self,context):
         """Write what just happened into the record. A memory fault never stops the companion."""
         host=getattr(self.bridge,'last_host_state',None)
-        if not host or not context.get('connected'):
+        # A scene of the game's own takes their body away for as long as it plays, and they are still there for it:
+        # what is said in it is heard, so long as their game is in the same place as their partner's. Seen in hidden
+        # games, 2026-11-19: Trask's last words went unheard by every companion; with the scene and his lesson playing
+        # one after another, their body was away nearly the whole time, and by the time it came back the game's log
+        # of the last twelve lines had moved past what he said. A scene longer than twelve lines loses the same way.
+        here=context.get('connected') or (bool(context.get('module')) and context.get('module')==(host or {}).get('module'))
+        if not host or not here:
             return
         try:
             self._memory()

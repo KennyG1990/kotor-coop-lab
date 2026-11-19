@@ -472,6 +472,30 @@ class MemoryInTheRunningCompanion(unittest.TestCase):
                                  '"I remember."', 'They asked about the past.'])
         self.assertIn('Remembers 4 things', controller.snapshot()['memory'])
 
+    def scene(self, controller, count, lines, connected, module='tar_m02ac'):
+        controller.bridge.last_place = dict(place(100), dialog=dict(count=count, lines=lines))
+        controller.bridge.observe = lambda: dict(connected=connected, actions_allowed=connected, module=module,
+                                                 own=dict(id=7) if connected else None)
+        controller.last_observe = 0
+        controller.tick()
+        return [e['text'] for e in controller.record.select(kinds=('conversation',), newest_first=False)]
+
+    def test_a_scene_that_takes_their_body_away_is_still_heard(self):
+        # Seen in hidden games, 2026-11-19: Trask's last words were never heard; their body was away for the scene.
+        controller = self.controller()
+        self.scene(controller, 3, ['Trask: Okay.'], True)
+        heard = self.scene(controller, 5, ['Trask: Okay.', "Trask: There's something behind here.",
+                                           'Trask: Damn - another Dark Jedi!'], False)
+        self.assertEqual(heard, ['Trask said: "There\'s something behind here."', 'Trask said: "Damn - another Dark Jedi!"'])
+
+    def test_nothing_is_heard_while_their_game_is_somewhere_else(self):
+        controller = self.controller()
+        self.scene(controller, 3, ['Trask: Okay.'], True)
+        self.assertEqual(self.scene(controller, 5, ['Trask: Okay.', 'Carth: Far away.', 'Carth: Still far.'], False,
+                                    module='end_m01aa'), [])
+        self.assertEqual(self.scene(controller, 5, ['Trask: Okay.', 'Carth: Far away.', 'Carth: Still far.'], False,
+                                    module=None), [])
+
     def test_the_next_session_still_remembers_and_recalls_it_for_the_model(self):
         first = self.controller()
         first.tick()
