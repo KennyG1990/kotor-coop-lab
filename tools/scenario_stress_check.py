@@ -286,9 +286,11 @@ def play(out, index, class_name, key, ai_profile, only):
                 unprompted = spoken[mark:]
                 mark = len(spoken)
             controller._handle('chat', line)
-            took = run_until(lambda: len(spoken) > mark and not controller.pending and not controller.unanswered, 90, during)
+            # A reply can be several calls, each tried again when slow. Seen 2026-11-19 at about 35 s a call: with 90 s and
+            # 60 s here, three moments began while the last answer was still coming ("still answering the previous message").
+            took = run_until(lambda: len(spoken) > mark and not controller.pending and not controller.unanswered, 240, during)
             run_until(lambda: False, settle, during)
-            run_until(lambda: not controller.pending, 60, during)
+            run_until(lambda: not controller.pending, 240, during)
             data = profile.snapshot()
             case = dict(moment=moment, line=line, seconds=took, unprompted=unprompted, said=spoken[mark:], noted=noted()[known:],
                         last=controller.snapshot()['last_action'], intent=dict(controller.intent),
