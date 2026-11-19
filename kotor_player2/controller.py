@@ -28,6 +28,7 @@ from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_tex
 from . import duel as duels
 from . import pazaak as pazaaks
 from .persona import SINCE_MOST, INTRODUCTION, body_line, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
+from . import promise as promises
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
 from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
@@ -2485,6 +2486,45 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
 
+    def _promise_after(self,intent,task,promised,settled):
+        """What a reply does to their word (promise.py): one they had given is settled as the model says, where code
+        can see it is so (doing it needs an action or a job set in this answer); one this reply gives that nothing in
+        it carries out is kept, to be put in front of them until it is settled."""
+        profile=self.profile.snapshot()
+        name,played=profile.get('name') or '',float(profile.get('played') or 0)
+        held=promises.clean(profile.get('promise'))
+        acting=intent['kind']!='keep' or bool(task)
+        if held:
+            if settled=='taking_it_back':
+                self._promise_end(promises.taken_back_words(name,held['what']),'said')
+                held=None
+            elif settled=='doing_it' and acting:
+                self._promise_end(promises.kept_words(name,held['what']),'lived')
+                held=None
+        if not promised or promises.carried(promised,intent['kind']!='keep',task):
+            return
+        if held and held['what']!=promised['what']:
+            self._promise_end(promises.not_kept_words(name,held['what']),'saw')   # a newer word takes its place
+        self.profile.set_promise(dict(promised,said=played,module=self.state['context'].get('module') or ''))
+
+    def _promise_end(self,words,how):
+        self.profile.set_promise(None)
+        try:
+            self._memory().append('noted',words,how=how,module=self.state['context'].get('module') or '')
+        except Exception as error:
+            self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    def _maybe_promise_lapse(self,now):
+        """A promise neither kept nor taken back for LAPSE_SECONDS of play was not kept: it goes into their record
+        so, and is let go. Looked at every half minute."""
+        if now-getattr(self,'promise_looked',float('-inf'))<30:
+            return
+        self.promise_looked=now
+        profile=self.profile.snapshot()
+        held=promises.clean(profile.get('promise'))
+        if held and float(profile.get('played') or 0)-held['said']>=promises.LAPSE_SECONDS:
+            self._promise_end(promises.not_kept_words(profile.get('name') or '',held['what']),'saw')
+
     def _task_after(self,message,intent,task,read):
         """What a reply does to the job they are on. task: the goal the reply gave, or None. Returns whether they
         are on a job now. Whether a line told them to stop is not read from its words: the reply says so by giving
@@ -3153,6 +3193,7 @@ class Controller:
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         then=take_then(result)  # the steps after the intent, if any: checked here too, whoever made the answer
         task=take_task(result)  # and the job they say they are on
+        promised,settled=promises.take(result)  # and what they said they would do (promise.py)
         decision=validate_decision(result)
         self._play_clock(time.monotonic(),save=True)  # the line is kept with the time it was said
         before=self.profile.snapshot()
@@ -3194,6 +3235,7 @@ class Controller:
         self._remember_turn(message,decision)
         intent=decision['intent']
         on_task=self._task_after(message,intent,task,read)
+        self._promise_after(intent,task,promised,settled)
         if intent['kind']!='keep':
             before_it=self.intent
             self.intent=intent
@@ -3982,6 +4024,7 @@ class Controller:
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
             self._maybe_appraise_again(context,now)
+            self._maybe_promise_lapse(now)
             self._maybe_find_out(context,now)
             self._maybe_raise(context,now)
             self._maybe_goal_said(context,now)

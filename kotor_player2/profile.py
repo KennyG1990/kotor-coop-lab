@@ -1,6 +1,7 @@
 """Private, persistent companion identity, conversation and build preferences."""
 import copy
 import json
+from . import promise as promises
 from pathlib import Path
 import re
 import threading
@@ -581,6 +582,7 @@ class ProfileStore:
                 self.data['life'] = None  # their autobiography (life.py): not begun, or not readable and begun again
             if not (isinstance(self.data.get('task'), dict) and isinstance(self.data['task'].get('goal'), str)):
                 self.data['task'] = None  # the job they have taken on, if any
+            self.data['promise'] = promises.clean(self.data.get('promise'))  # what they said they would do and have not
             validate_alignment(self.data['alignment'])
             self.data['goal'] = clean_goal(self.data.get('goal'))  # what they have set their heart on (goal.py), or not given yet
             self.data['goal_two'] = clean_goal(self.data.get('goal_two'))
@@ -805,6 +807,7 @@ class ProfileStore:
             self.data['life'] = None  # and has a life of their own still to be set down
             self.data['nature'] = None  # and a temperament of their own, stated once
             self.data['task'] = None  # and no job in hand
+            self.data['promise'] = None  # and no word given yet
             self.data['goal'] = self.data['goal_two'] = None  # and nothing yet that they have set their heart on
             self.data['thread'] = None  # and the hidden answer of their life is still to be written
             self.data['quest'] = None  # and no quest of their own after it
@@ -1166,6 +1169,13 @@ class ProfileStore:
             if isinstance(self.data.get('life'), dict):
                 self.data['life']['chapters'][key] = dict(chapter)
                 self._save()
+
+    def set_promise(self, value):
+        """What they said they would do and have not (promise.py), or None when it is settled. Returns it as kept."""
+        with self.lock:
+            self.data['promise'] = promises.clean(value)
+            self._save()
+            return copy.deepcopy(self.data['promise'])
 
     def begin_task(self, goal, module=''):
         """A job they have taken on: the goal in their own words, and where they were when they took it on."""

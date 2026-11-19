@@ -25,6 +25,7 @@ from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, a
                    check_chapter, check_skeleton, skeleton_messages, told_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
+from . import promise as promises  # noqa: E402
 from .persona import roll_sparks  # noqa: E402
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
@@ -55,7 +56,7 @@ BUILD_SCHEMA = dict(type='object', additionalProperties=False,
     class_name=dict(type='string', enum=list(CLASSES)), gender=dict(type='string', enum=['male','female']),
     skill_priority=dict(type='array', items=dict(type='string', enum=list(SKILLS)), minItems=1, maxItems=8)))
 DECISION_SCHEMA = dict(type='object', additionalProperties=False,
-    required=['thought','landed','depth','trust','believed','doubt','owns_up','reply','intent','then','task','build','remember'], properties=dict(
+    required=['thought','landed','depth','trust','believed','doubt','owns_up','reply','intent','then','task','promised','build','remember'], properties=dict(
     # First, so that it is written before the reply: what they privately think, how the line landed, whether
     # it made them rely on the player more or less, and whether they believed it (and, if not, what it goes against).
     thought=dict(type='string', maxLength=240),
@@ -75,6 +76,8 @@ DECISION_SCHEMA = dict(type='object', additionalProperties=False,
             target_id=dict(type=['integer','null']), skill=dict(type=['string','null'])))),
     # a job they have taken on that goes on beyond those steps: its goal in their own words, given again while it lasts
     task=dict(type=['string','null'], maxLength=TASK_LENGTH),
+    # what the reply says they will do, and whether this answer's own action does it (promise.py)
+    promised=promises.SCHEMA,
     build=dict(anyOf=[dict(type='null'), BUILD_SCHEMA]),
     remember=dict(type='array',maxItems=5,items=dict(type='string',maxLength=160))))
 
@@ -115,14 +118,18 @@ UPSTREAM_TRIES = 5
 UPSTREAM_MARKS = ('user input rejected', 'Extra inputs are not permitted')
 
 
-def decision_schema(thoughts, belief=False):
+def decision_schema(thoughts, belief=False, held=False):
     """The reply's shape. The thought in words is part of it only when private thoughts are on; whether they
-    believed what they were told (and what it went against) only when the line told them something."""
+    believed what they were told (and what it went against) only when the line told them something; how they settle
+    a promise they have not kept only while they have one (held)."""
     left_out = (() if thoughts else ('thought',)) + (() if belief else ('believed', 'doubt', 'owns_up'))
-    if not left_out:
-        return DECISION_SCHEMA
-    return dict(DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f not in left_out],
-                properties={k: v for k, v in DECISION_SCHEMA['properties'].items() if k not in left_out})
+    shape = DECISION_SCHEMA if not left_out else dict(
+        DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f not in left_out],
+        properties={k: v for k, v in DECISION_SCHEMA['properties'].items() if k not in left_out})
+    if held:
+        shape = dict(shape, required=shape['required'] + ['promise_settled'],
+                     properties=dict(shape['properties'], promise_settled=promises.SETTLED_SCHEMA))
+    return shape
 
 
 def take_inner(value):
@@ -168,9 +175,11 @@ def decision_with_inner(value):
     inner = take_inner(value)
     then = take_then(value)
     task = take_task(value)
+    promised, settled = promises.take(value)
     decision = validate_decision(soften_decision(value))
     decision['then'] = then if decision['intent']['kind'] in SAFE_KINDS else []
     decision['task'] = task
+    decision['promised'], decision['promise_settled'] = promised, settled
     if inner:
         decision['inner'] = inner
     return decision
@@ -911,6 +920,7 @@ class Player2Client:
             'give it again unchanged in every answer; you will be told what came of each set of steps and can then '
             'set the next. Give null when you have no such job, when it is done, when you give it up, or when your '
             'partner tells you to stop. Most answers have null.\n' if want('task') else '- "task": null.\n') +
+            promises.RULE +
             ('- "fighting" under OBSERVED NOW is true while a fight is going on around you. In a fight you fight beside '
             'your partner by yourself, without choosing an intent for it; use attack only to go for one particular '
             'enemy. A list of steps you were carrying out is broken off when a fight begins, and you are told.\n' if want('fighting') else '') +
@@ -937,6 +947,7 @@ class Player2Client:
             # theirs to give, with no list of what they carried, they said "Here you go" and gave nothing.
             + (carried_line(gear) + '\n\n' if gear and carried_line(gear) and not (own and want('sheet')) else '')
             + (task_lines(profile) + '\n\n' if task_lines(profile) else '')
+            + (promises.lines(profile.get('promise'), profile.get('played')) + '\n\n' if profile.get('promise') else '')
             + (standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
                               seen=seen_of_partner(profile, context), elsewhere=alternatives(context)) + '\n\n'
                if standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context)) else '')
@@ -951,7 +962,7 @@ class Player2Client:
         # in the conversation: only what was said is.
         mood = '' if message.startswith('[') else '\n'.join(x for x in (mood_stage(profile), since_note(since)) if x)
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=with_mood(mood, message))]
-        shape=decision_schema(profile.get('thoughts'),told)
+        shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')))
         if not talk:
             return messages,'companion_decision',shape,decision_with_inner,1100,'No intent was applied.'
         schema=dict(shape,required=shape['required']+['options'],
