@@ -8,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
+from . import backend as backends
 from . import diary as diaries
 from . import duel
 from . import loyalty as loyalties
@@ -258,6 +259,14 @@ def validate_decision(value):
     return value
 
 
+MEANINGS = dict(
+    Player2={401: 'Sign in to the Player2 app.', 402: 'Player2 reports insufficient credits.',
+             429: 'Player2 is rate limiting requests.'},
+    OpenRouter={401: 'OpenRouter refused the key.', 402: 'OpenRouter reports insufficient credits.',
+                429: 'OpenRouter is rate limiting requests.'},
+)
+
+
 def api_base(ai_profile=None):
     """The Player2 app's local API. ai_profile: the name of an "AI config profile" the player made in the
     app; calls through it use the models that profile names (used by the test tools to compare models)."""
@@ -337,7 +346,10 @@ def shape_note(schema):
 
 
 class Player2Client:
-    def __init__(self, game_client_id, *, opener=None, ai_profile=None):
+    def __init__(self, game_client_id, *, opener=None, ai_profile=None, route=None, root=None):
+        """route: where the calls go (backend.py); by default the model service the player chose (Player2, or
+        OpenRouter in local/player2/openrouter.json under root, the project folder). A test's opener without a
+        route talks to Player2."""
         try:
             self.game_client_id = str(UUID(game_client_id))
         except (ValueError,TypeError,AttributeError) as error:
@@ -346,6 +358,9 @@ class Player2Client:
         # A Player2 "AI config profile" to call through, for comparing models in the test tools. Play uses none:
         # the player chooses the model for each of the mod's features in the Player2 app.
         self.ai_profile = ai_profile or os.environ.get('KOTOR_PLAYER2_AI_PROFILE') or None
+        if route is None:
+            route = backends.active(root) if opener is None else backends.player2_route()
+        self.route = route
         self.last_usage = self.last_model = None
         # Waiting between tries; a real opener waits, a test's does not. Only a real one counts against the day's
         # allowance (budget.py).
@@ -358,7 +373,12 @@ class Player2Client:
         Player2's API guide asks for this every 60 s while the mod is in use: it is how
         the game's play time is counted. It also tells us early if the app is closed or
         the player is signed out.
+
+        With OpenRouter there is no app to ping and no play time to count (AiLive sends its heartbeat to Player2
+        only); the key is checked instead, and the answer says so.
         """
+        if self.route.provider == 'openrouter':
+            return self._openrouter_health()
         request = Request(api_base()+'/health', headers={'player2-game-key':self.game_client_id}, method='GET')
         try:
             with self.opener.open(request,timeout=8) as response:
@@ -369,6 +389,20 @@ class Player2Client:
             raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,'Health check failed.')) from error
         except (URLError,TimeoutError,OSError,KeyError,TypeError,ValueError) as error:
             raise Player2Error('Player2 app is not reachable. Start it and sign in.') from error
+
+    def _openrouter_health(self):
+        if not self.route.has_key:
+            raise Player2Error(backends.NO_KEY)
+        request = Request(self.route.health_url, headers=self.route.headers(self.game_client_id), method='GET')
+        try:
+            with self.opener.open(request,timeout=8) as response:
+                json.loads(response.read(64*1024))
+        except HTTPError as error:
+            raise Player2Error(f'OpenRouter HTTP {error.code}. '+MEANINGS['OpenRouter'].get(error.code,'Key check failed.')) from error
+        except (URLError,TimeoutError,OSError,TypeError,ValueError) as error:
+            raise Player2Error('OpenRouter is not reachable.') from error
+        return 'OpenRouter reachable, key accepted' + (f'; model {self.route.model}' if self.route.model else
+                                                      '; the model is your OpenRouter default') + '.'
 
     def _structured(self, messages, name, schema, resource, check, *, temperature, max_tokens, failed):
         """One structured chat completion as this game, whichever model the player has chosen in the app.
@@ -383,7 +417,12 @@ class Player2Client:
         Up to three tries: an answer that is empty, cut short or broken gets more room to answer (a model
         that reasons first spends its allowance thinking); a provider that refuses the request's extras is
         asked again without them.
+        The same request goes to OpenRouter when it is the chosen service (backend.py), with the player's key and
+        their model, and is read the same way.
         """
+        service = self.route.name
+        if self.route.provider == 'openrouter' and not self.route.has_key:
+            raise _with_answered(Player2Error(backends.NO_KEY), False)
         messages = [dict(m) for m in messages]
         note = shape_note(schema)
         if messages and messages[0].get('role') == 'system':
@@ -398,13 +437,20 @@ class Player2Client:
         for attempt in range(1, 3 + UPSTREAM_TRIES):
             if attempt - refusals > 3:
                 break  # three answers that could not be used; faults on the provider's side are counted apart
-            payload = dict(messages=messages, stream=False, max_tokens=room, **extras)
-            request = Request(api_base(self.ai_profile)+'/chat/completions', json.dumps(payload).encode('utf-8'),
-                headers={'Content-Type':'application/json','player2-game-key':self.game_client_id,
-                         'player2-resource':resource}, method='POST')
+            payload = self.route.body(dict(messages=messages, stream=False, max_tokens=room, **extras))
+            request = Request(self.route.chat_url or api_base(self.ai_profile)+'/chat/completions',
+                json.dumps(payload).encode('utf-8'), headers=self.route.headers(self.game_client_id, resource), method='POST')
             try:
                 with self.opener.open(request,timeout=90) as response:
                     data=json.loads(response.read(1024*1024))
+                if isinstance(data, dict) and isinstance(data.get('error'), dict) and not data.get('choices'):
+                    # OpenRouter's answer when the model's own provider failed: no model answered; the same
+                    # request goes through on another try as a provider fault does.
+                    problem = 'provider error: ' + ' '.join(self.route.scrub(str(data['error'].get('message', '')))[:160].split())
+                    if refusals < UPSTREAM_TRIES:
+                        refusals += 1
+                        continue
+                    raise _with_answered(Player2Error(f'{service} returned an error ({problem}); '+failed[0].lower()+failed[1:]), got)
                 got = True
                 choice=data['choices'][0]
                 # Kept for measuring: what the last call cost and which model answered it.
@@ -416,7 +462,7 @@ class Player2Client:
                 return check(json_in(text))
             except HTTPError as error:
                 try:
-                    reason=' '.join(error.read(600).decode('utf-8','replace').split())[:160]
+                    reason=' '.join(self.route.scrub(error.read(600).decode('utf-8','replace')).split())[:160]
                 except Exception:
                     reason=''
                 upstream=error.code>=500 or any(mark in reason for mark in UPSTREAM_MARKS)
@@ -430,12 +476,11 @@ class Player2Client:
                         extras = {}
                     problem = f'HTTP {error.code}'+(': '+reason if reason else '')
                     continue
-                meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
-                          429:'Player2 is rate limiting requests.'}
-                raise _with_answered(Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,failed)+
+                meanings=MEANINGS[service]
+                raise _with_answered(Player2Error(f'{service} HTTP {error.code}. '+meanings.get(error.code,failed)+
                                    (' ('+reason+')' if reason and error.code not in meanings else '')), got) from error
             except (URLError,TimeoutError,OSError) as error:
-                raise _with_answered(Player2Error('Player2 is unavailable or timed out; '+failed[0].lower()+failed[1:]), got) from error
+                raise _with_answered(Player2Error(f'{service} is unavailable or timed out; '+failed[0].lower()+failed[1:]), got) from error
             except (KeyError,IndexError,TypeError,ValueError) as error:
                 if attempt == 2 and 'empty' in str(error) and 'empty' in str(problem):
                     # Empty twice with room to spare: the schema itself may be what this model chokes on.
@@ -443,15 +488,22 @@ class Player2Client:
                     extras = {}
                 problem = str(error)[:120]
                 room = min(room * 2, 8000)
-        raise _with_answered(Player2Error('Player2 returned an invalid structured answer ('+str(problem)+'); '+failed[0].lower()+failed[1:]), got)
+        raise _with_answered(Player2Error(f'{service} returned an invalid structured answer ('+str(problem)+'); '+failed[0].lower()+failed[1:]), got)
 
     def embed(self, texts):
         """Vectors for recall by meaning, one per text, as lists of floats. Up to 100 texts a call."""
         texts = [str(t)[:2000] for t in texts][:100]
-        payload = dict(input=texts, model=EMBED_MODEL, dimensions=EMBED_DIMS)
-        request = Request(api_base()+'/embeddings', json.dumps(payload).encode('utf-8'),
-            headers={'Content-Type':'application/json','player2-game-key':self.game_client_id,
-                     'player2-resource':'companion-memory'}, method='POST')
+        service = self.route.name
+        if self.route.provider == 'openrouter':
+            if not self.route.has_key:
+                raise Player2Error(backends.NO_KEY)
+            payload = dict(input=texts, model=backends.OPENROUTER_EMBED_MODEL, dimensions=EMBED_DIMS)
+            url = self.route.embed_url
+        else:
+            payload = dict(input=texts, model=EMBED_MODEL, dimensions=EMBED_DIMS)
+            url = api_base()+'/embeddings'
+        request = Request(url, json.dumps(payload).encode('utf-8'),
+            headers=self.route.headers(self.game_client_id, 'companion-memory'), method='POST')
         try:
             with self.opener.open(request,timeout=60) as response:
                 data=json.loads(response.read(64*1024*1024))
@@ -461,11 +513,9 @@ class Player2Client:
                 raise ValueError('unexpected number or size of vectors')
             return vectors
         except HTTPError as error:
-            meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
-                      429:'Player2 is rate limiting requests.'}
-            raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,'Memory search by meaning is unavailable.')) from error
+            raise Player2Error(f'{service} HTTP {error.code}. '+MEANINGS[service].get(error.code,'Memory search by meaning is unavailable.')) from error
         except (URLError,TimeoutError,OSError,KeyError,IndexError,TypeError,ValueError) as error:
-            raise Player2Error('Player2 could not index memory by meaning.') from error
+            raise Player2Error(f'{service} could not index memory by meaning.') from error
 
     def choose_level(self, profile, options, recent=(), asked=(), own=None, gear=None, start=False):
         """What the companion takes at its new level, as itself. Returns the raw picks; build.legal_level_choice

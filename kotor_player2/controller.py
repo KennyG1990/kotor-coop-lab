@@ -217,6 +217,10 @@ class Controller:
         self.change_pending=None            # (future, whose, epoch): what following it to the end changed in them
         self.change_again=self.quest_again=None   # when to ask again, after the minute's room turned one away
         self.quest_rng=random.SystemRandom()
+        live_default=client_factory is Player2Client
+        if live_default:
+            # The model service chosen in this program's own settings (backend.py), read under its root.
+            client_factory=lambda game_id:Player2Client(game_id,root=root)  # noqa: E731
         if company is not None and company.budget is not None:
             made=client_factory
             client_factory=lambda game_id:self._own_limits(company.budget).guard(made(game_id),self.profile.snapshot()['name'])  # noqa: E731
@@ -233,7 +237,7 @@ class Controller:
         self.client_factory=client_factory
         self.root=root
         # Whether calls go to the real Player2 (the shared day's budget then shows on the Options page).
-        self.client_factory_live=company is None and made is Player2Client
+        self.client_factory_live=company is None and live_default
         self.settings_page=None
         self.queue=queue.Queue(maxsize=24)
         self.lock=threading.RLock()
@@ -4445,7 +4449,8 @@ class Controller:
         if self.health_pending and self.health_pending.done():
             future,self.health_pending=self.health_pending,None
             try:
-                self._set(player2='Player2 app '+future.result()+' reachable.')
+                said=future.result()
+                self._set(player2=said if said.startswith('OpenRouter') else 'Player2 app '+said+' reachable.')
             except Exception as error:
                 self._set(player2=str(error))
         if self.state['mode']!='player2' or self.health_pending or now-self.last_health<60:

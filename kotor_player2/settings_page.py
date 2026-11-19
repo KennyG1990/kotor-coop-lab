@@ -10,6 +10,7 @@ import base64
 import json
 
 from . import settings as mod
+from .backend import openrouter_choice, provider
 from .budget import apply_settings
 from .talk import HOW_WE_WORK
 
@@ -21,11 +22,15 @@ REDRAW_SECONDS = 5       # how often what the page says of today's joules is bro
 REFUSALS = 3             # refused this many times in a row: an engine without the page
 
 
-def page(chosen, *, spent=None, daily=None, balance=None, companions=()):
+def page(chosen, *, spent=None, daily=None, balance=None, companions=(), service='player2', has_key=False):
     """What the engine's modmenu shows: dict(button, title, text, rows, back). companions: [(name, own cap or None,
     spent today by them)]."""
     rows = [f'{title}: {mod.label(key, chosen[key])}' for key, title, _ in mod.GLOBAL] + [RESET]
     lines = ['These are for every companion in this game together.', '']
+    if service == 'openrouter':
+        lines.append('Model service: OpenRouter, with your own key and model (local/player2/openrouter.json). '
+                     + ('Your key is set.' if has_key else 'No key is set yet: until it is, the companions cannot answer.'))
+        lines.append('The day below is counted the same way, a call at a time.')
     if daily:
         lines.append(f'Player2 today: {spent or 0:g} of {daily:g} joules spent.')
     if balance is not None:
@@ -55,6 +60,7 @@ class SettingsPage:
 
     def __init__(self, root, host_cmd, budget=None):
         self.store = mod.GlobalSettings(root)
+        self.root = root
         self.host_cmd, self.budget = host_cmd, budget
         self.shown = None          # the page as last sent
         self.looked = float('-inf')
@@ -64,11 +70,14 @@ class SettingsPage:
 
     def current(self):
         chosen = self.store.snapshot()
+        service = provider(self.root)
+        has_key = bool(openrouter_choice(self.root)[0]) if service == 'openrouter' else False
         if self.budget is None:
-            return page(chosen)
+            return page(chosen, service=service, has_key=has_key)
         seen = self.budget.snapshot()
         mine = [(who, limits.get('cap'), limits.get('spent', 0)) for who, limits in sorted(seen.get('by', {}).items())]
-        return page(chosen, spent=seen.get('spent_today'), daily=seen.get('daily'), balance=seen.get('balance'), companions=mine)
+        return page(chosen, spent=seen.get('spent_today'), daily=seen.get('daily'), balance=seen.get('balance'), companions=mine,
+                    service=service, has_key=has_key)
 
     def _send(self, spec):
         word = base64.b64encode(json.dumps(spec).encode('utf-8')).decode('ascii')

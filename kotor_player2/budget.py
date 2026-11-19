@@ -295,7 +295,7 @@ def day_budget(root, *, per_minute=None, floor=None):
             chosen = GlobalSettings(root).snapshot()
             budget = _DAYS[str(day_file)] = CallBudget(per_minute or chosen['calls_per_minute'],
                                                        floor=floor if floor is not None else chosen['joule_floor'],
-                                                       joules=joules_balance, daily=daily_joules(chosen['joules_per_day']),
+                                                       joules=lambda: joules_balance(root), daily=daily_joules(chosen['joules_per_day']),
                                                        day_file=day_file, day_share=chosen['background_share'])
             budget.forced = dict(per_minute=per_minute, floor=floor)
         return budget
@@ -320,9 +320,16 @@ def daily_joules(chosen=DAILY_JOULES):
         return chosen
 
 
-def joules_balance():
-    """The player's Player2 joule balance, or None when the app cannot say."""
+def joules_balance(root=None):
+    """The player's Player2 joule balance, or None when the app cannot say. None too while OpenRouter answers
+    (backend.py): a Player2 balance then says nothing of what calls cost, and its floor must not stop them."""
     from urllib.request import ProxyHandler, build_opener
+    from .backend import provider
+    try:
+        if provider(root) != 'player2':
+            return None
+    except Exception:
+        pass
     from .player2 import api_base
     try:
         with build_opener(ProxyHandler({})).open(api_base() + '/joules', timeout=5) as response:
