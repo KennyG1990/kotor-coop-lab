@@ -327,6 +327,18 @@ class Player2Calls(unittest.TestCase):
         seed = resolve_creation(dict(name='Kira', gender='female', class_name='scout'), random.Random(2))
         self.assertEqual(Player2Client(GAME_ID, opener=Slow()).create_sheet(seed)['identity']['name'], 'Kira')
 
+    def test_a_sheet_is_given_longer_to_arrive_than_a_reply(self):
+        # Seen 2026-11-19 on a slow evening: one sheet took 66 s, others ran past the 90 s a reply has and were lost.
+        class Patient:
+            waits = []
+
+            def open(self, request, timeout):
+                Patient.waits.append(timeout)
+                return io.BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(sheet('Kira'))}}]}).encode())
+        seed = resolve_creation(dict(name='Kira', gender='female', class_name='scout'), random.Random(2))
+        Player2Client(GAME_ID, opener=Patient()).create_sheet(seed)
+        self.assertEqual(Patient.waits, [180])
+
     def test_the_sheet_is_written_as_this_game_under_its_own_feature_key(self):
         opener = self.Opener(sheet('Wrongname'))
         seed = resolve_creation(dict(name='Kira', gender='female', class_name='scout'), random.Random(2))

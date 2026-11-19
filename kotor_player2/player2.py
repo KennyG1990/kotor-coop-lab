@@ -432,7 +432,7 @@ class Player2Client:
         return 'OpenRouter reachable, key accepted' + (f'; model {self.route.model}' if self.route.model else
                                                       '; the model is your OpenRouter default') + '.'
 
-    def _structured(self, messages, name, schema, resource, check, *, temperature, max_tokens, failed):
+    def _structured(self, messages, name, schema, resource, check, *, temperature, max_tokens, failed, wait=90):
         """One structured chat completion as this game, whichever model the player has chosen in the app.
         `failed` ends every error message.
 
@@ -469,7 +469,7 @@ class Player2Client:
             request = Request(self.route.chat_url or api_base(self.ai_profile)+'/chat/completions',
                 json.dumps(payload).encode('utf-8'), headers=self.route.headers(self.game_client_id, resource), method='POST')
             try:
-                with self.opener.open(request,timeout=90) as response:
+                with self.opener.open(request,timeout=wait) as response:
                     data=json.loads(response.read(1024*1024))
                 if isinstance(data, dict) and isinstance(data.get('error'), dict) and not data.get('choices'):
                     # OpenRouter's answer when the model's own provider failed: no model answered; the same
@@ -653,12 +653,14 @@ class Player2Client:
             if first_alignment(stated):
                 sheet['alignment']=dict(leaning=first_alignment(stated)['value'],why=first_alignment(stated)['why'])
             return sheet
+        # Up to 180 s a try, where a reply has 90: made once, in the background. Seen 2026-11-19 on gpt-oss-120b on a slow
+        # evening: one sheet took 66 s, others ran past 90 and were thrown away, and four runs made no character at all.
         # Three tries: seen 2026-11-16 on the free model, two sheets in a row each with a single need where two to
         # three are asked for, and no character at all for the player.
         for attempt in (1,2,3,4,5):
             try:
                 return self._structured(creation_messages(seed),'companion_character',sheet_schema(),
-                    'companion-persona',check,temperature=1.0,max_tokens=1800,failed='No character was written.')
+                    'companion-persona',check,temperature=1.0,max_tokens=1800,failed='No character was written.',wait=180)
             except Player2Error as error:
                 # A sheet that breaks a rule is asked for once more. A request the provider itself turns away is
                 # asked again with fresh sparks: seen 2026-11-16, one sheet request in three answered "user input

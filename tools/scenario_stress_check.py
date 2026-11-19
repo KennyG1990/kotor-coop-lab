@@ -146,9 +146,9 @@ def play(out, index, class_name, key, ai_profile, only):
     try:
         controller.submit('create', {'class_name': class_name, 'gender': 'random'})
         began = time.monotonic()
-        # A slow answer is tried again (up to 90 s a try), so making someone can take minutes. Seen 2026-11-19: at
+        # A slow answer is tried again (up to 180 s a try for a sheet), so making someone can take minutes. Seen 2026-11-19: at
         # 180 s the wait gave up on a character still being made, and the run reported "no character was written".
-        while time.monotonic() - began < 600 and not (profile.snapshot()['sheet'] and not controller.pending):
+        while time.monotonic() - began < 960 and not (profile.snapshot()['sheet'] and not controller.pending):
             controller.tick()
             time.sleep(0.2)
         if not profile.snapshot()['sheet']:
