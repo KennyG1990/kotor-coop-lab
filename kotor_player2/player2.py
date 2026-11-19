@@ -118,6 +118,34 @@ ACTION_SKILLS = ('computeruse', 'demolitions', 'repair', 'security')
 UPSTREAM_TRIES = 5
 UPSTREAM_MARKS = ('user input rejected', 'Extra inputs are not permitted')
 
+# A reply that says one of their own last few lines again, word for word, is asked for once more with that line
+# shown. Seen in hidden games, 2026-11-19, on gpt-oss-120b: a companion who had just used a medpac on the player
+# answered "I'm not a medic; get to the exit." again, as before the medpac, the medpac in front of it; another gave
+# the same refusal about armour twice. Only lines this long or longer: "Okay." said twice is not a repeat.
+REPEAT_TURNS = 8
+REPEAT_WORDS = 4
+
+
+def _same_words(text):
+    """A line's words alone: case, punctuation and spacing set aside."""
+    return ' '.join(''.join(ch if ch.isalnum() else ' ' for ch in str(text or '').lower()).split())
+
+
+def repeated_line(reply, history, most=REPEAT_TURNS):
+    """The earlier line of theirs (one of their last `most`) that this reply says again word for word, or None."""
+    words = _same_words(reply)
+    if len(words.split()) < REPEAT_WORDS:
+        return None
+    own = [t for t in history or () if isinstance(t, dict) and t.get('role') == 'assistant'][-most:]
+    return next((t['content'] for t in reversed(own) if _same_words(t.get('content')) == words), None)
+
+
+def said_again_note(line):
+    """The stage direction that goes with the player's line when the reply is asked for once more."""
+    return ('[You were about to answer with the very words you said a little while ago: "' + ' '.join(str(line).split())[:300] +
+            '". What has happened since then is above. Answer as you are now: you may hold to the same thing, but say '
+            'it as this moment calls for.]')
+
 
 def decision_schema(thoughts, belief=False, held=False):
     """The reply's shape. The thought in words is part of it only when private thoughts are on; whether they
@@ -855,8 +883,17 @@ class Player2Client:
         context may carry 'own_sheet' (the engine's coopsheet) and 'own_gear' (coopgear): they are shown as
         "WHAT YOU ARE AND CAN DO", and the older, creation-time build is then left out."""
         messages, name, schema, check, room, failed = self._decision_request(profile, message, context, memory, talk)
-        return self._structured(messages, name, schema, 'companion-intent', check, temperature=0.7, max_tokens=room,
-                                failed=failed)
+        decision = self._structured(messages, name, schema, 'companion-intent', check, temperature=0.7, max_tokens=room,
+                                    failed=failed)
+        again = repeated_line(decision.get('reply') if isinstance(decision, dict) else None, profile.get('history'))
+        if again:
+            last = dict(messages[-1], content=said_again_note(again) + '\n\n' + messages[-1]['content'])
+            try:
+                decision = self._structured(messages[:-1] + [last], name, schema, 'companion-intent', check, temperature=0.7,
+                                            max_tokens=room, failed=failed)
+            except Player2Error:
+                pass   # the first answer stands; the same words again are still an answer
+        return decision
 
     def read_and_answer(self, profile, message, context, memory=None, talk=False, *, place='', hours=0, places=()):
         """One call that reads the player's line and, when the line is clear and nothing remembered bears on it,
@@ -879,6 +916,8 @@ class Player2Client:
                     answer = check(value['answer'])
                 except (ValueError, TypeError, KeyError):
                     answer = None  # the reading stands; the reply is asked for again
+                if answer is not None and repeated_line(answer.get('reply'), profile.get('history')):
+                    answer = None  # one of their own last lines again: asked for again (decide), with that line shown
             return reading, answer
         return self._structured(messages, 'companion_read_and_answer', both, 'companion-intent', check_both,
                                 temperature=0.7, max_tokens=room + 700, failed='The line was not read.')

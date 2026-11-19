@@ -146,11 +146,14 @@ def play(out, index, class_name, key, ai_profile, only):
     try:
         controller.submit('create', {'class_name': class_name, 'gender': 'random'})
         began = time.monotonic()
-        while time.monotonic() - began < 180 and not (profile.snapshot()['sheet'] and not controller.pending):
+        # A slow answer is tried again (up to 90 s a try), so making someone can take minutes. Seen 2026-11-19: at
+        # 180 s the wait gave up on a character still being made, and the run reported "no character was written".
+        while time.monotonic() - began < 600 and not (profile.snapshot()['sheet'] and not controller.pending):
             controller.tick()
             time.sleep(0.2)
         if not profile.snapshot()['sheet']:
-            raise RuntimeError('no character was written: ' + str(controller.snapshot()['error']))
+            raise RuntimeError(f'no character was written in {round(time.monotonic() - began)} s: '
+                               + str(controller.snapshot()['error'] or ('still being made' if controller.pending else 'no error')))
         name = profile.snapshot()['name']
         print(f"\n===== companion {index}: {name}, {class_name} =====\n{json.dumps(profile.snapshot()['sheet'], ensure_ascii=False)[:1500]}", flush=True)
         bridge.launch_host()
