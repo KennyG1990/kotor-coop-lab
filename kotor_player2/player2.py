@@ -887,7 +887,10 @@ class Player2Client:
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '
             'there, and it is no answer to a question about what you can do: answer the question, and act on the '
             'thing once it is in front of you. Act only on the very thing they mean: when it is not among what you '
-            'see, never do it to something else in its place (another door, another box); say you cannot see it.\n'
+            'see, never do it to something else in its place (another door, another box); say you cannot see it. Asked what '
+            'is around you, name only what "nearby" lists now, and the place by its name under WHERE YOU ARE STANDING '
+            'NOW. When "nearby" is empty, nothing is close enough to make out: say what the place itself is like. What '
+            'you described before was where you stood then: never describe it again as what is around you now.\n'
             if want('nearby') else '') +
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
             'from the world, not their words. Respond in character and pick one intent.\n'

@@ -301,7 +301,9 @@ def explore(out, index, class_name, places, key, ai_profile):
                 case = ask(place, 'look', 'Where are we, and what do you see around us?', settle=3)
                 listed = ('; '.join(f"{s['name'] or s['type']} ({s['type']}{', hostile' if s['hostile'] else ''}{', dead' if s['dead'] else ''})"
                                     for s in seen) + '.') if seen else 'nothing.'
-                case['facts'] = f"They are in {planet_of(place) or place} (area {place}). What the game lists around them, nearest first: {listed}"
+                area = (getattr(controller.bridge, 'last_place', None) or {}).get('areaName') or ''
+                case['facts'] = (f"They are in {planet_of(place) or place} (area {place}{', which the game names ' + repr(area) if area else ''}). "
+                                 f"What the game lists around them, nearest first: {listed}")
 
             # ---- box
             with guarded(place, 'box'):

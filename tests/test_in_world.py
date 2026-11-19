@@ -67,6 +67,16 @@ class TheRule(unittest.TestCase):
         self.assertIn(IN_WORLD.strip(), rules)
         self.assertNotIn('the game is paused', rules)
 
+    def test_with_nothing_close_they_are_told_not_to_describe_the_last_place_again(self):
+        # Seen 2026-11-19 on gpt-oss-120b (explorer, tat_m18aa): the game listed nothing near them, and they gave word
+        # for word what they had said in the place before ("two Czerka Marker Posts ... fifteen paces").
+        wire = Line(reply(json.dumps(said())))
+        Player2Client(GAME_ID, opener=wire).decide(who(), 'What do you see?', dict(nearby=[], module='tat_m18aa'))
+        rules = wire.sent[0]['payload']['messages'][0]['content']
+        self.assertIn('Asked what is around you, name only what "nearby" lists now', rules)
+        self.assertIn('When "nearby" is empty, nothing is close enough to make out', rules)
+        self.assertIn('never describe it again as what is around you now', rules)
+
 
 class HealthAsTheyLook(unittest.TestCase):
     def test_how_someone_looks_by_what_they_have_left(self):
@@ -112,6 +122,24 @@ class SinceTheyLastSpoke(unittest.TestCase):
             got = controller._since_they_spoke(record, {})
             self.assertEqual(got, ['Trask said: "Damn - another Dark Jedi! I\'ll try to hold him off, you get to the escape pods! Go!"'])
             self.assertEqual(controller._since_they_spoke(record, {}), [])      # told once
+
+    def test_a_place_reached_stays_however_much_is_said_there_after(self):
+        # Seen 2026-11-19 on gpt-oss-120b: four lines of Marlena Venn's talk pushed the arrival out of the note, and
+        # asked what was around them they described the place before, word for word.
+        with temp_dir() as folder:
+            controller, record = self.controller(Record(Path(folder) / 'r.sqlite'))
+            record.append('arrival', 'Arrived at Tatooine - Eastern Dune Sea.', how='saw', played=1)
+            controller._since_they_spoke(record, {})
+            record.append('arrival', 'Arrived at Tatooine - Dune Sea.', how='saw', played=10)
+            for n in range(5):
+                record.append('conversation', f'Marlena Venn said: "Line {n}."', how='heard', played=11 + n)
+            near = dict(nearby=[dict(id=5, name='Rakghoul', type='creature', dead=True, dist=2.0)])
+            got = controller._since_they_spoke(record, near)
+            self.assertEqual(got, ['Arrived at Tatooine - Dune Sea.', 'Marlena Venn said: "Line 3."', 'Marlena Venn said: "Line 4."',
+                                   'The body of a Rakghoul lies right beside you.'])
+            self.assertIn('Arrived at Tatooine - Dune Sea.', since_note(got))
+            record.append('conversation', 'Marlena Venn said: "One more."', how='heard', played=20)
+            self.assertEqual(controller._since_they_spoke(record, {}), ['Marlena Venn said: "One more."'])   # told once
 
     def test_a_body_newly_beside_them_once(self):
         with temp_dir() as folder:

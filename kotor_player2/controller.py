@@ -27,7 +27,7 @@ from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from . import duel as duels
 from . import pazaak as pazaaks
-from .persona import INTRODUCTION, body_line, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
+from .persona import SINCE_MOST, INTRODUCTION, body_line, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
 from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_THINGS, FORCED_MIND_STEP, LOW_TRUST, OWNED_UP_STEP, REGARD_STEP, TRUST_STEP, debt, depth_of, glad,
@@ -96,6 +96,8 @@ NOTICE_SECONDS=6       # how long one notice stays on the game's screen before t
 GOAL_OWED=2
 QUEST_OWED=2           # what their partner going where their own questions led is owed, once it is settled
 QUEST_DUE_SECONDS=300  # a quest they have decided on waits this long for them to be free to choose its leads
+APPRAISE_AGAIN_SECONDS=20   # a view of a fight or a deed turned away for the minute's room: asked again after this
+APPRAISE_KEEP_SECONDS=180   # and kept that long from when it was first turned away; after that the moment has passed
 QUEST_AGAIN_SECONDS=20   # the choosing, or what the end of it changed in them, turned away for the minute's room: asked again after this
 GOAL_TRUST=3
 GOAL_REGARD=3
@@ -268,6 +270,7 @@ class Controller:
         self.thread_rng=random.SystemRandom()   # what rolls whether a moment brings them a piece of the hidden answer
         self.goal_to_say=[]                 # openings they are owed to speak of what is theirs (a want come to them or met, something learned)
         self.last_thread_try=float('-inf')  # when the hidden answer of their life was last asked for
+        self.appraise_again=None   # a view they had no room in the minute to form, waiting to be asked again
         self.goal_due=None                  # a want that has arisen and waits for them to be free to say why it matters
         self.told_pending=None              # (future, the want's birth) while it is being read whether they have told it
         self.refusals=[]                    # (future, what was asked) while it is being read whether they refused it
@@ -661,7 +664,8 @@ class Controller:
         newest=record.select(kinds=SINCE_KINDS,limit=SINCE_LOOK)
         mark=self.spoke_mark
         self.spoke_mark=max([e['id'] for e in newest]+[mark or 0])
-        lines=[e['text'] for e in reversed(newest) if mark is not None and e['id']>mark]
+        fresh=[e for e in reversed(newest) if mark is not None and e['id']>mark]
+        lines=[e['text'] for e in fresh]
         # A body is a dead creature, or what the game leaves of one: a body bag (seen in a hidden game, 2026-11-16, a
         # Republic soldier killed beside them showed as a placeable "Remains", tag "body bag", not as a creature).
         for body in (x for x in context.get('nearby') or [] if (x.get('dead') and x.get('type','creature')=='creature')
@@ -669,6 +673,13 @@ class Controller:
             if body.get('id') not in self.bodies_seen:
                 self.bodies_seen.add(body.get('id'))
                 lines.append(body_line(body))
+        # A place reached stays in the note however much was said there after (seen 2026-11-19 on gpt-oss-120b: four
+        # lines of a stranger's talk pushed "Arrived at Tatooine - Dune Sea" out, and asked what was around them they
+        # described the place before, word for word). It comes first, as it came first.
+        arrived=[e['text'] for e in fresh if e['kind']=='arrival'][-1:]
+        if arrived and len(lines)>SINCE_MOST:
+            rest=[x for x in lines if x!=arrived[0]]
+            lines=arrived+rest[-(SINCE_MOST-1):]
         return lines
 
     def _think(self,client,profile,message,context,talk=None):
@@ -999,7 +1010,8 @@ class Controller:
         if not hasattr(client,'appraise'):
             return
         self.pending=(self.executor.submit(client.appraise,profile,happened,partner,shift),self.epoch,
-                      ('appraise',dict(shift=shift,partner=partner,happened=happened[-2:],module=context.get('module') or '')))
+                      ('appraise',dict(shift=shift,partner=partner,happened=happened[-2:],module=context.get('module') or '',
+                                       asked=happened)))
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in what '+partner+' just did.')
 
@@ -1459,11 +1471,16 @@ class Controller:
         if not hasattr(client,'after_fight'):
             return
         partner=(context.get('leader') or {}).get('name') or 'Your partner'
-        happened=[e['text'] for e in reversed(self._memory().select(kinds=('conversation','fight','fell'),limit=6))]
+        # What led up to it begins after the fight before it (seen 2026-11-19 on gpt-oss-120b: a fight on Manaan where
+        # nobody fell was asked with the one before on Tatooine where they went down, and they judged that one again:
+        # "You left me behind", and their stand moved for it).
+        led=self._memory().select(kinds=('conversation','fight','fell'),limit=6)
+        before=next((e['id'] for e in led if e['kind']=='fight' and e['id']!=latest[0]['id']),None)
+        happened=[e['text'] for e in reversed(led) if before is None or e['id']>before]
         self.last_fight_view=now
         self.pending=(self.executor.submit(client.after_fight,profile,happened,partner),self.epoch,
                       ('appraise',dict(kind='fight',shift=0,partner=partner,happened=[latest[0]['text']],
-                                       module=context.get('module') or '')))
+                                       module=context.get('module') or '',asked=happened)))
         self.last_think=now
         self._set(busy=True,error='',last_action='They are taking in the fight that just ended.')
 
@@ -2100,6 +2117,31 @@ class Controller:
                 self.profile.move_bond('trust',1 if way>0 else -2,cause)
         except ValueError as error:
             self._set(error=str(error))
+
+    def _maybe_appraise_again(self,context,now):
+        """A view of a fight or a deed the minute had no room for: asked again, with what they saw then, once they are
+        free, until APPRAISE_KEEP_SECONDS from when it was first turned away."""
+        again=self.appraise_again
+        if not again or now<again['at']:
+            return
+        if now>again['until'] or again['epoch']!=self.epoch or self.state['mode']!='player2':
+            self.appraise_again=None
+            return
+        if not context.get('connected') or self.pending or self.unanswered or self.talk:
+            return
+        profile=self.profile.snapshot()
+        seen=again['seen']
+        fight=seen.get('kind')=='fight'
+        client=self.client_factory(profile['game_client_id']) if profile['game_client_id'] and profile.get('sheet') else None
+        if client is None or not hasattr(client,'after_fight' if fight else 'appraise'):
+            self.appraise_again=None
+            return
+        self.appraise_again=None
+        call=(self.executor.submit(client.after_fight,profile,seen['asked'],seen['partner']) if fight else
+              self.executor.submit(client.appraise,profile,seen['asked'],seen['partner'],seen['shift']))
+        self.pending=(call,self.epoch,('appraise',seen,again['until']))
+        self.last_think=now
+        self._set(busy=True,error='',last_action='They take in what they had no room to before.')
 
     def _take_appraisal(self,seen,view):
         """Their view goes into their record. Whether it moves their own stand is decided here, by rule:
@@ -3055,6 +3097,12 @@ class Controller:
             try:
                 self._take_appraisal(message[1],future.result())
             except Player2Error as error:
+                if isinstance(error,OverBudget) and error.minute and epoch==self.epoch and 'asked' in message[1]:
+                    # Only the minute's room turned it away (seen 2026-11-19: a fight's view lost so): it is asked again
+                    # once there is room, until the moment has passed.
+                    now=time.monotonic()
+                    self.appraise_again=dict(seen=message[1],epoch=epoch,at=now+APPRAISE_AGAIN_SECONDS,
+                                             until=message[2] if len(message)>2 else now+APPRAISE_KEEP_SECONDS)
                 self._set(last_action='They formed no view of what just happened ('+str(error)[:80]+').')
             return
         if isinstance(message,tuple) and message[0]=='opening':
@@ -3933,6 +3981,7 @@ class Controller:
             self._maybe_thread(context,now)
             self._maybe_appraise(context,now)
             self._maybe_judge_fight(context,now)
+            self._maybe_appraise_again(context,now)
             self._maybe_find_out(context,now)
             self._maybe_raise(context,now)
             self._maybe_goal_said(context,now)

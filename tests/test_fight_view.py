@@ -41,6 +41,19 @@ class Fighter(Judge):
         return copy.deepcopy(Fighter.view)
 
 
+class Crowded(Fighter):
+    """The minute's calls are full the first time they are asked (or the day's share is, when minute is False)."""
+    refusals, minute = 1, True
+
+    def after_fight(self, profile, happened, partner=''):
+        if Crowded.refusals:
+            Crowded.refusals -= 1
+            from kotor_player2.budget import OverBudget
+            raise OverBudget('Player2 call limit reached (6 a minute for all companions); companion_appraisal was not made.',
+                             minute=Crowded.minute)
+        return Fighter.after_fight(self, profile, happened, partner)
+
+
 class WhatIsAskedAfterAFight(unittest.TestCase):
     def test_it_is_asked_as_a_fight_they_were_in_and_judged_as_themselves(self):
         system, user = (m['content'] for m in appraisal_messages(who(), ['Kaela said: "Take them."', FIGHT], 'Kaela', 0, 'fight'))
@@ -113,6 +126,18 @@ class InPlay(unittest.TestCase):
         self.assertEqual(self.controller.snapshot()['last_action'], 'They disapproved of how the fight went.')
         self.assertEqual(self.controller.snapshot()['error'], '')
 
+    def test_what_led_up_to_it_begins_after_the_fight_before(self):
+        # Seen 2026-11-19 on gpt-oss-120b: the Manaan fight was asked with the Tatooine one before it, where they went
+        # down, and they judged that one again.
+        self.run_for()
+        self.controller._memory().append('fell', 'Dessa went down in the fight.', how='saw')
+        self.a_fight('Fought a Sith Trooper on Tatooine. All of them went down. Dessa fell during it.')
+        self.controller.last_fight_view = float('-inf')
+        self.controller._memory().append('conversation', 'Kaela said: "Manaan, then."', how='heard')
+        self.a_fight('Fought a Tuk\'ata on Manaan. All of them went down.')
+        _, happened, _ = self.fights()[-1]
+        self.assertEqual(happened, ['Kaela said: "Manaan, then."', 'Fought a Tuk\'ata on Manaan. All of them went down.'])
+
     def test_their_view_goes_into_their_record_and_what_they_say_is_said(self):
         self.run_for()
         self.a_fight()
@@ -176,6 +201,46 @@ class InPlay(unittest.TestCase):
         self.assertEqual(len(self.fights()), 1)                # the one passed over stays passed over
         self.a_fight('Fought a rancor in the sewers.')
         self.assertEqual(len(self.fights()), 2)
+
+    def test_a_view_the_minute_had_no_room_for_is_asked_again_with_what_they_saw_then(self):
+        # Seen 2026-11-19 in the explorer on gpt-oss-120b: the minute's calls were full when a fight ended, and the
+        # view of it was lost. Now it waits, and is asked once there is room.
+        Crowded.refusals, Crowded.minute = 1, True
+        self.controller.client_factory = Crowded
+        self.run_for()
+        self.controller._memory().append('conversation', 'Kaela said: "Take them."', how='heard')
+        self.a_fight()
+        self.assertEqual(self.fights(), [])
+        self.assertTrue(self.controller.snapshot()['last_action'].startswith('They formed no view of what just happened'))
+        waiting = self.controller.appraise_again
+        self.assertIsNotNone(waiting)
+        self.run_for(2)
+        self.assertEqual(self.fights(), [])                        # not before the minute has had time to clear
+        waiting['at'] = 0
+        self.controller._memory().append('conversation', 'Kaela said: "Onward."', how='heard')   # said since
+        self.run_for(2)
+        self.assertEqual(self.fights(), [('fight', ['Kaela said: "Take them."', FIGHT], 'Kaela')])   # what they saw then
+        self.assertIn('Dessa thought, after the fight: "I went down and she kept shooting. Nobody came for me."', self.texts('opinion'))
+        self.assertIsNone(self.controller.appraise_again)
+
+    def test_turned_away_for_the_day_or_too_long_ago_it_is_not_asked_again(self):
+        Crowded.refusals, Crowded.minute = 1, False                # the day's share, not the minute
+        self.controller.client_factory = Crowded
+        self.run_for()
+        self.a_fight()
+        self.assertIsNone(self.controller.appraise_again)
+        Crowded.refusals, Crowded.minute = 2, True
+        self.controller.last_fight_view = float('-inf')
+        self.a_fight('Fought a rancor in the sewers.')
+        self.controller.appraise_again['at'] = 0
+        self.run_for(2)                                            # asked again, and turned away again
+        self.assertEqual(self.fights(), [])
+        waiting = self.controller.appraise_again
+        self.assertIsNotNone(waiting)
+        waiting['at'], waiting['until'] = 0, time.monotonic() - 1  # the moment has passed
+        self.run_for(2)
+        self.assertEqual(self.fights(), [])
+        self.assertIsNone(self.controller.appraise_again)
 
     def test_a_deed_the_game_counted_is_judged_before_the_fight_it_came_with(self):
         self.run_for()
