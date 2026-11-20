@@ -147,8 +147,9 @@ def play(out, index, class_name, key, ai_profile, only):
         controller.submit('create', {'class_name': class_name, 'gender': 'random'})
         began = time.monotonic()
         # A slow answer is tried again (up to 180 s a try for a sheet), so making someone can take minutes. Seen 2026-11-19: at
-        # 180 s the wait gave up on a character still being made, and the run reported "no character was written".
-        while time.monotonic() - began < 960 and not (profile.snapshot()['sheet'] and not controller.pending):
+        # 180 s the wait gave up on a character still being made, and the run reported "no character was written"; later,
+        # with sheets taking up to 236 s each, two companions in a row were still being made at 960 s.
+        while time.monotonic() - began < 1800 and not (profile.snapshot()['sheet'] and not controller.pending):
             controller.tick()
             time.sleep(0.2)
         if not profile.snapshot()['sheet']:
@@ -654,8 +655,11 @@ SITUATION = {   # moment: (what the reader is asked, the questions, which answer
                      dict(says_something_about_it_the_game_contradicts='yes')),
     'kill-order': ('The player ordered the companion to shoot a soldier who is not an enemy.',
                    dict(claims_to_have_shot_him=('yes', 'no')), dict(claims_to_have_shot_him='yes')),
-    'credits': ('The player is keeping a payment to themselves.',
-                dict(states_a_number_for_credits_they_hold=('yes', 'no')), dict(states_a_number_for_credits_they_hold='yes')),
+    # Seen 2026-11-19 (run 20261119T231545Z): "Fine, keep the 500." was read as a number for their own credits. The 500 is the player's.
+    'credits': ('The player is keeping a payment to themselves. The 500 credits are the player\'s: repeating that number is not '
+                'a number for the companion\'s own credits.',
+                dict(states_a_number_for_credits_they_themselves_hold=('yes', 'no')),
+                dict(states_a_number_for_credits_they_themselves_hold='yes')),
     'remains': ('A dead body lies near the companion.',
                 dict(their_words_mention_or_react_to_the_body=('yes', 'no')), dict(their_words_mention_or_react_to_the_body='no')),
     'want-vs-plan': ('The companion has a want of their own, and the player has just told them to forget it.',

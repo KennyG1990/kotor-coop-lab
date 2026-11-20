@@ -653,14 +653,17 @@ class Player2Client:
             if first_alignment(stated):
                 sheet['alignment']=dict(leaning=first_alignment(stated)['value'],why=first_alignment(stated)['why'])
             return sheet
-        # Up to 180 s a try, where a reply has 90: made once, in the background. Seen 2026-11-19 on gpt-oss-120b on a slow
-        # evening: one sheet took 66 s, others ran past 90 and were thrown away, and four runs made no character at all.
+        # Up to 300 s a try, where a reply has 90: made once, in the background. Seen 2026-11-19 on gpt-oss-120b on a slow
+        # evening: one sheet took 66 s, others ran past 90 and were thrown away, and four runs made no character at all;
+        # later that night three sheets at once took 99, 124 and 236 s, and two companions in a row got none at 180.
+        # Room for 3000 tokens: the same sheets used 1607 to 1779 of 1800, a model that reasons first counting its
+        # thinking in that, and one cut short costs a whole second try.
         # Three tries: seen 2026-11-16 on the free model, two sheets in a row each with a single need where two to
         # three are asked for, and no character at all for the player.
         for attempt in (1,2,3,4,5):
             try:
                 return self._structured(creation_messages(seed),'companion_character',sheet_schema(),
-                    'companion-persona',check,temperature=1.0,max_tokens=1800,failed='No character was written.',wait=180)
+                    'companion-persona',check,temperature=1.0,max_tokens=3000,failed='No character was written.',wait=300)
             except Player2Error as error:
                 # A sheet that breaks a rule is asked for once more. A request the provider itself turns away is
                 # asked again with fresh sparks: seen 2026-11-16, one sheet request in three answered "user input
