@@ -1511,6 +1511,11 @@ class GameBridge:
             # Seen under an id their body has since lost (a party-seat body is made anew now and then): the same
             # person, by name, under the id they have now.
             named=next((n for n,i in (context.get('travellers') or {}).items() if i==target_id),None)
+            if named is None:
+                # An id they saw them by lately, as a gift is aimed (seen in a hidden game, 2026-11-20: asked to duel the
+                # other companion, one chose them by 436; their body was 440 by the time it began, and the bout was
+                # refused as "not someone travelling with you").
+                named=(getattr(self,'ids_seen',None) or {}).get(target_id,(None,0))[0]
             now=next((i for i,x in party.items() if named and x.get('name')==named),None)
             if now is None and named:
                 try:

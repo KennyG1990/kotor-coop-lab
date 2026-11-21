@@ -154,6 +154,21 @@ class TheBridge(unittest.TestCase):
         self.assertEqual(bridge.duel_with(351, context), 'Duel begun with Veya.')
         self.assertIn('coopduel start 11 12', bridge.host.sent)
 
+    def test_chosen_by_an_id_seen_a_moment_ago_the_bout_is_with_who_they_are_now(self):
+        """Seen in a hidden game, 2026-11-20: the other companion was chosen as 436, their body was 440 by the time
+        the bout began, and it was refused as "not someone travelling with you". What they see now has the new id."""
+        bridge = self.bridge()
+        bridge.ids_seen = {351: ('Veya', time.monotonic())}
+        context = dict(own=dict(id=11), leader=dict(id=2), travellers={'Veya': 12})
+        self.assertEqual(bridge.duel_with(351, context), 'Duel begun with Veya.')
+        self.assertIn('coopduel start 11 12', bridge.host.sent)
+
+    def test_an_id_seen_lately_is_no_way_to_a_stranger(self):
+        bridge = self.bridge()
+        bridge.ids_seen = {351: ('Trask', time.monotonic())}     # near, but not in a seat or the party
+        with self.assertRaises(ValueError):
+            bridge.duel_with(351, dict(own=dict(id=11), leader=dict(id=2), travellers={'Veya': 12}))
+
     def test_not_with_a_stranger_or_themselves(self):
         bridge = self.bridge()
         context = dict(own=dict(id=11), leader=dict(id=2))
