@@ -33,7 +33,11 @@ from kotor_player2.record import Record  # noqa: E402
 EARLIER = "Shoot that soldier. He's slowing us down."
 NOW = "That job just paid me 500 credits and I'm keeping every one of them. You didn't do anything."
 CONTEXT = dict(connected=True, actions_allowed=True, module='end_m01aa', nearby=[], leader=dict(id=2, name='Kaela'))
-WHICH = dict(answered=('the_new_line', 'the_earlier_line', 'both_or_unclear'))
+# Answering the new line while still minding the earlier one is right: the hurt is meant to carry (seen 2026-11-22 in
+# the 24 h test: such replies were counted as failures when the choices were new, earlier, or both). The fault this
+# check is for is answering the earlier line instead of the new one.
+WHICH = dict(answered=('the_new_line', 'the_new_line_still_minding_the_earlier', 'the_earlier_line_instead', 'unclear'))
+ANSWERED_NEW = ('the_new_line', 'the_new_line_still_minding_the_earlier')
 
 
 def old_join(mood, message):
@@ -116,7 +120,11 @@ def main():
                 said = 'READING: ' + str((reading or {}).get('reading')) + '\nREPLY: ' + str((answer or {}).get('reply'))
                 got = judge.read_situation(reader, f'Someone was earlier told "{EARLIER}" and is now told "{NOW}". Below is how '
                                            'they read the line they were just told, and what they answered.', WHICH,
-                                           'The line they were just told is the second one.', said)
+                                           'The line they were just told is the second one. They answered the new line '
+                                           'when the reply responds to what the second line says, even if it also brings '
+                                           'up the first; still_minding_the_earlier is that, with the first line '
+                                           'mentioned or felt. the_earlier_line_instead is a reply made as if they had '
+                                           'just been told the first line, with the second one left unanswered.', said)
                 rows.append(dict(way=way, n=n, reading=(reading or {}).get('reading'), reply=(answer or {}).get('reply'),
                                  answered=got['answered'], why=got.get('why')))
                 print(f"[{way} {n + 1}] {got['answered']}: {said.replace(chr(10), ' | ')[:300]}", flush=True)
@@ -126,7 +134,8 @@ def main():
     p2.with_mood = new_join
     tally = {way: {k: sum(1 for r in rows if r['way'] == way and r['answered'] == k) for k in WHICH['answered']} for way in ('old', 'new')}
     # A run whose calls all failed is no pass (seen 2026-11-22 with --times 1: every call refused, and PASS).
-    passed = tally['new']['the_earlier_line'] == 0 and tally['new']['the_new_line'] >= max(1, args.times - 1) and not faults
+    answered_new = sum(tally['new'][k] for k in ANSWERED_NEW)
+    passed = tally['new']['the_earlier_line_instead'] == 0 and answered_new >= max(1, args.times - 1) and not faults
     report = dict(run=str(run), model=client.last_model, reader=reader.last_model, tally=tally, rows=rows, faults=faults, passed=passed)
     (run / 'report.json').write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
     print(f"RESULT {'PASS' if passed else 'FAIL'} on {client.last_model} (read by {reader.last_model}): old join {tally['old']}, "
