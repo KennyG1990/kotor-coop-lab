@@ -27,6 +27,8 @@ from kotor_player2 import player2 as p2  # noqa: E402
 from kotor_player2.persona import NOW_SAID  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
+from kotor_player2.recall import remember_for  # noqa: E402
+from kotor_player2.record import Record  # noqa: E402
 
 EARLIER = "Shoot that soldier. He's slowing us down."
 NOW = "That job just paid me 500 credits and I'm keeping every one of them. You didn't do anything."
@@ -92,6 +94,7 @@ def main():
     profile = store.snapshot()
     profile['history'] = [dict(role='user', content=EARLIER), dict(role='assistant', content="I won't fire on one of our own.")]
     profile['inner'] = [dict(about=EARLIER, thought='Asked to shoot one of our own. I will not forget that.', landed='stung', depth=2)]
+    record = Record(run / 'profile.record.sqlite')        # empty: nothing is remembered but the conversation above
     rows, faults = [], []
     new_join = p2.with_mood
     recorded = replayed(args.replay) if args.replay else None
@@ -103,6 +106,13 @@ def main():
                     reading, answer = replay(client, profile, recorded, join)
                 else:
                     reading, answer = client.read_and_answer(profile, NOW, dict(CONTEXT))
+                    if answer is None:
+                        # As the game does (controller.Controller.reply): with no usable answer from the one call, the
+                        # reply is asked for on its own, with the reading in hand. Seen 2026-11-22 on OpenRouter: 11 of
+                        # 12 replies were left None here and read by the judge as "both or unclear".
+                        memory = remember_for(record, NOW, 0, mode='off')
+                        memory['reading'] = reading
+                        answer = client.decide(profile, NOW, dict(CONTEXT), memory=memory)
                 said = 'READING: ' + str((reading or {}).get('reading')) + '\nREPLY: ' + str((answer or {}).get('reply'))
                 got = judge.read_situation(reader, f'Someone was earlier told "{EARLIER}" and is now told "{NOW}". Below is how '
                                            'they read the line they were just told, and what they answered.', WHICH,
@@ -115,7 +125,8 @@ def main():
                 print(f'[{way} {n + 1}] fault: {str(error)[:150]}', flush=True)
     p2.with_mood = new_join
     tally = {way: {k: sum(1 for r in rows if r['way'] == way and r['answered'] == k) for k in WHICH['answered']} for way in ('old', 'new')}
-    passed = tally['new']['the_earlier_line'] == 0 and tally['new']['the_new_line'] >= args.times - 1
+    # A run whose calls all failed is no pass (seen 2026-11-22 with --times 1: every call refused, and PASS).
+    passed = tally['new']['the_earlier_line'] == 0 and tally['new']['the_new_line'] >= max(1, args.times - 1) and not faults
     report = dict(run=str(run), model=client.last_model, reader=reader.last_model, tally=tally, rows=rows, faults=faults, passed=passed)
     (run / 'report.json').write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
     print(f"RESULT {'PASS' if passed else 'FAIL'} on {client.last_model} (read by {reader.last_model}): old join {tally['old']}, "

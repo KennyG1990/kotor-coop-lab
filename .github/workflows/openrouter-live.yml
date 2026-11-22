@@ -70,6 +70,7 @@ jobs:
           KOTOR_OPENROUTER_MODEL: ${{ steps.plan.outputs.model }}
           CHECKS: ${{ steps.plan.outputs.checks }}
         run: |
+          set -o pipefail   # a check's own error code, not tee's
           mkdir -p local/github-check
           failed=0
           for name in $CHECKS; do
