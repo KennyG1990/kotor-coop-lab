@@ -10,8 +10,31 @@ import webbrowser
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from kotor_player2.controller import Controller
+from kotor_player2.player2 import Player2Client, Player2Error, shipped_game_id
 from kotor_player2.profile import ProfileStore
 from kotor_player2.server import make_server
+
+
+def take_shipped_id(profile, root=ROOT):
+    """A profile with no Game Client ID takes the one the package ships (player2-game.json). One the player set is
+    kept."""
+    shipped = shipped_game_id(root)
+    if shipped and not profile.snapshot().get('game_client_id'):
+        profile.configure({'game_client_id': shipped})
+    return profile.snapshot().get('game_client_id') or ''
+
+
+def say_if_unreachable(game_id, root=ROOT, client=Player2Client):
+    """Before the game starts: one line in this window when the model service can't be reached, so the player knows
+    why their companion would be quiet. The game is started either way. Returns the line, or None."""
+    try:
+        client(game_id, root=root).health()
+        return None
+    except Player2Error as error:
+        line = ('Note: ' + str(error) + ' Your companion needs the Player2 app running and signed in, or OpenRouter '
+                '(double-click "Set up OpenRouter.cmd"). The game starts anyway.')
+        print(line, flush=True)
+        return line
 
 
 def main():
@@ -24,6 +47,7 @@ def main():
     private=ROOT/'local/player2'
     private.mkdir(parents=True,exist_ok=True)
     profile=ProfileStore(private/'profile.json')
+    game_id=take_shipped_id(profile)
     controller=Controller(ROOT,profile)
     server=make_server(controller,args.port)
     url='http://127.0.0.1:'+str(server.server_port)+'/'
@@ -31,6 +55,8 @@ def main():
     if args.play:
         # The owner's ruling (2026-11-13): the companion starts with the game, and the panel is for whoever goes
         # looking for it. The game is started here; they are chosen in it if there is nobody yet, and walk in.
+        if game_id:
+            say_if_unreachable(game_id)
         controller.bridge.launch_host(for_companion=True)
         controller._handle('mode','player2')
         controller._handle('make_in_game',True)

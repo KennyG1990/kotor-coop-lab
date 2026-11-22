@@ -106,9 +106,19 @@ class Player2Error(RuntimeError):
     answered = False
 
 
-def _with_answered(error, answered):
+def _with_answered(error, answered, service=None, status=None):
+    """error, marked with whether a model answered, and for a call no model answered, which service failed and how:
+    its HTTP status, or 'unreachable', 'timeout', 'provider' (the model's own provider failed) or 'no_key'. The
+    player is told from these (outage.py)."""
     error.answered = bool(answered)
+    error.service, error.status = service, status
     return error
+
+
+def _how_lost(error):
+    """'timeout' for a call that waited too long, else 'unreachable' (nothing at that address answered)."""
+    return 'timeout' if isinstance(error, TimeoutError) or isinstance(getattr(error, 'reason', None), TimeoutError) \
+        else 'unreachable'
 
 
 ACTION_SKILLS = ('computeruse', 'demolitions', 'repair', 'security')
@@ -310,6 +320,18 @@ MEANINGS = dict(
 )
 
 
+SHIPPED_GAME_FILE = 'player2-game.json'
+
+
+def shipped_game_id(root):
+    """The game's Player2 Game Client ID as the player package ships it (tools/package.py writes player2-game.json
+    beside the launcher), or '' when there is none or it is not one."""
+    try:
+        return str(UUID(str(json.loads((Path(root) / SHIPPED_GAME_FILE).read_text(encoding='utf-8'))['game_client_id'])))
+    except (OSError, ValueError, KeyError, TypeError):
+        return ''
+
+
 def api_base(ai_profile=None):
     """The Player2 app's local API. ai_profile: the name of an "AI config profile" the player made in the
     app; calls through it use the models that profile names (used by the test tools to compare models)."""
@@ -429,20 +451,27 @@ class Player2Client:
         except HTTPError as error:
             meanings={401:'Sign in to the Player2 app.',402:'Player2 reports insufficient credits.',
                       429:'Player2 is rate limiting requests.'}
-            raise Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,'Health check failed.')) from error
-        except (URLError,TimeoutError,OSError,KeyError,TypeError,ValueError) as error:
+            raise _with_answered(Player2Error(f'Player2 HTTP {error.code}. '+meanings.get(error.code,'Health check failed.')),
+                                 False, 'Player2', error.code) from error
+        except (URLError,TimeoutError,OSError) as error:
+            raise _with_answered(Player2Error('Player2 app is not reachable. Start it and sign in.'), False, 'Player2',
+                                 _how_lost(error)) from error
+        except (KeyError,TypeError,ValueError) as error:
             raise Player2Error('Player2 app is not reachable. Start it and sign in.') from error
 
     def _openrouter_health(self):
         if not self.route.has_key:
-            raise Player2Error(self.route.no_key)
+            raise _with_answered(Player2Error(self.route.no_key), False, 'OpenRouter', 'no_key')
         request = Request(self.route.health_url, headers=self.route.headers(self.game_client_id), method='GET')
         try:
             with self.opener.open(request,timeout=8) as response:
                 json.loads(response.read(64*1024))
         except HTTPError as error:
-            raise Player2Error(f'OpenRouter HTTP {error.code}. '+MEANINGS['OpenRouter'].get(error.code,'Key check failed.')) from error
-        except (URLError,TimeoutError,OSError,TypeError,ValueError) as error:
+            raise _with_answered(Player2Error(f'OpenRouter HTTP {error.code}. '+MEANINGS['OpenRouter'].get(error.code,'Key check failed.')),
+                                 False, 'OpenRouter', error.code) from error
+        except (URLError,TimeoutError,OSError) as error:
+            raise _with_answered(Player2Error('OpenRouter is not reachable.'), False, 'OpenRouter', _how_lost(error)) from error
+        except (TypeError,ValueError) as error:
             raise Player2Error('OpenRouter is not reachable.') from error
         return 'OpenRouter reachable, key accepted' + (f'; model {self.route.model}' if self.route.model else
                                                       '; the model is your OpenRouter default') + '.'
@@ -465,7 +494,7 @@ class Player2Client:
         """
         service = self.route.name
         if self.route.provider == 'openrouter' and not self.route.has_key:
-            raise _with_answered(Player2Error(self.route.no_key), False)
+            raise _with_answered(Player2Error(self.route.no_key), False, service, 'no_key')
         messages = [dict(m) for m in messages]
         note = shape_note(schema)
         if messages and messages[0].get('role') == 'system':
@@ -493,7 +522,8 @@ class Player2Client:
                     if refusals < UPSTREAM_TRIES:
                         refusals += 1
                         continue
-                    raise _with_answered(Player2Error(f'{service} returned an error ({problem}); '+failed[0].lower()+failed[1:]), got)
+                    raise _with_answered(Player2Error(f'{service} returned an error ({problem}); '+failed[0].lower()+failed[1:]), got,
+                                         service, 'provider')
                 got = True
                 choice=data['choices'][0]
                 # Kept for measuring: what the last call cost and which model answered it.
@@ -521,9 +551,10 @@ class Player2Client:
                     continue
                 meanings=MEANINGS[service]
                 raise _with_answered(Player2Error(f'{service} HTTP {error.code}. '+meanings.get(error.code,failed)+
-                                   (' ('+reason+')' if reason and error.code not in meanings else '')), got) from error
+                                   (' ('+reason+')' if reason and error.code not in meanings else '')), got, service, error.code) from error
             except (URLError,TimeoutError,OSError) as error:
-                raise _with_answered(Player2Error(f'{service} is unavailable or timed out; '+failed[0].lower()+failed[1:]), got) from error
+                raise _with_answered(Player2Error(f'{service} is unavailable or timed out; '+failed[0].lower()+failed[1:]), got,
+                                     service, _how_lost(error)) from error
             except (KeyError,IndexError,TypeError,ValueError) as error:
                 if attempt == 2 and 'empty' in str(error) and 'empty' in str(problem):
                     # Empty twice with room to spare: the schema itself may be what this model chokes on.

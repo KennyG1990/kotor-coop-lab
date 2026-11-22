@@ -1,0 +1,135 @@
+"""The player package (tools/package.py): the game's Player2 Game Client ID ships and a new player's profile takes it
+(Ken, 2026-11-22), every library ships with its licence, and the launcher warns when the model service can't be
+reached."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from kotor_player2.player2 import Player2Error, shipped_game_id  # noqa: E402
+from kotor_player2.profile import ProfileStore  # noqa: E402
+
+GAME = '01234567-89ab-cdef-0123-456789abcdef'
+
+
+def tool(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'tools' / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+package = tool('package')
+companion = tool('companion')
+
+
+class TheGameClientId(unittest.TestCase):
+    def test_given_or_refused(self):
+        self.assertEqual(package.game_client_id(GAME.upper()), GAME)
+        with mock.patch.object(package, 'ROOT', Path(tempfile.gettempdir()) / 'no-such-lab'):
+            with self.assertRaises(SystemExit):
+                package.game_client_id(None)
+        with self.assertRaises(SystemExit):
+            package.game_client_id('not-an-id')
+
+    def test_a_new_profile_takes_the_shipped_id_and_a_set_one_is_kept(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(shipped_game_id(root), '')
+            (Path(root) / 'player2-game.json').write_text(json.dumps(dict(game_client_id=GAME)), encoding='utf-8')
+            self.assertEqual(shipped_game_id(root), GAME)
+            store = ProfileStore(Path(root) / 'local' / 'p.json')
+            self.assertEqual(companion.take_shipped_id(store, Path(root)), GAME)
+            other = 'fedcba98-7654-3210-fedc-ba9876543210'
+            store.configure({'game_client_id': other})
+            self.assertEqual(companion.take_shipped_id(store, Path(root)), other)
+
+    def test_a_broken_file_is_no_id(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'player2-game.json').write_text('{"game_client_id": "x"}', encoding='utf-8')
+            self.assertEqual(shipped_game_id(root), '')
+
+    def test_the_id_file_is_not_forbidden_but_keys_and_profiles_are(self):
+        self.assertFalse(package.forbidden(Path(package.GAME_FILE)))
+        for name in ('profile.json', 'locker.json', 'locker-session.json', 'openrouter.json'):
+            self.assertTrue(package.forbidden(Path(name)), name)
+
+
+class BeforeTheGameStarts(unittest.TestCase):
+    def test_a_line_when_the_service_is_unreachable_and_none_when_it_answers(self):
+        class Down:
+            def __init__(self, game_id, root=None):
+                pass
+
+            def health(self):
+                raise Player2Error('Player2 app is not reachable. Start it and sign in.')
+
+        class Up(Down):
+            def health(self):
+                return '1.0'
+        with mock.patch('builtins.print'):
+            line = companion.say_if_unreachable(GAME, client=Down)
+        self.assertIn('Set up OpenRouter', line)
+        self.assertIsNone(companion.say_if_unreachable(GAME, client=Up))
+
+
+class Licences(unittest.TestCase):
+    def engine(self, root):
+        source = Path(root) / 'engine'
+        (source / 'extern' / 'glm').mkdir(parents=True)
+        for name in ('COPYING', 'NOTICE.md', 'CONTRIBUTORS'):
+            (source / name).write_text(name, encoding='utf-8')
+        (source / 'extern' / 'glm' / 'copying.txt').write_text('glm', encoding='utf-8')
+        share = Path(root) / 'share'
+        for port in ('sdl3', 'ffmpeg'):
+            (share / port).mkdir(parents=True)
+            (share / port / 'copyright').write_text(port, encoding='utf-8')
+            (share / port / 'vcpkg.spdx.json').write_text(json.dumps(dict(packages=[dict(versionInfo='1.0',
+                                                                                         licenseConcluded='Zlib')])))
+        target = Path(root) / 'pkg'
+        for folder in package.ENGINE_FOLDERS:
+            (target / folder).mkdir(parents=True)
+            for dll in ('SDL3.dll', 'avcodec-63.dll', 'vcruntime140.dll'):
+                (target / folder / dll).write_bytes(b'')
+        return source, share, target
+
+    def test_each_library_its_licence_and_an_index(self):
+        with tempfile.TemporaryDirectory() as root:
+            source, share, target = self.engine(root)
+            with mock.patch.object(package, 'ENGINE_SOURCE', source), mock.patch.object(package, 'vcpkg_share',
+                                                                                         lambda: share):
+                rows = package.gather_licences(target, python_bundled=True, vc_bundled=package.VC_RUNTIME)
+            out = target / 'LICENSES'
+            for name in ('engine-GPL-3.0.txt', 'engine-NOTICE.md', 'engine-extern-glm-copying.txt', 'sdl3.txt',
+                         'ffmpeg.txt', 'Microsoft-Visual-C++-runtime.txt', 'THIRD-PARTY.txt'):
+                self.assertTrue((out / name).is_file(), name)
+            index = (out / 'THIRD-PARTY.txt').read_text(encoding='utf-8')
+            for words in ('GPL-3.0', 'FFmpeg (LGPL build) 1.0', 'LGPL-2.1-or-later', 'PSF-2.0', 'https://github.com/libsdl-org/SDL'):
+                self.assertIn(words, index)
+            self.assertEqual(sum(1 for r in rows if r[2] == 'ffmpeg.txt'), 1)
+
+    def test_a_library_with_no_known_licence_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as root:
+            source, share, target = self.engine(root)
+            (target / 'play/fork/host/mystery.dll').write_bytes(b'')
+            with mock.patch.object(package, 'ENGINE_SOURCE', source), mock.patch.object(package, 'vcpkg_share',
+                                                                                         lambda: share):
+                with self.assertRaises(SystemExit) as stopped:
+                    package.gather_licences(target)
+            self.assertIn('mystery.dll', str(stopped.exception))
+
+    def test_every_library_the_engine_ships_today_is_known(self):
+        host = ROOT / 'play/fork/host'
+        if not host.is_dir():
+            self.skipTest('no staged engine here')
+        for dll in host.glob('*.dll'):
+            if dll.name.lower() not in package.VC_RUNTIME:
+                self.assertIsNotNone(package.library_of(dll), dll.name)
+
+
+if __name__ == '__main__':
+    unittest.main()

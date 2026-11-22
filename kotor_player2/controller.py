@@ -39,6 +39,7 @@ from .recall import VectorIndex, plan_from_words, remember_for, search, unit
 from .timeline import Timeline, what_happened
 from .record import Record, planet_of
 from .witness import Witness
+from .outage import Outage
 
 
 # How far one witnessed event can move the companion's stand between light and dark, on the game's
@@ -234,6 +235,15 @@ class Controller:
                 if getattr(client,'live',False) and not getattr(client,'budget',None):
                     client=self._own_limits(day_budget(root)).guard(client,self.profile.snapshot()['name'])
                 return client
+        # When the model service stops answering, the player is told in the game (outage.py). Two companions in one
+        # game share one watcher, so the player is told once.
+        self.outage=(getattr(company,'outage',None) if company is not None else None) or Outage()
+        if company is not None:
+            company.outage=self.outage
+        watched=client_factory
+
+        def client_factory(game_id):
+            return self.outage.watch(watched(game_id))
         self.client_factory=client_factory
         self.root=root
         # Whether calls go to the real Player2 (the shared day's budget then shows on the Options page).
@@ -4033,6 +4043,7 @@ class Controller:
         now=time.monotonic()
         self._play_clock(now)
         self._heartbeat(now)
+        self._maybe_outage(now)
         self._index(now)
         self._write_life(now)
         self._finish_weighing()
@@ -4460,6 +4471,34 @@ class Controller:
             self._chat(self.peer_waiting.pop(0))
             self.peer_waiting=self.peer_waiting[-2:]
 
+    def _maybe_outage(self,now):
+        """Tell the player, as the game's own notice, when the model service is not answering and what to do, and
+        when it answers again (outage.py)."""
+        if self.state['mode']!='player2' or not getattr(self.bridge,'host',None):
+            return
+        line=self.outage.line(now)
+        show=getattr(self.bridge,'hint',None)
+        if not line or show is None or not self._notice_seen():
+            return
+        if show(line,16):
+            self.outage.shown(line,now)
+            self.notice_after=max(getattr(self,'notice_after',0),now+16)
+            self._set(last_action='Told the player: '+line)
+
+    def _notice_seen(self):
+        """Whether a notice shown now would be seen: the game is being played, not paused, in a conversation or a
+        film, which cover the notice bar (seen in a hidden game, 2026-11-22). Read from the last look when the companion
+        is in the game, else asked of the host."""
+        context=self.state.get('context') or {}
+        if getattr(self.bridge,'guest',None) and 'actions_allowed' in context:
+            return bool(context['actions_allowed'])
+        try:
+            host=self.bridge.host.state('dumpstate 1')
+        except (RuntimeError,AttributeError,ValueError,TypeError):
+            return False
+        return (host.get('screen')=='in_game' and not host.get('paused') and not host.get('conversation')
+                and not host.get('movie'))
+
     def _heartbeat(self,now):
         """Ping Player2 every 60 s while Player2 mode is on, off the game-control loop."""
         if self.health_pending and self.health_pending.done():
@@ -4467,8 +4506,11 @@ class Controller:
             try:
                 said=future.result()
                 self._set(player2=said if said.startswith('OpenRouter') else 'Player2 app '+said+' reachable.')
+                self.outage.reachable()
             except Exception as error:
                 self._set(player2=str(error))
+                if isinstance(error,Player2Error):
+                    self.outage.failed(error)
         if self.state['mode']!='player2' or self.health_pending or now-self.last_health<60:
             return
         game_id=self.profile.snapshot()['game_client_id']

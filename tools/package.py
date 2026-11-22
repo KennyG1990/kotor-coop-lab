@@ -1,46 +1,80 @@
 """Build the player package: one folder (and a zip of it) with everything a player needs except the game itself.
 
-  python tools/package.py                                  # dist/KotOR-Unscripted-<version>/ and its zip
-  python tools/package.py --python python-3.12.10-embed-amd64.zip   # bundle Python, so players need none installed
+  python tools/package.py                    # dist/KotOR-Unscripted-<version>/ and its zip
+  python tools/package.py --no-python        # without the bundled Python; players then need their own
 
-What goes in: the engine fork's build (play/fork, without saves or logs), the companion program, the first-run setup,
-the key locker for OpenRouter, a launcher, the player's readme and the licences. What never goes in: game files (the
-player's own KotOR is copied on first run), saves, logs, tests, the lab's private local/ folder, or any key or Game
-Client ID (shipping checklist, 2026-11-22: putting the Game Client ID in the package is Ken's decision).
+What goes in: the engine fork's build (play/fork, without saves or logs), the Microsoft C++ runtime it needs (copied
+beside it, so players need not install it), the companion program, the first-run setup, the guided OpenRouter setup
+and its key locker, launchers, the player's readme, the Python it runs on, and every licence and notice (LICENSES/,
+indexed in LICENSES/THIRD-PARTY.txt). The build stops if a library ships without a licence it knows.
+
+The game's Player2 Game Client ID goes in, as player2-game.json (Ken, 2026-11-22: "publish a player 2 game record.
+Allow it to use this"). It is read from --game-client-id, else from the lab's own private profile, and is never
+committed. A new player's profile takes it on first run (tools/companion.py).
+
+What never goes in: game files (the player's own KotOR is copied on first run), saves, logs, tests, the lab's private
+local/ folder, or any key.
 """
 import argparse
 import fnmatch
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
+from uuid import UUID
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'KotOR-Unscripted'
+ENGINE_SOURCE = ROOT.parent / 'kotor-coop-player2'      # the engine fork's checkout: its licence and notices
 # The Python bundled with the package: python.org's official embeddable build of the version the mod is tested on,
 # downloaded 2026-11-22 with Ken's approval; python.exe and python312.dll checked as signed by the Python Software
 # Foundation. Kept in the ignored packages/ folder; a file that does not match this hash is refused.
 PYTHON_EMBED = ROOT / 'packages' / 'python-embed' / 'python-3.12.10-embed-amd64.zip'
 PYTHON_EMBED_SHA256 = '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3'
 PYTHON_EMBED_URL = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+# The Microsoft C++ runtime the engine imports (MSVCP140, VCRUNTIME140, VCRUNTIME140_1 and their companions), copied
+# beside engine.exe from Visual Studio's own redistributable folder, as Microsoft allows for app-local deployment. Its
+# Windows half (the Universal CRT) is part of Windows 10 and 11.
+VC_REDIST_GLOBS = ('C:/Program Files (x86)/Microsoft Visual Studio/2022/*/VC/Redist/MSVC/14.*/x64/Microsoft.VC143.CRT',
+                   'C:/Program Files/Microsoft Visual Studio/2022/*/VC/Redist/MSVC/14.*/x64/Microsoft.VC143.CRT')
+VC_RUNTIME = ('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
+              'vcruntime140.dll', 'vcruntime140_1.dll', 'vcruntime140_threads.dll', 'concrt140.dll')
+ENGINE_FOLDERS = ('play/fork/host', 'play/fork/join')
+# Each library the engine ships with: the vcpkg port its licence comes from, and where its source is.
+LIBRARIES = (
+    ('GameNetworkingSockets', 'gamenetworkingsockets', 'Valve GameNetworkingSockets', 'https://github.com/ValveSoftware/GameNetworkingSockets'),
+    ('OpenAL32', 'openal-soft', 'OpenAL Soft', 'https://github.com/kcat/openal-soft'),
+    ('SDL3', 'sdl3', 'SDL 3', 'https://github.com/libsdl-org/SDL'),
+    ('abseil_dll', 'abseil', 'Abseil', 'https://github.com/abseil/abseil-cpp'),
+    ('av', 'ffmpeg', 'FFmpeg (LGPL build)', 'https://ffmpeg.org/download.html'),
+    ('sw', 'ffmpeg', 'FFmpeg (LGPL build)', 'https://ffmpeg.org/download.html'),
+    ('boost_', 'boost-json', 'Boost', 'https://www.boost.org'),
+    ('fmt', 'fmt', '{fmt}', 'https://github.com/fmtlib/fmt'),
+    ('libcrypto', 'openssl', 'OpenSSL', 'https://github.com/openssl/openssl'),
+    ('libprotobuf', 'protobuf', 'Protocol Buffers', 'https://github.com/protocolbuffers/protobuf'),
+)
 # (source, destination) folders and files copied whole, then filtered by SKIP.
 TREES = ('kotor_player2', 'play/fork/host', 'play/fork/join')
-FILES = ('tools/companion.py', 'tools/setup_game.py', 'tools/key_locker.py', 'play/fork/engine.json', 'NOTICE.md')
+FILES = ('tools/companion.py', 'tools/setup_game.py', 'tools/setup_openrouter.py', 'tools/key_locker.py',
+         'play/fork/engine.json')
 SKIP = ('__pycache__', '*.pyc', '*.log', 'saves', 'imgui.ini', 'companion-process.log', 'engine.log', '*.dmp', 'Temp',
         'currentgame', 'gameinprogress', 'logs')
 # Anything matching these must never be in a package; the build stops if one turns up.
 FORBIDDEN = ('profile.json', 'openrouter.json', '*.sqlite', '*.key', 'chitin.key', 'dialog.tlk', '*.bif', '*.rim',
-             'swkotor.exe', '*.sav', 'locker.json', 'server.json')
+             'swkotor.exe', '*.sav', 'locker.json', 'locker-session.json', 'server.json')
+GAME_FILE = 'player2-game.json'
+FIND_PYTHON = r"""set "PY=%~dp0python\python.exe"
+if not exist "%PY%" set "PY=py -3"
+"""
 LAUNCHER = r"""@echo off
 rem KotOR: Unscripted. First run copies the game data from your own Knights of the Old Republic; then the game starts
 rem with your companion. Your game folder, saves and mods are never changed.
 setlocal
 cd /d "%~dp0"
-set "PY=%~dp0python\python.exe"
-if not exist "%PY%" set "PY=py -3"
-%PY% tools\setup_game.py --if-needed
+""" + FIND_PYTHON + r"""%PY% tools\setup_game.py --if-needed
 if errorlevel 1 goto failed
 %PY% tools\companion.py --play
 if errorlevel 1 goto failed
@@ -51,30 +85,51 @@ echo Something went wrong; the message above says what. Press a key to close.
 pause >nul
 exit /b 1
 """
+OPENROUTER_LAUNCHER = r"""@echo off
+rem KotOR: Unscripted. Set up OpenRouter for your companion, step by step, or go back to Player2.
+setlocal
+cd /d "%~dp0"
+""" + FIND_PYTHON + r"""%PY% tools\setup_openrouter.py
+echo.
+echo Press a key to close.
+pause >nul
+"""
 README = """KotOR: Unscripted
 =================
 
 Knights of the Old Republic with one more person in your party: a companion written new each time you play, who
-remembers, judges what you do, argues, and grows. Their words come from an AI model through the Player2 app.
+remembers, judges what you do, argues, and grows. Their words come from an AI model, through the Player2 app or
+through your own OpenRouter account.
 
 What you need
 - Knights of the Old Republic (the first game), installed from Steam, GOG or disc.
-- The Player2 app, installed and signed in (https://player2.game).
 - Windows 10 or 11, 64-bit, and about {gb} GB free for a copy of the game data.
-- The Microsoft Visual C++ 2015-2022 Redistributable (x64), which most PCs already have.{python_note}
+- One of the two ways to the AI model below.{needs}
 
 Playing
 1. Unzip this folder anywhere.
 2. Double-click "Play KotOR Unscripted.cmd".
    The first time, it finds your KotOR and copies the game data it needs into test-install\\ here. Your own game
    folder, saves and mods are only read, never changed. If it cannot find the game, it asks you for the folder.
-3. The game starts. Your companion is made in the game and walks in.
+3. The game starts. Your companion is made in the game and walks in. Click them to talk; press Enter to type.
+
+Where your companion's words come from
+- Player2 (the usual way): install the Player2 app from https://player2.game, sign in, and leave it running while
+  you play. You choose the model in the Player2 app.
+- OpenRouter (your own account): double-click "Set up OpenRouter.cmd" and follow the steps. It explains what
+  OpenRouter is and what it costs, opens OpenRouter's key page for you, keeps your key encrypted on this PC, checks
+  it, and lets you pick a model (the one that played the character best in our tests comes first). You pay
+  OpenRouter for what you use. Run it again any time to change the model or go back to Player2.
+
+If your companion goes quiet
+The game tells you on screen when the model can't answer and what to do: start or sign in to the Player2 app, top up,
+pick another model, or use OpenRouter. When it answers again, the game says so.
 
 Your companion's memory and settings stay in local\\ in this folder. To start over, delete local\\.
 To remove the mod, delete this folder.
 
 Built {built} from the KotOR: Unscripted engine fork (GPL-3.0, source: {source}, commit {commit}).
-See LICENSES\\ for the licences of the engine and the libraries it uses.
+The licences of the engine and of everything shipped with it are in LICENSES\\ (start with THIRD-PARTY.txt).
 """
 
 
@@ -86,7 +141,115 @@ def forbidden(path):
     return any(fnmatch.fnmatch(path.name, pattern) for pattern in FORBIDDEN)
 
 
-def build(out_dir, python_zip=None, licences=(), version=None):
+def game_client_id(given=None):
+    """The game's Player2 Game Client ID: the one given, else the lab's own (local/player2/profile.json)."""
+    if not given:
+        try:
+            given = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8')).get('game_client_id')
+        except (OSError, ValueError, AttributeError):
+            given = None
+    try:
+        return str(UUID(str(given)))
+    except ValueError:
+        raise SystemExit('No Player2 Game Client ID: give --game-client-id, or set it in the lab\'s profile.') from None
+
+
+def vc_runtime_folder(given=None):
+    if given:
+        return Path(given)
+    for pattern in VC_REDIST_GLOBS:
+        found = sorted(Path(pattern.split('/')[0] + '/').glob('/'.join(pattern.split('/')[1:])))
+        if found:
+            return found[-1]
+    return None
+
+
+def vcpkg_share():
+    """Where vcpkg keeps each installed library's licence: read from the engine build's own CMake cache."""
+    try:
+        cache = (ENGINE_SOURCE / 'build' / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace')
+        installed = re.search(r'^VCPKG_INSTALLED_DIR:PATH=(.+)$', cache, re.M).group(1).strip()
+        return Path(installed) / 'x64-windows' / 'share'
+    except (OSError, AttributeError):
+        return None
+
+
+def library_of(dll):
+    for prefix, port, name, source in LIBRARIES:
+        if dll.name.startswith(prefix):
+            return port, name, source
+    return None
+
+
+def gather_licences(target, extra=(), python_bundled=False, vc_bundled=None):
+    """LICENSES/: the engine's GPL and notices, each shipped library's licence, Python's and the C++ runtime's, and
+    THIRD-PARTY.txt naming each one, its licence file and where its source is. Stops at a library it has no licence
+    for."""
+    out = target / 'LICENSES'
+    out.mkdir(exist_ok=True)
+    rows = []
+    for name, as_name in (('COPYING', 'engine-GPL-3.0.txt'), ('NOTICE.md', 'engine-NOTICE.md'),
+                          ('CONTRIBUTORS', 'engine-CONTRIBUTORS.txt')):
+        if not (ENGINE_SOURCE / name).is_file():
+            raise SystemExit(f'The engine fork\'s {name} is missing from {ENGINE_SOURCE}.')
+        shutil.copy2(ENGINE_SOURCE / name, out / as_name)
+    rows.append(('The engine: reone, KotOR Co-op and this fork', 'GPL-3.0', 'engine-GPL-3.0.txt, engine-NOTICE.md',
+                 'https://github.com/KennyG1990/kotor-coop-player2'))
+    for folder in sorted((ENGINE_SOURCE / 'extern').iterdir()):
+        texts = [p for p in folder.iterdir() if p.is_file() and re.match(r'(licen[cs]e|copying)', p.name, re.I)]
+        for text in texts:
+            shutil.copy2(text, out / f'engine-extern-{folder.name}-{text.name}')
+        if texts:
+            rows.append((f'{folder.name} (built into the engine)', 'see file', f'engine-extern-{folder.name}-*', 'in the engine source, extern/'))
+    share = vcpkg_share()
+    dlls = sorted({p.name: p for folder in ENGINE_FOLDERS for p in (target / folder).glob('*.dll')}.values(),
+                  key=lambda p: p.name)
+    done = set()
+    for dll in dlls:
+        if vc_bundled and dll.name.lower() in VC_RUNTIME:
+            continue
+        found = library_of(dll)
+        if found is None:
+            raise SystemExit(f'Refused: {dll.name} would ship with no licence known for it (tools/package.py LIBRARIES).')
+        port, name, source = found
+        if port in done:
+            continue
+        copyright_file = share / port / 'copyright' if share else None
+        if copyright_file is None or not copyright_file.is_file():
+            raise SystemExit(f'Refused: no licence file for {name} ({copyright_file}).')
+        shutil.copy2(copyright_file, out / f'{port}.txt')
+        try:
+            spdx = json.loads((share / port / 'vcpkg.spdx.json').read_text(encoding='utf-8'))['packages'][0]
+            version, licence = spdx.get('versionInfo', '?'), spdx.get('licenseConcluded') or spdx.get('licenseDeclared') or ''
+        except (OSError, ValueError, KeyError, IndexError):
+            version, licence = '?', ''
+        if port == 'ffmpeg':
+            licence = 'LGPL-2.1-or-later'
+        rows.append((f'{name} {version}', licence if licence and 'NOASSERTION' not in licence else 'see file',
+                     f'{port}.txt', source))
+        done.add(port)
+    if python_bundled:
+        rows.append(('Python 3.12.10 (embeddable build)', 'PSF-2.0', 'python\\LICENSE.txt', 'https://www.python.org'))
+    if vc_bundled:
+        (out / 'Microsoft-Visual-C++-runtime.txt').write_text(
+            'Files: ' + ', '.join(vc_bundled) + ' (in play\\fork\\host and play\\fork\\join).\r\n\r\n'
+            'These are the Microsoft Visual C++ 2015-2022 runtime libraries, Copyright (c) Microsoft Corporation, '
+            'redistributed unmodified beside the program that uses them, as the Visual Studio 2022 licence allows for '
+            'its Distributable Code (https://aka.ms/vs/17/redist.txt). They remain Microsoft\'s and are licensed under '
+            'Microsoft\'s terms, not the GPL.\r\n', encoding='utf-8')
+        rows.append(('Microsoft Visual C++ runtime', 'Microsoft Distributable Code', 'Microsoft-Visual-C++-runtime.txt',
+                     'https://aka.ms/vs/17/redist.txt'))
+    for licence in extra:
+        shutil.copy2(licence, out / Path(licence).name)
+    width = max(len(r[0]) for r in rows)
+    index = ['KotOR: Unscripted ships with the software below. Each keeps its own licence; the file named holds it.',
+             'Libraries under the LGPL are separate DLLs you may replace with your own build of the same version.', '']
+    index += [f'{r[0]:<{width}}  {r[1]}\r\n{"":<{width}}  file: {r[2]}\r\n{"":<{width}}  source: {r[3]}' for r in rows]
+    (out / 'THIRD-PARTY.txt').write_text('\r\n'.join(index) + '\r\n', encoding='utf-8')
+    return rows
+
+
+def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, vc_folder=None):
     manifest = json.loads((ROOT / 'play/fork/engine.json').read_text(encoding='utf-8'))
     engine = ROOT / 'play/fork/host/engine.exe'
     if hashlib.sha256(engine.read_bytes()).hexdigest() != manifest['sha256']:
@@ -110,6 +273,17 @@ def build(out_dir, python_zip=None, licences=(), version=None):
         (target / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, target / name)
         copied.append(Path(name))
+    (target / GAME_FILE).write_text(json.dumps(dict(game='KotOR: Unscripted', game_client_id=game_id), indent=2) + '\n',
+                                    encoding='utf-8')
+    vc_bundled = None
+    if vc_folder is not None:
+        missing = [n for n in VC_RUNTIME if not (Path(vc_folder) / n).is_file()]
+        if missing:
+            raise SystemExit(f'The C++ runtime folder {vc_folder} lacks {", ".join(missing)}.')
+        for folder in ENGINE_FOLDERS:
+            for name in VC_RUNTIME:
+                shutil.copy2(Path(vc_folder) / name, target / folder / name)
+        vc_bundled = VC_RUNTIME
     if python_zip:
         if hashlib.sha256(Path(python_zip).read_bytes()).hexdigest() != PYTHON_EMBED_SHA256:
             raise SystemExit(f'{python_zip} is not the verified Python embeddable build ({PYTHON_EMBED_URL}).')
@@ -120,16 +294,18 @@ def build(out_dir, python_zip=None, licences=(), version=None):
             lines = pth.read_text(encoding='utf-8').splitlines()
             if '..' not in lines:
                 pth.write_text('\n'.join(lines + ['..', 'import site']) + '\n', encoding='utf-8')
-    for licence in licences:
-        (target / 'LICENSES').mkdir(exist_ok=True)
-        shutil.copy2(licence, target / 'LICENSES' / Path(licence).name)
+    gather_licences(target, licences, python_bundled=bool(python_zip), vc_bundled=vc_bundled)
     (target / 'Play KotOR Unscripted.cmd').write_text(LAUNCHER.replace('\n', '\r\n'), encoding='utf-8')
+    (target / 'Set up OpenRouter.cmd').write_text(OPENROUTER_LAUNCHER.replace('\n', '\r\n'), encoding='utf-8')
+    needs = ''
+    if not vc_bundled:
+        needs += '\n- The Microsoft Visual C++ 2015-2022 Redistributable (x64), which most PCs already have.'
+    if not python_zip:
+        needs += '\n- Python 3.12 or newer (this package does not carry its own).'
     from datetime import datetime, timezone
     (target / 'README.txt').write_text(README.format(
         gb=5, built=datetime.now(timezone.utc).strftime('%Y-%m-%d'), source=manifest.get('source', ''),
-        commit=manifest.get('source_commit', '')[:12],
-        python_note='' if python_zip else '\n- Python 3.12 or newer (this package does not carry its own).'
-    ).replace('\n', '\r\n'), encoding='utf-8')
+        commit=manifest.get('source_commit', '')[:12], needs=needs).replace('\n', '\r\n'), encoding='utf-8')
     for path in target.rglob('*'):
         if path.is_file() and forbidden(path):
             raise SystemExit(f'Refused: {path.relative_to(target)} must never be in a package.')
@@ -146,10 +322,18 @@ def main(argv=None):
     parser.add_argument('--python', default=str(PYTHON_EMBED) if PYTHON_EMBED.is_file() else None,
                         help=f'the Python embeddable zip to bundle (default: {PYTHON_EMBED.name} when it is there)')
     parser.add_argument('--no-python', action='store_true', help='leave Python out; players must have it installed')
-    parser.add_argument('--licence', action='append', default=[], help='a licence file to include (repeat)')
+    parser.add_argument('--vc-runtime', help='the Microsoft.VC143.CRT folder to copy the C++ runtime from '
+                        '(default: found in Visual Studio 2022)')
+    parser.add_argument('--no-vc-runtime', action='store_true', help='leave the C++ runtime out; players install it')
+    parser.add_argument('--game-client-id', help='the Player2 Game Client ID to ship (default: the lab\'s own)')
+    parser.add_argument('--licence', action='append', default=[], help='another licence file to include (repeat)')
     parser.add_argument('--version')
     args = parser.parse_args(argv)
-    target, archive, count, size = build(args.out, None if args.no_python else args.python, args.licence, args.version)
+    vc_folder = None if args.no_vc_runtime else vc_runtime_folder(args.vc_runtime)
+    if vc_folder is None and not args.no_vc_runtime:
+        raise SystemExit('The Visual C++ runtime folder was not found; give --vc-runtime, or --no-vc-runtime.')
+    target, archive, count, size = build(args.out, None if args.no_python else args.python, args.licence, args.version,
+                                         game_id=game_client_id(args.game_client_id), vc_folder=vc_folder)
     print(f'Package: {target} ({count} files from the lab, {size / 1024 ** 2:.0f} MB)')
     print(f'Zip: {archive} ({archive.stat().st_size / 1024 ** 2:.0f} MB)')
     return 0
