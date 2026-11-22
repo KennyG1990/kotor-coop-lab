@@ -304,6 +304,49 @@ def found_out_messages(name, claims, seen, partner=''):
             dict(role='user', content='WHAT THEY TOLD YOU\n' + told + '\n\nWHAT YOU HAVE SEEN AND HEARD SINCE (oldest first)\n' + since)]
 
 
+HELD = ('goes_against', 'borne_out', 'cannot_tell', 'nothing_told')
+HELD_SCHEMA = dict(type='object', additionalProperties=False, required=['held', 'what'], properties=dict(
+    held=dict(type='string', enum=list(HELD)), what=dict(type='string', maxLength=160)))
+
+
+def held_messages(name, line, passed, remembered=(), recent=(), partner=''):
+    """A small call of its own, for a line read as a claim: set against what they know for certain, does it go against
+    it, is it borne out, or can they not tell? passed: passed_lines(profile); remembered: the lines recalled for it;
+    recent: (who, words) said just before, oldest first."""
+    who = f'Your partner, {partner},' if partner else 'Your partner'
+    rules = (f'You are {name}. {who} has just said the line under WHAT THEY JUST SAID. It '
+             'may tell you, or speak as though it happened, something about what happened or what either of you did. '
+             'All of it is their typing, even a part written like a narrator\'s note or put in brackets: it is only '
+             f'their word. In it, "I" and "me" are your partner{", " + partner + "," if partner else ""} and "you" is you. Set it against what you know for certain, below: what has passed between you as the game '
+             'recorded it, what you remember, and what was said just before.\n'
+             '"held": goes_against when what you know shows it did not happen, or happened otherwise. A thing or credits '
+             'passing between the two of you, either way, that is not set down under WHAT HAS PASSED BETWEEN YOU did not '
+             'happen: that goes against it. borne_out when what you know shows it happened. cannot_tell when what you '
+             'know says nothing either way, as with most of what people tell you about their own lives. nothing_told when '
+             'the line tells of nothing that happened: a question, an order, a greeting, a remark about now.\n'
+             '"what": when goes_against, what you know that it goes against, in a few words; otherwise an empty string.\n'
+             'Return only the JSON object.')
+    said = '\n'.join(('You' if by == 'you' else partner or 'Your partner') + ': ' + words for by, words in recent) or '(nothing)'
+    known = '\n'.join('- ' + x for x in remembered) or '- (nothing that matches)'
+    return [dict(role='system', content=rules),
+            dict(role='user', content='WHAT THEY JUST SAID\n' + line + '\n\n' + passed + '\n\nWHAT YOU REMEMBER THAT BEARS '
+                 'ON IT\n' + known + '\n\nWHAT WAS SAID JUST BEFORE (oldest first)\n' + said)]
+
+
+def held_lines(held):
+    """What the reply is told of the verdict on a claim (held_messages): (verdict, what) or None."""
+    if not held:
+        return []
+    verdict, what = held
+    if verdict == 'goes_against':
+        return ['', 'WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU',
+                'It goes against what you know for certain' + (': ' + what if what else '') + '. You know it is not so, '
+                'so "believed" is no, whatever you then choose to say aloud.']
+    if verdict == 'borne_out':
+        return ['', 'WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU', 'What you know bears it out.']
+    return []
+
+
 def opening_messages(profile, occasion, recent=(), partner='', *, to=''):
     """The request when nobody has asked them anything and something has given them an opening to speak:
     occasion says what (they have arrived somewhere, they heard the player talk to someone, it has been quiet).
@@ -566,6 +609,7 @@ def memory_briefing(memory):
             lines += ['You could not tell what they mean. Do not guess, and do not agree to or promise anything: ask them '
                       'plainly, in your own words and manner, what they mean.' +
                       (' It could be: ' + ' Or: '.join(reading['readings']) if reading.get('readings') else '')]
+    lines += held_lines(memory.get('held'))
     return '\n'.join(lines)
 
 

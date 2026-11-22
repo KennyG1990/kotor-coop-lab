@@ -68,8 +68,10 @@ class TheRequest(unittest.TestCase):
         self.assertTrue(user['content'].endswith('Partner: how did that end again?'))
         # A short call, not the long roleplay prompt (3200 until two judgements were added: said in play, and how much
         # is asked; 3400 until a live run read an order backed by a threat as a plain order, and a yes or no of its
-        # own was asked for the threat).
-        self.assertLess(len(system['content']), 3600)
+        # own was asked for the threat; 3600 until gpt-oss-120b read a thanks, a request and a typed narrator's note
+        # that took a past event for granted as no claim, and its reading set down what they said happened as fact,
+        # 2026-11-22).
+        self.assertLess(len(system['content']), 3900)
 
     def test_no_list_of_names_or_phrases_is_kept_in_the_reader(self):
         source = Path(reader.__file__).read_text(encoding='utf-8').lower()

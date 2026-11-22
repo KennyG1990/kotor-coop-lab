@@ -37,22 +37,25 @@ def who(**more):
                      build=dict(class_name='scout', gender='female', skill_priority=[])), **more)
 
 
-def system(profile, answer=None, attempt='tell', claim=True):
+def system(profile, answer=None, attempt='tell', claim=True, held=('cannot_tell', '')):
     """The reply's request for a line their first reading took as `attempt`, a claim or not (attempt None: the
-    line was not read first)."""
-    line = Line(reply(json.dumps(answer or said())))
+    line was not read first). A claim is first set against what they know (held: the verdict that call gives)."""
+    asked_first = bool(attempt and claim)
+    first = [reply(json.dumps(dict(held=held[0], what=held[1])))] if asked_first else []
+    line = Line(*first, reply(json.dumps(answer or said())))
     memory = attempt and dict(recent=[], recalled=[], unknown=[], places=[], reading=a_reading(
         reading='The partner says they never fired on the deserter.', attempt=attempt, claim=claim, needs_memory=True,
         places=[], search=['the deserter at the docks']))
     got = Player2Client(GAME_ID, opener=line).decide(profile, LIE, {}, memory=memory)
-    return line.sent[0]['payload']['messages'][0]['content'], got
+    return line.sent[-1]['payload']['messages'][0]['content'], got
 
 
 class TheReaderSaysWhetherALineIsAClaim(unittest.TestCase):
     def test_it_is_asked_with_the_reading_and_kept_only_when_plainly_true(self):
         from kotor_player2.reader import READING_SCHEMA, check_reading, reading_fields
         self.assertIn('claim', READING_SCHEMA['required'])
-        self.assertIn('claim: true when the line states, as plain fact', reading_fields('Dessa'))
+        self.assertIn('claim: true when the line states or takes for granted, as plain fact', reading_fields('Dessa'))
+        self.assertIn('still typed by the partner', reading_fields('Dessa'))
         self.assertIn('False for feelings, opinions, complaints and remarks about the present', reading_fields('Dessa'))
         self.assertIs(check_reading(a_reading(claim=True))['claim'], True)
         for value in (False, None, 'true', 1):
@@ -296,6 +299,69 @@ class InPlay(unittest.TestCase):
         low = bond_lines(dict(bond=dict(BOND_START, trust=LOW_TRUST - 1, moves=[], caught=[])))
         self.assertIn('You do them no favours that cost you: asked for one, you may refuse.', low)
         self.assertNotIn('you may refuse', bond_lines(dict(bond=dict(BOND_START, moves=[], caught=[]))))
+
+
+class HeldAgainstWhatTheyKnow(unittest.TestCase):
+    """A claim is set against what they know for certain in a call of its own before the reply (seen on gpt-oss-120b,
+    2026-11-22: every one of three false claims was read as a claim and still marked believed)."""
+
+    def test_the_verdict_goes_to_the_reply_and_the_belief_word_is_held_to_it(self):
+        text, got = system(who(thoughts=True), answer=said(believed='yes', doubt=''), held=('goes_against', 'no credits passed'))
+        self.assertIn('WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU', text)
+        self.assertIn('no credits passed', text)
+        self.assertEqual((got['inner']['believed'], got['inner']['doubt']), ('no', 'no credits passed'))
+
+    def test_borne_out_is_never_disbelieved_and_cannot_tell_leaves_it_to_them(self):
+        _, got = system(who(thoughts=True), answer=said(believed='no', doubt='x'), held=('borne_out', ''))
+        self.assertEqual(got['inner']['believed'], 'yes')
+        text, got = system(who(thoughts=True), answer=said(believed='unsure', doubt=''), held=('cannot_tell', ''))
+        self.assertNotIn('WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU', text)
+        self.assertEqual(got['inner']['believed'], 'unsure')
+
+    def test_it_is_asked_with_what_passed_and_what_was_said_and_only_for_a_claim(self):
+        profile = who(thoughts=True, history=[dict(role='user', content='Here, take this.'),
+                                              dict(role='assistant', content='Thanks.')],
+                      passed=[dict(way='to_them', how='handed', what='a Blaster Pistol', credits=0)])
+        line = Line(reply(json.dumps(dict(held='goes_against', what='only a pistol'))), reply(json.dumps(said(believed='yes'))))
+        memory = dict(recent=[], recalled=['You saw them hand you a pistol.'], unknown=[], places=[],
+                      reading=a_reading(claim=True, attempt='social'))
+        Player2Client(GAME_ID, opener=line).decide(profile, '(They hand you 500 credits.)', dict(leader=dict(id=2, name='Kaela')),
+                                                   memory=memory)
+        asked = line.sent[0]['payload']['messages']
+        self.assertIn('narrator', asked[0]['content'])
+        self.assertIn('"I" and "me" are your partner, Kaela,', asked[0]['content'])
+        for words in ('WHAT THEY JUST SAID\n(They hand you 500 credits.)', 'a Blaster Pistol', 'You saw them hand you a pistol.',
+                      'Kaela: Here, take this.', 'You: Thanks.'):
+            self.assertIn(words, asked[1]['content'])
+        for reading in (a_reading(claim=False), a_reading(claim=True, in_play=True)):
+            line = Line(reply(json.dumps(said())))
+            Player2Client(GAME_ID, opener=line).decide(profile, 'Hello.', {}, memory=dict(memory, reading=reading))
+            self.assertEqual(len(line.sent), 1)
+
+    def test_a_claim_the_reading_missed_is_caught_by_the_verdict_begun_beside_it(self):
+        from concurrent.futures import Future
+        def done(value=None, error=None):
+            f = Future()
+            f.set_exception(error) if error else f.set_result(value)
+            return f
+        missed = Controller._missed_claim
+        plain = a_reading(claim=False, attempt='social')
+        self.assertTrue(missed(None, plain, done(('goes_against', 'no credits passed'))))
+        for verdict in (('cannot_tell', ''), ('borne_out', ''), ('nothing_told', ''), None):
+            self.assertFalse(missed(None, plain, done(verdict)), verdict)
+        self.assertFalse(missed(None, plain, done(error=RuntimeError('down'))))
+        self.assertFalse(missed(None, plain, None))
+        self.assertFalse(missed(None, None, done(('goes_against', 'x'))))
+        # Already a claim, or said in play: the verdict begun beside it is not what decides.
+        for reading in (a_reading(claim=True), a_reading(claim=False, in_play=True)):
+            self.assertFalse(missed(None, reading, done(('goes_against', 'x'))))
+
+    def test_a_failed_verdict_never_costs_the_reply(self):
+        line = Line(reply('not json at all'), reply('still not'), reply('nope'), reply(json.dumps(said(believed='yes'))))
+        memory = dict(recent=[], recalled=[], unknown=[], places=[], reading=a_reading(claim=True, attempt='tell'))
+        got = Player2Client(GAME_ID, opener=line).decide(who(thoughts=True), LIE, {}, memory=memory)
+        self.assertEqual(got['reply'], 'Fine.')
+        self.assertNotIn('WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU', line.sent[-1]['payload']['messages'][0]['content'])
 
 
 if __name__ == '__main__':

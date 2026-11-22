@@ -31,7 +31,7 @@ from .persona import roll_sparks  # noqa: E402
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
                       creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD, seen_health, since_note,
-                      passed_lines,
+                      passed_lines, held_messages, HELD, HELD_SCHEMA,
                       alternatives, pressing, seen_of_partner, standing_lines, task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
@@ -135,6 +135,21 @@ UPSTREAM_MARKS = ('user input rejected', 'Extra inputs are not permitted')
 # the same refusal about armour twice. Only lines this long or longer: "Okay." said twice is not a repeat.
 REPEAT_TURNS = 8
 REPEAT_WORDS = 4
+
+
+def held_to(decision, held):
+    """The belief word held to the verdict on a claim (Player2Client.hold_against): what goes against what they know
+    for certain is not believed, and what it bears out is not disbelieved. Their words aloud are left as they are:
+    they may keep what they know to themselves."""
+    if not held or not isinstance(decision, dict) or not isinstance(decision.get('inner'), dict):
+        return decision
+    verdict, what = held
+    inner = decision['inner']
+    if verdict == 'goes_against' and inner.get('believed') in ('yes', 'unsure'):
+        inner = dict(inner, believed='no', doubt=(inner.get('doubt') or what or 'what you know')[:DOUBT_LENGTH])
+    elif verdict == 'borne_out' and inner.get('believed') == 'no':
+        inner = dict(inner, believed='yes', doubt='')
+    return dict(decision, inner=inner)
 
 
 def placed_turns(history, here):
@@ -934,9 +949,18 @@ class Player2Client:
         'options': what the player might say next (talk.py). Without talk the answer is as it always was.
         context may carry 'own_sheet' (the engine's coopsheet) and 'own_gear' (coopgear): they are shown as
         "WHAT YOU ARE AND CAN DO", and the older, creation-time build is then left out."""
+        reading = (memory or {}).get('reading') or {}
+        if reading.get('claim') and not reading.get('in_play') and 'held' not in memory:
+            # Set against what they know for certain in a call of its own first (persona.held_messages).
+            try:
+                memory = dict(memory, held=self.hold_against(profile, message, memory,
+                                                             partner=(context.get('leader') or {}).get('name') or ''))
+            except Player2Error:
+                memory = dict(memory, held=None)   # the reply goes ahead as before, unaided
         messages, name, schema, check, room, failed = self._decision_request(profile, message, context, memory, talk)
         decision = self._structured(messages, name, schema, 'companion-intent', check, temperature=0.7, max_tokens=room,
                                     failed=failed)
+        decision = held_to(decision, (memory or {}).get('held'))
         again = repeated_line(decision.get('reply') if isinstance(decision, dict) else None, profile.get('history'))
         if again:
             last = dict(messages[-1], content=said_again_note(again) + '\n\n' + messages[-1]['content'])
@@ -945,7 +969,23 @@ class Player2Client:
                                             max_tokens=room, failed=failed)
             except Player2Error:
                 pass   # the first answer stands; the same words again are still an answer
+            decision = held_to(decision, (memory or {}).get('held'))
         return decision
+
+    def hold_against(self, profile, message, memory, partner=''):
+        """A line read as a claim, set against the game's record of what has passed between them, what they recalled
+        for it and what was said just before (persona.held_messages): (verdict, what it goes against) or None."""
+        recent = [('you' if t.get('role') == 'assistant' else 'partner', ' '.join(str(t.get('content', '')).split())[:300])
+                  for t in (profile.get('history') or [])[-6:] if t.get('role') in ('user', 'assistant')]
+
+        def check(value):
+            if not isinstance(value, dict) or value.get('held') not in HELD:
+                raise ValueError('no verdict on what they were told')
+            what = ' '.join(str(value.get('what') or '').split())[:160] if value['held'] == 'goes_against' else ''
+            return value['held'], what
+        return self._structured(held_messages(profile['name'], message, passed_lines(profile), memory.get('recalled') or [],
+                                              recent, partner), 'companion_held_against', HELD_SCHEMA, 'companion-reader', check,
+                                temperature=0.0, max_tokens=700, failed='What they were told was not set against what they know.')
 
     def read_and_answer(self, profile, message, context, memory=None, talk=False, *, place='', hours=0, places=()):
         """One call that reads the player's line and, when the line is clear and nothing remembered bears on it,

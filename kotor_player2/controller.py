@@ -197,6 +197,8 @@ LESSON_AFTER = 20        # seconds after a duel before they are asked what they 
 HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing in their hand is handed back
 
 
+HELD_WAIT=20   # seconds the reply waits for the verdict begun beside the reading, once that reading is back
+
 class Controller:
     def __init__(self,root,profile,*,bridge=None,client_factory=Player2Client,company=None):
         """company: what this companion shares with another one in the same game (company.py): who answers the
@@ -268,6 +270,7 @@ class Controller:
         self.memory_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-memory')
         # An answer begun while the line is still being read (see _think). Its own worker, so the two overlap.
         self.early_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-early')
+        self.held_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-held')
         self.life_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-life')
         # A pazaak move has its own worker: queued behind a background call, it came back after the game's own wait
         # had played the turn (seen 2026-11-17, 7 of 11 turns).
@@ -742,8 +745,13 @@ class Controller:
                 # game has ruled on it. It is searched for by its own meaning and its rare words.
                 reading,plan=None,dict(queries=[message],terms=telling_words(record,[message]),unknown=[])
             else:
+                held=self._held_beside(client,profile,message)
                 early=self._answer_early(client,profile,message,context,talk,record,now)
                 reading,plan,answer=self._read_and_answer(client,profile,message,context,talk,record,now)
+                if self._missed_claim(reading,held):
+                    # Read as no claim, yet it goes against what they know: it is one, answered the careful way.
+                    reading,answer,early=dict(reading,claim=True),None,None
+                    plan=plan_from_reading(record,reading,message,now)
                 if reading:
                     self.attempt_read=(message,reading.get('attempt'),reading.get('claim') is True)
                     self.ask_read=(message,reading.get('attempt'),reading.get('ask') or 'none')
@@ -794,6 +802,28 @@ class Controller:
                 memory['talk']=talk['note']
             return client.decide(profile,message,context,memory=memory,talk=True)
         return client.decide(profile,message,context,memory=memory)
+
+    def _held_beside(self,client,profile,message):
+        """The short verdict on a typed line (persona.held_messages), begun at the same time as its reading, with
+        nothing searched from memory yet: a future, or None."""
+        if message.startswith('[') or not hasattr(client,'hold_against'):
+            return None
+        try:
+            return self.held_executor.submit(client.hold_against,profile,message,dict(recalled=[]),
+                                             partner=(self.state['context'].get('leader') or {}).get('name') or '')
+        except RuntimeError:
+            return None   # shutting down
+
+    def _missed_claim(self,reading,held):
+        """Whether the reading took the line for no claim while the verdict begun beside it found it goes against
+        what they know. A verdict not back in time, or that failed, changes nothing."""
+        if held is None or not reading or reading.get('claim') or reading.get('in_play'):
+            return False
+        try:
+            verdict=held.result(timeout=HELD_WAIT)
+        except Exception:
+            return False
+        return bool(verdict) and verdict[0]=='goes_against'
 
     def _answer_early(self,client,profile,message,context,talk,record,now):
         """Begin the answer at once, with what just happened and nothing recalled, while the line is being read.
@@ -4540,6 +4570,7 @@ class Controller:
         self.health_executor.shutdown(wait=False,cancel_futures=True)
         self.memory_executor.shutdown(wait=False,cancel_futures=True)
         self.early_executor.shutdown(wait=False,cancel_futures=True)
+        self.held_executor.shutdown(wait=False,cancel_futures=True)
         self.table_executor.shutdown(wait=False,cancel_futures=True)
         self.close_memory()
 
