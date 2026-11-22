@@ -122,3 +122,20 @@ class EveryRealCall(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestToolsOwnRate(unittest.TestCase):
+    """KOTOR_PLAYER2_CALLS_PER_MINUTE: the test tools' checks ask in bursts (seen 2026-11-22 in GitHub's cloud:
+    replies refused at 6 a minute and counted as faults of the model). A player's own setting is kept otherwise."""
+
+    def test_set_it_is_used_and_unset_or_unreadable_the_setting_stands(self):
+        import os
+        from unittest import mock
+        from kotor_player2.budget import calls_per_minute
+        with mock.patch.dict(os.environ, {'KOTOR_PLAYER2_CALLS_PER_MINUTE': '60'}):
+            self.assertEqual(calls_per_minute(6), 60)
+        for value in ('', 'many', '0', '-3', '2.5'):
+            with mock.patch.dict(os.environ, {'KOTOR_PLAYER2_CALLS_PER_MINUTE': value}):
+                self.assertEqual(calls_per_minute(6), 6)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(calls_per_minute(PER_MINUTE), PER_MINUTE)

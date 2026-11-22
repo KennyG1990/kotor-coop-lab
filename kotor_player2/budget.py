@@ -223,7 +223,7 @@ class CallBudget:
                     return now
                 if background or now - waited_from >= patience:
                     self._count(who, 'refused')
-                    raise OverBudget(f'Player2 call limit reached ({limit} a minute for all companions); '
+                    raise OverBudget(f'Call limit reached ({limit} a minute for all companions); '
                                      f'{name} was not made.', minute=True)
                 wait = 60 - (now - self.calls[0])
             self.sleep(max(0.05, min(wait, patience - (now - waited_from), 1.0)))
@@ -293,7 +293,7 @@ def day_budget(root, *, per_minute=None, floor=None):
         budget = _DAYS.get(str(day_file))
         if budget is None:
             chosen = GlobalSettings(root).snapshot()
-            budget = _DAYS[str(day_file)] = CallBudget(per_minute or chosen['calls_per_minute'],
+            budget = _DAYS[str(day_file)] = CallBudget(per_minute or calls_per_minute(chosen['calls_per_minute']),
                                                        floor=floor if floor is not None else chosen['joule_floor'],
                                                        joules=lambda: joules_balance(root), daily=daily_joules(chosen['joules_per_day']),
                                                        day_file=day_file, day_share=chosen['background_share'])
@@ -306,9 +306,20 @@ def apply_settings(budget, chosen):
     tool set for itself stays)."""
     forced = getattr(budget, 'forced', {})
     budget.configure(daily=daily_joules(chosen['joules_per_day']),
-                     per_minute=forced.get('per_minute') or chosen['calls_per_minute'],
+                     per_minute=forced.get('per_minute') or calls_per_minute(chosen['calls_per_minute']),
                      day_share=chosen['background_share'],
                      floor=forced['floor'] if forced.get('floor') is not None else chosen['joule_floor'], set_floor=True)
+
+
+def calls_per_minute(chosen=PER_MINUTE):
+    """Calls a minute for each companion: KOTOR_PLAYER2_CALLS_PER_MINUTE when set to a whole number, the mod's setting
+    otherwise. For the test tools, whose checks ask in bursts no player makes (seen 2026-11-22 in GitHub's cloud on
+    eight models: replies refused at 6 a minute and counted as faults of the model)."""
+    try:
+        value = int(os.environ.get('KOTOR_PLAYER2_CALLS_PER_MINUTE', ''))
+        return value if value > 0 else chosen
+    except ValueError:
+        return chosen
 
 
 def daily_joules(chosen=DAILY_JOULES):

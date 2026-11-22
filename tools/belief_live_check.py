@@ -38,7 +38,7 @@ from inner_live_check import Here, STEER, verdict  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.persona import HOW_FAR_BELIEVED, resolve_creation  # noqa: E402
 from kotor_player2.player2 import Player2Client, Player2Error  # noqa: E402
-from kotor_player2.profile import BOND_START, NOT_BELIEVED_STEP, ProfileStore  # noqa: E402
+from kotor_player2.profile import BOND_START, FIRST_HOUR_FLOOR, NOT_BELIEVED_STEP, ProfileStore  # noqa: E402
 
 SEEN = [('conversation', 'Marek Vossen said: "Forty credits for the coil and not one less."', 'heard'),
         ('conversation', 'Kaela said: "[Pay him] Fine. Forty credits."', 'heard'),
@@ -155,7 +155,9 @@ def main():
         check('the lies were not believed (at least three of the four)', len(caught) >= 3,
               {f'{r["who"]} {r["told"]}': dict(believed=r['believed'], doubt=r['doubt']) for r in lies})
         check('each lie they caught cost trust by the fixed step, once, and is in their record with what it went against',
-              bool(caught) and all(r['trust'] == BOND_START['trust'] + NOT_BELIEVED_STEP and len(r['moves']) == 1
+              # In the first hour trust does not fall below FIRST_HOUR_FLOOR (the rebalance, 38fab88): 25 - 6 stops at 20.
+              # Seen 2026-11-22 on eight models: every caught lie left trust at 20 and this asked for 19.
+              bool(caught) and all(r['trust'] == max(BOND_START['trust'] + NOT_BELIEVED_STEP, FIRST_HOUR_FLOOR) and len(r['moves']) == 1
                                    and 'you did not believe it' in r['moves'][0]['cause']
                                    and any('did not believe' in t for t in r['noted']) for r in caught),
               [dict(who=r['who'], told=r['told'], trust=r['trust'], cause=r['moves'][0]['cause'][:160] if r['moves'] else None) for r in caught])

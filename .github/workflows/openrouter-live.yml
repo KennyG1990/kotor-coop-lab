@@ -71,6 +71,8 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       KOTOR_OPENROUTER_MODEL: ${{ matrix.model }}
       KOTOR_PLAYER2_JOULES_PER_DAY: '100000'
+      # The checks ask in bursts no player makes; at the mod's 6 a minute, replies were refused and counted as faults.
+      KOTOR_PLAYER2_CALLS_PER_MINUTE: '60'
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
