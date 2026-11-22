@@ -751,9 +751,11 @@ class ProfileStore:
             self._save()
             return self.snapshot()
 
-    def record_turn(self, user, reply, memories, build=None, inner=None):
+    def record_turn(self, user, reply, memories, build=None, inner=None, where=None):
         """inner: what they privately thought of the line and how it landed (dict(thought, landed)). It is kept
-        beside the conversation with the line it was about, the last few only, and is never part of what was said."""
+        beside the conversation with the line it was about, the last few only, and is never part of what was said.
+        where: (module, place name) the exchange happened in, kept with it so that a line said somewhere they have
+        since left is sent marked as such (player2.placed_turns)."""
         with self.lock:
             if build is not None:
                 self.data['build'] = validate_build(build)
@@ -767,8 +769,10 @@ class ProfileStore:
                 # played: when it was said, on the clock of time with them in the game, so that it can fade by it
                 self.data['inner'] = (self.data.get('inner') or [])[-(INNER_KEPT - 1):] + [
                     dict(about=about, played=round(float(self.data.get('played') or 0)), **kept)]
-            self.data['history'].extend([{'role': 'user', 'content': user},
-                                         {'role': 'assistant', 'content': reply}])
+            said = {'role': 'user', 'content': user}
+            if isinstance(where, (tuple, list)) and len(where) == 2 and where[0]:
+                said.update(module=str(where[0])[:40], place=' '.join(str(where[1] or '').split())[:80])
+            self.data['history'].extend([said, {'role': 'assistant', 'content': reply}])
             self.data['history'] = self.data['history'][-30:]
             for memory in memories:
                 if memory not in self.data['memories']:

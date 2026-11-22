@@ -126,6 +126,21 @@ REPEAT_TURNS = 8
 REPEAT_WORDS = 4
 
 
+def placed_turns(history, here):
+    """The conversation as it is sent: role and words only. A line said in a place other than where they are now
+    (here: the game's module) is marked with where it was said, which they have since left. Seen 2026-11-22 in the
+    hidden-game explorer on Haiku: on Tatooine the companion said "the lab door is still there", a door from Taris.
+    A turn kept before places were kept, or with no place known now, goes as it was."""
+    sent = []
+    for turn in history:
+        content = turn.get('content', '')
+        if turn.get('role') == 'user' and here and turn.get('module') and turn['module'] != here:
+            where = turn.get('place') or 'another place'
+            content = f'[Said at {where}, which you have since left.] ' + content
+        sent.append(dict(role=turn.get('role'), content=content))
+    return sent
+
+
 def _same_words(text):
     """A line's words alone: case, punctuation and spacing set aside."""
     return ' '.join(''.join(ch if ch.isalnum() else ' ' for ch in str(text or '').lower()).split())
@@ -1051,7 +1066,7 @@ class Player2Client:
             '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(seen_health(context)) +
             ('\n\n' + memory_briefing(memory) if memory else ''))
         # With a record to recall from, only the latest turns ride along verbatim.
-        turns = profile['history'][-12:] if memory else profile['history'][-20:]
+        turns = placed_turns(profile['history'][-12:] if memory else profile['history'][-20:], context.get('module'))
         # A hurt that is still with them comes in with the player's own line, as a stage direction. It is not kept
         # in the conversation: only what was said is.
         mood = '' if message.startswith('[') else '\n'.join(x for x in (mood_stage(profile), since_note(since)) if x)

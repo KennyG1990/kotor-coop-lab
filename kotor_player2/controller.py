@@ -450,6 +450,13 @@ class Controller:
 
     # Memory
 
+    def _where(self):
+        """(module, place name) where they are now, by the game, for keeping with what is said; (None, '') unknown."""
+        spot=getattr(self.bridge,'last_place',None) or {}
+        module=spot.get('module') or (self.state.get('context') or {}).get('module')
+        place=' on '.join(x for x in (spot.get('areaName') or '',planet_of(spot.get('module') or module or '')) if x)
+        return (module,place) if module else (None,'')
+
     def _memory(self):
         """The companion's record of the journey, opened on first use beside its profile."""
         with self.lock:
@@ -3264,7 +3271,7 @@ class Controller:
             # it earns the player nothing, and it does not start the good mood over again.
             inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('warmed','pleased') else {}),
                        **(dict(trust='same') if inner.get('trust')=='more' else {}))
-        self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner)
+        self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner,where=self._where())
         self._maybe_told(decision['reply'])
         self.last_spoken=time.monotonic()
         if self._note_yes(message,decision['intent'],decision['reply']):
