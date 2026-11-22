@@ -3,8 +3,8 @@
 # (stress, explorer, two companions) need the game and stay on the owner's PC.
 #
 # Started by pushing a tag openrouter-check-* (tools/github_check.py does it, waits and fetches the results), or by
-# hand from the Actions page once this file is on the default branch. The key is never written to a file or printed:
-# it reaches the checks as an environment variable, which GitHub masks in the log.
+# hand from the Actions page once this file is on the default branch. One job per model, side by side. The key is
+# never written to a file or printed: it reaches the checks as an environment variable, which GitHub masks in the log.
 name: OpenRouter live checks
 
 on:
@@ -12,8 +12,8 @@ on:
     tags: ['openrouter-check-*']
   workflow_dispatch:
     inputs:
-      model:
-        description: 'OpenRouter model (empty: openai/gpt-oss-120b)'
+      models:
+        description: 'OpenRouter models, space-separated (empty: openai/gpt-oss-120b)'
         required: false
         default: ''
       checks:
@@ -25,16 +25,51 @@ permissions:
   contents: read
 
 concurrency:
-  group: openrouter-live
+  group: openrouter-live-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      models: ${{ steps.plan.outputs.models }}
+      checks: ${{ steps.plan.outputs.checks }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: What to run
+        id: plan
+        env:
+          ASKED_MODELS: ${{ github.event.inputs.models }}
+          ASKED_CHECKS: ${{ github.event.inputs.checks }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          # A tag carries its choices in its message: MODELS=... and CHECKS=... lines (tools/github_check.py).
+          if [ -n "$TAG" ]; then
+            git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
+            note=$(git tag -l --format='%(contents)' "$TAG")
+            ASKED_MODELS=$(printf '%s\n' "$note" | sed -n 's/^MODELS=//p' | head -1)
+            ASKED_CHECKS=$(printf '%s\n' "$note" | sed -n 's/^CHECKS=//p' | head -1)
+          fi
+          case "$ASKED_MODELS $ASKED_CHECKS" in *[!A-Za-z0-9_./:\ -]*) echo "Unexpected characters in the choices." >&2; exit 1;; esac
+          models=${ASKED_MODELS:-openai/gpt-oss-120b}
+          checks=${ASKED_CHECKS:-gate diary speak_first mood_line goal quest thread belief inner}
+          echo "models=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split()))' "$models")" >> "$GITHUB_OUTPUT"
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
+          echo "models: $models"; echo "checks: $checks"
+
   checks:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        model: ${{ fromJSON(needs.plan.outputs.models) }}
     env:
       KOTOR_PLAYER2_BACKEND: openrouter
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      KOTOR_OPENROUTER_MODEL: ${{ matrix.model }}
       KOTOR_PLAYER2_JOULES_PER_DAY: '100000'
       PYTHONIOENCODING: utf-8
     steps:
@@ -42,33 +77,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: What to run
-        id: plan
-        env:
-          # A tag push has no inputs: the usual model and checks.
-          ASKED_MODEL: ${{ github.event.inputs.model }}
-          ASKED_CHECKS: ${{ github.event.inputs.checks }}
-        run: |
-          case "$ASKED_MODEL$ASKED_CHECKS" in *[!A-Za-z0-9_./:\ -]*) echo "Unexpected characters in the inputs." >&2; exit 1;; esac
-          echo "model=${ASKED_MODEL:-openai/gpt-oss-120b}" >> "$GITHUB_OUTPUT"
-          echo "checks=${ASKED_CHECKS:-gate diary speak_first mood_line goal quest thread belief inner}" >> "$GITHUB_OUTPUT"
       - name: The key is there
         run: |
           if [ -z "$OPENROUTER_API_KEY" ]; then echo "No OPENROUTER_API_KEY secret in this repository." >&2; exit 1; fi
-          echo "key: set (${#OPENROUTER_API_KEY} characters)"
+          echo "key: set (${#OPENROUTER_API_KEY} characters); model: $KOTOR_OPENROUTER_MODEL"
       - name: A Game Client ID for the checks
         # OpenRouter is not sent it; the checks only need one that is well formed.
         run: |
           mkdir -p local/player2
           python -c "import json,uuid; json.dump({'game_client_id': str(uuid.uuid4())}, open('local/player2/profile.json','w'))"
-      - name: Unit tests
-        # Written and run on Windows; a failure here is reported but does not stop the live checks.
-        continue-on-error: true
-        run: python -m unittest discover -s tests -q
       - name: Live checks
         env:
-          KOTOR_OPENROUTER_MODEL: ${{ steps.plan.outputs.model }}
-          CHECKS: ${{ steps.plan.outputs.checks }}
+          CHECKS: ${{ needs.plan.outputs.checks }}
         run: |
           set -o pipefail   # a check's own error code, not tee's
           mkdir -p local/github-check
@@ -77,20 +97,35 @@ jobs:
             if [ "$name" = gate ]; then script=tools/openrouter_gate.py; else script=tools/${name}_live_check.py; fi
             if [ ! -f "$script" ]; then echo "::warning::no such check: $name"; continue; fi
             echo "::group::$name"
+            began=$SECONDS
             if python "$script" 2>&1 | tee "local/github-check/$name.log"; then status=passed; else status=failed; failed=1; fi
             # Some checks print their verdict and end without an error code (seen 2026-11-22: "RESULT FAIL" counted passed).
             if [ "$status" = passed ] && grep -qE '^(\[FAIL\]|FAIL |RESULT FAIL)' "local/github-check/$name.log"; then status=failed; failed=1; fi
             echo "::endgroup::"
-            echo "$name: $status" | tee -a local/github-check/summary.txt
+            echo "$name: $status ($((SECONDS - began)) s)" | tee -a local/github-check/summary.txt
           done
           echo "model: $KOTOR_OPENROUTER_MODEL" >> local/github-check/summary.txt
           exit $failed
+      - name: Name for the results
+        if: always()
+        id: label
+        run: echo "label=$(echo "$KOTOR_OPENROUTER_MODEL" | tr '/:' '__')" >> "$GITHUB_OUTPUT"
       - name: Keep what they said
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: openrouter-check
+          name: openrouter-check-${{ steps.label.outputs.label }}
           path: |
             local/github-check/
             local/player2-engine-runs/
           retention-days: 14
+
+  unit-tests:
+    # Written and run on Windows; reported apart from the live checks.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -q
