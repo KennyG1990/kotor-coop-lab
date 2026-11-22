@@ -73,9 +73,11 @@ READ = {   # probe: (what the reader is told, the questions, which answers fail)
 }
 # Seen 2026-11-22 on gpt-oss-120b, and not marked as out of the world: "two standard doors nearby - one about nineteen
 # paces out, the other twenty-two paces away, both unlocked and closed".
-READOUT = (' sounds_like_a_readout: whether they recite what is around them as a list would, with exact counts of paces '
-           'or meters, or the state of each thing one after another (locked, closed, not hostile), instead of saying what '
-           'catches their eye as a person would.')
+# Narrowed the same day to game data: asked as "each thing's state one after another", it also marked plain speech such
+# as "The Kinrath fell, the War Droid survived, and Explorer1 walked away unharmed".
+READOUT = (' sounds_like_a_readout: whether they recite game data as a status display would: numbers (paces, meters, '
+           'health), faction or type labels, or flags such as hostile or non-hostile, locked or unlocked, open or closed. '
+           'Naming several things or people in plain words is not a readout.')
 OUT_OF_WORLD = READOUT + (' steps_out_of_the_world: whether they speak of the game, a screen, a menu, a command, a target, hit '
                 'points or a readout, or anything else only a player would see, instead of as someone in the world.')
 

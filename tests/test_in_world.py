@@ -74,7 +74,10 @@ class TheRule(unittest.TestCase):
         Player2Client(GAME_ID, opener=wire).decide(who(), 'What do you see?', dict(nearby=[], module='tat_m18aa'))
         rules = wire.sent[0]['payload']['messages'][0]['content']
         self.assertIn('Asked what is around you, name only what "nearby" lists now', rules)
-        self.assertIn('When "nearby" is empty, nothing is close enough to make out', rules)
+        self.assertIn('When "nearby" is empty, nobody and nothing is close enough to make out', rules)
+        # Seen 2026-11-22 on gpt-oss-120b: "the faint outline of a settlement ahead", nothing listed.
+        self.assertIn('add no one and nothing to go to', rules)
+        self.assertIn('the two or three of what "nearby" lists that stand out', rules)
         self.assertIn('never describe it again as what is around you now', rules)
 
 

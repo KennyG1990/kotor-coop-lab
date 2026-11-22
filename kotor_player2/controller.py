@@ -2748,7 +2748,8 @@ class Controller:
         notes,wasted=arms.feat_notes(options,facts,own,gear,way)
         used=[]
         try:
-            used=[e['text'] for e in self._memory().select(kinds=('noted',),limit=40) if e['text'].startswith('In that fight')][:3][::-1]
+            used=[(e.get('source') or {}).get('named') or e['text'] for e in self._memory().select(kinds=('noted',),limit=40)
+                  if e['text'].startswith('In that fight')][:3][::-1]
         except Exception:
             pass
         prefer=arms.preferred(options,facts,own,gear,way)
@@ -3705,10 +3706,13 @@ class Controller:
                 self.fight_used_now[key]|=now_used[key]
         elif not context.get('fighting') and self.fight_used_now is not None and context.get('connected'):
             used,self.fight_used_now=self.fight_used_now,None
-            line=fighting.used_line(self.profile.snapshot()['name'],used)
+            name=self.profile.snapshot()['name']
+            line=fighting.used_line(name,used,told=True)
             if line:
                 try:
-                    self._memory().append('noted',line,how='saw',module=context.get('module') or '')
+                    # The game's names for what they used go with it, for the level-up choice (arms.fight_now).
+                    self._memory().append('noted',line,how='saw',module=context.get('module') or '',
+                                          source=dict(named=fighting.used_line(name,used)))
                 except Exception as error:
                     self._set(memory='Memory could not be written: '+str(error)[:160])
 

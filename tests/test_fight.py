@@ -65,8 +65,8 @@ class TheirWay(unittest.TestCase):
 
     def test_a_trained_attack_is_told_as_what_it_looks_like_beside_its_name(self):
         # Seen 2026-11-22 on gpt-oss-120b: "my Critical Strike took them down".
-        self.assertEqual(fight.move_words('Master Critical Strike'), 'Master Critical Strike (blows aimed at a weak spot)')
-        self.assertEqual(fight.move_words('Improved Flurry'), 'Improved Flurry (a flurry of quick blows)')
+        self.assertEqual(fight.move_words('Master Critical Strike'), 'blows aimed at a weak spot')
+        self.assertEqual(fight.move_words('Improved Flurry'), 'a flurry of quick blows')
         self.assertEqual(fight.move_words('Force Push'), 'Force Push')
         from kotor_player2.persona import IN_WORLD
         self.assertIn("trainer's list, not talk", IN_WORLD)
@@ -76,7 +76,9 @@ class TheirWay(unittest.TestCase):
         used = fight.named([('attack_object', None, None, None), ('use_feat', 30, None, None), ('use_talent_on_object', None, None, None),
                             ('cast_spell_at_object', None, 'G_W_FRAGGREN01', 87), ('cast_spell_at_object', None, None, 3)], OWN, gear)
         self.assertEqual(used, dict(feats={'Rapid Shot'}, powers={'Stun'}, items={'Frag Grenade'}))
-        self.assertEqual(fight.used_line('Dessa', used), 'In that fight Dessa used Rapid Shot (quick volleys of shots), Stun and Frag Grenade.')
+        self.assertEqual(fight.used_line('Dessa', used), 'In that fight Dessa used Rapid Shot, Stun and Frag Grenade.')
+        self.assertEqual(fight.used_line('Dessa', used, told=True),
+                         'In that fight Dessa used quick volleys of shots, Stun and Frag Grenade.')
         self.assertEqual(fight.used_line('Dessa', fight.named([('attack_object', None, None, None)], OWN, gear)), '')
         gone = fight.named([('cast_spell_at_object', None, 'g_w_fraggren01', 87)], OWN, dict(bag=[]), known={'g_w_fraggren01': 'Frag Grenade'})
         self.assertEqual(gone['items'], {'Frag Grenade'})                              # the last one, thrown: still named
@@ -468,7 +470,7 @@ class InTheRunningCompanion(unittest.TestCase):
         self.assertNotIn('In that fight', ' '.join(self.remembered()))      # not while it lasts
         self.bridge.fighting, self.bridge.queue = False, []
         self.run_for(2)
-        self.assertEqual([t for t in self.remembered() if t.startswith('In that fight')], ['In that fight Dessa used Rapid Shot (quick volleys of shots) and Frag Grenade.'])
+        self.assertEqual([t for t in self.remembered() if t.startswith('In that fight')], ['In that fight Dessa used quick volleys of shots and Frag Grenade.'])
 
     def test_a_fight_of_plain_attacks_leaves_no_such_line(self):
         self.run_for(3)

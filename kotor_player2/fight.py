@@ -112,14 +112,15 @@ MOVES = (('Critical Strike', 'blows aimed at a weak spot'), ('Power Attack', 'he
 
 
 def move_words(feat):
-    """'Rapid Shot (quick volleys of shots)': a trained attack with what it looks like; any other name as it is."""
-    looks = next((words for base, words in MOVES if str(feat).endswith(base)), '')
-    return f'{feat} ({looks})' if looks else str(feat)
+    """'quick volleys of shots' for Rapid Shot: a trained attack as it looks to someone watching; any other name as
+    it is."""
+    return next((words for base, words in MOVES if str(feat).endswith(base)), str(feat))
 
 
-def used_line(name, used):
-    """'In that fight Dessa used Rapid Shot (quick volleys of shots) and Frag Grenade.', or '' when nothing but plain
-    attacks was seen."""
-    things = ([move_words(f) for f in sorted(used.get('feats') or ())] + sorted(used.get('powers') or ()) +
-              sorted(used.get('items') or ()))
+def used_line(name, used, told=False):
+    """'In that fight Dessa used Rapid Shot and Frag Grenade.', or '' when nothing but plain attacks was seen. told:
+    as it goes into their record, which they read: each trained attack as it looks ('In that fight Dessa used quick
+    volleys of shots and Frag Grenade.'). Seen 2026-11-22 on gpt-oss-120b: given the name, they said it."""
+    feats = sorted(used.get('feats') or ())
+    things = ([move_words(f) for f in feats] if told else feats) + sorted(used.get('powers') or ()) + sorted(used.get('items') or ())
     return f'In that fight {name} used {_and(things)}.' if things else ''

@@ -1075,8 +1075,8 @@ class Player2Client:
             ('- ' + disciplines.rule(profile.get('discipline')) + '\n' if profile.get('discipline') and want('discipline') else '') +
             ('- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is '
             '("how_far"): people within a few paces, and doors and things that can be used somewhat further. Asked what '
-            'you see: the place by its name, then who and what "nearby" lists, people first, in your own words, as a '
-            'person looking round would: not a list of every entry, and not each one\'s state in turn (how far, hostile '
+            'you see: the place by its name, then the two or three of what "nearby" lists that stand out, people '
+            'first, in your own words, as a person looking round would: not every entry, and not each one\'s state in turn (how far, hostile '
             'or not, unhurt, locked or shut) unless it matters. That is all you can make out: no streets, stalls, signs, '
             'crowds, ruins or skyline that "nearby" does not list. Of someone '
             'there you have never met, you know what you can see and what you have heard said, nothing more: their '
@@ -1086,7 +1086,9 @@ class Player2Client:
             'thing once it is in front of you. Act only on the very thing they mean: when it is not among what you '
             'see, never do it to something else in its place (another door, another box); say you cannot see it. Asked what '
             'is around you, name only what "nearby" lists now, and the place by its name under WHERE YOU ARE STANDING '
-            'NOW. When "nearby" is empty, nothing is close enough to make out: say what the place itself is like. What '
+            'NOW. When "nearby" is empty, nobody and nothing is close enough to make out: say in a few words what the land '
+            'or the room itself is like, and add no one and nothing to go to (no figures, settlements, vehicles or '
+            'buildings). What '
             'you described before was where you stood then: never describe it again as what is around you now.\n'
             if want('nearby') else '') +
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
