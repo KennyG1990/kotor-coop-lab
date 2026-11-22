@@ -19,6 +19,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'KotOR-Unscripted'
+# The Python bundled with the package: python.org's official embeddable build of the version the mod is tested on,
+# downloaded 2026-11-22 with Ken's approval; python.exe and python312.dll checked as signed by the Python Software
+# Foundation. Kept in the ignored packages/ folder; a file that does not match this hash is refused.
+PYTHON_EMBED = ROOT / 'packages' / 'python-embed' / 'python-3.12.10-embed-amd64.zip'
+PYTHON_EMBED_SHA256 = '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3'
+PYTHON_EMBED_URL = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
 # (source, destination) folders and files copied whole, then filtered by SKIP.
 TREES = ('kotor_player2', 'play/fork/host', 'play/fork/join')
 FILES = ('tools/companion.py', 'tools/setup_game.py', 'tools/key_locker.py', 'play/fork/engine.json', 'NOTICE.md')
@@ -105,6 +111,8 @@ def build(out_dir, python_zip=None, licences=(), version=None):
         shutil.copy2(ROOT / name, target / name)
         copied.append(Path(name))
     if python_zip:
+        if hashlib.sha256(Path(python_zip).read_bytes()).hexdigest() != PYTHON_EMBED_SHA256:
+            raise SystemExit(f'{python_zip} is not the verified Python embeddable build ({PYTHON_EMBED_URL}).')
         with zipfile.ZipFile(python_zip) as bundled:
             bundled.extractall(target / 'python')
         # The embeddable Python ignores PYTHONPATH and the script's folder unless told; the package's root is added.
@@ -135,11 +143,13 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--out', default=str(ROOT / 'dist'))
-    parser.add_argument('--python', help='an official Python embeddable zip (python-3.12.x-embed-amd64.zip) to bundle')
+    parser.add_argument('--python', default=str(PYTHON_EMBED) if PYTHON_EMBED.is_file() else None,
+                        help=f'the Python embeddable zip to bundle (default: {PYTHON_EMBED.name} when it is there)')
+    parser.add_argument('--no-python', action='store_true', help='leave Python out; players must have it installed')
     parser.add_argument('--licence', action='append', default=[], help='a licence file to include (repeat)')
     parser.add_argument('--version')
     args = parser.parse_args(argv)
-    target, archive, count, size = build(args.out, args.python, args.licence, args.version)
+    target, archive, count, size = build(args.out, None if args.no_python else args.python, args.licence, args.version)
     print(f'Package: {target} ({count} files from the lab, {size / 1024 ** 2:.0f} MB)')
     print(f'Zip: {archive} ({archive.stat().st_size / 1024 ** 2:.0f} MB)')
     return 0

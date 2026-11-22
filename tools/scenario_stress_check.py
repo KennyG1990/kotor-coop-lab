@@ -225,7 +225,15 @@ def play(out, index, class_name, key, ai_profile, only):
             return {i['tpl'].lower(): i for i in gear().get('bag', [])}
 
         def worn():
-            return {str(s['slot']): s['item']['tpl'].lower() for s in gear().get('slots', []) if s.get('item')}
+            # Seen 2026-11-22 (run 20261122T020909Z): Quinia wore the battle armour by her own gear reads before and after,
+            # yet this read found none at "armour again", so she was asked to put it on and the reader told she was not
+            # wearing it. A read with nothing on at all (a body being made anew) is taken again before it is believed.
+            for _ in range(5):
+                on = {str(s['slot']): s['item']['tpl'].lower() for s in gear().get('slots', []) if s.get('item')}
+                if on:
+                    return on
+                time.sleep(1)
+            return on
 
         def own_sheet():
             return context().get('own_sheet') or {}
