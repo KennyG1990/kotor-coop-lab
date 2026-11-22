@@ -43,7 +43,9 @@ class Kept(unittest.TestCase):
 class Shown(unittest.TestCase):
     def test_nothing_yet_is_said_plainly(self):
         text = passed_lines(dict(passed=[]))
-        self.assertIn('What is not set down here did not pass between you.', text)
+        self.assertIn('What is not set down here did not pass between you, and what is set down here did', text)
+        # Seen 2026-11-22 on gpt-oss-120b: a conclusion of their own that said the opposite cancelled the pistol.
+        self.assertIn('whatever you concluded or were told otherwise', text)
         self.assertIn('Nothing has passed between you yet', text)
         self.assertIn('only in a game of pazaak', text)
 
@@ -76,15 +78,14 @@ class WithTheReply(unittest.TestCase):
     def test_sent_with_every_reply_and_the_belief_rule_only_with_a_claim(self):
         claim = self.rules(dict(reading='They say they gave her 500 credits.', claim=True, attempt='tell'))
         self.assertIn('WHAT HAS PASSED BETWEEN YOU, AS THE GAME RECORDED IT', claim)
-        self.assertIn('what is not there did not happen, and that is a no', claim)
         for reading in (dict(reading='They ask what changed hands.', claim=False, attempt='ask'),
                         dict(reading='Partner handed me 500 credits.', claim=False, attempt='social')):
-            plain = self.rules(reading)
-            self.assertIn('WHAT HAS PASSED BETWEEN YOU, AS THE GAME RECORDED IT', plain)
-            self.assertNotIn('what is not there did not happen, and that is a no', plain)
+            self.assertIn('WHAT HAS PASSED BETWEEN YOU, AS THE GAME RECORDED IT', self.rules(reading))
 
-    def test_the_belief_rule_points_at_it(self):
-        self.assertIn('WHAT HAS PASSED BETWEEN YOU', HOW_FAR_BELIEVED)
+    def test_the_belief_rule_leaves_the_record_to_the_verdict(self):
+        # Seen 2026-11-22 on gpt-oss-120b: told by it that what is not on the record did not happen, a payment to a
+        # trader was called a lie. The verdict call weighs the record (persona.held_messages).
+        self.assertNotIn('what is not there did not happen', HOW_FAR_BELIEVED)
 
 
 class WrittenWhenItHappens(test_duel.TwoInADuel):

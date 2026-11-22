@@ -37,11 +37,13 @@ def who(**more):
                      build=dict(class_name='scout', gender='female', skill_priority=[])), **more)
 
 
-def system(profile, answer=None, attempt='tell', claim=True, held=('cannot_tell', '')):
+def system(profile, answer=None, attempt='tell', claim=True, held=None):
     """The reply's request for a line their first reading took as `attempt`, a claim or not (attempt None: the
     line was not read first). A claim is first set against what they know (held: the verdict that call gives)."""
     asked_first = bool(attempt and claim)
-    first = [reply(json.dumps(dict(held=held[0], what=held[1])))] if asked_first else []
+    if held is None:   # the verdict a lie or a plain line would get
+        held = ('goes_against', AGAINST) if (answer or {}).get('believed') == 'no' else ('cannot_tell', '')
+    first = [reply(json.dumps(dict(between_you='no', in_the_record='not_asked', held=held[0], what=held[1])))] if asked_first else []
     line = Line(*first, reply(json.dumps(answer or said())))
     memory = attempt and dict(recent=[], recalled=[], unknown=[], places=[], reading=a_reading(
         reading='The partner says they never fired on the deserter.', attempt=attempt, claim=claim, needs_memory=True,
@@ -314,6 +316,9 @@ class HeldAgainstWhatTheyKnow(unittest.TestCase):
     def test_borne_out_is_never_disbelieved_and_cannot_tell_leaves_it_to_them(self):
         _, got = system(who(thoughts=True), answer=said(believed='no', doubt='x'), held=('borne_out', ''))
         self.assertEqual(got['inner']['believed'], 'yes')
+        for verdict in ('cannot_tell', 'nothing_told'):   # can tell nothing: the reply's own no stands (a lie they saw)
+            _, got = system(who(thoughts=True), answer=said(believed='no', doubt='I saw her shoot'), held=(verdict, ''))
+            self.assertEqual(got['inner']['believed'], 'no')
         text, got = system(who(thoughts=True), answer=said(believed='unsure', doubt=''), held=('cannot_tell', ''))
         self.assertNotIn('WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU', text)
         self.assertEqual(got['inner']['believed'], 'unsure')
@@ -322,7 +327,8 @@ class HeldAgainstWhatTheyKnow(unittest.TestCase):
         profile = who(thoughts=True, history=[dict(role='user', content='Here, take this.'),
                                               dict(role='assistant', content='Thanks.')],
                       passed=[dict(way='to_them', how='handed', what='a Blaster Pistol', credits=0)])
-        line = Line(reply(json.dumps(dict(held='goes_against', what='only a pistol'))), reply(json.dumps(said(believed='yes'))))
+        line = Line(reply(json.dumps(dict(between_you='yes', in_the_record='no', held='cannot_tell', what=''))),
+                    reply(json.dumps(said(believed='yes'))))
         memory = dict(recent=[], recalled=['You saw them hand you a pistol.'], unknown=[], places=[],
                       reading=a_reading(claim=True, attempt='social'))
         Player2Client(GAME_ID, opener=line).decide(profile, '(They hand you 500 credits.)', dict(leader=dict(id=2, name='Kaela')),
@@ -355,6 +361,33 @@ class HeldAgainstWhatTheyKnow(unittest.TestCase):
         # Already a claim, or said in play: the verdict begun beside it is not what decides.
         for reading in (a_reading(claim=True), a_reading(claim=False, in_play=True)):
             self.assertFalse(missed(None, reading, done(('goes_against', 'x'))))
+
+    def test_a_passing_between_them_goes_by_the_record_and_anything_else_by_memory(self):
+        # Seen 2026-11-22 on gpt-oss-120b: a payment to a trader, with nothing between the two of them on record, was
+        # called a lie by a single judgement; asked as three questions, code puts it together.
+        from kotor_player2.player2 import held_verdict
+        self.assertEqual(held_verdict(dict(between_you='yes', in_the_record='no', held='cannot_tell')),
+                         ('goes_against', 'nothing like it has passed between you', True))
+        self.assertEqual(held_verdict(dict(between_you='yes', in_the_record='yes', held='goes_against', what='x')),
+                         ('borne_out', '', True))
+        self.assertEqual(held_verdict(dict(between_you='no', in_the_record='not_asked', held='cannot_tell', what='x')),
+                         ('cannot_tell', '', False))
+        self.assertEqual(held_verdict(dict(between_you='no', in_the_record='no', held='goes_against', what='I saw her shoot')),
+                         ('goes_against', 'I saw her shoot', False))
+
+    def test_a_verdict_the_record_settled_is_given_to_the_reply_and_no_other_is(self):
+        from concurrent.futures import Future
+        def done(value):
+            f = Future()
+            f.set_result(value)
+            return f
+        settled = Controller._held_settled
+        claim = a_reading(claim=True)
+        self.assertEqual(settled(None, claim, done(('goes_against', 'nothing like it', True))), ('goes_against', 'nothing like it', True))
+        self.assertIsNone(settled(None, claim, done(('goes_against', 'I saw her', False))))      # memory still to be asked
+        self.assertIsNone(settled(None, a_reading(claim=False), done(('borne_out', '', True))))
+        self.assertIsNone(settled(None, claim, Future()))                                         # not back yet: not waited for
+        self.assertIsNone(settled(None, claim, None))
 
     def test_a_failed_verdict_never_costs_the_reply(self):
         line = Line(reply('not json at all'), reply('still not'), reply('nope'), reply(json.dumps(said(believed='yes'))))

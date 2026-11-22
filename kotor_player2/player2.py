@@ -137,13 +137,27 @@ REPEAT_TURNS = 8
 REPEAT_WORDS = 4
 
 
+def held_verdict(value):
+    """The three answers of persona.held_messages put together: (verdict, what it goes against, whether the game's record
+    settled it). A thing or credits said to have passed between the two of them goes by the game's record of it;
+    anything else by what they remember."""
+    if value.get('between_you') == 'yes' and value.get('in_the_record') == 'no':
+        return 'goes_against', 'nothing like it has passed between you', True
+    if value.get('between_you') == 'yes' and value.get('in_the_record') == 'yes':
+        return 'borne_out', '', True
+    what = ' '.join(str(value.get('what') or '').split())[:160] if value['held'] == 'goes_against' else ''
+    return value['held'], what, False
+
+
 def held_to(decision, held):
     """The belief word held to the verdict on a claim (Player2Client.hold_against): what goes against what they know
-    for certain is not believed, and what it bears out is not disbelieved. Their words aloud are left as they are:
-    they may keep what they know to themselves."""
+    for certain is not believed, and what it bears out is not disbelieved. Where it can tell nothing, the belief word is
+    theirs: on what they saw themselves the verdict call answers "can't tell" where the reply rightly says no (measured
+    2026-11-22 on gpt-oss-120b: holding those to "unsure" let 3 of 4 lies through). Their words aloud are left as they
+    are: they may keep what they know to themselves."""
     if not held or not isinstance(decision, dict) or not isinstance(decision.get('inner'), dict):
         return decision
-    verdict, what = held
+    verdict, what = held[0], held[1]
     inner = decision['inner']
     if verdict == 'goes_against' and inner.get('believed') in ('yes', 'unsure'):
         inner = dict(inner, believed='no', doubt=(inner.get('doubt') or what or 'what you know')[:DOUBT_LENGTH])
@@ -982,8 +996,7 @@ class Player2Client:
         def check(value):
             if not isinstance(value, dict) or value.get('held') not in HELD:
                 raise ValueError('no verdict on what they were told')
-            what = ' '.join(str(value.get('what') or '').split())[:160] if value['held'] == 'goes_against' else ''
-            return value['held'], what
+            return held_verdict(value)
         return self._structured(held_messages(profile['name'], message, passed_lines(profile), memory.get('recalled') or [],
                                               recent, partner), 'companion_held_against', HELD_SCHEMA, 'companion-reader', check,
                                 temperature=0.0, max_tokens=700, failed='What they were told was not set against what they know.')

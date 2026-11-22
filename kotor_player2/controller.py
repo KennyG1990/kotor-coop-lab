@@ -740,6 +740,7 @@ class Controller:
                     context=dict(context,_since=since)
             mode=profile.get('long_memory','full')
             now=record.last_played or 0
+            held=None
             if talk and talk.get('pick'):
                 # A line chosen from the options needs no reading: what it attempts is already known, and the
                 # game has ruled on it. It is searched for by its own meaning and its rare words.
@@ -781,6 +782,9 @@ class Controller:
                     memory=remember_for(record,message,now,mode='keyword' if mode=='full' else mode,plan=plan)
             if reading:
                 memory['reading']=reading
+                settled=self._held_settled(reading,held)
+                if settled:
+                    memory['held']=settled   # the record already decided it: the reply does not ask again
                 # Unclear: they ask, once. A second unclear line in a row is taken as it was read.
                 memory['ask_first']=reading['clear']=='vague' and not self.asked_meaning
                 self.asked_meaning=reading['clear']=='vague'
@@ -813,6 +817,17 @@ class Controller:
                                              partner=(self.state['context'].get('leader') or {}).get('name') or '')
         except RuntimeError:
             return None   # shutting down
+
+    def _held_settled(self,reading,held):
+        """The verdict begun beside the reading, when the line is a claim and the game's record settled it (a thing or
+        credits between the two of them): it needs nothing from memory, so it stands. Otherwise None."""
+        if held is None or not reading or not reading.get('claim') or reading.get('in_play') or not held.done():
+            return None
+        try:
+            verdict=held.result(timeout=0)
+        except Exception:
+            return None
+        return verdict if verdict and len(verdict)>2 and verdict[2] else None
 
     def _missed_claim(self,reading,held):
         """Whether the reading took the line for no claim while the verdict begun beside it found it goes against
