@@ -2,6 +2,8 @@
 
 Original text and rules only. Nothing here is taken from the game's files.
 """
+import json
+from pathlib import Path
 import random
 import re
 
@@ -26,23 +28,62 @@ PREMISE = (
 # Raw material chosen by code, so two random characters do not come out alike.
 HOMEWORLDS = ('Corellia', 'Alderaan', 'the lower levels of Coruscant', 'Dantooine', 'Telos', 'Onderon',
               'Manaan', 'Tatooine', 'Ord Mantell', 'Nar Shaddaa', 'Deralia', 'a mining station in the Outer Rim',
-              'Serroco', 'Eriadu', 'a refugee convoy with no world of its own')
+              'Serroco', 'Eriadu', 'a refugee convoy with no world of its own', 'Commenor', 'Chandrila', 'Kuat',
+              'Brentaal', 'Ralltiir', 'Alsakan', 'the Empress Teta system', 'the Middle City of Taris',
+              'a farming colony on the Rim that nobody has heard of', 'a Republic military family that moved every two years')
 BACKGROUNDS = dict(
     soldier=('Republic fleet marine', 'ship security officer', 'militia veteran of the Mandalorian Wars',
-             'boarding-party sergeant', 'convoy guard who enlisted for the pay', 'quartermaster who can fight'),
+             'boarding-party sergeant', 'convoy guard who enlisted for the pay', 'quartermaster who can fight',
+             'gunnery crew chief', 'disgraced officer serving out a demotion', 'arena fighter who joined up to escape a contract',
+             'drill instructor sent along to toughen the crew'),
     scout=('Republic survey pilot', 'field medic', 'salvage technician', 'courier and pathfinder',
-           'frontier trapper turned army guide', 'communications officer'),
+           'frontier trapper turned army guide', 'communications officer', 'cartographer charting hyperspace lanes',
+           'xenobiologist collecting samples', 'droid mechanic who prefers droids to people', 'ship\'s cook who hunts for the galley'),
     scoundrel=('smuggler working off a debt to the fleet', 'card player and fixer', 'dockside thief with a pardon',
-               'black-market trader', 'runaway from a rich family', 'informant nobody trusts'))
+               'black-market trader', 'runaway from a rich family', 'informant nobody trusts', 'confidence artist posing as a diplomat\'s aide',
+               'bounty hunter between contracts', 'slicer caught stealing fleet codes', 'cantina singer who carried messages for the wrong people'))
 TEMPERS = ('dry and watchful', 'warm and talkative', 'blunt and impatient', 'careful and soft-spoken',
            'cheerful in a way that hides worry', 'proud and easily stung', 'calm until pushed, then fierce',
-           'curious about everyone', 'sardonic', 'earnest to a fault')
+           'curious about everyone', 'sardonic', 'earnest to a fault', 'gentle and slow to anger', 'restless and loud',
+           'formal and correct', 'gloomy but kind', 'flirtatious and quick', 'shy until they trust someone', 'bossy and capable',
+           'dreamy and easily distracted')
 FLAWS = ('holds grudges for years', 'cannot stand being ignored', 'lies to avoid a quarrel', 'takes foolish risks to prove a point',
          'trusts too quickly', 'trusts almost no one', 'needs to be right', 'runs from grief instead of facing it',
-         'is too quick to judge', 'spends money they do not have', 'freezes when children are in danger')
+         'is too quick to judge', 'spends money they do not have', 'freezes when children are in danger', 'drinks to forget',
+         'cannot keep a secret that is not their own', 'boasts about things they never did', 'gives up too early',
+         'cannot say sorry', 'steals small things without meaning to', 'is afraid of the dark and hides it')
 DRIVES = ('find someone they lost', 'pay back a debt of honour', 'earn a place they were refused', 'get rich enough to never be afraid again',
           'make up for something they did', 'see their homeworld safe', 'find out the truth of a death', 'be free of everyone who owns a piece of them',
-          'prove a dead mentor right', 'keep a promise made to a dying friend')
+          'prove a dead mentor right', 'keep a promise made to a dying friend', 'see the galaxy before they settle down',
+          'build something that outlasts them', 'win back someone who left them', 'clear their family\'s name',
+          'find a place where nobody knows them', 'become someone their younger self would admire')
+
+# More raw material, rolled the same way (Ken, 2026-11-22: "vary them"): with five short lists, the same model wrote
+# two refugee-convoy pasts and a run of the same dry, guarded voice in one night.
+AGES = ((19, 24), (25, 34), (25, 34), (35, 44), (35, 44), (45, 54), (55, 66))   # a range is rolled, then an age in it
+SPEECH = ('talks in short, flat sentences', 'never stops talking once started', 'asks questions instead of answering',
+          'swears creatively', 'speaks formally, like an officer reading a report', 'uses the slang of the docks they grew up on',
+          'quotes sayings from their homeworld', 'goes quiet and precise when angry', 'jokes at the worst moments',
+          'thinks out loud', 'calls everyone by a nickname', 'speaks softly, so others lean in', 'tells long stories that wander',
+          'answers with a shrug and as few words as possible')
+HUMOUR = ('dry understatement', 'cheerful teasing', 'gallows humour', 'terrible puns', 'mocking authority',
+          'laughing at themselves', 'pranks', 'almost none: jokes go past them', 'deadpan exaggeration', 'a big easy laugh')
+TIES = ('a younger sibling they raised', 'a former commanding officer they still write to', 'an old partner in crime',
+        'a mentor who let them down', 'a rival from the same training class', 'a parent who never approved of them',
+        'a child they left with family', 'a friend who died on the Endar Spire', 'someone they loved who chose the Sith',
+        'a debtor who owes them a great deal', 'a twin they have not spoken to in years', 'a grandmother who taught them a trade',
+        'a squadmate they blame for something', 'a stranger who once saved their life')
+HABITS = ('hums when nervous', 'cleans their weapon when they cannot sleep', 'keeps a small worn charm from home',
+          'counts things', 'collects trinkets from every world', 'chews on something constantly', 'cracks their knuckles before a fight',
+          'writes everything down', 'cannot sit with their back to a door', 'feeds every stray animal', 'gambles on anything',
+          'prays to a god nobody else has heard of')
+# Where to begin imagining them: rolled once, so the same prompt does not start from the same place each time.
+ANGLES = ('the work they were proudest of', 'the worst day of their life', 'the person they miss most',
+          'a small pleasure they would fight to keep', 'the lie they tell about themselves', 'how their family saw them',
+          'what they were doing one hour before the attack', 'their first real fight', 'the thing they are most afraid of losing',
+          'what they would do with a quiet year', 'a mistake they still think about', 'the place they felt most at home')
+PAST_KEPT = 8              # earlier companions on this PC shown when a new one is written
+PAST_FILE = 'past-companions.json'
 
 # Random names are rolled here, not asked of the model, which reaches for the same few names.
 NAME_STARTS = ('Ka', 'Ve', 'Dra', 'Lo', 'Mi', 'Sha', 'Te', 'Jo', 'Ny', 'Ha', 'Bre', 'Cor', 'Da', 'El', 'Fen', 'Ga',
@@ -108,14 +149,48 @@ def resolve_creation(choices, rng=None):
     if not name:
         name = random_name(gender, rng)
     return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=roll_sparks(class_name, rng),
-                temperament=None if temperament == 'own' else temperament)
+                temperament=None if temperament == 'own' else temperament, write_from=rng.choice(ANGLES),
+                prompt=rng.getrandbits(32))
 
 
 def roll_sparks(class_name, rng=None):
     """The raw material a character is written from, left to chance: never a choice of the player's."""
     rng = rng or random.SystemRandom()
+    low, high = rng.choice(AGES)
     return dict(homeworld=rng.choice(HOMEWORLDS), background=rng.choice(BACKGROUNDS[class_name]),
-                temperament=rng.choice(TEMPERS), flaw=rng.choice(FLAWS), drive=rng.choice(DRIVES))
+                temperament=rng.choice(TEMPERS), flaw=rng.choice(FLAWS), drive=rng.choice(DRIVES),
+                age=rng.randint(low, high), speech=rng.choice(SPEECH), humour=rng.choice(HUMOUR), tie=rng.choice(TIES),
+                habit=rng.choice(HABITS))
+
+
+def past_companions(folder):
+    """The last few companions written on this PC, in short, oldest first (folder: where the profile is kept).
+    [] when there are none or the file cannot be read."""
+    path = Path(folder) / PAST_FILE
+    try:
+        if path.is_symlink() or path.stat().st_size > 64 * 1024:
+            return []
+        kept = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    return [entry for entry in kept if isinstance(entry, dict)][-PAST_KEPT:] if isinstance(kept, list) else []
+
+
+def remember_past(folder, sheet):
+    """Keep a short note of a companion just written, so the next one can be made unlike them."""
+    identity = (sheet or {}).get('identity') or {}
+    if not identity.get('name'):
+        return
+    note = dict(name=identity.get('name'), homeworld=identity.get('homeworld'), occupation=identity.get('occupation'),
+                voice=' '.join(str(identity.get('voice') or '').split('"')[0].split())[:120].rstrip(' ,:;-'))
+    path = Path(folder) / PAST_FILE
+    if path.is_symlink():
+        return
+    kept = past_companions(folder) + [note]
+    try:
+        path.write_text(json.dumps(kept[-PAST_KEPT:], indent=1, ensure_ascii=False), encoding='utf-8')
+    except OSError:
+        pass
 
 
 # The scale is the game's own: every character in it has a place between dark and light.
@@ -302,34 +377,79 @@ def sheet_schema():
     return dict(type='object', additionalProperties=False, required=list(properties), properties=properties)
 
 
+# The frame a character is written in, rolled for each one so that no two are written from the same prompt (Ken,
+# 2026-11-22: "each character should have it's own prompt"). Each asks for the same sheet; each comes at the person
+# from somewhere else.
+BRIEFS = (
+    'You are a novelist casting one person who will travel beside the main character for the whole book and keep '
+    'surprising the reader. Write them.',
+    'You keep the personnel file a Republic intelligence officer quietly writes on everyone aboard a warship: what '
+    'the record says, and what the record misses. Write this person\'s file, as the person really is.',
+    'You grew up near this person and have known them for years: their family, their bad habits, the stories told '
+    'about them. Describe them as they truly are, warmly or not.',
+    'Begin from one ordinary morning in this person\'s life, long before today, and let everything about them grow '
+    'from it. Write who that morning made them.',
+    'Write how a stranger sees this person in the first minute, and then what is underneath, which takes far longer '
+    'to learn.',
+    'You are a playwright writing a part an actor would fight to play: someone with a want, a wound and a way of '
+    'talking all their own. Write the part.',
+    'You are an old spacer telling a story in a cantina about someone you once served with. Tell it straight, and '
+    'let them be as odd, ordinary or difficult as they really were.',
+    'Write this person from the inside: what they notice first in a room, what they keep to themselves, what they '
+    'would never admit even alone.',
+)
+# What to make most vivid, rolled the same way.
+VIVID = ('their voice: the words they choose and the rhythm of how they talk', 'their history: one concrete event that made them',
+         'their secret: something specific, not a vague shame', 'their convictions: what they would argue about at a table',
+         'their temperament: how a bad day shows on them', 'their wants: one small, one that would take years',
+         'their appearance: one thing anyone would remember them by')
+
+
 def creation_messages(seed):
-    """The request that writes a character sheet from resolved creation choices."""
+    """The request that writes a character sheet from resolved creation choices. The frame, the order of the guidance
+    and what to make most vivid come from seed['prompt'] (rolled in resolve_creation), so each person is written from
+    a prompt of their own; the rules the sheet is checked by are the same for all."""
+    import json
+    rng = random.Random(seed.get('prompt'))
+    brief = rng.choice(BRIEFS)
+    vivid = rng.choice(VIVID)
+    # How the person is drawn: shuffled for each one. The checked rules come after, always the same.
+    drawing = [
+        'Use the sparks as raw material. You may bend them to fit together; do not ignore them. age is their age; '
+        'speech, humour, tie (someone from their past) and habit belong in their voice, temperament, history and secret.',
+        'write_from, if given, is where to begin imagining them. Let it shape who they are without naming it.',
+        'Make ' + vivid + ' the most vivid part of them.',
+        'Be concrete. Every temperament line gives one specific example of how it shows. No vague phrasing such as '
+        '"has a complex past" or "is loyal but independent", and no stock character: not the gruff veteran, the '
+        'lovable rogue or the cold professional unless the sparks truly make them one.',
+        'voice: how they talk, with one short sample line in quotes that only this person would say.',
+        'secret: something they would not tell a stranger and that could come out later. It must be personal. It must '
+        'not involve Revan, Malak, the Jedi Council or anything that decides the war.',
+        'convictions: three to five beliefs that drive their choices, each with a strength from 1 (loosely held) to 5 '
+        '(would die for it). Give a spread; at most one 5. Include one about how people should be treated and one '
+        'about the war, the Republic, the Jedi or the Sith.',
+        'wants: two or three things they are trying to get, at least one long and one short.',
+        'needs: what they need from a travelling partner to stay steady. limits: things they will not do whatever happens.',
+    ]
+    rng.shuffle(drawing)
     rules = (
-        'Write one original character for a story in the Star Wars galaxy. ' + ERA + '\n' + PREMISE + '\n\n'
-        'Write a person, not a hero template and not a helper. They have their own life, opinions and '
-        'goals, some of which will be inconvenient for whoever travels with them.\n'
-        'Rules:\n'
+        brief + ' ' + ERA + '\n' + PREMISE + '\n\n'
+        'They are a person, not a hero template and not a helper. They have their own life, opinions and goals, some of '
+        'which will be inconvenient for whoever travels with them.\n\n'
+        'How to draw them:\n' + ''.join('- ' + line + '\n' for line in drawing) + '\n'
+        'Rules the sheet must keep:\n'
         '- Human. Use the given gender and starting class. The class is what they are good at '
         '(soldier: fighting; scout: skills and survival; scoundrel: stealth, luck and talk), not a job title.\n'
         '- occupation: the actual work they did before today, built from the background spark, for example '
         '"boarding-party sergeant on the Endar Spire". Never just the word soldier, scout or scoundrel.\n'
         '- Use the given name exactly.\n'
-        '- Use the sparks as raw material. You may bend them to fit together; do not ignore them.\n'
+        '- earlier_companions, if given, are people already written for this player. Make this one clearly unlike every '
+        'one of them: a different kind of life and work, a different voice and manner of speaking, different turns of '
+        'phrase. Do not reuse their details.\n'
         '- If the player wrote notes, follow them where they do not break these rules.\n'
         '- If chosen_temperament is given, the player chose how this person takes what is said to them. Their '
         'temper, their humour and their history must fit it; bend the temperament spark to it.\n'
         '- Keep it short: one sentence for each field, three at most for the history summary.\n'
-        '- Be concrete. Every temperament line gives one specific example of how it shows. '
-        'No vague phrasing such as "has a complex past" or "is loyal but independent".\n'
-        '- voice: how they talk, with one short sample line in quotes.\n'
-        '- secret: something they would not tell a stranger and that could come out later. It must be '
-        'personal. It must not involve Revan, Malak, the Jedi Council or anything that decides the war.\n'
-        '- convictions: three to five beliefs that drive their choices, each with a strength from 1 '
-        '(loosely held) to 5 (would die for it). Give a spread; at most one 5. Include one about how '
-        'people should be treated and one about the war, the Republic, the Jedi or the Sith.\n'
-        '- wants: two or three things they are trying to get, at least one long and one short.\n'
-        '- needs: what they need from a travelling partner to stay steady.\n'
-        '- limits: things they will not do whatever happens.\n'
         '- opening: one or two sentences on why they will travel with this stranger and how they treat them at first. '
         'Their own reason and manner only: nothing the stranger did, held, carried or said, and no thing or scene of '
         'their meeting, which the game itself will show.\n'
@@ -339,10 +459,13 @@ def creation_messages(seed):
         'Return only the JSON object.')
     request = dict(gender=seed['gender'], starting_class=seed['class_name'],
                    name=seed['name'], sparks=seed['sparks'], player_notes=seed['notes'] or None)
+    if seed.get('write_from'):
+        request['write_from'] = seed['write_from']
+    if seed.get('avoid'):
+        request['earlier_companions'] = seed['avoid'][-PAST_KEPT:]
     chosen = seed.get('temperament')
     if chosen in TEMPERAMENT_WORDS:
         request['chosen_temperament'] = temperament_name(chosen) + ': ' + TEMPERAMENT_WORDS[chosen]
-    import json
     return [dict(role='system', content=rules), dict(role='user', content=json.dumps(request))]
 
 

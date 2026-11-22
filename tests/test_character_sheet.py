@@ -181,7 +181,8 @@ class CreationChoices(unittest.TestCase):
             self.assertIn(result['gender'], ('male', 'female'))
             self.assertRegex(result['name'], '^' + NAME_PATTERN + '$')
             self.assertNotIn(result['name'].lower(), RESERVED_NAMES)
-            self.assertEqual(set(result['sparks']), {'homeworld', 'background', 'temperament', 'flaw', 'drive'})
+            self.assertEqual(set(result['sparks']), {'homeworld', 'background', 'temperament', 'flaw', 'drive',
+                                                     'age', 'speech', 'humour', 'tie', 'habit'})
             seen_classes.add(result['class_name'])
             seen_genders.add(result['gender'])
         self.assertEqual(seen_classes, set(CLASSES))

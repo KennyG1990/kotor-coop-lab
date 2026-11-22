@@ -27,7 +27,7 @@ from . import thread as threads
 from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_text, roll_hidden, unwritten
 from . import duel as duels
 from . import pazaak as pazaaks
-from .persona import SINCE_MOST, INTRODUCTION, body_line, bond_seen, hurried, others_with_them, pressing, resolve_creation, why_not
+from .persona import SINCE_MOST, INTRODUCTION, body_line, bond_seen, hurried, others_with_them, past_companions, pressing, remember_past, resolve_creation, why_not
 from . import promise as promises
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
@@ -2977,6 +2977,7 @@ class Controller:
         choices=dict(choices or {})
         self.profile.choose_arms(choices.pop('arms',None))      # theirs to say once they exist, unless picked here
         seed=resolve_creation(choices)
+        seed['avoid']=past_companions(self.profile.path.parent)   # the last few written here: this one is to be unlike them
         profile=self.profile.snapshot()
         note=''
         if profile['actual_build']:
@@ -3072,6 +3073,7 @@ class Controller:
         if not note:
             self._retire_memory()  # a new person, so a new record; the old one is kept on disk
         profile=self.profile.set_sheet(sheet)
+        remember_past(self.profile.path.parent,profile['sheet'])   # so the next one is made unlike them
         self.life_first=None  # a new person: nothing has been asked of their life
         self.task=None        # and they have no job in hand
         self._plan_drop()
