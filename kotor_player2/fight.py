@@ -104,7 +104,22 @@ def named(actions, own, gear, known=None):
     return out
 
 
+# What each of the game's trained attacks looks like to someone watching, by the game's own name for it (its improved
+# and master forms end the same way). Game data, as the feat names themselves are.
+MOVES = (('Critical Strike', 'blows aimed at a weak spot'), ('Power Attack', 'heavy, all-out blows'),
+         ('Flurry', 'a flurry of quick blows'), ('Sniper Shot', 'careful shots at a weak spot'),
+         ('Power Blast', 'heavy, all-out shots'), ('Rapid Shot', 'quick volleys of shots'))
+
+
+def move_words(feat):
+    """'Rapid Shot (quick volleys of shots)': a trained attack with what it looks like; any other name as it is."""
+    looks = next((words for base, words in MOVES if str(feat).endswith(base)), '')
+    return f'{feat} ({looks})' if looks else str(feat)
+
+
 def used_line(name, used):
-    """'In that fight Dessa used Rapid Shot and Frag Grenade.', or '' when nothing but plain attacks was seen."""
-    things = sorted(used.get('feats') or ()) + sorted(used.get('powers') or ()) + sorted(used.get('items') or ())
+    """'In that fight Dessa used Rapid Shot (quick volleys of shots) and Frag Grenade.', or '' when nothing but plain
+    attacks was seen."""
+    things = ([move_words(f) for f in sorted(used.get('feats') or ())] + sorted(used.get('powers') or ()) +
+              sorted(used.get('items') or ()))
     return f'In that fight {name} used {_and(things)}.' if things else ''

@@ -51,6 +51,12 @@ class Rules(unittest.TestCase):
         self.assertIn('Host: Well fought.', messages[1]['content'])
         self.assertIn('Yesterday I wrote about Telos.', messages[1]['content'])
 
+    def test_their_own_voice_is_said_beside_the_request(self):
+        # Seen 2026-11-22 on gpt-oss-120b: a "Quick and dry" character's second entry ran long and even.
+        messages = diary.entry_messages('WHO YOU ARE\nDessa.', ['A fight.'], '', 'Host', voice='Quick and dry.')
+        self.assertIn('Write it the way you talk (Quick and dry.)', messages[0]['content'])
+        self.assertNotIn('the way you talk', diary.entry_messages('Dessa.', ['A fight.'], '', 'Host')[0]['content'])
+
     def test_what_was_said_leaves_out_notes_in_brackets(self):
         history = [dict(role='user', content='[Nobody had spoken to you.]'), dict(role='user', content='Ready?'),
                    dict(role='assistant', content='Always.')]

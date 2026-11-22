@@ -94,6 +94,21 @@ class HealthAsTheyLook(unittest.TestCase):
         self.assertEqual([x.get('looks') for x in shown['nearby']], ['barely standing', 'dead', None])
         self.assertEqual(context['leader']['hp'], 14)      # what the program itself goes by is left as it was
 
+    def test_how_far_things_are_is_words_not_paces(self):
+        # Seen 2026-11-22 on gpt-oss-120b: "one about nineteen paces out, the other twenty-two paces away".
+        paces = (1.5, 4, 9.9, 19, 22, 40)
+        context = dict(nearby=[dict(id=n, name='Door', type='door', dist=d, faction=5, pos=[1.0, 2.0, 0.0])
+                               for n, d in enumerate(paces)] + [dict(id=9, name='Box')])
+        shown = seen_health(context)
+        for key in ('dist', 'faction', 'pos'):     # "belonging to faction 5", read out (2026-11-22)
+            self.assertNotIn(key, json.dumps(shown))
+        self.assertEqual([x.get('how_far') for x in shown['nearby']],
+                         ['beside you', 'a few steps away', 'close by', 'a short way off', 'a short way off', 'some way off', None])
+        self.assertEqual(context['nearby'][0]['dist'], 1.5)   # the program still goes by the number
+        # "a hulking, armored creature" for a gang member (2026-11-22): the game's word for anyone alive is not shown.
+        shown = seen_health(dict(nearby=[dict(id=1, name='Black Vulkar', type='creature'), dict(id=2, name='Door', type='door')]))
+        self.assertEqual([x.get('type') for x in shown['nearby']], [None, 'door'])
+
     def test_the_reply_is_sent_no_health_numbers(self):
         wire = Line(reply(json.dumps(said())))
         Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', dict(leader=dict(id=2, name='Kaela', hp=14, maxhp=48)))

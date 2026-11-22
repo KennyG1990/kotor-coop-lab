@@ -896,7 +896,8 @@ class Player2Client:
 
     def write_diary(self, profile, happened, said='', partner='', others=(), last=''):
         """The next entry of their journal (diary.py): dict(title, entry)."""
-        return self._structured(diaries.entry_messages(briefing(profile), happened, said, partner, others, last),
+        voice = (((profile.get('sheet') or {}).get('identity') or {}).get('voice') or '')
+        return self._structured(diaries.entry_messages(briefing(profile), happened, said, partner, others, last, voice),
                                 'companion_diary', diaries.ENTRY_SCHEMA, 'companion-intent', diaries.check_entry,
                                 temperature=0.8, max_tokens=900, failed='No journal entry was written.')
 
@@ -1072,8 +1073,14 @@ class Player2Client:
             'else has you both for now) and nothing is listed around you: say that you cannot just now, as someone '
             'there would, instead of promising, and use keep.\n' + IN_WORLD + (loot.RULE if want('loot') else '') + (GEAR_RULE if want('gear') or want('hand_back') else '') +
             ('- ' + disciplines.rule(profile.get('discipline')) + '\n' if profile.get('discipline') and want('discipline') else '') +
-            ('- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is in '
-            'paces ("dist"): people within a few paces, and doors and things that can be used somewhat further. Your '
+            ('- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is '
+            '("how_far"): people within a few paces, and doors and things that can be used somewhat further. Asked what '
+            'you see: the place by its name, then who and what "nearby" lists, people first, in your own words, as a '
+            'person looking round would: not a list of every entry, and not each one\'s state in turn (how far, hostile '
+            'or not, unhurt, locked or shut) unless it matters. That is all you can make out: no streets, stalls, signs, '
+            'crowds, ruins or skyline that "nearby" does not list. Of someone '
+            'there you have never met, you know what you can see and what you have heard said, nothing more: their '
+            'nature and their doings are a guess at most, and you say it is one. Your '
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '
             'there, and it is no answer to a question about what you can do: answer the question, and act on the '
             'thing once it is in front of you. Act only on the very thing they mean: when it is not among what you '
@@ -1091,7 +1098,7 @@ class Player2Client:
             '- Use keep for pure conversation, follow to stay with them, wait to stay put, '
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
-            'never ask your partner for one. Do not attack friendly or unknown-faction characters: the one way to fight '
+            'never ask your partner for one. Attack only someone "hostile" marks as hostile: the one way to fight '
             'someone travelling with you is a duel.\n' + duel.RULE + GIFT_RULE + pazaaks.RULE +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
             'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '

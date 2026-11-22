@@ -963,7 +963,8 @@ IN_WORLD = ('- You are a person in this world, not someone playing a game. Never
             'menu, a command, a "target", a dialogue or conversation screen, or anything else only a player would '
             'see. What a note in square brackets tells you happened, you say as someone who was there would. Health '
             'is how someone looks and moves (on their feet, bleeding, barely standing), never a number, a "readout" '
-            'or "hit points".\n')
+            'or "hit points". The names of trained attacks (Critical Strike, Rapid Shot and the like) are a trainer\'s '
+            'list, not talk: say what you did ("went for the joint in his armour", "put everything into one swing").\n')
 
 
 # How someone looks, by the share of their health they have left: what a person there sees, in place of the game's
@@ -981,14 +982,30 @@ def looks(hp, full):
     return next(words for at_most, words in LOOKS if share <= at_most)
 
 
+# How far off a thing is, in paces, as someone standing there would put it, in place of the game's number.
+HOW_FAR = ((2, 'beside you'), (5, 'a few steps away'), (12, 'close by'), (25, 'a short way off'))
+
+
+def how_far(paces):
+    """A distance in paces as words; '' when it is not a number."""
+    if not isinstance(paces, (int, float)) or isinstance(paces, bool):
+        return ''
+    return next((words for most, words in HOW_FAR if paces <= most), 'some way off')
+
+
 def seen_health(context):
-    """What they are shown of the moment, with everyone's health as how they look and no numbers."""
+    """What they are shown of the moment, with everyone's health as how they look and how far off things are in words,
+    and no faction number or position: no numbers to read out."""
     def one(entry):
-        if not isinstance(entry, dict) or ('hp' not in entry and 'maxhp' not in entry):
+        if not isinstance(entry, dict):
             return entry
-        shown = {k: v for k, v in entry.items() if k not in ('hp', 'maxhp')}
+        shown = {k: v for k, v in entry.items() if k not in ('hp', 'maxhp', 'dist', 'faction', 'pos')}
         if looks(entry.get('hp'), entry.get('maxhp')):
             shown['looks'] = 'dead' if entry.get('dead') else looks(entry.get('hp'), entry.get('maxhp'))
+        if how_far(entry.get('dist')):
+            shown['how_far'] = how_far(entry.get('dist'))
+        if shown.get('type') == 'creature':
+            del shown['type']   # the game's word for anyone alive: said back, it made a gang member a beast
         return shown
     shown = dict(context)
     for key in ('own', 'leader'):

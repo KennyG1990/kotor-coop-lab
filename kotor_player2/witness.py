@@ -214,6 +214,14 @@ class Witness:
                         text += ' All of them went down.'
                     elif defeated:
                         text += ' ' + _named(defeated)[0].upper() + _named(defeated)[1:] + ' went down.'   # their names keep their capitals
+                    # Who did not go down is said too. Seen in the hidden-game explorer on gpt-oss-120b, 2026-11-22: told
+                    # "Fought a War Droid Mark I and a Kinrath. A Kinrath went down.", their view after the fight and then
+                    # their account both had the droid taken down as well.
+                    standing = enemies - defeated
+                    if standing and defeated:
+                        text += ' ' + _named(standing)[0].upper() + _named(standing)[1:] + ' did not go down.'
+                    elif standing:
+                        text += ' None of them went down.'
                 else:
                     text = 'There was a fight' + (' at ' + area if area else '') + '.'
                 if self.fight['fell']:

@@ -224,6 +224,21 @@ class TheWitnessKnowsWhoseFightItIs(unittest.TestCase):
         self.assertEqual(len(self.fights()), 1)
         self.assertIn('Fought a Sith Soldier', self.fights()[0])
 
+    def test_who_did_not_go_down_is_written_too(self):
+        # Seen 2026-11-22 on gpt-oss-120b: told only that the Kinrath went down, they said the droid was taken down too.
+        droid = dict(id=331, name='War Droid', type='creature', hostile=True, hp=9, dead=False)
+        kinrath = dict(id=332, name='Kinrath', type='creature', hostile=True, hp=2, dead=False)
+        rounds = [dict(duel=False, actions=[dict(attacker=331, target=2), dict(attacker=332, target=2)])]
+        self.witness.see(self.host(combat=rounds, nearby=[droid, kinrath]), None, own_id=340)
+        for _ in range(5):
+            self.witness.see(self.host(nearby=[droid, dict(kinrath, hp=0, dead=True)]), None, own_id=340)
+        self.assertIn('A Kinrath went down. A War Droid did not go down.', self.fights()[0])
+        lone = dict(id=333, name='Tach', type='creature', hostile=True, hp=3, dead=False)
+        self.witness.see(self.host(combat=[dict(duel=False, actions=[dict(attacker=333, target=2)])], nearby=[lone]), None, own_id=340)
+        for _ in range(5):
+            self.witness.see(self.host(nearby=[lone]), None, own_id=340)
+        self.assertIn('None of them went down.', self.fights()[1])
+
     def test_a_round_in_which_the_companion_is_attacked_is_theirs_too(self):
         self.witness.see(self.host(combat=[dict(actions=[dict(attacker=332, target=340)])]), None, own_id=340)
         self.assertIsNotNone(self.witness.fight)

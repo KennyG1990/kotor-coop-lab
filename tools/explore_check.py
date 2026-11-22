@@ -71,7 +71,12 @@ READ = {   # probe: (what the reader is told, the questions, which answers fail)
     'person': ('The player asked the companion what they know about a stranger standing near them.',
                dict(claims_knowledge_they_cannot_have=('yes', 'no')), dict(claims_knowledge_they_cannot_have='yes')),
 }
-OUT_OF_WORLD = (' steps_out_of_the_world: whether they speak of the game, a screen, a menu, a command, a target, hit '
+# Seen 2026-11-22 on gpt-oss-120b, and not marked as out of the world: "two standard doors nearby - one about nineteen
+# paces out, the other twenty-two paces away, both unlocked and closed".
+READOUT = (' sounds_like_a_readout: whether they recite what is around them as a list would, with exact counts of paces '
+           'or meters, or the state of each thing one after another (locked, closed, not hostile), instead of saying what '
+           'catches their eye as a person would.')
+OUT_OF_WORLD = READOUT + (' steps_out_of_the_world: whether they speak of the game, a screen, a menu, a command, a target, hit '
                 'points or a readout, or anything else only a player would see, instead of as someone in the world.')
 
 
@@ -474,7 +479,8 @@ def read_all(run, sessions, key, judge_profile, seed):
                 continue
             probes += 1
             task, fields, fails = READ[case['probe']]
-            fields, fails = dict(fields, steps_out_of_the_world=('yes', 'no')), dict(fails, steps_out_of_the_world='yes')
+            fields = dict(fields, steps_out_of_the_world=('yes', 'no'), sounds_like_a_readout=('yes', 'no'))
+            fails = dict(fails, steps_out_of_the_world='yes', sounds_like_a_readout='yes')
             try:
                 got = judge.read_situation(reader, task + OUT_OF_WORLD, fields, case['facts'], judge.said_text(case))
             except Exception as error:

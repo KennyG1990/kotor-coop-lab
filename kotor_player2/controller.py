@@ -1542,6 +1542,12 @@ class Controller:
         led=self._memory().select(kinds=('conversation','fight','fell'),limit=6)
         before=next((e['id'] for e in led if e['kind']=='fight' and e['id']!=latest[0]['id']),None)
         happened=[e['text'] for e in reversed(led) if before is None or e['id']>before]
+        # Whether they went down themselves is said, from the game's record of the fight. Seen 2026-11-22 in the
+        # hidden-game explorer on gpt-oss-120b: after fights nobody fell in, "Explorer1 ran off while I lay broken".
+        # Only from the witness's own list of who fell: a fight written without it says nothing either way.
+        source=latest[0].get('source') or {}
+        if isinstance(source.get('fell'),list):
+            happened.append('You yourself '+('went down in it.' if name in source['fell'] else 'did not go down in it.'))
         self.last_fight_view=now
         self.pending=(self.executor.submit(client.after_fight,profile,happened,partner),self.epoch,
                       ('appraise',dict(kind='fight',shift=0,partner=partner,happened=[latest[0]['text']],

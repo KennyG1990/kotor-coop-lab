@@ -34,13 +34,16 @@ def due(events, since_last, aboard):
     return events >= EVENTS_DUE and since_last >= SECONDS_DUE
 
 
-def entry_messages(briefing, happened, said, partner, others=(), last=''):
-    """What they are asked when an entry is due."""
+def entry_messages(briefing, happened, said, partner, others=(), last='', voice=''):
+    """What they are asked when an entry is due. voice: how they speak, from their sheet."""
+    voice = ' '.join(str(voice or '').split())
     with_them = (', and ' + ', '.join(others) + ', who travel with you both') if others else ''
     return [dict(role='system', content=(
         briefing + '\n\nYou keep a journal. Write the next entry, as yourself, in your own voice: what has happened '
         'since you last wrote, and what you make of ' + (partner or 'your partner') + with_them + ' and of the '
         'journey. Be as honest about what you feel as people are in a journal, and as brief or wordy as you are. '
+        + ('Write it the way you talk (' + voice + '): your rhythm and your words, every entry, the last one '
+           'included; not smooth, even sentences unless that is how you talk. ' if voice else '') +
         'Only what is in WHAT HAPPENED and WHAT WAS SAID happened: name no place, person or event that is not there. '
         'A journal can be read: write nothing of your secret unless you would tell it to your partner now. Do not '
         'repeat your last entry. title: a few words heading it. entry: two to five sentences, first person, past '

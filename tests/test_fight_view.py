@@ -138,6 +138,15 @@ class InPlay(unittest.TestCase):
         _, happened, _ = self.fights()[-1]
         self.assertEqual(happened, ['Kaela said: "Manaan, then."', 'Fought a Tuk\'ata on Manaan. All of them went down.'])
 
+    def test_whether_they_went_down_themselves_is_said_from_the_game_record(self):
+        # Seen 2026-11-22 on gpt-oss-120b: after fights nobody fell in, "Explorer1 ran off while I lay broken".
+        self.run_for()
+        for fell, said in (([], 'You yourself did not go down in it.'), (['Dessa'], 'You yourself went down in it.')):
+            self.controller.last_fight_view = float('-inf')
+            self.controller._memory().append('fight', 'Fought a Sith Trooper.', how='saw', source=dict(fell=fell))
+            self.run_for(2)
+            self.assertEqual(self.fights()[-1][1][-1], said)
+
     def test_their_view_goes_into_their_record_and_what_they_say_is_said(self):
         self.run_for()
         self.a_fight()
