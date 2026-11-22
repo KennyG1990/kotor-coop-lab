@@ -92,6 +92,10 @@ jobs:
         run: |
           set -o pipefail   # a check's own error code, not tee's
           mkdir -p local/github-check
+          # What the key has spent, in dollars, as OpenRouter keeps it: read before and after, so the job knows its cost.
+          spent() { curl -s -m 20 -H "Authorization: Bearer $OPENROUTER_API_KEY" https://openrouter.ai/api/v1/key \
+                    | python -c 'import json,sys; print(json.load(sys.stdin)["data"]["usage"])' 2>/dev/null || echo ''; }
+          before=$(spent)
           failed=0
           for name in $CHECKS; do
             if [ "$name" = gate ]; then script=tools/openrouter_gate.py; else script=tools/${name}_live_check.py; fi
@@ -105,6 +109,10 @@ jobs:
             echo "$name: $status ($((SECONDS - began)) s)" | tee -a local/github-check/summary.txt
           done
           echo "model: $KOTOR_OPENROUTER_MODEL" >> local/github-check/summary.txt
+          after=$(spent)
+          # Other jobs share the key and run at the same time: with more than one model, this is an upper bound.
+          python -c "import sys; b,a=sys.argv[1:]; print('spent: \$%.4f (key total before %s, after %s)' % (float(a)-float(b), b, a) if b and a else 'spent: unknown')" \
+            "$before" "$after" | tee -a local/github-check/summary.txt
           exit $failed
       - name: Name for the results
         if: always()
