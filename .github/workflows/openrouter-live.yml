@@ -77,6 +77,8 @@ jobs:
             if [ ! -f "$script" ]; then echo "::warning::no such check: $name"; continue; fi
             echo "::group::$name"
             if python "$script" 2>&1 | tee "local/github-check/$name.log"; then status=passed; else status=failed; failed=1; fi
+            # Some checks print their verdict and end without an error code (seen 2026-11-22: "RESULT FAIL" counted passed).
+            if [ "$status" = passed ] && grep -qE '^(\[FAIL\]|FAIL |RESULT FAIL)' "local/github-check/$name.log"; then status=failed; failed=1; fi
             echo "::endgroup::"
             echo "$name: $status" | tee -a local/github-check/summary.txt
           done
