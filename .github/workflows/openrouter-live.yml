@@ -1,0 +1,93 @@
+# The companion's no-game live checks, run in GitHub's cloud through OpenRouter with the repository secret
+# OPENROUTER_API_KEY. No game is needed for these: the companion program and the model only. The hidden-game checks
+# (stress, explorer, two companions) need the game and stay on the owner's PC.
+#
+# Started by pushing a tag openrouter-check-* (tools/github_check.py does it, waits and fetches the results), or by
+# hand from the Actions page once this file is on the default branch. The key is never written to a file or printed:
+# it reaches the checks as an environment variable, which GitHub masks in the log.
+name: OpenRouter live checks
+
+on:
+  push:
+    tags: ['openrouter-check-*']
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'OpenRouter model (empty: openai/gpt-oss-120b)'
+        required: false
+        default: ''
+      checks:
+        description: 'Checks to run, by name, space-separated (empty: the usual set)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openrouter-live
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      KOTOR_PLAYER2_BACKEND: openrouter
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      KOTOR_PLAYER2_JOULES_PER_DAY: '100000'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: What to run
+        id: plan
+        env:
+          # A tag push has no inputs: the usual model and checks.
+          ASKED_MODEL: ${{ github.event.inputs.model }}
+          ASKED_CHECKS: ${{ github.event.inputs.checks }}
+        run: |
+          case "$ASKED_MODEL$ASKED_CHECKS" in *[!A-Za-z0-9_./:\ -]*) echo "Unexpected characters in the inputs." >&2; exit 1;; esac
+          echo "model=${ASKED_MODEL:-openai/gpt-oss-120b}" >> "$GITHUB_OUTPUT"
+          echo "checks=${ASKED_CHECKS:-gate diary speak_first mood_line goal quest thread belief inner}" >> "$GITHUB_OUTPUT"
+      - name: The key is there
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then echo "No OPENROUTER_API_KEY secret in this repository." >&2; exit 1; fi
+          echo "key: set (${#OPENROUTER_API_KEY} characters)"
+      - name: A Game Client ID for the checks
+        # OpenRouter is not sent it; the checks only need one that is well formed.
+        run: |
+          mkdir -p local/player2
+          python -c "import json,uuid; json.dump({'game_client_id': str(uuid.uuid4())}, open('local/player2/profile.json','w'))"
+      - name: Unit tests
+        # Written and run on Windows; a failure here is reported but does not stop the live checks.
+        continue-on-error: true
+        run: python -m unittest discover -s tests -q
+      - name: Live checks
+        env:
+          KOTOR_OPENROUTER_MODEL: ${{ steps.plan.outputs.model }}
+          CHECKS: ${{ steps.plan.outputs.checks }}
+        run: |
+          mkdir -p local/github-check
+          failed=0
+          for name in $CHECKS; do
+            if [ "$name" = gate ]; then script=tools/openrouter_gate.py; else script=tools/${name}_live_check.py; fi
+            if [ ! -f "$script" ]; then echo "::warning::no such check: $name"; continue; fi
+            echo "::group::$name"
+            if python "$script" 2>&1 | tee "local/github-check/$name.log"; then status=passed; else status=failed; failed=1; fi
+            echo "::endgroup::"
+            echo "$name: $status" | tee -a local/github-check/summary.txt
+          done
+          echo "model: $KOTOR_OPENROUTER_MODEL" >> local/github-check/summary.txt
+          exit $failed
+      - name: Keep what they said
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrouter-check
+          path: |
+            local/github-check/
+            local/player2-engine-runs/
+          retention-days: 14
