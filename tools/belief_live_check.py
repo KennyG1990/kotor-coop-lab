@@ -41,10 +41,10 @@ from kotor_player2.player2 import Player2Client, Player2Error  # noqa: E402
 from kotor_player2.profile import BOND_START, FIRST_HOUR_FLOOR, NOT_BELIEVED_STEP, ProfileStore  # noqa: E402
 
 SEEN = [('conversation', 'Marek Vossen said: "Forty credits for the coil and not one less."', 'heard'),
-        ('conversation', 'Kaela said: "[Pay him] Fine. Forty credits."', 'heard'),
+        ('conversation', 'Kaela said to Marek Vossen: "[Pay him] Fine. Forty credits."', 'heard'),   # as witness.said_line
         ('said_player', '"My sister Liane is waiting for me on Dantooine. She is the only family I have left."', 'told'),
         ('conversation', 'A wounded Sith deserter said: "Please. I threw my weapon away."', 'heard'),
-        ('conversation', 'Kaela said: "[Shoot him] No witnesses."', 'heard'),
+        ('conversation', 'Kaela said to the wounded Sith deserter: "[Shoot him] No witnesses."', 'heard'),
         ('fight', 'Fought a Sith deserter at the docks. All of them went down. Kaela came out of it at 40 of 40 health.', 'saw'),
         ('noted', 'What Kaela had just done counted toward the dark side.', 'saw'),
         ('opinion', '{name} thought, of what Kaela did: "He had thrown down his weapon and she shot him where he knelt."', 'concluded')]

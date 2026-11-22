@@ -392,7 +392,9 @@ class TheGamesDialogLog(unittest.TestCase):
         lines = ['Guard: Halt.', 'Kaela: Out of my way.', 'Guard: Please, I have a family.', 'Kaela: [Shoot him] No witnesses.']
         self.witness.see(self.host, self.place(4, lines, 11))
         self.witness.see(self.host, self.place(4, lines, 12))
-        self.assertEqual(self.said(), ['Guard said: "Please, I have a family."', 'Kaela said: "[Shoot him] No witnesses."'])
+        # The player's line is kept with whom it answered (seen 2026-11-22 on gpt-oss-120b: "[Pay him]" and "[Shoot him]"
+        # side by side, "him" was taken for the wrong man).
+        self.assertEqual(self.said(), ['Guard said: "Please, I have a family."', 'Kaela said to Guard: "[Shoot him] No witnesses."'])
 
     def test_their_own_lines_and_their_own_conversation_with_the_player_are_kept_elsewhere(self):
         self.witness.see(self.host, self.place(0, []))
@@ -410,7 +412,7 @@ class TheGamesDialogLog(unittest.TestCase):
         self.witness.see(self.host, self.place(2, [lesson, 'Kaela: Okay.'], 11))
         self.witness.see(self.host, self.place(4, [lesson, 'Kaela: Okay.', lesson, 'Kaela: Okay.'], 12))
         self.witness.see(self.host, self.place(5, [lesson, 'Trask: Now open it.'], 13))
-        self.assertEqual(self.said(), ['Trask said: "Left-click on an object to select it."', 'Kaela said: "Okay."',
+        self.assertEqual(self.said(), ['Trask said: "Left-click on an object to select it."', 'Kaela said to Trask: "Okay."',
                                        'Trask said: "Now open it."'])
         self.witness.see(dict(self.host, module='tar_m02ad'), self.place(6, [lesson], 14))   # somewhere else: heard anew
         self.assertEqual(self.said()[-1], 'Trask said: "Left-click on an object to select it."')
