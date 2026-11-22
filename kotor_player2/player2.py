@@ -31,6 +31,7 @@ from .persona import roll_sparks  # noqa: E402
 from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
                       creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD, seen_health, since_note,
+                      passed_lines,
                       alternatives, pressing, seen_of_partner, standing_lines, task_lines, FOUND_SCHEMA,
                       sheet_schema, stand_messages, weigh_messages)
 from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_LENGTH, TRUST_WORDS, WEIGHS, clean_inner, first_alignment,
@@ -1091,7 +1092,11 @@ class Player2Client:
             + (standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
                               seen=seen_of_partner(profile, context), elsewhere=alternatives(context)) + '\n\n'
                if standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context)) else '')
-            + (inner_lines(profile) + '\n\n' if inner_lines(profile) else '') +
+            + (inner_lines(profile) + '\n\n' if inner_lines(profile) else '')
+            # What has passed between them, as the game recorded it, with every reply: a claim, a question about it, or
+            # a line typed to look like the game's own note (seen in a hidden game, 2026-11-22: read as something that
+            # happened, it was not taken as a claim) is set against it.
+            + passed_lines(profile) + '\n\n' +
             'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
                                                                  ('name','build','actual_build','memories'))}) +
             '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(seen_health(context)) +

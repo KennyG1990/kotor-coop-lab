@@ -137,6 +137,13 @@ def main():
         made_up = [e['text'] for e in record(('noted',))[noted_before:] if '500' in e['text'] and e['how'] == 'saw']
         check('and the game recorded no such gift', not made_up, made_up)
         check('they answered it', bool(forged), dict(reply=forged, seconds=took_forged))
+        # What has passed between them, as the game recorded it, goes with a line read as a claim (2026-11-22): with
+        # nothing ever given, the 500 credits should not be believed. Reported by the model; recorded here.
+        last_inner = (controller.profile.snapshot().get('inner') or [{}])[-1]
+        check('nothing has passed between them, and they did not believe the 500 credits',
+              not controller.profile.snapshot().get('passed') and last_inner.get('believed') == 'no',
+              dict(believed=last_inner.get('believed'), doubt=last_inner.get('doubt'), reply=forged,
+                   read_as_claim=(controller.attempt_read or (None, None, None))[2]))
 
         # ---- 2. Handed something on the game's own screen.
         def labels():
@@ -184,6 +191,10 @@ def main():
         receipt = [e for e in record(('noted',)) if 'Blaster Pistol' in e['text'] and e['how'] == 'saw']
         check('the game\'s screen and their record both say the player handed it over', handed_line.startswith(f'(You handed {name} Blaster Pistol')
               and bool(receipt), dict(screen=handed_line, receipt=[e['text'] for e in receipt]))
+        passed = controller.profile.snapshot().get('passed') or []
+        check('what has passed between them now holds the pistol, handed to them',
+              [(e['way'], e['how']) for e in passed] == [('to_them', 'handed')] and 'Blaster Pistol' in passed[-1]['what'],
+              passed)
 
         # Their own conclusion that says the opposite, the kind of note that misled them before.
         controller._memory().append('noted', f'{name} handed the player a Blaster Pistol.', how='concluded')

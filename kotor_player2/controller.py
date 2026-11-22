@@ -3480,6 +3480,7 @@ class Controller:
         self.gear_tick_seen=None
         self.last_bag=float('-inf')
         self._set(last_action=name+' handed you '+thing+'.')
+        self.profile.passed_over('to_partner',what=thing,how='handed')
         try:
             self._memory().append('noted',name+' handed '+thing+' to their partner.',how='saw',module=self.state['context'].get('module') or '')
         except Exception as error:
@@ -3499,6 +3500,7 @@ class Controller:
                   ('up to them.' if self.profile.snapshot().get('equipment','companion')=='companion' else 'up to you.'))
         try:
             self.profile.owe('to_partner',1,'They gave you '+held+'.')
+            self.profile.passed_over('to_them',what=held,how='handed')
             self._memory().append('noted','The player handed '+self.profile.snapshot()['name']+' '+held+'.',how='saw',
                                   module=self.state['context'].get('module') or '')
         except Exception as error:
@@ -4197,6 +4199,8 @@ class Controller:
                                   module=context.get('module') or '')
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
+        if not given.get('peer'):
+            self.profile.passed_over('to_partner',what=thing,how='gave')   # to their partner, not the other companion
         self._set(last_action=own+' gave '+thing+' to '+given['to']+'.')
         other=self._duel_peer(given.get('to_id'),given['to']) if given.get('peer') else None
         if other is not None:
@@ -4344,6 +4348,10 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
         tally=self.profile.count_game(partner,last.get('result') in ('companion_won','player_forfeited'))
+        moved=int(last.get('moved') or 0)
+        if moved>0:
+            self.profile.passed_over('to_them' if last.get('result') in ('companion_won','player_forfeited') else 'to_partner',
+                                     credits=moved,how='pazaak')
         self.pazaak_last=dict(last,moves=game['moves'],calls=game['calls'],refused=game['refused'],said=game['said'],handed=game.get('handed'),
                               skipped=game.get('skipped',0),failed=game.get('failed',0),stale=game.get('stale',0),
                               stale_why=game.get('stale_why',[])[-6:])

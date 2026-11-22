@@ -258,6 +258,11 @@ ASK_OWED = dict(trifle=0, effort=0, sacrifice=2)
 ASK_COSTLY = ('effort', 'sacrifice')                  # refusing one of these is a refusal; refusing a trifle is nothing
 OWED_SIDES = ('to_partner', 'by_partner')             # the companion owes their partner; their partner owes them
 LEDGER_KEPT = 12
+# What has passed between them and their partner, as the game recorded it: things handed or given either way, and
+# credits won or lost at pazaak (the only way credits move between them). Shown with a line read as a claim.
+PASSED_KEPT = 40
+PASSED_WAYS = ('to_them', 'to_partner')
+PASSED_HOW = ('handed', 'gave', 'pazaak')
 DEBT_MOST = 6                                         # what is owed either way is counted no higher than this
 DEBT_TELLS = 2                                        # from here a debt makes an ask easier or harder to refuse
 YES_LASTS_MINUTES = 10                                # how long a yes makes the next one easier
@@ -512,6 +517,21 @@ THOUGHTS_DEFAULT = True
 JOULES_CAPS = (None, 25, 50, 100)
 
 
+def clean_passed(value):
+    """The record of what has passed between them, entries that are not one left out."""
+    kept = []
+    for entry in value if isinstance(value, list) else []:
+        if not isinstance(entry, dict) or entry.get('way') not in PASSED_WAYS or entry.get('how') not in PASSED_HOW:
+            continue
+        credits = entry.get('credits') or 0
+        if type(credits) is not int or credits < 0:
+            continue
+        played = entry.get('played')
+        kept.append(dict(way=entry['way'], how=entry['how'], what=' '.join(str(entry.get('what') or '').split())[:80],
+                         credits=credits, **({'played': played} if type(played) is int and played >= 0 else {})))
+    return kept[-PASSED_KEPT:]
+
+
 class ProfileStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -556,6 +576,7 @@ class ProfileStore:
             self.data.setdefault('inner', [])
             self.data.setdefault('lessons', [])
             self.data.setdefault('rivals', {})
+            self.data['passed'] = clean_passed(self.data.get('passed'))
             # Their journal (diary.py): the entries, how many were ever written, how many of those the player has
             # read, and the newest record entry the last one covered.
             if not isinstance(self.data.get('diary'), list):
@@ -606,7 +627,7 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
-                             diary_mark=0, loyalty=None, quest=None)
+                             diary_mark=0, loyalty=None, quest=None, passed=[])
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -823,6 +844,18 @@ class ProfileStore:
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
+
+    def passed_over(self, way, *, what='', credits=0, how='handed'):
+        """Something passed between them and their partner, as the game did it. way: 'to_them' (their partner gave it
+        to them) or 'to_partner'. what: the thing's name; credits: how many moved (pazaak). Returns the entry."""
+        entry = clean_passed([dict(way=way, what=what, credits=credits, how=how)])
+        if not entry or not (entry[0]['what'] or entry[0]['credits']):
+            raise ValueError('What passed is a thing or some credits, one way or the other.')
+        with self.lock:
+            entry[0]['played'] = int(float(self.data.get('played') or 0))
+            self.data['passed'] = ((self.data.get('passed') or []) + entry)[-PASSED_KEPT:]
+            self._save()
+        return dict(entry[0])
 
     def note_gift(self, giver):
         """One more thing the other companion has given them (idea 3), kept beside their bouts with them."""

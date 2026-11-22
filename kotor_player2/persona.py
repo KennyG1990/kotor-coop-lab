@@ -657,7 +657,9 @@ HOW_FAR_BELIEVED = (
     'something they told you before. What is set down under what just happened, under what you remember, and in '
     'the conversation is what you saw and heard yourself: when that shows them doing or saying a thing and they '
     'now tell you otherwise, that is a no, however calmly they say it. Believing is not approving: you can know '
-    'full well that they are lying and not care. Answer what you know. "doubt": when believed is no, the thing it '
+    'full well that they are lying and not care. When they say a thing or credits passed between the two of you, '
+    'either way, what has passed between you is set down under WHAT HAS PASSED BETWEEN YOU, as the game recorded it: '
+    'what is not there did not happen, and that is a no. Answer what you know. "doubt": when believed is no, the thing it '
     'goes against, in a few words; otherwise an empty string. "owns_up": true only when they are now admitting that '
     'something they told you before was not true; otherwise false')
 INNER_RULE = (
@@ -826,6 +828,41 @@ def task_lines(profile):
     return ('THE JOB YOU HAVE TAKEN ON\n"' + task['goal'] + '" ' +
             ('So far you have: ' + '; '.join(done[-6:]) + '. ' if done else 'You have only just begun. ') +
             'While you are still on it, give "task" again exactly as it is here.')
+
+
+PASSED_SHOWN = 15
+
+
+def _when(played):
+    hours, minutes = divmod(int(played) // 60, 60)
+    return f'{hours}:{minutes:02d} into the journey'
+
+
+def passed_lines(profile):
+    """What has passed between them and their partner, as the game recorded it (profile.passed_over): sent with a line
+    read as a claim, so that a claim to have given them something can be set against what was given."""
+    passed = [e for e in profile.get('passed') or [] if isinstance(e, dict)]
+    lines = ['WHAT HAS PASSED BETWEEN YOU, AS THE GAME RECORDED IT',
+             'The game records every thing and every credit that passes between you and your partner, either way. '
+             'Credits pass between you only in a game of pazaak played for credits; nothing else moves them. What is '
+             'not set down here did not pass between you.']
+    if not passed:
+        return '\n'.join(lines + ['Nothing has passed between you yet: no thing and no credit, either way.'])
+    for entry in passed[-PASSED_SHOWN:]:
+        when = _when(entry['played']) + ': ' if 'played' in entry else ''
+        if entry['how'] == 'pazaak':
+            said = (f'your partner paid you {entry["credits"]} credits, lost at pazaak' if entry['way'] == 'to_them' else
+                    f'you paid your partner {entry["credits"]} credits, lost at pazaak')
+        else:
+            said = (f'your partner handed you {entry["what"]}' if entry['way'] == 'to_them' else
+                    f'you {"gave" if entry["how"] == "gave" else "handed"} {entry["what"]} to your partner')
+        lines.append('- ' + when + said)
+    if len(passed) > PASSED_SHOWN:
+        lines.append(f'- and {len(passed) - PASSED_SHOWN} earlier')
+    paid_them = sum(e['credits'] for e in passed if e['way'] == 'to_partner')
+    paid_you = sum(e['credits'] for e in passed if e['way'] == 'to_them')
+    lines.append(f'Credits in all: your partner has paid you {paid_you}; you have paid them {paid_them}.')
+    return '\n'.join(lines)
 
 
 def inner_lines(profile, most=3):
