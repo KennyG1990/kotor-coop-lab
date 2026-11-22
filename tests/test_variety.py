@@ -158,5 +158,24 @@ class LooksAndEscapes(unittest.TestCase):
             self.assertNotEqual(again['escape'], first['escape'])
 
 
+class LossAndTemper(unittest.TestCase):
+    """Seen 2026-11-22, third round: two lost a mentor while away on duty; three went quiet and precise when pushed."""
+
+    def test_the_kind_of_loss_and_how_temper_shows_are_rolled_and_shown_for_earlier_ones(self):
+        seen = {roll_sparks('scout', random.Random(n))['loss'] for n in range(300)}
+        self.assertEqual(seen, set(persona.LOSSES))
+        with tempfile.TemporaryDirectory() as folder:
+            first = resolve_creation({}, random.Random(8))
+            remember_past(folder, sheet('Kira'), first['sparks'])
+            seed = resolve_creation({}, random.Random(9), past_companions(folder))
+            seed['avoid'] = past_companions(folder)
+            shown = json.loads(creation_messages(seed)[1]['content'])['earlier_companions'][0]
+            self.assertEqual((shown['kind_of_loss'], shown['when_pushed']), (first['sparks']['loss'], first['sparks']['temper']))
+            self.assertNotEqual(seed['sparks']['loss'], first['sparks']['loss'])
+
+    def test_no_speech_habit_is_the_same_as_a_way_temper_shows(self):
+        self.assertFalse(any('quiet' in speech and 'angry' in speech for speech in persona.SPEECH))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -63,7 +63,7 @@ DRIVES = ('find someone they lost', 'pay back a debt of honour', 'earn a place t
 AGES = ((19, 24), (25, 34), (25, 34), (35, 44), (35, 44), (45, 54), (55, 66))   # a range is rolled, then an age in it
 SPEECH = ('talks in short, flat sentences', 'never stops talking once started', 'asks questions instead of answering',
           'swears creatively', 'speaks formally, like an officer reading a report', 'uses the slang of the docks they grew up on',
-          'quotes sayings from their homeworld', 'goes quiet and precise when angry', 'jokes at the worst moments',
+          'quotes sayings from their homeworld', 'jokes at the worst moments',
           'thinks out loud', 'calls everyone by a nickname', 'speaks softly, so others lean in', 'tells long stories that wander',
           'answers with a shrug and as few words as possible')
 HUMOUR = ('dry understatement', 'cheerful teasing', 'gallows humour', 'terrible puns', 'mocking authority',
@@ -104,10 +104,22 @@ ESCAPES = ('carried a wounded officer to the escape pods', 'fought their way thr
            'helped launch other people\'s pods before finding their own', 'was knocked out and woke in the pod already falling',
            'held a corridor until the last pods were away', 'traded something precious for a seat', 'refused orders to stay at their post',
            'went back for someone and only just made it')
+# The loss that marked them, rolled: left to itself the model kept writing a mentor or a sibling who died while they
+# were away on duty.
+LOSSES = ('a home they can never go back to', 'a career that was taken from them', 'a fortune their family lost in a single night',
+          'a love that simply ended, with nobody dead', 'their faith in the Republic', 'a friend who turned on them',
+          'the use of something they were proud of: a steady hand, a good eye, a singing voice', 'a child who chose a life they hate',
+          'their good name', 'years of their life spent in a prison or a debt-camp', 'a ship they owned and loved',
+          'a rival they never got to beat', 'nothing yet: they have been lucky, and they know it', 'a parent who is alive and will not speak to them')
+# How their temper shows when they are pushed, rolled: three of six went quiet and precise.
+TEMPERS_SHOW = ('they shout and are over it in a minute', 'they go icily polite', 'they laugh, which is worse', 'they walk away mid-sentence',
+                'they get sarcastic and keep score', 'they apologise too much and stew for days', 'they make threats they do not mean',
+                'they go very quiet and very still', 'they argue every point until they win', 'they cry, and hate that they do',
+                'they throw something', 'they sulk and pretend nothing is wrong')
 PAST_KEPT = 8              # earlier companions on this PC shown when a new one is written
 # Sparks a new companion is not given again while the recent ones still hold them (others remain to roll).
 UNREPEATED = ('homeworld', 'background', 'speech', 'humour', 'tie', 'habit', 'secret', 'drive', 'flaw', 'temperament',
-              'look', 'escape')
+              'look', 'escape', 'loss', 'temper')
 PAST_FILE = 'past-companions.json'
 
 # Random names are rolled here, not asked of the model, which reaches for the same few names.
@@ -193,7 +205,8 @@ def roll_sparks(class_name, rng=None, past=()):
                 temperament=pick('temperament', TEMPERS), flaw=pick('flaw', FLAWS), drive=pick('drive', DRIVES),
                 age=rng.randint(low, high), speech=pick('speech', SPEECH), humour=pick('humour', HUMOUR),
                 tie=pick('tie', TIES), habit=pick('habit', HABITS), secret=pick('secret', SECRET_KINDS),
-                look=pick('look', APPEARANCES), escape=pick('escape', ESCAPES))
+                look=pick('look', APPEARANCES), escape=pick('escape', ESCAPES), loss=pick('loss', LOSSES),
+                temper=pick('temper', TEMPERS_SHOW))
 
 
 def past_companions(folder):
@@ -457,7 +470,8 @@ def creation_messages(seed):
         'Use the sparks as raw material. You may bend them to fit together; do not ignore them. age is their age; '
         'speech, humour, tie (someone from their past) and habit belong in their voice, temperament, history and secret. '
         'secret is the kind of thing they keep hidden: their secret is of that kind, made specific to them. look is the '
-        'thing anyone remembers about how they look; escape is how they got off the Endar Spire.',
+        'thing anyone remembers about how they look; escape is how they got off the Endar Spire; loss is the loss that '
+        'marked them (their history\'s loss is of that kind); temper is how their temper shows when they are pushed.',
         'write_from, if given, is where to begin imagining them. Let it shape who they are without naming it.',
         'Make ' + vivid + ' the most vivid part of them.',
         'Be concrete. Every temperament line gives one specific example of how it shows. No vague phrasing such as '
@@ -506,7 +520,9 @@ def creation_messages(seed):
         request['earlier_companions'] = [
             {**{k: v for k, v in entry.items() if k != 'sparks'},
              **({'drive': entry['sparks']['drive']} if (entry.get('sparks') or {}).get('drive') else {}),
-             **({'kind_of_secret': entry['sparks']['secret']} if (entry.get('sparks') or {}).get('secret') else {})}
+             **({'kind_of_secret': entry['sparks']['secret']} if (entry.get('sparks') or {}).get('secret') else {}),
+             **({'kind_of_loss': entry['sparks']['loss']} if (entry.get('sparks') or {}).get('loss') else {}),
+             **({'when_pushed': entry['sparks']['temper']} if (entry.get('sparks') or {}).get('temper') else {})}
             for entry in seed['avoid'][-PAST_KEPT:] if isinstance(entry, dict)]
     chosen = seed.get('temperament')
     if chosen in TEMPERAMENT_WORDS:

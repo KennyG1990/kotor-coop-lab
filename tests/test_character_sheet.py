@@ -183,7 +183,7 @@ class CreationChoices(unittest.TestCase):
             self.assertNotIn(result['name'].lower(), RESERVED_NAMES)
             self.assertEqual(set(result['sparks']), {'homeworld', 'background', 'temperament', 'flaw', 'drive',
                                                      'age', 'speech', 'humour', 'tie', 'habit', 'secret',
-                                                     'look', 'escape'})
+                                                     'look', 'escape', 'loss', 'temper'})
             seen_classes.add(result['class_name'])
             seen_genders.add(result['gender'])
         self.assertEqual(seen_classes, set(CLASSES))
