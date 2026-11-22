@@ -131,8 +131,8 @@ jobs:
           retention-days: 14
 
   unit-tests:
-    # Written and run on Windows; reported apart from the live checks.
-    runs-on: ubuntu-latest
+    # The mod is Windows only (seen 2026-11-22 on Linux: the host tests use Windows' exclusive-address socket option).
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
