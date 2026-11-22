@@ -746,7 +746,7 @@ class Controller:
                 # game has ruled on it. It is searched for by its own meaning and its rare words.
                 reading,plan=None,dict(queries=[message],terms=telling_words(record,[message]),unknown=[])
             else:
-                held=self._held_beside(client,profile,message)
+                held=self._held_beside(client,profile,message,record,now)
                 early=self._answer_early(client,profile,message,context,talk,record,now)
                 reading,plan,answer=self._read_and_answer(client,profile,message,context,talk,record,now)
                 if self._missed_claim(reading,held):
@@ -782,9 +782,9 @@ class Controller:
                     memory=remember_for(record,message,now,mode='keyword' if mode=='full' else mode,plan=plan)
             if reading:
                 memory['reading']=reading
-                settled=self._held_settled(reading,held)
+                settled=self._held_settled(reading,held,memory.get('recalled'))
                 if settled:
-                    memory['held']=settled   # the record already decided it: the reply does not ask again
+                    memory['held']=settled   # already decided with all it needed: the reply does not ask again
                 # Unclear: they ask, once. A second unclear line in a row is taken as it was read.
                 memory['ask_first']=reading['clear']=='vague' and not self.asked_meaning
                 self.asked_meaning=reading['clear']=='vague'
@@ -807,27 +807,37 @@ class Controller:
             return client.decide(profile,message,context,memory=memory,talk=True)
         return client.decide(profile,message,context,memory=memory)
 
-    def _held_beside(self,client,profile,message):
-        """The short verdict on a typed line (persona.held_messages), begun at the same time as its reading, with
-        nothing searched from memory yet: a future, or None."""
+    def _held_beside(self,client,profile,message,record=None,now=0):
+        """The short verdict on a typed line (persona.held_messages), begun at the same time as its reading, with what
+        just happened (read from the record, as the reply is shown it) and nothing searched from memory yet: a future,
+        or None."""
         if message.startswith('[') or not hasattr(client,'hold_against'):
             return None
         try:
-            return self.held_executor.submit(client.hold_against,profile,message,dict(recalled=[]),
+            happened=remember_for(record,message,now,mode='off')['recent'] if record is not None else []
+        except Exception:
+            happened=[]
+        try:
+            return self.held_executor.submit(client.hold_against,profile,message,dict(recent=happened,recalled=[]),
                                              partner=(self.state['context'].get('leader') or {}).get('name') or '')
         except RuntimeError:
             return None   # shutting down
 
-    def _held_settled(self,reading,held):
-        """The verdict begun beside the reading, when the line is a claim and the game's record settled it (a thing or
-        credits between the two of them): it needs nothing from memory, so it stands. Otherwise None."""
-        if held is None or not reading or not reading.get('claim') or reading.get('in_play') or not held.done():
+    def _held_settled(self,reading,held,recalled=None):
+        """The verdict begun beside the reading, when the line is a claim and that verdict had all it needed: the
+        game's record settled it (a thing or credits between the two of them), or nothing was recalled for the line
+        either, so it was asked with the very same things. It then stands and is not asked for again. Otherwise None."""
+        if held is None or not reading or not reading.get('claim') or reading.get('in_play'):
             return None
+        if not held.done() and recalled:
+            return None   # memory may change it: the reply asks with what was recalled
         try:
-            verdict=held.result(timeout=0)
+            verdict=held.result(timeout=0 if held.done() else HELD_WAIT)
         except Exception:
             return None
-        return verdict if verdict and len(verdict)>2 and verdict[2] else None
+        if not verdict:
+            return None
+        return verdict if (len(verdict)>2 and verdict[2]) or not recalled else None
 
     def _missed_claim(self,reading,held):
         """Whether the reading took the line for no claim while the verdict begun beside it found it goes against

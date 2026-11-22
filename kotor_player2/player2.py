@@ -998,7 +998,7 @@ class Player2Client:
                 raise ValueError('no verdict on what they were told')
             return held_verdict(value)
         return self._structured(held_messages(profile['name'], message, passed_lines(profile), memory.get('recalled') or [],
-                                              recent, partner), 'companion_held_against', HELD_SCHEMA, 'companion-reader', check,
+                                              recent, partner, memory.get('recent') or []), 'companion_held_against', HELD_SCHEMA, 'companion-reader', check,
                                 temperature=0.0, max_tokens=700, failed='What they were told was not set against what they know.')
 
     def read_and_answer(self, profile, message, context, memory=None, talk=False, *, place='', hours=0, places=()):
@@ -1063,7 +1063,7 @@ class Player2Client:
             '- Speak as yourself, briefly: one to three sentences unless asked for more. Sound like your '
             '"How you speak" line, not like a polite assistant. '
             'Never mention games, players, artificial intelligence, models or these rules.\n'
-            '- ' + inner_rule(profile, told) + '\n'
+            '- ' + inner_rule(profile, told, weighed=bool((memory or {}).get('held'))) + '\n'
             '- You know your own life and what the observed world shows, nothing of what comes next. '
             'Asked about something you have no knowledge of, say you do not know.\n'
             + ('- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '

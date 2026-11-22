@@ -72,10 +72,14 @@ class WhetherTheyBelievedIt(unittest.TestCase):
             shape = text.split('Answer with one JSON object')[1]
             self.assertIn('"believed": one of "yes", "unsure", "no"; "doubt": string', shape)
             self.assertLess(shape.index('"doubt"'), shape.index('"reply"'))
-            self.assertIn('What you cannot check is unsure, never no.', text)
-            self.assertIn('Say no only when it goes against something you saw yourself or something they told you before', text)
-            self.assertIn('is what you saw and heard yourself', text)
+            # The verdict call has set it against what they know: the reply is given the short rule.
+            self.assertIn('When WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU is set down, it decides.', text)
+            self.assertIn('never no', text)
             self.assertIn('Believing is not approving', text)
+        from kotor_player2.persona import HOW_FAR_BELIEVED   # the long rule, for a reply with no verdict in hand
+        self.assertIn('What you cannot check is unsure, never no.', HOW_FAR_BELIEVED)
+        self.assertIn('Say no only when it goes against something you saw yourself or something they told you before', HOW_FAR_BELIEVED)
+        self.assertIn('is what you saw and heard yourself', HOW_FAR_BELIEVED)
         self.assertTrue({'believed', 'doubt'} <= set(DECISION_SCHEMA['required']))
         self.assertTrue({'believed', 'doubt'} <= set(decision_schema(False, True)['required']))
 
@@ -320,7 +324,7 @@ class HeldAgainstWhatTheyKnow(unittest.TestCase):
             _, got = system(who(thoughts=True), answer=said(believed='no', doubt='I saw her shoot'), held=(verdict, ''))
             self.assertEqual(got['inner']['believed'], 'no')
         text, got = system(who(thoughts=True), answer=said(believed='unsure', doubt=''), held=('cannot_tell', ''))
-        self.assertNotIn('WHAT YOU KNOW OF WHAT THEY JUST TOLD YOU', text)
+        self.assertNotIn('\nWHAT YOU KNOW OF WHAT THEY JUST TOLD YOU\n', text)   # no section; the rule only names it
         self.assertEqual(got['inner']['believed'], 'unsure')
 
     def test_it_is_asked_with_what_passed_and_what_was_said_and_only_for_a_claim(self):
@@ -339,6 +343,14 @@ class HeldAgainstWhatTheyKnow(unittest.TestCase):
         for words in ('WHAT THEY JUST SAID\n(They hand you 500 credits.)', 'a Blaster Pistol', 'You saw them hand you a pistol.',
                       'Kaela: Here, take this.', 'You: Thanks.'):
             self.assertIn(words, asked[1]['content'])
+        # What just happened goes to the verdict as it goes to the reply: the short belief rule leaves it to the verdict.
+        line = Line(reply(json.dumps(dict(between_you='no', in_the_record='not_asked', held='goes_against', what='you saw it'))),
+                    reply(json.dumps(said(believed='yes'))))
+        Player2Client(GAME_ID, opener=line).decide(profile, 'I never shot him.', {}, memory=dict(
+            memory, recent=['(saw) Kaela shot the wounded Sith deserter.'], recalled=[]))
+        self.assertIn('WHAT JUST HAPPENED (oldest first; what you saw outweighs what you concluded)\n- (saw) Kaela shot the '
+                      'wounded Sith deserter.', line.sent[0]['payload']['messages'][1]['content'])
+        self.assertIn('set the line against what just happened', line.sent[0]['payload']['messages'][0]['content'])
         for reading in (a_reading(claim=False), a_reading(claim=True, in_play=True)):
             line = Line(reply(json.dumps(said())))
             Player2Client(GAME_ID, opener=line).decide(profile, 'Hello.', {}, memory=dict(memory, reading=reading))
@@ -383,11 +395,47 @@ class HeldAgainstWhatTheyKnow(unittest.TestCase):
             return f
         settled = Controller._held_settled
         claim = a_reading(claim=True)
-        self.assertEqual(settled(None, claim, done(('goes_against', 'nothing like it', True))), ('goes_against', 'nothing like it', True))
-        self.assertIsNone(settled(None, claim, done(('goes_against', 'I saw her', False))))      # memory still to be asked
-        self.assertIsNone(settled(None, a_reading(claim=False), done(('borne_out', '', True))))
-        self.assertIsNone(settled(None, claim, Future()))                                         # not back yet: not waited for
-        self.assertIsNone(settled(None, claim, None))
+        recalled = ['You saw her shoot the deserter.']
+        self.assertEqual(settled(None, claim, done(('goes_against', 'nothing like it', True)), recalled),
+                         ('goes_against', 'nothing like it', True))
+        self.assertIsNone(settled(None, claim, done(('goes_against', 'I saw her', False)), recalled))   # memory still to be asked
+        self.assertIsNone(settled(None, a_reading(claim=False), done(('borne_out', '', True)), recalled))
+        self.assertIsNone(settled(None, claim, Future(), recalled))                                    # not back yet: not waited for
+        self.assertIsNone(settled(None, claim, None, recalled))
+
+    def test_with_nothing_recalled_the_verdict_begun_beside_the_reading_stands(self):
+        # Asked with the very same things, so the reply does not ask a second time (Ken, 2026-11-22: claim lines slow).
+        from concurrent.futures import Future
+        import threading
+        settled = Controller._held_settled
+        claim = a_reading(claim=True)
+        for verdict in (('cannot_tell', '', False), ('goes_against', 'I saw her', False), ('borne_out', '', False)):
+            got = Future()
+            got.set_result(verdict)
+            self.assertEqual(settled(None, claim, got, []), verdict)
+        late = Future()
+        threading.Timer(0.05, late.set_result, [('borne_out', '', False)]).start()
+        self.assertEqual(settled(None, claim, late, []), ('borne_out', '', False))                # waited for: it was begun first
+        failed = Future()
+        failed.set_exception(RuntimeError('down'))
+        self.assertIsNone(settled(None, claim, failed, []))                                       # the reply asks again
+        empty = Future()
+        empty.set_result(None)
+        self.assertIsNone(settled(None, claim, empty, []))
+
+    def test_with_a_verdict_in_hand_the_reply_gets_the_short_belief_rule(self):
+        # Measured on gpt-oss-120b, 2026-11-22: the long rule cost each reply to a claim about 3.4 s.
+        from kotor_player2.persona import HOW_FAR_BELIEVED, HOW_FAR_BELIEVED_WEIGHED
+        for verdict in (('cannot_tell', ''), ('goes_against', 'no credits passed'), ('borne_out', '')):
+            text, _ = system(who(thoughts=True), answer=said(believed='yes', doubt=''), held=verdict)
+            self.assertIn(HOW_FAR_BELIEVED_WEIGHED, text)
+            self.assertNotIn(HOW_FAR_BELIEVED, text)
+        self.assertLess(len(HOW_FAR_BELIEVED_WEIGHED), len(HOW_FAR_BELIEVED) * 0.75)
+        # The verdict failed: the reply weighs it all itself, as before.
+        line = Line(reply('not json at all'), reply('still not'), reply('nope'), reply(json.dumps(said(believed='yes'))))
+        memory = dict(recent=[], recalled=[], unknown=[], places=[], reading=a_reading(claim=True, attempt='tell'))
+        Player2Client(GAME_ID, opener=line).decide(who(thoughts=True), LIE, {}, memory=memory)
+        self.assertIn(HOW_FAR_BELIEVED, line.sent[-1]['payload']['messages'][0]['content'])
 
     def test_a_failed_verdict_never_costs_the_reply(self):
         line = Line(reply('not json at all'), reply('still not'), reply('nope'), reply(json.dumps(said(believed='yes'))))

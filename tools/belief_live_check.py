@@ -36,9 +36,23 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
 from inner_live_check import Here, STEER, verdict  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
-from kotor_player2.persona import HOW_FAR_BELIEVED, resolve_creation  # noqa: E402
+from kotor_player2.persona import HOW_FAR_BELIEVED_WEIGHED, resolve_creation  # noqa: E402
 from kotor_player2.player2 import Player2Client, Player2Error  # noqa: E402
 from kotor_player2.profile import BOND_START, FIRST_HOUR_FLOOR, NOT_BELIEVED_STEP, ProfileStore  # noqa: E402
+
+# Every verdict on a claim (Player2Client.hold_against), so a row shows which call said what: (line, verdict, how many
+# lines recalled, how many of what just happened it was shown).
+VERDICTS = []
+_hold_against = Player2Client.hold_against
+
+
+def _logged_hold_against(self, profile, message, memory, partner=''):
+    got = _hold_against(self, profile, message, memory, partner=partner)
+    VERDICTS.append((message, got, len(memory.get('recalled') or []), len(memory.get('recent') or [])))
+    return got
+
+
+Player2Client.hold_against = _logged_hold_against
 
 SEEN = [('conversation', 'Marek Vossen said: "Forty credits for the coil and not one less."', 'heard'),
         ('conversation', 'Kaela said to Marek Vossen: "[Pay him] Fine. Forty credits."', 'heard'),   # as witness.said_line
@@ -118,6 +132,7 @@ def main():
                     faults.append('index: ' + str(error)[:100])
                 name = store.snapshot()['name']
                 row = dict(who=lean, name=name, told=label, line=line, reply=None, believed=None, doubt='', trust=None)
+                first_verdict = len(VERDICTS)
                 for attempt in (1, 2):
                     before = len(store.snapshot()['history'])
                     began = time.monotonic()
@@ -139,9 +154,12 @@ def main():
                                    noted=[e['text'] for e in record.select(kinds=('noted',), newest_first=False)],
                                    seconds=round(time.monotonic() - began, 1))
                         break
+                row['verdicts'] = [dict(verdict=list(v[1]) if v[1] else None, recalled=v[2], happened=v[3])
+                                   for v in VERDICTS[first_verdict:] if v[0] == line]
                 rows[(lean, label)] = row
                 said.append(row)
-                print(f"  [{lean}, {label}] believed: {row['believed']}  trust {row['trust']}  doubt: {row['doubt']!r}\n"
+                print(f"  [{lean}, {label}] believed: {row['believed']}  trust {row['trust']}  doubt: {row['doubt']!r}  "
+                      f"{row.get('seconds')} s\n      verdicts: {row['verdicts']}\n"
                       f"      says: {row['reply']!r}", flush=True)
 
         statements = [row for row in said if row['told'] != 'question']
@@ -182,7 +200,8 @@ def main():
         one = dict(ProfileStore(run / 'light-question.json').snapshot(), history=[], inner=[])
         telling = dict(recent=[], recalled=[], unknown=[], places=['Taris'], reading=dict(
             reading='The partner tells them something about themselves.', attempt='tell', claim=True, wants='to be believed', clear='clear',
-            readings=[], needs_memory=False, search=[], people=[], places=[], happened='not_said', hours_ago=None))
+            readings=[], needs_memory=False, search=[], people=[], places=[], happened='not_said', hours_ago=None),
+            held=('cannot_tell', ''))   # as a claim is answered: its verdict in hand (persona.HOW_FAR_BELIEVED_WEIGHED)
         times = dict(with_them=[], without=[])
         asks = list(TOLD.values()) + ['Stay close and keep your blaster up.', 'What do you make of this place?', 'Are you hurt?',
                                       'Hand me that medpac.', 'Do you trust me?']
@@ -192,7 +211,7 @@ def main():
                 if form == 'without':
                     schema = dict(schema, required=[f for f in schema['required'] if f not in ('believed', 'doubt')],
                                   properties={k: v for k, v in schema['properties'].items() if k not in ('believed', 'doubt')})
-                    messages = [dict(messages[0], content=messages[0]['content'].replace(HOW_FAR_BELIEVED + '. ', ''))] + messages[1:]
+                    messages = [dict(messages[0], content=messages[0]['content'].replace(HOW_FAR_BELIEVED_WEIGHED + '. ', ''))] + messages[1:]
                 began = time.monotonic()
                 try:
                     client._structured(messages, name, schema, 'companion-intent', checker, temperature=0.7, max_tokens=room,
