@@ -2976,8 +2976,9 @@ class Controller:
             raise ValueError('Wait for the current answer before creating a character.')
         choices=dict(choices or {})
         self.profile.choose_arms(choices.pop('arms',None))      # theirs to say once they exist, unless picked here
-        seed=resolve_creation(choices)
-        seed['avoid']=past_companions(self.profile.path.parent)   # the last few written here: this one is to be unlike them
+        past=past_companions(self.profile.path.parent)   # the last few written here: this one is to be unlike them
+        seed=resolve_creation(choices,past=past)
+        seed['avoid']=past
         profile=self.profile.snapshot()
         note=''
         if profile['actual_build']:
@@ -3073,7 +3074,7 @@ class Controller:
         if not note:
             self._retire_memory()  # a new person, so a new record; the old one is kept on disk
         profile=self.profile.set_sheet(sheet)
-        remember_past(self.profile.path.parent,profile['sheet'])   # so the next one is made unlike them
+        remember_past(self.profile.path.parent,profile['sheet'],seed.get('sparks'))   # so the next one is made unlike them
         self.life_first=None  # a new person: nothing has been asked of their life
         self.task=None        # and they have no job in hand
         self._plan_drop()

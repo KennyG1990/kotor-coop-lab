@@ -52,7 +52,7 @@ class EarlierCompanions(unittest.TestCase):
             kept = past_companions(folder)
             self.assertEqual(len(kept), PAST_KEPT)
             self.assertEqual(kept[-1]['name'], f'Name{PAST_KEPT + 2}')
-            self.assertEqual(set(kept[-1]), {'name', 'homeworld', 'occupation', 'voice'})
+            self.assertEqual(set(kept[-1]), {'name', 'homeworld', 'occupation', 'voice', 'looks', 'history'})
 
     def test_nothing_kept_or_unreadable_is_nothing(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -107,6 +107,55 @@ class APromptOfTheirOwn(unittest.TestCase):
             one['identity']['voice'] = 'Clipped and dry, all hard consonants: "Move, or be moved."'
             remember_past(folder, one)
             self.assertEqual(past_companions(folder)[0]['voice'], 'Clipped and dry, all hard consonants')
+
+
+class NotTheSameCoreAgain(unittest.TestCase):
+    """Seen 2026-11-22 on Haiku: six with their own prompts were read 2 of 5 for being distinct; their secrets and losses
+    repeated (a cousin handed over twice, secret money twice), and two were trappers turned route-guides."""
+
+    def test_the_kind_of_secret_is_rolled(self):
+        seen = {roll_sparks('scout', random.Random(n))['secret'] for n in range(300)}
+        self.assertEqual(seen, set(persona.SECRET_KINDS))
+
+    def test_a_spark_a_recent_companion_had_is_not_rolled_again(self):
+        past = [dict(name='Karis', sparks=dict(background='frontier trapper turned army guide', secret='a fear they think is shameful',
+                                               speech='asks questions instead of answering'))]
+        for n in range(200):
+            sparks = roll_sparks('scout', random.Random(n), past)
+            self.assertNotEqual(sparks['background'], 'frontier trapper turned army guide')
+            self.assertNotEqual(sparks['secret'], 'a fear they think is shameful')
+            self.assertNotEqual(sparks['speech'], 'asks questions instead of answering')
+
+    def test_when_every_choice_was_used_one_is_still_rolled(self):
+        past = [dict(sparks=dict(background=b)) for b in persona.BACKGROUNDS['scout']]
+        self.assertIn(roll_sparks('scout', random.Random(1), past)['background'], persona.BACKGROUNDS['scout'])
+
+    def test_what_drove_them_and_their_kind_of_secret_go_in_and_the_rest_of_their_sparks_do_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = resolve_creation({}, random.Random(2))
+            remember_past(folder, sheet('Kira'), first['sparks'])
+            past = past_companions(folder)
+            seed = resolve_creation({}, random.Random(3), past)
+            seed['avoid'] = past
+            shown = json.loads(creation_messages(seed)[1]['content'])['earlier_companions'][0]
+            self.assertEqual(shown['drive'], first['sparks']['drive'])
+            self.assertEqual(shown['kind_of_secret'], first['sparks']['secret'])
+            self.assertNotIn('sparks', shown)
+            for key in ('background', 'speech', 'secret', 'homeworld'):
+                self.assertNotEqual(seed['sparks'][key], first['sparks'][key])
+
+
+class LooksAndEscapes(unittest.TestCase):
+    """Seen 2026-11-22, second round: five of six had the same burn scar; three hid in a cargo space."""
+
+    def test_a_look_and_an_escape_are_rolled_and_not_repeated(self):
+        first = roll_sparks('soldier', random.Random(1))
+        self.assertIn(first['look'], persona.APPEARANCES)
+        self.assertIn(first['escape'], persona.ESCAPES)
+        for n in range(100):
+            again = roll_sparks('soldier', random.Random(n), [dict(sparks=first)])
+            self.assertNotEqual(again['look'], first['look'])
+            self.assertNotEqual(again['escape'], first['escape'])
 
 
 if __name__ == '__main__':

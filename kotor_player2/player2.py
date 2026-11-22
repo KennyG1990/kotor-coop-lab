@@ -689,7 +689,7 @@ class Player2Client:
                     raise
                 if rejected:
                     # Three in a row were turned away on a bad evening (2026-11-16): a few seconds between tries.
-                    seed=dict(seed,sparks=roll_sparks(seed['class_name']))
+                    seed=dict(seed,sparks=roll_sparks(seed['class_name'],past=seed.get('avoid') or ()))
                     self.sleep(2*attempt)
 
     def state_alignment(self, profile):

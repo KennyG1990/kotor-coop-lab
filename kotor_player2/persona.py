@@ -82,7 +82,32 @@ ANGLES = ('the work they were proudest of', 'the worst day of their life', 'the 
           'a small pleasure they would fight to keep', 'the lie they tell about themselves', 'how their family saw them',
           'what they were doing one hour before the attack', 'their first real fight', 'the thing they are most afraid of losing',
           'what they would do with a quiet year', 'a mistake they still think about', 'the place they felt most at home')
+# The kind of thing they keep secret, rolled: left to itself the model wrote guilt about family again and again.
+SECRET_KINDS = ('a talent or skill they hide', 'who they really answered to aboard the ship', 'someone they love whom nobody knows of',
+                'money or goods they took that were never theirs', 'a crime someone else was punished for',
+                'that they are not who their papers say', 'an illness or injury they hide', 'that they once deserted a post',
+                'a child nobody knows they have', 'a debt to dangerous people that is coming due',
+                'that they once believed in the Sith cause', 'a kindness they did that would ruin them if known',
+                'a fear they think is shameful', 'a promise they have already broken', 'that they cannot read',
+                'that they were the one who sold out a friend to save themselves')
+# One thing anyone would remember about how they look, rolled: left to itself the model gave five of six the same scar.
+APPEARANCES = ('a shaved head with a tattooed line of script above one ear', 'long braided hair threaded with metal beads',
+         'freckles and a broken front tooth', 'a cybernetic eye that whirs when it focuses', 'two missing fingers on one hand',
+         'a heavy, broad build and a soft voice that does not match it', 'very tall and stooped, as if apologising for it',
+         'bright, mended clothes in colours nobody else would wear', 'a birthmark across one cheek', 'prematurely white hair, worn long',
+         'small and wiry, always moving', 'a neat beard or carefully kept hair, whatever else is falling apart',
+         'a limp from an old break that healed badly', 'rings on every finger', 'ritual scars of their homeworld on both forearms',
+         'a face that looks younger than they are')
+# How they got off the Endar Spire, rolled: three of six hid in a cargo space.
+ESCAPES = ('carried a wounded officer to the escape pods', 'fought their way through a boarding party', 'was asleep and woke to the alarms half-dressed',
+           'stole an officer\'s pod code', 'followed a maintenance droid through the service ducts', 'was in the brig and talked a guard into opening it',
+           'helped launch other people\'s pods before finding their own', 'was knocked out and woke in the pod already falling',
+           'held a corridor until the last pods were away', 'traded something precious for a seat', 'refused orders to stay at their post',
+           'went back for someone and only just made it')
 PAST_KEPT = 8              # earlier companions on this PC shown when a new one is written
+# Sparks a new companion is not given again while the recent ones still hold them (others remain to roll).
+UNREPEATED = ('homeworld', 'background', 'speech', 'humour', 'tie', 'habit', 'secret', 'drive', 'flaw', 'temperament',
+              'look', 'escape')
 PAST_FILE = 'past-companions.json'
 
 # Random names are rolled here, not asked of the model, which reaches for the same few names.
@@ -118,7 +143,7 @@ INTRODUCTION = (
     'stay with them, or keep if you are not yet sure.]')
 
 
-def resolve_creation(choices, rng=None):
+def resolve_creation(choices, rng=None, past=()):
     """Turn the player's creation choices into fixed values. Anything left to chance is rolled here, once.
 
     choices: gender 'random'|'male'|'female', class_name 'random'|one of CLASSES, name ''|str, notes ''|str,
@@ -148,19 +173,27 @@ def resolve_creation(choices, rng=None):
         class_name = rng.choice(CLASSES)
     if not name:
         name = random_name(gender, rng)
-    return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=roll_sparks(class_name, rng),
+    return dict(gender=gender, class_name=class_name, name=name, notes=notes.strip(), sparks=roll_sparks(class_name, rng, past),
                 temperament=None if temperament == 'own' else temperament, write_from=rng.choice(ANGLES),
                 prompt=rng.getrandbits(32))
 
 
-def roll_sparks(class_name, rng=None):
-    """The raw material a character is written from, left to chance: never a choice of the player's."""
+def roll_sparks(class_name, rng=None, past=()):
+    """The raw material a character is written from, left to chance: never a choice of the player's.
+    past: earlier companions (past_companions); a spark one of them was given is not rolled again while others remain."""
     rng = rng or random.SystemRandom()
+    used = {key: {str((entry.get('sparks') or {}).get(key)) for entry in past if isinstance(entry, dict)} for key in UNREPEATED}
+
+    def pick(key, options):
+        fresh = [option for option in options if option not in used.get(key, ())]
+        return rng.choice(fresh or list(options))
+
     low, high = rng.choice(AGES)
-    return dict(homeworld=rng.choice(HOMEWORLDS), background=rng.choice(BACKGROUNDS[class_name]),
-                temperament=rng.choice(TEMPERS), flaw=rng.choice(FLAWS), drive=rng.choice(DRIVES),
-                age=rng.randint(low, high), speech=rng.choice(SPEECH), humour=rng.choice(HUMOUR), tie=rng.choice(TIES),
-                habit=rng.choice(HABITS))
+    return dict(homeworld=pick('homeworld', HOMEWORLDS), background=pick('background', BACKGROUNDS[class_name]),
+                temperament=pick('temperament', TEMPERS), flaw=pick('flaw', FLAWS), drive=pick('drive', DRIVES),
+                age=rng.randint(low, high), speech=pick('speech', SPEECH), humour=pick('humour', HUMOUR),
+                tie=pick('tie', TIES), habit=pick('habit', HABITS), secret=pick('secret', SECRET_KINDS),
+                look=pick('look', APPEARANCES), escape=pick('escape', ESCAPES))
 
 
 def past_companions(folder):
@@ -176,13 +209,19 @@ def past_companions(folder):
     return [entry for entry in kept if isinstance(entry, dict)][-PAST_KEPT:] if isinstance(kept, list) else []
 
 
-def remember_past(folder, sheet):
-    """Keep a short note of a companion just written, so the next one can be made unlike them."""
+def remember_past(folder, sheet, sparks=None):
+    """Keep a short note of a companion just written, so the next one can be made unlike them. sparks: what they were
+    rolled from, kept so that the next is not rolled the same."""
     identity = (sheet or {}).get('identity') or {}
     if not identity.get('name'):
         return
     note = dict(name=identity.get('name'), homeworld=identity.get('homeworld'), occupation=identity.get('occupation'),
-                voice=' '.join(str(identity.get('voice') or '').split('"')[0].split())[:120].rstrip(' ,:;-'))
+                voice=' '.join(str(identity.get('voice') or '').split('"')[0].split())[:120].rstrip(' ,:;-'),
+                looks=' '.join(str(identity.get('appearance') or '').split())[:140],
+                history=' '.join(str(((sheet or {}).get('history') or {}).get('summary') or '').split())[:200])
+    note = {key: value for key, value in note.items() if value}
+    if isinstance(sparks, dict):
+        note['sparks'] = {key: sparks[key] for key in UNREPEATED if isinstance(sparks.get(key), str)}
     path = Path(folder) / PAST_FILE
     if path.is_symlink():
         return
@@ -416,7 +455,9 @@ def creation_messages(seed):
     # How the person is drawn: shuffled for each one. The checked rules come after, always the same.
     drawing = [
         'Use the sparks as raw material. You may bend them to fit together; do not ignore them. age is their age; '
-        'speech, humour, tie (someone from their past) and habit belong in their voice, temperament, history and secret.',
+        'speech, humour, tie (someone from their past) and habit belong in their voice, temperament, history and secret. '
+        'secret is the kind of thing they keep hidden: their secret is of that kind, made specific to them. look is the '
+        'thing anyone remembers about how they look; escape is how they got off the Endar Spire.',
         'write_from, if given, is where to begin imagining them. Let it shape who they are without naming it.',
         'Make ' + vivid + ' the most vivid part of them.',
         'Be concrete. Every temperament line gives one specific example of how it shows. No vague phrasing such as '
@@ -445,7 +486,7 @@ def creation_messages(seed):
         '- Use the given name exactly.\n'
         '- earlier_companions, if given, are people already written for this player. Make this one clearly unlike every '
         'one of them: a different kind of life and work, a different voice and manner of speaking, different turns of '
-        'phrase. Do not reuse their details.\n'
+        'phrase, a different kind of loss and secret. Do not reuse their details.\n'
         '- If the player wrote notes, follow them where they do not break these rules.\n'
         '- If chosen_temperament is given, the player chose how this person takes what is said to them. Their '
         'temper, their humour and their history must fit it; bend the temperament spark to it.\n'
@@ -462,7 +503,11 @@ def creation_messages(seed):
     if seed.get('write_from'):
         request['write_from'] = seed['write_from']
     if seed.get('avoid'):
-        request['earlier_companions'] = seed['avoid'][-PAST_KEPT:]
+        request['earlier_companions'] = [
+            {**{k: v for k, v in entry.items() if k != 'sparks'},
+             **({'drive': entry['sparks']['drive']} if (entry.get('sparks') or {}).get('drive') else {}),
+             **({'kind_of_secret': entry['sparks']['secret']} if (entry.get('sparks') or {}).get('secret') else {})}
+            for entry in seed['avoid'][-PAST_KEPT:] if isinstance(entry, dict)]
     chosen = seed.get('temperament')
     if chosen in TEMPERAMENT_WORDS:
         request['chosen_temperament'] = temperament_name(chosen) + ': ' + TEMPERAMENT_WORDS[chosen]
