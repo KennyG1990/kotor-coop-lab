@@ -108,9 +108,32 @@ class Licences(unittest.TestCase):
                          'ffmpeg.txt', 'Microsoft-Visual-C++-runtime.txt', 'THIRD-PARTY.txt'):
                 self.assertTrue((out / name).is_file(), name)
             index = (out / 'THIRD-PARTY.txt').read_text(encoding='utf-8')
-            for words in ('GPL-3.0', 'FFmpeg (LGPL build) 1.0', 'LGPL-2.1-or-later', 'PSF-2.0', 'https://github.com/libsdl-org/SDL'):
+            for words in ('GPL-3.0', 'FFmpeg (LGPL build) 1.0', 'LGPL-2.1-or-later', 'PSF-2.0', 'https://github.com/libsdl-org/SDL',
+                          'The companion program', 'KennyG1990'):
                 self.assertIn(words, index)
+            self.assertTrue((out / 'companion-GPL-3.0.txt').is_file())
             self.assertEqual(sum(1 for r in rows if r[2] == 'ffmpeg.txt'), 1)
+
+    def test_the_lgpl_libraries_source_goes_beside_the_package_and_a_missing_one_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as root:
+            source, share, target = self.engine(root)
+            downloads = Path(root) / 'downloads'
+            downloads.mkdir()
+            sources = Path(root) / 'sources'
+            with mock.patch.object(package, 'ENGINE_SOURCE', source), \
+                    mock.patch.object(package, 'vcpkg_share', lambda: share), \
+                    mock.patch.object(package, 'vcpkg_downloads', lambda: downloads):
+                with self.assertRaises(SystemExit) as stopped:
+                    package.gather_licences(target, sources=sources, vc_bundled=package.VC_RUNTIME)
+                self.assertIn('FFmpeg', str(stopped.exception))
+                (downloads / 'ffmpeg-ffmpeg-n1.0.tar.gz').write_bytes(b'src')
+                package.gather_licences(target, sources=sources, vc_bundled=package.VC_RUNTIME)
+            self.assertTrue((sources / 'ffmpeg-ffmpeg-n1.0.tar.gz').is_file())
+            self.assertIn('attached to this package', (target / 'LICENSES' / 'THIRD-PARTY.txt').read_text(encoding='utf-8'))
+
+    def test_the_lab_is_gpl(self):
+        self.assertIn('GNU GENERAL PUBLIC LICENSE', (ROOT / 'LICENSE').read_text(encoding='utf-8'))
+        self.assertIn('version 3', (ROOT / 'kotor_player2' / '__init__.py').read_text(encoding='utf-8'))
 
     def test_a_library_with_no_known_licence_stops_the_build(self):
         with tempfile.TemporaryDirectory() as root:

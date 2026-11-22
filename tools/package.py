@@ -8,6 +8,11 @@ beside it, so players need not install it), the companion program, the first-run
 and its key locker, launchers, the player's readme, the Python it runs on, and every licence and notice (LICENSES/,
 indexed in LICENSES/THIRD-PARTY.txt). The build stops if a library ships without a licence it knows.
 
+The companion program is GPL-3.0 (Ken, 2026-11-22), as the engine is; its source is the Python in the package. The
+libraries under the LGPL (OpenAL Soft, the game's sound; FFmpeg, its films) have their exact source archives put in
+dist/<package>-sources/, to be attached to the same GitHub release (Ken, 2026-11-22). They come from vcpkg's own
+download cache, the archives the engine was built from; the build stops if one is missing.
+
 The game's Player2 Game Client ID goes in, as player2-game.json (Ken, 2026-11-22: "publish a player 2 game record.
 Allow it to use this"). It is read from --game-client-id, else from the lab's own private profile, and is never
 committed. A new player's profile takes it on first run (tools/companion.py).
@@ -43,6 +48,8 @@ VC_REDIST_GLOBS = ('C:/Program Files (x86)/Microsoft Visual Studio/2022/*/VC/Red
 VC_RUNTIME = ('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
               'vcruntime140.dll', 'vcruntime140_1.dll', 'vcruntime140_threads.dll', 'concrt140.dll')
 ENGINE_FOLDERS = ('play/fork/host', 'play/fork/join')
+LGPL_PORTS = ('openal-soft', 'ffmpeg')        # their source goes beside every release
+COMPANION_COPYRIGHT = 'Copyright (C) 2026 KennyG1990'
 # Each library the engine ships with: the vcpkg port its licence comes from, and where its source is.
 LIBRARIES = (
     ('GameNetworkingSockets', 'gamenetworkingsockets', 'Valve GameNetworkingSockets', 'https://github.com/ValveSoftware/GameNetworkingSockets'),
@@ -128,6 +135,7 @@ pick another model, or use OpenRouter. When it answers again, the game says so.
 Your companion's memory and settings stay in local\\ in this folder. To start over, delete local\\.
 To remove the mod, delete this folder.
 
+The companion program is free software under the GPL-3.0; its source is the Python in this folder.
 Built {built} from the KotOR: Unscripted engine fork (GPL-3.0, source: {source}, commit {commit}).
 The licences of the engine and of everything shipped with it are in LICENSES\\ (start with THIRD-PARTY.txt).
 """
@@ -174,6 +182,26 @@ def vcpkg_share():
         return None
 
 
+def vcpkg_downloads():
+    """vcpkg's download cache, where the source archives the libraries were built from are kept: read from the
+    engine build's CMake cache."""
+    try:
+        cache = (ENGINE_SOURCE / 'build' / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace')
+        return Path(re.search(r'([A-Za-z]:[^\s;"=]*?/downloads)/', cache).group(1))
+    except (OSError, AttributeError):
+        return None
+
+
+def source_archive(port, version):
+    """The source archive vcpkg built this port's version from, or None."""
+    downloads = vcpkg_downloads()
+    plain = str(version).split('#')[0]
+    if downloads is None or not plain or plain == '?':
+        return None
+    found = sorted(downloads.glob(f'*{port}*{plain}*.tar.*')) + sorted(downloads.glob(f'*{port}*{plain}*.zip'))
+    return found[0] if found else None
+
+
 def library_of(dll):
     for prefix, port, name, source in LIBRARIES:
         if dll.name.startswith(prefix):
@@ -181,13 +209,15 @@ def library_of(dll):
     return None
 
 
-def gather_licences(target, extra=(), python_bundled=False, vc_bundled=None):
-    """LICENSES/: the engine's GPL and notices, each shipped library's licence, Python's and the C++ runtime's, and
-    THIRD-PARTY.txt naming each one, its licence file and where its source is. Stops at a library it has no licence
-    for."""
+def gather_licences(target, extra=(), python_bundled=False, vc_bundled=None, sources=None):
+    """LICENSES/: the companion's and the engine's GPL and notices, each shipped library's licence, Python's and the
+    C++ runtime's, and THIRD-PARTY.txt naming each one, its licence file and where its source is. Stops at a library it
+    has no licence for. sources: the folder the LGPL libraries' source archives are put in (none: not gathered)."""
     out = target / 'LICENSES'
     out.mkdir(exist_ok=True)
-    rows = []
+    shutil.copy2(ROOT / 'LICENSE', out / 'companion-GPL-3.0.txt')
+    rows = [('The companion program (kotor_player2, tools, launchers), ' + COMPANION_COPYRIGHT, 'GPL-3.0',
+             'companion-GPL-3.0.txt', 'the Python source in this package')]
     for name, as_name in (('COPYING', 'engine-GPL-3.0.txt'), ('NOTICE.md', 'engine-NOTICE.md'),
                           ('CONTRIBUTORS', 'engine-CONTRIBUTORS.txt')):
         if not (ENGINE_SOURCE / name).is_file():
@@ -225,6 +255,13 @@ def gather_licences(target, extra=(), python_bundled=False, vc_bundled=None):
             version, licence = '?', ''
         if port == 'ffmpeg':
             licence = 'LGPL-2.1-or-later'
+        if sources is not None and port in LGPL_PORTS:
+            archive = source_archive(port, version)
+            if archive is None:
+                raise SystemExit(f'Refused: the source archive of {name} {version} is not in vcpkg\'s download cache.')
+            Path(sources).mkdir(parents=True, exist_ok=True)
+            shutil.copy2(archive, Path(sources) / archive.name)
+            source = f'{archive.name}, attached to this package\'s GitHub release (upstream: {source})'
         rows.append((f'{name} {version}', licence if licence and 'NOASSERTION' not in licence else 'see file',
                      f'{port}.txt', source))
         done.add(port)
@@ -294,7 +331,10 @@ def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, 
             lines = pth.read_text(encoding='utf-8').splitlines()
             if '..' not in lines:
                 pth.write_text('\n'.join(lines + ['..', 'import site']) + '\n', encoding='utf-8')
-    gather_licences(target, licences, python_bundled=bool(python_zip), vc_bundled=vc_bundled)
+    sources = Path(out_dir) / f'{NAME}-{version}-sources'
+    if sources.exists():
+        shutil.rmtree(sources)
+    gather_licences(target, licences, python_bundled=bool(python_zip), vc_bundled=vc_bundled, sources=sources)
     (target / 'Play KotOR Unscripted.cmd').write_text(LAUNCHER.replace('\n', '\r\n'), encoding='utf-8')
     (target / 'Set up OpenRouter.cmd').write_text(OPENROUTER_LAUNCHER.replace('\n', '\r\n'), encoding='utf-8')
     needs = ''
@@ -311,7 +351,7 @@ def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, 
             raise SystemExit(f'Refused: {path.relative_to(target)} must never be in a package.')
     archive = shutil.make_archive(str(target), 'zip', target.parent, target.name)
     size = sum(p.stat().st_size for p in target.rglob('*') if p.is_file())
-    return target, Path(archive), len(copied), size
+    return target, Path(archive), len(copied), size, sources
 
 
 def main(argv=None):
@@ -332,10 +372,11 @@ def main(argv=None):
     vc_folder = None if args.no_vc_runtime else vc_runtime_folder(args.vc_runtime)
     if vc_folder is None and not args.no_vc_runtime:
         raise SystemExit('The Visual C++ runtime folder was not found; give --vc-runtime, or --no-vc-runtime.')
-    target, archive, count, size = build(args.out, None if args.no_python else args.python, args.licence, args.version,
+    target, archive, count, size, sources = build(args.out, None if args.no_python else args.python, args.licence, args.version,
                                          game_id=game_client_id(args.game_client_id), vc_folder=vc_folder)
     print(f'Package: {target} ({count} files from the lab, {size / 1024 ** 2:.0f} MB)')
     print(f'Zip: {archive} ({archive.stat().st_size / 1024 ** 2:.0f} MB)')
+    print(f'Attach to the same release: {sources} ({", ".join(p.name for p in sorted(sources.iterdir()))})')
     return 0
 
 
