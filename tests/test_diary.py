@@ -54,8 +54,27 @@ class Rules(unittest.TestCase):
     def test_their_own_voice_is_said_beside_the_request(self):
         # Seen 2026-11-22 on gpt-oss-120b: a "Quick and dry" character's second entry ran long and even.
         messages = diary.entry_messages('WHO YOU ARE\nDessa.', ['A fight.'], '', 'Host', voice='Quick and dry.')
-        self.assertIn('Write it the way you talk (Quick and dry.)', messages[0]['content'])
+        self.assertIn('HOW YOU TALK: Quick and dry. You write the way you talk', messages[0]['content'])
         self.assertNotIn('the way you talk', diary.entry_messages('Dessa.', ['A fight.'], '', 'Host')[0]['content'])
+
+    def test_how_their_talk_runs_is_settled_before_the_entry_and_the_room_is_said(self):
+        # Seen 2026-11-23 on gpt-oss-120b: a quick, dry talker and a rambler wrote the same smooth prose, and the
+        # rambler's one long sentence ran off the page.
+        self.assertEqual(list(diary.ENTRY_SCHEMA['properties'])[0], 'rhythm')
+        self.assertIn('rhythm', diary.ENTRY_SCHEMA['required'])
+        messages = diary.entry_messages('Dessa.', ['A fight.'], '', 'Host', voice='Quick and dry.')
+        self.assertIn('never more than about %d words' % diary.ENTRY_WORDS, messages[0]['content'])
+        self.assertNotIn('two to five sentences', messages[0]['content'])
+        self.assertLess(diary.ENTRY_WORDS * 6, diary.ENTRY_LENGTH)
+        got = diary.check_entry(dict(rhythm='Short, dry.', title='Droids', entry=ENTRY))
+        self.assertEqual(set(got), {'title', 'entry'})
+
+    def test_one_long_winding_sentence_is_ended_at_its_last_clause(self):
+        clause = 'and the road, my friend, had its own opinion of the matter as it always does'
+        long = '; '.join([clause] * 8) + '.'
+        cut = diary.check_entry(dict(title='The road', entry=long))['entry']
+        self.assertLessEqual(len(cut), diary.ENTRY_LENGTH)
+        self.assertTrue(cut.endswith('does.'), cut[-40:])
 
     def test_what_was_said_leaves_out_notes_in_brackets(self):
         history = [dict(role='user', content='[Nobody had spoken to you.]'), dict(role='user', content='Ready?'),

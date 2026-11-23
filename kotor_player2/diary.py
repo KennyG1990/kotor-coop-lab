@@ -21,7 +21,12 @@ ABOARD_SECONDS_DUE = 5 * 60
 LOOKED_AT = 14          # newest record entries read for one
 SAID_TURNS = 8          # newest turns of talk with the player read for one
 
-ENTRY_SCHEMA = dict(type='object', additionalProperties=False, required=['title', 'entry'], properties=dict(
+ENTRY_WORDS = 75         # what they are told the page holds: about 450 characters, under ENTRY_LENGTH
+# "rhythm" comes first so that how they talk is settled before the entry is written (seen 2026-11-23 on gpt-oss-120b:
+# a quick, dry talker and a rambler both wrote the same smooth, image-laden prose, and the rambler ran off the page).
+ENTRY_SCHEMA = dict(type='object', additionalProperties=False, required=['rhythm', 'title', 'entry'], properties=dict(
+    rhythm=dict(type='string', description='How your talk runs, in a few words: how long your sentences are and what '
+                                           'kind of words you use. The entry is written that way.'),
     title=dict(type='string', description='A few words heading the entry, as you would head it.'),
     entry=dict(type='string', description='The entry, in your own words, first person.')))
 
@@ -41,13 +46,16 @@ def entry_messages(briefing, happened, said, partner, others=(), last='', voice=
     return [dict(role='system', content=(
         briefing + '\n\nYou keep a journal. Write the next entry, as yourself, in your own voice: what has happened '
         'since you last wrote, and what you make of ' + (partner or 'your partner') + with_them + ' and of the '
-        'journey. Be as honest about what you feel as people are in a journal, and as brief or wordy as you are. '
-        + ('Write it the way you talk (' + voice + '): your rhythm and your words, every entry, the last one '
-           'included; not smooth, even sentences unless that is how you talk. ' if voice else '') +
+        'journey. Be as honest about what you feel as people are in a journal. '
+        + ('HOW YOU TALK: ' + voice + ' You write the way you talk: your sentences as long or as short as when you '
+           'speak, and your kind of words, every entry, the last one included. Someone who talks short writes a few '
+           'short lines; someone who rambles rambles. Write no image or comparison you would not say aloud. '
+           if voice else 'Be as brief or wordy as you are. ') +
         'Only what is in WHAT HAPPENED and WHAT WAS SAID happened: name no place, person or event that is not there. '
         'A journal can be read: write nothing of your secret unless you would tell it to your partner now. Do not '
-        'repeat your last entry. title: a few words heading it. entry: two to five sentences, first person, past '
-        'tense for what happened.')),
+        'repeat your last entry. title: a few words heading it. entry: first person, past tense for what happened, as '
+        'long as you would write it, never more than about ' + str(ENTRY_WORDS) + ' words: the page holds no more, so '
+        'end your last sentence within that.')),
         dict(role='user', content='WHAT HAPPENED (oldest first)\n' + '\n'.join('- ' + h for h in happened)
              + ('\n\nWHAT WAS SAID LATELY BETWEEN YOU AND ' + (partner or 'YOUR PARTNER').upper() + '\n' + said if said else '')
              + ('\n\nYOUR LAST ENTRY\n' + last if last else ''))]
@@ -71,7 +79,10 @@ def whole_sentences(text, limit):
         return text
     cut = text[:limit]
     stop = max(cut.rfind('. '), cut.rfind('! '), cut.rfind('? '))
-    return cut[:stop + 1] if stop > limit // 3 else cut.rstrip() + '...'
+    if stop > limit // 3:
+        return cut[:stop + 1]
+    clause = cut.rfind('; ')    # one long, winding sentence: ended at its last clause rather than cut mid-word
+    return cut[:clause] + '.' if clause > limit // 2 else cut.rstrip() + '...'
 
 
 def said_lines(history, name, partner, turns=SAID_TURNS):
