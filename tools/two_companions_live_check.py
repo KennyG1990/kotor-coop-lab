@@ -33,6 +33,7 @@ from kotor_player2.budget import PER_MINUTE, day_budget  # noqa: E402
 from kotor_player2.company import Company  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port  # noqa: E402
+from kotor_player2 import compiler  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
@@ -73,6 +74,7 @@ def main():
 
     def mind(game_id):
         client = Player2Client(game_id, ai_profile=args.profile)
+        client.trace_path = compiler.trace_path(ROOT)  # what goes into each call (compiler.py)
         real = client._structured
 
         def traced(messages, name, *rest, **named):

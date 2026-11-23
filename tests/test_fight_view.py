@@ -147,6 +147,35 @@ class InPlay(unittest.TestCase):
             self.run_for(2)
             self.assertEqual(self.fights()[-1][1][-1], said)
 
+    def test_an_older_memory_that_bears_on_the_fight_is_set_before_them(self):
+        # The owner's SPEC-912 for the companion (compiler.py, stage 2b): a life call's memory is searched from its own
+        # situation, not only the last few lines.
+        record = self.controller._memory()
+        record.append('fell', 'Dessa went down in the fight on Taris and Kaela ran on without her.', how='saw')
+        for n in range(8):
+            record.append('conversation', f'A stranger said: "Nice weather, number {n}."', how='heard')
+        profile = dict(self.profile.snapshot(), long_memory='keyword', played=999)
+        situation = ['Fought two Sith Troopers at the docks. All of them went down. Dessa fell during it.']
+        got = self.controller._evidence(profile, situation)
+        self.assertEqual(len(got), 1)
+        self.assertIn('Kaela ran on without her', got[0])
+        self.assertIn('you saw this', got[0])
+        self.assertEqual(self.controller._evidence(dict(profile, long_memory='off'), situation), [])
+        # Shown to the call, and in the briefing under its own heading.
+        seen = []
+        self.controller._evidenced(lambda p, *a: seen.append((p.get('_evidence'), a)), profile, situation, 'x', 'Kaela')
+        self.assertEqual(seen, [(got, ('x', 'Kaela'))])
+        from kotor_player2.persona import briefing
+        self.assertIn('WHAT YOU REMEMBER THAT BEARS ON THIS', briefing(dict(profile, _evidence=got)))
+        self.assertNotIn('WHAT YOU REMEMBER THAT BEARS ON THIS', briefing(profile))
+        # What the call already shows is not shown twice, and a fault leaves the call as it was.
+        self.assertEqual(self.controller._evidence(profile, situation + ['Dessa went down in the fight on Taris and Kaela ran '
+                                                                        'on without her.']), [])
+        self.controller._evidence = lambda *a: 1 / 0
+        seen.clear()
+        self.controller._evidenced(lambda p, *a: seen.append(p.get('_evidence')), profile, situation)
+        self.assertEqual(seen, [None])
+
     def test_their_view_goes_into_their_record_and_what_they_say_is_said(self):
         self.run_for()
         self.a_fight()

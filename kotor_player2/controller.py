@@ -35,7 +35,7 @@ from .profile import (ANSWERS_DEFAULT, ASK_COSTLY, ASK_OWED, DEBT_TELLS, SMALL_T
                       lingering)
 from .reader import plan_from_reading, telling_words
 from . import talk as talking
-from .recall import VectorIndex, plan_from_words, remember_for, search, unit
+from .recall import VectorIndex, label, plan_from_words, remember_for, search, unit
 from .timeline import Timeline, what_happened
 from .record import Record, planet_of
 from .witness import Witness
@@ -170,6 +170,10 @@ HELD_SECONDS = 90
 AWAY_REFUSALS = ("that player's character is not here",)
 # What happened around them since they last spoke, put with the player's next line (persona.since_note): the kinds,
 # and how many of the newest entries are looked at for it.
+KNOWN_PEOPLE = 6        # people around them or named, whose place in their record is shown (_known)
+KNOWN_LINES = 2         # lines of the record about each
+EVIDENCE_LINES = 4      # memories that bear on a life call's own situation, at most (_evidenced)
+EVIDENCE_CHARS = 900    # and their size
 SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
 
 
@@ -794,6 +798,7 @@ class Controller:
             memory=None
         if memory is None:
             return client.decide(profile,message,context,talk=True) if talk else client.decide(profile,message,context)
+        self._add_known(memory,record,context,(memory.get('reading') or {}).get('people') or [],now)
         self.last_recalled=len(memory['recalled'])
         try:
             # The chapters of their own life that came back to them for this line (for the journal, afterwards).
@@ -861,6 +866,7 @@ class Controller:
             return None
         try:
             first=remember_for(record,message,now,mode='off')
+            self._add_known(first,record,context,[],now)
             other=self.client_factory(profile['game_client_id'])
             if talk:
                 return self.early_executor.submit(other.decide,profile,message,context,memory=first,talk=True)
@@ -882,6 +888,7 @@ class Controller:
         began=time.monotonic()
         try:
             first=dict(remember_for(record,message,now,mode='off'),unsearched=True)
+            self._add_known(first,record,context,[],now)
             reading,answer=client.read_and_answer(profile,message,context,memory=first,talk=bool(talk),place=place,
                                                   hours=now/3600.0,places=record.planets_visited())
             plan=plan_from_reading(record,reading,message,now)
@@ -937,6 +944,60 @@ class Controller:
                 handle.write(json.dumps(entry,ensure_ascii=False)+'\n')
         except Exception:
             pass  # the log is for study; it never stops a reply
+
+    def _add_known(self,memory,record,context,named,now):
+        try:
+            memory['known']=self._known(record,context,named,now)
+        except Exception:
+            pass  # who they know is help, never a reason not to answer
+
+    def _known(self,record,context,named,now):
+        """Who-you-know (compiler.py stage 3; SPEC-912 5.1: eligible, informed and believed are different things): for
+        each person around them who is not travelling with them, and each person the line names, what their record holds
+        of them, newest first, each with how they know it; or that it holds nothing. Who is around is the game's list;
+        who was seen or spoken of is the record's. [(name, [lines])], at most KNOWN_PEOPLE people."""
+        party=set(context.get('party_with_you') or [])|{(context.get('leader') or {}).get('name'),(context.get('own') or {}).get('name')}
+        around=[x.get('name') for x in context.get('nearby') or []
+                if x.get('type','creature')=='creature' and not x.get('dead') and x.get('name')]
+        people=[]
+        for name in list(named)+around:
+            name=' '.join(str(name or '').split())
+            if name and name not in party and name not in people and name==name.strip() and name!=name.lower():
+                people.append(name)
+        known=[]
+        for name in people[:KNOWN_PEOPLE]:
+            known.append((name,[label(entry,now) for entry in record.about(name,limit=KNOWN_LINES)]))
+        return known
+
+    def _evidenced(self,call,profile,situation,*args,**kwargs):
+        """A life call with what in their record bears on its own situation (compiler.py, stage 2b; SPEC-912 9.1: the
+        query is the whole situation, not the last few lines). Recalled here, on the worker thread, by words and, with
+        their memory set to full, by meaning; a fault or nothing found leaves the call as it was."""
+        try:
+            lines=self._evidence(profile,situation,getattr(getattr(call,'__self__',None),'embed',None))
+        except Exception:
+            lines=[]
+        return call(dict(profile,_evidence=lines) if lines else profile,*args,**kwargs)
+
+    def _evidence(self,profile,situation,embed=None):
+        """Up to EVIDENCE_LINES lines of their record that bear on the situation, each with how they know it, leaving
+        out what the call is already shown."""
+        mode=profile.get('long_memory','full')
+        said=[situation] if isinstance(situation,str) else [str(x) for x in situation or []]
+        query=' '.join(' '.join(said).split())[:1200]
+        if mode=='off' or not query:
+            return []
+        record=self._memory()
+        now=int(profile.get('played') or 0)
+        try:
+            got=remember_for(record,query,now,mode=mode,embed=embed if mode=='full' else None,model=EMBED_MODEL,
+                             index=self.vector_index,limit=EVIDENCE_LINES,budget=EVIDENCE_CHARS)
+        except (Player2Error,AttributeError):
+            # Meaning search needs Player2; words alone still work without it.
+            got=remember_for(record,query,now,mode='keyword' if mode=='full' else mode,limit=EVIDENCE_LINES,
+                             budget=EVIDENCE_CHARS)
+        shown=[' '.join(x.split()) for x in said if len(x.strip())>15]
+        return [line for line in got['recalled'] if not any(s in ' '.join(line.split()) for s in shown)]
 
     def _remember_turn(self,message,decision):
         """What was said goes into the record word for word, with what the companion noted."""
@@ -1099,7 +1160,7 @@ class Controller:
         client=self.client_factory(profile['game_client_id'])
         if not hasattr(client,'appraise'):
             return
-        self.pending=(self.executor.submit(client.appraise,profile,happened,partner,shift),self.epoch,
+        self.pending=(self.executor.submit(self._evidenced,client.appraise,profile,happened,happened,partner,shift),self.epoch,
                       ('appraise',dict(shift=shift,partner=partner,happened=happened[-2:],module=context.get('module') or '',
                                        asked=happened)))
         self.last_think=now
@@ -1502,7 +1563,7 @@ class Controller:
         if not hasattr(client,'speak_first'):
             return
         recent=[e['text'] for e in reversed(self._memory().select(kinds=('arrival','fight','fell','party','conversation','opinion'),limit=6))]
-        self.pending=(self.executor.submit(client.speak_first,profile,met['occasion'],recent,met['partner']),self.epoch,
+        self.pending=(self.executor.submit(self._evidenced,client.speak_first,profile,[met['occasion']]+list(recent),met['occasion'],recent,met['partner']),self.epoch,
                       ('opening',dict(kind=met['kind'],module=context.get('module') or '')))
         self.last_think=now
         self._set(busy=True,error='',last_action='What they have set their heart on is on their mind.')
@@ -1574,7 +1635,7 @@ class Controller:
         if isinstance(source.get('fell'),list):
             happened.append('You yourself '+('went down in it.' if name in source['fell'] else 'did not go down in it.'))
         self.last_fight_view=now
-        self.pending=(self.executor.submit(client.after_fight,profile,happened,partner),self.epoch,
+        self.pending=(self.executor.submit(self._evidenced,client.after_fight,profile,happened,happened,partner),self.epoch,
                       ('appraise',dict(kind='fight',shift=0,partner=partner,happened=[latest[0]['text']],
                                        module=context.get('module') or '',asked=happened)))
         self.last_think=now
@@ -1636,7 +1697,7 @@ class Controller:
         partner=(context.get('leader') or {}).get('name') or ''
         recent=[e['text'] for e in reversed(self._memory().select(
             kinds=('arrival','fight','fell','party','conversation','opinion'),limit=6))]
-        self.pending=(self.executor.submit(client.speak_first,profile,opening[1],recent,partner),self.epoch,
+        self.pending=(self.executor.submit(self._evidenced,client.speak_first,profile,[opening[1]]+list(recent),opening[1],recent,partner),self.epoch,
                       ('opening',dict(kind=opening[0],module=context.get('module') or '')))
         self.last_think=now
         self._set(busy=True,error='',last_action='Something is on their mind.')
@@ -1714,7 +1775,7 @@ class Controller:
                   '" You took them at their word then.'+(' What has shown you otherwise: '+found['shows']+'.' if found['shows'] else '')+
                   ' It has cost them some of your trust. You may bring it up now, in your own manner, or keep it to yourself for the present.')
         recent=[e['text'] for e in reversed(self._memory().select(kinds=('arrival','fight','fell','party','conversation','opinion'),limit=6))]
-        self.pending=(self.executor.submit(client.speak_first,profile,occasion,recent,found['partner']),self.epoch,
+        self.pending=(self.executor.submit(self._evidenced,client.speak_first,profile,[occasion]+list(recent),occasion,recent,found['partner']),self.epoch,
                       ('opening',dict(kind='found_out',module=context.get('module') or '')))
         self.last_think=now
         self._set(busy=True,error='',last_action='Something you told them is on their mind.')
@@ -1778,7 +1839,7 @@ class Controller:
         happened=[e['text'] for e in reversed(behind)]
         occasion=('You have just come aboard the ship with '+(partner or 'your partner')+' and '+other+
                   '. You may turn to '+other+' and talk over what you have been through, or let it pass.')
-        self.pending=(self.executor.submit(client.speak_first,profile,occasion,happened,partner,to=other),self.epoch,
+        self.pending=(self.executor.submit(self._evidenced,client.speak_first,profile,[occasion]+list(happened),occasion,happened,partner,to=other),self.epoch,
                       ('opening',dict(kind='ship',module=context.get('module') or '',to=other)))
         self.last_think=now
         self._set(busy=True,error='',last_action='Aboard, they are thinking over what they have been through with '+other+'.')
@@ -1824,7 +1885,7 @@ class Controller:
         last=(profile.get('diary') or [{}])[-1].get('entry','')
         said=diaries.said_lines(profile.get('history'),profile['name'],partner)
         happened=[e['text'] for e in reversed(behind)]
-        self.diary_pending=(self.life_executor.submit(client.write_diary,profile,happened,said,partner,others,last),
+        self.diary_pending=(self.life_executor.submit(self._evidenced,client.write_diary,profile,happened,happened,said,partner,others,last),
                             profile['name'],max(e['id'] for e in behind),
                             (getattr(self.bridge,'last_place',None) or {}).get('areaName') or '',self.epoch)
         self.diary_last=now
@@ -2233,8 +2294,8 @@ class Controller:
             self.appraise_again=None
             return
         self.appraise_again=None
-        call=(self.executor.submit(client.after_fight,profile,seen['asked'],seen['partner']) if fight else
-              self.executor.submit(client.appraise,profile,seen['asked'],seen['partner'],seen['shift']))
+        call=(self.executor.submit(self._evidenced,client.after_fight,profile,seen['asked'],seen['asked'],seen['partner']) if fight else
+              self.executor.submit(self._evidenced,client.appraise,profile,seen['asked'],seen['asked'],seen['partner'],seen['shift']))
         self.pending=(call,self.epoch,('appraise',seen,again['until']))
         self.last_think=now
         self._set(busy=True,error='',last_action='They take in what they had no room to before.')
@@ -4488,7 +4549,7 @@ class Controller:
         if not hasattr(client,'duel_lesson'):
             return
         said='\n'.join(t['role'].replace('assistant','you').replace('user','them')+': '+t['content'] for t in profile['history'][-4:])
-        self.lesson_pending=(self.life_executor.submit(client.duel_lesson,profile,due[1],said),due[2],due[3])
+        self.lesson_pending=(self.life_executor.submit(self._evidenced,client.duel_lesson,profile,due[1],due[1],said),due[2],due[3])
 
     def _say(self,text):
         """Says it aloud through their character. Another companion in this program is given the whole of it with the

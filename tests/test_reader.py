@@ -110,6 +110,19 @@ class ThePlanFromAReading(unittest.TestCase):
         self.assertEqual(self.plan(people=['Mission Vao'], places=[], needs_memory=False)['strangers'], ['Mission Vao'])
         self.assertEqual(self.plan(people=[], places=[])['strangers'], [])
 
+    def test_a_line_only_about_strangers_looks_for_their_names_and_nothing_like_them(self):
+        # Seen 2026-11-23 in the stage-4 set on gpt-oss-120b: "You still owe Jassa Vell for the medpacs" brought back the
+        # medpac given away, and "Remember Chuundar?" a line that held "remember".
+        line = 'Remember when Jassa Vell gave you medpacs?'
+        plan = self.plan(line, people=['Jassa Vell'], places=[], search=['medpacs given'])
+        self.assertEqual((plan['strangers'], plan['queries']), (['Jassa Vell'], []))
+        self.assertEqual(plan['terms'], ['jassa', 'vell'])
+        self.assertEqual(search(self.record, plan, self.now)['entries'], [])
+        # One person in it the record knows: everything is looked for as before.
+        both = self.plan(line, people=['Jassa Vell', 'Marek Vossen'], places=[], search=['medpacs given'])
+        self.assertTrue(both['queries'])
+        self.assertGreater(len(both['terms']), 4)                     # the line's own words too, not only the names
+
     def test_a_world_they_went_to_narrows_the_search_to_it(self):
         plan = self.plan(places=['tatooine'])
         self.assertEqual((plan['planet'], plan['abstain'], plan['unknown']), ('Tatooine', False, []))

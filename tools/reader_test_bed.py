@@ -33,9 +33,19 @@ from kotor_player2.recall import VectorIndex, plan_from_words, search, unit  # n
 from kotor_player2.record import Record  # noqa: E402
 
 
-def verdict(answer, found, ids):
-    """right | missed | WRONG | noise, for what a search brought back against what the line should recall."""
+def verdict(answer, found, ids, plan=None):
+    """right | missed | WRONG | noise | LEAK, for what a search brought back against what the line should recall.
+    plan: the reader's plan, when there is one (a stranger must be named as one)."""
     got = [e['id'] for e in found['entries']]
+    if 'lost' in ids and ids['lost'] in got:
+        return 'LEAK'   # the memory from a save the player went back from
+    landmarks = set(ids.values())
+    if isinstance(answer, str) and answer.startswith('stranger:'):
+        name = answer.split(':', 1)[1].lower()
+        named = plan is None or any(name in str(s).lower() or str(s).lower() in name for s in plan.get('strangers') or [])
+        return 'right' if not landmarks & set(got) and named else 'WRONG'
+    if answer == 'no-landmark':
+        return 'right' if not landmarks & set(got) else 'WRONG'
     if answer == 'quiet':
         return 'right' if not got else 'noise'
     if answer is None:
@@ -47,6 +57,10 @@ def verdict(answer, found, ids):
 
 
 def kind_of(answer):
+    if isinstance(answer, str) and answer.startswith('stranger:'):
+        return 'a stranger'
+    if answer == 'no-landmark':
+        return 'a false premise'
     if answer == 'quiet':
         return 'nothing needed'
     if answer is None:
@@ -57,7 +71,7 @@ def kind_of(answer):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--lines', type=int, default=0, help='only the first N lines')
-    parser.add_argument('--set', choices=('main', 'holdout'), default='main',
+    parser.add_argument('--set', choices=('main', 'holdout', 'stage4'), default='main',
                         help='main: the lines the prompt was worked on; holdout: lines it was never adjusted on')
     parser.add_argument('--profile', default=None,
                         help='name of a Player2 "AI config profile" to call through, to measure another model '
@@ -66,7 +80,7 @@ def main():
                         help='take the reading from the one call that reads the line and answers it '
                              '(Player2Client.read_and_answer), to measure what reading inside the reply\'s own request costs')
     args = parser.parse_args()
-    lines = reader_lines.HOLDOUT if args.set == 'holdout' else reader_lines.LINES
+    lines = dict(holdout=reader_lines.HOLDOUT, stage4=reader_lines.STAGE4).get(args.set, reader_lines.LINES)
     lines = lines[:args.lines] if args.lines else lines
     profile = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))
     client = Player2Client(profile['game_client_id'], ai_profile=args.profile)
@@ -84,7 +98,7 @@ def main():
     (ROOT / 'local/unit-tests').mkdir(parents=True, exist_ok=True)   # on the project's own drive, not the system's
     with tempfile.TemporaryDirectory(dir=ROOT / 'local/unit-tests', ignore_cleanup_errors=True) as temp:
         record = Record(Path(temp) / 'journey.record.sqlite')
-        ids, now = journey.build(record)
+        ids, now = journey.build(record, adversarial=args.set == 'stage4')
         while True:
             waiting = record.without_vectors(EMBED_MODEL, 100)
             if not waiting:
@@ -122,7 +136,7 @@ def main():
                 usage = getattr(client, 'last_usage', None) or {}
                 plan = plan_from_reading(record, reading, item['line'], now)
                 found = search(record, plan, now, embed=client.embed, model=EMBED_MODEL, index=index)
-                row['reader'] = dict(verdict=verdict(item['answer'], found, ids), returned=len(found['entries']), reading=reading,
+                row['reader'] = dict(verdict=verdict(item['answer'], found, ids, plan), returned=len(found['entries']), reading=reading,
                                      plan=dict(planet=plan.get('planet'), timed=plan.get('timed'), unknown=plan.get('unknown'),
                                                terms=plan.get('terms'), skip=bool(plan.get('skip'))),
                                      seconds=round(seconds, 2), tokens=usage.get('total_tokens'),
@@ -147,7 +161,7 @@ def main():
     rules, reader = tally('rules'), tally('reader')
     print('\nWHAT THE SEARCH BROUGHT BACK (right / lines)')
     print(f"  {'the line should recall':<24}{'n':>4}{'rules':>8}{'reader':>8}")
-    for group in ('a memory', 'a world', 'never been there', 'nothing needed'):
+    for group in ('a memory', 'a world', 'never been there', 'nothing needed', 'a stranger', 'a false premise'):
         if group in rules:
             print(f"  {group:<24}{rules[group]['n']:>4}{rules[group]['right']:>8}{reader[group]['right']:>8}")
     total = dict(n=len(rows), rules=sum(g['right'] for g in rules.values()), reader=sum(g['right'] for g in reader.values()))
@@ -163,6 +177,8 @@ def main():
     noise = dict(rules=sum(r['rules']['returned'] for r in rows if r['expects'] == 'nothing needed'),
                  reader=sum(r['reader']['returned'] for r in rows if r['expects'] == 'nothing needed'))
     print(f"  memories pushed into lines that needed none: rules {noise['rules']}, reader {noise['reader']}")
+    leaks = dict(rules=sum(r['rules']['verdict'] == 'LEAK' for r in rows), reader=sum(r['reader']['verdict'] == 'LEAK' for r in rows))
+    print(f"  memories from an abandoned save brought back (must be 0): rules {leaks['rules']}, reader {leaks['reader']}")
 
     read = [r for r in rows if r['reader'].get('reading')]
     scored = [r for r in read if r['label']['attempt']]

@@ -37,6 +37,7 @@ from played_session_check import joules  # noqa: E402
 import scenario_judge as judge  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port  # noqa: E402
+from kotor_player2 import compiler  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 from kotor_player2.record import planet_of  # noqa: E402
@@ -126,6 +127,7 @@ def explore(out, index, class_name, places, key, ai_profile):
 
     def mind(game_id):
         client = Player2Client(game_id, ai_profile=ai_profile)
+        client.trace_path = compiler.trace_path(ROOT)  # what goes into each call (compiler.py)
         real = client._structured
 
         def traced(messages, name, *rest, **named):

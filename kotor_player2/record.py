@@ -294,6 +294,19 @@ class Record:
                                    f'ORDER BY played {order}, id {order} LIMIT ?', params + [int(limit)]).fetchall()
         return [self._entry(row) for row in rows]
 
+    def about(self, name, *, limit=3):
+        """Visible entries about this person, newest first: those that list them among the people in it, or that hold
+        their whole name. (Who-you-know, compiler.py stage 3: what the record holds of someone, and nothing else.)"""
+        name = ' '.join(str(name or '').split())
+        if len(name) < 2:
+            return []
+        where, params = self._visible()
+        with self.lock:
+            rows = self.db.execute(f'SELECT {self.COLUMNS} FROM entries WHERE {where} AND (people LIKE ? OR instr(text, ?) > 0) '
+                                   f'ORDER BY played DESC, id DESC LIMIT ?',
+                                   params + ['%' + json.dumps(name) + '%', name, int(limit)]).fetchall()
+        return [self._entry(row) for row in rows]
+
     def search_words(self, terms, *, limit=40, planet=None, played_from=None, played_to=None):
         """Entries matching any of the words, best first, as (entry, score from 0 to 1)."""
         terms = [t for t in terms if re.fullmatch(r"[\w'-]{2,40}", t)][:24]

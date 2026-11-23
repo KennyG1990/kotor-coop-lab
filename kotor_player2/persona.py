@@ -589,6 +589,16 @@ def memory_briefing(memory):
               'you saw is what happened.)']
     if memory.get('places'):
         lines += ['', 'WHERE YOU HAVE BEEN WITH THEM, IN ORDER: ' + ', '.join(memory['places']) + '.']
+    if memory.get('known'):
+        # Who-you-know (controller._known, compiler.py stage 3). Seen 2026-11-23 in the explorer on gpt-oss-120b: of a
+        # Duros miner they had never met, "probably looking for work or a shipment", and "I've heard nothing special".
+        lines += ['', 'WHAT YOU KNOW OF THE PEOPLE HERE AND THOSE NAMED (from your own record, and nothing else)']
+        for name, about in memory['known']:
+            if about:
+                lines += ['- ' + name + ':'] + ['  - ' + line for line in about]
+            else:
+                lines += ['- ' + name + ': you have never met them and nothing has been said of them in your hearing. '
+                          'You know only what you can see now; anything more about them is a guess, and you say so.']
     if memory.get('unsearched'):
         # The call that reads the line and answers it together: nothing has been looked up yet, and it must not
         # take that for having nothing to remember.
@@ -1236,4 +1246,8 @@ def briefing(profile):
     from .loyalty import stance_brief   # how far they would go for their partner, by how far they trust them
     if stance_brief(profile):
         lines += ['', stance_brief(profile)]
+    if profile.get('_evidence'):
+        # What in their record bears on this call's own situation (controller._evidenced, compiler.py stage 2b).
+        lines += ['', 'WHAT YOU REMEMBER THAT BEARS ON THIS (from your own record; how you know each is said)']
+        lines += [str(line) for line in profile['_evidence']]
     return '\n'.join(lines)

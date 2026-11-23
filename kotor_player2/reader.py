@@ -248,6 +248,12 @@ def plan_from_reading(record, reading, line, now):
         played_from, played_to = hours_ago_window(reading['hours_ago'], now)
     names = name_words(reading['people'] + spoken_of)
     rare = [w for w in telling_words(record, reading['search'] + [line]) if w not in names]
+    # Everyone the line names is a stranger to the record: nothing found by meaning is about them, only like it. Seen
+    # 2026-11-23 in the stage-4 set on gpt-oss-120b (compiler.py): "What did Zelka Forn tell us about the vaccine?"
+    # brought back the surgeon who treated a burn, and "You still owe Jassa Vell for the medpacs" the medpac given away.
+    # Nor do the line's other words: replayed, "Remember Chuundar?" and "Tell me again what Lady Seluun offered" brought
+    # back a line that held "tell" and "remember". Only their names are looked for (and so nothing is found).
+    about_strangers = bool(reading['people']) and len(strangers) == len(reading['people'])
     return dict(planet=planet, played_from=played_from, played_to=played_to, timed=happened != 'not_said', unknown=unknown,
-                strangers=strangers, abstain=bool(unknown) and not planet, terms=names + rare,
-                queries=(reading['search'] or [reading['reading']]) + [line])
+                strangers=strangers, abstain=bool(unknown) and not planet, terms=names if about_strangers else names + rare,
+                queries=[] if about_strangers else (reading['search'] or [reading['reading']]) + [line])
