@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
@@ -465,6 +466,16 @@ class Player2Client:
         # Where each call's make-up is logged (compiler.py): the project's local folder, only for a real client.
         self.trace_path = compiler.trace_path(root) if self.live and root else None
         self.trace_extra = None
+
+    @property
+    def trace_extra(self):
+        """What the next call on this thread adds to its trace (compiler.py). Per thread: the belief verdict runs on the
+        same client beside the reply (seen 2026-11-23 in the trace: 24 of 33 read-and-answer calls lost theirs to it)."""
+        return getattr(self.__dict__.setdefault('_trace_local', threading.local()), 'extra', None)
+
+    @trace_extra.setter
+    def trace_extra(self, value):
+        self.__dict__.setdefault('_trace_local', threading.local()).extra = value
 
     def health(self):
         """Ping the Player2 app as this game and return its version.

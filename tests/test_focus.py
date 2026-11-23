@@ -103,3 +103,36 @@ class FocusTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StageDirectionsAreRouted(unittest.TestCase):
+    """A note from the world ("[A fight has just ended.]") is routed by its own words, like a line: unrouted, it carried
+    every rule (seen 2026-11-23 in the prompt trace, compiler.py: 6 of 10 replies, about 11,500 characters of rules)."""
+
+    def setUp(self):
+        import test_plan
+        self.plan = test_plan
+        self.look = lambda *a: test_plan.InPlay.look(self, *a)
+        test_plan.InPlay.setUp(self)
+
+    def tearDown(self):
+        self.plan.InPlay.tearDown(self)
+
+    def test_a_stage_direction_is_routed_by_its_words(self):
+        seen = []
+        note = 'A fight has just ended.'
+
+        class Client(self.plan.Planner):
+            def embed(self, texts):
+                return embed_by_rule({note: {'fighting': 1.0}})(texts)
+
+            def decide(self, profile, message, context, memory=None, talk=False):
+                seen.append((message, context.get('_focus')))
+                return self.plan_answer()
+
+            def plan_answer(self):
+                return dict(reply='Right.', intent=dict(kind='keep', target_id=None, skill=None), build=None, remember=[])
+
+        focus._vectors.clear()
+        self.controller._think(Client(GAME_ID), self.profile.snapshot(), '[' + note + ']', {})
+        self.assertEqual(seen, [('[' + note + ']', ['fighting'])])

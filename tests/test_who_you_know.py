@@ -46,6 +46,19 @@ class WhoYouKnow(unittest.TestCase):
         context = dict(nearby=[dict(id=n, name=f'Guard {chr(65 + n)}') for n in range(KNOWN_PEOPLE + 3)])
         self.assertEqual(len(self.known(context)), KNOWN_PEOPLE)
 
+    def test_the_section_stays_small_however_much_the_record_holds(self):
+        # Seen 2026-11-23 in the prompt trace (explorer, gpt-oss-120b): a median 6,032 characters.
+        from kotor_player2.controller import KNOWN_CHARS, KNOWN_LINE_CHARS
+        names = [f'Guard {chr(65 + n)}' for n in range(KNOWN_PEOPLE)]
+        for name in names:
+            for n in range(3):
+                self.record.append('conversation', name + ' said: "' + 'Long words. ' * 80 + '"', how='heard', people=[name])
+        got = self.known(dict(nearby=[dict(id=n, name=name) for n, name in enumerate(names)]))
+        lines = [line for _, about in got for line in about]
+        self.assertTrue(lines)
+        self.assertTrue(all(len(line) <= KNOWN_LINE_CHARS for line in lines))
+        self.assertLessEqual(sum(len(line) for line in lines), KNOWN_CHARS)
+
     def test_a_later_branch_never_shows_what_an_earlier_save_has_not_seen(self):
         self.record.note_played(5000)
         self.record.append('conversation', 'Zelka Forn said: "Bring me the vaccine."', how='heard', people=['Zelka Forn'])
@@ -57,7 +70,7 @@ class WhoYouKnow(unittest.TestCase):
                                                                    ('Duros Miner', [])]))
         self.assertIn('WHAT YOU KNOW OF THE PEOPLE HERE AND THOSE NAMED', text)
         self.assertIn('- Gadon Thek:\n  - - you heard this: he leads the Beks.', text)
-        self.assertIn('- Duros Miner: you have never met them and nothing has been said of them', text)
+        self.assertIn('- Never met, and nothing said of them in your hearing: Duros Miner.', text)
         self.assertNotIn('WHAT YOU KNOW OF THE PEOPLE', memory_briefing(dict(recent=[], recalled=[], known=[])))
 
 

@@ -596,9 +596,11 @@ def memory_briefing(memory):
         for name, about in memory['known']:
             if about:
                 lines += ['- ' + name + ':'] + ['  - ' + line for line in about]
-            else:
-                lines += ['- ' + name + ': you have never met them and nothing has been said of them in your hearing. '
-                          'You know only what you can see now; anything more about them is a guess, and you say so.']
+        strangers = [name for name, about in memory['known'] if not about]
+        if strangers:
+            # All in one line: the same sentence for each of them made the section long (the trace, 2026-11-23).
+            lines += ['- Never met, and nothing said of them in your hearing: ' + ', '.join(strangers) + '. You know only '
+                      'what you can see of them now; anything more is a guess, and you say so.']
     if memory.get('unsearched'):
         # The call that reads the line and answers it together: nothing has been looked up yet, and it must not
         # take that for having nothing to remember.

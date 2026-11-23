@@ -172,6 +172,8 @@ AWAY_REFUSALS = ("that player's character is not here",)
 # and how many of the newest entries are looked at for it.
 KNOWN_PEOPLE = 6        # people around them or named, whose place in their record is shown (_known)
 KNOWN_LINES = 2         # lines of the record about each
+KNOWN_LINE_CHARS = 220  # each cut to this (seen 2026-11-23 in the trace: the section ran a median 6,032 characters)
+KNOWN_CHARS = 1200      # and all of them together
 EVIDENCE_LINES = 4      # memories that bear on a life call's own situation, at most (_evidenced)
 EVIDENCE_CHARS = 900    # and their size
 SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
@@ -727,12 +729,13 @@ class Controller:
     def _think(self,client,profile,message,context,talk=None):
         """Off the game loop: gather what bears on the message from memory, then ask for the reply."""
         memory=None
-        if not message.startswith('['):
-            # Which rules bear on the line, by meaning (focus.py): only those, and the ones the game's facts call for.
-            meaning=focus.by_meaning(message,getattr(client,'embed',None))
-            if meaning is not None:
-                context=dict(context,_focus=sorted(meaning))
-                self.last_focus=sorted(meaning)
+        # Which rules bear on the line, by meaning (focus.py): only those, and the ones the game's facts call for. A
+        # stage direction ("[A fight has just ended.]") is routed by its own words too: unrouted, it carried every rule
+        # (seen 2026-11-23 in the prompt trace: 6 of 10 replies, their rules about 11,500 characters each).
+        meaning=focus.by_meaning(message.strip('[] '),getattr(client,'embed',None))
+        if meaning is not None:
+            context=dict(context,_focus=sorted(meaning))
+            self.last_focus=sorted(meaning)
         self.life_recalled=None
         if self.state.get('gear'):
             context=dict(context,own_gear=self.state['gear'])  # what they have on and carry, beside what they can do
@@ -964,9 +967,17 @@ class Controller:
             name=' '.join(str(name or '').split())
             if name and name not in party and name not in people and name==name.strip() and name!=name.lower():
                 people.append(name)
-        known=[]
+        known,used=[],0
         for name in people[:KNOWN_PEOPLE]:
-            known.append((name,[label(entry,now) for entry in record.about(name,limit=KNOWN_LINES)]))
+            lines=[]
+            for entry in record.about(name,limit=KNOWN_LINES):
+                line=label(entry,now)
+                line=line if len(line)<=KNOWN_LINE_CHARS else line[:KNOWN_LINE_CHARS-1].rstrip()+'…'
+                if used+len(line)>KNOWN_CHARS:
+                    break
+                used+=len(line)
+                lines.append(line)
+            known.append((name,lines))
         return known
 
     def _evidenced(self,call,profile,situation,*args,**kwargs):

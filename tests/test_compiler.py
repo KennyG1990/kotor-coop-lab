@@ -72,6 +72,17 @@ class Traced(unittest.TestCase):
             self.assertIn(['system: ANSWER SHAPE', rows[0]['sections'][-1][1]], rows[0]['sections'])
             self.assertNotIn('secret', client.trace_path.read_text(encoding='utf-8'))
 
+    def test_what_one_thread_adds_to_its_next_call_is_not_taken_by_another(self):
+        # Seen 2026-11-23 in the trace: the belief verdict, on the same client beside the reply, took the reply's.
+        import threading
+        client = Player2Client(GAME_ID, opener=object())
+        client.trace_extra = dict(rules_in=['nearby'])
+        seen = []
+        other = threading.Thread(target=lambda: seen.append(client.trace_extra))
+        other.start()
+        other.join()
+        self.assertEqual((seen, client.trace_extra), ([None], dict(rules_in=['nearby'])))
+
     def test_a_test_client_logs_nothing(self):
         self.assertIsNone(Player2Client(GAME_ID, opener=object()).trace_path)
         self.assertIsNone(compiler.trace_path(None))
