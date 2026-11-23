@@ -239,6 +239,23 @@ class TheWitnessKnowsWhoseFightItIs(unittest.TestCase):
             self.witness.see(self.host(nearby=[lone]), None, own_id=340)
         self.assertIn('None of them went down.', self.fights()[1])
 
+    def test_whether_any_of_the_party_went_down_is_said_outright(self):
+        # Seen 2026-11-22 in the hidden-game explorer on gpt-oss-120b: with nothing said of the party after "All of them
+        # went down.", their account was "no one fell", which reads as no enemy fell either.
+        soldier = dict(id=332, name='Sith Soldier', type='creature', hostile=True, hp=2, dead=False)
+        rounds = [dict(duel=False, actions=[dict(attacker=332, target=2)])]
+        self.witness.see(self.host(combat=rounds, nearby=[soldier]), None, own_id=340)
+        for _ in range(5):
+            self.witness.see(self.host(nearby=[dict(soldier, hp=0, dead=True)]), None, own_id=340)
+        self.assertIn('All of them went down. None of the party went down.', self.fights()[0])
+        self.witness.see(self.host(combat=rounds, nearby=[dict(soldier, id=333, hp=2, dead=False)]), None, own_id=340)
+        fallen = self.host(nearby=[dict(soldier, id=333, hp=0, dead=True)])
+        fallen['party'][0].update(hp=0, dead=True)
+        for _ in range(5):
+            self.witness.see(fallen, None, own_id=340)
+        self.assertIn('Kaela fell during it.', self.fights()[1])
+        self.assertNotIn('None of the party', self.fights()[1])
+
     def test_a_round_in_which_the_companion_is_attacked_is_theirs_too(self):
         self.witness.see(self.host(combat=[dict(actions=[dict(attacker=332, target=340)])]), None, own_id=340)
         self.assertIsNotNone(self.witness.fight)

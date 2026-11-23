@@ -236,6 +236,11 @@ class Witness:
                     text = 'There was a fight' + (' at ' + area if area else '') + '.'
                 if self.fight['fell']:
                     text += ' ' + ' and '.join(sorted(self.fight['fell'])) + ' fell during it.'
+                else:
+                    # Said outright, whose side it was. Seen 2026-11-22 in the hidden-game explorer on gpt-oss-120b: with
+                    # nothing said of the party after "All of them went down.", their account was "no one fell", which
+                    # a listener reads as no enemy fell either.
+                    text += ' None of the party went down.'
                 leader = by_id.get(host.get('leader'))
                 if leader and isinstance(leader.get('hp'), (int, float)) and leader.get('maxhp'):
                     text += f" {leader.get('name', 'The leader')} came out of it {looks(leader['hp'], leader['maxhp'])}."
