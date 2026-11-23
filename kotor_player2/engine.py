@@ -689,6 +689,10 @@ class GameBridge:
         for obj in host.get('nearby',[]):
             if not (actor and obj.get('pos')) or obj.get('type') in UNSEEN_TYPES or obj.get('id')==actor['id']:
                 continue
+            if obj.get('name') and obj.get('name')==actor.get('name') and obj.get('type','creature')=='creature':
+                # Their own body as the host lists it, under the host's id for it (seen 2026-11-23 in the explorer on
+                # kotorhaiku at Taris: "Jukar" among what Jukar could see).
+                continue
             if obj.get('type')=='placeable' and obj.get('selectable') is False:
                 # A thing the game will not let anyone select: its own markers among them (seen 2026-11-18 on Dantooine:
                 # "a cutscene marker ... a transition abort object" told as what was around them). By the game's flag,

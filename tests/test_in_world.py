@@ -100,7 +100,7 @@ class HealthAsTheyLook(unittest.TestCase):
     def test_how_far_things_are_is_words_not_paces(self):
         # Seen 2026-11-22 on gpt-oss-120b: "one about nineteen paces out, the other twenty-two paces away".
         paces = (1.5, 4, 9.9, 19, 22, 40)
-        context = dict(nearby=[dict(id=n, name='Door', type='door', dist=d, faction=5, pos=[1.0, 2.0, 0.0])
+        context = dict(nearby=[dict(id=n, name='Turret', dist=d, faction=5, pos=[1.0, 2.0, 0.0], hostile=True)
                                for n, d in enumerate(paces)] + [dict(id=9, name='Box')])
         shown = seen_health(context)
         for key in ('dist', 'faction', 'pos'):     # "belonging to faction 5", read out (2026-11-22)
@@ -128,8 +128,24 @@ class HealthAsTheyLook(unittest.TestCase):
                                            dict(id=8, name='Door', type='door', locked=True)])
         self.assertEqual(shown['own']['looks'], 'unhurt')    # asked how they are, they are told
         rules = Player2Client(GAME_ID)._decision_request(who(), 'What do you see?', context)[0][0]['content']
-        self.assertIn('someone with no "looks" is unhurt, and a door with no "locked" is not locked', rules)
+        self.assertIn('someone with no "looks" is unhurt, a door with no "locked" is not locked', rules)
         self.assertNotIn('tar04_stddoor', rules)
+
+    def test_how_far_off_is_marked_only_for_anyone_hostile_and_a_placeable_is_just_a_thing(self):
+        # Seen 2026-11-23 on gpt-oss-120b at Anchorhead and the Leviathan: with "how_far" on every entry each was given
+        # its distance in turn, and "a placeable Droid Upgrades".
+        context = dict(nearby=[dict(id=1, name='Technician', dist=1.0, hostile=True),
+                               dict(id=2, name='Droid Upgrades', type='placeable', dist=3.0),
+                               dict(id=3, name='Duros Miner', type='creature', dist=6.0),
+                               dict(id=4, name='Standard Door', type='door', dist=9.0),
+                               dict(id=5, name='static', type='door', dist=10.0)])
+        shown = seen_health(context)['nearby']
+        self.assertEqual([x.get('how_far') for x in shown], ['beside you', None, None, None, None])
+        self.assertEqual([x.get('type') for x in shown], [None, None, None, 'door', 'door'])
+        self.assertEqual(shown[4], dict(id=5, type='door'))   # the game's internal label is no name
+        rules = Player2Client(GAME_ID)._decision_request(who(), 'What do you see?', context)[0][0]['content']
+        self.assertIn('how far off ("how_far") is marked only for anyone hostile', rules)
+        self.assertIn('call it a door', rules)
 
     def test_the_reply_is_sent_no_health_numbers(self):
         wire = Line(reply(json.dumps(said())))

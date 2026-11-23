@@ -1028,6 +1028,19 @@ def seen_health(context):
             # gave each one in turn ("a nearby locked door, a Duros miner a short way off").
             shown = {k: v for k, v in shown.items()
                      if not (k in ('dead', 'hostile', 'locked', 'open') and v is not True) and not (k == 'looks' and v == 'unhurt')}
+            # How far off, only for someone hostile, and no "placeable": the list is nearest first already. Seen on
+            # gpt-oss-120b, 2026-11-23, in the explorer at Anchorhead and the Leviathan: with "how_far" on every entry they
+            # gave each its distance in turn ("a spaceport door a few steps away, another door close by, a Duros miner a
+            # short way off, and an Anchorhead tradesman also a short way off"), and "a placeable Droid Upgrades".
+            if shown.get('hostile') is not True:
+                shown.pop('how_far', None)
+            if shown.get('type') == 'placeable':
+                del shown['type']
+            name = shown.get('name')
+            if isinstance(name, str) and name == name.lower() and name.strip():
+                # The game's names are capitalised; an all-lowercase one is its internal label (seen 2026-11-23 on
+                # gpt-oss-120b at Taris, told to call such a door a door: "a standard door and a static door").
+                del shown['name']
         return shown
     shown = dict(context)
     for key in ('own', 'leader'):

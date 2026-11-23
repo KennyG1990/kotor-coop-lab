@@ -80,6 +80,15 @@ class WhoElseIsHere(unittest.TestCase):
             dict(id=53, name='Sandral Droid', type='creature', pos=[5, 0, 0], selectable=False, hp=10, maxhp=10)]
         self.assertEqual([x['name'] for x in bridge.observe()['nearby']], ['Footlocker', 'Door', 'Sandral Droid'])
 
+    def test_their_own_body_under_the_hosts_id_is_not_among_what_they_see(self):
+        """Seen 2026-11-23 in the explorer on kotorhaiku at Taris: "Jukar" among what Jukar could see."""
+        bridge = bridge_with([], self.temp.name)
+        bridge.host.answers['dumpstate']['nearby'] = [
+            dict(id=900, name='Dessa', type='creature', pos=[1.5, 0, 0], hp=9, maxhp=9),
+            dict(id=901, name='Dessa', type='placeable', pos=[2, 0, 0]),
+            dict(id=53, name='Black Vulkar', type='creature', pos=[3, 0, 0], hp=10, maxhp=10)]
+        self.assertEqual([x['id'] for x in bridge.observe()['nearby']], [901, 53])
+
     def test_travelling_alone_the_list_is_empty(self):
         self.assertEqual(bridge_with([], self.temp.name).observe()['party_with_you'], [])
 
