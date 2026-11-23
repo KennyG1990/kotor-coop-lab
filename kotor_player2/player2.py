@@ -1087,7 +1087,9 @@ class Player2Client:
             'there would, instead of promising, and use keep.\n' + IN_WORLD + (loot.RULE if want('loot') else '') + (GEAR_RULE if want('gear') or want('hand_back') else '') +
             ('- ' + disciplines.rule(profile.get('discipline')) + '\n' if profile.get('discipline') and want('discipline') else '') +
             ('- "nearby" under OBSERVED NOW lists what is around you, nearest first, each with how far off it is '
-            '("how_far"): people within a few paces, and doors and things that can be used somewhat further. Asked what '
+            '("how_far"): people within a few paces, and doors and things that can be used somewhat further. Only what '
+            'stands out is marked: someone with no "looks" is unhurt, and a door with no "locked" is not locked. Each '
+            'entry is one person or thing: never make one into two. Asked what '
             'you see: the place by its name, then the two or three of what "nearby" lists that stand out, people '
             'first, in your own words, as a person looking round would: not every entry, and not each one\'s state in turn (how far, hostile '
             'or not, unhurt, locked or shut) unless it matters. That is all you can make out: no streets, stalls, signs, '

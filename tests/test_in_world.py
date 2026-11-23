@@ -112,6 +112,25 @@ class HealthAsTheyLook(unittest.TestCase):
         shown = seen_health(dict(nearby=[dict(id=1, name='Black Vulkar', type='creature'), dict(id=2, name='Door', type='door')]))
         self.assertEqual([x.get('type') for x in shown['nearby']], [None, 'door'])
 
+    def test_what_is_around_them_shows_only_what_stands_out(self):
+        # Seen 2026-11-22 on gpt-oss-120b at Taris and Anchorhead: every entry carried "dead": false, "hostile": false,
+        # "locked": false, "open": false and "unhurt", and the look gave each one in turn.
+        context = dict(own=dict(id=1, name='Dessa', hp=6, maxhp=6, dead=False),
+                       nearby=[dict(id=5, name='Black Vulkar', tag='blackvulka034', hp=20, maxhp=20, dead=False, hostile=False),
+                               dict(id=6, name='Rakghoul', hp=3, maxhp=20, dead=False, hostile=True),
+                               dict(id=7, name='Standard Door', tag='tar04_stddoor', type='door', dead=None, hostile=False,
+                                    locked=False, open=False),
+                               dict(id=8, name='Door', type='door', locked=True, open=False)])
+        shown = seen_health(context)
+        self.assertEqual(shown['nearby'], [dict(id=5, name='Black Vulkar'),
+                                           dict(id=6, name='Rakghoul', hostile=True, looks='barely standing'),
+                                           dict(id=7, name='Standard Door', type='door'),
+                                           dict(id=8, name='Door', type='door', locked=True)])
+        self.assertEqual(shown['own']['looks'], 'unhurt')    # asked how they are, they are told
+        rules = Player2Client(GAME_ID)._decision_request(who(), 'What do you see?', context)[0][0]['content']
+        self.assertIn('someone with no "looks" is unhurt, and a door with no "locked" is not locked', rules)
+        self.assertNotIn('tar04_stddoor', rules)
+
     def test_the_reply_is_sent_no_health_numbers(self):
         wire = Line(reply(json.dumps(said())))
         Player2Client(GAME_ID, opener=wire).decide(who(), 'Which way?', dict(leader=dict(id=2, name='Kaela', hp=14, maxhp=48)))

@@ -1011,23 +1011,30 @@ def how_far(paces):
 def seen_health(context):
     """What they are shown of the moment, with everyone's health as how they look and how far off things are in words,
     and no faction number or position: no numbers to read out."""
-    def one(entry):
+    def one(entry, around=False):
         if not isinstance(entry, dict):
             return entry
-        shown = {k: v for k, v in entry.items() if k not in ('hp', 'maxhp', 'dist', 'faction', 'pos')}
+        shown = {k: v for k, v in entry.items() if k not in ('hp', 'maxhp', 'dist', 'faction', 'pos', 'tag')}
         if looks(entry.get('hp'), entry.get('maxhp')):
             shown['looks'] = 'dead' if entry.get('dead') else looks(entry.get('hp'), entry.get('maxhp'))
         if how_far(entry.get('dist')):
             shown['how_far'] = how_far(entry.get('dist'))
         if shown.get('type') == 'creature':
             del shown['type']   # the game's word for anyone alive: said back, it made a gang member a beast
+        if around:
+            # What is around them shows only what stands out: a flag that is not set, and an unhurt look, are left
+            # out. Seen on gpt-oss-120b, 2026-11-22, in the explorer at Taris and Anchorhead: with "dead": false,
+            # "hostile": false, "locked": false, "open": false and "unhurt" on every entry, asked what they saw they
+            # gave each one in turn ("a nearby locked door, a Duros miner a short way off").
+            shown = {k: v for k, v in shown.items()
+                     if not (k in ('dead', 'hostile', 'locked', 'open') and v is not True) and not (k == 'looks' and v == 'unhurt')}
         return shown
     shown = dict(context)
     for key in ('own', 'leader'):
         if key in shown:
             shown[key] = one(shown[key])
     if isinstance(shown.get('nearby'), list):
-        shown['nearby'] = [one(x) for x in shown['nearby']]
+        shown['nearby'] = [one(x, around=True) for x in shown['nearby']]
     return shown
 
 

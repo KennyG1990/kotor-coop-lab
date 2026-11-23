@@ -156,6 +156,10 @@ def explore(out, index, class_name, places, key, ai_profile):
         host.cmd(f'newgame 0 Explorer{index}')
         gameplay(host)
         controller._handle('mode', 'player2')
+        began = time.monotonic()
+        while controller.pending and time.monotonic() - began < 180:   # an answer begun since creation lands first
+            controller._finish()
+            time.sleep(0.2)
         controller._handle('connect', None)
         gameplay(host)
         sent = bridge.guest.cmd
