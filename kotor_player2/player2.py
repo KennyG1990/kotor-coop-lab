@@ -20,6 +20,7 @@ from . import prep
 from . import quest as quests
 from . import pazaak as pazaaks
 from . import scout
+from . import stealth
 from . import trade
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
@@ -49,12 +50,12 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
 KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'use_item', 'use_power',
-         'upgrade', 'shop', 'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
+         'stealth', 'upgrade', 'shop', 'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
 ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
 PREP_SKILL = re.compile(r"[A-Za-z0-9 _'-]{1,48}")  # carried prep item id/name or known Force power name/id
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
-SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power', 'upgrade', 'shop', 'hand_back')
+SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power', 'stealth', 'upgrade', 'shop', 'hand_back')
 # Idea 3 of the approved list (2026-11-16): gifts that land.
 GIFT_RULE = ('- gift: you give something you carry (skill is its id, the word after "id" in WHAT YOU CARRY) to someone '
              'travelling with you (target_id is theirs: your partner\'s "id" under "leader", or another\'s under '
@@ -253,15 +254,19 @@ def take_then(value):
         opt_target = kind in ('use_item', 'use_power')
         good_target = type(target) is int and 0 < target < 2**32
         clean_skill = ' '.join(skill.split()) if isinstance(skill, str) else None
+        stealth_mode = stealth.normalize_mode(skill) if kind == 'stealth' else None
         if (kind not in SAFE_KINDS or (needs_target and not good_target)
                 or (opt_target and target is not None and not good_target)
                 or (kind == 'use_skill' and skill not in ACTION_SKILLS)
+                or (kind == 'stealth' and stealth_mode is None)
                 or (kind == 'hand_back' and not (clean_skill and ITEM_ID.fullmatch(clean_skill)))
                 or (opt_target and not (clean_skill and PREP_SKILL.fullmatch(clean_skill)))):
             break
         kept.append(dict(kind=kind,
                          target_id=target if (needs_target or (opt_target and good_target)) else None,
-                         skill=skill if kind == 'use_skill' else (clean_skill if (opt_target or kind == 'hand_back') else None)))
+                         skill=skill if kind == 'use_skill' else (
+                             stealth_mode if kind == 'stealth' else (
+                                 clean_skill if (opt_target or kind == 'hand_back') else None))))
     return kept
 
 
@@ -311,11 +316,14 @@ def soften_decision(value):
     good_target = type(target) is int and 0 < target < 2**32
     if kind == 'pazaak' and skill in (None, ''):
         skill = '0'                                   # no stake named: a game for fun
+    if kind == 'stealth':
+        skill = stealth.normalize_mode(skill)
     if opt_target and isinstance(skill, str):
         skill = ' '.join(skill.split())
     usable = (kind in KINDS and (not needs_target or good_target)
               and (not opt_target or target is None or good_target)
               and (kind != 'use_skill' or skill in ACTION_SKILLS)
+              and (kind != 'stealth' or skill in ('on', 'off'))
               and (not opt_target or (isinstance(skill, str) and bool(PREP_SKILL.fullmatch(skill))))
               and (kind not in ('hand_back', 'gift') or (isinstance(skill, str) and ITEM_ID.fullmatch(skill)))
               and (kind != 'pazaak' or (isinstance(skill, str) and skill.strip().isdigit() and len(skill.strip()) <= 6)))
@@ -323,7 +331,7 @@ def soften_decision(value):
         value['intent'] = dict(kind='keep', target_id=None, skill=None)
     else:
         value['intent'] = dict(kind=kind, target_id=target if (needs_target or (opt_target and good_target)) else None,
-                               skill=skill if kind in ('use_skill', 'use_item', 'use_power', 'hand_back', 'gift', 'pazaak') else None)
+                               skill=skill if kind in ('use_skill', 'use_item', 'use_power', 'stealth', 'hand_back', 'gift', 'pazaak') else None)
     if value.get('build') is not None:
         try:
             validate_build(value['build'])
@@ -355,6 +363,9 @@ def validate_decision(value):
         raise ValueError('This intent needs an observed target.')
     if intent['kind'] == 'pazaak':
         pazaaks.stake_of(skill)
+    elif intent['kind'] == 'stealth':
+        if skill not in ('on', 'off'):
+            raise ValueError('Stealth intent needs "on" or "off".')
     elif intent['kind'] in ('use_item', 'use_power'):
         if not isinstance(skill, str) or not PREP_SKILL.fullmatch(' '.join(skill.split())):
             raise ValueError('Prep intent needs an item id or Force power name.')
@@ -1119,18 +1130,14 @@ class Player2Client:
     def _decision_request(self, profile, message, context, memory=None, talk=False, *, _call=None, _extra_fields=None):
         """The reply's request: (messages, name, schema, check, room for the answer, what to say on failure)."""
         context = dict(context)
-        own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
         meaning = context.pop('_focus', None)          # the situational rules closest to the line (focus.py); None: all
         since = context.pop('_since', None) or []      # what happened around them since they last spoke (controller)
-        if own:
-            context.pop('classes_and_skills', None)
-        # Their first reading of the line (reader.py) said the player was stating a fact about themselves or about
-        # what happened, or was telling them something: only then is there something to believe or not. Measured
-        # in a hidden game on the free model: "I have no family. Never had a sister" was read as telling, and as
-        # "contradicting their earlier claim", and yet marked not a claim, so the lie was thought and not counted.
         reading = (memory or {}).get('reading') or {}
         told = (reading.get('claim') is True or reading.get('attempt') == 'tell') and not reading.get('in_play')
         keys = focusing.chosen(meaning, context, reading, bool(task_lines(profile)))
+        own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
+        if own:
+            context.pop('classes_and_skills', None)
         # For the trace (compiler.py): which situational rules went in and which stayed out, and what memory brought.
         self.trace_extra = dict(rules_in=sorted(keys) if keys is not None else 'all',
                                 rules_out=sorted(set(focusing.FOR) - set(keys)) if keys is not None else [],
@@ -1215,9 +1222,10 @@ class Player2Client:
             'never ask your partner for one. Attack only someone "hostile" marks as hostile: the one way to fight '
             'someone travelling with you is a duel.\n'
             + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '')
-            + (prep.RULE if want('prep') else '') + (bench.RULE if want('bench') else '') + (trade.RULE if want('trade') else '') +
+            + (prep.RULE if want('prep') else '') + (stealth.RULE if want('stealth') else '')
+            + (bench.RULE if want('bench') else '') + (trade.RULE if want('trade') else '') +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
-            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, upgrade, shop, hand_back, follow and wait '
+            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, stealth, upgrade, shop, hand_back, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
             'one at a time, each when the one before is done, and if one fails the rest are dropped and you are told. '
             'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '
@@ -1270,7 +1278,7 @@ class Player2Client:
         unsearched = bool((memory or {}).get('unsearched'))
         standing = standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
                                   seen=seen_of_partner(profile, context), elsewhere=alternatives(context))
-        packet.add('standing', standing + '\n\n' if standing else '', keep=not unsearched, rank=2)
+        packet.add('standing', standing + '\n\n' if standing else '')
         packet.add('inner', inner_lines(profile) + '\n\n' if inner_lines(profile) else '', keep=False, rank=3)
             # What has passed between them, as the game recorded it, with every reply: a claim, a question about it, or
             # a line typed to look like the game's own note (seen in a hidden game, 2026-11-22: read as something that

@@ -760,6 +760,10 @@ class GameBridge:
             if isinstance(host_own.get('fp'),int):
                 self.own_sheet=dict(self.own_sheet,force=host_own['fp'],
                                     maxForce=max(int(self.own_sheet.get('maxForce') or 0),int(host_own.get('maxfp') or 0),host_own['fp']))
+            if self.last_context.get('fighting') and self.own_sheet.get('stealthed'):
+                fresh_sheet=self.sheet()
+                if isinstance(fresh_sheet,dict):
+                    self.own_sheet=fresh_sheet
             # The game's own record of what they are and can do (build.can_do shows it to the model).
             self.last_context['own_sheet']=self.own_sheet
             self.last_context.pop('classes_and_skills',None)
@@ -797,6 +801,9 @@ class GameBridge:
             return self.pazaak_start(intent['target_id'],intent.get('skill'),context)
         if kind in ('use_item','use_power'):
             return self.prep_intent(intent,context)
+        if kind=='stealth':
+            from . import stealth
+            return stealth.execute(self,intent.get('skill'),context,self.gear())
         if kind=='upgrade':
             return self.open_bench(intent['target_id'],context)
         if kind=='shop':
@@ -816,7 +823,7 @@ class GameBridge:
             command={'attack':'coopattack','interact':'coopuse','use_skill':'coopskill'}[kind]
             middle=' '+intent['skill'] if kind=='use_skill' else ''
             tried=dict(kind=kind,skill=intent.get('skill'),id=target['id'],name=target.get('name') or target.get('tag') or 'it',
-                       locked=target.get('locked'),open=target.get('open'),since=time.monotonic(),
+                       locked=target.get('locked'),open=target.get('open'),trap=bool(target.get('trap')),since=time.monotonic(),
                        type=target.get('type'),far=target.get('dist') or 0,  # they may have to walk to it first
                        container=bool(target.get('container')))
             try:

@@ -361,6 +361,8 @@ def can_do(own, gear=None, short=110):
         packed = carried_line(gear)
         if packed:
             lines.append(packed)
+    if own.get('stealthed'):
+        lines.append('STEALTH: you are currently cloaked in stealth mode.')
     return '\n'.join(lines)
 
 

@@ -19,6 +19,7 @@ from . import heal
 from . import party_views
 from . import prep
 from . import scout
+from . import stealth
 from . import trade
 from . import diary as diaries
 from . import loyalty as loyalties
@@ -169,7 +170,7 @@ def new_chat_lines(previous,current):
 # What the game says when it cannot take an action yet: their body is away for a moment, or the host is paused or
 # in a menu. Such an action is held and done once it can be (Controller._carry_out_held), for so long.
 HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
-TOLD_IF_REFUSED = ('gift', 'duel', 'pazaak', 'use_item', 'use_power')   # refused as they set about it: they are told, so they do not speak as if it was done
+TOLD_IF_REFUSED = ('gift', 'duel', 'pazaak', 'use_item', 'use_power', 'stealth', 'upgrade', 'shop')   # refused as they set about it: they are told, so they do not speak as if it was done
 HELD_SECONDS = 90
 # What the game says when their body has just left the world for a scene of its own: held, as above.
 AWAY_REFUSALS = ("that player's character is not here",)
@@ -2479,6 +2480,10 @@ class Controller:
             late=now-attempt['since']>12+(attempt.get('far') or 0)
             unlocked=bool(attempt.get('locked') and target and target.get('locked') is False)
             opened=bool(not attempt.get('open') and target and target.get('open'))
+            disarmed=bool(attempt.get('trap') and attempt.get('skill')=='demolitions'
+                          and not attempt.get('refused')
+                          and ((target is None and now-attempt['since']>=1.0)
+                               or (target is not None and not target.get('trap'))))
             holds=bool(attempt.get('container')) and not attempt.get('refused')
             taken=self._take_for_partner(attempt,target) if holds else None
             holds=holds and bool(attempt.get('container'))  # an engine that cannot say has just said so
@@ -2492,6 +2497,8 @@ class Controller:
                     self._tell(loot.notice(self.profile.snapshot()['name'],taken,attempt['name']))
             elif (unlocked or opened) and holds and not late:
                 return  # a container: what is in it is still to be had
+            elif disarmed:
+                outcome='It worked: the trap is disarmed.'
             elif unlocked:
                 outcome='It worked: it is unlocked now.'
             elif opened:
@@ -2603,6 +2610,8 @@ class Controller:
             return 'use '+self._carried_name(intent.get('skill'))+(' on '+name if intent.get('target_id') and name!='it' else '')
         if kind=='use_power':
             return 'use '+str(intent.get('skill') or 'the Force')+(' on '+name if intent.get('target_id') and name!='it' else '')
+        if kind=='stealth':
+            return 'cloak in stealth' if stealth.normalize_mode(intent.get('skill'))!='off' else 'come out of stealth'
         if kind=='upgrade':
             return 'upgrade gear at '+(name if name!='it' else 'the workbench')
         if kind=='shop':
@@ -2655,6 +2664,23 @@ class Controller:
             return 'done','stayed put'
         if kind=='hand_back':
             return 'done','handed '+self._carried_name(intent.get('skill'))+' back'
+        if kind=='stealth':
+            want_on=stealth.normalize_mode(intent.get('skill'))!='off'
+            if now-step['since']<stealth.STEP_SECONDS:
+                return 'running',''
+            own=context.get('own_sheet')
+            if isinstance(own,dict) and 'stealthed' in own and bool(own.get('stealthed'))!=want_on:
+                try:
+                    fresh=self.bridge.sheet()
+                    if isinstance(fresh,dict):
+                        self.bridge.own_sheet=context['own_sheet']=own=fresh
+                except Exception:
+                    pass
+            if isinstance(own,dict) and 'stealthed' in own and bool(own.get('stealthed'))!=want_on:
+                if now-step['since']<stealth.SETTLE_TIMEOUT:
+                    return 'running',''
+                return 'failed','could not enter stealth' if want_on else 'could not leave stealth'
+            return 'done',('cloaked in stealth' if want_on else 'came out of stealth')
         if kind=='upgrade':
             if step.get('outcome') is not None:
                 worked,line=step['outcome']
@@ -3622,6 +3648,8 @@ class Controller:
                     self._handed_back(intent.get('skill'))
                 if intent['kind'] in ('use_item','use_power') and not self.held_intent:
                     self._watch_prep(self.state['context'])
+                if intent['kind']=='stealth' and not self.held_intent:
+                    stealth.watch(self,self.state['context'])
                 if intent['kind']=='upgrade' and getattr(self.bridge,'bench_opening',None) and not message.startswith('['):
                     self.bridge.bench_opening['asked']=message
                 if intent['kind']=='shop' and getattr(self.bridge,'store_opening',None) and not message.startswith('['):
@@ -4498,6 +4526,7 @@ class Controller:
             self._maybe_lesson(now)
             self._watch_gift(context)
             self._watch_prep(context)
+            stealth.watch(self,context)
             bench.watch(self,context,now)
             trade.watch(self,context,now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):

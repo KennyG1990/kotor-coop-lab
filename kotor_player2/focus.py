@@ -50,11 +50,13 @@ FOR = dict(
            'Put a scope, cell or underlay into your gear at the bench.', 'See what upgrades fit at the workbench.'),
     trade=('Browse that merchant\'s stock and see what they are selling.', 'Sell your spare blasters and junk to the shopkeeper.',
            'Buy yourself medpacs or supplies from that trader with your credits.', 'Check what that vendor has for sale.'),
+    stealth=('Cloak up and sneak ahead in stealth mode.', 'Turn on your stealth belt and slip past the guards.',
+             'Come out of stealth and drop your cloak.', 'Sneak over to that terminal, door or mine under stealth.'),
 )
 MOST = 3            # situational rules chosen by meaning, at most
 FLOOR = 0.45        # and only those this close to the line (measured: small talk stays under it)
 SPREAD = 0.15       # and within this of the closest one
-CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep', 'bench', 'trade')   # rules that need their sheet and pack in front of them
+CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep', 'bench', 'trade', 'stealth')   # rules that need their sheet and pack in front of them
 _vectors = {}
 
 
@@ -95,6 +97,8 @@ def by_facts(context, reading, task_on):
     keys = set()
     if context.get('fighting'):
         keys |= {'fighting', 'discipline'}
+    if (context.get('own_sheet') or {}).get('stealthed'):
+        keys.add('stealth')
     if task_on:
         keys |= {'task', 'then', 'nearby'}
     if reading.get('people'):
