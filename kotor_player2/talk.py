@@ -200,18 +200,22 @@ def reading_seconds(text):
     return max(READ_LEAST, min(READ_MOST, round(2 + len(text) / READ_PACE)))
 
 
-def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journal=None):
+def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journal=None, extra=()):
     """(what talkopen takes, what each row of the reply list means) for one exchange.
 
     Every row the engine may show is in `rows`, in order: the generated options, then the two that are
     always there. A row is dict(kind='option', option=...) or dict(kind='type') or dict(kind='leave').
     journal: None when they have written nothing yet, else whether an entry is new to the player.
+    extra: optional [(wire_dict, row_dict), ...] contextual rows (at most 2 kept so generated options fit).
     """
     rows, wire = [], []
+    shown_extra = list(extra or ())[:2]
     # Every row stays in sight: the rows that are always there come first in the count, and of what they might
     # say next only as many as still fit are offered.
-    for option in list(options)[:max(0, ROWS - 3 - bool(give) - bool(owed) - (journal is not None))]:
-        entry = dict(label=TAG.get(option['attempt'], '') + option['label'], line=option['line'])
+    fixed = 3 + bool(give) + bool(owed) + (journal is not None) + len(shown_extra)
+    for option in list(options)[:max(0, ROWS - fixed)]:
+        entry = dict(TAG.get(option['attempt'], '') and dict(label=TAG.get(option['attempt'], '') + option['label'], line=option['line'])
+                     or dict(label=option['label'], line=option['line']))
         if option['attempt'] in ('persuade', 'lie'):
             entry['check'] = PERSUADE_CHECK[option['hard']]
         elif option['attempt'] == 'force_persuade':
@@ -231,6 +235,9 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journa
     if journal is not None:
         wire.append(dict(label=JOURNAL_NEW if journal else JOURNAL, line=JOURNAL_SAID))
         rows.append(dict(kind='journal', page=0, opened=True))
+    for w_row, r_row in shown_extra:
+        wire.append(w_row)
+        rows.append(r_row)
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
     return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=reading_seconds(reply), mouth=MOUTH_SPEED,

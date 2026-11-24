@@ -10,6 +10,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from . import backend as backends
+from . import bench
 from . import compiler
 from . import diary as diaries
 from . import duel
@@ -47,12 +48,12 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
 KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'use_item', 'use_power',
-         'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
+         'upgrade', 'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
 ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
 PREP_SKILL = re.compile(r"[A-Za-z0-9 _'-]{1,48}")  # carried prep item id/name or known Force power name/id
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
-SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power')
+SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power', 'upgrade', 'hand_back')
 # Idea 3 of the approved list (2026-11-16): gifts that land.
 GIFT_RULE = ('- gift: you give something you carry (skill is its id, the word after "id" in WHAT YOU CARRY) to someone '
              'travelling with you (target_id is theirs: your partner\'s "id" under "leader", or another\'s under '
@@ -247,18 +248,19 @@ def take_then(value):
         if not isinstance(step, dict) or len(kept) == THEN_MOST:
             break
         kind, target, skill = step.get('kind'), step.get('target_id'), step.get('skill')
-        needs_target = kind in ('approach', 'interact', 'use_skill')
+        needs_target = kind in ('approach', 'interact', 'use_skill', 'upgrade')
         opt_target = kind in ('use_item', 'use_power')
         good_target = type(target) is int and 0 < target < 2**32
         clean_skill = ' '.join(skill.split()) if isinstance(skill, str) else None
         if (kind not in SAFE_KINDS or (needs_target and not good_target)
                 or (opt_target and target is not None and not good_target)
                 or (kind == 'use_skill' and skill not in ACTION_SKILLS)
+                or (kind == 'hand_back' and not (clean_skill and ITEM_ID.fullmatch(clean_skill)))
                 or (opt_target and not (clean_skill and PREP_SKILL.fullmatch(clean_skill)))):
             break
         kept.append(dict(kind=kind,
                          target_id=target if (needs_target or (opt_target and good_target)) else None,
-                         skill=skill if kind == 'use_skill' else (clean_skill if opt_target else None)))
+                         skill=skill if kind == 'use_skill' else (clean_skill if (opt_target or kind == 'hand_back') else None)))
     return kept
 
 
@@ -303,7 +305,7 @@ def soften_decision(value):
         return value
     intent = value['intent']
     kind, target, skill = intent.get('kind'), intent.get('target_id'), intent.get('skill')
-    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'duel', 'gift', 'pazaak')
+    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'upgrade', 'duel', 'gift', 'pazaak')
     opt_target = kind in ('use_item', 'use_power')
     good_target = type(target) is int and 0 < target < 2**32
     if kind == 'pazaak' and skill in (None, ''):
@@ -348,7 +350,7 @@ def validate_decision(value):
     target, skill = intent['target_id'], intent['skill']
     if target is not None and (type(target) is not int or not 0 < target < 2**32):
         raise ValueError('Invalid target ID.')
-    if intent['kind'] in ('approach','attack','interact','use_skill','duel','gift','pazaak') and target is None:
+    if intent['kind'] in ('approach','attack','interact','use_skill','upgrade','duel','gift','pazaak') and target is None:
         raise ValueError('This intent needs an observed target.')
     if intent['kind'] == 'pazaak':
         pazaaks.stake_of(skill)
@@ -757,6 +759,14 @@ class Player2Client:
         return self._structured([dict(role='system',content=rules),dict(role='user',content=gear_request(gear))],
             'companion_gear',GEAR_SCHEMA,'companion-build',check,temperature=0.8,max_tokens=400,
             failed='They kept what they had on.')
+
+    def choose_bench(self, profile, bench_state, gear, recent=(), asked=(), own=None):
+        """Which carried upgrade parts to install onto upgradeable gear at a workbench (bench.py)."""
+        catalogue = bench.bench_catalogue(bench_state, gear)
+        messages = bench.bench_messages(briefing(profile, full_life=False), can_do(own) if own else '', catalogue,
+                                        recent=recent, asked=asked)
+        return self._structured(messages, 'companion_bench', bench.BENCH_SCHEMA, 'companion-build', bench.check_bench,
+                                temperature=0.7, max_tokens=450, failed='They left their gear as it was at the workbench.')
 
     def choose_discipline(self, profile, own=None, chosen=None):
         """What they fight with and why, from their own life (discipline.py); chosen: what the player picked."""
@@ -1195,9 +1205,9 @@ class Player2Client:
             'never ask your partner for one. Attack only someone "hostile" marks as hostile: the one way to fight '
             'someone travelling with you is a duel.\n'
             + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '')
-            + (prep.RULE if want('prep') else '') +
+            + (prep.RULE if want('prep') else '') + (bench.RULE if want('bench') else '') +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
-            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, follow and wait '
+            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, upgrade, hand_back, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
             'one at a time, each when the one before is done, and if one fails the rest are dropped and you are told. '
             'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '

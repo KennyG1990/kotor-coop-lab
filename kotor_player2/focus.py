@@ -46,11 +46,13 @@ FOR = dict(
     prep=('Take a stim and get ready before we open that door.', 'Heal me up before we move on.',
           'Put up a Force barrier or buff us before the fight.', 'Patch yourself up with a medpac or the Force.',
           'Get your shields and stims ready, there is trouble ahead.'),
+    bench=('Upgrade your weapon or armour at the workbench.', 'Fit those upgrade parts onto my blaster and hand it back.',
+           'Put a scope, cell or underlay into your gear at the bench.', 'See what upgrades fit at the workbench.'),
 )
 MOST = 3            # situational rules chosen by meaning, at most
 FLOOR = 0.45        # and only those this close to the line (measured: small talk stays under it)
 SPREAD = 0.15       # and within this of the closest one
-CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep')   # rules that need their sheet and pack in front of them
+CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep', 'bench')   # rules that need their sheet and pack in front of them
 _vectors = {}
 
 
@@ -97,6 +99,10 @@ def by_facts(context, reading, task_on):
         keys.add('party')                            # someone named, by their first reading of the line: who travels with them
     if reading.get('ask') not in (None, 'none') or reading.get('attempt') in ('direct', 'pressure'):
         keys |= {'nearby', 'then', 'self'}           # asked to do something: what is around, how to go about it, whether they can
+        if not context.get('fighting'):
+            from . import bench
+            if bench.nearby_workbench(context) is not None:
+                keys.add('bench')
     return keys
 
 

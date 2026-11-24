@@ -797,6 +797,8 @@ class GameBridge:
             return self.pazaak_start(intent['target_id'],intent.get('skill'),context)
         if kind in ('use_item','use_power'):
             return self.prep_intent(intent,context)
+        if kind=='upgrade':
+            return self.open_bench(intent['target_id'],context)
         target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
         if not target or target.get('dead'):
             # These words reach the companion (controller attempt_line): they are the world's, not the program's.
@@ -1337,6 +1339,85 @@ class GameBridge:
             self.last_preps=[]
         self.last_preps.append(done)
         return 'Used '+power['name']+(' on '+target_name if target_name else '')+'.'
+
+    def open_bench(self,target_id,context=None,asked=''):
+        """Walk to a nearby Workbench and open the guest's workbench view (bench.py)."""
+        from . import bench
+        context=context or self.observe()
+        if context.get('fighting'):
+            raise ValueError('not in the middle of a fight')
+        target=next((x for x in (context.get('nearby') or []) if x.get('id')==target_id),None)
+        if not target or target.get('dead'):
+            raise ValueError('it is no longer there')
+        if not bench.is_workbench_obj(target):
+            raise ValueError((target.get('name') or 'that')+' is not a workbench')
+        reply=self.guest.cmd('coopuse '+str(int(target_id)))
+        accepted,reason=self._verdict(reply)
+        if accepted is False and reason=='no slot':
+            raise ValueError("that player's character is not here (no slot)")
+        if accepted is False:
+            raise ValueError(reason or 'the workbench could not be used')
+        self.bench_opening=dict(target_id=int(target_id),name=target.get('name') or 'Workbench',
+                                since=time.monotonic(),far=target.get('dist') or 0,asked=str(asked or ''))
+        return 'Heading to the workbench.'
+
+    def bench_state(self):
+        """Read coopbench state JSON on the guest, or {} when unavailable."""
+        if not self.guest:
+            return {}
+        try:
+            return self.guest.state('coopbench state') or {}
+        except (RuntimeError,OSError,ValueError):
+            return {}
+
+    def bench_install(self,item_id,part_id):
+        """Submit coopbench send upgrade <item_id> <part_id> and confirm the host installed it on BenchView.
+        Returns (installed_bool, rejection_reason)."""
+        if not self.guest:
+            return False,'no guest'
+        before=self.bench_state()
+        prev_item=next((x for x in (before.get('items') or []) if x.get('id')==item_id),None)
+        if not prev_item:
+            return False,'item unavailable'
+        prev_sig=(prev_item.get('upgrades'),list(prev_item.get('slots') or []))
+        prev_parts=list(before.get('parts') or [])
+        try:
+            reply=self.guest.cmd(f'coopbench send upgrade {int(item_id)} {int(part_id)}')
+        except RuntimeError as error:
+            return False,(str(error).partition('Command failed: ')[2] or str(error))[:120]
+        if 'refused' in ' '.join(reply.get('output',[]) if isinstance(reply,dict) else []):
+            return False,'bench closed'
+        deadline=time.monotonic()+3.5
+        while time.monotonic()<deadline:
+            time.sleep(0.15)
+            after=self.bench_state()
+            rej=str(after.get('rejection') or '').strip()
+            if rej and rej.lower()!='none':
+                return False,rej.replace('_',' ')
+            cur_item=next((x for x in (after.get('items') or []) if x.get('id')==item_id),None)
+            cur_sig=(cur_item.get('upgrades'),list(cur_item.get('slots') or [])) if cur_item else None
+            if (cur_sig is not None and cur_sig!=prev_sig) or (after.get('parts') or [])!=prev_parts:
+                return True,''
+        return False,'timed out waiting for the workbench'
+
+    def bench_close(self):
+        """Close the guest workbench screen cleanly."""
+        if not self.guest:
+            return False
+        st=self.bench_state()
+        if st.get('screen'):
+            try:
+                self.guest.cmd('coopbench close')
+                return True
+            except (RuntimeError,OSError,ValueError):
+                pass
+        if st.get('open'):
+            try:
+                self.guest.cmd('closescreen')
+                return True
+            except (RuntimeError,OSError,ValueError):
+                pass
+        return False
 
     def hand_back(self,tpl):
         """They hand the player a thing they carry: the item itself moves, with whatever was done to it (the engine

@@ -14,6 +14,7 @@ from .budget import OverBudget, day_budget
 from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
+from . import bench
 from . import heal
 from . import party_views
 from . import prep
@@ -224,6 +225,7 @@ class Controller:
         self.diary_last=None                # when the last entry was written, or when they were first seen here
         self.party_view_pending=None        # (future, whose, member, upto, module, epoch): an earned party view being formed
         self.party_view_after=0.0           # real-time pacing before another party view is tried
+        self.bench_session=None             # active workbench upgrade session (bench.py)
         self.loyalty_pending=None           # (future, whose, band, epoch): how far they would go for their partner, being settled
         self.loyalty_tried=float('-inf')
         self.quest_due=None                 # (offered leads, until): they have decided to go after the rest
@@ -627,6 +629,7 @@ class Controller:
         self.partner_stood=self.ask_read=self.life_pending=None
         self.diary_pending=self.diary_last=None
         self.party_view_pending=None
+        self.bench_session=None
         self.loyalty_pending=None
         self.quest_due=self.quest_pending=self.change_pending=self.change_again=self.quest_again=None
         self.favour_due=0
@@ -2597,6 +2600,10 @@ class Controller:
             return 'use '+self._carried_name(intent.get('skill'))+(' on '+name if intent.get('target_id') and name!='it' else '')
         if kind=='use_power':
             return 'use '+str(intent.get('skill') or 'the Force')+(' on '+name if intent.get('target_id') and name!='it' else '')
+        if kind=='upgrade':
+            return 'upgrade gear at '+(name if name!='it' else 'the workbench')
+        if kind=='hand_back':
+            return 'hand '+self._carried_name(intent.get('skill'))+' back'
         return 'use '+name
 
     def _plan_thing(self,intent,context):
@@ -2641,6 +2648,15 @@ class Controller:
             return 'done','took up following again'
         if kind=='wait':
             return 'done','stayed put'
+        if kind=='hand_back':
+            return 'done','handed '+self._carried_name(intent.get('skill'))+' back'
+        if kind=='upgrade':
+            if step.get('outcome') is not None:
+                worked,line=step['outcome']
+                return ('done' if worked else 'failed'),line
+            if now-step['since']>bench.STEP_TIMEOUT+step['far']:
+                return 'failed','could not finish at the workbench in time'
+            return 'running',''
         if kind in ('use_item','use_power'):
             if now-step['since']<prep.STEP_SECONDS:
                 return 'running',''
@@ -2701,11 +2717,14 @@ class Controller:
             following=self.plan.pop(0)
             words=self._step_words(following,context)
             try:
+                self._hold_reflex_for(following)
                 action=self.bridge.intent(following)
             except ValueError as error:
                 self.plan.insert(0,following)
                 self._plan_end(context,'could not '+words+': '+why_not(str(error)[:120]))
                 return
+            if following['kind']=='hand_back':
+                self._handed_back(following.get('skill'))
             self.intent=following
             self.step=self._plan_step(following,context,time.monotonic())  # from when the game had it, not from before it was asked
             self._set(last_action='Next: '+words+'. '+action)
@@ -3591,6 +3610,8 @@ class Controller:
                     self._handed_back(intent.get('skill'))
                 if intent['kind'] in ('use_item','use_power') and not self.held_intent:
                     self._watch_prep(self.state['context'])
+                if intent['kind']=='upgrade' and getattr(self.bridge,'bench_opening',None) and not message.startswith('['):
+                    self.bridge.bench_opening['asked']=message
                 if intent['kind']=='level_up':
                     self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
                 if (then or on_task) and intent['kind'] in SAFE_KINDS:
@@ -3620,7 +3641,8 @@ class Controller:
                                  others=None if others is None else len(others))
             spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''),
                                        owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else (),
-                                       give=self.state.get('host_items') is not None,journal=self._journal_row())
+                                       give=self.state.get('host_items') is not None,journal=self._journal_row(),
+                                       extra=self._talk_extra_rows())
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
@@ -3636,6 +3658,15 @@ class Controller:
         if not profile.get('diary'):
             return None
         return profile.get('diary_count',0)>profile.get('diary_read',0)
+
+    def _talk_extra_rows(self):
+        """Contextual conversation-screen rows (workbench, merchant, etc.)."""
+        extra=[]
+        wb=bench.nearby_workbench(self.state.get('context') or {})
+        if wb:
+            extra.append((dict(label=bench.BENCH_TALK_LABEL,line=bench.BENCH_TALK_SAID,end=True),
+                          dict(kind='bench',target_id=wb['id'])))
+        return extra
 
     def _show_turning(self):
         """Take the conversation screen the moment they are clicked, before their answer has come. Returns what
@@ -4237,6 +4268,12 @@ class Controller:
             self._show_journal(done['row'].get('page',0),opened=bool(done['row'].get('opened')))
         elif done['kind']=='hand':
             self._hand_on_screen(done['row'])
+        elif done['kind']=='bench':
+            self.talk=None
+            try:
+                self._set(last_action=self.bridge.open_bench(done['row']['target_id'],context,asked=bench.BENCH_TALK_SAID))
+            except ValueError as error:
+                self._set(last_action='Could not use the workbench: '+str(error)[:120])
         elif done['kind']=='back':
             last=getattr(self,'talk_last',None)
             if not (last and self._show_exchange(*last)):
@@ -4436,6 +4473,7 @@ class Controller:
             self._maybe_lesson(now)
             self._watch_gift(context)
             self._watch_prep(context)
+            bench.watch(self,context,now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
             # meanwhile is known for one before anybody joins it.

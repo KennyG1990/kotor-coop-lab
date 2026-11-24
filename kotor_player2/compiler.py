@@ -31,6 +31,7 @@ ALLOWANCES = dict(
     companion_duel_lesson=10000,
     companion_loyalty=10000,
     companion_party_view=10000,
+    companion_bench=10000,
 )
 _HEADING = re.compile(r"^([A-Z][A-Z0-9' ,:\-]{2,}[A-Z0-9])(\s*\(.*\))?\s*:?\s*$")
 _lock = threading.Lock()
