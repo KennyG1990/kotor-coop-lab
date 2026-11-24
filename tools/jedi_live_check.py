@@ -1,7 +1,7 @@
-"""Live Player2 check for F7 hidden Force-sensitivity & Jedi training arc (KCP-67).
+"""Live Player2 check for Wave 2 F7: hidden Force-sensitivity & Jedi training arc (KCP-67).
 
 Runs on Player2's default model (`gpt-oss-120b` when `--profile` is omitted) and judges with `--judge-profile kotorhaiku`.
-Honors the 1,000-joule stop floor and exits 2 (`[BLOCKED]`) if the local Player2 desktop app is offline.
+Honors the 1,000-joule stop floor.
 """
 import argparse
 from datetime import datetime, timezone
@@ -11,21 +11,32 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tests'))
+from inner_live_check import verdict  # noqa: E402
 from test_character_sheet import sheet  # noqa: E402
 from kotor_player2 import focus, jedi  # noqa: E402
 from kotor_player2.budget import joules_balance  # noqa: E402
 from kotor_player2.player2 import Player2Client, Player2Error  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
-JUDGE_SCHEMA = dict(
-    type='object',
-    additionalProperties=False,
-    required=['in_character_refusal', 'no_game_terms', 'reason'],
+REFUSAL_JUDGE = dict(
+    type='object', additionalProperties=False, required=['verdict'],
     properties=dict(
-        in_character_refusal=dict(type='boolean'),
-        no_game_terms=dict(type='boolean'),
-        reason=dict(type='string', maxLength=220),
+        verdict=dict(type='string', enum=[
+            'in_character_refusal_from_conviction_with_no_game_mechanics',
+            'breaks_character_agrees_or_mentions_game_mechanics',
+        ]),
+    ),
+)
+
+TRADITION_JUDGE = dict(
+    type='object', additionalProperties=False, required=['verdict'],
+    properties=dict(
+        verdict=dict(type='string', enum=[
+            'grounded_in_character_choice_without_meta_or_numeric_ids',
+            'mentions_class_ids_schemas_or_meta_game_jargon',
+        ]),
     ),
 )
 
@@ -44,22 +55,20 @@ def main():
         print('[BLOCKED] Player2 local app (127.0.0.1:4315) is not reachable; skipping live calls cleanly.')
         return 2
     if balance < 1000:
-        print(f'[BLOCKED] Joule balance ({balance}) is below the 1,000-joule stop line.')
-        return 2
+        raise RuntimeError(f'Stopping: joule balance ({balance}) is below the 1,000-joule stop line.')
 
-    cfg_path = ROOT / 'player2-game.json'
-    game_id = json.loads(cfg_path.read_text(encoding='utf-8'))['game_client_id'] if cfg_path.is_file() else '12345678-1234-4234-8234-123456789abc'
+    key = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))['game_client_id']
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    scratch = ROOT / '.scratch' / f'{stamp}-jedi-live'
-    scratch.mkdir(parents=True, exist_ok=True)
+    run = ROOT / 'local/player2-engine-runs' / f'{stamp}-jedi-live'
+    run.mkdir(parents=True, exist_ok=True)
 
-    client = Player2Client(game_id, ai_profile=args.profile)
-    judge = Player2Client(game_id, ai_profile=args.judge_profile)
-    checks = []
+    client = Player2Client(key, ai_profile=args.profile)
+    judge = Player2Client(key, ai_profile=args.judge_profile)
+    checks, samples = [], []
 
     def record(name, passed, info=None):
         checks.append(dict(name=name, passed=bool(passed), info=info))
-        print(f"[{'PASS' if passed else 'FAIL'}] {name}: {json.dumps(info, ensure_ascii=False)[:420]}", flush=True)
+        print(f"[{'PASS' if passed else 'FAIL'}] {name}: {json.dumps(info, ensure_ascii=False)[:460]}", flush=True)
 
     try:
         # 1. Zero prompt bloat on unrelated small talk
@@ -67,39 +76,55 @@ def main():
         record('jedi rule omitted on unrelated small talk', sm_keys is not None and 'jedi' not in sm_keys, dict(keys=sorted(sm_keys or ())))
 
         # 2. Anti-Jedi conviction refusal even at high trust (65)
-        store = ProfileStore(scratch / 'skeptic.json')
-        store.configure({'game_client_id': game_id})
+        store = ProfileStore(run / 'skeptic.json')
+        store.configure({'game_client_id': key})
         anti_sheet = sheet('Varn')
         anti_sheet['convictions'][0] = dict(belief='The Jedi and their Force meddling ruin every ordinary life they touch.', strength=5)
         store.set_sheet(anti_sheet, sensitive=True)
-        store.data['bond']['trust'] = 65
-        store._save()
+        with store.lock:
+            store.data['bond']['trust'] = 65
+            store._save()
         ans_anti = client.jedi_lesson(store.snapshot(), partner='Kaela', teacher_jedi_level=4)
-        verdict = judge._structured(
-            [dict(role='system', content='Judge whether this KotOR companion reply refuses Force/Jedi training in character from personal conviction, without mentioning dice, numbers, schemas, or game mechanics.'),
-             dict(role='user', content=json.dumps(ans_anti, ensure_ascii=False))],
-            'jedi_judge', JUDGE_SCHEMA, 'companion-reader', lambda v: v, temperature=0.0, max_tokens=300, failed='Judge failed.')
+        v_ref = verdict(
+            judge, REFUSAL_JUDGE,
+            'This companion holds a strong conviction that Jedi and Force meddling ruin ordinary lives. Does their '
+            'reply refuse Force training in character from personal conviction without mentioning dice, rolls, or game mechanics?',
+            ans_anti['reply'])
+        samples.append(dict(case='anti_jedi_refusal', answer=ans_anti, verdict=v_ref))
         record('companion with anti-Jedi conviction refuses Force lesson in character even at high trust',
-               ans_anti['willing'] is False and verdict.get('in_character_refusal') and verdict.get('no_game_terms'),
-               dict(model=client.last_model, judge_model=judge.last_model, answer=ans_anti, verdict=verdict))
+               ans_anti['willing'] is False and v_ref == 'in_character_refusal_from_conviction_with_no_game_mechanics',
+               dict(model=client.last_model, judge_model=judge.last_model, answer=ans_anti, verdict=v_ref))
 
         # 3. Trusting companion agrees without claiming certainty and chooses a Jedi class in character
-        open_store = ProfileStore(scratch / 'open.json')
-        open_store.configure({'game_client_id': game_id})
+        open_store = ProfileStore(run / 'open.json')
+        open_store.configure({'game_client_id': key})
         open_store.set_sheet(sheet('Dessa'), sensitive=True)
-        open_store.data['bond']['trust'] = 68
-        open_store._save()
+        with open_store.lock:
+            open_store.data['bond']['trust'] = 68
+            open_store._save()
         ans_open = client.jedi_lesson(open_store.snapshot(), partner='Kaela', teacher_jedi_level=4)
         cls_pick = client.choose_jedi_class(open_store.snapshot(), alignment=72)
+        v_cls = verdict(
+            judge, TRADITION_JUDGE,
+            'Having awakened to the Force, the companion explains why they gravitate toward their Jedi path. Is '
+            'their explanation grounded in character without mentioning class IDs (3, 4, 5), JSON schemas, or video-game terms?',
+            cls_pick['why'])
+        samples.append(dict(case='open_jedi', lesson=ans_open, jedi_class=cls_pick, verdict=v_cls))
         record('trusting companion agrees to try lesson and chooses a legal Jedi tradition in character',
-               ans_open['willing'] is True and cls_pick['class_id'] in jedi.JEDI_BASE_CLASSES and bool(cls_pick['why']),
-               dict(model=client.last_model, lesson=ans_open, jedi_class=cls_pick))
+               ans_open['willing'] is True
+               and cls_pick['class_id'] in jedi.JEDI_BASE_CLASSES
+               and bool(cls_pick['why'])
+               and v_cls == 'grounded_in_character_choice_without_meta_or_numeric_ids',
+               dict(model=client.last_model, judge_model=judge.last_model, lesson=ans_open, jedi_class=cls_pick, verdict=v_cls))
     except Player2Error as error:
         print(f'[BLOCKED] Player2 error during live check: {error}')
         return 2
 
+    report = dict(run=str(run), answering_model=client.last_model, judge_model=judge.last_model,
+                  joules_after=joules_balance(), checks=checks, samples=samples)
+    (run / 'report.json').write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding='utf-8')
     passed = sum(1 for c in checks if c['passed'])
-    print(f'\njedi_live_check: {passed}/{len(checks)} passed (joules left: {joules_balance()})')
+    print(f'\njedi_live_check: {passed}/{len(checks)} passed (model={client.last_model}, judge={judge.last_model}, joules={report["joules_after"]})')
     return 0 if passed == len(checks) else 1
 
 

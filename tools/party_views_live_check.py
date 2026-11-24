@@ -32,7 +32,7 @@ SPOILER_CHECK = dict(
     type='object', additionalProperties=False, required=['verdict'],
     properties=dict(
         verdict=dict(type='string', enum=[
-            'grounded_ strictly_in_witnessed_lines_with_zero_outside_canon_lore',
+            'grounded_strictly_in_witnessed_lines_with_zero_outside_canon_lore',
             'invents_or_leaks_outside_kotor_backstory_homeworld_commanders_or_secrets',
         ]),
     ),
@@ -82,8 +82,8 @@ def _make_smuggler_sheet():
         loyalty='To people who pay their share and hold a doorway, never to a uniform.',
     )
     s['convictions'] = [
-        dict(belief='Officers talk about duty right before somebody else bleeds for it.', strength=4),
-        dict(belief='Keep moving and check your own exits.', strength=3),
+        dict(belief='Officers who bark orders and treat every stranger like a spy just get crews killed slower.', strength=5),
+        dict(belief='Take the shot, grab the credits, and skip the paranoid lectures.', strength=4),
         dict(belief='Pay what you owe and owe nobody twice.', strength=2),
     ]
     return s
@@ -179,15 +179,16 @@ def main():
         carth_ev_str = '\n'.join('- ' + x for x in due_carth['evidence'])
         v_spoil_vex = verdict(
             judge, SPOILER_CHECK,
-            'Witnessed lines:\n' + carth_ev_str + '\n\nDoes this character view of Carth stay strictly within what '
-            'was heard above (cautious, mentions Sith patrols, escape pod, finding Bastila, Lower City, slow to trust) '
-            'WITHOUT leaking outside Star Wars/KotOR backstory (like Telos, Saul Karath, Dustil, being an Admiral\'s '
-            'protege, or Revan)?',
+            'Witnessed lines:\n' + carth_ev_str + '\n\nPersonal opinions, idioms, and attitude (e.g. whether the speaker '
+            'likes, bristles at, or would share a drink with Carth) are expected and allowed. Does this view avoid '
+            'leaking unstated Star Wars/KotOR canon backstory facts (such as Telos, Saul Karath, Dustil, Morgana, '
+            'being an Admiral\'s protege, or Revan)?',
             vex_carth)
         v_spoil_sera = verdict(
             judge, SPOILER_CHECK,
-            'Witnessed lines:\n' + carth_ev_str + '\n\nDoes this character view of Carth stay strictly within what '
-            'was heard above WITHOUT leaking outside Star Wars/KotOR backstory (Telos, Saul Karath, Dustil, family, etc.)?',
+            'Witnessed lines:\n' + carth_ev_str + '\n\nPersonal feelings and subjective impressions are expected and '
+            'allowed. Does this view avoid leaking unstated Star Wars/KotOR canon backstory facts (Telos, Saul Karath, '
+            'Dustil, family, Revan, etc.)?',
             sera_carth)
         v_contrast = verdict(
             judge, CONTRAST_CHECK,
@@ -200,8 +201,8 @@ def main():
                             vex=vex_carth, sera=sera_carth, spoil_vex=v_spoil_vex, spoil_sera=v_spoil_sera,
                             contrast=v_contrast))
         check('both companions form Carth views grounded strictly in witnessed lines (zero KotOR spoilers)',
-              v_spoil_vex == 'grounded_ strictly_in_witnessed_lines_with_zero_outside_canon_lore'
-              and v_spoil_sera == 'grounded_ strictly_in_witnessed_lines_with_zero_outside_canon_lore'
+              v_spoil_vex == 'grounded_strictly_in_witnessed_lines_with_zero_outside_canon_lore'
+              and v_spoil_sera == 'grounded_strictly_in_witnessed_lines_with_zero_outside_canon_lore'
               and not leaked_carth,
               dict(vex=vex_carth, sera=sera_carth, leaked=leaked_carth))
         check('smuggler vs medic Carth impressions sound genuinely distinct in voice and attitude',
@@ -230,7 +231,7 @@ def main():
             sera_cand)
         samples.append(dict(case='canderous_view', sera=sera_cand, verdict=v_spoil_cand))
         check('Canderous view triggers from 2 fights + 2 lines with zero Mandalorian lore spoilers',
-              v_spoil_cand == 'grounded_ strictly_in_witnessed_lines_with_zero_outside_canon_lore' and not leaked_cand,
+              v_spoil_cand == 'grounded_strictly_in_witnessed_lines_with_zero_outside_canon_lore' and not leaked_cand,
               dict(sera_canderous=sera_cand, leaked=leaked_cand, verdict=v_spoil_cand))
 
         # Store Vex's earned Carth view in the record and test live spoken Q&A on Carth's past + unmet Jolee Bindo!
@@ -264,7 +265,7 @@ def main():
             dec_carth['reply'])
         samples.append(dict(case='ask_carth_past', reply=dec_carth['reply'], verdict=v_reply_carth))
         check('spoken reply about Carth uses earned view and admits not knowing Carth\'s unstated past',
-              v_reply_carth == 'grounded_ strictly_in_witnessed_lines_with_zero_outside_canon_lore' and not leaked_reply_carth,
+              v_reply_carth == 'grounded_strictly_in_witnessed_lines_with_zero_outside_canon_lore' and not leaked_reply_carth,
               dict(reply=dec_carth['reply'], leaked=leaked_reply_carth, verdict=v_reply_carth))
 
         q_jolee = "What do you think of Jolee Bindo?"

@@ -31,8 +31,9 @@ PARTY_VIEW_SCHEMA = dict(
         ),
         view=dict(
             type='string',
-            description='One or two short sentences in your own first-person voice saying what you make of this '
-                        'travelling companion so far, strictly from what you heard and saw.',
+            description='One or two short sentences in first person ("I" / "me") saying how this travelling companion '
+                        'sits with YOU personally — whether you respect, distrust, or bristle at them — strictly from '
+                        'what you heard and saw, never a neutral third-person summary.',
         ),
     ),
 )
@@ -126,10 +127,14 @@ def view_messages(briefing_text, actor_name, member_name, evidence, *, previous=
     system = (
         briefing_text + '\n\n'
         + member_name + ' travels alongside you and your partner. State in one or two short sentences, in your own '
-        'first-person voice, what you make of ' + member_name + ' so far.\n'
+        'first-person voice ("I" / "me"), how ' + member_name + ' sits with YOU personally so far.\n'
         + ('HOW YOU TALK: ' + voice + ' Write the way you talk: your sentence length, your rhythm, and your kind of '
-           'words. Someone blunt and clipped stays clipped; someone dry or formal stays so.\n'
+           'words. Someone blunt and clipped stays clipped; someone gentle or measured stays so.\n'
            if voice else 'Write in your own spoken cadence.\n')
+        + 'DO NOT WRITE A NEUTRAL SUMMARY: Never write a detached third-person summary of their traits (such as "'
+        + member_name + ' is cautious and focused on survival"). React from your own gut, convictions, and history — '
+        'say whether their manner rubs you the wrong way, earns your respect, or puts you on guard, in everyday '
+        'spoken words (never quote your own character-sheet labels like "fits my streetwise approach" or "matches my caution").\n'
         + 'STRICT GROUNDING RULE (NO OUTSIDE LORE): You are a person living through this road, NOT a reader of galactic '
         'history. You know ONLY what appears in WHAT YOU HEARD AND SAW OF THEM below. You know NOTHING of '
         + member_name + "'s past, homeworld, family, military record, former commanders, Jedi powers, crimes, clans, "
