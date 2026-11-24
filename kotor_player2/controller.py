@@ -16,6 +16,7 @@ from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
 from . import prep
+from . import scout
 from . import diary as diaries
 from . import loyalty as loyalties
 from . import quest as quests
@@ -394,6 +395,7 @@ class Controller:
         self.live_names={}                  # id -> name of creatures seen alive, before death renames them "Remains"
         self.fresh_bodies=[]                # bodies newly seen on ticks before the next chat reply drains them
         self.body_module=None
+        self.scout_state=scout.new_state()  # spotted hazards already pinged in this module (scout.py)
         self.last_silence=float('-inf')
         self.last_play_tick=None            # when the play clock last looked
         self.played_unsaved=0.0             # seconds of play not yet written to their profile
@@ -3436,6 +3438,7 @@ class Controller:
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         then=take_then(result)  # the steps after the intent, if any: checked here too, whoever made the answer
         task=take_task(result)  # and the job they say they are on
+        ping_id=scout.take_ping(result)  # optional 3D world ping for a nearby object (scout.py)
         promised,settled=promises.take(result)  # and what they said they would do (promise.py)
         decision=validate_decision(result)
         self._play_clock(time.monotonic(),save=True)  # the line is kept with the time it was said
@@ -3486,6 +3489,10 @@ class Controller:
             if self.attempt_of_list and not message.startswith('['):
                 self._untold()  # and how that list ended is no longer what their partner is waiting to hear
         action='Conversation only.'
+        if ping_id and self.bridge.guest and hasattr(self.bridge,'ping_object'):
+            marked=self.bridge.ping_object(ping_id,self.state['context'])
+            if marked:
+                action='Marked '+marked+' for you.'
         if self.bridge.guest and intent['kind']!='keep':
             try:
                 self._hold_reflex_for(intent)
@@ -3861,6 +3868,18 @@ class Controller:
                                           source=dict(named=fighting.used_line(name,used)))
                 except Exception as error:
                     self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    def _maybe_scout(self,context,now):
+        """Zero-call hazard spotter (scout.py): mark a newly spotted mine/trap once in 3D space."""
+        ping=getattr(self.bridge,'ping_at',None)
+        if ping is None or self.state['mode']=='off':
+            return
+        hazard=scout.spot_hazard(self.scout_state,context,now)
+        if not hazard or not ping(hazard['pos']):
+            return
+        name=self.profile.snapshot()['name']
+        self._tell(scout.spot_notice(name,hazard))
+        self._loyal_note(scout.spot_record(name,hazard),context)
 
     def _maybe_force_heal(self,context,now):
         """Between fights, when 'heals' is on and they know Cure or Heal with Force points to spare, they mend a
@@ -4304,6 +4323,7 @@ class Controller:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
             self._spot_bodies(context)
+            self._maybe_scout(context,now)
             self._first_look(context,now)
             self._maybe_hint(context,now)
             self._maybe_notice(context,now)

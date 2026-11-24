@@ -511,7 +511,7 @@ def distance(a,b):
 SEE_NEAR=18                             # anyone and anything
 SEE_THINGS=30                           # doors and things that can be used: "go and open that door"
 SEEN_FURTHER=('door','placeable')
-UNSEEN_TYPES=('waypoint','trigger')     # the game's own markers: nothing a person sees or could act on
+UNSEEN_TYPES=('waypoint','encounter')   # invisible markers and spawn zones; non-selectable triggers are filtered below
 
 
 DEED_SCRIPTS=('k_act_darksml','k_act_darkmed','k_act_lightsml','k_act_lightmed')
@@ -703,6 +703,9 @@ class GameBridge:
                 # "a cutscene marker ... a transition abort object" told as what was around them). By the game's flag,
                 # never by name.
                 continue
+            if obj.get('type')=='trigger' and obj.get('selectable') is not True:
+                # Invisible room/script triggers are not selectable; only a mine/trap the party has detected is (trigger.cpp:589).
+                continue
             far=distance(actor['pos'],obj['pos'])
             if far<=SEE_NEAR or ((obj.get('type') in SEEN_FURTHER or obj.get('dead')) and far<=SEE_THINGS):
                 # hp with maxhp, so that how each of them looks can be shown (persona.seen_health). Seen 2026-11-17: with
@@ -715,6 +718,8 @@ class GameBridge:
                         entry[key]=obj[key]  # a door or a container: whether it is shut against them
                 if obj.get('hasInventory'):
                     entry['container']=True  # a thing that holds things: what is in it is the game's to say (loot.py)
+                if obj.get('type')=='trigger':
+                    entry['trap']=True       # a mine or trap the party has spotted (scout.py)
                 objects.append(entry)
         objects.sort(key=lambda entry:entry['dist'])  # nearest to them first (the host lists by the player)
         allowed=(host.get('screen')=='in_game' and not host.get('paused') and
@@ -806,14 +811,23 @@ class GameBridge:
         else:
             command={'attack':'coopattack','interact':'coopuse','use_skill':'coopskill'}[kind]
             middle=' '+intent['skill'] if kind=='use_skill' else ''
-            reply=self.guest.cmd(command+middle+' '+str(target['id']))
-            # The host judges every command. Its answer, and for a lock or a terminal what then changes,
-            # is what the companion is told happened (controller._watch_attempt).
-            accepted,reason=self._verdict(reply)
             tried=dict(kind=kind,skill=intent.get('skill'),id=target['id'],name=target.get('name') or target.get('tag') or 'it',
                        locked=target.get('locked'),open=target.get('open'),since=time.monotonic(),
                        type=target.get('type'),far=target.get('dist') or 0,  # they may have to walk to it first
                        container=bool(target.get('container')))
+            try:
+                reply=self.guest.cmd(command+middle+' '+str(target['id']))
+            except RuntimeError as error:
+                if 'no replicated object' in str(error):
+                    if target.get('pos'):
+                        self.ping_at(target['pos'])
+                    why='you marked where it lies, as you cannot reach a floor mine yourself from here' if target.get('trap') else 'you could not reach it from here'
+                    self.last_attempt=dict(tried,refused=why)
+                    return 'The game refused the '+kind.replace('_',' ')+': '+why+'.'
+                raise
+            # The host judges every command. Its answer, and for a lock or a terminal what then changes,
+            # is what the companion is told happened (controller._watch_attempt).
+            accepted,reason=self._verdict(reply)
             if accepted is False and reason=='no slot':
                 # No body of theirs at that moment (a scene of the game's own had it; seen in a hidden game,
                 # 2026-11-15, as "Can't open it, no slot"): the same as not here, so it is done once they are back.
@@ -928,6 +942,33 @@ class GameBridge:
             if obj.get('id')==target_id:
                 return obj
         return None
+
+    def ping_at(self,pos):
+        """Mark a 3D world spot on the host's HUD (cooppingat <x> <y> <z>). True when sent."""
+        if not self.guest or not isinstance(pos,(list,tuple)) or len(pos)<3:
+            return False
+        if not all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in pos[:3]):
+            return False
+        try:
+            self.guest.cmd(f'cooppingat {pos[0]:.3f} {pos[1]:.3f} {pos[2]:.3f}')
+            return True
+        except (RuntimeError,OSError,ValueError):
+            return False
+
+    def ping_object(self,target_id,context=None):
+        """Mark an observed nearby object in 3D space (scout.py). Returns its label when sent, else None."""
+        if type(target_id) is not int or target_id<=0:
+            return None
+        ctx=context if isinstance(context,dict) else (self.last_context or {})
+        found=next((x for x in (ctx.get('nearby') or []) if x.get('id')==target_id),None)
+        if not found:
+            far_obj=self.where(target_id)
+            own=(ctx.get('own') or {}).get('pos')
+            if far_obj and own and far_obj.get('pos') and distance(own,far_obj['pos'])<=SEE_THINGS:
+                found=far_obj
+        if not found or not self.ping_at(found.get('pos')):
+            return None
+        return found.get('name') or found.get('tag') or 'it'
 
     def seat_held_by_other(self):
         """Who holds the host's party seats when none is left for the companion: a name, or '' when a seat is

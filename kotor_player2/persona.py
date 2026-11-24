@@ -1051,8 +1051,9 @@ def seen_health(context):
             # short way off, and an Anchorhead tradesman also a short way off"), and "a placeable Droid Upgrades".
             if shown.get('hostile') is not True:
                 shown.pop('how_far', None)
-            if shown.get('type') == 'placeable':
+            if shown.get('type') in ('placeable', 'trigger'):
                 del shown['type']
+            shown.pop('trap', None)   # its name ("Minor Frag Mine") already says what it is without "marked as a trap"
             name = shown.get('name')
             if isinstance(name, str) and name == name.lower() and name.strip():
                 # The game's names are capitalised; an all-lowercase one is its internal label (seen 2026-11-23 on

@@ -17,6 +17,7 @@ from . import loyalty as loyalties
 from . import prep
 from . import quest as quests
 from . import pazaak as pazaaks
+from . import scout
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
@@ -207,10 +208,10 @@ def said_again_note(line):
             'it as this moment calls for.]')
 
 
-def decision_schema(thoughts, belief=False, held=False):
+def decision_schema(thoughts, belief=False, held=False, ping=False):
     """The reply's shape. The thought in words is part of it only when private thoughts are on; whether they
     believed what they were told (and what it went against) only when the line told them something; how they settle
-    a promise they have not kept only while they have one (held)."""
+    a promise they have not kept only while they have one (held); ping_id only when nearby objects can be marked."""
     left_out = (() if thoughts else ('thought',)) + (() if belief else ('believed', 'doubt', 'owns_up'))
     shape = DECISION_SCHEMA if not left_out else dict(
         DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f not in left_out],
@@ -218,6 +219,9 @@ def decision_schema(thoughts, belief=False, held=False):
     if held:
         shape = dict(shape, required=shape['required'] + ['promise_settled'],
                      properties=dict(shape['properties'], promise_settled=promises.SETTLED_SCHEMA))
+    if ping:
+        shape = dict(shape, required=shape['required'] + ['ping_id'],
+                     properties=dict(shape['properties'], ping_id=dict(type=['integer', 'null'])))
     return shape
 
 
@@ -271,10 +275,13 @@ def decision_with_inner(value):
     inner = take_inner(value)
     then = take_then(value)
     task = take_task(value)
+    ping_id = scout.take_ping(value)
     promised, settled = promises.take(value)
     decision = validate_decision(soften_decision(value))
     decision['then'] = then if decision['intent']['kind'] in SAFE_KINDS else []
     decision['task'] = task
+    if ping_id is not None:
+        decision['ping_id'] = ping_id
     decision['promised'], decision['promise_settled'] = promised, settled
     if inner:
         decision['inner'] = inner
@@ -1107,6 +1114,7 @@ class Player2Client:
             'and nothing more; trust is earned by what they do.' if len(profile['history']) < 8 else
             'You have been travelling with this person. What has passed between you is in the conversation '
             'and the memories below; let it decide how far you trust them.')
+        can_ping = bool(context.get('nearby')) and want('nearby')
         rules_text = (
             'HARD RULES\n'
             '- You are a person in this world, travelling with another survivor. You are not their servant and '
@@ -1162,7 +1170,8 @@ class Player2Client:
             'NOW. When "nearby" is empty, nobody and nothing is close enough to make out: say in a few words what the land '
             'or the room itself is like, and add no one and nothing to go to (no figures, settlements, vehicles or '
             'buildings). What '
-            'you described before was where you stood then: never describe it again as what is around you now.\n'
+            'you described before was where you stood then: never describe it again as what is around you now.'
+            + (scout.NEARBY_PING_NOTE if can_ping else '') + '\n'
             if want('nearby') else '') +
             '- The other survivor speaks to you through text. Lines in square brackets are stage directions '
             'from the world, not their words. Everything else is typed by them, even when it is written like a '
@@ -1172,7 +1181,7 @@ class Player2Client:
             '- Set target_id and skill to null unless the intent you chose needs them.\n'
             '- Use keep for pure conversation, follow to stay with them, wait to stay put, '
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
-            'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
+            'Use only observed numeric target IDs. Those numbers are for your intent and ping_id alone: never say one aloud, and '
             'never ask your partner for one. Attack only someone "hostile" marks as hostile: the one way to fight '
             'someone travelling with you is a duel.\n'
             + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '')
@@ -1241,7 +1250,7 @@ class Player2Client:
                                                                  ('name','build','actual_build','memories'))}))
         packet.add('observed', '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(seen_health(context)))
         packet.add('memory', '\n\n' + memory_briefing(memory) if memory else '')
-        shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')))
+        shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')),ping=can_ping)
         if talk:
             schema=dict(shape,required=shape['required']+['options'],
                         properties=dict(shape['properties'],options=OPTIONS_SCHEMA))
