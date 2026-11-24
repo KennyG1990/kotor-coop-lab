@@ -32,7 +32,7 @@ SPEECH_WORTH_INDEXING = 48
 PLANETS = (('end_', 'the Endar Spire'), ('tar_', 'Taris'), ('danm', 'Dantooine'), ('dan_', 'Dantooine'), ('tat_', 'Tatooine'),
            ('kas_', 'Kashyyyk'), ('manm', 'Manaan'), ('korr_', 'Korriban'), ('lev_', 'the Leviathan'),
            ('unk_', 'the Unknown World'), ('sta_', 'the Star Forge'), ('ebo_', 'the Ebon Hawk'),
-           ('liv_', 'Yavin Station'))
+           ('m12ab', 'the Ebon Hawk'), ('liv_', 'Yavin Station'))
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

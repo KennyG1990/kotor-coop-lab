@@ -324,12 +324,16 @@ def stock_items(store_state, *, known_names=None):
             price = entry.get('price')
             stack = int(entry.get('stack') or 1)
             explicit_name = clean_label(entry.get('name'))
+            desc = ' '.join(str(entry.get('description') or '').split())[:120]
+            use = str(entry.get('use') or '').strip().lower()
         elif isinstance(entry, str) and '@' in entry:
             resref, _, ptxt = entry.rpartition('@')
             tpl = resref.strip().lower()
             price = int(ptxt) if ptxt.isdigit() else None
             stack = 99
             explicit_name = ''
+            desc = ''
+            use = ''
         else:
             continue
         if not tpl or type(price) is not int or price < 0:
@@ -341,6 +345,10 @@ def stock_items(store_state, *, known_names=None):
             seen[tpl]['stack'] = min(99, seen[tpl]['stack'] + max(1, stack))
             continue
         row = dict(tpl=tpl, name=name, price=price, stack=max(1, stack))
+        if use in ('heal', 'guard', 'attack'):
+            row['use'] = use
+        if desc and not _RAW_RESREF.fullmatch(desc.lower()):
+            row['description'] = desc
         seen[tpl] = row
         out.append(row)
     return out
@@ -372,8 +380,11 @@ def trade_messages(briefing_text, can_do_text, credits, stock, sellable, *, aske
         + (f" — sells for {row['price']} credits each" if row.get('price') is not None else '')
         for code, row in sell_code_map.items()
     ]
+    use_words = dict(heal='heals wounds', guard='protective/stimulant', attack='thrown explosive')
     buy_lines = [
         f"- {code}: {row['name']} — {row['price']} credits"
+        + (f" [{use_words[row['use']]}]" if row.get('use') in use_words else '')
+        + (f" ({row['description'][:90]})" if row.get('description') else '')
         for code, row in buy_code_map.items()
     ]
     user = (

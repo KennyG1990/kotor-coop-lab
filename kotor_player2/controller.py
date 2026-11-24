@@ -757,10 +757,11 @@ class Controller:
         them, a fight, someone falling, a place reached; and any body newly lying near them. It goes with the
         player's line (persona.since_note), so that it is on their mind when they answer."""
         newest=record.select(kinds=SINCE_KINDS,limit=SINCE_LOOK)
+        mg_notes=[e for e in record.select(kinds=('noted',),limit=6) if (e.get('source') or {}).get('minigame')]
         mark=self.spoke_mark
-        self.spoke_mark=max([e['id'] for e in newest]+[mark or 0])
+        self.spoke_mark=max([e['id'] for e in newest+mg_notes]+[mark or 0])
         fresh=[e for e in reversed(newest) if mark is not None and e['id']>mark]
-        lines=[e['text'] for e in fresh]
+        lines=[e['text'] for e in fresh]+[e['text'] for e in reversed(mg_notes) if mark is not None and e['id']>mark]
         self._spot_bodies(dict(context,connected=True))
         bodies=list(getattr(self,'fresh_bodies',()) or ())
         if hasattr(self,'fresh_bodies'):

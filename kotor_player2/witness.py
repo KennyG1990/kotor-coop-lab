@@ -43,6 +43,7 @@ class Witness:
         self.muted = False     # set while the player talks with the companion itself: those lines are kept elsewhere
         self.said = set()      # (speaker, words) heard in this place: the same line again is not news
         self.last_other = None # the last one other than the player to speak in a conversation here: whom the player answers
+        self.minigame_seen = None
 
     def see(self, host, place=None, own_id=None):
         """host: the host's state dump. place: played seconds and area names, when the engine reports them.
@@ -67,6 +68,22 @@ class Witness:
         def write(kind, text, how, people=(), source=None):
             written.append(self.record.append(kind, text, how=how, module=module, area=area,
                                               people=people, source=source))
+
+        # Swoop races and Ebon Hawk fighter skirmishes completed while they travel together (F9).
+        mg = place.get('minigame') if isinstance(place.get('minigame'), dict) else None
+        mg_count = mg.get('count') if mg and type(mg.get('count')) is int else 0
+        if self.minigame_seen is None:
+            # First tick after opening Witness: only pre-existing counts from before any arrival here are baseline.
+            already_here = self.module is not None or bool(self.record.select(kinds=('arrival',), limit=1))
+            self.minigame_seen = 0 if not already_here and mg_count == 0 else (mg_count if not already_here else 0)
+        elif mg_count < self.minigame_seen:
+            self.minigame_seen = mg_count
+        if mg and mg_count > self.minigame_seen:
+            self.minigame_seen = mg_count
+            note_text = minigame_line(mg, place.get('player') or '')
+            if note_text:
+                who_list = [place['player']] if isinstance(place.get('player'), str) and place['player'].strip() else []
+                write('noted', note_text, 'saw', people=who_list, source=dict(minigame=dict(mg)))
 
         # Arriving somewhere.
         if module != self.module:
@@ -258,3 +275,28 @@ def said_line(speaker, words, to=None):
     """'Kaela said to Marek Vossen: "[Pay him] Fine."', or 'Marek Vossen said: "..."' when it was not said to anyone
     known."""
     return speaker + (' said to ' + to if to else ' said') + ': "' + words + '"'
+
+
+def minigame_line(mg, player=''):
+    """Factual 'noted' summary for a completed Swoop heat or Ebon Hawk turret skirmish (F9)."""
+    if not isinstance(mg, dict):
+        return ''
+    kind = str(mg.get('kind') or '').lower()
+    who = ' '.join(str(player or '').split()) or 'The party'
+    mg_mod = str(mg.get('module') or '').lower()
+    world = planet_of(mg_mod)
+    on_world = f' on {world}' if world and not world.startswith('the ') else (f' aboard {world}' if world else '')
+    finished = bool(mg.get('finished'))
+    outcome = str(mg.get('outcome') or '').lower()
+    elapsed = mg.get('elapsed')
+    if kind == 'swoop':
+        if finished and outcome != 'crashed':
+            if isinstance(elapsed, (int, float)) and elapsed > 0:
+                return f'{who} finished a swoop race heat{on_world} in {float(elapsed):.2f} seconds.'
+            return f'{who} finished a swoop race heat{on_world}.'
+        return f'{who} crashed out of a swoop race heat{on_world}.'
+    if kind == 'turret':
+        if finished and not any(bad in outcome for bad in ('destroy', 'lost', 'fail', 'dead')):
+            return f"{who} fought off the attacking Sith fighters from the Ebon Hawk's turret."
+        return 'The Ebon Hawk took heavy fire during a Sith fighter ambush.'
+    return ''
