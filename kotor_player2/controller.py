@@ -15,6 +15,7 @@ from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
+from . import prep
 from . import diary as diaries
 from . import loyalty as loyalties
 from . import quest as quests
@@ -164,7 +165,7 @@ def new_chat_lines(previous,current):
 # What the game says when it cannot take an action yet: their body is away for a moment, or the host is paused or
 # in a menu. Such an action is held and done once it can be (Controller._carry_out_held), for so long.
 HELD_ACTIONS = ('Intent remembered', 'Intent deferred')
-TOLD_IF_REFUSED = ('gift', 'duel', 'pazaak')   # refused as they set about it: they are told, so they do not speak as if it was done
+TOLD_IF_REFUSED = ('gift', 'duel', 'pazaak', 'use_item', 'use_power')   # refused as they set about it: they are told, so they do not speak as if it was done
 HELD_SECONDS = 90
 # What the game says when their body has just left the world for a scene of its own: held, as above.
 AWAY_REFUSALS = ("that player's character is not here",)
@@ -320,6 +321,7 @@ class Controller:
                                             # was paused; it is done once they can, or they are told it lapsed
         self.to_wear=[]                     # things handed over that the player chose for them to put on (_wear_handed)
         self.heal_after=0                   # no one is seen to again before this (heal.AGAIN)
+        self.force_heal_after=0             # no automatic Force recovery again before this (prep.FORCE_HEAL_AGAIN)
         self.fight_set=None                 # (their body, how they fight) as last asked of the game (_fight_mode)
         self.heal_since=None                # (whose wound, when it was first seen) while the game's brain may see to it
         self.fight_pause=0                  # until then the game's brain is off duty: they are using something themselves
@@ -2522,6 +2524,10 @@ class Controller:
             return 'go over to '+name
         if kind=='use_skill':
             return 'try '+SKILL_NAMES.get(intent.get('skill') or '','a skill')+' on '+name
+        if kind=='use_item':
+            return 'use '+self._carried_name(intent.get('skill'))+(' on '+name if intent.get('target_id') and name!='it' else '')
+        if kind=='use_power':
+            return 'use '+str(intent.get('skill') or 'the Force')+(' on '+name if intent.get('target_id') and name!='it' else '')
         return 'use '+name
 
     def _plan_thing(self,intent,context):
@@ -2566,6 +2572,17 @@ class Controller:
             return 'done','took up following again'
         if kind=='wait':
             return 'done','stayed put'
+        if kind in ('use_item','use_power'):
+            if now-step['since']<prep.STEP_SECONDS:
+                return 'running',''
+            used=self._carried_name(intent.get('skill')) if kind=='use_item' else str(intent.get('skill') or 'the Force')
+            on=''
+            if intent.get('target_id'):
+                leader=context.get('leader') or {}
+                who=(leader.get('name') if leader.get('id')==intent.get('target_id') else
+                     next((n for n,i in (context.get('travellers') or {}).items() if i==intent.get('target_id')),None))
+                on=' on '+(who or name) if (who or name)!='it' else ''
+            return 'done','used '+used+on
         target=self._plan_thing(intent,context)
         own=(context.get('own') or {}).get('pos')
         reach=PLAN_REACH_SOMEONE if (target or {}).get('type','creature')=='creature' else PLAN_REACH
@@ -3498,6 +3515,8 @@ class Controller:
                 self.held_intent=(intent,time.monotonic()) if action.startswith(HELD_ACTIONS) else None
                 if intent['kind']=='hand_back' and not self.held_intent:
                     self._handed_back(intent.get('skill'))
+                if intent['kind'] in ('use_item','use_power') and not self.held_intent:
+                    self._watch_prep(self.state['context'])
                 if intent['kind']=='level_up':
                     self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
                 if (then or on_task) and intent['kind'] in SAFE_KINDS:
@@ -3635,7 +3654,8 @@ class Controller:
         gear=self.state.get('gear') or {}
         known=list(gear.get('bag') or [])+[s.get('item') or {} for s in gear.get('slots') or []]+list(self.state.get('host_items') or [])
         return next((i.get('name') for i in known
-                     if str(i.get('tpl') or '').lower()==str(tpl or '').lower() and i.get('name')),tpl or 'it')
+                     if str(i.get('tpl') or '').lower()==str(tpl or '').lower() and i.get('name')),
+                    (getattr(self,'item_names',None) or {}).get(str(tpl or '').lower()) or tpl or 'it')
 
     def _handed_back(self,tpl):
         """They handed their partner a thing they carried: it goes into their record, and what they carry is read again."""
@@ -3841,6 +3861,53 @@ class Controller:
                                           source=dict(named=fighting.used_line(name,used)))
                 except Exception as error:
                     self._set(memory='Memory could not be written: '+str(error)[:160])
+
+    def _maybe_force_heal(self,context,now):
+        """Between fights, when 'heals' is on and they know Cure or Heal with Force points to spare, they mend a
+        hurt partner or themselves (at or below three-quarters health) before spending finite medpacs (prep.py)."""
+        use=getattr(self.bridge,'use_power',None)
+        if self.duel or getattr(self.bridge,'last_duel',None):
+            return
+        if use is None or self.state['mode']=='off' or now<self.force_heal_after or not self.profile.snapshot().get('heals',True):
+            return
+        own=context.get('own_sheet') or getattr(self.bridge,'own_sheet',None)
+        found=prep.force_recovery(context,own,self._arms_facts())
+        if not found:
+            return
+        power,whom=found
+        self.force_heal_after=now+prep.FORCE_HEAL_AGAIN
+        self.heal_after=max(self.heal_after,now+heal.AGAIN)
+        accepted,reason=use(power['id'],None if whom['own'] else whom['id'])
+        if accepted is False:
+            self._set(last_action='They went to use '+power['name']+' and the game refused it: '+(reason or 'no reason given')+'.')
+            return
+        self._healed(whom,power['name'],context)
+
+    def _watch_prep(self,context):
+        """Record any out-of-combat prep item or Force power used on a turn or in a plan."""
+        pending=getattr(self.bridge,'last_preps',None)
+        if not pending:
+            single=getattr(self.bridge,'last_prep',None)
+            if not single:
+                return
+            pending=[single]
+        self.bridge.last_prep=None
+        self.bridge.last_preps=[]
+        own_name=self.profile.snapshot()['name']
+        leader=context.get('leader') or {}
+        for done in pending:
+            if done.get('kind')=='use_item':
+                self.gear_tick_seen=None
+                self.last_bag=float('-inf')
+            body=context.get('own') if done.get('own') else (leader if done.get('target_id')==leader.get('id') else None)
+            line=prep.record_use(own_name,done['name'],None if done.get('own') else done.get('target_name'),body=body)
+            try:
+                people=[done['target_name']] if done.get('target_name') else []
+                self._memory().append('noted',line,how='saw',people=people,module=context.get('module') or '')
+                if done.get('healing') and not done.get('own') and done.get('target_id')==leader.get('id'):
+                    self.profile.owe('by_partner',1,prep.cause_use(done['name'],body=leader))
+            except Exception as error:
+                self._set(memory='Memory could not be written: '+str(error)[:160])
 
     def _maybe_heal(self,context,now):
         """One of the two is badly hurt and they carry something that heals: they use it (heal.py). A reflex, as the
@@ -4273,12 +4340,14 @@ class Controller:
             self._maybe_style(context,now)
             self._fight_mode(context)
             self._fight_used(context)
+            self._maybe_force_heal(context,now)
             self._maybe_heal(context,now)
             self._maybe_loyalty(context,now)
             self._watch_duel(context,now)
             self._watch_pazaak(context,now)
             self._maybe_lesson(now)
             self._watch_gift(context)
+            self._watch_prep(context)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
             # meanwhile is known for one before anybody joins it.

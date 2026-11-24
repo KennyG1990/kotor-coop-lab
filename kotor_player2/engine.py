@@ -681,10 +681,15 @@ class GameBridge:
         # first area has scripted duels in other rooms the whole time: a round between others is not theirs. And
         # the "in combat" flag alone comes seconds late: seen in a hidden game, they were walked after their
         # partner past an enemy that was already shooting, and never got into the fight.)
-        fighting=(bool(slot.get('inCombat')) or any(x.get('inCombat') for x in host.get('party',[]))
-                  or any(x.get('attackTarget') in protected and not x.get('dead') for x in host.get('nearby',[]))
-                  or any(isinstance(a,dict) and (a.get('attacker') in protected or a.get('target') in protected)
-                         for r in host.get('combat') or [] if isinstance(r,dict) for a in r.get('actions') or []))
+        outsider_fight=(any(x.get('attackTarget') in protected and not x.get('dead') for x in host.get('nearby',[]))
+                        or any(isinstance(a,dict) and bool(a.get('attacker')) and bool(a.get('target'))
+                               and (a.get('attacker') in protected)!=(a.get('target') in protected)
+                               for r in host.get('combat') or [] if isinstance(r,dict) for a in r.get('actions') or []))
+        prep_casting=time.monotonic()<getattr(self,'prep_cast_until',0) and not any(
+            x.get('hostile') and not x.get('dead') and actor and x.get('pos') and distance(actor['pos'],x['pos'])<=SEE_NEAR
+            for x in host.get('nearby',[]))
+        fighting=(outsider_fight or (not prep_casting and (
+            bool(slot.get('inCombat')) or any(x.get('inCombat') for x in host.get('party',[])))))
         objects=[]
         for obj in host.get('nearby',[]):
             if not (actor and obj.get('pos')) or obj.get('type') in UNSEEN_TYPES or obj.get('id')==actor['id']:
@@ -745,6 +750,11 @@ class GameBridge:
             # The game's own measure of what the player has done so far, 0 dark to 100 light.
             self.last_context['partner_alignment']=dict(value=stands,side=side(stands))
         if actor and getattr(self,'own_sheet',None):
+            # Live Force points from the host's own creature dump (coopsheet only refreshes when sheet.updates moves).
+            host_own=next((x for x in host.get('nearby',[]) if x.get('id')==actor['id']),None) or {}
+            if isinstance(host_own.get('fp'),int):
+                self.own_sheet=dict(self.own_sheet,force=host_own['fp'],
+                                    maxForce=max(int(self.own_sheet.get('maxForce') or 0),int(host_own.get('maxfp') or 0),host_own['fp']))
             # The game's own record of what they are and can do (build.can_do shows it to the model).
             self.last_context['own_sheet']=self.own_sheet
             self.last_context.pop('classes_and_skills',None)
@@ -780,6 +790,8 @@ class GameBridge:
             return self.gift(intent.get('skill'),intent['target_id'],context)
         if kind=='pazaak':
             return self.pazaak_start(intent['target_id'],intent.get('skill'),context)
+        if kind in ('use_item','use_power'):
+            return self.prep_intent(intent,context)
         target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
         if not target or target.get('dead'):
             # These words reach the companion (controller attempt_line): they are the world's, not the program's.
@@ -1185,6 +1197,105 @@ class GameBridge:
         except RuntimeError as error:
             return False,(str(error).partition('Command failed: ')[2] or str(error))[:120]
         return self._verdict(reply)
+
+    def use_prep_item(self,tpl,target_id=None):
+        """Use a carried stimulant, shield or medpac from their bag (coopuseitem resolves both 'guard' and 'heal'
+        items by host item id). Returns (accepted, reason)."""
+        if not isinstance(tpl,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',tpl):
+            return False,'that is not an item'
+        prev_seq=0
+        try:
+            prev_seq=int(((self.guest.state() or {}).get('lastResult') or {}).get('seq') or 0)
+        except (RuntimeError,OSError,ValueError,TypeError,AttributeError):
+            prev_seq=0
+        try:
+            self.prep_cast_until=time.monotonic()+5.0
+            reply=self.guest.cmd('coopuseitem '+tpl+('' if target_id is None else ' '+str(int(target_id))))
+        except RuntimeError as error:
+            said=str(error).partition('Command failed: ')[2] or str(error)
+            if 'Unknown command' in said or 'refused' in said.lower():
+                return self.use_item(tpl,target_id)
+            return False,said[:120]
+        lines=' '.join(reply.get('output',[]) if isinstance(reply,dict) else [])
+        if 'seq=' in lines:
+            return self._verdict(reply)
+        match=re.search(r'host_item=(\d+)',lines)
+        if match and int(match.group(1))<=0:
+            return False,'item unavailable'
+        self.prep_cast_until=time.monotonic()+8.0
+        state={}
+        try:
+            state=self.guest.state() or {}
+        except (RuntimeError,OSError,ValueError,AttributeError):
+            return True,'none'
+        if 'state' in state:
+            time.sleep(0.25)
+            try:
+                state=self.guest.state() or {}
+            except (RuntimeError,OSError,ValueError,AttributeError):
+                return True,'none'
+        last=state.get('lastResult') or {}
+        seq=last.get('seq')
+        if type(seq) is int and seq>prev_seq:
+            return bool(last.get('accepted')),str(last.get('reason') or '').replace('_',' ')
+        return True,'none'
+
+    def use_power(self,spell_id,target_id=None):
+        """Cast a Force power on themselves or on a party member (cooppower). Returns (accepted, reason)."""
+        if type(spell_id) is not int or spell_id<0:
+            return False,'that is not a Force power'
+        try:
+            self.prep_cast_until=time.monotonic()+8.0
+            reply=self.guest.cmd('cooppower '+str(spell_id)+('' if target_id is None else ' '+str(int(target_id))))
+        except RuntimeError as error:
+            return False,(str(error).partition('Command failed: ')[2] or str(error))[:120]
+        accepted,reason=self._verdict(reply)
+        if accepted:
+            self.prep_cast_until=time.monotonic()+8.0
+        return accepted,reason
+
+    def prep_intent(self,intent,context=None):
+        """Out-of-combat pre-fight prep and recovery (prep.py): use_item or use_power, validated against their own
+        pack and sheet before asking the host."""
+        from . import prep
+        context=context or self.observe()
+        if context.get('fighting'):
+            raise ValueError('not in the middle of a fight')
+        if intent['kind']=='use_item':
+            gear=self.gear() or {}
+            item=prep.resolve_prep_item(gear,intent.get('skill'))
+            target_id,target_name=prep.allowed_prep_target(
+                intent.get('target_id'),context,for_guard=(item.get('use')=='guard'),
+                ids_seen=getattr(self,'ids_seen',None))
+            accepted,reason=self.use_prep_item(item['tpl'],target_id)
+            if accepted is False and reason=='no slot':
+                raise ValueError("that player's character is not here (no slot)")
+            if accepted is False:
+                raise ValueError(reason or 'the game refused it')
+            called=item.get('name') or item['tpl']
+            done=dict(kind='use_item',tpl=item['tpl'],name=called,healing=(item.get('use')=='heal'),
+                      target_id=target_id,target_name=target_name,own=target_id is None)
+            self.last_prep=done
+            if getattr(self,'last_preps',None) is None:
+                self.last_preps=[]
+            self.last_preps.append(done)
+            return 'Used '+called+(' on '+target_name if target_name else '')+'.'
+        own=context.get('own_sheet') or getattr(self,'own_sheet',None) or (self.sheet() or {})
+        power=prep.resolve_prep_power(own,intent.get('skill'),self.fight_facts())
+        target_id,target_name=prep.allowed_prep_target(
+            intent.get('target_id'),context,for_guard=False,ids_seen=getattr(self,'ids_seen',None))
+        accepted,reason=self.use_power(power['id'],target_id)
+        if accepted is False and reason=='no slot':
+            raise ValueError("that player's character is not here (no slot)")
+        if accepted is False:
+            raise ValueError(reason or 'the game refused it')
+        done=dict(kind='use_power',spell=power['id'],name=power['name'],healing=bool(power.get('healing')),
+                  target_id=target_id,target_name=target_name,own=target_id is None)
+        self.last_prep=done
+        if getattr(self,'last_preps',None) is None:
+            self.last_preps=[]
+        self.last_preps.append(done)
+        return 'Used '+power['name']+(' on '+target_name if target_name else '')+'.'
 
     def hand_back(self,tpl):
         """They hand the player a thing they carry: the item itself moves, with whatever was done to it (the engine

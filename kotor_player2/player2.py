@@ -14,6 +14,7 @@ from . import compiler
 from . import diary as diaries
 from . import duel
 from . import loyalty as loyalties
+from . import prep
 from . import quest as quests
 from . import pazaak as pazaaks
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
@@ -43,11 +44,13 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
-KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
+KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'use_item', 'use_power',
+         'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
 ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
+PREP_SKILL = re.compile(r"[A-Za-z0-9 _'-]{1,48}")  # carried prep item id/name or known Force power name/id
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
-SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill')
+SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power')
 # Idea 3 of the approved list (2026-11-16): gifts that land.
 GIFT_RULE = ('- gift: you give something you carry (skill is its id, the word after "id" in WHAT YOU CARRY) to someone '
              'travelling with you (target_id is theirs: your partner\'s "id" under "leader", or another\'s under '
@@ -240,10 +243,17 @@ def take_then(value):
             break
         kind, target, skill = step.get('kind'), step.get('target_id'), step.get('skill')
         needs_target = kind in ('approach', 'interact', 'use_skill')
-        if (kind not in SAFE_KINDS or (needs_target and not (type(target) is int and 0 < target < 2**32))
-                or (kind == 'use_skill' and skill not in ACTION_SKILLS)):
+        opt_target = kind in ('use_item', 'use_power')
+        good_target = type(target) is int and 0 < target < 2**32
+        clean_skill = ' '.join(skill.split()) if isinstance(skill, str) else None
+        if (kind not in SAFE_KINDS or (needs_target and not good_target)
+                or (opt_target and target is not None and not good_target)
+                or (kind == 'use_skill' and skill not in ACTION_SKILLS)
+                or (opt_target and not (clean_skill and PREP_SKILL.fullmatch(clean_skill)))):
             break
-        kept.append(dict(kind=kind, target_id=target if needs_target else None, skill=skill if kind == 'use_skill' else None))
+        kept.append(dict(kind=kind,
+                         target_id=target if (needs_target or (opt_target and good_target)) else None,
+                         skill=skill if kind == 'use_skill' else (clean_skill if opt_target else None)))
     return kept
 
 
@@ -286,18 +296,23 @@ def soften_decision(value):
     intent = value['intent']
     kind, target, skill = intent.get('kind'), intent.get('target_id'), intent.get('skill')
     needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'duel', 'gift', 'pazaak')
+    opt_target = kind in ('use_item', 'use_power')
     good_target = type(target) is int and 0 < target < 2**32
     if kind == 'pazaak' and skill in (None, ''):
         skill = '0'                                   # no stake named: a game for fun
+    if opt_target and isinstance(skill, str):
+        skill = ' '.join(skill.split())
     usable = (kind in KINDS and (not needs_target or good_target)
+              and (not opt_target or target is None or good_target)
               and (kind != 'use_skill' or skill in ACTION_SKILLS)
+              and (not opt_target or (isinstance(skill, str) and bool(PREP_SKILL.fullmatch(skill))))
               and (kind not in ('hand_back', 'gift') or (isinstance(skill, str) and ITEM_ID.fullmatch(skill)))
               and (kind != 'pazaak' or (isinstance(skill, str) and skill.strip().isdigit() and len(skill.strip()) <= 6)))
     if not usable:
         value['intent'] = dict(kind='keep', target_id=None, skill=None)
     else:
-        value['intent'] = dict(kind=kind, target_id=target if needs_target else None,
-                               skill=skill if kind in ('use_skill', 'hand_back', 'gift', 'pazaak') else None)
+        value['intent'] = dict(kind=kind, target_id=target if (needs_target or (opt_target and good_target)) else None,
+                               skill=skill if kind in ('use_skill', 'use_item', 'use_power', 'hand_back', 'gift', 'pazaak') else None)
     if value.get('build') is not None:
         try:
             validate_build(value['build'])
@@ -329,6 +344,9 @@ def validate_decision(value):
         raise ValueError('This intent needs an observed target.')
     if intent['kind'] == 'pazaak':
         pazaaks.stake_of(skill)
+    elif intent['kind'] in ('use_item', 'use_power'):
+        if not isinstance(skill, str) or not PREP_SKILL.fullmatch(' '.join(skill.split())):
+            raise ValueError('Prep intent needs an item id or Force power name.')
     elif intent['kind'] in ('hand_back', 'gift'):
         if not isinstance(skill, str) or not ITEM_ID.fullmatch(skill):
             raise ValueError('Handing a thing over needs its id.')
@@ -1157,9 +1175,10 @@ class Player2Client:
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
             'never ask your partner for one. Attack only someone "hostile" marks as hostile: the one way to fight '
             'someone travelling with you is a duel.\n'
-            + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '') +
+            + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '')
+            + (prep.RULE if want('prep') else '') +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
-            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '
+            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
             'one at a time, each when the one before is done, and if one fails the rest are dropped and you are told. '
             'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '

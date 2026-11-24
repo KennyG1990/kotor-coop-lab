@@ -42,11 +42,14 @@ FOR = dict(
     life=('Tell me about your childhood and your family.', 'Where did you grow up before all this?',
           'What was your life like back home?', 'Who were your parents, and what did you used to do?',
           'Tell me more about your past.'),
+    prep=('Take a stim and get ready before we open that door.', 'Heal me up before we move on.',
+          'Put up a Force barrier or buff us before the fight.', 'Patch yourself up with a medpac or the Force.',
+          'Get your shields and stims ready, there is trouble ahead.'),
 )
 MOST = 3            # situational rules chosen by meaning, at most
 FLOOR = 0.45        # and only those this close to the line (measured: small talk stays under it)
 SPREAD = 0.15       # and within this of the closest one
-CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build')   # rules that need their sheet and pack in front of them
+CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep')   # rules that need their sheet and pack in front of them
 _vectors = {}
 
 
