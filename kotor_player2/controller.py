@@ -25,6 +25,7 @@ from . import retire
 from . import scout
 from . import stealth
 from . import trade
+from . import voice as voices
 from . import diary as diaries
 from . import loyalty as loyalties
 from . import quest as quests
@@ -217,7 +218,7 @@ HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing i
 HELD_WAIT=20   # seconds the reply waits for the verdict begun beside the reading, once that reading is back
 
 class Controller:
-    def __init__(self,root,profile,*,bridge=None,client_factory=Player2Client,company=None):
+    def __init__(self,root,profile,*,bridge=None,client_factory=Player2Client,company=None,voice_client=None):
         """company: what this companion shares with another one in the same game (company.py): who answers the
         player, hearing each other, and one limit on Player2 calls for both. None for a companion on its own."""
         self.profile=profile
@@ -272,6 +273,7 @@ class Controller:
         self.root=root
         # Whether calls go to the real Player2 (the shared day's budget then shows on the Options page).
         self.client_factory_live=company is None and live_default
+        self.voice=voices.VoiceRuntime(client=voice_client,enabled=bool(live_default or voice_client is not None))
         self.settings_page=None
         self.queue=queue.Queue(maxsize=24)
         self.lock=threading.RLock()
@@ -443,10 +445,12 @@ class Controller:
         result['profile']['still_sore']=lingering(*mood)  # for the panel; worked out, not saved
         result['profile']['still_glad']=None if result['profile']['still_sore'] else glad(*mood)
         result['past_gallery']=retire.load_gallery(self.profile.path.parent)
+        result['voice']=self.voice.panel_state(result['profile'])
         return result
 
     def submit(self,verb,payload=None):
-        if verb not in ('configure','mode','connect','chat','autonomy','create','give','equip','level','make_in_game'):
+        if verb not in ('configure','mode','connect','chat','autonomy','create','give','equip','level','make_in_game',
+                        'stt_start','stt_stop','stt_cancel','tts_stop'):
             raise ValueError('Unknown companion action.')
         self.queue.put_nowait((verb,payload))
 
@@ -3667,6 +3671,7 @@ class Controller:
             raise
         options=result.pop('options',None) if isinstance(result,dict) else None
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
+        delivery=result.pop('delivery','') if isinstance(result,dict) else ''
         then=take_then(result)  # the steps after the intent, if any: checked here too, whoever made the answer
         task=take_task(result)  # and the job they say they are on
         ping_id=scout.take_ping(result)  # optional 3D world ping for a nearby object (scout.py)
@@ -3771,27 +3776,33 @@ class Controller:
         if decision['build'] and self.profile.snapshot()['actual_build']:
             action+=' Build preferences updated for future choices; no class respec was performed.'
         self._set(last_action=action,error='')
-        if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(decision['reply'],options or []):
+        if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(decision['reply'],options or [],delivery=delivery,inner=inner):
             return  # the reply is on the conversation screen; it is not also put in the chat
         if self.bridge.guest:
-            self._say(decision['reply'])
+            self._say(decision['reply'],delivery=delivery,inner=inner)
 
     # Talking through the game's own conversation screen
 
-    def _show_exchange(self,reply,options):
+    def _show_exchange(self,reply,options,*,delivery='',inner=None,spoken=None):
         """Put the reply and the options on the host's conversation screen. False when the screen cannot be
         opened now (the reply then goes to the chat as it always has)."""
         try:
             stats=self.bridge.player_stats() or {}
-            owed=debt(self.profile.snapshot().get('bond'))
+            prof=self.profile.snapshot()
+            owed=debt(prof.get('bond'))
             others=others_with_them(self.state['context'])
             options=talking.lean(options,owed['balance'],DEBT_TELLS,grudge=bool(self.profile.open_score()),
                                  need=pressing(self.state['context'])['hurt']=='badly',
                                  others=None if others is None else len(others))
-            spec,rows=talking.exchange(talking.screen_line(reply),options,stats.get('tag',''),
+            line_on_screen=talking.screen_line(reply)
+            say_words=reply if spoken is None else spoken
+            read_dur=voices.hold_seconds(say_words,talking.reading_seconds(line_on_screen),
+                                         tts_active=self.voice.can_speak(prof))
+            spec,rows=talking.exchange(line_on_screen,options,stats.get('tag',''),
                                        owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else (),
                                        give=self.state.get('host_items') is not None,journal=self._journal_row(),
-                                       extra=self._talk_extra_rows())
+                                       extra=self._talk_extra_rows(),stt=bool(prof.get('stt',False)),
+                                       read_seconds=read_dur)
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
@@ -3799,6 +3810,7 @@ class Controller:
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         self.talk_last=(reply,options)   # what "Back to talking" returns to
+        self._speak_aloud(say_words,delivery=delivery,inner=inner)
         return True
 
     def _journal_row(self):
@@ -4373,6 +4385,8 @@ class Controller:
             self._set(error=str(error))
             return
         title=next(title for key,title,_ in talking.SETTINGS if key==row['key'])
+        if row['key']=='tts' and row['value'] is False:
+            self.voice.stop_speaking(self.profile.snapshot().get('game_client_id') or '')
         self._set(error='',last_action='Changed on the conversation screen: '+title.lower()+'.')
         told=talking.SETTING_NOTED.get((row['key'],row['value']))
         if told:
@@ -4423,19 +4437,29 @@ class Controller:
             if state.get('opened')==self.talk['turned'] and (not state.get('running') or state.get('node') in ('said','waiting')):
                 self.talk=None
             return
-        if self.talk['phase']!='choosing':
+        if self.talk['phase'] not in ('choosing','listening','transcribing'):
             return
         state=self.bridge.talk_state()
         if state.get('opened')!=self.talk['opened']:
+            self._stop_voice()
             self.talk=None
             return
         done=talking.outcome(state,self.talk['rows'])
         if not done:
             if not state.get('running'):
+                self._stop_voice()
                 self.talk=None  # they closed it without choosing
             return
+        game_id=self.profile.snapshot().get('game_client_id') or ''
+        self.voice.stop_speaking(game_id)
+        if self.talk['phase'] in ('listening','transcribing') and done['kind'] not in ('stt_send','stt_listen'):
+            self.voice.cancel_listening(game_id)
         if done['kind']=='leave':
             self.talk=None
+        elif done['kind']=='stt_listen':
+            self._start_talk_stt()
+        elif done['kind']=='stt_send':
+            self._finish_talk_stt()
         elif done['kind'] in ('settings','set'):
             if done['kind']=='set':
                 self._change_setting(done['row'],context)
@@ -4485,9 +4509,108 @@ class Controller:
 
     def _talk_over(self):
         """End a conversation on the screen that is waiting for an answer that will not come."""
-        if self.talk and self.talk.get('phase')=='answering' and hasattr(self.bridge,'talk_close'):
+        self._stop_voice()
+        if self.talk and self.talk.get('phase') in ('answering','listening','transcribing') and hasattr(self.bridge,'talk_close'):
             self.bridge.talk_close()
         self.talk=None
+
+    def _used_voice_ids(self):
+        """Voice IDs already claimed by a peer companion in `Company` or recently archived in `past-gallery.json`."""
+        used=set()
+        if self.company is not None:
+            for peer in self.company.controllers():
+                if peer is self:
+                    continue
+                p_snap=peer.profile.snapshot()
+                vid=str(((p_snap.get('voice_tts') or {}).get('id')) or p_snap.get('voice_id') or '').strip()
+                if vid:
+                    used.add(vid)
+        for entry in retire.load_gallery(self.profile.path.parent):
+            vid=str(entry.get('voice_tts_id') or '').strip()
+            if vid:
+                used.add(vid)
+        return tuple(sorted(used))
+
+    def _speak_aloud(self,text,*,delivery='',inner=None):
+        """Queue non-blocking TTS playback for a companion line when spoken voice is on."""
+        self.voice.speak_line(self.profile,text,delivery=delivery,inner=inner,used_ids=self._used_voice_ids())
+
+    def _stop_voice(self):
+        """Stop active TTS playback and cancel any open microphone recording."""
+        gid=self.profile.snapshot().get('game_client_id') or ''
+        self.voice.stop_speaking(gid)
+        self.voice.cancel_listening(gid)
+
+    def _show_talk_spec(self,spec,rows,phase='listening'):
+        try:
+            state=self.bridge.talk_open(talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self.talk=None
+            self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+').')
+            return False
+        self.talk=dict(phase=phase,rows=rows,opened=state.get('opened'))
+        return True
+
+    def _start_talk_stt(self):
+        """Open the in-game microphone listening screen and begin Player2 STT recording."""
+        prof=self.profile.snapshot()
+        stats=(self.bridge.player_stats() if hasattr(self.bridge,'player_stats') else None) or {}
+        spec,rows=voices.listening_exchange(prof['name'],stats.get('tag',''))
+        if not self._show_talk_spec(spec,rows,phase='listening'):
+            return
+        self.voice.start_listening(prof.get('game_client_id') or '',prof,source='talk',
+                                   partner=self._partner_name(),context=self.state.get('context'))
+
+    def _finish_talk_stt(self):
+        """Stop microphone recording on the conversation screen and transcribe the player's spoken line."""
+        prof=self.profile.snapshot()
+        stats=(self.bridge.player_stats() if hasattr(self.bridge,'player_stats') else None) or {}
+        spec,rows=voices.transcribing_exchange(prof['name'],stats.get('tag',''))
+        self._show_talk_spec(spec,rows,phase='transcribing')
+        if not self.voice.finish_listening(prof.get('game_client_id') or '',send=True):
+            spec,rows=voices.retry_listening_exchange(prof['name'],stats.get('tag',''))
+            self._show_talk_spec(spec,rows,phase='listening')
+
+    def _poll_voice(self):
+        """Apply completed asynchronous STT events on the main controller thread."""
+        for event in self.voice.poll_events():
+            kind,source=event.get('kind'),event.get('source')
+            prof=self.profile.snapshot()
+            stats=(self.bridge.player_stats() if hasattr(self.bridge,'player_stats') else None) or {}
+            if kind=='start_failed':
+                err=event.get('error') or 'Microphone unavailable.'
+                if source=='talk':
+                    if self.talk and self.talk.get('phase')=='listening':
+                        spec,rows=voices.listening_exchange(prof['name'],stats.get('tag',''),error=err)
+                        self._show_talk_spec(spec,rows,phase='listening')
+                else:
+                    self.voice.record_panel_transcript('',error=err,sent=False)
+                    self._set(last_action='Microphone unavailable: '+err[:120])
+            elif kind=='stopped':
+                text=(event.get('text') or '').strip()
+                err=event.get('error') or ''
+                if source=='talk':
+                    if not self.talk or self.talk.get('phase') not in ('listening','transcribing'):
+                        continue
+                    if text:
+                        if not self.pending and self.state['mode']=='player2':
+                            self.talk=dict(phase='answering',turned=self._show_turning())
+                            self._chat(text,talk=dict(note='',pick=False))
+                        else:
+                            self.talk=dict(phase='typing',box=True)
+                            self.unanswered.append(text)
+                    else:
+                        spec,rows=voices.retry_listening_exchange(prof['name'],stats.get('tag',''),error=err)
+                        self._show_talk_spec(spec,rows,phase='listening')
+                else:
+                    if text and event.get('send',True) and self.state['mode']=='player2' and not self.pending:
+                        self._chat(text)
+                        self.voice.record_panel_transcript(text,sent=True)
+                    else:
+                        msg=err or ('' if text else 'Nothing was heard on the microphone.')
+                        self.voice.record_panel_transcript(text,error=msg,sent=False)
+                        if msg and not text:
+                            self._set(last_action=msg)
 
     def _note_attempt(self,option,passed,context):
         """An attempt on the companion's will goes into their record, with how the game ruled on it."""
@@ -4511,8 +4634,24 @@ class Controller:
     def _handle(self,verb,payload):
         if verb=='configure':
             self.profile.configure(payload)
+            if isinstance(payload,dict) and payload.get('tts') is False:
+                self.voice.stop_speaking(self.profile.snapshot().get('game_client_id') or '')
             self.epoch+=1
             self._set(last_action='Personality/build settings saved privately.',error='')
+        elif verb=='tts_stop':
+            self.voice.stop_speaking(self.profile.snapshot().get('game_client_id') or '')
+        elif verb=='stt_start':
+            prof=self.profile.snapshot()
+            self.voice.start_listening(prof.get('game_client_id') or '',prof,source='panel',
+                                       partner=self._partner_name(),context=self.state.get('context'))
+            self._set(error='',last_action='Listening through your microphone...')
+        elif verb=='stt_stop':
+            send=bool(payload.get('send',True)) if isinstance(payload,dict) else True
+            self.voice.finish_listening(self.profile.snapshot().get('game_client_id') or '',send=send)
+            self._set(error='',last_action='Transcribing what you said...')
+        elif verb=='stt_cancel':
+            self.voice.cancel_listening(self.profile.snapshot().get('game_client_id') or '')
+            self._set(error='',last_action='Microphone recording cancelled.')
         elif verb=='mode':
             if payload not in ('off','scripted','player2'):
                 raise ValueError('Invalid controller mode.')
@@ -4521,6 +4660,7 @@ class Controller:
             self.epoch+=1
             self.intent=dict(kind='follow' if payload=='scripted' else 'wait',target_id=None,skill=None)
             if payload=='off':
+                self._stop_voice()
                 self._step_away()
                 return
             self._set(mode=payload,error='',last_action='Control mode: '+payload)
@@ -4589,6 +4729,7 @@ class Controller:
         else:
             self._handle(verb,payload)
         self._finish()
+        self._poll_voice()
         self._answer_waiting()  # what the player said comes before anything the companion starts by itself
         now=time.monotonic()
         self._play_clock(now)
@@ -4984,10 +5125,11 @@ class Controller:
         said='\n'.join(t['role'].replace('assistant','you').replace('user','them')+': '+t['content'] for t in profile['history'][-4:])
         self.lesson_pending=(self.life_executor.submit(self._evidenced,client.duel_lesson,profile,due[1],due[1],said),due[2],due[3])
 
-    def _say(self,text):
+    def _say(self,text,*,delivery='',inner=None):
         """Says it aloud through their character. Another companion in this program is given the whole of it with the
         first chat line, never the halves of a long one (seen 2026-11-17: the other answered half a sentence, "Unless
         what, Dessa? You can't leave a sentence half-stitched.")."""
+        self._speak_aloud(text,delivery=delivery,inner=inner)
         company=getattr(self,'company',None)
         own=self.profile.snapshot()['name'] if company is not None else ''
         return say(self.bridge.guest,text,heard=(lambda lines: company.spoke(own,lines)) if company is not None else None)
@@ -5183,10 +5325,10 @@ class Controller:
         self._set(last_action=rec_note,error='')
         shown=ans['reply']+(' '+screen_note if screen_note else '')
         last_opts=(getattr(self,'talk_last',None) or ('',[]))[1]
-        if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(shown,last_opts):
+        if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(shown,last_opts,inner=inner,spoken=ans['reply']):
             return
         if self.bridge.guest:
-            self._say(shown)
+            self._say(shown,inner=inner)
 
     # Safe-hub parting ways & Past Companions Gallery (retire.py / F8)
 
@@ -5332,6 +5474,7 @@ class Controller:
         self.early_executor.shutdown(wait=False,cancel_futures=True)
         self.held_executor.shutdown(wait=False,cancel_futures=True)
         self.table_executor.shutdown(wait=False,cancel_futures=True)
+        self.voice.close(self.profile.snapshot().get('game_client_id') or '')
         self.close_memory()
 
     def stop(self):

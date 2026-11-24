@@ -72,6 +72,8 @@ SETTINGS = (
     # Their own joule choices. The day every companion shares is on the game's Options page (settings_page.py).
     ('background', 'Their life between conversations', ((True, 'on'), (False, 'off'))),
     ('joules_cap', 'Their own joules a day', ((None, 'no limit of their own'), (25, '25'), (50, '50'), (100, '100'))),
+    ('tts', 'Speaking aloud', ((True, 'on'), (False, 'off'))),
+    ('stt', 'Speaking to them by microphone', ((False, 'off'), (True, 'on'))),
 )
 # What goes into their record when a choice that touches them is changed, so that they know of it (and may say what
 # they think of it). {name} is the companion, {partner} the player's character.
@@ -200,7 +202,7 @@ def reading_seconds(text):
     return max(READ_LEAST, min(READ_MOST, round(2 + len(text) / READ_PACE)))
 
 
-def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journal=None, extra=()):
+def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journal=None, extra=(), *, stt=False, read_seconds=None):
     """(what talkopen takes, what each row of the reply list means) for one exchange.
 
     Every row the engine may show is in `rows`, in order: the generated options, then the two that are
@@ -208,6 +210,7 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journa
     journal: None when they have written nothing yet, else whether an entry is new to the player.
     extra: optional [(wire_dict, row_dict), ...] contextual rows (at most 2 kept so generated options fit).
     """
+    from . import voice as voices
     rows, wire = [], []
     shown_extra = list(extra or ())[:2]
     # Every row stays in sight: the rows that are always there come first in the count, and of what they might
@@ -222,8 +225,12 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journa
             entry['showIf'] = FORCE_GATE[option['hard']]
         wire.append(entry)
         rows.append(dict(kind='option', option=option))
-    wire.append(dict(label=SAY_SOMETHING_ELSE, line='', end=True))
-    rows.append(dict(kind='type'))
+    if stt:
+        wire.append(dict(label=voices.SPEAK_OR_TYPE, line=voices.SPEAK_OR_TYPE_SAID))
+        rows.append(dict(kind='stt_listen'))
+    else:
+        wire.append(dict(label=SAY_SOMETHING_ELSE, line='', end=True))
+        rows.append(dict(kind='type'))
     wire.append(dict(label=HOW_WE_WORK, line=HOW_WE_WORK_SAID))
     rows.append(dict(kind='settings'))
     if give:   # the game can list what the player carries and hand a thing over
@@ -240,7 +247,8 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journa
         rows.append(r_row)
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
-    return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=reading_seconds(reply), mouth=MOUTH_SPEED,
+    read_dur = reading_seconds(reply) if read_seconds is None else int(read_seconds)
+    return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=read_dur, mouth=MOUTH_SPEED,
                 options=wire), rows
 
 

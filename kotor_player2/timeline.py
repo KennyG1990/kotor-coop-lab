@@ -25,7 +25,7 @@ import zlib
 
 # What belongs to the player and the installation, not to a point in a journey.
 KEPT_ACROSS = ('version', 'game_client_id', 'long_memory', 'reads_you', 'speaks_first', 'notices', 'fights', 'heals', 'background', 'joules_cap', 'level_ups', 'equipment',
-               'answers', 'answers_moved', 'thoughts', 'thoughts_moved', 'goal_log')
+               'answers', 'answers_moved', 'thoughts', 'thoughts_moved', 'tts', 'stt', 'goal_log')
 SLACK_SECONDS = 2          # the game's count going back by more than this means it stands at an earlier point
 # A game found this near its beginning, after something else, is a new one. Seen in a hidden game, 2026-11-14: at 90
 # a save made a minute and a half into a journey was taken for a new game when it was loaded, and they were made nobody.

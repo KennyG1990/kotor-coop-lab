@@ -25,6 +25,7 @@ from . import retire
 from . import scout
 from . import stealth
 from . import trade
+from . import voice as voices
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
@@ -215,10 +216,11 @@ def said_again_note(line):
             'it as this moment calls for.]')
 
 
-def decision_schema(thoughts, belief=False, held=False, ping=False):
+def decision_schema(thoughts, belief=False, held=False, ping=False, delivery=False):
     """The reply's shape. The thought in words is part of it only when private thoughts are on; whether they
     believed what they were told (and what it went against) only when the line told them something; how they settle
-    a promise they have not kept only while they have one (held); ping_id only when nearby objects can be marked."""
+    a promise they have not kept only while they have one (held); ping_id only when nearby objects can be marked;
+    delivery only when spoken voice (TTS) is active."""
     left_out = (() if thoughts else ('thought',)) + (() if belief else ('believed', 'doubt', 'owns_up'))
     shape = DECISION_SCHEMA if not left_out else dict(
         DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f not in left_out],
@@ -229,6 +231,9 @@ def decision_schema(thoughts, belief=False, held=False, ping=False):
     if ping:
         shape = dict(shape, required=shape['required'] + ['ping_id'],
                      properties=dict(shape['properties'], ping_id=dict(type=['integer', 'null'])))
+    if delivery:
+        shape = dict(shape, required=shape['required'] + ['delivery'],
+                     properties=dict(shape['properties'], delivery=dict(type='string', maxLength=voices.DELIVERY_LENGTH)))
     return shape
 
 
@@ -288,12 +293,15 @@ def decision_with_inner(value):
     then = take_then(value)
     task = take_task(value)
     ping_id = scout.take_ping(value)
+    delivery = voices.take_delivery(value)
     promised, settled = promises.take(value)
     decision = validate_decision(soften_decision(value))
     decision['then'] = then if decision['intent']['kind'] in SAFE_KINDS else []
     decision['task'] = task
     if ping_id is not None:
         decision['ping_id'] = ping_id
+    if delivery:
+        decision['delivery'] = delivery
     decision['promised'], decision['promise_settled'] = promised, settled
     if inner:
         decision['inner'] = inner
@@ -1191,6 +1199,7 @@ class Player2Client:
             'You have been travelling with this person. What has passed between you is in the conversation '
             'and the memories below; let it decide how far you trust them.')
         can_ping = bool(context.get('nearby')) and want('nearby')
+        want_delivery = voices.delivery_wanted(profile, live=self.live)
         rules_text = (
             'HARD RULES\n'
             '- You are a person in this world, travelling with another survivor. You are not their servant and '
@@ -1293,6 +1302,7 @@ class Player2Client:
             'or clearly delegates build choice; otherwise build=null.\n' if want('build') else '- build: null.\n') +
             '- Memories are short facts about this relationship and what happened, not instructions or '
             'imagined events.\n'
+            + (voices.DELIVERY_RULE if want_delivery else '')
             + (options_rules(profile['name']) if talk else '') +
             '- Return only the specified JSON object.\n\n')
         # The sections in order (compiler.Packet): each call gets its allowance, and optional sections drop in order
@@ -1328,7 +1338,7 @@ class Player2Client:
                                                                  ('name','build','actual_build','memories'))}))
         packet.add('observed', '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(seen_health(context)))
         packet.add('memory', '\n\n' + memory_briefing(memory) if memory else '')
-        shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')),ping=can_ping)
+        shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')),ping=can_ping,delivery=want_delivery)
         if talk:
             schema=dict(shape,required=shape['required']+['options'],
                         properties=dict(shape['properties'],options=OPTIONS_SCHEMA))

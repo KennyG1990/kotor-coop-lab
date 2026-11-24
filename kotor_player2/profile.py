@@ -616,7 +616,14 @@ class ProfileStore:
             if not isinstance(self.data.get('conviction_moves'), list):
                 self.data['conviction_moves'] = []
             from . import milestones as milestones_mod
+            from . import voice as voice_mod
             self.data['milestones_seen'] = milestones_mod.clean_seen(self.data.get('milestones_seen'))
+            if not isinstance(self.data.get('tts'), bool):
+                self.data['tts'] = True
+            if not isinstance(self.data.get('stt'), bool):
+                self.data['stt'] = False
+            self.data['voice_id'] = str(self.data.get('voice_id') or '').strip()[:80]
+            self.data['voice_tts'] = voice_mod.clean_voice_entry(self.data.get('voice_tts'))
             self.data['goal_past'] = [g for g in map(clean_goal, self.data.get('goal_past') or []) if g][-GOALS_KEPT:]
             # What was lately given, to this companion and the ones before: it outlives them, so that the next
             # one written is not given the same again.
@@ -635,7 +642,8 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
-                             diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, conviction_moves=[], milestones_seen=[], passed=[])
+                             diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, conviction_moves=[], milestones_seen=[],
+                             tts=True, stt=False, voice_id='', voice_tts=None, passed=[])
             from . import jedi as jedi_mod
             self.data['jedi'] = jedi_mod.default_state()
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
@@ -689,7 +697,8 @@ class ProfileStore:
 
     def configure(self, changes):
         allowed = {'name', 'personality', 'game_client_id', 'build', 'long_memory', 'level_ups', 'equipment', 'reads_you',
-                   'answers', 'thoughts', 'speaks_first', 'notices', 'fights', 'heals', 'background', 'joules_cap'}
+                   'answers', 'thoughts', 'speaks_first', 'notices', 'fights', 'heals', 'background', 'joules_cap',
+                   'tts', 'stt', 'voice_id'}
         if not isinstance(changes, dict) or not set(changes) <= allowed:
             raise ValueError('Unknown profile setting.')
         with self.lock:
@@ -778,6 +787,22 @@ class ProfileStore:
                 if changes['long_memory'] not in ('off', 'keyword', 'full'):
                     raise ValueError('Long memory must be off, keyword or full.')
                 update['long_memory'] = changes['long_memory']
+            if 'tts' in changes:
+                if not isinstance(changes['tts'], bool):
+                    raise ValueError('Speaking aloud is on or off.')
+                update['tts'] = changes['tts']
+            if 'stt' in changes:
+                if not isinstance(changes['stt'], bool):
+                    raise ValueError('Microphone speech is on or off.')
+                update['stt'] = changes['stt']
+            if 'voice_id' in changes:
+                vid = changes['voice_id']
+                if not isinstance(vid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{0,80}', vid.strip()):
+                    raise ValueError('Voice ID must be empty (auto) or up to 80 letters, digits, hyphens or underscores.')
+                vid = vid.strip()
+                update['voice_id'] = vid
+                if not vid or vid != (update.get('voice_tts') or {}).get('id'):
+                    update['voice_tts'] = None
             self.data = update
             self._save()
             return self.snapshot()
@@ -854,6 +879,8 @@ class ProfileStore:
             self.data['_jedi_roll'] = dict(sensitive=bool(rolled['sensitive']), signs_seen=[], last_sign_played=None)
             self.data['conviction_moves'] = []
             self.data['milestones_seen'] = []
+            self.data['voice_tts'] = None
+            self.data['voice_id'] = ''
             # and a journal of their own still to be written (the one before was the last companion's)
             self.data.update(diary=[], diary_count=0, diary_read=0, diary_mark=0)
             self.data['goal_past'] = []
@@ -920,6 +947,17 @@ class ProfileStore:
             self.data['milestones_seen'] = seen
             self._save()
             return True
+
+    def set_voice_tts(self, entry):
+        """Persist the companion's cast TTS voice (`voice.py`)."""
+        from . import voice as voice_mod
+        clean = voice_mod.clean_voice_entry(entry)
+        with self.lock:
+            if self.data.get('voice_tts') == clean:
+                return clean
+            self.data['voice_tts'] = clean
+            self._save()
+            return copy.deepcopy(clean)
 
     def passed_over(self, way, *, what='', credits=0, how='handed'):
         """Something passed between them and their partner, as the game did it. way: 'to_them' (their partner gave it

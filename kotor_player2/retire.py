@@ -284,6 +284,7 @@ def build_gallery_entry(profile, *, own_sheet=None, place=None, context=None, fa
         occupation=' '.join(str(ident.get('occupation') or '').split())[:80],
         appearance=' '.join(str(ident.get('appearance') or '').split())[:220],
         voice=' '.join(str(ident.get('voice') or '').split())[:240],
+        voice_tts_id=str((((profile or {}).get('voice_tts') or {}).get('id')) or (profile or {}).get('voice_id') or '')[:80],
         summary=' '.join(str(hist.get('summary') or '').split())[:500],
         classes=classes_str,
         level=level,
