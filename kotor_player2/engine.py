@@ -1593,11 +1593,12 @@ class GameBridge:
                 pass
         return taken if isinstance(taken,dict) else None
 
-    def level_options(self):
-        """What the companion may take at its next level, or None when no level is waiting or the
-        engine cannot say (the upstream engine has no such command)."""
+    def level_options(self,class_id=None):
+        """What the companion may take at its next level (optionally in a multi-class/Jedi `class_id`), or None when no
+        level is waiting or the engine cannot say (the upstream engine has no such command)."""
+        cmd='cooplevelupoptions'+(' '+str(int(class_id)) if class_id is not None else '')
         try:
-            return self.guest.state('cooplevelupoptions')
+            return self.guest.state(cmd)
         except RuntimeError as error:
             if 'refused' in str(error):
                 return None

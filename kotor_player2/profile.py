@@ -609,6 +609,10 @@ class ProfileStore:
             self.data['goal_two'] = clean_goal(self.data.get('goal_two'))
             self.data['thread'] = clean_thread(self.data.get('thread'))  # the hidden answer (thread.py), or not written yet
             self.data['quest'] = clean_quest(self.data.get('quest'))  # their own quest after the rest of it (quest.py), or none
+            from . import jedi as jedi_mod
+            self.data['jedi'] = jedi_mod.clean_state(self.data.get('jedi'))
+            if not isinstance(self.data.get('_jedi_roll'), dict):
+                self.data['_jedi_roll'] = None
             self.data['goal_past'] = [g for g in map(clean_goal, self.data.get('goal_past') or []) if g][-GOALS_KEPT:]
             # What was lately given, to this companion and the ones before: it outlives them, so that the next
             # one written is not given the same again.
@@ -627,7 +631,9 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
-                             diary_mark=0, loyalty=None, quest=None, passed=[])
+                             diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, passed=[])
+            from . import jedi as jedi_mod
+            self.data['jedi'] = jedi_mod.default_state()
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -813,7 +819,7 @@ class ProfileStore:
             self.data['actual_build'] = copy.deepcopy(actual)
             self._save()
 
-    def set_sheet(self, sheet):
+    def set_sheet(self, sheet, *, sensitive=None, rng=None):
         """Save the character sheet. Its name becomes the companion's name unless a
         character with another name already exists in the game."""
         sheet = dict(sheet) if isinstance(sheet, dict) else sheet
@@ -821,6 +827,9 @@ class ProfileStore:
         # but is kept beside it: the sheet is written once, the stand can move.
         stated = sheet.pop('alignment', None) if isinstance(sheet, dict) else None
         clean = validate_sheet(sheet)
+        from . import jedi as jedi_mod
+        from .life import roll_hidden
+        rolled = roll_hidden(rng=rng, sensitive=sensitive)
         with self.lock:
             if self.data['actual_build'] and clean['identity']['name'] != self.data['name']:
                 raise ValueError('This companion already exists in the game under another name.')
@@ -837,6 +846,8 @@ class ProfileStore:
             self.data['thread'] = None  # and the hidden answer of their life is still to be written
             self.data['quest'] = None  # and no quest of their own after it
             self.data['loyalty'] = None  # and nothing settled about how far they would go for their partner
+            self.data['jedi'] = jedi_mod.default_state()
+            self.data['_jedi_roll'] = dict(sensitive=bool(rolled['sensitive']), signs_seen=[], last_sign_played=None)
             # and a journal of their own still to be written (the one before was the last companion's)
             self.data.update(diary=[], diary_count=0, diary_read=0, diary_mark=0)
             self.data['goal_past'] = []
@@ -1195,11 +1206,63 @@ class ProfileStore:
             self._save()
             return dict(line=owed[-1]['line'], others=len(owed) - 1)
 
-    def begin_life(self, bones, hidden):
+    def begin_life(self, bones, hidden, *, explicit=False):
         """The bones of their life (life.check_skeleton) and what is kept hidden about it (life.roll_hidden)."""
+        from .life import roll_hidden
         with self.lock:
+            jroll = self.data.get('_jedi_roll')
+            if explicit and isinstance(hidden, dict) and isinstance(hidden.get('sensitive'), bool):
+                self.data['_jedi_roll'] = dict(
+                    sensitive=bool(hidden['sensitive']),
+                    signs_seen=list((jroll or {}).get('signs_seen') or []),
+                    last_sign_played=(jroll or {}).get('last_sign_played'),
+                )
+            elif isinstance(jroll, dict) and isinstance(jroll.get('sensitive'), bool):
+                if bool((hidden or {}).get('sensitive')) != jroll['sensitive']:
+                    hidden = roll_hidden(sensitive=jroll['sensitive'])
+            elif isinstance(hidden, dict) and isinstance(hidden.get('sensitive'), bool):
+                self.data['_jedi_roll'] = dict(sensitive=bool(hidden['sensitive']), signs_seen=[], last_sign_played=None)
             self.data['life'] = dict(family=bones['family'], timeline=bones['timeline'], chapters={}, hidden=dict(hidden))
             self._save()
+
+    def jedi_sensitive(self, *, rng=None, sensitive=None):
+        """Return this companion's once-rolled hidden Force-sensitivity boolean, rolling once if absent."""
+        from .life import roll_hidden
+        with self.lock:
+            jroll = self.data.get('_jedi_roll')
+            if isinstance(jroll, dict) and isinstance(jroll.get('sensitive'), bool):
+                return jroll['sensitive']
+            life_hidden = (self.data.get('life') or {}).get('hidden') if isinstance(self.data.get('life'), dict) else None
+            if isinstance(life_hidden, dict) and isinstance(life_hidden.get('sensitive'), bool):
+                sens = bool(life_hidden['sensitive'])
+            else:
+                sens = bool(roll_hidden(rng=rng, sensitive=sensitive)['sensitive'])
+            self.data['_jedi_roll'] = dict(sensitive=sens, signs_seen=[], last_sign_played=None)
+            self._save()
+            return sens
+
+    def jedi_sign_state(self):
+        with self.lock:
+            jroll = self.data.get('_jedi_roll') or {}
+            return list(jroll.get('signs_seen') or []), jroll.get('last_sign_played')
+
+    def note_jedi_sign(self, sign_key):
+        with self.lock:
+            if not isinstance(self.data.get('_jedi_roll'), dict):
+                self.jedi_sensitive()
+            seen = list(self.data['_jedi_roll'].get('signs_seen') or [])
+            if sign_key and sign_key not in seen:
+                seen.append(sign_key)
+            self.data['_jedi_roll']['signs_seen'] = seen
+            self.data['_jedi_roll']['last_sign_played'] = int(float(self.data.get('played') or 0))
+            self._save()
+
+    def set_jedi_state(self, state):
+        from . import jedi as jedi_mod
+        with self.lock:
+            self.data['jedi'] = jedi_mod.clean_state(state)
+            self._save()
+            return copy.deepcopy(self.data['jedi'])
 
     def set_life_chapter(self, key, chapter):
         with self.lock:

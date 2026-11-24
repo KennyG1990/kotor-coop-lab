@@ -16,6 +16,7 @@ from .engine import GameBridge, say
 from . import goal as goals
 from . import bench
 from . import heal
+from . import jedi
 from . import party_views
 from . import prep
 from . import scout
@@ -309,6 +310,8 @@ class Controller:
         self.last_goal_try=float('-inf')    # when they were last asked why their goal matters to them
         self.goal_rng=random.SystemRandom() # what chooses their goal (set in tests)
         self.thread_rng=random.SystemRandom()   # what rolls whether a moment brings them a piece of the hidden answer
+        self.jedi_rng=random.SystemRandom() # what rolls Force-sensitivity and per-level Force lessons (jedi.py)
+        self.jedi_was_fighting=False
         self.goal_to_say=[]                 # openings they are owed to speak of what is theirs (a want come to them or met, something learned)
         self.last_thread_try=float('-inf')  # when the hidden answer of their life was last asked for
         self.appraise_again=None   # a view they had no room in the minute to form, waiting to be asked again
@@ -426,6 +429,8 @@ class Controller:
         # The panel is told only how much of their life has been written. What it says is theirs to tell, and
         # what is hidden about it never leaves the profile.
         # the journal: only what they have told the player of it, in their own words
+        result['profile'].pop('_jedi_roll',None)
+        result['profile']['jedi']=jedi.panel_view(result['profile'].get('jedi'))
         result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS),
                                        journal=journal(result['profile'])) if isinstance(life,dict) else None
         result['profile']['bond_words']=bond_seen(result['profile'].get('bond'))  # for the panel; worked out, not saved
@@ -2147,7 +2152,7 @@ class Controller:
                 try:
                     written=future.result()
                     if step=='skeleton':
-                        self.profile.begin_life(written,roll_hidden(sensitive=self.life_roll))
+                        self.profile.begin_life(written,roll_hidden(sensitive=self.life_roll),explicit=self.life_roll is not None)
                     else:
                         self._keep_chapter(step,written)
                 except Exception as error:
@@ -2937,7 +2942,28 @@ class Controller:
             return
         self.last_level_try=now
         profile=self.profile.snapshot()
-        options=self._with_arms(self.bridge.level_options())
+        own=self.state['context'].get('own_sheet')
+        jstate=jedi.clean_state(profile.get('jedi'))
+        if jedi.companion_has_jedi_class(own) and jstate['status']!='jedi':
+            jstate['status']='jedi'
+            self.profile.set_jedi_state(jstate)
+        want_jedi=jstate['status']=='unlocked' and not jedi.companion_has_jedi_class(own)
+        jedi_cls=jstate['chosen_class'] if want_jedi and jstate['chosen_class'] in jedi.JEDI_BASE_CLASSES else None
+        if want_jedi and jedi_cls is None:
+            if (self.state['mode']=='player2' and profile['game_client_id'] and profile.get('sheet')
+                    and profile.get('level_ups','companion')=='companion'):
+                client=self.client_factory(profile['game_client_id'])
+                if hasattr(client,'choose_jedi_class'):
+                    align=self._own_alignment()
+                    future=self.executor.submit(lambda:client.choose_jedi_class(profile,own=own,alignment=align))
+                    self.pending=(future,self.epoch,('jedi_class',None))
+                    self.last_think=now
+                    self._set(busy=True,error='',last_action='They are choosing which Jedi path to walk.')
+                    return
+            jedi_cls=jedi.fallback_jedi_class(own)
+            jstate['chosen_class']=jedi_cls
+            self.profile.set_jedi_state(jstate)
+        options=self._with_arms(self.bridge.level_options(class_id=jedi_cls) if jedi_cls is not None else self.bridge.level_options())
         if not options:
             return
         if options.get('level')==getattr(self,'level_done',None):
@@ -2947,7 +2973,7 @@ class Controller:
                         or profile.get('level_ups','companion')!='companion'):
             self.level_decided=decided=None  # it was for another level or another person, or the player now decides
         if decided:
-            self._take_level(options,decided[2],decided[3])  # already decided: taken now, and not asked again
+            self._take_level(decided[4] if len(decided)>4 and decided[4] else options,decided[2],decided[3])  # already decided: taken now, and not asked again
             return
         if profile.get('level_ups','companion')!='companion':
             # The player's call: the panel shows the choices and sends them back.
@@ -2963,7 +2989,6 @@ class Controller:
             except Exception:
                 pass  # a memory fault does not stop them levelling
             client=self.client_factory(profile['game_client_id'])
-            own=self.state['context'].get('own_sheet')
             gear=self.state.get('gear') or None
 
             def choose():
@@ -3037,7 +3062,7 @@ class Controller:
             # The game is not letting a level be taken at this moment (a conversation or a fight on the host's
             # side), or this level is no longer waiting. Nothing went wrong. What they decided is kept and is
             # taken, without asking them again, when the game next offers this same level.
-            self.level_decided=(self.profile.snapshot()['name'],options['level'],picked,note)
+            self.level_decided=(self.profile.snapshot()['name'],options['level'],picked,note,options)
             self._set(level_options=None,error='',last_action='They have decided what to take at their new level and will take '
                       'it as soon as the game allows (not during a conversation or a fight).')
             return
@@ -3053,6 +3078,26 @@ class Controller:
         self._set(level_options=None)
         self.level_done=options['level']
         self.last_level_try=float('-inf')  # another level may be waiting behind this one
+        if options.get('class') in jedi.JEDI_BASE_CLASSES:
+            jnow=jedi.clean_state(self.profile.snapshot().get('jedi'))
+            if jnow['status']!='jedi':
+                jnow['status']='jedi'
+                self.profile.set_jedi_state(jnow)
+                if jnow.get('adopt_lightsaber',True) and (self.profile.snapshot().get('discipline') or {}).get('arms')!='lightsaber':
+                    self.profile.set_discipline(dict(
+                        arms='lightsaber',
+                        why=jnow.get('chosen_why') or 'Now trained in the Force, a lightsaber is their weapon.',
+                        chosen_by='them'))
+                self.gear_considered=None
+                self.style_seen=None
+                try:
+                    fresh=self.bridge.sheet()
+                    if isinstance(fresh,dict):
+                        self.bridge.own_sheet=fresh
+                        if isinstance(self.state.get('context'),dict):
+                            self.state['context']['own_sheet']=fresh
+                except Exception:
+                    pass
         line=level_line(summary)
         why=picked.get('why','').strip() if isinstance(picked,dict) and summary['theirs'] else ''
         if not summary['theirs'] and not note:
@@ -3389,7 +3434,7 @@ class Controller:
         sheet=future.result()
         if not note:
             self._retire_memory()  # a new person, so a new record; the old one is kept on disk
-        profile=self.profile.set_sheet(sheet)
+        profile=self.profile.set_sheet(sheet,sensitive=self.life_roll,rng=self.jedi_rng)
         remember_past(self.profile.path.parent,profile['sheet'],seed.get('sparks'))   # so the next one is made unlike them
         self.life_first=None  # a new person: nothing has been asked of their life
         self.task=None        # and they have no job in hand
@@ -3538,6 +3583,20 @@ class Controller:
                 picked,note=None,' Player2 could not be asked ('+str(error)[:80]+').'
             self._take_gear(message[1],picked,note)
             return
+        if isinstance(message,tuple) and message[0]=='jedi_class':
+            try:
+                picked_cls=future.result()
+            except Exception:
+                picked_cls=None
+            own_now=(self.state.get('context') or {}).get('own_sheet')
+            cid=(picked_cls or {}).get('class_id') or jedi.fallback_jedi_class(own_now)
+            upd=jedi.clean_state(self.profile.snapshot().get('jedi'))
+            upd.update(chosen_class=cid,
+                       adopt_lightsaber=bool((picked_cls or {}).get('adopt_lightsaber',True)),
+                       chosen_why=str((picked_cls or {}).get('why') or ''))
+            self.profile.set_jedi_state(upd)
+            self.last_level_try=float('-inf')
+            return
         if isinstance(message,tuple) and message[0]=='level':
             try:
                 picked,note=future.result(),''
@@ -3545,6 +3604,9 @@ class Controller:
                 # Without the model they still level, on the game's own picks, and that is said.
                 picked,note=None,' Player2 could not be asked ('+str(error)[:80]+'), so these are the recommended picks.'
             self._take_level(message[1],picked,note)
+            return
+        if isinstance(message,tuple) and message[0]=='jedi_lesson':
+            self._finish_jedi_lesson(future,epoch,message[1])
             return
         if isinstance(message,tuple):
             self._finish_creation(future,epoch,message[1],message[2])
@@ -3702,9 +3764,14 @@ class Controller:
         return profile.get('diary_count',0)>profile.get('diary_read',0)
 
     def _talk_extra_rows(self):
-        """Contextual conversation-screen rows (workbench, merchant, etc.)."""
+        """Contextual conversation-screen rows (workbench, merchant, Jedi lesson, etc.)."""
         extra=[]
         ctx=self.state.get('context') or {}
+        prof=self.profile.snapshot()
+        place=getattr(self.bridge,'last_place',None) or {}
+        if jedi.can_offer_lesson(prof,ctx.get('own_sheet'),place):
+            jlabel,jline=jedi.lesson_row(prof)
+            extra.append((dict(label=jlabel,line=jline),dict(kind='jedi_lesson',line=jline)))
         wb=bench.nearby_workbench(ctx)
         if wb:
             extra.append((dict(label=bench.BENCH_TALK_LABEL,line=bench.BENCH_TALK_SAID,end=True),
@@ -4327,6 +4394,8 @@ class Controller:
                 self._set(last_action=self.bridge.open_store(done['row']['target_id'],context,asked=trade.TRADE_TALK_SAID))
             except ValueError as error:
                 self._set(last_action='Could not trade with the merchant: '+str(error)[:120])
+        elif done['kind']=='jedi_lesson':
+            self._start_jedi_lesson(context)
         elif done['kind']=='back':
             last=getattr(self,'talk_last',None)
             if not (last and self._show_exchange(*last)):
@@ -4479,6 +4548,7 @@ class Controller:
             if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context) and now>=self.heal_after-heal.AGAIN+heal.HOLD:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
+            self._maybe_jedi_sign(context)
             self._spot_bodies(context)
             self._maybe_scout(context,now)
             self._first_look(context,now)
@@ -4944,6 +5014,107 @@ class Controller:
             return
         self.last_health=now
         self.health_pending=self.health_executor.submit(lambda:self.client_factory(game_id).health())
+
+    # Jedi sensitivity & training arc (jedi.py / KCP-67)
+
+    def _maybe_jedi_sign(self,context):
+        """Record rare unlabelled sign moments for Force-sensitive companions only (never mentions Force/Jedi)."""
+        prof=self.profile.snapshot()
+        if not prof.get('sheet') or jedi.companion_has_jedi_class(context.get('own_sheet')):
+            self.jedi_was_fighting=bool(context.get('fighting'))
+            return
+        fighting_now=bool(context.get('fighting'))
+        just_fought=self.jedi_was_fighting and not fighting_now
+        self.jedi_was_fighting=fighting_now
+        is_sens=self.profile.jedi_sensitive(rng=self.jedi_rng,sensitive=self.life_roll)
+        if not is_sens:
+            return
+        seen_signs,last_played=self.profile.jedi_sign_state()
+        played=int(float(prof.get('played') or 0))
+        mod=str(context.get('module') or '')
+        sign,skey=jedi.maybe_sign(True,seen_signs,'arrival',played=played,last_sign_played=last_played,module=mod)
+        if not sign and just_fought:
+            own=context.get('own') or {}
+            hp,mhp=own.get('hp'),own.get('maxhp')
+            if type(hp) is int and type(mhp) is int and mhp>0 and 0<hp<=max(1,int(mhp*0.25)):
+                sign,skey=jedi.maybe_sign(True,seen_signs,'near_death',played=played,last_sign_played=last_played,module=mod)
+        if sign and skey:
+            self.profile.note_jedi_sign(skey)
+            try:
+                self._memory().append('noted',sign,how='lived',module=mod)
+            except Exception:
+                pass
+
+    def _start_jedi_lesson(self,context):
+        """Start a conversation-screen Force test or lesson."""
+        if self.pending:
+            return
+        prof=self.profile.snapshot()
+        place=getattr(self.bridge,'last_place',None) or {}
+        own=context.get('own_sheet')
+        if not jedi.can_offer_lesson(prof,own,place):
+            self._talk_over()
+            return
+        _,line=jedi.lesson_row(prof)
+        partner=self._partner_name()
+        teacher=jedi.player_jedi_level(place)
+        client=self.client_factory(prof['game_client_id']) if prof.get('game_client_id') else None
+
+        def ask():
+            if client is not None and hasattr(client,'jedi_lesson'):
+                return client.jedi_lesson(prof,own=own,partner=partner,teacher_jedi_level=teacher)
+            trust=int(((prof.get('bond') or {}).get('trust')) if isinstance(prof.get('bond'),dict) else 25)
+            willing=trust>=jedi.HARD_REFUSE_TRUST
+            return dict(willing=willing,
+                        reply='All right. Show me what to listen for.' if willing else 'Not a chance. Stay out of my head.',
+                        thought='')
+
+        self.talk=dict(phase='answering')
+        future=self.executor.submit(ask)
+        self.pending=(future,self.epoch,('jedi_lesson',dict(line=line,context=dict(context))))
+        self.last_think=time.monotonic()
+        self._set(busy=True,error='',last_action='Testing whether they can feel the Force.')
+
+    def _finish_jedi_lesson(self,future,epoch,meta):
+        if epoch!=self.epoch or self.state['mode']!='player2':
+            self._talk_over()
+            return
+        try:
+            ans=future.result()
+        except Exception as error:
+            self._talk_over()
+            self._set(last_action='The Force lesson could not be completed: '+str(error)[:120])
+            return
+        prof=self.profile.snapshot()
+        ctx=meta.get('context') or self.state.get('context') or {}
+        own=ctx.get('own_sheet') or (self.state.get('context') or {}).get('own_sheet')
+        place=getattr(self.bridge,'last_place',None) or {}
+        is_sens=self.profile.jedi_sensitive(rng=self.jedi_rng,sensitive=self.life_roll)
+        new_state,outcome=jedi.resolve_lesson(
+            prof.get('jedi'),
+            willing=bool(ans.get('willing')),
+            is_sensitive=is_sens,
+            level=jedi.companion_level(own,prof),
+            wisdom_score=jedi.wisdom_score_of(own),
+            teacher_jedi_level=jedi.player_jedi_level(place),
+            rng=self.jedi_rng,
+        )
+        self.profile.set_jedi_state(new_state)
+        inner=dict(thought=ans['thought'],landed='unmoved',trust='same') if ans.get('thought') else None
+        self.profile.record_turn(meta.get('line') or jedi.LESSON_SAID,ans['reply'],[],None,inner,where=self._where())
+        screen_note,rec_note,bar_note=jedi.outcome_lines(prof['name'],self._partner_name(),outcome)
+        try:
+            self._memory().append('noted',rec_note,how='saw',module=ctx.get('module') or '')
+        except Exception:
+            pass
+        self._tell(bar_note)
+        self._set(last_action=rec_note,error='')
+        shown=ans['reply']+(' '+screen_note if screen_note else '')
+        last_opts=(getattr(self,'talk_last',None) or ('',[]))[1]
+        if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(shown,last_opts):
+            return
+        if self.bridge.guest:
+            self._say(shown)
 
     def run(self):
         while not self.stop_event.wait(0.15):

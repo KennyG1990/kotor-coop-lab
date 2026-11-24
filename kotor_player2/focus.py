@@ -52,11 +52,13 @@ FOR = dict(
            'Buy yourself medpacs or supplies from that trader with your credits.', 'Check what that vendor has for sale.'),
     stealth=('Cloak up and sneak ahead in stealth mode.', 'Turn on your stealth belt and slip past the guards.',
              'Come out of stealth and drop your cloak.', 'Sneak over to that terminal, door or mine under stealth.'),
+    jedi=('Can you feel the Force?', 'Let me test whether you are Force-sensitive.',
+          'Train with me as a Jedi Padawan.', 'Would you learn the ways of the Force and carry a lightsaber?'),
 )
 MOST = 3            # situational rules chosen by meaning, at most
 FLOOR = 0.45        # and only those this close to the line (measured: small talk stays under it)
 SPREAD = 0.15       # and within this of the closest one
-CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep', 'bench', 'trade', 'stealth')   # rules that need their sheet and pack in front of them
+CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep', 'bench', 'trade', 'stealth', 'jedi')   # rules that need their sheet and pack in front of them
 _vectors = {}
 
 

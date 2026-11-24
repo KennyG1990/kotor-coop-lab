@@ -14,6 +14,7 @@ from . import bench
 from . import compiler
 from . import diary as diaries
 from . import duel
+from . import jedi
 from . import loyalty as loyalties
 from . import party_views
 from . import prep
@@ -803,6 +804,24 @@ class Player2Client:
                                 fighting.STYLE_SCHEMA, 'companion-build', fighting.check_style, temperature=0.7, max_tokens=600,
                                 failed='How they fight was not stated.')
 
+    def jedi_lesson(self, profile, own=None, partner='', teacher_jedi_level=1):
+        """Whether the companion agrees to try a Force test/lesson on the conversation screen (jedi.py)."""
+        trust = int(((profile.get('bond') or {}).get('trust')) if isinstance(profile.get('bond'), dict) else 25)
+        state = jedi.clean_state(profile.get('jedi'))
+        messages = jedi.lesson_messages(briefing(profile, full_life=False), can_do(own) if own else '',
+                                        trust=trust, partner=partner, state=state,
+                                        teacher_jedi_level=teacher_jedi_level)
+        return self._structured(messages, 'companion_jedi_lesson', jedi.JEDI_LESSON_SCHEMA, 'companion-intent',
+                                lambda value: jedi.check_lesson(value, trust=trust), temperature=0.7, max_tokens=600,
+                                failed='They could not answer the Force lesson.')
+
+    def choose_jedi_class(self, profile, own=None, alignment=None):
+        """Which Jedi base class (Guardian, Consular, Sentinel) the companion takes once training unlocks (jedi.py)."""
+        messages = jedi.class_messages(briefing(profile, full_life=False), can_do(own) if own else '', alignment=alignment)
+        return self._structured(messages, 'companion_jedi_class', jedi.JEDI_CLASS_SCHEMA, 'companion-build',
+                                jedi.check_jedi_class, temperature=0.7, max_tokens=500,
+                                failed='They chose no Jedi tradition.')
+
     def create_sheet(self, seed):
         """Write the companion's character sheet from resolved creation choices (persona.resolve_creation).
 
@@ -1223,7 +1242,8 @@ class Player2Client:
             'someone travelling with you is a duel.\n'
             + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '')
             + (prep.RULE if want('prep') else '') + (stealth.RULE if want('stealth') else '')
-            + (bench.RULE if want('bench') else '') + (trade.RULE if want('trade') else '') +
+            + (bench.RULE if want('bench') else '') + (trade.RULE if want('trade') else '')
+            + (jedi.RULE if want('jedi') else '') +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
             'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, stealth, upgrade, shop, hand_back, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '

@@ -18,8 +18,8 @@ TRACE_LIMIT = 4 * 1024 * 1024       # bytes; the log is moved aside to .old once
 # optional sections drop lowest rank first (era flavour -> full life summary -> recent inner echoes) when a busy turn
 # crosses its call's ceiling, and what dropped is logged in prompt-trace.jsonl.
 ALLOWANCES = dict(
-    companion_decision=18500,
-    companion_talk=20000,
+    companion_decision=19000,
+    companion_talk=20500,
     companion_read_and_answer=15500,
     companion_level=12000,
     companion_gear=11000,
@@ -33,6 +33,8 @@ ALLOWANCES = dict(
     companion_party_view=10000,
     companion_bench=10000,
     companion_trade=10000,
+    companion_jedi_lesson=9500,
+    companion_jedi_class=9500,
 )
 _HEADING = re.compile(r"^([A-Z][A-Z0-9' ,:\-]{2,}[A-Z0-9])(\s*\(.*\))?\s*:?\s*$")
 _lock = threading.Lock()
