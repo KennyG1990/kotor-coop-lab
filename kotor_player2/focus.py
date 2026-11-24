@@ -48,11 +48,13 @@ FOR = dict(
           'Get your shields and stims ready, there is trouble ahead.'),
     bench=('Upgrade your weapon or armour at the workbench.', 'Fit those upgrade parts onto my blaster and hand it back.',
            'Put a scope, cell or underlay into your gear at the bench.', 'See what upgrades fit at the workbench.'),
+    trade=('Browse that merchant\'s stock and see what they are selling.', 'Sell your spare blasters and junk to the shopkeeper.',
+           'Buy yourself medpacs or supplies from that trader with your credits.', 'Check what that vendor has for sale.'),
 )
 MOST = 3            # situational rules chosen by meaning, at most
 FLOOR = 0.45        # and only those this close to the line (measured: small talk stays under it)
 SPREAD = 0.15       # and within this of the closest one
-CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep', 'bench')   # rules that need their sheet and pack in front of them
+CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build', 'prep', 'bench', 'trade')   # rules that need their sheet and pack in front of them
 _vectors = {}
 
 

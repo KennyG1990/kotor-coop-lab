@@ -373,7 +373,7 @@ def watch(controller, context, now):
             short = rec_line[len(actor) + 1:].rstrip('.')
             controller._set(error='', last_action=rec_line)
             finish_step(True, short)
-            if why and controller.bridge.guest and not controller.step:
+            if why and hasattr(controller.bridge.guest, 'cmd') and not controller.step:
                 controller._say(why)
         elif rejected:
             pair = f"{rejected[0][1]} would not fit {rejected[0][0]}"
@@ -389,5 +389,5 @@ def watch(controller, context, now):
             words = 'looked over their gear at the workbench and left it as it was'
             controller._set(last_action='They ' + words + '.')
             finish_step(True, words)
-            if why and controller.bridge.guest and not controller.step:
+            if why and hasattr(controller.bridge.guest, 'cmd') and not controller.step:
                 controller._say(why)

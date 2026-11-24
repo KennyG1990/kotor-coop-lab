@@ -49,11 +49,11 @@ class TheShapeOfAList(unittest.TestCase):
         self.assertEqual((then['maxItems'], THEN_MOST), (2, 2))
         self.assertEqual(then['items']['properties']['kind']['enum'], list(SAFE_KINDS))
         self.assertEqual(SAFE_KINDS, ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power',
-                                      'upgrade', 'hand_back'))
+                                      'upgrade', 'shop', 'hand_back'))
         self.assertNotIn('attack', SAFE_KINDS)
         self.assertIn('then', DECISION_SCHEMA['required'])
         self.assertIn('"then": list of {"kind": one of "follow", "wait", "approach", "interact", "use_skill", '
-                      '"use_item", "use_power", "upgrade", "hand_back"', shape_note(DECISION_SCHEMA))
+                      '"use_item", "use_power", "upgrade", "shop", "hand_back"', shape_note(DECISION_SCHEMA))
 
     def test_they_are_told_how_a_list_works_and_that_it_is_theirs(self):
         rules = Player2Client(GAME_ID)._decision_request(who(), 'Open that locker, then come back.', dict(nearby=[]))[0][0]['content']

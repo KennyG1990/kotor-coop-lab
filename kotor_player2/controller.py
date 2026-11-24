@@ -19,6 +19,7 @@ from . import heal
 from . import party_views
 from . import prep
 from . import scout
+from . import trade
 from . import diary as diaries
 from . import loyalty as loyalties
 from . import quest as quests
@@ -226,6 +227,7 @@ class Controller:
         self.party_view_pending=None        # (future, whose, member, upto, module, epoch): an earned party view being formed
         self.party_view_after=0.0           # real-time pacing before another party view is tried
         self.bench_session=None             # active workbench upgrade session (bench.py)
+        self.trade_session=None             # active player-initiated merchant session (trade.py)
         self.loyalty_pending=None           # (future, whose, band, epoch): how far they would go for their partner, being settled
         self.loyalty_tried=float('-inf')
         self.quest_due=None                 # (offered leads, until): they have decided to go after the rest
@@ -630,6 +632,7 @@ class Controller:
         self.diary_pending=self.diary_last=None
         self.party_view_pending=None
         self.bench_session=None
+        self.trade_session=None
         self.loyalty_pending=None
         self.quest_due=self.quest_pending=self.change_pending=self.change_again=self.quest_again=None
         self.favour_due=0
@@ -2602,6 +2605,8 @@ class Controller:
             return 'use '+str(intent.get('skill') or 'the Force')+(' on '+name if intent.get('target_id') and name!='it' else '')
         if kind=='upgrade':
             return 'upgrade gear at '+(name if name!='it' else 'the workbench')
+        if kind=='shop':
+            return 'trade with '+(name if name!='it' else 'the merchant')
         if kind=='hand_back':
             return 'hand '+self._carried_name(intent.get('skill'))+' back'
         return 'use '+name
@@ -2656,6 +2661,13 @@ class Controller:
                 return ('done' if worked else 'failed'),line
             if now-step['since']>bench.STEP_TIMEOUT+step['far']:
                 return 'failed','could not finish at the workbench in time'
+            return 'running',''
+        if kind=='shop':
+            if step.get('outcome') is not None:
+                worked,line=step['outcome']
+                return ('done' if worked else 'failed'),line
+            if now-step['since']>trade.STEP_TIMEOUT+step['far']:
+                return 'failed','could not finish trading in time'
             return 'running',''
         if kind in ('use_item','use_power'):
             if now-step['since']<prep.STEP_SECONDS:
@@ -3612,6 +3624,8 @@ class Controller:
                     self._watch_prep(self.state['context'])
                 if intent['kind']=='upgrade' and getattr(self.bridge,'bench_opening',None) and not message.startswith('['):
                     self.bridge.bench_opening['asked']=message
+                if intent['kind']=='shop' and getattr(self.bridge,'store_opening',None) and not message.startswith('['):
+                    self.bridge.store_opening['asked']=message
                 if intent['kind']=='level_up':
                     self.last_level_try=float('-inf')  # asked for: do not wait for the next slow check
                 if (then or on_task) and intent['kind'] in SAFE_KINDS:
@@ -3662,10 +3676,15 @@ class Controller:
     def _talk_extra_rows(self):
         """Contextual conversation-screen rows (workbench, merchant, etc.)."""
         extra=[]
-        wb=bench.nearby_workbench(self.state.get('context') or {})
+        ctx=self.state.get('context') or {}
+        wb=bench.nearby_workbench(ctx)
         if wb:
             extra.append((dict(label=bench.BENCH_TALK_LABEL,line=bench.BENCH_TALK_SAID,end=True),
                           dict(kind='bench',target_id=wb['id'])))
+        merchant=trade.nearby_merchant(ctx,getattr(self.bridge,'last_host_state',None))
+        if merchant:
+            extra.append((dict(label=trade.TRADE_TALK_LABEL,line=trade.TRADE_TALK_SAID,end=True),
+                          dict(kind='shop',target_id=merchant['id'])))
         return extra
 
     def _show_turning(self):
@@ -4274,6 +4293,12 @@ class Controller:
                 self._set(last_action=self.bridge.open_bench(done['row']['target_id'],context,asked=bench.BENCH_TALK_SAID))
             except ValueError as error:
                 self._set(last_action='Could not use the workbench: '+str(error)[:120])
+        elif done['kind']=='shop':
+            self.talk=None
+            try:
+                self._set(last_action=self.bridge.open_store(done['row']['target_id'],context,asked=trade.TRADE_TALK_SAID))
+            except ValueError as error:
+                self._set(last_action='Could not trade with the merchant: '+str(error)[:120])
         elif done['kind']=='back':
             last=getattr(self,'talk_last',None)
             if not (last and self._show_exchange(*last)):
@@ -4474,6 +4499,7 @@ class Controller:
             self._watch_gift(context)
             self._watch_prep(context)
             bench.watch(self,context,now)
+            trade.watch(self,context,now)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
             # meanwhile is known for one before anybody joins it.

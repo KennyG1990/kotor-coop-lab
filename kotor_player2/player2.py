@@ -20,6 +20,7 @@ from . import prep
 from . import quest as quests
 from . import pazaak as pazaaks
 from . import scout
+from . import trade
 from .build import GEAR_RULE, SELF_RULE, can_do, carried_line, gear_request, level_request
 from .goal import (GOAL_SCHEMA, REFUSED_SCHEMA, TOLD_SCHEMA as WANT_TOLD_SCHEMA, check_why, goal_messages, refused_messages,
                    want_told_messages)
@@ -48,12 +49,12 @@ from .profile import (BELIEF_WORDS, CLASSES, DOUBT_LENGTH, LANDED, SKILLS, TASK_
 EMBED_MODEL = 'text-embedding-3-small'  # keep stable: stored vectors are only comparable within one model
 EMBED_DIMS = 256
 KINDS = ('keep', 'follow', 'wait', 'approach', 'attack', 'interact', 'use_skill', 'use_item', 'use_power',
-         'upgrade', 'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
+         'upgrade', 'shop', 'level_up', 'hand_back', 'duel', 'gift', 'pazaak')
 ITEM_ID = re.compile(r'[A-Za-z0-9_]{1,32}')   # an item's id as WHAT YOU CARRY gives it: what hand_back carries in "skill"
 PREP_SKILL = re.compile(r"[A-Za-z0-9 _'-]{1,48}")  # carried prep item id/name or known Force power name/id
 # Several actions in one reply (the owner's ruling, 2026-11-12): up to three, carried out in order, and only
 # these. An attack is always a single action, so that nothing violent is queued unattended.
-SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power', 'upgrade', 'hand_back')
+SAFE_KINDS = ('follow', 'wait', 'approach', 'interact', 'use_skill', 'use_item', 'use_power', 'upgrade', 'shop', 'hand_back')
 # Idea 3 of the approved list (2026-11-16): gifts that land.
 GIFT_RULE = ('- gift: you give something you carry (skill is its id, the word after "id" in WHAT YOU CARRY) to someone '
              'travelling with you (target_id is theirs: your partner\'s "id" under "leader", or another\'s under '
@@ -248,7 +249,7 @@ def take_then(value):
         if not isinstance(step, dict) or len(kept) == THEN_MOST:
             break
         kind, target, skill = step.get('kind'), step.get('target_id'), step.get('skill')
-        needs_target = kind in ('approach', 'interact', 'use_skill', 'upgrade')
+        needs_target = kind in ('approach', 'interact', 'use_skill', 'upgrade', 'shop')
         opt_target = kind in ('use_item', 'use_power')
         good_target = type(target) is int and 0 < target < 2**32
         clean_skill = ' '.join(skill.split()) if isinstance(skill, str) else None
@@ -305,7 +306,7 @@ def soften_decision(value):
         return value
     intent = value['intent']
     kind, target, skill = intent.get('kind'), intent.get('target_id'), intent.get('skill')
-    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'upgrade', 'duel', 'gift', 'pazaak')
+    needs_target = kind in ('approach', 'attack', 'interact', 'use_skill', 'upgrade', 'shop', 'duel', 'gift', 'pazaak')
     opt_target = kind in ('use_item', 'use_power')
     good_target = type(target) is int and 0 < target < 2**32
     if kind == 'pazaak' and skill in (None, ''):
@@ -350,7 +351,7 @@ def validate_decision(value):
     target, skill = intent['target_id'], intent['skill']
     if target is not None and (type(target) is not int or not 0 < target < 2**32):
         raise ValueError('Invalid target ID.')
-    if intent['kind'] in ('approach','attack','interact','use_skill','upgrade','duel','gift','pazaak') and target is None:
+    if intent['kind'] in ('approach','attack','interact','use_skill','upgrade','shop','duel','gift','pazaak') and target is None:
         raise ValueError('This intent needs an observed target.')
     if intent['kind'] == 'pazaak':
         pazaaks.stake_of(skill)
@@ -767,6 +768,15 @@ class Player2Client:
                                         recent=recent, asked=asked)
         return self._structured(messages, 'companion_bench', bench.BENCH_SCHEMA, 'companion-build', bench.check_bench,
                                 temperature=0.7, max_tokens=450, failed='They left their gear as it was at the workbench.')
+
+    def choose_trade(self, profile, credits, stock, sellable, *, asked='', recent=(), own=None):
+        """What to sell and buy with their own credits at an open merchant store (trade.py)."""
+        messages, sell_map, buy_map = trade.trade_messages(
+            briefing(profile, full_life=False), can_do(own) if own else '', credits, stock, sellable,
+            asked=asked, recent=recent)
+        raw = self._structured(messages, 'companion_trade', trade.TRADE_SCHEMA, 'companion-build', trade.check_trade,
+                               temperature=0.7, max_tokens=450, failed='They bought and sold nothing at the store.')
+        return trade.resolve_picks(raw, sell_map, buy_map, credits)
 
     def choose_discipline(self, profile, own=None, chosen=None):
         """What they fight with and why, from their own life (discipline.py); chosen: what the player picked."""
@@ -1205,9 +1215,9 @@ class Player2Client:
             'never ask your partner for one. Attack only someone "hostile" marks as hostile: the one way to fight '
             'someone travelling with you is a duel.\n'
             + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '')
-            + (prep.RULE if want('prep') else '') + (bench.RULE if want('bench') else '') +
+            + (prep.RULE if want('prep') else '') + (bench.RULE if want('bench') else '') + (trade.RULE if want('trade') else '') +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
-            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, upgrade, hand_back, follow and wait '
+            'an intent of its own, in the order you will do them. Only approach, interact, use_skill, use_item, use_power, upgrade, shop, hand_back, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
             'one at a time, each when the one before is done, and if one fails the rest are dropped and you are told. '
             'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '

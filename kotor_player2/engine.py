@@ -799,6 +799,8 @@ class GameBridge:
             return self.prep_intent(intent,context)
         if kind=='upgrade':
             return self.open_bench(intent['target_id'],context)
+        if kind=='shop':
+            return self.open_store(intent['target_id'],context)
         target=next((x for x in context.get('nearby',[]) if x['id']==intent['target_id']),None)
         if not target or target.get('dead'):
             # These words reach the companion (controller attempt_line): they are the world's, not the program's.
@@ -1412,6 +1414,115 @@ class GameBridge:
             except (RuntimeError,OSError,ValueError):
                 pass
         if st.get('open'):
+            try:
+                self.guest.cmd('closescreen')
+                return True
+            except (RuntimeError,OSError,ValueError):
+                pass
+        return False
+
+    def open_store(self,target_id,context=None,asked=''):
+        """Walk to or interact with a merchant to open the guest's Free Mode store view (trade.py)."""
+        context=context or self.observe()
+        if context.get('fighting'):
+            raise ValueError('not in the middle of a fight')
+        target=next((x for x in (context.get('nearby') or []) if x.get('id')==target_id),None)
+        if not target or target.get('dead'):
+            raise ValueError('they are no longer there')
+        if target.get('hostile'):
+            raise ValueError((target.get('name') or 'they')+' is hostile')
+        reply=self.guest.cmd('coopuse '+str(int(target_id)))
+        accepted,reason=self._verdict(reply)
+        if accepted is False and reason=='no slot':
+            raise ValueError("that player's character is not here (no slot)")
+        if accepted is False:
+            raise ValueError(reason or 'could not trade with them')
+        self.store_opening=dict(target_id=int(target_id),name=target.get('name') or 'the merchant',
+                                since=time.monotonic(),far=target.get('dist') or 0,asked=str(asked or ''))
+        return 'Heading to '+(target.get('name') or 'the merchant')+' to check their wares.'
+
+    def accept_store_offer(self):
+        """Accept a Free Mode store prompt (coopoffer 1). True when sent."""
+        if not self.guest:
+            return False
+        try:
+            self.guest.cmd('coopoffer 1')
+            return True
+        except (RuntimeError,OSError,ValueError):
+            return False
+
+    def store_state(self):
+        """Read the guest's open store view (netstatus.store + offer, enriched by coopstore when available)."""
+        if not self.guest:
+            return {}
+        try:
+            net=self.guest.state() or {}
+        except (RuntimeError,OSError,ValueError):
+            return {}
+        out=dict(net.get('store') or {})
+        if 'id' in out and not out.get('id'):
+            out['open']=False
+        out['offer']=net.get('offer') or {}
+        if out.get('open') and getattr(self,'coopstore_supported',True):
+            try:
+                rich=self.guest.state('coopstore')
+                if isinstance(rich,dict) and rich.get('open'):
+                    out['stock']=rich.get('stock') or out.get('stock') or []
+                    out['sellable_items']=rich.get('sellable') or []
+                    if type(rich.get('credits')) is int:
+                        out['credits']=rich['credits']
+            except (RuntimeError,OSError,ValueError) as error:
+                if 'Unknown command' in str(error) or 'refused' in str(error).lower():
+                    self.coopstore_supported=False
+        return out
+
+    def store_sell(self,tpl):
+        """Sell one unit of tpl from the guest's bag to the open store (coopsell <tpl>)."""
+        if not self.guest or not isinstance(tpl,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',tpl):
+            return False
+        before_st=self.store_state() or {}
+        before=int(before_st.get('credits') or 0)
+        before_sellable=before_st.get('sellable')
+        try:
+            reply=self.guest.cmd('coopsell '+tpl)
+        except (RuntimeError,OSError,ValueError):
+            return False
+        if 'coop sell ok' not in ' '.join(reply.get('output',[]) if isinstance(reply,dict) else []).lower():
+            return False
+        deadline=time.monotonic()+3.0
+        while time.monotonic()<deadline:
+            time.sleep(0.12)
+            cur_st=self.store_state() or {}
+            cur=int(cur_st.get('credits') or 0)
+            cur_sellable=cur_st.get('sellable')
+            if cur>before or (type(before_sellable) is int and type(cur_sellable) is int and cur_sellable<before_sellable):
+                return True
+        return False
+
+    def store_buy(self,tpl):
+        """Buy one unit of tpl from the open store with the guest's own credits (coopbuy <tpl>)."""
+        if not self.guest or not isinstance(tpl,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',tpl):
+            return False
+        before=int((self.store_state() or {}).get('credits') or 0)
+        try:
+            reply=self.guest.cmd('coopbuy '+tpl)
+        except (RuntimeError,OSError,ValueError):
+            return False
+        if 'coop buy ok' not in ' '.join(reply.get('output',[]) if isinstance(reply,dict) else []).lower():
+            return False
+        deadline=time.monotonic()+3.0
+        while time.monotonic()<deadline:
+            time.sleep(0.12)
+            cur=int((self.store_state() or {}).get('credits') or 0)
+            if cur<before:
+                return True
+        return False
+
+    def store_close(self):
+        """Close the guest's open store screen."""
+        if not self.guest:
+            return False
+        if (self.store_state() or {}).get('open'):
             try:
                 self.guest.cmd('closescreen')
                 return True
