@@ -244,9 +244,12 @@ class Witness:
                 leader = by_id.get(host.get('leader'))
                 if leader and isinstance(leader.get('hp'), (int, float)) and leader.get('maxhp'):
                     text += f" {leader.get('name', 'The leader')} came out of it {looks(leader['hp'], leader['maxhp'])}."
+                leader_name = (leader or {}).get('name') or ''
+                others = [n for n in names if n and n != leader_name][:6]
                 write('fight', text, 'saw', people=list(enemies)[:8],
                       source=dict(enemies=sum(enemies.values()), defeated=sum(defeated.values()), beaten=dict(defeated),
-                                  fell=sorted(self.fight['fell']), leader=(leader or {}).get('name') or ''))
+                                  fell=sorted(self.fight['fell']), leader=leader_name,
+                                  **(dict(party=others) if others else {})))
                 self.fight, self.calm = None, 0
         return written
 

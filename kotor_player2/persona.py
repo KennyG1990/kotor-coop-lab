@@ -596,6 +596,9 @@ def memory_briefing(memory):
         for name, about in memory['known']:
             if about:
                 lines += ['- ' + name + ':'] + ['  - ' + line for line in about]
+        if any(about for _, about in memory['known']):
+            lines += ['(Of anyone listed here, you know ONLY what these lines and the conversation say: never bring in '
+                      'history, rank, homeworld or secrets they have not spoken of in your hearing.)']
         strangers = [name for name, about in memory['known'] if not about]
         if strangers:
             # All in one line: the same sentence for each of them made the section long (the trace, 2026-11-23).

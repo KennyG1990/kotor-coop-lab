@@ -15,6 +15,7 @@ from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
 from . import heal
+from . import party_views
 from . import prep
 from . import scout
 from . import diary as diaries
@@ -221,6 +222,8 @@ class Controller:
         self.lesson_pending=None
         self.diary_pending=None             # (future, whose, newest record entry it covers, where, epoch): an entry being written
         self.diary_last=None                # when the last entry was written, or when they were first seen here
+        self.party_view_pending=None        # (future, whose, member, upto, module, epoch): an earned party view being formed
+        self.party_view_after=0.0           # real-time pacing before another party view is tried
         self.loyalty_pending=None           # (future, whose, band, epoch): how far they would go for their partner, being settled
         self.loyalty_tried=float('-inf')
         self.quest_due=None                 # (offered leads, until): they have decided to go after the rest
@@ -623,6 +626,7 @@ class Controller:
         self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
         self.partner_stood=self.ask_read=self.life_pending=None
         self.diary_pending=self.diary_last=None
+        self.party_view_pending=None
         self.loyalty_pending=None
         self.quest_due=self.quest_pending=self.change_pending=self.change_again=self.quest_again=None
         self.favour_due=0
@@ -989,21 +993,34 @@ class Controller:
 
     def _known(self,record,context,named,now):
         """Who-you-know (compiler.py stage 3; SPEC-912 5.1: eligible, informed and believed are different things): for
-        each person around them who is not travelling with them, and each person the line names, what their record holds
-        of them, newest first, each with how they know it; or that it holds nothing. Who is around is the game's list;
-        who was seen or spoken of is the record's. [(name, [lines])], at most KNOWN_PEOPLE people."""
-        party=set(context.get('party_with_you') or [])|{(context.get('leader') or {}).get('name'),(context.get('own') or {}).get('name')}
+        each person around them who is not travelling with them, each person the line names, and any travelling party
+        member of whom their record holds witnessed words or an earned view, what their record holds of them, newest
+        first, each with how they know it; or that it holds nothing. [(name, [lines])], at most KNOWN_PEOPLE people."""
+        self_and_leader={(context.get('leader') or {}).get('name'),(context.get('own') or {}).get('name')}
+        with_you=[p for p in (context.get('party_with_you') or []) if p and p not in self_and_leader]
+        with_you_set=set(with_you)
+        named_set={' '.join(str(n or '').split()) for n in (named or [])}
         around=[x.get('name') for x in context.get('nearby') or []
                 if x.get('type','creature')=='creature' and not x.get('dead') and x.get('name')]
         people=[]
-        for name in list(named)+around:
+        for name in list(named)+[a for a in around if a not in with_you_set]+with_you:
             name=' '.join(str(name or '').split())
-            if name and name not in party and name not in people and name==name.strip() and name!=name.lower():
+            if name and name not in self_and_leader and name not in people and name==name.strip() and name!=name.lower():
                 people.append(name)
         known,used=[],0
-        for name in people[:KNOWN_PEOPLE]:
+        for name in people:
+            if len(known)>=KNOWN_PEOPLE:
+                break
+            if name in with_you_set:
+                entries=party_views.about_member(record,name,limit=KNOWN_LINES)
+                if not entries and name not in named_set:
+                    continue
+                if not entries:
+                    entries=[e for e in record.about(name,limit=1) if e.get('kind')=='party']
+            else:
+                entries=record.about(name,limit=KNOWN_LINES)
             lines=[]
-            for entry in record.about(name,limit=KNOWN_LINES):
+            for entry in entries:
                 line=label(entry,now)
                 line=line if len(line)<=KNOWN_LINE_CHARS else line[:KNOWN_LINE_CHARS-1].rstrip()+'…'
                 if used+len(line)>KNOWN_CHARS:
@@ -1933,6 +1950,56 @@ class Controller:
                             profile['name'],max(e['id'] for e in behind),
                             (getattr(self.bridge,'last_place',None) or {}).get('areaName') or '',self.epoch)
         self.diary_last=now
+
+    def _maybe_party_view(self,context,now):
+        """Earned impressions of canonical party members (party_views.py): after hearing them speak or fighting beside
+        them, the companion forms a grounded view in the background and keeps it in their record."""
+        pending=getattr(self,'party_view_pending',None)
+        if pending and pending[0].done():
+            future,whose,member,upto,module,epoch=pending
+            self.party_view_pending=None
+            try:
+                view_text=future.result()
+                if epoch!=self.epoch or self.profile.snapshot()['name']!=whose:
+                    raise ValueError('the game stands elsewhere now')
+                self._memory().append('opinion',party_views.record_entry(whose,member,view_text),how='concluded',
+                                      module=module,people=[member],source=dict(party_view=member,upto=upto))
+                self._set(last_action='They formed an impression of '+member+'.',memory=self._memory_line())
+                self.party_view_after=now+15
+            except Exception as error:
+                self._set(last_action='No impression of '+member+' was formed: '+str(error)[:120])
+                self.party_view_after=now+party_views.RETRY_SECONDS
+            return
+        if (pending or now<getattr(self,'party_view_after',0.0) or self.state['mode']!='player2'
+                or not context.get('connected') or self.pending or self.unanswered):
+            return
+        profile=self.profile.snapshot()
+        if (not profile.get('background',True) or not profile['game_client_id'] or not profile.get('sheet')
+                or not profile.get('introduced')):
+            return
+        party_with_you=context.get('party_with_you') or []
+        if not party_with_you:
+            return
+        exclude={profile['name'],(context.get('leader') or {}).get('name') or ''}
+        exclude|=set(getattr(self.bridge,'seats_seen',None) or ())
+        if self.company is not None:
+            exclude|=set(self.company.others(profile['name']))
+        try:
+            record=self._memory()
+            due=party_views.due_member(record,party_with_you,exclude=exclude,
+                                       now_played=int(profile.get('played') or record.last_played or 0))
+        except Exception:
+            return
+        if not due:
+            self.party_view_after=now+15
+            return
+        client=self.client_factory(profile['game_client_id'])
+        if not hasattr(client,'form_party_view'):
+            return
+        self.party_view_pending=(self.life_executor.submit(client.form_party_view,profile,due['member'],due['evidence'],
+                                                           due['previous']),
+                                 profile['name'],due['member'],due['upto'],context.get('module') or '',self.epoch)
+        self.party_view_after=now+party_views.RETRY_SECONDS
 
     def _show_journal(self,page=0,opened=False):
         """Put an entry of their journal on the conversation screen. opened: from the row of the conversation, so the
@@ -4351,6 +4418,7 @@ class Controller:
             self._maybe_speak_first(context,now)
             self._maybe_ship_talk(context,now)
             self._maybe_diary(context,now)
+            self._maybe_party_view(context,now)
             self._maybe_quest(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)

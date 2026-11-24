@@ -14,6 +14,7 @@ from . import compiler
 from . import diary as diaries
 from . import duel
 from . import loyalty as loyalties
+from . import party_views
 from . import prep
 from . import quest as quests
 from . import pazaak as pazaaks
@@ -972,6 +973,15 @@ class Player2Client:
         return self._structured(diaries.entry_messages(briefing(profile), happened, said, partner, others, last, voice),
                                 'companion_diary', diaries.ENTRY_SCHEMA, 'companion-intent', diaries.check_entry,
                                 temperature=0.8, max_tokens=900, failed='No journal entry was written.')
+
+    def form_party_view(self, profile, member_name, evidence, previous=''):
+        """Their own earned impression of a canonical party member from witnessed lines and fights (party_views.py)."""
+        voice = (((profile.get('sheet') or {}).get('identity') or {}).get('voice') or '')
+        messages = party_views.view_messages(briefing(profile, full_life=False), profile['name'], member_name,
+                                             evidence, previous=previous, voice=voice)
+        return self._structured(messages, 'companion_party_view', party_views.PARTY_VIEW_SCHEMA, 'companion-intent',
+                                party_views.check_view, temperature=0.75, max_tokens=500,
+                                failed='They formed no view of ' + str(member_name) + '.')
 
     def loyalty_stance(self, profile, which, partner='', trust=0):
         """Whether, in the band of trust they have come into, they would put themselves in harm's way for their
