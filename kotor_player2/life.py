@@ -471,6 +471,17 @@ def record_text(key, chapter):
             (' What you tell people instead: ' + chapter['public'] if chapter.get('public') else ''))
 
 
+def covered_note(profile):
+    """The reminder of any cover story already given to the partner, kept in front of them even when the full life
+    summary stays out: what their secret says is on their sheet too, so they can tell it without recalling the chapter."""
+    given = covered(profile)
+    if not given:
+        return ''
+    return ('You have already given them the other version of: ' +
+            '; '.join(title for key, title, _, _ in CHAPTERS if key in given) + '. If you now tell one of these as '
+            'it happened, say plainly, in so many words, that what you told them before was not true.')
+
+
 def life_brief(profile):
     """Their life as it is always in front of them, with the rule for what they tell and to whom."""
     life = profile.get('life')
@@ -494,13 +505,11 @@ def life_brief(profile):
               'of your past, and you never mislead them about what is around you, what you can do or what you mean '
               'to do. When you come to tell such a chapter as it happened, after giving them the other version, you '
               'say plainly that what you told them before was not so.']
-    given = covered(profile)
-    if given:
+    note = covered_note(profile)
+    if note:
         # Always in front of them, not only when the chapter comes back: what it says is on their sheet too, and
         # a hidden check saw them tell their secret as it happened without the chapter having been recalled.
-        lines += ['You have already given them the other version of: ' +
-                  '; '.join(title for key, title, _, _ in CHAPTERS if key in given) + '. If you now tell one of these as '
-                  'it happened, say plainly, in so many words, that what you told them before was not true.']
+        lines.append(note)
     left = unwritten(profile)
     if left:
         # The owner's ruling (2026-11-12): asked about a part that is not written yet they put it off, in

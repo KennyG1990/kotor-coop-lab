@@ -14,8 +14,30 @@ import time
 
 TRACE_NAME = 'prompt-trace.jsonl'
 TRACE_LIMIT = 4 * 1024 * 1024       # bytes; the log is moved aside to .old once past this, so it never grows for ever
-_HEADING = re.compile(r"^([A-Z][A-Z0-9' ,\-]{2,}[A-Z0-9])(\s*\(.*\))?\s*:?\s*$")
+# Per-call character allowances for the assembled system packet (stage 2, SPEC-912 9.3). Kept sections never drop;
+# optional sections drop lowest rank first (era flavour -> full life summary -> recent inner echoes) when a busy turn
+# crosses its call's ceiling, and what dropped is logged in prompt-trace.jsonl.
+ALLOWANCES = dict(
+    companion_decision=18500,
+    companion_talk=20000,
+    companion_read_and_answer=15500,
+    companion_level=12000,
+    companion_gear=11000,
+    companion_appraisal=11000,
+    companion_opening=12000,
+    companion_ship_talk=12000,
+    companion_diary=13000,
+    companion_pazaak=10000,
+    companion_duel_lesson=10000,
+    companion_loyalty=10000,
+)
+_HEADING = re.compile(r"^([A-Z][A-Z0-9' ,:\-]{2,}[A-Z0-9])(\s*\(.*\))?\s*:?\s*$")
 _lock = threading.Lock()
+
+
+def allowance(call):
+    """The character allowance for this call's system packet, or None when unbounded."""
+    return ALLOWANCES.get(call)
 
 
 def heading(line):

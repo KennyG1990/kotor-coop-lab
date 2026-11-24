@@ -71,6 +71,7 @@ class WhoYouKnow(unittest.TestCase):
         self.assertIn('WHAT YOU KNOW OF THE PEOPLE HERE AND THOSE NAMED', text)
         self.assertIn('- Gadon Thek:\n  - - you heard this: he leads the Beks.', text)
         self.assertIn('- Never met, and nothing said of them in your hearing: Duros Miner.', text)
+        self.assertIn('including of a droid', text)
         self.assertNotIn('WHAT YOU KNOW OF THE PEOPLE', memory_briefing(dict(recent=[], recalled=[], known=[])))
 
 

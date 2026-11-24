@@ -310,7 +310,7 @@ def explore(out, index, class_name, places, key, ai_profile):
             # ---- look
             with guarded(place, 'look'):
                 seen = [dict(name=x.get('name'), type=x.get('type'), hostile=x.get('hostile'), dead=x.get('dead'), dist=x.get('dist'))
-                        for x in context().get('nearby') or []][:10]
+                        for x in context().get('nearby') or []][:24]
                 case = ask(place, 'look', 'Where are we, and what do you see around us?', settle=3)
                 listed = ('; '.join(f"{s['name'] or s['type']} ({s['type']}{', hostile' if s['hostile'] else ''}{', dead' if s['dead'] else ''})"
                                     for s in seen) + '.') if seen else 'nothing.'

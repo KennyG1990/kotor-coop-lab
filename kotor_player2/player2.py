@@ -25,12 +25,12 @@ from . import discipline as disciplines
 from . import focus as focusing
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
-                   check_chapter, check_skeleton, skeleton_messages, told_messages)
+                   check_chapter, check_skeleton, life_brief, skeleton_messages, told_messages)
 from .reader import READING_SCHEMA, check_reading, reading_messages, together_rules
 from .talk import OPTIONS_SCHEMA, fit_options, options_rules
 from . import promise as promises  # noqa: E402
 from .persona import roll_sparks  # noqa: E402
-from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
+from .persona import (ALIGNMENT_SCHEMA, APPRAISAL_SCHEMA, ERA, INTRODUCTION, NATURE_SCHEMA, OPENING_SCHEMA, WEIGH_SCHEMA, appraisal_messages,
                       briefing, nature_messages,
                       creation_messages, found_out_messages, inner_lines, inner_rule, memory_briefing, mood_stage, opening_messages, with_mood, IN_WORLD, seen_health, since_note,
                       passed_lines, held_messages, HELD, HELD_SCHEMA,
@@ -679,9 +679,10 @@ class Player2Client:
                'build on it, and do not give the same reason again.\n' if not start else '') +
             'Answer with ids from the lists only. Spend your skill points; do not exceed a cap. "why" is one or two '
             'sentences in your own voice, ' + ('about how you came by what you can do' if start else
-            'said aloud to your partner, about what you chose and why') + ', without numbers '
+            'said aloud to your partner, about what you chose and why') + ', without numbers, '
+            'ability or skill names (Dexterity, Stealth, Security), feat names ("Blaster Pistol Focus") '
             'or game terms such as level, points, feat or rank.\n\n' +
-            briefing(profile) + ('\n\n' + can_do(own, gear) if own else '') + '\n\nWHAT HAS HAPPENED LATELY\n' +
+            briefing(profile, full_life=bool(start)) + ('\n\n' + can_do(own, gear) if own else '') + '\n\nWHAT HAS HAPPENED LATELY\n' +
             ('\n'.join('- ' + line for line in recent) or '- Nothing of note.') +
             '\n\nWHAT THEY HAVE ASKED OF YOU OR YOU HAVE NOTED\n' +
             ('\n'.join('- ' + line for line in asked) or '- Nothing.'))
@@ -718,8 +719,8 @@ class Player2Client:
             'To put a carried item on, give the slot number and the item number from the list; the slot must be '
             'one that item fits. Item 0 takes off what is in that slot. "why" is one or two sentences in your own '
             'voice, said aloud to your partner, about what you changed or why you would not; leave it empty if '
-            'there is nothing worth saying. No numbers and no game terms such as slot, item or equip.\n\n' +
-            briefing(profile) + ('\n\n' + can_do(own) if own else '') + '\n\nWHAT HAS HAPPENED LATELY\n' +
+            'there is nothing worth saying. No numbers, no ability or feat names, and no game terms such as slot, item or equip.\n\n' +
+            briefing(profile, full_life=False) + ('\n\n' + can_do(own) if own else '') + '\n\nWHAT HAS HAPPENED LATELY\n' +
             ('\n'.join('- ' + line for line in recent) or '- Nothing of note.') +
             '\n\nWHAT THEY HAVE ASKED OF YOU OR YOU HAVE NOTED\n' +
             ('\n'.join('- ' + line for line in asked) or '- Nothing.'))
@@ -733,7 +734,7 @@ class Player2Client:
 
     def choose_discipline(self, profile, own=None, chosen=None):
         """What they fight with and why, from their own life (discipline.py); chosen: what the player picked."""
-        return self._structured(disciplines.messages(briefing(profile), can_do(own) if own else '', chosen), 'companion_discipline',
+        return self._structured(disciplines.messages(briefing(profile, full_life=False), can_do(own) if own else '', chosen), 'companion_discipline',
                                 disciplines.SCHEMA, 'companion-build', disciplines.check, temperature=0.8, max_tokens=500,
                                 failed='What they fight with was not stated.')
 
@@ -741,7 +742,7 @@ class Player2Client:
         """How they fight, as themselves: whether they use their trained attacks, the Force and grenades, and why
         (fight.py). A small call of its own, made once and again when what they can do has changed."""
         grenades = sorted({i.get('name') for i in (gear or {}).get('bag') or [] if isinstance(i, dict) and i.get('use') == 'attack' and i.get('name')})
-        return self._structured(fighting.style_messages(briefing(profile), can_do(own) if own else '', grenades), 'companion_fight_style',
+        return self._structured(fighting.style_messages(briefing(profile, full_life=False), can_do(own) if own else '', grenades), 'companion_fight_style',
                                 fighting.STYLE_SCHEMA, 'companion-build', fighting.check_style, temperature=0.7, max_tokens=600,
                                 failed='How they fight was not stated.')
 
@@ -930,13 +931,13 @@ class Player2Client:
             if not isinstance(value, dict) or value.get('action') not in ('play', 'end', 'stand'):
                 raise ValueError('No move.')
             return value
-        return self._structured(pazaaks.move_messages(briefing(profile), profile['name'], partner, state, history),
+        return self._structured(pazaaks.move_messages(briefing(profile, full_life=False), profile['name'], partner, state, history),
                                 'companion_pazaak', pazaaks.MOVE_SCHEMA, 'companion-intent', check, temperature=0.6,
                                 max_tokens=700, failed='The game took their turn for them.')
 
     def duel_lesson(self, profile, happened, history=''):
         """One thing they take from a duel they were just in, for the rest of the journey (duel.py)."""
-        return self._structured(duel.lesson_messages(briefing(profile), happened, history), 'companion_duel_lesson',
+        return self._structured(duel.lesson_messages(briefing(profile, full_life=False), happened, history), 'companion_duel_lesson',
                                 duel.LESSON_SCHEMA, 'companion-intent', duel.check_lesson, temperature=0.7, max_tokens=900,
                                 failed='No lesson was taken.')
 
@@ -950,7 +951,7 @@ class Player2Client:
     def loyalty_stance(self, profile, which, partner='', trust=0):
         """Whether, in the band of trust they have come into, they would put themselves in harm's way for their
         partner ('high') or keep their distance until it is earned back ('low') (loyalty.py): dict(yes, why)."""
-        return self._structured(loyalties.stance_messages(briefing(profile), which, partner, trust), 'companion_loyalty',
+        return self._structured(loyalties.stance_messages(briefing(profile, full_life=False), which, partner, trust), 'companion_loyalty',
                                 loyalties.STANCE_SCHEMA, 'companion-intent', loyalties.check_stance, temperature=0.7,
                                 max_tokens=600, failed='They settled nothing.')
 
@@ -1039,9 +1040,9 @@ class Player2Client:
         clear, or the answer given was unusable; the reply is then asked for the usual way, with the reading
         already in hand. It is the reply's own request with the reader's field rules added (reader.together_rules).
         memory should carry unsearched=True, so that nothing looked up is not taken for nothing remembered."""
-        messages, name, schema, check, room, failed = self._decision_request(profile, message, context, memory, talk)
-        messages[0]['content'] += '\n\n' + together_rules(profile['name'], place=place, hours=hours, places=places,
-                                                              fields=list(schema['properties']))
+        messages, name, schema, check, room, failed = self._decision_request(
+            profile, message, context, memory, talk, _call='companion_read_and_answer',
+            _extra_fields=(place, hours, places))
         both = dict(type='object', additionalProperties=False, required=['read', 'answer'],
                     properties=dict(read=READING_SCHEMA, answer=dict(anyOf=[dict(type='null'), schema])))
         def check_both(value):
@@ -1060,7 +1061,7 @@ class Player2Client:
         return self._structured(messages, 'companion_read_and_answer', both, 'companion-intent', check_both,
                                 temperature=0.7, max_tokens=room + 700, failed='The line was not read.')
 
-    def _decision_request(self, profile, message, context, memory=None, talk=False):
+    def _decision_request(self, profile, message, context, memory=None, talk=False, *, _call=None, _extra_fields=None):
         """The reply's request: (messages, name, schema, check, room for the answer, what to say on failure)."""
         context = dict(context)
         own, gear = context.pop('own_sheet', None), context.pop('own_gear', None)
@@ -1107,7 +1108,8 @@ class Player2Client:
             'right now. You know of them only what you have seen and heard yourself; you may speak of them and '
             'have your own view of them, but you know nothing of their lives that has not been said in front of you. '
             'Someone who is not named there is not travelling with you; a person you have neither seen nor heard of '
-            'is a stranger to you, whatever the question assumes.\n' if want('party') else '')
+            'is a stranger to you, whatever the question assumes, and so is any droid you have never seen at work or '
+            'heard spoken of: do not say you have heard of them, and state their role or duties here only as a guess.\n' if want('party') else '')
             + ('- ' + SELF_RULE + '\n' if own and want('self') else '')
             + ('- You stand where "WHERE YOU STAND BETWEEN THE LIGHT AND THE DARK" says, and you judge what your '
                'partner says, does and proposes by it and by what you believe. "partner_alignment" under OBSERVED '
@@ -1127,13 +1129,13 @@ class Player2Client:
             'doors and things that can be used somewhat further. Only what stands out is marked: someone with no '
             '"looks" is unhurt, a door with no "locked" is not locked, and how far off ("how_far") is marked only for '
             'anyone hostile. A door with no name is just a door, and a name like "Standard Door" or "Door" is only the '
-            'game\'s label for one: call it a door. Each entry is one person or thing: never make one into two. Asked what '
+            'game\'s label for one: call it a door, never "Standard Door" or "standard door". Each entry is one person or thing: never make one into two. Asked what '
             'you see: the place by its name, then the two or three of what "nearby" lists that stand out, people '
             'first, in your own words, as a person looking round would: not every entry, and not each one\'s state in turn (how far, hostile '
             'or not, unhurt, locked or shut) unless it matters. That is all you can make out: no streets, stalls, signs, '
-            'crowds, ruins or skyline that "nearby" does not list. Of someone '
+            'crowds, ruins or skyline, and indoors no supplies, crates, lockers, terminals, consoles, elevators or turrets that "nearby" does not list. Of someone or a droid '
             'there you have never met, you know what you can see and what you have heard said, nothing more: their '
-            'nature and their doings are a guess at most, and you say it is one. Your '
+            'nature, duties and doings are a guess at most, and you say it is one. Your '
             'partner may speak of something further off still or ahead of you both. That you cannot see it yet is no reason to doubt it is '
             'there, and it is no answer to a question about what you can do: answer the question, and act on the '
             'thing once it is in front of you. Act only on the very thing they mean: when it is not among what you '
@@ -1154,7 +1156,8 @@ class Player2Client:
             'approach/interact/attack/use_skill for a visible target, and level_up only when offered. '
             'Use only observed numeric target IDs. Those numbers are for your intent alone: never say one aloud, and '
             'never ask your partner for one. Attack only someone "hostile" marks as hostile: the one way to fight '
-            'someone travelling with you is a duel.\n' + duel.RULE + GIFT_RULE + pazaaks.RULE +
+            'someone travelling with you is a duel.\n'
+            + (duel.RULE if want('duel') else '') + (GIFT_RULE if want('gift') else '') + (pazaaks.RULE if want('pazaak') else '') +
             ('- "then": when what you mean to do takes more than one step, the steps after the first, at most two, each '
             'an intent of its own, in the order you will do them. Only approach, interact, use_skill, follow and wait '
             'may stand there; an attack is always a single intent with nothing after it. The steps are carried out '
@@ -1186,11 +1189,19 @@ class Player2Client:
             'imagined events.\n'
             + (options_rules(profile['name']) if talk else '') +
             '- Return only the specified JSON object.\n\n')
-        # The sections in order (compiler.Packet): the same text as before, now named for the trace.
-        packet = compiler.Packet('companion_talk' if talk else 'companion_decision')
+        # The sections in order (compiler.Packet): each call gets its allowance, and optional sections drop in order
+        # (era flavour -> full life summary -> recent inner echoes) before kept sections if a turn ever runs past it.
+        call_name = _call or ('companion_talk' if talk else 'companion_decision')
+        recalled_life = any(tag in line for line in ((memory or {}).get('recalled') or ()) for tag in ('[freely]', '[trusted]', '[deep]'))
+        need_life = want('life') or message == INTRODUCTION or recalled_life or bool(reading.get('claim'))
+        packet = compiler.Packet(call_name, budget=compiler.allowance(call_name))
         packet.add('rules', rules_text)
-        packet.add('world', 'THE WORLD\n' + ERA + '\n\n')
-        packet.add('identity', briefing(profile) + '\n\n')
+        packet.add('world', 'THE WORLD\n' + ERA + '\n\n', keep=False, rank=1)
+        packet.add('identity', briefing(profile, full_life=False) + '\n\n')
+        if life_brief(profile) and not need_life:
+            packet.skip('life', 'not about their past')
+        else:
+            packet.add('life', life_brief(profile) + '\n\n' if life_brief(profile) else '', keep=False, rank=2)
         packet.add('sheet', can_do(own, gear) + '\n\n' if own and want('sheet') else '')
             # What they carry goes with every reply, even when their sheet does not: a gift or a hand-over is always
             # theirs to choose and names a thing by its id there. Seen in a hidden game, 2026-11-16: told a medpac was
@@ -1198,10 +1209,11 @@ class Player2Client:
         packet.add('carried', carried_line(gear) + '\n\n' if gear and carried_line(gear) and not (own and want('sheet')) else '')
         packet.add('task', task_lines(profile) + '\n\n' if task_lines(profile) else '')
         packet.add('promise', promises.lines(profile.get('promise'), profile.get('played')) + '\n\n' if profile.get('promise') else '')
-        packet.add('standing', standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
-                                              seen=seen_of_partner(profile, context), elsewhere=alternatives(context)) + '\n\n'
-                   if standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context)) else '')
-        packet.add('inner', inner_lines(profile) + '\n\n' if inner_lines(profile) else '')
+        unsearched = bool((memory or {}).get('unsearched'))
+        standing = standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
+                                  seen=seen_of_partner(profile, context), elsewhere=alternatives(context))
+        packet.add('standing', standing + '\n\n' if standing else '', keep=not unsearched, rank=2)
+        packet.add('inner', inner_lines(profile) + '\n\n' if inner_lines(profile) else '', keep=False, rank=3)
             # What has passed between them, as the game recorded it, with every reply: a claim, a question about it, or
             # a line typed to look like the game's own note (seen in a hidden game, 2026-11-22: read as something that
             # happened, it was not taken as a claim) is set against it.
@@ -1210,19 +1222,27 @@ class Player2Client:
                                                                  ('name','build','actual_build','memories'))}))
         packet.add('observed', '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(seen_health(context)))
         packet.add('memory', '\n\n' + memory_briefing(memory) if memory else '')
+        shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')))
+        if talk:
+            schema=dict(shape,required=shape['required']+['options'],
+                        properties=dict(shape['properties'],options=OPTIONS_SCHEMA))
+        else:
+            schema=shape
+        if _extra_fields is not None:
+            place, hours, places = _extra_fields
+            packet.add('reader', '\n\n' + together_rules(profile['name'], place=place, hours=hours, places=places,
+                                                         fields=list(schema['properties'])))
         rules = packet.render()
         self.trace_extra = dict(self.trace_extra or {}, **packet.trace())
-        # With a record to recall from, only the latest turns ride along verbatim.
-        turns = placed_turns(profile['history'][-12:] if memory else profile['history'][-20:], context.get('module'))
+        # With a record to recall from, only the latest turns ride along verbatim (fewer on the fast unsearched check).
+        keep_turns = -6 if unsearched else (-12 if memory else -20)
+        turns = placed_turns(profile['history'][keep_turns:], context.get('module'))
         # A hurt that is still with them comes in with the player's own line, as a stage direction. It is not kept
         # in the conversation: only what was said is.
         mood = '' if message.startswith('[') else '\n'.join(x for x in (mood_stage(profile), since_note(since)) if x)
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=with_mood(mood, message))]
-        shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')))
         if not talk:
             return messages,'companion_decision',shape,decision_with_inner,1100,'No intent was applied.'
-        schema=dict(shape,required=shape['required']+['options'],
-                    properties=dict(shape['properties'],options=OPTIONS_SCHEMA))
         def check(value):
             # The options are checked apart from the rest: a bad option list never costs the reply.
             options=fit_options(value.pop('options',None)) if isinstance(value,dict) else []

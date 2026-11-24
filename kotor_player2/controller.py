@@ -176,7 +176,7 @@ KNOWN_LINE_CHARS = 220  # each cut to this (seen 2026-11-23 in the trace: the se
 KNOWN_CHARS = 1200      # and all of them together
 EVIDENCE_LINES = 4      # memories that bear on a life call's own situation, at most (_evidenced)
 EVIDENCE_CHARS = 900    # and their size
-SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation', 'noted')
+SINCE_KINDS = ('arrival', 'fight', 'fell', 'party', 'conversation')
 
 
 def player_words(text):
@@ -389,6 +389,9 @@ class Controller:
         self.heard_latest=(None,0.0)        # the newest overheard line, and when it was first noticed
         self.spoke_mark=None                # the newest record entry there was when they last answered their partner
         self.bodies_seen=set()              # the bodies near them they have already been told of
+        self.live_names={}                  # id -> name of creatures seen alive, before death renames them "Remains"
+        self.fresh_bodies=[]                # bodies newly seen on ticks before the next chat reply drains them
+        self.body_module=None
         self.last_silence=float('-inf')
         self.last_play_tick=None            # when the play clock last looked
         self.played_unsaved=0.0             # seconds of play not yet written to their profile
@@ -701,22 +704,48 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
 
+    def _spot_bodies(self,context):
+        """Notice any body newly lying near them on each look before the game clears it away, keeping the name a
+        creature had while alive when death renames it 'Remains'."""
+        if not context.get('connected'):
+            return
+        module=context.get('module')
+        if module is not None and module!=getattr(self,'body_module',module):
+            self.fresh_bodies=[]
+        if module is not None:
+            self.body_module=module
+        live=getattr(self,'live_names',None)
+        if live is None:
+            self.live_names=live={}
+        if len(live)>400:
+            live.clear()
+        for x in context.get('nearby') or []:
+            if x.get('type','creature')=='creature' and not x.get('dead') and x.get('name') and x.get('name')!='Remains':
+                live[x.get('id')]=x['name']
+        fresh=getattr(self,'fresh_bodies',None)
+        if fresh is None:
+            self.fresh_bodies=fresh=[]
+        for body in (x for x in context.get('nearby') or [] if (x.get('dead') and x.get('type','creature')=='creature')
+                     or (x.get('type')=='placeable' and x.get('tag')==BODY_TAG)):
+            if body.get('id') not in self.bodies_seen:
+                self.bodies_seen.add(body.get('id'))
+                real=live.get(body.get('id')) if body.get('name') in (None,'','Remains') else None
+                fresh.append(body_line(dict(body,name=real) if real else body))
+
     def _since_they_spoke(self,record,context):
         """What has happened around them since they last answered their partner, newest last: what was said near
-        them, a fight, someone falling, a place reached, what they found; and any body newly lying near them. It
-        goes with the player's line (persona.since_note), so that it is on their mind when they answer."""
+        them, a fight, someone falling, a place reached; and any body newly lying near them. It goes with the
+        player's line (persona.since_note), so that it is on their mind when they answer."""
         newest=record.select(kinds=SINCE_KINDS,limit=SINCE_LOOK)
         mark=self.spoke_mark
         self.spoke_mark=max([e['id'] for e in newest]+[mark or 0])
         fresh=[e for e in reversed(newest) if mark is not None and e['id']>mark]
         lines=[e['text'] for e in fresh]
-        # A body is a dead creature, or what the game leaves of one: a body bag (seen in a hidden game, 2026-11-16, a
-        # Republic soldier killed beside them showed as a placeable "Remains", tag "body bag", not as a creature).
-        for body in (x for x in context.get('nearby') or [] if (x.get('dead') and x.get('type','creature')=='creature')
-                     or (x.get('type')=='placeable' and x.get('tag')==BODY_TAG)):
-            if body.get('id') not in self.bodies_seen:
-                self.bodies_seen.add(body.get('id'))
-                lines.append(body_line(body))
+        self._spot_bodies(dict(context,connected=True))
+        bodies=list(getattr(self,'fresh_bodies',()) or ())
+        if hasattr(self,'fresh_bodies'):
+            self.fresh_bodies=[]
+        lines.extend(bodies)
         # A place reached stays in the note however much was said there after (seen 2026-11-19 on gpt-oss-120b: four
         # lines of a stranger's talk pushed "Arrived at Tatooine - Dune Sea" out, and asked what was around them they
         # described the place before, word for word). It comes first, as it came first.
@@ -865,7 +894,7 @@ class Controller:
         does not apply: the player set replies to careful, the line is not theirs, something has just
         happened in the conversation that the answer must be told of, or this client cannot read."""
         if (profile.get('answers',ANSWERS_DEFAULT)!='quick' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
-                or (talk and talk.get('note')) or not hasattr(client,'read_line')):
+                or context.get('_since') or (talk and talk.get('note')) or not hasattr(client,'read_line')):
             return None
         try:
             first=remember_for(record,message,now,mode='off')
@@ -884,13 +913,13 @@ class Controller:
         when something has just happened in the conversation, or if the one call fails, the line is read the
         usual way and answer is None."""
         if (profile.get('answers',ANSWERS_DEFAULT)!='together' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
-                or (talk and talk.get('note')) or not hasattr(client,'read_and_answer')):
+                or context.get('_since') or (talk and talk.get('note')) or not hasattr(client,'read_and_answer')):
             return (*self._read(client,profile,message,record,now),None)
         spot=getattr(self.bridge,'last_place',None) or {}
         place=' on '.join(x for x in (spot.get('areaName') or '',planet_of(spot.get('module') or '')) if x)
         began=time.monotonic()
         try:
-            first=dict(remember_for(record,message,now,mode='off'),unsearched=True)
+            first=dict(remember_for(record,message,now,mode='off',recent_events=4),unsearched=True)
             self._add_known(first,record,context,[],now)
             reading,answer=client.read_and_answer(profile,message,context,memory=first,talk=bool(talk),place=place,
                                                   hours=now/3600.0,places=record.planets_visited())
@@ -4191,7 +4220,7 @@ class Controller:
         self._life_sides_done()
         self._making_turn(now)
         self._settings_page(now)
-        if self.bridge.host and self.bridge.guest and now-self.last_observe>1:
+        if self.bridge.host and self.bridge.guest and now-self.last_observe>0.5:
             context=self.bridge.observe()
             if self._journey(now):
                 # They are someone, or somewhere in their own life, else than a moment ago, and may have stepped out
@@ -4207,6 +4236,7 @@ class Controller:
             if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context) and now>=self.heal_after-heal.AGAIN+heal.HOLD:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
+            self._spot_bodies(context)
             self._first_look(context,now)
             self._maybe_hint(context,now)
             self._maybe_notice(context,now)

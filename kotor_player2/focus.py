@@ -34,11 +34,19 @@ FOR = dict(
                'Pass that over to me.'),
     use_skill=('Pick the lock on that door.', 'Slice into that terminal.', 'Repair that droid.', 'Disarm the mine.'),
     build=('What will you learn when you get stronger?', 'Change your skills.', 'How do you want to grow at your next level?'),
+    duel=('Spar with me.', 'Let us have a practice bout.', 'Fight a friendly duel with him.', 'Draw on me and test yourself.'),
+    gift=('Give that to one of the others.', 'Hand them something from your pack.', 'Pass a medpac to our companion.',
+          'Offer her a present.'),
+    pazaak=('Play a hand of pazaak with me.', 'Care for a card game?', 'Deal a round of pazaak for credits.',
+            'Want to play cards?'),
+    life=('Tell me about your childhood and your family.', 'Where did you grow up before all this?',
+          'What was your life like back home?', 'Who were your parents, and what did you used to do?',
+          'Tell me more about your past.'),
 )
 MOST = 3            # situational rules chosen by meaning, at most
 FLOOR = 0.45        # and only those this close to the line (measured: small talk stays under it)
 SPREAD = 0.15       # and within this of the closest one
-CARRY = ('self', 'gear', 'hand_back', 'discipline', 'use_skill', 'loot', 'build')   # rules that need their sheet and pack in front of them
+CARRY = ('self', 'gear', 'hand_back', 'gift', 'discipline', 'use_skill', 'loot', 'build')   # rules that need their sheet and pack in front of them
 _vectors = {}
 
 

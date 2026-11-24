@@ -45,6 +45,34 @@ class Packets(unittest.TestCase):
         tight = compiler.Packet('companion_x', budget=5).add('rules', 'r' * 10).add('memory', 'm', keep=False)
         self.assertEqual(tight.render(), 'r' * 10)                      # kept sections stay even past the allowance
 
+    def test_reply_packets_carry_their_allowance_and_leave_life_out_until_it_bears_on_the_turn(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_life import BONES, CHAPTER, who
+        from kotor_player2.persona import INTRODUCTION
+        covered = dict(BONES, chapters=dict(home=dict(CHAPTER, public='We ran a freight office.')),
+                       told=dict(home=[dict(said='We ran a freight office.', cover=True)]))
+        person = who(life=covered, bond=dict(trust=35, regard=50, moves=[]))
+        client = Player2Client(GAME_ID, opener=object())
+        small = client._decision_request(person, 'How are you holding up?', dict(_focus=[]))[0][0]['content']
+        self.assertNotIn('YOUR LIFE, IN SHORT', small)
+        self.assertIn('You have already given them the other version of:', small)   # cover-story honesty never drops out
+        self.assertEqual(client.trace_extra['budget'], compiler.allowance('companion_decision'))
+        self.assertIn(['life', 'not about their past'], client.trace_extra['skipped'])
+        for turn in (
+            client._decision_request(person, 'Where did you grow up?', dict(_focus=['life']))[0][0]['content'],
+            client._decision_request(person, INTRODUCTION, dict(_focus=[]))[0][0]['content'],
+            client._decision_request(person, 'Wait.', dict(_focus=[]),
+                                     memory=dict(recent=[], recalled=['[freely] Home: Telos.']))[0][0]['content'],
+            client._decision_request(person, 'I knew your brother.', dict(_focus=[]),
+                                     memory=dict(recent=[], recalled=[],
+                                                 reading=dict(claim=True, reading='They say they knew him.')))[0][0]['content'],
+        ):
+            self.assertIn('YOUR LIFE, IN SHORT', turn)
+        client.read_and_answer.__func__  # sanity: read_and_answer uses its own allowance
+        client._decision_request(person, 'Wait.', dict(_focus=[]), _call='companion_read_and_answer')
+        self.assertEqual(client.trace_extra['budget'], compiler.allowance('companion_read_and_answer'))
+
 
 class Traced(unittest.TestCase):
     def test_every_call_of_a_real_client_is_logged_by_section_with_no_words(self):

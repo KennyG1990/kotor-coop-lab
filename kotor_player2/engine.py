@@ -699,7 +699,7 @@ class GameBridge:
                 # never by name.
                 continue
             far=distance(actor['pos'],obj['pos'])
-            if far<=SEE_NEAR or (obj.get('type') in SEEN_FURTHER and far<=SEE_THINGS):
+            if far<=SEE_NEAR or ((obj.get('type') in SEEN_FURTHER or obj.get('dead')) and far<=SEE_THINGS):
                 # hp with maxhp, so that how each of them looks can be shown (persona.seen_health). Seen 2026-11-17: with
                 # hp alone, the other companion at 2 of 12 showed no health at all, and was called "unhurt".
                 entry={k:obj.get(k) for k in ('id','name','tag','type','pos','hp','maxhp','dead','faction')}

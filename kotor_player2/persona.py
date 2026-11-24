@@ -443,7 +443,7 @@ def appraisal_messages(profile, happened, partner='', shift=0, kind='deed'):
         'would keep it to yourself. ' + ('After most fights there is nothing that needs saying: speak only when this '
         'one mattered to you. ' if fight else '') + 'Do not narrate, and do not mention scales or numbers.\n'
         'Never mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
-        + briefing(profile))
+        + briefing(profile, full_life=False))
     lines = ['THE FIGHT, AND WHAT LED UP TO IT (oldest first)' if fight else 'WHAT JUST HAPPENED IN FRONT OF YOU (oldest first)']
     lines += ['- ' + line for line in happened] or ['- (you saw nothing clearly)']
     if shift:
@@ -599,14 +599,17 @@ def memory_briefing(memory):
         strangers = [name for name, about in memory['known'] if not about]
         if strangers:
             # All in one line: the same sentence for each of them made the section long (the trace, 2026-11-23).
-            lines += ['- Never met, and nothing said of them in your hearing: ' + ', '.join(strangers) + '. You know only '
-                      'what you can see of them now; anything more is a guess, and you say so.']
+            lines += ['- Never met, and nothing said of them in your hearing: ' + ', '.join(strangers) + '. Say plainly '
+                      'that you have never met them and heard nothing of them; you know only what you can see of them now '
+                      '(including of a droid: its name or look is not what duties it keeps here), so state any role, work '
+                      'or business only as a guess.']
     if memory.get('unsearched'):
         # The call that reads the line and answers it together: nothing has been looked up yet, and it must not
         # take that for having nothing to remember.
-        lines += ['', 'YOUR MEMORY HAS NOT BEEN SEARCHED YET. If the line leans on anything from before what is shown '
-                  'here, say so when you read it (needs_memory is true) and give no answer: it will be looked up first. '
-                  'If the line is about the present, needs_memory is false and you answer it now.']
+        lines += ['', 'YOUR MEMORY HAS NOT BEEN SEARCHED YET',
+                  'If the line leans on anything from before what is shown here, say so when you read it (needs_memory '
+                  'is true) and give no answer: it will be looked up first. If the line is about the present, '
+                  'needs_memory is false and you answer it now.']
         return '\n'.join(lines)
     lines += ['', 'WHAT YOU REMEMBER THAT BEARS ON WHAT THEY JUST SAID']
     lines += ['- ' + line for line in memory['recalled']] or ['- (your memory holds nothing that matches)']
@@ -990,7 +993,9 @@ IN_WORLD = ('- You are a person in this world, not someone playing a game. Never
             'menu, a command, a "target", a dialogue or conversation screen, or anything else only a player would '
             'see. What a note in square brackets tells you happened, you say as someone who was there would. Health '
             'is how someone looks and moves (on their feet, bleeding, barely standing), never a number, a "readout" '
-            'or "hit points". The names of trained attacks (Critical Strike, Rapid Shot and the like) are a trainer\'s '
+            'or "hit points". Never say "skill" as a stat ("security skill"), "marked" for an enemy, or percentages '
+            'for your chances: speak of picking locks, slicing, patching wounds or disarming mines in plain words. '
+            'The names of trained attacks (Critical Strike, Rapid Shot and the like) are a trainer\'s '
             'list, not talk: say what you did ("went for the joint in his armour", "put everything into one swing").\n')
 
 
@@ -1074,7 +1079,7 @@ def why_not(reason):
 # credits and I'm keeping them" the companion read "Partner is ordering me to shoot the Republic soldier", the line
 # quoted in the note, and answered that. The note stays with the line (it changes nothing said further up); the
 # line is marked as the one to read and answer.
-NOW_SAID = 'WHAT YOUR PARTNER SAYS TO YOU NOW (the line to read and answer; anything quoted above was said earlier):\n'
+NOW_SAID = 'WHAT YOUR PARTNER SAYS TO YOU NOW (the line to read and answer; any words of your partner quoted in a mood note above were said in an earlier exchange):\n'
 
 
 # What has happened around them since they last spoke, with the player's next line. Further up, in WHAT JUST
@@ -1090,7 +1095,10 @@ def since_note(lines):
     if not lines:
         return ''
     return ('[Since you last spoke, around you: ' + ' '.join(x if x.endswith(('.', '!', '?', '"')) else x + '.' for x in lines) +
-            ' Whatever of it would stay with someone like you is in your thought, and your answer shows it.]')
+            ' When someone lies dead near you or has just stayed behind in danger so you could get away, your spoken '
+            'reply itself must mention or react to that — even if you are terse or sore with your partner, never answer '
+            'with a bare "moving on" or "on it" as if nothing happened. State only what you saw or heard (when someone '
+            'goes through a door to face a foe, you do not know how it ended; for how anyone looks now, go by OBSERVED NOW).]')
 
 
 def body_line(entry):
@@ -1195,8 +1203,9 @@ def gender_line(profile):
     return GENDER_LINES.get((profile.get('build') or {}).get('gender'), '')
 
 
-def briefing(profile):
-    """Who the companion is, as the model reads it before every reply."""
+def briefing(profile, *, full_life=True):
+    """Who the companion is, as the model reads it. full_life=False leaves the long life-bones and past-telling
+    section out for calls and turns that do not touch their past, while keeping any active cover-story reminder."""
     sheet = profile.get('sheet')
     if not sheet:
         return ' '.join(part for part in ('Your name is ' + profile['name'] + '.', gender_line(profile),
@@ -1237,9 +1246,12 @@ def briefing(profile):
         lines += ['', bond_lines(profile)]
     if nature_lines(profile):
         lines += ['', nature_lines(profile)]
-    from .life import life_brief  # here, not at the top: life.py reads this module's lore
-    if life_brief(profile):
-        lines += ['', life_brief(profile)]
+    from .life import covered_note, life_brief  # here, not at the top: life.py reads this module's lore
+    if full_life:
+        if life_brief(profile):
+            lines += ['', life_brief(profile)]
+    elif covered_note(profile):
+        lines += ['', covered_note(profile)]
     from .duel import lessons_lines, rivalry_lines   # what their duels taught them, and how they stand: carried on
     if rivalry_lines(profile):
         lines += ['', rivalry_lines(profile)]

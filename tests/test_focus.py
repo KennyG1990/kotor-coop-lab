@@ -97,6 +97,12 @@ class FocusTests(unittest.TestCase):
         self.assertIn(LOOT_RULE.strip()[:60], full)
         self.assertNotIn(LOOT_RULE.strip()[:60], chat)
         self.assertIn(LOOT_RULE.strip()[:60], loot)
+        for key, snippet in (('duel', '- duel: you fight someone travelling with you'),
+                             ('gift', '- gift: you give something you carry'),
+                             ('pazaak', '- pazaak: you sit down to a game of pazaak')):
+            self.assertIn(snippet, full)
+            self.assertNotIn(snippet, chat)
+            self.assertIn(snippet, system(dict(_focus=[key])))
         self.assertLess(len(chat), len(loot))
         self.assertLess(len(loot), len(full))
 

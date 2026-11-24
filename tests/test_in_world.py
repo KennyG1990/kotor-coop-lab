@@ -202,6 +202,23 @@ class SinceTheyLastSpoke(unittest.TestCase):
             self.assertEqual(controller._since_they_spoke(record, near), ['The body of a Republic Soldier lies right beside you.'])
             self.assertEqual(controller._since_they_spoke(record, near), [])
 
+    def test_a_body_spotted_on_a_tick_is_kept_by_its_live_name_even_if_the_corpse_fades_before_they_speak(self):
+        with temp_dir() as folder:
+            controller, record = self.controller(Record(Path(folder) / 'r.sqlite'))
+            controller._spot_bodies(dict(connected=True, module='end_m01aa',
+                                         nearby=[dict(id=5, name='Republic Soldier', type='creature', dead=False, dist=4.0)]))
+            controller._spot_bodies(dict(connected=True, module='end_m01aa',
+                                         nearby=[dict(id=5, name='Remains', type='creature', dead=True, dist=4.0)]))
+            record.append('noted', 'Internal note after last turn.', how='concluded', played=12)
+            # The corpse has despawned by the time the player speaks, and internal 'noted' lines stay out.
+            self.assertEqual(controller._since_they_spoke(record, dict(module='end_m01aa', nearby=[])),
+                             ['The body of a Republic Soldier lies a few paces from you.'])
+            # Leaving the area clears bodies spotted in the previous module.
+            controller._spot_bodies(dict(connected=True, module='end_m01aa',
+                                         nearby=[dict(id=9, name='Sith Soldier', type='creature', dead=True, dist=2.0)]))
+            controller._spot_bodies(dict(connected=True, module='end_m01ab', nearby=[]))
+            self.assertEqual(controller._since_they_spoke(record, dict(module='end_m01ab', nearby=[])), [])
+
     def test_what_the_game_leaves_of_a_body_is_a_body(self):
         with temp_dir() as folder:
             controller, record = self.controller(Record(Path(folder) / 'r.sqlite'))

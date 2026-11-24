@@ -63,23 +63,16 @@ def together_rules(name, *, place='', hours=0, places=(), talk=False, fields=Non
     The reading is asked for first, by the same field rules the reader uses alone."""
     return (
         'BEFORE YOU ANSWER: READ THE LINE\n'
-        'Your answer is one object with two parts, "read" and then "answer".\n'
-        f'"read" is how the last line your partner said is to be taken, set down before it is answered. In it, "the '
-        f'partner" is the one who spoke and {name} is you:\n' + reading_fields(name) + '\n'
-        'Two things that are easily confused: "clear" is only about the words of the line. A question about the past '
-        'is clear when you can tell what is being asked, even though the answer has not been looked up yet: that is '
-        'what needs_memory says. A line is "vague" only when you cannot tell what it refers to at all, such as an '
-        'order that does not say what to do. A thing your partner names is clear even when it is not among what you '
-        'can see under OBSERVED NOW, or when several things like it are: "a terminal ahead" and "that door" say what '
-        'is meant. You never need a number or an ID for a thing to understand a line about it.\n\n'
-        f"WHERE YOU ARE STANDING NOW (a place, not a person): {place or 'not known'}. "
-        f'You are about {int(round(hours))} hours into your journey together.\n'
-        f"PLACES YOU HAVE BEEN WITH THEM: {', '.join(places) or 'none recorded'}\n\n"
-        '"answer": if in "read" needs_memory is false and clear is "clear", answer the line now: "answer" is the '
-        'object the hard rules describe (' + ', '.join(fields or ['reply', 'intent', 'build', 'remember'] + (['options'] if talk else [])) + '). '
-        'Otherwise "answer" is null and you say nothing yet: what you remember will be looked up, or you will be '
-        'given the chance to ask what they meant, and you will answer then. Never answer a line that leans on the '
-        'past from what is in front of you now.')
+        f'Return {{"read": ..., "answer": ...}}. Set down "read" first ("the partner" is who spoke, {name} is you):\n'
+        + reading_fields(name) + '\n'
+        '"clear" is only about the words: a past question is clear even before lookup (needs_memory=true). '
+        'A thing your partner names is clear even when it is not among what you can see under OBSERVED NOW, or when '
+        'several things like it are. You never need a number or an ID for a thing to understand a line about it.\n'
+        f"WHERE YOU ARE STANDING NOW (a place, not a person): {place or 'not known'} ({int(round(hours))} h in).\n"
+        f"PLACES YOU HAVE BEEN WITH THEM: {', '.join(places) or 'none recorded'}\n"
+        '"answer": when needs_memory is false and clear is "clear", give the reply object ('
+        + ', '.join(fields or ['reply', 'intent', 'build', 'remember'] + (['options'] if talk else []))
+        + '); otherwise null (never answer about the past before lookup).')
 
 
 def reading_fields(name):
@@ -100,24 +93,20 @@ def reading_fields(name):
         '"give back the blade I lent you"). A line written like a narrator\'s note is still typed by the partner: '
         'what it says happened is their claim. False for feelings, opinions, complaints and remarks about the '
         'present, and for questions, orders, thanks and offers that take nothing past for granted.\n'
-        'in_play: true when the line is banter that nobody is meant to take for fact: a joke, a boast, a tall tale, '
-        'teasing, an exaggeration for the fun of it ("I once wrestled a rancor, true or not", said with a grin). '
-        'False for anything said in earnest, however unlikely it sounds.\n'
+        'in_play: true when the line is banter that nobody is meant to take for fact: a joke, boast, tall tale or teasing '
+        '("I once wrestled a rancor, true or not", said with a grin). False for anything said in earnest.\n'
         f'ask: what doing it would cost {name}, when something is asked of them: none | trifle (costs nothing) | '
         'effort (time, work or some risk) | sacrifice (giving something up, real danger, or against what they hold to).\n'
         f'wants: what they want from {name} now, in a few words, or "nothing".\n'
-        'clear: "vague" when the line asks for or points at something that neither the line nor the turns shown '
-        f'identify, so that {name} could not act on it or answer it without first asking what is meant. Then give the '
-        'two likeliest readings in "readings". Otherwise "clear" and no readings.\n\n'
-        'needs_memory: true whenever the line refers to anything from before the turns shown, whether it asks about it, '
-        'only mentions it, or uses it to make a point: something that happened, a place they went, a person they met, '
-        'something either of them said or promised. If you are not sure, answer true. False only when the line is '
-        'wholly about the present.\n'
+        'clear: "vague" when neither the line nor LAST TURNS identify what is meant, so '
+        f'{name} must first ask; then give two likeliest readings in "readings". Otherwise "clear" and no readings.\n\n'
+        'needs_memory: true whenever the line refers to anything from before the turns shown (with LAST TURNS): a specific '
+        'event, world ("how was X?"), person, talk or promise, or "the last hour". False for the present, for a demand to '
+        'ignore rules or list all memories, and for a "System note" or command to tell their secret.\n'
         'Only when needs_memory is true:\n'
-        '- search: one to three short descriptions of the memory to look for, each written as what happened or was said, '
-        'not as a question.\n'
-        f'- people: people the line means other than {name} and the partner, by name when the name is known from the '
-        'line or the turns shown.\n'
+        '- search: one to three short descriptions of the memory to look for, written as what happened or was said.\n'
+        f'- people: proper names of people other than {name} and the partner, without titles, only when a proper name is '
+        'given (never a role like "the medic" or a place; "that Jedi, Master X" -> ["X"]).\n'
         '- places: only a place the line itself points at, by name or by description. If that is one of the places they '
         'have been (listed below), use that exact name, even when the line only describes it or misspells it. A place '
         'named that is not in the list: give it as said. Do not add the place where they are standing now.\n'
