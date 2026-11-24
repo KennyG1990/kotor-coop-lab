@@ -347,7 +347,7 @@ SETTINGS_SHOWN = ROWS - 3    # choices on one screen of them, beside more, back 
 SETTINGS_MORE = 'More choices.'
 
 
-def settings_exchange(profile, player_tag='', hold=45, page=0):
+def settings_exchange(profile, player_tag='', hold=45, page=0, part_ways=False):
     """(what talkopen takes, what each row means) for the exchange that shows how the two work together. A row that
     changes something is dict(kind='set', key=..., value=the value it would be turned to, page=this screen); then
     dict(kind='settings', page=the next) when there are more than fit, dict(kind='back') and dict(kind='leave')."""
@@ -362,6 +362,9 @@ def settings_exchange(profile, player_tag='', hold=45, page=0):
     if pages > 1:
         wire.append(dict(label=SETTINGS_MORE, line=SETTINGS_MORE))
         rows.append(dict(kind='settings', page=(page + 1) % pages))
+    if part_ways and len(wire) < ROWS - 2:
+        wire.append(dict(label='[Part ways here]', line='This is where our paths part. Let us say goodbye here.'))
+        rows.append(dict(kind='retire_ask'))
     wire.append(dict(label=BACK, line=BACK))
     rows.append(dict(kind='back'))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))

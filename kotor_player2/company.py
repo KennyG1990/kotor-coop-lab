@@ -116,6 +116,29 @@ class Company:
             if name and controller is not None:
                 self.by_name[name] = controller
 
+    def depart(self, name):
+        """Remove a companion who has parted ways so a newly recruited companion can take the seat cleanly."""
+        with self.lock:
+            if name in self.members:
+                self.members.remove(name)
+            self.by_name.pop(name, None)
+            self.streak.pop(name, None)
+            self.last_peer.pop(name, None)
+            self.spoken.pop(name, None)
+            self.ship_asked.pop(name, None)
+            if self.last_addressed == name:
+                self.last_addressed = self.members[0] if self.members else None
+            if self.relay and name in self.relay[:2]:
+                self.relay = None
+            if self.ship and name in self.ship[:2]:
+                self.ship = None
+
+    def drop_mark(self, name, raw):
+        """Remove a departed companion's part from a multi-companion save mark."""
+        parts = self._marks(raw)
+        parts.pop(name, None)
+        return ';'.join(f'{k}={v}' for k, v in parts.items())
+
     def controllers(self):
         with self.lock:
             return list(self.by_name.values())

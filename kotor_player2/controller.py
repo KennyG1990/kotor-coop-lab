@@ -19,6 +19,7 @@ from . import heal
 from . import jedi
 from . import party_views
 from . import prep
+from . import retire
 from . import scout
 from . import stealth
 from . import trade
@@ -437,6 +438,7 @@ class Controller:
         mood=(result['profile'].get('inner'),result['profile'].get('nature'),result['profile'].get('played'))
         result['profile']['still_sore']=lingering(*mood)  # for the panel; worked out, not saved
         result['profile']['still_glad']=None if result['profile']['still_sore'] else glad(*mood)
+        result['past_gallery']=retire.load_gallery(self.profile.path.parent)
         return result
 
     def submit(self,verb,payload=None):
@@ -692,8 +694,40 @@ class Controller:
         """A new person starts with no memories. The old record is set aside, never deleted."""
         self.close_memory()
         path=self.profile.path.with_name(self.profile.path.stem+'.record.sqlite')
-        if path.exists():
-            path.rename(path.with_name(path.stem+'-retired-'+time.strftime('%Y%m%dT%H%M%S')+'.sqlite'))
+        retire.rename_archived(path,'retired')
+
+    def _archive_timeline(self):
+        """Set aside the retired companion's timeline db on disk without deleting it."""
+        self.close_memory()
+        tpath=self.profile.path.with_name(self.profile.path.stem+'.timeline.sqlite')
+        retire.rename_archived(tpath,'archived')
+
+    def _sync_host_journey_mark(self,departed_name='',*,only_if_marked=False):
+        """Anchor the active record/timeline at the running host's current clock and update `companiontag`."""
+        if not self.bridge.host or not hasattr(self.bridge,'where_in_journey'):
+            return
+        cur_place=self.bridge.where_in_journey()
+        if not isinstance(cur_place,dict) or type(cur_place.get('playedSeconds')) is not int:
+            return
+        raw_tag=cur_place.get('tag') if isinstance(cur_place.get('tag'),str) else ''
+        if only_if_marked and not raw_tag:
+            return
+        played_now=cur_place['playedSeconds']
+        rec,tl=self._memory(),self._timeline()
+        rec.player(cur_place.get('player') if isinstance(cur_place.get('player'),str) else None)
+        rec.note_played(played_now)
+        self.profile.place(rec.branch,played_now)
+        self.profile._keep()
+        if self.company is not None and departed_name:
+            raw_tag=self.company.drop_mark(departed_name,raw_tag)
+        snap=self.profile.snapshot()
+        mark=rec.store_id()+'.'+str(rec.branch)
+        if self.company is not None:
+            full=self.company.compose_mark(snap['name'],mark,raw_tag) if snap.get('sheet') else (raw_tag or mark)
+        else:
+            full=mark
+        if getattr(self.bridge,'mark_save',lambda v:False)(full):
+            rec.tagged(now=True)
 
     def _memory_line(self):
         count=self.record.count() if self.record is not None else 0
@@ -3436,6 +3470,8 @@ class Controller:
         if not note:
             self._retire_memory()  # a new person, so a new record; the old one is kept on disk
         profile=self.profile.set_sheet(sheet,sensitive=self.life_roll,rng=self.jedi_rng)
+        if not note:
+            self._sync_host_journey_mark(only_if_marked=True)
         remember_past(self.profile.path.parent,profile['sheet'],seed.get('sparks'))   # so the next one is made unlike them
         self.life_first=None  # a new person: nothing has been asked of their life
         self.task=None        # and they have no job in hand
@@ -3609,6 +3645,9 @@ class Controller:
         if isinstance(message,tuple) and message[0]=='jedi_lesson':
             self._finish_jedi_lesson(future,epoch,message[1])
             return
+        if isinstance(message,tuple) and message[0]=='part_ways':
+            self._finish_part_ways(future,epoch,message[1])
+            return
         if isinstance(message,tuple):
             self._finish_creation(future,epoch,message[1],message[2])
             return
@@ -3781,6 +3820,8 @@ class Controller:
         if merchant:
             extra.append((dict(label=trade.TRADE_TALK_LABEL,line=trade.TRADE_TALK_SAID,end=True),
                           dict(kind='shop',target_id=merchant['id'])))
+        if retire.can_part_ways(prof,ctx,place):
+            extra.append((dict(label=retire.PART_LABEL,line=retire.PART_SAID),dict(kind='retire_ask')))
         return extra
 
     def _show_turning(self):
@@ -3798,11 +3839,28 @@ class Controller:
         cannot be opened."""
         try:
             stats=self.bridge.player_stats() or {}
-            spec,rows=talking.settings_exchange(self.profile.snapshot(),stats.get('tag',''),page=page)
+            prof=self.profile.snapshot()
+            ctx=self.state.get('context') or {}
+            place=getattr(self.bridge,'last_place',None) or {}
+            spec,rows=talking.settings_exchange(prof,stats.get('tag',''),page=page,
+                                                part_ways=retire.can_part_ways(prof,ctx,place))
             state=self.bridge.talk_open(talking.encode(spec))
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
             self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+').')
+            return False
+        self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
+        return True
+
+    def _show_retire_confirm(self):
+        """Show the confirmation step before parting ways in a safe hub."""
+        try:
+            stats=self.bridge.player_stats() or {}
+            spec,rows=retire.confirm_exchange(self.profile.snapshot()['name'],stats.get('tag',''))
+            state=self.bridge.talk_open(talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self.talk=None
+            self._set(last_action='The confirmation screen could not be opened ('+str(error)[:90]+').')
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         return True
@@ -4397,6 +4455,10 @@ class Controller:
                 self._set(last_action='Could not trade with the merchant: '+str(error)[:120])
         elif done['kind']=='jedi_lesson':
             self._start_jedi_lesson(context)
+        elif done['kind']=='retire_ask':
+            self._show_retire_confirm()
+        elif done['kind']=='retire_confirm':
+            self._start_part_ways(context)
         elif done['kind']=='back':
             last=getattr(self,'talk_last',None)
             if not (last and self._show_exchange(*last)):
@@ -5116,6 +5178,136 @@ class Controller:
             return
         if self.bridge.guest:
             self._say(shown)
+
+    # Safe-hub parting ways & Past Companions Gallery (retire.py / F8)
+
+    def _start_part_ways(self,context):
+        """Begin confirmed safe-hub parting ways on the worker pool without blocking `tick()`."""
+        self.talk=None
+        self.talk_last=None
+        if hasattr(self.bridge,'talk_close'):
+            try:
+                self.bridge.talk_close()
+            except Exception:
+                pass
+        if self.pending:
+            return
+        prof=self.profile.snapshot()
+        place=getattr(self.bridge,'last_place',None) or {}
+        if not retire.can_part_ways(prof,context,place):
+            self._set(last_action='You can only part ways in a safe port or aboard the Ebon Hawk, out of combat.')
+            return
+        partner=self._partner_name()
+        _,place_name=self._where()
+        client=self.client_factory(prof['game_client_id']) if prof.get('game_client_id') else None
+
+        def ask():
+            if self.state['mode']=='player2' and client is not None and hasattr(client,'part_ways_farewell'):
+                try:
+                    return client.part_ways_farewell(prof,partner=partner,place_name=place_name)
+                except Exception:
+                    pass
+            return retire.fallback_farewell(prof,partner=partner,place_name=place_name)
+
+        future=self.executor.submit(ask)
+        self.pending=(future,self.epoch,('part_ways',dict(context=dict(context or {}),place=dict(place or {}))))
+        self.last_think=time.monotonic()
+        self._set(busy=True,error='',last_action='Parting ways with '+prof['name']+'...')
+
+    def _finish_part_ways(self,future,epoch,meta):
+        if epoch!=self.epoch:
+            return
+        try:
+            farewell=future.result()
+        except Exception:
+            farewell=retire.fallback_farewell(self.profile.snapshot(),partner=self._partner_name())
+        prof=self.profile.snapshot()
+        if not prof.get('sheet'):
+            return
+        cur_ctx=self.state.get('context') or meta.get('context') or {}
+        place=getattr(self.bridge,'last_place',None) or meta.get('place') or {}
+        if cur_ctx.get('fighting'):
+            self._set(last_action='Cannot part ways while a fight is under way.')
+            return
+        old_name=prof['name']
+        own_sheet=cur_ctx.get('own_sheet') or getattr(self.bridge,'own_sheet',None) or self.own_seen
+        if farewell and self.bridge.guest:
+            try:
+                self._say(farewell)
+            except Exception:
+                pass
+        returned_items=[]
+        if self.bridge.guest and hasattr(self.bridge,'hand_back'):
+            try:
+                gear=self.bridge.gear() or self.state.get('gear') or {}
+            except Exception:
+                gear=self.state.get('gear') or {}
+            self.armed_after=max(getattr(self,'armed_after',0),time.monotonic()+HAND_BACK_SECONDS)
+            for item in retire.loaned_items_to_return(prof,gear):
+                try:
+                    self.bridge.hand_back(item['tpl'])
+                    returned_items.append(item['name'])
+                except Exception:
+                    pass
+        try:
+            remember_past(self.profile.path.parent,prof['sheet'])
+        except Exception:
+            pass
+        retire.archive_companion(
+            self.profile.path.parent,
+            prof,
+            own_sheet=own_sheet,
+            place=place,
+            context=cur_ctx,
+            farewell=farewell,
+            returned_items=returned_items,
+        )
+        if hasattr(self.bridge,'talk_close'):
+            try:
+                self.bridge.talk_close()
+            except Exception:
+                pass
+        self.bridge.leave()
+        if hasattr(self.bridge,'forget_seat'):
+            self.bridge.forget_seat(old_name)
+        bfile=self._body_file(old_name)
+        if bfile is not None and bfile.exists():
+            try:
+                retire.rename_archived(bfile,'retired')
+            except OSError:
+                pass
+        if self.company is not None:
+            self.company.depart(old_name)
+        self._retire_memory()
+        self._archive_timeline()
+        self.profile.restore(None)
+        self._journey_reset()
+        self.making=None
+        self.out_for_journey=False
+        self.talk_marked=False
+        self.talk_seen=0
+        self.hinted=False
+        self.level_done=None
+        self.level_decided=None
+        self.gear_considered=None
+        self.gear_tick_seen=None
+        self.own_seen=None
+        self.body_seen=None
+        self.scout_state=scout.new_state()
+        self._sync_host_journey_mark(departed_name=old_name)
+        self.make_in_game=True
+        self.last_making=time.monotonic()
+        summary=retire.parted_summary(old_name,returned_items)
+        self._set(
+            connected=False,
+            gear=None,
+            level_options=None,
+            context=dict(connected=False),
+            memory='Nothing remembered yet.',
+            error='',
+            last_action=summary,
+        )
+        self._tell(f'You and {old_name} parted ways.')
 
     def run(self):
         while not self.stop_event.wait(0.15):

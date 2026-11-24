@@ -20,6 +20,7 @@ from . import party_views
 from . import prep
 from . import quest as quests
 from . import pazaak as pazaaks
+from . import retire
 from . import scout
 from . import stealth
 from . import trade
@@ -1032,6 +1033,15 @@ class Player2Client:
         return self._structured(messages, 'companion_party_view', party_views.PARTY_VIEW_SCHEMA, 'companion-intent',
                                 party_views.check_view, temperature=0.75, max_tokens=500,
                                 failed='They formed no view of ' + str(member_name) + '.')
+
+    def part_ways_farewell(self, profile, partner='', place_name=''):
+        """Their parting words when the player parts ways with them in a safe hub (retire.py)."""
+        messages, packet_trace = retire.farewell_messages(
+            briefing(profile, full_life=False), profile['name'], partner=partner, place_name=place_name)
+        self.trace_extra = packet_trace
+        return self._structured(messages, 'companion_part_ways', retire.FAREWELL_SCHEMA, 'companion-intent',
+                                retire.check_farewell, temperature=0.75, max_tokens=350,
+                                failed='They said nothing as they left.')
 
     def loyalty_stance(self, profile, which, partner='', trust=0):
         """Whether, in the band of trust they have come into, they would put themselves in harm's way for their
