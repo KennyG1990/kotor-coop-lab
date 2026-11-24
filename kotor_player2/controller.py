@@ -18,6 +18,7 @@ from . import bench
 from . import conviction
 from . import heal
 from . import jedi
+from . import milestones
 from . import party_views
 from . import prep
 from . import retire
@@ -204,7 +205,8 @@ OPENED_ABOUT = dict(overheard='what you had just heard', arrival='the place you 
                     goal='something you had set your heart on, now done',
                     want='something that had just come to matter to you',
                     thread='something you had just learned about your own past',
-                    quest='going after the rest of what happened in your own past')
+                    quest='going after the rest of what happened in your own past',
+                    milestone='what the two of you have just come through')
 SINCE_LOOK = 12
 BODY_TAG = 'body bag'   # the game's own tag for what is left where someone died
 DUEL_LOOK = 1.0          # how often a duel's standing is asked of the game
@@ -4642,6 +4644,7 @@ class Controller:
             self._maybe_promise_lapse(now)
             self._maybe_find_out(context,now)
             self._maybe_raise(context,now)
+            milestones.watch(self,context,now)
             self._maybe_goal_said(context,now)
             self._maybe_speak_first(context,now)
             self._maybe_ship_talk(context,now)

@@ -615,6 +615,8 @@ class ProfileStore:
                 self.data['_jedi_roll'] = None
             if not isinstance(self.data.get('conviction_moves'), list):
                 self.data['conviction_moves'] = []
+            from . import milestones as milestones_mod
+            self.data['milestones_seen'] = milestones_mod.clean_seen(self.data.get('milestones_seen'))
             self.data['goal_past'] = [g for g in map(clean_goal, self.data.get('goal_past') or []) if g][-GOALS_KEPT:]
             # What was lately given, to this companion and the ones before: it outlives them, so that the next
             # one written is not given the same again.
@@ -633,7 +635,7 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
-                             diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, conviction_moves=[], passed=[])
+                             diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, conviction_moves=[], milestones_seen=[], passed=[])
             from . import jedi as jedi_mod
             self.data['jedi'] = jedi_mod.default_state()
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
@@ -851,6 +853,7 @@ class ProfileStore:
             self.data['jedi'] = jedi_mod.default_state()
             self.data['_jedi_roll'] = dict(sensitive=bool(rolled['sensitive']), signs_seen=[], last_sign_played=None)
             self.data['conviction_moves'] = []
+            self.data['milestones_seen'] = []
             # and a journal of their own still to be written (the one before was the last companion's)
             self.data.update(diary=[], diary_count=0, diary_read=0, diary_mark=0)
             self.data['goal_past'] = []
@@ -903,6 +906,20 @@ class ProfileStore:
             self.data['conviction_moves'] = (moves + [move])[-MOVES_KEPT:]
             self._save()
             return dict(move)
+
+    def note_milestone(self, key):
+        """Record a reached story milestone once per journey branch (`milestones.py`). True when newly added."""
+        from .milestones import MILESTONE_KEYS, clean_seen
+        if key not in MILESTONE_KEYS:
+            return False
+        with self.lock:
+            seen = clean_seen(self.data.get('milestones_seen'))
+            if key in seen:
+                return False
+            seen.append(key)
+            self.data['milestones_seen'] = seen
+            self._save()
+            return True
 
     def passed_over(self, way, *, what='', credits=0, how='handed'):
         """Something passed between them and their partner, as the game did it. way: 'to_them' (their partner gave it
