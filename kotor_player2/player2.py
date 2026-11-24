@@ -12,6 +12,7 @@ from uuid import UUID
 from . import backend as backends
 from . import bench
 from . import compiler
+from . import conviction
 from . import diary as diaries
 from . import duel
 from . import jedi
@@ -1042,6 +1043,15 @@ class Player2Client:
         return self._structured(messages, 'companion_part_ways', retire.FAREWELL_SCHEMA, 'companion-intent',
                                 retire.check_farewell, temperature=0.75, max_tokens=350,
                                 failed='They said nothing as they left.')
+
+    def weigh_conviction_persuade(self, profile, player_line, partner=''):
+        """Check whether a passed `[Persuade]` line challenged one of their stated convictions (conviction.py)."""
+        count = len(((profile.get('sheet') or {}).get('convictions') or ()))
+        messages, packet_trace = conviction.weigh_messages(profile, player_line, partner=partner)
+        self.trace_extra = packet_trace
+        return self._structured(messages, 'companion_conviction', conviction.CONVICTION_SCHEMA, 'companion-reader',
+                                lambda value: conviction.check_weigh(value, count), temperature=0.1, max_tokens=300,
+                                failed='No conviction shift read.')
 
     def loyalty_stance(self, profile, which, partner='', trust=0):
         """Whether, in the band of trust they have come into, they would put themselves in harm's way for their

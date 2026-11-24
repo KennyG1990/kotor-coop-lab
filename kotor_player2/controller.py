@@ -15,6 +15,7 @@ from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
 from . import bench
+from . import conviction
 from . import heal
 from . import jedi
 from . import party_views
@@ -229,6 +230,7 @@ class Controller:
         self.diary_last=None                # when the last entry was written, or when they were first seen here
         self.party_view_pending=None        # (future, whose, member, upto, module, epoch): an earned party view being formed
         self.party_view_after=0.0           # real-time pacing before another party view is tried
+        self.conviction_pending=None        # (future, whose, line, partner, module, epoch): conviction Persuade check
         self.bench_session=None             # active workbench upgrade session (bench.py)
         self.trade_session=None             # active player-initiated merchant session (trade.py)
         self.loyalty_pending=None           # (future, whose, band, epoch): how far they would go for their partner, being settled
@@ -639,6 +641,7 @@ class Controller:
         self.partner_stood=self.ask_read=self.life_pending=None
         self.diary_pending=self.diary_last=None
         self.party_view_pending=None
+        self.conviction_pending=None
         self.bench_session=None
         self.trade_session=None
         self.loyalty_pending=None
@@ -4500,6 +4503,8 @@ class Controller:
             self.profile.move_bond('trust',-FORCED_MIND_STEP,'They bent your mind with the Force to get their way: "'+
                                    ' '.join(option['line'].split())[:80]+'"')
             self.profile.hold_score('They bent your mind with the Force to get their way: "'+' '.join(option['line'].split())[:80]+'"')
+        elif option['attempt']=='persuade' and passed:
+            conviction.start(self,option['line'],context)
 
     def _handle(self,verb,payload):
         if verb=='configure':
@@ -4662,6 +4667,7 @@ class Controller:
             stealth.watch(self,context)
             bench.watch(self,context,now)
             trade.watch(self,context,now)
+            conviction.watch(self,context)
         if self.bridge.host and not self.bridge.guest and now-self.last_place_look>2 and hasattr(self.bridge,'where_in_journey'):
             # With nobody of theirs in the game it is still asked where it stands, so that a new game begun
             # meanwhile is known for one before anybody joins it.

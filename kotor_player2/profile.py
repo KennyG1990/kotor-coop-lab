@@ -613,6 +613,8 @@ class ProfileStore:
             self.data['jedi'] = jedi_mod.clean_state(self.data.get('jedi'))
             if not isinstance(self.data.get('_jedi_roll'), dict):
                 self.data['_jedi_roll'] = None
+            if not isinstance(self.data.get('conviction_moves'), list):
+                self.data['conviction_moves'] = []
             self.data['goal_past'] = [g for g in map(clean_goal, self.data.get('goal_past') or []) if g][-GOALS_KEPT:]
             # What was lately given, to this companion and the ones before: it outlives them, so that the next
             # one written is not given the same again.
@@ -631,7 +633,7 @@ class ProfileStore:
                              inner=[], thoughts=THOUGHTS_DEFAULT, thoughts_moved=True, bond=first_bond(), life=None, nature=None,
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
-                             diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, passed=[])
+                             diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, conviction_moves=[], passed=[])
             from . import jedi as jedi_mod
             self.data['jedi'] = jedi_mod.default_state()
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
@@ -848,6 +850,7 @@ class ProfileStore:
             self.data['loyalty'] = None  # and nothing settled about how far they would go for their partner
             self.data['jedi'] = jedi_mod.default_state()
             self.data['_jedi_roll'] = dict(sensitive=bool(rolled['sensitive']), signs_seen=[], last_sign_played=None)
+            self.data['conviction_moves'] = []
             # and a journal of their own still to be written (the one before was the last companion's)
             self.data.update(diary=[], diary_count=0, diary_read=0, diary_mark=0)
             self.data['goal_past'] = []
@@ -855,6 +858,51 @@ class ProfileStore:
             self.data['alignment'] = first_alignment(stated)
             self._save()
             return self.snapshot()
+
+    def move_conviction(self, index, *, softened='', cause='', partner=''):
+        """Move one conviction at most 1 step after a successful `[Persuade]` (conviction.py).
+
+        Returns the recorded move dict, or None when invalid or inside the 15-play-minute cooldown.
+        """
+        from .conviction import COOLDOWN_PLAYED, MOVES_KEPT
+        with self.lock:
+            sheet = self.data.get('sheet')
+            convictions = sheet.get('convictions') if isinstance(sheet, dict) else None
+            if not isinstance(convictions, list) or type(index) is not int or not 0 <= index < len(convictions):
+                return None
+            played = int(float(self.data.get('played') or 0))
+            moves = list(self.data.get('conviction_moves') or [])
+            if moves:
+                last_at = (moves[-1] if isinstance(moves[-1], dict) else {}).get('played')
+                if type(last_at) is int and 0 <= played - last_at < COOLDOWN_PLAYED:
+                    return None
+            entry = convictions[index]
+            was = int(entry['strength'])
+            was_belief = entry['belief']
+            clean_soft = _fit(' '.join(str(softened or '').split()).strip('"\''), 140)
+            if was > 1:
+                now = was - 1
+                now_belief = was_belief
+            else:
+                if not clean_soft or clean_soft == was_belief:
+                    return None
+                now = 1
+                now_belief = clean_soft
+            entry['strength'] = now
+            entry['belief'] = now_belief
+            move = dict(
+                index=index,
+                was=was,
+                now=now,
+                was_belief=was_belief,
+                belief=now_belief,
+                cause=' '.join(str(cause or '').split())[:160] or 'Argued down in conversation.',
+                partner=str(partner or '')[:40],
+                played=played,
+            )
+            self.data['conviction_moves'] = (moves + [move])[-MOVES_KEPT:]
+            self._save()
+            return dict(move)
 
     def passed_over(self, way, *, what='', credits=0, how='handed'):
         """Something passed between them and their partner, as the game did it. way: 'to_them' (their partner gave it
