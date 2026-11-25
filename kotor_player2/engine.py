@@ -3,6 +3,7 @@
 This module contains original protocol orchestration, not engine code.
 """
 import atexit
+import base64
 import ctypes
 from datetime import datetime, timezone
 import hashlib
@@ -1949,6 +1950,78 @@ class GameBridge:
 
     def duel_end(self,a,b):
         self.host.cmd(f'coopduel end {int(a)} {int(b)}')
+
+    def start_sparring_bout(self,context=None,*,wager=0,awaken_trial=False):
+        """Begin a non-lethal `coopduel` sparring bout against the host leader, tagging optional wager or Force-awakening trial."""
+        if self.host:
+            self.talk_close()
+            name=self.profile.snapshot()['name']
+            deadline=time.monotonic()+2.5
+            while time.monotonic()<deadline:
+                try:
+                    clients=self.host.state('netstatus').get('clients') or []
+                    gid=next(((c.get('guest') or {}).get('id') for c in clients if c.get('name')==name),None)
+                except (RuntimeError,OSError,ValueError):
+                    gid=None
+                if gid:
+                    obs=self.observe()
+                    if (obs.get('own') or {}).get('id')==gid:
+                        context=obs
+                        break
+                time.sleep(0.12)
+        context=context or self.observe()
+        leader=context.get('leader') or {}
+        leader_id=leader.get('id')
+        if not leader_id:
+            raise ValueError('your partner is not here to spar')
+        msg=self.duel_with(int(leader_id),context)
+        if isinstance(self.last_duel,dict):
+            self.last_duel['wager']=max(0,int(wager or 0))
+            self.last_duel['awaken_trial']=bool(awaken_trial)
+        if self.guest:
+            try:
+                self.guest.cmd(f'coopattack {int(leader_id)}')
+            except (RuntimeError,OSError,ValueError):
+                pass
+        return msg
+
+    def awaken_force(self,spell_id,base_fp=40,vfx_row=None):
+        """Invoke `coopawaken` on the host for this companion, play optional Force VFX, and refresh `own_sheet`."""
+        if not self.host:
+            raise ValueError('host is not connected')
+        name=self.profile.snapshot()['name']
+        res=self.host.state(f'coopawaken {name} {int(spell_id)} {int(base_fp)}')
+        gid=res.get('id')
+        if vfx_row and gid:
+            try:
+                self.host.cmd(f'vfx {int(vfx_row)} {int(gid)}')
+            except (RuntimeError,OSError,ValueError):
+                pass
+        if self.guest:
+            for _ in range(16):
+                time.sleep(0.15)
+                fresh=self.sheet()
+                if isinstance(fresh,dict) and any(p.get('id')==int(spell_id) for p in (fresh.get('powers') or []) if isinstance(p,dict)):
+                    self.own_sheet=fresh
+                    break
+                if isinstance(fresh,dict):
+                    self.own_sheet=fresh
+        return res
+
+    def settle_wager(self,delta_to_guest):
+        """Atomically settle `delta_to_guest` credits between party gold and this companion's purse (`coopwager`)."""
+        if not self.host:
+            raise ValueError('host is not connected')
+        name=self.profile.snapshot()['name']
+        return self.host.state(f'coopwager {name} {int(delta_to_guest)}')
+
+    def write_datapad(self,title,body,tag=''):
+        """Create a physical custom-inscribed Datapad item (`g_i_datapad001`) in Party Inventory (`coopnote`)."""
+        if not self.host:
+            raise ValueError('host is not connected')
+        payload=dict(title=str(title or '').strip(),body=str(body or '').strip(),tag=str(tag or '').strip())
+        encoded=base64.b64encode(json.dumps(payload,ensure_ascii=False).encode('utf-8')).decode('ascii')
+        return self.host.state(f'coopnote {encoded}')
 
     # Pazaak with their partner (pazaak.py; the engine's companionpazaak, off unless called)
 

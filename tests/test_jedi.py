@@ -151,6 +151,55 @@ class JediTrainingTests(unittest.TestCase):
         # Deduplicated on repeat ticks in danm13
         self.assertEqual(jedi.maybe_sign(True, (key,), 'arrival', module='danm13'), (None, None))
 
+    def test_kotor2_multi_conversation_discovery_pacing_tiers_and_alignment_starter_powers(self):
+        from kotor_player2.life import SENSITIVE_ODDS
+        self.assertEqual(SENSITIVE_ODDS, 0.28)
+
+        # Non-sensitive settles honestly as 'ordinary' after 2 separate conversations
+        st_ord = jedi.default_state()
+        st_ord, out1 = jedi.resolve_probe(st_ord, willing=True, is_sensitive=False, convo_seq=1)
+        self.assertEqual(st_ord['status'], 'probing')
+        self.assertFalse(jedi.can_probe_instincts(dict(jedi=st_ord), dict(classes=[]), convo_seq=1))  # no spam in same convo!
+        self.assertTrue(jedi.can_probe_instincts(dict(jedi=st_ord), dict(classes=[]), convo_seq=2))
+        st_ord, out2 = jedi.resolve_probe(st_ord, willing=True, is_sensitive=False, convo_seq=2)
+        self.assertEqual(st_ord['status'], 'ordinary')
+        self.assertTrue(out2['settled_ordinary'])
+        self.assertFalse(jedi.can_probe_instincts(dict(jedi=st_ord), dict(classes=[]), convo_seq=3))
+
+        # Sensitive advances across 6 separate conversations, unlocking 3 tiers at 33%, 67%, 100%
+        st_sens = jedi.default_state()
+        unlocked_tiers = []
+        for cseq, chap in zip(range(1, 7), ('home', 'home', 'friends', 'friends', 'dream', 'dream')):
+            self.assertTrue(jedi.can_probe_instincts(dict(jedi=st_sens), dict(classes=[]), convo_seq=cseq))
+            st_sens, out = jedi.resolve_probe(st_sens, willing=True, is_sensitive=True, convo_seq=cseq, unlocked_chapter=chap)
+            self.assertFalse(jedi.can_probe_instincts(dict(jedi=st_sens), dict(classes=[]), convo_seq=cseq))
+            if out.get('tier_unlocked'):
+                unlocked_tiers.append((out['pct'], out['tier_unlocked']))
+        self.assertEqual(st_sens['status'], 'ready_for_trial')
+        self.assertEqual(st_sens['progress'], 6)
+        self.assertEqual(st_sens['tiers_unlocked'], 3)
+        self.assertEqual(st_sens['unlocked_chapters'], ['home', 'friends', 'dream'])
+        self.assertEqual([p for p, _ in unlocked_tiers], [33, 67, 100])
+
+        # Practical trial gated until player has a Jedi class
+        prof_ready = dict(jedi=st_sens)
+        self.assertFalse(jedi.can_offer_trial(prof_ready, dict(classes=[]), dict(playerClasses=[dict(id=1, name='Scout', level=4)])))
+        self.assertTrue(jedi.can_offer_trial(prof_ready, dict(classes=[]), dict(playerClasses=[dict(id=3, name='Jedi Guardian', level=2)])))
+
+        # Alignment-colored starter Force powers
+        self.assertEqual(jedi.starter_power_for_alignment(75)[:2], (jedi.SPELL_FORCE_PUSH, 'Force Push'))
+        self.assertEqual(jedi.starter_power_for_alignment(50)[:2], (jedi.SPELL_FORCE_PUSH, 'Force Push'))
+        self.assertEqual(jedi.starter_power_for_alignment(30)[:2], (jedi.SPELL_WOUND, 'Wound'))
+        self.assertEqual(jedi.starter_power_for_alignment(15)[:2], (jedi.SPELL_SHOCK, 'Shock'))
+
+        st_awoke = jedi.finish_awakening(st_sens, spell_id=jedi.SPELL_SHOCK, spell_name='Shock', how='sparring')
+        pv = jedi.panel_view(st_awoke)
+        self.assertTrue(pv['awakened'])
+        self.assertEqual(pv['awakened_power'], 'Shock')
+        self.assertEqual(pv['awakened_how'], 'sparring')
+        self.assertEqual(pv['progress_pct'], 100)
+        self.assertEqual(pv['status'], 'unlocked')
+
 
 if __name__ == '__main__':
     unittest.main()

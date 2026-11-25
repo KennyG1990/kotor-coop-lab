@@ -102,8 +102,8 @@ OLDEST = 95                 # nobody in a life is alive past this
 PARENT_GAP = 16             # a parent is at least this much older than their child
 NAME = r"[A-Za-z][A-Za-z' -]{0,29}"
 
-# The odds that a written character is Force sensitive. The owner's number to set; this is a placeholder.
-SENSITIVE_ODDS = 0.1
+# Owner ruling #8 (2026-11-24): ~28% hidden Force-sensitivity roll, never shown in snapshots or prompts.
+SENSITIVE_ODDS = 0.28
 # In a sensitive life one of these comes back, in three chapters, each time put down to its ordinary cause.
 SIGNS = dict(
     early=('you knew something a breath before it happened: a fall, a knock at the door, a shot',

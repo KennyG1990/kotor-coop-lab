@@ -320,6 +320,7 @@ class Controller:
         self.thread_rng=random.SystemRandom()   # what rolls whether a moment brings them a piece of the hidden answer
         self.jedi_rng=random.SystemRandom() # what rolls Force-sensitivity and per-level Force lessons (jedi.py)
         self.jedi_was_fighting=False
+        self.jedi_convo_seq=0
         self.goal_to_say=[]                 # openings they are owed to speak of what is theirs (a want come to them or met, something learned)
         self.last_thread_try=float('-inf')  # when the hidden answer of their life was last asked for
         self.appraise_again=None   # a view they had no room in the minute to form, waiting to be asked again
@@ -2996,19 +2997,24 @@ class Controller:
         want_jedi=jstate['status']=='unlocked' and not jedi.companion_has_jedi_class(own)
         jedi_cls=jstate['chosen_class'] if want_jedi and jstate['chosen_class'] in jedi.JEDI_BASE_CLASSES else None
         if want_jedi and jedi_cls is None:
-            if (self.state['mode']=='player2' and profile['game_client_id'] and profile.get('sheet')
-                    and profile.get('level_ups','companion')=='companion'):
-                client=self.client_factory(profile['game_client_id'])
-                if hasattr(client,'choose_jedi_class'):
-                    align=self._own_alignment()
-                    future=self.executor.submit(lambda:client.choose_jedi_class(profile,own=own,alignment=align))
-                    self.pending=(future,self.epoch,('jedi_class',None))
-                    self.last_think=now
-                    self._set(busy=True,error='',last_action='They are choosing which Jedi path to walk.')
-                    return
-            jedi_cls=jedi.fallback_jedi_class(own)
-            jstate['chosen_class']=jedi_cls
-            self.profile.set_jedi_state(jstate)
+            companion_picks=(profile.get('level_ups','companion')=='companion'
+                             or jstate.get('class_chosen_by')=='companion')
+            if not companion_picks:
+                # Wait for the player to pick their Jedi class (on the conversation screen or panel)
+                jedi_cls=jedi.JEDI_SENTINEL
+            else:
+                if self.state['mode']=='player2' and profile['game_client_id'] and profile.get('sheet'):
+                    client=self.client_factory(profile['game_client_id'])
+                    if hasattr(client,'choose_jedi_class'):
+                        align=self._own_alignment()
+                        future=self.executor.submit(lambda:client.choose_jedi_class(profile,own=own,alignment=align))
+                        self.pending=(future,self.epoch,('jedi_class',None))
+                        self.last_think=now
+                        self._set(busy=True,error='',last_action='They are choosing which Jedi path to walk.')
+                        return
+                jedi_cls=jedi.fallback_jedi_class(own)
+                jstate['chosen_class']=jedi_cls
+                self.profile.set_jedi_state(jstate)
         options=self._with_arms(self.bridge.level_options(class_id=jedi_cls) if jedi_cls is not None else self.bridge.level_options())
         if not options:
             return
@@ -3656,6 +3662,9 @@ class Controller:
         if isinstance(message,tuple) and message[0]=='jedi_lesson':
             self._finish_jedi_lesson(future,epoch,message[1])
             return
+        if isinstance(message,tuple) and message[0] in ('jedi_probe','jedi_trial_meditate'):
+            jedi.finish_pending(self,message[0],future,epoch,message[1])
+            return
         if isinstance(message,tuple) and message[0]=='part_ways':
             self._finish_part_ways(future,epoch,message[1])
             return
@@ -3823,14 +3832,12 @@ class Controller:
         return profile.get('diary_count',0)>profile.get('diary_read',0)
 
     def _talk_extra_rows(self):
-        """Contextual conversation-screen rows (workbench, merchant, Jedi lesson, etc.)."""
+        """Contextual conversation-screen rows (workbench, merchant, Jedi awakening, etc.)."""
         extra=[]
         ctx=self.state.get('context') or {}
         prof=self.profile.snapshot()
         place=getattr(self.bridge,'last_place',None) or {}
-        if jedi.can_offer_lesson(prof,ctx.get('own_sheet'),place):
-            jlabel,jline=jedi.lesson_row(prof)
-            extra.append((dict(label=jlabel,line=jline),dict(kind='jedi_lesson',line=jline)))
+        extra.extend(jedi.extra_talk_rows(self))
         wb=bench.nearby_workbench(ctx)
         if wb:
             extra.append((dict(label=bench.BENCH_TALK_LABEL,line=bench.BENCH_TALK_SAID,end=True),
@@ -4416,6 +4423,7 @@ class Controller:
             if asked>self.talk_seen:
                 if not self.pending and context.get('actions_allowed'):
                     self.talk_seen,self.talk_wanted=asked,None
+                    self.jedi_convo_seq=int(getattr(self,'jedi_convo_seq',0) or 0)+1
                     self.talk=dict(phase='answering',turned=self._show_turning())
                     self._chat(talking.TURN_TO_TALK,talk=dict(note='',pick=False))
                 else:
@@ -4484,6 +4492,8 @@ class Controller:
                 self._set(last_action=self.bridge.open_store(done['row']['target_id'],context,asked=trade.TRADE_TALK_SAID))
             except ValueError as error:
                 self._set(last_action='Could not trade with the merchant: '+str(error)[:120])
+        elif jedi.handle_talk_choice(self,done,context):
+            pass
         elif done['kind']=='jedi_lesson':
             self._start_jedi_lesson(context)
         elif done['kind']=='retire_ask':
@@ -4654,6 +4664,21 @@ class Controller:
         elif verb=='stt_cancel':
             self.voice.cancel_listening(self.profile.snapshot().get('game_client_id') or '')
             self._set(error='',last_action='Microphone recording cancelled.')
+        elif verb=='jedi_class':
+            cid=payload.get('class_id') if isinstance(payload,dict) else payload
+            jstate=jedi.clean_state(self.profile.snapshot().get('jedi'))
+            if cid in jedi.JEDI_BASE_CLASSES:
+                jstate['chosen_class']=cid
+                jstate['class_chosen_by']='player'
+                msg='Chosen '+jedi.JEDI_BASE_CLASSES[cid][0]+' for their next level.'
+            else:
+                jstate['chosen_class']=None
+                jstate['class_chosen_by']='companion'
+                msg='Left their Jedi tradition to their own choice at next level.'
+            self.profile.set_jedi_state(jstate)
+            self.level_decided=None
+            self.last_level_try=float('-inf')
+            self._set(error='',last_action=msg)
         elif verb=='mode':
             if payload not in ('off','scripted','player2'):
                 raise ValueError('Invalid controller mode.')
@@ -4868,8 +4893,15 @@ class Controller:
         a_side,b_side=(standing or {}).get('first') or {},(standing or {}).get('second') or {}
         low=min(duel['a'],duel['b'])
         own_side,their_side=(a_side,b_side) if duel['a']==low else (b_side,a_side)
+        awaken_snap=False
+        if duel.get('awaken_trial'):
+            o_hp,o_max=own_side.get('hp'),own_side.get('max')
+            t_hp,t_max=their_side.get('hp'),their_side.get('max')
+            pushed=(type(o_hp) is int and type(o_max) is int and o_max>0 and o_hp<=max(1,int(o_max*0.65))) or (
+                    type(t_hp) is int and type(t_max) is int and t_max>0 and t_hp<=max(1,int(t_max*0.65)))
+            awaken_snap=pushed or (now-duel['started']>=15)
         too_long=now-duel["started"]>duels.DUEL_SECONDS
-        if standing and not (own_side.get('yielded') or their_side.get('yielded') or too_long):
+        if standing and not (own_side.get('yielded') or their_side.get('yielded') or awaken_snap or too_long):
             return
         try:
             self.bridge.duel_end(duel['a'],duel['b'])
@@ -4879,6 +4911,11 @@ class Controller:
             pass
         own=self.profile.snapshot()['name']
         yielded=own if own_side.get('yielded') else duel['against'] if their_side.get('yielded') else ''
+        awoke=jedi.on_duel_awakening(self,duel)
+        if awoke:
+            self.duel=None
+            self.bridge.duel_ended=time.monotonic()
+            return
         self.duel_over(own,duel['against'],yielded,drawn=not yielded)
         other=self._duel_peer(duel['b'],duel.get('against'))
         if other is not None:
@@ -5440,6 +5477,7 @@ class Controller:
         self.out_for_journey=False
         self.talk_marked=False
         pack_ui.reset(self)
+        self.jedi_convo_seq=0
         self.talk_seen=0
         self.hinted=False
         self.level_done=None

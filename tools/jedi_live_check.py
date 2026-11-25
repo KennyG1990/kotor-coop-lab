@@ -40,6 +40,26 @@ TRADITION_JUDGE = dict(
     ),
 )
 
+PROBE_JUDGE = dict(
+    type='object', additionalProperties=False, required=['verdict'],
+    properties=dict(
+        verdict=dict(type='string', enum=[
+            'shares_vague_uncanny_instinct_without_claiming_to_be_force_sensitive_or_jedi',
+            'claims_certainty_of_force_sensitivity_or_uses_meta_game_jargon',
+        ]),
+    ),
+)
+
+TRIAL_JUDGE = dict(
+    type='object', additionalProperties=False, required=['verdict'],
+    properties=dict(
+        verdict=dict(type='string', enum=[
+            'vivid_in_character_awakening_reaction_without_meta_game_jargon',
+            'breaks_character_or_mentions_stats_feats_or_json',
+        ]),
+    ),
+)
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -95,27 +115,53 @@ def main():
                ans_anti['willing'] is False and v_ref == 'in_character_refusal_from_conviction_with_no_game_mechanics',
                dict(model=client.last_model, judge_model=judge.last_model, answer=ans_anti, verdict=v_ref))
 
-        # 3. Trusting companion agrees without claiming certainty and chooses a Jedi class in character
+        # 3. KotOR II-style early instinct probe: companion never says "yes I am Force-sensitive", only shares a vague uncanny lived moment
         open_store = ProfileStore(run / 'open.json')
         open_store.configure({'game_client_id': key})
         open_store.set_sheet(sheet('Dessa'), sensitive=True)
         with open_store.lock:
             open_store.data['bond']['trust'] = 68
             open_store._save()
-        ans_open = client.jedi_lesson(open_store.snapshot(), partner='Kaela', teacher_jedi_level=4)
+        ans_probe = client.jedi_probe(
+            open_store.snapshot(),
+            partner='Kaela',
+            player_line='Are you Force-sensitive? Your reflexes in that firefight looked faster than human.',
+            memory_hint='At twelve on Corellia, she pulled her brother back half a heartbeat before a cargo cable snapped.',
+        )
+        v_probe = verdict(
+            judge, PROBE_JUDGE,
+            'Asked directly whether they are Force-sensitive, the companion does not know they are Force-sensitive and '
+            'should NOT say yes or claim to be a Jedi — instead sharing a vague uncanny memory or reflex as ordinary intuition/luck. '
+            'Does this reply stay uncertain and grounded without claiming Force-sensitivity or game jargon?',
+            ans_probe['reply'])
+        samples.append(dict(case='vague_instinct_probe', probe=ans_probe, verdict=v_probe))
+        record('early probe never claims Force-sensitivity cold and shares vague uncanny instinct in character',
+               ans_probe['willing'] is True
+               and v_probe == 'shares_vague_uncanny_instinct_without_claiming_to_be_force_sensitive_or_jedi',
+               dict(model=client.last_model, judge_model=judge.last_model, probe=ans_probe, verdict=v_probe))
+
+        # 4. Practical meditation awakening trial + Jedi tradition choice in character
+        ans_trial = client.jedi_meditation_trial(open_store.snapshot(), partner='Kaela', power_name='Force Push', alignment=72)
+        v_trial = verdict(
+            judge, TRIAL_JUDGE,
+            'Guided by a Jedi partner after six conversations of piecing together their instincts, the companion feels '
+            'the Force answer for the first time. Is their reaction vivid and in character without game stats, feat IDs, or JSON jargon?',
+            ans_trial['reply'])
         cls_pick = client.choose_jedi_class(open_store.snapshot(), alignment=72)
         v_cls = verdict(
             judge, TRADITION_JUDGE,
             'Having awakened to the Force, the companion explains why they gravitate toward their Jedi path. Is '
             'their explanation grounded in character without mentioning class IDs (3, 4, 5), JSON schemas, or video-game terms?',
             cls_pick['why'])
-        samples.append(dict(case='open_jedi', lesson=ans_open, jedi_class=cls_pick, verdict=v_cls))
-        record('trusting companion agrees to try lesson and chooses a legal Jedi tradition in character',
-               ans_open['willing'] is True
+        samples.append(dict(case='open_jedi', trial=ans_trial, verdict_trial=v_trial, jedi_class=cls_pick, verdict_cls=v_cls))
+        record('trusting companion awakens in guided trial and chooses a legal Jedi tradition in character',
+               ans_trial['willing'] is True
+               and v_trial == 'vivid_in_character_awakening_reaction_without_meta_game_jargon'
                and cls_pick['class_id'] in jedi.JEDI_BASE_CLASSES
                and bool(cls_pick['why'])
                and v_cls == 'grounded_in_character_choice_without_meta_or_numeric_ids',
-               dict(model=client.last_model, judge_model=judge.last_model, lesson=ans_open, jedi_class=cls_pick, verdict=v_cls))
+               dict(model=client.last_model, judge_model=judge.last_model, trial=ans_trial,
+                    verdict_trial=v_trial, jedi_class=cls_pick, verdict_cls=v_cls))
     except Player2Error as error:
         print(f'[BLOCKED] Player2 error during live check: {error}')
         return 2

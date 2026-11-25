@@ -825,6 +825,28 @@ class Player2Client:
                                 lambda value: jedi.check_lesson(value, trust=trust), temperature=0.7, max_tokens=600,
                                 failed='They could not answer the Force lesson.')
 
+    def jedi_probe(self, profile, own=None, partner='', player_line='', memory_hint='', settled_ordinary=False):
+        """One KotOR II-style instinct/past discovery conversation step (jedi.py)."""
+        trust = int(((profile.get('bond') or {}).get('trust')) if isinstance(profile.get('bond'), dict) else 25)
+        state = jedi.clean_state(profile.get('jedi'))
+        messages = jedi.probe_messages(
+            briefing(profile, full_life=False), can_do(own) if own else '',
+            trust=trust, partner=partner, state=state, player_line=player_line,
+            memory_hint=memory_hint, is_sensitive_settled_ordinary=settled_ordinary)
+        return self._structured(messages, 'companion_jedi_probe', jedi.JEDI_PROBE_SCHEMA, 'companion-intent',
+                                lambda value: jedi.check_lesson(value, trust=trust), temperature=0.75, max_tokens=650,
+                                failed='They could not answer that question right now.')
+
+    def jedi_meditation_trial(self, profile, own=None, partner='', power_name='Force Push', alignment=50):
+        """Practical guided Force-awakening exchange at 100% discovery (jedi.py)."""
+        trust = int(((profile.get('bond') or {}).get('trust')) if isinstance(profile.get('bond'), dict) else 25)
+        messages = jedi.meditation_trial_messages(
+            briefing(profile, full_life=False), can_do(own) if own else '',
+            trust=trust, partner=partner, power_name=power_name, alignment=alignment)
+        return self._structured(messages, 'companion_jedi_trial', jedi.JEDI_PROBE_SCHEMA, 'companion-intent',
+                                lambda value: jedi.check_lesson(value, trust=trust), temperature=0.75, max_tokens=650,
+                                failed='They could not complete the Force attunement.')
+
     def choose_jedi_class(self, profile, own=None, alignment=None):
         """Which Jedi base class (Guardian, Consular, Sentinel) the companion takes once training unlocks (jedi.py)."""
         messages = jedi.class_messages(briefing(profile, full_life=False), can_do(own) if own else '', alignment=alignment)
