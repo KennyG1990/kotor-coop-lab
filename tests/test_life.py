@@ -149,7 +149,7 @@ class WhatIsHidden(unittest.TestCase):
     def test_the_odds_are_the_owners_and_a_roll_follows_them(self):
         self.assertTrue(0 < lives.SENSITIVE_ODDS < 1)
         rolls = [lives.roll_hidden(random.Random(seed))['sensitive'] for seed in range(400)]
-        self.assertTrue(10 <= sum(rolls) <= 80)                  # about one in ten, never none and never most
+        self.assertTrue(70 <= sum(rolls) <= 160)                 # ~28% hidden Force-sensitivity roll (Wave 5 P16)
 
     def test_only_the_marked_chapters_are_told_and_never_in_words_that_give_it_away(self):
         hidden = dict(sensitive=True, kind='animals', signs=['animal', 'home', 'dream'])

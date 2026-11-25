@@ -312,10 +312,11 @@ def wisdom_score_of(own_sheet):
     return 10
 
 
-def can_probe_instincts(profile, own_sheet, convo_seq=1):
+def can_probe_instincts(profile, own_sheet, convo_seq=1, *, signs_seen=()):
     """True when the conversation screen can offer the next multi-conversation Force-instinct probe row.
 
-    Available anywhere on the journey (even before Dantooine!), paced to at most once per conversation (`convo_seq`).
+    Unlocks once the player has witnessed an unlabelled sign, already opened the thread, or built a little rapport
+    (`trust >= 30`), and is paced to at most once per conversation (`convo_seq`).
     """
     if companion_has_jedi_class(own_sheet):
         return False
@@ -325,6 +326,9 @@ def can_probe_instincts(profile, own_sheet, convo_seq=1):
     if state['progress'] >= PROGRESS_MAX:
         return False
     if state['last_probe_convo'] > 0 and int(convo_seq or 0) <= state['last_probe_convo']:
+        return False
+    trust = int((((profile or {}).get('bond') or {}).get('trust')) if isinstance((profile or {}).get('bond'), dict) else 25)
+    if state['progress'] == 0 and trust < 30 and not signs_seen:
         return False
     return True
 
@@ -818,7 +822,8 @@ def extra_talk_rows(ctrl):
         return [(dict(label=TRIAL_MENU_LABEL, line=TRIAL_MENU_SAID), dict(kind='jedi_trial_menu'))]
     if can_discuss_jedi_class(prof, own):
         return [(dict(label=CLASS_MENU_LABEL, line=CLASS_MENU_SAID), dict(kind='jedi_class_menu'))]
-    if can_probe_instincts(prof, own, convo_seq=convo_seq):
+    signs = ctrl.profile.jedi_signs_seen() if hasattr(ctrl.profile, 'jedi_signs_seen') else ()
+    if can_probe_instincts(prof, own, convo_seq=convo_seq, signs_seen=signs):
         plabel, pline = probe_row(prof)
         return [(dict(label=plabel, line=pline), dict(kind='jedi_probe', line=pline))]
     return []

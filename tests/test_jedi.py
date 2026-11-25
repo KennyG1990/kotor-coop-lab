@@ -16,7 +16,7 @@ from kotor_player2.timeline import Timeline
 from test_character_sheet import sheet
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRATCH = ROOT / '.scratch'
+SCRATCH = ROOT.parent / '.scratch'
 GAME_ID = '12345678-1234-4234-8234-123456789abc'
 
 
@@ -168,11 +168,13 @@ class JediTrainingTests(unittest.TestCase):
 
         # Sensitive advances across 6 separate conversations, unlocking 3 tiers at 33%, 67%, 100%
         st_sens = jedi.default_state()
+        self.assertFalse(jedi.can_probe_instincts(dict(jedi=st_sens, bond=dict(trust=25)), dict(classes=[]), convo_seq=1))
+        self.assertTrue(jedi.can_probe_instincts(dict(jedi=st_sens, bond=dict(trust=25)), dict(classes=[]), convo_seq=1, signs_seen=['near_death']))
         unlocked_tiers = []
         for cseq, chap in zip(range(1, 7), ('home', 'home', 'friends', 'friends', 'dream', 'dream')):
-            self.assertTrue(jedi.can_probe_instincts(dict(jedi=st_sens), dict(classes=[]), convo_seq=cseq))
+            self.assertTrue(jedi.can_probe_instincts(dict(jedi=st_sens, bond=dict(trust=35)), dict(classes=[]), convo_seq=cseq))
             st_sens, out = jedi.resolve_probe(st_sens, willing=True, is_sensitive=True, convo_seq=cseq, unlocked_chapter=chap)
-            self.assertFalse(jedi.can_probe_instincts(dict(jedi=st_sens), dict(classes=[]), convo_seq=cseq))
+            self.assertFalse(jedi.can_probe_instincts(dict(jedi=st_sens, bond=dict(trust=35)), dict(classes=[]), convo_seq=cseq))
             if out.get('tier_unlocked'):
                 unlocked_tiers.append((out['pct'], out['tier_unlocked']))
         self.assertEqual(st_sens['status'], 'ready_for_trial')
