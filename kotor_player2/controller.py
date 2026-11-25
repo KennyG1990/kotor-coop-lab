@@ -17,6 +17,7 @@ from . import goal as goals
 from . import bench
 from . import conviction
 from . import heal
+from . import interject
 from . import jedi
 from . import milestones
 from . import pack_ui
@@ -653,6 +654,7 @@ class Controller:
         self.bench_session=None
         self.trade_session=None
         self.loyalty_pending=None
+        self.interject_state=interject.new_state()
         self.quest_due=self.quest_pending=self.change_pending=self.change_again=self.quest_again=None
         self.favour_due=0
 
@@ -4786,6 +4788,7 @@ class Controller:
             if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context) and now>=self.heal_after-heal.AGAIN+heal.HOLD:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)
+            interject.tick_interject(self,context,now)
             self._maybe_jedi_sign(context)
             self._spot_bodies(context)
             self._maybe_scout(context,now)

@@ -15,6 +15,7 @@ from . import compiler
 from . import conviction
 from . import diary as diaries
 from . import duel
+from . import interject
 from . import jedi
 from . import loyalty as loyalties
 from . import party_views
@@ -853,6 +854,16 @@ class Player2Client:
         return self._structured(messages, 'companion_jedi_class', jedi.JEDI_CLASS_SCHEMA, 'companion-build',
                                 jedi.check_jedi_class, temperature=0.7, max_tokens=500,
                                 failed='They chose no Jedi tradition.')
+
+    def interject_line(self, profile, *, partner='', area='', speaker='', npc_words='', recent=()):
+        """Background check whether to whisper one terse aside during a canon NPC conversation (interject.py)."""
+        messages = interject.interject_messages(
+            briefing(profile, full_life=False),
+            partner=partner, area=area, speaker=speaker, npc_words=npc_words, recent=recent,
+        )
+        return self._structured(messages, 'companion_interject', interject.INTERJECT_SCHEMA, 'background',
+                                interject.check_interject, temperature=0.75, max_tokens=400,
+                                failed='They stayed quiet during the conversation.')
 
     def create_sheet(self, seed):
         """Write the companion's character sheet from resolved creation choices (persona.resolve_creation).
