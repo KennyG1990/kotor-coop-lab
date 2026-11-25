@@ -11,6 +11,7 @@ from uuid import UUID
 
 from . import backend as backends
 from . import bench
+from . import bouts
 from . import compiler
 from . import conviction
 from . import diary as diaries
@@ -877,6 +878,18 @@ class Player2Client:
                                 lambda value: letters.check_letter(value, own_name=own),
                                 temperature=0.75, max_tokens=700,
                                 failed='They could not finish writing the datapad note.')
+
+    def bout_callout(self, profile, *, partner='', wager=0, own_hp_pct=65, partner_hp_pct=75):
+        """Mid-sparring corner coaching / banter callout (`bouts.py`)."""
+        tally = ((profile.get('rivals') or {}).get(partner) if isinstance(profile.get('rivals'), dict) else None)
+        messages = bouts.coach_messages(
+            briefing(profile, full_life=False),
+            partner=partner, wager=wager, own_hp_pct=own_hp_pct, partner_hp_pct=partner_hp_pct,
+            tally_line=duel.standing_words(tally),
+        )
+        return self._structured(messages, 'companion_bout_callout', bouts.COACH_SCHEMA, 'background',
+                                bouts.check_coach, temperature=0.75, max_tokens=380,
+                                failed='No mid-bout callout.')
 
     def create_sheet(self, seed):
         """Write the companion's character sheet from resolved creation choices (persona.resolve_creation).

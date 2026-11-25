@@ -15,6 +15,7 @@ from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
 from . import bench
+from . import bouts
 from . import conviction
 from . import heal
 from . import interject
@@ -3852,6 +3853,7 @@ class Controller:
                           dict(kind='shop',target_id=merchant['id'])))
         if retire.can_part_ways(prof,ctx,place):
             extra.append((dict(label=retire.PART_LABEL,line=retire.PART_SAID),dict(kind='retire_ask')))
+        extra.extend(bouts.extra_talk_rows(self))
         return extra
 
     def _show_turning(self):
@@ -4498,6 +4500,8 @@ class Controller:
                 self._set(last_action='Could not trade with the merchant: '+str(error)[:120])
         elif jedi.handle_talk_choice(self,done,context):
             pass
+        elif bouts.handle_talk_choice(self,done,context):
+            pass
         elif done['kind']=='jedi_lesson':
             self._start_jedi_lesson(context)
         elif done['kind']=='retire_ask':
@@ -4908,6 +4912,7 @@ class Controller:
             awaken_snap=pushed or (now-duel['started']>=15)
         too_long=now-duel["started"]>duels.DUEL_SECONDS
         if standing and not (own_side.get('yielded') or their_side.get('yielded') or awaken_snap or too_long):
+            bouts.watch_mid_bout(self,duel,own_side,their_side)
             return
         try:
             self.bridge.duel_end(duel['a'],duel['b'])
@@ -4922,7 +4927,8 @@ class Controller:
             self.duel=None
             self.bridge.duel_ended=time.monotonic()
             return
-        self.duel_over(own,duel['against'],yielded,drawn=not yielded)
+        wager_note=bouts.settle_bout(self,duel,own_name=own,other_name=duel['against'],yielded=yielded,drawn=not yielded)
+        self.duel_over(own,duel['against'],yielded,drawn=not yielded,wager_note=wager_note)
         other=self._duel_peer(duel['b'],duel.get('against'))
         if other is not None:
             other.duel_over(other.profile.snapshot()['name'],own,yielded,drawn=not yielded)
@@ -5125,7 +5131,7 @@ class Controller:
         self.peer_waiting.insert(0,duels.drawn_on_note(challenger,tally))
         self._set(last_action=challenger+' has drawn on them: a duel.')
 
-    def duel_over(self,own,other,yielded,drawn=False):
+    def duel_over(self,own,other,yielded,drawn=False,wager_note=''):
         """A duel they were in is over: it goes into their record, they have the opening to speak, and a little after
         they are asked what they take from it."""
         self.duel=None
@@ -5140,7 +5146,10 @@ class Controller:
             tally=self.profile.count_bout(other,won)    # the rivalry adds up (idea 2)
         except ValueError:
             tally=None
-        self.peer_waiting.insert(0,duels.over_note(own,other,yielded,drawn,tally))
+        note=duels.over_note(own,other,yielded,drawn,tally)
+        if wager_note and note.endswith(']'):
+            note=note[:-1]+wager_note+']'
+        self.peer_waiting.insert(0,note)
         self.lesson_due=(time.monotonic()+LESSON_AFTER,happened,other,won)
         self._set(last_action=happened)
 
