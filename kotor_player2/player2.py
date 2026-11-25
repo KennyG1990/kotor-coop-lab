@@ -17,6 +17,7 @@ from . import diary as diaries
 from . import duel
 from . import interject
 from . import jedi
+from . import letters
 from . import loyalty as loyalties
 from . import party_views
 from . import prep
@@ -864,6 +865,18 @@ class Player2Client:
         return self._structured(messages, 'companion_interject', interject.INTERJECT_SCHEMA, 'background',
                                 interject.check_interject, temperature=0.75, max_tokens=400,
                                 failed='They stayed quiet during the conversation.')
+
+    def write_letter(self, profile, *, partner='', occasion='', recent=()):
+        """Write a physical first-person Datapad letter for `partner` (`letters.py`)."""
+        own = str((profile or {}).get('name') or 'Companion').strip() or 'Companion'
+        messages = letters.letter_messages(
+            briefing(profile, full_life=False),
+            partner=partner, occasion=occasion, recent=recent,
+        )
+        return self._structured(messages, 'companion_letter', letters.LETTER_SCHEMA, 'background',
+                                lambda value: letters.check_letter(value, own_name=own),
+                                temperature=0.75, max_tokens=700,
+                                failed='They could not finish writing the datapad note.')
 
     def create_sheet(self, seed):
         """Write the companion's character sheet from resolved creation choices (persona.resolve_creation).

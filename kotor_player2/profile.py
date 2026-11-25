@@ -615,9 +615,11 @@ class ProfileStore:
                 self.data['_jedi_roll'] = None
             if not isinstance(self.data.get('conviction_moves'), list):
                 self.data['conviction_moves'] = []
+            from . import letters as letters_mod
             from . import milestones as milestones_mod
             from . import voice as voice_mod
             self.data['milestones_seen'] = milestones_mod.clean_seen(self.data.get('milestones_seen'))
+            self.data['letters_sent'] = letters_mod.clean_sent(self.data.get('letters_sent'))
             if not isinstance(self.data.get('tts'), bool):
                 self.data['tts'] = True
             if not isinstance(self.data.get('stt'), bool):
@@ -643,7 +645,7 @@ class ProfileStore:
                              notices=True, fights=True, heals=True, background=True, joules_cap=None, fight_style=None, discipline=None, arms_chosen=None, goal=None, goal_two=None, goal_past=[], goal_log=[], thread=None,
                              played=0.0, task=None, lessons=[], rivals={}, diary=[], diary_count=0, diary_read=0,
                              diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, conviction_moves=[], milestones_seen=[],
-                             tts=True, stt=False, voice_id='', voice_tts=None, passed=[])
+                             letters_sent=[], tts=True, stt=False, voice_id='', voice_tts=None, passed=[])
             from . import jedi as jedi_mod
             self.data['jedi'] = jedi_mod.default_state()
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
@@ -879,6 +881,7 @@ class ProfileStore:
             self.data['_jedi_roll'] = dict(sensitive=bool(rolled['sensitive']), signs_seen=[], last_sign_played=None)
             self.data['conviction_moves'] = []
             self.data['milestones_seen'] = []
+            self.data['letters_sent'] = []
             self.data['voice_tts'] = None
             self.data['voice_id'] = ''
             # and a journal of their own still to be written (the one before was the last companion's)
@@ -945,6 +948,20 @@ class ProfileStore:
                 return False
             seen.append(key)
             self.data['milestones_seen'] = seen
+            self._save()
+            return True
+
+    def mark_letter_sent(self, trigger_key):
+        """Record that a physical datapad letter (`letters.py`) was written on this journey branch."""
+        from . import letters as letters_mod
+        if trigger_key not in letters_mod.LETTER_TRIGGERS:
+            return False
+        with self.lock:
+            sent = letters_mod.clean_sent(self.data.get('letters_sent'))
+            if trigger_key in sent:
+                return False
+            sent.append(trigger_key)
+            self.data['letters_sent'] = sent
             self._save()
             return True
 

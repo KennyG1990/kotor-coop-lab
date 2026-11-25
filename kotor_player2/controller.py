@@ -19,6 +19,7 @@ from . import conviction
 from . import heal
 from . import interject
 from . import jedi
+from . import letters
 from . import milestones
 from . import pack_ui
 from . import party_views
@@ -655,6 +656,7 @@ class Controller:
         self.trade_session=None
         self.loyalty_pending=None
         self.interject_state=interject.new_state()
+        self.letter_pending=None
         self.quest_due=self.quest_pending=self.change_pending=self.change_again=self.quest_again=None
         self.favour_due=0
 
@@ -4816,6 +4818,7 @@ class Controller:
             self._maybe_find_out(context,now)
             self._maybe_raise(context,now)
             milestones.watch(self,context,now)
+            letters.watch(self,context,now)
             self._maybe_goal_said(context,now)
             self._maybe_speak_first(context,now)
             self._maybe_ship_talk(context,now)
@@ -5396,12 +5399,24 @@ class Controller:
         client=self.client_factory(prof['game_client_id']) if prof.get('game_client_id') else None
 
         def ask():
+            fwell=None
             if self.state['mode']=='player2' and client is not None and hasattr(client,'part_ways_farewell'):
                 try:
-                    return client.part_ways_farewell(prof,partner=partner,place_name=place_name)
+                    fwell=client.part_ways_farewell(prof,partner=partner,place_name=place_name)
                 except Exception:
-                    pass
-            return retire.fallback_farewell(prof,partner=partner,place_name=place_name)
+                    fwell=None
+            if not fwell:
+                fwell=retire.fallback_farewell(prof,partner=partner,place_name=place_name)
+            note=None
+            if 'farewell' not in (prof.get('letters_sent') or ()):
+                if self.state['mode']=='player2' and client is not None and hasattr(client,'write_letter'):
+                    try:
+                        note=client.write_letter(prof,partner=partner,occasion=letters.farewell_occasion(partner))
+                    except Exception:
+                        note=None
+                if note is None:
+                    note=letters.fallback_letter(prof,'farewell',partner=partner)
+            return dict(farewell=fwell,letter=note)
 
         future=self.executor.submit(ask)
         self.pending=(future,self.epoch,('part_ways',dict(context=dict(context or {}),place=dict(place or {}))))
@@ -5412,9 +5427,15 @@ class Controller:
         if epoch!=self.epoch:
             return
         try:
-            farewell=future.result()
+            res_pw=future.result()
         except Exception:
-            farewell=retire.fallback_farewell(self.profile.snapshot(),partner=self._partner_name())
+            res_pw=None
+        if isinstance(res_pw,dict):
+            farewell=res_pw.get('farewell') or retire.fallback_farewell(self.profile.snapshot(),partner=self._partner_name())
+            farewell_note=res_pw.get('letter')
+        else:
+            farewell=res_pw or retire.fallback_farewell(self.profile.snapshot(),partner=self._partner_name())
+            farewell_note=None
         prof=self.profile.snapshot()
         if not prof.get('sheet'):
             return
@@ -5425,6 +5446,11 @@ class Controller:
             return
         old_name=prof['name']
         own_sheet=cur_ctx.get('own_sheet') or getattr(self.bridge,'own_sheet',None) or self.own_seen
+        if farewell_note and getattr(self.bridge,'host',None) and hasattr(self.bridge,'write_datapad'):
+            try:
+                letters.deliver_letter(self,'farewell',farewell_note,module=cur_ctx.get('module') or '')
+            except Exception:
+                pass
         if farewell and self.bridge.guest:
             try:
                 self._say(farewell)
