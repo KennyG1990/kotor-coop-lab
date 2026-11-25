@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KotOR: Unscripted — Unified Setup &amp; Launcher</title>
+<style>
+  :root {
+    --bg-deep: #050811;
+    --bg-panel: rgba(11, 17, 30, 0.88);
+    --bg-card: rgba(16, 25, 44, 0.78);
+    --bg-card-hover: rgba(24, 37, 64, 0.9);
+    --gold: #ebb856;
+    --gold-bright: #ffd984;
+    --gold-dim: rgba(235, 184, 86, 0.25);
+    --cyan: #3ad4f7;
+    --cyan-dim: rgba(58, 212, 247, 0.22);
+    --emerald: #34e09b;
+    --emerald-dim: rgba(52, 224, 155, 0.2);
+    --amber: #f59e0b;
+    --crimson: #f25f6b;
+    --text-main: #eef3fb;
+    --text-muted: #98a9c7;
+    --border-holo: rgba(94, 156, 220, 0.22);
+    --border-gold: rgba(235, 184, 86, 0.42);
+    --radius-lg: 14px;
+    --radius-md: 10px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: radial-gradient(circle at 20% 0%, #101c35 0%, #050811 65%);
+    color: var(--text-main);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  #starfield {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .app-shell {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 272px 1fr;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Left Multi-Game Sidebar */
+  .sidebar {
+    background: linear-gradient(180deg, rgba(9, 14, 26, 0.96) 0%, rgba(6, 10, 19, 0.98) 100%);
+    border-right: 1px solid var(--border-holo);
+    display: flex;
+    flex-direction: column;
+    padding: 20px 16px;
+    gap: 16px;
+  }
+
+  .brand-box {
+    padding: 4px 6px 14px;
+    border-bottom: 1px solid rgba(235, 184, 86, 0.2);
+  }
+  .brand-kicker {
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--cyan);
+    font-weight: 700;
+  }
+  .brand-title {
+    margin-top: 4px;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    background: linear-gradient(90deg, #fff3d1 0%, var(--gold) 60%, #d99326 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .brand-sub {
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .section-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    padding: 0 6px;
+  }
+
+  .game-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .game-card {
+    position: relative;
+    padding: 12px 13px;
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    border: 1px solid var(--border-holo);
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .game-card:hover {
+    background: var(--bg-card-hover);
+    border-color: rgba(235, 184, 86, 0.5);
+  }
+  .game-card.active {
+    background: linear-gradient(135deg, rgba(35, 29, 18, 0.85) 0%, rgba(16, 26, 46, 0.92) 100%);
+    border-color: var(--gold);
+    box-shadow: 0 0 20px rgba(235, 184, 86, 0.14);
+  }
+  .game-card.coming-soon {
+    opacity: 0.84;
+  }
+  .game-badge-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 5px;
+  }
+  .era-pill {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--gold);
+  }
+  .status-dot-pill {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .pill-ready { background: var(--emerald-dim); color: var(--emerald); border: 1px solid rgba(52,224,155,0.4); }
+  .pill-setup { background: var(--gold-dim); color: var(--gold-bright); border: 1px solid rgba(235,184,86,0.45); }
+  .pill-soon  { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(58,212,247,0.35); }
+
+  .game-name {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text-main);
+  }
+  .game-sub {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+
+  .sidebar-spacer { flex: 1; }
+
+  .quick-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    border-top: 1px solid var(--border-holo);
+    padding-top: 14px;
+  }
+  .side-btn {
+    background: rgba(17, 27, 47, 0.72);
+    border: 1px solid var(--border-holo);
+    color: var(--text-main);
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: all 0.16s ease;
+  }
+  .side-btn:hover {
+    border-color: var(--cyan);
+    background: rgba(24, 41, 70, 0.9);
+  }
+
+  /* Main Stage */
+  .main-stage {
+    display: grid;
+    grid-template-rows: minmax(305px, 47vh) 1fr;
+    gap: 14px;
+    padding: 16px 20px 18px;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Convention Hype Carousel */
+  .hype-stage {
+    position: relative;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--border-gold);
+    background: #04070f;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  }
+
+  .slide-layer {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center center;
+    opacity: 0;
+    transform: scale(1.0);
+    transition: opacity 1.05s cubic-bezier(0.22, 1, 0.36, 1), transform 8.2s ease-out;
+  }
+  .slide-layer.visible {
+    opacity: 1;
+    transform: scale(1.055);
+  }
+  .slide-layer.gameplay-fit {
+    transform: scale(1.015);
+  }
+
+  .hype-scrim {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(0deg, rgba(4, 7, 15, 0.94) 0%, rgba(5, 9, 20, 0.72) 28%, rgba(5, 9, 20, 0.12) 58%, rgba(5, 9, 20, 0.04) 100%),
+      linear-gradient(90deg, rgba(4, 7, 15, 0.42) 0%, rgba(4, 7, 15, 0.0) 55%, rgba(4, 7, 15, 0.22) 100%);
+    pointer-events: none;
+  }
+
+  .hype-top-bar {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+    right: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 3;
+  }
+
+  .slide-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    backdrop-filter: blur(8px);
+  }
+  .badge-art {
+    background: rgba(34, 24, 10, 0.8);
+    color: var(--gold-bright);
+    border: 1px solid rgba(235, 184, 86, 0.55);
+  }
+  .badge-gameplay {
+    background: rgba(8, 30, 44, 0.84);
+    color: var(--cyan);
+    border: 1px solid rgba(58, 212, 247, 0.55);
+  }
+
+  .carousel-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(6, 11, 22, 0.76);
+    border: 1px solid var(--border-holo);
+    border-radius: 99px;
+    padding: 4px 10px;
+    backdrop-filter: blur(8px);
+  }
+  .ctrl-icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-main);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .ctrl-icon-btn:hover { color: var(--gold-bright); background: rgba(255,255,255,0.08); }
+  .slide-counter {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--gold-bright);
+    min-width: 48px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hype-caption-box {
+    position: absolute;
+    left: 22px;
+    right: 22px;
+    bottom: 16px;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .hype-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--gold);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  }
+  .hype-headline {
+    font-size: clamp(19px, 2.05vw, 26px);
+    font-weight: 800;
+    line-height: 1.18;
+    color: #ffffff;
+    max-width: 880px;
+    text-shadow: 0 3px 16px rgba(0, 0, 0, 0.95);
+  }
+  .hype-pitch {
+    font-size: 13px;
+    line-height: 1.45;
+    color: #d6e2f5;
+    max-width: 850px;
+    user-select: text;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+  }
+
+  .dots-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 6px;
+  }
+  .dot {
+    height: 5px;
+    width: 16px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.24);
+    border: none;
+    cursor: pointer;
+    transition: all 0.25s ease;
+  }
+  .dot.active {
+    width: 34px;
+    background: var(--gold);
+    box-shadow: 0 0 10px rgba(235, 184, 86, 0.7);
+  }
+
+  /* Interactive Bottom Deck */
+  .deck-panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-holo);
+    border-radius: var(--radius-lg);
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+
+  .stepper-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid rgba(94, 156, 220, 0.16);
+    padding-bottom: 10px;
+  }
+  .steps-list {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .step-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: rgba(16, 25, 44, 0.75);
+    border: 1px solid var(--border-holo);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  .step-chip.current {
+    background: var(--gold-dim);
+    border-color: var(--gold);
+    color: var(--gold-bright);
+  }
+  .step-chip.done {
+    border-color: rgba(52, 224, 155, 0.45);
+    color: var(--emerald);
+  }
+  .step-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .ai-pill-live {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 5px 12px;
+    border-radius: 99px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  /* Grid inside stage views */
+  .stage-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 14px;
+    align-items: stretch;
+    flex: 1;
+  }
+
+  .holo-box {
+    background: rgba(10, 17, 31, 0.78);
+    border: 1px solid var(--border-holo);
+    border-radius: var(--radius-md);
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .holo-box h3 {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--gold-bright);
+    letter-spacing: 0.02em;
+  }
+  .holo-box p {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text-muted);
+    user-select: text;
+  }
+
+  .path-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .holo-input {
+    flex: 1;
+    background: rgba(4, 8, 17, 0.92);
+    border: 1px solid rgba(94, 156, 220, 0.36);
+    border-radius: 8px;
+    padding: 9px 12px;
+    color: var(--text-main);
+    font-size: 12.5px;
+    font-family: Consolas, "SFMono-Regular", monospace;
+  }
+  .holo-input:focus {
+    outline: none;
+    border-color: var(--gold);
+  }
+
+  .btn-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    border-radius: 9px;
+    padding: 9px 15px;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.16s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-gold {
+    background: linear-gradient(135deg, #f3c464 0%, #c88723 100%);
+    color: #090d16;
+    border-color: #ffd984;
+    box-shadow: 0 4px 18px rgba(235, 184, 86, 0.3);
+  }
+  .btn-gold:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+  .btn-emerald {
+    background: linear-gradient(135deg, #3df0a8 0%, #169c68 100%);
+    color: #04130d;
+    border-color: #7ef7c4;
+    font-size: 14px;
+    padding: 11px 22px;
+    box-shadow: 0 6px 24px rgba(52, 224, 155, 0.32);
+  }
+  .btn-emerald:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+  .btn-holo {
+    background: rgba(20, 34, 60, 0.85);
+    color: var(--text-main);
+    border-color: rgba(94, 156, 220, 0.4);
+  }
+  .btn-holo:hover:not(:disabled) {
+    border-color: var(--cyan);
+    background: rgba(28, 48, 84, 0.95);
+  }
+
+  /* Progress Bar */
+  .progress-track {
+    width: 100%;
+    height: 14px;
+    border-radius: 99px;
+    background: rgba(5, 9, 18, 0.95);
+    border: 1px solid rgba(94, 156, 220, 0.35);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--cyan) 0%, var(--gold) 60%, var(--emerald) 100%);
+    transition: width 0.2s ease;
+    box-shadow: 0 0 16px rgba(58, 212, 247, 0.6);
+  }
+
+  /* 5-Point Verification Checklist & Thumbs Up */
+  .checks-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .check-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(6, 11, 22, 0.72);
+    border: 1px solid rgba(94, 156, 220, 0.16);
+    font-size: 12px;
+  }
+  .check-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .check-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .ic-pass { background: var(--emerald-dim); color: var(--emerald); border: 1px solid var(--emerald); }
+  .ic-warn { background: rgba(245,158,11,0.2); color: var(--amber); border: 1px solid var(--amber); }
+  .ic-fail { background: rgba(242,95,107,0.2); color: var(--crimson); border: 1px solid var(--crimson); }
+
+  .check-title { font-weight: 700; color: var(--text-main); }
+  .check-sub { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 430px; }
+
+  .thumbs-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 14px;
+    border-radius: var(--radius-md);
+    background: radial-gradient(circle at 50% 25%, rgba(52, 224, 155, 0.16) 0%, rgba(10, 17, 31, 0.9) 75%);
+    border: 1px solid rgba(52, 224, 155, 0.45);
+  }
+  .thumbs-card.not-ready {
+    background: radial-gradient(circle at 50% 25%, rgba(235, 184, 86, 0.14) 0%, rgba(10, 17, 31, 0.9) 75%);
+    border-color: rgba(235, 184, 86, 0.4);
+  }
+  .thumbs-badge {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(52, 224, 155, 0.18);
+    border: 2px solid var(--emerald);
+    box-shadow: 0 0 28px rgba(52, 224, 155, 0.45);
+    animation: pulseGlow 2.4s infinite ease-in-out;
+  }
+  @keyframes pulseGlow {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 22px rgba(52, 224, 155, 0.38); }
+    50% { transform: scale(1.06); box-shadow: 0 0 34px rgba(52, 224, 155, 0.72); }
+  }
+
+  .toast-banner {
+    position: fixed;
+    bottom: 18px;
+    right: 22px;
+    z-index: 50;
+    background: rgba(11, 20, 38, 0.96);
+    border: 1px solid var(--gold);
+    color: var(--text-main);
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.65);
+    display: none;
+  }
+
+  /* OpenRouter Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgba(3, 6, 14, 0.82);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: min(560px, 92vw);
+    background: #0b1324;
+    border: 1px solid var(--gold);
+    border-radius: var(--radius-lg);
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.8);
+  }
+  .modal-card label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--gold-bright);
+    display: block;
+    margin-bottom: 5px;
+  }
+  .holo-select {
+    width: 100%;
+    background: #050914;
+    color: var(--text-main);
+    border: 1px solid rgba(94,156,220,0.45);
+    border-radius: 8px;
+    padding: 9px 11px;
+    font-size: 12.5px;
+  }
+</style>
+</head>
+<body>
+<canvas id="starfield"></canvas>
+
+<div class="app-shell">
+  <!-- LEFT SIDEBAR: MULTI-GAME ARCHITECTURE -->
+  <aside class="sidebar">
+    <div class="brand-box">
+      <div class="brand-kicker">Unified Mod Deck</div>
+      <div class="brand-title">KOTOR: UNSCRIPTED</div>
+      <div class="brand-sub">Setup • AI Verifier • Launcher</div>
+    </div>
+
+    <div class="section-label">Game Profiles</div>
+    <div class="game-list" id="gameList"></div>
+
+    <div class="sidebar-spacer"></div>
+
+    <div class="quick-tools">
+      <div class="section-label" style="padding-left:2px;margin-bottom:2px;">Command Deck</div>
+      <button class="side-btn" onclick="openAiModal()">
+        <span>AI &amp; OpenRouter Setup</span><span>⚙</span>
+      </button>
+      <button class="side-btn" onclick="testVoice()">
+        <span>Test Companion Voice</span><span>🔊</span>
+      </button>
+      <button class="side-btn" onclick="runVerify(true)">
+        <span>Deep AI &amp; File Check</span><span>✓</span>
+      </button>
+      <button class="side-btn" onclick="makeShortcut()">
+        <span>Create Desktop Shortcut</span><span>✦</span>
+      </button>
+      <button class="side-btn" onclick="openModFolder()">
+        <span>Open Mod Folder</span><span>📂</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- RIGHT MAIN STAGE: HYPE REEL + 4-STAGE FLOW -->
+  <main class="main-stage">
+    <!-- 16-SLIDE CONVENTION HYPE SHOWCASE -->
+    <section class="hype-stage" id="hypeStage" onmouseenter="setHoverPause(true)" onmouseleave="setHoverPause(false)">
+      <div class="slide-layer" id="slideLayerA"></div>
+      <div class="slide-layer" id="slideLayerB"></div>
+      <div class="hype-scrim"></div>
+
+      <div class="hype-top-bar">
+        <div class="slide-badge badge-art" id="slideBadge">ORIGINAL CONCEPT ART</div>
+        <div class="carousel-controls">
+          <button class="ctrl-icon-btn" title="Previous slide" onclick="stepSlide(-1)">◀</button>
+          <span class="slide-counter" id="slideCounter">01 / 16</span>
+          <button class="ctrl-icon-btn" id="pauseBtn" title="Pause / Resume slideshow" onclick="togglePause()">❚❚</button>
+          <button class="ctrl-icon-btn" title="Next slide" onclick="stepSlide(1)">▶</button>
+        </div>
+      </div>
+
+      <div class="hype-caption-box">
+        <div class="hype-kicker" id="slideKicker">LOADING HOLONET BRIEFING...</div>
+        <div class="hype-headline" id="slideHeadline">Are You Ready to Get Lost in a Brand-New Star Wars Adventure Every Single Playthrough?</div>
+        <div class="hype-pitch" id="slidePitch">Preparing the 16-slide Unscripted convention showcase...</div>
+        <div class="dots-row" id="slideDots"></div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE SETUP / VERIFIER / LAUNCH DECK -->
+    <section class="deck-panel">
+      <div class="stepper-header">
+        <div class="steps-list" id="stepperTabs">
+          <button class="step-chip" data-step="1" onclick="goStep(1)"><span class="step-num">1</span>Welcome &amp; AI Check</button>
+          <button class="step-chip" data-step="2" onclick="goStep(2)"><span class="step-num">2</span>Locate KotOR I</button>
+          <button class="step-chip" data-step="3" onclick="goStep(3)"><span class="step-num">3</span>Unpack &amp; Copy</button>
+          <button class="step-chip" data-step="4" onclick="goStep(4)"><span class="step-num">4</span>Ready to Launch</button>
+        </div>
+        <div id="liveAiBadge" class="ai-pill-live pill-setup">Checking AI Service...</div>
+      </div>
+
+      <div id="stageContainer" style="flex:1;display:flex;flex-direction:column;"></div>
+    </section>
+  </main>
+</div>
+
+<!-- GUIDED AI / OPENROUTER MODAL -->
+<div class="modal-backdrop" id="aiModal">
+  <div class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="color:var(--gold-bright);font-size:17px;">AI Brain &amp; Voice Provider</h3>
+      <button class="ctrl-icon-btn" onclick="closeAiModal()">✕</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--text-muted);line-height:1.45;">
+      Choose how your unscripted companion thinks and speaks. <b>Player2</b> is the free-to-start desktop companion app
+      (including spoken TTS &amp; microphone STT). <b>OpenRouter</b> lets you use your own cloud key (encrypted locally on your PC).
+    </p>
+    <div>
+      <label>Active Service</label>
+      <select id="providerSelect" class="holo-select" onchange="syncModalFields()">
+        <option value="player2">Player2 Desktop App (Recommended — includes TTS &amp; Mic STT)</option>
+        <option value="openrouter">OpenRouter API (Direct cloud model with encrypted local key locker)</option>
+      </select>
+    </div>
+
+    <div id="player2Fields" class="holo-box" style="gap:8px;">
+      <p>Keep the Player2 app running and signed in while you play.</p>
+      <div class="btn-row">
+        <button class="btn btn-gold" onclick="startPlayer2App()">Start Player2 App</button>
+        <button class="btn btn-holo" onclick="openExternal('https://player2.game')">Get Player2 (player2.game)</button>
+      </div>
+    </div>
+
+    <div id="openrouterFields" style="display:none;flex-direction:column;gap:10px;">
+      <div>
+        <label>Tested Companion Model</label>
+        <select id="orModelSelect" class="holo-select"></select>
+      </div>
+      <div>
+        <label id="orKeyLabel">OpenRouter API Key (encrypted locally; never shown again)</label>
+        <div class="path-row">
+          <input type="password" id="orKeyInput" class="holo-input" placeholder="sk-or-v1-... (leave blank if already stored in locker)">
+          <button class="btn btn-holo" onclick="openExternal('https://openrouter.ai/settings/keys')">Get Key</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
+      <button class="btn btn-holo" onclick="closeAiModal()">Cancel</button>
+      <button class="btn btn-gold" id="saveAiBtn" onclick="saveAiConfig()">Save &amp; Verify AI</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-banner" id="toastBanner"></div>
+
+<script>
+let appState = null;
+let currentStep = 1;
+let stepInitialized = false;
+let selectedGameId = 'k1';
+let sourceInputValue = '';
+let sourceInspection = null;
+
+// Slideshow state
+let slides = [];
+let slideIdx = 0;
+let activeLayer = 'A';
+let paused = false;
+let hoverPaused = false;
+let slideTimer = null;
+
+function showToast(msg, ms = 4200) {
+  const el = document.getElementById('toastBanner');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+
+async function apiGet(path) {
+  const r = await fetch(path, { cache: 'no-store' });
+  return await r.json();
+}
+
+async function apiPost(path, body = {}) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return await r.json();
+}
+
+// Starfield ambient canvas
+(function initStars() {
+  const canvas = document.getElementById('starfield');
+  const ctx = canvas.getContext('2d');
+  let stars = [];
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    stars = Array.from({ length: 75 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: Math.random() * 1.4 + 0.3,
+      v: Math.random() * 0.18 + 0.04,
+      a: Math.random() * 0.65 + 0.2,
+      gold: Math.random() < 0.22,
+    }));
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const s of stars) {
+      s.y -= s.v;
+      if (s.y < 0) { s.y = canvas.height; s.x = Math.random() * canvas.width; }
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = s.gold ? `rgba(235,184,86,${s.a})` : `rgba(165,210,255,${s.a})`;
+      ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+// Carousel logic
+function renderSlide(index) {
+  if (!slides.length) return;
+  slideIdx = (index + slides.length) % slides.length;
+  const s = slides[slideIdx];
+  const nextLayerId = activeLayer === 'A' ? 'slideLayerB' : 'slideLayerA';
+  const prevLayerId = activeLayer === 'A' ? 'slideLayerA' : 'slideLayerB';
+  activeLayer = activeLayer === 'A' ? 'B' : 'A';
+
+  const nextEl = document.getElementById(nextLayerId);
+  const prevEl = document.getElementById(prevLayerId);
+  nextEl.className = 'slide-layer' + (s.kind === 'gameplay' ? ' gameplay-fit' : '');
+  nextEl.style.backgroundImage = `url('${s.url}')`;
+  void nextEl.offsetWidth;
+  nextEl.classList.add('visible');
+  prevEl.classList.remove('visible');
+
+  const badge = document.getElementById('slideBadge');
+  badge.textContent = s.badge;
+  badge.className = 'slide-badge ' + (s.kind === 'gameplay' ? 'badge-gameplay' : 'badge-art');
+
+  document.getElementById('slideKicker').textContent = s.kicker;
+  document.getElementById('slideHeadline').textContent = s.headline;
+  document.getElementById('slidePitch').textContent = s.pitch;
+  document.getElementById('slideCounter').textContent =
+    String(slideIdx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
+
+  const dots = document.getElementById('slideDots');
+  if (dots.children.length !== slides.length) {
+    dots.innerHTML = slides.map((_, i) =>
+      `<button class="dot ${i === slideIdx ? 'active' : ''}" onclick="jumpSlide(${i})" title="Slide ${i + 1}"></button>`
+    ).join('');
+  } else {
+    Array.from(dots.children).forEach((d, i) => d.classList.toggle('active', i === slideIdx));
+  }
+}
+
+function scheduleNextSlide() {
+  clearInterval(slideTimer);
+  slideTimer = setInterval(() => {
+    if (!paused && !hoverPaused && slides.length > 1) {
+      renderSlide(slideIdx + 1);
+    }
+  }, 7500);
+}
+
+function stepSlide(delta) { renderSlide(slideIdx + delta); scheduleNextSlide(); }
+function jumpSlide(i) { renderSlide(i); scheduleNextSlide(); }
+function togglePause() {
+  paused = !paused;
+  document.getElementById('pauseBtn').textContent = paused ? '▶' : '❚❚';
+}
+function setHoverPause(v) { hoverPaused = v; }
+
+function selectGame(gid) {
+  selectedGameId = gid;
+  renderAll();
+}
+
+function goStep(n) {
+  currentStep = n;
+  renderAll();
+}
+
+function renderSidebar() {
+  const wrap = document.getElementById('gameList');
+  if (!appState) return;
+  wrap.innerHTML = appState.games.map(g => {
+    const isSel = g.id === selectedGameId;
+    let pillClass = 'pill-soon', pillText = 'Coming Soon';
+    if (g.enabled) {
+      pillClass = g.copied ? 'pill-ready' : 'pill-setup';
+      pillText = g.copied ? 'Installed' : 'Setup Needed';
+    }
+    const extra = (!g.enabled && g.retail_detected)
+      ? '<div class="game-sub" style="color:var(--cyan);margin-top:4px;">✓ Retail KotOR II detected on this PC!</div>'
+      : '';
+    return `
+      <div class="game-card ${isSel ? 'active' : ''} ${g.enabled ? '' : 'coming-soon'}" onclick="selectGame('${g.id}')">
+        <div class="game-badge-row">
+          <span class="era-pill">${g.era_badge.split('•')[0]}</span>
+          <span class="status-dot-pill ${pillClass}">${pillText}</span>
+        </div>
+        <div class="game-name">${g.short_title}</div>
+        <div class="game-sub">${g.subtitle}</div>
+        ${extra}
+      </div>`;
+  }).join('');
+}
+
+function renderHeaderStatus() {
+  const badge = document.getElementById('liveAiBadge');
+  if (!appState || !appState.preflight) return;
+  const checks = appState.preflight.checks || [];
+  const ai = checks.find(c => c.id === 'ai_service');
+  if (ai && (ai.status === 'pass' || ai.status === 'warn')) {
+    badge.className = 'ai-pill-live pill-ready';
+    badge.textContent = '● ' + (ai.provider === 'openrouter' ? 'OpenRouter Ready' : 'Player2 AI Ready');
+  } else {
+    badge.className = 'ai-pill-live pill-setup';
+    badge.textContent = '▲ AI Service Needs Attention';
+  }
+
+  const gameCopied = appState.preflight.game_installed;
+  document.querySelectorAll('.step-chip').forEach(btn => {
+    const s = Number(btn.dataset.step);
+    btn.classList.toggle('current', s === currentStep);
+    btn.classList.toggle('done', (s < currentStep) || (gameCopied && s <= 3));
+  });
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function renderStageContent() {
+  const box = document.getElementById('stageContainer');
+  if (!appState) return;
+  const gameSpec = appState.games.find(g => g.id === selectedGameId) || appState.games[0];
+
+  // KotOR II Coming Soon Preview Card
+  if (!gameSpec.enabled) {
+    box.innerHTML = `
+      <div class="stage-grid">
+        <div class="holo-box">
+          <div>
+            <div class="brand-kicker" style="margin-bottom:4px;">MULTI-GAME LAUNCHER ARCHITECTURE</div>
+            <h3>${escapeHtml(gameSpec.title)} — Coming Soon</h3>
+            <p style="margin-top:8px;">${escapeHtml(gameSpec.summary)}</p>
+            <p style="margin-top:8px;color:var(--text-main);">
+              ${gameSpec.retail_detected
+                ? 'Good news: we already detected your retail KotOR II installation at <code>' + escapeHtml(gameSpec.retail_detected) + '</code>! When the Sith Lords expansion drops, it will unlock right here in this same launcher.'
+                : 'This unified launcher is already wired for KotOR II Steam (208580) &amp; GOG (1421404581) installations.'}
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-gold" onclick="selectGame('k1')">Switch Back to KotOR I (Playable Now)</button>
+          </div>
+        </div>
+        <div class="thumbs-card not-ready">
+          <div style="font-size:32px;">⚔</div>
+          <div style="font-weight:800;font-size:15px;color:var(--gold-bright);">Same Launcher, Two Classic Galaxies</div>
+          <p style="font-size:12px;color:var(--text-muted);">KotOR I is 100% live today with all 18 Unscripted companion systems.</p>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const pf = appState.preflight;
+  const aiCheck = (pf.checks || []).find(c => c.id === 'ai_service') || {};
+  const copyJob = appState.copy_job || {};
+
+  if (currentStep === 1) {
+    const aiOk = aiCheck.status === 'pass' || aiCheck.status === 'warn';
+    box.innerHTML = `
+      <div class="stage-grid">
+        <div class="holo-box">
+          <div>
+            <h3>Welcome Aboard KotOR: Unscripted</h3>
+            <p style="margin-top:6px;">
+              You are installing a standalone co-op companion overhaul for <b>Star Wars: Knights of the Old Republic</b>.
+              Every playthrough generates a brand-new, unscripted party member with spoken voice, microphone speech,
+              native KotOR inventory/character sheets, slow-burn Force awakening, and permanent Datapad keepsakes.
+            </p>
+            <p style="margin-top:6px;color:var(--emerald);">
+              ✓ Zero risk to your retail game: your Steam/GOG folder, saves, and Override mods are NEVER modified.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-gold" onclick="goStep(${pf.game_installed ? 4 : 2})">
+              ${pf.game_installed ? 'Game Already Copied — Go to Launch Deck ▶' : 'Next: Locate Your KotOR I Folder ▶'}
+            </button>
+            <button class="btn btn-holo" onclick="runVerify(true)">Run Live AI Smoke Ping</button>
+          </div>
+        </div>
+
+        <div class="holo-box">
+          <div>
+            <h3>Pre-Flight AI &amp; Voice Check</h3>
+            <p style="margin-top:5px;color:${aiOk ? 'var(--emerald)' : 'var(--amber)'};font-weight:600;">
+              ${escapeHtml(aiCheck.summary || 'Checking AI service...')}
+            </p>
+            <p style="margin-top:4px;font-size:12px;">${escapeHtml(aiCheck.detail || '')}</p>
+          </div>
+          <div class="btn-row">
+            ${aiCheck.provider === 'player2' && !aiOk ? `<button class="btn btn-gold" onclick="startPlayer2App()">Start Player2 App</button>` : ''}
+            <button class="btn btn-holo" onclick="openAiModal()">Configure Player2 / OpenRouter</button>
+            <button class="btn btn-holo" onclick="testVoice()">🔊 Test Voice</button>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (currentStep === 2) {
+    if (!sourceInputValue) {
+      sourceInputValue = gameSpec.retail_detected || '';
+    }
+    const statusNote = sourceInspection
+      ? `<span style="color:${sourceInspection.valid ? 'var(--emerald)' : 'var(--crimson)'};font-weight:600;">${escapeHtml(sourceInspection.reason)}</span>`
+      : (gameSpec.retail_detected
+          ? `<span style="color:var(--emerald);font-weight:600;">✓ Auto-detected your retail KotOR I installation!</span>`
+          : `<span style="color:var(--amber);">Could not auto-detect KotOR I in default Steam/GOG paths — click Browse to point at your swkotor.exe folder.</span>`);
+
+    box.innerHTML = `
+      <div class="stage-grid">
+        <div class="holo-box">
+          <div>
+            <h3>Step 2 — Point Setup at Your Knights of the Old Republic Folder</h3>
+            <p style="margin-top:4px;">Select your clean Steam, GOG, or disc installation (containing <code>swkotor.exe</code> and <code>chitin.key</code>).</p>
+            <div class="path-row" style="margin-top:10px;">
+              <input class="holo-input" id="sourcePathInput" value="${escapeHtml(sourceInputValue)}"
+                     placeholder="C:\\Program Files (x86)\\Steam\\steamapps\\common\\swkotor"
+                     oninput="onSourceEdited(this.value)">
+              <button class="btn btn-holo" onclick="browseForKotor()">Browse…</button>
+            </div>
+            <div style="margin-top:7px;font-size:12px;">${statusNote}</div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-gold" onclick="beginGameCopy(false)">Unpack &amp; Verify Game Data ▶</button>
+            ${pf.game_installed ? `<button class="btn btn-holo" onclick="goStep(4)">Skip (Already Installed)</button>` : ''}
+          </div>
+        </div>
+
+        <div class="holo-box">
+          <div>
+            <h3>Isolated Standalone Sandbox</h3>
+            <p style="margin-top:5px;">
+              Destination: <code>${escapeHtml(gameSpec.copied_dir)}</code><br>
+              Free Disk Space: <b style="color:var(--emerald);">${appState.free_gb} GB available</b> (needs ~3.3 GB + 2 GB headroom).
+            </p>
+            <p style="margin-top:6px;font-size:12px;">
+              Every copied archive is verified by <b>SHA-256</b> on the fly. Your retail saves and Override folder stay completely untouched.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-holo" onclick="makeShortcut()">✦ Create Desktop Shortcut</button>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (currentStep === 3) {
+    const totalBytes = Math.max(1, copyJob.bytes_total || 1);
+    const pct = copyJob.state === 'done'
+      ? 100
+      : Math.min(99, Math.round((copyJob.bytes_done || 0) * 100 / totalBytes));
+    const gbDone = ((copyJob.bytes_done || 0) / (1024 ** 3)).toFixed(2);
+    const gbTotal = ((copyJob.bytes_total || 0) / (1024 ** 3)).toFixed(2);
+
+    box.innerHTML = `
+      <div class="holo-box" style="flex:1;">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h3>${copyJob.state === 'error' ? 'Setup Paused — Attention Needed' :
+                  copyJob.state === 'done' ? 'All Game Files Copied &amp; SHA-256 Checked!' :
+                  'Copying &amp; SHA-256 Verifying KotOR I Archives…'}</h3>
+            <span style="font-weight:800;color:var(--gold-bright);font-size:15px;">${pct}%</span>
+          </div>
+          <div class="progress-track" style="margin-top:10px;">
+            <div class="progress-fill" style="width:${pct}%;"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--text-muted);font-family:Consolas,monospace;">
+            <span>Files: ${(copyJob.files_done || 0).toLocaleString()} / ${(copyJob.files_total || 0).toLocaleString()} (${gbDone} / ${gbTotal} GB)</span>
+            <span>${copyJob.mb_per_sec ? copyJob.mb_per_sec + ' MB/s' : ''} ${escapeHtml(copyJob.current_file || '')}</span>
+          </div>
+          ${copyJob.error ? `<p style="color:var(--crimson);margin-top:8px;font-weight:700;">${escapeHtml(copyJob.error)}</p>` :
+            `<p style="margin-top:8px;">Sit back and enjoy the 16-slide showcase above while we build your isolated KotOR: Unscripted install.</p>`}
+        </div>
+        <div class="btn-row">
+          ${copyJob.state === 'error' ? `<button class="btn btn-gold" onclick="goStep(2)">◀ Choose Folder Again</button>` : ''}
+          ${copyJob.state === 'done' ? `<button class="btn btn-emerald" onclick="goStep(4)">View 5-Point Verification &amp; Launch ▶</button>` : ''}
+        </div>
+      </div>`;
+    return;
+  }
+
+  // STEP 4: 5-POINT VERIFICATION GATE + ANIMATED THUMBS UP + PERMANENT DAILY LAUNCHER
+  const checksHtml = (pf.checks || []).map(c => {
+    const cls = c.status === 'pass' ? 'ic-pass' : (c.status === 'warn' ? 'ic-warn' : 'ic-fail');
+    const sym = c.status === 'pass' ? '✓' : (c.status === 'warn' ? '!' : '✕');
+    return `
+      <div class="check-row" title="${escapeHtml(c.detail || '')}">
+        <div class="check-left">
+          <span class="check-icon ${cls}">${sym}</span>
+          <div>
+            <div class="check-title">${escapeHtml(c.label)}</div>
+            <div class="check-sub">${escapeHtml(c.summary)}</div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  const thumbsReady = pf.thumbs_up;
+  const running = appState.game_running;
+
+  box.innerHTML = `
+    <div class="stage-grid">
+      <div class="checks-list">${checksHtml}</div>
+
+      <div class="thumbs-card ${thumbsReady ? '' : 'not-ready'}">
+        ${thumbsReady ? `
+          <div class="thumbs-badge" title="All 5 Pre-Launch Gates Verified!">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#34e09b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>
+            </svg>
+          </div>
+          <div style="font-size:16px;font-weight:800;color:var(--emerald);letter-spacing:0.04em;">
+            THUMBS UP — ALL SYSTEMS GO!
+          </div>
+          <p style="font-size:12px;color:var(--text-muted);max-width:340px;">
+            Engine SHA-256, isolated KotOR data, and live AI service are verified ready.
+          </p>
+        ` : `
+          <div style="font-size:28px;">🛠</div>
+          <div style="font-size:15px;font-weight:800;color:var(--gold-bright);">
+            ${pf.game_installed ? 'Connect Your AI Service Before Launch' : 'Finish Game Data Setup First'}
+          </div>
+          <p style="font-size:12px;color:var(--text-muted);max-width:340px;">
+            ${pf.game_installed
+              ? 'Start the Player2 desktop app or configure OpenRouter so your companion can speak and answer.'
+              : 'Go to Step 2 to copy your KotOR I game archives.'}
+          </p>
+        `}
+
+        <div class="btn-row" style="justify-content:center;margin-top:4px;">
+          ${pf.game_installed ? `
+            <button class="btn btn-emerald" onclick="launchGame()" ${running ? 'disabled' : ''}>
+              ${running ? '● KotOR: Unscripted Running' : '▶ PLAY KOTOR: UNSCRIPTED'}
+            </button>
+          ` : `
+            <button class="btn btn-gold" onclick="goStep(2)">Complete Step 2 Setup ▶</button>
+          `}
+          ${!thumbsReady && pf.game_installed ? `
+            <button class="btn btn-gold" onclick="openAiModal()">Fix AI Setup</button>
+          ` : ''}
+          ${running && appState.companion_panel_url ? `
+            <button class="btn btn-holo" onclick="openExternal('${escapeHtml(appState.companion_panel_url)}')">Open Companion Panel</button>
+          ` : `
+            <button class="btn btn-holo" onclick="runVerify(true)">Re-Verify</button>
+          `}
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderAll() {
+  renderSidebar();
+  renderHeaderStatus();
+  renderStageContent();
+}
+
+let inspectTimer = null;
+function onSourceEdited(val) {
+  sourceInputValue = val;
+  clearTimeout(inspectTimer);
+  inspectTimer = setTimeout(async () => {
+    sourceInspection = await apiGet('/api/check-source?game=' + encodeURIComponent(selectedGameId) + '&path=' + encodeURIComponent(val));
+    if (currentStep === 2) renderStageContent();
+  }, 280);
+}
+
+async function browseForKotor() {
+  showToast('Opening Windows folder picker…');
+  const res = await apiPost('/api/browse-folder', { initial_dir: sourceInputValue, game_id: selectedGameId });
+  if (res && !res.cancelled && res.path) {
+    sourceInputValue = res.path;
+    sourceInspection = res;
+    renderStageContent();
+  }
+}
+
+async function beginGameCopy(repair = false) {
+  const input = document.getElementById('sourcePathInput');
+  const chosen = input ? input.value : sourceInputValue;
+  const res = await apiPost('/api/start-copy', { source: chosen, game_id: selectedGameId, repair });
+  if (!res.ok) {
+    showToast(res.error || 'Could not start copy.');
+    return;
+  }
+  if (res.already_copied) {
+    await pollState();
+    goStep(4);
+    return;
+  }
+  goStep(3);
+  pollCopyLoop();
+}
+
+async function pollCopyLoop() {
+  const st = await apiGet('/api/state');
+  appState = st;
+  if (currentStep === 3) renderStageContent();
+  renderSidebar();
+  renderHeaderStatus();
+  if (st.copy_job && st.copy_job.state === 'running') {
+    setTimeout(pollCopyLoop, 220);
+  } else if (st.copy_job && st.copy_job.state === 'done') {
+    showToast('Game data verified! All 5 post-install checks updated.');
+    setTimeout(() => goStep(4), 900);
+  }
+}
+
+async function runVerify(deep = true) {
+  showToast(deep ? 'Running 5-point file & live LLM smoke test…' : 'Refreshing status…');
+  const res = await apiPost('/api/verify', { deep, game_id: selectedGameId });
+  if (res.preflight) {
+    appState.preflight = res.preflight;
+    renderAll();
+    const ai = res.preflight.checks.find(c => c.id === 'ai_service');
+    showToast(res.preflight.thumbs_up
+      ? 'Thumbs Up! ' + (ai && ai.sample_line ? `AI replied: "${ai.sample_line}"` : 'All systems verified.')
+      : 'Check finished — review highlighted items.');
+  }
+}
+
+async function startPlayer2App() {
+  showToast('Starting Player2 desktop app…');
+  const res = await apiPost('/api/start-player2', {});
+  showToast(res.message || (res.ok ? 'Player2 started.' : 'Could not find Player2.'));
+  await pollState();
+}
+
+async function testVoice() {
+  showToast('Testing live Companion TTS voice via Player2…');
+  const res = await apiPost('/api/test-voice', {});
+  if (res.ok) {
+    showToast(`Speaking (${res.voice_name}): "${res.line}"`, 5500);
+  } else {
+    showToast('Voice test unavailable: ' + (res.error || 'Start Player2 first.'));
+  }
+}
+
+async function makeShortcut() {
+  const res = await apiPost('/api/create-shortcut', {});
+  showToast(res.message || (res.ok ? 'Desktop shortcut created!' : 'Shortcut failed.'));
+}
+
+async function openModFolder() {
+  await apiPost('/api/open-folder', {});
+}
+
+async function openExternal(url) {
+  await apiPost('/api/open-url', { url });
+}
+
+function openAiModal() {
+  if (!appState) return;
+  const cfg = appState.ai_config;
+  document.getElementById('providerSelect').value = cfg.provider;
+  const sel = document.getElementById('orModelSelect');
+  sel.innerHTML = cfg.models.map(m =>
+    `<option value="${escapeHtml(m.id)}" ${m.id === cfg.openrouter_model ? 'selected' : ''}>${escapeHtml(m.id)} — ${escapeHtml(m.note)} (${escapeHtml(m.price)})</option>`
+  ).join('');
+  document.getElementById('orKeyLabel').textContent = cfg.openrouter_key_hint
+    ? `OpenRouter API Key (stored in encrypted locker: ${cfg.openrouter_key_hint})`
+    : 'OpenRouter API Key (encrypted locally; never shown again)';
+  document.getElementById('orKeyInput').value = '';
+  syncModalFields();
+  document.getElementById('aiModal').classList.add('open');
+}
+
+function closeAiModal() {
+  document.getElementById('aiModal').classList.remove('open');
+}
+
+function syncModalFields() {
+  const p = document.getElementById('providerSelect').value;
+  document.getElementById('player2Fields').style.display = p === 'player2' ? 'flex' : 'none';
+  document.getElementById('openrouterFields').style.display = p === 'openrouter' ? 'flex' : 'none';
+}
+
+async function saveAiConfig() {
+  const btn = document.getElementById('saveAiBtn');
+  btn.disabled = true;
+  btn.textContent = 'Verifying…';
+  try {
+    const provider = document.getElementById('providerSelect').value;
+    const model = document.getElementById('orModelSelect').value;
+    const api_key = document.getElementById('orKeyInput').value;
+    const res = await apiPost('/api/configure-ai', { provider, model, api_key });
+    if (!res.ok) {
+      showToast(res.error || 'Could not verify AI configuration.', 5200);
+      return;
+    }
+    showToast(res.message || 'AI configuration saved!');
+    closeAiModal();
+    await pollState();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save & Verify AI';
+  }
+}
+
+async function launchGame() {
+  showToast('Verifying systems & launching KotOR: Unscripted…');
+  const res = await apiPost('/api/launch', {});
+  if (!res.ok) {
+    showToast(res.error || 'Launch blocked.', 5800);
+    return;
+  }
+  showToast(res.message || 'KotOR: Unscripted is starting!');
+  setTimeout(pollState, 1200);
+}
+
+async function pollState() {
+  const params = new URLSearchParams(window.location.search);
+  const st = await apiGet('/api/state');
+  const firstLoad = !stepInitialized;
+  appState = st;
+  if (!slides.length && st.slides && st.slides.length) {
+    slides = st.slides;
+    const initSlide = Number(params.get('slide') || 1);
+    renderSlide(Math.max(0, initSlide - 1));
+    scheduleNextSlide();
+  }
+  if (firstLoad) {
+    stepInitialized = true;
+    if (params.get('game') === 'k1' || params.get('game') === 'k2') {
+      selectedGameId = params.get('game');
+    }
+    const qStep = Number(params.get('step') || 0);
+    if (qStep >= 1 && qStep <= 4) {
+      currentStep = qStep;
+    } else {
+      // Jump straight to Ready Deck on daily launches once game data is copied; else Welcome Briefing!
+      currentStep = (st.preflight && st.preflight.game_installed) ? 4 : 1;
+    }
+  }
+  renderAll();
+  if (firstLoad) {
+    if (params.get('modal') === 'openrouter') {
+      openAiModal();
+      document.getElementById('providerSelect').value = 'openrouter';
+      syncModalFields();
+    }
+    if (params.get('autodeep') === '1') {
+      await runVerify(true);
+    }
+  }
+}
+
+pollState();
+setInterval(() => {
+  if (!appState || !appState.copy_job || appState.copy_job.state !== 'running') {
+    pollState();
+  }
+}, 6000);
+</script>
+</body>
+</html>

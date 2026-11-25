@@ -64,14 +64,14 @@ LIBRARIES = (
     ('libprotobuf', 'protobuf', 'Protocol Buffers', 'https://github.com/protocolbuffers/protobuf'),
 )
 # (source, destination) folders and files copied whole, then filtered by SKIP.
-TREES = ('kotor_player2', 'play/fork/host', 'play/fork/join')
-FILES = ('tools/companion.py', 'tools/setup_game.py', 'tools/setup_openrouter.py', 'tools/key_locker.py',
-         'play/fork/engine.json')
+TREES = ('kotor_player2', 'tools/launcher_exe', 'play/fork/host', 'play/fork/join')
+FILES = ('tools/companion.py', 'tools/launcher.py', 'tools/setup_game.py', 'tools/setup_openrouter.py',
+         'tools/key_locker.py', 'play/fork/engine.json')
 SKIP = ('__pycache__', '*.pyc', '*.log', 'saves', 'imgui.ini', 'companion-process.log', 'engine.log', '*.dmp', 'Temp',
-        'currentgame', 'gameinprogress', 'logs')
+        'currentgame', 'gameinprogress', 'logs', '*.obj', '*.res')
 # Anything matching these must never be in a package; the build stops if one turns up.
 FORBIDDEN = ('profile.json', 'openrouter.json', '*.sqlite', '*.key', 'chitin.key', 'dialog.tlk', '*.bif', '*.rim',
-             'swkotor.exe', '*.sav', 'locker.json', 'locker-session.json', 'server.json')
+             'swkotor.exe', '*.sav', 'locker.json', 'locker-session.json', 'server.json', 'launcher-server.json')
 GAME_FILE = 'player2-game.json'
 FIND_PYTHON = r"""set "PY=%~dp0python\python.exe"
 if not exist "%PY%" set "PY=py -3"
@@ -114,11 +114,14 @@ What you need
 - One of the two ways to the AI model below.{needs}
 
 Playing
-1. Unzip this folder anywhere.
-2. Double-click "Play KotOR Unscripted.cmd".
-   The first time, it finds your KotOR and copies the game data it needs into test-install\\ here. Your own game
-   folder, saves and mods are only read, never changed. If it cannot find the game, it asks you for the folder.
-3. The game starts. Your companion is made in the game and walks in. Click them to talk; press Enter to type.
+1. Run "KotOR-Unscripted-Setup-<version>.exe" to unpack into a clean folder, or unzip this folder anywhere and
+   double-click "KotOR Unscripted.exe" (or "Play KotOR Unscripted.cmd" for the direct command-line launcher).
+2. In the unified Setup & Launcher window:
+   - Browse the 16-slide showcase, verify your Player2 or OpenRouter AI service + Companion Voice before launching,
+     and point Step 2 at your Knights of the Old Republic folder (auto-detected for Steam & GOG).
+   - Setup copies and SHA-256 checks the game archives into test-install\\ here without ever modifying your retail
+     game folder, saves, or Override mods, then gives a 5-point Thumbs-Up readiness check.
+3. Click "Play KotOR: Unscripted". Your companion is made in the game and walks in. Click them to talk!
 
 Where your companion's words come from
 - Player2 (the usual way): install the Player2 app from https://player2.game, sign in, and leave it running while
@@ -216,8 +219,8 @@ def gather_licences(target, extra=(), python_bundled=False, vc_bundled=None, sou
     out = target / 'LICENSES'
     out.mkdir(exist_ok=True)
     shutil.copy2(ROOT / 'LICENSE', out / 'companion-GPL-3.0.txt')
-    rows = [('The companion program (kotor_player2, tools, launchers), ' + COMPANION_COPYRIGHT, 'GPL-3.0',
-             'companion-GPL-3.0.txt', 'the Python source in this package')]
+    rows = [('The companion program and native launcher (kotor_player2, tools, KotOR Unscripted.exe), ' + COMPANION_COPYRIGHT,
+             'GPL-3.0', 'companion-GPL-3.0.txt', 'the Python and C++ source in this package (kotor_player2/, tools/)')]
     for name, as_name in (('COPYING', 'engine-GPL-3.0.txt'), ('NOTICE.md', 'engine-NOTICE.md'),
                           ('CONTRIBUTORS', 'engine-CONTRIBUTORS.txt')):
         if not (ENGINE_SOURCE / name).is_file():
@@ -286,7 +289,11 @@ def gather_licences(target, extra=(), python_bundled=False, vc_bundled=None, sou
     return rows
 
 
-def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, vc_folder=None):
+def setup_exe_path(out_dir, version):
+    return Path(out_dir) / f'{NAME}-Setup-{version}.exe'
+
+
+def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, vc_folder=None, launcher_exe=True):
     manifest = json.loads((ROOT / 'play/fork/engine.json').read_text(encoding='utf-8'))
     engine = ROOT / 'play/fork/host/engine.exe'
     if hashlib.sha256(engine.read_bytes()).hexdigest() != manifest['sha256']:
@@ -337,6 +344,11 @@ def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, 
     gather_licences(target, licences, python_bundled=bool(python_zip), vc_bundled=vc_bundled, sources=sources)
     (target / 'Play KotOR Unscripted.cmd').write_text(LAUNCHER.replace('\n', '\r\n'), encoding='utf-8')
     (target / 'Set up OpenRouter.cmd').write_text(OPENROUTER_LAUNCHER.replace('\n', '\r\n'), encoding='utf-8')
+    compiled_stub = None
+    if launcher_exe:
+        sys.path.insert(0, str(ROOT))
+        from tools.launcher_exe.build_exe import compile_launcher_exe, make_self_extracting_setup
+        compiled_stub = compile_launcher_exe(target / 'KotOR Unscripted.exe')
     needs = ''
     if not vc_bundled:
         needs += '\n- The Microsoft Visual C++ 2015-2022 Redistributable (x64), which most PCs already have.'
@@ -350,6 +362,8 @@ def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, 
         if path.is_file() and forbidden(path):
             raise SystemExit(f'Refused: {path.relative_to(target)} must never be in a package.')
     archive = shutil.make_archive(str(target), 'zip', target.parent, target.name)
+    if compiled_stub is not None:
+        make_self_extracting_setup(compiled_stub, archive, setup_exe_path(out_dir, version))
     size = sum(p.stat().st_size for p in target.rglob('*') if p.is_file())
     return target, Path(archive), len(copied), size, sources
 
@@ -365,6 +379,7 @@ def main(argv=None):
     parser.add_argument('--vc-runtime', help='the Microsoft.VC143.CRT folder to copy the C++ runtime from '
                         '(default: found in Visual Studio 2022)')
     parser.add_argument('--no-vc-runtime', action='store_true', help='leave the C++ runtime out; players install it')
+    parser.add_argument('--no-launcher-exe', action='store_true', help='skip compiling native KotOR Unscripted.exe')
     parser.add_argument('--game-client-id', help='the Player2 Game Client ID to ship (default: the lab\'s own)')
     parser.add_argument('--licence', action='append', default=[], help='another licence file to include (repeat)')
     parser.add_argument('--version')
@@ -373,9 +388,14 @@ def main(argv=None):
     if vc_folder is None and not args.no_vc_runtime:
         raise SystemExit('The Visual C++ runtime folder was not found; give --vc-runtime, or --no-vc-runtime.')
     target, archive, count, size, sources = build(args.out, None if args.no_python else args.python, args.licence, args.version,
-                                         game_id=game_client_id(args.game_client_id), vc_folder=vc_folder)
+                                         game_id=game_client_id(args.game_client_id), vc_folder=vc_folder,
+                                         launcher_exe=not args.no_launcher_exe)
     print(f'Package: {target} ({count} files from the lab, {size / 1024 ** 2:.0f} MB)')
     print(f'Zip: {archive} ({archive.stat().st_size / 1024 ** 2:.0f} MB)')
+    ver = target.name.removeprefix(NAME + '-')
+    setup_exe = setup_exe_path(args.out, ver)
+    if setup_exe.is_file():
+        print(f'Installer EXE: {setup_exe} ({setup_exe.stat().st_size / 1024 ** 2:.1f} MB)')
     print(f'Attach to the same release: {sources} ({", ".join(p.name for p in sorted(sources.iterdir()))})')
     return 0
 

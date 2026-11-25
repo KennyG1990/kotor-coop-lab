@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import time
 
 # What the engine reads. Saves, Override (mods), ReShade and the like are left behind on purpose.
 RESOURCE_ROOTS = ('data', 'movies', 'streammusic', 'streamsounds', 'streamwaves', 'lips', 'TexturePacks', 'rims',
@@ -124,7 +125,7 @@ def _selected(source):
     return files, sum(path.stat().st_size for path in files)
 
 
-def copy_game(source, destination, progress=print, disk_usage=shutil.disk_usage):
+def copy_game(source, destination, progress=print, disk_usage=shutil.disk_usage, on_progress=None):
     """Copy the game data from source (a KotOR installation) into destination, which must not exist yet. Each file is
     checked by its hash after copying. Returns dict(files, bytes). Raises SetupError with a plain reason."""
     source, destination = Path(source).absolute(), Path(destination).absolute()
@@ -147,6 +148,11 @@ def copy_game(source, destination, progress=print, disk_usage=shutil.disk_usage)
         shutil.rmtree(partial)              # an earlier copy that did not finish; ours, beside the package
     partial.mkdir(parents=True)
     done = 0
+    started = time.monotonic()
+    last_emit = 0.0
+    if on_progress is not None:
+        on_progress(dict(phase='starting', files_done=0, files_total=len(files),
+                         bytes_done=0, bytes_total=total, current_file='', elapsed=0.0))
     for index, path in enumerate(files):
         relative = path.relative_to(source)
         target = partial / relative
@@ -165,9 +171,21 @@ def copy_game(source, destination, progress=print, disk_usage=shutil.disk_usage)
         done += before.st_size
         if index % 2000 == 0 and index:
             progress(f'  {index} of {len(files)} files, {100 * done // max(total, 1)}%')
+        if on_progress is not None:
+            now = time.monotonic()
+            if index == 0 or index + 1 == len(files) or index % 40 == 0 or (now - last_emit) >= 0.08:
+                last_emit = now
+                on_progress(dict(phase='copying', files_done=index + 1, files_total=len(files),
+                                 bytes_done=done, bytes_total=total,
+                                 current_file=str(relative).replace('\\', '/'),
+                                 elapsed=max(0.001, now - started)))
     for folder in EMPTY_FOLDERS:
         (partial / folder).mkdir(exist_ok=True)
     partial.rename(destination)             # only a finished, checked copy takes the real name
+    if on_progress is not None:
+        on_progress(dict(phase='done', files_done=len(files), files_total=len(files),
+                         bytes_done=total, bytes_total=total, current_file='',
+                         elapsed=max(0.001, time.monotonic() - started)))
     progress(f'Done: {len(files)} files copied and checked.')
     return dict(files=len(files), bytes=total)
 
