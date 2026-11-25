@@ -19,6 +19,7 @@ from . import conviction
 from . import heal
 from . import jedi
 from . import milestones
+from . import pack_ui
 from . import party_views
 from . import prep
 from . import retire
@@ -1179,6 +1180,7 @@ class Controller:
         self.gear_tick_seen=None
         self.talk=None
         self.talk_marked=False
+        pack_ui.reset(self,unmark_host=True)
         self._set(mode='off',connected=False,context={},gear=None,host_items=None,level_options=None,error='',
                   last_action=(name+' has left the game. ' if left else '')+'Player2 is off: the seat is free for a friend. '+
                   ('This game was started for your companion, so it listens on this PC only: for a friend to join, '
@@ -4794,6 +4796,7 @@ class Controller:
             self._maybe_quest(context,now)
             self._maybe_level(context,now)
             self._maybe_introduce(context,now)
+            pack_ui.watch(self,context,now)
             self._wear_handed(context)
             self._maybe_gear(now)
             self._maybe_discipline(context,now)
@@ -5436,6 +5439,7 @@ class Controller:
         self.making=None
         self.out_for_journey=False
         self.talk_marked=False
+        pack_ui.reset(self)
         self.talk_seen=0
         self.hinted=False
         self.level_done=None

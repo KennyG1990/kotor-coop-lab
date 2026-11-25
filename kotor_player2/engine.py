@@ -1011,6 +1011,31 @@ class GameBridge:
                 return False
             raise
 
+    def pack_mark(self,on=True):
+        """Opt this AI companion seat into the host's native Inventory / Equipment UI (cooppackui). Off for friends."""
+        if not self.host:
+            return False
+        try:
+            self.host.cmd('cooppackui '+self.profile.snapshot()['name']+(' 1' if on else ' 0'))
+            return True
+        except (RuntimeError,OSError,ValueError) as error:
+            if 'refused' in str(error) or 'Unknown command' in str(error):
+                return False
+            return False
+
+    def pack_events(self):
+        """Drain host Inventory / Equipment transfers and outfit changes for this companion (cooppackevents)."""
+        if not self.host or not getattr(self,'pack_events_supported',True):
+            return []
+        try:
+            data=self.host.state('cooppackevents '+self.profile.snapshot()['name'])
+        except (RuntimeError,OSError,ValueError) as error:
+            if 'Unknown command' in str(error) or 'refused' in str(error).lower():
+                self.pack_events_supported=False
+            return []
+        events=data.get('events') if isinstance(data,dict) else None
+        return [e for e in events if isinstance(e,dict)] if isinstance(events,list) else []
+
     def talk_requests(self):
         """How many times the player has clicked the companion to talk."""
         return int((self._host_seat().get('guest') or {}).get('talkRequests',0))
