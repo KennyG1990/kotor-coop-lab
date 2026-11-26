@@ -13,6 +13,7 @@ from pathlib import Path
 import time
 
 from . import compiler
+from . import epilogue
 from . import jedi
 from .life import journal as life_journal
 from .persona import bond_seen
@@ -234,7 +235,7 @@ def _place_label(place, context):
     return mod, label
 
 
-def build_gallery_entry(profile, *, own_sheet=None, place=None, context=None, farewell='', returned_items=()):
+def build_gallery_entry(profile, *, own_sheet=None, place=None, context=None, farewell='', returned_items=(), epilogue_data=None):
     """Build a spoiler-free Past Companions Gallery entry.
 
     Strictly omits hidden state (`_jedi_roll`, `life.hidden`, unrevealed `thread` pieces, raw `inner` buffer).
@@ -274,7 +275,20 @@ def build_gallery_entry(profile, *, own_sheet=None, place=None, context=None, fa
     ]
 
     jstate = (profile or {}).get('jedi') if isinstance((profile or {}).get('jedi'), dict) else {}
-    became_jedi = jedi.companion_has_jedi_class(own_sheet) or jstate.get('status') == 'jedi'
+    became_jedi = jedi.companion_has_jedi_class(own_sheet) or jstate.get('status') in ('awakened', 'jedi')
+
+    partner_name = str(
+        (((context or {}).get('leader') or {}).get('name'))
+        or ((place or {}).get('player'))
+        or 'their partner'
+    ).strip() or 'their partner'
+    if isinstance(epilogue_data, dict) and epilogue_data.get('paragraphs'):
+        ep_data = epilogue_data
+    else:
+        ep_facts = epilogue.journey_facts(profile, own_sheet=own_sheet, partner=partner_name)
+        ep_data = epilogue.fallback_epilogue(ep_facts)
+    ep_paras = [str(p).strip()[:340] for p in (ep_data.get('paragraphs') or ())[:3] if str(p).strip()]
+    ep_headline = ' '.join(str(ep_data.get('headline') or '').split())[:120]
 
     return dict(
         name=str((profile or {}).get('name') or ident.get('name') or 'Companion')[:20],
@@ -298,6 +312,9 @@ def build_gallery_entry(profile, *, own_sheet=None, place=None, context=None, fa
             timestamp=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
         ),
         farewell=' '.join(str(farewell or '').split())[:260],
+        epilogue_headline=ep_headline,
+        epilogue_paragraphs=ep_paras,
+        epilogue_summary=' '.join(ep_paras[:2])[:420],
         returned_items=[str(x)[:64] for x in (returned_items or ()) if str(x).strip()],
         diary=diary_entries[-12:],
         life_told=life_journal(profile) if isinstance((profile or {}).get('life'), dict) else [],
@@ -318,7 +335,7 @@ def load_gallery(folder):
     return [entry for entry in data if isinstance(entry, dict) and entry.get('name')] if isinstance(data, list) else []
 
 
-def archive_companion(folder, profile, *, own_sheet=None, place=None, context=None, farewell='', returned_items=()):
+def archive_companion(folder, profile, *, own_sheet=None, place=None, context=None, farewell='', returned_items=(), epilogue_data=None):
     """Append a retired companion to `past-gallery.json` atomically and return the saved entry."""
     entry = build_gallery_entry(
         profile,
@@ -327,6 +344,7 @@ def archive_companion(folder, profile, *, own_sheet=None, place=None, context=No
         context=context,
         farewell=farewell,
         returned_items=returned_items,
+        epilogue_data=epilogue_data,
     )
     if not folder:
         return entry

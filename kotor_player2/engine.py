@@ -723,8 +723,9 @@ class GameBridge:
                     entry['trap']=True       # a mine or trap the party has spotted (scout.py)
                 objects.append(entry)
         objects.sort(key=lambda entry:entry['dist'])  # nearest to them first (the host lists by the player)
-        allowed=(host.get('screen')=='in_game' and not host.get('paused') and
-                 not host.get('conversation') and not host.get('movie'))
+        security_cam=bool((self.last_place or {}).get('computerCamera')) if isinstance(self.last_place,dict) else False
+        allowed=((host.get('screen')=='in_game' and not host.get('conversation')) or security_cam) and (
+                 not host.get('paused') and not host.get('movie'))
         # Who else travels in the party right now, by the game's own list: the companion knows them by name.
         others=[x.get('name') or x.get('tag') for x in host.get('party',[])
                 if x.get('id')!=host.get('leader') and (x.get('name') or x.get('tag'))]
@@ -739,10 +740,20 @@ class GameBridge:
                     if x.get('id')!=host.get('leader') and (x.get('name') or x.get('tag')) and x.get('id') is not None}
         travellers.update({n:i for n,i in getattr(self,'seats_ids',{}).items() if n in others})
         self._seen_ids(travellers,objects)
+        host_legends=[]
+        mod_low=str(net.get('module') or '').strip().lower()
+        area_low=str((self.last_place or {}).get('areaName') or '').strip().lower() if isinstance(self.last_place,dict) else ''
+        if mod_low in ('tar_m02ab','tar_m02ac','tar_m03ab','tar_m03ae','tat_m17ab','tat_m17ad','tat_m17ae','manm26ab','korr_m33aa','korr_m33ab') or 'cantina' in area_low or 'hunting lodge' in area_low:
+            try:
+                host_legends=list((self.host.state('netstatus') or {}).get('legends') or [])
+            except (RuntimeError,OSError,ValueError):
+                host_legends=[]
         self.last_context=dict(connected=bool(actor),module=net.get('module'),
             actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],travellers=travellers,
             nearby=objects[:24],
             fighting=fighting,
+            security_camera=security_cam,
+            legends=host_legends,
             level_up_available=net.get('sheet',{}).get('levelUp',False),
             screen=host.get('screen'),paused=host.get('paused'),
             classes_and_skills=self.profile.snapshot()['actual_build'])
@@ -2022,6 +2033,28 @@ class GameBridge:
         payload=dict(title=str(title or '').strip(),body=str(body or '').strip(),tag=str(tag or '').strip())
         encoded=base64.b64encode(json.dumps(payload,ensure_ascii=False).encode('utf-8')).decode('ascii')
         return self.host.state(f'coopnote {encoded}')
+
+    def upsert_journal_quest(self,payload):
+        """Add/update or query custom companion quests in KotOR's native Journal (`coopjournal`)."""
+        if not self.host:
+            raise ValueError('host is not connected')
+        encoded=base64.b64encode(json.dumps(payload,ensure_ascii=False).encode('utf-8')).decode('ascii')
+        return self.host.state(f'coopjournal {encoded}')
+
+    def stage_epilogue(self,lines=None):
+        """Stage or read personalized companion epilogue lines for KotOR's End Credits (`coopepilogue`)."""
+        if not self.host:
+            raise ValueError('host is not connected')
+        body=dict(lines=list(lines)) if lines is not None else {}
+        encoded=base64.b64encode(json.dumps(body,ensure_ascii=False).encode('utf-8')).decode('ascii')
+        return self.host.state(f'coopepilogue {encoded}')
+
+    def spawn_legend(self,spec):
+        """Spawn an immortal clickable past-campaign Legend NPC in the current safe hub (`cooplegend`)."""
+        if not self.host:
+            raise ValueError('host is not connected')
+        encoded=base64.b64encode(json.dumps(dict(spec or {}),ensure_ascii=False).encode('utf-8')).decode('ascii')
+        return self.host.state(f'cooplegend {encoded}')
 
     # Pazaak with their partner (pazaak.py; the engine's companionpazaak, off unless called)
 

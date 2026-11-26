@@ -14,17 +14,21 @@ from .budget import OverBudget, day_budget
 from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
+from . import banter
 from . import bench
 from . import bouts
 from . import conviction
+from . import epilogue
 from . import heal
 from . import interject
 from . import jedi
+from . import legends
 from . import letters
 from . import milestones
 from . import pack_ui
 from . import party_views
 from . import prep
+from . import quest_journal
 from . import retire
 from . import scout
 from . import stealth
@@ -4415,6 +4419,8 @@ class Controller:
     def _talk_turn(self,context):
         """One look at the conversation on the game's screen: start it when the player turns to the companion,
         and carry their choice to the companion when they have made one."""
+        if (self.talk or {}).get('legend_id'):
+            return
         if self.state['mode']!='player2' or not self.bridge.guest or not hasattr(self.bridge,'talk_mark'):
             return
         if not self.talk_marked:
@@ -4823,6 +4829,10 @@ class Controller:
             self._maybe_raise(context,now)
             milestones.watch(self,context,now)
             letters.watch(self,context,now)
+            quest_journal.watch(self,context,now)
+            legends.watch(self,context,now)
+            epilogue.watch(self,context,now)
+            banter.watch(self,context,now)
             self._maybe_goal_said(context,now)
             self._maybe_speak_first(context,now)
             self._maybe_ship_talk(context,now)
@@ -5490,7 +5500,11 @@ class Controller:
             context=cur_ctx,
             farewell=farewell,
             returned_items=returned_items,
+            epilogue_data=getattr(self,'_latest_epilogue',None),
         )
+        self._quest_journal_stamp=None
+        self._epilogue_staged_for=None
+        self._latest_epilogue=None
         if hasattr(self.bridge,'talk_close'):
             try:
                 self.bridge.talk_close()

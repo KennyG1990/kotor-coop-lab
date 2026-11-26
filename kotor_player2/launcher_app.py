@@ -21,11 +21,13 @@ from urllib.parse import parse_qs, urlparse
 import webbrowser
 
 from . import backend
+from . import epilogue
 from . import games
 from . import hype_deck
 from . import install
 from . import openrouter_setup
 from . import preflight
+from . import retire
 from .locker import Locker, LockerError
 
 UI_HTML_PATH = Path(__file__).resolve().parent / 'launcher_ui.html'
@@ -197,6 +199,36 @@ class LauncherState:
         except (OSError, ValueError):
             return ''
 
+    def gallery_entries(self):
+        """Return active + archived companion chronicles for the Launcher Chronicles modal & HTML exporter."""
+        folder = self.root / 'local' / 'player2'
+        out = []
+        active_file = folder / 'companion.json'
+        if active_file.is_file() and not active_file.is_symlink():
+            try:
+                prof = json.loads(active_file.read_text(encoding='utf-8'))
+                if isinstance(prof, dict) and prof.get('sheet'):
+                    entry = retire.build_gallery_entry(prof)
+                    entry['is_active'] = True
+                    entry['parted_at'] = dict(place='Active Campaign', module='')
+                    out.append(entry)
+            except (OSError, ValueError):
+                pass
+        for past in reversed(retire.load_gallery(folder)):
+            item = dict(past)
+            item['is_active'] = False
+            out.append(item)
+        return out
+
+    def render_chronicle_card(self, index=0):
+        entries = self.gallery_entries()
+        if not entries:
+            raise ValueError('No companion chronicles recorded yet — step into a campaign first!')
+        idx = max(0, min(len(entries) - 1, int(index or 0)))
+        entry = entries[idx]
+        slug = ''.join(ch if ch.isalnum() else '-' for ch in str(entry.get('name') or 'companion').lower()).strip('-') or 'companion'
+        return epilogue.render_chronicle_card_html(entry), f'{slug}-chronicle.html'
+
     def snapshot(self):
         with self._lock:
             pf = self.last_preflight
@@ -228,6 +260,7 @@ class LauncherState:
             ),
             game_running=running,
             companion_panel_url=panel_url,
+            chronicles_count=len(self.gallery_entries()),
         )
 
     def inspect_source_folder(self, folder, game_id='k1'):
@@ -453,6 +486,27 @@ def make_launcher_server(state, port=0):
                 return
             if route == '/api/state':
                 self._send_json(state.snapshot())
+                return
+            if route == '/api/gallery':
+                self._send_json(dict(ok=True, entries=state.gallery_entries()))
+                return
+            if route == '/api/chronicle-card':
+                qs = parse_qs(parsed.query)
+                try:
+                    idx = int((qs.get('index') or ['0'])[0])
+                    card_html, fname = state.render_chronicle_card(idx)
+                except ValueError as error:
+                    self._send_json(dict(ok=False, error=str(error)), HTTPStatus.NOT_FOUND)
+                    return
+                body_bytes = card_html.encode('utf-8')
+                self.send_response(HTTPStatus.OK)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                if (qs.get('download') or ['0'])[0] == '1':
+                    self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Content-Length', str(len(body_bytes)))
+                self.end_headers()
+                self.wfile.write(body_bytes)
                 return
             if route == '/api/check-source':
                 qs = parse_qs(parsed.query)

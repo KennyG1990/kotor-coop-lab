@@ -704,6 +704,9 @@
 
     <div class="quick-tools">
       <div class="section-label" style="padding-left:2px;margin-bottom:2px;">Command Deck</div>
+      <button class="side-btn" onclick="openChroniclesModal()">
+        <span id="chroniclesBtnLabel">Companions &amp; Chronicles</span><span>📜</span>
+      </button>
       <button class="side-btn" onclick="openAiModal()">
         <span>AI &amp; OpenRouter Setup</span><span>⚙</span>
       </button>
@@ -809,6 +812,27 @@
     <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
       <button class="btn btn-holo" onclick="closeAiModal()">Cancel</button>
       <button class="btn btn-gold" id="saveAiBtn" onclick="saveAiConfig()">Save &amp; Verify AI</button>
+    </div>
+  </div>
+</div>
+
+<!-- PAST COMPANIONS & SHAREABLE CHRONICLES MODAL -->
+<div class="modal-backdrop" id="chroniclesModal">
+  <div class="modal-card" style="width:min(700px,94vw);max-height:86vh;">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div>
+        <div class="brand-kicker">SHARED GALAXY ARCHIVE • CANTINA LEGENDS</div>
+        <h3 style="color:var(--gold-bright);font-size:18px;">Companion Chronicles &amp; Past Legends</h3>
+      </div>
+      <button class="ctrl-icon-btn" onclick="closeChroniclesModal()">✕</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--text-muted);line-height:1.45;">
+      Archived companions live on across playthroughs: you may spot them sharing a drink in safe cantinas across the Rim
+      and receive their signed Legacy Datapads. Export any companion's <b>Campaign Chronicle Card</b> as a standalone HTML keepsake!
+    </p>
+    <div id="chroniclesList" style="display:flex;flex-direction:column;gap:10px;overflow-y:auto;max-height:54vh;padding-right:4px;"></div>
+    <div class="btn-row" style="justify-content:flex-end;">
+      <button class="btn btn-holo" onclick="closeChroniclesModal()">Close</button>
     </div>
   </div>
 </div>
@@ -954,6 +978,11 @@ function goStep(n) {
 function renderSidebar() {
   const wrap = document.getElementById('gameList');
   if (!appState) return;
+  const chBtn = document.getElementById('chroniclesBtnLabel');
+  if (chBtn) {
+    const cnt = Number(appState.chronicles_count || 0);
+    chBtn.textContent = cnt > 0 ? `Companions & Chronicles (${cnt})` : 'Companions & Chronicles';
+  }
   wrap.innerHTML = appState.games.map(g => {
     const isSel = g.id === selectedGameId;
     let pillClass = 'pill-soon', pillText = 'Coming Soon';
@@ -1356,6 +1385,51 @@ function closeAiModal() {
   document.getElementById('aiModal').classList.remove('open');
 }
 
+async function openChroniclesModal() {
+  const box = document.getElementById('chroniclesList');
+  box.innerHTML = '<p style="color:var(--text-muted);font-size:12.5px;">Loading archived chronicles…</p>';
+  document.getElementById('chroniclesModal').classList.add('open');
+  const res = await apiGet('/api/gallery');
+  const entries = (res && res.entries) || [];
+  if (!entries.length) {
+    box.innerHTML = `
+      <div class="holo-box">
+        <h3>No Chronicles Recorded Yet</h3>
+        <p>Step into Star Wars: Knights of the Old Republic to generate your first unscripted companion. Their active journey and post-campaign Cantina Legend chronicle will appear right here!</p>
+      </div>`;
+    return;
+  }
+  box.innerHTML = entries.map((e, idx) => {
+    const side = ((e.alignment && e.alignment.side) || 'neutral').toLowerCase();
+    const sideColor = side === 'light' ? 'var(--cyan)' : (side === 'dark' ? 'var(--crimson)' : 'var(--gold)');
+    const statusPill = e.is_active
+      ? '<span class="status-dot-pill pill-ready">Active Companion</span>'
+      : '<span class="status-dot-pill pill-soon" style="color:var(--gold-bright);border:1px solid var(--gold);">Cantina Legend</span>';
+    const ep = (e.epilogue_paragraphs && e.epilogue_paragraphs[0]) || e.summary || 'Travelling the Old Republic.';
+    return `
+      <div class="holo-box" style="border-color:${sideColor};">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <h3 style="font-size:15.5px;">${escapeHtml(e.name)} <span style="font-size:12px;color:var(--text-muted);font-weight:500;">• ${escapeHtml(e.classes || 'Scout 1')}</span></h3>
+            ${statusPill}
+          </div>
+          <div style="font-size:11.5px;color:${sideColor};font-weight:700;margin-top:3px;">
+            ${escapeHtml((e.occupation || 'Traveller') + ' from ' + (e.homeworld || 'the Outer Rim'))} • ${escapeHtml(side.toUpperCase())} ALIGNMENT
+          </div>
+          <p style="margin-top:6px;">${escapeHtml(ep)}</p>
+        </div>
+        <div class="btn-row">
+          <a class="btn btn-gold" style="text-decoration:none;" href="/api/chronicle-card?index=${idx}&download=1" download>⬇ Export Shareable HTML Card</a>
+          <button class="btn btn-holo" onclick="openExternal(window.location.origin + '/api/chronicle-card?index=${idx}')">View Full Card ↗</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function closeChroniclesModal() {
+  document.getElementById('chroniclesModal').classList.remove('open');
+}
+
 function syncModalFields() {
   const p = document.getElementById('providerSelect').value;
   document.getElementById('player2Fields').style.display = p === 'player2' ? 'flex' : 'none';
@@ -1425,6 +1499,8 @@ async function pollState() {
       openAiModal();
       document.getElementById('providerSelect').value = 'openrouter';
       syncModalFields();
+    } else if (params.get('modal') === 'chronicles') {
+      openChroniclesModal();
     }
     if (params.get('autodeep') === '1') {
       await runVerify(true);

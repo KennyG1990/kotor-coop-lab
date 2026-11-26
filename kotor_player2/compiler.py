@@ -37,6 +37,10 @@ ALLOWANCES = dict(
     companion_jedi_class=9500,
     companion_part_ways=7500,
     companion_conviction=6500,
+    companion_epilogue=6500,
+    companion_legend_cameo=5500,
+    companion_party_banter=5000,
+    companion_homecoming=5000,
 )
 _HEADING = re.compile(r"^([A-Z][A-Z0-9' ,:\-]{2,}[A-Z0-9])(\s*\(.*\))?\s*:?\s*$")
 _lock = threading.Lock()

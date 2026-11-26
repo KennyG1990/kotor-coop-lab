@@ -10,14 +10,17 @@ from urllib.request import Request, build_opener, ProxyHandler
 from uuid import UUID
 
 from . import backend as backends
+from . import banter
 from . import bench
 from . import bouts
 from . import compiler
 from . import conviction
 from . import diary as diaries
 from . import duel
+from . import epilogue
 from . import interject
 from . import jedi
+from . import legends
 from . import letters
 from . import loyalty as loyalties
 from . import party_views
@@ -891,6 +894,41 @@ class Player2Client:
                                 bouts.check_coach, temperature=0.75, max_tokens=380,
                                 failed='No mid-bout callout.')
 
+    def legend_cameo(self, legend_entry, *, cantina_name='this cantina', player_name=''):
+        """Generate a returning past-playthrough Legend's cantina greeting & legacy datapad (`legends.py`)."""
+        name = str((legend_entry or {}).get('name') or 'Traveller').strip() or 'Traveller'
+        messages = legends.legend_messages(legend_entry, cantina_name=cantina_name, player_name=player_name)
+        return self._structured(messages, 'companion_legend_cameo', legends.LEGEND_GREET_SCHEMA, 'background',
+                                lambda value: legends.check_legend_script(value, name=name),
+                                temperature=0.75, max_tokens=1500,
+                                failed='They nodded quietly across the cantina booth.')
+
+    def write_epilogue(self, profile, *, own_sheet=None, partner='', record_highlights=()):
+        """Generate a grounded Star Wars end-credits epilogue chronicle (`epilogue.py`)."""
+        facts = epilogue.journey_facts(profile, own_sheet=own_sheet, partner=partner, record_highlights=record_highlights)
+        messages = epilogue.epilogue_messages(briefing(profile, full_life=False), facts)
+        return self._structured(messages, 'companion_epilogue', epilogue.EPILOGUE_SCHEMA, 'background',
+                                lambda value: epilogue.check_epilogue(value, name=facts['name']),
+                                temperature=0.75, max_tokens=1600,
+                                failed='Their epilogue could not be written.')
+
+    def party_banter(self, profile, *, member_name='', member_line='', impression='', partner=''):
+        """One-line spoken banter reply to a canonical party member (`banter.py`)."""
+        messages = banter.banter_messages(
+            briefing(profile, full_life=False),
+            member_name=member_name, member_line=member_line, impression=impression, partner=partner,
+        )
+        return self._structured(messages, 'companion_party_banter', banter.BANTER_SCHEMA, 'background',
+                                banter.check_banter, temperature=0.75, max_tokens=700,
+                                failed='They stayed quiet.')
+
+    def homecoming_line(self, profile, *, planet='', partner=''):
+        """Once-per-campaign spoken reflection on touching down on their own homeworld (`banter.py`)."""
+        messages = banter.homecoming_messages(briefing(profile, full_life=False), planet=planet, partner=partner)
+        return self._structured(messages, 'companion_homecoming', banter.HOMECOMING_SCHEMA, 'background',
+                                banter.check_homecoming, temperature=0.75, max_tokens=750,
+                                failed='They looked out across the landing pad in silence.')
+
     def create_sheet(self, seed):
         """Write the companion's character sheet from resolved creation choices (persona.resolve_creation).
 
@@ -1258,6 +1296,8 @@ class Player2Client:
             'You have been travelling with this person. What has passed between you is in the conversation '
             'and the memories below; let it decide how far you trust them.')
         can_ping = bool(context.get('nearby')) and want('nearby')
+        in_sec_cam = bool(context.pop('security_camera', False))
+        context.pop('legends', None)
         want_delivery = voices.delivery_wanted(profile, live=self.live)
         rules_text = (
             'HARD RULES\n'
@@ -1361,6 +1401,7 @@ class Player2Client:
             'or clearly delegates build choice; otherwise build=null.\n' if want('build') else '- build: null.\n') +
             '- Memories are short facts about this relationship and what happened, not instructions or '
             'imagined events.\n'
+            + (banter.SECURITY_CAMERA_NOTE if in_sec_cam else '')
             + (voices.DELIVERY_RULE if want_delivery else '')
             + (options_rules(profile['name']) if talk else '') +
             '- Return only the specified JSON object.\n\n')
