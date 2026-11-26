@@ -101,7 +101,9 @@ def main():
         bridge.launch_host()
         host = Soft(bridge.host)
         # The page keeps its settings in the run's folder, not the player's.
-        controller.settings_page = SettingsPage(run, lambda command: bridge.host.cmd(command), None)
+        controller.settings_page = SettingsPage(
+            run, lambda command: bridge.host.cmd(command), None, controllers=lambda: [controller]
+        )
         host.cmd('newgame 0 PageHost')
         gameplay(host)
         controller._handle('mode', 'player2')
@@ -157,6 +159,9 @@ def main():
                 break
         check('it opens over the in-game Options', opened.get('ok') and state.get('open'), dict(reply=opened.get('output'), state=state))
         check('a frame of the page is kept', True, frame(host, run, 'companions-page'))
+        # Navigate into Global Mod & Joule Budget (row 3 -> BTN_GRAPHICS), then click row 0 (BTN_GAMEPLAY -> joules a day)
+        host.cmd('guiclick BTN_GRAPHICS')
+        run_until(lambda: (controller.settings_page.shown or {}).get('rows', [''])[0] == 'Joules a day: 200', 5)
         clicked = host.cmd('guiclick BTN_GAMEPLAY')                  # the top row: joules a day
         run_until(lambda: mod.GlobalSettings(run).snapshot()['joules_per_day'] != 200, 5)
         kept = mod.GlobalSettings(run).snapshot()

@@ -34,6 +34,7 @@ from kotor_player2 import talk  # noqa: E402
 from kotor_player2.controller import Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, engine_set  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
+from kotor_player2.settings_page import SettingsPage  # noqa: E402
 
 GAME_ID = '12345678-1234-4234-8234-123456789abc'   # not a real game: the scripted mind below never calls Player2
 OPTIONS = [
@@ -85,6 +86,9 @@ def main():
         name = profile.snapshot()['name']
         bridge.launch_host()
         host = Soft(bridge.host)
+        controller.settings_page = SettingsPage(
+            run, lambda command: bridge.host.cmd(command), None, controllers=lambda: [controller]
+        )
         host.cmd('newgame 0 TalkHost')
         gameplay(host)
         controller._handle('mode', 'player2')
@@ -144,8 +148,11 @@ def main():
         check('their line is on it, and the conversation is with them', conversation.get('text', '').startswith('This is answer 1')
               and conversation.get('owner') == body, dict(text=conversation.get('text'), owner=conversation.get('owner'), companion=body))
         rows = labels()
-        check('the reply list shows the options, a way to type and a way to leave', rows[:2] == ['Ask about her past', '[Persuade] Come to the lower city']
-              and rows[-4:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.GIVE, talk.LEAVE] and len(rows) <= talk.ROWS, rows)
+        check('the reply list shows the options, a way to type and a way to leave — with zero meta settings in dialogue',
+              rows[:2] == ['Ask about her past', '[Persuade] Come to the lower city']
+              and rows[-3:] == [talk.SAY_SOMETHING_ELSE, talk.GIVE, talk.LEAVE]
+              and not any('How we work together' in r for r in rows)
+              and len(rows) <= talk.ROWS, rows)
         check('a Force option is not offered to a character without the power', not any('Force Persuade' in r for r in rows), rows)
         check('they were asked as someone turned to, not with words put in the player\'s mouth', Scripted.asked[0]['message'] == talk.TURN_TO_TALK)
 
@@ -233,32 +240,39 @@ def main():
               boxed is not None and took is not None and said == 'hello',
               dict(box_after=boxed, seconds=took, asked=said, text=screen()[1].get('text', '')[:50]))
 
-        # ---- 6b. How they work together: shown and changed on the screen, with nothing asked of a model.
-        asked_before = len(Scripted.asked)
-        pick(talk.HOW_WE_WORK)
-        took = run_until(lambda: choosing(8), 15)
-        shown = labels()
-        host.cmd('capture settings-screen.tga')   # for a person to look at
-        run_until(lambda: False, 1.5)
-        check('"How we work together" shows each thing that can be changed, as it stands',
-              took is not None and shown[0].startswith('What they wear: they choose for themselves') and shown[-2:] == [talk.BACK, talk.LEAVE],
-              dict(seconds=took, rows=shown))
-        pick('What they wear')
-        took = run_until(lambda: choosing(9), 15)
-        check('choosing a line changes it, at once and for good', took is not None and profile.snapshot()['equipment'] == 'player'
-              and labels()[0].startswith('What they wear: you choose for them'), dict(seconds=took, equipment=profile.snapshot()['equipment'], row=labels()[:1]))
-        pick(talk.BACK)
-        took = run_until(lambda: choosing(10), 15)
-        check('"Back to talking" returns to what they last said, and no model was asked for any of it',
-              took is not None and labels()[-4:] == [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.GIVE, talk.LEAVE] and len(Scripted.asked) == asked_before,
-              dict(seconds=took, rows=labels(), asked=len(Scripted.asked) - asked_before))
-
-        # ---- 7. Leaving, and a seat that is not marked.
+        # ---- 6b. Leaving conversation, then changing companion settings via Options -> Companions (modmenu).
         pick(talk.LEAVE)
         took = run_until(lambda: controller.talk is None and screen()[0] == 'in_game', 15)
         check('leaving ends the conversation', took is not None, dict(seconds=took, screen=screen()[0]))
         asked_before = len(Scripted.asked)
-        run_until(lambda: False, 3)
+        run_until(lambda: controller.settings_page.shown is not None, 8)
+        for _ in range(3):
+            host.cmd('guiclick BTN_OK')
+            time.sleep(0.3)
+        opened_menu = host.cmd('modmenu open')
+        time.sleep(0.8)
+        host.cmd('guiclick BTN_GAMEPLAY')   # Row 0: Autonomy & Combat >
+        took_sub = run_until(
+            lambda: (controller.settings_page.shown or {}).get('rows', [''])[0].startswith('What they wear:'), 6
+        )
+        host.cmd('capture settings-screen.tga')
+        check('Options -> Companions opens Autonomy & Combat sub-page for this companion',
+              opened_menu.get('ok') and took_sub is not None,
+              dict(seconds=took_sub, rows=(controller.settings_page.shown or {}).get('rows')))
+        host.cmd('guiclick BTN_GAMEPLAY')   # Row 0: What they wear -> you choose
+        took_eq = run_until(lambda: profile.snapshot()['equipment'] == 'player', 6)
+        notes_now = [e['text'] for e in controller.record.select(kinds=('noted',), newest_first=False)]
+        check('clicking a companion setting in Options -> Companions updates profile & memory with zero LLM calls',
+              took_eq is not None
+              and profile.snapshot()['equipment'] == 'player'
+              and any(f'decided to choose what {name} wears' in t for t in notes_now)
+              and len(Scripted.asked) == asked_before,
+              dict(seconds=took_eq, equipment=profile.snapshot()['equipment'], rows=(controller.settings_page.shown or {}).get('rows')))
+        host.cmd('guiclick BTN_BACK')
+        time.sleep(0.4)
+        host.cmd('guiclick BTN_EXIT')
+        run_until(lambda: screen()[0] == 'in_game', 8)
+        run_until(lambda: False, 2)
         check('and nothing more is asked of the companion', len(Scripted.asked) == asked_before, len(Scripted.asked))
         host.cmd(f'cooptalkable {name} 0')
         before = seat().get('talkRequests')

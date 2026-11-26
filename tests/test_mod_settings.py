@@ -64,38 +64,113 @@ class TheModsOwnSettings(unittest.TestCase):
             self.assertEqual(seen, [0.75, 0.0, 0.25, 0.5])
 
     def test_no_setting_is_both_the_mods_and_a_companions(self):
-        self.assertFalse(set(mod.DEFAULTS) & {key for key, _, _ in talk.SETTINGS})
+        self.assertEqual(len(mod.DEFAULTS), 4)
+        self.assertEqual(len(mod.COMPANION_DEFAULTS), 11)
+        self.assertFalse(set(mod.DEFAULTS) & set(mod.COMPANION_DEFAULTS))
+        self.assertFalse(hasattr(talk, 'HOW_WE_WORK'))
+        self.assertFalse(hasattr(talk, 'settings_exchange'))
 
 
 class ThePageInTheGamesOptions(unittest.TestCase):
-    def test_it_fits_the_games_page(self):
-        shown = page(mod.DEFAULTS, spent=12.5, daily=200, balance=5213, companions=[('Nevdara', 50, 3.0), ('Cordelle', None, 9.5)])
-        self.assertEqual(len(shown['rows']), 5)
-        self.assertTrue(all(0 < len(row) <= 64 for row in shown['rows']))
-        self.assertLessEqual(len(shown['button']), 24)
-        self.assertIn('12.5 of 200 joules', shown['text'])
-        self.assertIn('Nevdara: 3 joules today, at most 50 of their own.', shown['text'])
-        self.assertIn(talk.HOW_WE_WORK, shown['text'])          # where each companion's own choices are
+    def test_every_section_fits_the_games_modmenu_limits_and_never_mentions_conversation_settings(self):
+        from kotor_player2.settings_page import SECTIONS
+        for sec in SECTIONS:
+            shown = page(
+                mod.DEFAULTS,
+                section=sec,
+                companion=mod.COMPANION_DEFAULTS,
+                companion_name='Nevdara',
+                companion_names=('Nevdara', 'Cordelle'),
+                spent=12.5,
+                daily=200,
+                balance=5213,
+                companions=[('Nevdara', 50, 3.0), ('Cordelle', None, 9.5)],
+            )
+            self.assertTrue(1 <= len(shown['rows']) <= 5, sec)
+            self.assertTrue(all(1 <= len(row) <= 64 for row in shown['rows']), (sec, shown['rows']))
+            self.assertLessEqual(len(shown['button']), 24)
+            self.assertLessEqual(len(shown['title']), 40)
+            self.assertLessEqual(len(shown['back']), 16)
+            self.assertLessEqual(len(shown['text']), 2000)
+            self.assertNotIn('How we work together', shown['text'])
+        hub = page(mod.DEFAULTS, spent=12.5, daily=200, balance=5213, companions=[('Nevdara', 50, 3.0)])
+        self.assertIn('12.5 of 200 joules', hub['text'])
+        self.assertIn('Nevdara: 3 joules today, at most 50 of their own.', hub['text'])
 
-    def test_a_click_in_the_game_changes_the_setting_and_the_shared_budget_at_once(self):
+    def test_clicks_navigate_sections_and_change_both_companion_and_global_settings(self):
         with tempfile.TemporaryDirectory() as root:
             game, shared = Game(), budget(daily=200)
             shared.forced = dict(per_minute=None, floor=None)
             settings_page = SettingsPage(root, game.cmd, shared)
             settings_page.tick(0)
-            self.assertEqual(game.page['rows'][0], 'Joules a day: 200')
-            game.picks = [0, 1]                                  # joules a day, then calls a minute
+            self.assertEqual(game.page['rows'][0], 'Autonomy & Combat >')
+            self.assertEqual(game.page['rows'][3], 'Global Mod & Joule Budget >')
+            self.assertEqual(game.page['rows'][4], RESET)
+
+            # 1. Open Autonomy & Combat (row 0), toggle `equipment` (row 0) and `fights` (row 2), then Back (row 4)
+            game.picks = [0]
             settings_page.tick(1)
+            self.assertEqual(game.page['rows'][0], 'What they wear: companion chooses')
+            game.picks = [0, 2, 4]
+            settings_page.tick(2)
+            prof_now = ProfileStore(Path(root) / 'local' / 'player2' / 'profile.json').snapshot()
+            self.assertEqual((prof_now['equipment'], prof_now['fights']), ('player', False))
+            self.assertEqual(settings_page.section, 'hub')
+
+            # 2. Open Speech & Voice (row 1), toggle `stt` (row 2), then Back (row 4)
+            game.picks = [1, 2, 4]
+            settings_page.tick(3)
+            self.assertIs(ProfileStore(Path(root) / 'local' / 'player2' / 'profile.json').snapshot()['stt'], True)
+            self.assertEqual(settings_page.section, 'hub')
+
+            # 3. Open Global Mod & Joule Budget (row 3), step `joules_per_day` (row 0) + `calls_per_minute` (row 1)
+            game.picks = [3]
+            settings_page.tick(4)
+            self.assertEqual(game.page['rows'][0], 'Joules a day: 200')
+            game.picks = [0, 1]
+            settings_page.tick(5)
             chosen = mod.GlobalSettings(root).snapshot()
             self.assertEqual((chosen['joules_per_day'], chosen['calls_per_minute']), (300, 10))
             self.assertEqual((shared.daily, shared.per_minute), (300, 10))
             self.assertEqual(game.page['rows'][:2], ['Joules a day: 300', 'Calls a minute, each companion: 10'])
-            game.picks = [4]                                     # Restore the defaults
-            settings_page.tick(2)
+
+            # 4. Return to Hub (row 4) and Restore all defaults (row 4)
+            game.picks = [4, 4]
+            settings_page.tick(6)
             self.assertEqual(game.page['rows'][4], RESET)
             self.assertEqual(mod.GlobalSettings(root).snapshot(), mod.DEFAULTS)
+            reset_prof = ProfileStore(Path(root) / 'local' / 'player2' / 'profile.json').snapshot()
+            self.assertEqual(mod.companion_snapshot(reset_prof), mod.COMPANION_DEFAULTS)
             settings_page.close()
             self.assertIsNone(game.page)
+
+    def test_two_companions_can_be_switched_and_configured_independently_on_the_page(self):
+        class StubCtrl:
+            def __init__(self, store):
+                self.profile = store
+                self.applied = []
+
+            def apply_companion_setting(self, key, value):
+                self.applied.append((key, value))
+                self.profile.configure({key: value})
+                return True
+
+        with tempfile.TemporaryDirectory() as root:
+            one = ProfileStore(Path(root) / 'one.json')
+            two = ProfileStore(Path(root) / 'two.json')
+            one.configure({'name': 'Nevdara'})
+            two.configure({'name': 'Cordelle'})
+            c1, c2 = StubCtrl(one), StubCtrl(two)
+            game = Game()
+            settings_page = SettingsPage(root, game.cmd, controllers=lambda: [c1, c2])
+            settings_page.tick(0)
+            self.assertEqual(game.page['rows'][4], 'Companion: Nevdara (switch)')
+            # Switch to Cordelle (row 4), open Autonomy (row 0), toggle `level_ups` (row 1)
+            game.picks = [4, 0, 1]
+            settings_page.tick(1)
+            self.assertEqual(one.snapshot()['level_ups'], 'companion')
+            self.assertEqual(two.snapshot()['level_ups'], 'player')
+            self.assertEqual(c2.applied, [('level_ups', 'player')])
 
     def test_an_engine_without_the_page_is_left_alone(self):
         def old_engine(command):

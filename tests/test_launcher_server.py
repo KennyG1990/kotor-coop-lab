@@ -158,6 +158,78 @@ class LauncherHttpServerTests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as url_blocked:
                     urlopen(bad_url_req)
                 self.assertEqual(url_blocked.exception.code, 400)
+
+                # 8. Mod & Companion Settings API: GET defaults, POST atomic updates, negative rejection, and reset
+                ms0 = json.loads(urlopen(base + '/api/mod-settings').read())
+                self.assertTrue(ms0['ok'])
+                self.assertEqual(len(ms0['schema']['companion']), 11)
+                self.assertEqual(len(ms0['schema']['global_settings']), 4)
+                self.assertEqual(ms0['companion']['equipment'], 'companion')
+                self.assertEqual(ms0['global_settings']['joules_per_day'], 200)
+
+                save_req = Request(
+                    base + '/api/mod-settings',
+                    data=json.dumps(
+                        dict(
+                            companion=dict(
+                                equipment='player',
+                                level_ups='player',
+                                fights=False,
+                                heals=False,
+                                speaks_first='never',
+                                tts=False,
+                                stt=True,
+                                thoughts=False,
+                                notices=False,
+                                background=False,
+                                joules_cap=50,
+                            ),
+                            global_settings=dict(
+                                joules_per_day=300,
+                                calls_per_minute=10,
+                                background_share=0.25,
+                                joule_floor=1000,
+                            ),
+                        )
+                    ).encode('utf-8'),
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                saved_ms = json.loads(urlopen(save_req).read())
+                self.assertTrue(saved_ms['ok'])
+                self.assertEqual(saved_ms['mod_settings']['companion']['equipment'], 'player')
+                self.assertEqual(saved_ms['mod_settings']['companion']['stt'], True)
+                self.assertEqual(saved_ms['mod_settings']['companion']['joules_cap'], 50)
+                self.assertEqual(saved_ms['mod_settings']['global_settings']['joules_per_day'], 300)
+
+                # Negative check: invalid companion value returns 400 and does NOT partially overwrite global_settings
+                bad_ms_req = Request(
+                    base + '/api/mod-settings',
+                    data=json.dumps(
+                        dict(
+                            global_settings=dict(joules_per_day=500),
+                            companion=dict(equipment='droid_brain'),
+                        )
+                    ).encode('utf-8'),
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                with self.assertRaises(HTTPError) as bad_ms:
+                    urlopen(bad_ms_req)
+                self.assertEqual(bad_ms.exception.code, 400)
+                self.assertEqual(json.loads(urlopen(base + '/api/mod-settings').read())['global_settings']['joules_per_day'], 300)
+
+                # Reset restores both global and companion defaults
+                reset_req = Request(
+                    base + '/api/mod-settings',
+                    data=json.dumps(dict(reset=True)).encode('utf-8'),
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                reset_ms = json.loads(urlopen(reset_req).read())
+                self.assertTrue(reset_ms['ok'])
+                self.assertEqual(reset_ms['mod_settings']['companion']['equipment'], 'companion')
+                self.assertEqual(reset_ms['mod_settings']['global_settings']['joules_per_day'], 200)
             finally:
                 server.shutdown()
                 server.server_close()

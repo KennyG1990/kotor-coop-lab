@@ -126,12 +126,12 @@ class ToldWhenSomethingChangesBetweenThem(InPlay):
         self.assertEqual(self.shown, [f'{self.name} has taken on a job: "Search this room for anything we can use ag\u2026"',
                                       f'{self.name}\'s job ("Search this room for anything we can use ag\u2026") is over: they said it was done.'])
 
-    def test_it_is_a_choice_on_the_conversation_screen(self):
-        spec, rows = talk.settings_exchange(self.profile.snapshot(), page=1)
-        at = next(i for i, row in enumerate(rows) if row.get('key') == 'notices')
-        self.assertEqual((spec['options'][at]['label'], rows[at]['value']),
-                         ('Notices when something changes between you: on. [Change to: off]', False))
-        self.assertLessEqual(len(rows), 8)                   # the game's screen takes eight rows
+    def test_it_is_a_choice_on_the_mod_settings_page(self):
+        from kotor_player2 import settings as mod
+        from kotor_player2.settings_page import page
+        shown = page(mod.DEFAULTS, section='life', companion=self.profile.snapshot(), companion_name=self.name)
+        self.assertIn('Relationship notices: on', shown['rows'])
+        self.assertLessEqual(len(shown['rows']), 5)
 
 
 class Sent(unittest.TestCase):

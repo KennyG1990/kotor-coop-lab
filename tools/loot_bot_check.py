@@ -252,13 +252,9 @@ def main():
         run_until(lambda: talk.GIVE in labels(), 20)
         time.sleep(1.5)
         host.cmd('capture talk-rows.tga')
-        pick(talk.HOW_WE_WORK)
-        run_until(lambda: any(r.startswith('In a fight') for r in labels()), 20)
-        time.sleep(1.5)
-        host.cmd('capture settings.tga')
-        pick(talk.BACK)
-        run_until(lambda: talk.GIVE in labels(), 20)
-        check('back returns to the conversation', talk.GIVE in labels(), dict(line=line(), rows=labels()))
+        check('back returns to the conversation with zero settings rows',
+              talk.GIVE in labels() and not any('How we work together' in r for r in labels()),
+              dict(line=line(), rows=labels()))
         pick(talk.LEAVE)
         run_until(lambda: host.state('dumpstate').get('screen') == 'in_game', 20)
         check('leaving ends it', host.state('dumpstate').get('screen') == 'in_game', host.state('dumpstate').get('screen'))

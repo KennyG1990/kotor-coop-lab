@@ -683,6 +683,51 @@
     padding: 9px 11px;
     font-size: 12.5px;
   }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    overflow-y: auto;
+    max-height: 58vh;
+    padding-right: 4px;
+  }
+  @media (max-width: 820px) {
+    .settings-grid { grid-template-columns: 1fr; }
+  }
+  .setting-group-card {
+    background: rgba(11, 22, 38, 0.88);
+    border: 1px solid rgba(94,156,220,0.34);
+    border-radius: 10px;
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .setting-group-title {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--gold-bright);
+    border-bottom: 1px solid rgba(226,178,74,0.22);
+    padding-bottom: 6px;
+  }
+  .setting-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .setting-field label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-main);
+    margin: 0;
+  }
+  .setting-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.35;
+  }
 </style>
 </head>
 <body>
@@ -704,6 +749,9 @@
 
     <div class="quick-tools">
       <div class="section-label" style="padding-left:2px;margin-bottom:2px;">Command Deck</div>
+      <button class="side-btn" id="openModSettingsSideBtn" onclick="openModSettingsModal()">
+        <span>Mod &amp; Companion Settings</span><span>🎛</span>
+      </button>
       <button class="side-btn" onclick="openChroniclesModal()">
         <span id="chroniclesBtnLabel">Companions &amp; Chronicles</span><span>📜</span>
       </button>
@@ -833,6 +881,34 @@
     <div id="chroniclesList" style="display:flex;flex-direction:column;gap:10px;overflow-y:auto;max-height:54vh;padding-right:4px;"></div>
     <div class="btn-row" style="justify-content:flex-end;">
       <button class="btn btn-holo" onclick="closeChroniclesModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- UNIFIED MOD & COMPANION SETTINGS MODAL -->
+<div class="modal-backdrop" id="modSettingsModal">
+  <div class="modal-card" style="width:min(820px,95vw);max-height:88vh;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div>
+        <div class="brand-kicker">PRE-LAUNCH &amp; IN-GAME CONFIGURATION • ZERO META DIALOGUE</div>
+        <h3 style="color:var(--gold-bright);font-size:18px;">Mod &amp; Companion Settings</h3>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span id="modSettingsCompanionPill" class="status-dot-pill pill-ready">Companion</span>
+        <button class="ctrl-icon-btn" onclick="closeModSettingsModal()">✕</button>
+      </div>
+    </div>
+    <p style="font-size:12.5px;color:var(--text-muted);line-height:1.45;">
+      Configure how your companion equips gear, levels up, fights, speaks, and shares your daily AI joule budget.
+      These exact settings are shared with the in-game <b>Options → Companions</b> menu so companion conversations stay 100% in-world.
+    </p>
+    <div id="modSettingsBody" class="settings-grid"></div>
+    <div class="btn-row" style="justify-content:space-between;margin-top:6px;">
+      <button class="btn btn-holo" id="resetModSettingsBtn" onclick="resetModSettings()">↺ Restore All Defaults</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-holo" onclick="closeModSettingsModal()">Cancel</button>
+        <button class="btn btn-gold" id="saveModSettingsBtn" onclick="saveModSettings()">Save Mod Settings</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1260,6 +1336,7 @@ function renderStageContent() {
           ` : `
             <button class="btn btn-holo" onclick="runVerify(true)">Re-Verify</button>
           `}
+          <button class="btn btn-holo" id="readyDeckSettingsBtn" onclick="openModSettingsModal()">🎛 Mod Settings</button>
         </div>
       </div>
     </div>`;
@@ -1430,6 +1507,151 @@ function closeChroniclesModal() {
   document.getElementById('chroniclesModal').classList.remove('open');
 }
 
+function renderModSettingsBody(data) {
+  const body = document.getElementById('modSettingsBody');
+  const pill = document.getElementById('modSettingsCompanionPill');
+  if (!data || !data.schema) {
+    body.innerHTML = '<p style="color:var(--text-muted);font-size:12.5px;">Loading mod settings…</p>';
+    return;
+  }
+  const who = data.companion_name || 'Companion';
+  pill.textContent = data.has_companion ? `Active: ${who}` : `Default Profile (${who})`;
+
+  const compFields = data.schema.companion || [];
+  const globalFields = data.schema.global_settings || [];
+  const compVals = data.companion || {};
+  const globalVals = data.global_settings || {};
+
+  const groups = [
+    {
+      id: 'autonomy',
+      title: 'Companion Autonomy & Combat',
+      scope: 'companion',
+      items: compFields.filter(f => f.section === 'autonomy'),
+    },
+    {
+      id: 'speech',
+      title: 'Speech, Voice & Inner Thoughts',
+      scope: 'companion',
+      items: compFields.filter(f => f.section === 'speech'),
+    },
+    {
+      id: 'life',
+      title: 'HUD, Background Life & Own Cap',
+      scope: 'companion',
+      items: compFields.filter(f => f.section === 'life'),
+    },
+    {
+      id: 'global',
+      title: 'Global Mod & Daily Joule Limits',
+      scope: 'global',
+      items: globalFields.map(f => ({
+        ...f,
+        description: f.key === 'joules_per_day'
+          ? 'Shared daily Player2 joule budget across every companion.'
+          : f.key === 'calls_per_minute'
+          ? 'Per-companion AI call rate cap per minute.'
+          : f.key === 'background_share'
+          ? 'Portion of daily budget allowed for background life, opinions, and journals.'
+          : 'Pause AI calls automatically if your total Player2 balance drops below this floor.',
+      })),
+    },
+  ];
+
+  body.innerHTML = groups.map(group => {
+    const fieldsHtml = group.items.map(field => {
+      const curRaw = JSON.stringify(group.scope === 'companion' ? compVals[field.key] : globalVals[field.key]);
+      const optsHtml = (field.choices || []).map(ch => {
+        const enc = JSON.stringify(ch.value);
+        const sel = enc === curRaw ? 'selected' : '';
+        return `<option value="${escapeHtml(enc)}" ${sel}>${escapeHtml(ch.label)}</option>`;
+      }).join('');
+      return `
+        <div class="setting-field">
+          <label for="ms_${escapeHtml(group.scope)}_${escapeHtml(field.key)}">${escapeHtml(field.title)}</label>
+          ${field.description ? `<div class="setting-desc">${escapeHtml(field.description)}</div>` : ''}
+          <select class="holo-select"
+                  id="ms_${escapeHtml(group.scope)}_${escapeHtml(field.key)}"
+                  data-scope="${escapeHtml(group.scope)}"
+                  data-key="${escapeHtml(field.key)}">
+            ${optsHtml}
+          </select>
+        </div>`;
+    }).join('');
+    return `
+      <div class="setting-group-card">
+        <div class="setting-group-title">${escapeHtml(group.title)}</div>
+        ${fieldsHtml}
+      </div>`;
+  }).join('');
+}
+
+async function openModSettingsModal() {
+  document.getElementById('modSettingsModal').classList.add('open');
+  if (appState && appState.mod_settings) {
+    renderModSettingsBody(appState.mod_settings);
+  }
+  const fresh = await apiGet('/api/mod-settings');
+  if (fresh && fresh.ok) {
+    if (appState) appState.mod_settings = fresh;
+    renderModSettingsBody(fresh);
+  }
+}
+
+function closeModSettingsModal() {
+  document.getElementById('modSettingsModal').classList.remove('open');
+}
+
+async function saveModSettings() {
+  const btn = document.getElementById('saveModSettingsBtn');
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  try {
+    const companion = {};
+    const global_settings = {};
+    document.querySelectorAll('#modSettingsBody select[data-scope]').forEach(sel => {
+      const val = JSON.parse(sel.value);
+      if (sel.dataset.scope === 'companion') {
+        companion[sel.dataset.key] = val;
+      } else {
+        global_settings[sel.dataset.key] = val;
+      }
+    });
+    const res = await apiPost('/api/mod-settings', { companion, global_settings });
+    if (!res.ok) {
+      showToast(res.error || 'Could not save mod settings.', 5200);
+      return;
+    }
+    if (appState && res.mod_settings) {
+      appState.mod_settings = res.mod_settings;
+    }
+    showToast(res.message || 'Mod & Companion settings saved!');
+    closeModSettingsModal();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save Mod Settings';
+  }
+}
+
+async function resetModSettings() {
+  const btn = document.getElementById('resetModSettingsBtn');
+  btn.disabled = true;
+  try {
+    const res = await apiPost('/api/mod-settings', { reset: true });
+    if (!res.ok) {
+      showToast(res.error || 'Could not reset mod settings.', 5200);
+      return;
+    }
+    if (appState && res.mod_settings) {
+      appState.mod_settings = res.mod_settings;
+      renderModSettingsBody(res.mod_settings);
+    }
+    showToast(res.message || 'Restored all defaults.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function syncModalFields() {
   const p = document.getElementById('providerSelect').value;
   document.getElementById('player2Fields').style.display = p === 'player2' ? 'flex' : 'none';
@@ -1501,6 +1723,8 @@ async function pollState() {
       syncModalFields();
     } else if (params.get('modal') === 'chronicles') {
       openChroniclesModal();
+    } else if (params.get('modal') === 'settings') {
+      openModSettingsModal();
     }
     if (params.get('autodeep') === '1') {
       await runVerify(true);

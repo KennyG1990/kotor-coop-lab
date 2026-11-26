@@ -28,7 +28,9 @@ from . import install
 from . import openrouter_setup
 from . import preflight
 from . import retire
+from . import settings as mod_settings
 from .locker import Locker, LockerError
+from .profile import ProfileStore
 
 UI_HTML_PATH = Path(__file__).resolve().parent / 'launcher_ui.html'
 
@@ -229,6 +231,59 @@ class LauncherState:
         slug = ''.join(ch if ch.isalnum() else '-' for ch in str(entry.get('name') or 'companion').lower()).strip('-') or 'companion'
         return epilogue.render_chronicle_card_html(entry), f'{slug}-chronicle.html'
 
+    def get_mod_settings(self):
+        """Return schema + current global (`settings.json`) and companion (`profile.json`) settings."""
+        store = mod_settings.GlobalSettings(self.root)
+        prof_path = self.root / 'local' / 'player2' / 'profile.json'
+        prof = ProfileStore(prof_path).snapshot() if prof_path.is_file() else {}
+        return dict(
+            schema=mod_settings.ui_schema(),
+            global_settings=store.snapshot(),
+            companion=mod_settings.companion_snapshot(prof),
+            companion_name=(prof.get('name') or 'Companion'),
+            has_companion=bool(prof.get('sheet')),
+        )
+
+    def update_mod_settings(self, payload):
+        """Validate and persist global + per-companion settings atomically."""
+        if not isinstance(payload, dict):
+            raise ValueError('Settings request must be a JSON object.')
+        store = mod_settings.GlobalSettings(self.root)
+        prof_path = self.root / 'local' / 'player2' / 'profile.json'
+        prof_path.parent.mkdir(parents=True, exist_ok=True)
+        prof_store = ProfileStore(prof_path)
+        if payload.get('reset') is True:
+            store.reset()
+            prof_store.configure(dict(mod_settings.COMPANION_DEFAULTS))
+            return dict(
+                ok=True,
+                message='Restored all mod and companion settings to their defaults.',
+                mod_settings=self.get_mod_settings(),
+            )
+        g_changes = payload.get('global_settings') if 'global_settings' in payload else {}
+        c_changes = payload.get('companion') if 'companion' in payload else {}
+        if not isinstance(g_changes, dict) or not isinstance(c_changes, dict):
+            raise ValueError('Both global_settings and companion must be JSON objects.')
+        for key, value in g_changes.items():
+            if key not in mod_settings.DEFAULTS:
+                raise ValueError(f'Unknown global mod setting: {key!r}.')
+            if not any(mod_settings._same_choice(value, opt_val) for opt_val, _ in mod_settings.choices(key)):
+                raise ValueError(f'{mod_settings.title(key)} cannot be {value!r}.')
+        for key, value in c_changes.items():
+            if key not in mod_settings.COMPANION_DEFAULTS:
+                raise ValueError(f'Unknown companion setting: {key!r}.')
+            if not mod_settings.valid_companion_value(key, value):
+                raise ValueError(f'{mod_settings.companion_title(key)} cannot be {value!r}.')
+        for key, value in g_changes.items():
+            store.set(key, value)
+        if c_changes:
+            prof_store.configure(c_changes)
+        return dict(
+            ok=True,
+            message='Mod & Companion settings saved.',
+            mod_settings=self.get_mod_settings(),
+        )
+
     def snapshot(self):
         with self._lock:
             pf = self.last_preflight
@@ -261,6 +316,7 @@ class LauncherState:
             game_running=running,
             companion_panel_url=panel_url,
             chronicles_count=len(self.gallery_entries()),
+            mod_settings=self.get_mod_settings(),
         )
 
     def inspect_source_folder(self, folder, game_id='k1'):
@@ -490,6 +546,9 @@ def make_launcher_server(state, port=0):
             if route == '/api/gallery':
                 self._send_json(dict(ok=True, entries=state.gallery_entries()))
                 return
+            if route == '/api/mod-settings':
+                self._send_json(dict(ok=True, **state.get_mod_settings()))
+                return
             if route == '/api/chronicle-card':
                 qs = parse_qs(parsed.query)
                 try:
@@ -558,6 +617,10 @@ def make_launcher_server(state, port=0):
                     return
                 if route == '/api/configure-ai':
                     res = state.configure_ai(body)
+                    self._send_json(res)
+                    return
+                if route == '/api/mod-settings':
+                    res = state.update_mod_settings(body)
                     self._send_json(res)
                     return
                 if route == '/api/test-voice':

@@ -241,18 +241,19 @@ class TheScreenForHandingOver(unittest.TestCase):
     def test_the_row_is_offered_only_where_the_game_can_hand_things_over(self):
         self.assertNotIn(talk.GIVE, [o['label'] for o in talk.exchange('Yes?', [], 'player')[0]['options']])
         spec, rows = talk.exchange('Yes?', [], 'player', give=True)
-        self.assertEqual([o['label'] for o in spec['options']], [talk.SAY_SOMETHING_ELSE, talk.HOW_WE_WORK, talk.GIVE, talk.LEAVE])
-        self.assertEqual(rows[2], dict(kind='give', page=0))
-        self.assertTrue(spec['options'][2]['line'])       # words to say, or the game passes over the row unread
+        self.assertEqual([o['label'] for o in spec['options']], [talk.SAY_SOMETHING_ELSE, talk.GIVE, talk.LEAVE])
+        self.assertEqual(rows[1], dict(kind='give', page=0))
+        self.assertTrue(spec['options'][1]['line'])       # words to say, or the game passes over the row unread
 
     def test_every_row_stays_in_sight_whatever_else_is_offered(self):
         """Seen in a frame of a hidden game, 2026-11-15: the screen shows seven rows, and the row that leaves the
         conversation had been pushed out of sight."""
         options = [dict(label=f'Option {n}', line=f'Line {n}.', attempt='none', hard='easy') for n in range(4)]
-        spec, rows = talk.exchange('Yes?', options, 'player', owed=('They gave you a medpac.',), give=True)
+        spec, rows = talk.exchange('Yes?', options, 'player', owed=('They gave you a medpac.',), give=True, journal=False)
         self.assertEqual(len(spec['options']), talk.ROWS)
-        self.assertEqual(([r['kind'] for r in rows][-5:], spec['options'][-1]['label']), (['type', 'settings', 'give', 'favour', 'leave'], talk.LEAVE))
-        self.assertEqual(len(talk.exchange('Yes?', options, 'player')[0]['options']), talk.ROWS)      # four of theirs fit when nothing else is offered
+        self.assertEqual(([r['kind'] for r in rows][-5:], spec['options'][-1]['label']),
+                         (['type', 'give', 'favour', 'journal', 'leave'], talk.LEAVE))
+        self.assertEqual(len(talk.exchange('Yes?', options, 'player')[0]['options']), 6)      # four of theirs + type + leave fit cleanly
 
     def test_what_they_carry_is_listed_one_row_a_kind_by_name(self):
         spec, rows = talk.give_exchange('Dessa', PACK, player_tag='player')

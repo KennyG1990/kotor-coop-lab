@@ -24,15 +24,7 @@ FORCE_GATE = dict(easy='k_con_fperslow', medium='k_con_fperslow', hard='k_con_fp
 TAG = dict(persuade='[Persuade] ', force_persuade='[Force Persuade] ', lie='[Lie] ')
 SAY_SOMETHING_ELSE = '[Say something else]'
 LEAVE = "That's all for now."
-# The owner's ruling (2026-11-14): what a player may change about how the two work together is changed in the
-# conversation with them, on the game's own screen, so that nobody leaves the game for a web page. One row for each
-# thing; a row reads how it stands now and, chosen, turns it to the other. No model is asked for any of it.
-HOW_WE_WORK = '[How we work together]'
 BACK = 'Back to talking.'
-# A row that goes on to another exchange must have words for the player's character to say. Seen in a hidden game,
-# 2026-11-14: with no words the game passes over the chosen row in an instant and reports only that it is waiting,
-# so which row was chosen is lost. With words it holds the row for two seconds, and it is read then.
-HOW_WE_WORK_SAID = 'Let us talk about how we work together.'
 # A debt must show, or it is a number nobody feels: when they owe their partner enough to matter, the partner is
 # offered a row to call it in. What is asked next is then asked on that debt.
 CALL_IT_IN = '[Call in what they owe you]'
@@ -61,34 +53,8 @@ def favour_note(causes):
     return ('They are calling in what you owe them (' + ' '.join(causes)[:200] + '). It is a fair thing to do once. Answer as '
             'yourself: you may honour it, bargain over what it is worth, or resent being reminded. What they ask of you '
             'next is asked on that debt; do it, and the debt is paid.')
-SETTINGS = (
-    ('equipment', 'What they wear', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
-    ('level_ups', 'What they learn at a new level', (('companion', 'they choose for themselves'), ('player', 'you choose for them'))),
-    ('fights', 'In a fight', ((True, 'they use all they have'), (False, 'plain attacks only'))),
-    ('heals', 'Medpacs when one of you is badly hurt', ((True, 'they use them'), (False, 'they leave them be'))),
-    ('speaks_first', 'Speaking without being spoken to', (('sometimes', 'sometimes'), ('never', 'never'))),
-    ('thoughts', 'Their private thoughts put into words', ((True, 'on'), (False, 'off'))),
-    ('notices', 'Notices when something changes between you', ((True, 'on'), (False, 'off'))),
-    # Their own joule choices. The day every companion shares is on the game's Options page (settings_page.py).
-    ('background', 'Their life between conversations', ((True, 'on'), (False, 'off'))),
-    ('joules_cap', 'Their own joules a day', ((None, 'no limit of their own'), (25, '25'), (50, '50'), (100, '100'))),
-    ('tts', 'Speaking aloud', ((True, 'on'), (False, 'off'))),
-    ('stt', 'Speaking to them by microphone', ((False, 'off'), (True, 'on'))),
-)
-# What goes into their record when a choice that touches them is changed, so that they know of it (and may say what
-# they think of it). {name} is the companion, {partner} the player's character.
-SETTING_NOTED = {
-    ('equipment', 'player'): '{partner} decided to choose what {name} wears from now on.',
-    ('equipment', 'companion'): '{partner} left what {name} wears to {name} again.',
-    ('level_ups', 'player'): '{partner} decided to choose what {name} learns at each new level from now on.',
-    ('level_ups', 'companion'): '{partner} left what {name} learns at each new level to {name} again.',
-    ('fights', False): '{partner} asked {name} to hold back in a fight: plain attacks only, no feats, powers or grenades.',
-    ('fights', True): '{partner} told {name} to fight with all they have again.',
-    ('heals', False): '{partner} asked {name} to leave the medpacs alone.',
-    ('heals', True): '{partner} told {name} to use the medpacs again when one of them is badly hurt.',
-    ('background', False): '{partner} asked {name} to keep their thinking to the times the two of them talk.',
-    ('background', True): '{partner} left {name} free to think things over on their own time again.',
-}
+
+
 # What starts a conversation when the player turns to the companion. A stage direction, not the player's words.
 TURN_TO_TALK = '[Your partner has turned to you to talk. Say what you would say to them now, as yourself: a word of greeting, or what is on your mind.]'
 
@@ -215,7 +181,7 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journa
     shown_extra = list(extra or ())[:2]
     # Every row stays in sight: the rows that are always there come first in the count, and of what they might
     # say next only as many as still fit are offered.
-    fixed = 3 + bool(give) + bool(owed) + (journal is not None) + len(shown_extra)
+    fixed = 2 + bool(give) + bool(owed) + (journal is not None) + len(shown_extra)
     for option in list(options)[:max(0, ROWS - fixed)]:
         entry = dict(TAG.get(option['attempt'], '') and dict(label=TAG.get(option['attempt'], '') + option['label'], line=option['line'])
                      or dict(label=option['label'], line=option['line']))
@@ -231,8 +197,6 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journa
     else:
         wire.append(dict(label=SAY_SOMETHING_ELSE, line='', end=True))
         rows.append(dict(kind='type'))
-    wire.append(dict(label=HOW_WE_WORK, line=HOW_WE_WORK_SAID))
-    rows.append(dict(kind='settings'))
     if give:   # the game can list what the player carries and hand a thing over
         wire.append(dict(label=GIVE, line=GIVE_SAID))
         rows.append(dict(kind='give', page=0))
@@ -349,37 +313,6 @@ def creation_choices(picked):
     if picked.get('arms') not in (None, 'own'):
         chosen['arms'] = picked['arms']
     return chosen
-
-
-SETTINGS_SHOWN = ROWS - 3    # choices on one screen of them, beside more, back and leave
-SETTINGS_MORE = 'More choices.'
-
-
-def settings_exchange(profile, player_tag='', hold=45, page=0, part_ways=False):
-    """(what talkopen takes, what each row means) for the exchange that shows how the two work together. A row that
-    changes something is dict(kind='set', key=..., value=the value it would be turned to, page=this screen); then
-    dict(kind='settings', page=the next) when there are more than fit, dict(kind='back') and dict(kind='leave')."""
-    rows, wire = [], []
-    pages = max(1, -(-len(SETTINGS) // SETTINGS_SHOWN))
-    page = page % pages if type(page) is int else 0
-    for key, title, choices in SETTINGS[page * SETTINGS_SHOWN:(page + 1) * SETTINGS_SHOWN]:
-        at = next((i for i, (value, _) in enumerate(choices) if value == profile.get(key)), 0)
-        other = choices[(at + 1) % len(choices)]
-        wire.append(dict(label=f'{title}: {choices[at][1]}. [Change to: {other[1]}]', line=f'{title}: {other[1]}.'))
-        rows.append(dict(kind='set', key=key, value=other[0], page=page))
-    if pages > 1:
-        wire.append(dict(label=SETTINGS_MORE, line=SETTINGS_MORE))
-        rows.append(dict(kind='settings', page=(page + 1) % pages))
-    if part_ways and len(wire) < ROWS - 2:
-        wire.append(dict(label='[Part ways here]', line='This is where our paths part. Let us say goodbye here.'))
-        rows.append(dict(kind='retire_ask'))
-    wire.append(dict(label=BACK, line=BACK))
-    rows.append(dict(kind='back'))
-    wire.append(dict(label=LEAVE, line=LEAVE, end=True))
-    rows.append(dict(kind='leave'))
-    line = (f"(How you and {profile['name']} work together: {profile['name']}'s own, not another companion's. Choose a "
-            f"line to change it. What every companion shares is in Options, Companions.)")
-    return dict(line=line, playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
 
 
 def carried(items):

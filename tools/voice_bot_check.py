@@ -244,37 +244,31 @@ def main():
             dict(voice_ids=first_speak.get('voice_ids'), instructions=inst, text=first_speak.get('text')),
         )
 
-        # 2. Navigate [How we work together] -> page 3 -> enable Speaking to them by microphone (`stt=True`)!
+        # 2. Enable microphone speech (`stt=True`) via Mod Settings (`Options -> Companions` / `apply_companion_setting`) — never in dialogue!
+        from kotor_player2.settings_page import SettingsPage
+        sp = SettingsPage(run, lambda command: bridge.host.cmd(command), None, controllers=lambda: [controller])
+        sp._pick(1)   # Speech, Voice & Thoughts >
+        speech_rows_before = sp.current()['rows']
+        sp._pick(2)   # Microphone speech (STT): off -> on
+        speech_rows_after = sp.current()['rows']
         cur_opened = host.state('talkstate').get('opened', 2)
-        pick(talk.HOW_WE_WORK)
-        run_until(lambda: choosing(cur_opened + 1), 15)
-        for _ in range(2):
-            cur_opened = host.state('talkstate').get('opened', 3)
-            pick(talk.SETTINGS_MORE)
-            run_until(lambda: choosing(cur_opened + 1), 15)
-        page3_rows = labels()
-        cur_opened = host.state('talkstate').get('opened', 5)
-        pick('Speaking to them by microphone:')
-        run_until(lambda: choosing(cur_opened + 1) and profile.snapshot().get('stt') is True, 15)
-        cur_opened = host.state('talkstate').get('opened', 6)
-        pick(talk.BACK)
-        run_until(lambda: choosing(cur_opened + 1), 15)
-        # Re-open fresh exchange so stt=True renders [Speak or type something else]
-        cur_opened = host.state('talkstate').get('opened', 7)
         pick('Ask how she is holding up')
         run_until(lambda: choosing(cur_opened + 1), 20)
         main_rows = labels()
         check(
-            'in-game [How we work together] toggles microphone speech on within 7-row cap and shows [Speak or type something else]',
-            len(page3_rows) <= talk.ROWS
+            'Mod Settings (Options -> Companions) toggles microphone speech on within 5-row cap and shows [Speak or type something else]',
+            len(speech_rows_after) <= 5
+            and 'Microphone speech (STT): off' in speech_rows_before
+            and 'Microphone speech (STT): on' in speech_rows_after
             and profile.snapshot().get('stt') is True
+            and not any('How we work together' in r for r in main_rows)
             and any(r.startswith(voice.SPEAK_OR_TYPE) for r in main_rows),
-            dict(page3_rows=page3_rows, main_rows=main_rows),
+            dict(speech_rows=speech_rows_after, main_rows=main_rows),
         )
 
         # 3. Pick [Speak or type something else] -> stops TTS, starts /v1/stt/start with keyterms, opens listening screen!
         stops_before = len(calls_of('/v1/tts/stop'))
-        cur_opened = host.state('talkstate').get('opened', 8)
+        cur_opened = host.state('talkstate').get('opened', 3)
         pick(voice.SPEAK_OR_TYPE)
         run_until(lambda: choosing(cur_opened + 1) and len(calls_of('/v1/stt/start')) >= 1, 15)
         stt_starts = calls_of('/v1/stt/start')

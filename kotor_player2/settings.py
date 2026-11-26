@@ -1,13 +1,9 @@
-"""The mod's own settings: the ones every companion in the game shares (the owner, 2026-11-16: "add joule options to
-the mod setup ... identify the difference between global mod settings and companion specific settings, especially now
-that we have up to two different companions, they don't have to share the same settings").
+"""The mod's own settings: global settings shared across the mod (`local/player2/settings.json`) and per-companion
+settings stored in each companion's profile (`local/player2/profile.json`).
 
-  for the whole mod    here, in local/player2/settings.json, changed on the game's own Options page (its Companions
-                       button, modmenu.py): how many joules a day all of them may spend together, how many calls a
-                       minute, when background thinking stops, and a balance below which nothing is called.
-  for each companion   in that companion's profile, changed in conversation with them ([How we work together],
-                       talk.SETTINGS): what they wear and learn, how they fight, medpacs, speaking first, private
-                       thoughts, notices, their life between conversations, and their own share of the day's joules.
+Both sets are configured in the same two dedicated mod settings surfaces — never inside companion conversations:
+  1. In-game KotOR `Options -> Companions` (`settings_page.py`, via C++ `ModMenuScreen`).
+  2. The KotOR: Unscripted Launcher (`launcher_ui.html` / `launcher_app.py`, `Mod & Companion Settings` modal).
 """
 import copy
 import json
@@ -15,7 +11,7 @@ import os
 from pathlib import Path
 import threading
 
-# key, title, choices (value, label). The first choice is not the default; DEFAULTS is.
+# Global settings: key, title, choices ((value, label), ...). DEFAULTS holds the default value for each key.
 GLOBAL = (
     ('joules_per_day', 'Joules a day', ((100, '100'), (150, '150'), (200, '200'), (300, '300'), (500, '500'))),
     ('calls_per_minute', 'Calls a minute, each companion', ((3, '3'), (6, '6'), (10, '10'), (20, '20'))),
@@ -23,10 +19,124 @@ GLOBAL = (
                                                  (0.75, 'to three quarters'), (0.0, 'off'))),
     ('joule_floor', 'Stop below a balance of', ((None, 'no floor'), (500, '500'), (1000, '1,000'), (2000, '2,000'))),
 )
-# The owner's numbers of 2026-11-16: under 200 joules a real day, 6 calls a minute, background to half the day. No
-# floor in play unless the player sets one (the test tools keep their own of 1,000).
+
 DEFAULTS = dict(joules_per_day=200, calls_per_minute=6, background_share=0.5, joule_floor=None)
 FILE = Path('local') / 'player2' / 'settings.json'
+
+# Per-companion settings formerly exposed inside `[How we work together]` in conversation (`talk.py`).
+# Each tuple is `(key, short_title, choices, section, description)` where `f"{short_title}: {choice_label}"`
+# is strictly <= 64 chars so every row fits KotOR's native `ModMenuScreen` (`kRowLength = 64`).
+COMPANION = (
+    (
+        'equipment',
+        'What they wear',
+        (('companion', 'companion chooses'), ('player', 'you choose')),
+        'autonomy',
+        'Whether your companion picks and equips their own gear or leaves equipment decisions to you.',
+    ),
+    (
+        'level_ups',
+        'Level-up choices',
+        (('companion', 'companion chooses'), ('player', 'you choose')),
+        'autonomy',
+        'Whether your companion spends their own attributes, skills, feats, and powers at level-up.',
+    ),
+    (
+        'fights',
+        'In a fight',
+        ((True, 'use all they have'), (False, 'plain attacks only')),
+        'autonomy',
+        'Let them use trained feats, Force powers, and items in combat, or restrict to basic attacks.',
+    ),
+    (
+        'heals',
+        'Medpacs when hurt',
+        ((True, 'they use them'), (False, 'leave them alone')),
+        'autonomy',
+        'Allow your companion to use medpacs or healing powers automatically when badly wounded.',
+    ),
+    (
+        'speaks_first',
+        'Speak unprompted',
+        (('sometimes', 'sometimes'), ('never', 'never')),
+        'speech',
+        'Allow occasional unprompted remarks on arrivals, quiet stretches, and canon NPC whispers.',
+    ),
+    (
+        'tts',
+        'Spoken voice (TTS)',
+        ((True, 'on'), (False, 'off')),
+        'speech',
+        'Speak companion dialogue aloud through local Player2 Text-to-Speech.',
+    ),
+    (
+        'stt',
+        'Microphone speech (STT)',
+        ((False, 'off'), (True, 'on')),
+        'speech',
+        'Show `[Speak or type something else]` in conversation to talk via your microphone.',
+    ),
+    (
+        'thoughts',
+        'Private thoughts',
+        ((True, 'on'), (False, 'off')),
+        'speech',
+        'Include your companion\'s unspoken inner thoughts in each decision turn.',
+    ),
+    (
+        'notices',
+        'Relationship notices',
+        ((True, 'on'), (False, 'off')),
+        'life',
+        'Show HUD notices when trust, regard, owed favours, or grudges shift.',
+    ),
+    (
+        'background',
+        'Life between talks',
+        ((True, 'on'), (False, 'off')),
+        'life',
+        'Write autobiography chapters, fight appraisals, goals, and diary entries in the background.',
+    ),
+    (
+        'joules_cap',
+        'Own joules a day',
+        ((None, 'no own limit'), (25, '25'), (50, '50'), (100, '100')),
+        'life',
+        'Optional daily Player2 joule cap dedicated to this individual companion.',
+    ),
+)
+
+COMPANION_DEFAULTS = dict(
+    equipment='companion',
+    level_ups='companion',
+    fights=True,
+    heals=True,
+    speaks_first='sometimes',
+    tts=True,
+    stt=False,
+    thoughts=True,
+    notices=True,
+    background=True,
+    joules_cap=None,
+)
+
+# Recorded in `record.py` when a setting touching the companion's autonomy/conduct is changed.
+SETTING_NOTED = {
+    ('equipment', 'player'): '{partner} decided to choose what {name} wears from now on.',
+    ('equipment', 'companion'): '{partner} left what {name} wears to {name} again.',
+    ('level_ups', 'player'): '{partner} decided to choose what {name} learns at each new level from now on.',
+    ('level_ups', 'companion'): '{partner} left what {name} learns at each new level to {name} again.',
+    ('fights', False): '{partner} asked {name} to hold back in a fight: plain attacks only, no feats, powers or grenades.',
+    ('fights', True): '{partner} told {name} to fight with all they have again.',
+    ('heals', False): '{partner} asked {name} to leave the medpacs alone.',
+    ('heals', True): '{partner} told {name} to use the medpacs again when one of them is badly hurt.',
+    ('background', False): '{partner} asked {name} to keep their thinking to the times the two of them talk.',
+    ('background', True): '{partner} left {name} free to think things over on their own time again.',
+}
+
+
+def _same_choice(a, b):
+    return a == b and type(a) is type(b)
 
 
 def choices(key):
@@ -38,7 +148,67 @@ def title(key):
 
 
 def label(key, value):
-    return next((text for v, text in choices(key) if v == value), str(value))
+    return next((text for v, text in choices(key) if _same_choice(v, value)), str(value))
+
+
+def companion_choices(key):
+    return next(c for k, _, c, _, _ in COMPANION if k == key)
+
+
+def companion_title(key):
+    return next(t for k, t, _, _, _ in COMPANION if k == key)
+
+
+def companion_label(key, value):
+    return next((text for v, text in companion_choices(key) if _same_choice(v, value)), str(value))
+
+
+def valid_companion_value(key, value):
+    if key not in COMPANION_DEFAULTS:
+        return False
+    return any(_same_choice(v, value) for v, _ in companion_choices(key))
+
+
+def next_companion_value(key, current):
+    opts = [v for v, _ in companion_choices(key)]
+    at = next((i for i, v in enumerate(opts) if _same_choice(v, current)), 0)
+    return opts[(at + 1) % len(opts)]
+
+
+def companion_snapshot(profile_dict):
+    """Extract clean `{key: value}` for all 11 per-companion settings from a profile snapshot."""
+    snap = profile_dict if isinstance(profile_dict, dict) else {}
+    out = {}
+    for key, default in COMPANION_DEFAULTS.items():
+        val = snap.get(key, default)
+        out[key] = val if valid_companion_value(key, val) else default
+    return out
+
+
+def ui_schema():
+    """Structured metadata for rendering both global and companion settings in `launcher_ui.html`."""
+    return dict(
+        companion=[
+            dict(
+                key=key,
+                title=short_title,
+                section=section,
+                description=desc,
+                default=COMPANION_DEFAULTS[key],
+                choices=[dict(value=v, label=lbl) for v, lbl in opts],
+            )
+            for key, short_title, opts, section, desc in COMPANION
+        ],
+        global_settings=[
+            dict(
+                key=key,
+                title=short_title,
+                default=DEFAULTS[key],
+                choices=[dict(value=v, label=lbl) for v, lbl in opts],
+            )
+            for key, short_title, opts in GLOBAL
+        ],
+    )
 
 
 class GlobalSettings:
@@ -55,7 +225,7 @@ class GlobalSettings:
             kept = {}
         if isinstance(kept, dict):
             for key, _, options in GLOBAL:
-                if key in kept and any(kept[key] == v and type(kept[key]) is type(v) for v, _ in options):
+                if key in kept and any(_same_choice(kept[key], v) for v, _ in options):
                     self.data[key] = kept[key]
 
     def snapshot(self):
@@ -66,7 +236,7 @@ class GlobalSettings:
         """Change one; raises ValueError when it is not one of that setting's choices."""
         if key not in DEFAULTS:
             raise ValueError('Unknown mod setting.')
-        if not any(value == v and type(value) is type(v) for v, _ in choices(key)):
+        if not any(_same_choice(value, v) for v, _ in choices(key)):
             raise ValueError(f'{title(key)} cannot be {value!r}.')
         with self.lock:
             self.data[key] = value
@@ -77,7 +247,7 @@ class GlobalSettings:
         """The next of that setting's choices, as a button that steps through them does."""
         options = [v for v, _ in choices(key)]
         now = self.snapshot()[key]
-        at = next((i for i, v in enumerate(options) if v == now and type(v) is type(now)), -1)
+        at = next((i for i, v in enumerate(options) if _same_choice(v, now)), -1)
         return self.set(key, options[(at + 1) % len(options)])
 
     def reset(self):

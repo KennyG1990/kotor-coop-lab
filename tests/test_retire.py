@@ -126,15 +126,19 @@ class RetireTests(unittest.TestCase):
         self.assertTrue(retire.can_part_ways(prof, dict(module='unk_mod', connected=True, fighting=False),
                                              dict(areaName='Upper City Cantina')))
 
-    def test_confirm_exchange_and_settings_exchange_fit_seven_row_screen_cap(self):
+    def test_confirm_exchange_and_part_ways_row_fit_seven_row_screen_cap(self):
         spec, rows = retire.confirm_exchange('Dessa', player_tag='p_kaela')
         self.assertEqual([r['kind'] for r in rows], ['retire_confirm', 'back', 'leave'])
         self.assertLessEqual(len(rows), talk.ROWS)
         self.assertIn('Dessa', spec['line'])
 
-        store = ProfileStore(self.scratch / 'profile.json')
-        store.set_sheet(sheet('Dessa'))
-        s_spec, s_rows = talk.settings_exchange(store.snapshot(), page=2, part_ways=True)
+        s_spec, s_rows = talk.exchange(
+            'Quiet cantina.',
+            [dict(label=f'Opt {i}', line=f'Line {i}.', attempt='none', hard='easy') for i in range(4)],
+            player_tag='p_kaela',
+            give=True,
+            extra=[(dict(label=retire.PART_LABEL, line=retire.PART_SAID), dict(kind='retire_ask'))],
+        )
         self.assertLessEqual(len(s_rows), talk.ROWS)
         self.assertTrue(any(r['kind'] == 'retire_ask' for r in s_rows))
 

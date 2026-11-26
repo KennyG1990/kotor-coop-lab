@@ -11,6 +11,7 @@ import time
 from .build import (HANDED_SECONDS, SKILL_NAMES, looked_over, worn, gear_line, gear_stamp, legal_gear_changes, legal_level_choice, level_line,
                     plain_gear_changes, trained_in, wearable)
 from .budget import OverBudget, day_budget
+from . import settings as mod_settings
 from .settings_page import SettingsPage
 from .engine import GameBridge, say
 from . import goal as goals
@@ -3986,24 +3987,6 @@ class Controller:
         except (ValueError,RuntimeError,AttributeError):
             return None
 
-    def _show_settings(self,page=0):
-        """Put how the two work together on the conversation screen, as it stands now. False when the screen
-        cannot be opened."""
-        try:
-            stats=self.bridge.player_stats() or {}
-            prof=self.profile.snapshot()
-            ctx=self.state.get('context') or {}
-            place=getattr(self.bridge,'last_place',None) or {}
-            spec,rows=talking.settings_exchange(prof,stats.get('tag',''),page=page,
-                                                part_ways=retire.can_part_ways(prof,ctx,place))
-            state=self.bridge.talk_open(talking.encode(spec))
-        except (ValueError,RuntimeError,AttributeError) as error:
-            self.talk=None
-            self._set(last_action='The conversation screen could not be opened ('+str(error)[:90]+').')
-            return False
-        self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
-        return True
-
     def _show_retire_confirm(self):
         """Show the confirmation step before parting ways in a safe hub."""
         try:
@@ -4506,31 +4489,45 @@ class Controller:
         if self.settings_page is None:
             budget=self.company.budget if self.company is not None and self.company.budget is not None else (
                 day_budget(self.root) if self.client_factory_live else None)
-            self.settings_page=SettingsPage(self.root,lambda command:self.bridge.host.cmd(command),budget)
+            self.settings_page=SettingsPage(
+                self.root,
+                lambda command:self.bridge.host.cmd(command),
+                budget,
+                controllers=lambda:(self.company.controllers() if self.company is not None else [self]),
+            )
         changed=self.settings_page.tick(now)
         if changed is not None:
-            self._set(last_action='Changed on the game\'s Options page (Companions), for every companion.')
+            self._set(last_action='Changed on the game\'s Options page (Companions).')
 
-    def _change_setting(self,row,context):
-        """The player changed how the two work together, on the conversation screen. It is kept, and where it
-        touches the companion it goes into their record, so that they know."""
+    def apply_companion_setting(self,key,value,context=None):
+        """Apply a per-companion mod setting (from Options -> Companions or the Launcher), refresh runtime state,
+        and note conduct/autonomy changes in the companion's record so they stay aware of how the two work together."""
         try:
-            self.profile.configure({row['key']:row['value']})
+            snap=self.profile.configure({key:value})
         except ValueError as error:
             self._set(error=str(error))
-            return
-        title=next(title for key,title,_ in talking.SETTINGS if key==row['key'])
-        if row['key']=='tts' and row['value'] is False:
-            self.voice.stop_speaking(self.profile.snapshot().get('game_client_id') or '')
-        self._set(error='',last_action='Changed on the conversation screen: '+title.lower()+'.')
-        told=talking.SETTING_NOTED.get((row['key'],row['value']))
-        if told:
-            partner=(context.get('leader') or {}).get('name') or 'Their partner'
+            return False
+        title=mod_settings.companion_title(key) if key in mod_settings.COMPANION_DEFAULTS else str(key)
+        budget=self.company.budget if self.company is not None and self.company.budget is not None else (
+            self.settings_page.budget if self.settings_page is not None else None)
+        if budget is not None and key in ('joules_cap','background'):
             try:
-                self._memory().append('noted',told.format(name=self.profile.snapshot()['name'],partner=partner),how='saw',
-                                      module=context.get('module') or '')
+                budget.member(snap['name'],joules_cap=snap.get('joules_cap'),background=snap.get('background',True))
+            except (ValueError,AttributeError):
+                pass
+        if key=='tts' and value is False:
+            self.voice.stop_speaking(snap.get('game_client_id') or '')
+        self._set(error='',last_action=f"Changed in Mod Settings ({snap['name']}): {title.lower()}.")
+        told=mod_settings.SETTING_NOTED.get((key,value))
+        if told:
+            ctx=context if isinstance(context,dict) else (self.state.get('context') or {})
+            partner=(ctx.get('leader') or {}).get('name') or 'Their partner'
+            try:
+                self._memory().append('noted',told.format(name=snap['name'],partner=partner),how='saw',
+                                      module=ctx.get('module') or '')
             except Exception as error:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
+        return True
 
     def _talk_turn(self,context):
         """One look at the conversation on the game's screen: start it when the player turns to the companion,
@@ -4601,10 +4598,6 @@ class Controller:
             self._start_talk_stt()
         elif done['kind']=='stt_send':
             self._finish_talk_stt()
-        elif done['kind'] in ('settings','set'):
-            if done['kind']=='set':
-                self._change_setting(done['row'],context)
-            self._show_settings((done.get('row') or {}).get('page',0))
         elif done['kind']=='give':
             self._show_give(done['row'].get('page',0))
         elif done['kind']=='journal':
