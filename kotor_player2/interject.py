@@ -10,9 +10,11 @@ Never interrupts or closes the NPC conversation camera, adds zero prompt tokens 
 turns, speaks softly via `voice.py` TTS + co-op chat (`coopsay`), and logs into `record.py` so the
 companion remembers what they whispered when talked to afterward.
 """
+from .playtest_guard import is_computer_or_tutorial_line, is_non_person_speaker, is_pure_bracket_popup
 from .voice import DELIVERY_RULE
 
 WHISPER_COOLDOWN = 75.0
+CHECK_COOLDOWN = 45.0
 MIN_NPC_LINE_CHARS = 40
 MAX_WHISPER_CHARS = 140
 MAX_SEEN_ENTRIES = 160
@@ -33,8 +35,10 @@ def new_state():
     """Runtime-only state tracked on Controller for NPC dialogue whispers."""
     return dict(
         last_whisper_at=float('-inf'),
+        last_check_at=float('-inf'),
         in_flight=None,
         seen_entries=[],
+        recent_whispers=[],
         last_dialog='',
     )
 
@@ -57,6 +61,8 @@ def extract_npc_line(host, place=None, *, own_name=''):
     words = ' '.join(str(talk.get('text') or '').split())
     if len(words) < MIN_NPC_LINE_CHARS:
         return None
+    if is_pure_bracket_popup(words) or is_computer_or_tutorial_line(words):
+        return None
     by_id, by_tag = {}, {}
     for o in (host.get('party') or []) + (host.get('nearby') or []):
         if isinstance(o, dict):
@@ -64,13 +70,16 @@ def extract_npc_line(host, place=None, *, own_name=''):
                 by_id[o['id']] = o
             if o.get('tag'):
                 by_tag[str(o['tag']).lower()] = o
+    speaker_obj = (
+        by_id.get(talk.get('speakerId'))
+        or by_tag.get(str(talk.get('speaker') or '').lower())
+        or by_id.get(talk.get('owner'))
+    )
     speaker = (
-        (by_id.get(talk.get('speakerId')) or {}).get('name')
-        or (by_tag.get(str(talk.get('speaker') or '').lower()) or {}).get('name')
-        or (by_id.get(talk.get('owner')) or {}).get('name')
+        (speaker_obj or {}).get('name')
         or str(talk.get('speaker') or '').strip()
     )
-    if (not speaker or '_' in speaker) and isinstance((place or {}).get('dialog'), dict):
+    if (not speaker or '_' in speaker or speaker == speaker.lower()) and isinstance((place or {}).get('dialog'), dict):
         for dline in reversed((place['dialog'].get('lines') or [])[-4:]):
             if isinstance(dline, str) and ': ' in dline:
                 head, _, body = dline.partition(': ')
@@ -78,7 +87,9 @@ def extract_npc_line(host, place=None, *, own_name=''):
                     speaker = head.strip()
                     break
     speaker = ' '.join(str(speaker).split())
-    if '_' in speaker:
+    if '_' in speaker or (speaker and speaker == speaker.lower()):
+        return None
+    if is_non_person_speaker(speaker, obj=speaker_obj, nearby=host.get('nearby'), party=host.get('party')):
         return None
     player_name = str((place or {}).get('player') or '').strip()
     if not speaker or speaker == 'Someone':
@@ -103,6 +114,8 @@ def eligible_line(state, profile, host, place=None, *, now=0.0, in_own_talk=Fals
     if state.get('in_flight') is not None:
         return None
     if now - float(state.get('last_whisper_at', float('-inf'))) < WHISPER_COOLDOWN:
+        return None
+    if now - float(state.get('last_check_at', float('-inf'))) < CHECK_COOLDOWN:
         return None
     cand = extract_npc_line(host, place, own_name=str(profile.get('name') or ''))
     if cand is None:
@@ -192,11 +205,18 @@ def tick_interject(ctrl, context, now):
         if not whisper:
             return
         prof = ctrl.profile.snapshot()
+        norm_w = ' '.join(whisper.lower().split())
+        recent_w = list(state.get('recent_whispers') or ())
+        if norm_w in recent_w:
+            return
+        recent_w.append(norm_w)
+        state['recent_whispers'] = recent_w[-12:]
         own = prof['name']
         partner = ctrl._partner_name()
         delivery = ans.get('delivery') or 'low urgent whisper, close beside them'
         inner = dict(thought=ans['thought'], landed='unmoved', trust='same') if ans.get('thought') else None
         state['last_whisper_at'] = now
+        ctrl.last_spoken = now
         line_out = f'(whispers) {whisper}'
         if getattr(ctrl.bridge, 'guest', None) is not None:
             ctrl._speak_aloud(whisper, delivery=delivery, inner=inner)
@@ -232,6 +252,7 @@ def tick_interject(ctrl, context, now):
         return
     dialog, entry, speaker, words = cand
     mark_seen(state, dialog, entry)
+    state['last_check_at'] = now
     if not prof.get('game_client_id'):
         return
     client = ctrl.client_factory(prof['game_client_id'])

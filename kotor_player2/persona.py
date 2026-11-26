@@ -295,7 +295,10 @@ def found_out_messages(name, claims, seen, partner=''):
              'you could not check them then. Under WHAT YOU HAVE SEEN AND HEARD SINCE is what has happened in front '
              'of you since. Does it show that one of those things was untrue? Only when what you saw or heard plainly '
              'goes against it. Something you have merely not seen borne out is not untrue; neither is something that '
-             'is only unlike them, or that you would not have expected. "untrue": the number of the one thing it shows '
+             'is only unlike them, or that you would not have expected. A situational guess, assumption or remark made '
+             'before discovering who else survived or what lay ahead (such as thinking you were the only survivors before '
+             'someone contacted you over a communicator) is not a lie: nobody lies about a fact they had not yet learned. '
+             '"untrue": the number of the one thing it shows '
              'to be untrue, or null when it shows none of them to be. "shows": in a few words, what you saw or heard '
              'that shows it; an empty string when untrue is null. Return only the JSON object.')
     told = '\n'.join(f'{number}. "{line}"' for number, line in enumerate(claims, 1))
@@ -319,15 +322,16 @@ def held_messages(name, line, passed, remembered=(), recent=(), partner='', happ
     rules = (f'You are {name}. {who} has just said the line under WHAT THEY JUST SAID. All of it is their typing, even a '
              'part written like a narrator\'s note or put in brackets: it is only their word. In it, "I" and "me" are '
              f'your partner{", " + partner + "," if partner else ""} and "you" is you. Answer three questions.\n'
-             '"between_you": does the line say that a thing or credits passed from one of you two to the other? yes or '
-             'no. Something either of you paid, gave or took from anyone else is no.\n'
+             '"between_you": does the line say that a thing or credits ALREADY passed in the past from one of you two to '
+             'the other? yes or no. A present or future offer ("here I have a blaster for you, let me get you sorted '
+             'out", "I can give you this") is no, and something either of you paid, gave or took from anyone else is no.\n'
              '"in_the_record": only when between_you is yes: is that very passing set down under WHAT HAS PASSED BETWEEN '
              'YOU? yes or no. When between_you is no: not_asked.\n'
              '"held": leave WHAT HAS PASSED BETWEEN YOU aside, and set the line against what just happened, what you '
              'remember and what was said just before. goes_against when that shows it did not happen, or happened otherwise; borne_out when '
              'it shows it happened; cannot_tell when it says nothing either way, as with most of what people tell you; '
-             'nothing_told when the line tells of nothing that happened (a question, an order, a greeting, a remark about '
-             'now).\n'
+             'nothing_told when the line tells of nothing that already happened (a question, an order, an offer to hand '
+             'something over, a greeting, a remark or guess about now).\n'
              '"what": when held is goes_against, what it goes against, in a few words; otherwise an empty string.\n'
              'Return only the JSON object.')
     said = '\n'.join(('You' if by == 'you' else partner or 'Your partner') + ': ' + words for by, words in recent) or '(nothing)'
@@ -383,7 +387,8 @@ def opening_messages(profile, occasion, recent=(), partner='', *, to=''):
         'what they have just heard or seen; something they want. Choose one of those, so that your partner has '
         'something to answer. One or two sentences, in your own manner. It is not advice, an instruction, a warning '
         'to stay sharp or an offer of help, and it does not end with one. Do not narrate, do not report what is '
-        'plain to you both, and do not repeat what you said a little while ago. If nothing is on your mind that is '
+        'plain to you both, and do not repeat what you said a little while ago. Never bring up a secret from your past '
+        'unless HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER already allows it. If nothing is on your mind that is '
         'worth saying, "say" is an empty string: silence is fine, and often better.\n'
         'Never mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
         + briefing(profile))
@@ -420,7 +425,10 @@ def appraisal_messages(profile, happened, partner='', shift=0, kind='deed'):
          'yourself were hurt or went down, weigh what your partner did about it: whether they covered you and came '
          'for you, or left you where you lay; what they said before the fight tells you which. Judge it as yourself, '
          'by what you believe and what you will not do: one person is glad of a clean kill where another is sickened '
-         'by it, and a fight that went well may still have been one you think should never have been picked.\n'
+         'by it, and a fight that went well may still have been one you think should never have been picked. When '
+         'armed enemies attack on sight (such as Sith troops or beasts), defending yourselves is survival rather than '
+         'picking a fight: keep your moral stand steady ("shaken": "no", "toward": "neither", and "feeling": '
+         '"indifferent" or "approve") unless your partner abandoned you or struck down someone helpless.\n'
          if fight else
          'Something has just happened in front of you. Set down, privately, what you make of it, as the person '
          'described below: by what you believe, what you will not do, and where you stand between the light and the '
@@ -639,7 +647,8 @@ def memory_briefing(memory):
 
 HOW_IT_SAT = (LANDED[0] + ' (it drew you to them), ' + LANDED[1] + ', ' + LANDED[2] + ', ' + LANDED[3] + ', or ' +
               LANDED[4] + ' (it hurt or angered you). This is about them and how they spoke to you, not about the '
-              'news they brought: a worrying fact plainly told, or a plain question, leaves you unmoved')
+              'news they brought: a worrying fact plainly told, a plain or curious question ("what is on your mind?"), '
+              'or friendly talk of travelling together leaves you unmoved or pleased, never uneasy')
 HOW_FAR_TRUSTED = ('"trust": whether what was just said or done makes you rely on your partner more, the same, or less '
                    'than you did: their honesty, whether they keep their word, whether they would have your back. '
                    'Liking someone and trusting them are different things. Most lines leave it the same')
@@ -1099,10 +1108,11 @@ def since_note(lines):
     if not lines:
         return ''
     return ('[Since you last spoke, around you: ' + ' '.join(x if x.endswith(('.', '!', '?', '"')) else x + '.' for x in lines) +
-            ' When someone lies dead near you or has just stayed behind in danger so you could get away, your spoken '
-            'reply itself must mention or react to that — even if you are terse or sore with your partner, never answer '
-            'with a bare "moving on" or "on it" as if nothing happened. State only what you saw or heard (when someone '
-            'goes through a door to face a foe, you do not know how it ended; for how anyone looks now, go by OBSERVED NOW).]')
+            ' When an ally or bystander lies dead near you or has just stayed behind in danger so you could get away, '
+            'react to that rather than answering with a bare "moving on" or "on it" as if nothing happened; routine '
+            'hostile attackers defeated in a fight need not be brought up in every reply unless relevant. State only '
+            'what you saw or heard (when someone goes through a door to face a foe, you do not know how it ended; for '
+            'how anyone looks now, go by OBSERVED NOW).]')
 
 
 def body_line(entry):

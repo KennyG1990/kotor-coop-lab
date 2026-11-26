@@ -7,6 +7,7 @@ someone falling, someone gaining a level, someone joining or leaving.
 from collections import Counter
 
 from .persona import looks
+from .playtest_guard import is_stunt_or_untitled, should_skip_witness_line
 from .record import planet_of
 
 CALM_SECONDS = 3  # this long without fighting and the fight is over
@@ -88,7 +89,7 @@ class Witness:
         # Arriving somewhere.
         if module != self.module:
             last = self.record.select(kinds=('arrival',), limit=1)
-            if not (self.module is None and last and last[0]['module'] == module):
+            if not is_stunt_or_untitled(module, area) and not (self.module is None and last and last[0]['module'] == module):
                 # The game's area names often carry the world already ("Taris - Upper City South").
                 world = planet.removeprefix('the ').lower()
                 where = area + (' on ' + planet if planet and world not in area.lower() else '') if area else (planet or module)
@@ -109,6 +110,7 @@ class Witness:
 
         # What was said, from the game's own dialog log when the engine gives it: every line, the
         # player's chosen ones among them. What was said before they were there is not theirs to remember.
+        near_objs = host.get('nearby') or []
         log = place.get('dialog') if isinstance(place.get('dialog'), dict) else None
         logged = log is not None and type(log.get('count')) is int
         if logged:
@@ -124,12 +126,16 @@ class Witness:
                     if not found:
                         speaker, words = 'Someone', line
                     words = ' '.join(words.split())[:500]
+                    by_player = speaker == place.get('player')
+                    if should_skip_witness_line(speaker, words, by_player=by_player, nearby=near_objs, party=party):
+                        if not by_player:
+                            self.last_other = None
+                        continue
                     # The same line from the same mouth, again in the same place, is kept once. Seen in hidden games,
                     # 2026-11-16: Trask's lesson, replayed each time the conversation reopened, filled the record
                     # with the same three lines and pushed out what had really happened.
                     if words and speaker != self.own_name and (speaker, words) not in self.said:
                         self.said.add((speaker, words))
-                        by_player = speaker == place.get('player')
                         write('conversation', said_line(speaker, words, self.last_other if by_player else None), 'heard',
                               people=[speaker] + ([self.last_other] if by_player and self.last_other else []),
                               source=dict(log=count, by_player=by_player))
@@ -141,19 +147,25 @@ class Witness:
         if logged:
             pass
         elif isinstance(talk, dict) and talk.get('text'):
-            key = (talk.get('dialog'), talk.get('entry'))
-            if key != self.line:
-                self.line = key
-                speaker = (by_id.get(talk.get('speakerId')) or {}).get('name') or talk.get('speaker') or 'Someone'
-                words = ' '.join(str(talk['text']).split())[:500]
-                if words and (speaker, words) not in self.said:
-                    self.said.add((speaker, words))
+            if str(talk.get('kind') or '').lower() == 'computer':
+                self.last_other = None
+            else:
+                key = (talk.get('dialog'), talk.get('entry'))
+                if key != self.line:
+                    self.line = key
+                    speaker = (by_id.get(talk.get('speakerId')) or {}).get('name') or talk.get('speaker') or 'Someone'
+                    words = ' '.join(str(talk['text']).split())[:500]
                     by_player = speaker == place.get('player')
-                    write('conversation', said_line(speaker, words, self.last_other if by_player else None), 'heard',
-                          people=[speaker] + ([self.last_other] if by_player and self.last_other else []),
-                          source=dict(dialog=talk.get('dialog'), entry=talk.get('entry')))
-                    if not by_player and speaker != 'Someone':
-                        self.last_other = speaker
+                    if should_skip_witness_line(speaker, words, by_player=by_player, nearby=near_objs, party=party):
+                        if not by_player:
+                            self.last_other = None
+                    elif words and (speaker, words) not in self.said:
+                        self.said.add((speaker, words))
+                        write('conversation', said_line(speaker, words, self.last_other if by_player else None), 'heard',
+                              people=[speaker] + ([self.last_other] if by_player and self.last_other else []),
+                              source=dict(dialog=talk.get('dialog'), entry=talk.get('entry')))
+                        if not by_player and speaker != 'Someone':
+                            self.last_other = speaker
         elif not talk:
             self.line = None
 

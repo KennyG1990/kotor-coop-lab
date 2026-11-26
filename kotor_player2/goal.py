@@ -370,7 +370,8 @@ def goal_messages(profile, chosen, born=''):
              'happened if anything is said of it here. Bring in no person, event '
              'or promise that is not written there, and do not say you have done it or been there already. It is a thing '
              'in itself: do not say that anyone or any answer from your past is waiting there or will be found by it, for '
-             'nothing tells you so. Never '
+             'nothing tells you so. Do not mention any hidden secret or illness that is not yet listed as shared under '
+             'HOW THINGS STAND BETWEEN YOU AND YOUR PARTNER. Never '
              'mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
              + briefing(dict(profile, goal=None)))
     return [dict(role='system', content=rules), dict(role='user', content='Why does it matter to you?')]

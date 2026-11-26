@@ -691,6 +691,12 @@ class GameBridge:
             for x in host.get('nearby',[]))
         fighting=(outsider_fight or (not prep_casting and (
             bool(slot.get('inCombat')) or any(x.get('inCombat') for x in host.get('party',[])))))
+        mod_now=str(net.get('module') or '').strip().lower()
+        if mod_now and mod_now!=getattr(self,'looted_module',mod_now):
+            self.looted_ids=set()
+        if mod_now:
+            self.looted_module=mod_now
+        looted_ids=getattr(self,'looted_ids',None) or set()
         objects=[]
         for obj in host.get('nearby',[]):
             if not (actor and obj.get('pos')) or obj.get('type') in UNSEEN_TYPES or obj.get('id')==actor['id']:
@@ -717,8 +723,10 @@ class GameBridge:
                 for key in ('locked','open'):
                     if key in obj:
                         entry[key]=obj[key]  # a door or a container: whether it is shut against them
-                if obj.get('hasInventory'):
+                if obj.get('hasInventory') and not obj.get('dialog'):
                     entry['container']=True  # a thing that holds things: what is in it is the game's to say (loot.py)
+                    if (obj.get('open') is True and obj.get('itemCount')==0) or obj.get('id') in looted_ids:
+                        entry['empty']=True
                 if obj.get('type')=='trigger':
                     entry['trap']=True       # a mine or trap the party has spotted (scout.py)
                 objects.append(entry)
@@ -743,10 +751,10 @@ class GameBridge:
         host_legends=[]
         mod_low=str(net.get('module') or '').strip().lower()
         area_low=str((self.last_place or {}).get('areaName') or '').strip().lower() if isinstance(self.last_place,dict) else ''
-        if mod_low in ('tar_m02ab','tar_m02ac','tar_m03ab','tar_m03ae','tat_m17ab','tat_m17ad','tat_m17ae','manm26ab','korr_m33aa','korr_m33ab') or 'cantina' in area_low or 'hunting lodge' in area_low:
+        if mod_low in ('tar_m02ab','tar_m03ab','tar_m03ae','tat_m17ab','tat_m17ad','tat_m17ae','manm26ab','korr_m33aa','korr_m33ab') or 'cantina' in area_low or 'hunting lodge' in area_low:
             try:
                 host_legends=list((self.host.state('netstatus') or {}).get('legends') or [])
-            except (RuntimeError,OSError,ValueError):
+            except (RuntimeError,OSError,ValueError,KeyError):
                 host_legends=[]
         self.last_context=dict(connected=bool(actor),module=net.get('module'),
             actions_allowed=allowed,own=actor,leader=leader,party_with_you=others[:8],travellers=travellers,
@@ -838,6 +846,12 @@ class GameBridge:
                        locked=target.get('locked'),open=target.get('open'),trap=bool(target.get('trap')),since=time.monotonic(),
                        type=target.get('type'),far=target.get('dist') or 0,  # they may have to walk to it first
                        container=bool(target.get('container')))
+            if kind=='interact' and getattr(self,'had_container_open',False):
+                self.had_container_open=False
+                try:
+                    self.guest.cmd('coopclose')
+                except (RuntimeError,OSError):
+                    pass
             try:
                 reply=self.guest.cmd(command+middle+' '+str(target['id']))
             except RuntimeError as error:
@@ -887,10 +901,32 @@ class GameBridge:
         follow at, they first open a shut door beside them; still there as long again, they are set down beside
         their partner, as the game does with one of the party who is left behind. Returns what was done, or ''."""
         now=time.monotonic()
+        gap=distance(own,leader)
+        gmark=getattr(self,'gap_stuck',None)
+        if gap<=7.5:
+            self.gap_stuck=None
+            gmark=None
+        elif gmark is None or gap<gmark['best_gap']-STUCK_MOVED:
+            self.gap_stuck=gmark=dict(best_gap=gap,since=now,tried=0)
         mark=getattr(self,'stuck',None)
-        if mark is None or distance(mark['pos'],own)>STUCK_MOVED:
+        pos_moved=mark is None or distance(mark['pos'],own)>STUCK_MOVED
+        if pos_moved:
             self.stuck=dict(pos=list(own),since=now,tried=0)
-            return ''
+            if gmark is None or now-gmark['since']<STUCK_SECONDS*2:
+                return ''
+            gmark['since'],gmark['tried']=now,gmark['tried']+1
+            door=next((x for x in context.get('nearby',[]) if x.get('type')=='door' and x.get('open') is False
+                       and not x.get('locked') and (x.get('dist') or 99)<=STUCK_DOOR_REACH),None)
+            if gmark['tried']==1 and door:
+                self.guest.cmd('coopdoor '+str(door['id']))
+                self.last_move=0
+                return 'Stuck by a shut door: opening it.'
+            if not self.catch_up(context,leader):
+                return ''
+            self.stuck=None
+            self.gap_stuck=None
+            self.following=False
+            return 'Stuck: set down beside their partner.'
         if now-mark['since']<STUCK_SECONDS:
             return ''
         mark['since'],mark['tried']=now,mark['tried']+1
@@ -903,6 +939,7 @@ class GameBridge:
         if not self.catch_up(context,leader):
             return ''
         self.stuck=None
+        self.gap_stuck=None
         self.following=False
         return 'Stuck: set down beside their partner.'
 
@@ -932,6 +969,7 @@ class GameBridge:
         walking=getattr(self,'following',False)
         if gap<=FOLLOW_STOP:
             self.stuck=None
+            self.gap_stuck=None
             if walking:
                 # Stop short of the leader instead of walking into them.
                 self.guest.cmd('coopcancel')
@@ -939,6 +977,7 @@ class GameBridge:
             return 'Following; already nearby.'
         if gap<=FOLLOW_START and not walking:
             self.stuck=None
+            self.gap_stuck=None
             return 'Following; already nearby.'
         freed=self._unstick(context,own,leader)
         if freed:
@@ -1626,9 +1665,16 @@ class GameBridge:
         if self.guest is not None:
             try:
                 self.guest.cmd('coopclose')  # their own view of it: nothing of theirs is left open
+                self.had_container_open=True
             except (RuntimeError,OSError):
                 pass
-        return taken if isinstance(taken,dict) else None
+        if isinstance(taken,dict):
+            seen=getattr(self,'looted_ids',None)
+            if seen is None:
+                self.looted_ids=seen=set()
+            seen.add(int(target_id))
+            return taken
+        return None
 
     def level_options(self,class_id=None):
         """What the companion may take at its next level (optionally in a multi-class/Jedi `class_id`), or None when no

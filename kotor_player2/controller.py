@@ -47,6 +47,7 @@ from .life import CHAPTER_KEYS, fallback_chapter, journal, next_step, record_tex
 from . import duel as duels
 from . import pazaak as pazaaks
 from .persona import SINCE_MOST, INTRODUCTION, body_line, bond_seen, hurried, others_with_them, past_companions, pressing, remember_past, resolve_creation, why_not
+from .playtest_guard import is_area_loot_order, unchecked_unlocked_containers
 from . import promise as promises
 from .player2 import EMBED_MODEL, SAFE_KINDS, Player2Client, Player2Error, take_task, take_then, validate_decision
 from .profile import GOAL_SLOTS
@@ -290,6 +291,9 @@ class Controller:
         self.pending=None
         self.epoch=0
         self.intent=dict(kind='wait',target_id=None,skill=None)
+        self.explicit_wait=False
+        self.area_sweep_ids=set()
+        self.area_sweep_active=False
         self.previous_chat=None
         self.last_observe=self.last_chat=self.last_think=0
         self.health_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-health')
@@ -799,10 +803,13 @@ class Controller:
         fresh=getattr(self,'fresh_bodies',None)
         if fresh is None:
             self.fresh_bodies=fresh=[]
+        dead_creatures=[x for x in (context.get('nearby') or []) if x.get('dead') and x.get('type','creature')=='creature']
         for body in (x for x in context.get('nearby') or [] if (x.get('dead') and x.get('type','creature')=='creature')
                      or (x.get('type')=='placeable' and x.get('tag')==BODY_TAG)):
             if body.get('id') not in self.bodies_seen:
                 self.bodies_seen.add(body.get('id'))
+                if body.get('type')=='placeable' and body.get('tag')==BODY_TAG and dead_creatures:
+                    continue
                 real=live.get(body.get('id')) if body.get('name') in (None,'','Remains') else None
                 fresh.append(body_line(dict(body,name=real) if real else body))
 
@@ -954,7 +961,7 @@ class Controller:
     def _missed_claim(self,reading,held):
         """Whether the reading took the line for no claim while the verdict begun beside it found it goes against
         what they know. A verdict not back in time, or that failed, changes nothing."""
-        if held is None or not reading or reading.get('claim') or reading.get('in_play'):
+        if held is None or not reading or reading.get('claim') or reading.get('in_play') or reading.get('attempt')=='offer':
             return False
         try:
             verdict=held.result(timeout=HELD_WAIT)
@@ -1431,7 +1438,7 @@ class Controller:
         if settled:
             self.profile.move_bond('trust',THREAD_TRUST,threads.settled_cause(thread))
         self.goal_to_say.append(dict(occasion=threads.learned_occasion(thread,partner),kind='thread',partner=partner,
-                                     after=now+settle))
+                                     after=max(now+settle,(getattr(self,'last_spoken',0) or 0)+60.0)))
         self._set(last_action='They have learned something about their own past.')
         return thread
 
@@ -1573,7 +1580,7 @@ class Controller:
             # owner agreed, 2026-11-14). They are given the opening to say it themselves.
             self._tell(goals.mind_notice(profile['name']))
             partner=(self.state['context'].get('leader') or {}).get('name') or ''
-            self.goal_to_say.append(dict(occasion=goals.want_occasion(given,partner),kind='want',partner=partner,after=time.monotonic()))
+            self.goal_to_say.append(dict(occasion=goals.want_occasion(given,partner),kind='want',partner=partner,after=max(time.monotonic(),(getattr(self,'last_spoken',0) or 0)+60.0)))
             self._set(error='',last_action='They have set their heart on something: '+goals.aim(given)+'.')
 
     def _maybe_told(self,said):
@@ -1682,7 +1689,8 @@ class Controller:
         opening as soon as they are free, and is not held to the hourly rule."""
         met=next((opening for opening in self.goal_to_say if now>=opening['after']),None)
         if (not met or self.state['mode']!='player2' or not context.get('connected')
-                or not context.get('actions_allowed') or self.pending or self.unanswered or self.talk):
+                or not context.get('actions_allowed') or self.pending or self.unanswered or self.talk
+                or self.step is not None or self.plan or getattr(self,'attempt_line',None)):
             return
         self.goal_to_say.remove(met)
         profile=self.profile.snapshot()
@@ -1804,7 +1812,8 @@ class Controller:
         what they say, and whether they say anything, is theirs. Never while they are answering, while the player
         is waiting on them, on the conversation screen, or soon after anything was last said between them."""
         if (self.state['mode']!='player2' or not context.get('connected') or not context.get('actions_allowed')
-                or self.pending or self.unanswered or self.talk):
+                or self.pending or self.unanswered or self.talk
+                or self.step is not None or self.plan or getattr(self,'attempt_line',None)):
             return
         profile=self.profile.snapshot()
         if profile.get('speaks_first','sometimes')!='sometimes' or not profile['game_client_id'] or not profile.get('sheet') \
@@ -2119,6 +2128,9 @@ class Controller:
                 self._say(line)
             return
         self.last_spoken=self.last_unprompted=time.monotonic()
+        for pending_open in self.goal_to_say:
+            if isinstance(pending_open,dict) and isinstance(pending_open.get('after'),(int,float)):
+                pending_open['after']=max(pending_open['after'],self.last_spoken+180.0)
         about=OPENED_ABOUT.get(opening['kind'],'what was on your mind')
         self.profile.record_turn('[Nobody had spoken to you. You spoke first, about '+about+'.]',line,[])
         self._maybe_told(line)
@@ -2395,7 +2407,7 @@ class Controller:
         except Exception as error:
             self._set(memory='Memory could not be written: '+str(error)[:160])
 
-    def _move_bond(self,inner,line,claimed=False):
+    def _move_bond(self,inner,line,claimed=False,read=None):
         """What one of the player's lines did to their trust and regard. The model gave the words (how it landed,
         trust more or less); the sizes are fixed in profile.py, and each move is kept with the line that caused it.
         claimed: the reader took the line as stating a fact about the player or about what happened."""
@@ -2408,7 +2420,7 @@ class Controller:
             # measured live, one person marked the player's own admission "not believed" (it was the old story they
             # had not believed), and the admission was charged as a third lie.
             owned=self.profile.own_up() if inner.get('owns_up') else None
-            if inner.get('believed')=='no' and not owned:
+            if inner.get('believed')=='no' and not owned and read!='offer':
                 # They did not believe it. That costs trust once, by its own step, and is kept in their record with
                 # what it went against, so that it can be brought up again.
                 against=inner.get('doubt') or ''
@@ -2522,6 +2534,9 @@ class Controller:
         self._set(error='',last_action=action)
         if speaks:
             self.last_spoken=self.last_unprompted=time.monotonic()
+            for pending_open in self.goal_to_say:
+                if isinstance(pending_open,dict) and isinstance(pending_open.get('after'),(int,float)):
+                    pending_open['after']=max(pending_open['after'],self.last_spoken+180.0)
             # What they choose to say about it is part of the conversation, so a later reply knows it was said.
             self.profile.record_turn('[A fight has just ended.]' if fight else '[You watched what '+seen['partner']+' just did.]',
                                      view['say'],[])
@@ -2536,8 +2551,56 @@ class Controller:
         stage direction, so that what they say about it is what happened and not what they hoped."""
         attempt=getattr(self.bridge,'last_attempt',None)
         told=getattr(self,'attempt_line',None)
+        if attempt and self.step is None and self._in_fight(context):
+            self.bridge.last_attempt=None
+            if not self.task and not getattr(self,'explicit_wait',False) and self.intent['kind'] not in ('follow','wait'):
+                self.intent=dict(kind='follow',target_id=None,skill=None)
+            line='started toward '+attempt['name']+', then broke off because a fight began.'
+            self._set(last_action='They '+line)
+            told=self.attempt_line='You '+line
+            attempt=None
         if attempt and self._here(context):
             target=next((x for x in context.get('nearby',[]) if x.get('id')==attempt['id']),None)
+            guest_ch=getattr(self.bridge,'guest',None)
+            own_pos=(context.get('own') or {}).get('pos')
+            if (hasattr(guest_ch,'cmd') and attempt.get('type')!='door' and not attempt.get('refused')
+                    and isinstance(own_pos,(list,tuple)) and target and (target.get('dist') or 99)>loot.REACH):
+                if attempt.get('reissue_at') and now>=attempt['reissue_at']:
+                    attempt.pop('reissue_at',None)
+                    cmd_verb='coopskill '+str(attempt['skill']) if attempt['kind']=='use_skill' else 'coopuse'
+                    try:
+                        guest_ch.cmd(f"{cmd_verb} {attempt['id']}")
+                    except Exception:
+                        pass
+                elif now-attempt['since']>=2.2:
+                    prev_p=attempt.get('check_pos')
+                    if prev_p is None:
+                        attempt['check_pos'],attempt['check_at']=list(own_pos),now
+                    elif math.hypot(own_pos[0]-prev_p[0],own_pos[1]-prev_p[1])>0.4:
+                        dt=min(2.5,max(0.0,now-attempt.get('check_at',now)))
+                        bonus=float(attempt.get('walk_bonus') or 0.0)
+                        if bonus<20.0:
+                            add=min(dt,20.0-bonus)
+                            attempt['since']+=add
+                            attempt['walk_bonus']=bonus+add
+                            if self.step and 'since' in self.step:
+                                self.step['since']+=add
+                        attempt['check_pos'],attempt['check_at']=list(own_pos),now
+                    elif now-attempt.get('check_at',now)>=2.2:
+                        way_door=next((d for d in context.get('nearby',[])
+                                       if d.get('type')=='door' and d.get('open') is False and (d.get('dist') or 99)<=3.2),None)
+                        if way_door and not way_door.get('locked') and attempt.get('opened_way_door')!=way_door.get('id'):
+                            attempt['opened_way_door']=way_door.get('id')
+                            attempt['reissue_at']=now+1.4
+                            attempt['since']+=5.0
+                            attempt['check_at']=now+2.0
+                            try:
+                                guest_ch.cmd('coopdoor '+str(way_door['id']))
+                            except Exception:
+                                pass
+                            return
+                        if way_door and way_door.get('locked'):
+                            attempt['refused']='a locked door stood in the way'
             late=now-attempt['since']>12+(attempt.get('far') or 0)
             unlocked=bool(attempt.get('locked') and target and target.get('locked') is False)
             opened=bool(not attempt.get('open') and target and target.get('open'))
@@ -2591,6 +2654,9 @@ class Controller:
                 step['outcome']=(worked,line.rstrip('.'))
             else:
                 told=self.attempt_line='You '+line
+                if (not self.plan and self.step is None and not self.task
+                        and not getattr(self,'explicit_wait',False) and self.intent['kind'] not in ('follow','wait')):
+                    self.intent=dict(kind='follow',target_id=None,skill=None)
         if told and self.state['mode']=='player2' and not self.pending and not self.unanswered:
             self.attempt_line=None
             self.attempt_of_list=False
@@ -2824,6 +2890,10 @@ class Controller:
                 return
             if following['kind']=='hand_back':
                 self._handed_back(following.get('skill'))
+            if following['kind']=='wait':
+                self.explicit_wait=True
+            elif following['kind']=='follow':
+                self.explicit_wait=False
             self.intent=following
             self.step=self._plan_step(following,context,time.monotonic())  # from when the game had it, not from before it was asked
             self._set(last_action='Next: '+words+'. '+action)
@@ -2848,7 +2918,12 @@ class Controller:
             goal=self.task['goal']
             if failure:
                 self._task_end('a step failed')
+                self.area_sweep_active=False
                 told+=' That ends the job you had taken on ("'+goal+'").'
+            elif getattr(self,'area_sweep_active',False) and not unchecked_unlocked_containers(context.get('nearby'),exclude_ids=getattr(self,'area_sweep_ids',())):
+                self._task_end('all unlocked containers here were checked')
+                self.area_sweep_active=False
+                told+=' That checks all the unlocked containers around here, ending your job ("'+goal+'").'
             elif self.profile.task_round(done)>=TASK_ROUNDS:
                 self._task_end('it had gone on long enough')
                 told+=' You have been at your job ("'+goal+'") a good while now: leave it there.'
@@ -2865,6 +2940,8 @@ class Controller:
                 self._set(memory='Memory could not be written: '+str(error)[:160])
         self._set(last_action=('They '+failure+'.'+(' Left undone: '+'; then '.join(left)+'.' if left else '')) if failure
                   else 'They did what they set out to do: '+'; then '.join(done)+'.')
+        if not self.task and not getattr(self,'explicit_wait',False) and self.intent['kind'] not in ('follow','wait'):
+            self.intent=dict(kind='follow',target_id=None,skill=None)
         self.attempt_line=told  # put to them by _watch_attempt as soon as they are free to answer
         self.attempt_suffix=asks
         self.attempt_of_list=True
@@ -2935,6 +3012,9 @@ class Controller:
             if round_reply and (task is None or intent['kind']=='keep'):
                 # Told how their last steps went, they gave the job up or set no further step toward it.
                 self._task_end('they said it was done' if task is None else 'they set no further step')
+                self.area_sweep_active=False
+                if intent['kind']=='keep' and not getattr(self,'explicit_wait',False) and self.intent['kind'] not in ('follow','wait'):
+                    self.intent=dict(kind='follow',target_id=None,skill=None)
                 return False
             if task and (not own_line or intent['kind']=='keep' or task==self.task['goal']):
                 return True   # still on it
@@ -2993,8 +3073,9 @@ class Controller:
     def _maybe_level(self,context,now):
         """A level is waiting. If the choice is the companion's, they make it: as themselves with
         Player2, or the game's Recommended picks without it. Tried at most every twenty seconds."""
-        if (not context.get('level_up_available') or self.pending or self.unanswered or self.state['mode']=='off' or
-            now-self.last_level_try<(LEVEL_RETRY_SECONDS if self.level_decided else 20)):
+        if (not context.get('level_up_available') or self.pending or self.unanswered or self.state['mode']=='off'
+            or self.step is not None or self.plan or getattr(self,'attempt_line',None) or getattr(self.bridge,'last_attempt',None)
+            or now-self.last_level_try<(LEVEL_RETRY_SECONDS if self.level_decided else 20)):
             return
         self.last_level_try=now
         profile=self.profile.snapshot()
@@ -3723,22 +3804,57 @@ class Controller:
             # it earns the player nothing, and it does not start the good mood over again.
             inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('warmed','pleased') else {}),
                        **(dict(trust='same') if inner.get('trust')=='more' else {}))
+        elif (own_line and not still and read in ('ask','social') and not claimed
+                and inner.get('landed')=='uneasy' and depth_of(inner)<=1 and inner.get('believed')!='no'):
+            inner=dict(inner,landed='unmoved',depth=0)
         self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner,where=self._where())
         self._maybe_told(decision['reply'])
         self.last_spoken=time.monotonic()
-        if self._note_yes(message,decision['intent'],decision['reply']):
+        coerced=self._note_yes(message,decision['intent'],decision['reply'])
+        if coerced:
             then,task=[],None  # made to: they do the one thing that was demanded, and nothing more
         if inner and not message.startswith('['):
-            self._move_bond(inner,message,claimed)  # only the player's own lines; what the world does is not their doing
+            self._move_bond(inner,message,claimed,read=read)  # only the player's own lines; what the world does is not their doing
         self._weigh_talk(message,inner)
         self._life_after(message,decision['reply'],read)
         if message==INTRODUCTION:
             self.profile.mark_introduced()
+            if decision['intent']['kind']=='keep' and self.intent['kind']=='wait' and not getattr(self,'explicit_wait',False):
+                self.intent=dict(kind='follow',target_id=None,skill=None)
         self._remember_turn(message,decision)
         intent=decision['intent']
+        # Area container sweep: when asked to search/explore an area or room for gear/containers and the companion
+        # commits to checking an unlocked container, automatically queue remaining visible unchecked unlocked boxes.
+        round_sweep=bool(getattr(self,'area_sweep_active',False) and message.startswith('[What happened') and TASK_MARK in message)
+        if not coerced and (is_area_loot_order(message) or round_sweep) and intent['kind'] in ('interact','approach'):
+            near_list=self.state['context'].get('nearby') or []
+            picked_obj=next((x for x in near_list if x.get('id')==intent.get('target_id')),None)
+            if picked_obj and picked_obj.get('container') and not picked_obj.get('locked'):
+                if is_area_loot_order(message):
+                    self.area_sweep_ids=set()
+                tried=getattr(self,'area_sweep_ids',None)
+                if tried is None:
+                    self.area_sweep_ids=tried=set()
+                planned={intent['target_id']}|{s.get('target_id') for s in then if isinstance(s,dict)}
+                tried|=planned
+                remaining=unchecked_unlocked_containers(near_list,exclude_ids=tried)
+                while len(then)<2 and remaining:
+                    nxt=remaining.pop(0)
+                    then.append(dict(kind='interact',target_id=nxt['id'],skill=None))
+                    tried.add(nxt['id'])
+                if remaining and not task:
+                    task='search the area for gear'
+                    self.area_sweep_active=True
+                elif not remaining and round_sweep:
+                    task=None
+                    self.area_sweep_active=False
         on_task=self._task_after(message,intent,task,read)
         self._promise_after(intent,task,promised,settled)
         if intent['kind']!='keep':
+            if intent['kind']=='wait':
+                self.explicit_wait=True
+            elif intent['kind']=='follow':
+                self.explicit_wait=False
             before_it=self.intent
             self.intent=intent
             self._plan_drop()  # a new action takes the place of whatever list was being carried out
@@ -4433,7 +4549,10 @@ class Controller:
         if self.talk is None:
             asked=self.bridge.talk_requests()
             if asked>self.talk_seen:
-                if not self.pending and context.get('actions_allowed'):
+                if self._in_fight(context):
+                    # Stray click on the companion during combat: never buffer or pop open a talk menu after the fight.
+                    self.talk_seen,self.talk_wanted=asked,None
+                elif not self.pending and context.get('actions_allowed'):
                     self.talk_seen,self.talk_wanted=asked,None
                     self.jedi_convo_seq=int(getattr(self,'jedi_convo_seq',0) or 0)+1
                     self.talk=dict(phase='answering',turned=self._show_turning())
@@ -4699,6 +4818,9 @@ class Controller:
             if payload!='off' and self.state['mode']=='off':
                 self._seat_must_be_free()   # refused before anything changes: the switch stays off
             self.epoch+=1
+            self.explicit_wait=False
+            self.area_sweep_ids=set()
+            self.area_sweep_active=False
             self.intent=dict(kind='follow' if payload=='scripted' else 'wait',target_id=None,skill=None)
             if payload=='off':
                 self._stop_voice()
@@ -4797,6 +4919,8 @@ class Controller:
             # The companion never holds up an area exit, whatever mode it is in.
             if self.bridge.ready():
                 self._set(last_action='Voted ready for the area exit.')
+            if self.state['mode']!='off' and not self._in_fight(context) and self.intent['kind']=='attack' and not getattr(self,'explicit_wait',False):
+                self.intent=dict(kind='follow',target_id=None,skill=None)
             if self.state['mode']!='off' and self.intent['kind']=='follow' and not self._in_fight(context) and now>=self.heal_after-heal.AGAIN+heal.HOLD:
                 self.bridge.follow()  # in a fight they are fighting: walking after their partner would call them off
             self._witness(context)

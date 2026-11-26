@@ -39,6 +39,7 @@ from . import loot
 from . import fight as fighting
 from . import discipline as disciplines
 from . import focus as focusing
+from .playtest_guard import near_duplicate_line
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, life_brief, skeleton_messages, told_messages)
@@ -206,20 +207,24 @@ def _same_words(text):
     return ' '.join(''.join(ch if ch.isalnum() else ' ' for ch in str(text or '').lower()).split())
 
 
-def repeated_line(reply, history, most=REPEAT_TURNS):
-    """The earlier line of theirs (one of their last `most`) that this reply says again word for word, or None."""
+def repeated_line(reply, history, most=REPEAT_TURNS, ignore_names=()):
+    """The earlier line of theirs (one of their last `most`) that this reply says again word for word
+    or as a close paraphrase loop, or None."""
     words = _same_words(reply)
     if len(words.split()) < REPEAT_WORDS:
         return None
     own = [t for t in history or () if isinstance(t, dict) and t.get('role') == 'assistant'][-most:]
-    return next((t['content'] for t in reversed(own) if _same_words(t.get('content')) == words), None)
+    exact = next((t['content'] for t in reversed(own) if _same_words(t.get('content')) == words), None)
+    if exact is not None:
+        return exact
+    return near_duplicate_line(reply, history, most=most, ignore_names=ignore_names)
 
 
 def said_again_note(line):
     """The stage direction that goes with the player's line when the reply is asked for once more."""
     return ('[You were about to answer with the very words you said a little while ago: "' + ' '.join(str(line).split())[:300] +
             '". What has happened since then is above. Answer as you are now: you may hold to the same thing, but say '
-            'it as this moment calls for.]')
+            'it as this moment calls for without reusing the same phrases, imagery, or refrain.]')
 
 
 def decision_schema(thoughts, belief=False, held=False, ping=False, delivery=False):
@@ -1045,9 +1050,22 @@ class Player2Client:
             if not isinstance(value, dict) or not isinstance(value.get('say'), str):
                 raise ValueError('no line given')
             return ' '.join(value['say'].split())[:300]
-        return self._structured(opening_messages(profile, occasion, recent, partner, to=to),
-                                'companion_ship_talk' if to else 'companion_opening', OPENING_SCHEMA,
-                                'companion-intent', check, temperature=0.8, max_tokens=500, failed='They said nothing.')
+        messages = opening_messages(profile, occasion, recent, partner, to=to)
+        call_name = 'companion_ship_talk' if to else 'companion_opening'
+        names = (profile.get('name') or '', partner or '', to or '')
+        said = self._structured(messages, call_name, OPENING_SCHEMA, 'companion-intent', check, temperature=0.8,
+                                max_tokens=500, failed='They said nothing.')
+        again = repeated_line(said, profile.get('history'), ignore_names=names) if said else None
+        if again:
+            last = dict(messages[-1], content=said_again_note(again) + '\n\n' + messages[-1]['content'])
+            try:
+                said = self._structured(messages[:-1] + [last], call_name, OPENING_SCHEMA, 'companion-intent', check,
+                                        temperature=0.8, max_tokens=500, failed='They said nothing.')
+            except Player2Error:
+                return ''
+            if said and repeated_line(said, profile.get('history'), ignore_names=names):
+                return ''
+        return said
 
     def found_out(self, name, claims, seen, partner=''):
         """Whether what they have seen since shows one of the things they took on trust to be untrue
@@ -1208,7 +1226,7 @@ class Player2Client:
         context may carry 'own_sheet' (the engine's coopsheet) and 'own_gear' (coopgear): they are shown as
         "WHAT YOU ARE AND CAN DO", and the older, creation-time build is then left out."""
         reading = (memory or {}).get('reading') or {}
-        if reading.get('claim') and not reading.get('in_play') and 'held' not in memory:
+        if reading.get('claim') and reading.get('attempt') != 'offer' and not reading.get('in_play') and 'held' not in memory:
             # Set against what they know for certain in a call of its own first (persona.held_messages).
             try:
                 memory = dict(memory, held=self.hold_against(profile, message, memory,
@@ -1219,7 +1237,9 @@ class Player2Client:
         decision = self._structured(messages, name, schema, 'companion-intent', check, temperature=0.7, max_tokens=room,
                                     failed=failed)
         decision = held_to(decision, (memory or {}).get('held'))
-        again = repeated_line(decision.get('reply') if isinstance(decision, dict) else None, profile.get('history'))
+        names = (profile.get('name') or '', (context.get('leader') or {}).get('name') or '')
+        again = repeated_line(decision.get('reply') if isinstance(decision, dict) else None, profile.get('history'),
+                              ignore_names=names)
         if again:
             last = dict(messages[-1], content=said_again_note(again) + '\n\n' + messages[-1]['content'])
             try:
@@ -1379,7 +1399,10 @@ class Player2Client:
             'Otherwise an empty list. What you are asked to do in several steps you may refuse, do in part or do in '
             'another order, as with any request: say which.\n' if want('then') else '- "then": an empty list.\n') +
             ('- "task": a job you have taken on that will go on beyond the steps you can list now, such as searching '
-            'a room or trying every door along a corridor: its goal in a few words of your own. While you are on it, '
+            'a room or trying every door along a corridor: its goal in a few words of your own. When asked to search '
+            'an area or room for gear or supplies, interact with unlocked containers that do not have "empty": true '
+            '(put up to two more under "then" and set "task" while unchecked unlocked containers remain; skip "empty": '
+            'true, and skip "locked": true unless picking locks with security). While you are on it, '
             'give it again unchanged in every answer; you will be told what came of each set of steps and can then '
             'set the next. Give null when you have no such job, when it is done, when you give it up, or when your '
             'partner tells you to stop. Most answers have null.\n' if want('task') else '- "task": null.\n') +

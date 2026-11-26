@@ -119,6 +119,15 @@ def chosen(meaning, context, reading, task_on):
     if meaning is None:
         return None
     keys = set(meaning) | by_facts(context, reading, task_on)
+    if keys & {'loot', 'use_skill'}:
+        keys |= {'nearby', 'then'}
+    if keys & {'nearby', 'self', 'loot'} and any(
+        isinstance(x, dict) and (x.get('locked') or x.get('trap'))
+        for x in (context or {}).get('nearby') or ()
+    ):
+        keys.add('use_skill')
+    if (reading or {}).get('attempt') == 'direct':
+        keys.add('task')
     if keys & set(CARRY):
         keys.add('sheet')
     return keys

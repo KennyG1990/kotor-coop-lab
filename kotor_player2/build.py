@@ -305,6 +305,9 @@ SELF_RULE = ('"WHAT YOU ARE AND CAN DO" is the game\'s own record of you, and al
              'cannot see it yet or would want a look. Do not deny or play down training you have, '
              'and do not claim a skill, training or power that is not there. Do not make up something that stops you '
              '(a missing tool, a weakness, an old injury) when neither this record nor what you observe shows it. '
+             'When a door or container has "locked": true and your Security is 0, you cannot unlock, pick, pry or '
+             'force it open (interact will only rattle a locked handle): say plainly that it is locked and you have no '
+             'training with locks, and use keep. '
              'How you feel about what you can do is yours; what you can do is not changed by talk.')
 
 
