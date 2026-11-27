@@ -82,7 +82,7 @@ def main():
               flush=True)
 
     key = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))['game_client_id']
-    client, judge = Player2Client(key), Player2Client(key)
+    client, judge = Player2Client(key, root=run), Player2Client(key, root=run)
     for name, voice in (('Dessa', None), ('Oren', OREN_VOICE)):
         first_happened = [h.format(name=name) for h in FIRST]
         said = SAID.format(name=name)
