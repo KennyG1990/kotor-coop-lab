@@ -280,12 +280,14 @@ def main():
         run_until(lambda: (bridge.observe().get('module') or '').lower() == 'danm13' and seat().get('id'), 35)
         home_sec = run_until(
             lambda: 'dantooine' in ((getattr(controller, 'banter_state', None) or {}).get('homecoming_planets') or set())
-            and (getattr(controller, 'banter_state', None) or {}).get('pending') is None,
-            12,
+            and (getattr(controller, 'banter_state', None) or {}).get('pending') is None
+            and 'Dantooine' in ' '.join(bridge.guest.cmd('coopchat 20').get('output', [])),
+            15,
         )
         chat_lines = bridge.guest.cmd('coopchat 20').get('output', [])
+        chat_joined = ' '.join(chat_lines)
         check('F22: Touching down on Dessa\'s homeworld (Dantooine) triggers her spoken homecoming reflection',
-              home_sec is not None and any('Dantooine' in ln for ln in chat_lines),
+              home_sec is not None and 'Dantooine' in chat_joined and 'Wave7Host' in chat_joined,
               dict(home_sec=home_sec, recent_chat=chat_lines[-4:]))
 
         # ---- 4. F20: Cross-Playthrough Cantina Legend (`tar_m03ae` Javyar's Cantina) cameo + Legacy Datapad ----
@@ -350,6 +352,8 @@ def main():
               ep_sec is not None
               and int(ep_state.get('count') or 0) >= 5
               and any('BEYOND THE STAR FORGE' in ln.upper() for ln in (ep_state.get('lines') or []))
+              and any('Wave7Host' in ln for ln in (ep_state.get('lines') or []))
+              and not any('Your partner' in ln for ln in (ep_state.get('lines') or []))
               and 'running=1' in cred_status
               and shot_cred is not None and shot_cred.stat().st_size > 10000,
               dict(staged_count=ep_state.get('count'), cred_status=cred_status, screenshot=str(shot_cred)))

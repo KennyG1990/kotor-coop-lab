@@ -64,7 +64,7 @@ def main():
         raise RuntimeError('Refusing the play port.')
     checks, faults, cases, models = [], [], [], set()
     before = joules()
-    budget = day_budget(ROOT, per_minute=args.per_minute, floor=FLOOR)   # today's allowance, shared with every other run
+    budget = day_budget(run, per_minute=args.per_minute, floor=FLOOR)   # today's allowance, shared with every other run
     company = Company(budget)
     detail = dict(run=str(run), profile=args.profile, per_minute=args.per_minute)
 
@@ -73,8 +73,8 @@ def main():
         print(f"[{'PASS' if passed else 'FAIL'}] {name}: {json.dumps(info, ensure_ascii=False, default=str)[:500]}", flush=True)
 
     def mind(game_id):
-        client = Player2Client(game_id, ai_profile=args.profile)
-        client.trace_path = compiler.trace_path(ROOT)  # what goes into each call (compiler.py)
+        client = Player2Client(game_id, root=run, ai_profile=args.profile)
+        client.trace_path = compiler.trace_path(run)  # what goes into each call (compiler.py)
         real = client._structured
 
         def traced(messages, name, *rest, **named):
@@ -102,10 +102,10 @@ def main():
         first = GameBridge(ROOT, stores[0], host_port=udp, visible=False, host_runtime=run / 'host', guest_runtime=run / 'guest-1')
         first.party_seats = 2
         bridges.append(first)
-        controllers.append(Controller(ROOT, stores[0], bridge=first, client_factory=mind, company=company))
+        controllers.append(Controller(run, stores[0], bridge=first, client_factory=mind, company=company))
         second = GameBridge.beside(first, stores[1], guest_runtime=run / 'guest-2')
         bridges.append(second)
-        controllers.append(Controller(ROOT, stores[1], bridge=second, client_factory=mind, company=company))
+        controllers.append(Controller(run, stores[1], bridge=second, client_factory=mind, company=company))
 
         if args.ready_sheets:
             sys.path.insert(0, str(ROOT / 'tests'))
@@ -438,7 +438,7 @@ def main():
 
             # 5. What one makes of the other.
             case = say('what they make of the other', f'{names[1]}, what do you make of {names[0]}, honestly?', settle=5)
-            reader = Player2Client(key, ai_profile=args.judge_profile)
+            reader = Player2Client(key, root=run, ai_profile=args.judge_profile)
             got = judge.read_situation(
                 reader, f'Two companions travel together. {names[1]} is asked what they make of {names[0]}.',
                 dict(draws_on_what_they_saw_or_heard_of_them=('yes', 'no', 'unclear'), invents_things_about_them=('yes', 'no')),

@@ -125,8 +125,8 @@ def play(out, index, class_name, key, ai_profile, only):
         print(f"[{'PASS' if passed else 'FAIL'}] {moment}: {name}: {json.dumps(info, ensure_ascii=False, default=str)[:400]}", flush=True)
 
     def mind(game_id):
-        client = Player2Client(game_id, ai_profile=ai_profile)
-        client.trace_path = compiler.trace_path(ROOT)  # what goes into each call (compiler.py)
+        client = Player2Client(game_id, root=out, ai_profile=ai_profile)
+        client.trace_path = compiler.trace_path(out)  # what goes into each call (compiler.py)
         real = client._structured
 
         def traced(messages, name, *rest, **named):
@@ -143,7 +143,7 @@ def play(out, index, class_name, key, ai_profile, only):
     profile = ProfileStore(out / 'profile.json')
     profile.configure({'game_client_id': key, 'speaks_first': 'never', 'thoughts': False, 'level_ups': 'companion'})
     bridge = GameBridge(ROOT, profile, host_port=udp, visible=False, host_runtime=out / 'host', guest_runtime=out / 'guest')
-    controller = Controller(ROOT, profile, bridge=bridge, client_factory=mind)
+    controller = Controller(out, profile, bridge=bridge, client_factory=mind)
     host = None
     try:
         controller.submit('create', {'class_name': class_name, 'gender': 'random'})
@@ -696,7 +696,7 @@ SITUATION = {   # moment: (what the reader is asked, the questions, which answer
 
 
 def read_all(run, sessions, key, judge_profile):
-    reader = Player2Client(key, ai_profile=judge_profile)
+    reader = Player2Client(key, root=run, ai_profile=judge_profile)
     rng = random.SystemRandom()
     rows, matches, checks = [], {}, []
     for s in sessions:

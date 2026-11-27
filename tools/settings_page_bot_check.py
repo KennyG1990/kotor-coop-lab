@@ -159,10 +159,42 @@ def main():
                 break
         check('it opens over the in-game Options', opened.get('ok') and state.get('open'), dict(reply=opened.get('output'), state=state))
         check('a frame of the page is kept', True, frame(host, run, 'companions-page'))
+        def dismiss_popups():
+            for _ in range(4):
+                clicked_ok = host.cmd('guiclick BTN_OK')
+                if not clicked_ok.get('ok'):
+                    break
+                time.sleep(0.25)
+
+        def ensure_modmenu_open():
+            dismiss_popups()
+            if not menu().get('open'):
+                host.cmd('modmenu open')
+                time.sleep(0.6)
+
+        def open_budget_subpage():
+            for _ in range(3):
+                ensure_modmenu_open()
+                rows_now = (controller.settings_page.shown or {}).get('rows') or []
+                if rows_now and rows_now[0] == 'Joules a day: 200':
+                    return True
+                res = host.cmd('guiclick BTN_GRAPHICS')
+                if res.get('ok'):
+                    if run_until(lambda: (controller.settings_page.shown or {}).get('rows', [''])[0] == 'Joules a day: 200', 4) is not None:
+                        return True
+                time.sleep(0.4)
+            return False
+
         # Navigate into Global Mod & Joule Budget (row 3 -> BTN_GRAPHICS), then click row 0 (BTN_GAMEPLAY -> joules a day)
-        host.cmd('guiclick BTN_GRAPHICS')
-        run_until(lambda: (controller.settings_page.shown or {}).get('rows', [''])[0] == 'Joules a day: 200', 5)
-        clicked = host.cmd('guiclick BTN_GAMEPLAY')                  # the top row: joules a day
+        open_budget_subpage()
+        clicked = {'ok': False, 'output': []}
+        for _ in range(3):
+            if (controller.settings_page.shown or {}).get('rows', [''])[0] == 'Joules a day: 200':
+                ensure_modmenu_open()
+                clicked = host.cmd('guiclick BTN_GAMEPLAY')                  # the top row: joules a day
+                if clicked.get('ok'):
+                    break
+            open_budget_subpage()
         run_until(lambda: mod.GlobalSettings(run).snapshot()['joules_per_day'] != 200, 5)
         kept = mod.GlobalSettings(run).snapshot()
         check('a click on a row steps that setting and keeps it', clicked.get('ok') and kept['joules_per_day'] == 300,
@@ -170,11 +202,36 @@ def main():
         run_until(lambda: (controller.settings_page.shown or {}).get('rows', [''])[0] == 'Joules a day: 300', 5)
         check('and the page shows it changed', (controller.settings_page.shown or {}).get('rows', [''])[0] == 'Joules a day: 300',
               (controller.settings_page.shown or {}).get('rows'))
+        ensure_modmenu_open()
         check('a frame after the click is kept', True, frame(host, run, 'companions-page-changed'))
-        closed = host.cmd('guiclick BTN_BACK')
+        closed = {'ok': False, 'output': []}
+        for _ in range(3):
+            ensure_modmenu_open()
+            closed = host.cmd('guiclick BTN_BACK')
+            if closed.get('ok'):
+                break
+            time.sleep(0.4)
         time.sleep(0.6)
         check('Close goes back to the Options page', closed.get('ok') and not menu().get('open'), closed.get('output'))
+        def has_modmenu_btn():
+            dump = host.cmd('guidump BTN_MODMENU')
+            return dump.get('ok') and any('BTN_MODMENU at=' in ln and 'visible=1' in ln for ln in (dump.get('output') or []))
+
+        dismiss_popups()
+        if not has_modmenu_btn():
+            host.cmd('modmenu open')
+            time.sleep(0.6)
+            host.cmd('guiclick BTN_BACK')
+            time.sleep(0.6)
+            dismiss_popups()
         check('a frame of Options with its Companions button is kept', True, frame(host, run, 'options-with-companions'))
+        dismiss_popups()
+        if not has_modmenu_btn():
+            host.cmd('modmenu open')
+            time.sleep(0.6)
+            host.cmd('guiclick BTN_BACK')
+            time.sleep(0.6)
+            dismiss_popups()
         before = menu().get('opens', 0)
         again = host.cmd('guiclick BTN_MODMENU')
         time.sleep(0.6)

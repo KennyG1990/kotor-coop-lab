@@ -90,9 +90,12 @@ def journey_facts(profile, *, own_sheet=None, partner='', record_highlights=()):
     rivals = (profile or {}).get('rivals') if isinstance((profile or {}).get('rivals'), dict) else {}
     paz = (profile or {}).get('pazaak_tally') if isinstance((profile or {}).get('pazaak_tally'), dict) else {}
 
+    raw_partner = ' '.join(str(partner or '').split())
+    partner_clean = 'their partner' if (not raw_partner or raw_partner.lower() == 'your partner') else raw_partner
+
     return dict(
         name=name,
-        partner=str(partner or 'their partner').strip() or 'their partner',
+        partner=partner_clean,
         homeworld=home,
         occupation=occ,
         classes=class_text,

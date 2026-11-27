@@ -259,6 +259,7 @@ class Controller:
         self.profile=profile
         self.bridge=bridge or GameBridge(root,profile)
         self.company=company
+        self._known_partner=''
         self.peer_waiting=[]
         self.duel=None                      # a duel they are in: dict(a, b, against, started, mine, last_look)
         self.pazaak=None                    # a game of pazaak they are playing: dict(partner, calls, pending, last_look, ...)
@@ -686,6 +687,7 @@ class Controller:
         self._set(busy=False)
         self._talk_over()
         self.recent_talk_labels=[]
+        self._known_partner=''
         if self.witness:
             self.witness.reset()
         self.vector_index=VectorIndex()
@@ -1324,7 +1326,7 @@ class Controller:
             return  # it moved because of what they said to the companion, who has already answered that
         self._goal_event('deed',context,now,toward='light' if shift>0 else 'dark')   # by the game's own count
         profile=self.profile.snapshot()
-        partner=(context.get('leader') or {}).get('name') or 'Your partner'
+        partner=self._partner_name()
         happened=[]
         try:
             happened=[e['text'] for e in reversed(self._memory().select(kinds=('conversation','fight','fell'),limit=8))]
@@ -1799,7 +1801,7 @@ class Controller:
         client=self.client_factory(profile['game_client_id'])
         if not hasattr(client,'after_fight'):
             return
-        partner=(context.get('leader') or {}).get('name') or 'Your partner'
+        partner=self._partner_name()
         # What led up to it begins after the fight before it (seen 2026-11-19 on gpt-oss-120b: a fight on Manaan where
         # nobody fell was asked with the one before on Tatooine where they went down, and they judged that one again:
         # "You left me behind", and their stand moved for it).
@@ -1834,11 +1836,12 @@ class Controller:
             return None
         if newest_heard!=self.heard_latest[0]:
             self.heard_latest=(newest_heard,now)
-        partner=(context.get('leader') or {}).get('name') or 'Your partner'
+        partner=self._partner_name()
+        speaker_partner='Your partner' if partner=='your partner' else partner
         if newest_heard!=self.heard_seen and now-self.heard_latest[1]>=OVERHEARD_SETTLE:
             lines=[e['text'] for e in reversed(heard) if e['id']>self.heard_seen]
             self.heard_seen=newest_heard
-            return 'overheard',(partner+' has just finished talking with someone else. You were standing there and heard it:\n'+
+            return 'overheard',(speaker_partner+' has just finished talking with someone else. You were standing there and heard it:\n'+
                                 '\n'.join('- '+line for line in lines))
         if newest_arrival!=self.arrival_seen:
             self.arrival_seen=newest_arrival
@@ -5469,7 +5472,16 @@ class Controller:
         return say(self.bridge.guest,text,heard=(lambda lines: company.spoke(own,lines)) if company is not None else None)
 
     def _partner_name(self):
-        return (self.state['context'].get('leader') or {}).get('name') or 'Your partner'
+        ctx=self.state.get('context') or {}
+        name=' '.join(str((ctx.get('leader') or {}).get('name') or '').split())[:40]
+        if not name:
+            place=getattr(self.bridge,'last_place',None)
+            if isinstance(place,dict):
+                name=' '.join(str(place.get('player') or '').split())[:40]
+        if name:
+            self._known_partner=name
+            return name
+        return getattr(self,'_known_partner','') or 'your partner'
 
     def _overheard(self,speaker,words):
         """Something said aloud near them that was not said to them: it goes into their record as heard."""

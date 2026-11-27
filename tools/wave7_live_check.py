@@ -7,6 +7,7 @@ Honors the 1,000-joule floor and keeps live traffic minimal (< 10s total) so an 
      deep trust) with zero game-mechanic or AI jargon.
   3. `party_banter`: Direct 1-sentence spoken retort to `Bastila` grounded strictly in what she just said.
 """
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
@@ -46,7 +47,9 @@ def main():
         raise RuntimeError(f'Stopping: Player2 balance {joules} J is below 1,000 J floor.')
 
     gid = load_game_id()
-    client = Player2Client(gid, root=ROOT)
+    run = ROOT / 'local/player2-engine-runs' / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-wave7-live"
+    run.mkdir(parents=True, exist_ok=True)
+    client = Player2Client(gid, root=run)
 
     dessa_sheet = sheet('Dessa')
     dessa_prof = dict(

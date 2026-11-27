@@ -604,6 +604,35 @@ class LiveTranscriptRegressionTests(unittest.TestCase):
         self.assertIn('never thank, praise, or address a bystander or NPC', app_sys)
         self.assertIn('YOUR TRAVELLING PARTNER: OrganicHost', app_usr)
 
+    def test_wave13_partner_name_persistence_and_epilogue_lowercase_fallback(self):
+        from kotor_player2 import epilogue
+
+        with temp_dir() as raw_run:
+            run = Path(raw_run)
+            store = ProfileStore(run / 'profile.json')
+            store.set_sheet(sheet('Dessa'))
+            ctrl = Controller(run, store, bridge=ListBridge(), client_factory=Planner)
+            self.addCleanup(lambda: (
+                [p.shutdown(wait=True, cancel_futures=True) for p in (
+                    ctrl.executor, ctrl.early_executor, ctrl.held_executor, ctrl.health_executor,
+                    ctrl.memory_executor, ctrl.life_executor, ctrl.table_executor,
+                )],
+                ctrl.close_memory(),
+            ))
+            # Negative/empty fallback is lowercase (never mid-sentence "Your partner")
+            self.assertEqual(ctrl._partner_name(), 'your partner')
+            # Observing a leader caches real name across transient warps when leader is absent
+            ctrl._set(context=dict(leader=dict(name='Revan'), module='ebo_m12aa'))
+            self.assertEqual(ctrl._partner_name(), 'Revan')
+            ctrl._set(context=dict(leader={}, module='sta_m45ad'))
+            self.assertEqual(ctrl._partner_name(), 'Revan')
+            # Journey reset clears cached partner
+            ctrl._journey_reset()
+            self.assertEqual(ctrl._partner_name(), 'your partner')
+
+        facts = epilogue.journey_facts(dict(name='Dessa', sheet=sheet('Dessa')), partner='Your partner')
+        self.assertEqual(facts['partner'], 'their partner')
+
 
 if __name__ == '__main__':
     unittest.main()

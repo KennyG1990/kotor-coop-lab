@@ -165,7 +165,16 @@ def main():
               and [r.get('wager') for r in rows_w if r['kind'] == 'bout_start'] == [0, 25, 50],
               dict(spire_rows=spire_rows, hawk_rows=[r[0]['label'] for r in hawk_rows], pg0=pg0, gc0=gc0))
 
-        # 2. Start 50-credit bout -> drop player HP to 55% -> verify mid-bout corner coaching callout fires!
+        # 2. Give BoutHost a buffer of levels so Dessa cannot KO them in 1 hit before mid-bout coaching fires
+        controller._handle('configure', {'level_ups': 'player'})
+        host.cmd('selectleader')
+        host.cmd('givexp 10000')
+        run_until(lambda: False, 0.4)
+        for _ in range(4):
+            host.cmd('levelup')
+        run_until(lambda: False, 0.3)
+
+        # Start 50-credit bout -> drop player HP to 55% -> verify mid-bout corner coaching callout fires!
         chat_before = list(bridge.host.cmd('coopchat 30').get('output', []))
         bouts.handle_talk_choice(controller, dict(kind='bout_start', wager=50), controller.snapshot()['context'])
         run_until(lambda: controller.duel is not None and seat().get('id'), 8)
@@ -180,7 +189,8 @@ def main():
         still_in_duel = controller.duel is not None
         check('mid-bout HP drop triggers one in-character corner coaching callout in chat while bout continues',
               callout_sec is not None and still_in_duel and len(ScriptedBoutsClient.callouts) == 1,
-              dict(callout_sec=callout_sec, still_in_duel=still_in_duel, callout=ScriptedBoutsClient.callouts[0]))
+              dict(callout_sec=callout_sec, still_in_duel=still_in_duel,
+                   callout=ScriptedBoutsClient.callouts[0] if ScriptedBoutsClient.callouts else None))
 
         # 3. Companion yields (`hp=1`) -> -50 credits settled to party (`120 -> 170`, `120 -> 70`) + permanent lesson!
         guest_id = seat()['id']

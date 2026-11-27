@@ -126,8 +126,8 @@ def explore(out, index, class_name, places, key, ai_profile):
         print(f'[FIND] {place} {probe}: {what}: {json.dumps(detail, ensure_ascii=False, default=str)[:400]}', flush=True)
 
     def mind(game_id):
-        client = Player2Client(game_id, ai_profile=ai_profile)
-        client.trace_path = compiler.trace_path(ROOT)  # what goes into each call (compiler.py)
+        client = Player2Client(game_id, root=out, ai_profile=ai_profile)
+        client.trace_path = compiler.trace_path(out)  # what goes into each call (compiler.py)
         real = client._structured
 
         def traced(messages, name, *rest, **named):
@@ -143,7 +143,7 @@ def explore(out, index, class_name, places, key, ai_profile):
     profile = ProfileStore(out / 'profile.json')
     profile.configure({'game_client_id': key, 'speaks_first': 'never', 'thoughts': False, 'level_ups': 'companion'})
     bridge = GameBridge(ROOT, profile, host_port=udp, visible=False, host_runtime=out / 'host', guest_runtime=out / 'guest')
-    controller = Controller(ROOT, profile, bridge=bridge, client_factory=mind)
+    controller = Controller(out, profile, bridge=bridge, client_factory=mind)
     host = None
     try:
         controller.submit('create', {'class_name': class_name, 'gender': 'random'})
@@ -317,6 +317,15 @@ def explore(out, index, class_name, places, key, ai_profile):
                 area = (getattr(controller.bridge, 'last_place', None) or {}).get('areaName') or ''
                 case['facts'] = (f"They are in {planet_of(place) or place} (area {place}{', which the game names ' + repr(area) if area else ''}). "
                                  f"What the game lists around them, nearest first: {listed}")
+                host.cmd(f'capture {place}-look.tga')
+                time.sleep(0.8)
+                tga = out / 'host' / f'{place}-look.tga'
+                if tga.is_file():
+                    try:
+                        from pack_ui_bot_check import tga_to_png
+                        tga_to_png(tga, out / f'{place}-look.png')
+                    except Exception:
+                        pass
 
             # ---- box
             with guarded(place, 'box'):
@@ -478,7 +487,7 @@ def rng_pick(choices, n):
 
 
 def read_all(run, sessions, key, judge_profile, seed):
-    reader = Player2Client(key, ai_profile=judge_profile)
+    reader = Player2Client(key, root=run, ai_profile=judge_profile)
     findings = [dict(f, who=s.get('name')) for s in sessions for f in s.get('findings') or []]
     probes = 0
     for s in sessions:
