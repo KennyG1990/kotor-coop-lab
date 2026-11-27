@@ -44,7 +44,8 @@ NO_KEY = ('OpenRouter is chosen as the model service, but no OpenRouter key is s
 class Route:
     """Where one client's calls go and how they say who they are from. Never shows the key."""
 
-    def __init__(self, provider, *, chat_url, embed_url, health_url, auth, key='', model='', name=None, no_key=None):
+    def __init__(self, provider, *, chat_url, embed_url, health_url, auth, key='', model='', name=None, no_key=None,
+                 layers=None, efforts=None, usd_hour_cap=None, root=None):
         """auth: player2 (this game's ID), bearer (the key itself) or locker (key is only the open locker's token
         for this run; the locker adds the real key). no_key: what to say when there is no key."""
         self.provider, self.chat_url, self.embed_url, self.health_url = provider, chat_url, embed_url, health_url
@@ -52,6 +53,10 @@ class Route:
         self.name = name or provider
         self.no_key = no_key or NO_KEY
         self._key = key
+        self.layers = dict(layers) if isinstance(layers, dict) else {}
+        self.efforts = dict(efforts) if isinstance(efforts, dict) else {}
+        self.usd_hour_cap = usd_hour_cap
+        self.root = str(root) if root else None
 
     @property
     def has_key(self):
@@ -76,16 +81,82 @@ class Route:
         """text with the key taken out, should a server ever echo it back in an error."""
         return text.replace(self._key, '[key]') if self._key else text
 
-    def body(self, payload):
+    def body(self, payload, *, model=None):
         """The request's body: the model goes in only when one is named (an empty name is no name, as in AiLive)."""
         payload = dict(payload)
-        if self.model:
-            payload['model'] = self.model
+        chosen = self.model if model is None else model
+        if chosen:
+            payload['model'] = chosen
         return payload
+
+    def for_call(self, call_name):
+        """Resolve `{layer, model, effort, fallback_model}` for one structured call name (AiLive `LayerRoute`)."""
+        if self.provider != 'openrouter':
+            return dict(layer=None, model=self.model, effort='auto', fallback_model='')
+        from .openrouter_catalog import EFFORTS, layer_for_call
+        layer_key = layer_for_call(call_name)
+        layer_model = str(self.layers.get(layer_key) or '').strip() if self.layers else ''
+        chosen = layer_model or self.model
+        effort = str(self.efforts.get(layer_key) or 'auto').strip().lower() if self.efforts else 'auto'
+        if effort not in EFFORTS:
+            effort = 'auto'
+        fallback = self.model if (layer_model and self.model and layer_model != self.model) else ''
+        return dict(layer=layer_key, model=chosen, effort=effort, fallback_model=fallback)
 
     def __repr__(self):
         held = ('the locker' if self.auth == 'locker' else 'set') if self._key else 'none'
         return f'Route({self.provider!r}, model={self.model!r}, key={held})'
+
+
+def clean_layers(raw):
+    """Validate per-layer OpenRouter model overrides `{layer_key: model_id}` (`''` clears to default)."""
+    if not isinstance(raw, dict):
+        return {}
+    from .openrouter_catalog import LAYER_BY_KEY
+    out = {}
+    for key, val in raw.items():
+        if key not in LAYER_BY_KEY or not isinstance(val, str):
+            continue
+        cleaned = val.strip()
+        if cleaned and MODEL_NAME.fullmatch(cleaned):
+            out[key] = cleaned
+    return out
+
+
+def clean_efforts(raw):
+    """Validate per-layer OpenRouter reasoning efforts (`low` | `medium` | `high`; `'auto'` omitted)."""
+    if not isinstance(raw, dict):
+        return {}
+    from .openrouter_catalog import EFFORTS, LAYER_BY_KEY
+    out = {}
+    for key, val in raw.items():
+        if key not in LAYER_BY_KEY or not isinstance(val, str):
+            continue
+        cleaned = val.strip().lower()
+        if cleaned in EFFORTS and cleaned != 'auto':
+            out[key] = cleaned
+    return out
+
+
+def clean_usd_cap(value):
+    """Validate optional hourly OpenRouter USD spend cap (`None` = no cap)."""
+    if value in (None, '', 0, '0'):
+        return None
+    try:
+        num = round(float(value), 2)
+    except (TypeError, ValueError):
+        return None
+    return num if 0.0 < num <= 100.0 else None
+
+
+def openrouter_layers_and_efforts(root=None):
+    """`(layers_dict, efforts_dict, usd_hour_cap)` from `local/player2/openrouter.json`."""
+    kept = _kept(root)
+    return (
+        clean_layers(kept.get('layers')),
+        clean_efforts(kept.get('efforts')),
+        clean_usd_cap(kept.get('usd_hour_cap')),
+    )
 
 
 def player2_route():
@@ -94,10 +165,11 @@ def player2_route():
     return Route('player2', chat_url=None, embed_url=None, health_url=None, auth='player2', name='Player2')
 
 
-def openrouter_route(key, model=''):
+def openrouter_route(key, model='', *, layers=None, efforts=None, usd_hour_cap=None, root=None):
     return Route('openrouter', chat_url=OPENROUTER_BASE + '/chat/completions',
                  embed_url=OPENROUTER_BASE + '/embeddings', health_url=OPENROUTER_BASE + '/key', auth='bearer',
-                 key=key, model=model, name='OpenRouter')
+                 key=key, model=model, name='OpenRouter', layers=layers, efforts=efforts,
+                 usd_hour_cap=usd_hour_cap, root=root)
 
 
 def _kept(root):
@@ -148,9 +220,12 @@ def active(root=None):
     if provider(root) != 'openrouter':
         return player2_route()
     key, model = openrouter_choice(root)
+    layers, efforts, cap = openrouter_layers_and_efforts(root)
+    resolved_root = str(Path(root)) if root else str(PACKAGE_ROOT)
     if not os.environ.get('OPENROUTER_API_KEY'):
         from . import locker
         via = locker.route('openrouter', root, model)
         if via is not None:
+            via.layers, via.efforts, via.usd_hour_cap, via.root = layers, efforts, cap, resolved_root
             return via
-    return openrouter_route(key, model)
+    return openrouter_route(key, model, layers=layers, efforts=efforts, usd_hour_cap=cap, root=resolved_root)

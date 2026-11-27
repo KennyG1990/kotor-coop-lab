@@ -639,6 +639,20 @@ class GameBridge:
         except TimeoutError:
             fields=gui_values(self.guest,tags)
         self.guest.cmd('closescreen')
+        if not (fields.get('LBL_CLASS1') or {}).get('text'):
+            try:
+                cs=self.guest.state('coopsheet')
+                cls_list=cs.get('classes') if isinstance(cs,dict) else None
+                if isinstance(cls_list,list) and cls_list:
+                    c1=cls_list[0]
+                    fields['LBL_CLASS1']=dict(visible=True,text=str(c1.get('name') or c1.get('class') or build['class_name'].title()))
+                    fields['LBL_LEVEL1']=dict(visible=True,text=str(c1.get('level') or cs.get('level') or net['sheet']['level']))
+                    if len(cls_list)>1:
+                        c2=cls_list[1]
+                        fields['LBL_CLASS2']=dict(visible=True,text=str(c2.get('name') or c2.get('class') or ''))
+                        fields['LBL_LEVEL2']=dict(visible=True,text=str(c2.get('level') or ''))
+            except Exception:
+                pass
         actual=actual or dict(source='Existing saved guest; no respec performed')
         actual.update(name=net.get('guest',{}).get('name'),level=net['sheet']['level'],
                       character_sheet=fields,verified_at=datetime.now(timezone.utc).isoformat())
@@ -1050,7 +1064,9 @@ class GameBridge:
     def _host_seat(self):
         """The companion's entry in the host's list of players, or {}."""
         name=self.profile.snapshot()['name']
-        return next((c for c in self.host.state().get('clients',[]) if c.get('name')==name),{})
+        clients=self.host.state().get('clients',[])
+        return (next((c for c in clients if c.get('welcomed',True) and c.get('name')==name),None)
+                or next((c for c in clients if c.get('name')==name),{}))
 
     def talk_mark(self,on=True):
         """Let the player talk to the companion by clicking them. False when this engine cannot (the upstream build)."""
@@ -1090,6 +1106,16 @@ class GameBridge:
     def talk_requests(self):
         """How many times the player has clicked the companion to talk."""
         return int((self._host_seat().get('guest') or {}).get('talkRequests',0))
+
+    def seat_talk_status(self):
+        """Return (client_id, talkable, talk_requests) from the host's live client table, or None when no guest is seated."""
+        if not self.host:
+            return None
+        seat=self._host_seat()
+        guest=seat.get('guest') if isinstance(seat,dict) else None
+        if not isinstance(guest,dict) or not guest.get('id'):
+            return None
+        return (seat.get('id'),bool(guest.get('talkable')),int(guest.get('talkRequests',0)))
 
     def count_deed(self,script):
         """Run one of the game's own scripts for a dark or a light choice on the host. It is the same script the

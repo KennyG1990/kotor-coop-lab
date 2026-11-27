@@ -39,6 +39,9 @@ sent only to OpenRouter.
 """
 
 
+_UNSET = object()
+
+
 def chosen(root):
     """(using OpenRouter, the model named or '', the key the locker holds as 'ending abcd' or None)."""
     kept = backend._kept(root)
@@ -46,14 +49,31 @@ def chosen(root):
     return kept.get('use') is True, str(kept.get('model') or ''), (f"ending {held.get('ends', '????')}" if held else None)
 
 
-def write_choice(root, use, model=None):
-    """local/player2/openrouter.json: whether to use OpenRouter and the model. A key once kept there in plain text is
-    taken out: the locker holds it now."""
+def write_choice(root, use, model=None, *, layers=_UNSET, efforts=_UNSET, usd_hour_cap=_UNSET):
+    """local/player2/openrouter.json: whether to use OpenRouter, default model, and optional per-layer overrides."""
     path = Path(root) / backend.OPENROUTER_FILE
     kept = backend._kept(root)
     kept['use'] = bool(use)
     if model is not None:
         kept['model'] = model
+    if layers is not _UNSET:
+        cleaned_layers = backend.clean_layers(layers)
+        if cleaned_layers:
+            kept['layers'] = cleaned_layers
+        else:
+            kept.pop('layers', None)
+    if efforts is not _UNSET:
+        cleaned_efforts = backend.clean_efforts(efforts)
+        if cleaned_efforts:
+            kept['efforts'] = cleaned_efforts
+        else:
+            kept.pop('efforts', None)
+    if usd_hour_cap is not _UNSET:
+        cleaned_cap = backend.clean_usd_cap(usd_hour_cap)
+        if cleaned_cap is not None:
+            kept['usd_hour_cap'] = cleaned_cap
+        else:
+            kept.pop('usd_hour_cap', None)
     kept.pop('key', None)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(kept, indent=2) + '\n', encoding='utf-8')

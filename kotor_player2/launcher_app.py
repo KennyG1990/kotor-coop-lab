@@ -25,6 +25,7 @@ from . import epilogue
 from . import games
 from . import hype_deck
 from . import install
+from . import openrouter_catalog
 from . import openrouter_setup
 from . import preflight
 from . import retire
@@ -294,6 +295,8 @@ class LauncherState:
         if pf is None:
             pf = self.refresh_preflight(deep_ai=False, game_id=selected)
         use_or, or_model, or_key = openrouter_setup.chosen(self.root)
+        layers, efforts, usd_cap = backend.openrouter_layers_and_efforts(self.root)
+        spend = openrouter_catalog.spend_summary(self.root)
         free_gb = round(shutil.disk_usage(self.root).free / (1024 ** 3), 1)
         panel_url = self._read_companion_panel_url() if running else ''
         return dict(
@@ -308,8 +311,15 @@ class LauncherState:
                 provider=backend.provider(self.root),
                 use_openrouter=use_or,
                 openrouter_model=or_model or openrouter_setup.MODELS[0][0],
+                openrouter_model_explicit=or_model,
                 openrouter_key_hint=or_key,
                 models=[dict(id=m[0], note=m[1], price=m[2]) for m in openrouter_setup.MODELS],
+                layers=layers,
+                efforts=efforts,
+                layer_defs=list(openrouter_catalog.LAYERS),
+                usd_hour_cap=usd_cap,
+                spend=spend,
+                models_status=openrouter_catalog.models_status_text(),
                 keys_url=openrouter_setup.KEYS_PAGE,
                 player2_url=preflight.PLAYER2_URL,
             ),
@@ -430,9 +440,41 @@ class LauncherState:
         if provider != 'openrouter':
             raise ValueError('Provider must be "player2" or "openrouter".')
 
-        model = str(payload.get('model') or openrouter_setup.MODELS[0][0]).strip()
-        if not (backend.MODEL_NAME.fullmatch(model) and '/' in model):
+        model = str(payload.get('model') if 'model' in payload else openrouter_setup.MODELS[0][0]).strip()
+        if model and not (backend.MODEL_NAME.fullmatch(model) and '/' in model):
             raise ValueError('Choose a valid OpenRouter model ID (such as anthropic/claude-haiku-5.5).')
+        if not model and not payload.get('account_default'):
+            model = openrouter_setup.MODELS[0][0]
+
+        layers_arg = openrouter_setup._UNSET
+        if payload.get('clear_layers') is True:
+            layers_arg = {}
+        elif 'layers' in payload:
+            raw_layers = payload.get('layers')
+            if not isinstance(raw_layers, dict):
+                raise ValueError('layers must be a JSON object.')
+            for lk, lm in raw_layers.items():
+                if lk not in openrouter_catalog.LAYER_BY_KEY:
+                    raise ValueError(f'Unknown OpenRouter layer: {lk!r}.')
+                if isinstance(lm, str) and lm.strip() and not (backend.MODEL_NAME.fullmatch(lm.strip()) and '/' in lm.strip()):
+                    raise ValueError(f'Invalid model ID {lm!r} for layer {lk}.')
+            layers_arg = raw_layers
+
+        efforts_arg = openrouter_setup._UNSET
+        if payload.get('clear_layers') is True:
+            efforts_arg = {}
+        elif 'efforts' in payload:
+            raw_efforts = payload.get('efforts')
+            if not isinstance(raw_efforts, dict):
+                raise ValueError('efforts must be a JSON object.')
+            for lk, eff in raw_efforts.items():
+                if lk not in openrouter_catalog.LAYER_BY_KEY:
+                    raise ValueError(f'Unknown OpenRouter layer: {lk!r}.')
+                if str(eff or 'auto').strip().lower() not in openrouter_catalog.EFFORTS:
+                    raise ValueError(f'Invalid thinking effort {eff!r} for layer {lk}.')
+            efforts_arg = raw_efforts
+
+        cap_arg = payload['usd_hour_cap'] if 'usd_hour_cap' in payload else openrouter_setup._UNSET
 
         raw_key = str(payload.get('api_key') or '').strip()
         locker = Locker(self.root)
@@ -448,13 +490,17 @@ class LauncherState:
             except LockerError as error:
                 raise ValueError(str(error)) from error
         elif not locker.has('openrouter'):
-            raise ValueError('Paste your OpenRouter API key first (it will be encrypted in your local key locker).')
+            raise ValueError('Paste or capture your OpenRouter API key first (encrypted in your local key locker).')
 
         # Validate the key against OpenRouter before committing!
         openrouter_setup.check_key(self.root)
-        openrouter_setup.write_choice(self.root, True, model)
+        openrouter_setup.write_choice(
+            self.root, True, model,
+            layers=layers_arg, efforts=efforts_arg, usd_hour_cap=cap_arg,
+        )
         pf = self.refresh_preflight(deep_ai=True)
-        return dict(ok=True, message=f'OpenRouter verified & active ({model}).', preflight=pf)
+        chosen_label = model or 'Account Default'
+        return dict(ok=True, message=f'OpenRouter verified & active ({chosen_label}).', preflight=pf)
 
     def launch_game(self, *, allow_unverified_ai=False):
         with self._lock:
@@ -573,6 +619,32 @@ def make_launcher_server(state, port=0):
                 gid = (qs.get('game') or ['k1'])[0]
                 self._send_json(state.inspect_source_folder(folder, game_id=gid))
                 return
+            if route == '/api/openrouter/models':
+                qs = parse_qs(parsed.query)
+                force = (qs.get('refresh') or ['0'])[0] == '1'
+                models_list, fetch_state, err = (
+                    openrouter_catalog.fetch_models(force=True)
+                    if force
+                    else (openrouter_catalog.current_models(), 'cached', '')
+                )
+                view = openrouter_catalog.filter_models(
+                    models_list,
+                    cost=(qs.get('cost') or ['any'])[0],
+                    kind=(qs.get('kind') or ['any'])[0],
+                    q=(qs.get('q') or [''])[0],
+                    sort=(qs.get('sort') or ['tested'])[0],
+                    layer=(qs.get('layer') or [''])[0],
+                    page=int((qs.get('page') or ['1'])[0] or 1),
+                    per=int((qs.get('per') or ['12'])[0] or 12),
+                )
+                self._send_json(dict(
+                    ok=True,
+                    fetch_state=fetch_state,
+                    error=err,
+                    status=openrouter_catalog.models_status_text(),
+                    **view,
+                ))
+                return
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self):
@@ -618,6 +690,29 @@ def make_launcher_server(state, port=0):
                 if route == '/api/configure-ai':
                     res = state.configure_ai(body)
                     self._send_json(res)
+                    return
+                if route == '/api/openrouter/key-clipboard':
+                    res = openrouter_catalog.save_key_from_clipboard(
+                        state.root, passphrase=(body.get('passphrase') or None)
+                    )
+                    self._send_json(dict(
+                        ok=True,
+                        message=f"Saved OpenRouter key ({res['hint']}) from clipboard & scrubbed clipboard.",
+                        ai_config=state.snapshot()['ai_config'],
+                        **res,
+                    ))
+                    return
+                if route == '/api/openrouter/key-check':
+                    res = openrouter_catalog.check_key_credits(state.root)
+                    self._send_json(res)
+                    return
+                if route == '/api/openrouter/key-forget':
+                    res = openrouter_catalog.forget_key(
+                        state.root, passphrase=(body.get('passphrase') or None)
+                    )
+                    pf = state.refresh_preflight(deep_ai=False)
+                    snap = state.snapshot()
+                    self._send_json(dict(ok=True, message=res['message'], preflight=pf, ai_config=snap['ai_config']))
                     return
                 if route == '/api/mod-settings':
                     res = state.update_mod_settings(body)

@@ -12,9 +12,9 @@
 
 ## 2. Validation & Packaging Gates
 - **Unit & Integration Suite:** `python -m pytest -q` (must pass 100% with 0 failures).
-- **Hidden Multi-Module Campaign Harness:**
-  - Scripted (`0` joules): `$env:REONE_COOP_LOOPBACK='1'; python tools/playthrough_harness.py --scripted`
-  - Live Player2 (`gpt-oss-120b`, stop floor `1,000` joules): `$env:REONE_COOP_LOOPBACK='1'; python tools/playthrough_harness.py --live`
+- **Hidden Multi-Module Campaign Harnesses:**
+  - Scripted (`0` joules): `$env:REONE_COOP_LOOPBACK='1'; python tools/playthrough_harness.py --scripted` (`18/18`) & `python tools/organic_playthrough_harness.py --scripted` (`12/12`)
+  - Live Player2 (`gpt-oss-120b`, stop floor `1,000` joules): `$env:REONE_COOP_LOOPBACK='1'; python tools/playthrough_harness.py --live` & `python tools/organic_playthrough_harness.py --live --fresh` (`13/13`)
 - **Targeted Hidden-Game Bot Checks:** `tools/talk_bot_check.py`, `tools/settings_page_bot_check.py`, `tools/pack_ui_bot_check.py`, `tools/loot_bot_check.py`, `tools/voice_bot_check.py`, `tools/wave7_bot_check.py`.
 - **Engine Fork Regressions (required after any C++ edit):** C++ GoogleTests + `tools/friend_seat_bot_check.py` (`9/9`) + `tools/smoke_reone.py --mode free` (`32/32`) & `--mode story` (`24/24`).
 - **Distribution Build & Unpack Gate:**
@@ -34,3 +34,9 @@
   - *Lesson:* Safe hubs (`ebo_m12aa` Ebon Hawk & cantinas) stack up to 6+ non-dialogue utilities (`give`, `owed`, `journal`, `jedi`, `bench`, `shop`, `retire_ask`, `bout_menu`); use `[More actions together]` (`talk.actions_exchange`) when `len(utilities) > 3` so `>= 2` roleplay dialogue replies always stay visible and zero contextual actions are silently dropped.
   - *Hazard:* `cooplegend` creatures inherit `quickCharacterForAutomation(slot)` base-class proficiencies (no Jedi feats); assigning `g_a_jedirobe01` or `g_w_lghtsbr01` fails `Creature::equip` prerequisite checks and leaves Legends in underwear.
   - *Hazard:* Clicking a creature via `host.cmd('click <id> now')` selects that creature on the host console; always call `host.cmd('selectleader')` before running leader-targeted console commands (`additem`, `setskill`, `addspell`).
+- **2026-11-27 (Wave 11 — OpenRouter Layer Studio, ENet Reconnect Fix, Anti-Repeat & Organic No-Cheats Harness):**
+  - *Lesson:* `AiLive`-style 6-subsystem OpenRouter routing (`talk`, `jedi`, `combat`, `build`, `story`, `upkeep`) requires live model-catalog discovery (`openrouter_catalog.py`), DPAPI encrypted key capture/scrubbing, a 1h USD spend ledger (`openrouter-spend.json`), per-layer reasoning effort + token headroom, channel-tag unwrapping, degenerate-whitespace retry, and automatic fallback to the workspace default model.
+  - *Lesson:* During heavy module warps (`tar_m02aa` / `ebo_m12aa`), ENet can auto-reconnect the companion via `rejoinToken`, spawning `coop_guest_2` with `talkable=False`, `talkRequests=0`, and `packUi=False`. Both `controller._talk_turn` (via `engine.seat_talk_status()`) and `pack_ui.watch` must re-mark `cooptalkable` / `cooppackui` and reset `talk_seen` whenever `seat_cid` changes, `seat_talkable` drops `False`, or `asked < talk_seen`.
+  - *Lesson:* `controller._plan_tick` (`area_sweep`) must redirect non-container placeable picks (like `Workbench`) to the closest `unchecked_unlocked_containers` entry and skip unreachable queued boxes instead of aborting `self.task`; `life.check_chapter` must use `_trim_prose` word-boundary caps instead of hard slicing (`[:700]` / `[:240]`); and `said_again_note` + `options_rules` must explicitly ban reusing prior intro stems so companions do not repeat their opening pitch when asked about their past.
+  - *Hazard:* Adding rules to `HARD RULES` (`player2.py`) can push un-trimmed `companion_decision` test packets over `compiler.ALLOWANCES['companion_decision']`, silently dropping optional `world` (`rank=1`) and `inner` (`rank=3`) sections (`tests/test_inner.py`); keep `ALLOWANCES` headroom matched to prompt growth.
+  - *Hazard:* `SW_SHOWMINNOACTIVE` produces all-black `0` pixel OpenGL captures on Windows; run organic harnesses headless (`visible=False` FBO). Always gate `p2talk` submenu clicks on `talkstate.opened != prev_opened`, verify `ctx().get('module')` + `actions_allowed` + `!paused` after `warp`, and call `os._exit(rc)` after teardown so stalled executor threads never hang script exit.

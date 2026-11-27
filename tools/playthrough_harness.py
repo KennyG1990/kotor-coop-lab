@@ -424,8 +424,11 @@ def run_harness(*, live=False, fresh_sheet=False, ai_profile=None):
         bridge.take_for_player = spy_take
 
         def keep_leader_healthy():
-            host.cmd('selectleader')
-            host.cmd('setvitals hp=300')
+            lp = ctx().get('leader') or {}
+            hp = lp.get('hp')
+            if isinstance(hp, (int, float)) and hp <= 14:
+                host.cmd('selectleader')
+                host.cmd('setvitals hp=80')
 
         def tick_once():
             try:
@@ -914,6 +917,34 @@ def run_harness(*, live=False, fresh_sheet=False, ai_profile=None):
             dict(trust=profile.snapshot()['bond']['trust'], secret_leaks=utterance_audit['secret_leaks']),
         )
         record_check('global_zero_controller_faults', len(faults) == 0, dict(faults=faults))
+        snap_end = profile.snapshot()
+        caught_end = list((snap_end.get('bond') or {}).get('caught') or [])
+        record_check(
+            'global_zero_false_lies_across_planet_transitions',
+            len(caught_end) == 0,
+            dict(caught=caught_end, trust=(snap_end.get('bond') or {}).get('trust')),
+        )
+        cs_lbl = (((snap_end.get('actual_build') or {}).get('character_sheet') or {}).get('LBL_CLASS1') or {}).get('text') or ''
+        record_check(
+            'global_character_sheet_labels_populated',
+            bool(str(cs_lbl).strip()),
+            dict(LBL_CLASS1=cs_lbl),
+        )
+        life_end = snap_end.get('life') or {}
+        has_sib = any(p.get('relation') in ('brother', 'sister') for p in (life_end.get('family') or ()))
+        only_child_contradiction = [
+            ev for ev in (life_end.get('timeline') or ())
+            if has_sib and re.search(r'\bonly\s+(child|son|daughter)\b', str(ev.get('what') or ''), re.I)
+        ]
+        bad_plain = [
+            k for k, ch in (life_end.get('chapters') or {}).items()
+            if isinstance(ch, dict) and ch.get('plain') and not str(ch.get('text') or '').rstrip().endswith(('.', '!', '?'))
+        ]
+        record_check(
+            'global_life_consistency_and_no_midword_truncation',
+            not only_child_contradiction and not bad_plain,
+            dict(only_child_contradiction=only_child_contradiction, bad_plain=bad_plain),
+        )
 
     finally:
         elapsed = round(time.monotonic() - t_start, 1)

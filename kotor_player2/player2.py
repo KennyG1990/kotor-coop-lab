@@ -39,7 +39,7 @@ from . import loot
 from . import fight as fighting
 from . import discipline as disciplines
 from . import focus as focusing
-from .playtest_guard import near_duplicate_line
+from .playtest_guard import _content_stems, near_duplicate_line
 from .thread import THREAD_SCHEMA, check_thread, thread_messages
 from .life import (ASKED_SCHEMA, CHAPTER_SCHEMA, SKELETON_SCHEMA, TOLD_SCHEMA, age_of, asked_messages, chapter_messages,
                    check_chapter, check_skeleton, life_brief, skeleton_messages, told_messages)
@@ -220,11 +220,24 @@ def repeated_line(reply, history, most=REPEAT_TURNS, ignore_names=()):
     return near_duplicate_line(reply, history, most=most, ignore_names=ignore_names)
 
 
-def said_again_note(line):
+def said_again_note(line, ignore_names=()):
     """The stage direction that goes with the player's line when the reply is asked for once more."""
-    return ('[You were about to answer with the very words you said a little while ago: "' + ' '.join(str(line).split())[:300] +
-            '". What has happened since then is above. Answer as you are now: you may hold to the same thing, but say '
-            'it as this moment calls for without reusing the same phrases, imagery, or refrain.]')
+    _, stems = _content_stems(line, ignore_names=ignore_names)
+    avoid = (
+        ' Do NOT re-introduce yourself, repeat a question you already asked, or reuse these content words from that earlier line: '
+        + ', '.join(sorted(stems)[:12])
+        + '. Answer with concrete new details you have not yet spoken aloud (for example your homeworld, family, earlier years, or what is in front of you now).'
+        if len(stems) >= 4
+        else ''
+    )
+    return (
+        '[You were about to answer with the very words you said a little while ago: "'
+        + ' '.join(str(line).split())[:300]
+        + '". What has happened since then is above. Answer as you are now: you may hold to the same thing, but say '
+        'it as this moment calls for without reusing the same phrases, imagery, or refrain.'
+        + avoid
+        + ']'
+    )
 
 
 def decision_schema(thoughts, belief=False, held=False, ping=False, delivery=False):
@@ -441,6 +454,40 @@ def api_base(ai_profile=None):
     return f'http://127.0.0.1:{port}/' + (ai_profile + '/' if ai_profile else '') + 'v1'
 
 
+REPLY_WRAPPERS = frozenset(('final', 'answer', 'response', 'output', 'result'))
+
+
+def is_degenerate_reply(text):
+    """True when a long reply consists almost exclusively of whitespace (e.g. OpenRouter padding glitch)."""
+    if not isinstance(text, str) or len(text) < 400:
+        return False
+    non_ws = sum(1 for ch in text if not ch.isspace())
+    return non_ws * 20 < len(text)
+
+
+def unwrap_reply_channel(text):
+    """Unwrap `{"final": "<json string>"}` channel leakage emitted by reasoning models on OpenRouter."""
+    if not isinstance(text, str) or not text.lstrip().startswith('{'):
+        return text
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(parsed, dict) or len(parsed) != 1:
+        return text
+    key, inner = next(iter(parsed.items()))
+    if key not in REPLY_WRAPPERS or not isinstance(inner, str):
+        return text
+    stripped = inner.strip()
+    if not stripped.startswith('{'):
+        return text
+    try:
+        inner_obj = json.loads(stripped)
+    except ValueError:
+        return text
+    return stripped if isinstance(inner_obj, dict) else text
+
+
 def answer_text(message):
     """The words of a chat answer, whatever shape the model's provider gives them.
 
@@ -459,12 +506,16 @@ def answer_text(message):
         content = ''.join(parts)
     if not isinstance(content, str):
         return ''
-    return re.sub(r'<(think|thinking|reasoning)>.*?</\1>', '', content, flags=re.S | re.I).strip()
+    if is_degenerate_reply(content):
+        return ''
+    cleaned = re.sub(r'<(think|thinking|reasoning)>.*?</\1>', '', content, flags=re.S | re.I).strip()
+    return unwrap_reply_channel(cleaned)
 
 
 def json_in(text):
     """The JSON object in an answer. A model that was not held to a schema may put a code fence around it,
     or a sentence before or after; the first object that parses is the answer."""
+    text = unwrap_reply_channel(text)
     try:
         value = json.loads(text)
         if isinstance(value, dict):
@@ -601,24 +652,52 @@ class Player2Client:
                     model=self.last_model if ok else None, ok=ok, extra=extra))
 
     def _structured_call(self, messages, name, schema, resource, check, *, temperature, max_tokens, failed, wait=90):
-        """One structured chat completion as this game, whichever model the player has chosen in the app.
-        `failed` ends every error message.
-
-        The shape of the answer is described in plain words in the prompt (shape_note), and the provider is
-        asked only for "a JSON object", not held to the schema. Measured on gpt-oss-120b on 2026-11-12, eight
-        calls each way in turn: holding it to the schema (response_format json_schema, strict) cost about 0.3 s
-        on the median call and gave the slow ones a longer tail (slowest 6.5 s against 3.4 s). The owner's
-        AiLive mod asks the same plain way. The answer is read tolerantly (answer_text, json_in) and checked
-        here, as before.
-        Up to three tries: an answer that is empty, cut short or broken gets more room to answer (a model
-        that reasons first spends its allowance thinking); a provider that refuses the request's extras is
-        asked again without them.
-        The same request goes to OpenRouter when it is the chosen service (backend.py), with the player's key and
-        their model, and is read the same way.
+        """One structured chat completion routed through Player2 or OpenRouter (with AiLive per-layer model routing,
+        reasoning effort & thinking room, 1-hour USD spend cap, usage cost metering, and automatic layer fallback).
         """
         service = self.route.name
         if self.route.provider == 'openrouter' and not self.route.has_key:
             raise _with_answered(Player2Error(self.route.no_key), False, service, 'no_key')
+        call_route = self.route.for_call(name) if hasattr(self.route, 'for_call') else dict(
+            layer=None, model=self.route.model, effort='auto', fallback_model=''
+        )
+        route_root = getattr(self.route, 'root', None)
+        usd_cap = getattr(self.route, 'usd_hour_cap', None)
+        if self.route.provider == 'openrouter' and usd_cap and route_root:
+            from .openrouter_catalog import spend_summary
+            used_now = spend_summary(route_root).get('cost_1h', 0.0)
+            if used_now >= float(usd_cap):
+                raise _with_answered(
+                    Player2Error(f'OpenRouter hourly cap (${float(usd_cap):.2f}/hr) reached (${used_now:.4f} spent); adjust it in Launcher AI Settings.'),
+                    False, service, 429,
+                )
+
+        try:
+            return self._structured_once(
+                messages, name, schema, resource, check,
+                temperature=temperature, max_tokens=max_tokens, failed=failed, wait=wait,
+                model_override=call_route['model'], layer_key=call_route['layer'], effort=call_route['effort'],
+            )
+        except Player2Error as err:
+            fallback = call_route.get('fallback_model') or ''
+            if (
+                self.route.provider == 'openrouter'
+                and fallback
+                and fallback != call_route['model']
+                and err.status not in (401, 402, 'no_key')
+            ):
+                from .openrouter_catalog import note_layer_failure
+                note_layer_failure(call_route['layer'], call_route['model'])
+                return self._structured_once(
+                    messages, name, schema, resource, check,
+                    temperature=temperature, max_tokens=max_tokens, failed=failed, wait=wait,
+                    model_override=fallback, layer_key=call_route['layer'], effort='auto',
+                )
+            raise
+
+    def _structured_once(self, messages, name, schema, resource, check, *, temperature, max_tokens, failed, wait=90,
+                         model_override=None, layer_key=None, effort='auto'):
+        service = self.route.name
         messages = [dict(m) for m in messages]
         note = shape_note(schema)
         if messages and messages[0].get('role') == 'system':
@@ -627,13 +706,33 @@ class Player2Client:
             messages.insert(0, dict(role='system', content=note))
         room = max(int(max_tokens), 1500)
         extras = dict(temperature=temperature, response_format=dict(type='json_object'))
+        active_model = self.route.model if model_override is None else model_override
+        if self.route.provider == 'openrouter':
+            from .openrouter_catalog import THINK_ROOM, model_info, model_thinks
+            extras['usage'] = dict(include=True)
+            info = model_info(active_model)
+            thinks = model_thinks(active_model, info)
+            eff = effort if effort in ('low', 'medium', 'high') else None
+            if eff is None and thinks and int(max_tokens) <= 1000:
+                eff = 'low'
+            if eff is not None:
+                extras['reasoning'] = dict(effort=eff, exclude=True)
+            if thinks:
+                room += THINK_ROOM.get(eff or 'medium', THINK_ROOM['medium'])
+            max_out = (info or {}).get('max_out') if isinstance(info, dict) else None
+            if isinstance(max_out, int) and max_out > 0 and room > max_out:
+                room = max_out
         problem = None
         refusals = 0
         got = False                                   # whether any try reached a model that answered
         for attempt in range(1, 3 + UPSTREAM_TRIES):
             if attempt - refusals > 3:
                 break  # three answers that could not be used; faults on the provider's side are counted apart
-            payload = self.route.body(dict(messages=messages, stream=False, max_tokens=room, **extras))
+            base_payload = dict(messages=messages, stream=False, max_tokens=room, **extras)
+            try:
+                payload = self.route.body(base_payload, model=active_model)
+            except TypeError:
+                payload = self.route.body(base_payload)
             request = Request(self.route.chat_url or api_base(self.ai_profile)+'/chat/completions',
                 json.dumps(payload).encode('utf-8'), headers=self.route.headers(self.game_client_id, resource), method='POST')
             try:
@@ -653,6 +752,12 @@ class Player2Client:
                 # Kept for measuring: what the last call cost and which model answered it.
                 self.last_usage=data.get('usage') if isinstance(data.get('usage'),dict) else None
                 self.last_model=data.get('model') if isinstance(data.get('model'),str) else None
+                if self.route.provider == 'openrouter' and isinstance(self.last_usage, dict):
+                    route_root = getattr(self.route, 'root', None)
+                    cost_val = self.last_usage.get('cost')
+                    if route_root and cost_val is not None:
+                        from .openrouter_catalog import record_spend
+                        record_spend(route_root, cost_val, layer=layer_key, model=self.last_model or active_model)
                 text=answer_text(choice.get('message'))
                 if not text:
                     raise ValueError('the answer was empty' + (' (cut short)' if choice.get('finish_reason')=='length' else ''))
@@ -1040,7 +1145,7 @@ class Player2Client:
                                 CHAPTER_SCHEMA, 'companion-persona',
                                 lambda value: check_chapter(value, age_of(profile), key,
                                                             quiet=key in ((life.get('hidden') or {}).get('signs') or [])),
-                                temperature=0.8, max_tokens=1100, failed='The chapter was not written.')
+                                temperature=0.8, max_tokens=2200, failed='The chapter was not written.')
 
     def speak_first(self, profile, occasion, recent=(), partner='', *, to=''):
         """What they say, unasked, when something gives them an opening (persona.opening_messages). Returns the
@@ -1241,9 +1346,9 @@ class Player2Client:
         again = repeated_line(decision.get('reply') if isinstance(decision, dict) else None, profile.get('history'),
                               ignore_names=names)
         if again:
-            last = dict(messages[-1], content=said_again_note(again) + '\n\n' + messages[-1]['content'])
+            last = dict(messages[-1], content=said_again_note(again, ignore_names=names) + '\n\n' + messages[-1]['content'])
             try:
-                decision = self._structured(messages[:-1] + [last], name, schema, 'companion-intent', check, temperature=0.7,
+                decision = self._structured(messages[:-1] + [last], name, schema, 'companion-intent', check, temperature=0.85,
                                             max_tokens=room, failed=failed)
             except Player2Error:
                 pass   # the first answer stands; the same words again are still an answer
@@ -1285,7 +1390,11 @@ class Player2Client:
                     answer = check(value['answer'])
                 except (ValueError, TypeError, KeyError):
                     answer = None  # the reading stands; the reply is asked for again
-                if answer is not None and repeated_line(answer.get('reply'), profile.get('history')):
+                if answer is not None and repeated_line(
+                    answer.get('reply'),
+                    profile.get('history'),
+                    ignore_names=(profile.get('name') or '', (context.get('leader') or {}).get('name') or ''),
+                ):
                     answer = None  # one of their own last lines again: asked for again (decide), with that line shown
             return reading, answer
         return self._structured(messages, 'companion_read_and_answer', both, 'companion-intent', check_both,
@@ -1334,6 +1443,8 @@ class Player2Client:
             '- ' + inner_rule(profile, told, weighed=bool((memory or {}).get('held'))) + '\n'
             '- You know your own life and what the observed world shows, nothing of what comes next. '
             'Asked about something you have no knowledge of, say you do not know.\n'
+            + ('- Once you have introduced yourself above, never re-introduce yourself, repeat your post/ship/goal summary, or ask the same question twice: answer with new concrete details (homeworld, family, earlier years, or what is here now).\n'
+               if (profile.get('introduced') or profile.get('history')) else '')
             + ('- Others may be travelling in the party: "party_with_you" under OBSERVED NOW names who is with you both '
             'right now. You know of them only what you have seen and heard yourself; you may speak of them and '
             'have your own view of them, but you know nothing of their lives that has not been said in front of you. '

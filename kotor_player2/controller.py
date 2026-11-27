@@ -5,6 +5,7 @@ import json
 import math
 import queue
 import random
+import re
 import threading
 import time
 
@@ -227,6 +228,30 @@ HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing i
 
 HELD_WAIT=20   # seconds the reply waits for the verdict begun beside the reading, once that reading is back
 
+_SPATIAL_CLAIM_RE = re.compile(r'\b(here|this ship|this room|aboard|around here|in this place)\b', re.I)
+_RALLYING_PEP_RE = re.compile(r"\b(only survivors|job to survive|make it out|stay alive|nobody else left|got this)\b", re.I)
+
+
+def _is_non_factual_claim(line, read_kind=''):
+    """True for offers or figurative survival/rallying pep-talk that should never be stored as factual claims to debunk."""
+    if read_kind == 'offer':
+        return True
+    s = ' '.join(str(line or '').split())
+    if _RALLYING_PEP_RE.search(s) and len(s.split()) <= 26:
+        return True
+    return False
+
+
+def _claim_active_here(claim_entry, cur_module):
+    """Filter out location-bound spatial remarks (`here`, `this ship`, etc.) once the party has travelled to another planet/ship."""
+    raw = str(claim_entry.get('line') or '')
+    c_mod = str(claim_entry.get('module') or '').strip().lower()
+    cur = str(cur_module or '').strip().lower()
+    if c_mod and cur and c_mod[:3] != cur[:3] and _SPATIAL_CLAIM_RE.search(raw):
+        return False
+    return True
+
+
 class Controller:
     def __init__(self,root,profile,*,bridge=None,client_factory=Player2Client,company=None,voice_client=None):
         """company: what this companion shares with another one in the same game (company.py): who answers the
@@ -402,6 +427,7 @@ class Controller:
         self.talk_seen=0
         self.talk_wanted=None               # when a click on them was first seen that could not be answered yet
         self.talk_marked=False
+        self.talk_client_id=None
         # Their stand between light and dark: where the game last put the player, and when they were last asked.
         self.partner_stood=None
         self.fight_seen=None                # the newest fight in their record that has been looked at (None: not yet here)
@@ -460,6 +486,14 @@ class Controller:
         result['profile']['still_glad']=None if result['profile']['still_sore'] else glad(*mood)
         result['past_gallery']=retire.load_gallery(self.profile.path.parent)
         result['voice']=self.voice.panel_state(result['profile'])
+        try:
+            from . import backend, openrouter_catalog
+            prov=backend.provider(self.root)
+            _,mod_name=backend.openrouter_choice(self.root)
+            spend_text=openrouter_catalog.spend_summary(self.root).get('text','') if prov=='openrouter' else ''
+            result['ai_service']=dict(provider=prov,model=mod_name,spend_text=spend_text)
+        except Exception:
+            result['ai_service']=dict(provider='player2',model='',spend_text='')
         return result
 
     def submit(self,verb,payload=None):
@@ -1198,6 +1232,7 @@ class Controller:
         self.gear_tick_seen=None
         self.talk=None
         self.talk_marked=False
+        self.talk_client_id=None
         pack_ui.reset(self,unmark_host=True)
         self._set(mode='off',connected=False,context={},gear=None,host_items=None,level_options=None,error='',
                   last_action=(name+' has left the game. ' if left else '')+'Player2 is off: the seat is free for a friend. '+
@@ -1881,7 +1916,14 @@ class Controller:
             return
         if newest==self.found_seen:
             return
-        claims=[claim['line'] for claim in self.profile.taken_on_trust()]
+        cur_module=str(context.get('module') or '')
+        raw_claims=[c for c in self.profile.taken_on_trust() if _claim_active_here(c,cur_module)]
+        claims=[c['line'] for c in raw_claims]
+        prompt_claims=[
+            (f"[Said at {c.get('place') or 'an earlier place'}, which you have since left] {c['line']}"
+             if c.get('module') and cur_module and c.get('module')!=cur_module else c['line'])
+            for c in raw_claims
+        ]
         fresh=[entry['text'] for entry in reversed(seen) if entry['id']>self.found_seen]
         self.found_seen=newest
         if not claims:
@@ -1892,7 +1934,7 @@ class Controller:
             return
         self.last_found=now
         partner=(context.get('leader') or {}).get('name') or ''
-        self.found_pending=(self.life_executor.submit(client.found_out,profile['name'],claims,fresh,partner),claims,profile['name'])
+        self.found_pending=(self.life_executor.submit(client.found_out,profile['name'],prompt_claims,fresh,partner),claims,profile['name'])
 
     def _maybe_raise(self,context,now):
         """They have found out a lie. Whether they bring it up, and how, is theirs: it is put to them as an opening
@@ -2438,8 +2480,9 @@ class Controller:
                 except Exception as error:
                     self._set(memory='Memory could not be written: '+str(error)[:160])
                 return
-            if claimed and inner.get('believed') in ('yes','unsure') and not owned:
-                self.profile.take_on_trust(line)  # they could not check it: it may yet be found out (_maybe_find_out)
+            if claimed and inner.get('believed') in ('yes','unsure') and not owned and not _is_non_factual_claim(line,read):
+                ctx_now=self.state.get('context') or {}
+                self.profile.take_on_trust(line,module=str(ctx_now.get('module') or ''),place=str(ctx_now.get('area') or ''))  # they could not check it: it may yet be found out (_maybe_find_out)
             # The lie was paid for when it was caught: admitting it is not charged for again.
             step=TRUST_STEP.get(inner.get('trust'),0)
             if step and not (owned and step<0):
@@ -2878,7 +2921,13 @@ class Controller:
                 return
             step['finished']=(state,said)
         state,said=step['finished']
-        if state=='done' and self.plan:
+        if state!='done' and getattr(self,'area_sweep_active',False):
+            tid=(step.get('intent') or {}).get('target_id')
+            if tid is not None:
+                if getattr(self,'area_sweep_ids',None) is None:
+                    self.area_sweep_ids=set()
+                self.area_sweep_ids.add(tid)
+        if (state=='done' or getattr(self,'area_sweep_active',False)) and self.plan:
             self.plan_done.append(said)
             following=self.plan.pop(0)
             words=self._step_words(following,context)
@@ -2917,7 +2966,12 @@ class Controller:
         asks=None
         if self.task:
             goal=self.task['goal']
-            if failure:
+            more_sweep=bool(
+                getattr(self,'area_sweep_active',False)
+                and unchecked_unlocked_containers(context.get('nearby'),exclude_ids=getattr(self,'area_sweep_ids',()))
+                and self.profile.task_round(done)<TASK_ROUNDS
+            )
+            if failure and not more_sweep:
                 self._task_end('a step failed')
                 self.area_sweep_active=False
                 told+=' That ends the job you had taken on ("'+goal+'").'
@@ -3835,11 +3889,19 @@ class Controller:
         self._remember_turn(message,decision)
         intent=decision['intent']
         # Area container sweep: when asked to search/explore an area or room for gear/containers and the companion
-        # commits to checking an unlocked container, automatically queue remaining visible unchecked unlocked boxes.
+        # commits to checking an unlocked container (or picks a non-container placeable like Workbench), queue visible unchecked unlocked boxes.
         round_sweep=bool(getattr(self,'area_sweep_active',False) and message.startswith('[What happened') and TASK_MARK in message)
         if not coerced and (is_area_loot_order(message) or round_sweep) and intent['kind'] in ('interact','approach'):
             near_list=self.state['context'].get('nearby') or []
             picked_obj=next((x for x in near_list if x.get('id')==intent.get('target_id')),None)
+            exclude=set() if is_area_loot_order(message) else (getattr(self,'area_sweep_ids',None) or set())
+            if not (picked_obj and picked_obj.get('container') and not picked_obj.get('locked') and not picked_obj.get('empty')) and (picked_obj is None or picked_obj.get('type')=='placeable'):
+                cands=sorted(unchecked_unlocked_containers(near_list,exclude_ids=exclude),key=lambda x:(x.get('dist') if isinstance(x.get('dist'),(int,float)) else 9999.0))
+                if cands:
+                    intent=dict(kind='interact',target_id=cands[0]['id'],skill=None)
+                    decision['intent']=intent
+                    picked_obj=cands[0]
+                    then=[s for s in then if isinstance(s,dict) and any(x.get('id')==s.get('target_id') and x.get('container') and not x.get('locked') and not x.get('empty') for x in near_list)]
             if picked_obj and picked_obj.get('container') and not picked_obj.get('locked'):
                 if is_area_loot_order(message):
                     self.area_sweep_ids=set()
@@ -3848,11 +3910,13 @@ class Controller:
                     self.area_sweep_ids=tried=set()
                 planned={intent['target_id']}|{s.get('target_id') for s in then if isinstance(s,dict)}
                 tried|=planned
-                remaining=unchecked_unlocked_containers(near_list,exclude_ids=tried)
+                remaining=sorted(unchecked_unlocked_containers(near_list,exclude_ids=tried),key=lambda x:(x.get('dist') if isinstance(x.get('dist'),(int,float)) else 9999.0))
                 while len(then)<2 and remaining:
                     nxt=remaining.pop(0)
                     then.append(dict(kind='interact',target_id=nxt['id'],skill=None))
                     tried.add(nxt['id'])
+                if is_area_loot_order(message) and (then or remaining):
+                    self.area_sweep_active=True
                 if remaining and not task:
                     task='search the area for gear'
                     self.area_sweep_active=True
@@ -4579,6 +4643,14 @@ class Controller:
             return
         if self.state['mode']!='player2' or not self.bridge.guest or not hasattr(self.bridge,'talk_mark'):
             return
+        seat_status=self.bridge.seat_talk_status() if hasattr(self.bridge,'seat_talk_status') else None
+        if seat_status is not None:
+            seat_cid,seat_talkable,seat_reqs=seat_status
+            if self.talk_marked and (seat_talkable is False or (self.talk_client_id is not None and seat_cid!=self.talk_client_id)):
+                self.talk_marked=False
+            self.talk_client_id=seat_cid
+            if seat_reqs<self.talk_seen:
+                self.talk_seen=seat_reqs
         if not self.talk_marked:
             self.talk_marked=True
             if hasattr(self.bridge,'chat_time'):
@@ -4588,6 +4660,8 @@ class Controller:
             self.talk_seen=self.bridge.talk_requests()
         if self.talk is None:
             asked=self.bridge.talk_requests()
+            if asked<self.talk_seen:
+                self.talk_seen=asked
             if asked>self.talk_seen:
                 if self._in_fight(context):
                     # Stray click on the companion during combat: never buffer or pop open a talk menu after the fight.
@@ -5711,6 +5785,7 @@ class Controller:
         self.making=None
         self.out_for_journey=False
         self.talk_marked=False
+        self.talk_client_id=None
         pack_ui.reset(self)
         self.jedi_convo_seq=0
         self.talk_seen=0

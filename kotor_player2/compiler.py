@@ -18,8 +18,8 @@ TRACE_LIMIT = 4 * 1024 * 1024       # bytes; the log is moved aside to .old once
 # optional sections drop lowest rank first (era flavour -> full life summary -> recent inner echoes) when a busy turn
 # crosses its call's ceiling, and what dropped is logged in prompt-trace.jsonl.
 ALLOWANCES = dict(
-    companion_decision=19000,
-    companion_talk=20500,
+    companion_decision=19600,
+    companion_talk=21000,
     companion_read_and_answer=15500,
     companion_level=12000,
     companion_gear=11000,

@@ -144,7 +144,22 @@ SKELETON_SCHEMA = dict(type='object', additionalProperties=False, required=['fam
             older_by=dict(type='integer'), alive=dict(type='boolean'), fate=dict(type='string', maxLength=120)))),
     timeline=dict(type='array', minItems=8, maxItems=14, items=dict(
         type='object', additionalProperties=False, required=['age', 'what'], properties=dict(
-            age=dict(type='integer'), what=dict(type='string', maxLength=140))))))
+            age=dict(type='integer'), what=dict(type='string', maxLength=200))))))
+
+
+def _trim_prose(text, limit):
+    """Trim prose cleanly at the last sentence or word boundary <= `limit` (never slicing mid-word)."""
+    s = ' '.join(str(text or '').split())
+    if len(s) <= limit:
+        return s
+    cut = s[:limit + 1]
+    sent_end = max(cut.rfind('. '), cut.rfind('! '), cut.rfind('? '))
+    if sent_end >= int(limit * 0.45):
+        return cut[:sent_end + 1].rstrip()
+    space = cut.rfind(' ')
+    if space >= int(limit * 0.4):
+        return cut[:space].rstrip(' ,;:-') + '.'
+    return s[:limit].rstrip()
 CHAPTER_SCHEMA = dict(type='object', additionalProperties=False,
                       required=['text', 'from_age', 'to_age', 'people', 'tell', 'public'], properties=dict(
     text=dict(type='string', maxLength=700), from_age=dict(type='integer'), to_age=dict(type='integer'),
@@ -220,7 +235,11 @@ def check_skeleton(value, sheet):
         if event['age'] < last:
             raise ValueError('the events must be in the order they happened')
         last = event['age']
-        timeline.append(dict(age=event['age'], what=' '.join(event['what'].split())[:140]))
+        timeline.append(dict(age=event['age'], what=_trim_prose(event['what'], 200)))
+    if any(p['relation'] in ('brother', 'sister') for p in family):
+        for event in timeline:
+            if re.search(r'\bonly\s+(child|son|daughter)\b', event['what'], re.I):
+                raise ValueError('timeline says you were an only child, but family lists a brother or sister')
     if len(timeline) < 8:
         raise ValueError('at least eight dated events are needed')
     if timeline[0]['age'] > 6:
@@ -249,9 +268,9 @@ def check_chapter(value, age, key, quiet=False):
     for name in (value.get('people') if isinstance(value.get('people'), list) else [])[:5]:
         if isinstance(name, str) and name.strip():
             people.append(_name(name, 'someone in this chapter'))
-    return dict(text=' '.join(value['text'].split())[:700], from_age=value['from_age'], to_age=value['to_age'], people=people,
+    return dict(text=_trim_prose(value['text'], 700), from_age=value['from_age'], to_age=value['to_age'], people=people,
                 tell=value['tell'] if value.get('tell') in TELLS else 'freely',
-                public=' '.join(str(value.get('public') or '').split())[:240])
+                public=_trim_prose(value.get('public') or '', 240) if str(value.get('public') or '').strip() else '')
 
 
 def bones(profile, life):
@@ -261,8 +280,17 @@ def bones(profile, life):
     lines = [f"Born on {identity['homeworld']}, {age} years ago. Now: {identity['occupation']}."]
     for person in life['family']:
         years = age + person['older_by']
+        rel_note = ''
+        if person['relation'] in ('brother', 'sister'):
+            gap = person['older_by']
+            if gap > 0:
+                rel_note = f' ({gap} years older than you.)'
+            elif gap < 0:
+                rel_note = f' ({abs(gap)} years younger than you.)'
+            else:
+                rel_note = ' (Same age as you.)'
         lines.append(f"{person['relation'].capitalize()}: {person['name']}, " + (f'alive, about {years}' if person['alive'] else 'dead') +
-                     ('. ' + person['fate'] if person['fate'] else '.'))
+                     ('. ' + person['fate'] if person['fate'] else '.') + rel_note)
     lines += [f"At {event['age']}: {event['what']}" for event in life['timeline']]
     return lines
 
@@ -370,14 +398,14 @@ def chapter_messages(profile, life, key, hidden=None):
 
 
 def fallback_chapter(profile, life, key):
-    """A chapter the model could not write three times over: the bones of those years, in plain words."""
+    """A chapter the model could not write three times over: the bones of those years, cleanly trimmed at sentence/word boundaries."""
     age = age_of(profile)
     low, high = next(chapter for chapter in CHAPTERS if chapter[0] == key)[3](age)
-    # The dated events of those years; when none falls in them, the one nearest to their start.
     events = ([event for event in life['timeline'] if low <= event['age'] <= high]
               or [min(life['timeline'], key=lambda event: abs(event['age'] - low))])
     opening = f"Born on {profile['sheet']['identity']['homeworld']}, {age} years ago. " if key == 'born' else ''
-    return dict(text=(opening + ' '.join(f"At {event['age']}: {event['what']}" for event in events))[:700],
+    body = ' '.join(f"At {event['age']}: {event['what'].rstrip('.')}." for event in events)
+    return dict(text=_trim_prose(opening + body, 700),
                 from_age=events[0]['age'], to_age=events[-1]['age'], people=[], tell='freely', public='', plain=True)
 
 

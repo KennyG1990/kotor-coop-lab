@@ -74,7 +74,7 @@ def options_rules(name):
         '- OPTIONS. Besides your reply, give three or four things your partner might say to you next, for them to '
         'choose from. They are your partner\'s words, not yours, in a plain voice of their own.\n'
         '  label: a short summary of what they would say, about five words, as a list of replies shows it '
-        '(for example a label can read "Ask about her past").\n'
+        '(for example a label can read "Share how you got aboard").\n'
         '  line: the full words their character then speaks, one or two sentences. It says what the label '
         'promised; it does not repeat the label.\n'
         '  attempt: "none" for ordinary talk. "persuade" when they would be trying to talk you into something you '
@@ -84,7 +84,9 @@ def options_rules(name):
         'ordinary talk answer "easy".\n'
         '  Make them different in stance: one that draws you out or is kind, one practical about what lies ahead, '
         'one that pushes or challenges you. Take them from what was just said and what is happening, never from '
-        'a stock list. At most one "persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
+        'a stock list. Never offer an option that asks who you are or repeats a topic or question you already '
+        'answered in recent turns; follow up on concrete details or what is happening right here. At most one '
+        '"persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
 
 
 def how_to_talk(name):

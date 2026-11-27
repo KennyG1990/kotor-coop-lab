@@ -1290,13 +1290,18 @@ class ProfileStore:
             self._save()
             return cost
 
-    def take_on_trust(self, line):
+    def take_on_trust(self, line, *, module='', place=''):
         """Something the player told them that they could not check and took at their word. Kept, newest last."""
         line = ' '.join(str(line).split())[:200]
         with self.lock:
             bond = self.data.setdefault('bond', first_bond())
             kept = [claim for claim in bond.get('taken') or [] if claim.get('line') != line]
-            bond['taken'] = (kept + [dict(line=line, played=round(float(self.data.get('played') or 0)))])[-CLAIMS_KEPT:]
+            entry = dict(line=line, played=round(float(self.data.get('played') or 0)))
+            if module:
+                entry['module'] = str(module)
+            if place:
+                entry['place'] = str(place)
+            bond['taken'] = (kept + [entry])[-CLAIMS_KEPT:]
             self._save()
 
     def taken_on_trust(self):

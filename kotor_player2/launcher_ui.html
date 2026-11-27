@@ -728,6 +728,140 @@
     color: var(--text-muted);
     line-height: 1.35;
   }
+  .or-tabs {
+    display: flex;
+    gap: 8px;
+    border-bottom: 1px solid rgba(94, 156, 220, 0.25);
+    padding-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .or-tab {
+    background: rgba(16, 28, 52, 0.85);
+    color: var(--text-muted);
+    border: 1px solid rgba(94, 156, 220, 0.32);
+    border-radius: 8px;
+    padding: 7px 13px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .or-tab.active {
+    background: var(--gold-dim);
+    border-color: var(--gold);
+    color: var(--gold-bright);
+  }
+  .or-callout {
+    background: rgba(6, 12, 24, 0.85);
+    border: 1px solid rgba(94, 156, 220, 0.3);
+    border-radius: 9px;
+    padding: 8px 11px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+  .or-chip-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .or-chip {
+    background: rgba(14, 24, 44, 0.9);
+    color: var(--text-muted);
+    border: 1px solid rgba(94, 156, 220, 0.28);
+    border-radius: 99px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .or-chip.active {
+    background: rgba(58, 212, 247, 0.16);
+    border-color: var(--cyan);
+    color: var(--cyan);
+  }
+  .modal-card,
+  .settings-grid,
+  .or-model-list,
+  .or-layer-grid {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(94, 156, 220, 0.45) rgba(6, 12, 24, 0.8);
+  }
+  .modal-card::-webkit-scrollbar,
+  .settings-grid::-webkit-scrollbar,
+  .or-model-list::-webkit-scrollbar,
+  .or-layer-grid::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  .modal-card::-webkit-scrollbar-track,
+  .settings-grid::-webkit-scrollbar-track,
+  .or-model-list::-webkit-scrollbar-track,
+  .or-layer-grid::-webkit-scrollbar-track {
+    background: rgba(6, 12, 24, 0.8);
+    border-radius: 6px;
+  }
+  .modal-card::-webkit-scrollbar-thumb,
+  .settings-grid::-webkit-scrollbar-thumb,
+  .or-model-list::-webkit-scrollbar-thumb,
+  .or-layer-grid::-webkit-scrollbar-thumb {
+    background: rgba(94, 156, 220, 0.45);
+    border-radius: 6px;
+  }
+  .or-model-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    max-height: clamp(160px, 27vh, 230px);
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .or-model-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    background: rgba(9, 17, 32, 0.9);
+    border: 1px solid rgba(94, 156, 220, 0.25);
+    border-radius: 9px;
+    padding: 7px 10px;
+  }
+  .or-model-card .btn {
+    padding: 6px 12px;
+    font-size: 11.5px;
+  }
+  .or-tag {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 5px;
+    margin-right: 4px;
+    background: rgba(58, 212, 247, 0.16);
+    color: var(--cyan);
+  }
+  .or-tag.rec { background: var(--gold-dim); color: var(--gold-bright); }
+  .or-tag.warn { background: rgba(242, 95, 107, 0.18); color: var(--crimson); border: 1px solid rgba(242, 95, 107, 0.38); }
+  .or-layer-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-height: clamp(290px, 50vh, 450px);
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  @media (max-width: 780px) {
+    .or-layer-grid { grid-template-columns: 1fr; }
+  }
+  .or-layer-card {
+    background: rgba(9, 17, 32, 0.9);
+    border: 1px solid rgba(94, 156, 220, 0.28);
+    border-radius: 9px;
+    padding: 8px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
 </style>
 </head>
 <body>
@@ -818,20 +952,23 @@
 
 <!-- GUIDED AI / OPENROUTER MODAL -->
 <div class="modal-backdrop" id="aiModal">
-  <div class="modal-card">
+  <div class="modal-card" style="width:min(920px,95vw);max-height:92vh;overflow:hidden;padding:15px 20px;gap:9px;">
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h3 style="color:var(--gold-bright);font-size:17px;">AI Brain &amp; Voice Provider</h3>
+      <div>
+        <div class="brand-kicker">MODEL ROUTER • AILIVE ARCHITECTURE</div>
+        <h3 style="color:var(--gold-bright);font-size:17.5px;">AI Brain, Voice &amp; OpenRouter Layer Studio</h3>
+      </div>
       <button class="ctrl-icon-btn" onclick="closeAiModal()">✕</button>
     </div>
-    <p style="font-size:12.5px;color:var(--text-muted);line-height:1.45;">
-      Choose how your unscripted companion thinks and speaks. <b>Player2</b> is the free-to-start desktop companion app
-      (including spoken TTS &amp; microphone STT). <b>OpenRouter</b> lets you use your own cloud key (encrypted locally on your PC).
+    <p style="font-size:12px;color:var(--text-muted);line-height:1.45;">
+      <b>Player2</b> is the free-to-start companion app (including spoken TTS &amp; Mic STT).
+      <b>OpenRouter</b> runs on your own encrypted API key with per-layer model routing, thinking effort control, and 1-hour spend metering.
     </p>
     <div>
       <label>Active Service</label>
       <select id="providerSelect" class="holo-select" onchange="syncModalFields()">
         <option value="player2">Player2 Desktop App (Recommended — includes TTS &amp; Mic STT)</option>
-        <option value="openrouter">OpenRouter API (Direct cloud model with encrypted local key locker)</option>
+        <option value="openrouter">OpenRouter API (Multi-Layer Cloud Router + Encrypted Locker)</option>
       </select>
     </div>
 
@@ -843,17 +980,105 @@
       </div>
     </div>
 
-    <div id="openrouterFields" style="display:none;flex-direction:column;gap:10px;">
-      <div>
-        <label>Tested Companion Model</label>
-        <select id="orModelSelect" class="holo-select"></select>
+    <div id="openrouterFields" style="display:none;flex-direction:column;gap:9px;">
+      <div class="or-tabs">
+        <button class="or-tab active" data-or-tab="conn" onclick="switchOrTab('conn')">Connection &amp; Key</button>
+        <button class="or-tab" data-or-tab="browse" onclick="switchOrTab('browse')">Browse Models</button>
+        <button class="or-tab" data-or-tab="layers" onclick="switchOrTab('layers')">Models Per Layer (6)</button>
       </div>
-      <div>
-        <label id="orKeyLabel">OpenRouter API Key (encrypted locally; never shown again)</label>
-        <div class="path-row">
-          <input type="password" id="orKeyInput" class="holo-input" placeholder="sk-or-v1-... (leave blank if already stored in locker)">
-          <button class="btn btn-holo" onclick="openExternal('https://openrouter.ai/settings/keys')">Get Key</button>
+
+      <!-- TAB 1: CONNECTION & KEY -->
+      <div id="orTabConn" style="display:flex;flex-direction:column;gap:9px;">
+        <div class="or-callout" id="orKeyCreditStatus">
+          Keep your OpenRouter key encrypted with Windows DPAPI on this PC only — never in plaintext saves or logs.
         </div>
+        <div>
+          <label id="orKeyLabel">OpenRouter API Key (encrypted locally; never shown again)</label>
+          <input type="password" id="orKeyInput" class="holo-input" style="width:100%;margin-bottom:7px;" placeholder="sk-or-v1-... (paste key here, or copy key and click Save Key from Clipboard)">
+          <div class="btn-row">
+            <button class="btn btn-gold" type="button" onclick="saveKeyFromClipboard()">Save Key from Clipboard</button>
+            <button class="btn btn-holo" type="button" onclick="checkOrKeyCredits()">Check Credits</button>
+            <button class="btn btn-holo" type="button" onclick="openExternal('https://openrouter.ai/settings/keys')">Get Key</button>
+            <button class="btn btn-holo" type="button" onclick="forgetOrKey()">Forget Key</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:10px;">
+          <div>
+            <label>Default Companion Model (or <span id="orDraftModelBadge" style="color:var(--cyan);"></span>)</label>
+            <select id="orModelSelect" class="holo-select" onchange="onOrDefaultSelectChanged()"></select>
+          </div>
+          <div>
+            <label>Hourly USD Spend Cap</label>
+            <select id="orUsdCapSelect" class="holo-select">
+              <option value="">No hourly cap</option>
+              <option value="0.25">$0.25 / hour</option>
+              <option value="1">$1.00 / hour</option>
+              <option value="3">$3.00 / hour</option>
+            </select>
+          </div>
+        </div>
+        <div class="or-callout" id="orSpendBanner">OpenRouter last hour: no replies yet.</div>
+      </div>
+
+      <!-- TAB 2: BROWSE MODELS -->
+      <div id="orTabBrowse" style="display:none;flex-direction:column;gap:8px;">
+        <div class="path-row" style="flex-wrap:wrap;">
+          <input type="text" id="orSearchInput" class="holo-input" placeholder="Search OpenRouter models (e.g. haiku, gemini, luna, deepseek)…" oninput="orBrowseFilterChanged()">
+          <select id="orSortSelect" class="holo-select" style="width:170px;" onchange="orBrowseFilterChanged()">
+            <option value="tested">Sort: Best Tested</option>
+            <option value="price">Sort: Cheapest</option>
+            <option value="room">Sort: Context Size</option>
+            <option value="name">Sort: Model ID</option>
+          </select>
+          <button class="btn btn-gold" type="button" id="orRefreshBtn" onclick="loadOrCatalog(true)">↻ Refresh Catalog</button>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
+          <div class="or-chip-row" id="orCostChips">
+            <button class="or-chip active" data-cost="any" onclick="setOrCost('any')">All Costs</button>
+            <button class="or-chip" data-cost="free" onclick="setOrCost('free')">Free</button>
+            <button class="or-chip" data-cost="budget" onclick="setOrCost('budget')">Budget</button>
+            <button class="or-chip" data-cost="mid" onclick="setOrCost('mid')">Mid</button>
+            <button class="or-chip" data-cost="premium" onclick="setOrCost('premium')">Premium</button>
+          </div>
+          <div class="or-chip-row" id="orKindChips">
+            <button class="or-chip active" data-kind="any" onclick="setOrKind('any')">All</button>
+            <button class="or-chip" data-kind="fits" onclick="setOrKind('fits')">Fits 32K JSON</button>
+            <button class="or-chip" data-kind="rp" onclick="setOrKind('rp')">Roleplay</button>
+            <button class="or-chip" data-kind="think" onclick="setOrKind('think')">Reasoning</button>
+            <button class="or-chip" data-kind="open" onclick="setOrKind('open')">Unfiltered</button>
+          </div>
+        </div>
+
+        <div class="or-callout" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:260px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <b style="color:var(--gold-bright);white-space:nowrap;">Pick For:</b>
+              <select id="orPickForSelect" class="holo-select" style="width:auto;min-width:220px;padding:4px 10px;" onchange="orPickForChanged()"></select>
+            </div>
+            <div id="orPickForNeeds" style="margin-top:4px;font-size:11.5px;"></div>
+          </div>
+          <span id="orCatalogStatus" style="font-size:11.5px;color:var(--cyan);"></span>
+        </div>
+
+        <div id="orModelsList" class="or-model-list"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);">
+          <button class="btn btn-holo" type="button" id="orPrevPageBtn" onclick="stepOrPage(-1)">◀ Prev</button>
+          <span id="orPageLabel">Page 1 / 1</span>
+          <button class="btn btn-holo" type="button" id="orNextPageBtn" onclick="stepOrPage(1)">Next ▶</button>
+        </div>
+      </div>
+
+      <!-- TAB 3: MODELS PER LAYER -->
+      <div id="orTabLayers" style="display:none;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <p style="font-size:12px;color:var(--text-muted);margin:0;">
+            Assign specialized OpenRouter models &amp; thinking effort to each KotOR subsystem (empty = <b>Same as Default</b>).
+          </p>
+          <button class="btn btn-holo" type="button" onclick="clearAllOrLayers()">Clear All Layers</button>
+        </div>
+        <div id="orLayersGrid" class="or-layer-grid"></div>
       </div>
     </div>
 
@@ -1442,18 +1667,270 @@ async function openExternal(url) {
   await apiPost('/api/open-url', { url });
 }
 
+let orTab = 'conn';
+let orCost = 'any';
+let orKind = 'any';
+let orPage = 1;
+let orPickFor = 'default';
+let orDraftModel = '';
+let orDraftLayers = {};
+let orDraftEfforts = {};
+
+function switchOrTab(name) {
+  orTab = name;
+  document.querySelectorAll('.or-tab[data-or-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.orTab === name);
+  });
+  document.getElementById('orTabConn').style.display = name === 'conn' ? 'flex' : 'none';
+  document.getElementById('orTabBrowse').style.display = name === 'browse' ? 'flex' : 'none';
+  document.getElementById('orTabLayers').style.display = name === 'layers' ? 'flex' : 'none';
+  if (name === 'browse') loadOrCatalog(false);
+  if (name === 'layers') renderOrLayers();
+}
+
+function updateOrDefaultSelect(modelsList, selectedId) {
+  const sel = document.getElementById('orModelSelect');
+  const seen = new Set();
+  const options = [];
+  for (const m of (modelsList || [])) {
+    if (!seen.has(m.id)) {
+      seen.add(m.id);
+      options.push({ id: m.id, label: `${m.id} — ${m.note} (${m.price})` });
+    }
+  }
+  if (selectedId && !seen.has(selectedId)) {
+    options.unshift({ id: selectedId, label: `${selectedId} (custom OpenRouter selection)` });
+  }
+  options.push({ id: '', label: 'OpenRouter Account Default (omit model in requests)' });
+  sel.innerHTML = options.map(o =>
+    `<option value="${escapeHtml(o.id)}" ${o.id === selectedId ? 'selected' : ''}>${escapeHtml(o.label)}</option>`
+  ).join('');
+  document.getElementById('orDraftModelBadge').textContent = selectedId || 'Account Default';
+}
+
+function onOrDefaultSelectChanged() {
+  orDraftModel = document.getElementById('orModelSelect').value;
+  document.getElementById('orDraftModelBadge').textContent = orDraftModel || 'Account Default';
+}
+
+function populateOrPickFor(layerDefs) {
+  const sel = document.getElementById('orPickForSelect');
+  const opts = ['<option value="default">Default Companion Model</option>'].concat(
+    (layerDefs || []).map(l => `<option value="${escapeHtml(l.key)}">${escapeHtml(l.label)} — ${escapeHtml(l.title)}</option>`)
+  );
+  sel.innerHTML = opts.join('');
+  sel.value = orPickFor;
+  orPickForChanged();
+}
+
+function orPickForChanged() {
+  orPickFor = document.getElementById('orPickForSelect').value || 'default';
+  const defs = (appState && appState.ai_config && appState.ai_config.layer_defs) || [];
+  const layer = defs.find(l => l.key === orPickFor);
+  document.getElementById('orPickForNeeds').textContent = layer
+    ? `${layer.title} (${layer.room.toLocaleString()} tok room): ${layer.needs}`
+    : 'Used for every layer that stays on Same as Default.';
+  loadOrCatalog(false);
+}
+
+function setOrCost(val) {
+  orCost = val;
+  orPage = 1;
+  document.querySelectorAll('#orCostChips .or-chip').forEach(b => b.classList.toggle('active', b.dataset.cost === val));
+  loadOrCatalog(false);
+}
+
+function setOrKind(val) {
+  orKind = val;
+  orPage = 1;
+  document.querySelectorAll('#orKindChips .or-chip').forEach(b => b.classList.toggle('active', b.dataset.kind === val));
+  loadOrCatalog(false);
+}
+
+function orBrowseFilterChanged() {
+  orPage = 1;
+  loadOrCatalog(false);
+}
+
+function stepOrPage(delta) {
+  orPage = Math.max(1, orPage + delta);
+  loadOrCatalog(false);
+}
+
+async function loadOrCatalog(forceRefresh = false) {
+  const btn = document.getElementById('orRefreshBtn');
+  if (forceRefresh && btn) {
+    btn.disabled = true;
+    btn.textContent = 'Refreshing…';
+  }
+  try {
+    const q = encodeURIComponent(document.getElementById('orSearchInput').value || '');
+    const sort = encodeURIComponent(document.getElementById('orSortSelect').value || 'tested');
+    const layer = orPickFor === 'default' ? '' : encodeURIComponent(orPickFor);
+    const res = await apiGet(`/api/openrouter/models?refresh=${forceRefresh ? 1 : 0}&cost=${orCost}&kind=${orKind}&q=${q}&sort=${sort}&layer=${layer}&page=${orPage}&per=12`);
+    document.getElementById('orCatalogStatus').textContent = res.status || '';
+    document.getElementById('orPageLabel').textContent = `Page ${res.page || 1} / ${res.pages || 1} (${res.total || 0} models)`;
+    document.getElementById('orPrevPageBtn').disabled = (res.page || 1) <= 1;
+    document.getElementById('orNextPageBtn').disabled = (res.page || 1) >= (res.pages || 1);
+    const list = document.getElementById('orModelsList');
+    const rows = res.rows || [];
+    if (!rows.length) {
+      list.innerHTML = '<div class="or-callout">No models match those filters. Try resetting Cost/Kind filters or refreshing the live catalog.</div>';
+      return;
+    }
+    list.innerHTML = rows.map(m => {
+      const tagsHtml = (m.tags || []).map(t => `<span class="or-tag ${t === 'RECOMMENDED' ? 'rec' : ''}">${escapeHtml(t)}</span>`).join('');
+      const warnHtml = (m.warnings || []).map(w => `<span class="or-tag warn">${escapeHtml(w)}</span>`).join('');
+      const ctxText = m.ctx ? `${Math.round(m.ctx / 1000)}K ctx` : 'unknown ctx';
+      const activeForTarget = orPickFor === 'default' ? (orDraftModel === m.id) : (orDraftLayers[orPickFor] === m.id);
+      return `
+        <div class="or-model-card">
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--text-main);">${escapeHtml(m.id)}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+              <b>${escapeHtml(m.price_text)}</b> • ${escapeHtml(ctxText)} ${tagsHtml} ${warnHtml}
+            </div>
+          </div>
+          <button class="btn ${activeForTarget ? 'btn-emerald' : 'btn-holo'}" type="button" onclick="assignOrModel('${escapeHtml(m.id)}')">
+            ${activeForTarget ? '✓ Assigned' : 'Assign'}
+          </button>
+        </div>`;
+    }).join('');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '↻ Refresh Catalog';
+    }
+  }
+}
+
+function assignOrModel(modelId) {
+  if (orPickFor === 'default') {
+    orDraftModel = modelId;
+    updateOrDefaultSelect((appState && appState.ai_config && appState.ai_config.models) || [], orDraftModel);
+    showToast(`Default OpenRouter model queued: ${modelId}`);
+  } else {
+    orDraftLayers[orPickFor] = modelId;
+    showToast(`Layer ${orPickFor.toUpperCase()} set to ${modelId}`);
+  }
+  renderOrLayers();
+  loadOrCatalog(false);
+}
+
+function openBrowseForLayer(layerKey) {
+  orPickFor = layerKey;
+  document.getElementById('orPickForSelect').value = layerKey;
+  orPickForChanged();
+  switchOrTab('browse');
+}
+
+function setLayerEffort(layerKey, val) {
+  if (!val || val === 'auto') delete orDraftEfforts[layerKey];
+  else orDraftEfforts[layerKey] = val;
+}
+
+function resetSingleLayer(layerKey) {
+  delete orDraftLayers[layerKey];
+  delete orDraftEfforts[layerKey];
+  renderOrLayers();
+}
+
+function clearAllOrLayers() {
+  orDraftLayers = {};
+  orDraftEfforts = {};
+  renderOrLayers();
+  showToast('Cleared all custom layer models & thinking overrides.');
+}
+
+function renderOrLayers() {
+  const grid = document.getElementById('orLayersGrid');
+  if (!grid || !appState || !appState.ai_config) return;
+  const defs = appState.ai_config.layer_defs || [];
+  const spendBy = (appState.ai_config.spend && appState.ai_config.spend.by_layer) || {};
+  grid.innerHTML = defs.map(layer => {
+    const ownModel = orDraftLayers[layer.key] || '';
+    const effort = orDraftEfforts[layer.key] || 'auto';
+    const st = spendBy[layer.key] || { calls: 0, cost: 0 };
+    const modelLabel = ownModel || `Same as Default (${orDraftModel || 'Account Default'})`;
+    return `
+      <div class="or-layer-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <b style="color:var(--gold-bright);font-size:12.5px;">${escapeHtml(layer.label)}</b>
+          <span style="font-size:10.5px;color:var(--cyan);">${st.calls} calls • $${Number(st.cost || 0).toFixed(4)}</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-muted);line-height:1.35;">${escapeHtml(layer.help)}</div>
+        <div style="font-size:11.5px;color:${ownModel ? 'var(--emerald)' : 'var(--text-main)'};font-family:Consolas,monospace;word-break:break-all;">
+          ${escapeHtml(modelLabel)}
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-holo" style="padding:5px 9px;font-size:11px;" type="button" onclick="openBrowseForLayer('${escapeHtml(layer.key)}')">Browse Model</button>
+          ${ownModel ? `<button class="btn btn-holo" style="padding:5px 9px;font-size:11px;" type="button" onclick="resetSingleLayer('${escapeHtml(layer.key)}')">Reset</button>` : ''}
+          <select class="holo-select" style="width:auto;padding:4px 8px;font-size:11px;margin-left:auto;" onchange="setLayerEffort('${escapeHtml(layer.key)}', this.value)">
+            <option value="auto" ${effort === 'auto' ? 'selected' : ''}>Think: Auto</option>
+            <option value="low" ${effort === 'low' ? 'selected' : ''}>Think: Low</option>
+            <option value="medium" ${effort === 'medium' ? 'selected' : ''}>Think: Medium</option>
+            <option value="high" ${effort === 'high' ? 'selected' : ''}>Think: High</option>
+          </select>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function saveKeyFromClipboard() {
+  const res = await apiPost('/api/openrouter/key-clipboard', {});
+  if (!res.ok) {
+    showToast(res.error || 'Could not capture key from clipboard.', 5200);
+    return;
+  }
+  if (appState && res.ai_config) appState.ai_config = res.ai_config;
+  const credit = res.check || {};
+  document.getElementById('orKeyCreditStatus').textContent = credit.text || res.message;
+  document.getElementById('orKeyLabel').textContent = `OpenRouter API Key (stored in encrypted locker: ${res.hint})`;
+  showToast(res.message || 'OpenRouter key captured & clipboard cleared!');
+}
+
+async function checkOrKeyCredits() {
+  const box = document.getElementById('orKeyCreditStatus');
+  box.textContent = 'Checking stored key & credits with OpenRouter…';
+  const res = await apiPost('/api/openrouter/key-check', {});
+  box.textContent = res.text || 'Could not check OpenRouter credits.';
+  showToast(res.text || 'Key check finished.');
+}
+
+async function forgetOrKey() {
+  const res = await apiPost('/api/openrouter/key-forget', {});
+  if (!res.ok) {
+    showToast(res.error || 'Could not remove OpenRouter key.', 5000);
+    return;
+  }
+  if (appState && res.ai_config) appState.ai_config = res.ai_config;
+  if (appState && res.preflight) appState.preflight = res.preflight;
+  document.getElementById('orKeyLabel').textContent = 'OpenRouter API Key (encrypted locally; never shown again)';
+  document.getElementById('orKeyCreditStatus').textContent = 'Stored OpenRouter key removed from encrypted locker.';
+  showToast(res.message || 'OpenRouter key forgotten.');
+  renderAll();
+}
+
 function openAiModal() {
   if (!appState) return;
   const cfg = appState.ai_config;
   document.getElementById('providerSelect').value = cfg.provider;
-  const sel = document.getElementById('orModelSelect');
-  sel.innerHTML = cfg.models.map(m =>
-    `<option value="${escapeHtml(m.id)}" ${m.id === cfg.openrouter_model ? 'selected' : ''}>${escapeHtml(m.id)} — ${escapeHtml(m.note)} (${escapeHtml(m.price)})</option>`
-  ).join('');
+  orDraftModel = cfg.openrouter_model_explicit !== undefined ? cfg.openrouter_model_explicit : (cfg.openrouter_model || '');
+  orDraftLayers = { ...(cfg.layers || {}) };
+  orDraftEfforts = { ...(cfg.efforts || {}) };
+  updateOrDefaultSelect(cfg.models || [], orDraftModel);
+  populateOrPickFor(cfg.layer_defs || []);
+  document.getElementById('orUsdCapSelect').value = cfg.usd_hour_cap ? String(cfg.usd_hour_cap) : '';
+  document.getElementById('orSpendBanner').textContent = (cfg.spend && cfg.spend.text) || 'OpenRouter last hour: no replies yet.';
   document.getElementById('orKeyLabel').textContent = cfg.openrouter_key_hint
     ? `OpenRouter API Key (stored in encrypted locker: ${cfg.openrouter_key_hint})`
     : 'OpenRouter API Key (encrypted locally; never shown again)';
+  document.getElementById('orKeyCreditStatus').textContent = cfg.openrouter_key_hint
+    ? `Encrypted key stored (${cfg.openrouter_key_hint}). Click Check Credits to see remaining OpenRouter balance.`
+    : 'Paste your OpenRouter key below or copy it and press Save Key from Clipboard.';
   document.getElementById('orKeyInput').value = '';
+  switchOrTab('conn');
+  renderOrLayers();
   syncModalFields();
   document.getElementById('aiModal').classList.add('open');
 }
@@ -1666,7 +2143,16 @@ async function saveAiConfig() {
     const provider = document.getElementById('providerSelect').value;
     const model = document.getElementById('orModelSelect').value;
     const api_key = document.getElementById('orKeyInput').value;
-    const res = await apiPost('/api/configure-ai', { provider, model, api_key });
+    const capRaw = document.getElementById('orUsdCapSelect').value;
+    const res = await apiPost('/api/configure-ai', {
+      provider,
+      model,
+      account_default: (model === ''),
+      api_key,
+      layers: orDraftLayers,
+      efforts: orDraftEfforts,
+      usd_hour_cap: capRaw ? Number(capRaw) : null,
+    });
     if (!res.ok) {
       showToast(res.error || 'Could not verify AI configuration.', 5200);
       return;

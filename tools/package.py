@@ -70,7 +70,8 @@ FILES = ('tools/companion.py', 'tools/launcher.py', 'tools/setup_game.py', 'tool
 SKIP = ('__pycache__', '*.pyc', '*.log', 'saves', 'imgui.ini', 'companion-process.log', 'engine.log', '*.dmp', 'Temp',
         'currentgame', 'gameinprogress', 'logs', '*.obj', '*.res')
 # Anything matching these must never be in a package; the build stops if one turns up.
-FORBIDDEN = ('profile.json', 'openrouter.json', '*.sqlite', '*.key', 'chitin.key', 'dialog.tlk', '*.bif', '*.rim',
+FORBIDDEN = ('profile.json', 'openrouter.json', 'openrouter-spend.json', 'openrouter-models-cache.json',
+             '*.sqlite', '*.key', 'chitin.key', 'dialog.tlk', '*.bif', '*.rim',
              'swkotor.exe', '*.sav', 'locker.json', 'locker-session.json', 'server.json', 'launcher-server.json')
 GAME_FILE = 'player2-game.json'
 FIND_PYTHON = r"""set "PY=%~dp0python\python.exe"

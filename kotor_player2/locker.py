@@ -255,7 +255,7 @@ class Broker:
         headers = {'Content-Type': 'application/json', service['header']: service['prefix'] + key, **service['extra']}
         request = Request(service['base'] + '/' + path, body, headers=headers, method=method)
         try:
-            with self.opener.open(request, timeout=85) as response:
+            with self.opener.open(request, timeout=310) as response:
                 status, data, kind = response.status, response.read(LARGEST), response.headers.get('Content-Type')
         except HTTPError as error:
             status, kind = error.code, (error.headers.get('Content-Type') if error.headers else None)

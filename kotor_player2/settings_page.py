@@ -73,11 +73,14 @@ def _validate_spec(spec):
     return spec
 
 
-def _budget_lines(*, spent=None, daily=None, balance=None, companions=(), service='player2', has_key=False):
+def _budget_lines(*, spent=None, daily=None, balance=None, companions=(), service='player2', has_key=False,
+                  openrouter_spend=''):
     lines = []
     if service == 'openrouter':
         lines.append('Model service: OpenRouter, with your own key and model (local/player2/openrouter.json). '
                      + ('Your key is set.' if has_key else 'No key is set yet: until it is, the companions cannot answer.'))
+        if openrouter_spend:
+            lines.append(str(openrouter_spend))
         lines.append('The daily budget below is counted a call at a time.')
     if daily:
         lines.append(f'Player2 today: {spent or 0:g} of {daily:g} joules spent.')
@@ -102,6 +105,7 @@ def page(
     companions=(),
     service='player2',
     has_key=False,
+    openrouter_spend='',
 ):
     """Build the `ModMenuSpec` dict (`button`, `title`, `text`, `rows`, `back`) for `section`."""
     section = section if section in SECTIONS else 'hub'
@@ -134,7 +138,8 @@ def page(
             f"background {mod.label('background_share', chosen['background_share'])}.",
         ]
         telemetry = _budget_lines(
-            spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key
+            spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key,
+            openrouter_spend=openrouter_spend,
         )
         if telemetry:
             lines += [''] + telemetry
@@ -151,7 +156,8 @@ def page(
             lines.append(f'- {mod.companion_title(k)} [{mod.companion_label(k, comp[k])}]: {desc_by_key[k]}')
         if section == 'life':
             telemetry = _budget_lines(
-                spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key
+                spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key,
+                openrouter_spend=openrouter_spend,
             )
             if telemetry:
                 lines += [''] + telemetry
@@ -161,7 +167,8 @@ def page(
         lines = ['Shared across every companion in this game together. Click a row to cycle its limit:', '']
         lines.extend(
             _budget_lines(
-                spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key
+                spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key,
+                openrouter_spend=openrouter_spend,
             )
         )
         lines += [
@@ -264,6 +271,10 @@ class SettingsPage:
         _, comp_snap, comp_name, comp_names = self._active_target()
         service = provider(self.root)
         has_key = openrouter_key_set(self.root) if service == 'openrouter' else False
+        or_spend = ''
+        if service == 'openrouter':
+            from .openrouter_catalog import spend_summary
+            or_spend = spend_summary(self.root).get('text') or ''
         if self.budget is None:
             return page(
                 chosen,
@@ -273,6 +284,7 @@ class SettingsPage:
                 companion_names=comp_names,
                 service=service,
                 has_key=has_key,
+                openrouter_spend=or_spend,
             )
         seen = self.budget.snapshot()
         mine = [(who, limits.get('cap'), limits.get('spent', 0)) for who, limits in sorted(seen.get('by', {}).items())]
@@ -288,6 +300,7 @@ class SettingsPage:
             companions=mine,
             service=service,
             has_key=has_key,
+            openrouter_spend=or_spend,
         )
 
     def _send(self, spec):

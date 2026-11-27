@@ -158,6 +158,7 @@ def ensure_state(controller):
     if not isinstance(st, dict):
         st = dict(
             marked=False,
+            client_id=None,
             last_poll=float('-inf'),
             last_event_at=float('-inf'),
             visit_events=[],
@@ -177,6 +178,7 @@ def reset(controller, unmark_host=False):
         except Exception:
             pass
     st['marked'] = False
+    st['client_id'] = None
     st['last_poll'] = float('-inf')
     st['last_event_at'] = float('-inf')
     st['visit_events'] = []
@@ -270,11 +272,21 @@ def watch(controller, context, now):
     bridge = controller.bridge
     if controller.state.get('mode') == 'off' or not getattr(bridge, 'guest', None):
         st['marked'] = False
+        st['client_id'] = None
         return
 
+    seat_cid = None
+    if getattr(bridge, 'host', None) and hasattr(bridge, '_host_seat'):
+        try:
+            seat_cid = (bridge._host_seat() or {}).get('id')
+        except Exception:
+            seat_cid = None
+    if st['marked'] and seat_cid is not None and st.get('client_id') not in (None, seat_cid):
+        st['marked'] = False
     if not st['marked'] and getattr(bridge, 'host', None) and hasattr(bridge, 'pack_mark'):
         if bridge.pack_mark(True):
             st['marked'] = True
+            st['client_id'] = seat_cid
 
     if getattr(bridge, 'host', None) and hasattr(bridge, 'pack_events') and now - st['last_poll'] >= POLL_SECONDS:
         st['last_poll'] = now
