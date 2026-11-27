@@ -157,7 +157,7 @@ def main():
         host.cmd('selectleader')
         host.cmd('additem g_i_medeqpmnt01')   # once the player carries an item, [Give them something] appears dynamically!
         check('a Force option is not offered to a character without the power', not any('Force Persuade' in r for r in rows), rows)
-        check('they were asked as someone turned to, not with words put in the player\'s mouth', Scripted.asked[0]['message'] == talk.TURN_TO_TALK)
+        check('they were asked as someone turned to, not with words put in the player\'s mouth', talk.is_turn_to_talk(Scripted.asked[0]['message']))
 
         # The companion's own client is never held by this conversation.
         own = bridge.observe().get('own') or {}

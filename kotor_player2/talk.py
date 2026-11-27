@@ -13,6 +13,7 @@ engine's talkopen command takes, and reads back what the player did.
 """
 import base64
 import json
+import re
 
 from .profile import TEMPERAMENT_OF
 
@@ -62,19 +63,54 @@ def favour_note(causes):
 # What starts a conversation when the player turns to the companion. A stage direction, not the player's words.
 TURN_TO_TALK = '[Your partner has turned to you to talk. Say what you would say to them now, as yourself: a word of greeting, or what is on your mind.]'
 
+
+def turn_to_talk(partner_name=''):
+    """Partner-named stage direction when clicked to talk, preventing mis-greetings toward nearby NPCs like Trask."""
+    who = ' '.join(str(partner_name or '').split())[:40]
+    if not who or who.lower() == 'your partner':
+        return TURN_TO_TALK
+    return (
+        f'[Your partner, {who}, has turned to you to talk — address {who} directly, not Trask or anyone else nearby. '
+        f'Say what you would say to {who} now, as yourself: a word of greeting, or what is on your mind.]'
+    )
+
+
+def is_turn_to_talk(message):
+    """True for either legacy `TURN_TO_TALK` or named `turn_to_talk(partner)` prompts."""
+    s = str(message or '')
+    return s == TURN_TO_TALK or (s.startswith('[Your partner, ') and 'has turned to you to talk' in s)
+
 OPTIONS_SCHEMA = dict(type='array', minItems=3, maxItems=4, items=dict(
     type='object', additionalProperties=False, required=['label', 'line', 'attempt', 'hard'],
     properties=dict(label=dict(type='string', maxLength=70), line=dict(type='string', maxLength=300),
                     attempt=dict(type='string', enum=list(TRIES)), hard=dict(type='string', enum=list(HARDNESS)))))
 
 
-def options_rules(name):
+def _pronouns_for(gender):
+    g = str(gender or '').strip().lower()
+    if g == 'male':
+        return ('he', 'him', 'his')
+    if g == 'female':
+        return ('she', 'her', 'her')
+    return ('they', 'them', 'their')
+
+
+def options_rules(name, *, gender='', recent_labels=()):
     """What the reply is asked for besides the reply itself: what the player might say next."""
+    who = ' '.join(str(name or '').split()) or 'them'
+    _, obj, poss = _pronouns_for(gender)
+    recent = [' '.join(str(x).split()) for x in (recent_labels or ()) if str(x or '').strip()][-6:]
+    avoid_recent = (
+        f'  Never repeat or slightly reword any recently shown menu label ({", ".join(recent)}).\n'
+        if recent else ''
+    )
     return (
         '- OPTIONS. Besides your reply, give three or four things your partner might say to you next, for them to '
         'choose from. They are your partner\'s words, not yours, in a plain voice of their own.\n'
         '  label: a short summary of what they would say, about five words, as a list of replies shows it '
-        '(for example a label can read "Share how you got aboard").\n'
+        f'(refer to {who} consistently using "{poss}"/"{obj}" or {who}\'s name, e.g. "Ask about {poss} past" or '
+        f'"Challenge {who}\'s plan" — NEVER mix "your", "his", "her", and "their" across labels in one menu, '
+        'and NEVER suggest checking containers marked "empty": true).\n'
         '  line: the full words their character then speaks, one or two sentences. It says what the label '
         'promised; it does not repeat the label.\n'
         '  attempt: "none" for ordinary talk. "persuade" when they would be trying to talk you into something you '
@@ -85,8 +121,9 @@ def options_rules(name):
         '  Make them different in stance: one that draws you out or is kind, one practical about what lies ahead, '
         'one that pushes or challenges you. Take them from what was just said and what is happening, never from '
         'a stock list. Never offer an option that asks who you are or repeats a topic or question you already '
-        'answered in recent turns; follow up on concrete details or what is happening right here. At most one '
-        '"persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
+        'answered in recent turns; follow up on concrete details or what is happening right here.\n'
+        + avoid_recent
+        + '  At most one "persuade", one "lie" and one "force_persuade", and only where one would be natural.\n')
 
 
 def how_to_talk(name):
@@ -144,7 +181,36 @@ def lean(options, balance, tells=2, grudge=False, need=False, others=None):
     return out
 
 
-def fit_options(value):
+_PLURAL_OBJECTS = frozenset((
+    'lockers', 'crates', 'boxes', 'containers', 'doors', 'mines', 'droids', 'enemies', 'sith',
+    'soldiers', 'guards', 'troopers', 'supplies', 'items', 'weapons', 'medpacs', 'parts', 'others',
+    'locals', 'pilots', 'things', 'bodies', 'remains', 'notes', 'logs', 'companions', 'pods',
+))
+_NEUTRAL_RE = re.compile(r'\b(theirs|their|themselves|them)\b', re.IGNORECASE)
+
+
+def _normalize_label_pronouns(label, gender):
+    g = str(gender or '').strip().lower()
+    if g not in ('male', 'female'):
+        return label
+    words = {w.strip(".,!?;:\"'").lower() for w in label.split()}
+    if words & _PLURAL_OBJECTS:
+        return label
+    repl_map = (
+        dict(their='his', theirs='his', them='him', themselves='himself')
+        if g == 'male' else
+        dict(their='her', theirs='hers', them='her', themselves='herself')
+    )
+
+    def _sub(match):
+        raw = match.group(1)
+        rep = repl_map.get(raw.lower(), raw)
+        return rep.capitalize() if raw[0].isupper() else rep
+
+    return _NEUTRAL_RE.sub(_sub, label)
+
+
+def fit_options(value, *, recent_labels=(), gender=''):
     """The options in the shape the rest relies on. Malformed ones are dropped; a model's own tag is removed."""
     out = []
     for item in value if isinstance(value, list) else []:
@@ -153,11 +219,20 @@ def fit_options(value):
         label = ' '.join(item['label'].split())
         while label.startswith('[') and ']' in label:      # the tag is ours to put, from the attempt
             label = label[label.index(']') + 1:].strip()
+        label = _normalize_label_pronouns(label, gender)
         line = ' '.join(item['line'].split())[:300]
         attempt = item.get('attempt') if item.get('attempt') in TRIES else 'none'
         hard = item.get('hard') if item.get('hard') in HARDNESS else 'easy'
         if label and line and not any(o['label'].lower() == label.lower() for o in out):
             out.append(dict(label=label[:70], line=line, attempt=attempt, hard=hard))
+    recent_set = {
+        re.sub(r'^\[[^\]]+\]\s*', '', ' '.join(str(x or '').split())).strip().lower()
+        for x in (recent_labels or ()) if str(x or '').strip()
+    }
+    if recent_set and len(out) > 2:
+        fresh = [o for o in out if o['label'].lower() not in recent_set]
+        if len(fresh) >= 2:
+            out = fresh
     return out[:4]
 
 

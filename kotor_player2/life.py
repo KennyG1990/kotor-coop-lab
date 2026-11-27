@@ -345,6 +345,12 @@ def _who(profile):
 
 def skeleton_messages(profile):
     age = age_of(profile)
+    max_living_gap = OLDEST - age
+    age_note = (
+        f' Since you are {age}, any family member with older_by > {max_living_gap} '
+        f'(including any grandparent, or any parent born more than {max_living_gap} years before you) MUST have "alive": false.'
+        if age >= 45 else ''
+    )
     rules = (
         'You are setting down the bones of your own life, as the person described below, before writing it out. '
         'Give your family and a timeline.\n'
@@ -356,7 +362,7 @@ def skeleton_messages(profile):
         f'first is from early childhood. It must include how you came by your work, the loss and the secret set down '
         f'below at the ages they happened, and it ends with how you came to be here, at {age}.\n'
         f'It has to be possible. You are {age}. A parent is at least {PARENT_GAP} years older than each of their '
-        f'children. Nobody is alive past {OLDEST}. Nothing has happened after today. What you lived through must fit '
+        f'children. Nobody is alive past {OLDEST}. Nothing has happened after today.{age_note} What you lived through must fit '
         f'the years set out under THE TIMES YOU HAVE LIVED IN: work out how old you were when each thing happened.\n'
         'You are an ordinary person. You have never met anyone famous, and no Jedi ever taught, tested or noticed you.\n'
         'Return only the JSON object.\n\nTHE TIMES YOU HAVE LIVED IN\n' + LORE + '\n\n' + ages_then(age) + '\n\n' + _who(profile))

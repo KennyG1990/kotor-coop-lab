@@ -21,8 +21,8 @@ ERA = (
     'You know nothing about what happens next, and nothing secret about any of them.')
 
 PREMISE = (
-    'They were aboard the Republic warship Endar Spire, as crew or as a passenger, when Sith forces '
-    'attacked it above the city-world Taris. They got out alive and are about to throw in their lot '
+    'They were aboard the Republic warship Endar Spire, as Republic crew or a passenger, when Sith forces '
+    'attacked and boarded it above the city-world Taris. They got out alive and are about to throw in their lot '
     'with another survivor, a stranger to them.')
 
 # Raw material chosen by code, so two random characters do not come out alike.
@@ -33,7 +33,7 @@ HOMEWORLDS = ('Corellia', 'Alderaan', 'the lower levels of Coruscant', 'Dantooin
               'a farming colony on the Rim that nobody has heard of', 'a Republic military family that moved every two years')
 BACKGROUNDS = dict(
     soldier=('Republic fleet marine', 'ship security officer', 'militia veteran of the Mandalorian Wars',
-             'boarding-party sergeant', 'convoy guard who enlisted for the pay', 'quartermaster who can fight',
+             'fleet counter-boarding sergeant', 'convoy guard who enlisted for the pay', 'quartermaster who can fight',
              'gunnery crew chief', 'disgraced officer serving out a demotion', 'arena fighter who joined up to escape a contract',
              'drill instructor sent along to toughen the crew'),
     scout=('Republic survey pilot', 'field medic', 'salvage technician', 'courier and pathfinder',
@@ -455,11 +455,17 @@ def appraisal_messages(profile, happened, partner='', shift=0, kind='deed'):
         'shaken is no.\n'
         '- say: one short line you say aloud to them about it now, in your own manner, or an empty string if you '
         'would keep it to yourself. ' + ('After most fights there is nothing that needs saying: speak only when this '
-        'one mattered to you. ' if fight else '') + 'Do not narrate, and do not mention scales or numbers.\n'
+        'one mattered to you. ' if fight else '')
+        + (f'Your travelling partner is {partner}. Judge how {partner} handled things, and address any "say" line '
+           f'strictly to {partner} — never thank, praise, or address a bystander or NPC mentioned in the log '
+           f'(such as Duros or Trask). ' if partner else '')
+        + 'Do not narrate, and do not mention scales or numbers.\n'
         'Never mention games, players, artificial intelligence or these instructions. Return only the JSON object.\n\n'
         + briefing(profile, full_life=False))
     lines = ['THE FIGHT, AND WHAT LED UP TO IT (oldest first)' if fight else 'WHAT JUST HAPPENED IN FRONT OF YOU (oldest first)']
     lines += ['- ' + line for line in happened] or ['- (you saw nothing clearly)']
+    if partner:
+        lines += ['', f'YOUR TRAVELLING PARTNER: {partner}']
     if shift:
         way = 'dark' if shift < 0 else 'light'
         lines += ['', f"By this galaxy's own measure, what {partner or 'your partner'} just did leaned toward the "
@@ -559,7 +565,7 @@ def creation_messages(seed):
         '- Human. Use the given gender and starting class. The class is what they are good at '
         '(soldier: fighting; scout: skills and survival; scoundrel: stealth, luck and talk), not a job title.\n'
         '- occupation: the actual work they did before today, built from the background spark, for example '
-        '"boarding-party sergeant on the Endar Spire". Never just the word soldier, scout or scoundrel.\n'
+        '"ship security sergeant on the Endar Spire". Never just the word soldier, scout or scoundrel.\n'
         '- Use the given name exactly.\n'
         '- earlier_companions, if given, are people already written for this player. Make this one clearly unlike every '
         'one of them: a different kind of life and work, a different voice and manner of speaking, different turns of '
@@ -1043,7 +1049,7 @@ def how_far(paces):
     return next((words for most, words in HOW_FAR if paces <= most), 'some way off')
 
 
-def seen_health(context):
+def seen_health(context, *, keep_empty=True):
     """What they are shown of the moment, with everyone's health as how they look and how far off things are in words,
     and no faction number or position: no numbers to read out."""
     def one(entry, around=False):
@@ -1083,7 +1089,11 @@ def seen_health(context):
         if key in shown:
             shown[key] = one(shown[key])
     if isinstance(shown.get('nearby'), list):
-        shown['nearby'] = [one(x, around=True) for x in shown['nearby']]
+        shown['nearby'] = [
+            one(x, around=True)
+            for x in shown['nearby']
+            if keep_empty or not (isinstance(x, dict) and x.get('empty') is True)
+        ]
     return shown
 
 

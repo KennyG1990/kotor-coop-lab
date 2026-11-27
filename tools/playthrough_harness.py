@@ -31,7 +31,7 @@ from companion_launch_bot_check import Soft  # noqa: E402
 from played_session_check import joules  # noqa: E402
 from smoke_reone import advance_dialogue, gameplay  # noqa: E402
 from test_character_sheet import sheet as sample_sheet  # noqa: E402
-from kotor_player2 import compiler  # noqa: E402
+from kotor_player2 import backend, compiler  # noqa: E402
 from kotor_player2.controller import TASK_MARK, Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, distance, engine_set  # noqa: E402
 from kotor_player2.player2 import Player2Client, repeated_line  # noqa: E402
@@ -359,7 +359,8 @@ def run_harness(*, live=False, fresh_sheet=False, ai_profile=None):
             inst = ScriptedBuggyLikeLLM(game_id)
             scripted_instances.append(inst)
             return inst
-        client = Player2Client(game_id, ai_profile=ai_profile, root=ROOT)
+        active_route = backend.active(ROOT) if backend.provider(ROOT) == 'openrouter' else None
+        client = Player2Client(game_id, ai_profile=ai_profile, route=active_route, root=run_dir)
         client.trace_path = run_dir / 'prompt-trace.jsonl'
         orig = client._structured
 
@@ -381,7 +382,7 @@ def run_harness(*, live=False, fresh_sheet=False, ai_profile=None):
         host_runtime=run_dir / 'host',
         guest_runtime=run_dir / 'guest',
     )
-    controller = Controller(ROOT, profile, bridge=bridge, client_factory=client_factory)
+    controller = Controller(run_dir, profile, bridge=bridge, client_factory=client_factory)
     if not live:
         controller.last_life = float('inf')
 

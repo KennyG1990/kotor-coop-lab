@@ -1127,6 +1127,7 @@
       Configure how your companion equips gear, levels up, fights, speaks, and shares your daily AI joule budget.
       These exact settings are shared with the in-game <b>Options → Companions</b> menu so companion conversations stay 100% in-world.
     </p>
+    <div id="modSettingsBudgetBanner" style="display:none;padding:9px 12px;border-radius:10px;font-size:12px;line-height:1.4;"></div>
     <div id="modSettingsBody" class="settings-grid"></div>
     <div class="btn-row" style="justify-content:space-between;margin-top:6px;">
       <button class="btn btn-holo" id="resetModSettingsBtn" onclick="resetModSettings()">↺ Restore All Defaults</button>
@@ -1993,6 +1994,20 @@ function renderModSettingsBody(data) {
   }
   const who = data.companion_name || 'Companion';
   pill.textContent = data.has_companion ? `Active: ${who}` : `Default Profile (${who})`;
+  const banner = document.getElementById('modSettingsBudgetBanner');
+  const bs = data.budget_status || null;
+  if (banner) {
+    if (bs && bs.note) {
+      banner.style.display = 'block';
+      banner.className = bs.daily_exhausted ? 'status-dot-pill pill-setup' : 'status-dot-pill pill-soon';
+      banner.style.borderRadius = '10px';
+      banner.style.padding = '9px 12px';
+      banner.textContent = bs.note;
+    } else {
+      banner.style.display = 'none';
+      banner.textContent = '';
+    }
+  }
 
   const compFields = data.schema.companion || [];
   const globalFields = data.schema.global_settings || [];

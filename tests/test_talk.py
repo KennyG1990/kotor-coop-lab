@@ -260,7 +260,7 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.assertEqual((shown['line'], shown['playerTag']), ('Reply 1.', 'player'))
         self.assertEqual(shown['options'][0]['label'], 'Ask about her past')
         self.assertEqual(shown['options'][1]['check'], 'k_con_persmed')
-        self.assertEqual(Mind.calls[0]['message'], talk.TURN_TO_TALK)
+        self.assertTrue(talk.is_turn_to_talk(Mind.calls[0]['message']))
         self.assertTrue(Mind.calls[0]['talk'])
         self.assertEqual(self.spoken_in_chat(), [])                 # on the screen, not also in the chat
 
@@ -517,6 +517,54 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
     def test_the_reply_is_shown_what_they_did(self):
         text = memory_briefing(dict(recent=[], recalled=[], unknown=[], places=[], talk='They tried to talk you into this, and it did not work on you.'))
         self.assertIn('WHAT THEY JUST DID\nThey tried to talk you into this', text)
+
+    def test_wave12_option_pronouns_recent_dedup_empty_filtering_and_named_turn_to_talk(self):
+        from kotor_player2.persona import seen_health
+
+        rules_male = talk.options_rules('Kellar', gender='male', recent_labels=['Ask about his past'])
+        self.assertIn('Kellar', rules_male)
+        self.assertIn('"his"/"him"', rules_male)
+        self.assertIn('Ask about his past', rules_male)
+        self.assertIn('empty": true', rules_male)
+
+        # Normalize stray their/them for single male companion while preserving plural inanimate nouns
+        opts = [
+            dict(label='[Persuade] Challenge their motives', line='Wait.', attempt='persuade', hard='easy'),
+            dict(label='Check the lockers and open them', line='Check those lockers.', attempt='none', hard='easy'),
+            dict(label='Ask about his past', line='Where are you from?', attempt='none', hard='easy'),
+            dict(label='Offer a medpac', line='Take this.', attempt='none', hard='easy'),
+        ]
+        cleaned = talk.fit_options(opts, recent_labels=['Ask about his past'], gender='male')
+        labels = [o['label'] for o in cleaned]
+        self.assertIn('Challenge his motives', labels)
+        self.assertIn('Check the lockers and open them', labels)
+        self.assertNotIn('Ask about his past', labels)
+        self.assertGreaterEqual(len(cleaned), 2)
+
+        # turn_to_talk + seen_health(keep_empty=False) + OBSERVED NOW leader name
+        named = talk.turn_to_talk('Lisper')
+        self.assertIn('Lisper', named)
+        self.assertIn('not Trask', named)
+        self.assertTrue(talk.is_turn_to_talk(named))
+        self.assertTrue(talk.is_turn_to_talk(talk.TURN_TO_TALK))
+        self.assertEqual(talk.turn_to_talk(''), talk.TURN_TO_TALK)
+
+        ctx = dict(
+            leader=dict(id=2, name='Lisper', hp=20, maxhp=20),
+            nearby=[
+                dict(id=85, name='Footlocker', type='placeable', empty=True, container=True, dist=2.0),
+                dict(id=86, name='Plasteel cylinder', type='placeable', empty=False, container=True, dist=4.0),
+            ],
+        )
+        self.assertEqual([x['id'] for x in seen_health(ctx, keep_empty=True)['nearby']], [85, 86])
+        self.assertEqual([x['id'] for x in seen_health(ctx, keep_empty=False)['nearby']], [86])
+
+        client = Player2Client(GAME_ID)
+        prof = dict(name='Kellar', personality='', sheet=sheet('Kellar'), history=[], memories=[],
+                    build=dict(class_name='soldier', gender='male', skill_priority=[]), actual_build=None)
+        req_msgs = client._decision_request(prof, named, ctx, talk=True)[0][0]['content']
+        self.assertIn('speaking directly to Lisper', req_msgs)
+        self.assertNotIn('Footlocker', req_msgs.split('OBSERVED NOW')[1])
 
 
 if __name__ == '__main__':

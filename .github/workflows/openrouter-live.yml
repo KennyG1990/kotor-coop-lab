@@ -20,6 +20,11 @@ on:
         description: 'Checks to run, by name, space-separated (empty: the usual set)'
         required: false
         default: ''
+      run_windows_tests:
+        description: 'Run full Windows pytest suite too (uses paid windows-latest minutes)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -52,7 +57,7 @@ jobs:
           fi
           case "$ASKED_MODELS $ASKED_CHECKS" in *[!A-Za-z0-9_./:\ -]*) echo "Unexpected characters in the choices." >&2; exit 1;; esac
           models=${ASKED_MODELS:-openai/gpt-oss-120b}
-          checks=${ASKED_CHECKS:-gate diary speak_first mood_line goal quest thread belief inner}
+          checks=${ASKED_CHECKS:-gate openrouter_layers scout diary speak_first mood_line goal quest thread belief inner}
           echo "models=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split()))' "$models")" >> "$GITHUB_OUTPUT"
           echo "checks=$checks" >> "$GITHUB_OUTPUT"
           echo "models: $models"; echo "checks: $checks"
@@ -131,11 +136,13 @@ jobs:
           retention-days: 14
 
   unit-tests:
-    # The mod is Windows only (seen 2026-11-22 on Linux: the host tests use Windows' exclusive-address socket option).
+    # Optional paid Windows runner: opt in via workflow_dispatch (run_windows_tests=true) so OpenRouter tag runs only spin Ubuntu minutes.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_windows_tests == true
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest discover -s tests -q
+      - run: python -m pip install pytest
+      - run: python -m pytest -q

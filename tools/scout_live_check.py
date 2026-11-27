@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from inner_live_check import verdict  # noqa: E402
 from test_character_sheet import sheet  # noqa: E402
 from test_self_knowledge import own as make_own  # noqa: E402
-from kotor_player2 import focus  # noqa: E402
+from kotor_player2 import backend, focus  # noqa: E402
 from kotor_player2.budget import joules_balance  # noqa: E402
 from kotor_player2.player2 import Player2Client  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
@@ -30,10 +30,10 @@ def main():
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--profile', default=None)
-    parser.add_argument('--judge-profile', default='kotorhaiku')
+    parser.add_argument('--judge-profile', default=None)
     args = parser.parse_args()
 
-    bal = joules_balance()
+    bal = joules_balance(ROOT)
     if bal is not None and bal < 1000:
         raise RuntimeError(f'Stopping: joule balance {bal} is below the 1,000 stop floor.')
 
@@ -41,8 +41,10 @@ def main():
     run = ROOT / 'local/player2-engine-runs' / f'{stamp}-scout-live'
     run.mkdir(parents=True)
     key = json.loads((ROOT / 'local/player2/profile.json').read_text(encoding='utf-8'))['game_client_id']
-    client = Player2Client(key, ai_profile=args.profile)
-    judge = Player2Client(key, ai_profile=args.judge_profile)
+    active_route = backend.active(ROOT)
+    judge_prof = args.judge_profile if args.judge_profile is not None else (None if active_route.provider == 'openrouter' else 'kotorhaiku')
+    client = Player2Client(key, ai_profile=args.profile, route=active_route, root=run)
+    judge = Player2Client(key, ai_profile=judge_prof, route=active_route, root=run)
 
     checks, samples = [], []
 

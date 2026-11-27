@@ -230,6 +230,18 @@ class LauncherHttpServerTests(unittest.TestCase):
                 self.assertTrue(reset_ms['ok'])
                 self.assertEqual(reset_ms['mod_settings']['companion']['equipment'], 'companion')
                 self.assertEqual(reset_ms['mod_settings']['global_settings']['joules_per_day'], 200)
+
+                # 9. Budget status indicator: clean by default, reports background_paused at >=50% soft cap
+                self.assertFalse(reset_ms['mod_settings']['budget_status']['background_paused'])
+                self.assertEqual(reset_ms['mod_settings']['budget_status']['note'], '')
+                from datetime import date as _date
+                day_path = root / 'local' / 'player2' / 'joules-today.json'
+                day_path.parent.mkdir(parents=True, exist_ok=True)
+                day_path.write_text(json.dumps(dict(date=_date.today().isoformat(), start=5000, calls=220)), encoding='utf-8')
+                paused_ms = json.loads(urlopen(base + '/api/mod-settings').read())
+                self.assertTrue(paused_ms['budget_status']['background_paused'])
+                self.assertFalse(paused_ms['budget_status']['daily_exhausted'])
+                self.assertIn('Background lore is paused for today', paused_ms['budget_status']['note'])
             finally:
                 server.shutdown()
                 server.server_close()

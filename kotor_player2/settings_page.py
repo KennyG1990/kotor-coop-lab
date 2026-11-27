@@ -74,7 +74,7 @@ def _validate_spec(spec):
 
 
 def _budget_lines(*, spent=None, daily=None, balance=None, companions=(), service='player2', has_key=False,
-                  openrouter_spend=''):
+                  openrouter_spend='', day_share=None):
     lines = []
     if service == 'openrouter':
         lines.append('Model service: OpenRouter, with your own key and model (local/player2/openrouter.json). '
@@ -84,6 +84,13 @@ def _budget_lines(*, spent=None, daily=None, balance=None, companions=(), servic
         lines.append('The daily budget below is counted a call at a time.')
     if daily:
         lines.append(f'Player2 today: {spent or 0:g} of {daily:g} joules spent.')
+        if spent is not None:
+            if spent >= daily:
+                lines.append('Daily cap reached: companions stay quiet until tomorrow.')
+            elif day_share is not None and day_share <= 0:
+                lines.append('Background lore is turned off in Global Mod settings.')
+            elif day_share and spent >= daily * day_share:
+                lines.append(f'Background lore paused for today ({day_share:.0%} soft cap hit; chat still works).')
     if balance is not None:
         lines.append(f'Your Player2 balance: {balance:,.0f} joules.')
     for name, cap, theirs in companions:
@@ -139,7 +146,7 @@ def page(
         ]
         telemetry = _budget_lines(
             spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key,
-            openrouter_spend=openrouter_spend,
+            openrouter_spend=openrouter_spend, day_share=chosen.get('background_share'),
         )
         if telemetry:
             lines += [''] + telemetry
@@ -157,7 +164,7 @@ def page(
         if section == 'life':
             telemetry = _budget_lines(
                 spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key,
-                openrouter_spend=openrouter_spend,
+                openrouter_spend=openrouter_spend, day_share=chosen.get('background_share'),
             )
             if telemetry:
                 lines += [''] + telemetry
@@ -168,7 +175,7 @@ def page(
         lines.extend(
             _budget_lines(
                 spent=spent, daily=daily, balance=balance, companions=companions, service=service, has_key=has_key,
-                openrouter_spend=openrouter_spend,
+                openrouter_spend=openrouter_spend, day_share=chosen.get('background_share'),
             )
         )
         lines += [

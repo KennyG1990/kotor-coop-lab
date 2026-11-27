@@ -531,6 +531,67 @@ class LiveTranscriptRegressionTests(unittest.TestCase):
         self.assertEqual(len(asked), 1)
         self.assertTrue(asked[0][1])
 
+    def test_openrouter_layers_live_check_script_compiles_cleanly(self):
+        import py_compile
+
+        target = ROOT / 'tools' / 'openrouter_layers_live_check.py'
+        self.assertTrue(target.is_file())
+        py_compile.compile(str(target), doraise=True)
+
+    def test_wave12_life_bones_age_hint_structured_validation_retry_and_appraisal_partner_grounding(self):
+        import io
+        from kotor_player2 import life, persona
+        from kotor_player2.player2 import Player2Client
+
+        # 1. Older companions (age >= 45) get explicit max_living_gap guidance in skeleton_messages
+        older_prof = dict(sheet('Kellar'))
+        older_prof['identity'] = dict(older_prof['identity'], age=63)
+        skel_sys = life.skeleton_messages(dict(name='Kellar', sheet=older_prof))[0]['content']
+        self.assertIn('older_by > 32', skel_sys)
+        self.assertIn('"alive": false', skel_sys)
+
+        # 2. _structured sends validation error hint on retry after ValueError
+        seen_user = []
+
+        class ValidationRetryOpener:
+            def open(self, request, timeout):
+                payload = json.loads(request.data)
+                seen_user.append(payload['messages'][-1]['content'])
+                ans = dict(ok=True) if len(seen_user) >= 2 else dict(ok=False)
+                return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(ans)))])).encode('utf-8'))
+
+        def _check(v):
+            if not v.get('ok'):
+                raise ValueError('bad gap for Kaden')
+            return v
+
+        client = Player2Client(GAME_ID, opener=ValidationRetryOpener())
+        got = client._structured(
+            [dict(role='system', content='Sys'), dict(role='user', content='Go')],
+            'companion_life_bones',
+            dict(type='object', additionalProperties=False, required=['ok'], properties=dict(ok=dict(type='boolean'))),
+            'companion-persona',
+            _check,
+            temperature=0.0,
+            max_tokens=300,
+            failed='Failed.',
+        )
+        self.assertEqual(got, dict(ok=True))
+        self.assertEqual(len(seen_user), 2)
+        self.assertIn('[Fix this validation error in your JSON: bad gap for Kaden]', seen_user[1])
+
+        # 3. Post-fight appraisal_messages grounds travelling partner explicitly
+        app_sys, app_usr = (m['content'] for m in persona.appraisal_messages(
+            dict(name='Kellar', sheet=older_prof, alignment=dict(value=65, why='Mercy matters.'), played=100),
+            ['Duros said: "I will move the bodies."', 'OrganicHost came out of it unhurt.'],
+            partner='OrganicHost',
+            shift=0,
+            kind='fight',
+        ))
+        self.assertIn('Your travelling partner is OrganicHost', app_sys)
+        self.assertIn('never thank, praise, or address a bystander or NPC', app_sys)
+        self.assertIn('YOUR TRAVELLING PARTNER: OrganicHost', app_usr)
+
 
 if __name__ == '__main__':
     unittest.main()

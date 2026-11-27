@@ -40,7 +40,7 @@ from pack_ui_bot_check import tga_to_png  # noqa: E402
 from played_session_check import joules  # noqa: E402
 from playthrough_harness import _build_sheet, audit_utterances  # noqa: E402
 from smoke_reone import advance_dialogue, gameplay  # noqa: E402
-from kotor_player2 import talk as talking  # noqa: E402
+from kotor_player2 import backend, talk as talking  # noqa: E402
 from kotor_player2.controller import TASK_MARK, Controller  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port, discard_engine_copy, distance, engine_set  # noqa: E402
 from kotor_player2.player2 import Player2Client, shipped_game_id  # noqa: E402
@@ -163,7 +163,7 @@ class ScriptedOrganicLLM:
                 hard='easy',
             ),
         ]
-        if message == talking.TURN_TO_TALK:
+        if talking.is_turn_to_talk(message):
             res = dict(
                 reply='Right beside you, partner — tell me what we are doing.',
                 intent=dict(kind='keep', target_id=None, skill=None),
@@ -313,7 +313,8 @@ def run_organic(*, live=False, fresh_sheet=False, ai_profile=None, artifacts_dir
     def client_factory(game_id):
         if not live:
             return ScriptedOrganicLLM(game_id)
-        client = Player2Client(game_id, ai_profile=ai_profile, root=ROOT)
+        active_route = backend.active(ROOT) if backend.provider(ROOT) == 'openrouter' else None
+        client = Player2Client(game_id, ai_profile=ai_profile, route=active_route, root=run_dir)
         client.trace_path = run_dir / 'prompt-trace.jsonl'
         orig = client._structured
 
@@ -337,7 +338,7 @@ def run_organic(*, live=False, fresh_sheet=False, ai_profile=None, artifacts_dir
         host_runtime=host_runtime,
         guest_runtime=guest_runtime,
     )
-    controller = Controller(ROOT, profile, bridge=bridge, client_factory=client_factory)
+    controller = Controller(run_dir, profile, bridge=bridge, client_factory=client_factory)
     if not live:
         controller.last_life = float('inf')
 
@@ -537,7 +538,7 @@ def run_organic(*, live=False, fresh_sheet=False, ai_profile=None, artifacts_dir
             if typing_ready:
                 cur_opened = host.state('talkstate').get('opened')
                 type_chat_line(host, SURV_CHAT_LOWER)
-                typed_surv_ok = pump(95 if live else 35, advance=False, until=lambda: talk_ready(prev_opened=cur_opened))
+                typed_surv_ok = pump(150 if live else 35, advance=False, until=lambda: talk_ready(prev_opened=cur_opened))
                 if typed_surv_ok and dlg_screen()[1].get('text'):
                     spoken.append(dlg_screen()[1]['text'])
         record('organic_typed_survival_remark_via_native_chatbox', typed_surv_ok, dict(rows=(dlg_rows() if typed_surv_ok else [])))

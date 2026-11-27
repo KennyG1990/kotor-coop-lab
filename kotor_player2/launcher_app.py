@@ -7,6 +7,7 @@ Serves `launcher_ui.html`, the 16-slide convention hype deck (`/slides/*`), and 
 - Guided OpenRouter encrypted key-locker setup, Player2 one-click launch, and live Companion TTS voice test
 - Desktop shortcut creation and launching `tools/companion.py --play`
 """
+from datetime import date
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -21,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import webbrowser
 
 from . import backend
+from . import budget as mod_budget
 from . import epilogue
 from . import games
 from . import hype_deck
@@ -232,17 +234,61 @@ class LauncherState:
         slug = ''.join(ch if ch.isalnum() else '-' for ch in str(entry.get('name') or 'companion').lower()).strip('-') or 'companion'
         return epilogue.render_chronicle_card_html(entry), f'{slug}-chronicle.html'
 
+    def _budget_status(self, chosen):
+        """Read today's local joule budget file without triggering network calls."""
+        daily_now = float(chosen.get('joules_per_day') or mod_budget.DAILY_JOULES)
+        share_now = float(chosen.get('background_share') if chosen.get('background_share') is not None else mod_budget.DAY_BACKGROUND_SHARE)
+        spent_now = 0.0
+        day_path = self.root / 'local' / 'player2' / 'joules-today.json'
+        try:
+            day = json.loads(day_path.read_text(encoding='utf-8'))
+            if isinstance(day, dict) and day.get('date') == date.today().isoformat():
+                calls_spent = float(day.get('calls') or 0) * mod_budget.CALL_JOULES
+                fallen = 0.0
+                start = day.get('start')
+                with self._lock:
+                    pf = self.last_preflight
+                bal = (pf or {}).get('player2_balance')
+                if isinstance(start, (int, float)) and isinstance(bal, (int, float)):
+                    fallen = max(0.0, float(start) - float(bal))
+                spent_now = round(max(fallen, calls_spent), 1)
+        except (OSError, ValueError, TypeError):
+            spent_now = 0.0
+        exhausted = bool(daily_now and spent_now >= daily_now)
+        paused_bg = bool(daily_now and (share_now <= 0 or spent_now >= daily_now * share_now))
+        note = ''
+        if exhausted:
+            note = f"Today's daily budget ({daily_now:g} joules) is used up; companions stay quiet until tomorrow."
+        elif paused_bg and share_now <= 0:
+            note = 'Background lore is turned off (0% background share); direct chat still works.'
+        elif paused_bg:
+            note = (
+                f'Background lore is paused for today ({spent_now:g} of {daily_now:g} joules spent — '
+                f'past the {share_now:.0%} soft cap; direct chat still works).'
+            )
+        return dict(
+            provider=backend.provider(self.root),
+            spent_today=spent_now,
+            daily=daily_now,
+            background_share=share_now,
+            background_paused=paused_bg,
+            daily_exhausted=exhausted,
+            note=note,
+        )
+
     def get_mod_settings(self):
         """Return schema + current global (`settings.json`) and companion (`profile.json`) settings."""
         store = mod_settings.GlobalSettings(self.root)
+        chosen = store.snapshot()
         prof_path = self.root / 'local' / 'player2' / 'profile.json'
         prof = ProfileStore(prof_path).snapshot() if prof_path.is_file() else {}
         return dict(
             schema=mod_settings.ui_schema(),
-            global_settings=store.snapshot(),
+            global_settings=chosen,
             companion=mod_settings.companion_snapshot(prof),
             companion_name=(prof.get('name') or 'Companion'),
             has_companion=bool(prof.get('sheet')),
+            budget_status=self._budget_status(chosen),
         )
 
     def update_mod_settings(self, payload):

@@ -165,6 +165,63 @@ class ConversationalPingAndController(unittest.TestCase):
             controller.close_memory()
             temp.cleanup()
 
+    def test_wave12_ping_id_precedes_reply_and_guards_observed_id_leaks(self):
+        import io
+        import json
+
+        # Schema placement: ping_id strictly before reply when ping=True; exact DECISION_SCHEMA intact when ping=False
+        pinged_schema = decision_schema(True, True, ping=True)
+        req_keys = list(pinged_schema['properties'])
+        self.assertLess(req_keys.index('ping_id'), req_keys.index('reply'))
+        self.assertLess(pinged_schema['required'].index('ping_id'), pinged_schema['required'].index('reply'))
+        self.assertIs(decision_schema(True, True), DECISION_SCHEMA)
+        self.assertEqual(list(decision_schema(False)['properties'])[:4], ['landed', 'depth', 'trust', 'reply'])
+
+        ctx = dict(
+            nearby=[
+                dict(id=71, name='Security Terminal', dist=6.5),
+                dict(id=102, name='Minor Frag Mine', trap=True, dist=4.2),
+            ]
+        )
+        self.assertEqual(scout.leaked_observed_id('The Security Terminal (id 71) is over there.', ctx), 71)
+        self.assertEqual(scout.leaked_observed_id('Watch the Minor Frag Mine (102) ahead.', ctx), 102)
+        self.assertEqual(scout.leaked_observed_id('Terminal 71 sits by the door.', ctx), 71)
+        self.assertIsNone(scout.leaked_observed_id('We pulled 71 credits from that crate.', ctx))
+        self.assertIsNone(scout.leaked_observed_id('There is a security terminal ahead and a frag mine on your left.', ctx))
+
+        cleaned = scout.strip_leaked_ids('Check the Security Terminal (id 71) and hold your 71 credits.', ctx)
+        self.assertNotIn('(id 71)', cleaned)
+        self.assertIn('71 credits', cleaned)
+
+        # Player2Client.decide retries once cleanly when a model leaks an observed ID in speech
+        seen_prompts = []
+        answers = [
+            dict(thought='Pointing it out.', landed='unmoved', depth=0, trust='same', believed='unsure', doubt='',
+                 owns_up=False, ping_id=71, reply='The Security Terminal (id 71) is right beside you.',
+                 intent=dict(kind='keep', target_id=None, skill=None), then=[], task=None, promised=None,
+                 build=None, remember=[]),
+            dict(thought='Pointing cleanly without digits.', landed='unmoved', depth=0, trust='same', believed='unsure',
+                 doubt='', owns_up=False, ping_id=71, reply='The security terminal is just to your left by the bulkhead.',
+                 intent=dict(kind='keep', target_id=None, skill=None), then=[], task=None, promised=None,
+                 build=None, remember=[]),
+        ]
+
+        class LeakRetryOpener:
+            def open(self, request, timeout):
+                payload = json.loads(request.data)
+                seen_prompts.append(payload['messages'][-1]['content'])
+                ans = answers[min(len(seen_prompts) - 1, len(answers) - 1)]
+                return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(ans)))])).encode('utf-8'))
+
+        client = Player2Client(GAME_ID, opener=LeakRetryOpener())
+        prof = dict(name='Dessa', personality='', sheet=sheet(), history=[], memories=[],
+                    build=dict(class_name='scout', gender='female', skill_priority=[]), actual_build=None)
+        got = client.decide(prof, 'Where is the terminal?', ctx)
+        self.assertEqual(len(seen_prompts), 2)
+        self.assertIn('leaked a raw engine ID number (71)', seen_prompts[1])
+        self.assertEqual(got['ping_id'], 71)
+        self.assertNotIn('71', got['reply'])
+
 
 if __name__ == '__main__':
     unittest.main()

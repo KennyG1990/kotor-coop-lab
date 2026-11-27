@@ -428,6 +428,7 @@ class Controller:
         self.talk_wanted=None               # when a click on them was first seen that could not be answered yet
         self.talk_marked=False
         self.talk_client_id=None
+        self.recent_talk_labels=[]
         # Their stand between light and dark: where the game last put the player, and when they were last asked.
         self.partner_stood=None
         self.fight_seen=None                # the newest fight in their record that has been looked at (None: not yet here)
@@ -538,6 +539,8 @@ class Controller:
         context=copy.deepcopy(self.state['context'])
         context['custom_skill_controls_available']=bool(profile['actual_build'] and
             profile['actual_build'].get('custom_skills_supported'))
+        if talk:
+            context['_recent_option_labels']=list(getattr(self,'recent_talk_labels',()) or ())
         future=self.executor.submit(self._think,client,profile,message,context,talk)
         self.pending=(future,self.epoch,message)
         self.last_think=time.monotonic()
@@ -682,6 +685,7 @@ class Controller:
         self.pending=None
         self._set(busy=False)
         self._talk_over()
+        self.recent_talk_labels=[]
         if self.witness:
             self.witness.reset()
         self.vector_index=VectorIndex()
@@ -1233,6 +1237,7 @@ class Controller:
         self.talk=None
         self.talk_marked=False
         self.talk_client_id=None
+        self.recent_talk_labels=[]
         pack_ui.reset(self,unmark_host=True)
         self._set(mode='off',connected=False,context={},gear=None,host_items=None,level_options=None,error='',
                   last_action=(name+' has left the game. ' if left else '')+'Player2 is off: the seat is free for a friend. '+
@@ -2091,7 +2096,7 @@ class Controller:
                 self.party_view_after=now+party_views.RETRY_SECONDS
             return
         if (pending or now<getattr(self,'party_view_after',0.0) or self.state['mode']!='player2'
-                or not context.get('connected') or self.pending or self.unanswered):
+                or not context.get('connected') or self.pending or self.unanswered or self.talk):
             return
         profile=self.profile.snapshot()
         if (not profile.get('background',True) or not profile['game_client_id'] or not profile.get('sheet')
@@ -2274,7 +2279,7 @@ class Controller:
         profile=self.profile.snapshot()
         step=next_step(profile,self.life_first)
         if (self.life_pending or not step or self.state['mode']!='player2' or not profile['game_client_id'] or self.pending
-                or self.unanswered or now-self.last_life<LIFE_PACE_SECONDS or now-self.last_think<8
+                or self.unanswered or self.talk or now-self.last_life<LIFE_PACE_SECONDS or now-self.last_think<8
                 or (step=='skeleton' and self.life_tries.get(step,0)>=LIFE_TRIES)):
             return
         client=self.client_factory(profile['game_client_id'])
@@ -4036,6 +4041,12 @@ class Controller:
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         self.talk_last=(reply,options)   # what "Back to talking" returns to
+        shown_labels=[o.get('label','') for o in (options or ()) if isinstance(o,dict) and o.get('label')]
+        prev_labels=list(getattr(self,'recent_talk_labels',()) or ())
+        for lbl in shown_labels:
+            if lbl not in prev_labels[-2:]:
+                prev_labels.append(lbl)
+        self.recent_talk_labels=prev_labels[-6:]
         self._speak_aloud(say_words,delivery=delivery,inner=inner)
         return True
 
@@ -4670,7 +4681,8 @@ class Controller:
                     self.talk_seen,self.talk_wanted=asked,None
                     self.jedi_convo_seq=int(getattr(self,'jedi_convo_seq',0) or 0)+1
                     self.talk=dict(phase='answering',turned=self._show_turning())
-                    self._chat(talking.TURN_TO_TALK,talk=dict(note='',pick=False))
+                    partner=(context.get('leader') or {}).get('name') or ''
+                    self._chat(talking.turn_to_talk(partner),talk=dict(note='',pick=False))
                 else:
                     # They were clicked while still answering something, or with a menu up. The click is not lost:
                     # it is answered as soon as they are free, unless that takes so long it is no longer wanted.
@@ -5658,6 +5670,7 @@ class Controller:
         """Begin confirmed safe-hub parting ways on the worker pool without blocking `tick()`."""
         self.talk=None
         self.talk_last=None
+        self.recent_talk_labels=[]
         if hasattr(self.bridge,'talk_close'):
             try:
                 self.bridge.talk_close()

@@ -243,22 +243,29 @@ def said_again_note(line, ignore_names=()):
 def decision_schema(thoughts, belief=False, held=False, ping=False, delivery=False):
     """The reply's shape. The thought in words is part of it only when private thoughts are on; whether they
     believed what they were told (and what it went against) only when the line told them something; how they settle
-    a promise they have not kept only while they have one (held); ping_id only when nearby objects can be marked;
+    a promise they have not kept only while they have one (held); ping_id (placed before reply so left-to-right
+    generation commits to the integer before writing prose) only when nearby objects can be marked;
     delivery only when spoken voice (TTS) is active."""
     left_out = (() if thoughts else ('thought',)) + (() if belief else ('believed', 'doubt', 'owns_up'))
-    shape = DECISION_SCHEMA if not left_out else dict(
-        DECISION_SCHEMA, required=[f for f in DECISION_SCHEMA['required'] if f not in left_out],
-        properties={k: v for k, v in DECISION_SCHEMA['properties'].items() if k not in left_out})
-    if held:
-        shape = dict(shape, required=shape['required'] + ['promise_settled'],
-                     properties=dict(shape['properties'], promise_settled=promises.SETTLED_SCHEMA))
+    if not left_out and not held and not ping and not delivery:
+        return DECISION_SCHEMA
+    req = [f for f in DECISION_SCHEMA['required'] if f not in left_out]
+    props = {k: v for k, v in DECISION_SCHEMA['properties'].items() if k not in left_out}
     if ping:
-        shape = dict(shape, required=shape['required'] + ['ping_id'],
-                     properties=dict(shape['properties'], ping_id=dict(type=['integer', 'null'])))
+        req.insert(req.index('reply'), 'ping_id')
+        new_props = {}
+        for k, v in props.items():
+            if k == 'reply':
+                new_props['ping_id'] = dict(type=['integer', 'null'])
+            new_props[k] = v
+        props = new_props
+    if held:
+        req.append('promise_settled')
+        props['promise_settled'] = promises.SETTLED_SCHEMA
     if delivery:
-        shape = dict(shape, required=shape['required'] + ['delivery'],
-                     properties=dict(shape['properties'], delivery=dict(type='string', maxLength=voices.DELIVERY_LENGTH)))
-    return shape
+        req.append('delivery')
+        props['delivery'] = dict(type='string', maxLength=voices.DELIVERY_LENGTH)
+    return dict(DECISION_SCHEMA, required=req, properties=props)
 
 
 def take_inner(value):
@@ -723,12 +730,19 @@ class Player2Client:
             if isinstance(max_out, int) and max_out > 0 and room > max_out:
                 room = max_out
         problem = None
+        retry_hint = None
         refusals = 0
         got = False                                   # whether any try reached a model that answered
         for attempt in range(1, 3 + UPSTREAM_TRIES):
             if attempt - refusals > 3:
                 break  # three answers that could not be used; faults on the provider's side are counted apart
-            base_payload = dict(messages=messages, stream=False, max_tokens=room, **extras)
+            sent_messages = [dict(m) for m in messages]
+            if retry_hint and sent_messages:
+                sent_messages[-1]['content'] = (
+                    str(sent_messages[-1].get('content') or '')
+                    + f'\n\n[Fix this validation error in your JSON: {retry_hint}]'
+                )
+            base_payload = dict(messages=sent_messages, stream=False, max_tokens=room, **extras)
             try:
                 payload = self.route.body(base_payload, model=active_model)
             except TypeError:
@@ -790,6 +804,8 @@ class Player2Client:
                     # The last try asks in plain words only.
                     extras = {}
                 problem = str(error)[:120]
+                if isinstance(error, ValueError) and 'empty' not in problem.lower():
+                    retry_hint = str(error)[:160]
                 room = min(room * 2, 8000)
         raise _with_answered(Player2Error(f'{service} returned an invalid structured answer ('+str(problem)+'); '+failed[0].lower()+failed[1:]), got)
 
@@ -1134,8 +1150,8 @@ class Player2Client:
     def write_life_bones(self, profile):
         """The bones of their autobiography: family, each with an age, and a dated timeline (life.py)."""
         return self._structured(skeleton_messages(profile), 'companion_life_bones', SKELETON_SCHEMA, 'companion-persona',
-                                lambda value: check_skeleton(value, profile['sheet']), temperature=0.8, max_tokens=1600,
-                                failed='The bones of their life were not written.')
+                                lambda value: check_skeleton(value, profile['sheet']), temperature=0.8, max_tokens=1800,
+                                failed='The bones of their life were not written.', wait=150)
 
     def write_life_chapter(self, profile, key):
         """One chapter of their autobiography, checked against their age (life.py). profile['life'] holds the
@@ -1353,6 +1369,20 @@ class Player2Client:
             except Player2Error:
                 pass   # the first answer stands; the same words again are still an answer
             decision = held_to(decision, (memory or {}).get('held'))
+        leaked = scout.leaked_observed_id(decision.get('reply') if isinstance(decision, dict) else None, context) if context.get('nearby') else None
+        if leaked is not None:
+            last = dict(messages[-1], content=scout.id_leak_note(leaked) + '\n\n' + messages[-1]['content'])
+            try:
+                retry_dec = self._structured(messages[:-1] + [last], name, schema, 'companion-intent', check, temperature=0.6,
+                                             max_tokens=room, failed=failed)
+                if isinstance(retry_dec, dict):
+                    decision = held_to(retry_dec, (memory or {}).get('held'))
+            except Player2Error:
+                pass
+            if isinstance(decision, dict) and scout.leaked_observed_id(decision.get('reply'), context) is not None:
+                cleaned = scout.strip_leaked_ids(decision.get('reply'), context)
+                if cleaned:
+                    decision = dict(decision, reply=cleaned)
         return decision
 
     def hold_against(self, profile, message, memory, partner=''):
@@ -1396,6 +1426,8 @@ class Player2Client:
                     ignore_names=(profile.get('name') or '', (context.get('leader') or {}).get('name') or ''),
                 ):
                     answer = None  # one of their own last lines again: asked for again (decide), with that line shown
+                elif answer is not None and context.get('nearby') and scout.leaked_observed_id(answer.get('reply'), context) is not None:
+                    answer = None  # leaked raw object ID in speech: fall back to decide() retry/strip
             return reading, answer
         return self._structured(messages, 'companion_read_and_answer', both, 'companion-intent', check_both,
                                 temperature=0.7, max_tokens=room + 700, failed='The line was not read.')
@@ -1405,6 +1437,8 @@ class Player2Client:
         context = dict(context)
         meaning = context.pop('_focus', None)          # the situational rules closest to the line (focus.py); None: all
         since = context.pop('_since', None) or []      # what happened around them since they last spoke (controller)
+        recent_labels = context.pop('_recent_option_labels', None) or ()
+        gender = ((profile.get('build') or {}).get('gender') or '')
         reading = (memory or {}).get('reading') or {}
         told = (reading.get('claim') is True or reading.get('attempt') == 'tell') and not reading.get('in_play')
         keys = focusing.chosen(meaning, context, reading, bool(task_lines(profile)))
@@ -1537,7 +1571,7 @@ class Player2Client:
             'imagined events.\n'
             + (banter.SECURITY_CAMERA_NOTE if in_sec_cam else '')
             + (voices.DELIVERY_RULE if want_delivery else '')
-            + (options_rules(profile['name']) if talk else '') +
+            + (options_rules(profile['name'], gender=gender, recent_labels=recent_labels) if talk else '') +
             '- Return only the specified JSON object.\n\n')
         # The sections in order (compiler.Packet): each call gets its allowance, and optional sections drop in order
         # (era flavour -> full life summary -> recent inner echoes) before kept sections if a turn ever runs past it.
@@ -1570,7 +1604,14 @@ class Player2Client:
         packet.add('passed', passed_lines(profile) + '\n\n')
         packet.add('state', 'CURRENT STATE\n' + json.dumps({k:profile[k] for k in (('name','build','memories') if own else
                                                                  ('name','build','actual_build','memories'))}))
-        packet.add('observed', '\n\nOBSERVED NOW (the game is the only authority on the present)\n' + json.dumps(seen_health(context)))
+        keep_empty = (keys is None and not talk) or (keys is not None and ('loot' in keys or 'task' in keys)) or bool(task_lines(profile))
+        leader_name = ' '.join(str(((context.get('leader') or {}).get('name') or '')).split())[:40]
+        obs_head = (
+            f'\n\nOBSERVED NOW (speaking directly to {leader_name}, your travelling partner — never greet another party member in their place; the game is the only authority on the present)\n'
+            if leader_name else
+            '\n\nOBSERVED NOW (the game is the only authority on the present)\n'
+        )
+        packet.add('observed', obs_head + json.dumps(seen_health(context, keep_empty=keep_empty)))
         packet.add('memory', '\n\n' + memory_briefing(memory) if memory else '')
         shape=decision_schema(profile.get('thoughts'),told,held=bool(profile.get('promise')),ping=can_ping,delivery=want_delivery)
         if talk:
@@ -1595,7 +1636,7 @@ class Player2Client:
             return messages,'companion_decision',shape,decision_with_inner,1100,'No intent was applied.'
         def check(value):
             # The options are checked apart from the rest: a bad option list never costs the reply.
-            options=fit_options(value.pop('options',None)) if isinstance(value,dict) else []
+            options=fit_options(value.pop('options',None), recent_labels=recent_labels, gender=gender) if isinstance(value,dict) else []
             decision=decision_with_inner(value)
             decision['options']=options
             return decision

@@ -222,6 +222,32 @@ class EachCompanionsOwn(unittest.TestCase):
                 one.configure(dict(joules_cap=7))
             self.assertEqual(ProfileStore(Path(root) / 'a.json').snapshot()['joules_cap'], 50)
 
+    def test_wave12_soft_cap_notice_and_endar_spire_role_wording(self):
+        from kotor_player2 import persona
+        from kotor_player2.settings_page import SECTIONS
+
+        for sec in SECTIONS:
+            paused = page(
+                mod.DEFAULTS,
+                section=sec,
+                spent=120,
+                daily=200,
+                balance=4900,
+            )
+            self.assertLessEqual(len(paused['text']), 2000)
+            self.assertTrue(all(len(ln) <= 46 for ln in paused['text'].splitlines()), (sec, paused['text']))
+            if sec in ('hub', 'life', 'global'):
+                flat = ' '.join(paused['text'].split())
+                self.assertIn('Background lore paused for today', flat)
+                self.assertIn('50% soft cap hit', flat)
+
+        exhausted = page(mod.DEFAULTS, section='hub', spent=200, daily=200, balance=4800)
+        self.assertIn('Daily cap reached', ' '.join(exhausted['text'].split()))
+
+        self.assertNotIn('boarding-party sergeant', persona.BACKGROUNDS['soldier'])
+        self.assertIn('Republic crew or a passenger', persona.PREMISE)
+        self.assertIn('Sith forces attacked and boarded it', persona.PREMISE)
+
 
 if __name__ == '__main__':
     unittest.main()

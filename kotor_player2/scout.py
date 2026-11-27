@@ -9,6 +9,7 @@ Two light-touch pieces grounded in the engine's existing 3D ping and trap-detect
      when asked where something is, while the spoken reply stays in plain words without numbers or coordinates.
 """
 import math
+import re
 
 PING_COOLDOWN = 45.0
 SEE_HAZARD = 18.0
@@ -18,6 +19,15 @@ NEARBY_PING_NOTE = (
     'ping_id to that thing\'s integer "id" from "nearby" (otherwise ping_id is null) so you point to it, while '
     'keeping your spoken "reply" in plain words with no id numbers.'
 )
+
+_ID_TAG_RE = re.compile(r'\b(?:id|target|object|ref|trigger|entity)\s*[:#]?\s*(\d{1,7})\b|(?<!\w)#(\d{1,7})\b', re.IGNORECASE)
+_PAREN_ID_RE = re.compile(r'\(\s*(\d{1,7})\s*\)')
+_NUM_TOKEN_RE = re.compile(r'\b(\d{2,7})\b')
+_UNIT_AFTER_RE = re.compile(r'^\s*(?:credits?|cr|meters?|steps?|paces?|seconds?|secs?|minutes?|mins?|hours?|times?|percent|%)\b', re.IGNORECASE)
+_NEARBY_NOUNS = frozenset((
+    'terminal', 'console', 'mine', 'trap', 'locker', 'footlocker', 'box', 'crate', 'container',
+    'cylinder', 'door', 'workbench', 'droid', 'turret', 'elevator', 'pod', 'soldier', 'sith',
+))
 
 
 def new_state():
@@ -79,6 +89,77 @@ def take_ping(value):
         return None
     raw = value.pop('ping_id', None)
     return raw if (type(raw) is int and 0 < raw < 2**32) else None
+
+
+def _observed_id_map(context):
+    out = {}
+    for entry in (context or {}).get('nearby') or ():
+        if not isinstance(entry, dict):
+            continue
+        oid = entry.get('id')
+        if type(oid) is not int or oid <= 0:
+            continue
+        words = {w for w in re.findall(r'[a-z]{3,}', str(entry.get('name') or '').lower()) if w not in ('the', 'and', 'for')}
+        out[oid] = words
+    return out
+
+
+def leaked_observed_id(reply, context):
+    """Return the first raw engine ID from `context['nearby']` leaked into `reply`, or None."""
+    if not isinstance(reply, str) or not reply.strip():
+        return None
+    obs = _observed_id_map(context)
+    if not obs:
+        return None
+    for m in _ID_TAG_RE.finditer(reply):
+        val = int(m.group(1) or m.group(2))
+        if val in obs:
+            return val
+    for m in _PAREN_ID_RE.finditer(reply):
+        val = int(m.group(1))
+        if val in obs:
+            return val
+    for m in _NUM_TOKEN_RE.finditer(reply):
+        val = int(m.group(1))
+        if val not in obs:
+            continue
+        if _UNIT_AFTER_RE.match(reply[m.end():m.end() + 20]):
+            continue
+        window = reply[max(0, m.start() - 40):min(len(reply), m.end() + 40)].lower()
+        win_words = set(re.findall(r'[a-z]{3,}', window))
+        if win_words & (obs[val] | _NEARBY_NOUNS):
+            return val
+    return None
+
+
+def id_leak_note(bad_id):
+    return (
+        f'[Your spoken reply leaked a raw engine ID number ({bad_id}). Put {bad_id} in "ping_id" ONLY '
+        'and rewrite "reply" in pure in-world words with zero ID digits or tags like "(id ...)".]'
+    )
+
+
+def strip_leaked_ids(reply, context):
+    """Best-effort deterministic removal of raw observed IDs if a retry still echoed one."""
+    if not isinstance(reply, str) or not reply.strip():
+        return reply
+    obs = _observed_id_map(context)
+    if not obs:
+        return reply
+    text = reply
+    for oid in obs:
+        text = re.sub(rf'\s*\(\s*(?:id|target|object|ref|trigger|entity|#)?\s*[:#]?\s*{oid}\s*\)', '', text, flags=re.IGNORECASE)
+        text = re.sub(rf'(?:\s*,\s*|\s+)(?:id|target|object|ref|trigger|entity|#)\s*[:#]?\s*{oid}\b', '', text, flags=re.IGNORECASE)
+
+        def _drop_bare(m):
+            if _UNIT_AFTER_RE.match(m.string[m.end():m.end() + 20]):
+                return m.group(0)
+            return ''
+
+        text = re.sub(rf'\b{oid}\b(?=\s|[.,!?;:]|$)', _drop_bare, text)
+    text = re.sub(r'\s+([.,!?;:])', r'\1', text)
+    text = re.sub(r'\s{2,}', ' ', text).strip()
+    return text or reply
 
 
 def spot_notice(actor_name, hazard):
