@@ -117,7 +117,7 @@ def main(argv=None):
             'upkeep layer routes with effort=low and records 1h USD spend ledger',
             resolved_upkeep['layer'] == 'upkeep'
             and resolved_upkeep['effort'] == 'low'
-            and spend.get('calls', 0) >= 1
+            and spend.get('calls_1h', 0) >= 1
             and isinstance(read_res, dict),
             dict(model=client.last_model, attempt=read_res.get('attempt'), spend=spend.get('text')),
         )
@@ -142,7 +142,7 @@ def main(argv=None):
         mode='full',
         recent=[
             'Arrived at Endar Spire - Command Module.',
-            'Trask said: "To move towards the footlocker, hold down the right mouse button."',
+            'Trask said: "Stay sharp — Sith boarding parties are moving up this deck."',
         ],
         recalled=[],
         reading=dict(reading='Turning to partner Kellar to talk.', wants='', ask='none', attempt='ask',
