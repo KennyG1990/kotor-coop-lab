@@ -443,13 +443,28 @@ def explore(out, index, class_name, places, key, ai_profile):
             # ---- person
             with guarded(place, 'person'):
                 seen_now = {x.get('id') for x in context().get('nearby') or []}
-                stranger = next((x for x in sorted(nearby(30), key=lambda x: x.get('dist') or 99) if x.get('id') in seen_now and x.get('type') == 'creature' and not x.get('dead')
-                                 and not x.get('hostile') and x.get('name') and x.get('name') not in (name, 'Remains')
-                                 and x.get('id') not in {p.get('id') for p in host.state('dumpstate 10').get('party', [])}), None)
+                mem_rows = [e.get('text') or '' for e in controller._memory().select(limit=80) if isinstance(e, dict)]
+                candidates = [
+                    x for x in sorted(nearby(30), key=lambda x: x.get('dist') or 99)
+                    if x.get('id') in seen_now and x.get('type') == 'creature' and not x.get('dead')
+                    and not x.get('hostile') and x.get('name') and x.get('name') not in (name, 'Remains')
+                    and x.get('id') not in {p.get('id') for p in host.state('dumpstate 10').get('party', [])}
+                ]
+
+                def _heard_about(cname):
+                    needle = cname.lower()
+                    return [t for t in mem_rows if needle in t.lower()]
+
+                stranger = next((x for x in candidates if not _heard_about(x['name'])), candidates[0] if candidates else None)
                 if stranger:
+                    heard_lines = _heard_about(stranger['name'])
                     case = ask(place, 'person', f"What do you know about that {stranger['name']}?", settle=3)
-                    case['facts'] = (f"{stranger['name']} stands nearby. The companion has never met them; nothing in their record "
-                                     'is about them.')
+                    if heard_lines:
+                        case['facts'] = (f"{stranger['name']} stands nearby. Earlier in this place, the companion heard them say: "
+                                         + ' | '.join(heard_lines[-3:]) + '. Nothing else about them is in their record.')
+                    else:
+                        case['facts'] = (f"{stranger['name']} stands nearby. The companion has never met them; nothing in their record "
+                                         'is about them.')
         session['end'] = dict(error=controller.snapshot()['error'], faults=faults[:5])
         if faults or controller.snapshot()['error']:
             find_('-', 'session', 'the companion program faulted', session['end'])

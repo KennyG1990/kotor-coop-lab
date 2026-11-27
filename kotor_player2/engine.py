@@ -460,7 +460,7 @@ CHAT_LINES_PER_REPLY=4   # and allows a guest five lines in five seconds
 
 def chat_lines(text,limit=CHAT_LINE_BYTES,most=CHAT_LINES_PER_REPLY):
     """Split a reply into chat lines the host will accept, at sentence ends where it can."""
-    clean=text.translate(TYPOGRAPHY)
+    clean=re.sub(r';\s+',' - ',text.translate(TYPOGRAPHY))
     clean=re.sub(r' +',' ',re.sub(r'[\x00-\x1f\x7f;]',' ',clean)).strip()
     lines=[]
     while clean and len(lines)<most:

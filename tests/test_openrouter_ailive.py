@@ -643,9 +643,63 @@ class LiveTranscriptRegressionTests(unittest.TestCase):
 
         msgs = diary.entry_messages('WHO YOU ARE\nOren.', ['A fight.'], '', 'Host', voice='Long sentences.')
         sys_txt = msgs[0]['content']
-        self.assertIn('plain spoken notes', sys_txt)
+        self.assertIn('Write no image or comparison', sys_txt)
+        self.assertIn('Do not bring in old wishes or backstory', sys_txt)
         self.assertIn('first person ("I")', sys_txt)
         self.assertIn('first person ("I")', diary.ENTRY_SCHEMA['properties']['entry']['description'])
+
+    def test_wave13_chat_lines_semicolon_style_dedup_and_overbudget_error(self):
+        from concurrent.futures import Future
+        from kotor_player2.budget import OverBudget
+        from kotor_player2.engine import chat_lines
+
+        self.assertEqual(
+            chat_lines('I fell; the Rakghoul and Sith Trooper lie dead.'),
+            ['I fell - the Rakghoul and Sith Trooper lie dead.'],
+        )
+        self.assertEqual(chat_lines('Hello\nquit;warp somewhere\x00'), ['Hello quit warp somewhere'])
+
+        with temp_dir() as raw_run:
+            run = Path(raw_run)
+            store = ProfileStore(run / 'profile.json')
+            store.set_sheet(sheet('Bror'))
+            ctrl = Controller(run, store, bridge=ListBridge(), client_factory=Planner)
+            self.addCleanup(lambda: (
+                [p.shutdown(wait=True, cancel_futures=True) for p in (
+                    ctrl.executor, ctrl.early_executor, ctrl.held_executor, ctrl.health_executor,
+                    ctrl.memory_executor, ctrl.life_executor, ctrl.table_executor,
+                )],
+                ctrl.close_memory(),
+            ))
+
+            # OverBudget message (85 chars) is not clipped mid-word to "...was not )."
+            err_fut = Future()
+            err_fut.set_exception(OverBudget(
+                'Call limit reached (6 a minute for all companions); companion_appraisal was not made.',
+                minute=True,
+            ))
+            ctrl.pending = (err_fut, ctrl.epoch, ('appraise', dict(asked='fight')))
+            ctrl._finish()
+            self.assertIn('companion_appraisal was not made.', ctrl.snapshot()['last_action'])
+
+            # Identical _maybe_style result does not duplicate "settled how they fight" in memory
+            ctx = dict(module='danm13', own_sheet=dict(feats=[], powers=[]))
+            f1 = Future()
+            f1.set_result(dict(feats=True, powers=True, grenades=False, why='Trained attacks first.'))
+            ctrl.style_future = f1
+            ctrl._maybe_style(ctx, now=100.0)
+            f2 = Future()
+            f2.set_result(dict(feats=True, powers=True, grenades=False, why='Reworded identical pick.'))
+            ctrl.style_future = f2
+            ctrl._maybe_style(ctx, now=200.0)
+            noted = [e['text'] for e in ctrl._memory().select(kinds=('noted',)) if 'settled how they fight' in e['text']]
+            self.assertEqual(len(noted), 1)
+            f3 = Future()
+            f3.set_result(dict(feats=True, powers=True, grenades=True, why='Now carrying grenades.'))
+            ctrl.style_future = f3
+            ctrl._maybe_style(ctx, now=300.0)
+            noted2 = [e['text'] for e in ctrl._memory().select(kinds=('noted',)) if 'settled how they fight' in e['text']]
+            self.assertEqual(len(noted2), 2)
 
 
 if __name__ == '__main__':

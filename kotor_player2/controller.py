@@ -3759,7 +3759,7 @@ class Controller:
             try:
                 why=future.result()
             except Player2Error as error:
-                self._set(last_action='They could not be asked what they have set their heart on ('+str(error)[:80]+').')
+                self._set(last_action='They could not be asked what they have set their heart on ('+str(error)[:140]+').')
                 return
             if epoch==self.epoch:   # not someone written since they were asked
                 self._goal_given(*message[1:],why=why) if False else self._goal_given(message[1],why,message[2],message[3])
@@ -3774,7 +3774,7 @@ class Controller:
                     now=time.monotonic()
                     self.appraise_again=dict(seen=message[1],epoch=epoch,at=now+APPRAISE_AGAIN_SECONDS,
                                              until=message[2] if len(message)>2 else now+APPRAISE_KEEP_SECONDS)
-                self._set(last_action='They formed no view of what just happened ('+str(error)[:80]+').')
+                self._set(last_action='They formed no view of what just happened ('+str(error)[:140]+').')
             return
         if isinstance(message,tuple) and message[0]=='opening':
             if self.bridge.guest and self.state['mode']=='player2':
@@ -4340,16 +4340,19 @@ class Controller:
                 # have some, and asked again then. Seen with Player2 answering on Haiku, 2026-11-15: "I don't reach for
                 # the Force", said at level one, kept forty-four powers unused at level twenty.
                 style=dict(style,powers=True)
+            prev_style=self.profile.snapshot().get('fight_style')
             kept=self.profile.set_fight_style(style)
             line=fighting.style_line(self.profile.snapshot()['name'],kept,powers=has_powers)
             lesson=getattr(self,'style_after_lesson',None)
             if lesson:
                 self.style_after_lesson=None
                 line+=' They thought it over after the duel with '+(lesson.get('against') or 'the one they fought')+'.'
-            try:
-                self._memory().append('noted',line,how='said',module=context.get('module') or '')
-            except Exception as error:
-                self._set(memory='Memory could not be written: '+str(error)[:160])
+            same_style=bool(prev_style) and not lesson and all(prev_style.get(w)==kept.get(w) for w in ('feats','powers','grenades'))
+            if not same_style:
+                try:
+                    self._memory().append('noted',line,how='said',module=context.get('module') or '')
+                except Exception as error:
+                    self._set(memory='Memory could not be written: '+str(error)[:160])
             self._set(last_action=line)
             return
         profile=self.profile.snapshot()
