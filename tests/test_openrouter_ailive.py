@@ -1,5 +1,6 @@
 """Tests for AiLive-style OpenRouter layer routing, live catalog browser, clipboard/credit APIs, spend cap, and Wave 11 bug fixes."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -531,12 +532,23 @@ class LiveTranscriptRegressionTests(unittest.TestCase):
         self.assertEqual(len(asked), 1)
         self.assertTrue(asked[0][1])
 
-    def test_openrouter_layers_live_check_script_compiles_cleanly(self):
-        import py_compile
+    def test_openrouter_layers_live_check_script_compiles_and_fails_cleanly_without_key(self):
+        import importlib.util
+        import io
+        from contextlib import redirect_stdout
 
         target = ROOT / 'tools' / 'openrouter_layers_live_check.py'
         self.assertTrue(target.is_file())
-        py_compile.compile(str(target), doraise=True)
+        spec = importlib.util.spec_from_file_location('openrouter_layers_live_check', target)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        # Negative check: without OPENROUTER_API_KEY and when backend=player2, returns 1 cleanly instead of throwing
+        with mock.patch.dict(os.environ, {'KOTOR_PLAYER2_BACKEND': 'player2', 'OPENROUTER_API_KEY': ''}, clear=False):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = mod.main([])
+            self.assertEqual(rc, 1)
+            self.assertIn('[FAIL]', buf.getvalue())
 
     def test_wave12_life_bones_age_hint_structured_validation_retry_and_appraisal_partner_grounding(self):
         import io

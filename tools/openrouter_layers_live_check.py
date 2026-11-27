@@ -48,12 +48,12 @@ def _cloned_route(base_route, *, layers=None, efforts=None, cap=2.0, run_root=No
     )
 
 
-def main():
+def main(argv=None):
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--model', default=None, help='Override OpenRouter default model')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.model:
         os.environ['KOTOR_OPENROUTER_MODEL'] = args.model
 
@@ -76,8 +76,23 @@ def main():
     store = ProfileStore(run / 'profile.json')
     store.configure({'thoughts': True, 'reads_you': 'words'})
     seeded = sheet('Kellar')
+    seeded['history'] = dict(
+        summary='Held the boarding ramp during the last year of the Mandalorian Wars and never went home.',
+        loss='His brother, lost when Telos was bombed.',
+        secret='He left a wounded officer behind to save two privates and told no one.',
+    )
+    seeded['temperament'] = dict(
+        seeded['temperament'],
+        loyalty='To whoever is fighting beside him before any flag.',
+    )
+    seeded['opening'] = 'You pulled him out of the wreck, so he will see you to safety; after that he owes you nothing.'
     store.set_sheet(seeded)
-    store.set_build(dict(class_name='soldier', gender='male', skill_priority=['awareness', 'demolitions']))
+    store.record_turn(
+        '[Intro]',
+        'Kellar here — former fleet marine off the Endar Spire.',
+        [],
+        build=dict(class_name='soldier', gender='male', skill_priority=['awareness', 'demolitions']),
+    )
     store.mark_introduced()
     store.move_bond('trust', 10, 'Cleared the starboard breach.')
     prof = store.snapshot()
