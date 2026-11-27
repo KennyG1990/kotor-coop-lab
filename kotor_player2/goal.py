@@ -308,6 +308,12 @@ def _stands(goal):
         return f'So far: {done} of {count} minutes. (It begins again whenever they give you cause to doubt them.)'
     if kind == 'crew':
         return f'Travelling with the two of you now: {_n(done)}.'
+    if kind == 'side':
+        if done == 0:
+            return f'So far: 0 of {count} (none seen yet).'
+        left = count - done
+        return (f'So far: {done} of {count} ({done} time{"s" if done != 1 else ""} already seen, '
+                f'{left} more to go).')
     return f'So far: {done} of {count}.'
 
 

@@ -633,6 +633,20 @@ class LiveTranscriptRegressionTests(unittest.TestCase):
         facts = epilogue.journey_facts(dict(name='Dessa', sheet=sheet('Dessa')), partner='Your partner')
         self.assertEqual(facts['partner'], 'their partner')
 
+    def test_wave13_side_goal_stands_and_diary_spoken_notes(self):
+        from kotor_player2 import diary, goal
+
+        side0 = dict(kind='side', detail='light', count=3, why='Reason.', born='', progress=0, done=False, played=0, since=0, ended=0, seen=[], known=True)
+        side1 = dict(side0, progress=1)
+        self.assertEqual(goal._stands(side0), 'So far: 0 of 3 (none seen yet).')
+        self.assertEqual(goal._stands(side1), 'So far: 1 of 3 (1 time already seen, 2 more to go).')
+
+        msgs = diary.entry_messages('WHO YOU ARE\nOren.', ['A fight.'], '', 'Host', voice='Long sentences.')
+        sys_txt = msgs[0]['content']
+        self.assertIn('plain spoken notes', sys_txt)
+        self.assertIn('first person ("I")', sys_txt)
+        self.assertIn('first person ("I")', diary.ENTRY_SCHEMA['properties']['entry']['description'])
+
 
 if __name__ == '__main__':
     unittest.main()

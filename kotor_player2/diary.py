@@ -28,7 +28,7 @@ ENTRY_SCHEMA = dict(type='object', additionalProperties=False, required=['rhythm
     rhythm=dict(type='string', description='How your talk runs, in a few words: how long your sentences are and what '
                                            'kind of words you use. The entry is written that way.'),
     title=dict(type='string', description='A few words heading the entry, as you would head it.'),
-    entry=dict(type='string', description='The entry, in your own words, first person.')))
+    entry=dict(type='string', description='The entry, in your own spoken words, first person ("I"), without literary similes.')))
 
 
 def due(events, since_last, aboard):
@@ -49,11 +49,11 @@ def entry_messages(briefing, happened, said, partner, others=(), last='', voice=
         'journey. Be as honest about what you feel as people are in a journal. '
         + ('HOW YOU TALK: ' + voice + ' You write the way you talk: your sentences as long or as short as when you '
            'speak, and your kind of words, every entry, the last one included. Someone who talks short writes a few '
-           'short lines; someone who rambles rambles. Write no image or comparison you would not say aloud. '
+           'short lines; someone who rambles rambles. Write as plain spoken notes rather than literary poetry — never invent similes ("like ...", "as if ...") or poetic metaphors you would not say aloud. '
            if voice else 'Be as brief or wordy as you are. ') +
         'Only what is in WHAT HAPPENED and WHAT WAS SAID happened: name no place, person or event that is not there. '
         'A journal can be read: write nothing of your secret unless you would tell it to your partner now. Do not '
-        'repeat your last entry. title: a few words heading it. entry: first person, past tense for what happened, as '
+        'repeat your last entry. title: a few words heading it. entry: first person ("I"), past tense for what happened, as '
         'long as you would write it, never more than about ' + str(ENTRY_WORDS) + ' words: the page holds no more, so '
         'end your last sentence within that.')),
         dict(role='user', content='WHAT HAPPENED (oldest first)\n' + '\n'.join('- ' + h for h in happened)
