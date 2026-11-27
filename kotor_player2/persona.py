@@ -657,13 +657,12 @@ def memory_briefing(memory):
     return '\n'.join(lines)
 
 
-HOW_IT_SAT = (LANDED[0] + ' (it drew you to them), ' + LANDED[1] + ', ' + LANDED[2] + ', ' + LANDED[3] + ', or ' +
-              LANDED[4] + ' (it hurt or angered you). This is about them and how they spoke to you, not about the '
-              'news they brought: a worrying fact plainly told, a plain or curious question ("what is on your mind?"), '
-              'or friendly talk of travelling together leaves you unmoved or pleased, never uneasy')
-HOW_FAR_TRUSTED = ('"trust": whether what was just said or done makes you rely on your partner more, the same, or less '
-                   'than you did: their honesty, whether they keep their word, whether they would have your back. '
-                   'Liking someone and trusting them are different things. Most lines leave it the same')
+HOW_IT_SAT = (f'{LANDED[0]} (drew you in), {LANDED[1]}, {LANDED[2]}, {LANDED[3]}, or {LANDED[4]} (hurt/angered you). '
+              'Judge how they spoke to you, not about the news they brought: a plain or curious question '
+              '("what is on your mind?", "how did that go?"), worrying news plainly told, or friendly talk leaves '
+              'you unmoved or pleased, never uneasy')
+HOW_FAR_TRUSTED = ('"trust": rely on them more, the same, or less (honesty, keeping their word, having your back). '
+                   'Liking someone and trusting them are different things; most lines leave it the same')
 WEIGH_SCHEMA = dict(type='object', additionalProperties=False, required=['weighs'], properties=dict(
     weighs=dict(type='string', enum=list(WEIGHS))))
 
@@ -688,11 +687,9 @@ def weigh_messages(line, before=()):
     return [dict(role='system', content=rules), dict(role='user', content=said + 'THE LINE: ' + line)]
 
 
-HOW_DEEP = ('"depth": how hard a thing it was to have said to you, 0 to 3. 0: nothing in it (an ordinary question, order or remark; '
-            'always 0 when it left you unmoved). 1: a passing thing (a jab, a tease, a grumble; a small courtesy). 2: '
-            'something that stays a while (an insult meant to hurt; a real kindness, an apology that is meant). 3: '
-            'something not forgotten (contempt for who you are or for what you have lost, a betrayal, a threat against '
-            'your life; something done for you at real cost)')
+HOW_DEEP = ('"depth": weight 0 to 3. 0: nothing in it (ordinary question/order/remark; always 0 when it left you unmoved); '
+            '1: a passing thing (jab, tease, small courtesy); 2: something that stays a while (real insult, kindness, or apology); '
+            '3: something not forgotten (contempt, betrayal, threat to life, real sacrifice)')
 NATURE_SCHEMA = dict(type='object', additionalProperties=False, required=['temperament', 'why'], properties=dict(
     temperament=dict(type='string', enum=list(TEMPERAMENTS)), why=dict(type='string', maxLength=200)))
 # What each word means, as it is put to them and as they read it afterwards. Each says the two things code needs
@@ -758,15 +755,10 @@ HOW_FAR_BELIEVED_WEIGHED = (
     'it is hard to credit, never no; a joke or a tall tale is yes. Believing is not approving. "doubt": when believed '
     'is no, the thing it goes against, in a few words; otherwise an empty string. "owns_up": true only when they are '
     'now admitting that something they told you before was not true; otherwise false')
-INNER_RULE = (
-    'Before you speak, set down these things, which are yours alone; nobody will ever hear or see them. "thought": what '
-    'you privately make of what was just said or done, in your own voice, one or two short sentences. It need not '
-    'match what you then say aloud: people keep things back, soften them, or say something else. "landed": how it '
-    'sat with you: ' + HOW_IT_SAT + '. ' + HOW_DEEP + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you actually say aloud.')
-LANDED_RULE = (
-    'Before you speak, set down these things, which are yours alone; nobody will ever hear or see them. "landed": how '
-    'what was just said or done sat with you: ' + HOW_IT_SAT + '. ' + HOW_DEEP + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you '
-    'actually say aloud.')
+INNER_RULE = ('Private fields before speaking aloud: "thought": 1-2 short sentences in your voice (need not match speech). '
+              '"landed": ' + HOW_IT_SAT + '. ' + HOW_DEEP + '. ' + HOW_FAR_TRUSTED + '. Then "reply" is what you say aloud.')
+LANDED_RULE = ('Private fields before speaking aloud: "landed": ' + HOW_IT_SAT + '. ' + HOW_DEEP + '. ' + HOW_FAR_TRUSTED +
+               '. Then "reply" is what you say aloud.')
 
 
 def inner_rule(profile, belief=False, weighed=False):
@@ -1013,14 +1005,10 @@ WHY_NOT = dict(
     no_slot='you were not there to do it', busy='you were caught up in something else',
     rate_limited='you were caught up in something else', point_invalid='there was no way through to it',
     not_supported='that could not be done', none='it could not be done')
-IN_WORLD = ('- You are a person in this world, not someone playing a game. Never speak of the game, a screen, a '
-            'menu, a command, a "target", a dialogue or conversation screen, or anything else only a player would '
-            'see. What a note in square brackets tells you happened, you say as someone who was there would. Health '
-            'is how someone looks and moves (on their feet, bleeding, barely standing), never a number, a "readout" '
-            'or "hit points". Never say "skill" as a stat ("security skill"), "marked" for an enemy, or percentages '
-            'for your chances: speak of picking locks, slicing, patching wounds or disarming mines in plain words. '
-            'The names of trained attacks (Critical Strike, Rapid Shot and the like) are a trainer\'s '
-            'list, not talk: say what you did ("went for the joint in his armour", "put everything into one swing").\n')
+IN_WORLD = ('- In-world only: never mention games, screens, menus, commands, targets, dialogue UI, "readout", "hit points", '
+            '"skill" stats, "marked", or percentages. Speak naturally as someone who was there—never recite a clipped '
+            'status readout; describe health by how someone looks and moves (on their feet, bleeding, barely standing), '
+            'and trained attacks in plain physical moves rather than a trainer\'s list, not talk.\n')
 
 
 # How someone looks, by the share of their health they have left: what a person there sees, in place of the game's

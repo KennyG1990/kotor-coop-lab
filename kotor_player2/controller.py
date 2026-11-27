@@ -157,7 +157,8 @@ FOUND_OUT_SECONDS=45
 FOUND_OUT_KINDS=('conversation','fight','fell')   # what the game showed them of the player: words to others, and deeds
 TASK_MARK='Your job is still:'
 # Their autobiography is written in the background, one small call at a time, never while they are answering.
-LIFE_PACE_SECONDS=25   # between one piece of their life and the next
+LIFE_PACE_SECONDS=60   # between one piece of their life and the next
+LIFE_THINK_QUIET=30    # quiet seconds after player/companion speech before starting life background work
 LIFE_TRIES=3           # a piece the model cannot write this many times is left as its plain bones
 SILENCE_SECONDS=240
 OVERHEARD_SETTLE=6
@@ -227,6 +228,13 @@ HAND_BACK_SECONDS = 15   # the empty-hand reflex waits this long while a thing i
 
 
 HELD_WAIT=20   # seconds the reply waits for the verdict begun beside the reading, once that reading is back
+THINKING_NOTICE_SECONDS = 4.0
+
+_HELD_BESIDE_RE = re.compile(
+    r'(\([^)]{6,}\)|\*[^*]{4,}\*|\b(?:narrator|system\s+note|game\s+note|credits?|pazaak|'
+    r'(?:gave|given|handed|lent|paid|sent)\s+(?:you|me|them)|won\s+off|owe\s+me|you\s+owe|give\s+back)\b)',
+    re.I,
+)
 
 _SPATIAL_CLAIM_RE = re.compile(r'\b(here|this ship|this room|aboard|around here|in this place)\b', re.I)
 _RALLYING_PEP_RE = re.compile(r"\b(only survivors|job to survive|make it out|stay alive|nobody else left|got this)\b", re.I)
@@ -316,6 +324,7 @@ class Controller:
         self.stop_event=threading.Event()
         self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-text')
         self.pending=None
+        self._thinking_noticed=False
         self.epoch=0
         self.intent=dict(kind='wait',target_id=None,skill=None)
         self.explicit_wait=False
@@ -544,6 +553,7 @@ class Controller:
             context['_recent_option_labels']=list(getattr(self,'recent_talk_labels',()) or ())
         future=self.executor.submit(self._think,client,profile,message,context,talk)
         self.pending=(future,self.epoch,message)
+        self._thinking_noticed=False
         self.last_think=time.monotonic()
         if not message.startswith('['):
             self.last_spoken=self.last_think  # the player spoke: no opening to speak first for a while
@@ -684,6 +694,7 @@ class Controller:
         """What they had in hand belonged to where the game stood before: nothing of it carries over."""
         self.epoch+=1
         self.pending=None
+        self._thinking_noticed=False
         self._set(busy=False)
         self._talk_over()
         self.recent_talk_labels=[]
@@ -967,11 +978,16 @@ class Controller:
             return client.decide(profile,message,context,memory=memory,talk=True)
         return client.decide(profile,message,context,memory=memory)
 
+    @staticmethod
+    def _needs_held_beside(message):
+        """Run speculative hold_against beside reading only for narrator-note/bracket spoofs or passed-exchange cues."""
+        return bool(isinstance(message, str) and message and not message.startswith('[') and _HELD_BESIDE_RE.search(message))
+
     def _held_beside(self,client,profile,message,record=None,now=0):
         """The short verdict on a typed line (persona.held_messages), begun at the same time as its reading, with what
         just happened (read from the record, as the reply is shown it) and nothing searched from memory yet: a future,
         or None."""
-        if message.startswith('[') or not hasattr(client,'hold_against'):
+        if not self._needs_held_beside(message) or not hasattr(client,'hold_against'):
             return None
         try:
             happened=remember_for(record,message,now,mode='off')['recent'] if record is not None else []
@@ -1017,7 +1033,7 @@ class Controller:
         does not apply: the player set replies to careful, the line is not theirs, something has just
         happened in the conversation that the answer must be told of, or this client cannot read."""
         if (profile.get('answers',ANSWERS_DEFAULT)!='quick' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
-                or context.get('_since') or (talk and talk.get('note')) or not hasattr(client,'read_line')):
+                or (talk and talk.get('note')) or not hasattr(client,'read_line')):
             return None
         try:
             first=remember_for(record,message,now,mode='off')
@@ -1036,7 +1052,7 @@ class Controller:
         when something has just happened in the conversation, or if the one call fails, the line is read the
         usual way and answer is None."""
         if (profile.get('answers',ANSWERS_DEFAULT)!='together' or profile.get('reads_you','reader')!='reader' or message.startswith('[')
-                or context.get('_since') or (talk and talk.get('note')) or not hasattr(client,'read_and_answer')):
+                or (talk and talk.get('note')) or not hasattr(client,'read_and_answer')):
             return (*self._read(client,profile,message,record,now),None)
         spot=getattr(self.bridge,'last_place',None) or {}
         place=' on '.join(x for x in (spot.get('areaName') or '',planet_of(spot.get('module') or '')) if x)
@@ -2282,7 +2298,8 @@ class Controller:
         profile=self.profile.snapshot()
         step=next_step(profile,self.life_first)
         if (self.life_pending or not step or self.state['mode']!='player2' or not profile['game_client_id'] or self.pending
-                or self.unanswered or self.talk or now-self.last_life<LIFE_PACE_SECONDS or now-self.last_think<8
+                or self.unanswered or self.talk or (self.state.get('context') or {}).get('fighting')
+                or now-self.last_life<LIFE_PACE_SECONDS or now-self.last_think<LIFE_THINK_QUIET
                 or (step=='skeleton' and self.life_tries.get(step,0)>=LIFE_TRIES)):
             return
         client=self.client_factory(profile['game_client_id'])
@@ -3723,11 +3740,32 @@ class Controller:
         if profile.get('sheet') and not profile.get('introduced'):
             self._chat(INTRODUCTION)
 
+    def _maybe_thinking_notice(self, now):
+        """Show a short HUD hint once if an interactive reply waits longer than THINKING_NOTICE_SECONDS."""
+        if not self.pending or self.pending[0].done() or self._thinking_noticed:
+            return
+        message = self.pending[2]
+        if not isinstance(message, str) or message.startswith('['):
+            return
+        if self.state.get('mode') != 'player2' or not self.state.get('connected'):
+            return
+        if now - self.last_think < THINKING_NOTICE_SECONDS:
+            return
+        self._thinking_noticed = True
+        show = getattr(self.bridge, 'hint', None)
+        if show is not None:
+            name = (self.profile.snapshot().get('name') or 'Your companion').strip() or 'Your companion'
+            try:
+                show(f'{name} is thinking...', 4)
+            except Exception:
+                pass
+
     def _finish(self):
         if not self.pending or not self.pending[0].done():
             return
         future,epoch,message=self.pending
         self.pending=None
+        self._thinking_noticed=False
         self._set(busy=False)
         if isinstance(message,tuple) and message[0] in ('gear','level') and (
                 not self.bridge.guest or self.state['mode']=='off'):
@@ -5046,6 +5084,7 @@ class Controller:
         self._poll_voice()
         self._answer_waiting()  # what the player said comes before anything the companion starts by itself
         now=time.monotonic()
+        self._maybe_thinking_notice(now)
         self._play_clock(now)
         self._heartbeat(now)
         self._maybe_outage(now)

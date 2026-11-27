@@ -20,10 +20,8 @@ SCHEMA = dict(anyOf=[dict(type='null'), dict(type='object', additionalProperties
                                                               when=dict(type='string', enum=['now', 'later'])))])
 SETTLED_SCHEMA = dict(type='string', enum=list(SETTLED))
 
-RULE = ('- "promised": when your reply says you will do something, what it is in a few words of your own, with "when": '
-        '"now" when the intent you set in this same answer does it, "later" when it waits for another moment. null '
-        'when your reply promises nothing. Never say you will do a thing now and set keep: set the intent that does '
-        'it, or say plainly that you cannot or will not.\n')
+RULE = ('- "promised": if you promise an action in your reply, set {"what": short goal, "when": "now"|"later"}, else null. '
+        'Never say you will do a thing now and set keep.\n')
 
 
 def clean(value):

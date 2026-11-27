@@ -55,7 +55,13 @@ BACKGROUND = frozenset(('companion_life_chapter', 'companion_life_bones', 'compa
                         'companion_appraisal', 'companion_thread', 'companion_told', 'companion_weigh',
                         'companion_found_out', 'companion_goal', 'companion_refused', 'companion_stand',
                         'companion_ship_talk', 'companion_diary', 'companion_loyalty', 'companion_quest', 'companion_quest_change',
-                        'companion_epilogue', 'companion_legend_cameo', 'companion_party_banter', 'companion_homecoming'))
+                        'companion_epilogue', 'companion_legend_cameo', 'companion_party_banter', 'companion_homecoming',
+                        'companion_fight_style', 'companion_discipline', 'companion_nature', 'companion_letter',
+                        'companion_interject', 'companion_bout_callout', 'companion_party_view', 'companion_duel_lesson',
+                        'companion_conviction'))
+INTERACTIVE_QUIET_SECONDS = 20.0
+POST_TURN_READERS = frozenset(('companion_weigh', 'companion_life_told', 'companion_life_asked',
+                               'companion_told', 'companion_refused', 'companion_conviction', 'companion_found_out'))
 
 
 class OverBudget(Player2Error):
@@ -69,7 +75,8 @@ class OverBudget(Player2Error):
 
 class CallBudget:
     def __init__(self, per_minute=PER_MINUTE, *, floor=None, joules=None, clock=time.monotonic, sleep=time.sleep,
-                 daily=None, day_file=None, today=date.today, day_share=DAY_BACKGROUND_SHARE):
+                 daily=None, day_file=None, today=date.today, day_share=DAY_BACKGROUND_SHARE,
+                 interactive_quiet=INTERACTIVE_QUIET_SECONDS):
         """floor and joules: a joule balance below which nothing is called, and how to read the balance.
         daily: joules a calendar day for all of them (None: no allowance); day_file: where the day is kept, so that
         a restart does not begin it again."""
@@ -78,6 +85,7 @@ class CallBudget:
         self.per_minute, self.floor, self.joules = per_minute, floor, joules
         self.daily, self.day_file, self.today = daily, Path(day_file) if day_file else None, today
         self.day_share = day_share
+        self.interactive_quiet = float(interactive_quiet)
         self.day = None
         self.members = {}                     # who: dict(cap=joules a day of their own or None, background=bool)
         self.clock, self.sleep = clock, sleep
@@ -86,6 +94,8 @@ class CallBudget:
         self.asking = {}                      # who: when they last asked for a call (how many are in play)
         self.counts = {}                      # who: dict(made, refused)
         self.balance, self.balance_at = None, float('-inf')
+        self._interactive_waiting = 0
+        self._last_interactive = float('-inf')
 
     def _forget_old(self, now):
         while self.calls and now - self.calls[0] >= 60:
@@ -200,34 +210,53 @@ class CallBudget:
         background = name in BACKGROUND
         patience = WAITS.get(name, WAIT_SECONDS)
         waited_from = self.clock()
-        while True:
-            with self.lock:
-                now = self.clock()
-                self._forget_old(now)
-                if self._poor(now):
-                    self._count(who, 'refused')
-                    raise OverBudget(f'Player2 calls stopped: the balance is below {self.floor} joules.')
-                over = self._over_day(now, background, who)
-                if over:
-                    self._count(who, 'refused')
-                    raise OverBudget(over)
-                self.asking[who] = now
-                limit = self.minute_limit(now)
-                room = limit * (BACKGROUND_SHARE if background else 1.0)
-                if len(self.calls) < room:
-                    self.calls.append(now)
-                    self._count(who, 'made')
-                    if self.daily:
-                        self.day['calls'] += 1
-                        self.day['by'][who] = self.day['by'].get(who, 0) + 1
-                        self._keep_day()
-                    return now
-                if background or now - waited_from >= patience:
-                    self._count(who, 'refused')
-                    raise OverBudget(f'Call limit reached ({limit} a minute for all companions); '
-                                     f'{name} was not made.', minute=True)
-                wait = 60 - (now - self.calls[0])
-            self.sleep(max(0.05, min(wait, patience - (now - waited_from), 1.0)))
+        waiting = False
+        try:
+            while True:
+                with self.lock:
+                    now = self.clock()
+                    self._forget_old(now)
+                    if self._poor(now):
+                        self._count(who, 'refused')
+                        raise OverBudget(f'Player2 calls stopped: the balance is below {self.floor} joules.')
+                    over = self._over_day(now, background, who)
+                    if over:
+                        self._count(who, 'refused')
+                        raise OverBudget(over)
+                    if background:
+                        if self._interactive_waiting > 0:
+                            self._count(who, 'refused')
+                            raise OverBudget(f'Interactive reply waiting; {name} deferred.', minute=True)
+                        if (name not in POST_TURN_READERS and self.interactive_quiet > 0
+                                and now - self._last_interactive < self.interactive_quiet):
+                            self._count(who, 'refused')
+                            raise OverBudget(f'Player conversation active; {name} deferred.', minute=True)
+                    self.asking[who] = now
+                    limit = self.minute_limit(now)
+                    room = limit * (BACKGROUND_SHARE if background else 1.0)
+                    if len(self.calls) < room:
+                        self.calls.append(now)
+                        self._count(who, 'made')
+                        if not background:
+                            self._last_interactive = now
+                        if self.daily:
+                            self.day['calls'] += 1
+                            self.day['by'][who] = self.day['by'].get(who, 0) + 1
+                            self._keep_day()
+                        return now
+                    if background or now - waited_from >= patience:
+                        self._count(who, 'refused')
+                        raise OverBudget(f'Call limit reached ({limit} a minute for all companions); '
+                                         f'{name} was not made.', minute=True)
+                    if not background and not waiting:
+                        self._interactive_waiting += 1
+                        waiting = True
+                    wait = 60 - (now - self.calls[0])
+                self.sleep(max(0.05, min(wait, patience - (now - waited_from), 1.0)))
+        finally:
+            if waiting:
+                with self.lock:
+                    self._interactive_waiting = max(0, self._interactive_waiting - 1)
 
     def minute_limit(self, now=None):
         """Calls a minute for all of them together: per_minute for each companion who has asked within ACTIVE_SECONDS,

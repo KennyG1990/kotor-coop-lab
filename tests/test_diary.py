@@ -76,6 +76,33 @@ class Rules(unittest.TestCase):
         self.assertLessEqual(len(cut), diary.ENTRY_LENGTH)
         self.assertTrue(cut.endswith('does.'), cut[-40:])
 
+    def test_long_entry_never_clips_inside_open_quotes(self):
+        lead = ('We set out along the upper walkway after dawn; two patrol droids barred the bend until we brought '
+                'them down; Korvan steadied his breathing beside the rail, and I kept my own counsel as an archivist '
+                'must when the corridor grows narrow. ') * 2
+        text = lead + 'Host looked back across the landing and called out, "We leave nobody behind. Not here, not ever."'
+        self.assertGreater(len(text), diary.ENTRY_LENGTH)
+        cut = diary.check_entry(dict(title='Upper walkway', entry=text))['entry']
+        self.assertLessEqual(len(cut), diary.ENTRY_LENGTH)
+        self.assertEqual(cut.count('"') % 2, 0, cut)
+        self.assertNotIn('We leave nobody behind.', cut)
+
+        # Fallback ellipsis trim when only an unclosed quote is open near limit.
+        one = ('We crossed the long concourse while Host spoke softly, "' + ('word ' * 110)).strip() + '."'
+        cut_ellipsis = diary.whole_sentences(one, diary.ENTRY_LENGTH)
+        self.assertLessEqual(len(cut_ellipsis), diary.ENTRY_LENGTH)
+        self.assertEqual(cut_ellipsis.count('"') % 2, 0, cut_ellipsis)
+
+        # Long run-on sentence with coordinating conjunction after limit // 2 ends cleanly with '.' instead of '...'.
+        run_on = ('Ah, the Upper City cantina, where holo-lights flickered over stale ale, ' * 7
+                  + 'we crossed the back room quickly, and then Host asked whether Korvan could be trusted after all.')
+        self.assertGreater(len(run_on), diary.ENTRY_LENGTH)
+        cut_conj = diary.check_entry(dict(title='Run on', entry=run_on))['entry']
+        self.assertLessEqual(len(cut_conj), diary.ENTRY_LENGTH)
+        self.assertTrue(cut_conj.endswith('.'), cut_conj)
+        self.assertFalse(cut_conj.endswith('...'), cut_conj)
+        self.assertEqual(cut_conj.count('"') % 2, 0, cut_conj)
+
     def test_what_was_said_leaves_out_notes_in_brackets(self):
         history = [dict(role='user', content='[Nobody had spoken to you.]'), dict(role='user', content='Ready?'),
                    dict(role='assistant', content='Always.')]

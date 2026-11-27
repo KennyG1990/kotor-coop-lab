@@ -21,7 +21,7 @@ ABOARD_SECONDS_DUE = 5 * 60
 LOOKED_AT = 14          # newest record entries read for one
 SAID_TURNS = 8          # newest turns of talk with the player read for one
 
-ENTRY_WORDS = 75         # what they are told the page holds: about 450 characters, under ENTRY_LENGTH
+ENTRY_WORDS = 60         # what they are told the page holds: about 360-440 characters, under ENTRY_LENGTH
 # "rhythm" comes first so that how they talk is settled before the entry is written (seen 2026-11-23 on gpt-oss-120b:
 # a quick, dry talker and a rambler both wrote the same smooth, image-laden prose, and the rambler ran off the page).
 ENTRY_SCHEMA = dict(type='object', additionalProperties=False, required=['rhythm', 'title', 'entry'], properties=dict(
@@ -49,10 +49,13 @@ def entry_messages(briefing, happened, said, partner, others=(), last='', voice=
         'journey. Be as honest about what you feel as people are in a journal. '
         + ('HOW YOU TALK: ' + voice + ' You write the way you talk: your sentences as long or as short as when you '
            'speak, and your kind of words, every entry, the last one included. Someone who talks short writes a few '
-           'short lines; someone who rambles rambles. Write no image or comparison you would not say aloud. '
+           'short lines; someone who rambles rambles. Match the exact rhythm, habits, and sample line in HOW YOU TALK '
+           '(asides and proverbs if you ramble; blunt fragments if you talk short). Write no image or comparison you '
+           'would not say aloud; use no flowery literary similes or poetic metaphors ("like fireflies", "like shadows", '
+           '"thick as parchment"). Summarize what people said in your own words instead of pasting long quotes. '
            if voice else 'Be as brief or wordy as you are. ') +
         'Only what is in WHAT HAPPENED and WHAT WAS SAID happened: name no place, person or event that is not there. '
-        'Do not bring in old wishes or backstory that are not in WHAT HAPPENED or WHAT WAS SAID. '
+        'Do not bring in old wishes or backstory (including family or past losses) that are not in WHAT HAPPENED or WHAT WAS SAID. '
         'A journal can be read: write nothing of your secret unless you would tell it to your partner now. Do not '
         'repeat your last entry. title: a few words heading it. entry: first person ("I"), past tense for what happened, as '
         'long as you would write it, never more than about ' + str(ENTRY_WORDS) + ' words: the page holds no more, so '
@@ -74,16 +77,52 @@ def check_entry(value):
     return dict(title=title[:TITLE_LENGTH], entry=whole_sentences(entry, ENTRY_LENGTH))
 
 
+_CONJ_BREAKS = (', and ', ', while ', ', after ', ', where ', ', but ', ', so ')
+
+
 def whole_sentences(text, limit):
-    """text cut to whole sentences within limit (a sentence that runs over is cut with an ellipsis)."""
+    """text cut to whole sentences within limit, never stopping inside open quotes (else cut with an ellipsis)."""
     if len(text) <= limit:
         return text
     cut = text[:limit]
-    stop = max(cut.rfind('. '), cut.rfind('! '), cut.rfind('? '))
+    in_quote = False
+    stop = -1
+    clause = -1
+    conj = -1
+    for i, ch in enumerate(cut):
+        if ch == '"':
+            in_quote = not in_quote
+            if not in_quote and i > 0 and cut[i - 1] in '.!?' and (i + 1 == len(cut) or cut[i + 1] == ' '):
+                stop = i
+            continue
+        if in_quote:
+            continue
+        if ch in '.!?' and (i + 1 == len(cut) or cut[i + 1] == ' '):
+            stop = i
+        elif cut[i:i + 2] == '; ':
+            clause = i
+        elif ch == ',' and any(cut.startswith(sep, i) for sep in _CONJ_BREAKS):
+            conj = i
     if stop > limit // 3:
         return cut[:stop + 1]
-    clause = cut.rfind('; ')    # one long, winding sentence: ended at its last clause rather than cut mid-word
-    return cut[:clause] + '.' if clause > limit // 2 else cut.rstrip() + '...'
+    if clause > limit // 2:
+        return cut[:clause] + '.'
+    if conj > limit // 2:
+        return cut[:conj] + '.'
+    out = cut.rstrip()
+    if out.count('"') % 2 == 1:
+        q = out.rfind('"')
+        if q > limit // 3:
+            out = out[:q].rstrip(' ,;:-')
+            if len(out) + 3 > limit:
+                out = out[:max(0, limit - 3)].rstrip()
+            return out + '...'
+        if len(out) + 4 > limit:
+            out = out[:max(0, limit - 4)].rstrip()
+        return out + '..."'
+    if len(out) + 3 > limit:
+        out = out[:max(0, limit - 3)].rstrip()
+    return out + '...'
 
 
 def said_lines(history, name, partner, turns=SAID_TURNS):
