@@ -247,13 +247,26 @@ class TheScreenForHandingOver(unittest.TestCase):
 
     def test_every_row_stays_in_sight_whatever_else_is_offered(self):
         """Seen in a frame of a hidden game, 2026-11-15: the screen shows seven rows, and the row that leaves the
-        conversation had been pushed out of sight."""
+        conversation had been pushed out of sight. Even with hub overflow, dialogue options stay visible."""
         options = [dict(label=f'Option {n}', line=f'Line {n}.', attempt='none', hard='easy') for n in range(4)]
         spec, rows = talk.exchange('Yes?', options, 'player', owed=('They gave you a medpac.',), give=True, journal=False)
         self.assertEqual(len(spec['options']), talk.ROWS)
         self.assertEqual(([r['kind'] for r in rows][-5:], spec['options'][-1]['label']),
                          (['type', 'give', 'favour', 'journal', 'leave'], talk.LEAVE))
-        self.assertEqual(len(talk.exchange('Yes?', options, 'player')[0]['options']), 6)      # four of theirs + type + leave fit cleanly
+        # When extra hub actions also pile on (4+ utilities), [More actions together] keeps >= 2 dialogue replies visible
+        hub_spec, hub_rows = talk.exchange(
+            'Yes?',
+            options,
+            'player',
+            owed=('They gave you a medpac.',),
+            give=True,
+            journal=False,
+            extra=[(dict(label='[Part ways here]', line='Goodbye.'), dict(kind='retire_ask'))],
+        )
+        self.assertEqual(len(hub_spec['options']), talk.ROWS)
+        self.assertEqual([r['kind'] for r in hub_rows[:2]], ['option', 'option'])
+        self.assertEqual(hub_rows[-2]['kind'], 'more_actions')
+        self.assertEqual(len(talk.exchange('Yes?', options, 'player')[0]['options']), 6)
 
     def test_what_they_carry_is_listed_one_row_a_kind_by_name(self):
         spec, rows = talk.give_exchange('Dessa', PACK, player_tag='player')

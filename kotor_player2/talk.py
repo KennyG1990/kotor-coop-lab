@@ -46,6 +46,10 @@ JOURNAL_NEW = '[Read their journal (new)]'
 JOURNAL_SAID = 'I would like to read your journal.'
 JOURNAL_EARLIER = 'An earlier entry.'
 JOURNAL_LATER = 'A later entry.'
+MORE_ACTIONS = '[More actions together]'
+MORE_ACTIONS_SAID = 'Hold on — there is something else we can do here.'
+MORE_ACTIONS_NEXT = 'More actions.'
+ACTIONS_SHOWN = ROWS - 3
 
 
 def favour_note(causes):
@@ -171,18 +175,40 @@ def reading_seconds(text):
 def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journal=None, extra=(), *, stt=False, read_seconds=None):
     """(what talkopen takes, what each row of the reply list means) for one exchange.
 
-    Every row the engine may show is in `rows`, in order: the generated options, then the two that are
-    always there. A row is dict(kind='option', option=...) or dict(kind='type') or dict(kind='leave').
-    journal: None when they have written nothing yet, else whether an entry is new to the player.
-    extra: optional [(wire_dict, row_dict), ...] contextual rows (at most 2 kept so generated options fit).
+    Guarantees at least `min(3, len(options))` generated roleplay replies remain in sight (`ROWS = 7`).
+    When non-dialogue utility rows (`give`, `owed`, `journal`, `extra`) exceed the remaining inline slots,
+    keeps the top utility row inline and places all remaining utility rows into `[More actions together]`
+    (`kind='more_actions'`) so zero contextual actions are ever dropped and dialogue choices are never starved.
     """
     from . import voice as voices
     rows, wire = [], []
-    shown_extra = list(extra or ())[:2]
-    # Every row stays in sight: the rows that are always there come first in the count, and of what they might
-    # say next only as many as still fit are offered.
-    fixed = 2 + bool(give) + bool(owed) + (journal is not None) + len(shown_extra)
-    for option in list(options)[:max(0, ROWS - fixed)]:
+    utilities = []
+    if give:
+        utilities.append((dict(label=GIVE, line=GIVE_SAID), dict(kind='give', page=0)))
+    if owed:
+        utilities.append((dict(label=CALL_IT_IN, line=CALL_IT_IN_SAID), dict(kind='favour', causes=list(owed))))
+    if journal is not None:
+        utilities.append((
+            dict(label=JOURNAL_NEW if journal else JOURNAL, line=JOURNAL_SAID),
+            dict(kind='journal', page=0, opened=True),
+        ))
+    for w_row, r_row in list(extra or ()):
+        utilities.append((w_row, r_row))
+
+    opts = list(options or ())
+    min_opts = min(2, len(opts))
+    max_inline_utils = ROWS - 2 - min_opts
+    if len(utilities) <= max_inline_utils:
+        shown_utils = utilities
+        overflow_utils = []
+        shown_opts = opts[:max(0, ROWS - 2 - len(shown_utils))]
+    else:
+        keep_inline = max(0, max_inline_utils - 1)
+        shown_utils = utilities[:keep_inline]
+        overflow_utils = utilities[keep_inline:]
+        shown_opts = opts[:max(0, ROWS - 2 - len(shown_utils) - 1)]
+
+    for option in shown_opts:
         entry = dict(TAG.get(option['attempt'], '') and dict(label=TAG.get(option['attempt'], '') + option['label'], line=option['line'])
                      or dict(label=option['label'], line=option['line']))
         if option['attempt'] in ('persuade', 'lie'):
@@ -197,23 +223,43 @@ def exchange(reply, options, player_tag='', hold=45, owed=(), give=False, journa
     else:
         wire.append(dict(label=SAY_SOMETHING_ELSE, line='', end=True))
         rows.append(dict(kind='type'))
-    if give:   # the game can list what the player carries and hand a thing over
-        wire.append(dict(label=GIVE, line=GIVE_SAID))
-        rows.append(dict(kind='give', page=0))
-    if owed:   # what they owe their partner, by its causes: it may be called in
-        wire.append(dict(label=CALL_IT_IN, line=CALL_IT_IN_SAID))
-        rows.append(dict(kind='favour', causes=list(owed)))
-    if journal is not None:
-        wire.append(dict(label=JOURNAL_NEW if journal else JOURNAL, line=JOURNAL_SAID))
-        rows.append(dict(kind='journal', page=0, opened=True))
-    for w_row, r_row in shown_extra:
+    for w_row, r_row in shown_utils:
         wire.append(w_row)
         rows.append(r_row)
+    if overflow_utils:
+        wire.append(dict(label=MORE_ACTIONS, line=MORE_ACTIONS_SAID))
+        rows.append(dict(kind='more_actions', page=0, utilities=overflow_utils))
     wire.append(dict(label=LEAVE, line=LEAVE, end=True))
     rows.append(dict(kind='leave'))
     read_dur = reading_seconds(reply) if read_seconds is None else int(read_seconds)
     return dict(line=reply, playerTag=player_tag or '', hold=int(hold), read=read_dur, mouth=MOUTH_SPEED,
                 options=wire), rows
+
+
+def actions_exchange(name, utilities, page=0, player_tag='', hold=60):
+    """Paginated `<= 7`-row sub-screen for overflow hub/camp actions (`[More actions together]`)."""
+    items = list(utilities or ())
+    single_cap = ROWS - 2
+    if len(items) <= single_cap:
+        pages, page, slice_items = 1, 0, items
+    else:
+        pages = max(1, -(-len(items) // ACTIONS_SHOWN))
+        page = page % pages if type(page) is int else 0
+        slice_items = items[page * ACTIONS_SHOWN:(page + 1) * ACTIONS_SHOWN]
+    wire, rows = [], []
+    for w_row, r_row in slice_items:
+        wire.append(dict(w_row))
+        rows.append(dict(r_row))
+    if pages > 1:
+        wire.append(dict(label=MORE_ACTIONS_NEXT, line=MORE_ACTIONS_NEXT))
+        rows.append(dict(kind='more_actions', page=(page + 1) % pages, utilities=items))
+    wire.append(dict(label=BACK, line=BACK))
+    rows.append(dict(kind='back'))
+    wire.append(dict(label=LEAVE, line=LEAVE, end=True))
+    rows.append(dict(kind='leave'))
+    who = str(name or 'your companion').strip() or 'your companion'
+    line = f'(What would you like to do with {who}?)'
+    return dict(line=line, playerTag=player_tag or '', hold=int(hold), read=2, mouth=0.1, options=wire), rows
 
 
 def journal_exchange(name, entries, page=0, player_tag='', hold=120):

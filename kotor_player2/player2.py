@@ -865,11 +865,11 @@ class Player2Client:
                                 jedi.check_jedi_class, temperature=0.7, max_tokens=500,
                                 failed='They chose no Jedi tradition.')
 
-    def interject_line(self, profile, *, partner='', area='', speaker='', npc_words='', recent=()):
+    def interject_line(self, profile, *, partner='', area='', speaker='', npc_words='', recent=(), remote=False):
         """Background check whether to whisper one terse aside during a canon NPC conversation (interject.py)."""
         messages = interject.interject_messages(
             briefing(profile, full_life=False),
-            partner=partner, area=area, speaker=speaker, npc_words=npc_words, recent=recent,
+            partner=partner, area=area, speaker=speaker, npc_words=npc_words, recent=recent, remote=remote,
         )
         return self._structured(messages, 'companion_interject', interject.INTERJECT_SCHEMA, 'background',
                                 interject.check_interject, temperature=0.75, max_tokens=400,

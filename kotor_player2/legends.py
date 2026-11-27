@@ -55,6 +55,20 @@ TAKE_DATAPAD_LABEL = '[Accept their weathered datapad]'
 LEAVE_LEGEND_LABEL = LEAVE
 
 
+def clean_cantina_name(area_name):
+    """Strip module-style `'Planet - '` prefixes (`"Taris - Javyar's Cantina"` -> `"Javyar's Cantina"`)."""
+    raw = ' '.join(str(area_name or '').split()).strip()
+    if not raw or raw.lower().startswith(('tar_', 'tat_', 'manm', 'korr_', 'danm', 'kas_', 'unk_', 'ebo_')):
+        return 'this cantina'
+    if ' - ' in raw:
+        tail = raw.split(' - ', 1)[1].strip()
+        if tail:
+            raw = tail
+    if raw.lower() == 'hunting lodge':
+        return 'the Hunting Lodge'
+    return raw
+
+
 def is_cantina_hub(module, area_name=''):
     mod = str(module or '').strip().lower()
     if mod in CANTINA_MODULES:
@@ -105,9 +119,12 @@ def spawn_spec_for(legend_entry):
     align_val = align_dict.get('value') if isinstance(align_dict, dict) and type(align_dict.get('value')) is int else 50
 
     became_jedi = bool((legend_entry or {}).get('jedi') or (legend_entry or {}).get('became_jedi')) or ('jedi' in classes_txt)
+    # Note: `cooplegend` spawns from `quickCharacterForAutomation(slot)` (a base Scout/Scoundrel/Soldier without Jedi
+    # feat prerequisites), so `g_a_jedirobe01` / `g_w_lghtsbr01` are rejected by `Creature::equip` and would leave the
+    # Legend standing in underwear! Every template below is 100% equippable by its `class_slot`.
     if became_jedi:
-        armor_tpl = 'g_a_jedirobe01' if align_val >= 40 else 'g_a_kghtrobe03'
-        weapon_tpl = 'g_w_lghtsbr01' if align_val >= 40 else 'g_w_lghtsbr02'
+        armor_tpl = 'g_a_clothes01' if align_val >= 40 else 'g_a_class4002'
+        weapon_tpl = 'g_w_vbroswrd01'
     elif base_cls == 'soldier':
         armor_tpl = 'g_a_class6001'
         weapon_tpl = 'g_w_blstrrfl001'
@@ -280,15 +297,16 @@ def watch(ctrl, context, now=0.0):
     ctx = context if isinstance(context, dict) else {}
     mod = str(ctx.get('module') or '').strip().lower()
     place = getattr(bridge, 'last_place', None) or {}
-    area_name = ' '.join(str(place.get('areaName') or mod).split()) or 'this cantina'
-    if not mod or not is_cantina_hub(mod, area_name) or ctx.get('fighting'):
+    raw_area = ' '.join(str(place.get('areaName') or '').split())
+    if not mod or not is_cantina_hub(mod, raw_area) or ctx.get('fighting'):
         return
+    area_name = clean_cantina_name(raw_area)
 
     prof = ctrl.profile.snapshot()
 
     if mod not in state['spawned_modules'] and ctx.get('actions_allowed'):
         gallery = load_gallery(ctrl.profile.path.parent)
-        entry = pick_legend_for_cantina(gallery, current_companion_name=prof.get('name') or '', module=mod, area_name=area_name)
+        entry = pick_legend_for_cantina(gallery, current_companion_name=prof.get('name') or '', module=mod, area_name=raw_area)
         state['spawned_modules'][mod] = entry['name'] if entry else ''
         if entry:
             spec = spawn_spec_for(entry)

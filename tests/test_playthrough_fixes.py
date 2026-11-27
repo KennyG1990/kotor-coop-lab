@@ -65,6 +65,10 @@ class InterjectAndWitnessCleanliness(unittest.TestCase):
         )
         self.assertIsNotNone(got)
         self.assertEqual(got[2], 'Carth')
+        # Remote communicator call is detected so prompt forbids physical-presence hallucinations ("His eyes are on you")
+        self.assertTrue(interject.is_remote_comm('Carth', got[3], real))
+        sys_msg = interject.interject_messages('WHO', partner='Lisper', area='Starboard', speaker='Carth', npc_words=got[3], remote=True)[0]['content']
+        self.assertIn('NOT physically in the room', sys_msg)
 
     def test_witness_skips_stunt_untitled_computer_menus_and_pure_ui_brackets_but_keeps_skill_tags(self):
         tmp = temp_dir()

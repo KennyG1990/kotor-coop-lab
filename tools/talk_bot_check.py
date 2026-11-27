@@ -148,11 +148,14 @@ def main():
         check('their line is on it, and the conversation is with them', conversation.get('text', '').startswith('This is answer 1')
               and conversation.get('owner') == body, dict(text=conversation.get('text'), owner=conversation.get('owner'), companion=body))
         rows = labels()
-        check('the reply list shows the options, a way to type and a way to leave — with zero meta settings in dialogue',
+        check('the reply list shows the options, a way to type and a way to leave — with zero meta settings and no empty-bag Give row',
               rows[:2] == ['Ask about her past', '[Persuade] Come to the lower city']
-              and rows[-3:] == [talk.SAY_SOMETHING_ELSE, talk.GIVE, talk.LEAVE]
+              and rows[-2:] == [talk.SAY_SOMETHING_ELSE, talk.LEAVE]
+              and talk.GIVE not in rows
               and not any('How we work together' in r for r in rows)
               and len(rows) <= talk.ROWS, rows)
+        host.cmd('selectleader')
+        host.cmd('additem g_i_medeqpmnt01')   # once the player carries an item, [Give them something] appears dynamically!
         check('a Force option is not offered to a character without the power', not any('Force Persuade' in r for r in rows), rows)
         check('they were asked as someone turned to, not with words put in the player\'s mouth', Scripted.asked[0]['message'] == talk.TURN_TO_TALK)
 
@@ -211,7 +214,10 @@ def main():
         pick('Ask about her past')
         took = run_until(lambda: choosing(5), 25)
         rows = labels()
-        check('with Affect Mind the [Force Persuade] option is offered', stats.get('affectMind') is True and any(r.startswith('[Force Persuade]') for r in rows), rows)
+        check('with Affect Mind the [Force Persuade] option and dynamic [Give them something] row are offered',
+              stats.get('affectMind') is True
+              and any(r.startswith('[Force Persuade]') for r in rows)
+              and talk.GIVE in rows, rows)
         pick('[Force Persuade]')
         took = run_until(lambda: choosing(6), 25)
         check('and it works without a roll, as in the game', 'with the Force, and it took hold' in Scripted.asked[-1]['note'], Scripted.asked[-1]['note'][:100])

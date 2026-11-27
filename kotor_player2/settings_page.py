@@ -12,6 +12,7 @@ Obeys C++ `ModMenuModel::parse` invariants (`button <= 24`, `title <= 40`, `back
 import base64
 import json
 from pathlib import Path
+import textwrap
 
 from . import settings as mod
 from .backend import openrouter_key_set, provider
@@ -42,8 +43,22 @@ SECTION_HEADINGS = dict(
     global_title='Global Mod & Joule Budget',
 )
 LOOK_SECONDS = 0.5
+OPEN_LOOK_SECONDS = 0.15  # faster polling while ModMenuScreen is open so clicks flip immediately
 REDRAW_SECONDS = 5       # how often what the page says of today's joules is brought up to date
 REFUSALS = 3             # refused this many times in a row: an engine without the page
+DESC_WRAP_WIDTH = 44     # keeps LB_DESC text cleanly inside the right border of optionsmain.gui
+
+
+def _wrap_desc(lines, width=DESC_WRAP_WIDTH):
+    wrapped = []
+    for line in lines:
+        s = str(line or '').rstrip()
+        if not s:
+            wrapped.append('')
+            continue
+        sub_indent = '  ' if s.startswith('- ') else ''
+        wrapped.extend(textwrap.wrap(s, width=width, subsequent_indent=sub_indent, break_long_words=False) or [s])
+    return '\n'.join(wrapped)[:2000]
 
 
 def _validate_spec(spec):
@@ -155,7 +170,8 @@ def page(
             'companion\'s own time. Direct replies to you always come first.',
         ]
 
-    return _validate_spec(dict(button=BUTTON, title=title, text='\n'.join(lines)[:2000], rows=rows, back='Close'))
+    back_label = 'Close' if section == 'hub' else 'Exit to Options'
+    return _validate_spec(dict(button=BUTTON, title=title, text=_wrap_desc(lines), rows=rows, back=back_label))
 
 
 def choose(store, row):
@@ -179,6 +195,7 @@ class SettingsPage:
         self.section = 'hub'
         self.active_index = 0
         self.last_opens = None
+        self.menu_open = False
         self.shown = None          # the page as last sent
         self.looked = float('-inf')
         self.unsupported = False   # an engine without modmenu: nothing to do
@@ -194,6 +211,15 @@ class SettingsPage:
             self._fallback_profile = ProfileStore(self.root / 'local' / 'player2' / 'profile.json')
         return [('profile', self._fallback_profile)]
 
+    @staticmethod
+    def _display_name(snap):
+        if not isinstance(snap, dict):
+            return 'Next Companion'
+        raw = str(snap.get('name') or '').strip()
+        if not snap.get('sheet') and raw in ('', 'Companion'):
+            return 'Next Companion'
+        return raw or 'Next Companion'
+
     def _active_target(self):
         targets = self._targets()
         self.active_index = self.active_index % len(targets)
@@ -202,8 +228,8 @@ class SettingsPage:
         names = []
         for t_kind, t_obj in targets:
             t_snap = t_obj.profile.snapshot() if t_kind == 'controller' else t_obj.snapshot()
-            names.append(t_snap.get('name') or 'Companion')
-        return (kind, obj), snap, (snap.get('name') or 'Companion'), names
+            names.append(self._display_name(t_snap))
+        return (kind, obj), snap, self._display_name(snap), names
 
     def _apply_companion(self, target, key, value):
         kind, obj = target
@@ -316,8 +342,9 @@ class SettingsPage:
         return False, None
 
     def tick(self, now):
-        """Poll `modmenu state` at most every `LOOK_SECONDS`. Returns global settings snapshot when any setting changed."""
-        if self.unsupported or now - self.looked < LOOK_SECONDS:
+        """Poll `modmenu state` (`0.15s` while open, `0.5s` while closed). Returns global settings when mutated."""
+        interval = OPEN_LOOK_SECONDS if self.menu_open else LOOK_SECONDS
+        if self.unsupported or now - self.looked < interval:
             return None
         self.looked = now
         changed = None
@@ -329,6 +356,7 @@ class SettingsPage:
                 if spec != self.shown:
                     self._send(spec)
             state = json.loads(''.join(self.host_cmd('modmenu state').get('output', [])))
+            self.menu_open = bool(state.get('open', False))
             picks = [r for r in (state.get('picks') or []) if type(r) is int]
             opens = state.get('opens')
             if type(opens) is int and self.last_opens is not None and opens != self.last_opens and not picks:

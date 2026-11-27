@@ -391,11 +391,15 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.assertEqual(len(Mind.calls), 1)
 
     def test_back_returns_to_what_they_last_said_and_its_options(self):
-        self.bridge.player_items = lambda: [dict(tpl='g_i_medeqpmnt01', name='Medpac', stack=1)]
+        bag = [dict(tpl='g_i_medeqpmnt01', name='Medpac', stack=1)]
+        self.bridge.host_items = lambda: list(bag)
+        self.controller._set(host_items=list(bag))
         self.open()
         first = self.bridge.opened[0]
+        self.assertEqual(first['options'][5]['label'], talk.GIVE)
         self.bridge.pick(5)                                         # [Give them something]
         self.look()
+        self.assertEqual(self.bridge.opened[-1]['line'], '(What do you hand Dessa?)')
         self.bridge.pick(1)                                         # Back to talking.
         self.look()
         self.assertEqual((self.bridge.opened[-1]['line'], self.bridge.opened[-1]['options']), (first['line'], first['options']))
@@ -403,6 +407,34 @@ class AConversationOnTheGamesScreen(unittest.TestCase):
         self.bridge.pick(6)                                         # and leaving still leaves
         self.look()
         self.assertIsNone(self.controller.talk)
+
+    def test_empty_bag_hides_give_and_safe_hub_overflow_preserves_dialogue_and_all_actions(self):
+        # Empty bag -> [Give them something] is NOT offered
+        self.bridge.host_items = lambda: []
+        self.controller._set(host_items=[])
+        self.open()
+        labels0 = [o['label'] for o in self.bridge.opened[-1]['options']]
+        self.assertNotIn(talk.GIVE, labels0)
+        self.bridge.pick(5)
+        self.look(2)
+
+        # Safe hub with 5 utility actions -> >= 3 dialogue replies stay inline, rest sit under [More actions together]
+        extras = [
+            (dict(label='[Ask about reflexes]', line='Tell me about those reflexes.'), dict(kind='jedi_probe')),
+            (dict(label='[Use the workbench]', line='Check the workbench.', end=True), dict(kind='bench', target_id=11)),
+            (dict(label='[Part ways here]', line='Let us part ways.'), dict(kind='retire_ask')),
+            (dict(label='[Challenge them to a sparring bout]', line='Care to spar?'), dict(kind='bout_menu')),
+        ]
+        spec, rows = talk.exchange('Quiet aboard the ship.', OPTIONS, 'player', give=True, journal=True, extra=extras)
+        self.assertEqual(len(spec['options']), talk.ROWS)
+        self.assertEqual([r['kind'] for r in rows[:2]], ['option', 'option'])
+        self.assertEqual(rows[-2]['kind'], 'more_actions')
+        sub_spec, sub_rows = talk.actions_exchange('Dessa', rows[-2]['utilities'], page=0)
+        self.assertLessEqual(len(sub_spec['options']), talk.ROWS)
+        sub_spec2, sub_rows2 = talk.actions_exchange('Dessa', rows[-2]['utilities'], page=1)
+        self.assertLessEqual(len(sub_spec2['options']), talk.ROWS)
+        offered_kinds = {r['kind'] for r in rows + sub_rows + sub_rows2}
+        self.assertTrue({'give', 'journal', 'jedi_probe', 'bench', 'retire_ask', 'bout_menu'}.issubset(offered_kinds))
 
     def test_chat_lines_are_asked_to_stay_long_enough_once_when_they_arrive(self):
         asked = []

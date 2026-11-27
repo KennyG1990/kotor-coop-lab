@@ -12,6 +12,32 @@ companion remembers what they whispered when talked to afterward.
 """
 from .playtest_guard import is_computer_or_tutorial_line, is_non_person_speaker, is_pure_bracket_popup
 from .voice import DELIVERY_RULE
+import inspect
+
+_REMOTE_COMM_CUES = (
+    'communicator', 'holocomm', 'intercom', 'transmission', 'over the comm', 'personal comm',
+)
+
+
+def is_remote_comm(speaker, words='', host=None):
+    """True when `speaker` is addressing the player remotely (communicator/holocomm) rather than standing in the room."""
+    low_words = str(words or '').lower()
+    if any(cue in low_words for cue in _REMOTE_COMM_CUES):
+        return True
+    if not isinstance(host, dict):
+        return False
+    objs = [o for o in (host.get('party') or []) + (host.get('nearby') or []) if isinstance(o, dict)]
+    if not objs:
+        return False
+    sp_low = ' '.join(str(speaker or '').split()).strip().lower()
+    if not sp_low:
+        return False
+    for o in objs:
+        nm = ' '.join(str(o.get('name') or '').split()).strip().lower()
+        tg = str(o.get('tag') or '').strip().lower()
+        if nm == sp_low or tg == sp_low:
+            return False
+    return True
 
 WHISPER_COOLDOWN = 75.0
 CHECK_COOLDOWN = 45.0
@@ -139,7 +165,7 @@ def mark_seen(state, dialog, entry):
     state['last_dialog'] = str(dialog).lower()
 
 
-def interject_messages(briefing_text, *, partner='', area='', speaker='', npc_words='', recent=()):
+def interject_messages(briefing_text, *, partner='', area='', speaker='', npc_words='', recent=(), remote=False):
     """Compact structured prompt deciding whether to whisper one aside to `partner` during an NPC conversation."""
     partner = partner or 'your partner'
     where = f' in {area}' if area else ''
@@ -148,9 +174,16 @@ def interject_messages(briefing_text, *, partner='', area='', speaker='', npc_wo
         rec_lines = '\n'.join(f'  - {r}' for r in list(recent)[-4:] if r)
         if rec_lines:
             rec_block = f'\nRecent context:\n{rec_lines}\n'
-    system = (
+    presence_line = (
+        f'You are standing right beside {partner}{where} while {speaker} speaks to {partner} over a remote '
+        f'communicator/holo link ({speaker} is NOT physically in the room — never mention {speaker}\'s eyes, '
+        'posture, or physical presence in front of you).\n'
+        if remote else
         f'You are standing right beside {partner}{where} while {speaker} speaks to {partner}.\n'
-        'Decide as yourself whether what was just said hits a real nerve — a clear danger, a lie, a deal that goes '
+    )
+    system = (
+        presence_line
+        + 'Decide as yourself whether what was just said hits a real nerve — a clear danger, a lie, a deal that goes '
         'against your convictions, or something tied to your past — enough to lean in and murmur ONE short aside '
         f'under your breath to {partner}.\n'
         '- Most ordinary exposition needs NO comment: return `whisper` as `""` unless you genuinely have a sharp, '
@@ -267,7 +300,13 @@ def tick_interject(ctrl, context, now):
     except Exception:
         recent = []
     meta = dict(dialog=dialog, entry=entry, speaker=speaker, words=words, area=area, module=module)
-    fut = ctrl.life_executor.submit(
-        client.interject_line, prof, partner=partner, area=area, speaker=speaker, npc_words=words, recent=recent
-    )
+    remote = is_remote_comm(speaker, words, host)
+    kw = dict(partner=partner, area=area, speaker=speaker, npc_words=words, recent=recent)
+    try:
+        params = inspect.signature(client.interject_line).parameters
+        if 'remote' in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            kw['remote'] = remote
+    except (TypeError, ValueError):
+        pass
+    fut = ctrl.life_executor.submit(client.interject_line, prof, **kw)
     state['in_flight'] = (fut, ctrl.epoch, meta)

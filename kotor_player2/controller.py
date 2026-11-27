@@ -3535,6 +3535,15 @@ class Controller:
             self._making_show(*talking.creation_exchange(0),0)
             return
         if self.making['step'] is None:
+            # While their character sheet is being written in the background (8-18s), if the player clicked
+            # "Wait for them." or dismissed the holding screen, show a reassuring HUD notice once.
+            try:
+                wstate=self.bridge.talk_state()
+            except Exception:
+                wstate={}
+            if not wstate.get('running') and not self.making.get('told_wait'):
+                self.making['told_wait']=True
+                self._tell('Writing your companion — they will join you in a moment.')
             return   # they are being written: _finish_creation brings them in
         state=self.bridge.talk_state()
         if state.get('opened')!=self.making['opened']:
@@ -3593,6 +3602,7 @@ class Controller:
         self._set(error='',last_action=profile['name']+' has been written: a '+seed['gender']+' '+seed['class_name']+
                   ' from '+profile['sheet']['identity']['homeworld']+'.'+note)
         if made_in_game:
+            self._tell(f"{profile['name']} ({seed['class_name'].title()} from {profile['sheet']['identity']['homeworld']}) is joining you.")
             self.last_arrival=float('-inf')    # and they walk in (_making_turn)
 
     def _maybe_notice(self,context,now):
@@ -3859,8 +3869,8 @@ class Controller:
             before_it=self.intent
             self.intent=intent
             self._plan_drop()  # a new action takes the place of whatever list was being carried out
-            if self.attempt_of_list and not message.startswith('['):
-                self._untold()  # and how that list ended is no longer what their partner is waiting to hear
+            if not message.startswith('['):
+                self._untold()  # and how any earlier step/list ended is no longer what their partner is waiting to hear
         action='Conversation only.'
         if ping_id and self.bridge.guest and hasattr(self.bridge,'ping_object'):
             marked=self.bridge.ping_object(ping_id,self.state['context'])
@@ -3915,7 +3925,13 @@ class Controller:
         self._set(last_action=action,error='')
         if self.talk and self.talk.get('phase')=='answering' and self._show_exchange(decision['reply'],options or [],delivery=delivery,inner=inner):
             return  # the reply is on the conversation screen; it is not also put in the chat
-        if self.bridge.guest:
+        silent_task_step=bool(
+            message.startswith('[What happened')
+            and TASK_MARK in message
+            and on_task
+            and intent['kind'] in ('interact','approach','use_skill','stealth')
+        )
+        if self.bridge.guest and not silent_task_step:
             self._say(decision['reply'],delivery=delivery,inner=inner)
 
     # Talking through the game's own conversation screen
@@ -3935,9 +3951,18 @@ class Controller:
             say_words=reply if spoken is None else spoken
             read_dur=voices.hold_seconds(say_words,talking.reading_seconds(line_on_screen),
                                          tts_active=self.voice.can_speak(prof))
+            if getattr(self.bridge,'host',None) and hasattr(self.bridge,'host_items'):
+                try:
+                    fresh_bag=self.bridge.host_items()
+                    if fresh_bag is not None:
+                        self._set(host_items=fresh_bag)
+                        self.last_bag=time.monotonic()
+                except Exception:
+                    pass
+            can_give=bool(self.state.get('host_items'))
             spec,rows=talking.exchange(line_on_screen,options,stats.get('tag',''),
                                        owed=owed['to_partner'][-2:] if owed['balance']>=DEBT_TELLS else (),
-                                       give=self.state.get('host_items') is not None,journal=self._journal_row(),
+                                       give=can_give,journal=self._journal_row(),
                                        extra=self._talk_extra_rows(),stt=bool(prof.get('stt',False)),
                                        read_seconds=read_dur)
             state=self.bridge.talk_open(talking.encode(spec))
@@ -3996,6 +4021,24 @@ class Controller:
         except (ValueError,RuntimeError,AttributeError) as error:
             self.talk=None
             self._set(last_action='The confirmation screen could not be opened ('+str(error)[:90]+').')
+            return False
+        self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
+        return True
+
+    def _show_more_actions(self,row):
+        """Open the overflow hub/camp actions sub-screen (`[More actions together]`)."""
+        try:
+            stats=self.bridge.player_stats() or {}
+            spec,rows=talking.actions_exchange(
+                self.profile.snapshot()['name'],
+                row.get('utilities') or (),
+                page=row.get('page',0),
+                player_tag=stats.get('tag',''),
+            )
+            state=self.bridge.talk_open(talking.encode(spec))
+        except (ValueError,RuntimeError,AttributeError) as error:
+            self.talk=None
+            self._set(last_action='The actions screen could not be opened ('+str(error)[:90]+').')
             return False
         self.talk=dict(phase='choosing',rows=rows,opened=state.get('opened'))
         return True
@@ -4598,6 +4641,8 @@ class Controller:
             self._start_talk_stt()
         elif done['kind']=='stt_send':
             self._finish_talk_stt()
+        elif done['kind']=='more_actions':
+            self._show_more_actions(done['row'])
         elif done['kind']=='give':
             self._show_give(done['row'].get('page',0))
         elif done['kind']=='journal':
@@ -4771,9 +4816,30 @@ class Controller:
 
     def _handle(self,verb,payload):
         if verb=='configure':
-            self.profile.configure(payload)
-            if isinstance(payload,dict) and payload.get('tts') is False:
-                self.voice.stop_speaking(self.profile.snapshot().get('game_client_id') or '')
+            before=self.profile.snapshot()
+            after=self.profile.configure(payload)
+            if isinstance(payload,dict):
+                if payload.get('tts') is False:
+                    self.voice.stop_speaking(after.get('game_client_id') or '')
+                budget=self.company.budget if self.company is not None and self.company.budget is not None else (
+                    self.settings_page.budget if self.settings_page is not None else None)
+                if budget is not None and ('joules_cap' in payload or 'background' in payload):
+                    try:
+                        budget.member(after['name'],joules_cap=after.get('joules_cap'),background=after.get('background',True))
+                    except (ValueError,AttributeError):
+                        pass
+                ctx=self.state.get('context') or {}
+                if self.record is not None or ctx.get('connected'):
+                    partner=(ctx.get('leader') or {}).get('name') or 'Their partner'
+                    for k,v in payload.items():
+                        if k in mod_settings.COMPANION_DEFAULTS and not mod_settings._same_choice(before.get(k),after.get(k)):
+                            told=mod_settings.SETTING_NOTED.get((k,after.get(k)))
+                            if told:
+                                try:
+                                    self._memory().append('noted',told.format(name=after['name'],partner=partner),
+                                                          how='saw',module=ctx.get('module') or '')
+                                except Exception:
+                                    pass
             self.epoch+=1
             self._set(last_action='Personality/build settings saved privately.',error='')
         elif verb=='tts_stop':

@@ -73,8 +73,10 @@ class CantinaLegendsTests(unittest.TestCase):
         self.assertEqual(picked['name'], 'Dessa')
         spec = legends.spawn_spec_for(picked)
         self.assertEqual(spec['tag'], 'p2legend_dessa')
-        self.assertEqual(spec['armor_tpl'], 'g_a_jedirobe01')
-        self.assertEqual(spec['weapon_tpl'], 'g_w_lghtsbr01')
+        self.assertEqual(spec['armor_tpl'], 'g_a_clothes01')
+        self.assertEqual(spec['weapon_tpl'], 'g_w_vbroswrd01')
+        self.assertEqual(legends.clean_cantina_name("Taris - Javyar's Cantina"), "Javyar's Cantina")
+        self.assertEqual(legends.clean_cantina_name('Tatooine - Hunting Lodge'), 'the Hunting Lodge')
 
         script = legends.fallback_legend_script(picked, cantina_name='Anchorhead Cantina')
         checked = legends.check_legend_script(script, name='Dessa')
@@ -290,11 +292,12 @@ class Wave7WatcherAndLauncherTests(unittest.TestCase):
                 quest_journal.watch(ctrl, ctx, now=12.0)
                 self.assertEqual(len(calls['journal']), 1)
 
-                # Cantina legend spawns Dessa (wearing Jedi robes & lightsaber) in Anchorhead Cantina
+                # Cantina legend spawns Dessa in prerequisite-safe spacer tunic & blade in Anchorhead Cantina
                 legends.watch(ctrl, ctx, now=12.0)
                 self.assertEqual(len(calls['legends']), 1)
                 self.assertEqual(calls['legends'][0]['name'], 'Dessa')
-                self.assertEqual(calls['legends'][0]['weapon_tpl'], 'g_w_lghtsbr01')
+                self.assertEqual(calls['legends'][0]['armor_tpl'], 'g_a_clothes01')
+                self.assertEqual(calls['legends'][0]['weapon_tpl'], 'g_w_vbroswrd01')
 
                 # Clicking Dessa opens talk_open_with(777, ...) -> picking row 1 ('Accept datapad') creates keepsake!
                 ctx_click = dict(ctx, legends=[dict(id=777, tag='p2legend_dessa', name='Dessa', talkRequests=1)])

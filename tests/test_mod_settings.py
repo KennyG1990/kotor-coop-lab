@@ -91,11 +91,13 @@ class ThePageInTheGamesOptions(unittest.TestCase):
             self.assertLessEqual(len(shown['button']), 24)
             self.assertLessEqual(len(shown['title']), 40)
             self.assertLessEqual(len(shown['back']), 16)
+            self.assertEqual(shown['back'], 'Close' if sec == 'hub' else 'Exit to Options')
             self.assertLessEqual(len(shown['text']), 2000)
+            self.assertTrue(all(len(line) <= 46 for line in shown['text'].splitlines()), (sec, shown['text']))
             self.assertNotIn('How we work together', shown['text'])
         hub = page(mod.DEFAULTS, spent=12.5, daily=200, balance=5213, companions=[('Nevdara', 50, 3.0)])
-        self.assertIn('12.5 of 200 joules', hub['text'])
-        self.assertIn('Nevdara: 3 joules today, at most 50 of their own.', hub['text'])
+        self.assertIn('12.5 of 200 joules', ' '.join(hub['text'].split()))
+        self.assertIn('Nevdara: 3 joules today, at most 50 of their own.', ' '.join(hub['text'].split()))
 
     def test_clicks_navigate_sections_and_change_both_companion_and_global_settings(self):
         with tempfile.TemporaryDirectory() as root:
