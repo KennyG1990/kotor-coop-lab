@@ -58,10 +58,11 @@ BACKGROUND = frozenset(('companion_life_chapter', 'companion_life_bones', 'compa
                         'companion_epilogue', 'companion_legend_cameo', 'companion_party_banter', 'companion_homecoming',
                         'companion_fight_style', 'companion_discipline', 'companion_nature', 'companion_letter',
                         'companion_interject', 'companion_bout_callout', 'companion_party_view', 'companion_duel_lesson',
-                        'companion_conviction'))
+                        'companion_conviction', 'companion_post_turn'))
 INTERACTIVE_QUIET_SECONDS = 20.0
 POST_TURN_READERS = frozenset(('companion_weigh', 'companion_life_told', 'companion_life_asked',
-                               'companion_told', 'companion_refused', 'companion_conviction', 'companion_found_out'))
+                               'companion_told', 'companion_refused', 'companion_conviction', 'companion_found_out',
+                               'companion_post_turn'))
 
 
 class OverBudget(Player2Error):
@@ -233,7 +234,7 @@ class CallBudget:
                             raise OverBudget(f'Player conversation active; {name} deferred.', minute=True)
                     self.asking[who] = now
                     limit = self.minute_limit(now)
-                    room = limit * (BACKGROUND_SHARE if background else 1.0)
+                    room = (max(limit * BACKGROUND_SHARE, limit - 1) if name in POST_TURN_READERS and limit > 1 else limit * BACKGROUND_SHARE) if background else float(limit)
                     if len(self.calls) < room:
                         self.calls.append(now)
                         self._count(who, 'made')

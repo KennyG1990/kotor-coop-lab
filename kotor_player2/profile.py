@@ -809,6 +809,20 @@ class ProfileStore:
             self._save()
             return self.snapshot()
 
+    def _append_inner(self, user, inner, played=None):
+        """Append one cleaned private reaction beside history without touching history itself."""
+        if not isinstance(user, str) or user.startswith('['):
+            return False
+        kept = clean_inner(inner)
+        if not kept:
+            return False
+        about = ' '.join(user.split())[:80]
+        at_played = round(float(self.data.get('played') or 0)) if played is None else round(float(played))
+        # played: when it was said, on the clock of time with them in the game, so that it can fade by it
+        self.data['inner'] = (self.data.get('inner') or [])[-(INNER_KEPT - 1):] + [
+            dict(about=about, played=at_played, **kept)]
+        return True
+
     def record_turn(self, user, reply, memories, build=None, inner=None, where=None):
         """inner: what they privately thought of the line and how it landed (dict(thought, landed)). It is kept
         beside the conversation with the line it was about, the last few only, and is never part of what was said.
@@ -821,12 +835,7 @@ class ProfileStore:
             # not their partner speaking: how it sat with them is not kept as something their partner said. Seen in
             # the stress test, 2026-11-16: 'What they said a moment ago left you in slightly better spirits: "[You
             # have just come face to face with the other survivor..."'.
-            kept = None if user.startswith('[') else clean_inner(inner)
-            if kept:
-                about = ' '.join(user.split())[:80]
-                # played: when it was said, on the clock of time with them in the game, so that it can fade by it
-                self.data['inner'] = (self.data.get('inner') or [])[-(INNER_KEPT - 1):] + [
-                    dict(about=about, played=round(float(self.data.get('played') or 0)), **kept)]
+            self._append_inner(user, inner)
             said = {'role': 'user', 'content': user}
             if isinstance(where, (tuple, list)) and len(where) == 2 and where[0]:
                 said.update(module=str(where[0])[:40], place=' '.join(str(where[1] or '').split())[:80])
@@ -837,6 +846,14 @@ class ProfileStore:
                     self.data['memories'].append(memory)
             self.data['memories'] = self.data['memories'][-24:]
             self._save()
+
+    def record_inner(self, user, inner, *, played=None):
+        """Attach an asynchronously classified inner reaction to an already-recorded turn without duplicating history."""
+        with self.lock:
+            if not self._append_inner(user, inner, played=played):
+                return False
+            self._save()
+            return True
 
     def add_played(self, seconds):
         """More time with them in the game, in seconds. Returns the count so far."""

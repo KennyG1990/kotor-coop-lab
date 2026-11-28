@@ -106,13 +106,25 @@ class ThePrivatePartOfAnAnswer(unittest.TestCase):
         reading, answer = Player2Client(GAME_ID, opener=line).read_and_answer(
             who(), 'Move. Now.', dict(module='tar_m02ac'), memory=memory, place='Upper City on Taris', hours=2, places=['Taris'])
         self.assertEqual((reading['attempt'], answer['inner']['thought'], answer['reply']), ('direct', THOUGHT, 'Fine. Lead on.'))
-        self.assertIn('(thought, landed, depth, trust, reply, intent, then, task, promised, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
-        line = Line(reply(json.dumps(dict(read=read, answer=said(landed='stung')))))
-        _, answer = Player2Client(GAME_ID, opener=line).read_and_answer(
-            who(thoughts=False), 'Move. Now.', dict(module='tar_m02ac'), memory=memory, place='Upper City on Taris', hours=2,
+        # Slim flat hot-path omits inner reaction from the blocking call and classifies it asynchronously in post_turn().
+        slim_line = Line(reply(json.dumps(dict(needs_memory=False, claim=False, vague=False, **said()))))
+        _, slim_answer = Player2Client(GAME_ID, opener=slim_line).read_and_answer(
+            who(thoughts=True), 'Move. Now.', dict(module='tar_m02ac'), memory=memory, place='Upper City on Taris', hours=2,
             places=['Taris'])
-        self.assertEqual(answer['inner'], dict(thought='', landed='stung'))
-        self.assertIn('(landed, depth, trust, reply, intent, then, task, promised, build, remember)', line.sent[0]['payload']['messages'][0]['content'])
+        self.assertTrue(slim_answer['_slim'])
+        self.assertNotIn('inner', slim_answer)
+        shape = slim_line.sent[0]['payload']['messages'][0]['content'].split('Answer with one JSON object')[1]
+        self.assertNotIn('"thought"', shape)
+        self.assertNotIn('"landed"', shape)
+        post_line = Line(reply(json.dumps(dict(attempt='direct', threat=False, in_play=False, ask='effort',
+                                               thought=THOUGHT, landed='stung', depth=2, trust='less'))))
+        post = Player2Client(GAME_ID, opener=post_line).post_turn(who(thoughts=True), 'Move. Now.', 'Fine. Lead on.')
+        self.assertEqual((post['attempt'], post['inner']['thought'], post['inner']['landed']), ('direct', THOUGHT, 'stung'))
+        post_off = Line(reply(json.dumps(dict(attempt='direct', threat=False, in_play=False, ask='effort',
+                                              landed='uneasy', depth=1, trust='same'))))
+        post_no_thought = Player2Client(GAME_ID, opener=post_off).post_turn(who(thoughts=False), 'Move. Now.', 'Fine. Lead on.')
+        self.assertNotIn('"thought"', post_off.sent[0]['payload']['messages'][0]['content'].split('Answer with one JSON object')[1])
+        self.assertEqual(post_no_thought['inner'], dict(thought='', landed='uneasy', depth=1, trust='same'))
 
     def test_what_is_safe_to_keep(self):
         self.assertIsNone(clean_inner(None))

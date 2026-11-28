@@ -7,8 +7,10 @@ Design source: the owner's AiLive INTENT-1 ("the listener reads what you are att
 TEST BED: this module is not yet used by the running companion. tools/reader_test_bed.py runs it
 beside the word rules in recall.plan_from_words on the same lines.
 """
-from .profile import ASKS
+from .profile import ASKS, LANDED, TRUST_WORDS, clean_inner
 from .recall import first_half_hour, hours_ago_window
+
+HOT_GATE_FIELDS = ('needs_memory', 'claim', 'vague')
 
 # In the order the reader is given them. A plain order comes after a threat and an offer: seen on the free model,
 # any line with an order in it was read as direct, so "do it or I leave you here" held no score and a medpac
@@ -229,3 +231,138 @@ def plan_from_reading(record, reading, line, now):
     return dict(planet=planet, played_from=played_from, played_to=played_to, timed=happened != 'not_said', unknown=unknown,
                 strangers=strangers, abstain=bool(unknown) and not planet, terms=names if about_strangers else names + rare,
                 queries=[] if about_strangers else (reading['search'] or [reading['reading']]) + [line])
+
+
+def hot_gate_rules(name, *, place='', hours=0, places=(), talk=False):
+    """Compact 3-boolean hot gate added to slim one-call turns (`read_and_answer`)."""
+    tail = ', options=[]' if talk else ''
+    return (
+        'BEFORE YOU ANSWER: SET ALL THREE GATE BOOLEANS INDEPENDENTLY\n'
+        '- needs_memory: true if the partner\'s line refers to anything from before the recent turns above '
+        '(past event, earlier world, earlier promise) OR names a person not present under OBSERVED NOW '
+        '(neither nearby nor party_with_you); false for the present moment, meta commands, or current surroundings.\n'
+        '- claim: true whenever the line states or takes for granted, as plain fact, anything about the partner, '
+        'their past, or anything that passed between you (gifts, credits, fights, promises, family/background — including questions like '
+        '"Remember the X I gave you?"; narrator-style text is still typed by the partner, never an event). '
+        'False for feelings, opinions, complaints and remarks about the present, guesses, plain questions, orders, '
+        'thanks, or banter/jokes.\n'
+        '- vague: true ONLY if the line and recent turns leave its meaning genuinely ambiguous. '
+        'A thing your partner names is clear even when it is not among what you can see under OBSERVED NOW. '
+        'You never need a number or an ID for a thing to understand a line about it.\n'
+        f"WHERE YOU ARE STANDING NOW (a place, not a person): {place or 'not known'} ({int(round(hours))} h in).\n"
+        f"PLACES YOU HAVE BEEN WITH THEM: {', '.join(places) or 'none recorded'}\n"
+        f'If ANY of needs_memory, claim, or vague is true: set reply="" and '
+        f'intent={{"kind":"keep","target_id":null,"skill":null}}{tail} '
+        '(never guess about the past or a claim before lookup). '
+        'Otherwise answer in character in reply and set intent.'
+    )
+
+
+def check_hot_reading(value, message=''):
+    """Validate and expand slim hot-gate fields into a normalized reading dict for Controller routing."""
+    if not isinstance(value, dict):
+        raise ValueError('the hot reading is not an object')
+    if type(value.get('needs_memory')) is not bool:
+        raise ValueError('needs_memory is missing')
+    needs_memory = value['needs_memory']
+    claim = value.get('claim') is True
+    vague = value.get('vague') is True
+    short_line = ' '.join(str(message or '').split())[:200]
+    reading_line = f'Partner said: "{short_line}"' if short_line else 'Partner spoke.'
+    attempt = 'tell' if claim else ('unclear' if vague else 'ask')
+    return dict(
+        reading=reading_line,
+        attempt=attempt,
+        threat=False,
+        claim=claim,
+        in_play=False,
+        ask='none',
+        wants='',
+        clear='vague' if vague else 'clear',
+        readings=[],
+        needs_memory=needs_memory,
+        search=[],
+        people=[],
+        places=[],
+        happened='not_said',
+        hours_ago=None,
+        _slim=True,
+    )
+
+
+def post_turn_schema(thoughts=False):
+    """Compact background schema for classifying attempt/ask/bond reaction after a slim turn."""
+    req = ['attempt', 'threat', 'in_play', 'ask']
+    props = dict(
+        attempt=dict(type='string', enum=list(ATTEMPTS)),
+        threat=dict(type='boolean'),
+        in_play=dict(type='boolean'),
+        ask=dict(type='string', enum=list(ASKS)),
+    )
+    if thoughts:
+        req.append('thought')
+        props['thought'] = dict(type='string', maxLength=240)
+    req.extend(('landed', 'depth', 'trust'))
+    props['landed'] = dict(type='string', enum=list(LANDED))
+    props['depth'] = dict(type='integer')
+    props['trust'] = dict(type='string', enum=list(TRUST_WORDS))
+    return dict(type='object', additionalProperties=False, required=req, properties=props)
+
+
+def post_turn_messages(profile, message, reply, *, recent=()):
+    """Prompt messages for async post-turn classification without dumping full rules/sheet/world."""
+    from .persona import HOW_DEEP, HOW_FAR_TRUSTED, HOW_IT_SAT, bond_seen, nature_lines
+
+    name = str((profile or {}).get('name') or 'Companion').strip() or 'Companion'
+    sheet = (profile or {}).get('sheet') if isinstance((profile or {}).get('sheet'), dict) else {}
+    summary = ' '.join(str(((sheet.get('history') or {}).get('summary') or '')).split())[:240]
+    nature = nature_lines(profile or {})
+    bond = bond_seen((profile or {}).get('bond'))
+    standing = f"Trust: {bond['trust']}; Regard: {bond['regard']}." if bond else ''
+    thought_rule = '"thought": 1-2 short sentences in your voice (need not match speech).\n' if (profile or {}).get('thoughts') else ''
+    who_bits = [f'{name} is a traveller speaking with their partner.']
+    if summary:
+        who_bits.append('Summary: ' + summary)
+    if nature:
+        who_bits.append(nature)
+    if standing:
+        who_bits.append('Bond standing: ' + standing)
+    rules = (
+        '\n'.join(who_bits) + '\n\n'
+        f'Classify what the partner just attempted and how their line landed on {name} after {name} answered it.\n'
+        'attempt: ask | tell | pressure (threat/insult/do-it-or-else) | offer (gift/deal/promise/kindness) | '
+        'persuade (argument/appeal/debt) | direct (request/order; with a gift -> offer) | '
+        'social (thanks/greeting/joke/small talk) | unclear.\n'
+        f'threat: true when the line threatens {name} with harm or loss unless they comply.\n'
+        'in_play: true when banter/joke not meant as fact; false if earnest.\n'
+        f'ask: what doing what they asked would cost {name}: none | trifle | effort | sacrifice.\n'
+        + thought_rule
+        + f'"landed": {HOW_IT_SAT}.\n{HOW_DEEP}.\n{HOW_FAR_TRUSTED}.'
+    )
+    prior = [
+        f"{'Partner' if t.get('role') == 'user' else name}: {' '.join(str(t.get('content') or '').split())[:200]}"
+        for t in (recent or ())[-2:]
+        if isinstance(t, dict) and not str(t.get('content') or '').startswith('[')
+    ]
+    user_lines = []
+    if prior:
+        user_lines.append('LAST TURNS:\n' + '\n'.join(prior))
+    user_lines.append(f'Partner: {message}\n{name}: {reply}')
+    return [dict(role='system', content=rules), dict(role='user', content='\n\n'.join(user_lines))]
+
+
+def check_post_turn(value):
+    """Validate and normalize async post-turn classification into {attempt, threat, in_play, ask, inner}."""
+    if not isinstance(value, dict) or value.get('attempt') not in ATTEMPTS:
+        raise ValueError('attempt is missing or invalid')
+    threat = value.get('threat') is True
+    attempt = 'pressure' if threat and value['attempt'] == 'direct' else value['attempt']
+    in_play = value.get('in_play') is True
+    ask = value.get('ask') if value.get('ask') in ASKS else 'none'
+    inner = clean_inner(dict(
+        thought=value.get('thought'),
+        landed=value.get('landed'),
+        depth=value.get('depth'),
+        trust=value.get('trust'),
+    ))
+    return dict(attempt=attempt, threat=threat, in_play=in_play, ask=ask, inner=inner)

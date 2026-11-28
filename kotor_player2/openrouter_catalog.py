@@ -138,6 +138,7 @@ CALL_TO_LAYER = {
     'companion_homecoming': 'story',
     'companion_party_view': 'story',
     'companion_reading': 'upkeep',
+    'companion_post_turn': 'upkeep',
     'companion_weigh': 'upkeep',
     'companion_held_against': 'upkeep',
     'companion_found_out': 'upkeep',

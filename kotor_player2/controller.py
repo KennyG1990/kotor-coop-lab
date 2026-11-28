@@ -343,7 +343,7 @@ class Controller:
         # An answer begun while the line is still being read (see _think). Its own worker, so the two overlap.
         self.early_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-early')
         self.held_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-held')
-        self.life_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-life')
+        self.life_executor=ThreadPoolExecutor(max_workers=2,thread_name_prefix='player2-life')
         # A pazaak move has its own worker: queued behind a background call, it came back after the game's own wait
         # had played the turn (seen 2026-11-17, 7 of 11 turns).
         self.table_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='player2-table')
@@ -374,6 +374,7 @@ class Controller:
         self.goal_due=None                  # a want that has arisen and waits for them to be free to say why it matters
         self.told_pending=None              # (future, the want's birth) while it is being read whether they have told it
         self.refusals=[]                    # (future, what was asked) while it is being read whether they refused it
+        self.post_turns=[]                  # (future, epoch, whose, before, message, reply, intent, played) async slim classifiers
         self.timeline=None                  # their state at each point of the journey, opened on first use beside the profile
         self.body_seen=None                 # their own character file as last kept: (whose, when it was written)
         self.mark_refused=False             # an engine that reports a mark on its saves but would not take ours
@@ -707,6 +708,7 @@ class Controller:
         self.goal_due=self.goal_seen=self.goal_quiet_from=self.told_pending=None
         self.goal_to_say=[]
         self.refusals=[]
+        self.post_turns=[]
         self.bond_shown,self.to_tell=None,[]
         self.fight_seen=self.heard_seen=self.found_seen=self.found_to_raise=self.found_pending=None
         self.partner_stood=self.ask_read=self.life_pending=None
@@ -923,6 +925,19 @@ class Controller:
                     # Read as no claim, yet it goes against what they know: it is one, answered the careful way.
                     reading,answer,early=dict(reading,claim=True),None,None
                     plan=plan_from_reading(record,reading,message,now)
+                if reading and reading.get('_slim') and answer is None:
+                    if reading.get('claim') and reading.get('clear')!='vague':
+                        # Claim gate hit: skip slow read_line(), run keyword/semantic search + hold_against in decide().
+                        plan=plan_from_words(record,message,now)
+                        plan['skip']=False
+                    elif reading.get('needs_memory') or reading.get('clear')=='vague':
+                        # Memory or vague gate hit: escalate to full read_line() for stranger/place/search precision.
+                        full_reading,full_plan=self._read(client,profile,message,record,now)
+                        if full_reading is not None:
+                            reading,plan=full_reading,full_plan
+                        else:
+                            plan=plan_from_words(record,message,now)
+                            plan['skip']=False
                 if reading:
                     self.attempt_read=(message,reading.get('attempt'),reading.get('claim') is True)
                     self.ask_read=(message,reading.get('attempt'),reading.get('ask') or 'none')
@@ -3760,6 +3775,86 @@ class Controller:
             except Exception:
                 pass
 
+    @staticmethod
+    def _clamp_inner(before,inner,*,read=None,claimed=False):
+        if not isinstance(inner,dict):
+            return inner
+        mood=(before.get('inner'),before.get('nature'),before.get('played'))
+        still=lingering(*mood)
+        happy=glad(*mood) if not still else None
+        if (still and (inner.get('landed') in ('stung','uneasy') or inner.get('trust')=='less')
+                and inner.get('believed')!='no'              # a lie they catch is a new thing, and is counted
+                and depth_of(inner)<=still['depth']          # the old hurt speaking cannot go deeper than the old hurt did
+                and read!='pressure'):
+            # They were already sore when this line reached them, and the line was not read as an attack. The sting
+            # they report, and any trust they say it cost, is the old hurt speaking: it is kept as carried, it costs
+            # the player nothing more, and it does not start the hurt over again.
+            return dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('stung','uneasy') else {}),
+                        **(dict(trust='same') if inner.get('trust')=='less' else {}))
+        if (happy and (inner.get('landed') in ('warmed','pleased') or inner.get('trust')=='more')
+                and not inner.get('owns_up')                 # owning up to a lie is a new thing, and is counted
+                and depth_of(inner)<=happy['depth']          # the good mood speaking cannot go deeper than what began it
+                and read not in ('social','offer')):         # thanks, a joke, a gift, a promise: a kindness of its own
+            # They were already in a good mood when this line reached them, and the line was not read as a kindness.
+            # The pleasure they report, and any trust they say it earned, is the mood speaking: it is kept as carried,
+            # it earns the player nothing, and it does not start the good mood over again.
+            return dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('warmed','pleased') else {}),
+                        **(dict(trust='same') if inner.get('trust')=='more' else {}))
+        if (not still and read in ('ask','social') and not claimed
+                and inner.get('landed')=='uneasy' and depth_of(inner)<=1 and inner.get('believed')!='no'):
+            return dict(inner,landed='unmoved',depth=0)
+        return inner
+
+    def _post_turn_client(self,profile):
+        if self.state.get('mode')!='player2' or not profile.get('game_client_id'):
+            return None
+        try:
+            client=self.client_factory(profile['game_client_id'])
+        except Exception:
+            return None
+        return client if hasattr(client,'post_turn') else None
+
+    def _schedule_post_turn(self,client,before,message,reply,intent,at_played):
+        recent=list((before.get('history') or ())[-4:])
+        try:
+            future=self.life_executor.submit(client.post_turn,before,message,reply,recent=recent)
+        except RuntimeError:
+            return
+        self.post_turns.append((future,self.epoch,before.get('name'),before,message,reply,intent,at_played))
+
+    def _finish_post_turn(self):
+        """Apply completed asynchronous post-turn classification (`attempt`, `ask`, `inner`, bond/debt/coercion/life)."""
+        if not getattr(self,'post_turns',None):
+            return
+        waiting=[]
+        for future,epoch,whose,before_snap,message,reply,intent,at_played in self.post_turns:
+            if not future.done():
+                waiting.append((future,epoch,whose,before_snap,message,reply,intent,at_played))
+                continue
+            try:
+                post=future.result()
+            except Exception:
+                continue
+            cur=self.profile.snapshot()
+            if epoch!=self.epoch or self.state.get('mode')!='player2' or cur.get('name')!=whose or not isinstance(post,dict):
+                continue
+            attempt=post.get('attempt') or 'ask'
+            ask=post.get('ask') or 'none'
+            inner=self._clamp_inner(before_snap,post.get('inner'),read=attempt,claimed=False)
+            if inner:
+                self.profile.record_inner(message,inner,played=at_played)
+            self.attempt_read=(message,attempt,False)
+            self.ask_read=(message,attempt,ask)
+            if self._note_yes(message,intent,reply):
+                self._plan_drop()
+                if self.task:
+                    self._task_end('they did only what was demanded')
+            if inner:
+                self._move_bond(inner,message,False,read=attempt)
+            self._weigh_talk(message,inner)
+            self._life_after(message,reply,attempt)
+        self.post_turns=waiting
+
     def _finish(self):
         if not self.pending or not self.pending[0].done():
             return
@@ -3881,6 +3976,7 @@ class Controller:
         except Exception:
             self._talk_over()  # no answer came: the conversation screen is not left waiting for one
             raise
+        slim_answer=bool(result.pop('_slim',False)) if isinstance(result,dict) else False
         options=result.pop('options',None) if isinstance(result,dict) else None
         inner=result.pop('inner',None) if isinstance(result,dict) else None  # what they kept to themselves
         delivery=result.pop('delivery','') if isinstance(result,dict) else ''
@@ -3891,43 +3987,26 @@ class Controller:
         decision=validate_decision(result)
         self._play_clock(time.monotonic(),save=True)  # the line is kept with the time it was said
         before=self.profile.snapshot()
-        mood=(before.get('inner'),before.get('nature'),before.get('played'))
         own_line=bool(inner) and not message.startswith('[')
         read=self.attempt_read[1] if self.attempt_read and self.attempt_read[0]==message else None
         claimed=bool(self.attempt_read and self.attempt_read[0]==message and self.attempt_read[2])
-        still=lingering(*mood) if own_line else None
-        happy=glad(*mood) if own_line and not still else None
-        if (still and (inner.get('landed') in ('stung','uneasy') or inner.get('trust')=='less')
-                and inner.get('believed')!='no'              # a lie they catch is a new thing, and is counted
-                and depth_of(inner)<=still['depth']          # the old hurt speaking cannot go deeper than the old hurt did
-                and read!='pressure'):
-            # They were already sore when this line reached them, and the line was not read as an attack. The sting
-            # they report, and any trust they say it cost, is the old hurt speaking: it is kept as carried, it costs
-            # the player nothing more, and it does not start the hurt over again.
-            inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('stung','uneasy') else {}),
-                       **(dict(trust='same') if inner.get('trust')=='less' else {}))
-        elif (happy and (inner.get('landed') in ('warmed','pleased') or inner.get('trust')=='more')
-                and not inner.get('owns_up')                 # owning up to a lie is a new thing, and is counted
-                and depth_of(inner)<=happy['depth']          # the good mood speaking cannot go deeper than what began it
-                and read not in ('social','offer')):         # thanks, a joke, a gift, a promise: a kindness of its own
-            # They were already in a good mood when this line reached them, and the line was not read as a kindness.
-            # The pleasure they report, and any trust they say it earned, is the mood speaking: it is kept as carried,
-            # it earns the player nothing, and it does not start the good mood over again.
-            inner=dict(inner,carried=True,**(dict(landed='unmoved') if inner.get('landed') in ('warmed','pleased') else {}),
-                       **(dict(trust='same') if inner.get('trust')=='more' else {}))
-        elif (own_line and not still and read in ('ask','social') and not claimed
-                and inner.get('landed')=='uneasy' and depth_of(inner)<=1 and inner.get('believed')!='no'):
-            inner=dict(inner,landed='unmoved',depth=0)
-        self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],inner,where=self._where())
+        if own_line:
+            inner=self._clamp_inner(before,inner,read=read,claimed=claimed)
+        post_client=self._post_turn_client(before) if slim_answer and not inner and not message.startswith('[') else None
+        self.profile.record_turn(message,decision['reply'],decision['remember'],decision['build'],None if post_client is not None else inner,where=self._where())
         self._maybe_told(decision['reply'])
         self.last_spoken=time.monotonic()
-        coerced=self._note_yes(message,decision['intent'],decision['reply'])
-        if coerced:
-            then,task=[],None  # made to: they do the one thing that was demanded, and nothing more
-        if inner and not message.startswith('['):
-            self._move_bond(inner,message,claimed,read=read)  # only the player's own lines; what the world does is not their doing
-        self._weigh_talk(message,inner)
-        self._life_after(message,decision['reply'],read)
+        if post_client is not None:
+            coerced=False
+            self._schedule_post_turn(post_client,before,message,decision['reply'],decision['intent'],before.get('played'))
+        else:
+            coerced=self._note_yes(message,decision['intent'],decision['reply'])
+            if coerced:
+                then,task=[],None  # made to: they do the one thing that was demanded, and nothing more
+            if inner and not message.startswith('['):
+                self._move_bond(inner,message,claimed,read=read)  # only the player's own lines; what the world does is not their doing
+            self._weigh_talk(message,inner)
+            self._life_after(message,decision['reply'],read)
         if message==INTRODUCTION:
             self.profile.mark_introduced()
             if decision['intent']['kind']=='keep' and self.intent['kind']=='wait' and not getattr(self,'explicit_wait',False):
@@ -5091,6 +5170,7 @@ class Controller:
         self._index(now)
         self._write_life(now)
         self._finish_weighing()
+        self._finish_post_turn()
         self._told_done()
         self._refusals_done()
         self._life_sides_done()

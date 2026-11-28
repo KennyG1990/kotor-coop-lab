@@ -128,12 +128,12 @@ class AnswersInEveryShape(unittest.TestCase):
 
 
 class ReadingAndAnsweringTogether(unittest.TestCase):
-    """One request that reads the player's line and, when it can, answers it (Player2Client.read_and_answer)."""
+    """One request that checks the hot-path gate and, when clear/present, answers it (Player2Client.read_and_answer)."""
     ANSWER = dict(reply='Close behind you.', intent=dict(kind='follow', target_id=None, skill=None), build=None, remember=[])
 
-    def ask(self, read, answer, talk=False):
+    def ask(self, response_obj, talk=False):
         from test_character_sheet import sheet
-        line = Line(reply(json.dumps(dict(read=read, answer=answer))))
+        line = Line(reply(json.dumps(response_obj)))
         who = dict(name='Dessa', personality='', sheet=sheet(), history=[], memories=[], actual_build=None,
                    build=dict(class_name='scout', gender='female', skill_priority=[]))
         memory = dict(recent=['Carth joined the party.'], recalled=[], unknown=[], places=['Taris'], unsearched=True)
@@ -141,57 +141,81 @@ class ReadingAndAnsweringTogether(unittest.TestCase):
                                                                   talk=talk, place='Upper City on Taris', hours=2, places=['Taris'])
         return got, line.sent[0]['payload']
 
+    def hot(self, **changes):
+        base = dict(needs_memory=False, claim=False, vague=False, reply='Close behind you.',
+                    intent=dict(kind='follow', target_id=None, skill=None))
+        base.update(changes)
+        return base
+
     def plain(self, **changes):
         return a_reading(reading='The partner tells Dessa to stay close.', attempt='direct', needs_memory=False, places=[],
                          people=[], search=[], **changes)
 
     def test_the_request_is_the_replys_own_with_the_reading_asked_for_first(self):
-        (reading, answer), payload = self.ask(self.plain(), self.ANSWER)
+        (reading, answer), payload = self.ask(self.hot())
         system = payload['messages'][0]['content']
         self.assertIn('HARD RULES', system)                                   # the reply's own request
-        self.assertIn('BEFORE YOU ANSWER: READ THE LINE', system)
+        self.assertIn('BEFORE YOU ANSWER: SET ALL THREE GATE BOOLEANS INDEPENDENTLY', system)
         # Seen in a hidden game on the one-call default: "a locked computer terminal ahead" was read as unclear and
         # answered with "can you point out its ID?".
         self.assertIn('A thing your partner names is clear even when it is not among what you can see under OBSERVED NOW', system)
         self.assertIn('You never need a number or an ID for a thing to understand a line about it.', system)
         self.assertIn('never say one aloud, and never ask your partner for one', system)
-        self.assertIn('needs_memory: true whenever the line refers to anything from before', system)   # the reader's own field rules
+        self.assertIn("needs_memory: true if the partner's line refers to anything from before the recent turns", system)
         self.assertIn('PLACES YOU HAVE BEEN WITH THEM: Taris', system)
         self.assertIn('YOUR MEMORY HAS NOT BEEN SEARCHED YET', system)
         self.assertNotIn('your memory holds nothing that matches', system)
-        self.assertIn('"read": {"reading": string', system)
-        self.assertIn('"answer": null or {"landed": one of', system)
+        shape = system.split('Answer with one JSON object')[1]
+        self.assertIn('"needs_memory": boolean', shape)
+        self.assertIn('"claim": boolean', shape)
+        self.assertIn('"vague": boolean', shape)
+        self.assertIn('"reply": string', shape)
+        self.assertNotIn('"landed"', shape)
+        self.assertNotIn('"reading"', shape)
+        self.assertNotIn('"thought"', shape)
         self.assertEqual(payload['response_format'], dict(type='json_object'))
-        self.assertEqual((reading['attempt'], answer['reply']), ('direct', 'Close behind you.'))
+        self.assertEqual((reading['_slim'], reading['needs_memory'], answer['reply'], answer['_slim']),
+                         (True, False, 'Close behind you.', True))
 
     def test_an_answer_to_a_line_that_leans_on_the_past_is_thrown_away(self):
-        (reading, answer), _ = self.ask(a_reading(), self.ANSWER)
+        (reading, answer), _ = self.ask(self.hot(needs_memory=True))
         self.assertTrue(reading['needs_memory'])
+        self.assertIsNone(answer)
+        (reading, answer), _ = self.ask(self.hot(claim=True))
+        self.assertTrue(reading['claim'])
         self.assertIsNone(answer)
 
     def test_an_answer_to_a_line_they_could_not_follow_is_thrown_away(self):
-        (reading, answer), _ = self.ask(self.plain(clear='vague', readings=['Open it.', 'Shoot.']), self.ANSWER)
+        (reading, answer), _ = self.ask(self.hot(vague=True))
+        self.assertEqual(reading['clear'], 'vague')
         self.assertIsNone(answer)
 
     def test_a_broken_answer_keeps_the_reading(self):
-        (reading, answer), _ = self.ask(self.plain(), dict(reply='', intent='follow'))
-        self.assertEqual(reading['attempt'], 'direct')
+        (reading, answer), _ = self.ask(dict(needs_memory=False, claim=False, vague=False, reply='', intent='follow'))
+        self.assertFalse(reading['needs_memory'])
         self.assertIsNone(answer)
-        (reading, answer), _ = self.ask(self.plain(), None)
+        (reading, answer), _ = self.ask(dict(needs_memory=False, claim=False, vague=False))
         self.assertIsNone(answer)
 
     def test_a_broken_reading_is_a_failure(self):
         with self.assertRaises(Player2Error):
-            line = Line(*[reply(json.dumps(dict(read=dict(reading='x'), answer=self.ANSWER)))] * 3)
+            line = Line(*[reply(json.dumps(dict(reply='Stay close.', intent=dict(kind='follow', target_id=None, skill=None))))] * 3)
             Player2Client(GAME_ID, opener=line).read_and_answer(
                 dict(name='Dessa', personality='A medic.', sheet=None, history=[], memories=[], actual_build=None,
                      build=dict(class_name='scout', gender='female', skill_priority=[])), 'Stay close.', dict(module='x'))
 
     def test_with_the_conversation_screen_open_the_answer_carries_options(self):
         options = [dict(label='Ask about the ship', line='What happened on the ship before I found you?', attempt='ask', hard='none')]
-        (reading, answer), payload = self.ask(self.plain(), dict(self.ANSWER, options=options), talk=True)
-        self.assertIn('remember, options', payload['messages'][0]['content'])
+        (reading, answer), payload = self.ask(self.hot(options=options), talk=True)
+        shape = payload['messages'][0]['content'].split('Answer with one JSON object')[1]
+        self.assertIn('"options": list of', shape)
         self.assertIn('options', answer)
+
+    def test_legacy_nested_read_and_answer_still_supported(self):
+        (reading, answer), _ = self.ask(dict(read=self.plain(), answer=self.ANSWER))
+        self.assertEqual((reading['attempt'], answer['reply']), ('direct', 'Close behind you.'))
+        self.assertNotIn('_slim', reading)
+        self.assertNotIn('_slim', answer)
 
 
 class WhatIsAsked(unittest.TestCase):
