@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-29T13:12:00Z",
+  "milestone": "Phase M1 — Arma-Style Dedicated Real-Time Sandbox Server & Remote Client",
+  "spec": "docs/plans/2026-11-29-sandbox-mmo-design.md",
+  "unit_and_http_tests": {
+    "command": "python -m pytest tests/test_sandbox_server.py tests/test_sandbox.py tests/test_launcher_server.py tests/test_launcher_preflight.py tests/test_talk.py -q",
+    "passed": 52,
+    "failed": 0,
+    "duration_seconds": 22.15
+  },
+  "live_multiprocess_udp_verification": {
+    "runner": "tools/dedicated_sandbox_bot_check.py",
+    "server_mode": "--dedicated --coop-no-pause --coop-host-only-scenes",
+    "client_mode": "--coop-mode free --join 127.0.0.1:<ephemeral_udp>",
+    "module": "danm13",
+    "passed": 9,
+    "failed": 0,
+    "checks": [
+      {
+        "name": "Dedicated server running headless and separate client joined over UDP",
+        "passed": true,
+        "dedicated_state": "running",
+        "module": "danm13",
+        "clients": 1
+      },
+      {
+        "name": "Pause blocked in real-time Sandbox Server (--coop-no-pause)",
+        "passed": true,
+        "srv_paused": false,
+        "cli_paused": false
+      },
+      {
+        "name": "Static containers stripped and randomized chests seeded",
+        "passed": true,
+        "stripped": 1,
+        "seeded": 1
+      },
+      {
+        "name": "Hostile camp mobs & 5-phase World Boss replicated to Client",
+        "passed": true,
+        "camp_mobs": 4,
+        "replicated_objects": 63
+      },
+      {
+        "name": "Killing camp mob awards XP synchronized to guest",
+        "passed": true,
+        "guest_xp": 640
+      },
+      {
+        "name": "Level-8 Trial Gate refuses Level-1 player (!jedi)",
+        "passed": true,
+        "awakened": false
+      },
+      {
+        "name": "Level-8 Trial victory awakens Force, grants Jedi feats, Lightsaber & Robes on Client",
+        "passed": true,
+        "trial_spawned": true,
+        "awakened": true,
+        "has_force_sensitive": true,
+        "spells": [23],
+        "has_saber": true,
+        "has_robe": true
+      },
+      {
+        "name": "5-phase World Boss transitions phases & delivers raid unique to Client",
+        "passed": true,
+        "phase_triggered": true,
+        "boss_kills": 1,
+        "raid_loot": ["g_w_dblsbr001"]
+      },
+      {
+        "name": "Captured non-black rendered Remote Client OpenGL view",
+        "passed": true,
+        "resolution": [1024, 768],
+        "mean_luma": 78.04
+      }
+    ]
+  },
+  "browser_ui_verification": {
+    "passed": true,
+    "verified_tabs": [
+      "#sandboxTabClientBtn",
+      "#sandboxTabServerBtn",
+      "#sandboxTabSoloBtn"
+    ],
+    "verified_endpoints": [
+      "POST /api/sandbox/ping-ai",
+      "POST /api/sandbox/start-server",
+      "GET /api/sandbox/server-status",
+      "POST /api/sandbox/connect-client",
+      "POST /api/sandbox/stop-server"
+    ]
+  },
+  "known_phase_m1_limits": [
+    "Dedicated engine caps human connections at kDedicatedMaxPlayers=8 and hosts one loaded module per process.",
+    "Headless GPU-less VPS hosts require software OpenGL (e.g. Mesa llvmpipe + xvfb-run) for engine startup.",
+    "LLM NPC quests use bounded deterministic contracts (hunt_camp, slay_champion) to prevent arbitrary reward hallucination."
+  ]
+}

@@ -183,3 +183,36 @@ Before tackling the full C++ dedicated-server & per-client `OutsideDialog` sprin
 - Real browser UI verification on `#sandboxModal` (`http://127.0.0.1` Launcher deck): confirmed modal open/close, inline `<select>` styling, live `#sandboxPreviewBox` updates, `POST /api/launch-sandbox` confirmation toast, and running-state button disable lock.
 - Machine-readable telemetry: [2026-11-29-sandbox-mode-summary.json](../../validation/2026-11-29-sandbox-mode-summary.json).
 
+---
+
+## 8. Implemented Phase M1 — Arma-Style Dedicated Real-Time Server, AI Fallback Ping, Loot Stripper, 5-Phase World Bosses & Level-8 Order Trials
+
+Building on Phase M0, **Phase M1** splits the Sandbox into an Arma-style **Dedicated Server** (hostable locally, on a second PC, or on a remote Linux/Windows VPS) and a lightweight **Remote Client**, communicating over UDP with real-time combat and server-authoritative progression:
+
+### 8.1 Architecture & Implemented Modules (`kotor-coop`)
+- **Server AI Router, Economy & MMO Simulation (`kotor_player2/sandbox_server.py`):**
+  - **Real-Time Combat (`--coop-no-pause` + `paused == False` loop):** Disables tactical pausing and autopauses so combat runs live at 30 Hz across all connected clients. Also boots with `--coop-host-only-scenes` (`1`) so clients never trigger single-player story cutscenes.
+  - **Dedicated Chat-Driven Interaction Rule:** On `--dedicated`, `Game::Screen::Conversation` broadcasts to every connected client (`coopdedicated.cpp`). All hub masters (`Master Vandar's Envoy`, `Overseer Harkun`, `Marshal Cassus`), bounties, trials, and AI queries therefore operate in 100% real time via click (`talkRequests`) + Co-Op Chat (`!help`, `!status`, `!bounty`, `!jedi`, `!sith`, `!ask <text>`), never calling `talkopen`.
+  - **AI Configuration & Live Fallback Ping (`SandboxAiRouter` / `ping_ai_backend`):** Configures OpenRouter (`primary_model`, comma-separated `fallback_models`, `temperature`, `usd_hour_cap`, key via `OPENROUTER_API_KEY` env or encrypted `Locker`) or Player2 App, and runs a real JSON completion round-trip (`"Yep, connected!"`) that automatically cascades through `fallback_models` on transient `5xx`/`429` provider faults (while halting cleanly on `401`/`402`).
+  - **Static Unique Stripper & Randomized Respawning Chests (`strip_and_seed_containers`):** Strips vanilla static chest/footlocker loot at boot (`takefrom` or adjacent `click now` -> `takeall` -> `closescreen`), excludes Master/Knight robes, rare crystals, and double-blades (`RAID_ONLY_UNIQUES`), and refills world chests with randomized non-unique consumables/weapons/suits on `chest_respawn_sec`.
+  - **Respawning Camps & 5-Phase World Bosses:** Neutralizes vanilla zone guards (`Faction::Neutral`), spawns verified global `Faction::Hostile1` camps at `14m..38m` outer coordinates, awards `xp_multiplier`-scaled XP and atomic server-tracked credits (`coopcredits`), and runs a **5-Phase Raid World Boss** (re-enraging with Force VFX + elite add spawns on each `<= 30%` phase threshold before dropping `WORLD_BOSS_UNIQUE_LOOT` via `coopgive` on Phase 5 kill).
+  - **Level-8 Jedi Order & Sith Academy Trials:** Enforces a configurable level gate (`jedi_unlock_level = 8` default, preventing Lv-1 reroll exploits). Reaching Level 8 unlocks `!jedi` / `!sith` -> spawns an Order Trial Champion -> defeating it triggers `coopawaken` (`ForceSensitive 116` + starter Force power + `120` FP), grants lightsaber feats (`43`, `55`), and delivers faction robes + lightsaber over ENet.
+- **Standalone Arma-Style Runners (`tools/sandbox_server.py`, `tools/sandbox_client.py`):**
+  - `sandbox_server.py` wraps `play/fork/host/engine.exe --dedicated` + `--ping-ai` for headless VPS deployments.
+  - `sandbox_client.py` launches `play/fork/join/engine.exe --coop-mode free --join <ip:port>` with isolated per-character storage (`local/sandbox-client/<Name>`).
+- **Unified Launcher Server/Client Tabs & API (`launcher_app.py`, `launcher_ui.html`):**
+  - Tracks `sandbox_server_proc` independently from `game_proc` so both server and client can run simultaneously on one PC.
+  - Exposes `GET /api/sandbox/server-status`, `POST /api/sandbox/ping-ai`, `/api/sandbox/start-server`, `/api/sandbox/stop-server`, and `/api/sandbox/connect-client`, rendered in a 3-tab `#sandboxModal` (`Connect Client`, `Dedicated Server (Host / VPS)`, `Quick Local Solo`).
+
+### 8.2 Honest Phase M1 Limits & VPS Deployment Notes
+- **Max 8 Human Players per Server Process (`1` Active Zone):** Current `play/fork/host/engine.exe --dedicated` hard-caps connections at `kDedicatedMaxPlayers = 8` and hosts one loaded module (`--dedicated-start-module`) per process; multi-planet seamless server meshing awaits Milestone 2 (`ZoneRedirect 180`).
+- **OpenGL Headless VPS Requirement:** `engine.exe --dedicated` still initializes an OpenGL context on startup (`dedicated.md:127-130`); headless Linux/Windows cloud VPS nodes without a GPU require Mesa `llvmpipe` + `xvfb-run` (or equivalent software GL wrapper).
+- **NPC Neutralization & Quest Scope:** `SandboxServerDaemon` turns vanilla area guards Neutral to prevent steal-kills on camps, and keeps AI quests inside bounded deterministic schemas (`hunt_camp`, `slay_champion`) so LLMs never fabricate invalid item/XP rewards.
+
+### 8.3 Phase M1 Validation Summary
+- `pytest` unit, HTTP, AI fallback, trial, boss & regression suite (post-final-edit): **`52 passed in 22.15s`** (`test_sandbox_server.py`, `test_sandbox.py`, `test_launcher_server.py`, `test_launcher_preflight.py`, `test_talk.py`).
+- Live multi-process UDP verification (`tools/dedicated_sandbox_bot_check.py`, `danm13`): **`9 / 9` checks passed** (headless `--dedicated` server + remote `--join` client, `--coop-no-pause` pause block, container strip & randomized reseed, hostile camps + Boss replicated over ENet, camp kill XP synced, Lv-1 `!jedi` refused, Lv-8 `!jedi` Trial awakening `ForceSensitive 116` + `Force Push 23` + `g_w_lghtsbr01` + `g_a_jedirobe01` replicated on Client, 5-phase Boss enrage + `g_w_dblsbr001` unique drop replicated on Client, OpenGL client screenshot `1024x768` verified).
+- Browser UI verification (`#sandboxModal` 3-tab Server/Client deck + `⚡ Ping AI` fallback chain + `● Local Dedicated Server ONLINE`): **passed** against `BROWSER_HOST_FACTS` and inspected screenshot.
+- Machine-readable telemetry: [2026-11-29-dedicated-sandbox-summary.json](../../validation/2026-11-29-dedicated-sandbox-summary.json).
+
+
