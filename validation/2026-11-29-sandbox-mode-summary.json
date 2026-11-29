@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-29T12:33:00Z",
+  "milestone": "Phase M0 — Launcher Galaxy Sandbox & 16-Bot GTA Autonomous Director",
+  "spec": "docs/plans/2026-11-29-sandbox-mmo-design.md",
+  "unit_and_http_tests": {
+    "command": "python -m pytest tests/test_sandbox.py tests/test_launcher_server.py tests/test_launcher_preflight.py tests/test_talk.py -q",
+    "passed": 49,
+    "failed": 0,
+    "duration_seconds": 12.39
+  },
+  "live_headless_engine_verification": {
+    "runner": "tools/sandbox_bot_check.py",
+    "module": "danm14aa",
+    "player_class": "jedi_guardian",
+    "total_bots": 16,
+    "local_spawned": 8,
+    "offworld_tracked": 8,
+    "passed": 7,
+    "failed": 0,
+    "checks": [
+      {
+        "name": "Skipped Endar Spire onto danm14aa unpaused",
+        "passed": true,
+        "module": "danm14aa",
+        "paused": false
+      },
+      {
+        "name": "Player equipped lightsaber + robes + credits + XP",
+        "passed": true,
+        "armor": "g_a_kghtrobe01",
+        "weapon": "g_w_lghtsbr01",
+        "kit_count": 3,
+        "credits": 1500
+      },
+      {
+        "name": "Spawned 8 local bots and tracked 8 off-world bots",
+        "passed": true,
+        "local_legends": 8,
+        "offworld": 8
+      },
+      {
+        "name": "GTA autonomy moved >= 5 local bots >= 1.5m",
+        "passed": true,
+        "moved_count": 8,
+        "sample_distances_m": [10.84, 12.16, 27.86, 31.3, 6.08]
+      },
+      {
+        "name": "Captured non-black rendered sandbox frame",
+        "passed": true,
+        "resolution": [1024, 768],
+        "mean_luma": 69.62
+      },
+      {
+        "name": "Rival bots engaged non-lethal coopduel and restored HP cleanly",
+        "passed": true,
+        "auto_triggered": true,
+        "active_duels_during_bout": 1,
+        "active_duels_after_end": 0
+      },
+      {
+        "name": "Clicking roaming bot opens native talkopen screen (<= 7 options)",
+        "passed": true,
+        "bot_name": "Zayne Koon",
+        "running": true,
+        "rows": 5,
+        "node": "line"
+      }
+    ]
+  },
+  "browser_launcher_ui_verification": {
+    "passed": true,
+    "verified_controls": [
+      "#openSandboxModalBtn",
+      "#sandboxModal",
+      "#sandboxNameInput",
+      "#sandboxClassSelect",
+      "#sandboxZoneSelect",
+      "#sandboxBotsSelect",
+      "#sandboxPreviewBox",
+      "#launchSandboxBtn",
+      "#toastBanner"
+    ],
+    "endpoint": "POST /api/launch-sandbox"
+  },
+  "known_phase_m0_limits": [
+    "cooplegend spawns bots with Faction::Friendly1 and setImmortal(true), restricting PvP/bot fights to non-lethal coopduel bouts until Milestone 1.",
+    "Up to 8 bots physically spawn in the active module while 8 simulate off-world planet hops.",
+    "Guest-isolated per-client OutsideDialog ENet packets (181-183) remain scheduled for Milestone 1 in kotor-coop-player2."
+  ]
+}

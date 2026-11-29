@@ -156,3 +156,30 @@ Get a playable hosted server up fast where players connect, join the Sith Academ
 
 ### Milestone 3 — Client Personal Apprentice (`BYO OpenRouter`) + World Bosses
 - Let players bring 1 optional personal LLM Padawan/Acolyte billed to their **own** client OpenRouter key during contested strikes.
+
+---
+
+## 7. Implemented Phase M0 — Launcher Galaxy Sandbox & 16-Bot GTA Autonomous Director
+
+Before tackling the full C++ dedicated-server & per-client `OutsideDialog` sprint (Milestone 1), **Phase M0** delivers an immediately playable single-host Galaxy Sandbox directly inside the Unified Launcher using existing engine fork commands (`warp`, `cooplegend`, `coopduel`, `talkopen`, `moveto`, `movetoobject`, `addfeat`, `addspell`, `giveloot`, `equipslot`):
+
+### 7.1 Implemented Surface (`kotor-coop`)
+- **Galaxy Sandbox Core (`kotor_player2/sandbox.py`):**
+  - **`SANDBOX_CLASSES` (`7` loadouts + `random`):** `Jedi Guardian`, `Jedi Consular`, `Jedi Sentinel`, `Sith Apprentice`, `Republic Soldier`, `Outer Rim Scoundrel`, and `Frontier Scout` — each mapped to verified K1 `FeatType` / `SpellType` IDs, Force Point pool, alignment, starting XP (`6000`), credits (`1500–2200`), robes/armor, lightsabers/blasters, and medical/grenade consumables, with fallback candidates and `selectleader` restoration discipline.
+  - **`SANDBOX_ZONES` (`12` destinations + `random`):** Curated K1 plazas, cantinas, sanctuaries, and dynamic-weather outdoor worlds (`danm14aa`, `danm13`, `tar_m02aa`, `tar_m03aa`, `tar_m05aa`, `tat_m17aa`, `tat_m18aa`, `korr_m33aa`, `korr_m36aa`, `kas_m22aa`, `manm26aa`, `unk_m41aa`) filtered against installed `.rim` files.
+  - **16-Bot Galaxy Population (`generate_galaxy_roster`):** Allocates up to `8` physically active local `cooplegend` travellers on the active world (ensuring Jedi + Sith faction diversity when `>= 2` bots) while simulating the remaining `8` off-world travellers shuttling across other planets at **0 LLM cost**.
+  - **Zero-LLM GTA Director (`SandboxDirector`):** Discovers deduplicated walkable area anchors, fans bots out via `moveto` walk/run orders, auto-triggers non-lethal rival `coopduel` sparring bouts with cooldown & HP restoration, tracks follow patrol mode, and opens native `talkopen` (`<= 7` rows) on click with optional **on-demand** OpenRouter/Player2 dialogue and `[Shuttle to another planet]` travel.
+- **Standalone Runner (`tools/sandbox_runner.py`):** Launches hidden/visible Free Mode host directly into the selected Sandbox configuration via `--play --config`.
+- **Unified Launcher UI & API (`launcher_app.py`, `launcher_ui.html`):** Adds Step 4 `🌌 Galaxy Sandbox` (`#openSandboxModalBtn`), `#sandboxModal` (character name, class, planet/city, bot count, live preview box, launch button), `/api/state` `sandbox` catalog, and `POST /api/launch-sandbox`.
+
+### 7.2 Honest Current Limits (Phase M0 vs Milestone 1)
+- **Non-Lethal Sparring PvP:** `cooplegend` spawns puppets with `Faction::Friendly1` and `setImmortal(true)`, so bot-vs-bot and player-vs-bot encounters run as `coopduel` non-lethal `1 HP` bouts rather than lethal open-world combat until Milestone 1 adds server faction hostility & respawn rules.
+- **8 Local Active / 8 Simulated Off-World Split:** Keeping `8` active local `cooplegend` creatures per module keeps area congestion and tick overhead low while representing a `16`-player galaxy.
+- **Single-Host Shared Screen Dialogue (`talkopen`):** Works cleanly for host solo/local sandbox play (`Play-KotOR-Coop.cmd` and normal story mode remain untouched); independent multi-client guest `talkopen` still waits on Milestone 1 ENet packets `181–183`.
+
+### 7.3 Phase M0 Validation Summary
+- `pytest` unit + HTTP server + MSVC setup + talk regression suite: **`49 passed`** (`test_sandbox.py`, `test_launcher_server.py`, `test_launcher_preflight.py`, `test_talk.py`).
+- Live headless `engine.exe` verification on `danm14aa` (`tools/sandbox_bot_check.py`): **`7 / 7` checks passed** (skipped Endar Spire unpaused, Jedi Guardian lightsaber/robes/XP/credits equipped, `8` local + `8` off-world bots, `8/8` bots moved `6.08m–31.30m` autonomously, auto-triggered rival `coopduel` verified & ended cleanly, click-to-talk `talkopen` opened with `5 <= 7` rows, clean OpenGL frame captured).
+- Real browser UI verification on `#sandboxModal` (`http://127.0.0.1` Launcher deck): confirmed modal open/close, inline `<select>` styling, live `#sandboxPreviewBox` updates, `POST /api/launch-sandbox` confirmation toast, and running-state button disable lock.
+- Machine-readable telemetry: [2026-11-29-sandbox-mode-summary.json](../../validation/2026-11-29-sandbox-mode-summary.json).
+
