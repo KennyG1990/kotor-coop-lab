@@ -9,6 +9,7 @@
   - Roadmap & Shipping Checklist: `4164618ed15b81968a6dc8add6840d7d`
   - Live Handoff Ledger: `4224618ed15b814d83cdcca773ac1975`
 - **Local Planning & Evidence Dir (git-ignored):** `local/player2-engine-runs/`
+- **GitHub-First Spec & Validation Storage (Owner Rule, 2026-11-29):** Store all feature/architecture specs in `docs/plans/YYYY-MM-DD-*.md` and sanitized validation/telemetry data in `validation/YYYY-MM-DD-*.json`, committed and pushed to `KennyG1990/kotor-coop-lab` (with zero machine paths, binaries, or secrets per `AGENTS.md`) so specs and data are never trapped inside a single local agent session.
 
 ## 2. Validation & Packaging Gates
 - **Unit & Integration Suite:** `python -m pytest -q` (must pass 100% with 0 failures).

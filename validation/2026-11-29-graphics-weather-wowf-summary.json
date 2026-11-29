@@ -1,0 +1,1066 @@
+{
+  "recorded_date": "2026-11-29",
+  "engine_repo": "https://github.com/KennyG1990/kotor-coop-player2",
+  "engine_branch": "self-directed-levelup",
+  "companion_repo": "https://github.com/KennyG1990/kotor-coop-lab",
+  "spec_docs": [
+    "docs/plans/2026-11-29-graphics-sky-weather-wowf-spec.md",
+    "docs/plans/2026-11-29-sandbox-mmo-design.md"
+  ],
+  "unit_tests_filtered": {
+    "filter": "*Graphics*:*Scene*:*Shader*:*Surface*:*Texgen*:*Texture*:*Dds*:*Normal*:*Material*:*Image*:*Mesh*:*Model*:*Mdl*:*Tga*:*Tpc*:*Txi*:*Render*:*Pipeline*:*Uniform*:*Water*:*Grass*:*Shadow*:*OIT*:*Atmos*:*GateG2*",
+    "step_f2": {
+      "passed": 271,
+      "failed": 0,
+      "duration_ms": 1185
+    },
+    "step_f3_wowf": {
+      "passed": 272,
+      "failed": 0,
+      "duration_ms": 903
+    },
+    "note": "Unfiltered tests.exe omitted due to pre-existing headless savegame hangs."
+  },
+  "step_f2_weather_and_wet_characters": {
+    "resolution": [
+      1920,
+      1080
+    ],
+    "scenes": {
+      "tar_m02ab": {
+        "actual_module": "tar_m02aa",
+        "camera_probe": "tar_m02aa@tar02_aprtdoor+90deg",
+        "clear_vs_storm_mad": 9.147,
+        "clear_vs_storm_changed_pct": 64.4,
+        "gfxperf_clear": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.157,
+          "bloom": 0.127,
+          "composite": 0.025,
+          "exposure": 0.024,
+          "frame": 3.068,
+          "glow": 0.083,
+          "gtao": 0.799,
+          "opaque": 1.025,
+          "pipeline": 3.054,
+          "shadows": 0.039,
+          "smaa": 0.124,
+          "ssr": 0.351,
+          "tonemap": 0.081,
+          "transparent": 0.033,
+          "volumetrics": 0.327
+        },
+        "gfxperf_rain": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.155,
+          "bloom": 0.127,
+          "composite": 0.026,
+          "exposure": 0.024,
+          "frame": 3.405,
+          "glow": 0.129,
+          "gtao": 0.731,
+          "opaque": 1.297,
+          "pipeline": 3.391,
+          "shadows": 0.04,
+          "smaa": 0.122,
+          "ssr": 0.381,
+          "tonemap": 0.081,
+          "transparent": 0.033,
+          "volumetrics": 0.386
+        },
+        "gfxperf_lightning": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.179,
+          "bloom": 0.127,
+          "composite": 0.025,
+          "exposure": 0.024,
+          "frame": 3.687,
+          "glow": 0.083,
+          "gtao": 0.9,
+          "opaque": 1.242,
+          "pipeline": 3.673,
+          "shadows": 0.04,
+          "smaa": 0.145,
+          "ssr": 0.358,
+          "tonemap": 0.098,
+          "transparent": 0.032,
+          "volumetrics": 0.582
+        },
+        "compare_png": "stepF2-tar_m02ab-weather_compare.png",
+        "hero_png": "stepF2-tar_m02ab-storm_wet_ssr.png"
+      },
+      "danm14aa": {
+        "gfxperf_clear": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.151,
+          "bloom": 0.292,
+          "composite": 0.028,
+          "exposure": 0.024,
+          "frame": 6.067,
+          "glow": 0.085,
+          "gtao": 0.386,
+          "opaque": 3.707,
+          "pipeline": 6.053,
+          "shadows": 0.015,
+          "smaa": 0.117,
+          "ssr": 0.241,
+          "tonemap": 0.082,
+          "transparent": 0.525,
+          "volumetrics": 0.531
+        },
+        "gfxperf_rain": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.138,
+          "bloom": 0.128,
+          "composite": 0.026,
+          "exposure": 0.024,
+          "frame": 5.256,
+          "glow": 0.084,
+          "gtao": 0.382,
+          "opaque": 3.039,
+          "pipeline": 5.242,
+          "shadows": 0.014,
+          "smaa": 0.104,
+          "ssr": 0.314,
+          "tonemap": 0.082,
+          "transparent": 0.417,
+          "volumetrics": 0.609
+        },
+        "gfxperf_lightning": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.17,
+          "bloom": 0.129,
+          "composite": 0.029,
+          "exposure": 0.024,
+          "frame": 6.606,
+          "glow": 0.133,
+          "gtao": 0.368,
+          "opaque": 4.125,
+          "pipeline": 6.592,
+          "shadows": 0.015,
+          "smaa": 0.117,
+          "ssr": 0.34,
+          "tonemap": 0.082,
+          "transparent": 0.473,
+          "volumetrics": 0.719
+        },
+        "compare_png": "stepF2-danm14aa-weather_compare.png",
+        "hero_png": "stepF2-danm14aa-storm_lightning.png"
+      },
+      "unk_m41aa": {
+        "gfxperf_clear": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.217,
+          "bloom": 0.157,
+          "composite": 0.026,
+          "exposure": 0.024,
+          "frame": 5.712,
+          "glow": 0.084,
+          "gtao": 0.468,
+          "opaque": 3.9,
+          "pipeline": 5.676,
+          "shadows": 0.015,
+          "smaa": 0.184,
+          "ssr": 0.189,
+          "tonemap": 0.103,
+          "transparent": 0.063,
+          "volumetrics": 0.427
+        },
+        "gfxperf_rain": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.14,
+          "bloom": 0.128,
+          "composite": 0.028,
+          "exposure": 0.024,
+          "frame": 5.943,
+          "glow": 0.084,
+          "gtao": 0.476,
+          "opaque": 3.966,
+          "pipeline": 5.929,
+          "shadows": 0.015,
+          "smaa": 0.106,
+          "ssr": 0.336,
+          "tonemap": 0.108,
+          "transparent": 0.065,
+          "volumetrics": 0.558
+        },
+        "gfxperf_storm": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.146,
+          "bloom": 0.128,
+          "composite": 0.026,
+          "exposure": 0.024,
+          "frame": 6.057,
+          "glow": 0.084,
+          "gtao": 0.433,
+          "opaque": 4.149,
+          "pipeline": 6.044,
+          "shadows": 0.015,
+          "smaa": 0.112,
+          "ssr": 0.339,
+          "tonemap": 0.081,
+          "transparent": 0.062,
+          "volumetrics": 0.555
+        },
+        "compare_png": "stepF2-unk_m41aa-weather_compare.png"
+      },
+      "tat_m18aa": {
+        "gfxperf_clear": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.185,
+          "bloom": 0.149,
+          "composite": 0.071,
+          "exposure": 0.024,
+          "frame": 5.48,
+          "glow": 0.084,
+          "gtao": 0.44,
+          "opaque": 3.825,
+          "pipeline": 5.466,
+          "shadows": 0.01,
+          "smaa": 0.152,
+          "ssr": 0.059,
+          "tonemap": 0.082,
+          "transparent": 0.037,
+          "volumetrics": 0.515
+        },
+        "gfxperf_sandstorm": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.142,
+          "bloom": 0.128,
+          "composite": 0.026,
+          "exposure": 0.024,
+          "frame": 5.341,
+          "glow": 0.084,
+          "gtao": 0.419,
+          "opaque": 3.712,
+          "pipeline": 5.327,
+          "shadows": 0.01,
+          "smaa": 0.109,
+          "ssr": 0.059,
+          "tonemap": 0.081,
+          "transparent": 0.036,
+          "volumetrics": 0.622
+        },
+        "compare_png": "stepF2-tat_m18aa-sandstorm_compare.png",
+        "hero_png": "stepF2-tat_m18aa-sandstorm.png"
+      },
+      "end_m01aa_safety": {
+        "off_vs_lightning_full_mad": 0.003,
+        "off_vs_lightning_changed_pct": 0.0,
+        "gfxperf_off": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.149,
+          "bloom": 0.225,
+          "composite": 0.026,
+          "dof": 0.144,
+          "exposure": 0.024,
+          "frame": 3.861,
+          "glow": 0.129,
+          "gtao": 1.087,
+          "opaque": 1.15,
+          "pipeline": 3.847,
+          "shadows": 0.016,
+          "smaa": 0.116,
+          "ssr": 0.07,
+          "tonemap": 0.081,
+          "transparent": 0.051,
+          "volumetrics": 0.711
+        },
+        "gfxperf_lightning": {
+          "enabled": 1,
+          "frames": 8,
+          "aa_sharpen": 0.194,
+          "bloom": 0.146,
+          "composite": 0.026,
+          "exposure": 0.024,
+          "frame": 3.277,
+          "glow": 0.083,
+          "gtao": 0.754,
+          "opaque": 1.126,
+          "pipeline": 3.263,
+          "shadows": 0.016,
+          "smaa": 0.14,
+          "ssr": 0.07,
+          "tonemap": 0.081,
+          "transparent": 0.05,
+          "volumetrics": 0.711
+        },
+        "compare_png": "stepF2-end_m01aa-safety_compare.png"
+      }
+    },
+    "sky_motion": {
+      "mad_0_3s": {
+        "roi": [
+          80,
+          20,
+          1840,
+          480
+        ],
+        "mad": 32.028,
+        "changed_pct": 86.99
+      },
+      "mad_0_6s": {
+        "roi": [
+          80,
+          20,
+          1840,
+          480
+        ],
+        "mad": 41.362,
+        "changed_pct": 90.35
+      },
+      "gfxperf_t0": {
+        "enabled": 1,
+        "frames": 5,
+        "aa_sharpen": 0.149,
+        "bloom": 0.128,
+        "composite": 0.026,
+        "exposure": 0.024,
+        "frame": 5.552,
+        "glow": 0.083,
+        "gtao": 0.419,
+        "opaque": 3.61,
+        "pipeline": 5.539,
+        "shadows": 0.015,
+        "smaa": 0.116,
+        "ssr": 0.2,
+        "tonemap": 0.081,
+        "transparent": 0.42,
+        "volumetrics": 0.397
+      },
+      "gfxperf_t3s": {
+        "enabled": 1,
+        "frames": 584,
+        "aa_sharpen": 0.175,
+        "bloom": 0.145,
+        "composite": 0.031,
+        "exposure": 0.024,
+        "frame": 6.007,
+        "glow": 0.088,
+        "gtao": 0.387,
+        "opaque": 3.911,
+        "pipeline": 5.98,
+        "shadows": 0.016,
+        "smaa": 0.138,
+        "ssr": 0.23,
+        "tonemap": 0.092,
+        "transparent": 0.463,
+        "volumetrics": 0.433
+      },
+      "gfxperf_t6s": {
+        "enabled": 1,
+        "frames": 1168,
+        "aa_sharpen": 0.178,
+        "bloom": 0.146,
+        "composite": 0.03,
+        "exposure": 0.025,
+        "frame": 5.959,
+        "glow": 0.088,
+        "gtao": 0.387,
+        "opaque": 3.846,
+        "pipeline": 5.931,
+        "shadows": 0.015,
+        "smaa": 0.141,
+        "ssr": 0.232,
+        "tonemap": 0.091,
+        "transparent": 0.464,
+        "volumetrics": 0.444
+      },
+      "timelapse_png": "stepF2-sky_motion-timelapse_0_3_6s.png"
+    },
+    "wet_character": {
+      "clear_vs_rain_roi": {
+        "roi": [
+          660,
+          180,
+          1260,
+          1040
+        ],
+        "mad": 17.125,
+        "changed_pct": 74.43
+      },
+      "gfxperf_clear": {
+        "enabled": 1,
+        "frames": 8,
+        "aa_sharpen": 0.177,
+        "bloom": 0.128,
+        "composite": 0.027,
+        "exposure": 0.024,
+        "frame": 4.433,
+        "glow": 0.084,
+        "gtao": 0.598,
+        "opaque": 2.195,
+        "pipeline": 4.419,
+        "shadows": 0.024,
+        "smaa": 0.142,
+        "ssr": 0.253,
+        "tonemap": 0.082,
+        "transparent": 0.391,
+        "volumetrics": 0.453
+      },
+      "gfxperf_rain": {
+        "enabled": 1,
+        "frames": 8,
+        "aa_sharpen": 0.15,
+        "bloom": 0.128,
+        "composite": 0.027,
+        "exposure": 0.024,
+        "frame": 4.686,
+        "glow": 0.087,
+        "gtao": 0.627,
+        "opaque": 2.228,
+        "pipeline": 4.672,
+        "shadows": 0.024,
+        "smaa": 0.116,
+        "ssr": 0.372,
+        "tonemap": 0.082,
+        "transparent": 0.404,
+        "volumetrics": 0.537
+      },
+      "gfxperf_lightning": {
+        "enabled": 1,
+        "frames": 8,
+        "aa_sharpen": 0.171,
+        "bloom": 0.197,
+        "composite": 0.027,
+        "exposure": 0.024,
+        "frame": 4.911,
+        "glow": 0.084,
+        "gtao": 0.58,
+        "opaque": 2.249,
+        "pipeline": 4.897,
+        "shadows": 0.024,
+        "smaa": 0.137,
+        "ssr": 0.37,
+        "tonemap": 0.082,
+        "transparent": 0.455,
+        "volumetrics": 0.652
+      },
+      "compare_png": "stepF2-wet_character-compare.png",
+      "hero_png": "stepF2-wet_character-storm_closeup.png"
+    },
+    "shader_errors": []
+  },
+  "step_f3_wow_forever_pass": {
+    "resolution": [
+      1920,
+      1080
+    ],
+    "before": {
+      "danm14aa": {
+        "clear": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 7,
+            "aa_sharpen": 0.149,
+            "bloom": 0.128,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 5.679,
+            "glow": 0.083,
+            "gtao": 0.36,
+            "opaque": 3.808,
+            "pipeline": 5.665,
+            "shadows": 0.015,
+            "smaa": 0.115,
+            "ssr": 0.196,
+            "tonemap": 0.081,
+            "transparent": 0.414,
+            "volumetrics": 0.397
+          },
+          "capture": {
+            "png": "stepF3-before-danm14aa-clear.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              114.09,
+              93.57,
+              86.51
+            ],
+            "nonzero_pct": 99.85,
+            "max_channel": 239
+          },
+          "png": "stepF3-before-danm14aa-clear.png"
+        },
+        "lightning": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.146,
+            "bloom": 0.129,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 5.782,
+            "glow": 0.084,
+            "gtao": 0.363,
+            "opaque": 3.575,
+            "pipeline": 5.768,
+            "shadows": 0.015,
+            "smaa": 0.112,
+            "ssr": 0.309,
+            "tonemap": 0.082,
+            "transparent": 0.416,
+            "volumetrics": 0.614
+          },
+          "capture": {
+            "png": "stepF3-before-danm14aa-lightning.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              83.92,
+              79.86,
+              96.24
+            ],
+            "nonzero_pct": 100.0,
+            "max_channel": 255
+          },
+          "png": "stepF3-before-danm14aa-lightning.png"
+        }
+      },
+      "tat_m18aa": {
+        "sandstorm": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.142,
+            "bloom": 0.128,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 5.154,
+            "glow": 0.084,
+            "gtao": 0.418,
+            "opaque": 3.566,
+            "pipeline": 5.14,
+            "shadows": 0.01,
+            "smaa": 0.109,
+            "ssr": 0.058,
+            "tonemap": 0.081,
+            "transparent": 0.038,
+            "volumetrics": 0.58
+          },
+          "capture": {
+            "png": "stepF3-before-tat_m18aa-sandstorm.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              125.52,
+              90.87,
+              52.36
+            ],
+            "nonzero_pct": 100.0,
+            "max_channel": 255
+          },
+          "png": "stepF3-before-tat_m18aa-sandstorm.png"
+        }
+      },
+      "unk_m41aa": {
+        "storm": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.142,
+            "bloom": 0.128,
+            "composite": 0.027,
+            "exposure": 0.024,
+            "frame": 5.587,
+            "glow": 0.084,
+            "gtao": 0.409,
+            "opaque": 3.729,
+            "pipeline": 5.573,
+            "shadows": 0.014,
+            "smaa": 0.109,
+            "ssr": 0.331,
+            "tonemap": 0.081,
+            "transparent": 0.066,
+            "volumetrics": 0.535
+          },
+          "capture": {
+            "png": "stepF3-before-unk_m41aa-storm.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              102.96,
+              136.24,
+              151.37
+            ],
+            "nonzero_pct": 100.0,
+            "max_channel": 255
+          },
+          "png": "stepF3-before-unk_m41aa-storm.png"
+        }
+      }
+    },
+    "after": {
+      "aa_compare": {
+        "smaa": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.181,
+            "bloom": 0.129,
+            "composite": 0.027,
+            "exposure": 0.024,
+            "frame": 5.73,
+            "glow": 0.084,
+            "gtao": 0.369,
+            "opaque": 3.804,
+            "pipeline": 5.716,
+            "shadows": 0.015,
+            "sharpen": 0.062,
+            "smaa": 0.118,
+            "ssr": 0.2,
+            "tonemap": 0.082,
+            "transparent": 0.417,
+            "volumetrics": 0.4
+          },
+          "capture": {
+            "png": "stepF3-after-danm14aa_aa-smaa.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              118.77,
+              97.56,
+              89.92
+            ],
+            "nonzero_pct": 96.86,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-danm14aa_aa-smaa.png"
+        },
+        "taa": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 14,
+            "aa_sharpen": 0.203,
+            "bloom": 0.129,
+            "composite": 0.027,
+            "exposure": 0.024,
+            "frame": 5.822,
+            "glow": 0.085,
+            "gtao": 0.397,
+            "opaque": 3.83,
+            "pipeline": 5.808,
+            "shadows": 0.015,
+            "sharpen": 0.065,
+            "ssr": 0.202,
+            "taa": 0.138,
+            "tonemap": 0.082,
+            "transparent": 0.425,
+            "volumetrics": 0.403
+          },
+          "capture": {
+            "png": "stepF3-after-danm14aa_aa-taa.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              113.67,
+              93.15,
+              86.13
+            ],
+            "nonzero_pct": 99.36,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-danm14aa_aa-taa.png"
+        }
+      },
+      "danm14aa": {
+        "clear": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 7,
+            "aa_sharpen": 0.171,
+            "bloom": 0.461,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 6.472,
+            "glow": 0.083,
+            "gtao": 0.383,
+            "opaque": 3.916,
+            "pipeline": 6.458,
+            "shadows": 0.012,
+            "smaa": 0.138,
+            "ssr": 0.202,
+            "tonemap": 0.106,
+            "transparent": 0.691,
+            "volumetrics": 0.398
+          },
+          "capture": {
+            "png": "stepF3-after-danm14aa-clear.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              113.84,
+              93.26,
+              86.49
+            ],
+            "nonzero_pct": 99.89,
+            "max_channel": 238
+          },
+          "png": "stepF3-after-danm14aa-clear.png"
+        },
+        "lightning": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.144,
+            "bloom": 0.127,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 5.792,
+            "glow": 0.084,
+            "gtao": 0.362,
+            "opaque": 3.672,
+            "pipeline": 5.779,
+            "shadows": 0.013,
+            "smaa": 0.11,
+            "ssr": 0.305,
+            "tonemap": 0.081,
+            "transparent": 0.421,
+            "volumetrics": 0.535
+          },
+          "capture": {
+            "png": "stepF3-after-danm14aa-lightning.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              83.11,
+              79.48,
+              96.42
+            ],
+            "nonzero_pct": 100.0,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-danm14aa-lightning.png"
+        }
+      },
+      "tat_m18aa": {
+        "sandstorm": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.138,
+            "bloom": 0.127,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 5.205,
+            "glow": 0.083,
+            "gtao": 0.436,
+            "opaque": 3.614,
+            "pipeline": 5.192,
+            "shadows": 0.01,
+            "smaa": 0.105,
+            "ssr": 0.058,
+            "tonemap": 0.081,
+            "transparent": 0.037,
+            "volumetrics": 0.574
+          },
+          "capture": {
+            "png": "stepF3-after-tat_m18aa-sandstorm.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              123.72,
+              88.69,
+              50.92
+            ],
+            "nonzero_pct": 100.0,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-tat_m18aa-sandstorm.png"
+        }
+      },
+      "unk_m41aa": {
+        "storm": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.139,
+            "bloom": 0.128,
+            "composite": 0.027,
+            "exposure": 0.024,
+            "frame": 5.629,
+            "glow": 0.084,
+            "gtao": 0.412,
+            "opaque": 3.742,
+            "pipeline": 5.615,
+            "shadows": 0.014,
+            "smaa": 0.106,
+            "ssr": 0.332,
+            "tonemap": 0.081,
+            "transparent": 0.065,
+            "volumetrics": 0.566
+          },
+          "capture": {
+            "png": "stepF3-after-unk_m41aa-storm.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              99.39,
+              133.01,
+              149.48
+            ],
+            "nonzero_pct": 100.0,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-unk_m41aa-storm.png"
+        }
+      },
+      "tar_m02ab": {
+        "clear": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.159,
+            "bloom": 0.126,
+            "composite": 0.027,
+            "exposure": 0.024,
+            "frame": 4.41,
+            "glow": 0.083,
+            "gtao": 0.466,
+            "opaque": 2.733,
+            "pipeline": 4.396,
+            "shadows": 0.013,
+            "smaa": 0.126,
+            "ssr": 0.213,
+            "tonemap": 0.08,
+            "transparent": 0.028,
+            "volumetrics": 0.432
+          },
+          "capture": {
+            "png": "stepF3-after-tar_m02ab-clear.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              79.13,
+              80.64,
+              102.3
+            ],
+            "nonzero_pct": 99.04,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-tar_m02ab-clear.png"
+        },
+        "rain": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.143,
+            "bloom": 0.126,
+            "composite": 0.027,
+            "exposure": 0.024,
+            "frame": 4.266,
+            "glow": 0.126,
+            "gtao": 0.45,
+            "opaque": 2.637,
+            "pipeline": 4.252,
+            "shadows": 0.013,
+            "smaa": 0.11,
+            "ssr": 0.212,
+            "tonemap": 0.08,
+            "transparent": 0.028,
+            "volumetrics": 0.402
+          },
+          "capture": {
+            "png": "stepF3-after-tar_m02ab-rain.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              78.97,
+              80.53,
+              102.28
+            ],
+            "nonzero_pct": 99.04,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-tar_m02ab-rain.png"
+        },
+        "lightning": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.143,
+            "bloom": 0.126,
+            "composite": 0.027,
+            "exposure": 0.024,
+            "frame": 4.406,
+            "glow": 0.083,
+            "gtao": 0.466,
+            "opaque": 2.788,
+            "pipeline": 4.392,
+            "shadows": 0.012,
+            "smaa": 0.11,
+            "ssr": 0.212,
+            "tonemap": 0.08,
+            "transparent": 0.029,
+            "volumetrics": 0.419
+          },
+          "capture": {
+            "png": "stepF3-after-tar_m02ab-lightning.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              78.71,
+              80.34,
+              102.21
+            ],
+            "nonzero_pct": 99.04,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-tar_m02ab-lightning.png"
+        }
+      },
+      "end_m01aa": {
+        "off": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.15,
+            "bloom": 0.127,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 3.153,
+            "glow": 0.082,
+            "gtao": 0.773,
+            "opaque": 1.162,
+            "pipeline": 3.139,
+            "shadows": 0.014,
+            "smaa": 0.117,
+            "ssr": 0.058,
+            "tonemap": 0.081,
+            "transparent": 0.045,
+            "volumetrics": 0.615
+          },
+          "capture": {
+            "png": "stepF3-after-end_m01aa-off.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              81.9,
+              96.59,
+              118.21
+            ],
+            "nonzero_pct": 97.14,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-end_m01aa-off.png"
+        },
+        "lightning": {
+          "gfxperf": {
+            "enabled": 1,
+            "frames": 10,
+            "aa_sharpen": 0.15,
+            "bloom": 0.127,
+            "composite": 0.026,
+            "exposure": 0.024,
+            "frame": 3.164,
+            "glow": 0.083,
+            "gtao": 0.731,
+            "opaque": 1.209,
+            "pipeline": 3.15,
+            "shadows": 0.014,
+            "smaa": 0.117,
+            "ssr": 0.058,
+            "tonemap": 0.081,
+            "transparent": 0.045,
+            "volumetrics": 0.619
+          },
+          "capture": {
+            "png": "stepF3-after-end_m01aa-lightning.png",
+            "size": [
+              1920,
+              1080
+            ],
+            "mean_rgb": [
+              81.9,
+              96.59,
+              118.21
+            ],
+            "nonzero_pct": 97.14,
+            "max_channel": 255
+          },
+          "png": "stepF3-after-end_m01aa-lightning.png"
+        }
+      }
+    },
+    "shader_errors": [],
+    "artifacts": {
+      "danm14aa_compare": "stepF3-danm14aa-wowf_compare.png",
+      "danm14aa_hero": "stepF3-danm14aa-wowf_hero.png",
+      "tat_m18aa_sandstorm_compare": "stepF3-tat_m18aa-sandstorm_fog_compare.png",
+      "unk_m41aa_water_compare": "stepF3-unk_m41aa-water_compare.png",
+      "tar_m02ab_skyline": "stepF3-tar_m02ab-skyline_weather.png",
+      "taa_vs_smaa": "stepF3-taa_vs_smaa-compare.png",
+      "end_m01aa_safety": "stepF3-end_m01aa-safety.png"
+    },
+    "end_m01aa_diff": {
+      "roi": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "mad": 0.001,
+      "changed_pct": 0.0
+    },
+    "tat_horizon_fog_diff": {
+      "roi": [
+        0,
+        260,
+        1920,
+        820
+      ],
+      "mad": 9.893,
+      "changed_pct": 80.38
+    },
+    "aa_diff": {
+      "roi": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "mad": 10.94,
+      "changed_pct": 72.33
+    }
+  }
+}
