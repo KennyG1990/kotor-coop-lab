@@ -1,0 +1,58 @@
+{
+  "recorded_date": "2026-12-01",
+  "engine_repo": "https://github.com/KennyG1990/kotor-coop-player2",
+  "engine_branch": "self-directed-levelup",
+  "companion_repo": "https://github.com/KennyG1990/kotor-coop-lab",
+  "spec_doc": "docs/plans/2026-11-29-graphics-sky-weather-wowf-spec.md",
+  "staged_fork_engine": {
+    "sha256": "1b73edbe6a5cfbc0d80ada1613276bc61c1c510f1373e351fb85ae06a2175e43",
+    "shaderpack_bytes": 280636,
+    "preflight_verified": true
+  },
+  "unit_tests_filtered": {
+    "filter": "*Graphics*:*Scene*:*Shader*:*Surface*:*Texgen*:*Texture*:*Dds*:*Normal*:*Material*:*Image*:*Mesh*:*Model*:*Mdl*:*Tga*:*Tpc*:*Txi*:*Render*:*Pipeline*:*Uniform*:*Water*:*Grass*:*Shadow*:*OIT*:*Atmos*:*GateG2*:*StepF4*",
+    "passed": 273,
+    "failed": 0,
+    "duration_ms": 865
+  },
+  "companion_tests": {
+    "suites": [
+      "tests/test_launcher_preflight.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_launcher_server.py"
+    ],
+    "passed": 12,
+    "failed": 0,
+    "duration_s": 13.58
+  },
+  "render_verification_1080p": {
+    "resolution": [1920, 1080],
+    "preset": "enhanced",
+    "aa": "smaa",
+    "reflections": 1,
+    "shader_errors": [],
+    "end_m01aa_indoor_safety": {
+      "off_frame_ms": 4.206,
+      "lightning_frame_ms": 4.435,
+      "mad": 0.0,
+      "changed_pct": 0.0
+    },
+    "scenes_frame_ms": {
+      "danm14aa_clear_f3": 6.649,
+      "danm14aa_storm_f3": 7.123,
+      "danm14aa_clear_f4": 12.221,
+      "danm14aa_storm_f4": 12.839,
+      "danm14aa_wet_jedi_closeup_f4": 8.723,
+      "unk_m41aa_clear_f3": 6.229,
+      "unk_m41aa_storm_f3": 6.871,
+      "unk_m41aa_clear_f4": 10.456,
+      "unk_m41aa_storm_f4": 12.025,
+      "unk_m41aa_shoreline_bay_clear_f4": 10.724,
+      "unk_m41aa_shoreline_bay_storm_f4": 11.625,
+      "tat_m18aa_clear_f4": 9.561,
+      "tat_m18aa_sandstorm_f4": 11.818,
+      "korr_m33aa_clear_f4": 16.437,
+      "korr_m33aa_lightning_f4": 16.318
+    }
+  }
+}

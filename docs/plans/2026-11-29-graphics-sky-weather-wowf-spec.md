@@ -46,3 +46,32 @@ This overhaul upgrades `reone`'s OpenGL Retro/Enhanced pipeline cleanly behind e
   - **Sky/Height Fog (`tat_m18aa` sandstorm):** Before vs After horizon ROI `MAD = 9.893 (80.38%)` (`5.205 ms`).
   - **Catmull-Rom TAA vs SMAA (`danm14aa`):** `5.822 ms` vs `5.730 ms` (`MAD = 10.94`, `72.33%`).
   - **Indoor Space Safety (`end_m01aa`):** `off` vs `lightning` full-frame `MAD = 0.001 (0.0%)` (`3.153 / 3.164 ms`).
+
+---
+
+## 4. Step F4 — Cloud De-Banding, Particulate Rain Needles & Sky-Coupled Hemisphere Irradiance (`2026-12-01`)
+
+> **Companion Telemetry Record:** [`../../validation/2026-12-01-graphics-wowf-stepf4-summary.json`](../../validation/2026-12-01-graphics-wowf-stepf4-summary.json)
+
+### Implemented Upgrades (`kotor-coop-player2`)
+1. **De-Banded Eroded Volumetric Cumulus (`glsl/i_sky.glsl`):**
+   - Upgraded `skyCloudDensity` to blend 2-octave `skyFbm3D` turrets with `skyWorley3D` and softened outer rim extinction (`pow(remapped, 1.18)`).
+   - Expanded `skyMarchClouds` to `30..42` steps across an `18.0 km` slant cap and added first-hit midpoint boundary substep refinement (`skyAccumulateCloudStep`) plus upgraded dual-lobe Henyey-Greenstein silver-lining phase (`g = 0.76 / -0.24`), eliminating concentric cloud slicing rings under spatial `SMAA`.
+2. **Fine `ParticulateVolumeWeather` Rain Needles (`glsl/f_pp_volcomp.glsl`):**
+   - Replaced coarse 47-column rain bars (`smoothstep(0.14, 0.02, uOff)`) with high-density 4-shell rain needles (`cols` scaled `10.5..6.2` per meter of circumference, `fallRate` `21..34.5 m/s`, `smoothstep(0.085, 0.010, uOff)`), directional sun-forward rain scatter, distant wind-driven rain-sheet mist (`layer >= 2`), and surface splash spray (`surfaceDist - tCyl < 1.8`).
+3. **Sky-Coupled Hemisphere Irradiance & Foliage Translucency (`glsl/i_sky.glsl`, `glsl/f_rtr_opaqmodel.glsl`, `glsl/f_rtr_grass.glsl`):**
+   - Added `skyEvalHemisphereIrradiance(...)` in `glsl/i_sky.glsl` (zero `#include` strings preserved) and coupled outdoor geometry, lightmap shadow fill, overcast sun dimming (`sunCloudTrans`), grass blades (`f_rtr_grass.glsl`), and green-gated alpha foliage subsurface backlight (`foliageBacklight` in `f_rtr_opaqmodel.glsl`).
+4. **Crepuscular Sun-Shafts & Tropical Shoreline Surf (`glsl/f_pp_volumetric.glsl`, `glsl/i_water.glsl`):**
+   - Scaled volumetric sun-shaft intensity by `sunCloudTrans` so heavy overcast dims shafts naturally while clear golden-hour enhances sunlit air contrast; added deep-to-shallow turquoise absorption and two-band shoreline swash foam in `waterShadeSurface`.
+5. **Launcher Fork Staging (`play/fork/`):**
+   - Updated `play/fork/{engine.exe,shaderpack.erf}`, `play/fork/host/`, `play/fork/join/`, and `play/fork/engine.json` (`sha256: 1b73edbe6a5cfbc0d80ada1613276bc61c1c510f1373e351fb85ae06a2175e43`), backing up the prior build under `play/fork/previous/2026-11-25-7e6f6ca/`.
+
+### Step F4 Verification Results
+- **Unit & Semantics Tests:** **`273 / 273` passed** (`865 ms`, exit `0`, including `StepF4WowForeverShader`).
+- **`1920x1080` Headless OpenGL (`gfx preset enhanced`, SMAA, `shader_errors: []`):**
+  - `danm14aa` `clear = 12.221 ms`, `lightning = 12.839 ms`, `wet_jedi_closeup = 8.723 ms`.
+  - `unk_m41aa` `clear = 10.456 ms`, `storm = 12.025 ms` (bay cove `clear = 10.724 ms`, `storm = 11.625 ms`).
+  - `tat_m18aa` `clear = 9.561 ms`, `sandstorm = 11.818 ms`.
+  - `korr_m33aa` (outdoor colony canyon) `clear = 16.437 ms`, `lightning = 16.318 ms`.
+  - `end_m01aa` indoor safety: `off = 4.206 ms` vs `lightning = 4.435 ms`, **`MAD = 0.0` (`0.0%` pixel diff)**.
+- **Known Open Visual Tradeoffs:** High-altitude Korriban sky views sit near the `16.6 ms` `60 FPS` frame ceiling at full-resolution `30..42` cloud steps; bright clear horizon sky near the sun on `unk_m41aa` still compresses overhead cloud silhouette contrast.
