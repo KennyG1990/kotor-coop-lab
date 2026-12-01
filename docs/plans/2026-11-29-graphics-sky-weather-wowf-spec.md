@@ -75,3 +75,38 @@ This overhaul upgrades `reone`'s OpenGL Retro/Enhanced pipeline cleanly behind e
   - `korr_m33aa` (outdoor colony canyon) `clear = 16.437 ms`, `lightning = 16.318 ms`.
   - `end_m01aa` indoor safety: `off = 4.206 ms` vs `lightning = 4.435 ms`, **`MAD = 0.0` (`0.0%` pixel diff)**.
 - **Known Open Visual Tradeoffs:** High-altitude Korriban sky views sit near the `16.6 ms` `60 FPS` frame ceiling at full-resolution `30..42` cloud steps; bright clear horizon sky near the sun on `unk_m41aa` still compresses overhead cloud silhouette contrast.
+
+---
+
+## 5. Step F5 — Seamless Multi-Stem Weather Audio Loops & Lightning Thunder Cues (`2026-12-01`)
+
+> **Companion Telemetry Record:** [`../../validation/2026-12-01-weather-audio-stepf5-summary.json`](../../validation/2026-12-01-weather-audio-stepf5-summary.json)
+
+### Implemented Upgrades (`kotor-coop-player2`)
+1. **Resource-Override First + Built-In Seamless `WeatherAudio` Synthesizer (`include/reone/scene/weatheraudio.h`, `src/libs/scene/weatheraudio.cpp`):**
+   - Queries `_resourceSvc.audioClips.get(resRef)` first so custom `.wav`/`.mp3` files in `Override/` or `streamsounds/` take precedence over built-in synthesis.
+   - When absent (vanilla KotOR 1 ships zero rain/storm/thunder/sandstorm loop WAVs), synthesizes `8.0 s` (`352,800` frames at `44100 Hz`, `Stereo16`) seamless looping stems via circular pre-warmed Cytomic TPT state-variable filters, periodic integer-harmonic gust LFOs, and modulo-wrapped droplet chimes:
+     - `wx_rain_loop` (warm `420 Hz` rain bed + stereo `1.6/3.7 kHz` foliage patter + `96` wrapped water droplets)
+     - `wx_storm_loop` (convective `115 Hz` rumble + heavy downpour + L/R phase-offset resonant wind howl)
+     - `wx_wind_loop` (dual-formant open-sky canyon wind `220/410 Hz` + soft air rush)
+     - `wx_sandstorm_loop` (low desert gale + surging `3.9 kHz` silica grit hiss)
+     - `wx_snow_loop` (muffled alpine lowpass wind + crisp `2.35 kHz` spindrift wisps)
+     - `wx_thunder_01..03` (`4.5 s` decay-to-zero stereo thunderclaps triggered on rising lightning flashes with `3.5 s` cooldown).
+2. **Smooth Crossfader, Shelter Ducking & Scene Plumbing (`src/libs/scene/graph.cpp`, `src/libs/game/game.cpp`, `src/apps/engine/engine.cpp`):**
+   - `SceneGraph::updatePresentation(dt)` drives `_weatherAudio.update(dt, input)` using live outdoor sky/area weather evaluation (`0` mixer calls on `clear` or indoor areas).
+   - `Game::updateAmbientRoomScale(dt)` forwards `.are` `Rooms/AmbientScale` into `ISceneGraph::setListenerAmbientScale` to duck outdoor rain (`0.32..1.0x`) and storm/wind rumble (`0.58..1.0x`) under sheltered overhangs.
+   - Registered console command `weatheraudio [on|off|export <dir>]` in `Engine::initAutomationCommands()`.
+3. **Launcher Fork Staging (`play/fork/`):**
+   - Staged `engine.exe` + `shaderpack.erf` into `play/fork/`, `play/fork/host/`, and `play/fork/join/`, and updated `play/fork/engine.json` (`sha256: 12efb9e019d343c6fbe57e77a9a72ed4dd19573d3170251fcec9e31e0a446285`).
+
+### Step F5 Verification Results
+- **Unit Tests (`tests.exe`, filtered `*WeatherAudio*:*Audio*:*Scene*:*Graphics*:*Shader*`):** **`118 / 118` passed** (`656 ms`, exit `0`, including seamlessness/RMS/wrap-continuity, resource override precedence, crossfading, shelter ducking, thunder cooldown, and RIFF `WAV` export round-trip through `WavReader`).
+- **Live Headless `engine.exe` Verification (`weatheraudio` telemetry + WAV export):**
+  - `danm14aa` `clear` -> `playing_sources = 0`, all stems `0.0`.
+  - `danm14aa` `rain` -> `playing_sources = 3`, `stems.rain = 0.547`, `stems.storm = 0.304`, `stems.wind = 0.391`.
+  - `danm14aa` `lightning` -> `playing_sources = 4`, `stems.rain = 0.720`, `stems.storm = 0.653`, `thunder_count = 1`.
+  - `danm14aa` `off` -> faded cleanly to `playing_sources = 0`.
+  - `tat_m18aa` `sandstorm` -> `playing_sources = 2`, `stems.sandstorm = 0.626`, `stems.wind = 0.350`.
+  - `unk_m41aa` `snow` -> `playing_sources = 2`, `stems.snow = 0.476`, `stems.wind = 0.446`.
+  - `end_m01aa` interior `lightning` -> `active = false`, `playing_sources = 0`.
+  - Exported 6 `44100 Hz` `Stereo16` `.wav` files (`wx_rain_loop.wav`, `wx_storm_loop.wav`, `wx_wind_loop.wav`, `wx_sandstorm_loop.wav`, `wx_snow_loop.wav`, `wx_thunder_01.wav`) verified clip-free with `rms` `0.0884..0.1120`.

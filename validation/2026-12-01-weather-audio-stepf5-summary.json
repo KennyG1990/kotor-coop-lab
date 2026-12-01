@@ -1,0 +1,43 @@
+{
+  "recorded_date": "2026-12-01",
+  "engine_repo": "https://github.com/KennyG1990/kotor-coop-player2",
+  "engine_branch": "self-directed-levelup",
+  "companion_repo": "https://github.com/KennyG1990/kotor-coop-lab",
+  "spec_doc": "docs/plans/2026-11-29-graphics-sky-weather-wowf-spec.md",
+  "staged_fork_engine": {
+    "sha256": "12efb9e019d343c6fbe57e77a9a72ed4dd19573d3170251fcec9e31e0a446285",
+    "preflight_verified": true
+  },
+  "unit_tests_filtered": {
+    "filter": "*WeatherAudio*:*Audio*:*Scene*:*Graphics*:*Shader*",
+    "passed": 118,
+    "failed": 0,
+    "duration_ms": 656
+  },
+  "companion_tests": {
+    "suites": [
+      "tests/test_launcher_preflight.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_launcher_server.py"
+    ],
+    "passed": 12,
+    "failed": 0
+  },
+  "live_engine_weather_audio": {
+    "danm14aa_clear": {"active": false, "playing_sources": 0, "stems": {"rain": 0.0, "storm": 0.0, "wind": 0.0, "sandstorm": 0.0, "snow": 0.0}},
+    "danm14aa_rain": {"active": true, "playing_sources": 3, "stems": {"rain": 0.5472, "storm": 0.3045, "wind": 0.3912, "sandstorm": 0.0, "snow": 0.0}},
+    "danm14aa_lightning": {"active": true, "playing_sources": 4, "thunder_count": 1, "stems": {"rain": 0.72, "storm": 0.6525, "wind": 0.5, "sandstorm": 0.0, "snow": 0.0}},
+    "danm14aa_off": {"active": false, "playing_sources": 0, "stems": {"rain": 0.0, "storm": 0.0, "wind": 0.0, "sandstorm": 0.0, "snow": 0.0}},
+    "tat_m18aa_sandstorm": {"active": true, "playing_sources": 2, "stems": {"wind": 0.3496, "sandstorm": 0.6256}},
+    "unk_m41aa_snow": {"active": true, "playing_sources": 2, "stems": {"wind": 0.446, "snow": 0.4756}},
+    "end_m01aa_indoor": {"active": false, "playing_sources": 0}
+  },
+  "wav_previews_exported": {
+    "wx_rain_loop.wav": {"bytes": 1411244, "channels": 2, "sample_rate": 44100, "duration_s": 8.0, "rms": 0.112, "peak": 0.5355, "wrap_jump": 0.06631},
+    "wx_storm_loop.wav": {"bytes": 1411244, "channels": 2, "sample_rate": 44100, "duration_s": 8.0, "rms": 0.1085, "peak": 0.6124, "wrap_jump": 0.07233},
+    "wx_wind_loop.wav": {"bytes": 1411244, "channels": 2, "sample_rate": 44100, "duration_s": 8.0, "rms": 0.1004, "peak": 0.5019, "wrap_jump": 0.00397},
+    "wx_sandstorm_loop.wav": {"bytes": 1411244, "channels": 2, "sample_rate": 44100, "duration_s": 8.0, "rms": 0.0918, "peak": 0.5675, "wrap_jump": 0.28622},
+    "wx_snow_loop.wav": {"bytes": 1411244, "channels": 2, "sample_rate": 44100, "duration_s": 8.0, "rms": 0.0884, "peak": 0.4485, "wrap_jump": 0.04901},
+    "wx_thunder_01.wav": {"bytes": 793844, "channels": 2, "sample_rate": 44100, "duration_s": 4.5, "rms": 0.0899, "peak": 0.7518, "wrap_jump": 0.00079}
+  }
+}
