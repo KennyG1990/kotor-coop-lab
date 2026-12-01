@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-01",
+  "feature": "16-player-multishard-independent-mmo",
+  "engine_sha256": "8505bfeecaaecc619f7a7e2c7d4d70973f35e22ea666c47d1226941cba4822ea",
+  "suites": {
+    "cpp_gtest": {
+      "filter": "*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*StepF*",
+      "passed": 326,
+      "failed": 0,
+      "duration_ms": 7333
+    },
+    "python_pytest": {
+      "files": [
+        "tests/test_sandbox_server.py",
+        "tests/test_sandbox.py",
+        "tests/test_launcher_preflight.py",
+        "tests/test_launcher_server.py"
+      ],
+      "passed": 22,
+      "failed": 0,
+      "duration_sec": 10.18
+    },
+    "live_multishard_harness": {
+      "script": "tools/mmo_multishard_harness.py",
+      "passed": 7,
+      "total": 7,
+      "all_passed": true,
+      "shots_ok": true,
+      "checks": [
+        {
+          "name": "Gateway shard booted with maxPlayers=16, enemyScaling=off, real-time mode & 4 live clients",
+          "passed": true,
+          "detail": {
+            "connected": 4,
+            "maxPlayers": 16,
+            "paused": false,
+            "gateway_zone": "danm14aa",
+            "dummy_faction": null
+          }
+        },
+        {
+          "name": "All 4 clients received & equipped starter gear atomically via coopsandbox",
+          "passed": true,
+          "detail": {
+            "players": [
+              "AriaVanguard",
+              "JaxCorsair",
+              "KiraSentinel",
+              "VexPathfinder"
+            ],
+            "all_equipped_ok": true
+          }
+        },
+        {
+          "name": "Independent split-planet !travel redirected Aria (korr_m33aa) & Jax (tat_m17aa) while Vex/Kira stayed on danm14aa",
+          "passed": true,
+          "detail": {
+            "shard_count": 3,
+            "modules": {
+              "Aria": "korr_m33aa",
+              "Jax": "tat_m17aa",
+              "Vex": "danm14aa",
+              "Kira": "danm14aa",
+              "Gateway": "danm14aa"
+            },
+            "aria_slots": {
+              "1": "g_a_class6001",
+              "4": "g_w_blstrrfl001"
+            },
+            "jax_slots": {
+              "1": "g_a_class4001",
+              "4": "g_w_blstrpstl001"
+            }
+          }
+        },
+        {
+          "name": "Solo 1x Dantooine camp combat + zero second-wind crutch + cooplevelupchoose Lv 2 succeeded",
+          "passed": true,
+          "detail": {
+            "real_kill": true,
+            "vex_level": 2,
+            "drops": 2
+          }
+        },
+        {
+          "name": "Late arrival Kira joined the SAME live korr_m33aa shard alongside Aria (shard reused)",
+          "passed": true,
+          "detail": {
+            "shard_count": 3,
+            "korriban_players": [
+              "AriaVanguard",
+              "KiraSentinel"
+            ]
+          }
+        },
+        {
+          "name": "Solo death on tat_m17aa avoided global partyDefeated & triggered 3s individual Medbay revive",
+          "passed": true,
+          "detail": {
+            "partyDefeated_anywhere": false,
+            "jax_hp_after_revive": 6
+          }
+        },
+        {
+          "name": "Simultaneous 1080p live client renders captured on Korriban (2 heroes) and Dantooine (1 hero)",
+          "passed": true,
+          "detail": {
+            "korr_ok": true,
+            "dan_ok": true,
+            "resolution": "1920x1080"
+          }
+        }
+      ]
+    },
+    "launcher_ui_browser_check": {
+      "passed": true,
+      "max_players_label": "Max Players (1–16)",
+      "default_value": 16,
+      "console_errors": 0,
+      "http_errors": 0
+    }
+  }
+}
