@@ -1,0 +1,95 @@
+{
+  "step": "F6",
+  "title": "Conductor Metallic SSR, NPC Water Reflections, and Depth-Guarded Snell Light Refraction",
+  "date_utc": "2026-12-01",
+  "resolution": [1920, 1080],
+  "fork_engine_sha256": "6c660ed55388c75fc6a1ae86b9093efa496009ae5d7f298606b7ac68f2326c8b",
+  "unit_tests": {
+    "filter": "*Graphics*:*Scene*:*Shader*:*Surface*:*Water*:*Atmos*:*StepF*:*WeatherAudio*",
+    "suites": 31,
+    "passed": 122,
+    "failed": 0,
+    "key_test": "StepF6ReflectionsAndRefraction.metallic_conductor_ssr_npc_water_and_snell_refraction"
+  },
+  "shader_errors": [],
+  "launcher_preflight": {
+    "engine_integrity_status": "pass",
+    "pytest_passed": 12,
+    "pytest_failed": 0
+  },
+  "scenes": {
+    "end_m01aa": {
+      "module": "end_m01aa",
+      "weather": "off",
+      "focus": "conductor_metallic_deck_ssr",
+      "frame_off_ms": 8.769,
+      "frame_on_ms": 13.872,
+      "ssr_ms": 1.717,
+      "transparent_on_ms": 0.053,
+      "lower_half_mad": 1.874,
+      "lower_half_changed_pct": 14.9,
+      "visual_artifact": "stepF6-end_m01aa-metallic_deck_compare.png"
+    },
+    "manm26aa": {
+      "module": "manm26aa",
+      "weather": "clear",
+      "focus": "non_envmap_chrome_plaza_npc_ssr",
+      "frame_off_ms": 15.882,
+      "frame_on_ms": 10.387,
+      "ssr_ms": 0.45,
+      "transparent_on_ms": 0.061,
+      "lower_half_mad": 1.435,
+      "lower_half_changed_pct": 11.09,
+      "visual_artifact": "stepF6-manm26aa-metal_npc_compare.png"
+    },
+    "manm26ab_pool": {
+      "module": "manm26ab",
+      "weather": "clear",
+      "focus": "courtyard_pool_waterfall_snell_refraction_and_npc_ssr",
+      "frame_off_ms": 17.507,
+      "frame_on_ms": 17.704,
+      "ssr_ms": 0.93,
+      "transparent_on_ms": 0.079,
+      "lower_half_mad": 15.318,
+      "lower_half_changed_pct": 93.04,
+      "visual_artifact": "stepF6-manm26ab-pool_refraction_compare.png"
+    },
+    "danm14aa_river": {
+      "module": "danm14aa",
+      "weather": "clear",
+      "focus": "shallow_river_snell_refraction_dispersion_caustics_ssr",
+      "frame_off_ms": 17.329,
+      "frame_on_ms": 18.176,
+      "ssr_ms": 0.81,
+      "transparent_off_ms": 1.724,
+      "transparent_on_ms": 1.796,
+      "lower_half_mad": 6.147,
+      "lower_half_changed_pct": 25.63,
+      "visual_artifact": "stepF6-danm14aa-river_refraction_compare.png"
+    },
+    "unk_m41aa_hull": {
+      "module": "unk_m41aa",
+      "weather": "storm",
+      "focus": "ebon_hawk_metallic_hull_and_smooth_tide_puddles",
+      "frame_off_ms": 15.347,
+      "frame_on_ms": 17.612,
+      "ssr_ms": 1.22,
+      "transparent_on_ms": 0.062,
+      "lower_half_mad": 7.196,
+      "lower_half_changed_pct": 47.03,
+      "visual_artifact": "stepF6-unk_m41aa-hull_water_compare.png"
+    },
+    "tar_m02ab_wet": {
+      "module": "tar_m02ab",
+      "weather": "rain",
+      "focus": "rain_slick_promenade_citizens_and_strip_lights",
+      "frame_off_ms": 5.923,
+      "frame_on_ms": 7.222,
+      "ssr_ms": 0.67,
+      "transparent_on_ms": 0.038,
+      "lower_half_mad": 2.222,
+      "lower_half_changed_pct": 20.65,
+      "visual_artifact": "stepF6-tar_m02ab-wet_promenade_compare.png"
+    }
+  }
+}

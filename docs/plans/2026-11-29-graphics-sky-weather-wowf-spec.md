@@ -110,3 +110,60 @@ This overhaul upgrades `reone`'s OpenGL Retro/Enhanced pipeline cleanly behind e
   - `unk_m41aa` `snow` -> `playing_sources = 2`, `stems.snow = 0.476`, `stems.wind = 0.446`.
   - `end_m01aa` interior `lightning` -> `active = false`, `playing_sources = 0`.
   - Exported 6 `44100 Hz` `Stereo16` `.wav` files (`wx_rain_loop.wav`, `wx_storm_loop.wav`, `wx_wind_loop.wav`, `wx_sandstorm_loop.wav`, `wx_snow_loop.wav`, `wx_thunder_01.wav`) verified clip-free with `rms` `0.0884..0.1120`.
+
+---
+
+## 6. Step F6: Conductor Metallic SSR, NPC Water Reflections & Snell Light Refraction
+
+Upgrades screen-space and transparent water/glass rendering in the KotOR 1 OpenGL Retro pipeline (`kotor-coop-player2`) so metallic hulls, deck plates, rain puddles, pools, and rivers reflect nearby NPCs/architecture with conductor chroma tinting and bend underwater light via depth-guarded Snell refraction and caustics.
+
+### 6.1 Implementation Surface
+1. **Opaque Reflectivity & Metallic Decoupling (`glsl/f_rtr_opaqmodel.glsl`):**
+   - Decoupled `fragColor.a` SSR reflectivity from `envScale` (which previously crushed metallic SSR to `0.03..0.13` under Enhanced surface detail) while preserving `envScale` for legacy `sEnvMap` fallback.
+   - Added material-map driven `matRefl` (`ssrMetallic` / `ssrSmoothness`, gated via `smoothstep(0.26, 0.68, ssrSmoothness)` so matte rock/dirt/cloth stays `0.0`), raised opaque `atmosWater` alpha sentinel to `0.97`, and capped non-water reflectivity at `min(0.89, max(max(envRefl, matRefl), wetRefl))` so the `> 0.90` GTAO skip sentinel stays intact.
+   - Tightened rain `puddleMask` slope cutoff to `geomNormal.z > 0.92` (`smoothstep(0.92, 0.985, geomNormal.z)`) to keep outdoor puddles in level hollows rather than sloping dunes.
+2. **Near-Field NPC Raymarching & Distance-Scaled Depth24 Normals (`glsl/f_pp_ssr.glsl`, `src/libs/scene/render/pipeline.cpp`):**
+   - Raised `kSSRMaxDistance` from `18.0f` to `34.0f` (`110.0f` for water) and `kSSRStrength` to `0.88f`.
+   - Upgraded SSR traversal (`40` metal / `48` water steps, `6` bisection refinements, `tStart = 0.035..0.06 m`, hybrid quadratic-linear step spacing `mix(s, s * s, 0.68)`) so close-range NPC boots/silhouettes on metal decks and water edges reflect cleanly.
+   - Added distance-scaled 8-tap bilateral normal reconstruction (`viewNormalScaled` + `smoothViewNormal`) and gentle horizontal world-Z leveling beyond `2.5 m` to eliminate Depth24 quantization contour rings on outdoor sand/floor slopes, plus contact-hardening 4-tap gloss blur and alloy-tinted conductor Fresnel (`conductorTint`, `f0 = 0.08..0.68`).
+3. **Snell Underwater Light Refraction, Caustics & OIT Water/Glass SSR (`src/libs/scene/render/pipeline/retro.cpp`, `glsl/f_oit_model.glsl`, `glsl/i_water.glsl`):**
+   - Bound `_targets.opaqueColor` (`TextureUnits::ssr` / `sSSR`) alongside `_targets.opaqueDepthTexture` (`TextureUnits::gBufDepth`) during `TransparentGeometry` gated by `refractScene = _options.reflections && _targets.opaqueDepthTexture && _targets.opaqueColor` (`uParticleParams.w = refractScene ? 1.0 : 0.0`).
+   - Added depth-guarded Snell underwater light refraction (`refrLinD < surfLinDepth - 0.02` foreground-bleed rejection), 3-channel RGB chromatic dispersion (`0.88x / 1.00x / 1.12x`), Beer-Lambert spectral water absorption (`exp(-waterDepth * vec3(0.85, 0.28, 0.18))`), dual-lattice sunlight caustics (`waterCausticPattern`), live 20-step screen-space NPC/world reflections on transparent water, waterfall backdrop refraction, and `IOR = 1.49` Snell refraction on refractive glass/kolto panels.
+
+### 6.2 Step F6 Verification Results
+- **Unit Tests:** `122/122` tests passed across `31` suites (`*Graphics*:*Scene*:*Shader*:*Surface*:*Water*:*Atmos*:*StepF*:*WeatherAudio*`), including `StepF6ReflectionsAndRefraction.metallic_conductor_ssr_npc_water_and_snell_refraction`.
+- **1920x1080 Live OpenGL `gfxperf` (`reflections 0` vs `reflections 1`, `shader_errors = []`):**
+  - `end_m01aa` (`off`): frame `8.769 ms` -> `13.872 ms`, `ssr = 1.717 ms`, lower-half `MAD = 1.874` (`14.9%`).
+  - `manm26aa` (`clear`): frame `15.882 ms` -> `10.387 ms`, `ssr = 0.450 ms`, lower-half `MAD = 1.435` (`11.09%`).
+  - `manm26ab_pool` (`clear`): frame `17.507 ms` -> `17.704 ms`, `ssr = 0.930 ms`, `transparent = 0.079 ms`, lower-half `MAD = 15.318` (`93.04%`).
+  - `danm14aa_river` (`clear`): frame `17.329 ms` -> `18.176 ms`, `ssr = 0.810 ms`, `transparent = 1.724 ms -> 1.796 ms`, lower-half `MAD = 6.147` (`25.63%`).
+  - `unk_m41aa_hull` (`storm`): frame `15.347 ms` -> `17.612 ms`, `ssr = 1.220 ms`, lower-half `MAD = 7.196` (`47.03%`).
+  - `tar_m02ab_wet` (`rain`): frame `5.923 ms` -> `7.222 ms`, `ssr = 0.670 ms`, lower-half `MAD = 2.222` (`20.65%`).
+- **Visual Limitations Noted:** Screen-space raymarching fades off-screen silhouettes into the area reflection probe / sky model, and coarse low-poly KotOR terrain triangles along Lehon beach hollows can still expose a geometric fold seam inside close-up rain puddles.
+
+---
+
+## 6. Step F6: Conductor Metallic SSR, NPC Water Reflections & Snell Light Refraction
+
+Upgraded metallic conductor reflections, near-field NPC screen-space reflections, underwater light refraction, caustics, and refractive transparent surfaces across the Retro OpenGL pipeline (`kotor-coop-player2`):
+
+1. **Conductor Metallic SSR Decoupling & Material Reflectivity (`glsl/f_rtr_opaqmodel.glsl`, `glsl/f_pp_ssr.glsl`):**
+   - Decoupled SSR buffer alpha (`fragColor.a`) from `envScale` (`0.05..0.24`, retained strictly for legacy `sEnvMap` under `surfaceDetail`) so metals no longer lose up to 95% SSR strength.
+   - Added material-map metallic/smoothness reflectivity (`matRefl` using `ssrMetallic` and `ssrSmoothness`, gated above `0.26` smoothness so matte stone, dirt, skin, and cloth remain `0.0`, while capping non-water reflectivity at `0.89` below the `> 0.90` opaque-water/GTAO sentinel).
+   - Added conductor Fresnel (`f0 = 0.08..0.68`) and surface-chroma conductor tinting (`conductorTint`) in `f_pp_ssr.glsl`.
+2. **Near-Field NPC Raymarching & Distance-Scaled Depth24 Normals (`src/libs/scene/render/pipeline.cpp`, `glsl/f_pp_ssr.glsl`):**
+   - Raised `kSSRMaxDistance` (`18m -> 34m`, `110m` for opaque water), expanded SSR raymarch steps (`40` metal / `48` water + `6` bisection refinements) with hybrid quadratic-linear spacing (`mix(s, s*s, 0.68)`) and near-field `tStart` (`0.035..0.06m`) to capture NPCs and props right next to floors and shorelines.
+   - Replaced raw 1-texel Depth24 normals on non-water surfaces with distance-scaled 8-tap bilateral `viewNormalScaled` / `smoothViewNormal` plus horizontal world-Z leveling beyond `2.5m` (eliminating Depth24 contour stair-stepping on wet beach hollows) and added distance-scaled 4-tap gloss blur.
+3. **Depth-Guarded Snell Underwater Refraction, Caustics & OIT Water SSR (`src/libs/scene/render/pipeline/retro.cpp`, `glsl/f_oit_model.glsl`, `glsl/i_water.glsl`):**
+   - Bound `_targets.opaqueColor` (`TextureUnits::ssr` -> `sSSR`) alongside `_targets.opaqueDepthTexture` during `TransparentGeometry` when `_options.reflections` is enabled (`uParticleParams.w = 1.0`).
+   - Added depth-guarded Snell background displacement (`refrLinD < surfLinDepth - 0.02` foreground rejection), RGB chromatic dispersion (`0.88x / 1.00x / 1.12x`), Beer-Lambert spectral absorption (`exp(-waterDepth * vec3(0.85, 0.28, 0.18))`), dual-lattice sunlight caustics (`waterCausticPattern`), and live 20-step screen-space NPC/world reflections on transparent OIT water, plus `IOR = 1.49` Snell refraction on waterfall/glass/force-field panels.
+
+### Step F6 Verification Results
+- **Unit Tests:** `122/122` filtered tests across `31` suites passed (`tests.exe --gtest_filter=*Graphics*:*Scene*:*Shader*:*Surface*:*Water*:*Atmos*:*StepF*:*WeatherAudio*`), including `StepF6ReflectionsAndRefraction.metallic_conductor_ssr_npc_water_and_snell_refraction`.
+- **1920x1080 Live OpenGL A/B (`gfx reflections 0` vs `1`, `shader_errors = []`):**
+  - `end_m01aa` (`off`): `ssr = 1.717 ms`, frame `8.769 ms -> 13.872 ms`, lower-half `14.90%` (`MAD 1.874`).
+  - `manm26aa` (`clear`): `ssr = 0.450 ms`, frame `15.882 ms -> 10.387 ms`, lower-half `11.09%` (`MAD 1.435`).
+  - `manm26ab_pool` (`clear`): `ssr = 0.930 ms`, frame `17.507 ms -> 17.704 ms`, lower-half `93.04%` (`MAD 15.318`).
+  - `danm14aa_river` (`clear`): `ssr = 0.810 ms`, `transparent = 1.724 ms -> 1.796 ms`, frame `17.329 ms -> 18.176 ms`, lower-half `25.63%` (`MAD 6.147`).
+  - `unk_m41aa_hull` (`storm`): `ssr = 1.220 ms`, frame `15.347 ms -> 17.612 ms`, lower-half `47.03%` (`MAD 7.196`).
+  - `tar_m02ab_wet` (`rain`): `ssr = 0.670 ms`, frame `5.923 ms -> 7.222 ms`, lower-half `20.65%` (`MAD 2.222`).
