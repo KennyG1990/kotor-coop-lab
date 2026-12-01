@@ -1,0 +1,128 @@
+{
+  "title": "4-Process Dedicated Pseudo-MMO Server & Multi-Client Gameplay Harness",
+  "date_utc": "2026-12-01",
+  "fork_engine_sha256": "6c660ed55388c75fc6a1ae86b9093efa496009ae5d7f298606b7ac68f2326c8b",
+  "unit_tests": {
+    "command": "pytest -q tests/test_sandbox_server.py tests/test_sandbox.py tests/test_launcher_preflight.py tests/test_launcher_server.py",
+    "passed": 18,
+    "failed": 0,
+    "duration_s": 15.72
+  },
+  "live_playtest": {
+    "processes": 4,
+    "topology": "1 dedicated host (--dedicated --coop-no-pause) + 3 remote headless clients over loopback UDP",
+    "all_passed": true,
+    "passed": 10,
+    "total": 10,
+    "screenshot_ok": true,
+    "visual_artifact": "mmo-dedicated-3client-live.png",
+    "checks": [
+      {
+        "name": "3 headless clients joined dedicated server in real time (no pause)",
+        "passed": true,
+        "detail": {
+          "connected": 3,
+          "names": ["VexPathfinder", "AriaVanguard", "JaxCorsair"],
+          "paused": false
+        }
+      },
+      {
+        "name": "Players selected distinct classes and starting districts within zone",
+        "passed": true,
+        "detail": {
+          "districts": {
+            "AriaVanguard": "hub_plaza",
+            "VexPathfinder": "frontier_camp",
+            "JaxCorsair": "outpost_ridge"
+          },
+          "positions": {
+            "VexPathfinder": [182.06, 105.73],
+            "AriaVanguard": [177.53, 112.73],
+            "JaxCorsair": [173.33, 115.33]
+          }
+        }
+      },
+      {
+        "name": "All 3 classes received proficiency-legal starter armor & weapons",
+        "passed": true,
+        "detail": {
+          "AriaVanguard": ["g_a_class6001", "g_a_clothes01", "g_i_frarmbnds01", "g_i_medeqpmnt01", "g_w_blstrrfl001", "g_w_vbroswrd01"],
+          "VexPathfinder": ["g_a_class5001", "g_a_class6001", "g_a_clothes01", "g_i_adrnaline001", "g_i_frarmbnds01", "g_i_medeqpmnt01", "g_w_blstrcrbn001", "g_w_blstrrfl001", "g_w_vbroshort01", "g_w_vbroswrd01"],
+          "JaxCorsair": ["g_a_class4001", "g_a_class6001", "g_a_clothes01", "g_i_frarmbnds01", "g_i_medeqpmnt01", "g_w_blstrpstl001", "g_w_blstrrfl001", "g_w_vbroshort01", "g_w_vbroswrd01"]
+        }
+      },
+      {
+        "name": "Negative equip refused + all 3 clients equipped own armor & weapon via coopequip",
+        "passed": true,
+        "detail": {
+          "bad_head_refused": true,
+          "bad_heavy_refused": true,
+          "equipped": {
+            "AriaVanguard": {"ok": true, "slots": {"1": "g_a_class6001", "4": "g_w_blstrrfl001"}},
+            "VexPathfinder": {"ok": true, "slots": {"1": "g_a_class5001", "4": "g_w_blstrcrbn001"}},
+            "JaxCorsair": {"ok": true, "slots": {"1": "g_a_class4001", "4": "g_w_blstrpstl001"}}
+          }
+        }
+      },
+      {
+        "name": "Clients claimed !bounty, looted chest (!loot), and ran across zone toward Camp 0",
+        "passed": true,
+        "detail": {
+          "moved_m": {"AriaVanguard": 34.3, "VexPathfinder": 34.49, "JaxCorsair": 38.28},
+          "chest_looted": true,
+          "camp": "Kath Pack"
+        }
+      },
+      {
+        "name": "Real-time multi-client combat (coopattack) slew camp monsters without pause",
+        "passed": true,
+        "detail": {"real_combat_kill": true, "attack_orders": 6, "paused": false}
+      },
+      {
+        "name": "Server awarded XP, credits & non-unique monster gear drops to all 3 clients",
+        "passed": true,
+        "detail": {
+          "xp": {"VexPathfinder": 6260, "AriaVanguard": 5940, "JaxCorsair": 5940},
+          "credits": {"VexPathfinder": 470, "AriaVanguard": 470, "JaxCorsair": 470},
+          "drops": {"AriaVanguard": 4, "VexPathfinder": 4, "JaxCorsair": 4}
+        }
+      },
+      {
+        "name": "Clients turned in bounties, leveled up via cooplevelupchoose -> Lv 2+, and equipped looted weapon",
+        "passed": true,
+        "detail": {
+          "leveled": {
+            "AriaVanguard": {"accepted": true, "level": 2, "feats": ["Sniper Shot"], "skills": {"Treat Injury": 1}},
+            "VexPathfinder": {"accepted": true, "level": 2, "feats": ["Two-Weapon Fighting"], "skills": {"Computer Use": 1, "Demolitions": 1, "Awareness": 1, "Repair": 1}},
+            "JaxCorsair": {"accepted": true, "level": 2, "feats": ["Gear Head"], "skills": {"Demolitions": 1, "Stealth": 1, "Security": 3}}
+          },
+          "drop_equipped": true
+        }
+      },
+      {
+        "name": "Lv 8 Jedi Trial refused Vex (<8), awakened Aria with Force powers & equipped Lightsaber + Jedi Robes",
+        "passed": true,
+        "detail": {
+          "vex_refused": true,
+          "rank": "Padawan",
+          "feats": [4, 5, 6, 28, 29, 30, 31, 39, 40, 42, 43, 44, 55, 116],
+          "spells": [23],
+          "saber_equipped": true,
+          "robe_equipped": true
+        }
+      },
+      {
+        "name": "Live 1080p client render exported + !travel korr_m33aa transitioned server & clients cleanly",
+        "passed": true,
+        "detail": {
+          "screenshot": "artifacts/mmo-dedicated-3client-live.png",
+          "srv_module": "korr_m33aa",
+          "cli_modules": ["korr_m33aa", "korr_m33aa", "korr_m33aa"],
+          "cli_states": ["joined", "joined", "joined"],
+          "korr_camps": 2,
+          "korr_boss": "Dread Lord Bandon"
+        }
+      }
+    ]
+  }
+}

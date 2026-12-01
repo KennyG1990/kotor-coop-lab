@@ -167,3 +167,52 @@ Upgraded metallic conductor reflections, near-field NPC screen-space reflections
   - `danm14aa_river` (`clear`): `ssr = 0.810 ms`, `transparent = 1.724 ms -> 1.796 ms`, frame `17.329 ms -> 18.176 ms`, lower-half `25.63%` (`MAD 6.147`).
   - `unk_m41aa_hull` (`storm`): `ssr = 1.220 ms`, frame `15.347 ms -> 17.612 ms`, lower-half `47.03%` (`MAD 7.196`).
   - `tar_m02ab_wet` (`rain`): `ssr = 0.670 ms`, frame `5.923 ms -> 7.222 ms`, lower-half `20.65%` (`MAD 2.222`).
+
+---
+
+## 7. Step F7 — Cloud Frame-Cost Recovery, Horizon Shoulder & Puddle Facet Softening
+
+### Changes Implemented (`kotor-coop-player2`)
+1. **Korriban / High-Cloud Raymarch Budget Recovery (`glsl/i_sky.glsl`):**
+   - Tightened adaptive cloud step count (`18..26` steps instead of up to `42`) with `worleyGate = smoothstep(30.0, 13.0, distKm)` skipping expensive 3D Worley erosion in far horizon shells.
+   - Gated secondary sun shadow taps (`sd2`) on `transmittance > 0.22` once clouds reach optical saturation.
+2. **Horizon Highlight Shoulder (`glsl/i_sky.glsl`):**
+   - Calmed Mie horizon scattering (`0.042 + 0.095 * horizonBand`) and applied pre-bloom `skyHighlightShoulder(...)` roll-off so white cumulus cloud silhouettes remain crisp against bright solar horizons (`unk_m41aa`).
+3. **Low-Poly 2003 Terrain Puddle Facet Softening (`glsl/f_rtr_opaqmodel.glsl`, `glsl/f_pp_ssr.glsl`):**
+   - Added screen-space geometry normal derivative detector `facetCrease = clamp(length(fwidth(geomNormal)) * 6.5, 0.0, 1.0)` plus `edgeOrganic` noise-feathered slope mask `worldSlopeSoft = smoothstep(0.80, 0.965, geomNormal.z + edgeOrganic)` to soften cliff-edge puddle borders and attenuate `wetRefl` across sharp triangle folds (`1.0 - 0.55 * facetCrease`).
+   - Strengthened horizontal world-Z water-table leveling (`horizAmt * 0.88`, `length(P) > 1.8`) in `f_pp_ssr.glsl` so SSR reflections stay cohesive across coarse terrain quads.
+
+### Step F7 Verification Results
+- **Unit & Semantics Tests:** `123 / 123` filtered tests passed (`731 ms`), including `StepF7GraphicsPolishAndPerf.adaptive_cloud_steps_horizon_shoulder_and_facet_softening`.
+- **`1920x1080` Live OpenGL Metrics (`shader_errors = []`, staged `shaderpack.erf`):**
+  - `korr_m33aa` (`clear`): `frame = 9.452 ms` (down from `16.4 ms`), `volumetrics = 0.464 ms`, `ssr = 0.187 ms`.
+  - `korr_m33aa` (`storm`): `frame = 9.157 ms`, `volumetrics = 0.539 ms`, `ssr = 0.197 ms`.
+  - `unk_m41aa_horizon`: `frame = 6.870 ms`, `volumetrics = 0.474 ms`, `ssr = 0.230 ms` (clean white cumulus clouds above Temple ridge).
+  - `unk_m41aa_puddle`: `frame = 7.961 ms`, `volumetrics = 0.574 ms`, `ssr = 0.588 ms` (organic feathered puddle silhouettes on Lehon sand).
+
+---
+
+## 7. Step F7 — Volumetric Cloud Budget Recovery, Horizon Shoulder & Terrain Puddle Facet Softening
+
+> **Target Branch:** [`KennyG1990/kotor-coop-player2`](https://github.com/KennyG1990/kotor-coop-player2/tree/self-directed-levelup) (`self-directed-levelup`)  
+> **Companion Telemetry Record:** [`../../validation/2026-12-01-graphics-stepf7-polish-summary.json`](../../validation/2026-12-01-graphics-stepf7-polish-summary.json)
+
+### Step F7 Shader & Budget Improvements
+1. **Korriban / High-Cloud Raymarch Frame Budget Recovery (`glsl/i_sky.glsl`):**
+   - Tightened adaptive volumetric cloud raymarch step ceiling from `30..42` down to `18..26` steps max, preserving blue-noise jitter.
+   - Added `worleyGate = smoothstep(30.0, 13.0, distKm)` early-out to skip costly Worley erosion evaluations on distant clouds.
+   - Gated secondary directional sun shadow taps (`sd2`) behind `transmittance > 0.22` to avoid wasted shadow samples inside optically dense cores.
+2. **Horizon Cloud Contrast & Anti-Overexposure (`glsl/i_sky.glsl`):**
+   - Calmed clear-sky horizon Mie forward-scatter (`0.042 + 0.095 * horizonBand`) and added pre-bloom `skyHighlightShoulder(...)` roll-off so white cumulus silhouettes retain definition directly over bright horizon suns (`unk_m41aa` Temple beach sky).
+3. **2003 Low-Poly Terrain Puddle Facet Softening (`glsl/f_rtr_opaqmodel.glsl`, `glsl/f_pp_ssr.glsl`):**
+   - Added screen-space geometric derivative crease detection (`facetCrease = clamp(length(fwidth(geomNormal)) * 6.5, 0.0, 1.0)`) and noise-feathered slope thresholds (`worldSlopeSoft = smoothstep(0.80, 0.965, geomNormal.z + edgeOrganic)`) in `f_rtr_opaqmodel.glsl`, softening puddle roughness on polygon creases and attenuating `wetRefl` by `(1.0 - 0.55 * facetCrease)`.
+   - Strengthened horizontal world-Z water-table normal leveling beyond `length(P) > 1.8` (`horizAmt * 0.88`) in `glsl/f_pp_ssr.glsl` to stop cross-triangle specular reflection snapping on coarse KotOR sand meshes.
+
+### Step F7 Verification Results
+- **Unit & Semantics Tests:** `123/123` filtered tests passed (`731 ms`, `tests.exe --gtest_filter=*Graphics*:*Scene*:*Shader*:*Surface*:*Water*:*Atmos*:*StepF*:*WeatherAudio*`), including `StepF7GraphicsPolishAndPerf.adaptive_cloud_steps_horizon_shoulder_and_facet_softening`.
+- **1920x1080 Live OpenGL Captures (`shader_errors = []`):**
+  - `korr_m33aa` (`clear`): frame **`9.452 ms`** (`volumetrics = 0.464 ms`, `ssr = 0.187 ms`, down from `16.4 ms`).
+  - `korr_m33aa` (`storm`): frame **`9.157 ms`** (`volumetrics = 0.539 ms`, `ssr = 0.197 ms`).
+  - `unk_m41aa_horizon` (`clear`): frame **`6.87 ms`** (`volumetrics = 0.474 ms`, `ssr = 0.23 ms`) — crisp white cloud silhouettes over Temple ridge.
+  - `unk_m41aa_puddle` (`clear`/`rain`): frame **`7.961 ms`** (`volumetrics = 0.574 ms`, `ssr = 0.588 ms`) — feathered, crease-free terrain puddle reflections.
+- **Staged Fork Engine:** Copied rebuilt `shaderpack.erf` into `play/fork/`, `play/fork/host/`, and `play/fork/join/` (`sha256: 6c660ed55388c75fc6a1ae86b9093efa496009ae5d7f298606b7ac68f2326c8b`), verified by `preflight.check_engine_integrity` (`status: "pass"`).

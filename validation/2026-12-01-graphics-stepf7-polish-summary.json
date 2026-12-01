@@ -1,0 +1,62 @@
+{
+  "step": "F7",
+  "title": "Volumetric Cloud Raymarch Budget Recovery, Horizon Highlight Shoulder, and Terrain Puddle Facet Softening",
+  "date_utc": "2026-12-01",
+  "resolution": [1920, 1080],
+  "fork_engine_sha256": "6c660ed55388c75fc6a1ae86b9093efa496009ae5d7f298606b7ac68f2326c8b",
+  "unit_tests": {
+    "filter": "*Graphics*:*Scene*:*Shader*:*Surface*:*Water*:*Atmos*:*StepF*:*WeatherAudio*",
+    "suites_time_ms": 731,
+    "passed": 123,
+    "failed": 0,
+    "key_test": "StepF7GraphicsPolishAndPerf.adaptive_cloud_steps_horizon_shoulder_and_facet_softening"
+  },
+  "shader_errors": [],
+  "launcher_preflight": {
+    "engine_integrity_status": "pass"
+  },
+  "shots": {
+    "korr_m33aa_clear": {
+      "module": "korr_m33aa",
+      "weather": "clear",
+      "baseline_stepF4_frame_ms": 16.4,
+      "frame_ms": 9.452,
+      "pipeline_ms": 9.438,
+      "volumetrics_ms": 0.464,
+      "ssr_ms": 0.187,
+      "opaque_ms": 7.429,
+      "visual_artifact": "stepF7-korr_m33aa-perf_dusk.png"
+    },
+    "korr_m33aa_storm": {
+      "module": "korr_m33aa",
+      "weather": "storm",
+      "frame_ms": 9.157,
+      "pipeline_ms": 9.143,
+      "volumetrics_ms": 0.539,
+      "ssr_ms": 0.197,
+      "opaque_ms": 7.334
+    },
+    "unk_m41aa_horizon": {
+      "module": "unk_m41aa",
+      "weather": "clear",
+      "focus": "horizon_highlight_shoulder_clouds",
+      "frame_ms": 6.87,
+      "pipeline_ms": 6.856,
+      "volumetrics_ms": 0.474,
+      "ssr_ms": 0.23,
+      "opaque_ms": 4.965,
+      "visual_artifact": "stepF7-unk_m41aa-horizon_clouds.png"
+    },
+    "unk_m41aa_puddle": {
+      "module": "unk_m41aa",
+      "weather": "clear_rain",
+      "focus": "terrain_facet_crease_puddle_softening",
+      "frame_ms": 7.961,
+      "pipeline_ms": 7.935,
+      "volumetrics_ms": 0.574,
+      "ssr_ms": 0.588,
+      "opaque_ms": 5.535,
+      "visual_artifact": "stepF7-unk_m41aa-smooth_puddles.png"
+    }
+  }
+}
