@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-01",
+  "feature": "periodic-respawns-raid-boss-hp-tactical-force-ai",
+  "engine_sha256": "ba4c4fde8e7ccceab3f24d3b899fc6d7dc3b3bbb19ed8b4fc8c983fbacba9a17",
+  "engine_integrity_preflight": "pass",
+  "suites": {
+    "cpp_gtest": {
+      "filter": "*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*StepF*:*Tactical*",
+      "passed": 335,
+      "failed": 0,
+      "duration_ms": 884
+    },
+    "python_pytest": {
+      "files": [
+        "tests/test_factions.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_sandbox.py",
+        "tests/test_launcher_preflight.py",
+        "tests/test_launcher_server.py"
+      ],
+      "passed": 27,
+      "failed": 0,
+      "duration_sec": 9.52
+    },
+    "live_raid_ai_harness": {
+      "script": "tools/mmo_raid_ai_harness.py",
+      "passed": 4,
+      "total": 4,
+      "all_passed": true,
+      "shots_ok": true,
+      "leaked_engine_processes": 0,
+      "checks": [
+        {
+          "name": "Raid World Boss spawned with multi-factor HP (>= 2000), >= 400 FP, raid_boss AI & 3-hero scaling",
+          "passed": true,
+          "detail": {
+            "boss_id": 632,
+            "maxhp": 3018,
+            "maxfp": 500,
+            "ai_profile": "raid_boss",
+            "phases": 4
+          }
+        },
+        {
+          "name": "Boss executed C++ TacticalAI Force combos, resisted 1-shot cheese & triggered Phase 2 without full-HP reset",
+          "passed": true,
+          "detail": {
+            "rounds": 15,
+            "force_casts": 13,
+            "reasons": [
+              "buff:opener",
+              "combo:aoe_cc",
+              "weave:feat",
+              "combo:debuff_setup"
+            ],
+            "spells": [
+              20,
+              17,
+              37,
+              31,
+              38
+            ],
+            "combos": 0,
+            "phase_after": 3,
+            "hp_after": 2112,
+            "maxhp": 3018,
+            "one_shot": true,
+            "events": [
+              "[WORLD BOSS] Exiled Dark Master enters Phase 2/4 (75% HP) and summons reinforcements!"
+            ]
+          }
+        },
+        {
+          "name": "Partial camp slot & wandering patrol honored 15s cooldown, 8m anti-spawn-camp deferral & periodic respawn",
+          "passed": true,
+          "detail": {
+            "early_down": true,
+            "deferred_ok": true,
+            "new_camp_id": 706,
+            "new_patrol_id": 696,
+            "respawn_ai": "skirmisher"
+          }
+        },
+        {
+          "name": "1080p live 3-hero Raid Boss combat render captured cleanly",
+          "passed": true,
+          "detail": {
+            "bytes": 4060867
+          }
+        }
+      ]
+    }
+  }
+}
