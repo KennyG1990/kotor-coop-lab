@@ -1,0 +1,84 @@
+{
+  "run_id": "2026-12-01-adversarial-audit-qol-pass",
+  "engine": {
+    "branch": "self-directed-levelup",
+    "staged_sha256": "e20dde39fd2e148c302a88b245ca0ef5b835e48308d271a513d2ea7749bf1ee9",
+    "preflight_integrity": "pass",
+    "gtest_filter": "*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*StepF*:*Tactical*",
+    "gtest_passed": 339,
+    "gtest_total": 339,
+    "gtest_duration_ms": 5665
+  },
+  "python_tests": {
+    "suites": [
+      "tests/test_factions.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_sandbox.py",
+      "tests/test_launcher_preflight.py",
+      "tests/test_launcher_server.py"
+    ],
+    "passed": 33,
+    "failed": 0,
+    "duration_sec": 12.64
+  },
+  "live_adversarial_qol_harness": {
+    "script": "tools/mmo_adversarial_qol_harness.py",
+    "all_passed": true,
+    "passed_count": 4,
+    "total_count": 4,
+    "shots_ok": true,
+    "render_resolution": "1920x1080",
+    "leftover_engine_procs": 0,
+    "checks": [
+      {
+        "name": "Guest anti-spam rate-limit, 105-line ring-buffer wrap & command fuzzing produce zero replay/false joins/crashes",
+        "passed": true,
+        "detail": {
+          "accepted_flood": 5,
+          "ring_len": 100,
+          "aria_affs": [],
+          "modules": ["danm14aa", "danm14aa"],
+          "bogus_1": 1,
+          "bogus_2": 1,
+          "join_x_rejected": true
+        }
+      },
+      {
+        "name": "Multi-shard round-trip (!travel hidden beks -> join -> !travel dantooine) preserves players.json without clobber",
+        "passed": true,
+        "detail": {
+          "affiliations": ["hidden_beks"],
+          "hidden_beks_rep": 100,
+          "aria_live_xp": 32000
+        }
+      },
+      {
+        "name": "Rival conflict guard blocks !jedi, !abandon cleans up Trial Champion & client baseFp syncs >= 60",
+        "passed": true,
+        "detail": {
+          "rival_blocked": true,
+          "abandon_gone": true,
+          "first_champ": 661,
+          "second_champ": 665,
+          "maxForce": 61
+        }
+      },
+      {
+        "name": "QoL suite (!zones/!boss/!where/!unstuck/!rest) + clustered 2-hero Force combos + 1080p render",
+        "passed": true,
+        "detail": {
+          "qol_ok": true,
+          "boss_maxhp": 2008,
+          "rounds": 3,
+          "force_casts": 3,
+          "combos": 2,
+          "reasons": ["buff:opener", "combo:exploit_cc"],
+          "spells": [20, 25],
+          "no_speed_mastery": true,
+          "one_shot": false,
+          "shots_ok": true
+        }
+      }
+    ]
+  }
+}
