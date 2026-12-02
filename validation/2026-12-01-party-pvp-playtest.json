@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-01",
+  "suite": "custom-party-alignment-pvp-and-4pov-videos",
+  "engine_gtest": {
+    "filter": "*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*StepF*:*Tactical*",
+    "passed": 341,
+    "failed": 0,
+    "status": "passed"
+  },
+  "python_pytest": {
+    "files": [
+      "tests/test_factions.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_sandbox.py",
+      "tests/test_launcher_preflight.py"
+    ],
+    "passed": 31,
+    "failed": 0,
+    "status": "passed"
+  },
+  "live_4client_harness": {
+    "server_count": 1,
+    "client_count": 4,
+    "zone": "danm14aa",
+    "all_passed": true,
+    "checks_passed": 5,
+    "checks_total": 5,
+    "occlusion_counts": {
+      "boss_4pov": [0, 0, 0, 0],
+      "pvp_4pov": [0, 0, 0, 0]
+    },
+    "raid_scene": {
+      "boss": "Exiled Dark Master",
+      "boss_hp_before": 3260,
+      "boss_hp_after": 3194,
+      "boss_rounds": 9,
+      "boss_casts": 7,
+      "boss_combos": 2,
+      "frames_per_pov": 135
+    },
+    "pvp_scene": {
+      "neutral_attack_hp": [442, 434],
+      "light_vs_dark_auto_hp": [442, 432],
+      "party_rally": "AriaVanguard(432->442)",
+      "party_chat_isolated": true,
+      "pvp_min_hp": {
+        "AriaVanguard": 476,
+        "MalgusRavager": 467,
+        "LyraConsular": 481,
+        "VexSorcerer": 480
+      },
+      "frames_per_pov": 135
+    },
+    "videos": {
+      "mmo-boss-raid-4pov-split.mp4": {"codec": "h264", "pix_fmt": "yuv420p", "width": 1920, "height": 1080, "nb_frames": 135, "duration_s": 6.75},
+      "mmo-boss-aria-tank-pov.mp4": {"codec": "h264", "pix_fmt": "yuv420p", "width": 1280, "height": 720, "nb_frames": 135, "duration_s": 6.75},
+      "mmo-boss-lyra-support-pov.mp4": {"codec": "h264", "pix_fmt": "yuv420p", "width": 1280, "height": 720, "nb_frames": 135, "duration_s": 6.75},
+      "mmo-pvp-2v2-4pov-split.mp4": {"codec": "h264", "pix_fmt": "yuv420p", "width": 1920, "height": 1080, "nb_frames": 135, "duration_s": 6.75},
+      "mmo-pvp-light-jedi-pov.mp4": {"codec": "h264", "pix_fmt": "yuv420p", "width": 1280, "height": 720, "nb_frames": 135, "duration_s": 6.75},
+      "mmo-pvp-dark-sith-pov.mp4": {"codec": "h264", "pix_fmt": "yuv420p", "width": 1280, "height": 720, "nb_frames": 135, "duration_s": 6.75}
+    }
+  }
+}
