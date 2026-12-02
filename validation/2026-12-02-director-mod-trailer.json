@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-02",
+  "feature": "director-mod-launch-trailer",
+  "director_slug": "kotor-unscripted-living-galaxy-mmo-trail",
+  "providers": {
+    "planning": "handoff",
+    "image": "handoff",
+    "video": "handoff",
+    "voice": "handoff",
+    "sound": "handoff",
+    "music": "handoff"
+  },
+  "spent_usd": 0.0,
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 24.0,
+    "seconds": 53.0,
+    "bytes": 77082393,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "audio_sample_rate_hz": 48000,
+    "audio_channels": 2,
+    "has_audio": true
+  },
+  "qc_film": {
+    "ok": true,
+    "mean_db": -18.0,
+    "max_db": -2.8,
+    "clipping": false,
+    "silent": false,
+    "shot_count": 10,
+    "mid_shot_cuts": [],
+    "mid_shot_jumps": [],
+    "black_spans": [],
+    "warnings": [],
+    "issues": []
+  },
+  "finishing": {
+    "cinema_fades": true,
+    "grade": "crisp",
+    "vignette": "subtle",
+    "fps_conform": "auto",
+    "loudness": "raw",
+    "master_volume": 1.45,
+    "master_limiter": true,
+    "master_normalize": false
+  },
+  "storyboard_shots": [
+    {"id": "s01", "scene": "sc01", "seconds": 5.0, "source": "tar_m02ab_promenade", "capture": "live_1080p_camera_glide"},
+    {"id": "s02", "scene": "sc01", "seconds": 5.0, "source": "manm26ab_pool", "capture": "live_1080p_camera_glide"},
+    {"id": "s03", "scene": "sc01", "seconds": 5.0, "source": "unk_m41aa_cove", "capture": "live_1080p_camera_glide"},
+    {"id": "s04", "scene": "sc01", "seconds": 5.0, "source": "danm14aa_sunset_river", "capture": "live_1080p_camera_glide"},
+    {"id": "s05", "scene": "sc02", "seconds": 5.0, "source": "danm14aa_multishard", "capture": "conformed_1080p_pan"},
+    {"id": "s06", "scene": "sc02", "seconds": 5.0, "source": "korr_m35aa_academy_shard", "capture": "conformed_1080p_pan"},
+    {"id": "s07", "scene": "sc03", "seconds": 5.5, "source": "danm14aa_boss_tank_pov", "capture": "cropped_1080p_gameplay"},
+    {"id": "s08", "scene": "sc03", "seconds": 5.5, "source": "danm14aa_boss_4pov", "capture": "4pov_quad_1080p_gameplay"},
+    {"id": "s09", "scene": "sc04", "seconds": 5.5, "source": "danm14aa_pvp_sith_pov", "capture": "cropped_1080p_gameplay"},
+    {"id": "s10", "scene": "sc04", "seconds": 6.5, "source": "danm14aa_pvp_4pov", "capture": "4pov_quad_1080p_finale"}
+  ],
+  "export_zip_megabytes": 176,
+  "leftover_engine_processes": 0
+}
