@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-01",
+  "feature": "galaxy-factions-gangs-reputation-system",
+  "engine_sha256": "1f5a3d66e8f1a30824f69894c0da705f67e843a1bc941f01c4815f632c3a3444",
+  "engine_integrity_preflight": "pass",
+  "overall_status": "PARTIAL",
+  "factions_catalog_count": 11,
+  "sandbox_zones_count": 22,
+  "suites": {
+    "cpp_gtest": {
+      "filter": "*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*StepF*",
+      "passed": 328,
+      "failed": 0,
+      "duration_ms": 6409
+    },
+    "python_pytest": {
+      "files": [
+        "tests/test_factions.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_sandbox.py",
+        "tests/test_launcher_preflight.py",
+        "tests/test_launcher_server.py"
+      ],
+      "passed": 26,
+      "failed": 0,
+      "duration_sec": 10.85
+    },
+    "live_multishard_factions_harness": {
+      "script": "tools/mmo_factions_harness.py",
+      "passed": 5,
+      "total": 5,
+      "all_passed": true,
+      "shots_ok": true,
+      "leaked_engine_processes": 0,
+      "checks": [
+        {
+          "name": "Jedi Enclave (danm13) spawned full Council command structure cleanly & Neutral",
+          "passed": true,
+          "detail": {
+            "spawned": [
+              "Enclave Quartermaster Talia",
+              "Master Dorak",
+              "Master Vandar Tokare",
+              "Master Zhar Lestin"
+            ],
+            "expected": [
+              "Enclave Quartermaster Talia",
+              "Master Dorak",
+              "Master Vandar Tokare",
+              "Master Zhar Lestin"
+            ],
+            "all_neutral": true
+          }
+        },
+        {
+          "name": "Lv 1 Jedi join refused & Lv 8 Trial granted jedi_order + real engine perks in client coopsheet",
+          "passed": true,
+          "detail": {
+            "lv1_refused": true,
+            "rank": "Padawan",
+            "has_saber": true,
+            "has_jdef": true,
+            "has_push": true,
+            "maxForce": 41
+          }
+        },
+        {
+          "name": "Jedi Order dynamic quests + Hidden Quest \"Echoes of the Star Forge\" + 1080p Enclave capture passed",
+          "passed": true,
+          "detail": {
+            "rep": 550,
+            "rank": "Jedi Master",
+            "perks": [
+              "jedi_order:1",
+              "jedi_order:2",
+              "jedi_order:hidden"
+            ],
+            "has_hidden_gear": true,
+            "jedi_shot_ok": true
+          }
+        },
+        {
+          "name": "Hidden Bek Base (tar_m11aa): HQ NPCs, Bek join+Toughness perk, Vulkar rival block, dynamic+hidden quest passed",
+          "passed": true,
+          "detail": {
+            "bek_npcs": [
+              "Bek Quartermaster Dax",
+              "Bek Scout Jax",
+              "Gadon Thek",
+              "Zaerdra"
+            ],
+            "has_toughness": true,
+            "vulkar_blocked": true,
+            "bek_rep": 425
+          }
+        },
+        {
+          "name": "Sith Academy (korr_m35aa): HQ NPCs, cross-shard Bek persistence, Lv 8 Sith Trial + Shock perk + 1080p capture",
+          "passed": true,
+          "detail": {
+            "sith_npcs": [
+              "Lashowe",
+              "Master Uthar Wynn",
+              "Overseer Harkun",
+              "Yuthura Ban"
+            ],
+            "bek_persisted": true,
+            "toughness_persisted": true,
+            "has_shock": true,
+            "sith_shot_ok": true
+          }
+        }
+      ]
+    },
+    "launcher_ui_browser_check": {
+      "status": "unavailable",
+      "reason": "chrome_devtools MCP timed out after 60s on list_pages (context deadline exceeded awaiting Chrome remote-debugging Allow prompt)"
+    }
+  }
+}
