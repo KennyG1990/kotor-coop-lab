@@ -326,10 +326,11 @@ bool Trigger::acceptsTransitionActivator(const std::shared_ptr<Object> &activato
     if (!activator) {
         return false;
     }
-    // Only the player character or the current party leader moves the party
-    // between modules; a following companion crossing a transition is ignored.
-    // Taking control of a companion makes it the leader, so it keeps the
-    // ability to transition and stays controlled in the destination.
+    // Only the player character, current party leader, or a sandbox-controlled guest
+    // moves between modules; a following companion crossing a transition is ignored.
+    if (auto *coop = _game.coop(); coop && coop->isSandboxHost() && coop->isPlayerControlled(activator->id())) {
+        return true;
+    }
     const Party &party = _game.party();
     return activator == party.actualPlayer() || activator == party.getLeader();
 }

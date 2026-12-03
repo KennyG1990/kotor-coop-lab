@@ -314,6 +314,13 @@ void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
     }
     // Wind-affected emitters drift with the area wind (presentation only).
     graph().setWindPower(static_cast<float>(are.WindPower));
+    scene::ISceneGraph::WeatherProperties weatherProps;
+    weatherProps.chanceRain = _weather.chanceRain;
+    weatherProps.chanceSnow = _weather.chanceSnow;
+    weatherProps.chanceLightning = _weather.chanceLightning;
+    weatherProps.windPower = _weather.windPower;
+    weatherProps.interior = isInterior();
+    graph().setAreaWeather(weatherProps);
 }
 
 void Area::loadCameraStyle(const resource::generated::ARE &are) {
@@ -1260,6 +1267,200 @@ bool Area::landObject(Object &object) {
     return false;
 }
 
+float Area::measureWallClearance(const glm::vec3 &point, float maxProbe, const Object *exclude) const {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    Collision centerCol;
+    if (!sceneGraph.testElevation(point, centerCol)) {
+        return 0.0f;
+    }
+    glm::vec3 ground = centerCol.intersection;
+    glm::vec3 origin(ground.x, ground.y, ground.z + 0.1f);
+    const std::array<float, 6> radii {0.25f, 0.45f, 0.75f, 1.15f, 1.6f, 2.0f};
+    float minClearance = maxProbe;
+    for (int dir = 0; dir < 8; ++dir) {
+        float angle = dir * glm::two_pi<float>() / 8.0f;
+        float dx = portable::sinf(angle);
+        float dy = portable::cosf(angle);
+        float dirClearance = maxProbe;
+        for (float r : radii) {
+            if (r > maxProbe + 0.01f) {
+                break;
+            }
+            glm::vec3 probe(ground.x + dx * r, ground.y + dy * r, origin.z);
+            Collision walkCol;
+            Collision elevCol;
+            bool obstructed = sceneGraph.testWalk(origin, probe, exclude, walkCol);
+            bool hasGround = sceneGraph.testElevation(glm::vec3(probe.x, probe.y, ground.z + 0.5f), elevCol) &&
+                             std::abs(elevCol.intersection.z - ground.z) <= 0.85f;
+            if (obstructed || !hasGround) {
+                dirClearance = std::max(0.0f, r - 0.15f);
+                break;
+            }
+        }
+        minClearance = std::min(minClearance, dirClearance);
+    }
+    return minClearance;
+}
+
+glm::vec3 Area::findSafeWalkmeshPoint(const glm::vec3 &origin, float minWallClearance,
+                                      float maxSearchRadius, const Object *exclude) const {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    Collision col;
+    float bestClearance = -1.0f;
+    glm::vec3 bestPoint = origin;
+
+    if (sceneGraph.testElevation(origin, col)) {
+        float c = measureWallClearance(col.intersection, minWallClearance, exclude);
+        if (c >= minWallClearance) {
+            return col.intersection;
+        }
+        bestClearance = c;
+        bestPoint = col.intersection;
+    }
+
+    constexpr float kStep = 0.65f;
+    constexpr int kAngles = 16;
+    for (float radius = kStep; radius <= maxSearchRadius; radius += kStep) {
+        for (int i = 0; i < kAngles; ++i) {
+            float angle = i * glm::two_pi<float>() / kAngles;
+            glm::vec3 cand(origin.x + radius * portable::sinf(angle),
+                           origin.y + radius * portable::cosf(angle),
+                           origin.z + 1.0f);
+            if (!sceneGraph.testElevation(cand, col)) {
+                continue;
+            }
+            if (sceneGraph.testElevation(origin, col)) {
+                // Keep ground Z continuity if origin was on a multi-floor module
+            }
+            sceneGraph.testElevation(cand, col);
+            float c = measureWallClearance(col.intersection, minWallClearance, exclude);
+            if (c >= minWallClearance) {
+                return col.intersection;
+            }
+            if (c > bestClearance) {
+                bestClearance = c;
+                bestPoint = col.intersection;
+            }
+        }
+    }
+    return bestPoint;
+}
+
+bool Area::snapObjectToWalkmeshSafe(Object &object, float minWallClearance, float maxSearchRadius) {
+    glm::vec3 safe = findSafeWalkmeshPoint(object.position(), minWallClearance, maxSearchRadius, &object);
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    Collision col;
+    if (sceneGraph.testElevation(safe, col)) {
+        object.setPosition(col.intersection);
+        return true;
+    }
+    return landObject(object);
+}
+
+bool Area::snapPlaceableAgainstWall(Object &object, float wallStandOff, float maxSearchRadius) {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    glm::vec3 seedPos = object.position();
+    glm::vec3 seed = findSafeWalkmeshPoint(seedPos, 0.45f, 14.0f, &object);
+    Collision seedCol;
+    if (!sceneGraph.testElevation(seed, seedCol)) {
+        return snapObjectToWalkmeshSafe(object, 0.55f, 14.0f), false;
+    }
+    seed = seedCol.intersection;
+    glm::vec3 seedEye(seed.x, seed.y, seed.z + 0.1f);
+
+    float bestScore = 1e9f;
+    bool found = false;
+    glm::vec3 bestPos = seed;
+    glm::vec2 bestDir(0.0f, 1.0f);
+
+    const float standOff = std::max(0.25f, wallStandOff);
+    constexpr int kAngles = 24;
+    for (int i = 0; i < kAngles; ++i) {
+        float angle = i * glm::two_pi<float>() / kAngles;
+        glm::vec2 dir(portable::sinf(angle), portable::cosf(angle));
+        float hitR = -1.0f;
+        for (float r = 0.30f; r <= maxSearchRadius; r += 0.20f) {
+            glm::vec3 probe(seed.x + dir.x * r, seed.y + dir.y * r, seedEye.z);
+            Collision walkCol;
+            Collision elevCol;
+            bool obstructed = sceneGraph.testWalk(seedEye, probe, &object, walkCol);
+            bool hasGround = sceneGraph.testElevation(glm::vec3(probe.x, probe.y, seed.z + 0.6f), elevCol) &&
+                             std::abs(elevCol.intersection.z - seed.z) <= 0.65f;
+            if (obstructed || !hasGround) {
+                hitR = r;
+                break;
+            }
+        }
+        if (hitR < 0.70f) {
+            continue;
+        }
+        float standR = std::max(0.25f, hitR - standOff);
+        glm::vec3 candTest(seed.x + dir.x * standR, seed.y + dir.y * standR, seed.z + 0.6f);
+        Collision candElev;
+        if (!sceneGraph.testElevation(candTest, candElev) || std::abs(candElev.intersection.z - seed.z) > 0.65f) {
+            continue;
+        }
+        glm::vec3 candGround = candElev.intersection;
+        glm::vec3 candEye(candGround.x, candGround.y, candGround.z + 0.1f);
+        Collision walkCol;
+        if (sceneGraph.testWalk(seedEye, candEye, &object, walkCol)) {
+            continue;
+        }
+        // Require open walkable floor in front of the terminal (-dir inward into corridor)
+        glm::vec3 frontGroundTest(candGround.x - dir.x * 1.35f, candGround.y - dir.y * 1.35f, candGround.z + 0.6f);
+        Collision frontElev;
+        if (!sceneGraph.testElevation(frontGroundTest, frontElev) ||
+            std::abs(frontElev.intersection.z - candGround.z) > 0.65f) {
+            continue;
+        }
+        glm::vec3 frontEye(frontElev.intersection.x, frontElev.intersection.y, frontElev.intersection.z + 0.1f);
+        if (sceneGraph.testWalk(candEye, frontEye, &object, walkCol)) {
+            continue;
+        }
+        // Avoid blocking doors or overlapping previously placed kiosks
+        bool tooClose = false;
+        if (auto dit = _objectsByType.find(ObjectType::Door); dit != _objectsByType.end()) {
+            for (const auto &doorObj : dit->second) {
+                if (doorObj && glm::distance2(glm::vec2(candGround), glm::vec2(doorObj->position())) < 2.4f * 2.4f) {
+                    tooClose = true;
+                    break;
+                }
+            }
+        }
+        if (!tooClose) {
+            if (auto pit = _objectsByType.find(ObjectType::Placeable); pit != _objectsByType.end()) {
+                for (const auto &plcObj : pit->second) {
+                    if (plcObj && plcObj.get() != &object && plcObj->isRuntimeLive() &&
+                        glm::distance2(glm::vec2(candGround), glm::vec2(plcObj->position())) < 1.6f * 1.6f) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (tooClose) {
+            continue;
+        }
+        float score = glm::distance(glm::vec2(candGround), glm::vec2(seedPos));
+        if (!found || score < bestScore) {
+            found = true;
+            bestScore = score;
+            bestPos = candGround;
+            bestDir = dir;
+        }
+    }
+
+    if (found) {
+        object.setPosition(bestPos);
+        // BioWare terminal screens face local -Y while their flat backs rest on +Y:
+        // facing into the wall (+bestDir) aims the screen straight into the open corridor (-bestDir).
+        object.face(glm::vec3(bestPos.x + bestDir.x * 2.0f, bestPos.y + bestDir.y * 2.0f, bestPos.z));
+        return true;
+    }
+    snapObjectToWalkmeshSafe(object, 0.55f, 14.0f);
+    return false;
+}
+
 glm::vec3 Area::findPartyPosition(const Creature &member, const glm::vec3 &position) const {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     const auto &creatures = _objectsByType.at(ObjectType::Creature);
@@ -1811,6 +2012,9 @@ bool Area::findCreatureCollision(
         if (&other == &creature || &other == ignoredCreature) {
             continue;
         }
+        if (_services.game.reputes.phasesConflict(creature.id(), other.id())) {
+            continue;
+        }
 
         float radius = creature.creaturePersonalSpace() + other.creaturePersonalSpace() + kCreatureCollisionEpsilon;
         const float reach = radius + kBoxMargin;
@@ -2018,7 +2222,7 @@ void Area::onPartyLeaderMoved(bool roomChanged) {
 void Area::updateRoomVisibility() {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     Room *leaderRoom = partyLeader ? partyLeader->room() : nullptr;
-    bool allVisible = _game.cameraType() != CameraType::ThirdPerson || !leaderRoom;
+    bool allVisible = _game.cameraType() != CameraType::ThirdPerson || !leaderRoom || (_game.coop() && _game.coop()->dedicated());
 
     if (allVisible) {
         for (auto &room : _rooms) {
@@ -2047,7 +2251,7 @@ void Area::updateRoomVisibility() {
 
 void Area::update3rdPersonCameraTarget() {
     std::shared_ptr<Object> partyLeader(_game.party().getLeader());
-    if (!partyLeader) {
+    if (!partyLeader || !_thirdPersonCamera) {
         return;
     }
     auto model = std::static_pointer_cast<ModelSceneNode>(partyLeader->sceneNode());
@@ -2083,6 +2287,15 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
             continue;
         }
         bool transition = !trigger->linkedToModule().empty();
+        if (fireTransitions) {
+            if (auto *coop = _game.coop(); coop && coop->isSandboxHost() && boost::iequals(trigger->tag(), "ebn12_ebonexit")) {
+                if (!trigger->isActive() || !coop->isPlayerControlled(triggerrer->id())) {
+                    continue;
+                }
+                coop->interceptTransition("ebon_exit", "", trigger->id(), triggerrer->id());
+                return;
+            }
+        }
         if (transition && !fireTransitions) {
             // Leave module-transition triggers to movement-based firing so a
             // creature placed inside one is not immediately warped out.

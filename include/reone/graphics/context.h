@@ -115,6 +115,10 @@ public:
     virtual void withPolygonMode(PolygonMode mode, const std::function<void()> &block) = 0;
     virtual void withFaceCullMode(FaceCullMode mode, const std::function<void()> &block) = 0;
     virtual void withBlendMode(BlendMode mode, const std::function<void()> &block) = 0;
+
+    virtual void deinitPresentTarget() {}
+    virtual void setDefaultViewport(const glm::ivec4 &viewport, const glm::ivec2 &windowDrawableSize) {}
+    virtual void presentToWindow() {}
 };
 
 class Context : public IContext, boost::noncopyable {
@@ -124,6 +128,10 @@ public:
     }
 
     void init();
+    void deinitPresentTarget() override;
+
+    void setDefaultViewport(const glm::ivec4 &viewport, const glm::ivec2 &windowDrawableSize) override;
+    void presentToWindow() override;
 
     /**
      * Reports pending GL errors (glGetError) on the render diagnostics
@@ -226,6 +234,13 @@ private:
     std::stack<PolygonMode> _polygonModes;
     std::stack<FaceCullMode> _faceCullModes;
     std::stack<BlendMode> _blendModes;
+
+    glm::ivec2 _windowDrawableSize {0, 0};
+    glm::ivec2 _presentSize {0, 0};
+    bool _usePresentTarget {false};
+    uint32_t _presentFbo {0};
+    uint32_t _presentColorTex {0};
+    uint32_t _presentDepthRbo {0};
 
     // END States
 

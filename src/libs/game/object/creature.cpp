@@ -26,6 +26,7 @@
 #include "reone/game/hitvisuals.h"
 
 #include "reone/game/companionbrain.h"
+#include "reone/game/tacticalbrain.h"
 #include "reone/game/coopcontrol_policy.h"
 #include "reone/game/coopsession.h"
 
@@ -2470,6 +2471,9 @@ void Creature::updateEquipmentPresentation() {
         loadAppearanceProperties();
     }
     if (_sceneNode) updateModel();
+    if (_lightsabersPowered || _combatState.active) {
+        setLightsabersPowered(true, false);
+    }
 }
 
 std::shared_ptr<Item> Creature::getEquippedItem(int slot) const {
@@ -2840,9 +2844,10 @@ void Creature::updateIdleEngage(float dt) {
         return;
     }
     debug("Idle " + tag() + " engages " + nearest->tag(), LogChannel::Combat);
-    if (coopcontrol::idleEngageAsksRoundScript(controlFacts(*this))) {
-        // A companion under the party AI: let its own round script choose
-        // (talents, the target it prefers) and fall back on a plain attack.
+    if (coopcontrol::idleEngageAsksRoundScript(controlFacts(*this)) ||
+        _tacticalAIProfile != tactical::TacticalAIProfile::Default) {
+        // A companion under the party AI or a tuned tactical NPC: let its round handler choose
+        // (talents/Force combos, preferred target) and fall back on a plain attack.
         runEndRoundScript();
         if (!_actions.empty()) {
             return;
@@ -2917,6 +2922,10 @@ void Creature::runEndRoundScript() {
     // of the generic script, for AI-controlled party members only.
     if (companion::usesBrain(_game, *this)) {
         companion::runCompanionBrainRound(_game, *this);
+        return;
+    }
+    if (_tacticalAIProfile != tactical::TacticalAIProfile::Default) {
+        tactical::runTacticalCombatRound(_game, *this);
         return;
     }
     if (!_onEndRound.empty()) {
@@ -3016,6 +3025,15 @@ void Creature::setReplicaLevelUp(bool due) {
     }
 }
 
+void Creature::setReplicaCombatActive(bool active) {
+    if (_combatState.active == active) {
+        return;
+    }
+    _combatState.active = active;
+    _combatState.shouldDeactivate = false;
+    _animDirty = true;
+}
+
 void Creature::giveXP(int amount) {
     setXP(_xp + amount);
 }
@@ -3089,8 +3107,86 @@ bool Creature::bark(SoundSetEntry entry, int othersPercent) {
             return false;
         }
     }
+    if (!_soundSet) {
+        ensureFallbackSoundSet();
+    }
     playSound(entry);
+    if (auto *coop = _game.coop(); coop && coop->isHost() &&
+        !_game.party().isMember(*this)) {
+        coop->hostNotifyAutoCombatBark(*this, entry);
+    }
     return true;
+}
+
+void Creature::ensureFallbackSoundSet() {
+    if (_soundSet) {
+        return;
+    }
+    auto soundSetTable = _services.resource.twoDas.get("soundset");
+    if (!soundSetTable || soundSetTable->getRowCount() <= 0) {
+        return;
+    }
+    auto lowerTag = boost::to_lower_copy(_tag + " " + blueprintResRef() + " " + _name);
+    bool isDroid = (_race == RacialType::Droid) ||
+                   lowerTag.find("droid") != std::string::npos ||
+                   lowerTag.find("drd") != std::string::npos ||
+                   lowerTag.find("sentinel") != std::string::npos;
+    bool isFemale = (_gender == Gender::Female);
+    bool isSith = lowerTag.find("sith") != std::string::npos ||
+                  lowerTag.find("dark") != std::string::npos ||
+                  lowerTag.find("malgus") != std::string::npos ||
+                  lowerTag.find("exiled") != std::string::npos;
+    bool isMand = lowerTag.find("mand") != std::string::npos;
+    bool isTusken = lowerTag.find("sand") != std::string::npos ||
+                    lowerTag.find("tusken") != std::string::npos;
+
+    auto findResRef = [&](const std::vector<const char *> &needles) -> std::string {
+        for (int row = 0; row < soundSetTable->getRowCount(); ++row) {
+            std::string resref = soundSetTable->getString(row, "resref");
+            if (resref.empty()) {
+                continue;
+            }
+            std::string combined = boost::to_lower_copy(soundSetTable->getString(row, "label") + " " + resref);
+            for (const char *needle : needles) {
+                if (combined.find(needle) != std::string::npos) {
+                    if (_services.resource.soundSets.get(resref)) {
+                        return resref;
+                    }
+                    break;
+                }
+            }
+        }
+        return std::string();
+    };
+
+    std::string chosen;
+    if (isDroid) {
+        chosen = findResRef({"war_droid", "wardroid", "combat_droid", "assassin", "droid", "hk"});
+    } else if (isTusken) {
+        chosen = findResRef({"sand", "tusken", "raider"});
+    } else if (isMand) {
+        chosen = findResRef({"mand"});
+    } else if (isSith && !isFemale) {
+        chosen = findResRef({"sith", "dark_jedi", "marauder"});
+    } else if (isFemale) {
+        chosen = findResRef({"female", "fem"});
+    }
+    if (chosen.empty()) {
+        chosen = findResRef({"sith", "soldier", "thug", "guard", "merc", "male"});
+    }
+    if (!chosen.empty()) {
+        _soundSet = _services.resource.soundSets.get(chosen);
+    }
+}
+
+void Creature::playSituationalBark(int soundEntry, const std::string &overheadText, int styleCode, float duration) {
+    ensureFallbackSoundSet();
+    if (soundEntry >= 0 && soundEntry <= static_cast<int>(SoundSetEntry::Poisoned)) {
+        playSound(static_cast<SoundSetEntry>(soundEntry), true);
+    }
+    if (!overheadText.empty()) {
+        _game.floatingText().addSpeech(*this, overheadText, styleCode, duration);
+    }
 }
 
 void Creature::playSound(SoundSetEntry entry, bool positional) {
@@ -3299,6 +3395,7 @@ void Creature::setLightsabersPowered(bool powered, bool animate) {
     if (_dead) {
         powered = false;
     }
+    _lightsabersPowered = powered;
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
@@ -3337,6 +3434,15 @@ void Creature::updateLightsaberSoundPositions() {
             item->updatePoweredSoundPosition(_position);
         }
     }
+}
+
+void Creature::flourishLightsaber() {
+    setLightsabersPowered(true, true);
+    if (!_combatState.active) {
+        _lightsaberIdlePowerDownPending = true;
+        _lightsaberIdlePowerDownTimer.reset(8.0f);
+    }
+    playAnimation(CombatAnimation::Draw, getWieldType());
 }
 
 void Creature::deactivateCombat(float delay) {
@@ -4266,6 +4372,11 @@ bool Creature::rollSavingThrowVersus(
     int modifier = 0;
     if (versus && savingThrowType == SavingThrowType::ForcePower) {
         modifier = forms::opponentForceSaveModifier(versus->activeForm());
+    }
+    if (savingThrowType == SavingThrowType::ForcePower &&
+        !hasEffectiveFeat(FeatType::ForceSensitive) &&
+        (_faction == Faction::Player || _puppet)) {
+        modifier += 4 + (_attributes.getAggregateLevel() / 4);
     }
     return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) + modifier >= difficultyClass;
 }
@@ -5485,7 +5596,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
             body.attach(g_rightHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
+                weaponSceneNode->playAnimation((_lightsabersPowered || _combatState.active) && !_dead ? "powered" : "off");
             }
         }
     }
@@ -5499,7 +5610,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
             body.attach(g_leftHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
+                weaponSceneNode->playAnimation((_lightsabersPowered || _combatState.active) && !_dead ? "powered" : "off");
             }
         }
     }

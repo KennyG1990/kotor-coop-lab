@@ -56,11 +56,16 @@ vec3 agx(vec3 linearColor) {
 
 void main() {
     vec4 color = texture(sMainTex, fragUV1);
+    vec3 safeRgb = vec3(
+        (isnan(color.r) || isinf(color.r)) ? 0.0 : clamp(color.r, 0.0, 60000.0),
+        (isnan(color.g) || isinf(color.g)) ? 0.0 : clamp(color.g, 0.0, 60000.0),
+        (isnan(color.b) || isinf(color.b)) ? 0.0 : clamp(color.b, 0.0, 60000.0));
     float ev = uToneParams.z;
     if (uToneParams.y > 0.5) {
-        ev += texelFetch(sHilights, ivec2(0, 0), 0).r;
+        float adapted = texelFetch(sHilights, ivec2(0, 0), 0).r;
+        ev += (isnan(adapted) || isinf(adapted)) ? 0.0 : adapted;
     }
-    vec3 linearColor = pow(max(color.rgb, vec3(0.0)), vec3(GAMMA)) * exp2(ev);
+    vec3 linearColor = pow(max(safeRgb, vec3(0.0)), vec3(GAMMA)) * exp2(ev);
     vec3 result;
     if (uToneParams.x > 1.5) {
         result = agx(linearColor); // display-encoded already

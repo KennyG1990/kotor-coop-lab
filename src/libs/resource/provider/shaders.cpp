@@ -109,6 +109,8 @@ static const std::string kFragPBRIrradiance = "f_pbr_irradiance";
 static const std::string kFragPBRBRDF = "f_pbr_brdf";
 static const std::string kFragPBRPrefilter = "f_pbr_prefilter";
 static const std::string kFragProfiler = "f_profiler";
+static const std::string kFragVkrtGBuf = "f_vkrt_gbuf";
+static const std::string kFragVkrtComposite = "f_vkrt_composite";
 
 void Shaders::init() {
     if (_inited) {
@@ -192,6 +194,8 @@ void Shaders::init() {
     auto fragPBRBRDF = initShader(ShaderType::Fragment, kFragPBRBRDF);
     auto fragPBRPrefilter = initShader(ShaderType::Fragment, kFragPBRPrefilter);
     auto fragProfiler = initShader(ShaderType::Fragment, kFragProfiler);
+    auto fragVkrtGBuf = initShader(ShaderType::Fragment, kFragVkrtGBuf);
+    auto fragVkrtComposite = initShader(ShaderType::Fragment, kFragVkrtComposite);
 
     // Shader Programs
     _shaderRegistry.add(ShaderProgramId::aabbColor, initShaderProgram({vertAABB, fragColor}));
@@ -257,6 +261,8 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::brdfLUT, initShaderProgram({vertMVP, fragPBRBRDF}));
     _shaderRegistry.add(ShaderProgramId::pbrPrefilter, initShaderProgram({vertMVP, fragPBRPrefilter}));
     _shaderRegistry.add(ShaderProgramId::profiler, initShaderProgram({vertMVP, fragProfiler}));
+    _shaderRegistry.add(ShaderProgramId::vkrtOpaqueModel, initShaderProgram({vertModel, fragVkrtGBuf}));
+    _shaderRegistry.add(ShaderProgramId::vkrtComposite, initShaderProgram({vertPassthrough, fragVkrtComposite}));
 
     _inited = true;
 }

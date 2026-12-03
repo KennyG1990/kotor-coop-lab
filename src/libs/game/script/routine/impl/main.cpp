@@ -2192,7 +2192,7 @@ static Variable GetMatchedSubstringsCount(const std::vector<Variable> &args, con
 }
 
 static std::optional<Faction> getObjectFaction(const Object &object);
-static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx);
+static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx, uint32_t anchorCreatureId = 0);
 
 // Picks the faction member that ranks first by `better` (strict, so ties keep
 // the earlier member in area order). With bMustBeVisible the members must be
@@ -2212,7 +2212,7 @@ static Variable pickFactionMember(const std::vector<Variable> &args, const Routi
 
     // Execute
     std::shared_ptr<Creature> best;
-    for (const auto &member : collectFactionMembers(*faction, false, ctx)) {
+    for (const auto &member : collectFactionMembers(*faction, false, ctx, oFactionMember ? oFactionMember->id() : 0)) {
         if (bMustBeVisible && caller && member != caller && !caller->perception().sees(member->id())) {
             continue;
         }
@@ -2277,7 +2277,7 @@ static Variable GetFactionAverageReputation(const std::vector<Variable> &args, c
 }
 
 static std::optional<Faction> getObjectFaction(const Object &object);
-static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx);
+static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx, uint32_t anchorCreatureId);
 
 static Variable factionAverage(const std::vector<Variable> &args, const RoutineContext &ctx, int (*value)(const Creature &)) {
     // Load
@@ -2291,7 +2291,7 @@ static Variable factionAverage(const std::vector<Variable> &args, const RoutineC
 
     // Execute: the whole-number average over the faction's members, -1 for a
     // faction without any.
-    auto members = collectFactionMembers(*faction, false, ctx);
+    auto members = collectFactionMembers(*faction, false, ctx, oFactionMember ? oFactionMember->id() : 0);
     if (members.empty()) {
         return Variable::ofInt(-1);
     }
@@ -2339,7 +2339,7 @@ static Variable GetFactionMostFrequentClass(const std::vector<Variable> &args, c
     // Execute: each member counts for its current (latest) class; ties go to
     // the lower class number, -1 for a faction without members.
     std::map<int, int> counts;
-    for (const auto &member : collectFactionMembers(*faction, false, ctx)) {
+    for (const auto &member : collectFactionMembers(*faction, false, ctx, oFactionMember ? oFactionMember->id() : 0)) {
         ++counts[static_cast<int>(member->attributes().getEffectiveClass())];
     }
     int best = -1;
@@ -2524,16 +2524,33 @@ struct FactionMembers : public EngineType {
     bool pcOnly {false};
 };
 
-static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx) {
+static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx, uint32_t anchorCreatureId) {
     std::vector<std::shared_ptr<Creature>> members;
     auto module = ctx.game.module();
     auto area = module ? module->area() : nullptr;
     if (!area) {
         return members;
     }
+    const auto &reputes = ctx.services.game.reputes;
+    uint32_t pvpAnchor = anchorCreatureId;
+    if (pvpAnchor == 0) {
+        if (auto caller = asCreature(callerOrNull(ctx))) {
+            pvpAnchor = caller->id();
+        }
+    }
+    bool customPartyScope = pvpAnchor != 0 && reputes.isPvpGuest(pvpAnchor);
     for (const auto &object : area->objects()) {
         auto creature = dyn_cast<Creature>(object);
-        if (!creature || creature->isCameo() || creature->faction() != faction) {
+        if (!creature || creature->isCameo()) {
+            continue;
+        }
+        if (customPartyScope) {
+            if (creature->id() == pvpAnchor || reputes.sameCustomParty(pvpAnchor, creature->id())) {
+                members.push_back(std::move(creature));
+            }
+            continue;
+        }
+        if (creature->faction() != faction) {
             continue;
         }
         if (pcOnly && creature != ctx.game.party().player() && !ctx.game.party().isMember(*creature)) {
@@ -4582,7 +4599,7 @@ static Variable GetFirstFactionMember(const std::vector<Variable> &args, const R
     }
 
     // Execute
-    auto members = collectFactionMembers(*faction, bPCOnly != 0, ctx);
+    auto members = collectFactionMembers(*faction, bPCOnly != 0, ctx, oMemberOfFaction ? oMemberOfFaction->id() : 0);
     if (members.empty()) {
         return Variable::ofObject(script::kObjectInvalid);
     }
@@ -6476,7 +6493,7 @@ static Variable GetFactionLeader(const std::vector<Variable> &args, const Routin
             return Variable::ofObject(leader->id());
         }
     }
-    auto members = collectFactionMembers(*faction, false, ctx);
+    auto members = collectFactionMembers(*faction, false, ctx, oFactionMember ? oFactionMember->id() : 0);
     return Variable::ofObject(members.empty() ? script::kObjectInvalid : members.front()->id());
 }
 

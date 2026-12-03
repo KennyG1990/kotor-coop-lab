@@ -110,6 +110,17 @@ void HUD::renderCoopNameTags() {
         glm::vec4 viewport(0.0f, 0.0f, 1.0f, 1.0f);
         float pad = 4.0f * scale;
         float lineHeight = font.height() * scale * 1.2f;
+        const auto &mmoHud = coop->mmoHudState();
+        std::set<uint32_t> partyLocalIds;
+        std::set<uint32_t> pvpLocalIds;
+        uint32_t carrierLocalId = mmoHud.carrierHostId ? coop->resolveLocalEntityId(mmoHud.carrierHostId) : 0;
+        for (uint32_t hid : mmoHud.partyHostIds) {
+            partyLocalIds.insert(coop->resolveLocalEntityId(hid));
+        }
+        for (uint32_t hid : mmoHud.pvpHostileHostIds) {
+            pvpLocalIds.insert(coop->resolveLocalEntityId(hid));
+        }
+
         for (const auto &presence : presences) {
             const auto &creature = *presence.object;
             if (!creature.visible() || creature.isDead()) {
@@ -123,9 +134,61 @@ void HUD::renderCoopNameTags() {
             glm::vec3 p = glm::project(position, graphicsCamera->view(), graphicsCamera->projection(), viewport);
             float x = p.x * options.width;
             float y = (1.0f - p.y) * options.height;
-            float width = font.measure(presence.name, scale);
-            fillRect(_services, {x - width * 0.5f - pad, y - lineHeight * 0.5f}, {width + 2.0f * pad, lineHeight}, glm::vec4(0.0f, 0.0f, 0.0f, 0.5f));
-            font.render(presence.name, glm::vec3(x, y, 0.0f), glm::vec4(tint(presence.colour), 1.0f), TextGravity::CenterCenter, scale);
+            uint32_t cid = creature.id();
+            bool isPvp = pvpLocalIds.count(cid) > 0;
+            bool isParty = partyLocalIds.count(cid) > 0;
+            bool isCarrier = (carrierLocalId != 0 && cid == carrierLocalId);
+            std::string displayName = presence.name;
+            glm::vec3 nameColor = tint(presence.colour);
+            if (isPvp) {
+                displayName = "[PVP] " + displayName;
+                nameColor = glm::vec3(1.0f, 0.34f, 0.34f);
+            } else if (isParty) {
+                displayName = "[PARTY] " + displayName;
+            }
+            float width = font.measure(displayName, scale);
+            glm::vec4 bg = isPvp ? glm::vec4(0.28f, 0.04f, 0.06f, 0.72f) : glm::vec4(0.0f, 0.0f, 0.0f, 0.55f);
+            fillRect(_services, {x - width * 0.5f - pad, y - lineHeight * 0.5f}, {width + 2.0f * pad, lineHeight}, bg);
+            font.render(displayName, glm::vec3(x, y, 0.0f), glm::vec4(nameColor, 1.0f), TextGravity::CenterCenter, scale);
+            if (isCarrier) {
+                std::string crown = "[HOLOCRON CARRIER]";
+                float cw = font.measure(crown, scale * 0.85f);
+                float cy = y - lineHeight * 1.1f;
+                fillRect(_services, {x - cw * 0.5f - pad, cy - lineHeight * 0.45f}, {cw + 2.0f * pad, lineHeight * 0.9f},
+                         glm::vec4(0.24f, 0.16f, 0.02f, 0.82f));
+                font.render(crown, glm::vec3(x, cy, 0.0f), glm::vec4(1.0f, 0.84f, 0.24f, 1.0f), TextGravity::CenterCenter, scale * 0.85f);
+            }
+        }
+
+        // 3D Force Combo Primer countdown indicators over primed targets
+        for (const auto &primer : mmoHud.primers) {
+            if (primer.secondsLeft <= 0.05f || primer.hostTargetId == 0) {
+                continue;
+            }
+            uint32_t localId = coop->resolveLocalEntityId(primer.hostTargetId);
+            auto obj = _game.getObjectById(localId);
+            auto *creature = obj ? dynamic_cast<Creature *>(obj.get()) : nullptr;
+            if (!creature || !creature->visible() || creature->isDead()) {
+                continue;
+            }
+            glm::vec3 position = creature->position() + glm::vec3(0.0f, 0.0f, 2.38f);
+            if (glm::dot(graphicsCamera->forward(), position - graphicsCamera->position()) <= 0.0f ||
+                glm::distance(graphicsCamera->position(), position) > 45.0f) {
+                continue;
+            }
+            glm::vec3 p = glm::project(position, graphicsCamera->view(), graphicsCamera->projection(), viewport);
+            float x = p.x * options.width;
+            float y = (1.0f - p.y) * options.height;
+            std::string tag = "[PRIMER: " + primer.label + " - DETONATE!]";
+            float pw = std::max(150.0f * scale, font.measure(tag, scale * 0.88f) + 2.0f * pad);
+            float barH = 4.0f * scale;
+            fillRect(_services, {x - pw * 0.5f, y - lineHeight * 0.52f}, {pw, lineHeight + barH + 2.0f * scale},
+                     glm::vec4(0.04f, 0.12f, 0.20f, 0.88f));
+            font.render(tag, glm::vec3(x, y - 2.0f * scale, 0.0f), glm::vec4(0.38f, 0.94f, 1.0f, 1.0f),
+                        TextGravity::CenterCenter, scale * 0.88f);
+            float frac = std::clamp(primer.secondsLeft / 5.0f, 0.0f, 1.0f);
+            fillRect(_services, {x - pw * 0.5f + 2.0f * scale, y + lineHeight * 0.42f},
+                     {(pw - 4.0f * scale) * frac, barH}, glm::vec4(1.0f, 0.82f, 0.22f, 1.0f));
         }
     });
 
@@ -207,16 +270,37 @@ void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float 
             if (creature->isInCombat()) {
                 fillRect(_services, {x, y + size - chip}, {chip, chip}, glm::vec4(1.0f, 0.5f, 0.1f, 1.0f));
             }
-            // Health bar under it, then the name.
+            // Health bar + Force Point bar under it, then the name.
             float barTop = y + size + 2.0f * scale;
             float barHeight = 5.0f * scale;
+            float fpHeight = 4.0f * scale;
             glm::vec4 bar = share > 0.5f ? glm::vec4(0.3f, 0.85f, 0.3f, 1.0f) : share > 0.25f ? glm::vec4(0.95f, 0.8f, 0.2f, 1.0f) : glm::vec4(0.9f, 0.25f, 0.2f, 1.0f);
             fillRect(_services, {x, barTop}, {size, barHeight}, glm::vec4(0.0f, 0.0f, 0.0f, 0.7f));
             fillRect(_services, {x, barTop}, {size * share, barHeight}, bar);
-            font.render(presence.name, glm::vec3(x + size * 0.5f, barTop + barHeight + font.height() * scale * 0.7f, 0.0f), glm::vec4(colour, 1.0f),
+
+            int curFp = creature->currentForce();
+            int maxFp = creature->maxForcePoints();
+            if (auto *hudCoop = _game.coop()) {
+                for (const auto &[hid, fpair] : hudCoop->mmoHudState().fpByHostId) {
+                    if (hudCoop->resolveLocalEntityId(hid) == creature->id()) {
+                        curFp = fpair.first;
+                        maxFp = fpair.second;
+                        break;
+                    }
+                }
+            }
+            float nameYOffset = barTop + barHeight;
+            if (maxFp > 0) {
+                float fpTop = barTop + barHeight + 1.5f * scale;
+                float fpShare = std::clamp(static_cast<float>(curFp) / static_cast<float>(maxFp), 0.0f, 1.0f);
+                fillRect(_services, {x, fpTop}, {size, fpHeight}, glm::vec4(0.0f, 0.0f, 0.0f, 0.7f));
+                fillRect(_services, {x, fpTop}, {size * fpShare, fpHeight}, glm::vec4(0.22f, 0.62f, 1.0f, 1.0f));
+                nameYOffset = fpTop + fpHeight;
+            }
+            font.render(presence.name, glm::vec3(x + size * 0.5f, nameYOffset + font.height() * scale * 0.7f, 0.0f), glm::vec4(colour, 1.0f),
                         TextGravity::CenterCenter, scale);
         });
-        y += size + gap + 5.0f * scale + labelHeight;
+        y += size + gap + 11.0f * scale + labelHeight;
     }
 }
 
@@ -237,6 +321,217 @@ bool HUD::handleCoopPortraitClick(const input::Event &event) {
         }
     }
     return false;
+}
+
+float HUD::mmoSidePanelTopY(float panelX, float panelW, float scale, float screenHeight) const {
+    float topY = 14.0f * scale;
+    if (!_gui) {
+        return topY;
+    }
+    const auto &offset = _gui->controlOffset();
+    float bandLeft = panelX - 8.0f * scale;
+    float bandRight = panelX + panelW + 8.0f * scale;
+    const gui::Control *topStrip[] = {
+        _controls.LBL_MENUBG.get(),
+        _controls.BTN_EQU.get(),
+        _controls.BTN_INV.get(),
+        _controls.BTN_CHAR.get(),
+        _controls.BTN_ABI.get(),
+        _controls.BTN_MSG.get(),
+        _controls.BTN_JOU.get(),
+        _controls.BTN_MAP.get(),
+        _controls.BTN_OPT.get(),
+        _controls.BTN_MINIMAP.get(),
+        _controls.LBL_MOULDING1.get(),
+        _controls.LBL_MOULDING2.get(),
+        _controls.LBL_MOULDING3.get(),
+    };
+    for (const auto *ctrl : topStrip) {
+        if (!ctrl) {
+            continue;
+        }
+        const auto &ext = ctrl->extent();
+        if (ext.width <= 0 || ext.height <= 0) {
+            continue;
+        }
+        float ctrlLeft = static_cast<float>(offset.x + ext.left);
+        float ctrlRight = ctrlLeft + static_cast<float>(ext.width);
+        float ctrlTop = static_cast<float>(offset.y + ext.top);
+        float ctrlBottom = ctrlTop + static_cast<float>(ext.height);
+        if (ctrlBottom > 0.0f && ctrlTop < screenHeight * 0.35f &&
+            ctrlRight > bandLeft && ctrlLeft < bandRight) {
+            topY = std::max(topY, ctrlBottom + 10.0f * scale);
+        }
+    }
+    return topY;
+}
+
+void HUD::renderMmoHudOverlays() {
+    auto *coop = _game.coop();
+    if (!coopOverlaysShown() || !coop || !coop->mmoHudState().active) {
+        return;
+    }
+    const auto &hudState = coop->mmoHudState();
+    const auto &options = _game.options().graphics;
+    std::string fontResRef(options.width > 1279 ? "fnt_d16x16b" : "fnt_d16x16a");
+    if (!_guestListFont) {
+        _guestListFont = _services.resource.fonts.get(fontResRef);
+    }
+    if (!_guestListFont) {
+        return;
+    }
+    auto &font = *_guestListFont;
+    float scale = std::clamp(std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * options.guiTextScale, 0.85f, 3.2f);
+    float pad = 8.0f * scale;
+
+    _services.graphics.uniforms.setGlobals([&options](auto &globals) {
+        globals.reset();
+        globals.projection = glm::ortho(0.0f, static_cast<float>(options.width), static_cast<float>(options.height), 0.0f, 0.0f, 100.0f);
+        globals.projectionInv = glm::inverse(globals.projection);
+    });
+    _services.graphics.context.withViewport({0, 0, options.width, options.height}, [&]() {
+        _services.graphics.context.withDepthTestMode(DepthTestMode::None, [&]() {
+            _services.graphics.context.withDepthMask(false, [&]() {
+                _services.graphics.context.withFaceCullMode(FaceCullMode::None, [&]() {
+                    _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
+                        // 1. Top-Center Raid Boss & Force Ward Shield Frame
+                        if (hudState.bossActive && !hudState.bossName.empty()) {
+                            float boxW = std::clamp(390.0f * scale, 260.0f, static_cast<float>(options.width) * 0.44f);
+                            float boxH = (hudState.bossWardActive ? 68.0f : 44.0f) * scale;
+                            float boxX = (static_cast<float>(options.width) - boxW) * 0.5f;
+                            float boxY = 12.0f * scale;
+                            float borderPx = std::max(1.5f, 1.5f * scale);
+                            glm::vec4 frameBorder = hudState.bossWardActive
+                                                        ? glm::vec4(0.32f, 0.88f, 1.0f, 0.96f)
+                                                        : glm::vec4(0.88f, 0.24f, 0.24f, 0.94f);
+                            fillRect(_services, {boxX - borderPx, boxY - borderPx}, {boxW + 2.0f * borderPx, boxH + 2.0f * borderPx}, frameBorder);
+                            fillRect(_services, {boxX, boxY}, {boxW, boxH}, glm::vec4(0.05f, 0.06f, 0.11f, 0.90f));
+
+                            std::string bossHdr = hudState.bossName + "  [P" + std::to_string(hudState.bossPhase) + "/" +
+                                                  std::to_string(hudState.bossMaxPhase) + "]";
+                            std::string hpTxt = std::to_string(hudState.bossHp) + " / " + std::to_string(hudState.bossMaxHp);
+                            font.render(bossHdr, glm::vec3(boxX + pad, boxY + 12.0f * scale, 0.0f),
+                                        glm::vec4(1.0f, 0.86f, 0.42f, 1.0f), TextGravity::RightCenter, scale * 0.95f);
+                            font.render(hpTxt, glm::vec3(boxX + boxW - pad, boxY + 12.0f * scale, 0.0f),
+                                        glm::vec4(0.95f, 0.96f, 1.0f, 1.0f), TextGravity::LeftCenter, scale * 0.85f);
+
+                            float hpShare = std::clamp(static_cast<float>(hudState.bossHp) / static_cast<float>(std::max(1, hudState.bossMaxHp)), 0.0f, 1.0f);
+                            float barW = boxW - 2.0f * pad;
+                            float barY = boxY + 24.0f * scale;
+                            float barH = 11.0f * scale;
+                            fillRect(_services, {boxX + pad, barY}, {barW, barH}, glm::vec4(0.0f, 0.0f, 0.0f, 0.80f));
+                            fillRect(_services, {boxX + pad, barY}, {barW * hpShare, barH}, glm::vec4(0.86f, 0.16f, 0.18f, 1.0f));
+
+                            if (hudState.bossWardActive) {
+                                float wardY = barY + barH + 5.0f * scale;
+                                float wardH = 8.0f * scale;
+                                fillRect(_services, {boxX + pad, wardY}, {barW, wardH}, glm::vec4(0.06f, 0.14f, 0.24f, 0.95f));
+                                fillRect(_services, {boxX + pad + 1.0f, wardY + 1.0f}, {barW - 2.0f, std::max(2.0f, wardH - 2.0f)},
+                                         glm::vec4(0.28f, 0.86f, 1.0f, 0.96f));
+                                font.render("FORCE WARD (80% DR) - 2P COMBO OR GRENADE!",
+                                            glm::vec3(boxX + boxW * 0.5f, wardY + wardH + 9.0f * scale, 0.0f),
+                                            glm::vec4(0.42f, 0.95f, 1.0f, 1.0f), TextGravity::CenterCenter, scale * 0.78f);
+                            }
+                        }
+
+                        // 2. Sanctuary Badge & Objective Tracker (docked on opposite top corner from LBL_MAPVIEW)
+                        bool minimapLeft = _controls.LBL_MAPVIEW &&
+                                           (_gui->controlOffset().x + _controls.LBL_MAPVIEW->extent().left) < (static_cast<float>(options.width) * 0.4f);
+                        float panelW = std::clamp(290.0f * scale, 210.0f, static_cast<float>(options.width) * 0.30f);
+                        float panelX = minimapLeft ? (static_cast<float>(options.width) - panelW - 14.0f * scale) : (14.0f * scale);
+                        float curY = mmoSidePanelTopY(panelX, panelW, scale, static_cast<float>(options.height));
+
+                        if (hudState.inSanctuary) {
+                            std::string sBadge = "[SANCTUARY - SAFE ZONE]";
+                            float sh = 24.0f * scale;
+                            fillRect(_services, {panelX - 1.5f, curY - 1.5f}, {panelW + 3.0f, sh + 3.0f}, glm::vec4(0.22f, 0.86f, 0.48f, 0.95f));
+                            fillRect(_services, {panelX, curY}, {panelW, sh}, glm::vec4(0.04f, 0.16f, 0.10f, 0.88f));
+                            font.render(sBadge, glm::vec3(panelX + panelW * 0.5f, curY + sh * 0.5f, 0.0f),
+                                        glm::vec4(0.42f, 1.0f, 0.62f, 1.0f), TextGravity::CenterCenter, scale * 0.88f);
+                            curY += sh + 6.0f * scale;
+                        }
+
+                        if (!hudState.objectiveTitle.empty()) {
+                            float oh = (hudState.objectiveDetail.empty() ? 26.0f : 46.0f) * scale;
+                            fillRect(_services, {panelX - 1.5f, curY - 1.5f}, {panelW + 3.0f, oh + 3.0f}, glm::vec4(0.25f, 0.64f, 0.96f, 0.88f));
+                            fillRect(_services, {panelX, curY}, {panelW, oh}, glm::vec4(0.04f, 0.07f, 0.14f, 0.86f));
+                            font.render(hudState.objectiveTitle, glm::vec3(panelX + pad, curY + 12.0f * scale, 0.0f),
+                                        glm::vec4(1.0f, 0.84f, 0.32f, 1.0f), TextGravity::RightCenter, scale * 0.86f);
+                            if (!hudState.objectiveDetail.empty()) {
+                                font.render(hudState.objectiveDetail, glm::vec3(panelX + pad, curY + 32.0f * scale, 0.0f),
+                                            glm::vec4(0.90f, 0.95f, 1.0f, 1.0f), TextGravity::RightCenter, scale * 0.78f);
+                            }
+                        }
+                    });
+                });
+            });
+        });
+    });
+}
+
+void HUD::renderCoopReconnectOverlay() {
+    auto *coop = _game.coop();
+    if (!coop || !coop->isReconnectingToHost() || _game.currentScreen() != Game::Screen::InGame) {
+        return;
+    }
+    const auto &options = _game.options().graphics;
+    std::string fontResRef(options.width > 1279 ? "fnt_d16x16b" : "fnt_d16x16a");
+    if (!_guestListFont) {
+        _guestListFont = _services.resource.fonts.get(fontResRef);
+    }
+    if (!_guestListFont) {
+        return;
+    }
+    auto &font = *_guestListFont;
+    float scale = std::clamp(std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * options.guiTextScale, 0.85f, 3.0f);
+
+    bool updating = coop->isServerRestarting();
+    std::string title = updating
+                            ? "SERVER UPDATING - HOLDING YOUR CONNECTION"
+                            : "CONNECTION INTERRUPTED - RECONNECTING...";
+    std::string detail = coop->serverRestartMessage();
+    if (detail.empty()) {
+        detail = updating
+                     ? "Stay in game - your character will rejoin automatically when the server returns."
+                     : "Waiting for host response. Keeping your live world state active...";
+    } else {
+        detail += "  |  Stay in game - automatic rejoin queued.";
+    }
+
+    float titleW = font.measure(title, scale * 1.05f);
+    float detailW = font.measure(detail, scale * 0.85f);
+    float boxW = std::clamp(std::max(titleW, detailW) + 56.0f * scale, 420.0f * scale, static_cast<float>(options.width) * 0.88f);
+    float boxH = 68.0f * scale;
+    float boxX = (static_cast<float>(options.width) - boxW) * 0.5f;
+    float boxY = 84.0f * scale;
+
+    _services.graphics.uniforms.setGlobals([&options](auto &globals) {
+        globals.reset();
+        globals.projection = glm::ortho(0.0f, static_cast<float>(options.width), static_cast<float>(options.height), 0.0f, 0.0f, 100.0f);
+        globals.projectionInv = glm::inverse(globals.projection);
+    });
+    _services.graphics.context.withViewport({0, 0, options.width, options.height}, [&]() {
+        _services.graphics.context.withDepthTestMode(DepthTestMode::None, [&]() {
+            _services.graphics.context.withDepthMask(false, [&]() {
+                _services.graphics.context.withFaceCullMode(FaceCullMode::None, [&]() {
+                    _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
+                        glm::vec4 border = updating ? glm::vec4(0.95f, 0.72f, 0.22f, 0.98f) : glm::vec4(0.25f, 0.80f, 1.0f, 0.98f);
+                        float borderPx = std::max(2.0f, 2.0f * scale);
+                        fillRect(_services, {boxX - borderPx, boxY - borderPx}, {boxW + 2.0f * borderPx, boxH + 2.0f * borderPx}, border);
+                        fillRect(_services, {boxX, boxY}, {boxW, boxH}, glm::vec4(0.05f, 0.07f, 0.12f, 0.94f));
+                        fillRect(_services, {boxX, boxY}, {boxW, 4.0f * scale}, border);
+
+                        font.render(title, glm::vec3(boxX + boxW * 0.5f, boxY + 23.0f * scale, 0.0f),
+                                    updating ? glm::vec4(1.0f, 0.84f, 0.36f, 1.0f) : glm::vec4(0.55f, 0.92f, 1.0f, 1.0f),
+                                    TextGravity::CenterCenter, scale * 1.05f);
+                        font.render(detail, glm::vec3(boxX + boxW * 0.5f, boxY + 47.0f * scale, 0.0f),
+                                    glm::vec4(0.92f, 0.95f, 1.0f, 1.0f),
+                                    TextGravity::CenterCenter, scale * 0.85f);
+                    });
+                });
+            });
+        });
+    });
 }
 
 } // namespace game

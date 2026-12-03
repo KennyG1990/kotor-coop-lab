@@ -37,14 +37,16 @@ public:
                     graphics::IStatistic &statistic,
                     graphics::IMeshRegistry &meshRegistry,
                     graphics::ITextureRegistry &textureRegistry,
-                    graphics::IUniforms &uniforms) :
+                    graphics::IUniforms &uniforms,
+                    std::string opaqueProgramId = "retro_opaque_model") :
         _options(options),
         _context(context),
         _shaderRegistry(shaderRegistry),
         _statistic(statistic),
         _meshRegistry(meshRegistry),
         _textureRegistry(textureRegistry),
-        _uniforms(uniforms) {
+        _uniforms(uniforms),
+        _opaqueProgramId(std::move(opaqueProgramId)) {
     }
 
     void draw(graphics::Mesh &mesh,
@@ -111,6 +113,7 @@ private:
     graphics::IMeshRegistry &_meshRegistry;
     graphics::ITextureRegistry &_textureRegistry;
     graphics::IUniforms &_uniforms;
+    std::string _opaqueProgramId;
 
     void applyMaterialToLocals(const graphics::Material &material, graphics::LocalUniforms &locals);
 

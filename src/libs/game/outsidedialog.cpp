@@ -228,6 +228,29 @@ std::string decodeBase64(const std::string &text) {
     return out;
 }
 
+std::string encodeBase64(const std::string &bytes) {
+    static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((bytes.size() + 2) / 3) * 4);
+    int val = 0;
+    int bits = -6;
+    for (unsigned char c : bytes) {
+        val = (val << 8) + c;
+        bits += 8;
+        while (bits >= 0) {
+            out.push_back(kAlphabet[(val >> bits) & 0x3F]);
+            bits -= 6;
+        }
+    }
+    if (bits > -6) {
+        out.push_back(kAlphabet[((val << 8) >> (bits + 8)) & 0x3F]);
+    }
+    while (out.size() % 4) {
+        out.push_back('=');
+    }
+    return out;
+}
+
 const char *outsideDialogKindName(OutsideDialogNode::Kind kind) {
     switch (kind) {
     case OutsideDialogNode::Kind::Line:

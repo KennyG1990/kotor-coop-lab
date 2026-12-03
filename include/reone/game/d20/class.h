@@ -59,6 +59,7 @@ public:
     }
 
     void load(const resource::TwoDA &twoDa, int row);
+    void loadBuiltinNonForceAdvanced();
 
     bool isClassSkill(SkillType skill) const;
 

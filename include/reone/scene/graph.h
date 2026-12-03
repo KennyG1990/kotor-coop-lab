@@ -31,6 +31,9 @@
 #include "node/trigger.h"
 #include "node/walkmesh.h"
 #include "user.h"
+#include "weatheraudio.h"
+
+#include <filesystem>
 
 namespace reone {
 
@@ -85,6 +88,7 @@ public:
 
     /** The opaque depth of the last render() as a texture, when the pipeline keeps one. */
     virtual graphics::Texture *sceneDepth() { return nullptr; }
+    virtual std::string rayTraceStatsJson() const { return "{}"; }
 
     /**
      * Reflections: render the six probe faces from `position` (at size
@@ -129,6 +133,22 @@ public:
      */
     virtual void setWindPower(float power) { _windPower = power; }
     virtual float windPower() const { return _windPower; }
+
+    struct WeatherProperties {
+        int chanceRain {0};
+        int chanceSnow {0};
+        int chanceLightning {0};
+        int windPower {0};
+        bool interior {false};
+    };
+
+    virtual void setAreaWeather(WeatherProperties weather) { _areaWeather = weather; }
+    virtual const WeatherProperties &areaWeather() const { return _areaWeather; }
+    virtual void setListenerAmbientScale(float scale) { _listenerAmbientScale = std::clamp(scale, 0.0f, 1.0f); }
+    virtual float listenerAmbientScale() const { return _listenerAmbientScale; }
+    virtual void setWeatherAudioEnabled(bool enabled) {}
+    virtual std::string weatherAudioStatsJson() const { return "{}"; }
+    virtual int exportWeatherAudioWavs(const std::filesystem::path &dir) { return 0; }
     virtual bool hasShadowLight() const = 0;
     virtual bool isShadowLightDirectional() const = 0;
 
@@ -188,6 +208,8 @@ public:
 
 protected:
     float _windPower {0.0f};
+    WeatherProperties _areaWeather;
+    float _listenerAmbientScale {1.0f};
 };
 
 /** Order transparent meshes for drawing: ascending MDL transparency hint, stable. */
@@ -207,8 +229,13 @@ public:
         _graphicsOpt(graphicsOpt),
         _graphicsSvc(graphicsSvc),
         _audioSvc(audioSvc),
-        _resourceSvc(resourceSvc) {
+        _resourceSvc(resourceSvc),
+        _weatherAudio(audioSvc, resourceSvc) {
     }
+
+    void setWeatherAudioEnabled(bool enabled) override { _weatherAudio.setEnabled(enabled); }
+    std::string weatherAudioStatsJson() const override { return _weatherAudio.statsJson(); }
+    int exportWeatherAudioWavs(const std::filesystem::path &dir) override { return _weatherAudio.exportWavPreviews(dir); }
 
     void update(float dt) override;
 
@@ -222,6 +249,7 @@ public:
     void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
+    std::string rayTraceStatsJson() const override { return _renderPipeline ? _renderPipeline->rayTraceStatsJson() : "{}"; }
     void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) override;
 
     void renderShadows(IRenderPass &pass);
@@ -313,11 +341,11 @@ public:
     // not otherwise perturb the scene. Out of line because this header only
     // forward-declares GraphicsOptions.
     bool hasShadowLight() const override;
-    bool isShadowLightDirectional() const override { return _shadowLight->isDirectional(); }
+    bool isShadowLightDirectional() const override { return _shadowLight ? _shadowLight->isDirectional() : _atmosSunShadowActive; }
 
-    glm::vec3 shadowLightPosition() const { return _shadowLight->origin(); }
-    float shadowStrength() const { return _shadowStrength; }
-    float shadowRadius() const { return _shadowLight->radius(); }
+    glm::vec3 shadowLightPosition() const;
+    float shadowStrength() const { return _shadowLight ? _shadowStrength : (_atmosSunShadowActive ? 1.0f : 0.0f); }
+    float shadowRadius() const { return _shadowLight ? _shadowLight->radius() : 5000.0f; }
 
     // END Shadows
 
@@ -367,8 +395,10 @@ private:
     resource::ResourceServices *_nodeResourceSvc {nullptr};
 
     std::unique_ptr<IRenderPipeline> _renderPipeline;
+    WeatherAudio _weatherAudio;
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
+    float _atmosTime {0.0f};
     /** The options the pipeline's render targets were made for (renderPipelineKey). */
     std::string _renderPipelineKey;
     std::shared_ptr<CameraSceneNode> _probeCamera;
@@ -432,6 +462,8 @@ private:
 
     glm::mat4 _shadowLightSpace[graphics::kNumShadowLightSpace] {glm::mat4(1.0f)};
     glm::vec4 _shadowCascadeFarPlanes {glm::vec4(0.0f)};
+    bool _atmosSunShadowActive {false};
+    glm::vec3 _atmosSunShadowDir {0.0f, 0.0f, 1.0f};
 
     // END Shadows
 
@@ -474,6 +506,8 @@ private:
         return node;
     }
 };
+
+bool hasAtmospherePalette(const std::string &profile);
 
 } // namespace scene
 

@@ -19,6 +19,7 @@
 
 #include "types.h"
 
+#include <map>
 #include <set>
 #include <utility>
 
@@ -35,6 +36,12 @@ class TwoDA;
 namespace game {
 
 class Creature;
+
+enum class PvpOrder : uint8_t {
+    None = 0,
+    Jedi = 1,
+    Sith = 2
+};
 
 class IReputes {
 public:
@@ -75,6 +82,32 @@ public:
     virtual void setDuel(uint32_t first, uint32_t second, bool on) {}
     virtual bool inDuel(uint32_t first, uint32_t second) const { return false; }
     virtual void clearDuels() {}
+
+    /** Sandbox PvP & custom party overlay for Free Mode guests. */
+    virtual void setPvpGuest(uint32_t creatureId, bool on) {}
+    virtual bool isPvpGuest(uint32_t creatureId) const { return false; }
+    virtual void setCustomParty(uint32_t creatureId, uint32_t partyId) {}
+    virtual uint32_t customPartyOf(uint32_t creatureId) const { return 0; }
+    virtual bool sameCustomParty(uint32_t first, uint32_t second) const { return false; }
+    virtual void clearAllCustomParties() {}
+    virtual void setSanctuaryProtected(uint32_t creatureId, bool on) {}
+    virtual bool isSanctuaryProtected(uint32_t creatureId) const { return false; }
+    virtual void setFfaPvp(uint32_t creatureId, bool on) {}
+    virtual bool isFfaPvp(uint32_t creatureId) const { return false; }
+    virtual void setPvpOrder(uint32_t creatureId, PvpOrder order) {}
+    virtual PvpOrder pvpOrderOf(uint32_t creatureId) const { return PvpOrder::None; }
+    virtual void setAlignPvp(uint32_t creatureId, bool on) {}
+    virtual bool isAlignPvp(uint32_t creatureId) const { return false; }
+    virtual bool canPvpEngage(const Creature &source, const Creature &target) const { return false; }
+    virtual void triggerPartyPvp(uint32_t attackerId, uint32_t targetId) {}
+    virtual bool inPvpHostile(uint32_t first, uint32_t second) const { return false; }
+    virtual void clearPvpHostilityFor(uint32_t creatureId) {}
+    virtual void clearAllPvpHostility() {}
+    /** Instance phasing overlay (e.g. instanced Ebon Hawk ships): 0 = global/shared. */
+    virtual void setPhase(uint32_t creatureId, uint32_t phaseId) {}
+    virtual uint32_t phaseOf(uint32_t creatureId) const { return 0; }
+    virtual bool phasesConflict(uint32_t first, uint32_t second) const { return false; }
+    virtual void clearAllPhases() {}
 };
 
 class Reputes : public IReputes, boost::noncopyable {
@@ -104,12 +137,44 @@ public:
     bool inDuel(uint32_t first, uint32_t second) const override;
     void clearDuels() override { _duels.clear(); }
 
+    void setPvpGuest(uint32_t creatureId, bool on) override;
+    bool isPvpGuest(uint32_t creatureId) const override;
+    void setCustomParty(uint32_t creatureId, uint32_t partyId) override;
+    uint32_t customPartyOf(uint32_t creatureId) const override;
+    bool sameCustomParty(uint32_t first, uint32_t second) const override;
+    void clearAllCustomParties() override;
+    void setSanctuaryProtected(uint32_t creatureId, bool on) override;
+    bool isSanctuaryProtected(uint32_t creatureId) const override;
+    void setFfaPvp(uint32_t creatureId, bool on) override;
+    bool isFfaPvp(uint32_t creatureId) const override;
+    void setPvpOrder(uint32_t creatureId, PvpOrder order) override;
+    PvpOrder pvpOrderOf(uint32_t creatureId) const override;
+    void setAlignPvp(uint32_t creatureId, bool on) override;
+    bool isAlignPvp(uint32_t creatureId) const override;
+    bool canPvpEngage(const Creature &source, const Creature &target) const override;
+    void triggerPartyPvp(uint32_t attackerId, uint32_t targetId) override;
+    bool inPvpHostile(uint32_t first, uint32_t second) const override;
+    void clearPvpHostilityFor(uint32_t creatureId) override;
+    void clearAllPvpHostility() override { _pvpHostilePairs.clear(); }
+    void setPhase(uint32_t creatureId, uint32_t phaseId) override;
+    uint32_t phaseOf(uint32_t creatureId) const override;
+    bool phasesConflict(uint32_t first, uint32_t second) const override;
+    void clearAllPhases() override { _instancePhase.clear(); }
+
 private:
     resource::ITwoDAs &_twoDas;
     std::vector<FactionDefinition> _factions;
     std::vector<std::string> _factionLabels;
     std::vector<std::vector<int>> _factionValues;
     std::set<std::pair<uint32_t, uint32_t>> _duels; // smaller id first
+    std::set<uint32_t> _pvpGuests;
+    std::map<uint32_t, uint32_t> _customParty;
+    std::set<uint32_t> _sanctuaryProtected;
+    std::set<uint32_t> _ffaPvpFlagged;
+    std::map<uint32_t, PvpOrder> _pvpOrder;
+    std::set<uint32_t> _alignPvpFlagged;
+    std::set<std::pair<uint32_t, uint32_t>> _pvpHostilePairs; // smaller id first
+    std::map<uint32_t, uint32_t> _instancePhase; // creature id -> instance phase (0 = shared)
 
     void loadBase(
         const resource::TwoDA &repute,

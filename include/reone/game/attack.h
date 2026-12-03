@@ -107,6 +107,15 @@ int blasterDeflectionFeatBonus(const Creature &target);
  */
 bool resolveBlasterDeflection(int deflectRoll, int deflectBonus, int attackTotal);
 
+/**
+ * Pure non-Force combat balance helpers: Disruptor / Sonic / Ion / elemental
+ * ranged weapons and Sniper Shot / Power Blast feats bypass lightsaber
+ * deflection, while Rapid Shot and heavy repeating blasters penalize it.
+ */
+bool isUndeflectableRangedAttack(const Item *weapon, FeatType feat);
+int rangedDeflectionPenalty(const Item *weapon, FeatType feat);
+bool isPureNonForceHero(const Creature &creature);
+
 struct AttackBonusBreakdown {
     int baseAttackBonus {0};
     int strengthModifier {0};

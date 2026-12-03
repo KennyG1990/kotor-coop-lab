@@ -50,6 +50,13 @@ static std::optional<int> getLevel(const TwoDA &twoDa, int row) {
 
 void CreatureClass::load(const TwoDA &twoDa, int row) {
     _name = _strings.getText(twoDa.getInt(row, "name"));
+    if (_type == ClassType::JediGuardian) {
+        _name = "Guardian";
+    } else if (_type == ClassType::JediConsular) {
+        _name = "Consular";
+    } else if (_type == ClassType::JediSentinel) {
+        _name = "Sentinel";
+    }
     _description = _strings.getText(twoDa.getInt(row, "description"));
     _hitdie = twoDa.getInt(row, "hitdie");
     _skillPointBase = twoDa.getInt(row, "skillpointbase");
@@ -99,6 +106,166 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
 
     std::string powerGainPrefix(boost::to_lower_copy(twoDa.getString(row, "spellgaintable")));
     loadPowerGains(powerGainPrefix);
+}
+
+void CreatureClass::loadBuiltinNonForceAdvanced() {
+    _forceDie = 0;
+    _spellCaster = false;
+    _defaultAttributes = CreatureAttributes();
+    _defaultAttributes.addClassLevels(this, 1);
+
+    auto setDefaults = [&](int str, int dex, int con, int intel, int wis, int cha) {
+        _defaultAttributes.setAbilityScore(Ability::Strength, str);
+        _defaultAttributes.setAbilityScore(Ability::Dexterity, dex);
+        _defaultAttributes.setAbilityScore(Ability::Constitution, con);
+        _defaultAttributes.setAbilityScore(Ability::Intelligence, intel);
+        _defaultAttributes.setAbilityScore(Ability::Wisdom, wis);
+        _defaultAttributes.setAbilityScore(Ability::Charisma, cha);
+    };
+
+    if (_type == ClassType::Commando) {
+        _name = "Commando";
+        _description = "Heavy frontline specialist mastering heavy battle armor, repeating weapons, and unmatched durability.";
+        _hitdie = 12;
+        _skillPointBase = 2;
+        _primaryAbility = Ability::Strength;
+        setDefaults(16, 14, 14, 10, 12, 10);
+        loadAttackBonuses("cls_atk_1");
+        loadSavingThrows("cls_st_soldier");
+        for (auto &[lvl, st] : _savingThrowsByLevel) {
+            st.will = st.fortitude;
+        }
+        loadDefenseBonuses("sol");
+        loadFeatListValues("sol");
+        loadFeatGains("sol");
+        _classSkills = {
+            SkillType::Demolitions,
+            SkillType::Awareness,
+            SkillType::Repair,
+            SkillType::TreatInjury,
+        };
+        _grantedFeatsByLevel.clear();
+        _grantedFeatsByLevel[1] = {
+            FeatType::ArmourProfLight,
+            FeatType::ArmourProfMedium,
+            FeatType::ArmourProfHeavy,
+            FeatType::WeaponProficiencyHeavyWeapons,
+            FeatType::Toughness,
+        };
+        _grantedFeatsByLevel[3] = {
+            FeatType::WeaponSpecializationHeavyWeapons,
+            FeatType::WeaponSpecializationMeleeWeapons,
+        };
+        _grantedFeatsByLevel[5] = {
+            FeatType::ImprovedToughness,
+            FeatType::ImplantLevel1,
+            FeatType::ImplantLevel2,
+        };
+        _grantedFeatsByLevel[7] = {FeatType::ImplantLevel3};
+        _grantedFeatsByLevel[9] = {FeatType::MasterToughness};
+    } else if (_type == ClassType::BountyHunter) {
+        _name = "Bounty Hunter";
+        _description = "Relentless tracker combining full attack accuracy, Scoundrel's Luck defense, and lethal Sneak Attacks.";
+        _hitdie = 8;
+        _skillPointBase = 4;
+        _primaryAbility = Ability::Dexterity;
+        setDefaults(12, 16, 12, 14, 12, 10);
+        loadAttackBonuses("cls_atk_1");
+        loadSavingThrows("cls_st_scndrl");
+        for (auto &[lvl, st] : _savingThrowsByLevel) {
+            st.will = std::max(st.will, st.reflex);
+        }
+        loadDefenseBonuses("scd");
+        loadFeatListValues("sol");
+        if (auto feats = _twoDas.get(kFeatTwoDAResRef); feats && hasColumn(*feats, "scd_list")) {
+            for (int r = 0; r < feats->getRowCount(); ++r) {
+                auto f = static_cast<FeatType>(r);
+                int scdVal = feats->getInt(r, "scd_list", 4);
+                auto it = _featListValues.find(f);
+                if ((scdVal == 0 || scdVal == 1) && (it == _featListValues.end() || it->second == 4)) {
+                    _featListValues[f] = scdVal;
+                }
+            }
+        }
+        loadFeatGains("sct");
+        _classSkills = {
+            SkillType::Demolitions,
+            SkillType::Stealth,
+            SkillType::Awareness,
+            SkillType::Persuade,
+            SkillType::Security,
+        };
+        _grantedFeatsByLevel.clear();
+        _grantedFeatsByLevel[1] = {
+            FeatType::UncannyDodge1,
+            FeatType::SneakAttack1d6,
+            FeatType::ImplantLevel1,
+        };
+        _grantedFeatsByLevel[3] = {
+            FeatType::SneakAttack2d6,
+            FeatType::WeaponSpecializationBlaster,
+            FeatType::WeaponSpecializationBlasterRifle,
+            FeatType::ImplantLevel2,
+        };
+        _grantedFeatsByLevel[5] = {
+            FeatType::SneakAttack3d6,
+            FeatType::UncannyDodge2,
+        };
+        _grantedFeatsByLevel[7] = {
+            FeatType::SneakAttack4d6,
+            FeatType::ImplantLevel3,
+            FeatType::MasterSniperShot,
+        };
+        _grantedFeatsByLevel[9] = {FeatType::SneakAttack5d6};
+        _grantedFeatsByLevel[11] = {FeatType::SneakAttack6d6};
+    } else {
+        _name = "Tech Specialist";
+        _description = "Master battlefield engineer, combat medic, and ordnance tactician commanding all eight technical skills.";
+        _hitdie = 8;
+        _skillPointBase = 8;
+        _primaryAbility = Ability::Intelligence;
+        setDefaults(10, 14, 12, 16, 12, 12);
+        loadAttackBonuses("cls_atk_2");
+        loadSavingThrows("cls_st_scout");
+        loadDefenseBonuses("sct");
+        loadFeatListValues("sct");
+        loadFeatGains("sct");
+        _classSkills = {
+            SkillType::ComputerUse,
+            SkillType::Demolitions,
+            SkillType::Stealth,
+            SkillType::Awareness,
+            SkillType::Persuade,
+            SkillType::Repair,
+            SkillType::Security,
+            SkillType::TreatInjury,
+        };
+        _grantedFeatsByLevel.clear();
+        _grantedFeatsByLevel[1] = {
+            FeatType::ImplantLevel1,
+            FeatType::ImplantLevel2,
+            FeatType::GearHead,
+            FeatType::WeaponProficiencyGrenade,
+            FeatType::WeaponFocusGrenade,
+        };
+        _grantedFeatsByLevel[3] = {
+            FeatType::WeaponSpecializationGrenade,
+            FeatType::ImplantLevel3,
+            FeatType::SkillFocusTreatInjuury,
+            FeatType::SkillFocusDemolitions,
+        };
+        _grantedFeatsByLevel[5] = {
+            FeatType::SkillFocusComputerUse,
+            FeatType::SkillFocusRepair,
+            FeatType::UncannyDodge1,
+        };
+        _grantedFeatsByLevel[7] = {
+            FeatType::ImprovedToughness,
+            FeatType::Cautious,
+        };
+    }
+    _recommendedSkills.assign(_classSkills.begin(), _classSkills.end());
+    grantFeatsUpToLevel(_defaultAttributes, 1);
 }
 
 void CreatureClass::loadClassSkills(const std::string &skillsTable) {

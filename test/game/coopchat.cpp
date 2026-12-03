@@ -3,7 +3,9 @@
 #include <gtest/gtest.h>
 
 #include "reone/game/coopchat.h"
+#include "reone/game/coopchatui.h"
 
+using namespace reone;
 using namespace reone::game;
 using namespace reone::net;
 
@@ -278,4 +280,139 @@ TEST(CoopPingBoard, a_new_ping_replaces_the_senders_old_one_but_not_others) {
     EXPECT_EQ(6u, shown[0].marker->target);
     EXPECT_EQ(5u, shown[1].marker->target);
     EXPECT_EQ(1u, board.active(6.5).size()) << "sender 1's second ping lasts to 9";
+}
+
+TEST(CoopChatPolicy, slash_bang_commands_have_separate_higher_rate_limit_than_plain_chat) {
+    CoopChatPolicy policy;
+    std::string out;
+    // Plain chat caps strictly at 5 per window.
+    for (int i = 0; i < kChatMessagesPerWindow; ++i) {
+        EXPECT_EQ(ChatVerdict::Ok, policy.checkChat(1, "hi", 10.0 + i * 0.05, out));
+    }
+    EXPECT_EQ(ChatVerdict::RateLimited, policy.checkChat(1, "flood", 10.4, out));
+
+    // Player commands prefixed with '!' use the separate kCommandMessagesPerWindow allowance.
+    for (int i = 0; i < 15; ++i) {
+        EXPECT_EQ(ChatVerdict::Ok, policy.checkChat(1, "!status", 10.5 + i * 0.02, out)) << i;
+    }
+    for (int i = 15; i < kCommandMessagesPerWindow; ++i) {
+        EXPECT_EQ(ChatVerdict::Ok, policy.checkChat(1, "!where", 10.8 + i * 0.01, out));
+    }
+    EXPECT_EQ(ChatVerdict::RateLimited, policy.checkChat(1, "!boss", 11.2, out));
+}
+
+TEST(CoopMmoChatModel, unpack_wire_tags_and_legacy_fallback) {
+    std::string clean;
+    EXPECT_EQ(MmoChatChannel::Global, unpackMmoWireTag(1, ChatChannel::All, "[#G] Anyone on Tatooine?", clean));
+    EXPECT_EQ("Anyone on Tatooine?", clean);
+
+    EXPECT_EQ(MmoChatChannel::Planet, unpackMmoWireTag(2, ChatChannel::All, "[#P] Grouping for Sith Academy", clean));
+    EXPECT_EQ("Grouping for Sith Academy", clean);
+
+    EXPECT_EQ(MmoChatChannel::Local, unpackMmoWireTag(3, ChatChannel::All, "[#L] Stand behind pillar", clean));
+    EXPECT_EQ("Stand behind pillar", clean);
+
+    EXPECT_EQ(MmoChatChannel::Combat, unpackMmoWireTag(0, ChatChannel::All, "[#C] Carth hits Rakghoul (14 dmg)", clean));
+    EXPECT_EQ("Carth hits Rakghoul (14 dmg)", clean);
+
+    EXPECT_EQ(MmoChatChannel::Server, unpackMmoWireTag(0, ChatChannel::All, "[#S] World boss spawning", clean));
+    EXPECT_EQ("World boss spawning", clean);
+
+    EXPECT_EQ(MmoChatChannel::Party, unpackMmoWireTag(4, ChatChannel::Team, "[Party] Ready?", clean));
+    EXPECT_EQ("Ready?", clean);
+
+    EXPECT_EQ(MmoChatChannel::Combat, unpackMmoWireTag(0, ChatChannel::All, "[FORCE COMBO: Plasma] 80 dmg", clean));
+    EXPECT_EQ("[FORCE COMBO: Plasma] 80 dmg", clean);
+
+    EXPECT_EQ(MmoChatChannel::Server, unpackMmoWireTag(0, ChatChannel::All, "[TRAVEL] Ship arriving", clean));
+    EXPECT_EQ(MmoChatChannel::Local, unpackMmoWireTag(5, ChatChannel::All, "Hello nearby", clean));
+}
+
+TEST(CoopMmoChatLog, channel_filtering_scroll_and_hide_unread_count) {
+    ChatLog log;
+    auto mk = [](double t, MmoChatChannel ch, const std::string &txt) {
+        ChatLine l;
+        l.time = t;
+        l.sender = 1;
+        l.name = "A";
+        l.mmoChannel = ch;
+        l.text = txt;
+        return l;
+    };
+    log.add(mk(1.0, MmoChatChannel::Global, "g1"));
+    log.add(mk(2.0, MmoChatChannel::Combat, "c1"));
+    log.add(mk(3.0, MmoChatChannel::Planet, "p1"));
+    log.add(mk(4.0, MmoChatChannel::Combat, "c2"));
+    log.add(mk(5.0, MmoChatChannel::Server, "s1"));
+
+    EXPECT_EQ(5u, log.filteredCount());
+    EXPECT_TRUE(log.toggleChannel(MmoChatChannel::Combat) == false); // Combat disabled
+    EXPECT_EQ(3u, log.filteredCount());
+    auto vis = log.visible(6.0, 8);
+    ASSERT_EQ(3u, vis.size());
+    EXPECT_EQ("g1", vis[0].line->text);
+    EXPECT_EQ("p1", vis[1].line->text);
+    EXPECT_EQ("s1", vis[2].line->text);
+
+    // Hiding tracks unread only for enabled channels
+    log.setHidden(true);
+    log.add(mk(7.0, MmoChatChannel::Combat, "c3-disabled"));
+    EXPECT_EQ(0u, log.unreadWhileHidden());
+    log.add(mk(8.0, MmoChatChannel::Global, "g2-enabled"));
+    EXPECT_EQ(1u, log.unreadWhileHidden());
+    log.setHidden(false);
+    EXPECT_EQ(0u, log.unreadWhileHidden());
+}
+
+TEST(CoopMmoChatInput, cursor_editing_history_tab_and_slash_commands) {
+    CoopChatInput input;
+    input.open();
+    EXPECT_EQ(MmoChatChannel::Planet, input.sendChannel());
+
+    // Type "/g hello world", move Left x5, backspace ' ' and insert '-', then Enter
+    auto sendKey = [&](input::KeyCode code, uint16_t mod = 0) {
+        input::Event ev(input::Event::newKeyDown(input::KeyEvent(true, code, mod, false)));
+        return input.handle(ev, input::KeyCode::Return);
+    };
+    sendKey(input::KeyCode::Slash);
+    sendKey(input::KeyCode::G);
+    sendKey(input::KeyCode::Space); // auto-switches to Global and clears "/g"
+    EXPECT_EQ(MmoChatChannel::Global, input.sendChannel());
+    EXPECT_EQ("", input.text());
+
+    sendKey(input::KeyCode::H);
+    sendKey(input::KeyCode::E);
+    sendKey(input::KeyCode::L);
+    sendKey(input::KeyCode::O);
+    sendKey(input::KeyCode::Left);
+    sendKey(input::KeyCode::L); // inserts 'l' -> "hello"
+    EXPECT_EQ("hello", input.text());
+    sendKey(input::KeyCode::Home);
+    sendKey(input::KeyCode::H, input::KeyModifiers::shift);
+    sendKey(input::KeyCode::Delete); // replaces 'h' with 'H'
+    EXPECT_EQ("Hello", input.text());
+
+    EXPECT_EQ(CoopChatInput::Result::Send, sendKey(input::KeyCode::Return));
+    auto sub = input.takeSubmission();
+    EXPECT_EQ(CoopChatInput::OutgoingSubmission::Action::SendChat, sub.action);
+    EXPECT_EQ(MmoChatChannel::Global, sub.channel);
+    EXPECT_EQ("Hello", sub.text);
+
+    // Reopen, Up arrow recalls "Hello", Tab cycles channels
+    input.open();
+    sendKey(input::KeyCode::Tab);
+    EXPECT_EQ(MmoChatChannel::Party, input.sendChannel());
+    sendKey(input::KeyCode::Tab, input::KeyModifiers::shift);
+    EXPECT_EQ(MmoChatChannel::Global, input.sendChannel());
+    sendKey(input::KeyCode::Up);
+    EXPECT_EQ("Hello", input.text());
+
+    // Slash /hide and /clear
+    input.openWithPrefix("/hide");
+    EXPECT_EQ(CoopChatInput::Result::Send, sendKey(input::KeyCode::Return));
+    EXPECT_EQ(CoopChatInput::OutgoingSubmission::Action::HideWindow, input.takeSubmission().action);
+
+    input.openWithPrefix("/clear");
+    EXPECT_EQ(CoopChatInput::Result::Send, sendKey(input::KeyCode::Return));
+    EXPECT_EQ(CoopChatInput::OutgoingSubmission::Action::ClearLog, input.takeSubmission().action);
 }

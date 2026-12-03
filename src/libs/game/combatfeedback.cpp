@@ -19,6 +19,7 @@
 
 #include <map>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/messagelog.h"
@@ -109,27 +110,45 @@ void addEffectImmunityFeedback(Game &game, const Object *creator, const Creature
         return;
     }
     const Object *creatorCreature = creator && creator->type() == ObjectType::Creature ? creator : nullptr;
+    std::string msg = feedbackText(game, *strRef, {{0, target.name()}});
+    if (auto *coop = game.coop(); coop && coop->isHost() && coop->freeMode()) {
+        coop->hostSendCombatLog(dyn_cast<Creature>(creatorCreature), &target, msg);
+    }
     if (!leaderAmong(game, {&target, creatorCreature})) {
         return;
     }
-    addLine(game, feedbackText(game, *strRef, {{0, target.name()}}));
+    addLine(game, std::move(msg));
 }
 
 void addHitPointHealingFeedback(Game &game, const Object *creator, const Creature &target, int amount) {
-    if (amount <= 0 || !leaderAmong(game, {&target, creator})) {
+    if (amount <= 0) {
+        return;
+    }
+    std::string msg = feedbackText(game, kStrRefHitPointHealing, {{0, target.name()}, {1, std::to_string(amount)}});
+    if (auto *coop = game.coop(); coop && coop->isHost() && coop->freeMode()) {
+        coop->hostSendCombatLog(dyn_cast<Creature>(creator), &target, msg);
+    }
+    if (!leaderAmong(game, {&target, creator})) {
         return;
     }
     game.messageLog().add(
         MessageLog::kFeedbackMessageType,
         MessageLog::Style::Normal,
-        feedbackText(game, kStrRefHitPointHealing, {{0, target.name()}, {1, std::to_string(amount)}}));
+        std::move(msg));
 }
 
 void addForceHealingFeedback(Game &game, const Creature &target, int amount) {
-    if (amount <= 0 || !leaderAmong(game, {&target})) {
+    if (amount <= 0) {
         return;
     }
-    addLine(game, feedbackText(game, kStrRefForceHealing, {{0, target.name()}, {1, std::to_string(amount)}}));
+    std::string msg = feedbackText(game, kStrRefForceHealing, {{0, target.name()}, {1, std::to_string(amount)}});
+    if (auto *coop = game.coop(); coop && coop->isHost() && coop->freeMode()) {
+        coop->hostSendCombatLog(&target, &target, msg);
+    }
+    if (!leaderAmong(game, {&target})) {
+        return;
+    }
+    addLine(game, std::move(msg));
 }
 
 } // namespace game

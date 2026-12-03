@@ -55,6 +55,12 @@ public:
     void addExperience(const Object &victim, int amount);
     /** A line of script-supplied text floated over `object` (FloatingText*OnCreature). */
     void addMessage(const Object &object, const std::string &text);
+    /** Styled situational overhead speech pill anchored dynamically above an NPC/speaker. */
+    void addSpeech(const Object &object, std::string text, int styleCode = 0, float duration = 4.0f);
+    /** Number of active overhead speech pills right now. */
+    size_t activeSpeechCount() const;
+    /** JSON array summary of active overhead speech pills for headless verification. */
+    std::string activeSpeechJson() const;
     /** Whether `object` currently has `text` floating over it. */
     bool hasText(uint32_t objectId, const std::string &text) const;
 
@@ -68,6 +74,9 @@ private:
         Heal,
         Miss,
         Experience,
+        HostileSpeech,
+        BossSpeech,
+        AllySpeech,
     };
 
     struct Entry {

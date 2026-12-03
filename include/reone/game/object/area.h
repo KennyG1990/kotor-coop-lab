@@ -104,6 +104,16 @@ public:
     void update3rdPersonCameraTarget();
     bool landObject(Object &object);
 
+    /** Minimum horizontal clearance (m) from walkmesh boundaries/walls along 8 rays. */
+    float measureWallClearance(const glm::vec3 &point, float maxProbe = 2.0f, const Object *exclude = nullptr) const;
+    /** Spiral-search for the nearest walkable spot at least minWallClearance away from walls/voids. */
+    glm::vec3 findSafeWalkmeshPoint(const glm::vec3 &origin, float minWallClearance = 0.75f,
+                                    float maxSearchRadius = 14.0f, const Object *exclude = nullptr) const;
+    /** Snap an object onto the nearest safe walkable coordinate (falls back to landObject if no walkmesh). */
+    bool snapObjectToWalkmeshSafe(Object &object, float minWallClearance = 0.75f, float maxSearchRadius = 14.0f);
+    /** Snap a kiosk/console flush against the nearest walkmesh wall facing into the open walkway. */
+    bool snapPlaceableAgainstWall(Object &object, float wallStandOff = 0.45f, float maxSearchRadius = 7.0f);
+
     /** The walkmesh point under `position`, if the ground there is walkable. */
     std::optional<glm::vec3> walkablePointAt(const glm::vec3 &position);
 

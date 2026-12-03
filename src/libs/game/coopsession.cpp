@@ -12,17 +12,23 @@
 
 #include <boost/algorithm/string.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "reone/game/attack.h"
+#include "reone/game/action/movetolocation.h"
+#include "reone/game/combatsounds.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopstandin.h"
+#include "reone/game/effect/lightsaberthrow.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/computer.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
+#include "reone/game/hitvisuals.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -40,8 +46,10 @@
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/models.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/node/model.h"
 #include "reone/system/logutil.h"
 
 using namespace reone::net;
@@ -221,8 +229,10 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
     if (isClient()) {
         // A client never runs game scripts: the host owns every story decision.
         _game.scriptRunner().setSuppressed(true);
-        // A restarted game proves who it is with the token it was given.
-        _rejoinToken = loadRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, unixNow());
+        // A restarted game or shard redirect proves who it is with the token it was given.
+        _rejoinToken = _config.rejoinTokenOverride
+                           ? _config.rejoinTokenOverride
+                           : loadRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, unixNow());
     } else if (isHost()) {
         // Party wipe (co-op design notes): the host chooses; clients are told and
         // follow whatever the host loads.
@@ -236,7 +246,7 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
 
 CoopSession::~CoopSession() {
     if (_transport) {
-        Bye bye {"session ended"};
+        Bye bye {_restartingServer ? _restartByePayload : std::string("session ended")};
         auto bytes = encode(bye);
         if (isHost()) {
             for (auto &[connection, client] : _clients) {
@@ -251,6 +261,16 @@ CoopSession::~CoopSession() {
             projectile.projectile->reset();
         }
     }
+    try {
+        auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+        for (auto &saber : _flyingSabers) {
+            if (saber.node) {
+                sceneGraph.removeRoot(*saber.node);
+            }
+        }
+    } catch (...) {
+    }
+    _flyingSabers.clear();
     if (isClient()) {
         // Back to single-player: the game's own scripts run again.
         _game.scriptRunner().setSuppressed(false);
@@ -272,11 +292,27 @@ void CoopSession::send(ConnectionId connection, const std::vector<uint8_t> &data
 // Network
 
 void CoopSession::pollNetwork() {
+    if (isClient() && _remoteModMenuActive) {
+        auto picks = _game.modMenu().takePicks();
+        if (!picks.empty()) {
+            chatSay("!_menu " + std::to_string(picks.back()), ChatChannel::All);
+            _remoteModMenuActive = false;
+            if (_game.currentScreen() == Game::Screen::InGameMenu) {
+                _game.changeScreen(Game::Screen::InGame);
+            }
+        }
+    }
     if (isClient() && _moduleHeld && _guestSent) {
         _moduleHeld = false;
         clientEnterModule();
         if (_game.currentScreen() == Game::Screen::CharacterGeneration) {
             _game.openInGame(); // the guest's character is made: into the host's world
+        }
+    }
+    if (isClient() && _guestSent && _moduleLoaded && !_startZoneSent) {
+        _startZoneSent = true;
+        if (!_config.startZone.empty()) {
+            chatSay("!_startzone " + _config.startZone, ChatChannel::All);
         }
     }
     if (isClient() && _clientState == ClientState::Reconnecting) {
@@ -403,17 +439,24 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
     if (!_reconnecting) {
         // Design item 10: meanwhile the AI plays the companion on the host.
         _reconnecting = true;
-        _reconnectDeadline = now + kReconnectWindow;
-        _nextReconnect = now + kReconnectFirst;
-        showNotice(NoticeKind::Info, "Connection to the host lost: reconnecting...");
+        auto defaultWindow = _serverRestarting ? std::chrono::seconds(180) : kReconnectWindow;
+        auto candidate = now + defaultWindow;
+        if (!_serverRestarting || _reconnectDeadline < candidate) {
+            _reconnectDeadline = candidate;
+        }
+        _nextReconnect = _serverRestarting ? (now + std::chrono::milliseconds(900)) : (now + kReconnectFirst);
+        if (!_serverRestarting) {
+            showNotice(NoticeKind::Info, "Connection to the host lost: reconnecting...");
+        }
         warn("Co-op: lost the host (" + reason + "); reconnecting");
     } else if (now >= _reconnectDeadline) {
         _clientState = ClientState::Disconnected;
         _reconnecting = false;
+        _serverRestarting = false;
         warn("Co-op: giving up on the host: " + reason);
         return;
     } else {
-        _nextReconnect = now + kReconnectEvery; // this attempt failed: the next one soon
+        _nextReconnect = now + (_serverRestarting ? std::chrono::milliseconds(1500) : kReconnectEvery);
     }
     _clientState = ClientState::Reconnecting;
 }
@@ -432,6 +475,7 @@ void CoopSession::clientUpdateReconnect() {
     if (now >= _reconnectDeadline) {
         _clientState = ClientState::Disconnected;
         _reconnecting = false;
+        _serverRestarting = false;
         warn("Co-op: could not get back to the host in time");
         return;
     }
@@ -441,7 +485,7 @@ void CoopSession::clientUpdateReconnect() {
     ++_reconnects;
     if (!transport) {
         warn("Co-op: reconnect attempt failed: " + error);
-        _nextReconnect = now + kReconnectEvery;
+        _nextReconnect = now + (_serverRestarting ? std::chrono::milliseconds(1500) : kReconnectEvery);
         return;
     }
     info("Co-op: reconnect attempt " + std::to_string(_reconnects));
@@ -711,6 +755,29 @@ bool passwordsMatch(const std::string &given, const std::string &expected) {
 
 } // namespace
 
+uint32_t CoopSession::hostResolveInitialPhase(const HostClient &client) const {
+    if (!_expectedPhases.empty() && !client.name.empty()) {
+        std::string key = boost::to_lower_copy(client.name);
+        auto it = _expectedPhases.find(key);
+        if (it != _expectedPhases.end() && it->second > 0) {
+            return it->second;
+        }
+    }
+    if (_isolateNewGuests && client.clientId != 0) {
+        return 0x80000000u | client.clientId;
+    }
+    return 0;
+}
+
+void CoopSession::hostSetClientPhase(HostClient &client, uint32_t phaseId) {
+    client.phaseId = phaseId;
+    client.rosterSent.clear();
+    _rosterSent.clear();
+    if (client.guestId != 0) {
+        _game.services().game.reputes.setPhase(client.guestId, phaseId);
+    }
+}
+
 void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     if (hello.protocol != kProtocolVersion) {
         hostReject(client, RejectReason::ProtocolMismatch,
@@ -800,6 +867,14 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         }
         return false;
     };
+    if (_authoritativeVault && !owner) {
+        auto gOwner = _guestOwners.find(requestedName);
+        if ((gOwner != _guestOwners.end() && gOwner->second != 0) || heldForAbsentPlayer(requestedName) || nameTaken(requestedName)) {
+            warn("Co-op: refused impostor connection claiming registered character '" + requestedName + "'");
+            hostReject(client, RejectReason::Declined, "character name is already registered on this server");
+            return;
+        }
+    }
     client.name = requestedName;
     if (owner && !nameTaken(token->second.name)) {
         client.name = token->second.name; // the name the token was issued to, suffix and all
@@ -809,6 +884,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         client.name = requestedName + " (" + std::to_string(suffix) + ")";
     }
     client.welcomed = true;
+    hostSetClientPhase(client, hostResolveInitialPhase(client));
     if (owner && token->second.name == client.name) {
         // The same player, back: same token. No Accept / Decline again, but
         // only if the host let them in before; a pending join stays pending.
@@ -1512,7 +1588,61 @@ void CoopSession::beforeTick() {
                         hostSendSlot(client, true);
                     }
                     reason = validateCoopCommand(_game, command, controlled, targets, own, freeMode());
-                    if (reason == CommandReject::HostLeadsConversation && _config.dedicated && freeMode() && controlled == client.guestId &&
+                    if (_config.dedicated && freeMode() && controlled == client.guestId &&
+                        (command.type == CommandType::UseObject || command.type == CommandType::UseSkill)) {
+                        std::shared_ptr<Object> itarget = targets.target;
+                        if (!itarget && command.target != 0 && _sandboxInteractables.count(command.target) > 0) {
+                            itarget = _game.getObjectById(command.target);
+                        }
+                        auto iactor = _game.getObjectById<Creature>(controlled);
+                        std::string irole;
+                        if (itarget) {
+                            if (auto rit = _sandboxInteractables.find(itarget->id()); rit != _sandboxInteractables.end()) {
+                                irole = rit->second;
+                            } else if (command.type == CommandType::UseObject &&
+                                       reason == CommandReject::NotSupported &&
+                                       itarget->type() == ObjectType::Creature &&
+                                       iactor &&
+                                       itarget->id() != iactor->id() &&
+                                       _game.services().game.reputes.isPvpGuest(itarget->id()) &&
+                                       !_game.services().game.reputes.phasesConflict(iactor->id(), itarget->id()) &&
+                                       !_game.services().game.reputes.getIsEnemy(*iactor, *static_cast<Creature *>(itarget.get()))) {
+                                irole = "player";
+                            }
+                        }
+                        if (!irole.empty() && iactor && iactor->isRuntimeLive() && !iactor->isDead()) {
+                            float dist = glm::distance(glm::vec2(iactor->position()), glm::vec2(itarget->position()));
+                            if (dist > 9.5f) {
+                                iactor->clearAllActions();
+                                iactor->addAction(_game.newAction<MoveToLocationAction>(
+                                    std::make_shared<Location>(itarget->position(), 0.0f), true, false, 6.0f));
+                                hostNotice(client, NoticeKind::Info, "Moving closer to interact...");
+                            } else {
+                                if (dist > 2.6f) {
+                                    iactor->clearAllActions();
+                                    iactor->addAction(_game.newAction<MoveToLocationAction>(
+                                        std::make_shared<Location>(itarget->position(), 0.0f), true, false, 3.0f));
+                                }
+                                if (_sandboxInteractions.size() >= 128) {
+                                    _sandboxInteractions.pop_front();
+                                }
+                                _sandboxInteractions.push_back(SandboxInteraction {
+                                    client.clientId,
+                                    client.name,
+                                    iactor->id(),
+                                    itarget->id(),
+                                    itarget->tag(),
+                                    irole,
+                                    command.type == CommandType::UseSkill ? "skill" : "use",
+                                    command.type == CommandType::UseSkill ? command.param : -1,
+                                    dist,
+                                });
+                            }
+                            reason = CommandReject::None;
+                            session = true;
+                        }
+                    }
+                    if (!session && reason == CommandReject::HostLeadsConversation && _config.dedicated && freeMode() && controlled == client.guestId &&
                         client.clientId == _storyDrivers.driver() && targets.target && !targets.target->conversation().empty()) {
                         // Dedicated host: nobody leads on the host's side, so the
                         // story driver talks to anyone (docs/dedicated_host.md).
@@ -1867,6 +1997,41 @@ void CoopSession::onProjectileFired(const Creature &attacker, const Object &targ
     _pendingEvents.push_back(event);
 }
 
+void CoopSession::onCombatHit(const Creature &attacker, const Object &target, const glm::vec3 &hitPos,
+                              bool ranged, bool landed, bool deflected, bool parried, bool crit) {
+    if (!isHost() || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    NetEvent event;
+    event.kind = net::EventKind::CombatHit;
+    event.a = attacker.id();
+    event.b = target.id();
+    event.location = {hitPos.x, hitPos.y, hitPos.z};
+    event.flags = static_cast<uint8_t>((ranged ? 1 : 0) |
+                                       (landed ? 2 : 0) |
+                                       (deflected ? 4 : 0) |
+                                       (parried ? 8 : 0) |
+                                       (crit ? 16 : 0));
+    _pendingEvents.push_back(event);
+}
+
+void CoopSession::onSaberThrow(const Creature &thrower, const std::vector<std::shared_ptr<Object>> &targets) {
+    if (!isHost() || targets.empty() || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    NetEvent event;
+    event.kind = net::EventKind::SaberThrow;
+    event.a = thrower.id();
+    event.b = targets[0]->id();
+    event.row = targets.size() >= 2 ? targets[1]->id() : 0;
+    if (targets.size() >= 3) {
+        glm::vec3 p = targets[2]->position();
+        event.location = {p.x, p.y, p.z};
+    }
+    event.flags = static_cast<uint8_t>(std::min<size_t>(3, targets.size()));
+    _pendingEvents.push_back(event);
+}
+
 void CoopSession::afterTick() {
     if (!isHost()) {
         return;
@@ -1912,20 +2077,52 @@ void CoopSession::afterTick() {
     batch.tick = static_cast<uint32_t>(_game.tickCount());
     batch.events = std::move(_pendingEvents);
     _pendingEvents.clear();
+    bool anyPhased = _isolateNewGuests || std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) {
+        return entry.second.phaseId != 0;
+    });
     std::vector<uint8_t> eventBytes;
     if (!batch.events.empty()) {
         if (batch.events.size() > kMaxEvents) {
             batch.events.resize(kMaxEvents);
         }
-        eventBytes = encode(batch);
+        if (!anyPhased) {
+            eventBytes = encode(batch);
+        }
     }
+    const auto &reputes = _game.services().game.reputes;
     for (auto &[connection, client] : _clients) {
         if (client.welcomed && client.moduleGeneration == _generation) {
             hostSendSnapshot(client, entities, world);
-            if (!eventBytes.empty()) {
-                // Events are one-shot (a VFX starting, a bolt flying): they
-                // go reliably, and the client plays them at their tick.
-                send(connection, eventBytes);
+            if (!batch.events.empty()) {
+                if (!anyPhased) {
+                    send(connection, eventBytes);
+                } else {
+                    EventBatch filtered;
+                    filtered.generation = batch.generation;
+                    filtered.tick = batch.tick;
+                    uint32_t cphase = client.phaseId;
+                    for (const auto &ev : batch.events) {
+                        if (ev.kind == net::EventKind::VfxEnd || cphase == 0) {
+                            filtered.events.push_back(ev);
+                            continue;
+                        }
+                        auto outOfPhase = [&](uint32_t oid) {
+                            if (oid == 0 || oid == client.guestId) {
+                                return false;
+                            }
+                            uint32_t ep = reputes.phaseOf(oid);
+                            return ep != 0 && ep != cphase;
+                        };
+                        bool blocked = outOfPhase(ev.a) || outOfPhase(ev.b) ||
+                                       (ev.kind == net::EventKind::SaberThrow && outOfPhase(ev.row));
+                        if (!blocked) {
+                            filtered.events.push_back(ev);
+                        }
+                    }
+                    if (!filtered.events.empty()) {
+                        send(connection, encode(filtered));
+                    }
+                }
             }
         }
     }
@@ -1990,7 +2187,15 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     // finally decodes starts the animation where the host is (late load,
     // late join), not where it was when first sent.
     bool fullNext = client.ackedTick == 0;
+    const auto &reputes = _game.services().game.reputes;
+    const uint32_t clientPhase = client.phaseId;
     for (const auto &[id, current] : entities) {
+        if (clientPhase != 0 && id != client.guestId) {
+            uint32_t entPhase = reputes.phaseOf(id);
+            if (entPhase != 0 && entPhase != clientPhase) {
+                continue;
+            }
+        }
         const EntityState *previous = nullptr;
         if (latest) {
             auto it = latest->entities.find(id);
@@ -2162,6 +2367,17 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             bool back = _reconnecting;
             _reconnecting = false;
             _everJoined = true;
+            uint64_t prevToken = _rejoinToken;
+            bool wasRestarting = _serverRestarting;
+            bool hostRestarted = back && (wasRestarting ||
+                                          (prevToken != 0 && _welcome.rejoinToken != prevToken) ||
+                                          (_applied && _welcome.hostTick < _appliedTick));
+            _serverRestarting = false;
+            _serverRestartMessage.clear();
+            if (hostRestarted) {
+                _hostRestartedPendingModule = true;
+                ++_hostRestartRejoins;
+            }
             _rejoinToken = _welcome.rejoinToken;
             saveRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, _rejoinToken, unixNow());
             if (_config.mode.empty()) {
@@ -2182,7 +2398,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 clientAfterWelcomeFree();
             }
             if (back) {
-                showNotice(NoticeKind::Info, "Reconnected to the host");
+                showNotice(NoticeKind::Info, hostRestarted ? "Server updated — back in the galaxy" : "Reconnected to the host");
             }
         }
         break;
@@ -2285,11 +2501,33 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         Bye bye;
         ok = decode(data, bye);
         if (ok) {
-            _disconnectReason = bye.reason;
-            _hostEnded = true;
-            _rejoinToken = 0;
-            forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
-            info("Co-op: the host ended the session: " + bye.reason);
+            constexpr const char *kRestartPrefix = "server_restarting:";
+            if (bye.reason.rfind(kRestartPrefix, 0) == 0) {
+                std::string rest = bye.reason.substr(std::strlen(kRestartPrefix));
+                int eta = 180;
+                std::string msg = rest;
+                auto sep = rest.find('|');
+                if (sep != std::string::npos) {
+                    try {
+                        eta = std::clamp(std::stoi(rest.substr(0, sep)), 10, 600);
+                    } catch (...) {
+                        eta = 180;
+                    }
+                    msg = rest.substr(sep + 1);
+                }
+                _serverRestarting = true;
+                _serverRestartMessage = msg.empty() ? std::string("Server updating — holding your connection...") : msg;
+                _reconnectDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(eta);
+                info("Co-op: host restarting cleanly (" + _serverRestartMessage + "); holding connection");
+                clientHandleDisconnect("server_restarting");
+            } else {
+                _disconnectReason = bye.reason;
+                _hostEnded = true;
+                _serverRestarting = false;
+                _rejoinToken = 0;
+                forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
+                info("Co-op: the host ended the session: " + bye.reason);
+            }
         }
         break;
     }
@@ -2451,13 +2689,14 @@ void CoopSession::clientEnterModule() {
     _eventQueue.erase(std::remove_if(_eventQueue.begin(), _eventQueue.end(),
                                      [this](const EventBatch &batch) { return batch.generation != _module.generation; }),
                       _eventQueue.end());
-    if (_moduleLoaded && _loadedGeneration == _module.generation && _game.module() && _game.module()->name() == _module.module) {
+    if (!_hostRestartedPendingModule && _moduleLoaded && _loadedGeneration == _module.generation && _game.module() && _game.module()->name() == _module.module) {
         // Back after a drop, in the same module visit: keep the world. The
         // host's first snapshot is full and is applied as a delta against
         // what the world shows now, so nothing jumps.
         info("Co-op: back in " + _module.module + " (generation " + std::to_string(_module.generation) + "); resyncing");
         return;
     }
+    _hostRestartedPendingModule = false;
     _applied.reset();
     info("Co-op: the host is in " + _module.module + " (generation " + std::to_string(_module.generation) +
          "); loading it from the local install");
@@ -2487,6 +2726,16 @@ void CoopSession::clientEnterModule() {
         projectile.projectile->reset();
     }
     _projectiles.clear();
+    try {
+        auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+        for (auto &saber : _flyingSabers) {
+            if (saber.node) {
+                sceneGraph.removeRoot(*saber.node);
+            }
+        }
+    } catch (...) {
+    }
+    _flyingSabers.clear();
     _moduleLoaded = false;
     _idsEqual = 0;
     _idsBoundByKey = 0;
@@ -2532,7 +2781,7 @@ namespace {
 /** Decoded snapshots the client keeps as possible delta bases. */
 constexpr size_t kMaxRecon = 96;
 /** Jitter buffer depth, in host ticks: at least one lost snapshot's worth. */
-constexpr int kMinDelayTicks = 2;
+constexpr int kMinDelayTicks = 1;
 constexpr int kMaxDelayTicks = 8;
 /** Further behind than this the playhead jumps instead of catching up. */
 constexpr int kSnapTicks = 30;
@@ -2617,6 +2866,12 @@ void CoopSession::clientTick(float dt) {
             clientEnterModule();
         }
     }
+    auto &gfx = _game.options().graphics;
+    if (gfx.dayNightCycle && gfx.dayNightHour >= 0.0f && gfx.dayNightCycleSeconds > 0.0f) {
+        gfx.dayNightHour = std::fmod(
+            gfx.dayNightHour + (std::max(0.0f, dt) / std::max(10.0f, gfx.dayNightCycleSeconds)) * 24.0f,
+            24.0f);
+    }
     clientSteer(dt);
     if (!isClient()) {
         return;
@@ -2658,12 +2913,53 @@ void CoopSession::clientTick(float dt) {
             }
             _playTick = std::min(_playTick + static_cast<uint32_t>(advance), newest);
         }
+        bool poppedSnapshot = false;
         auto due = _buffer.upper_bound(_playTick);
         if (due != _buffer.begin()) {
             --due;
             auto recon = due->second;
             _buffer.erase(_buffer.begin(), std::next(due));
             clientApplyRecon(recon);
+            poppedSnapshot = true;
+        }
+        if (!poppedSnapshot && _applied && _clientTicks >= _lastArrivalClientTick &&
+            (_clientTicks - _lastArrivalClientTick) <= 4) {
+            if (auto module = _game.module(); module && module->area()) {
+                auto &area = *module->area();
+                float stepDt = std::clamp(dt, 0.0f, 0.05f);
+                bool anyExtrapolated = false;
+                for (auto &[id, replica] : _replicas) {
+                    if (id == _ownId || !replica.localId ||
+                        replica.state.type != static_cast<uint8_t>(ObjectType::Creature) ||
+                        replica.state.dead) {
+                        continue;
+                    }
+                    float horizSpeed = glm::length(glm::vec2(replica.velocity.x, replica.velocity.y));
+                    if (horizSpeed <= 0.05f) {
+                        continue;
+                    }
+                    auto obj = _game.getObjectById(replica.localId);
+                    if (!obj) {
+                        continue;
+                    }
+                    glm::vec3 curPos(replica.state.position.x, replica.state.position.y, replica.state.position.z);
+                    glm::vec3 candPos = curPos + replica.velocity * stepDt;
+                    if (!area.isStraightWalkClear(curPos, candPos, obj.get())) {
+                        continue;
+                    }
+                    if (auto grounded = area.walkablePointAt(candPos)) {
+                        replica.state.position = {grounded->x, grounded->y, grounded->z};
+                        obj->setPosition(*grounded);
+                        if (auto *creature = dynamic_cast<Creature *>(obj.get())) {
+                            creature->updateLightsaberSoundPositions();
+                        }
+                        anyExtrapolated = true;
+                    }
+                }
+                if (anyExtrapolated) {
+                    ++_extrapolatedTicks;
+                }
+            }
         }
     }
     if (_moduleLoaded) {
@@ -2795,17 +3091,21 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
             appearance = -1;
         }
         if (appearance >= 0 && appearance < 100000) {
+            bool isMmoShell = (s.tag.rfind("mmo_", 0) == 0);
             auto gff = resource::Gff::Builder()
                            .field(resource::Gff::Field::newCExoString("Tag", s.tag))
                            .field(resource::Gff::Field::newDword("Appearance", static_cast<uint32_t>(appearance)))
                            .field(resource::Gff::Field::newByte("Useable", 1))
-                           .field(resource::Gff::Field::newByte("HasInventory", 1))
+                           .field(resource::Gff::Field::newByte("HasInventory", isMmoShell ? 0 : 1))
                            .field(resource::Gff::Field::newFloat("Bearing", s.facing))
                            .field(resource::Gff::Field::newFloat("X", s.position.x))
                            .field(resource::Gff::Field::newFloat("Y", s.position.y))
                            .field(resource::Gff::Field::newFloat("Z", s.position.z))
                            .build();
             if (auto placeable = _game.newPlaceableFromGff(*gff, "coopshell")) {
+                if (!s.look.playerName.empty()) {
+                    placeable->setName(s.look.playerName);
+                }
                 module->area()->add(placeable);
                 object = placeable;
                 replica.spawned = true;
@@ -2869,7 +3169,31 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         mergeEntity(replica.state, record.state, record.fields);
         return;
     }
+    Vec3 prevPos = replica.state.position;
+    uint32_t prevTick = replica.velocityTick;
     mergeEntity(replica.state, record.state, record.fields);
+    if ((record.fields & kFieldPosition) && replica.state.type == static_cast<uint8_t>(ObjectType::Creature)) {
+        if (prevTick > 0 && _applyingTick > prevTick && (_applyingTick - prevTick) <= 10) {
+            float dtSec = static_cast<float>(_applyingTick - prevTick) * _game.tickSeconds();
+            glm::vec3 delta(replica.state.position.x - prevPos.x,
+                            replica.state.position.y - prevPos.y,
+                            replica.state.position.z - prevPos.z);
+            float distHoriz = glm::length(glm::vec2(delta.x, delta.y));
+            if (dtSec > 0.0f && distHoriz <= 6.0f && distHoriz / dtSec > 0.05f) {
+                glm::vec3 vel = delta / dtSec;
+                float speed = glm::length(glm::vec2(vel.x, vel.y));
+                if (speed > 12.0f) {
+                    vel *= 12.0f / speed;
+                }
+                replica.velocity = vel;
+            } else {
+                replica.velocity = glm::vec3(0.0f);
+            }
+        } else {
+            replica.velocity = glm::vec3(0.0f);
+        }
+        replica.velocityTick = _applyingTick;
+    }
     if (record.fields & kFieldAnim) {
         // A new clip or time: the model has to show it again.
         replica.animTick = _applyingTick;
@@ -2885,6 +3209,11 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         replica.previousPosition = replica.state.position;
         replica.previousFacing = replica.state.facing;
         CoopReplication::apply(_game, *object, replica.state, static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved & ~kFieldIdentity));
+        if (object->type() == ObjectType::Creature) {
+            if (auto module = _game.module(); module && module->area()) {
+                module->area()->determineObjectRoom(*object);
+            }
+        }
         if (id == controlledHostId()) {
             // The creature this player controls arrived after its slot (and
             // perhaps its sheet) did.
@@ -2904,7 +3233,11 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     if ((record.fields & kFieldPosition) && object->type() == ObjectType::Creature) {
         if (auto module = _game.module(); module && module->area()) {
+            auto *prevRoom = object->room();
             module->area()->determineObjectRoom(*object);
+            if (object == _game.party().getLeader()) {
+                module->area()->onPartyLeaderMoved(object->room() != prevRoom);
+            }
         }
     }
 }
@@ -3048,6 +3381,88 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
         _projectiles.push_back(std::move(flying));
         break;
     }
+    case net::EventKind::CombatHit: {
+        auto attacker = std::dynamic_pointer_cast<Creature>(localObjectForHost(event.a));
+        auto target = localObjectForHost(event.b);
+        bool ranged = (event.flags & 1) != 0;
+        bool landed = (event.flags & 2) != 0;
+        bool deflected = (event.flags & 4) != 0;
+        bool parried = (event.flags & 8) != 0;
+        auto &twoDas = _game._services.resource.twoDas;
+        glm::vec3 pos(event.location.x, event.location.y, event.location.z);
+        if (ranged && deflected) {
+            auto defender = std::dynamic_pointer_cast<Creature>(target);
+            Creature *saberHolder = defender ? defender.get() : attacker.get();
+            if (saberHolder) {
+                int row = combatsounds::weaponSoundRow(twoDas, *saberHolder);
+                std::string sound = combatsounds::weaponSound(twoDas, row, "parry", 0);
+                if (!sound.empty()) {
+                    _game.playSoundCue("hit", sound, pos);
+                }
+            }
+        } else if (!ranged && (landed || parried || deflected) && attacker && target) {
+            std::string family = landed ? combatsounds::targetMaterial(twoDas, *target) : std::string("parry");
+            int row = combatsounds::weaponSoundRow(twoDas, *attacker);
+            std::string sound = combatsounds::weaponSound(twoDas, row, family, 0);
+            if (!sound.empty()) {
+                _game.playSoundCue("hit", sound, pos);
+            }
+        }
+        break;
+    }
+    case net::EventKind::SaberThrow: {
+        auto thrower = std::dynamic_pointer_cast<Creature>(localObjectForHost(event.a));
+        if (!thrower || _flyingSabers.size() > 32) {
+            break;
+        }
+        std::string modelName = thrower->weaponModelName(InventorySlots::rightWeapon);
+        if (modelName.empty()) {
+            modelName = thrower->weaponModelName(InventorySlots::leftWeapon);
+        }
+        if (modelName.empty()) {
+            modelName = "w_lghtsbr_001";
+        }
+        auto saberModel = _game._services.resource.models.get(modelName);
+        if (!saberModel) {
+            break;
+        }
+        auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+        auto node = sceneGraph.newModel(*saberModel, scene::ModelUsage::Equipment);
+        if (!node) {
+            break;
+        }
+        node->playAnimation("powered");
+        glm::vec3 startPos = thrower->position() + glm::vec3(0.0f, 0.0f, 1.0f);
+        glm::mat4 transform = glm::translate(glm::mat4(1.0f), startPos);
+        transform = glm::rotate(transform, glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+        node->setLocalTransform(transform);
+        sceneGraph.addRoot(node);
+
+        ClientFlyingSaber saber;
+        saber.node = std::move(node);
+        saber.throwerHostId = event.a;
+        saber.duration = LightsaberThrowEffect::kFlightTime;
+        if (event.b) {
+            saber.targetHostIds.push_back(event.b);
+            auto t1 = localObjectForHost(event.b);
+            saber.fallbackPoints.push_back(t1 ? t1->position() : thrower->position());
+        }
+        if (event.flags >= 2 && event.row) {
+            saber.targetHostIds.push_back(event.row);
+            auto t2 = localObjectForHost(event.row);
+            saber.fallbackPoints.push_back(t2 ? t2->position() : saber.fallbackPoints.back());
+        }
+        if (event.flags >= 3) {
+            saber.targetHostIds.push_back(0);
+            saber.fallbackPoints.push_back(glm::vec3(event.location.x, event.location.y, event.location.z));
+        }
+        if (!saber.fallbackPoints.empty()) {
+            _flyingSabers.push_back(std::move(saber));
+        } else {
+            sceneGraph.removeRoot(*saber.node);
+        }
+        break;
+    }
     }
 }
 
@@ -3174,6 +3589,50 @@ void CoopSession::clientUpdateProjectiles(float dt) {
             ++it;
         }
     }
+    if (_flyingSabers.empty()) {
+        return;
+    }
+    auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+    for (auto it = _flyingSabers.begin(); it != _flyingSabers.end();) {
+        it->elapsed += dt;
+        if (it->elapsed >= it->duration || !it->node || it->fallbackPoints.empty()) {
+            if (it->node) {
+                sceneGraph.removeRoot(*it->node);
+            }
+            it = _flyingSabers.erase(it);
+            continue;
+        }
+        auto thrower = localObjectForHost(it->throwerHostId);
+        glm::vec3 origin = (thrower ? thrower->position() : glm::vec3(0.0f)) + glm::vec3(0.0f, 0.0f, 1.0f);
+        std::vector<glm::vec3> pts;
+        pts.push_back(origin);
+        for (size_t i = 0; i < it->fallbackPoints.size(); ++i) {
+            auto target = it->targetHostIds[i] ? localObjectForHost(it->targetHostIds[i]) : nullptr;
+            pts.push_back((target ? target->position() : it->fallbackPoints[i]) + glm::vec3(0.0f, 0.0f, 1.0f));
+        }
+        pts.push_back(origin);
+        float totalLen = 0.0f;
+        std::vector<float> cumLen(pts.size(), 0.0f);
+        for (size_t i = 1; i < pts.size(); ++i) {
+            totalLen += glm::distance(pts[i - 1], pts[i]);
+            cumLen[i] = totalLen;
+        }
+        glm::vec3 saberPos = origin;
+        float dist = totalLen * std::clamp(it->elapsed / it->duration, 0.0f, 1.0f);
+        for (size_t i = 1; i < pts.size(); ++i) {
+            if (dist <= cumLen[i] || i + 1 == pts.size()) {
+                float seg = std::max(0.001f, cumLen[i] - cumLen[i - 1]);
+                float u = std::clamp((dist - cumLen[i - 1]) / seg, 0.0f, 1.0f);
+                saberPos = glm::mix(pts[i - 1], pts[i], u);
+                break;
+            }
+        }
+        glm::mat4 transform = glm::translate(glm::mat4(1.0f), saberPos);
+        transform = glm::rotate(transform, it->elapsed * 18.0f, glm::vec3(0.0f, 0.0f, 1.0f));
+        transform = glm::rotate(transform, glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+        it->node->setLocalTransform(transform);
+        ++it;
+    }
 }
 
 void CoopSession::clientMirrorParty() {
@@ -3264,6 +3723,13 @@ void CoopSession::present(float alpha) {
                 continue;
             }
             _predictShown = predicted;
+        }
+        if (auto module = _game.module(); module && module->area()) {
+            if (auto grounded = module->area()->walkablePointAt(glm::vec3(position.x, position.y, position.z))) {
+                if (std::abs(grounded->z - position.z) <= 0.6f) {
+                    position.z = grounded->z;
+                }
+            }
         }
         CoopReplication::presentTransform(*object, position, facing);
     }
@@ -3720,6 +4186,9 @@ json::object CoopSession::statusJson() const {
         }
         root["reconnects"] = _reconnects;
         root["reconnecting"] = _reconnecting;
+        root["serverRestarting"] = _serverRestarting;
+        root["serverRestartMessage"] = _serverRestartMessage;
+        root["hostRestartRejoins"] = _hostRestartRejoins;
         if (_clientState == ClientState::Rejected) {
             json::object reject;
             reject["reason"] = rejectReasonName(_reject.reason);
@@ -3885,6 +4354,9 @@ json::object CoopSession::statusJson() const {
             }
             root["pingMs"] = _hostConnection ? _transport->pingMs(_hostConnection) : -1;
         }
+        root["delayTicks"] = _delayTicks;
+        root["jitter"] = _jitter;
+        root["extrapolatedTicks"] = _extrapolatedTicks;
         root["snapshotsApplied"] = _snapshotsApplied;
         root["snapshotsDropped"] = _snapshotsDropped;
         root["lateAnimations"] = _lateAnimations;

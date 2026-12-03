@@ -423,6 +423,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/shapequery.h
     ${GAME_INCLUDE_DIR}/talents.h
     ${GAME_INCLUDE_DIR}/companionbrain.h
+    ${GAME_INCLUDE_DIR}/tacticalbrain.h
     ${GAME_INCLUDE_DIR}/coopcontrol_policy.h
     ${GAME_INCLUDE_DIR}/combatqueue.h
     ${GAME_INCLUDE_DIR}/weaponchoice.h
@@ -716,6 +717,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/shapequery.cpp
     ${GAME_SOURCE_DIR}/companionbrain.cpp
     ${GAME_SOURCE_DIR}/companionbrainrunner.cpp
+    ${GAME_SOURCE_DIR}/tacticalbrain.cpp
     ${GAME_SOURCE_DIR}/talents.cpp
     ${GAME_SOURCE_DIR}/weaponchoice.cpp
     ${GAME_SOURCE_DIR}/conversationleader.cpp

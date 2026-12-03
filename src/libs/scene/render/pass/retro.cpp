@@ -51,14 +51,18 @@ void RetroRenderPass::withMaterialAppliedToContext(const Material &material, std
     static const std::unordered_map<MaterialType, std::string> kMatTypeToProgramId {
         {MaterialType::DirLightShadow, ShaderProgramId::dirLightShadows},     //
         {MaterialType::PointLightShadow, ShaderProgramId::pointLightShadows}, //
-        {MaterialType::OpaqueModel, ShaderProgramId::retroOpaqueModel},       //
         {MaterialType::TransparentModel, ShaderProgramId::oitModel},          //
         {MaterialType::Walkmesh, ShaderProgramId::retroWalkmesh}              //
     };
-    if (kMatTypeToProgramId.count(material.type) == 0) {
+    std::string programId;
+    if (material.type == MaterialType::OpaqueModel) {
+        programId = _opaqueProgramId;
+    } else if (kMatTypeToProgramId.count(material.type) > 0) {
+        programId = kMatTypeToProgramId.at(material.type);
+    } else {
         throw std::invalid_argument(str(boost::format("Material type %1% is not associated with a shader program") % static_cast<int>(material.type)));
     }
-    auto &program = _shaderRegistry.get(kMatTypeToProgramId.at(material.type));
+    auto &program = _shaderRegistry.get(programId);
     _context.useProgram(program);
     for (const auto &[unit, texture] : material.textures) {
         _context.bindTexture(texture, unit);
@@ -87,6 +91,23 @@ void RetroRenderPass::withMaterialAppliedToContext(const Material &material, std
     }
 }
 
+namespace {
+
+bool isKnownWaterTexture(const std::string &name) {
+    static const std::unordered_set<std::string> kWaterNames {
+        "lun_sea01",
+        "lma_ocean2",
+        "lda_water02",
+        "lka_water01",
+        "lmg_water01",
+        "lda_waterfall",
+        "plc_waterfall",
+    };
+    return kWaterNames.count(boost::to_lower_copy(name)) > 0;
+}
+
+} // namespace
+
 int RetroRenderPass::materialFeatureMask(const Material &material) const {
     int mask = 0;
     const auto &textures = material.textures;
@@ -105,7 +126,7 @@ int RetroRenderPass::materialFeatureMask(const Material &material) const {
         default:
             break;
         }
-        if (mainTex.features().waterAlpha != -1.0f) {
+        if (mainTex.features().waterAlpha != -1.0f || isKnownWaterTexture(mainTex.name())) {
             mask |= UniformsFeatureFlags::water;
         }
     }
@@ -126,6 +147,9 @@ int RetroRenderPass::materialFeatureMask(const Material &material) const {
     }
     if (material.staticObject) {
         mask |= UniformsFeatureFlags::staticobj;
+    }
+    if (material.backgroundGeometry) {
+        mask |= UniformsFeatureFlags::background;
     }
     if (material.objectLighting) {
         mask |= UniformsFeatureFlags::objectlights;
@@ -341,6 +365,9 @@ void RetroRenderPass::applyMaterialToLocals(const Material &material,
         locals.surfaceParams.y = material.shell->x;
         locals.surfaceParams.z = material.shell->y;
         locals.surfaceParams.w = material.shell->z;
+    } else if (material.type == MaterialType::OpaqueModel) {
+        locals.surfaceParams.z = material.skinWrap;
+        locals.surfaceParams.w = material.eyeSpec;
     }
     if (material.objectLighting) {
         locals.numObjectLights = material.numObjectLights;

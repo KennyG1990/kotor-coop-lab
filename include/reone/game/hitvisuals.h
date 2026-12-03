@@ -72,7 +72,8 @@ void presentAt(Game &game, ServicesView &services, int row, const glm::vec3 &pos
  * (Projectile::presentImpact).
  */
 void presentAttack(Game &game, ServicesView &services, const Object &target,
-                   bool ranged, bool landed, bool deflected, int damageFlags);
+                   bool ranged, bool landed, bool deflected, int damageFlags,
+                   bool parried = false);
 
 /**
  * A spell's cast-hand visual (spells.2da casthandvisual) on the caster's

@@ -827,6 +827,27 @@ TEST(BlasterDeflection, resolve_and_feat_bonus_pure_functions) {
     EXPECT_EQ(1, blasterDeflectionFeatBonus(*creature));
 }
 
+TEST(BlasterDeflection, disruptor_sonic_and_sniper_powerblast_bypass_lightsaber_deflection) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto disruptor = makeDeflectionTestItem(game, "g_w_dsrptrfl001", kTestPistol);
+    auto repeater = makeDeflectionTestItem(game, "g_w_rptnblstr01", kTestPistol);
+    auto normalBlaster = makeDeflectionTestItem(game, "pistol", kTestPistol);
+
+    EXPECT_TRUE(isUndeflectableRangedAttack(disruptor.get(), FeatType::Invalid));
+    EXPECT_FALSE(isUndeflectableRangedAttack(normalBlaster.get(), FeatType::Invalid));
+    EXPECT_TRUE(isUndeflectableRangedAttack(normalBlaster.get(), FeatType::SniperShot));
+    EXPECT_TRUE(isUndeflectableRangedAttack(normalBlaster.get(), FeatType::PowerBlast));
+    EXPECT_TRUE(isUndeflectableRangedAttack(normalBlaster.get(), FeatType::MasterPowerBlast));
+    EXPECT_EQ(6, rangedDeflectionPenalty(repeater.get(), FeatType::Invalid));
+    EXPECT_EQ(6, rangedDeflectionPenalty(normalBlaster.get(), FeatType::RapidShot));
+    EXPECT_EQ(0, rangedDeflectionPenalty(normalBlaster.get(), FeatType::Invalid));
+}
+
 TEST(AttackImpactTiming, uses_retail_combat_animation_hit_columns) {
     TestEngine &engine = testEngine();
     Animations animations = loadRetailImpactFixture(engine);

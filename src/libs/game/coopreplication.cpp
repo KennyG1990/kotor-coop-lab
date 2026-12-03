@@ -14,6 +14,7 @@
 #include "reone/game/object/door.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/room.h"
 #include "reone/graphics/animation.h"
 #include "reone/scene/node/model.h"
 
@@ -110,7 +111,7 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         }
     }
     uint8_t flags = 0;
-    if (object.visible()) {
+    if (object.visible() || (object.room() && !object.room()->isVisible())) {
         flags |= kFlagVisible;
     }
     if (object.isSelectable()) {
@@ -145,6 +146,9 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (creature.isLevelUpPending()) {
             s.progress |= kProgressLevelUp;
         }
+        if (creature.areLightsabersPowered() || creature.isInCombat()) {
+            s.progress |= kProgressSaberPowered;
+        }
         // The faction the host's reputation rules use: a guest's client runs
         // no scripts, so ChangeToStandardFaction and friends reach it here.
         // Party members and Free Mode guests are the player faction.
@@ -177,6 +181,9 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
             // builds its own from the appearance row.
             s.resref = kAppearancePrefix + std::to_string(placeable.appearance());
         }
+        if (placeable.tag().rfind("mmo_", 0) == 0 && !placeable.name().empty()) {
+            s.look.playerName = placeable.name().substr(0, 32);
+        }
         s.open = placeable.isOpen();
         s.locked = placeable.isLocked();
         s.hp = clamp16(placeable.currentHitPoints());
@@ -194,6 +201,9 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
 void CoopReplication::apply(Game &game, Object &object, const EntityState &state, uint16_t fields) {
     if (fields & kFieldPosition) {
         object.setPosition(glm::vec3(state.position.x, state.position.y, state.position.z));
+        if (object.type() == ObjectType::Creature) {
+            static_cast<Creature &>(object).updateLightsaberSoundPositions();
+        }
     }
     if (fields & kFieldFacing) {
         object.setFacing(state.facing);
@@ -206,6 +216,7 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
             static_cast<Creature &>(object).setReplicaStealthMode((state.flags & kFlagStealthed) != 0);
             // And on auto-combat: the player's HUD toggle shows it lit.
             static_cast<Creature &>(object).setAutoCombat((state.flags & kFlagAutoCombat) != 0);
+            static_cast<Creature &>(object).setReplicaCombatActive((state.flags & kFlagInCombat) != 0);
         }
     }
     if (fields & kFieldVitals) {
@@ -237,6 +248,14 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         syncSlot(game, creature, InventorySlots::leftWeapon, state.leftWeapon);
         syncSlot(game, creature, InventorySlots::head, state.headgear);
     }
+    if ((fields & (kFieldProgress | kFieldFlags | kFieldWeapons)) && object.type() == ObjectType::Creature) {
+        auto &creature = static_cast<Creature &>(object);
+        bool wantPowered = ((state.progress & kProgressSaberPowered) != 0 ||
+                            (state.flags & kFlagInCombat) != 0) &&
+                           !creature.isDead();
+        bool transition = creature.areLightsabersPowered() != wantPowered;
+        creature.setLightsabersPowered(wantPowered, transition);
+    }
     if ((fields & (kFieldLook | kFieldWeapons)) && object.type() == ObjectType::Creature && state.look.bodyVariation >= 0) {
         // A stand-in: the whole look the host built (head, the other
         // equipment slots, the body model and texture), in the same order.
@@ -256,6 +275,9 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
             creature.setHeadOverride(look.headRow);
         }
         creature.setReplicaBodyLook(look.bodyVariation, look.textureVariation);
+    }
+    if ((fields & kFieldLook) && object.type() == ObjectType::Placeable && !state.look.playerName.empty()) {
+        object.setName(state.look.playerName);
     }
     if ((fields & kFieldDoor) && object.type() == ObjectType::Door) {
         auto &door = static_cast<Door &>(object);
@@ -284,8 +306,10 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
                         channels.front().properties.flags == properties.flags;
             if (!same) {
                 model->playAnimation(state.anim, nullptr, properties);
+                model->setAnimationTime(state.animTime);
+            } else if (std::abs(channels.front().time - state.animTime) > 0.18f) {
+                model->setAnimationTime(state.animTime);
             }
-            model->setAnimationTime(state.animTime);
         }
     }
     if (auto model = modelOf(object)) {

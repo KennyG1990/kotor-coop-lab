@@ -64,11 +64,21 @@ void main() {
         // blend is a max), so overlapping glows don't pile up to white. It is
         // approximated by a 4-norm: the sum of glow^4 here, its 4th root in
         // f_oit_blend.
+        glow = clamp(glow, vec3(0.0), vec3(12.0));
         glow = glow * glow * glow * glow;
         fragColor2 = vec4(0.0, glow.r, glow.g, 1.0 - exp(-glow.b));
         return;
     }
     vec3 objectColor = uParticles[fragInstanceID].color.rgb * mainTexColor;
+    if (mainTexAlpha > 0.995) {
+        float texPeak = max(mainTexColor.r, max(mainTexColor.g, max(mainTexColor.b, 0.0)));
+        if (texPeak < 0.02) {
+            discard;
+        }
+        if (!isFeatureEnabled(FEATURE_CUTOUT)) {
+            mainTexAlpha *= smoothstep(0.02, 0.14, texPeak);
+        }
+    }
     if (uForceSight.x > 0.5) {
         objectColor = forceSightGrey(objectColor);
     }

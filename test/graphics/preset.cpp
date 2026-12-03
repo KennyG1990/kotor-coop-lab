@@ -364,3 +364,42 @@ TEST(GraphicsTier4, surface_detail_is_part_of_enhanced_with_a_strength_and_test_
     EXPECT_FLOAT_EQ(0.25f, on.normalMapStrength);
     EXPECT_TRUE(matchesGraphicsPreset(on, GraphicsPreset::Retail));
 }
+
+TEST(GraphicsTier4, atmosphere_is_part_of_enhanced_and_uses_depth_target) {
+    GraphicsOptions options;
+    EXPECT_FALSE(options.atmosphere);
+    EXPECT_FALSE(scene::sceneDepthTextureNeeded(options));
+    auto key = scene::renderPipelineKey(options);
+
+    setGraphicsOption(options, "atmosphere", "1");
+    EXPECT_TRUE(options.atmosphere);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(options.atmosphere);
+    applyGraphicsPreset(options, GraphicsPreset::Retail);
+    EXPECT_FALSE(options.atmosphere);
+}
+
+TEST(GraphicsWeather, weather_override_modes_and_json_preserve_presets) {
+    GraphicsOptions options;
+    EXPECT_EQ("auto", options.weatherOverride);
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(matchesGraphicsPreset(options, GraphicsPreset::Enhanced));
+
+    for (auto mode : {"clear", "overcast", "rain", "storm", "lightning", "sandstorm", "snow", "off", "auto"}) {
+        setGraphicsOption(options, "weather", mode);
+        EXPECT_EQ(std::string(mode), options.weatherOverride);
+    }
+    setGraphicsOption(options, "weather", "0");
+    EXPECT_EQ("off", options.weatherOverride);
+
+    EXPECT_THROW(setGraphicsOption(options, "weather", "blizzard"), std::invalid_argument);
+    setGraphicsOption(options, "weather", "storm");
+    EXPECT_NE(std::string::npos, graphicsOptionsJson(options).find("\"weather\":\"storm\""));
+    EXPECT_TRUE(matchesGraphicsPreset(options, GraphicsPreset::Enhanced));
+
+    applyGraphicsPreset(options, GraphicsPreset::Retail);
+    EXPECT_TRUE(matchesGraphicsPreset(options, GraphicsPreset::Retail));
+}

@@ -33,7 +33,7 @@ constexpr int kNumSaberSegments = 20;
 constexpr int kNumSaberSegmentVertices = 4;
 constexpr int kNumLipShapes = 16;
 
-constexpr int kMaxBones = 24;
+constexpr int kMaxBones = 64;
 constexpr int kMaxDanglyVertices = 768;
 constexpr int kMaxLights = 32;
 constexpr int kMaxObjectLights = 3; /**< lights per dynamic object */
@@ -77,6 +77,7 @@ enum class PixelFormat {
     RGB16F,
     RGBA8,
     RGBA16F,
+    RGBA32F,
     BGR8,
     BGRA8,
     DXT1,

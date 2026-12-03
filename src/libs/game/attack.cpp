@@ -50,6 +50,7 @@
 #include "reone/system/randomutil.h"
 
 #include <algorithm>
+#include <cctype>
 #include <initializer_list>
 
 namespace reone {
@@ -216,6 +217,75 @@ struct AttackResolution {
     bool assuredHit {false};
 };
 
+static bool asciiContainsLower(const std::string &haystack, const char *needle) {
+    if (!needle || !*needle || haystack.empty()) {
+        return false;
+    }
+    std::string low;
+    low.reserve(haystack.size());
+    for (unsigned char ch : haystack) {
+        low.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    return low.find(needle) != std::string::npos;
+}
+
+bool isUndeflectableRangedAttack(const Item *weapon, FeatType feat) {
+    switch (feat) {
+    case FeatType::SniperShot:
+    case FeatType::ImprovedSniperShot:
+    case FeatType::MasterSniperShot:
+    case FeatType::PowerBlast:
+    case FeatType::ImprovedPowerBlast:
+    case FeatType::MasterPowerBlast:
+        return true;
+    default:
+        break;
+    }
+    if (!weapon) {
+        return false;
+    }
+    constexpr int kUndeflectableMask =
+        static_cast<int>(DamageType::Sonic) |
+        static_cast<int>(DamageType::Ion) |
+        static_cast<int>(DamageType::Acid) |
+        static_cast<int>(DamageType::Cold) |
+        static_cast<int>(DamageType::Fire) |
+        static_cast<int>(DamageType::Universal);
+    if ((weapon->damageFlags() & kUndeflectableMask) != 0) {
+        return true;
+    }
+    return asciiContainsLower(weapon->blueprintResRef(), "dsrpt") ||
+           asciiContainsLower(weapon->blueprintResRef(), "disrupt") ||
+           asciiContainsLower(weapon->blueprintResRef(), "sonic") ||
+           asciiContainsLower(weapon->blueprintResRef(), "snc") ||
+           asciiContainsLower(weapon->tag(), "dsrpt") ||
+           asciiContainsLower(weapon->tag(), "disrupt") ||
+           asciiContainsLower(weapon->tag(), "sonic") ||
+           asciiContainsLower(weapon->tag(), "snc");
+}
+
+int rangedDeflectionPenalty(const Item *weapon, FeatType feat) {
+    switch (feat) {
+    case FeatType::RapidShot:
+    case FeatType::ImprovedRapidShot:
+    case FeatType::MultiShot:
+        return 6;
+    default:
+        break;
+    }
+    if (weapon && (asciiContainsLower(weapon->blueprintResRef(), "rptn") ||
+                   asciiContainsLower(weapon->tag(), "rptn"))) {
+        return 6;
+    }
+    return 0;
+}
+
+bool isPureNonForceHero(const Creature &creature) {
+    return !creature.hasEffectiveFeat(FeatType::ForceSensitive) &&
+           creature.attributes().getAggregateLevel() >= 1 &&
+           (creature.faction() == Faction::Player || creature.isPuppet());
+}
+
 /**
  * A ranged hit against a lightsaber wielder gets an independent deflect
  * roll; on success the shot misses instead (attack.cpp's blaster_deflect,
@@ -225,16 +295,21 @@ static void applyBlasterDeflection(
     AttackResolution &resolution,
     bool ranged,
     const Creature *targetCreature,
-    int attackBonus) {
+    int attackBonus,
+    const Item *weapon,
+    FeatType feat) {
 
     if (!ranged || !targetCreature || !isAttackSuccessful(resolution.result)) {
+        return;
+    }
+    if (isUndeflectableRangedAttack(weapon, feat)) {
         return;
     }
     if (!canAttemptBlasterDeflection(*targetCreature)) {
         return;
     }
     int deflectRoll = randomInt(1, 20);
-    int deflectBonus = blasterDeflectionFeatBonus(*targetCreature);
+    int deflectBonus = blasterDeflectionFeatBonus(*targetCreature) - rangedDeflectionPenalty(weapon, feat);
     int attackTotal = resolution.roll + attackBonus;
     if (resolveBlasterDeflection(deflectRoll, deflectBonus, attackTotal)) {
         resolution.result = AttackResultType::Deflected;
@@ -250,7 +325,9 @@ static AttackResolution computeAttack(
     int attackBonus,
     int criticalThreat,
     int damageFlags,
-    bool ranged) {
+    bool ranged,
+    const Item *weapon,
+    FeatType feat) {
 
     AttackResolution resolution;
 
@@ -268,7 +345,7 @@ static AttackResolution computeAttack(
         resolution.assuredHit = true;
         debug(str(boost::format("computeAttack: assured hit: roll(%d)") % resolution.roll),
               LogChannel::Combat);
-        applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
+        applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus, weapon, feat);
         return resolution;
     }
 
@@ -307,7 +384,7 @@ static AttackResolution computeAttack(
                           resolution.roll % confirmationRoll % attackBonus %
                           resolution.defense % criticalThreat),
                       LogChannel::Combat);
-                applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
+                applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus, weapon, feat);
                 return resolution;
             }
         }
@@ -319,7 +396,7 @@ static AttackResolution computeAttack(
               resolution.roll % attackBonus % resolution.defense % criticalThreat),
           LogChannel::Combat);
 
-    applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
+    applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus, weapon, feat);
     return resolution;
 }
 
@@ -366,6 +443,9 @@ static void computeWeaponDamage(
     bool offHand = source == AttackBuffer::Source::Offhand;
 
     int amount = multiplier * (damageBonus + attacker.getPhysicalDamageBonus(&weapon, offHand));
+    if (isPureNonForceHero(attacker)) {
+        amount += 3 + (attacker.attributes().getAggregateLevel() / 2);
+    }
     if (!hasActiveItemProperty(weapon, ItemProperty::NoDamage)) {
         for (int multiple = 0; multiple < multiplier; ++multiple) {
             amount += rollDamageDiceForDifficulty(attacker, target, weapon.numDice(), weapon.dieToRoll());
@@ -528,6 +608,9 @@ void AttackBuffer::addPhysicalAttacks(const Creature &attacker, const Object &ta
     }
     // Juyo (a K2 lightsaber form): one more attack per round.
     mainHandAttacks += forms::extraAttacks(attacker.saberFormInEffect());
+    if (isPureNonForceHero(attacker) && attacker.attributes().getAggregateLevel() >= 6) {
+        ++mainHandAttacks;
+    }
 
     int attackRollBonus = getSpecialAttackRollBonus(feat);
     int damageBonus = getSpecialAttackDamageBonus(feat);
@@ -632,6 +715,9 @@ void AttackBuffer::addPhysicalAttack(
         offHand);
     attackBonusBreakdown.featBonus = attackRollBonus;
     attackRollBonus = attackBonusBreakdown.total();
+    if (isPureNonForceHero(attacker)) {
+        attackRollBonus += 2 + std::min(4, attacker.attributes().getAggregateLevel() / 5);
+    }
 
     auto handItem = weapon
                         ? std::shared_ptr<Item>()
@@ -652,7 +738,9 @@ void AttackBuffer::addPhysicalAttack(
         attackRollBonus,
         criticalThreat,
         damageFlags,
-        weapon && weapon->isRanged());
+        weapon && weapon->isRanged(),
+        weapon,
+        _feat);
 
     debug(str(boost::format("attackroll: %s -> %s weapon(%s) roll(%d) bab(%d) str(%d) dex(%d) "
                             "effect(%d) feat(%d) total(%d) defense(%d) result(%d)") %
@@ -762,10 +850,35 @@ void AttackBuffer::signalAttack(
 
     addCombatFeedback(game, services, attacker, target, attack);
     playAttackSounds(attack, game, services, attacker, target);
+    bool landed = isAttackSuccessful(attack.result);
+    bool deflected = attack.result == AttackResultType::Deflected;
+    bool parried = attack.result == AttackResultType::Parried;
+    bool crit = attack.result == AttackResultType::CriticalHit;
+    if (auto *coop = game.coop()) {
+        coop->onCombatHit(attacker, target,
+                          target.position() + glm::vec3(0.0f, 0.0f, 1.0f),
+                          attack.ranged, landed, deflected, parried, crit);
+        if (coop->isHost() && coop->freeMode()) {
+            int totalRoll = attack.roll + attack.attackBonusBreakdown.total();
+            int dmg = attack.damage.empty() ? 0 : game.scaleDamageForDifficulty(attack.damage.resolvedDamage(), target);
+            std::string verb = deflected ? " deflected by "
+                             : parried   ? " parried by "
+                             : landed    ? (crit ? " CRIT " : " hits ")
+                                         : " misses ";
+            std::string summary = attacker.name() + verb + target.name() +
+                                  " (d20 " + std::to_string(attack.roll) + " -> " + std::to_string(totalRoll) +
+                                  " vs Def " + std::to_string(attack.defense);
+            if (landed && dmg > 0) {
+                summary += ", " + std::to_string(dmg) + " dmg";
+            }
+            summary += ")";
+            coop->hostSendCombatLog(&attacker, &target, summary);
+        }
+    }
     hitvisuals::presentAttack(game, services, target, attack.ranged,
-                              isAttackSuccessful(attack.result),
-                              attack.result == AttackResultType::Deflected,
-                              attack.damage.damageFlags());
+                              landed, deflected,
+                              attack.damage.damageFlags(),
+                              parried);
     applyEffects(attack, attacker, target, game);
     // Weapon on-hit properties (design note c11_data, "Item properties").
     auto *targetCreature = dyn_cast<Creature>(&target);
@@ -794,19 +907,25 @@ void AttackBuffer::playAttackSounds(
                           static_cast<int>(resource::SoundSetEntry::AttackGrunt1) + cosmeticRandomInt(0, 2)),
                       20);
     }
-    if (attack.ranged) {
+    if (attack.ranged && attack.result != AttackResultType::Deflected) {
         return;
     }
     auto &twoDas = services.resource.twoDas;
     std::string family;
-    if (isAttackSuccessful(attack.result)) {
+    Creature *soundCreature = &attacker;
+    if (attack.ranged) {
+        family = "parry";
+        if (auto *defender = dyn_cast<Creature>(&target)) {
+            soundCreature = defender;
+        }
+    } else if (isAttackSuccessful(attack.result)) {
         family = combatsounds::targetMaterial(twoDas, target);
     } else if (attack.result == AttackResultType::Parried || attack.result == AttackResultType::Deflected) {
         family = "parry";
     } else {
         return;
     }
-    int row = combatsounds::weaponSoundRow(twoDas, attacker);
+    int row = combatsounds::weaponSoundRow(twoDas, *soundCreature);
     std::string sound(combatsounds::weaponSound(twoDas, row, family, cosmeticRandomInt(0, 1)));
     game.playSoundCue("hit", sound, target.position() + glm::vec3(0.0f, 0.0f, 1.0f));
 }

@@ -41,6 +41,8 @@ uint32_t getInternalPixelFormatGL(PixelFormat format) {
         return GL_RGBA8;
     case PixelFormat::RGBA16F:
         return GL_RGBA16F;
+    case PixelFormat::RGBA32F:
+        return GL_RGBA32F;
     case PixelFormat::DXT1:
         return GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
     case PixelFormat::DXT5:

@@ -798,7 +798,8 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
                     _modelNode.emitter()->renderMode == ModelNode::Emitter::RenderMode::MotionBlur ||
                     _modelNode.emitter()->renderMode == ModelNode::Emitter::RenderMode::BillboardToLocalZ;
     auto faceCulling = twosided ? FaceCullMode::None : FaceCullMode::Back;
-    bool premultipliedAlpha = emitter->blendMode == ModelNode::Emitter::BlendMode::Lighten;
+    bool premultipliedAlpha = emitter->blendMode == ModelNode::Emitter::BlendMode::Lighten ||
+                              texture->features().blending == Texture::Blending::Additive;
     // Punch-Through is a cut-out, as a Punch-Through TXI is on meshes: the
     // texture's own alpha test (TPC header) decides which texels show, and
     // those show at full strength. Blended by alpha instead, the ion ray 02

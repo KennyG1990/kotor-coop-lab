@@ -94,14 +94,18 @@ void extractBlock(const Image &image, int bx, int by, uint8_t out[64]) {
     }
 }
 
-ByteBuffer encodeLevel(const Image &image, PixelFormat format) {
+ByteBuffer encodeLevel(const Image &image, PixelFormat format, bool perceptual) {
     int blocksX = (image.width + 3) / 4;
     int blocksY = (image.height + 3) / 4;
     int bytes = blockBytes(format);
     ByteBuffer out(static_cast<size_t>(blocksX) * blocksY * bytes);
     bc7enc_compress_block_params params;
     bc7enc_compress_block_params_init(&params);
-    bc7enc_compress_block_params_init_linear_weights(&params);
+    if (perceptual) {
+        bc7enc_compress_block_params_init_perceptual_weights(&params);
+    } else {
+        bc7enc_compress_block_params_init_linear_weights(&params);
+    }
     params.m_max_partitions = 16; // plenty for smooth maps, and 4x faster than the default
     for (int by = 0; by < blocksY; ++by) {
         for (int bx = 0; bx < blocksX; ++bx) {
@@ -124,11 +128,11 @@ ByteBuffer encodeLevel(const Image &image, PixelFormat format) {
     return out;
 }
 
-ByteBuffer encode(const Image &image, bool normals, PixelFormat format) {
+ByteBuffer encode(const Image &image, bool normals, PixelFormat format, bool perceptual = false) {
     initEncoders();
     std::vector<ByteBuffer> levels;
     for (const auto &level : buildMipChain(image, normals)) {
-        levels.push_back(encodeLevel(level, format));
+        levels.push_back(encodeLevel(level, format, perceptual));
     }
     return writeDds(format, image.width, image.height, levels);
 }
@@ -149,6 +153,10 @@ ByteBuffer encodeNormalDds(const Image &normalMap) {
 
 ByteBuffer encodeMaterialDds(const Image &materialMap, MaterialCodec codec) {
     return encode(materialMap, false, codec == MaterialCodec::BC1 ? PixelFormat::DXT1 : PixelFormat::BC7);
+}
+
+ByteBuffer encodeDiffuseDds(const Image &diffuse) {
+    return encode(diffuse, false, PixelFormat::BC7, true);
 }
 
 } // namespace texgen

@@ -51,8 +51,11 @@ set(SCENE_HEADERS
     ${SCENE_INCLUDE_DIR}/render/pipeline.h
     ${SCENE_INCLUDE_DIR}/render/pipeline/retro.h
     ${SCENE_INCLUDE_DIR}/render/pipeline/pbr.h
+    ${SCENE_INCLUDE_DIR}/render/pipeline/vkrt.h
+    ${SCENE_INCLUDE_DIR}/render/vkrt.h
     ${SCENE_INCLUDE_DIR}/types.h
-    ${SCENE_INCLUDE_DIR}/user.h)
+    ${SCENE_INCLUDE_DIR}/user.h
+    ${SCENE_INCLUDE_DIR}/weatheraudio.h)
 
 set(SCENE_SOURCES
     ${SCENE_SOURCE_DIR}/di/module.cpp
@@ -78,9 +81,53 @@ set(SCENE_SOURCES
     ${SCENE_SOURCE_DIR}/render/pass/pbr.cpp
     ${SCENE_SOURCE_DIR}/render/pipeline.cpp
     ${SCENE_SOURCE_DIR}/render/pipeline/retro.cpp
-    ${SCENE_SOURCE_DIR}/render/pipeline/pbr.cpp)
+    ${SCENE_SOURCE_DIR}/render/pipeline/pbr.cpp
+    ${SCENE_SOURCE_DIR}/render/pipeline/vkrt.cpp
+    ${SCENE_SOURCE_DIR}/render/vkrt.cpp
+    ${SCENE_SOURCE_DIR}/weatheraudio.cpp)
 
 add_library(scene STATIC ${SCENE_HEADERS} ${SCENE_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(scene PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
 set_target_properties(scene PROPERTIES DEBUG_POSTFIX "d")
 target_precompile_headers(scene PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
+
+if(REONE_HAVE_VULKAN_RT)
+    set(VKRT_GEN_DIR ${CMAKE_BINARY_DIR}/generated)
+    set(VKRT_TRACE_SPV ${VKRT_GEN_DIR}/vkrt_trace.spv)
+    set(VKRT_TEMPORAL_SPV ${VKRT_GEN_DIR}/vkrt_temporal.spv)
+    set(VKRT_ATROUS_SPV ${VKRT_GEN_DIR}/vkrt_atrous.spv)
+    set(VKRT_SPV_HEADER ${VKRT_GEN_DIR}/vkrt_shaders_spv.h)
+
+    add_custom_command(
+        OUTPUT ${VKRT_TRACE_SPV}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${VKRT_GEN_DIR}
+        COMMAND ${GLSLANG_VALIDATOR} --target-env vulkan1.2 -V ${CMAKE_SOURCE_DIR}/glsl/vkrt_trace.comp -o ${VKRT_TRACE_SPV}
+        DEPENDS ${CMAKE_SOURCE_DIR}/glsl/vkrt_trace.comp
+        COMMENT "Compiling vkrt_trace.comp -> SPIR-V")
+    add_custom_command(
+        OUTPUT ${VKRT_TEMPORAL_SPV}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${VKRT_GEN_DIR}
+        COMMAND ${GLSLANG_VALIDATOR} --target-env vulkan1.2 -V ${CMAKE_SOURCE_DIR}/glsl/vkrt_temporal.comp -o ${VKRT_TEMPORAL_SPV}
+        DEPENDS ${CMAKE_SOURCE_DIR}/glsl/vkrt_temporal.comp
+        COMMENT "Compiling vkrt_temporal.comp -> SPIR-V")
+    add_custom_command(
+        OUTPUT ${VKRT_ATROUS_SPV}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${VKRT_GEN_DIR}
+        COMMAND ${GLSLANG_VALIDATOR} --target-env vulkan1.2 -V ${CMAKE_SOURCE_DIR}/glsl/vkrt_atrous.comp -o ${VKRT_ATROUS_SPV}
+        DEPENDS ${CMAKE_SOURCE_DIR}/glsl/vkrt_atrous.comp
+        COMMENT "Compiling vkrt_atrous.comp -> SPIR-V")
+    add_custom_command(
+        OUTPUT ${VKRT_SPV_HEADER}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/dev/embed_spv.py
+            --out ${VKRT_SPV_HEADER}
+            kVkrtTraceSpv=${VKRT_TRACE_SPV}
+            kVkrtTemporalSpv=${VKRT_TEMPORAL_SPV}
+            kVkrtAtrousSpv=${VKRT_ATROUS_SPV}
+        DEPENDS ${VKRT_TRACE_SPV} ${VKRT_TEMPORAL_SPV} ${VKRT_ATROUS_SPV} ${CMAKE_SOURCE_DIR}/tools/dev/embed_spv.py
+        COMMENT "Embedding Vulkan RT SPIR-V shaders")
+
+    add_custom_target(generate_vkrt_shaders DEPENDS ${VKRT_SPV_HEADER})
+    add_dependencies(scene generate_vkrt_shaders)
+    target_compile_definitions(scene PRIVATE REONE_HAVE_VULKAN_RT=1)
+    target_include_directories(scene PRIVATE ${VULKAN_RT_INCLUDE_DIR} ${VKRT_GEN_DIR})
+endif()

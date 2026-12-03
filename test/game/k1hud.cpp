@@ -77,6 +77,9 @@ public:
     static void refreshQueue(HUD &hud) { hud.refreshActionQueueItems(); }
     static void updateToggles(HUD &hud) { hud.updateModeToggles(); }
     static void updateParty(HUD &hud) { hud.updatePartyPresentation(); }
+    static float mmoTopY(HUD &hud, float panelX, float panelW, float scale, float screenHeight) {
+        return hud.mmoSidePanelTopY(panelX, panelW, scale, screenHeight);
+    }
 };
 
 } // namespace reone::game
@@ -911,4 +914,28 @@ TEST(K1HUDDifficulty, default_normal_difficulty_keeps_the_damage_unchanged) {
     EXPECT_EQ(9, game.scaleDamageForDifficulty(9, *pc));
     auto other = game.newCreature();
     EXPECT_EQ(9, game.scaleDamageForDifficulty(9, *other));
+}
+
+TEST_F(K1HUD, mmo_side_panel_top_y_clears_top_right_menu_strip) {
+    Session session(engine, false);
+    HUD hud(session.game, session.services);
+    hud.init();
+    auto gui = K1HUDTestAccess::gui(hud);
+    const auto &offset = gui->controlOffset();
+    const char *topButtons[] = {"BTN_EQU", "BTN_INV", "BTN_CHAR", "BTN_ABI", "BTN_MSG", "BTN_JOU", "BTN_MAP", "BTN_OPT"};
+    int bx = 560;
+    float maxBottom = 0.0f;
+    for (const char *tag : topButtons) {
+        auto ctrl = gui->findControl(tag);
+        ASSERT_TRUE(ctrl) << tag;
+        ctrl->setExtent({bx, 4, 28, 32});
+        maxBottom = std::max(maxBottom, static_cast<float>(offset.y + 4 + 32));
+        bx += 30;
+    }
+    float panelX = static_cast<float>(offset.x) + 520.0f;
+    float panelW = 270.0f;
+    float scale = 1.0f;
+    float topY = K1HUDTestAccess::mmoTopY(hud, panelX, panelW, scale, 600.0f);
+    EXPECT_GE(topY, maxBottom + 10.0f * scale);
+    EXPECT_GT(topY, 14.0f * scale);
 }

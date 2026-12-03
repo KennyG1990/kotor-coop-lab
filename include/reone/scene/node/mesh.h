@@ -91,9 +91,22 @@ public:
     bool isTransparent() const;
     /** A lightsaber blade plane: additive, and part of the frame-buffer glow. */
     bool isGlowMesh() const;
+    bool isSkybox() const;
+    bool isEyeMesh() const;
+    bool isFaceSkinMesh() const;
 
     ModelSceneNode &model() { return _model; }
     const ModelSceneNode &model() const { return _model; }
+
+    const graphics::Texture *diffuseTexture() const { return _nodeTextures.diffuse; }
+    const graphics::Texture *envmapTexture() const { return _nodeTextures.envmap; }
+    const graphics::Texture *lightmapTexture() const { return _nodeTextures.lightmap; }
+    const graphics::Texture *surfaceDiffuseTexture() const { return _surfaceMaps.diffuseOverride.get(); }
+    const graphics::Texture *surfaceNormalTexture() const { return _surfaceMaps.normal.get(); }
+    const graphics::Texture *surfaceMaterialTexture() const { return _surfaceMaps.material.get(); }
+    const glm::vec3 &selfIllumColor() const { return _selfIllumColor; }
+    const glm::vec2 &uvOffset() const { return _uvOffset; }
+    std::vector<glm::mat4> skinBoneTransforms() const;
 
     void setMainTexture(graphics::Texture *texture) override;
     void setEnvironmentMap(graphics::Texture *texture) override;
@@ -151,10 +164,13 @@ private:
     struct SurfaceMaps {
         int generation {-1};
         graphics::Texture *diffuse {nullptr};
+        std::shared_ptr<graphics::Texture> diffuseOverride;
         std::shared_ptr<graphics::Texture> normal;
         std::shared_ptr<graphics::Texture> material;
     } _surfaceMaps;
 
+    void resolveSurfaceMaps(int generation);
+    void applyEnhancedDiffuse(graphics::Material &material);
     void applySurfaceDetail(graphics::Mesh &mesh, graphics::Material &material);
 
     struct DanglyVertex {

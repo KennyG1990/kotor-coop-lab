@@ -84,7 +84,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::Projectile);
+           value <= static_cast<uint8_t>(EventKind::SaberThrow);
 }
 
 void writeEntity(ByteWriter &w, const EntityRecord &record) {
@@ -258,7 +258,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     }
     if (f & kFieldProgress) {
         s.progress = r.u8();
-        if ((s.progress & ~kProgressLevelUp) != 0) {
+        if ((s.progress & ~kProgressAllMask) != 0) {
             r.fail();
         }
     }
@@ -1037,6 +1037,19 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.u32(event.b);
             w.u8(event.flags);
             break;
+        case EventKind::CombatHit:
+            w.u32(event.a);
+            w.u32(event.b);
+            writeVec3(w, event.location);
+            w.u8(event.flags);
+            break;
+        case EventKind::SaberThrow:
+            w.u32(event.a);
+            w.u32(event.b);
+            w.u32(event.row);
+            writeVec3(w, event.location);
+            w.u8(event.flags);
+            break;
         }
     }
     return w.take();
@@ -1084,6 +1097,25 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.b = r.u32();
             event.flags = r.u8();
             if (event.flags > 3) {
+                return false;
+            }
+            break;
+        case EventKind::CombatHit:
+            event.a = r.u32();
+            event.b = r.u32();
+            event.location = readVec3(r);
+            event.flags = r.u8();
+            if (event.a == 0 || event.b == 0 || event.flags > 31) {
+                return false;
+            }
+            break;
+        case EventKind::SaberThrow:
+            event.a = r.u32();
+            event.b = r.u32();
+            event.row = r.u32();
+            event.location = readVec3(r);
+            event.flags = r.u8();
+            if (event.a == 0 || event.b == 0 || event.flags < 1 || event.flags > 3) {
                 return false;
             }
             break;
@@ -1197,13 +1229,16 @@ std::vector<uint8_t> encode(const Notice &m) {
 }
 
 bool decode(const std::vector<uint8_t> &bytes, Notice &out) {
-    ByteReader r(bytes, kMaxStringBytes);
+    ByteReader r(bytes, kMaxStructuredNoticeBytes);
     if (!expect(r, MessageType::Notice)) {
         return false;
     }
     uint8_t kind = r.u8();
     out.text = r.str();
-    if (!finish(r) || kind > static_cast<uint8_t>(NoticeKind::TerminalControl) || !validText(out.text)) {
+    if (!finish(r) || kind > static_cast<uint8_t>(NoticeKind::JournalQuest) || !validText(out.text)) {
+        return false;
+    }
+    if (kind < static_cast<uint8_t>(NoticeKind::CreatureBark) && out.text.size() > kMaxStringBytes) {
         return false;
     }
     out.kind = static_cast<NoticeKind>(kind);

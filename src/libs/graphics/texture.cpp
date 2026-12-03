@@ -51,6 +51,7 @@ static uint32_t getPixelFormatGL(PixelFormat format) {
         return GL_RGB;
     case PixelFormat::RGBA8:
     case PixelFormat::RGBA16F:
+    case PixelFormat::RGBA32F:
     case PixelFormat::DXT1:
     case PixelFormat::DXT5:
     case PixelFormat::BC7:
@@ -86,6 +87,7 @@ static uint32_t getPixelTypeGL(PixelFormat format) {
     case PixelFormat::RG16F:
     case PixelFormat::RGB16F:
     case PixelFormat::RGBA16F:
+    case PixelFormat::RGBA32F:
     case PixelFormat::Depth32F:
         return GL_FLOAT;
     case PixelFormat::Depth32FStencil8:
@@ -499,6 +501,9 @@ void Texture::flushGPUToCPU() {
         bpp = 4 * 1;
         break;
     case PixelFormat::RGBA16F:
+        bpp = 4 * 4;
+        break;
+    case PixelFormat::RGBA32F:
         bpp = 4 * 4;
         break;
     default:

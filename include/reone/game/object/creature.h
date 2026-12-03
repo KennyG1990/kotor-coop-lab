@@ -41,6 +41,7 @@
 #include "../menupresentation.h"
 #include "../runtimeref.h"
 #include "../pathfinder.h"
+#include "../tacticalbrain.h"
 #include "../visualeffectpresenter.h"
 
 #include "item.h"
@@ -152,6 +153,8 @@ public:
     void setXP(int xp);
 
     void playSound(resource::SoundSetEntry entry, bool positional = true);
+    void ensureFallbackSoundSet();
+    void playSituationalBark(int soundEntry, const std::string &overheadText, int styleCode = 0, float duration = 4.0f);
 
     void startTalking(const std::shared_ptr<graphics::LipAnimation> &animation);
     void stopTalking();
@@ -251,6 +254,7 @@ public:
         _autoCombatIdle = 0.0f;
     }
     void setImmortal(bool immortal) { _immortal = immortal; }
+    bool isImmortal() const { return _immortal; }
     // A friendly player character or companion that is not in the local
     // party, e.g. another co-op player's. Friendly collision treats it like a
     // party member.
@@ -598,6 +602,11 @@ public:
 
     void activateCombat();
     void deactivateCombat(float delay);
+    void setLightsabersPowered(bool powered, bool animate);
+    void updateLightsaberSoundPositions();
+    bool areLightsabersPowered() const { return _lightsabersPowered; }
+    void flourishLightsaber();
+    std::string weaponModelName(int slot) const { return getWeaponModelName(slot); }
 
     /**
      * Hand this creature's combat to its AI: on its next update with an empty
@@ -640,11 +649,18 @@ public:
     bool stealthWalkOnly() const;
     /** Co-op client: the host's word on the mode, for the HUD and walking (no visual of its own). */
     void setReplicaStealthMode(bool on) { _stealthMode = on; }
+    /** Co-op client: keep combat guard stance synced with host replicas. */
+    void setReplicaCombatActive(bool active);
     /** Co-op client: the host's level-up state for this creature (HUD icon, level-up button). */
     void setReplicaLevelUp(bool due);
 
     bool brainRepositioned() const { return _brainRepositioned; }
     void setBrainRepositioned(bool value) { _brainRepositioned = value; }
+
+    tactical::TacticalAIProfile tacticalAIProfile() const { return _tacticalAIProfile; }
+    void setTacticalAIProfile(tactical::TacticalAIProfile profile) { _tacticalAIProfile = profile; }
+    tactical::TacticalCombatState &tacticalState() { return _tacticalState; }
+    const tactical::TacticalCombatState &tacticalState() const { return _tacticalState; }
 
     /**
      * Cancel Combat: clear the queue and leave combat mode now.
@@ -1155,6 +1171,7 @@ private:
 
     std::shared_ptr<audio::AudioSource> _audioSourceVoice;
     std::shared_ptr<audio::AudioSource> _audioSourceFootstep;
+    bool _lightsabersPowered {false};
     bool _lightsaberIdlePowerDownPending {false};
     Timer _lightsaberIdlePowerDownTimer;
     std::optional<bool> _lightsaberPowerOverride;
@@ -1168,6 +1185,8 @@ private:
     uint32_t _brainHolds {0};
     // Smarter companions: the brain moved this creature last round (C13).
     bool _brainRepositioned {false};
+    tactical::TacticalAIProfile _tacticalAIProfile {tactical::TacticalAIProfile::Default};
+    tactical::TacticalCombatState _tacticalState;
     float _autoCombatIdle {0.0f};
     // Cancel Combat's hold, see isCombatHeld.
     bool _combatHeld {false};
@@ -1237,8 +1256,6 @@ private:
     void updateDisguise();
     void updateEquipmentPresentation();
     void updateCombat(float dt);
-    void setLightsabersPowered(bool powered, bool animate);
-    void updateLightsaberSoundPositions();
 
     void runDeathScript();
     void awardKillExperience();

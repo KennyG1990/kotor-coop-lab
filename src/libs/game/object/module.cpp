@@ -361,6 +361,16 @@ void Module::runPlayerRestScript(uint32_t creature) {
 
 void Module::updatePartyVitality(float dt) {
     Party &party = _game.party();
+    if (_game.coop() && _game.coop()->dedicated()) {
+        // Dedicated host has no local player: keep its invisible anchor alive and never trigger shared party wipe.
+        if (auto pc = party.actualPlayer()) {
+            pc->setImmortal(true);
+            if (pc->isDead() && pc->isRaiseable()) {
+                pc->resurrect(100);
+            }
+        }
+        return;
+    }
     std::vector<std::shared_ptr<Creature>> standing;
     std::vector<std::shared_ptr<Creature>> fallen;
     bool inCombat = false;

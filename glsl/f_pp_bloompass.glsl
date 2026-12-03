@@ -12,7 +12,15 @@ noperspective in vec2 fragUV1;
 
 out vec4 fragColor;
 
+vec3 sanitizeHDR(vec3 c) {
+    return vec3(
+        (isnan(c.r) || isinf(c.r)) ? 0.0 : clamp(c.r, 0.0, 60000.0),
+        (isnan(c.g) || isinf(c.g)) ? 0.0 : clamp(c.g, 0.0, 60000.0),
+        (isnan(c.b) || isinf(c.b)) ? 0.0 : clamp(c.b, 0.0, 60000.0));
+}
+
 vec3 brightPart(vec3 color) {
+    color = sanitizeHDR(color);
     float threshold = uBloomParams.x;
     float knee = max(uBloomParams.y, 1e-4);
     float brightness = max(color.r, max(color.g, color.b));
@@ -24,11 +32,15 @@ vec3 brightPart(vec3 color) {
 }
 
 vec3 glowChannel(vec2 uv) {
-    vec3 hilights = texture(sHilights, uv).rgb;
+    vec3 hilights = sanitizeHDR(texture(sHilights, uv).rgb);
     vec4 rev = texture(sOITRevealage, uv);
-    vec3 glow4 = vec3(rev.g, rev.b, -log(max(rev.a, 1e-6)));
+    vec2 glowGB = vec2(
+        (isnan(rev.g) || isinf(rev.g)) ? 0.0 : clamp(rev.g, 0.0, 60000.0),
+        (isnan(rev.b) || isinf(rev.b)) ? 0.0 : clamp(rev.b, 0.0, 60000.0));
+    float revA = (isnan(rev.a) || isinf(rev.a)) ? 1.0 : clamp(rev.a, 1e-6, 1.0);
+    vec3 glow4 = vec3(glowGB, -log(revA));
     vec3 particles = pow(max(glow4, vec3(0.0)), vec3(0.25));
-    return hilights + particles;
+    return sanitizeHDR(hilights + particles);
 }
 
 void main() {

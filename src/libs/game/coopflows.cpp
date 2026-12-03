@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <boost/algorithm/string.hpp>
 
@@ -15,7 +16,10 @@
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/coopreplication.h"
+#include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/modmenu.h"
+#include "reone/game/outsidedialog.h"
 #include "reone/game/gui/hud.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
@@ -121,7 +125,10 @@ float CoopSession::hostNow() const {
 void CoopSession::hostNotice(HostClient &client, NoticeKind kind, const std::string &text) {
     Notice notice;
     notice.kind = kind;
-    notice.text = text.substr(0, kMaxStringBytes);
+    size_t cap = static_cast<uint8_t>(kind) >= static_cast<uint8_t>(NoticeKind::CreatureBark)
+                     ? kMaxStructuredNoticeBytes
+                     : kMaxStringBytes;
+    notice.text = text.substr(0, cap);
     send(client.connection, encode(notice));
 }
 
@@ -628,7 +635,39 @@ std::vector<CoopReadyCheck::Player> CoopSession::hostReadyPlayers() const {
 }
 
 bool CoopSession::interceptTransition(const std::string &module, const std::string &entry, uint32_t clickTrigger, uint32_t triggerer) {
-    if (!isHost() || _config.hostOnlyTransitions || module.empty()) {
+    if (!isHost() || module.empty()) {
+        return false;
+    }
+    if (isSandboxHost()) {
+        const std::string modLower = boost::to_lower_copy(module);
+        for (const auto &[connection, client] : _clients) {
+            if (!client.welcomed || client.guestId == 0 || client.guestId != triggerer) {
+                continue;
+            }
+            const double now = hostNow();
+            auto it = _lastFreeRoamTransitionTime.find(triggerer);
+            if (it == _lastFreeRoamTransitionTime.end() || (now - it->second) >= 2.0) {
+                _lastFreeRoamTransitionTime[triggerer] = now;
+                if (_sandboxInteractions.size() >= 64) {
+                    _sandboxInteractions.pop_front();
+                }
+                _sandboxInteractions.push_back(SandboxInteraction {
+                    client.clientId,
+                    client.name,
+                    triggerer,
+                    clickTrigger,
+                    modLower,
+                    (modLower == "ebon_exit") ? std::string("ebon_ramp") : std::string("module_transition"),
+                    entry,
+                    -1,
+                    0.0f,
+                });
+            }
+            break;
+        }
+        return true;
+    }
+    if (_config.hostOnlyTransitions) {
         return false;
     }
     bool anyClient = std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) {
@@ -1060,12 +1099,469 @@ void CoopSession::clientPromptReady() {
         [this, id]() { if (_clientReady.id == id) { answerReady(false); } });
 }
 
+std::string resolveCoopRedirectAddress(const std::string &dialAddress, const std::string &redirectTarget) {
+    if (redirectTarget.empty() || redirectTarget[0] != ':') {
+        return redirectTarget;
+    }
+    std::string host;
+    if (!dialAddress.empty() && dialAddress[0] == '[') {
+        auto endBracket = dialAddress.find(']');
+        if (endBracket != std::string::npos) {
+            host = dialAddress.substr(0, endBracket + 1);
+        }
+    } else if (!dialAddress.empty()) {
+        auto colon = dialAddress.rfind(':');
+        host = (colon != std::string::npos && colon > 0) ? dialAddress.substr(0, colon) : dialAddress;
+    }
+    if (host.empty()) {
+        host = "127.0.0.1";
+    }
+    return host + redirectTarget;
+}
+
+std::string CoopSession::takePendingRedirect() {
+    return std::exchange(_pendingRedirect, std::string());
+}
+
+void CoopSession::flushClientGuestSave() const {
+    if (isClient() && freeMode() && !_guest.name.empty()) {
+        clientSaveGuest();
+    }
+}
+
 void CoopSession::clientHandleNotice(const Notice &notice) {
+    if (notice.kind == NoticeKind::Redirect) {
+        if (!notice.text.empty()) {
+            _pendingRedirect = notice.text;
+            info("Co-op: server redirect queued to " + notice.text);
+        }
+        return;
+    }
     if (notice.kind == NoticeKind::TerminalRead || notice.kind == NoticeKind::TerminalControl) {
         clientHandleTerminalNotice(notice);
         return;
     }
+    if (notice.kind == NoticeKind::CreatureBark) {
+        clientHandleCreatureBark(notice.text);
+        return;
+    }
+    if (notice.kind == NoticeKind::WorldClock) {
+        clientHandleWorldClock(notice.text);
+        return;
+    }
+    if (notice.kind == NoticeKind::ServerRestarting) {
+        clientHandleRestartNotice(notice.text);
+        return;
+    }
+    if (notice.kind == NoticeKind::RemoteModMenu) {
+        clientHandleRemoteModMenu(notice.text);
+        return;
+    }
+    if (notice.kind == NoticeKind::MmoHudState) {
+        clientHandleMmoHud(notice.text);
+        return;
+    }
+    if (notice.kind == NoticeKind::JournalQuest) {
+        clientHandleJournalQuest(notice.text);
+        return;
+    }
     showNotice(notice.kind, notice.text);
+}
+
+void CoopSession::hostBroadcastWorldClock(float hour, float cycleSeconds, bool enabled) {
+    float wrapped = hour >= 0.0f ? std::fmod(hour, 24.0f) : -1.0f;
+    if (wrapped < 0.0f && hour >= 0.0f) {
+        wrapped += 24.0f;
+    }
+    float cycle = std::clamp(cycleSeconds, 10.0f, 86400.0f);
+    auto &gfx = _game.options().graphics;
+    gfx.dayNightCycle = enabled;
+    gfx.dayNightCycleSeconds = cycle;
+    gfx.dayNightHour = wrapped;
+    if (!isHost()) {
+        return;
+    }
+    std::string payload = std::to_string(wrapped) + "|" + std::to_string(cycle) + "|" + (enabled ? "1" : "0");
+    Notice msg {NoticeKind::WorldClock, std::move(payload)};
+    auto bytes = encode(msg);
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed) {
+            send(connection, bytes);
+        }
+    }
+}
+
+void CoopSession::clientHandleWorldClock(const std::string &payload) {
+    auto p1 = payload.find('|');
+    if (p1 == std::string::npos) {
+        return;
+    }
+    auto p2 = payload.find('|', p1 + 1);
+    if (p2 == std::string::npos) {
+        return;
+    }
+    try {
+        float hr = std::stof(payload.substr(0, p1));
+        float cycle = std::stof(payload.substr(p1 + 1, p2 - p1 - 1));
+        bool enabled = (payload.substr(p2 + 1) != "0");
+        auto &gfx = _game.options().graphics;
+        gfx.dayNightCycle = enabled;
+        gfx.dayNightCycleSeconds = std::clamp(cycle, 10.0f, 86400.0f);
+        if (hr >= 0.0f) {
+            hr = std::fmod(hr, 24.0f);
+            if (hr < 0.0f) {
+                hr += 24.0f;
+            }
+        }
+        gfx.dayNightHour = hr;
+    } catch (...) {
+    }
+}
+
+void CoopSession::prepareForServerRestart(int etaSeconds, const std::string &reason) {
+    int eta = std::clamp(etaSeconds, 5, 600);
+    std::string clean = reason.empty() ? std::string("Applying update from GitHub and restarting...") : reason.substr(0, 140);
+    std::replace(clean.begin(), clean.end(), '|', '/');
+    _restartingServer = true;
+    _restartByePayload = "server_restarting:" + std::to_string(eta) + "|" + clean;
+    if (!isHost()) {
+        return;
+    }
+    std::string payload = std::to_string(eta) + "|" + clean;
+    Notice msg {NoticeKind::ServerRestarting, std::move(payload)};
+    auto bytes = encode(msg);
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed) {
+            send(connection, bytes);
+        }
+    }
+}
+
+void CoopSession::clientHandleRestartNotice(const std::string &payload) {
+    int eta = 180;
+    std::string msg = payload;
+    auto sep = payload.find('|');
+    if (sep != std::string::npos) {
+        try {
+            eta = std::clamp(std::stoi(payload.substr(0, sep)), 10, 600);
+        } catch (...) {
+            eta = 180;
+        }
+        msg = payload.substr(sep + 1);
+    }
+    _serverRestarting = true;
+    _serverRestartMessage = msg.empty() ? std::string("Server updating and restarting — holding your session...") : msg;
+    auto targetDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(eta);
+    if (_reconnectDeadline < targetDeadline) {
+        _reconnectDeadline = targetDeadline;
+    }
+    // Rendered cleanly by HUD::renderCoopReconnectOverlay() without a duplicate BarkBubble.
+}
+
+void CoopSession::hostBroadcastCreatureBark(uint32_t hostObjectId, int soundEntry, int styleCode,
+                                              float duration, const std::string &text) {
+    if (!isHost() || hostObjectId == 0) {
+        return;
+    }
+    std::string cleanText;
+    cleanText.reserve(std::min<size_t>(text.size(), 140));
+    for (char c : text) {
+        if (cleanText.size() >= 140) {
+            break;
+        }
+        if (static_cast<unsigned char>(c) >= 0x20) {
+            cleanText.push_back(c == '|' ? '/' : c);
+        }
+    }
+    if (cleanText.empty() && soundEntry < 0) {
+        return;
+    }
+    if (auto obj = _game.getObjectById(hostObjectId)) {
+        if (auto *creature = dynamic_cast<Creature *>(obj.get())) {
+            creature->playSituationalBark(soundEntry, cleanText, styleCode, duration);
+        }
+    }
+    std::string payload = std::to_string(hostObjectId) + "|" + std::to_string(soundEntry) + "|" +
+                          std::to_string(styleCode) + "|" + std::to_string(std::clamp(duration, 1.0f, 12.0f)) +
+                          "|" + cleanText;
+    Notice msg {NoticeKind::CreatureBark, std::move(payload)};
+    auto bytes = encode(msg);
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed) {
+            send(connection, bytes);
+        }
+    }
+}
+
+void CoopSession::hostNotifyAutoCombatBark(const Creature &creature, resource::SoundSetEntry entry) {
+    if (!isHost() || creature.isDead()) {
+        return;
+    }
+    if (creature.faction() != Faction::Hostile1 && creature.faction() != Faction::Hostile2) {
+        auto leader = _game.party().getLeader();
+        if (!leader || !_game.services().game.reputes.getIsEnemy(*leader, creature)) {
+            return;
+        }
+    }
+    using Entry = resource::SoundSetEntry;
+    if (entry != Entry::BattleCry1 && entry != Entry::BattleCry2 && entry != Entry::BattleCry3 &&
+        entry != Entry::BattleCry4 && entry != Entry::BattleCry5 && entry != Entry::BattleCry6 &&
+        entry != Entry::CriticalHit && entry != Entry::LowHealth) {
+        return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (_lastGlobalAutoBark.time_since_epoch().count() > 0 &&
+        std::chrono::duration<double>(now - _lastGlobalAutoBark).count() < 3.5) {
+        return;
+    }
+    auto it = _lastAutoBarkByCreature.find(creature.id());
+    if (it != _lastAutoBarkByCreature.end() &&
+        std::chrono::duration<double>(now - it->second).count() < 9.0) {
+        return;
+    }
+    _lastGlobalAutoBark = now;
+    _lastAutoBarkByCreature[creature.id()] = now;
+    if (_lastAutoBarkByCreature.size() > 256) {
+        _lastAutoBarkByCreature.clear();
+    }
+
+    auto lower = boost::to_lower_copy(creature.tag() + " " + creature.name());
+    int style = (creature.maxHitPoints() >= 600 || lower.find("boss") != std::string::npos ||
+                 lower.find("master") != std::string::npos || lower.find("champion") != std::string::npos)
+                    ? 2
+                    : 0;
+    std::string line;
+    if (entry == Entry::LowHealth) {
+        line = style == 2 ? "You dare push me this far?!" : "I won't go down easily!";
+    } else if (entry == Entry::CriticalHit) {
+        line = style == 2 ? "Feel the true weight of the Force!" : "Right through your guard!";
+    } else if (lower.find("sith") != std::string::npos || lower.find("dark") != std::string::npos) {
+        line = "The dark side demands your fall!";
+    } else if (lower.find("droid") != std::string::npos || lower.find("sentinel") != std::string::npos) {
+        line = "Hostile target locked. Engaging.";
+    } else if (lower.find("mand") != std::string::npos) {
+        line = "Stand and fight, warrior!";
+    } else {
+        line = style == 2 ? "None of you leave here standing!" : "For the order — take them down!";
+    }
+    hostBroadcastCreatureBark(creature.id(), -1, style, 3.6f, line);
+}
+
+uint32_t CoopSession::resolveLocalEntityId(uint32_t hostObjectId) const {
+    if (hostObjectId == 0 || isHost()) {
+        return hostObjectId;
+    }
+    return _ids.local(hostObjectId).value_or(hostObjectId);
+}
+
+void CoopSession::clientHandleRemoteModMenu(const std::string &payload) {
+    if (payload == "close") {
+        _remoteModMenuActive = false;
+        _game.modMenu().clear();
+        if (_game.currentScreen() == Game::Screen::InGameMenu) {
+            _game.changeScreen(Game::Screen::InGame);
+        }
+        return;
+    }
+    try {
+        auto spec = ModMenuModel::parse(decodeBase64(payload));
+        _game.modMenu().takePicks();
+        _game.modMenu().set(std::move(spec));
+        _remoteModMenuActive = true;
+        _game.openModMenuScreen();
+    } catch (const std::exception &e) {
+        warn(std::string("Co-op: invalid remote menu payload: ") + e.what());
+    }
+}
+
+bool CoopSession::applyMmoHudJson(const std::string &jsonText) {
+    boost::json::value parsed;
+    try {
+        parsed = boost::json::parse(jsonText);
+    } catch (const std::exception &) {
+        return false;
+    }
+    if (!parsed.is_object()) {
+        return false;
+    }
+    const auto &obj = parsed.as_object();
+    CoopMmoHudState next;
+    next.active = true;
+    auto readBool = [&](const char *k, bool defVal = false) -> bool {
+        if (auto it = obj.find(k); it != obj.end() && it->value().is_bool()) {
+            return it->value().as_bool();
+        }
+        return defVal;
+    };
+    auto readInt = [&](const char *k, int defVal = 0) -> int {
+        if (auto it = obj.find(k); it != obj.end() && it->value().is_int64()) {
+            return static_cast<int>(it->value().as_int64());
+        }
+        return defVal;
+    };
+    auto readU32 = [&](const char *k, uint32_t defVal = 0) -> uint32_t {
+        if (auto it = obj.find(k); it != obj.end() && it->value().is_int64()) {
+            return static_cast<uint32_t>(std::max<int64_t>(0, it->value().as_int64()));
+        }
+        return defVal;
+    };
+    auto readStr = [&](const char *k) -> std::string {
+        if (auto it = obj.find(k); it != obj.end() && it->value().is_string()) {
+            return std::string(it->value().as_string().c_str());
+        }
+        return std::string();
+    };
+    next.bossActive = readBool("ba", false);
+    next.bossName = readStr("bn").substr(0, 48);
+    next.bossPhase = std::clamp(readInt("bp", 1), 1, 10);
+    next.bossMaxPhase = std::clamp(readInt("bm", 4), 1, 10);
+    next.bossHp = std::max(0, readInt("bh", 0));
+    next.bossMaxHp = std::max(1, readInt("bx", 1));
+    next.bossWardActive = readBool("bw", false);
+    next.objectiveTitle = readStr("ot").substr(0, 48);
+    next.objectiveDetail = readStr("od").substr(0, 96);
+    next.inSanctuary = readBool("sn", false);
+    next.carrierHostId = readU32("cr", 0);
+    if (auto it = obj.find("pt"); it != obj.end() && it->value().is_array()) {
+        for (const auto &v : it->value().as_array()) {
+            if (v.is_int64() && v.as_int64() > 0) {
+                next.partyHostIds.insert(static_cast<uint32_t>(v.as_int64()));
+            }
+        }
+    }
+    if (auto it = obj.find("pv"); it != obj.end() && it->value().is_array()) {
+        for (const auto &v : it->value().as_array()) {
+            if (v.is_int64() && v.as_int64() > 0) {
+                next.pvpHostileHostIds.insert(static_cast<uint32_t>(v.as_int64()));
+            }
+        }
+    }
+    if (auto it = obj.find("fp"); it != obj.end() && it->value().is_array()) {
+        for (const auto &v : it->value().as_array()) {
+            if (!v.is_array() || v.as_array().size() < 3) {
+                continue;
+            }
+            const auto &arr = v.as_array();
+            if (arr[0].is_int64() && arr[1].is_int64() && arr[2].is_int64() && arr[0].as_int64() > 0) {
+                next.fpByHostId[static_cast<uint32_t>(arr[0].as_int64())] = {
+                    std::max(0, static_cast<int>(arr[1].as_int64())),
+                    std::max(1, static_cast<int>(arr[2].as_int64())),
+                };
+            }
+        }
+    }
+    if (auto it = obj.find("pr"); it != obj.end() && it->value().is_array()) {
+        for (const auto &v : it->value().as_array()) {
+            if (!v.is_array() || v.as_array().size() < 3) {
+                continue;
+            }
+            const auto &arr = v.as_array();
+            if (arr[0].is_int64() && arr[1].is_string() && (arr[2].is_double() || arr[2].is_int64())) {
+                double sec = arr[2].is_double() ? arr[2].as_double() : static_cast<double>(arr[2].as_int64());
+                next.primers.push_back(CoopMmoPrimer {
+                    static_cast<uint32_t>(std::max<int64_t>(0, arr[0].as_int64())),
+                    std::string(arr[1].as_string().c_str()).substr(0, 24),
+                    static_cast<float>(std::clamp(sec, 0.0, 15.0)),
+                });
+            }
+        }
+    }
+    _mmoHudState = std::move(next);
+    ++_mmoHudUpdates;
+    return true;
+}
+
+void CoopSession::clientHandleMmoHud(const std::string &payload) {
+    try {
+        applyMmoHudJson(decodeBase64(payload));
+    } catch (const std::exception &) {
+    }
+}
+
+void CoopSession::clientHandleJournalQuest(const std::string &payload) {
+    try {
+        auto parsed = boost::json::parse(decodeBase64(payload));
+        if (!parsed.is_object()) {
+            return;
+        }
+        const auto &obj = parsed.as_object();
+        auto readStr = [&](const char *k) -> std::string {
+            if (auto it = obj.find(k); it != obj.end() && it->value().is_string()) {
+                return std::string(it->value().as_string().c_str());
+            }
+            return std::string();
+        };
+        auto readInt = [&](const char *k, int defVal) -> int {
+            if (auto it = obj.find(k); it != obj.end() && it->value().is_int64()) {
+                return static_cast<int>(it->value().as_int64());
+            }
+            return defVal;
+        };
+        auto readBool = [&](const char *k, bool defVal) -> bool {
+            if (auto it = obj.find(k); it != obj.end() && it->value().is_bool()) {
+                return it->value().as_bool();
+            }
+            return defVal;
+        };
+        std::string plotId = readStr("plot_id");
+        std::string title = readStr("title");
+        std::string text = readStr("text");
+        if (plotId.empty() || title.empty() || text.empty()) {
+            return;
+        }
+        if (plotId.size() > 32) {
+            plotId.resize(32);
+        }
+        if (title.size() > 100) {
+            title.resize(100);
+        }
+        if (text.size() > 3600) {
+            text.resize(3600);
+        }
+        int state = std::max(1, readInt("state", 10));
+        int planetId = readInt("planet_id", -1);
+        bool completed = readBool("completed", false);
+        bool notify = readBool("notify", true);
+        _game.journal().upsertCustomQuest(plotId, title, state, text, completed, planetId, notify);
+        if (_game._inGame && _game._screen == Game::Screen::InGameMenu &&
+            _game._inGame->activeTab() == InGameMenuTab::Journal) {
+            _game._inGame->openJournal();
+        }
+    } catch (const std::exception &) {
+    }
+}
+
+void CoopSession::clientHandleCreatureBark(const std::string &payload) {
+    std::vector<std::string> parts;
+    parts.reserve(5);
+    size_t start = 0;
+    for (int i = 0; i < 4; ++i) {
+        size_t pos = payload.find('|', start);
+        if (pos == std::string::npos) {
+            return;
+        }
+        parts.push_back(payload.substr(start, pos - start));
+        start = pos + 1;
+    }
+    parts.push_back(payload.substr(start));
+    uint32_t hostId = 0;
+    int soundEntry = -1;
+    int style = 0;
+    float duration = 4.0f;
+    try {
+        hostId = static_cast<uint32_t>(std::stoul(parts[0]));
+        soundEntry = std::stoi(parts[1]);
+        style = std::stoi(parts[2]);
+        duration = std::stof(parts[3]);
+    } catch (...) {
+        return;
+    }
+    uint32_t localId = _ids.local(hostId).value_or(0);
+    auto obj = localId ? _game.getObjectById(localId) : _game.getObjectById(hostId);
+    if (auto *creature = obj ? dynamic_cast<Creature *>(obj.get()) : nullptr) {
+        creature->playSituationalBark(soundEntry, parts[4], style, duration);
+        ++_creatureBarksReceived;
+    }
 }
 
 void CoopSession::clientShowRejection(const CommandResult &result) {

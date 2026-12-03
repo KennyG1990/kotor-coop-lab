@@ -150,6 +150,31 @@ public:
     MOCK_METHOD(bool, getIsEnemy, (Faction sourceFaction, Faction targetFaction), (const override));
     MOCK_METHOD(bool, getIsFriend, (const Creature &source, const Creature &target), (const override));
     MOCK_METHOD(bool, getIsNeutral, (const Creature &source, const Creature &target), (const override));
+
+    IReputes *pvpDelegate {nullptr};
+    void setPvpGuest(uint32_t id, bool on) override { if (pvpDelegate) pvpDelegate->setPvpGuest(id, on); }
+    bool isPvpGuest(uint32_t id) const override { return pvpDelegate && pvpDelegate->isPvpGuest(id); }
+    void setCustomParty(uint32_t id, uint32_t pid) override { if (pvpDelegate) pvpDelegate->setCustomParty(id, pid); }
+    uint32_t customPartyOf(uint32_t id) const override { return pvpDelegate ? pvpDelegate->customPartyOf(id) : 0; }
+    bool sameCustomParty(uint32_t a, uint32_t b) const override { return pvpDelegate && pvpDelegate->sameCustomParty(a, b); }
+    void clearAllCustomParties() override { if (pvpDelegate) pvpDelegate->clearAllCustomParties(); }
+    void setSanctuaryProtected(uint32_t id, bool on) override { if (pvpDelegate) pvpDelegate->setSanctuaryProtected(id, on); }
+    bool isSanctuaryProtected(uint32_t id) const override { return pvpDelegate && pvpDelegate->isSanctuaryProtected(id); }
+    void setFfaPvp(uint32_t id, bool on) override { if (pvpDelegate) pvpDelegate->setFfaPvp(id, on); }
+    bool isFfaPvp(uint32_t id) const override { return pvpDelegate && pvpDelegate->isFfaPvp(id); }
+    void setPvpOrder(uint32_t id, PvpOrder order) override { if (pvpDelegate) pvpDelegate->setPvpOrder(id, order); }
+    PvpOrder pvpOrderOf(uint32_t id) const override { return pvpDelegate ? pvpDelegate->pvpOrderOf(id) : PvpOrder::None; }
+    void setAlignPvp(uint32_t id, bool on) override { if (pvpDelegate) pvpDelegate->setAlignPvp(id, on); }
+    bool isAlignPvp(uint32_t id) const override { return pvpDelegate && pvpDelegate->isAlignPvp(id); }
+    bool canPvpEngage(const Creature &a, const Creature &b) const override { return pvpDelegate && pvpDelegate->canPvpEngage(a, b); }
+    void triggerPartyPvp(uint32_t a, uint32_t b) override { if (pvpDelegate) pvpDelegate->triggerPartyPvp(a, b); }
+    bool inPvpHostile(uint32_t a, uint32_t b) const override { return pvpDelegate && pvpDelegate->inPvpHostile(a, b); }
+    void clearPvpHostilityFor(uint32_t id) override { if (pvpDelegate) pvpDelegate->clearPvpHostilityFor(id); }
+    void clearAllPvpHostility() override { if (pvpDelegate) pvpDelegate->clearAllPvpHostility(); }
+    void setPhase(uint32_t id, uint32_t pid) override { if (pvpDelegate) pvpDelegate->setPhase(id, pid); }
+    uint32_t phaseOf(uint32_t id) const override { return pvpDelegate ? pvpDelegate->phaseOf(id) : 0; }
+    bool phasesConflict(uint32_t a, uint32_t b) const override { return pvpDelegate && pvpDelegate->phasesConflict(a, b); }
+    void clearAllPhases() override { if (pvpDelegate) pvpDelegate->clearAllPhases(); }
 };
 
 class MockSkills : public ISkills, boost::noncopyable {

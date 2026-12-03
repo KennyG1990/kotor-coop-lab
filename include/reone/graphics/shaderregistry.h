@@ -89,6 +89,8 @@ struct ShaderProgramId {
     static constexpr char brdfLUT[] = "pbr_brdf";
     static constexpr char pbrPrefilter[] = "pbr_prefilter";
     static constexpr char profiler[] = "profiler";
+    static constexpr char vkrtOpaqueModel[] = "vkrt_opaque_model";
+    static constexpr char vkrtComposite[] = "vkrt_composite";
 };
 
 struct GraphicsOptions;

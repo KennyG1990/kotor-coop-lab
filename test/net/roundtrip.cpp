@@ -398,7 +398,7 @@ TEST(NetRoundTrip, bye_and_bark_and_notice) {
     expectRoundTrip(Bye {kLongest}, "longest bye");
     expectRoundTrip(Bark {"", 0.0f}, "empty bark");
     expectRoundTrip(Bark {kLongest, 600.0f}, "longest bark");
-    for (int kind = 0; kind <= static_cast<int>(NoticeKind::TerminalControl); ++kind) {
+    for (int kind = 0; kind <= static_cast<int>(NoticeKind::MmoHudState); ++kind) {
         Notice n;
         n.kind = static_cast<NoticeKind>(kind);
         n.text = kind % 2 ? kLongest : "";
@@ -882,7 +882,7 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
     for (int value = 0; value < 256; ++value) {
         Notice notice {static_cast<NoticeKind>(value), "x"};
         Notice noticeOut;
-        EXPECT_EQ(value <= 5, decode(encode(notice), noticeOut)) << "notice kind " << value;
+        EXPECT_EQ(value <= static_cast<int>(NoticeKind::JournalQuest), decode(encode(notice), noticeOut)) << "notice kind " << value;
 
         Offer offer {static_cast<OfferKind>(value), 8, "Merchant", 0};
         Offer offerOut;
@@ -893,9 +893,12 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
         NetEvent event;
         event.kind = static_cast<EventKind>(value);
         event.handle = 1;
+        event.a = 2;
+        event.b = 3;
+        event.flags = 1;
         batch.events.push_back(event);
         EventBatch batchOut;
-        EXPECT_EQ(value >= 1 && value <= 3, decode(encode(batch), batchOut)) << "event kind " << value;
+        EXPECT_EQ(value >= 1 && value <= static_cast<int>(EventKind::SaberThrow), decode(encode(batch), batchOut)) << "event kind " << value;
 
         ReadyCheck check;
         check.id = 1;

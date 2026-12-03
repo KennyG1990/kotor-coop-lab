@@ -72,6 +72,19 @@ const std::map<std::string, ColorGrade> &grades() {
         {"starforge", {{0.008f, 0.000f, 0.018f}, {0.98f, 0.96f, 1.05f}, 1.02f, 0.92f, 1.08f, 0.7f}},
         // Ebon Hawk: warm cabin lights.
         {"ebonhawk", {{0.006f, 0.004f, 0.000f}, {1.03f, 1.01f, 0.97f}, 1.00f, 1.00f, 1.02f, 0.6f}},
+        // KotOR 2 (TSL) planets:
+        // Peragus: cold mining teal-steel with faint amber warning cast.
+        {"peragus", {{0.000f, 0.006f, 0.012f}, {1.01f, 0.99f, 1.04f}, 1.02f, 0.88f, 1.05f, 0.68f}},
+        // Telos: crisp alpine/polar cyan-silver clarity.
+        {"telos", {{0.000f, 0.006f, 0.014f}, {0.96f, 1.01f, 1.05f}, 0.99f, 0.96f, 1.03f, 0.68f}},
+        // Nar Shaddaa: humid neon-smog amber-olive urban dusk.
+        {"narshaddaa", {{0.010f, 0.008f, 0.002f}, {1.05f, 1.01f, 0.92f}, 1.01f, 1.04f, 1.05f, 0.70f}},
+        // Dxun: overcast stormy jungle jade-slate.
+        {"dxun", {{0.000f, 0.010f, 0.006f}, {0.95f, 1.03f, 0.98f}, 1.03f, 0.94f, 1.04f, 0.70f}},
+        // Onderon: warm royal sandstone gold-apricot twilight.
+        {"onderon", {{0.012f, 0.008f, 0.000f}, {1.05f, 1.01f, 0.93f}, 0.98f, 1.03f, 1.02f, 0.70f}},
+        // Malachor V: bleak obsidian-emerald storm ash.
+        {"malachor", {{0.002f, 0.010f, 0.006f}, {0.94f, 1.03f, 0.96f}, 1.04f, 0.84f, 1.08f, 0.70f}},
     };
     return table;
 }
@@ -86,6 +99,21 @@ std::string gradingProfileForModule(const std::string &module) {
             return entry.profile;
         }
     }
+    if (lower.size() >= 6 &&
+        std::isdigit(static_cast<unsigned char>(lower[0])) &&
+        std::isdigit(static_cast<unsigned char>(lower[1])) &&
+        std::isdigit(static_cast<unsigned char>(lower[2]))) {
+        std::string code = lower.substr(3, 3);
+        if (code == "per" || code == "har") return "peragus";
+        if (code == "tel") return "telos";
+        if (code == "nar") return "narshaddaa";
+        if (code == "dxn") return "dxun";
+        if (code == "ond") return "onderon";
+        if (code == "mal" || code == "nih") return "malachor";
+        if (code == "dan") return "dantooine";
+        if (code == "kor") return "korriban";
+        if (code == "ebo") return "ebonhawk";
+    }
     return "";
 }
 
@@ -94,6 +122,9 @@ const std::vector<std::string> &gradingProfiles() {
         std::vector<std::string> out;
         for (const auto &entry : kPrefixes) {
             out.push_back(entry.profile);
+        }
+        for (const char *tsl : {"peragus", "telos", "narshaddaa", "dxun", "onderon", "malachor"}) {
+            out.push_back(tsl);
         }
         return out;
     }();

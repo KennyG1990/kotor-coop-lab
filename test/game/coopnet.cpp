@@ -1350,6 +1350,30 @@ public:
         session._hostReputation = std::move(table);
         session.clientApplyReputation();
     }
+
+    static std::vector<net::GuestRosterEntry> guestListForPhase(const CoopSession &session, uint32_t phaseId) {
+        return session.guestListForPhase(phaseId);
+    }
+
+    static void bindGuestAndSendSnapshots(CoopSession &session,
+                                          const std::map<std::string, uint32_t> &guestIds,
+                                          const std::map<uint32_t, net::EntityState> &entities,
+                                          const net::WorldState &world) {
+        for (auto &[conn, client] : session._clients) {
+            auto it = guestIds.find(client.name);
+            if (it != guestIds.end()) {
+                client.guestId = it->second;
+                session._game.services().game.reputes.setPvpGuest(client.guestId, true);
+                session._game.services().game.reputes.setPhase(client.guestId, client.phaseId);
+            }
+        }
+        for (auto &[conn, client] : session._clients) {
+            client.moduleGeneration = session._generation;
+            client.history.clear();
+            client.ackedTick = 0;
+            session.hostSendSnapshot(client, entities, world);
+        }
+    }
 };
 
 } // namespace game
@@ -6057,6 +6081,27 @@ TEST_F(CoopNetTest, a_client_s_level_up_icon_is_the_host_s_word) {
     EXPECT_TRUE(copy->isLevelUpPending()) << "its own numbers do not count";
 }
 
+TEST_F(CoopNetTest, saber_power_and_combat_guard_state_replicate_across_clients) {
+    auto copy = addCreature("saber_copy", glm::vec3(0.0f), Faction::Player);
+    EXPECT_FALSE(_player->areLightsabersPowered());
+    _player->flourishLightsaber();
+    EXPECT_TRUE(_player->areLightsabersPowered());
+
+    net::EntityState state = CoopReplication::capture(*_player, "");
+    EXPECT_NE(0, state.progress & net::kProgressSaberPowered);
+
+    state.flags |= net::kFlagInCombat;
+    CoopReplication::apply(*_game, *copy, state, net::kFieldFlags | net::kFieldProgress);
+    EXPECT_TRUE(copy->areLightsabersPowered());
+    EXPECT_TRUE(copy->isInCombat());
+
+    state.flags &= ~net::kFlagInCombat;
+    state.progress &= ~net::kProgressSaberPowered;
+    CoopReplication::apply(*_game, *copy, state, net::kFieldFlags | net::kFieldProgress);
+    EXPECT_FALSE(copy->areLightsabersPowered());
+    EXPECT_FALSE(copy->isInCombat());
+}
+
 TEST_F(CoopCastSessionTest, item_clone_preserves_blueprint_resref_and_sheet_reports_stealth) {
     auto original = _game->newItemFromBlueprint("g_w_blstrpstl001");
     ASSERT_NE(nullptr, original);
@@ -6339,5 +6384,976 @@ TEST_F(CoopFreeSessionTest, coopwager_conserves_credits_and_coopnote_roundtrips_
     EXPECT_EQ("Keep your head down on Taris.", reloaded->descIdentified());
     EXPECT_EQ("p2_note_dessa_1", reloaded->tag());
 }
+
+namespace {
+
+class MultiHubHostTransport final : public net::ITransport {
+public:
+    std::vector<net::TransportEvent> inbound;
+    std::map<net::ConnectionId, std::vector<std::vector<uint8_t>>> outbound;
+    std::vector<std::pair<net::ConnectionId, std::string>> closed;
+    net::TransportStats statValues;
+
+    bool isHost() const override { return true; }
+
+    void connect(net::ConnectionId cid) {
+        net::TransportEvent ev;
+        ev.type = net::TransportEventType::Connected;
+        ev.connection = cid;
+        inbound.push_back(std::move(ev));
+    }
+
+    void push(net::ConnectionId cid, const std::vector<uint8_t> &bytes) {
+        net::TransportEvent ev;
+        ev.type = net::TransportEventType::Message;
+        ev.connection = cid;
+        ev.data = bytes;
+        inbound.push_back(std::move(ev));
+    }
+
+    void poll(std::vector<net::TransportEvent> &events) override {
+        for (auto &ev : inbound) {
+            events.push_back(std::move(ev));
+        }
+        inbound.clear();
+    }
+
+    bool send(net::ConnectionId connection, const std::vector<uint8_t> &data, net::SendMode) override {
+        outbound[connection].push_back(data);
+        statValues.bytesSent += data.size();
+        ++statValues.messagesSent;
+        return true;
+    }
+
+    void close(net::ConnectionId connection, const std::string &reason) override {
+        closed.emplace_back(connection, reason);
+    }
+
+    net::TransportStats stats() const override { return statValues; }
+    std::string describe() const override { return "multi-hub test host"; }
+};
+
+} // namespace
+
+TEST(CoopRedirectAddress, resolves_relative_and_explicit_targets) {
+    EXPECT_EQ("127.0.0.1:27016", resolveCoopRedirectAddress("127.0.0.1:27015", ":27016"));
+    EXPECT_EQ("203.0.113.10:27019", resolveCoopRedirectAddress("203.0.113.10:27015", ":27019"));
+    EXPECT_EQ("[::1]:27016", resolveCoopRedirectAddress("[::1]:27015", ":27016"));
+    EXPECT_EQ("127.0.0.1:27020", resolveCoopRedirectAddress("", ":27020"));
+    EXPECT_EQ("10.0.0.5:28000", resolveCoopRedirectAddress("127.0.0.1:27015", "10.0.0.5:28000"));
+}
+
+TEST_F(CoopNetTest, dedicated_admits_sixteen_clients_rejects_seventeenth_and_queues_redirect) {
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-16p";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    for (uint32_t i = 1; i <= 16; ++i) {
+        hubPtr->connect(i);
+        net::Hello hello;
+        hello.build = "build-16p";
+        hello.mode = "free";
+        hello.playerName = "Pilot" + std::to_string(i);
+        hello.k1 = {true, 1, 2, 3};
+        hubPtr->push(i, net::encode(hello));
+    }
+    hostSession->pollNetwork();
+
+    int welcomed = 0;
+    for (uint32_t i = 1; i <= 16; ++i) {
+        for (const auto &pkt : hubPtr->outbound[i]) {
+            if (!pkt.empty() && pkt[0] == static_cast<uint8_t>(net::MessageType::Welcome)) {
+                ++welcomed;
+                break;
+            }
+        }
+    }
+    EXPECT_EQ(16, welcomed);
+    EXPECT_EQ(16u, hostSession->players().size());
+
+    // 17th concurrent client must be refused cleanly with SessionFull.
+    hubPtr->connect(17);
+    net::Hello extra;
+    extra.build = "build-16p";
+    extra.mode = "free";
+    extra.playerName = "Pilot17";
+    extra.k1 = {true, 1, 2, 3};
+    hubPtr->push(17, net::encode(extra));
+    hostSession->pollNetwork();
+
+    bool rejected17 = false;
+    for (const auto &pkt : hubPtr->outbound[17]) {
+        net::Reject rej;
+        if (net::decode(pkt, rej) && rej.reason == net::RejectReason::SessionFull) {
+            rejected17 = true;
+        }
+    }
+    EXPECT_TRUE(rejected17);
+
+    // 16-entry GuestRoster roundtrip check.
+    net::GuestRoster roster;
+    for (uint32_t i = 1; i <= 16; ++i) {
+        roster.entries.push_back({"Pilot" + std::to_string(i), 80, 80, 5, true});
+    }
+    net::GuestRoster decodedRoster;
+    ASSERT_TRUE(net::decode(net::encode(roster), decodedRoster));
+    EXPECT_EQ(16u, decodedRoster.entries.size());
+
+    // Client-side NoticeKind::Redirect queues takePendingRedirect once.
+    auto [srvTx, cliTx] = net::createLoopbackPair();
+    CoopConfig cliCfg;
+    cliCfg.role = CoopRole::Client;
+    cliCfg.mode = "free";
+    cliCfg.playerName = "Pilot1";
+    cliCfg.dialAddress = "127.0.0.1:27015";
+    cliCfg.build = "build-16p";
+    cliCfg.k1 = {true, 1, 2, 3};
+    auto cliSession = std::make_shared<CoopSession>(*_game, cliCfg, std::move(cliTx));
+    net::Notice redir;
+    redir.kind = net::NoticeKind::Redirect;
+    redir.text = ":27019";
+    srvTx->send(1, net::encode(redir), net::SendMode::Reliable);
+    cliSession->pollNetwork();
+    EXPECT_EQ(":27019", cliSession->takePendingRedirect());
+    EXPECT_TRUE(cliSession->takePendingRedirect().empty());
+}
+
+TEST_F(CoopNetTest, host_sandbox_perk_validates_args_and_unknown_player) {
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-perk";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    boost::json::object out;
+    std::string errBadArity = hostSession->hostSandboxOp({"perk", "Aria"}, out);
+    EXPECT_NE(std::string::npos, errBadArity.find("Usage: coopsandbox perk"));
+
+    std::string errMissing = hostSession->hostSandboxOp({"perk", "MissingPlayer", "84", "-", "0"}, out);
+    EXPECT_EQ("no such player", errMissing);
+}
+
+TEST_F(CoopNetTest, host_sandbox_abort_dialog_noop_when_idle) {
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-abort";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    boost::json::object out;
+    std::string err = hostSession->hostSandboxOp({"abort_dialog"}, out);
+    EXPECT_EQ("", err);
+    EXPECT_TRUE(out.at("ok").as_bool());
+    EXPECT_FALSE(out.at("aborted").as_bool());
+}
+
+TEST_F(CoopNetTest, host_sandbox_tune_npc_and_status_validation) {
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-tune";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    boost::json::object out;
+    std::string errTuneUsage = hostSession->hostSandboxOp({"tune_npc", "1"}, out);
+    EXPECT_NE(std::string::npos, errTuneUsage.find("Usage: coopsandbox tune_npc"));
+
+    std::string errTuneMissing = hostSession->hostSandboxOp({"tune_npc", "999999", "x5", "400", "raid_boss", "-", "-"}, out);
+    EXPECT_EQ("no such creature", errTuneMissing);
+
+    std::string errStatusMissing = hostSession->hostSandboxOp({"npc_status", "999999"}, out);
+    EXPECT_EQ("no such creature", errStatusMissing);
+}
+
+TEST_F(CoopFreeSessionTest, character_sheet_base_fp_preserved_above_forty_floor) {
+    auto actor = _game->newCreature();
+    ASSERT_TRUE(actor);
+    net::CharacterSheet sheet;
+    sheet.creature = actor->id();
+    sheet.classes.push_back({0, 8});
+    sheet.abilities[4] = 10;
+    sheet.abilities[5] = 10;
+    sheet.feats.push_back(static_cast<uint16_t>(FeatType::ForceSensitive));
+    sheet.baseHp = 80;
+    sheet.baseFp = 100;
+
+    applyCoopCharacterSheet(*_game, *actor, sheet);
+    EXPECT_GE(actor->maxForcePoints(), 100);
+}
+
+TEST_F(CoopFreeSessionTest, host_sandbox_grant_skips_invalid_and_missing_item_resrefs) {
+    join(sampleGuest());
+    tick();
+    ASSERT_NE(0u, guestId());
+
+    boost::json::object out;
+    std::string err = _session->hostSandboxOp(
+        {"grant", "Alice", "0", "0", "bad!item,toolong_blueprint_name_over_16,missing_uti_99"},
+        out);
+    EXPECT_EQ("", err);
+    EXPECT_TRUE(out.at("ok").as_bool());
+    EXPECT_TRUE(out.at("items").as_array().empty());
+    EXPECT_EQ(3u, out.at("skipped").as_array().size());
+
+    // Malformed items never poison the GuestCharacter packet.
+    _client.inbox.clear();
+    tick();
+    auto saved = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
+    for (const auto &g : saved) {
+        net::GuestCharacter decoded;
+        EXPECT_TRUE(net::decode(net::encode(g), decoded));
+    }
+}
+
+TEST_F(CoopNetTest, custom_party_blocks_friendly_fire_and_allows_cross_party_attacks) {
+    Reputes realReputes(_engine.services().resource.twoDas);
+    auto &mockRep = _engine.gameModule().reputes();
+    mockRep.pvpDelegate = &realReputes;
+    ON_CALL(mockRep, getIsEnemy(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsEnemy(s, t); }));
+    ON_CALL(mockRep, getIsFriend(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsFriend(s, t); }));
+    ON_CALL(mockRep, getIsNeutral(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsNeutral(s, t); }));
+
+    auto area = _game->module()->area();
+    ASSERT_TRUE(area);
+    auto makePvpHero = [&](const glm::vec3 &pos, int align) {
+        auto c = _game->newCreature();
+        c->setPosition(pos);
+        c->setMaxHitPoints(100);
+        c->setCurrentHitPoints(100);
+        c->setFaction(Faction::Player);
+        c->setPuppet(true);
+        c->setGoodEvil(align);
+        area->add(c);
+        _game->services().game.reputes.setPvpGuest(c->id(), true);
+        return c;
+    };
+    auto a1 = makePvpHero({10.0f, 10.0f, 0.0f}, 85);
+    auto a2 = makePvpHero({12.0f, 10.0f, 0.0f}, 85);
+    auto b1 = makePvpHero({14.0f, 10.0f, 0.0f}, 15);
+    auto b2 = makePvpHero({15.0f, 10.0f, 0.0f}, 15);
+
+    auto &reputes = _game->services().game.reputes;
+    reputes.setCustomParty(a1->id(), 1);
+    reputes.setCustomParty(a2->id(), 1);
+    reputes.setCustomParty(b1->id(), 2);
+    reputes.setCustomParty(b2->id(), 2);
+    reputes.setPvpOrder(a1->id(), PvpOrder::Jedi);
+    reputes.setPvpOrder(b1->id(), PvpOrder::Sith);
+
+    EXPECT_TRUE(reputes.getIsFriend(*a1, *a2));
+    EXPECT_FALSE(reputes.getIsEnemy(*a1, *a2));
+    EXPECT_TRUE(reputes.getIsEnemy(*a1, *b1));
+    EXPECT_FALSE(reputes.getIsFriend(*a1, *b1));
+
+    // Friendly fire inside same custom party is blocked even though guests are flagged puppets/PvP.
+    net::Command friendlyAtk;
+    friendlyAtk.type = net::CommandType::Attack;
+    friendlyAtk.actor = a1->id();
+    friendlyAtk.target = a2->id();
+    CoopCommandTargets targets;
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, friendlyAtk, a1->id(), targets, /*standIn=*/true));
+
+    // Cross-party PvP attack is allowed despite puppet=true on Free Mode guests.
+    net::Command enemyAtk;
+    enemyAtk.type = net::CommandType::Attack;
+    enemyAtk.actor = a1->id();
+    enemyAtk.target = b1->id();
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, enemyAtk, a1->id(), targets, /*standIn=*/true));
+    mockRep.pvpDelegate = nullptr;
+}
+
+TEST_F(CoopNetTest, light_vs_dark_auto_flags_pvp_outside_sanctuary_and_non_party_attack_escalates_groups) {
+    Reputes realReputes(_engine.services().resource.twoDas);
+    auto &mockRep = _engine.gameModule().reputes();
+    mockRep.pvpDelegate = &realReputes;
+    ON_CALL(mockRep, getIsEnemy(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsEnemy(s, t); }));
+    ON_CALL(mockRep, getIsFriend(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsFriend(s, t); }));
+    ON_CALL(mockRep, getIsNeutral(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsNeutral(s, t); }));
+
+    auto area = _game->module()->area();
+    ASSERT_TRUE(area);
+    auto makePvpHero = [&](const glm::vec3 &pos, int align) {
+        auto c = _game->newCreature();
+        c->setPosition(pos);
+        c->setMaxHitPoints(100);
+        c->setCurrentHitPoints(100);
+        c->setFaction(Faction::Player);
+        c->setPuppet(true);
+        c->setGoodEvil(align);
+        area->add(c);
+        _game->services().game.reputes.setPvpGuest(c->id(), true);
+        return c;
+    };
+    auto a1 = makePvpHero({10.0f, 10.0f, 0.0f}, 85);
+    auto a2 = makePvpHero({11.0f, 10.0f, 0.0f}, 85);
+    auto b1 = makePvpHero({13.0f, 10.0f, 0.0f}, 15);
+    auto b2 = makePvpHero({14.0f, 10.0f, 0.0f}, 15);
+
+    auto &reputes = _game->services().game.reputes;
+    reputes.setCustomParty(a1->id(), 1);
+    reputes.setCustomParty(a2->id(), 1);
+    reputes.setCustomParty(b1->id(), 2);
+    reputes.setCustomParty(b2->id(), 2);
+
+    // 1. Unaffiliated Light (85) vs Sworn Sith is grief-protected (NOT auto-hostile) unless opted in.
+    reputes.setPvpOrder(b1->id(), PvpOrder::Sith);
+    EXPECT_FALSE(reputes.getIsEnemy(*a1, *b1));
+    net::Command atk;
+    atk.type = net::CommandType::Attack;
+    atk.actor = b1->id();
+    atk.target = a1->id();
+    CoopCommandTargets targets;
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, b1->id(), targets, /*standIn=*/true));
+
+    // 2. Opting unaffiliated Light into alignment PvP makes them hostile to Sith (and blocked in Sanctuary).
+    reputes.setAlignPvp(a1->id(), true);
+    EXPECT_TRUE(reputes.getIsEnemy(*a1, *b1));
+    EXPECT_FALSE(reputes.getIsEnemy(*a1, *a2));
+    reputes.setSanctuaryProtected(a1->id(), true);
+    EXPECT_FALSE(reputes.getIsEnemy(*a1, *b1));
+    EXPECT_TRUE(reputes.getIsNeutral(*a1, *b1));
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, b1->id(), targets, /*standIn=*/true));
+
+    // 3. Sworn Jedi vs Sworn Sith outside sanctuary is open-world hostile.
+    reputes.setSanctuaryProtected(a1->id(), false);
+    reputes.setAlignPvp(a1->id(), false);
+    reputes.setPvpOrder(a1->id(), PvpOrder::Jedi);
+    EXPECT_TRUE(reputes.getIsEnemy(*a1, *b1));
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, atk, b1->id(), targets, /*standIn=*/true));
+
+    // 4. Neutral/unaffiliated FFA requires mutual opt-in (one-sided FFA cannot gank), then escalates party-vs-party on Attack.
+    reputes.setPvpOrder(a1->id(), PvpOrder::None);
+    reputes.setPvpOrder(b1->id(), PvpOrder::None);
+    for (const auto &c : {a1, a2, b1, b2}) {
+        c->setGoodEvil(50);
+    }
+    EXPECT_FALSE(reputes.getIsEnemy(*a1, *b1));
+    EXPECT_TRUE(reputes.getIsNeutral(*a1, *b1));
+
+    reputes.setFfaPvp(b1->id(), true);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, b1->id(), targets, /*standIn=*/true));
+
+    reputes.setFfaPvp(a1->id(), true);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, atk, b1->id(), targets, /*standIn=*/true));
+    executeCoopCommand(*_game, atk, targets);
+
+    EXPECT_TRUE(reputes.getIsEnemy(*a1, *b1));
+    EXPECT_TRUE(reputes.getIsEnemy(*a2, *b1));
+    EXPECT_TRUE(reputes.getIsEnemy(*a1, *b2));
+    EXPECT_TRUE(reputes.getIsEnemy(*a2, *b2));
+    EXPECT_TRUE(reputes.getIsFriend(*a1, *a2));
+    EXPECT_TRUE(reputes.getIsFriend(*b1, *b2));
+    mockRep.pvpDelegate = nullptr;
+}
+
+TEST_F(CoopNetTest, authoritative_vault_clamps_new_guests_blocks_impostors_and_imports_across_shards) {
+    NiceMock<MockStrings> vStrings;
+    NiceMock<MockTwoDAs> vTwoDas;
+    Classes vClasses(vStrings, vTwoDas);
+    std::map<ClassType, std::shared_ptr<CreatureClass>> vMade;
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([&](ClassType type) {
+        auto &made = vMade[type];
+        if (!made) {
+            made = std::make_shared<CreatureClass>(type, vClasses, vStrings, vTwoDas);
+        }
+        return made;
+    }));
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-vault";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    boost::json::object out;
+    ASSERT_EQ("", hostSession->hostSandboxOp({"vault_mode", "1"}, out));
+    EXPECT_TRUE(out.at("strict").as_bool());
+
+    net::Hello h1;
+    h1.build = "build-vault";
+    h1.mode = "free";
+    h1.playerName = "Aria";
+    h1.k1 = {true, 1, 2, 3};
+    hubPtr->connect(1);
+    hubPtr->push(1, net::encode(h1));
+    hostSession->pollNetwork();
+
+    uint64_t ariaToken = 0;
+    for (const auto &pkt : hubPtr->outbound[1]) {
+        net::Welcome w;
+        if (net::decode(pkt, w)) {
+            ariaToken = w.rejoinToken;
+        }
+    }
+    ASSERT_NE(0u, ariaToken);
+
+    // Tampered client sends Lv50, 9M credits, ForceSensitive, and unique crystal!
+    net::GuestCharacter forged;
+    forged.name = "Aria";
+    forged.classes.push_back({static_cast<int16_t>(ClassType::JediGuardian), 50});
+    for (int i = 0; i < 6; ++i) {
+        forged.abilities[i] = 20;
+    }
+    for (int i = 0; i < 8; ++i) {
+        forged.skills[i] = 20;
+    }
+    forged.feats.push_back(static_cast<uint16_t>(FeatType::ForceSensitive));
+    forged.xp = 1225000;
+    forged.credits = 9000000;
+    forged.baseHp = 900;
+    forged.items.push_back({"g_w_sbrcrstl19", 1, net::kGuestInventory});
+    hubPtr->push(1, net::encode(forged));
+    hostSession->pollNetwork();
+
+    // Server must push back a Lv1, 0 XP, 0 credit, item-free authoritative GuestCharacter!
+    net::GuestCharacter echoed;
+    bool gotEcho = false;
+    for (const auto &pkt : hubPtr->outbound[1]) {
+        if (net::decode(pkt, echoed)) {
+            gotEcho = true;
+        }
+    }
+    ASSERT_TRUE(gotEcho);
+    ASSERT_EQ(1u, echoed.classes.size());
+    EXPECT_EQ(static_cast<int16_t>(ClassType::Soldier), echoed.classes[0].clazz);
+    EXPECT_EQ(1, echoed.classes[0].level);
+    EXPECT_EQ(0, echoed.xp);
+    EXPECT_EQ(0, echoed.credits);
+    EXPECT_TRUE(echoed.items.empty());
+
+    // Impostor connects claiming "Aria" without ariaToken -> Declined without clobbering Aria!
+    net::Hello imp;
+    imp.build = "build-vault";
+    imp.mode = "free";
+    imp.playerName = "Aria";
+    imp.k1 = {true, 1, 2, 3};
+    hubPtr->connect(2);
+    hubPtr->push(2, net::encode(imp));
+    hostSession->pollNetwork();
+    bool impRejected = false;
+    for (const auto &pkt : hubPtr->outbound[2]) {
+        net::Reject rej;
+        if (net::decode(pkt, rej) && rej.reason == net::RejectReason::Declined) {
+            impRejected = true;
+        }
+    }
+    EXPECT_TRUE(impRejected);
+
+    // Export vault, seed onto Shard 2 via vault_import, verify legitimate token restores cleanly.
+    out.clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"vault_export", "Aria"}, out));
+    const auto &arr = out.at("players").as_array();
+    ASSERT_EQ(1u, arr.size());
+    std::string tokStr = std::string(arr[0].as_object().at("token").as_string().c_str());
+    std::string b64Str = std::string(arr[0].as_object().at("b64").as_string().c_str());
+
+    auto hub2 = std::make_unique<MultiHubHostTransport>();
+    auto *hub2Ptr = hub2.get();
+    CoopConfig cfg2 = hostCfg;
+    auto shard2 = std::make_shared<CoopSession>(*_game, cfg2, std::move(hub2));
+    ASSERT_EQ("", shard2->hostSandboxOp({"vault_mode", "1"}, out));
+    ASSERT_EQ("", shard2->hostSandboxOp({"vault_import", "Aria", tokStr, b64Str}, out));
+
+    // Legitimate owner hops to Shard 2 with ariaToken: accepted with zero hijack!
+    net::Hello h2 = h1;
+    h2.rejoinToken = ariaToken;
+    hub2Ptr->connect(5);
+    hub2Ptr->push(5, net::encode(h2));
+    shard2->pollNetwork();
+    bool welcomed2 = false;
+    for (const auto &pkt : hub2Ptr->outbound[5]) {
+        net::Welcome w;
+        if (net::decode(pkt, w)) {
+            welcomed2 = true;
+            EXPECT_EQ(ariaToken, w.rejoinToken);
+        }
+    }
+    EXPECT_TRUE(welcomed2);
+}
+
+TEST_F(CoopNetTest, instance_phase_isolation_blocks_collision_targeting_and_cross_phase_leaks) {
+    Reputes realReputes(_engine.services().resource.twoDas);
+    auto &mockRep = _engine.gameModule().reputes();
+    mockRep.pvpDelegate = &realReputes;
+    ON_CALL(mockRep, getIsEnemy(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsEnemy(s, t); }));
+    ON_CALL(mockRep, getIsFriend(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsFriend(s, t); }));
+    ON_CALL(mockRep, getIsNeutral(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsNeutral(s, t); }));
+    resource::TwoDA::Builder speedBuilder;
+    speedBuilder.columns({"label", "2daname", "walkrate", "runrate"});
+    speedBuilder.row({"PC_Movement", "PLAYER", "1.75", "5.40"});
+    auto speeds2da = std::shared_ptr<resource::TwoDA>(speedBuilder.build());
+    ON_CALL(_engine.resourceModule().twoDas(), get(std::string("creaturespeed"))).WillByDefault(Return(speeds2da));
+
+    auto area = _game->module()->area();
+    ASSERT_TRUE(area);
+    auto makeHero = [&](const glm::vec3 &pos, int align) {
+        auto c = _game->newCreature();
+        c->setPosition(pos);
+        c->setMaxHitPoints(100);
+        c->setCurrentHitPoints(100);
+        c->setFaction(Faction::Player);
+        c->setPuppet(true);
+        c->setGoodEvil(align);
+        area->add(c);
+        _game->services().game.reputes.setPvpGuest(c->id(), true);
+        return c;
+    };
+    auto a1 = makeHero({0.0f, 20.0f, 0.0f}, 85);
+    auto a2 = makeHero({0.5f, 20.0f, 0.0f}, 85);
+    auto b1 = makeHero({1.0f, 20.0f, 0.0f}, 15);
+
+    auto &reputes = _game->services().game.reputes;
+    reputes.setCustomParty(a1->id(), 1);
+    reputes.setCustomParty(a2->id(), 1);
+    reputes.setCustomParty(b1->id(), 0);
+    reputes.setPvpOrder(a1->id(), PvpOrder::Jedi);
+    reputes.setPvpOrder(b1->id(), PvpOrder::Sith);
+
+    // 1. Reputes phase tracking & conflict rules: unphased (0) never conflicts; distinct non-zero phases conflict.
+    EXPECT_FALSE(reputes.phasesConflict(a1->id(), b1->id()));
+    reputes.setPhase(a1->id(), 1);
+    reputes.setPhase(a2->id(), 1);
+    reputes.setPhase(b1->id(), 100042);
+    EXPECT_EQ(1u, reputes.phaseOf(a1->id()));
+    EXPECT_EQ(1u, reputes.phaseOf(a2->id()));
+    EXPECT_EQ(100042u, reputes.phaseOf(b1->id()));
+    EXPECT_FALSE(reputes.phasesConflict(a1->id(), a2->id()));
+    EXPECT_TRUE(reputes.phasesConflict(a1->id(), b1->id()));
+
+    // 2. Combat/interaction targeting across conflicting phases is rejected as TargetInvalid.
+    net::Command atk;
+    atk.type = net::CommandType::Attack;
+    atk.actor = a1->id();
+    atk.target = b1->id();
+    CoopCommandTargets targets;
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, a1->id(), targets, /*standIn=*/true));
+
+    net::Command useObj;
+    useObj.type = net::CommandType::UseObject;
+    useObj.actor = a1->id();
+    useObj.target = b1->id();
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, useObj, a1->id(), targets, /*standIn=*/true));
+
+    // Same phase allows PvP when phases match (if orders oppose and not in same party).
+    reputes.setPhase(b1->id(), 1);
+    EXPECT_FALSE(reputes.phasesConflict(a1->id(), b1->id()));
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, atk, a1->id(), targets, /*standIn=*/true));
+
+    // 3. Creature collision skips out-of-phase creatures but still collides in same phase.
+    b1->setPosition(glm::vec3(1.5f, 25.0f, 0.0f));
+    a1->setPosition(glm::vec3(0.0f, 25.0f, 0.0f));
+    a2->setPosition(glm::vec3(50.0f, 50.0f, 0.0f));
+    reputes.setPhase(b1->id(), 100042);
+    EXPECT_TRUE(area->moveCreature(a1, glm::vec2(1.0f, 0.0f), false, 1.0f));
+    EXPECT_GT(a1->position().x, 1.0f); // walked straight through out-of-phase b1!
+
+    // Move a1 back and put b1 in the SAME phase -> b1 now physically blocks a1 along the path!
+    a1->setPosition(glm::vec3(0.0f, 25.0f, 0.0f));
+    b1->setPosition(glm::vec3(1.5f, 25.0f, 0.0f));
+    reputes.setPhase(b1->id(), 1);
+    area->moveCreature(a1, glm::vec2(1.0f, 0.0f), false, 1.0f);
+    EXPECT_LT(a1->position().x, 0.5f);
+
+    // 4. Cleanup on setPvpGuest(id, false) and clearAllPhases().
+    reputes.setPvpGuest(b1->id(), false);
+    EXPECT_EQ(0u, reputes.phaseOf(b1->id()));
+    reputes.clearAllPhases();
+    EXPECT_EQ(0u, reputes.phaseOf(a1->id()));
+    EXPECT_EQ(0u, reputes.phaseOf(a2->id()));
+    mockRep.pvpDelegate = nullptr;
+}
+
+TEST_F(CoopNetTest, coop_session_phase_filters_snapshots_roster_and_chat) {
+    NiceMock<MockStrings> pStrings;
+    NiceMock<MockTwoDAs> pTwoDas;
+    Classes pClasses(pStrings, pTwoDas);
+    std::map<ClassType, std::shared_ptr<CreatureClass>> pMade;
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([&](ClassType type) {
+        auto &made = pMade[type];
+        if (!made) {
+            made = std::make_shared<CreatureClass>(type, pClasses, pStrings, pTwoDas);
+        }
+        return made;
+    }));
+    Reputes realReputes(_engine.services().resource.twoDas);
+    auto &mockRep = _engine.gameModule().reputes();
+    mockRep.pvpDelegate = &realReputes;
+
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-phase";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    boost::json::object out;
+    ASSERT_EQ("", hostSession->hostSandboxOp({"phase", "isolate", "1"}, out));
+    EXPECT_TRUE(out.at("isolate").as_bool());
+    ASSERT_EQ("", hostSession->hostSandboxOp({"phase", "expect", "Aria", "1"}, out));
+    ASSERT_EQ("", hostSession->hostSandboxOp({"phase", "expect", "Kira", "1"}, out));
+    ASSERT_EQ("", hostSession->hostSandboxOp({"phase", "expect", "SoloVex", "100042"}, out));
+
+    auto connectPlayer = [&](net::ConnectionId conn, const std::string &name) {
+        net::Hello h;
+        h.build = "build-phase";
+        h.mode = "free";
+        h.playerName = name;
+        h.k1 = {true, 1, 2, 3};
+        hubPtr->connect(conn);
+        hubPtr->push(conn, net::encode(h));
+        hostSession->pollNetwork();
+
+        net::GuestCharacter g;
+        g.name = name;
+        g.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 3});
+        for (int i = 0; i < 6; ++i) {
+            g.abilities[i] = 10;
+        }
+        g.baseHp = 40;
+        g.currentHp = 40;
+        hubPtr->push(conn, net::encode(g));
+        hostSession->pollNetwork();
+    };
+    connectPlayer(1, "Aria");
+    connectPlayer(2, "Kira");
+    connectPlayer(3, "SoloVex");
+
+    out.clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"phase", "status"}, out));
+    const auto &guests = out.at("guests").as_array();
+    ASSERT_EQ(3u, guests.size());
+
+    // Bind distinct creature IDs to clients via hostUpdateGuests / direct spawn simulation
+    auto area = _game->module()->area();
+    ASSERT_TRUE(area);
+    auto makeChar = [&](const glm::vec3 &pos) {
+        auto c = _game->newCreature();
+        c->setPosition(pos);
+        c->setMaxHitPoints(40);
+        c->setCurrentHitPoints(40);
+        c->setFaction(Faction::Player);
+        c->setPuppet(true);
+        area->add(c);
+        return c;
+    };
+    auto cAria = makeChar({1.0f, 1.0f, 0.0f});
+    auto cKira = makeChar({2.0f, 1.0f, 0.0f});
+    auto cVex = makeChar({3.0f, 1.0f, 0.0f});
+
+    TestGameModule::advanceTick(*_game);
+    std::map<uint32_t, net::EntityState> ents;
+    for (const auto &c : {cAria, cKira, cVex}) {
+        net::EntityState st;
+        st.id = c->id();
+        st.type = static_cast<uint8_t>(ObjectType::Creature);
+        ents.emplace(c->id(), st);
+    }
+    net::WorldState world;
+    hubPtr->outbound[1].clear();
+    hubPtr->outbound[2].clear();
+    hubPtr->outbound[3].clear();
+    TestCoopSession::bindGuestAndSendSnapshots(
+        *hostSession,
+        {{"Aria", cAria->id()}, {"Kira", cKira->id()}, {"SoloVex", cVex->id()}},
+        ents,
+        world);
+
+    // 1. Roster per phase: Aria/Kira see only [Aria, Kira]; SoloVex sees only [SoloVex].
+    auto roster1 = TestCoopSession::guestListForPhase(*hostSession, 1);
+    ASSERT_EQ(2u, roster1.size());
+    std::set<std::string> names1;
+    for (const auto &e : roster1) names1.insert(e.name);
+    EXPECT_TRUE(names1.count("Aria"));
+    EXPECT_TRUE(names1.count("Kira"));
+    EXPECT_FALSE(names1.count("SoloVex"));
+
+    auto rosterSolo = TestCoopSession::guestListForPhase(*hostSession, 100042);
+    ASSERT_EQ(1u, rosterSolo.size());
+    EXPECT_EQ("SoloVex", rosterSolo[0].name);
+
+    // 2. Snapshot filtering: Aria's snapshot excludes SoloVex; SoloVex's snapshot excludes Aria & Kira.
+    auto snapshotIdsFor = [&](net::ConnectionId conn) {
+        std::set<uint32_t> ids;
+        for (const auto &pkt : hubPtr->outbound[conn]) {
+            net::Snapshot snap;
+            if (net::decode(pkt, snap)) {
+                for (const auto &rec : snap.entities) {
+                    ids.insert(rec.state.id);
+                }
+            }
+        }
+        return ids;
+    };
+    auto ariaSeen = snapshotIdsFor(1);
+    auto vexSeen = snapshotIdsFor(3);
+    EXPECT_TRUE(ariaSeen.count(cAria->id()));
+    EXPECT_TRUE(ariaSeen.count(cKira->id()));
+    EXPECT_FALSE(ariaSeen.count(cVex->id()));
+    EXPECT_TRUE(vexSeen.count(cVex->id()));
+    EXPECT_FALSE(vexSeen.count(cAria->id()));
+    EXPECT_FALSE(vexSeen.count(cKira->id()));
+
+    // 3. Chat isolation: say_phase 1 reaches only conn 1 & 2; say_to SoloVex reaches only conn 3.
+    hubPtr->outbound[1].clear();
+    hubPtr->outbound[2].clear();
+    hubPtr->outbound[3].clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"say_phase", "1", "Party ship course plotted!"}, out));
+    EXPECT_EQ(2, out.at("sent").as_int64());
+    EXPECT_FALSE(hubPtr->outbound[1].empty());
+    EXPECT_FALSE(hubPtr->outbound[2].empty());
+    EXPECT_TRUE(hubPtr->outbound[3].empty());
+
+    hubPtr->outbound[1].clear();
+    hubPtr->outbound[2].clear();
+    hubPtr->outbound[3].clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"say_to", "SoloVex", "Your private Ebon Hawk."}, out));
+    EXPECT_TRUE(hubPtr->outbound[1].empty());
+    EXPECT_TRUE(hubPtr->outbound[2].empty());
+    EXPECT_FALSE(hubPtr->outbound[3].empty());
+
+    mockRep.pvpDelegate = nullptr;
+}
+
+TEST_F(CoopNetTest, vanilla_force_names_and_builtin_nonforce_advanced_classes_promote_and_vault_cleanly) {
+    auto makeTable = [](const std::vector<std::string> &cols, const std::vector<std::vector<std::string>> &rows) {
+        resource::TwoDA::Builder b;
+        b.columns(cols);
+        for (const auto &r : rows) {
+            b.row(r);
+        }
+        return std::shared_ptr<resource::TwoDA>(b.build());
+    };
+
+    std::vector<std::vector<std::string>> clsRows;
+    for (int i = 0; i < 9; ++i) {
+        std::string hd = (i == 1 || i == 5) ? "8" : ((i == 2 || i == 4) ? "6" : ((i == 6) ? "12" : "10"));
+        std::string atk = (i == 0 || i == 3 || i == 6 || i == 8) ? "CLS_ATK_1" : "CLS_ATK_2";
+        std::string fc = (i >= 3 && i <= 5) ? "1" : "0";
+        std::string fd = (i == 3) ? "4" : ((i == 4) ? "8" : ((i == 5) ? "6" : "0"));
+        clsRows.push_back({"1", "2", hd, "2", "14", "12", "12", "10", "10", "10", "sol", "cls_st_soldier", atk, "sol", "sol", "", fd, fc, "SOL"});
+    }
+    auto classes2da = makeTable(
+        {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
+         "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable",
+         "forcedie", "spellcaster", "armorclasscolumn"},
+        clsRows);
+
+    std::vector<std::vector<std::string>> atk1Rows, atk2Rows, stSolRows, stSctRows, stScdRows, acRows, fgRows;
+    for (int lv = 1; lv <= 20; ++lv) {
+        atk1Rows.push_back({std::to_string(lv)});
+        atk2Rows.push_back({std::to_string((lv * 3) / 4)});
+        std::string high = std::to_string(2 + lv / 2);
+        std::string low = std::to_string(lv / 3);
+        stSolRows.push_back({std::to_string(lv), high, low, low});
+        stSctRows.push_back({std::to_string(lv), high, high, high});
+        stScdRows.push_back({std::to_string(lv), low, high, low});
+        acRows.push_back({std::to_string(lv <= 1 ? 0 : 2), std::to_string(lv >= 12 ? 6 : (lv >= 6 ? 4 : 2)), "0"});
+        fgRows.push_back({std::to_string(lv), "1", "1", "1"});
+    }
+    auto atk1 = makeTable({"bab"}, atk1Rows);
+    auto atk2 = makeTable({"bab"}, atk2Rows);
+    auto stSol = makeTable({"level", "fortsave", "refsave", "willsave"}, stSolRows);
+    auto stSct = makeTable({"level", "fortsave", "refsave", "willsave"}, stSctRows);
+    auto stScd = makeTable({"level", "fortsave", "refsave", "willsave"}, stScdRows);
+    auto acbonus = makeTable({"sol", "scd", "sct"}, acRows);
+    auto featgain = makeTable({"level", "sol_reg", "sct_reg", "scd_reg"}, fgRows);
+    std::vector<std::vector<std::string>> skillRows(8, {"1", "1", "1", "1", "-1", "-1"});
+    auto skills = makeTable({"sol_class", "sct_class", "scd_class", "sol_reco", "sct_reco", "scd_reco"}, skillRows);
+    std::vector<std::vector<std::string>> featRows(130, {"1", "1", "-1", "-1", "-1", "-1"});
+    auto feat2da = makeTable({"sol_list", "scd_list", "sct_list", "sol_granted", "scd_granted", "sct_granted"}, featRows);
+
+    NiceMock<MockStrings> mStrings;
+    NiceMock<MockTwoDAs> mTwoDas;
+    ON_CALL(mStrings, getText(_)).WillByDefault(Return("OriginalName"));
+    ON_CALL(mTwoDas, get(_)).WillByDefault(Invoke([&](const std::string &res) -> std::shared_ptr<resource::TwoDA> {
+        if (res == "classes") return classes2da;
+        if (res == "cls_atk_1") return atk1;
+        if (res == "cls_atk_2") return atk2;
+        if (res == "cls_st_soldier") return stSol;
+        if (res == "cls_st_scout") return stSct;
+        if (res == "cls_st_scndrl") return stScd;
+        if (res == "acbonus") return acbonus;
+        if (res == "featgain") return featgain;
+        if (res == "skills") return skills;
+        if (res == "feat") return feat2da;
+        return nullptr;
+    }));
+
+    Classes realClasses(mStrings, mTwoDas);
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([&](ClassType t) {
+        return realClasses.get(t);
+    }));
+    ON_CALL(_engine.gameModule().feats(), get(_)).WillByDefault(Invoke([](FeatType) {
+        return std::make_shared<Feat>();
+    }));
+
+    // 1. Force classes drop "Jedi" prefix.
+    EXPECT_EQ("Guardian", realClasses.get(ClassType::JediGuardian)->name());
+    EXPECT_EQ("Consular", realClasses.get(ClassType::JediConsular)->name());
+    EXPECT_EQ("Sentinel", realClasses.get(ClassType::JediSentinel)->name());
+
+    // 2. Non-Force advanced classes load purely from vanilla 2DAs + granted feats.
+    auto commando = realClasses.get(ClassType::Commando);
+    auto bh = realClasses.get(ClassType::BountyHunter);
+    auto tech = realClasses.get(ClassType::TechSpecialist);
+    ASSERT_TRUE(commando && bh && tech);
+    EXPECT_EQ("Commando", commando->name());
+    EXPECT_EQ(12, commando->hitdie());
+    EXPECT_FALSE(commando->isSpellCaster());
+    EXPECT_EQ(20, commando->getAttackBonus(20));
+    EXPECT_EQ(12, commando->getSavingThrows(20).will);
+
+    EXPECT_EQ("Bounty Hunter", bh->name());
+    EXPECT_EQ(8, bh->hitdie());
+    EXPECT_EQ(20, bh->getAttackBonus(20));
+    EXPECT_GE(bh->getDefenseBonus(12), 4);
+
+    EXPECT_EQ("Tech Specialist", tech->name());
+    EXPECT_EQ(8, tech->skillPointBase());
+    EXPECT_TRUE(tech->isClassSkill(SkillType::TreatInjury));
+    EXPECT_TRUE(tech->isClassSkill(SkillType::Security));
+
+    // 3. coopsandbox promote_class + set_level + roundtrip vault_export/vault_import validation
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-adv";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    net::Hello h;
+    h.build = "build-adv";
+    h.mode = "free";
+    h.playerName = "Mando";
+    h.k1 = {true, 1, 2, 3};
+    hubPtr->connect(1);
+    hubPtr->push(1, net::encode(h));
+    hostSession->pollNetwork();
+
+    net::GuestCharacter g;
+    g.name = "Mando";
+    g.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 3});
+    for (int i = 0; i < 6; ++i) g.abilities[i] = 12;
+    g.baseHp = 30;
+    g.currentHp = 30;
+    hubPtr->push(1, net::encode(g));
+    hostSession->pollNetwork();
+
+    boost::json::object out;
+    // Negative gate: Lv 3 cannot promote.
+    EXPECT_EQ("requires level 8", hostSession->hostSandboxOp({"promote_class", "Mando", "17"}, out));
+
+    // Reach Lv 8 then promote Soldier -> Commando (17) then advance to Lv 20 and verify vault roundtrip!
+    out.clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"set_level", "Mando", "8"}, out));
+    EXPECT_EQ(8, out.at("level").as_int64());
+
+    out.clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"promote_class", "Mando", "17"}, out));
+    EXPECT_EQ("Commando", std::string(out.at("class_name").as_string()));
+    EXPECT_EQ(9, out.at("aggregate_level").as_int64());
+
+    out.clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"set_level", "Mando", "20"}, out));
+    EXPECT_EQ(20, out.at("level").as_int64());
+    EXPECT_EQ("Commando", std::string(out.at("effective_class").as_string()));
+
+    out.clear();
+    ASSERT_EQ("", hostSession->hostSandboxOp({"vault_export", "Mando"}, out));
+    const auto &pl = out.at("players").as_array().at(0).as_object();
+    boost::json::object impOut;
+    ASSERT_EQ("", hostSession->hostSandboxOp(
+                      {"vault_import", "Mando", std::string(pl.at("token").as_string()), std::string(pl.at("b64").as_string())},
+                      impOut));
+    EXPECT_TRUE(impOut.at("ok").as_bool());
+}
+
+TEST_F(CoopDedicatedSessionTest, freeroam_intercept_transition_records_and_debounces) {
+    _password = "tableword";
+    boost::json::object vmOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"vault_mode", "1"}, vmOut));
+    join(sampleGuest());
+    tick();
+    const uint32_t aliceId = guestId();
+    ASSERT_NE(0u, aliceId);
+    _client.inbox.clear();
+
+    // Unrelated NPC triggerer returns true (blocks single-player module switch) but records nothing.
+    EXPECT_TRUE(_session->interceptTransition("danm14aa", "from_enclave", 55, _trask->id()));
+    EXPECT_TRUE(_session->interceptTransition("DANM14AA", "from_enclave", 55, aliceId));
+    // Immediate repeat for same actor within 2s is debounced.
+    EXPECT_TRUE(_session->interceptTransition("tar_m03aa", "", 56, aliceId));
+
+    // FreeRoam sandbox hosts never emit a cooperative ReadyCheck.
+    EXPECT_TRUE(_client.take<net::ReadyCheck>(net::MessageType::ReadyCheck).empty());
+
+    boost::json::object pollOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"interact_poll"}, pollOut));
+    const auto &events = pollOut.at("events").as_array();
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ("Alice", std::string(events[0].as_object().at("player").as_string()));
+    EXPECT_EQ("module_transition", std::string(events[0].as_object().at("role").as_string()));
+    EXPECT_EQ("danm14aa", std::string(events[0].as_object().at("tag").as_string()));
+    EXPECT_EQ("from_enclave", std::string(events[0].as_object().at("action").as_string()));
+
+    // Verify coopsandbox journal_to emits NoticeKind::JournalQuest to the connected client.
+    const std::string jJson = R"({"plot_id":"dq_test_1","title":"Test Murder Case","state":10,"text":"Inspect the dock.","completed":false,"planet_id":3,"notify":true})";
+    const std::string jB64 = encodeBase64(jJson);
+    boost::json::object jOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"journal_to", "Alice", jB64}, jOut));
+    EXPECT_TRUE(jOut.at("ok").as_bool());
+    _session->pollNetwork();
+    _client.poll();
+    auto notices = _client.take<net::Notice>(net::MessageType::Notice);
+    bool sawJournal = false;
+    for (const auto &nt : notices) {
+        if (nt.kind == net::NoticeKind::JournalQuest && nt.text == jB64) {
+            sawJournal = true;
+        }
+    }
+    EXPECT_TRUE(sawJournal);
+}
+
 
 

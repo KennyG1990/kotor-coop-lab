@@ -87,6 +87,12 @@ public:
             _gui->clearSelection();
     }
 
+    virtual void refreshLayout() {
+        if (_gui) {
+            _gui->refreshLayout();
+        }
+    }
+
     std::shared_ptr<gui::Control> k2InGameTitleControl() const { return _k2InGameTitleControl; }
 
     /**

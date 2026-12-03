@@ -198,6 +198,9 @@ net::CommandReject validateCoopCommand(
         if (distance2d(actor->position(), target->position()) > kCoopMaxCommandRange) {
             return CommandReject::TargetTooFar;
         }
+        if (game.services().game.reputes.phasesConflict(actor->id(), target->id())) {
+            return CommandReject::TargetInvalid;
+        }
         targets.target = std::move(target);
         return CommandReject::None;
     };
@@ -267,7 +270,17 @@ net::CommandReject validateCoopCommand(
             return reason;
         }
         auto creature = std::dynamic_pointer_cast<Creature>(targets.target);
-        if (!creature || creature == actor || creature->isDead() || game.party().isMember(*creature) || creature->isPuppet()) {
+        if (!creature || creature == actor || creature->isDead()) {
+            return CommandReject::TargetInvalid;
+        }
+        const auto &reputes = game.services().game.reputes;
+        if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+            if (!reputes.canPvpEngage(*actor, *creature)) {
+                return CommandReject::TargetInvalid;
+            }
+            return CommandReject::None;
+        }
+        if (game.party().isMember(*creature) || creature->isPuppet()) {
             return CommandReject::TargetInvalid;
         }
         return CommandReject::None;
@@ -380,15 +393,35 @@ net::CommandReject validateCoopCommand(
         if (!creature || creature->isDead()) {
             return CommandReject::TargetInvalid;
         }
+        const auto &reputes = game.services().game.reputes;
+        if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+            if (actor == creature || !reputes.canPvpEngage(*actor, *creature)) {
+                return CommandReject::TargetInvalid;
+            }
+        }
         return CommandReject::None;
     }
 
     case CommandType::UsePower: {
-        if (command.param < 0 || !actor->attributes().hasSpell(static_cast<SpellType>(command.param)) ||
-            !game.services().game.spells.get(static_cast<SpellType>(command.param))) {
+        auto spell = game.services().game.spells.get(static_cast<SpellType>(command.param));
+        if (command.param < 0 || !actor->attributes().hasSpell(static_cast<SpellType>(command.param)) || !spell) {
             return CommandReject::PowerUnavailable;
         }
-        return resolveTarget(false);
+        auto reason = resolveTarget(false);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        if (spell->hostile) {
+            if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+                const auto &reputes = game.services().game.reputes;
+                if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                    if (actor == creature || !reputes.canPvpEngage(*actor, *creature)) {
+                        return CommandReject::TargetInvalid;
+                    }
+                }
+            }
+        }
+        return CommandReject::None;
     }
 
     case CommandType::UseSkill: {
@@ -479,6 +512,12 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
 
     case CommandType::Attack: {
+        if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+            auto &reputes = game.services().game.reputes;
+            if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                reputes.triggerPartyPvp(actor->id(), creature->id());
+            }
+        }
         actor->clearAllActions();
         auto action = game.newAction<AttackObjectAction>(targets.target);
         action->setUserAction(true);
@@ -499,10 +538,22 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
             break;
         }
         if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
-            actor->clearAllActions();
-            auto action = game.newAction<AttackObjectAction>(creature);
-            action->setUserAction(true);
-            actor->addAction(std::move(action));
+            auto &reputes = game.services().game.reputes;
+            if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                reputes.triggerPartyPvp(actor->id(), creature->id());
+            }
+            bool alreadyAttackingTarget = false;
+            if (!actor->actions().empty()) {
+                if (auto *curAttack = dynamic_cast<AttackObjectAction *>(actor->actions().front().get())) {
+                    alreadyAttackingTarget = curAttack->target() == creature;
+                }
+            }
+            if (!alreadyAttackingTarget) {
+                actor->clearAllActions();
+                auto action = game.newAction<AttackObjectAction>(creature);
+                action->setUserAction(true);
+                actor->addAction(std::move(action));
+            }
         }
         break;
     }
@@ -523,6 +574,12 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
 
     case CommandType::UseFeat: {
+        if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+            auto &reputes = game.services().game.reputes;
+            if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                reputes.triggerPartyPvp(actor->id(), creature->id());
+            }
+        }
         auto action = game.newAction<UseFeatAction>(static_cast<FeatType>(command.param), targets.target);
         action->setUserAction(true);
         actor->clearAllActions();
@@ -535,9 +592,18 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         if (!spell) {
             break;
         }
+        if (spell->hostile) {
+            if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+                auto &reputes = game.services().game.reputes;
+                if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                    reputes.triggerPartyPvp(actor->id(), creature->id());
+                }
+            }
+        }
         std::shared_ptr<Object> target = targets.target ? targets.target : std::static_pointer_cast<Object>(actor);
         auto action = game.newAction<CastSpellAtObjectAction>(spell, target, std::nullopt);
         action->setUserAction(true);
+        actor->clearAllActions();
         actor->addAction(std::move(action));
         break;
     }

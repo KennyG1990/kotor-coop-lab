@@ -249,3 +249,26 @@ TEST(TexgenCompress, dds_maps_are_much_smaller_than_24_bit_tga) {
     EXPECT_GT(static_cast<double>(tga) / bc7, 2.0);
     EXPECT_GT(static_cast<double>(tga) / bc1, 2.8);
 }
+
+TEST(TexgenCompress, diffuse_rgba_round_trips_through_bc7_preserving_smooth_and_cutout_alpha) {
+    int w = 64, h = 64;
+    Image image(w, h);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            float u = static_cast<float>(x) / w;
+            float v = static_cast<float>(y) / h;
+            float *p = image.at(x, y);
+            p[0] = 0.45f + 0.35f * std::sin(2 * kPi * u * 2);
+            p[1] = 0.40f + 0.30f * std::cos(2 * kPi * v * 2);
+            p[2] = 0.35f + 0.30f * u;
+            // Left half: smooth envmap-style reflectivity gradient; right half: crisp punch-through cutout.
+            p[3] = (x < w / 2) ? (0.15f + 0.75f * v) : (((x / 4 + y / 4) % 2 == 0) ? 1.0f : 0.0f);
+        }
+    }
+    auto d = decode(encodeDiffuseDds(image));
+    EXPECT_EQ(PixelFormat::BC7, d.format);
+    EXPECT_EQ(w, d.width);
+    EXPECT_EQ(h, d.height);
+    EXPECT_EQ(fullMipCount(w, h), static_cast<int>(d.levels.size()));
+    EXPECT_GT(psnr(image, d.levels[0], 4), 32.0);
+}

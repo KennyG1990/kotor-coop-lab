@@ -43,6 +43,9 @@ ByteBuffer encodeNormalDds(const Image &normalMap);
 /** The DDS file of a material map (red and green are the data, blue is carried too), BC7 or BC1, with a mip chain. */
 ByteBuffer encodeMaterialDds(const Image &materialMap, MaterialCodec codec = MaterialCodec::BC7);
 
+/** The DDS file of an enhanced diffuse texture: BC7 RGBA with perceptual weights and full mip chain, preserving alpha. */
+ByteBuffer encodeDiffuseDds(const Image &diffuse);
+
 /** The mip chain of an image: level 0 is the image, each next level a 2x2 box average; `normals` renormalises xyz as a vector. */
 std::vector<Image> buildMipChain(const Image &image, bool normals);
 

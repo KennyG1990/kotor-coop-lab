@@ -1,0 +1,113 @@
+#version 460
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform readonly image2D uRawIn;
+layout(set = 0, binding = 1, rgba32f) uniform readonly image2D uCurPosRough;
+layout(set = 0, binding = 2, rgba16f) uniform readonly image2D uCurNormMetal;
+layout(set = 0, binding = 3, rgba16f) uniform readonly image2D uPrevRadiance;
+layout(set = 0, binding = 4, rgba32f) uniform readonly image2D uPrevPosRough;
+layout(set = 0, binding = 5, rgba16f) uniform readonly image2D uPrevNormAge;
+
+layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D uOutRadiance;
+layout(set = 0, binding = 7, rgba32f) uniform writeonly image2D uOutPosRough;
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D uOutNormAge;
+
+layout(set = 0, binding = 9, std140) uniform SceneUBO {
+    mat4 viewProj;
+    mat4 prevViewProj;
+    vec4 cameraPos_frame;
+    vec4 ambientColor_numLights;
+    vec4 fogColor_enabled;
+    vec4 fogParams_res; // z = width, w = height
+    vec4 skyColor_flags;
+} uScene;
+
+vec3 safeNormalize(vec3 v, vec3 fallback) {
+    float len2 = dot(v, v);
+    if (len2 <= 1e-10 || any(isnan(v)) || any(isinf(v))) {
+        return fallback;
+    }
+    return v * inversesqrt(len2);
+}
+
+vec3 sanitizeVec3(vec3 c) {
+    if (any(isnan(c)) || any(isinf(c))) {
+        return vec3(0.0);
+    }
+    return clamp(c, vec3(0.0), vec3(48.0));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    int width = int(uScene.fogParams_res.z);
+    int height = int(uScene.fogParams_res.w);
+    if (px.x >= width || px.y >= height) {
+        return;
+    }
+
+    vec4 curPosRough = imageLoad(uCurPosRough, px);
+    if (curPosRough.w < 0.0) {
+        vec4 rawPass = imageLoad(uRawIn, px);
+        imageStore(uOutRadiance, px, vec4(sanitizeVec3(rawPass.rgb), 1.0));
+        imageStore(uOutPosRough, px, vec4(0.0, 0.0, 0.0, curPosRough.w));
+        imageStore(uOutNormAge, px, vec4(0.0, 0.0, 1.0, 0.0));
+        return;
+    }
+
+    vec3 curCol = sanitizeVec3(imageLoad(uRawIn, px).rgb);
+    vec3 curNorm = safeNormalize(imageLoad(uCurNormMetal, px).xyz, vec3(0.0, 0.0, 1.0));
+
+    // Compute 3x3 neighborhood mean & variance for anti-ghosting clamp
+    vec3 m1 = vec3(0.0);
+    vec3 m2 = vec3(0.0);
+    float count = 0.0;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            ivec2 sp = clamp(px + ivec2(dx, dy), ivec2(0), ivec2(width - 1, height - 1));
+            vec4 pr = imageLoad(uCurPosRough, sp);
+            if (pr.w >= 0.0) {
+                vec3 c = sanitizeVec3(imageLoad(uRawIn, sp).rgb);
+                m1 += c;
+                m2 += c * c;
+                count += 1.0;
+            }
+        }
+    }
+    vec3 mean = m1 / max(count, 1.0);
+    vec3 stddev = sqrt(max(m2 / max(count, 1.0) - mean * mean, vec3(0.0)));
+    vec3 boxMin = max(vec3(0.0), mean - 2.2 * stddev);
+    vec3 boxMax = mean + 2.2 * stddev;
+
+    vec3 result = curCol;
+    float newAge = 1.0;
+
+    bool historyValid = (uScene.cameraPos_frame.w > 0.5);
+    if (historyValid) {
+        vec4 prevClip = uScene.prevViewProj * vec4(curPosRough.xyz, 1.0);
+        if (prevClip.w > 1e-4) {
+            vec2 prevUV = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
+            if (prevUV.x >= 0.0 && prevUV.x < 1.0 && prevUV.y >= 0.0 && prevUV.y < 1.0) {
+                ivec2 prevPx = ivec2(prevUV * vec2(width, height));
+                vec4 prevPR = imageLoad(uPrevPosRough, prevPx);
+                vec4 prevNA = imageLoad(uPrevNormAge, prevPx);
+                if (prevPR.w >= 0.0 && prevNA.w > 0.0) {
+                    float posDist = length(prevPR.xyz - curPosRough.xyz);
+                    float normDot = dot(safeNormalize(prevNA.xyz, curNorm), curNorm);
+                    float roughDiff = abs(prevPR.w - curPosRough.w);
+                    if (posDist < 0.16 && normDot > 0.88 && roughDiff < 0.25) {
+                        vec3 histCol = clamp(sanitizeVec3(imageLoad(uPrevRadiance, prevPx).rgb), boxMin, boxMax);
+                        float maxHist = (curPosRough.w < 0.25) ? 14.0 : 20.0;
+                        newAge = min(prevNA.w + 1.0, maxHist);
+                        float alpha = 1.0 / newAge;
+                        result = mix(histCol, curCol, alpha);
+                    }
+                }
+            }
+        }
+    }
+
+    imageStore(uOutRadiance, px, vec4(sanitizeVec3(result), 1.0));
+    imageStore(uOutPosRough, px, curPosRough);
+    imageStore(uOutNormAge, px, vec4(curNorm, newAge));
+}

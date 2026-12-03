@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+
 #include "reone/graphics/grading.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/preset.h"
@@ -39,7 +41,7 @@ TEST(ColorGrading, modules_map_to_planets_by_prefix_and_the_rest_is_neutral) {
     EXPECT_EQ("", gradingProfileForModule("end_m01aa"));
     EXPECT_EQ("", gradingProfileForModule(""));
     EXPECT_EQ(nullptr, colorGrade(""));
-    EXPECT_EQ(10u, gradingProfiles().size());
+    EXPECT_EQ(16u, gradingProfiles().size());
     for (const auto &profile : gradingProfiles()) {
         EXPECT_NE(nullptr, colorGrade(profile)) << profile;
     }
@@ -94,4 +96,34 @@ TEST(ColorGrading, the_toggle_and_the_profile_override) {
     GraphicsOptions enhanced;
     applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
     EXPECT_FALSE(enhanced.grading);
+}
+
+TEST(ColorGrading, tsl_modules_map_to_tsl_and_shared_planets) {
+    EXPECT_EQ("peragus", gradingProfileForModule("101per"));
+    EXPECT_EQ("peragus", gradingProfileForModule("151har"));
+    EXPECT_EQ("telos", gradingProfileForModule("201tel"));
+    EXPECT_EQ("telos", gradingProfileForModule("262tel"));
+    EXPECT_EQ("narshaddaa", gradingProfileForModule("301nar"));
+    EXPECT_EQ("dxun", gradingProfileForModule("401dxn"));
+    EXPECT_EQ("onderon", gradingProfileForModule("501ond"));
+    EXPECT_EQ("dantooine", gradingProfileForModule("601dan"));
+    EXPECT_EQ("korriban", gradingProfileForModule("701kor"));
+    EXPECT_EQ("malachor", gradingProfileForModule("851nih"));
+    EXPECT_EQ("malachor", gradingProfileForModule("901mal"));
+    EXPECT_EQ("ebonhawk", gradingProfileForModule("003ebo"));
+    EXPECT_EQ("malachor", gradingProfileForModule("904MAL"));
+    EXPECT_EQ("", gradingProfileForModule("999zzz"));
+
+    const auto &profiles = gradingProfiles();
+    std::set<std::string> unique(profiles.begin(), profiles.end());
+    EXPECT_EQ(profiles.size(), unique.size());
+    EXPECT_EQ(16u, unique.size());
+
+    GraphicsOptions options;
+    setGraphicsOption(options, "gradeprofile", "malachor");
+    EXPECT_EQ("malachor", options.gradingOverride);
+    setGraphicsOption(options, "gradeprofile", "dxun");
+    EXPECT_EQ("dxun", options.gradingOverride);
+    setGraphicsOption(options, "gradeprofile", "telos");
+    EXPECT_EQ("telos", options.gradingOverride);
 }

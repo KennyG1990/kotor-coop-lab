@@ -28,6 +28,7 @@ constexpr size_t kMaxClientMessageBytes = 2048;
 /** A full snapshot of a large area stays well under this. */
 constexpr size_t kMaxHostMessageBytes = 1024 * 1024;
 constexpr size_t kMaxStringBytes = 128;
+constexpr size_t kMaxStructuredNoticeBytes = 2048;
 constexpr size_t kMaxEntities = 4096;
 constexpr size_t kMaxEvents = 1024;
 constexpr size_t kMaxReplies = 64;
@@ -215,6 +216,8 @@ struct ModuleInfo {
 
 /** EntityState::progress bits. */
 constexpr uint8_t kProgressLevelUp = 1 << 0;
+constexpr uint8_t kProgressSaberPowered = 1 << 1;
+constexpr uint8_t kProgressAllMask = kProgressLevelUp | kProgressSaberPowered;
 
 enum EntityField : uint16_t {
     kFieldIdentity = 1 << 0, // type, key, tag, template: sent once per module visit
@@ -405,7 +408,9 @@ enum class EventKind : uint8_t {
     VfxBegin = 1,  // handle, row, a: target (0: at location), location, facing,
                    // b: beam source (0: none), flags: the source's BodyNode (0-4)
     VfxEnd = 2,    // handle
-    Projectile = 3 // a: attacker, b: target, flags: bit0 offhand, bit1 miss
+    Projectile = 3, // a: attacker, b: target, flags: bit0 offhand, bit1 miss
+    CombatHit = 4,  // a: attacker, b: target, location: hit pos, flags: bit0 ranged, bit1 landed, bit2 deflected, bit3 parried, bit4 crit
+    SaberThrow = 5  // a: thrower, b: target1, location: target3Pos, row: target2, flags: targetCount (1-3)
 };
 
 /** The largest BodyNode a VfxBegin may name (game::BodyNode::HandRight). */
@@ -576,7 +581,14 @@ enum class NoticeKind : uint8_t {
     Defeat = 3, // the whole party is down; the host is choosing (text empty: it chose)
     // Free Mode terminals (design, "Computer terminals" item 5)
     TerminalRead = 4,   // read an info-only terminal on your own screen: "<host object id> <dialog>"
-    TerminalControl = 5 // you make the choices in the host's terminal session now ("on"), or no longer ("off")
+    TerminalControl = 5, // you make the choices in the host's terminal session now ("on"), or no longer ("off")
+    Redirect = 6,        // transfer this client to another zone shard ("host:port" or ":port")
+    CreatureBark = 7,    // host-replicated NPC combat voice + overhead speech ("<hostId>|<soundEntry>|<style>|<duration>|<text>")
+    ServerRestarting = 8, // rolling update/restart notice ("<etaSeconds>|<reason>")
+    WorldClock = 9,       // synchronized planetary solar hour & day/night rate ("<hour>|<cycleSec>|<enabled>")
+    RemoteModMenu = 10,   // host -> guest: base64 ModMenuSpec JSON (or "close") opened interactively in Options
+    MmoHudState = 11,     // host -> client: base64 JSON MMO Raid Boss / Ward / Primer / Party / PvP HUD state
+    JournalQuest = 12     // host -> client: base64 JSON custom quest upsert for native journal.gui
 };
 
 /** A line the client shows its player (a refusal, who paused). */

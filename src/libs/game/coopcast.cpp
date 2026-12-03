@@ -72,7 +72,9 @@ CoopPartyRole coopClassRole(ClassType clazz) {
     case ClassType::Scoundrel:
     case ClassType::ExpertDroid:
     case ClassType::TechSpecialist:
+    case ClassType::BountyHunter:
         return CoopPartyRole::Scout;
+    case ClassType::Commando:
     default:
         return CoopPartyRole::Tank;
     }

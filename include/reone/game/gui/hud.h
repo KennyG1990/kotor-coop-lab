@@ -17,8 +17,11 @@
 
 #pragma once
 
+#include <array>
 #include <set>
 #include <string>
+
+#include "../coopchat.h"
 
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
@@ -373,8 +376,45 @@ private:
     void renderMinimap();
     void renderGuestList();
     // Co-op chat overlay and ping markers (hudchat.cpp).
+    struct ChatUiRect {
+        float x {0.0f};
+        float y {0.0f};
+        float w {0.0f};
+        float h {0.0f};
+        bool contains(float px, float py) const {
+            return w > 0.0f && h > 0.0f && px >= x && px <= x + w && py >= y && py <= y + h;
+        }
+    };
+    struct ChatUiLayout {
+        bool valid {false};
+        bool hidden {false};
+        float scale {1.0f};
+        float headerScale {1.0f};
+        float bodyScale {1.0f};
+        float lineHeight {16.0f};
+        float pad {6.0f};
+        ChatUiRect panelRect;
+        ChatUiRect headerRect;
+        ChatUiRect restorePillRect;
+        std::array<ChatUiRect, static_cast<size_t>(MmoChatChannel::Count)> filterPills {};
+        ChatUiRect allPillRect;
+        ChatUiRect pinBtnRect;
+        ChatUiRect hideBtnRect;
+        ChatUiRect feedRect;
+        ChatUiRect scrollNewRect;
+        ChatUiRect inputBarRect;
+        ChatUiRect channelSelectorRect;
+        ChatUiRect inputBoxRect;
+    };
+    ChatUiLayout computeCoopChatLayout() const;
+    bool handleCoopChatEvent(const input::Event &event);
     void renderCoopChat();
     float chatOverlayBottom() const;
+    mutable ChatUiLayout _chatUi;
+    bool _chatHovered {false};
+    double _chatHoverLastTime {-10.0};
+    float _chatCursorX {0.0f};
+    float _chatCursorY {0.0f};
     std::shared_ptr<graphics::Font> _guestListFont;
     // Guests shown in a party portrait this frame, so the list skips them (partyseats.h).
     std::set<std::string> _seatedGuestNames;
@@ -387,6 +427,9 @@ private:
     std::vector<CoopPortrait> _coopPortraits;
     bool coopOverlaysShown() const;
     void renderCoopNameTags();
+    float mmoSidePanelTopY(float panelX, float panelW, float scale, float screenHeight) const;
+    void renderMmoHudOverlays();
+    void renderCoopReconnectOverlay();
     struct PortraitSource {
         std::shared_ptr<Creature> creature;
         std::string name;

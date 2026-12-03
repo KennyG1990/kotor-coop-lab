@@ -28,6 +28,7 @@
 #include "reone/resource/provider/textures.h"
 
 #include "reone/game/gui/hud.h"
+#include "reone/game/gui/mainmenu.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 #include "reone/resource/2da.h"
@@ -110,6 +111,22 @@ void Game::applyUserSettings(bool save) {
     auto &gfx = _options.graphics;
     const auto &launchGfx = launch.graphics;
     int previousAnisotropy = gfx.anisotropicFiltering;
+    int prevWidth = gfx.width;
+    int prevHeight = gfx.height;
+    int prevRefreshRate = gfx.refreshRate;
+    bool prevVsync = gfx.vsync;
+    int savedWidth = s.getInt("graphics.width", 0);
+    int savedHeight = s.getInt("graphics.height", 0);
+    if (savedWidth >= 640 && savedHeight >= 480) {
+        gfx.width = savedWidth;
+        gfx.height = savedHeight;
+    }
+    int savedHz = s.getInt("graphics.refreshRate", -1);
+    if (savedHz >= 0) {
+        gfx.refreshRate = savedHz;
+    }
+    gfx.dayNightCycle = s.getBool("optgraphicsadv.CB_DAYNIGHT",
+                                  s.getBool("optgraphicadv.CB_DAYNIGHT", launchGfx.dayNightCycle));
     gfx.bloom = s.getBool(kGraphicsBloomSetting, launchGfx.bloom);
     gfx.gtao = s.getBool(kGraphicsAOSetting, launchGfx.gtao);
     gfx.softShadows = s.getBool(kGraphicsSoftShadowsSetting, launchGfx.softShadows);
@@ -124,6 +141,10 @@ void Game::applyUserSettings(bool save) {
     if (gfx.anisotropicFiltering != previousAnisotropy) {
         _services.resource.textures.applyAnisotropy();
     }
+    if (gfx.width != prevWidth || gfx.height != prevHeight ||
+        gfx.refreshRate != prevRefreshRate || gfx.vsync != prevVsync) {
+        applyDisplayModeChange();
+    }
 
     _selectionRadius = std::clamp(s.getFloat("select.radius", kDefaultSelectionRadius),
                                   kMinSelectionRadius, kMaxSelectionRadius);
@@ -135,9 +156,63 @@ void Game::applyUserSettings(bool save) {
     _padBindings.applySettings(s);
     _padInput.setDeadZone(s.getFloat("pad.deadzone", 0.25f));
 
+    if (_coop) {
+        syncChatSettings(*_coop);
+    }
+
     if (save) {
         _userSettings.save();
     }
+}
+
+void Game::syncChatSettings(CoopSession &session) {
+    auto &s = _userSettings;
+    auto &log = session.chatLog();
+    uint32_t mask = static_cast<uint32_t>(s.getInt("chat.mask", static_cast<int>(kAllMmoChannelsMask)));
+    log.setChannelMask(mask & kAllMmoChannelsMask);
+    log.setHidden(s.getBool("chat.hidden", false));
+    log.setPinned(s.getBool("chat.pinned", false));
+    if (auto ch = parseMmoChannelName(s.get("chat.send_channel").value_or("planet"))) {
+        if (isSendableMmoChannel(*ch)) {
+            _chatInput.setSendChannel(*ch);
+        }
+    }
+    log.markSettingsLoaded();
+}
+
+void Game::saveChatSettings() {
+    auto &s = _userSettings;
+    if (_coop) {
+        const auto &log = _coop->chatLog();
+        s.setInt("chat.mask", static_cast<int>(log.channelMask() & kAllMmoChannelsMask));
+        s.setBool("chat.hidden", log.hidden());
+        s.setBool("chat.pinned", log.pinned());
+    }
+    s.set("chat.send_channel", mmoChannelId(_chatInput.sendChannel()));
+    _userSettings.save();
+}
+
+void Game::closeChatInput() {
+    _chatInput.close();
+}
+
+void Game::applyDisplayModeChange() {
+    if (_onDisplayModeChanged) {
+        _onDisplayModeChanged();
+    }
+    if (_mainMenu) {
+        _mainMenu->refreshLayout();
+    }
+    if (_hud) {
+        _hud->refreshLayout();
+    }
+}
+
+std::vector<Game::DisplayModeEntry> Game::queryDisplayModes() const {
+    if (_displayModesQuery) {
+        return _displayModesQuery();
+    }
+    return {};
 }
 
 void Game::cycleSelection(bool previous) {
@@ -357,20 +432,63 @@ bool Game::handleEscape() {
 }
 
 bool Game::handleChatInput(const input::Event &event) {
-    // Co-op chat line (coopchatui.h): Enter opens it in the world, then it
-    // takes every key press until Enter sends or Escape cancels.
-    if (!_coop || (!_chatInput.isOpen() && (_movie || _screen != Screen::InGame || _cameraType != CameraType::ThirdPerson))) {
+    // Co-op chat line (coopchatui.h): Enter (or '/') opens it in the world,
+    // Ctrl+H toggles visibility, and typing edits/sends on the active MMO channel.
+    if (!_coop) {
         return false;
+    }
+    bool inWorld = !_movie && _screen == Screen::InGame &&
+                   (_cameraType == CameraType::ThirdPerson || _cameraType == CameraType::FirstPerson);
+    if (!_chatInput.isOpen()) {
+        if (!inWorld) {
+            return false;
+        }
+        if (event.type == input::EventType::KeyDown && !event.key.repeat) {
+            if (event.key.code == input::KeyCode::H &&
+                (event.key.mod & input::KeyModifiers::control) != 0 &&
+                (event.key.mod & (input::KeyModifiers::alt | input::KeyModifiers::gui)) == 0) {
+                _coop->chatLog().setHidden(!_coop->chatLog().hidden());
+                saveChatSettings();
+                return true;
+            }
+            if (event.key.code == input::KeyCode::Slash &&
+                (event.key.mod & (input::KeyModifiers::control | input::KeyModifiers::alt | input::KeyModifiers::gui | input::KeyModifiers::shift)) == 0) {
+                _chatInput.openWithPrefix("/");
+                _coop->chatLog().setOpen(true);
+                if (_coop->chatLog().hidden()) {
+                    _coop->chatLog().setHidden(false);
+                    saveChatSettings();
+                }
+                return true;
+            }
+        }
     }
     auto result = _chatInput.handle(event, _keymap.keyFor(KeyAction::CoopChat));
     applyChatInputResult(result, _coop->chatLog());
     switch (result) {
     case CoopChatInput::Result::Ignored:
         return false;
+    case CoopChatInput::Result::Opened:
+        if (_coop->chatLog().hidden()) {
+            _coop->chatLog().setHidden(false);
+            saveChatSettings();
+        }
+        return true;
     case CoopChatInput::Result::Send: {
-        auto line = _chatInput.takeLine();
-        if (!line.empty() && !_coop->chatSay(line)) {
-            info("coop chat: the line was not sent");
+        auto prevCh = _chatInput.sendChannel();
+        auto sub = _chatInput.takeSubmission();
+        if (sub.action == CoopChatInput::OutgoingSubmission::Action::ClearLog) {
+            _coop->chatLog().clear();
+        } else if (sub.action == CoopChatInput::OutgoingSubmission::Action::HideWindow) {
+            _coop->chatLog().setHidden(true);
+            saveChatSettings();
+        } else if (sub.action == CoopChatInput::OutgoingSubmission::Action::SendChat && !sub.text.empty()) {
+            if (!_coop->chatSayMmo(sub.channel, sub.text)) {
+                info("coop chat: the line was not sent");
+            }
+        }
+        if (_chatInput.sendChannel() != prevCh) {
+            saveChatSettings();
         }
         return true;
     }

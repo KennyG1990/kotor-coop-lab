@@ -37,4 +37,12 @@ layout(std140) uniform Globals {
     vec4 uVolumeShadow;
     vec4 uParticleParams;
     vec4 uForceSight;
+    vec4 uAtmosSunDir;
+    vec4 uAtmosSunColor;
+    vec4 uAtmosZenithColor;
+    vec4 uAtmosHorizonColor;
+    vec4 uAtmosShadowTint;
+    vec4 uAtmosParams;
+    vec4 uWeatherParams;
+    vec4 uWeatherConfig;
 };

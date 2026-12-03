@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -17,8 +18,38 @@ namespace game {
 
 /*
  * Co-op text chat and pings: the parts that need no engine. The host validates
- * and relays; the client keeps a log and a set of markers it draws.
+ * and relays; the client keeps a filtered multi-channel log, input state, and
+ * markers it draws.
  */
+
+enum class MmoChatChannel : uint8_t {
+    Global = 0, // [Global] Galaxy-wide across all active shards
+    Planet = 1, // [Planet] Planet-wide across shards on the same planet
+    Local  = 2, // [Local]  <= 35m proximity in the same zone and phase
+    Party  = 3, // [Party]  Strike party / team
+    Combat = 4, // [Combat] D20 attack rolls, damage, heals, combos, ward shatters
+    Server = 5, // [Server] Server announcements, loot, quests, travel, gates
+    Count  = 6
+};
+
+constexpr uint8_t kAllMmoChannelsMask = 0x3Fu;
+constexpr float kLocalChatRangeMeters = 35.0f;
+
+inline constexpr uint8_t mmoChannelBit(MmoChatChannel channel) {
+    return static_cast<uint8_t>(1u << static_cast<uint8_t>(channel));
+}
+
+const char *mmoChannelId(MmoChatChannel channel);
+const char *mmoChannelShortLabel(MmoChatChannel channel);
+const char *mmoChannelTagPrefix(MmoChatChannel channel);
+std::optional<MmoChatChannel> parseMmoChannelName(const std::string &name);
+bool isSendableMmoChannel(MmoChatChannel channel);
+
+/**
+ * Extract the MMO channel from printable ASCII wire tags ("[ #G ]", etc.)
+ * and return the clean display text with the internal wire prefix removed.
+ */
+MmoChatChannel unpackMmoWireTag(uint32_t sender, net::ChatChannel netChannel, const std::string &rawText, std::string &cleanOut);
 
 // Validation
 
@@ -59,6 +90,7 @@ private:
 };
 
 constexpr int kChatMessagesPerWindow = 5;
+constexpr int kCommandMessagesPerWindow = 25;
 constexpr double kChatWindowSeconds = 5.0;
 constexpr int kPingsPerWindow = 3;
 constexpr double kPingWindowSeconds = 4.0;
@@ -86,6 +118,7 @@ private:
     std::set<std::string> _muted;
     std::map<uint32_t, std::string> _names;
     std::map<uint32_t, ChatRateLimiter> _chat;
+    std::map<uint32_t, ChatRateLimiter> _commands;
     std::map<uint32_t, ChatRateLimiter> _pings;
 };
 
@@ -115,6 +148,7 @@ struct ChatColour {
     float r, g, b;
 };
 ChatColour chatColour(uint8_t index);
+ChatColour mmoChannelBadgeColour(MmoChatChannel channel);
 
 // Overlay (client)
 
@@ -124,6 +158,7 @@ struct ChatLine {
     std::string name;
     uint8_t colour {0};
     net::ChatChannel channel {net::ChatChannel::All};
+    MmoChatChannel mmoChannel {MmoChatChannel::Local};
     std::string text;
 };
 
@@ -133,10 +168,9 @@ struct ChatShown {
 };
 
 /**
- * The chat overlay's state. Fresh lines show for kShowSeconds then fade over
- * kFadeSeconds, newest at the bottom, at most kOverlayLines of them. While the
- * log is open (typing, or scrolled back) lines stay opaque and the window can be
- * scrolled through the last kHistory lines.
+ * The chat overlay's state. Keeps up to kHistory lines across all channels,
+ * supports per-channel visibility masks, hide/minimize mode with unread
+ * counter, pin mode, and independent scrolling over visible channels.
  */
 class ChatLog {
 public:
@@ -148,16 +182,38 @@ public:
     void add(ChatLine line);
     const std::deque<ChatLine> &lines() const { return _lines; }
 
-    /** The lines to draw, oldest first. */
-    std::vector<ChatShown> visible(double now) const;
+    /** The enabled lines to draw, oldest first, capped to maxLines (defaults to kOverlayLines). */
+    std::vector<ChatShown> visible(double now, size_t maxLines = kOverlayLines) const;
 
     void setOpen(bool open);
     bool open() const { return _open; }
-    /** Scroll back (positive) or forward (negative) by lines; clamped. Returns the new offset. */
-    size_t scroll(int lines);
+
+    /** Scroll back (positive) or forward (negative) through enabled lines; clamped. Returns the new offset. */
+    size_t scroll(int lines, size_t windowSize = kOverlayLines);
     void scrollToEnd() { _offset = 0; }
-    /** Lines hidden below the window (0: at the newest). */
+    /** Enabled lines hidden below the window (0: at the newest). */
     size_t offset() const { return _offset; }
+    size_t filteredCount() const;
+
+    void setChannelMask(uint8_t mask);
+    uint8_t channelMask() const { return _channelMask; }
+    bool isChannelEnabled(MmoChatChannel channel) const {
+        return (_channelMask & mmoChannelBit(channel)) != 0;
+    }
+    void setChannelEnabled(MmoChatChannel channel, bool enabled);
+    bool toggleChannel(MmoChatChannel channel);
+
+    void setHidden(bool hidden);
+    bool hidden() const { return _hidden; }
+    size_t unreadWhileHidden() const { return _unreadWhileHidden; }
+
+    void setPinned(bool pinned) { _pinned = pinned; }
+    bool pinned() const { return _pinned; }
+
+    bool settingsLoaded() const { return _settingsLoaded; }
+    void markSettingsLoaded() { _settingsLoaded = true; }
+
+    void clear();
 
     static float alphaFor(double age);
     /** As above, for a line shown for the given time before it fades. */
@@ -172,12 +228,19 @@ public:
     double textScale() const { return _textScale; }
 
 private:
+    void clampOffset(size_t windowSize = kOverlayLines);
+
     double _textScale {1.0};
     double _showSeconds {kShowSeconds};
     double _secondsPerCharacter {0.0};
     std::deque<ChatLine> _lines;
     bool _open {false};
     size_t _offset {0};
+    uint8_t _channelMask {kAllMmoChannelsMask};
+    bool _hidden {false};
+    size_t _unreadWhileHidden {0};
+    bool _pinned {false};
+    bool _settingsLoaded {false};
 };
 
 struct PingShown {

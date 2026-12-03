@@ -10,6 +10,130 @@ namespace reone {
 
 namespace game {
 
+namespace {
+
+std::string lowerAscii(const std::string &in) {
+    std::string out = in;
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+bool startsWithPrefix(const std::string &text, const char *prefix) {
+    size_t len = std::char_traits<char>::length(prefix);
+    return text.size() >= len && text.compare(0, len, prefix) == 0;
+}
+
+} // namespace
+
+const char *mmoChannelId(MmoChatChannel channel) {
+    switch (channel) {
+    case MmoChatChannel::Global: return "global";
+    case MmoChatChannel::Planet: return "planet";
+    case MmoChatChannel::Local:  return "local";
+    case MmoChatChannel::Party:  return "party";
+    case MmoChatChannel::Combat: return "combat";
+    case MmoChatChannel::Server: return "server";
+    default:                     return "local";
+    }
+}
+
+const char *mmoChannelShortLabel(MmoChatChannel channel) {
+    switch (channel) {
+    case MmoChatChannel::Global: return "Global";
+    case MmoChatChannel::Planet: return "Planet";
+    case MmoChatChannel::Local:  return "Local";
+    case MmoChatChannel::Party:  return "Party";
+    case MmoChatChannel::Combat: return "Combat";
+    case MmoChatChannel::Server: return "Server";
+    default:                     return "Local";
+    }
+}
+
+const char *mmoChannelTagPrefix(MmoChatChannel channel) {
+    switch (channel) {
+    case MmoChatChannel::Global: return "[#G] ";
+    case MmoChatChannel::Planet: return "[#P] ";
+    case MmoChatChannel::Local:  return "[#L] ";
+    case MmoChatChannel::Party:  return "";
+    case MmoChatChannel::Combat: return "[#C] ";
+    case MmoChatChannel::Server: return "[#S] ";
+    default:                     return "[#L] ";
+    }
+}
+
+std::optional<MmoChatChannel> parseMmoChannelName(const std::string &name) {
+    std::string low = lowerAscii(name);
+    if (low == "g" || low == "global" || low == "1" || low == "galaxy") {
+        return MmoChatChannel::Global;
+    }
+    if (low == "pl" || low == "planet" || low == "zone" || low == "2") {
+        return MmoChatChannel::Planet;
+    }
+    if (low == "l" || low == "local" || low == "s" || low == "say" || low == "3") {
+        return MmoChatChannel::Local;
+    }
+    if (low == "p" || low == "party" || low == "t" || low == "team" || low == "4") {
+        return MmoChatChannel::Party;
+    }
+    if (low == "c" || low == "combat" || low == "dmg" || low == "5") {
+        return MmoChatChannel::Combat;
+    }
+    if (low == "sv" || low == "srv" || low == "server" || low == "sys" || low == "system" || low == "6") {
+        return MmoChatChannel::Server;
+    }
+    return std::nullopt;
+}
+
+bool isSendableMmoChannel(MmoChatChannel channel) {
+    return channel == MmoChatChannel::Global ||
+           channel == MmoChatChannel::Planet ||
+           channel == MmoChatChannel::Local ||
+           channel == MmoChatChannel::Party;
+}
+
+MmoChatChannel unpackMmoWireTag(uint32_t sender, net::ChatChannel netChannel, const std::string &rawText, std::string &cleanOut) {
+    if (startsWithPrefix(rawText, "[#G] ")) {
+        cleanOut = rawText.substr(5);
+        return MmoChatChannel::Global;
+    }
+    if (startsWithPrefix(rawText, "[#P] ")) {
+        cleanOut = rawText.substr(5);
+        return MmoChatChannel::Planet;
+    }
+    if (startsWithPrefix(rawText, "[#L] ")) {
+        cleanOut = rawText.substr(5);
+        return MmoChatChannel::Local;
+    }
+    if (startsWithPrefix(rawText, "[#C] ")) {
+        cleanOut = rawText.substr(5);
+        return MmoChatChannel::Combat;
+    }
+    if (startsWithPrefix(rawText, "[#S] ")) {
+        cleanOut = rawText.substr(5);
+        return MmoChatChannel::Server;
+    }
+    if (netChannel == net::ChatChannel::Team) {
+        if (startsWithPrefix(rawText, "[Party] ")) {
+            cleanOut = rawText.substr(8);
+        } else {
+            cleanOut = rawText;
+        }
+        return MmoChatChannel::Party;
+    }
+    cleanOut = rawText;
+    if (sender == 0) {
+        if (startsWithPrefix(rawText, "[WARD SHATTERED") ||
+            startsWithPrefix(rawText, "[FORCE COMBO") ||
+            startsWithPrefix(rawText, "[PVP") ||
+            startsWithPrefix(rawText, "[STASIS CONDUIT") ||
+            startsWithPrefix(rawText, "[STAR FORGE DRAIN")) {
+            return MmoChatChannel::Combat;
+        }
+        return MmoChatChannel::Server;
+    }
+    return MmoChatChannel::Local;
+}
+
 const char *chatVerdictText(ChatVerdict verdict) {
     switch (verdict) {
     case ChatVerdict::Ok:
@@ -82,9 +206,7 @@ bool ChatRateLimiter::allow(double now) {
 }
 
 std::string CoopChatPolicy::key(const std::string &name) {
-    std::string out = name;
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
+    return lowerAscii(name);
 }
 
 bool CoopChatPolicy::mutedSender(uint32_t sender) const {
@@ -98,6 +220,7 @@ bool CoopChatPolicy::mutedSender(uint32_t sender) const {
 void CoopChatPolicy::forget(uint32_t sender) {
     _names.erase(sender);
     _chat.erase(sender);
+    _commands.erase(sender);
     _pings.erase(sender);
 }
 
@@ -117,9 +240,16 @@ ChatVerdict CoopChatPolicy::checkChat(uint32_t sender, const std::string &raw, d
         return ChatVerdict::Empty;
     }
     if (sender != 0) {
-        auto it = _chat.try_emplace(sender, kChatMessagesPerWindow, kChatWindowSeconds).first;
-        if (!it->second.allow(now)) {
-            return ChatVerdict::RateLimited;
+        if (text.front() == '!') {
+            auto it = _commands.try_emplace(sender, kCommandMessagesPerWindow, kChatWindowSeconds).first;
+            if (!it->second.allow(now)) {
+                return ChatVerdict::RateLimited;
+            }
+        } else {
+            auto it = _chat.try_emplace(sender, kChatMessagesPerWindow, kChatWindowSeconds).first;
+            if (!it->second.allow(now)) {
+                return ChatVerdict::RateLimited;
+            }
         }
     }
     cleaned = std::move(text);
@@ -169,6 +299,18 @@ ChatColour chatColour(uint8_t index) {
     return palette[index % net::kChatColours];
 }
 
+ChatColour mmoChannelBadgeColour(MmoChatChannel channel) {
+    switch (channel) {
+    case MmoChatChannel::Global: return {1.00f, 0.82f, 0.34f};
+    case MmoChatChannel::Planet: return {0.36f, 0.88f, 1.00f};
+    case MmoChatChannel::Local:  return {0.92f, 0.95f, 1.00f};
+    case MmoChatChannel::Party:  return {0.40f, 0.95f, 0.62f};
+    case MmoChatChannel::Combat: return {1.00f, 0.44f, 0.44f};
+    case MmoChatChannel::Server: return {0.78f, 0.62f, 1.00f};
+    default:                     return {0.92f, 0.95f, 1.00f};
+    }
+}
+
 // Chat log
 
 float ChatLog::alphaFor(double age) {
@@ -188,29 +330,61 @@ void ChatLog::setTiming(double showSeconds, double secondsPerCharacter) {
     _secondsPerCharacter = std::clamp(secondsPerCharacter, 0.0, 1.0);
 }
 
-void ChatLog::add(ChatLine line) {
-    _lines.push_back(std::move(line));
-    if (_offset > 0) {
-        ++_offset; // keep the window where the reader put it
+size_t ChatLog::filteredCount() const {
+    if (_channelMask == kAllMmoChannelsMask) {
+        return _lines.size();
     }
-    while (_lines.size() > kHistory) {
+    size_t count = 0;
+    for (const auto &line : _lines) {
+        if (isChannelEnabled(line.mmoChannel)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void ChatLog::clampOffset(size_t windowSize) {
+    size_t win = std::max<size_t>(1, windowSize);
+    size_t n = filteredCount();
+    size_t maxOffset = n > win ? n - win : 0;
+    _offset = std::min(_offset, maxOffset);
+}
+
+void ChatLog::add(ChatLine line) {
+    bool enabled = isChannelEnabled(line.mmoChannel);
+    if (_hidden && enabled) {
+        ++_unreadWhileHidden;
+    }
+    bool stay = (_offset > 0 && enabled);
+    if (_lines.size() >= kHistory) {
+        bool droppedEnabled = isChannelEnabled(_lines.front().mmoChannel);
         _lines.pop_front();
-        if (_offset > 0) {
+        if (_offset > 0 && droppedEnabled && !enabled) {
             --_offset;
         }
     }
-    _offset = std::min(_offset, _lines.size() > kOverlayLines ? _lines.size() - kOverlayLines : 0);
+    _lines.push_back(std::move(line));
+    if (stay && _lines.size() < kHistory) {
+        ++_offset;
+    }
+    clampOffset(kOverlayLines);
 }
 
 void ChatLog::setOpen(bool open) {
     _open = open;
+    if (open && _hidden) {
+        _hidden = false;
+        _unreadWhileHidden = 0;
+    }
     if (!open) {
         _offset = 0;
     }
 }
 
-size_t ChatLog::scroll(int lines) {
-    size_t maxOffset = _lines.size() > kOverlayLines ? _lines.size() - kOverlayLines : 0;
+size_t ChatLog::scroll(int lines, size_t windowSize) {
+    size_t win = std::max<size_t>(1, windowSize);
+    size_t n = filteredCount();
+    size_t maxOffset = n > win ? n - win : 0;
     if (lines >= 0) {
         _offset = std::min(maxOffset, _offset + static_cast<size_t>(lines));
     } else {
@@ -220,24 +394,72 @@ size_t ChatLog::scroll(int lines) {
     return _offset;
 }
 
-std::vector<ChatShown> ChatLog::visible(double now) const {
+void ChatLog::setChannelMask(uint8_t mask) {
+    _channelMask = static_cast<uint8_t>(mask & kAllMmoChannelsMask);
+    clampOffset(kOverlayLines);
+}
+
+void ChatLog::setChannelEnabled(MmoChatChannel channel, bool enabled) {
+    uint8_t bit = mmoChannelBit(channel);
+    if (enabled) {
+        _channelMask = static_cast<uint8_t>((_channelMask | bit) & kAllMmoChannelsMask);
+    } else {
+        _channelMask = static_cast<uint8_t>((_channelMask & ~bit) & kAllMmoChannelsMask);
+    }
+    clampOffset(kOverlayLines);
+}
+
+bool ChatLog::toggleChannel(MmoChatChannel channel) {
+    bool next = !isChannelEnabled(channel);
+    setChannelEnabled(channel, next);
+    return next;
+}
+
+void ChatLog::setHidden(bool hidden) {
+    _hidden = hidden;
+    if (!hidden) {
+        _unreadWhileHidden = 0;
+    }
+}
+
+void ChatLog::clear() {
+    _lines.clear();
+    _offset = 0;
+    _unreadWhileHidden = 0;
+}
+
+std::vector<ChatShown> ChatLog::visible(double now, size_t maxLines) const {
     std::vector<ChatShown> out;
-    if (_open || _offset > 0) {
-        size_t end = _lines.size() - std::min(_offset, _lines.size());
-        size_t begin = end > kOverlayLines ? end - kOverlayLines : 0;
+    size_t limit = std::max<size_t>(1, maxLines);
+    if (_hidden && !_open) {
+        return out;
+    }
+    std::vector<const ChatLine *> matching;
+    matching.reserve(_lines.size());
+    for (const auto &line : _lines) {
+        if (isChannelEnabled(line.mmoChannel)) {
+            matching.push_back(&line);
+        }
+    }
+    if (matching.empty()) {
+        return out;
+    }
+    if (_open || _offset > 0 || _pinned) {
+        size_t end = matching.size() - std::min(_offset, matching.size());
+        size_t begin = end > limit ? end - limit : 0;
         for (size_t i = begin; i < end; ++i) {
-            out.push_back({&_lines[i], 1.0f});
+            out.push_back({matching[i], 1.0f});
         }
         return out;
     }
-    for (const auto &line : _lines) {
-        float alpha = alphaFor(now - line.time, _showSeconds + _secondsPerCharacter * static_cast<double>(line.text.size()));
+    for (const ChatLine *line : matching) {
+        float alpha = alphaFor(now - line->time, _showSeconds + _secondsPerCharacter * static_cast<double>(line->text.size()));
         if (alpha > 0.0f) {
-            out.push_back({&line, alpha});
+            out.push_back({line, alpha});
         }
     }
-    if (out.size() > kOverlayLines) {
-        out.erase(out.begin(), out.end() - kOverlayLines);
+    if (out.size() > limit) {
+        out.erase(out.begin(), out.end() - limit);
     }
     return out;
 }

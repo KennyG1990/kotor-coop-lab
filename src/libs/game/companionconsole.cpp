@@ -66,6 +66,17 @@ std::string resultName(PazaakCompletedResult result) {
 
 } // namespace
 
+bool Game::openModMenuScreen() {
+    if (!_modMenu.active() || !_module || !_inGame || !_inGame->optionsMenu()) {
+        return false;
+    }
+    if (_screen != Screen::InGameMenu || _inGame->activeTab() != InGameMenuTab::Options) {
+        openInGameMenu(InGameMenuTab::Options);
+    }
+    _inGame->optionsMenu()->openModMenu();
+    return true;
+}
+
 void Game::initCompanionConsole() {
     _console.registerCommand("modmenu", "a settings screen a companion program puts into the in-game Options: modmenu set <base64 JSON {button,title,text,rows,back}> | off | state | open", [this](const ConsoleArgs &args) {
         std::string verb = args.size() > 1 ? boost::to_lower_copy(std::string(*args[1])) : "state";
@@ -91,13 +102,9 @@ void Game::initCompanionConsole() {
             if (!_modMenu.active()) {
                 throw std::runtime_error("modmenu: no screen is set");
             }
-            if (!_module || !_inGame || !_inGame->optionsMenu()) {
+            if (!openModMenuScreen()) {
                 throw std::runtime_error("modmenu: the in-game menu is not loaded");
             }
-            if (_screen != Screen::InGameMenu || _inGame->activeTab() != InGameMenuTab::Options) {
-                openInGameMenu(InGameMenuTab::Options);
-            }
-            _inGame->optionsMenu()->openModMenu();
         } else if (verb != "state") {
             throw std::runtime_error("Usage: modmenu set <base64 JSON> | off | state | open");
         }

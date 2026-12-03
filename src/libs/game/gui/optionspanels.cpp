@@ -241,6 +241,7 @@ const AddedToggle kAdvancedToggles[] {
     {"CB_AMBIENTOCC", "Ambient Occlusion"},
     {"CB_HIRESSHADOWS", "High-Res Shadows"},
     {"CB_SHARPEN", "Sharpening"},
+    {"CB_DAYNIGHT", "Day/Night Cycle"},
 };
 const char *const kAntiAliasingNames[] {"Off", "FXAA", "SMAA", "TAA"};
 const char *const kAnisotropyNames[] {"Off", "2x", "4x", "8x", "16x"};
@@ -475,6 +476,100 @@ void OptionsPanel::onGUILoaded() {
         }
     }
 
+    if (panelStem(_base) == "optresolution") {
+        if (auto list = findControl<ListBox>("LB_RESOLUTIONS")) {
+            list->setSelectionMode(ListBox::SelectionMode::OnClick);
+            list->clearItems();
+            struct ModeEntry {
+                int w;
+                int h;
+                int hz;
+                bool desktop;
+            };
+            std::vector<ModeEntry> modes;
+            for (const auto &raw : _game.queryDisplayModes()) {
+                modes.push_back({std::get<0>(raw), std::get<1>(raw), std::get<2>(raw), std::get<3>(raw)});
+            }
+            const std::vector<ModeEntry> kCurated {
+                {3840, 2160, 0, false},
+                {3440, 1440, 0, false},
+                {2560, 1440, 0, false},
+                {1920, 1080, 0, false},
+                {1280, 720, 60, false},
+            };
+            for (const auto &curated : kCurated) {
+                bool exists = std::any_of(modes.begin(), modes.end(), [&](const ModeEntry &m) {
+                    return m.w == curated.w && m.h == curated.h;
+                });
+                if (!exists) {
+                    modes.push_back(curated);
+                }
+            }
+            std::sort(modes.begin(), modes.end(), [](const ModeEntry &a, const ModeEntry &b) {
+                if (a.w != b.w) return a.w > b.w;
+                if (a.h != b.h) return a.h > b.h;
+                return a.hz > b.hz;
+            });
+
+            int selected = -1;
+            const auto &gfx = _game.options().graphics;
+            for (size_t i = 0; i < modes.size(); ++i) {
+                const auto &m = modes[i];
+                std::string label = std::to_string(m.w) + " x " + std::to_string(m.h);
+                if (m.hz > 0) {
+                    label += "  @ " + std::to_string(m.hz) + "Hz";
+                } else {
+                    label += "  @ Max Hz";
+                }
+                if (m.w == 3840 && m.h == 2160) {
+                    label += " (4K UHD)";
+                } else if (m.w == 2560 && m.h == 1440) {
+                    label += " (2K QHD)";
+                } else if (m.desktop) {
+                    label += " (Native)";
+                }
+                std::string tag = std::to_string(m.w) + "x" + std::to_string(m.h) + "@" + std::to_string(m.hz);
+                list->addItem({tag, label});
+                if (m.w == gfx.width && m.h == gfx.height && (m.hz == gfx.refreshRate || (gfx.refreshRate == 0 && selected < 0))) {
+                    selected = static_cast<int>(i);
+                }
+            }
+            if (selected >= 0) {
+                list->setSelectedItemIndex(selected);
+            }
+            auto applyChosen = [this](const std::string &tag) {
+                auto xPos = tag.find('x');
+                auto atPos = tag.find('@');
+                if (xPos == std::string::npos) {
+                    return;
+                }
+                try {
+                    int w = std::stoi(tag.substr(0, xPos));
+                    int h = std::stoi(atPos == std::string::npos ? tag.substr(xPos + 1) : tag.substr(xPos + 1, atPos - (xPos + 1)));
+                    int hz = (atPos != std::string::npos) ? std::stoi(tag.substr(atPos + 1)) : 0;
+                    auto &settings = _game.userSettings();
+                    settings.setInt("graphics.width", w);
+                    settings.setInt("graphics.height", h);
+                    settings.setInt("graphics.refreshRate", hz);
+                    _game.applyUserSettings(true);
+                } catch (...) {
+                }
+                _stack.back();
+            };
+            list->setOnItemDoubleClick(applyChosen);
+            if (auto ok = findControl<Button>("BTN_OK")) {
+                ok->setOnClick([list, applyChosen, this]() {
+                    int idx = list->selectedItemIndex();
+                    if (idx >= 0 && idx < list->getItemCount()) {
+                        applyChosen(list->getItemAt(idx).tag);
+                    } else {
+                        _stack.back();
+                    }
+                });
+            }
+        }
+    }
+
     if (panelStem(_base) == "optgameplay") {
         // A host setting in co-op: a client sees it but cannot change it.
         auto *coop = _game.coop();
@@ -552,7 +647,7 @@ void OptionsPanel::onGUILoaded() {
     }
 
     // Check boxes are toggle buttons; each remembers its setting.
-    std::vector<const char *> toggleTags {kSmartCompanionsTag, kCameosTag, "CB_BLOOM", "CB_AMBIENTOCC", "CB_HIRESSHADOWS", "CB_SHARPEN", "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
+    std::vector<const char *> toggleTags {kSmartCompanionsTag, kCameosTag, "CB_BLOOM", "CB_AMBIENTOCC", "CB_HIRESSHADOWS", "CB_SHARPEN", "CB_DAYNIGHT", "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
                                           "CB_ENEMYSIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_ENDROUND", "CB_TRIGGERS",
                                           "CB_MINESIGHTED", "CB_SHADOWS", "CB_GRASS", "CB_FRAMEBUFF", "CB_VSYNC",
                                           "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS",
@@ -751,6 +846,7 @@ bool OptionsPanel::toggleDefault(const std::string &tag) const {
     if (tag == "CB_SOFTSHADOWS") return graphics.softShadows;
     if (tag == "CB_HIRESSHADOWS") return graphics.shadowResolution > 2048;
     if (tag == "CB_SHARPEN") return graphics.sharpen;
+    if (tag == "CB_DAYNIGHT") return graphics.dayNightCycle;
     if (tag == kSmartCompanionsTag) return _game.options().game.smartCompanions;
     if (tag == kCameosTag) return true; // on unless the player turned it off
     for (const auto &feature : graphics::graphicsFeatureToggles()) {

@@ -18,6 +18,10 @@ void main() {
         for (int x = 0; x < 4; ++x) {
             vec2 uv = (tile + (vec2(x, y) + 0.5) / 4.0) / tiles;
             vec3 color = textureLod(sMainTex, uv, 0.0).rgb;
+            color = vec3(
+                (isnan(color.r) || isinf(color.r)) ? 0.0 : clamp(color.r, 0.0, 60000.0),
+                (isnan(color.g) || isinf(color.g)) ? 0.0 : clamp(color.g, 0.0, 60000.0),
+                (isnan(color.b) || isinf(color.b)) ? 0.0 : clamp(color.b, 0.0, 60000.0));
             float luma = rgbToLuma(pow(max(color, vec3(0.0)), vec3(2.2))); // linear
             vec2 d = (uv - 0.5) * 2.0;
             float weight = 1.0 - 0.75 * clamp(dot(d, d) * 0.5, 0.0, 1.0);

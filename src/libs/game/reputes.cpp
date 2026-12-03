@@ -144,6 +144,14 @@ void Reputes::replace(State state) {
     _factionLabels = std::move(state.labels);
     _factionValues = std::move(state.values);
     _duels.clear(); // a loaded game has other objects under those ids
+    _pvpGuests.clear();
+    _customParty.clear();
+    _sanctuaryProtected.clear();
+    _ffaPvpFlagged.clear();
+    _pvpOrder.clear();
+    _alignPvpFlagged.clear();
+    _pvpHostilePairs.clear();
+    _instancePhase.clear();
 }
 
 void Reputes::loadBase(
@@ -214,6 +222,9 @@ bool Reputes::getIsEnemy(const Creature &source, const Creature &target) const {
     if (inDuel(source.id(), target.id())) {
         return true;
     }
+    if (source.id() != target.id() && isPvpGuest(source.id()) && isPvpGuest(target.id())) {
+        return canPvpEngage(source, target);
+    }
     return getIsEnemy(source.reputationFaction(), target.reputationFaction());
 }
 
@@ -225,12 +236,21 @@ bool Reputes::getIsFriend(const Creature &source, const Creature &target) const 
     if (inDuel(source.id(), target.id())) {
         return false;
     }
+    if (source.id() != target.id() && isPvpGuest(source.id()) && isPvpGuest(target.id())) {
+        return sameCustomParty(source.id(), target.id());
+    }
     return getReputation(source.reputationFaction(), target.reputationFaction()) > 50;
 }
 
 bool Reputes::getIsNeutral(const Creature &source, const Creature &target) const {
     if (inDuel(source.id(), target.id())) {
         return false;
+    }
+    if (source.id() != target.id() && isPvpGuest(source.id()) && isPvpGuest(target.id())) {
+        if (sameCustomParty(source.id(), target.id())) {
+            return false;
+        }
+        return !getIsEnemy(source, target);
     }
     return getReputation(source.reputationFaction(), target.reputationFaction()) == 50;
 }
@@ -253,6 +273,236 @@ bool Reputes::inDuel(uint32_t first, uint32_t second) const {
     }
     auto pair = std::minmax(first, second);
     return _duels.count({pair.first, pair.second}) != 0;
+}
+
+void Reputes::setPvpGuest(uint32_t creatureId, bool on) {
+    if (!creatureId) {
+        return;
+    }
+    if (on) {
+        _pvpGuests.insert(creatureId);
+    } else {
+        _pvpGuests.erase(creatureId);
+        _customParty.erase(creatureId);
+        _sanctuaryProtected.erase(creatureId);
+        _ffaPvpFlagged.erase(creatureId);
+        _pvpOrder.erase(creatureId);
+        _alignPvpFlagged.erase(creatureId);
+        clearPvpHostilityFor(creatureId);
+        _instancePhase.erase(creatureId);
+    }
+}
+
+bool Reputes::isPvpGuest(uint32_t creatureId) const {
+    return creatureId != 0 && _pvpGuests.count(creatureId) != 0;
+}
+
+void Reputes::setCustomParty(uint32_t creatureId, uint32_t partyId) {
+    if (!creatureId) {
+        return;
+    }
+    if (partyId == 0) {
+        _customParty.erase(creatureId);
+    } else {
+        _customParty[creatureId] = partyId;
+    }
+}
+
+uint32_t Reputes::customPartyOf(uint32_t creatureId) const {
+    auto it = _customParty.find(creatureId);
+    return it == _customParty.end() ? 0u : it->second;
+}
+
+bool Reputes::sameCustomParty(uint32_t first, uint32_t second) const {
+    if (first == 0 || second == 0) {
+        return false;
+    }
+    if (first == second) {
+        return true;
+    }
+    uint32_t p1 = customPartyOf(first);
+    return p1 != 0 && p1 == customPartyOf(second);
+}
+
+void Reputes::clearAllCustomParties() {
+    _customParty.clear();
+}
+
+void Reputes::setSanctuaryProtected(uint32_t creatureId, bool on) {
+    if (!creatureId) {
+        return;
+    }
+    if (on) {
+        _sanctuaryProtected.insert(creatureId);
+    } else {
+        _sanctuaryProtected.erase(creatureId);
+    }
+}
+
+bool Reputes::isSanctuaryProtected(uint32_t creatureId) const {
+    return creatureId != 0 && _sanctuaryProtected.count(creatureId) != 0;
+}
+
+void Reputes::setFfaPvp(uint32_t creatureId, bool on) {
+    if (!creatureId) {
+        return;
+    }
+    if (on) {
+        _ffaPvpFlagged.insert(creatureId);
+    } else {
+        _ffaPvpFlagged.erase(creatureId);
+    }
+}
+
+bool Reputes::isFfaPvp(uint32_t creatureId) const {
+    return creatureId != 0 && _ffaPvpFlagged.count(creatureId) != 0;
+}
+
+void Reputes::setPvpOrder(uint32_t creatureId, PvpOrder order) {
+    if (!creatureId) {
+        return;
+    }
+    if (order == PvpOrder::None) {
+        _pvpOrder.erase(creatureId);
+    } else {
+        _pvpOrder[creatureId] = order;
+    }
+}
+
+PvpOrder Reputes::pvpOrderOf(uint32_t creatureId) const {
+    if (!creatureId) {
+        return PvpOrder::None;
+    }
+    auto it = _pvpOrder.find(creatureId);
+    return it == _pvpOrder.end() ? PvpOrder::None : it->second;
+}
+
+void Reputes::setAlignPvp(uint32_t creatureId, bool on) {
+    if (!creatureId) {
+        return;
+    }
+    if (on) {
+        _alignPvpFlagged.insert(creatureId);
+    } else {
+        _alignPvpFlagged.erase(creatureId);
+    }
+}
+
+bool Reputes::isAlignPvp(uint32_t creatureId) const {
+    return creatureId != 0 && _alignPvpFlagged.count(creatureId) != 0;
+}
+
+bool Reputes::canPvpEngage(const Creature &source, const Creature &target) const {
+    if (source.id() == target.id()) {
+        return false;
+    }
+    if (inDuel(source.id(), target.id())) {
+        return true;
+    }
+    if (!isPvpGuest(source.id()) || !isPvpGuest(target.id())) {
+        return false;
+    }
+    if (sameCustomParty(source.id(), target.id())) {
+        return false;
+    }
+    if (isSanctuaryProtected(source.id()) || isSanctuaryProtected(target.id())) {
+        return false;
+    }
+    if (inPvpHostile(source.id(), target.id())) {
+        return true;
+    }
+    auto oa = pvpOrderOf(source.id());
+    auto ob = pvpOrderOf(target.id());
+    bool sLight = (oa == PvpOrder::Jedi) || (isAlignPvp(source.id()) && source.goodEvil() >= 65);
+    bool sDark = (oa == PvpOrder::Sith) || (isAlignPvp(source.id()) && source.goodEvil() <= 35);
+    bool tLight = (ob == PvpOrder::Jedi) || (isAlignPvp(target.id()) && target.goodEvil() >= 65);
+    bool tDark = (ob == PvpOrder::Sith) || (isAlignPvp(target.id()) && target.goodEvil() <= 35);
+    if ((sLight && tDark) || (sDark && tLight)) {
+        return true;
+    }
+    if (isFfaPvp(source.id()) && isFfaPvp(target.id())) {
+        return true;
+    }
+    return false;
+}
+
+void Reputes::triggerPartyPvp(uint32_t attackerId, uint32_t targetId) {
+    if (!attackerId || !targetId || attackerId == targetId || sameCustomParty(attackerId, targetId)) {
+        return;
+    }
+    auto membersOf = [&](uint32_t seedId) {
+        std::vector<uint32_t> out;
+        uint32_t pid = customPartyOf(seedId);
+        if (pid == 0) {
+            out.push_back(seedId);
+            return out;
+        }
+        for (uint32_t gid : _pvpGuests) {
+            if (customPartyOf(gid) == pid) {
+                out.push_back(gid);
+            }
+        }
+        if (std::find(out.begin(), out.end(), seedId) == out.end()) {
+            out.push_back(seedId);
+        }
+        return out;
+    };
+    auto atkGroup = membersOf(attackerId);
+    auto tgtGroup = membersOf(targetId);
+    for (uint32_t a : atkGroup) {
+        for (uint32_t b : tgtGroup) {
+            if (a != b && !sameCustomParty(a, b)) {
+                auto pair = std::minmax(a, b);
+                _pvpHostilePairs.insert({pair.first, pair.second});
+            }
+        }
+    }
+}
+
+bool Reputes::inPvpHostile(uint32_t first, uint32_t second) const {
+    if (_pvpHostilePairs.empty() || first == second) {
+        return false;
+    }
+    auto pair = std::minmax(first, second);
+    return _pvpHostilePairs.count({pair.first, pair.second}) != 0;
+}
+
+void Reputes::clearPvpHostilityFor(uint32_t creatureId) {
+    for (auto it = _pvpHostilePairs.begin(); it != _pvpHostilePairs.end();) {
+        if (it->first == creatureId || it->second == creatureId) {
+            it = _pvpHostilePairs.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void Reputes::setPhase(uint32_t creatureId, uint32_t phaseId) {
+    if (!creatureId) {
+        return;
+    }
+    if (phaseId == 0) {
+        _instancePhase.erase(creatureId);
+    } else {
+        _instancePhase[creatureId] = phaseId;
+    }
+}
+
+uint32_t Reputes::phaseOf(uint32_t creatureId) const {
+    if (!creatureId) {
+        return 0;
+    }
+    auto it = _instancePhase.find(creatureId);
+    return it == _instancePhase.end() ? 0u : it->second;
+}
+
+bool Reputes::phasesConflict(uint32_t first, uint32_t second) const {
+    if (first == 0 || second == 0 || first == second) {
+        return false;
+    }
+    uint32_t a = phaseOf(first);
+    uint32_t b = phaseOf(second);
+    return a != 0 && b != 0 && a != b;
 }
 
 } // namespace game

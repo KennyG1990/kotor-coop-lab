@@ -38,10 +38,43 @@ vec3 clipToBox(vec3 history, vec3 lo, vec3 hi) {
     return m > 1.0 ? center + v / m : history;
 }
 
+vec3 sampleHistoryCatmullRom(sampler2D tex, vec2 uv, vec2 texSize) {
+    vec2 samplePos = uv * texSize;
+    vec2 texPos1 = floor(samplePos - 0.5) + 0.5;
+    vec2 f = samplePos - texPos1;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+
+    vec2 w0 = f2 - 0.5 * (f3 + f);
+    vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+    vec2 w3 = 0.5 * (f3 - f2);
+    vec2 w2 = 1.0 - w0 - w1 - w3;
+
+    vec2 w12 = w1 + w2;
+    vec2 offset12 = w2 / max(w12, vec2(1e-4));
+
+    vec2 invSize = 1.0 / texSize;
+    vec2 tc0 = clamp((texPos1 - 1.0) * invSize, vec2(0.0), vec2(1.0));
+    vec2 tc3 = clamp((texPos1 + 2.0) * invSize, vec2(0.0), vec2(1.0));
+    vec2 tc12 = clamp((texPos1 + offset12) * invSize, vec2(0.0), vec2(1.0));
+
+    vec3 result = vec3(0.0);
+    result += texture(tex, vec2(tc12.x, tc0.y)).rgb * (w12.x * w0.y);
+    result += texture(tex, vec2(tc0.x, tc12.y)).rgb * (w0.x * w12.y);
+    result += texture(tex, vec2(tc12.x, tc12.y)).rgb * (w12.x * w12.y);
+    result += texture(tex, vec2(tc3.x, tc12.y)).rgb * (w3.x * w12.y);
+    result += texture(tex, vec2(tc12.x, tc3.y)).rgb * (w12.x * w3.y);
+    return max(result, vec3(0.0));
+}
+
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 size = textureSize(sMainTex, 0);
     vec4 current = texelFetch(sMainTex, p, 0);
+    current.rgb = vec3(
+        (isnan(current.r) || isinf(current.r)) ? 0.0 : clamp(current.r, 0.0, 60000.0),
+        (isnan(current.g) || isinf(current.g)) ? 0.0 : clamp(current.g, 0.0, 60000.0),
+        (isnan(current.b) || isinf(current.b)) ? 0.0 : clamp(current.b, 0.0, 60000.0));
 
     vec3 m1 = vec3(0.0);
     vec3 m2 = vec3(0.0);
@@ -49,7 +82,12 @@ void main() {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 q = clamp(p + ivec2(x, y), ivec2(0), size - 1);
-            vec3 c = toYCoCg(texelFetch(sMainTex, q, 0).rgb);
+            vec3 rawC = texelFetch(sMainTex, q, 0).rgb;
+            rawC = vec3(
+                (isnan(rawC.r) || isinf(rawC.r)) ? 0.0 : clamp(rawC.r, 0.0, 60000.0),
+                (isnan(rawC.g) || isinf(rawC.g)) ? 0.0 : clamp(rawC.g, 0.0, 60000.0),
+                (isnan(rawC.b) || isinf(rawC.b)) ? 0.0 : clamp(rawC.b, 0.0, 60000.0));
+            vec3 c = toYCoCg(rawC);
             m1 += c;
             m2 += c * c;
             closest = min(closest, texelFetch(sGBufDepth, q, 0).r);
@@ -70,8 +108,18 @@ void main() {
     vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
     vec3 lo = mean - CLIP_GAMMA * sigma;
     vec3 hi = mean + CLIP_GAMMA * sigma;
-    vec3 history = toYCoCg(texture(sHilights, prevUV).rgb);
+    vec3 rawHist = sampleHistoryCatmullRom(sHilights, prevUV, vec2(size));
+    rawHist = vec3(
+        (isnan(rawHist.r) || isinf(rawHist.r)) ? current.r : clamp(rawHist.r, 0.0, 60000.0),
+        (isnan(rawHist.g) || isinf(rawHist.g)) ? current.g : clamp(rawHist.g, 0.0, 60000.0),
+        (isnan(rawHist.b) || isinf(rawHist.b)) ? current.b : clamp(rawHist.b, 0.0, 60000.0));
+    vec3 history = toYCoCg(rawHist);
     history = clipToBox(history, lo, hi);
-    vec3 resolved = mix(toYCoCg(current.rgb), history, uTAAParams.x);
+    vec3 currYCoCg = toYCoCg(current.rgb);
+    float wCurr = 1.0 / (1.0 + max(currYCoCg.x, 0.0));
+    float wHist = 1.0 / (1.0 + max(history.x, 0.0));
+    float blendCurr = (1.0 - uTAAParams.x) * wCurr;
+    float blendHist = uTAAParams.x * wHist;
+    vec3 resolved = (currYCoCg * blendCurr + history * blendHist) / max(blendCurr + blendHist, 1e-4);
     fragColor = vec4(max(fromYCoCg(resolved), vec3(0.0)), current.a);
 }

@@ -20,6 +20,7 @@
 
 #include "reone/net/protocol.h"
 #include "reone/net/transport.h"
+#include "reone/resource/types.h"
 
 #include "coopcommand.h"
 #include "cooploot.h"
@@ -98,16 +99,20 @@ struct CoopConfig {
     // The session password. Host: guests must present it (empty: open).
     // Client: what is sent with the Hello.
     std::string password;
+    // Client: optional preferred starting world zone ID (sent once on initial login).
+    std::string startZone;
     // Client: where the rejoin token is kept so a restarted game can reclaim
     // its companion (coop_rejoin.json next to reone.cfg), and what names the
     // session it belongs to (the join code, or the host address). Either empty
     // keeps the token in memory only.
     std::filesystem::path rejoinStore;
     std::string sessionKey;
+    std::string dialAddress;
+    uint64_t rejoinTokenOverride {0};
 };
 
 /** How long a saved rejoin token stays good. */
-constexpr int64_t kRejoinTokenLifetimeSeconds = 2 * 60 * 60;
+constexpr int64_t kRejoinTokenLifetimeSeconds = 365LL * 24 * 60 * 60;
 
 /**
  * The client's saved rejoin tokens, one per session and player name. The host
@@ -146,6 +151,8 @@ struct CoopLaunch {
     bool dedicated {false};
     int maxPlayers {7};      // guests a dedicated host takes; its host seat is not a player
     std::string password;    // host: required of guests; client: sent with the Hello
+    std::string startZone;   // client: --coop-start-zone preferred starting zone
+    uint64_t rejoinTokenOverride {0};
 };
 
 /** A join request as the host's Accept/Decline prompt would show it. */
@@ -185,6 +192,7 @@ public:
 
     CoopRole role() const { return _config.role; }
     bool isHost() const { return _config.role == CoopRole::Host; }
+    bool isSandboxHost() const { return isHost() && _sandboxHostActive; }
 
     /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */
     CoopLootLedger &lootLedger() { return _lootLedger; }
@@ -211,6 +219,23 @@ public:
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
+    /** Host: a combat attack or deflection landed (for client 3D audio sync). */
+    void onCombatHit(const Creature &attacker, const Object &target, const glm::vec3 &hitPos,
+                     bool ranged, bool landed, bool deflected, bool parried, bool crit);
+    /** Host: Throw Lightsaber was activated (for client boomerang blade sync). */
+    void onSaberThrow(const Creature &thrower, const std::vector<std::shared_ptr<Object>> &targets);
+    /** Host: replicate an NPC positional .ssf voice cue + styled overhead combat line to all clients. */
+    void hostBroadcastCreatureBark(uint32_t hostObjectId, int soundEntry, int styleCode,
+                                   float duration, const std::string &text);
+    /** Host: throttled situational bark hook fired from native Creature::bark in combat. */
+    void hostNotifyAutoCombatBark(const Creature &creature, resource::SoundSetEntry entry);
+    /** Host: replicate synchronized world time (hour 0..24, cycleSec, enabled) to clients. */
+    void hostBroadcastWorldClock(float hour, float cycleSeconds, bool enabled);
+    /** Host: warn clients of an impending update restart so they hold connection instead of disconnecting. */
+    void prepareForServerRestart(int etaSeconds, const std::string &reason);
+    bool isReconnectingToHost() const { return isClient() && _reconnecting; }
+    bool isServerRestarting() const { return _serverRestarting && _reconnecting; }
+    const std::string &serverRestartMessage() const { return _serverRestartMessage; }
     /**
      * Host: a conversation is starting (Game::startDialog). Right after a module load, while a
      * guest is still loading that module, it waits (true: not started now) until every guest
@@ -347,6 +372,24 @@ public:
 
     /** Say a line to everyone, or to the team (Free Mode). The host's own line and a client's request. False: not connected or nothing to send. */
     bool chatSay(const std::string &text, net::ChatChannel channel = net::ChatChannel::All);
+    /** Say a line on a specific MMO channel (Global, Planet, Local, Party). */
+    bool chatSayMmo(MmoChatChannel channel, const std::string &text);
+    /** Host: route a real combat log event into MmoChatChannel::Combat for nearby / party players. */
+    void hostSendCombatLog(const Creature *attacker, const Object *target, const std::string &text);
+    struct OutboundClusterChat {
+        uint64_t seq {0};
+        uint32_t sender {0};
+        std::string name;
+        uint8_t colour {0};
+        MmoChatChannel channel {MmoChatChannel::Global};
+        std::string text;
+        uint32_t phaseId {0};
+    };
+    /** Host/sandbox: drain cross-shard outbound chat lines (Global, Planet, Party) for cluster relay. */
+    std::vector<OutboundClusterChat> takeOutboundClusterChat();
+    /** Host/sandbox: inject a cross-shard relayed MMO message locally and to matching clients on this shard. */
+    void hostInjectMmoChat(MmoChatChannel channel, const std::string &name, uint8_t colour,
+                           const std::string &text, const std::string &targetPlayer = {});
     /** Mark a point, or an object (a local object id on a client; the host then uses the object's own position), for everyone to see. */
     bool pingAt(const glm::vec3 &point, uint32_t objectId = 0);
     /** Host: stop or allow a player (by name) to chat and ping. */
@@ -528,8 +571,48 @@ public:
      * strictly by what the paying side holds so total credits are conserved without touching cheat flags.
      */
     std::string hostSettleWager(const std::string &who, int deltaToGuest, boost::json::object &out);
+    /**
+     * Host, Free Mode (fork addition): atomic selection-free dedicated sandbox operations
+     * (`init_host`, `spawn`, `grant`, `move`, `revive`, `redirect`, `set_faction`, `kill`).
+     */
+    std::string hostSandboxOp(const std::vector<std::string> &args, boost::json::object &out);
+    /** Structured MMO Raid/Ward/Primer/Party/PvP HUD overlay state (pushed from dedicated host). */
+    struct CoopMmoPrimer {
+        uint32_t hostTargetId {0};
+        std::string label;
+        float secondsLeft {0.0f};
+    };
+    struct CoopMmoHudState {
+        bool active {false};
+        bool bossActive {false};
+        std::string bossName;
+        int bossPhase {1};
+        int bossMaxPhase {4};
+        int bossHp {0};
+        int bossMaxHp {1};
+        bool bossWardActive {false};
+        std::string objectiveTitle;
+        std::string objectiveDetail;
+        bool inSanctuary {false};
+        uint32_t carrierHostId {0};
+        std::set<uint32_t> partyHostIds;
+        std::set<uint32_t> pvpHostileHostIds;
+        std::map<uint32_t, std::pair<int, int>> fpByHostId;
+        std::vector<CoopMmoPrimer> primers;
+    };
+    const CoopMmoHudState &mmoHudState() const { return _mmoHudState; }
+    uint32_t resolveLocalEntityId(uint32_t hostObjectId) const;
+    void setAuthoritativeVault(bool enabled) { _authoritativeVault = enabled; }
+    bool authoritativeVault() const { return _authoritativeVault; }
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
     void onPartyXP(int amount);
+    /** Client identity / shard redirect helpers. */
+    const std::string &playerName() const { return _config.playerName; }
+    const std::string &password() const { return _config.password; }
+    const std::string &dialAddress() const { return _config.dialAddress; }
+    uint64_t clientRejoinToken() const { return _rejoinToken; }
+    std::string takePendingRedirect();
+    void flushClientGuestSave() const;
     /** Client: the character this player brings (made with character generation, or loaded). Saved locally and sent. */
     void clientSetGuest(const net::GuestCharacter &guest);
     /** Client: a guest character is needed and none is loaded yet. */
@@ -728,6 +811,8 @@ private:
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
         std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
+        uint32_t phaseId {0};                // instance phase (0 = global/shared; >0 = private/party ship phase)
+        std::vector<uint8_t> rosterSent;     // per-client phased guest roster last sent
         // Direct steering (net::Steer): the movement keys as last received,
         // applied each tick until a stop or until they stop coming.
         net::Steer steer;
@@ -767,11 +852,22 @@ private:
         uint32_t animTick {0};
         bool animShown {false};
         uint32_t animTried {0};
+        glm::vec3 velocity {0.0f};
+        uint32_t velocityTick {0};
     };
 
     struct ClientProjectile {
         std::unique_ptr<Projectile> projectile;
         float age {0.0f};
+    };
+
+    struct ClientFlyingSaber {
+        std::shared_ptr<scene::ModelSceneNode> node;
+        uint32_t throwerHostId {0};
+        std::vector<uint32_t> targetHostIds;
+        std::vector<glm::vec3> fallbackPoints;
+        float elapsed {0.0f};
+        float duration {1.94f};
     };
 
     Game &_game;
@@ -1053,11 +1149,13 @@ private:
     uint32_t _appliedTick {0};
     uint64_t _snapshotsApplied {0};
     uint64_t _snapshotsDropped {0};
+    uint64_t _extrapolatedTicks {0};
     uint64_t _bytesReceived {0};
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
     std::vector<ClientProjectile> _projectiles;
+    std::vector<ClientFlyingSaber> _flyingSabers;
     uint32_t _unmatchedSpawns {0};
     uint32_t _spawnFailures {0};
     uint32_t _idsEqual {0};
@@ -1091,10 +1189,43 @@ private:
     uint64_t _chatsRefused {0};  // host
     uint64_t _pingsRelayed {0};  // host
     uint64_t _chatsReceived {0}; // client
+    uint64_t _nextClusterChatSeq {1};
+    std::deque<OutboundClusterChat> _outboundClusterChat;
     std::chrono::steady_clock::time_point _chatEpoch {std::chrono::steady_clock::now()};
     std::string _hostMovieName;
     std::string _lastNotice;
     std::deque<std::string> _notices;
+    uint64_t _creatureBarksReceived {0};
+    std::chrono::steady_clock::time_point _lastGlobalAutoBark {};
+    std::map<uint32_t, std::chrono::steady_clock::time_point> _lastAutoBarkByCreature;
+    bool _restartingServer {false};
+    std::string _restartByePayload;
+    bool _serverRestarting {false};
+    std::string _serverRestartMessage;
+    bool _hostRestartedPendingModule {false};
+    uint32_t _hostRestartRejoins {0};
+    bool _authoritativeVault {false};
+    bool _sandboxHostActive {false};
+    bool _remoteModMenuActive {false};
+    bool _startZoneSent {false};
+    struct SandboxInteraction {
+        uint32_t clientId {0};
+        std::string player;
+        uint32_t actorId {0};
+        uint32_t targetId {0};
+        std::string tag;
+        std::string role;
+        std::string action;
+        int skill {-1};
+        float distance {0.0f};
+    };
+    std::map<uint32_t, std::string> _sandboxInteractables;
+    std::deque<SandboxInteraction> _sandboxInteractions;
+    std::map<uint32_t, double> _lastFreeRoamTransitionTime;
+    CoopMmoHudState _mmoHudState;
+    uint64_t _mmoHudUpdates {0};
+    bool _isolateNewGuests {false};
+    std::map<std::string, uint32_t> _expectedPhases; // lowercase player name -> instance phaseId
 
     // Host
     void hostHandleConnected(const net::TransportEvent &event);
@@ -1192,6 +1323,9 @@ private:
     bool hostOtherPlayerWears(const HostClient *client, uint32_t itemId, std::string &wearer) const;
     void hostSendGuestInventory(HostClient &client);
     void hostSendRoster();
+    uint32_t hostResolveInitialPhase(const HostClient &client) const;
+    void hostSetClientPhase(HostClient &client, uint32_t phaseId);
+    std::vector<net::GuestRosterEntry> guestListForPhase(uint32_t phaseId) const;
     // Guest scenes and factions (coopscene.cpp)
     bool hostSharedScene() const;
     void hostUpdateScenes();
@@ -1224,6 +1358,7 @@ private:
     void hostUpdateDedicated();
     net::CommandReject hostDriverConversation(HostClient &client, const std::shared_ptr<Object> &target);
     void clientHandleTerminalNotice(const net::Notice &notice);
+    void clientHandleJournalQuest(const std::string &payload);
     void hostCaptureLoot(const Object &container);
     std::vector<net::ContainerItem> hostContainerView(HostClient &client, const Object &container);
     net::CommandReject hostGuestTake(HostClient &client, Object &container, Creature &actor, int32_t param);
@@ -1249,6 +1384,12 @@ private:
     void clientHandleReady(const net::ReadyCheck &check);
     void clientPromptReady();
     void clientHandleNotice(const net::Notice &notice);
+    void clientHandleCreatureBark(const std::string &payload);
+    void clientHandleWorldClock(const std::string &payload);
+    void clientHandleRestartNotice(const std::string &payload);
+    void clientHandleRemoteModMenu(const std::string &payload);
+    void clientHandleMmoHud(const std::string &payload);
+    bool applyMmoHudJson(const std::string &jsonText);
     void clientShowRejection(const net::CommandResult &result);
     void hostSendModuleInfo(HostClient &client);
     void hostDetectModuleChange();
@@ -1294,6 +1435,7 @@ private:
     void clientCloseContainerScreen(bool silent);
     void showNotice(net::NoticeKind kind, const std::string &text);
     std::vector<LegendNpc> _legends;
+    std::string _pendingRedirect;
 };
 
 /**
@@ -1318,6 +1460,9 @@ net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &characte
  * cannot start. Nothing is created for CoopRole::None.
  */
 std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &launch, std::string &error);
+
+/** Free Mode: resolve a relative shard redirect target (":27016") against the dialed host address. */
+std::string resolveCoopRedirectAddress(const std::string &dialAddress, const std::string &redirectTarget);
 
 /** The shared area map as the host sends it (coopmap.cpp): the explored grid and the enabled map notes. */
 net::MapState coopMapState(Area &area);

@@ -356,8 +356,12 @@ std::shared_ptr<Texture> Textures::getSurfaceMap(const std::string &texture, sur
 
 std::shared_ptr<Texture> Textures::loadSurfaceMap(const std::string &texture, surfacedetail::MapKind kind) {
     auto name = surfacedetail::mapFileName(texture, kind);
+    const bool isDiffuse = kind == surfacedetail::MapKind::Diffuse;
     std::shared_ptr<Texture> map;
     if (_surfaceTest) {
+        if (isDiffuse) {
+            return nullptr;
+        }
         static constexpr int kTestMapSize = 256;
         auto rgba = kind == surfacedetail::MapKind::Normal
                         ? surfacedetail::proceduralNormalMap(texture, kTestMapSize)
@@ -369,23 +373,27 @@ std::shared_ptr<Texture> Textures::loadSurfaceMap(const std::string &texture, su
         // Only ever read: the folder is the player's own, outside the game install.
         auto found = surfacedetail::findMapFile(_surfaceFolder, texture, kind);
         if (!found) {
-            ++_surfaceMissing;
-            if (_surfaceMissingSample.size() < 8) {
-                _surfaceMissingSample.push_back(name);
+            if (!isDiffuse) {
+                ++_surfaceMissing;
+                if (_surfaceMissingSample.size() < 8) {
+                    _surfaceMissingSample.push_back(name);
+                }
             }
             return nullptr;
         }
         const auto &path = *found;
+        std::string texName = isDiffuse ? boost::to_lower_copy(texture) : name;
+        TextureUsage usage = isDiffuse ? TextureUsage::MainTex : TextureUsage::BumpMap;
         try {
             std::ifstream file(path, std::ios::binary);
             ByteBuffer bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
             auto stream = MemoryInputStream(bytes);
             if (path.extension() == ".dds") {
-                auto reader = DdsReader(stream, name, TextureUsage::BumpMap, Texture::supportsBC7());
+                auto reader = DdsReader(stream, texName, usage, Texture::supportsBC7());
                 reader.load();
                 map = reader.texture();
             } else {
-                auto reader = TgaReader(stream, name, TextureUsage::BumpMap);
+                auto reader = TgaReader(stream, texName, usage);
                 reader.load();
                 map = reader.texture();
             }
@@ -398,6 +406,11 @@ std::shared_ptr<Texture> Textures::loadSurfaceMap(const std::string &texture, su
             // surface keeps its plain normal.
             ++_surfaceRejected;
             return nullptr;
+        }
+        if (isDiffuse) {
+            if (auto base = _cache.find(texName); base != _cache.end() && base->second) {
+                map->setFeatures(base->second->features());
+            }
         }
     }
     map->setAnisotropy(std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering))));
@@ -427,6 +440,11 @@ std::string Textures::surfaceDetailJson() {
 void Textures::applyAnisotropy() {
     float anisotropy = std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering)));
     for (auto &[resRef, texture] : _cache) {
+        if (texture) {
+            texture->applyAnisotropy(anisotropy);
+        }
+    }
+    for (auto &[key, texture] : _surfaceCache) {
         if (texture) {
             texture->applyAnisotropy(anisotropy);
         }

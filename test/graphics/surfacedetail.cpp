@@ -120,11 +120,13 @@ TEST(SurfaceDetailTangents, out_of_range_indices_are_skipped) {
 }
 
 TEST(SurfaceDetailOverride, file_names_are_lower_case_with_suffix) {
+    EXPECT_EQ("lsi_floor01_d.tga", mapFileName("LSI_Floor01", MapKind::Diffuse));
     EXPECT_EQ("lsi_floor01_n.tga", mapFileName("LSI_Floor01", MapKind::Normal));
     EXPECT_EQ("lsi_floor01_m.tga", mapFileName("lsi_floor01", MapKind::Material));
 }
 
 TEST(SurfaceDetailOverride, compressed_file_names_use_dds) {
+    EXPECT_EQ("lsi_floor01_d.dds", mapFileNameDds("LSI_Floor01", MapKind::Diffuse));
     EXPECT_EQ("lsi_floor01_n.dds", mapFileNameDds("LSI_Floor01", MapKind::Normal));
     EXPECT_EQ("lsi_floor01_m.dds", mapFileNameDds("lsi_floor01", MapKind::Material));
 }
@@ -135,7 +137,14 @@ TEST(SurfaceDetailOverride, a_dds_map_wins_over_a_tga_of_the_same_name) {
     std::filesystem::create_directories(dir);
     auto touch = [&](const char *name) { std::ofstream(dir / name) << "x"; };
 
+    EXPECT_FALSE(findMapFile(dir, "wall", MapKind::Diffuse));
     EXPECT_FALSE(findMapFile(dir, "wall", MapKind::Normal));
+
+    touch("wall_d.tga");
+    ASSERT_TRUE(findMapFile(dir, "wall", MapKind::Diffuse));
+    EXPECT_EQ("wall_d.tga", findMapFile(dir, "WALL", MapKind::Diffuse)->filename().string()) << "TGA diffuse works alone";
+    touch("wall_d.dds");
+    EXPECT_EQ("wall_d.dds", findMapFile(dir, "wall", MapKind::Diffuse)->filename().string()) << "DDS diffuse preferred over TGA";
 
     touch("wall_n.tga");
     ASSERT_TRUE(findMapFile(dir, "wall", MapKind::Normal));

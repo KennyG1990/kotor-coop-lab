@@ -19,6 +19,7 @@ const int FEATURE_MATERIALMAP = 1 << 17;
 const int FEATURE_SHELL = 1 << 18;
 const int FEATURE_CUTOUT = 1 << 19;
 const int FEATURE_FORCEGLOW = 1 << 20;
+const int FEATURE_BACKGROUND = 1 << 21;
 
 const int MAX_OBJECT_LIGHTS = 3;
 

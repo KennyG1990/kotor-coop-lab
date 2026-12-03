@@ -194,18 +194,115 @@ void Context::useProgram(ShaderProgram &program) {
     _program = program;
 }
 
-void Context::resetDrawFramebuffer() {
-    if (_drawFramebuffer) {
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-        _drawFramebuffer.reset();
+void Context::deinitPresentTarget() {
+    if (_presentDepthRbo != 0) {
+        glDeleteRenderbuffers(1, &_presentDepthRbo);
+        _presentDepthRbo = 0;
     }
+    if (_presentColorTex != 0) {
+        glDeleteTextures(1, &_presentColorTex);
+        _presentColorTex = 0;
+    }
+    if (_presentFbo != 0) {
+        glDeleteFramebuffers(1, &_presentFbo);
+        _presentFbo = 0;
+    }
+    _presentSize = glm::ivec2(0);
+    _usePresentTarget = false;
+}
+
+void Context::setDefaultViewport(const glm::ivec4 &viewport, const glm::ivec2 &windowDrawableSize) {
+    _windowDrawableSize = windowDrawableSize;
+    std::vector<glm::ivec4> stack;
+    while (!_viewports.empty()) {
+        stack.push_back(_viewports.top());
+        _viewports.pop();
+    }
+    if (!stack.empty()) {
+        stack.back() = viewport;
+        for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+            _viewports.push(*it);
+        }
+    } else {
+        _viewports.push(viewport);
+    }
+
+    int rw = std::max(0, viewport[2]);
+    int rh = std::max(0, viewport[3]);
+    bool needOffscreen = rw > 0 && rh > 0 && windowDrawableSize.x > 0 && windowDrawableSize.y > 0 &&
+                         (rw != windowDrawableSize.x || rh != windowDrawableSize.y);
+    if (needOffscreen) {
+        if (!_usePresentTarget || _presentFbo == 0 || _presentSize.x != rw || _presentSize.y != rh) {
+            deinitPresentTarget();
+            glGenFramebuffers(1, &_presentFbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, _presentFbo);
+
+            glGenTextures(1, &_presentColorTex);
+            glBindTexture(GL_TEXTURE_2D, _presentColorTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rw, rh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _presentColorTex, 0);
+
+            glGenRenderbuffers(1, &_presentDepthRbo);
+            glBindRenderbuffer(GL_RENDERBUFFER, _presentDepthRbo);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, rw, rh);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, _presentDepthRbo);
+
+            GLenum drawBuf = GL_COLOR_ATTACHMENT0;
+            glDrawBuffers(1, &drawBuf);
+            GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            glBindRenderbuffer(GL_RENDERBUFFER, 0);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            if (status != GL_FRAMEBUFFER_COMPLETE) {
+                deinitPresentTarget();
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            } else {
+                _presentSize = glm::ivec2(rw, rh);
+                _usePresentTarget = true;
+            }
+        }
+    } else if (_usePresentTarget || _presentFbo != 0) {
+        deinitPresentTarget();
+    }
+
+    if (!_drawFramebuffer) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
+    }
+    if (!_readFramebuffer) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
+    }
+    const auto &active = _viewports.top();
+    glViewport(active[0], active[1], active[2], active[3]);
+}
+
+void Context::presentToWindow() {
+    if (!_usePresentTarget || _presentFbo == 0 || _windowDrawableSize.x <= 0 || _windowDrawableSize.y <= 0) {
+        return;
+    }
+    _drawFramebuffer.reset();
+    _readFramebuffer.reset();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, _presentFbo);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glDrawBuffer(GL_BACK);
+    glBlitFramebuffer(0, 0, _presentSize.x, _presentSize.y,
+                      0, 0, _windowDrawableSize.x, _windowDrawableSize.y,
+                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _presentFbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, _presentFbo);
+}
+
+void Context::resetDrawFramebuffer() {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
+    _drawFramebuffer.reset();
 }
 
 void Context::resetReadFramebuffer() {
-    if (_readFramebuffer) {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-        _readFramebuffer.reset();
-    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
+    _readFramebuffer.reset();
 }
 
 void Context::bindDrawFramebuffer(Framebuffer &buffer, std::vector<int> colorIndices) {
@@ -290,10 +387,16 @@ std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
     auto pixels = std::make_shared<ByteBuffer>();
     pixels->resize(static_cast<size_t>(3) * width * height);
     // GUI scene controls render through child framebuffers and may leave one
-    // bound for reading. A screenshot is the composed window back buffer.
+    // bound for reading. Read the offscreen present target when rendering above
+    // physical window dimensions, otherwise the window back buffer.
     _readFramebuffer.reset();
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glReadBuffer(GL_BACK);
+    if (_usePresentTarget && _presentFbo != 0) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, _presentFbo);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+    } else {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+    }
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels->data());
 
@@ -305,7 +408,7 @@ std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
 std::vector<float> Context::captureScreenDepth(int width, int height) {
     std::vector<float> depth(static_cast<size_t>(width) * height, 1.0f);
     _readFramebuffer.reset();
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     while (glGetError() != GL_NO_ERROR) {
     }

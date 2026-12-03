@@ -102,7 +102,7 @@ TEST_F(DedicatedOptionsParse, reone_cfg_keys_work_too) {
 }
 
 TEST_F(DedicatedOptionsParse, bad_values_are_refused) {
-    EXPECT_THROW(parseArgs({"--dedicated", "--coop-max-players", "9"}), std::invalid_argument);
+    EXPECT_THROW(parseArgs({"--dedicated", "--coop-max-players", "17"}), std::invalid_argument);
     EXPECT_THROW(parseArgs({"--dedicated", "--coop-max-players", "0"}), std::invalid_argument);
     EXPECT_THROW(parseArgs({"--dedicated", "--dedicated-autosave=-5"}), std::invalid_argument);
     EXPECT_THROW(parseArgs({"--dedicated", "--dedicated-save-slot", "1"}), std::invalid_argument);

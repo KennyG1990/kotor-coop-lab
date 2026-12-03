@@ -209,7 +209,7 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
         return CommandReject::LevelUpUnavailable;
     }
     auto &services = game.services().game;
-    if (choice.clazz < 0 || choice.clazz > static_cast<int>(ClassType::SithAssassin)) {
+    if (choice.clazz < 0 || choice.clazz > static_cast<int>(ClassType::Commando)) {
         return CommandReject::LevelUpInvalid;
     }
     auto classType = static_cast<ClassType>(choice.clazz);
@@ -711,8 +711,9 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
         attributes.addSpell(static_cast<SpellType>(spell));
     }
     creature.attributes() = attributes;
-    if (attributes.hasFeat(FeatType::ForceSensitive) && creature.forcePoints() < 40) {
-        creature.addBaseForcePoints(40 - creature.forcePoints());
+    int wantFp = std::max<int>(sheet.baseFp, attributes.hasFeat(FeatType::ForceSensitive) ? 40 : 0);
+    if (wantFp > creature.forcePoints()) {
+        creature.addBaseForcePoints(wantFp - creature.forcePoints());
         creature.setCurrentForcePoints(creature.maxForcePoints());
     } else {
         creature.recalculateForcePoints();

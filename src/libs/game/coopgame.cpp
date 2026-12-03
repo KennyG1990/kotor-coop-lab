@@ -43,6 +43,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
+#include "reone/scene/node/model.h"
 #include "reone/game/partyseats.h"
 #include "reone/game/reputes.h"
 #include "reone/game/script/runner.h"
@@ -60,6 +61,9 @@ namespace game {
 
 void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     _coop = std::move(session);
+    if (_coop) {
+        syncChatSettings(*_coop);
+    }
     restoreCoopLootFromSave();
 }
 
@@ -195,6 +199,36 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
         }
     }
     return startCoopSession(*this, launch, error) != nullptr;
+}
+
+bool Game::redirectCoopClient(const std::string &targetAddress) {
+    if (!_coop || !_coop->isClient()) {
+        return false;
+    }
+    std::string savedName = _coop->playerName();
+    std::string savedPass = _coop->password();
+    uint64_t savedToken = _coop->clientRejoinToken();
+    std::string resolved = resolveCoopRedirectAddress(_coop->dialAddress(), targetAddress);
+    if (resolved.empty()) {
+        return false;
+    }
+    _coop->flushClientGuestSave();
+    endCoopSession();
+    CoopLaunch launch = coopDefaults();
+    launch.role = CoopRole::Client;
+    launch.port = 0;
+    launch.mode.clear();
+    launch.playerName = std::move(savedName);
+    launch.password = std::move(savedPass);
+    launch.address = resolved;
+    launch.rejoinTokenOverride = savedToken;
+    std::string error;
+    if (!startCoopSession(*this, launch, error)) {
+        warn("Co-op: shard redirect to " + resolved + " failed: " + error);
+        return false;
+    }
+    info("Co-op: redirected client to shard " + resolved);
+    return true;
 }
 
 void Game::endCoopSession() {
@@ -598,6 +632,120 @@ void Game::initCoopConsole() {
             _console.printLine(lines[i].name + ": " + lines[i].text);
         }
     });
+    _console.registerCommand("coopchatsay", "co-op: say on an MMO channel: coopchatsay <global|planet|local|party> <text...>", [=](const ConsoleArgs &args) {
+        auto &session = anySession();
+        auto ch = args.size() > 1 ? parseMmoChannelName(std::string(*args[1])) : std::nullopt;
+        if (args.size() < 3 || !ch || !isSendableMmoChannel(*ch)) {
+            throw std::runtime_error("Usage: coopchatsay <global|planet|local|party> <text...>");
+        }
+        std::string text;
+        for (size_t i = 2; i < args.size(); ++i) {
+            if (i > 2) {
+                text += ' ';
+            }
+            text += std::string(*args[i]);
+        }
+        if (!session.chatSayMmo(*ch, text)) {
+            throw std::runtime_error("the line was not sent");
+        }
+        _console.printLine(std::string("coopchatsay ") + mmoChannelId(*ch));
+    });
+    _console.registerCommand("coopchatui", "co-op: inspect or control MMO chat HUD", [=](const ConsoleArgs &args) {
+        namespace json = boost::json;
+        auto &session = anySession();
+        auto &log = session.chatLog();
+        std::string op = args.size() > 1 ? std::string(*args[1]) : "status";
+        if (op == "hide") {
+            bool on = args.size() < 3 || args[2].value() != "0";
+            log.setHidden(on);
+            if (on) {
+                closeChatInput();
+                log.setOpen(false);
+            }
+            saveChatSettings();
+        } else if (op == "pin") {
+            bool on = args.size() < 3 || args[2].value() != "0";
+            log.setPinned(on);
+            saveChatSettings();
+        } else if (op == "channel") {
+            auto ch = args.size() > 2 ? parseMmoChannelName(std::string(*args[2])) : std::nullopt;
+            if (!ch || !isSendableMmoChannel(*ch)) {
+                throw std::runtime_error("Usage: coopchatui channel <global|planet|local|party>");
+            }
+            _chatInput.setSendChannel(*ch);
+            saveChatSettings();
+        } else if (op == "filter") {
+            if (args.size() < 3) {
+                throw std::runtime_error("Usage: coopchatui filter <global|planet|local|party|combat|server|all|nocombat> [1|0]");
+            }
+            std::string target = std::string(*args[2]);
+            if (target == "all") {
+                log.setChannelMask(kAllMmoChannelsMask);
+            } else if (target == "nocombat") {
+                log.setChannelMask(static_cast<uint8_t>(kAllMmoChannelsMask & ~mmoChannelBit(MmoChatChannel::Combat)));
+            } else if (auto ch = parseMmoChannelName(target)) {
+                if (args.size() > 3) {
+                    log.setChannelEnabled(*ch, args[3].value() != "0");
+                } else {
+                    log.toggleChannel(*ch);
+                }
+            } else {
+                throw std::runtime_error("unknown chat channel filter: " + target);
+            }
+            saveChatSettings();
+        } else if (op == "open") {
+            log.setHidden(false);
+            if (args.size() > 2) {
+                _chatInput.openWithPrefix(std::string(*args[2]));
+            } else {
+                _chatInput.open();
+            }
+            log.setOpen(true);
+        } else if (op == "close") {
+            closeChatInput();
+            log.setOpen(false);
+        } else if (op == "scroll") {
+            int delta = args.size() > 2 ? args.get<int>(2).value_or(0) : 0;
+            log.scroll(delta, 8);
+        } else if (op == "clear") {
+            log.clear();
+        } else if (op != "status") {
+            throw std::runtime_error("Usage: coopchatui [status|hide|pin|channel|filter|open|close|scroll|clear]");
+        }
+        json::object root;
+        root["open"] = _chatInput.isOpen();
+        root["hidden"] = log.hidden();
+        root["pinned"] = log.pinned();
+        root["unread"] = static_cast<int>(log.unreadWhileHidden());
+        root["mask"] = static_cast<int>(log.channelMask());
+        root["sendChannel"] = mmoChannelId(_chatInput.sendChannel());
+        root["text"] = _chatInput.text();
+        root["cursor"] = static_cast<int>(_chatInput.cursor());
+        root["offset"] = static_cast<int>(log.offset());
+        root["totalLines"] = static_cast<int>(log.lines().size());
+        root["filteredLines"] = static_cast<int>(log.filteredCount());
+        json::array enabled;
+        for (uint8_t i = 0; i < static_cast<uint8_t>(MmoChatChannel::Count); ++i) {
+            auto ch = static_cast<MmoChatChannel>(i);
+            if (log.isChannelEnabled(ch)) {
+                enabled.push_back(mmoChannelId(ch));
+            }
+        }
+        root["enabled"] = std::move(enabled);
+        json::array visible;
+        for (const auto &entry : log.visible(session.chatNow(), 8)) {
+            if (!entry.line) {
+                continue;
+            }
+            json::object lineObj;
+            lineObj["channel"] = mmoChannelId(entry.line->mmoChannel);
+            lineObj["name"] = entry.line->name;
+            lineObj["text"] = entry.line->text;
+            visible.push_back(std::move(lineObj));
+        }
+        root["visible"] = std::move(visible);
+        _console.printLine(json::serialize(root));
+    });
     _console.registerCommand("coopforce","co-op host: move the party now, whoever is ready", [=](const ConsoleArgs &) {
         if (!anySession().forceTransition()) {
             throw std::runtime_error("no ready check is running");
@@ -970,6 +1118,25 @@ void Game::initCoopConsole() {
         }
         _console.printLine(json::serialize(out));
     });
+    _console.registerCommand("coopsandbox", "co-op Free Mode host: atomic dedicated sandbox API (init_host|spawn|grant|perk|abort_dialog|tune_npc|npc_status|move|revive|redirect|set_faction|kill|inspect_barks|inspect_hud|vault_mode|vault_export|vault_import|spawn_placeable|remove_object|interact_register|interact_poll|send_menu|mmo_hud|mmo_hud_to|phase|say_phase|say_to|open_doors)", [this](const ConsoleArgs &args) {
+        bool clientInspect = (args.size() >= 2 && args[1] && (*args[1] == "inspect_barks" || *args[1] == "inspect_hud"));
+        if (!_coop || (!clientInspect && !_coop->isHost())) {
+            throw std::runtime_error("coopsandbox: not a co-op host");
+        }
+        std::vector<std::string> argv;
+        argv.reserve(args.size());
+        for (size_t i = 1; i < args.size(); ++i) {
+            if (args[i]) {
+                argv.emplace_back(*args[i]);
+            }
+        }
+        boost::json::object out;
+        auto why = _coop->hostSandboxOp(argv, out);
+        if (!why.empty()) {
+            throw std::runtime_error(why);
+        }
+        _console.printLine(boost::json::serialize(out));
+    });
     _console.registerCommand("coopnote", "co-op Free Mode host: place a custom-titled personal datapad note in Party Inventory: coopnote <base64 JSON>", [this](const ConsoleArgs &args) {
         namespace json = boost::json;
         if (args.size() != 2) {
@@ -1340,7 +1507,7 @@ void Game::initCoopConsole() {
         ClassType targetClass = member->attributes().getEffectiveClass();
         if (args.size() == 2) {
             auto wanted = args.get<int>(1);
-            if (!wanted || *wanted < 0 || *wanted > static_cast<int>(ClassType::SithAssassin)) {
+            if (!wanted || *wanted < 0 || *wanted > static_cast<int>(ClassType::Commando)) {
                 throw std::runtime_error("invalid class id");
             }
             targetClass = static_cast<ClassType>(*wanted);
@@ -1945,6 +2112,54 @@ void Game::initCoopConsole() {
         _console.printLine("{\"seq\":" + std::to_string(result->seq) + ",\"accepted\":" + (result->accepted ? "true" : "false") +
                            ",\"reason\":\"" + net::commandRejectName(result->reason) + "\",\"hostTick\":" + std::to_string(result->hostTick) + "}");
     });
+    _console.registerCommand("coopnetstat", "print co-op netcode telemetry JSON", [=](const ConsoleArgs &) {
+        if (!_coop) {
+            _console.printLine("{\"active\":false}");
+            return;
+        }
+        _console.printLine(boost::json::serialize(_coop->statusJson()));
+    });
+    _console.registerCommand("coopsaberstat", "print creature saber animation & walkmesh wall-clearance JSON", [=](const ConsoleArgs &) {
+        auto area = _module ? _module->area() : nullptr;
+        if (!area) {
+            throw std::runtime_error("coopsaberstat: no active area");
+        }
+        boost::json::array arr;
+        for (const auto &obj : area->getObjectsByType(ObjectType::Creature)) {
+            auto *creature = dynamic_cast<Creature *>(obj.get());
+            if (!creature || creature->isDead()) {
+                continue;
+            }
+            std::string bladeAnim = "none";
+            if (auto body = std::dynamic_pointer_cast<scene::ModelSceneNode>(creature->sceneNode())) {
+                for (const char *hook : {"rhand", "lhand"}) {
+                    if (auto *w = dynamic_cast<scene::ModelSceneNode *>(body->getAttachment(hook))) {
+                        if (w->model().classification() == graphics::MdlClassification::lightsaber) {
+                            bladeAnim = w->activeAnimationName();
+                            break;
+                        }
+                    }
+                }
+            }
+            boost::json::object item;
+            item["id"] = creature->id();
+            item["tag"] = creature->tag();
+            item["name"] = creature->name();
+            item["saber_powered"] = creature->areLightsabersPowered();
+            item["in_combat"] = creature->isInCombat();
+            item["blade_anim"] = bladeAnim;
+            item["on_walkmesh"] = static_cast<bool>(area->walkablePointAt(creature->position()));
+            item["wall_clearance"] = area->measureWallClearance(creature->position(), 2.0f, creature);
+            item["x"] = creature->position().x;
+            item["y"] = creature->position().y;
+            item["z"] = creature->position().z;
+            arr.push_back(std::move(item));
+        }
+        boost::json::object out;
+        out["ok"] = true;
+        out["creatures"] = std::move(arr);
+        _console.printLine(boost::json::serialize(out));
+    });
 }
 
 std::string coopBuildVersion(const std::filesystem::path &executable) {
@@ -1968,12 +2183,12 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     // Story Mode: the host plus two companions. Free Mode: up to 8 players.
     config.maxClients = launch.mode == "free" ? 7 : 2;
     if (launch.dedicated && launch.role == CoopRole::Host) {
-        // No host player takes a seat: up to eight guests. A join-code service
-        // caps a game at seven (its own limit, see the transport).
+        // No host player takes a seat: up to 16 guests on direct IP, 7 via join-code service.
         config.dedicated = true;
-        config.maxClients = std::clamp(launch.maxPlayers, 1, launch.service.empty() ? 8 : 7);
+        config.maxClients = std::clamp(launch.maxPlayers, 1, launch.service.empty() ? kDedicatedMaxPlayers : 7);
     }
     config.password = launch.password;
+    config.startZone = launch.startZone;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;
     config.hostOnlyTransitions = launch.hostOnlyTransitions;
@@ -1998,6 +2213,8 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
         config.rejoinStore = game.options().game.configurationPath.parent_path() / "coop_rejoin.json";
         config.sessionKey = !launch.code.empty() ? "code:" + launch.code : "addr:" + launch.address;
     }
+    config.dialAddress = launch.address;
+    config.rejoinTokenOverride = launch.rejoinTokenOverride;
     config.askToJoin = launch.askToJoin < 0 ? !game.options().graphics.headless : launch.askToJoin == 1;
     if (config.dedicated) {
         config.askToJoin = false; // nobody at the host to press Accept

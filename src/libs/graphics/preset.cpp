@@ -88,6 +88,19 @@ float parseFloat(const std::string &value, float lo, float hi) {
     return result;
 }
 
+bool isValidWeatherMode(const std::string &name) {
+    return name == "auto" ||
+           name == "off" ||
+           name == "0" ||
+           name == "clear" ||
+           name == "overcast" ||
+           name == "rain" ||
+           name == "storm" ||
+           name == "lightning" ||
+           name == "sandstorm" ||
+           name == "snow";
+}
+
 } // namespace
 
 const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
@@ -135,6 +148,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"normalmaps", "CB_NORMALMAPS", "Surface Detail",
          "surface detail: generated normal and material maps (DDS or TGA) from the enhanced_textures folder (texgen); no effect while the folder is empty",
          &GraphicsOptions::normalMaps, true},
+        {"atmosphere", "CB_ATMOSPHERE", "Atmosphere & Sky",
+         "atmosphere: physical planetary sky, volumetric clouds, sun shafts, aerial haze, and warm/cool outdoor lighting",
+         &GraphicsOptions::atmosphere, true},
     };
     return toggles;
 }
@@ -265,12 +281,81 @@ void setGraphicsOption(GraphicsOptions &options, const std::string &name, const 
             throw std::invalid_argument("gradeprofile is auto, neutral or a planet profile, got '" + value + "'");
         }
         options.gradingOverride = value;
+    } else if (name == "weather") {
+        if (!isValidWeatherMode(value)) {
+            throw std::invalid_argument("weather is auto, off, clear, overcast, rain, storm, lightning, sandstorm or snow, got '" + value + "'");
+        }
+        options.weatherOverride = (value == "0") ? "off" : value;
     } else if (name == "normalmapstrength") {
         options.normalMapStrength = parseFloat(value, 0.0f, 1.0f);
     } else if (name == "normalmaptest") {
         options.normalMapTest = parseBool(value);
+    } else if (name == "normalmapfolder") {
+        options.normalMapFolder = value;
+    } else if (name == "vkrt") {
+        options.vkrt = parseBool(value);
     } else if (name == "bloomintensity") {
         options.bloomIntensity = parseFloat(value, 0.0f, 4.0f);
+    } else if (name == "resolution") {
+        auto xPos = value.find('x');
+        if (xPos == std::string::npos) {
+            xPos = value.find('X');
+        }
+        if (xPos == std::string::npos) {
+            throw std::invalid_argument("resolution must be WxH or WxH@Hz, got '" + value + "'");
+        }
+        auto atPos = value.find('@', xPos + 1);
+        int w = std::stoi(value.substr(0, xPos));
+        int h = std::stoi(atPos == std::string::npos
+                              ? value.substr(xPos + 1)
+                              : value.substr(xPos + 1, atPos - (xPos + 1)));
+        if (w < 640 || w > 7680 || h < 480 || h > 4320) {
+            throw std::invalid_argument("resolution out of range 640x480..7680x4320");
+        }
+        options.width = w;
+        options.height = h;
+        if (atPos != std::string::npos) {
+            std::string hzStr = value.substr(atPos + 1);
+            options.refreshRate = (hzStr == "max" || hzStr == "auto")
+                                      ? 0
+                                      : std::clamp(std::stoi(hzStr), 0, 1000);
+        }
+    } else if (name == "refreshrate") {
+        if (value == "max" || value == "auto") {
+            options.refreshRate = 0;
+        } else {
+            options.refreshRate = std::clamp(std::stoi(value), 0, 1000);
+        }
+    } else if (name == "displaymode") {
+        if (value == "borderless") {
+            options.fullscreen = false;
+            options.borderless = true;
+        } else if (value == "fullscreen") {
+            options.fullscreen = true;
+            options.borderless = false;
+        } else if (value == "windowed") {
+            options.fullscreen = false;
+            options.borderless = false;
+        } else {
+            throw std::invalid_argument("displaymode is borderless, fullscreen or windowed, got '" + value + "'");
+        }
+    } else if (name == "daynight") {
+        options.dayNightCycle = parseBool(value);
+    } else if (name == "daytime") {
+        if (value == "auto") {
+            options.dayNightHour = -1.0f;
+        } else {
+            float hr = parseFloat(value, -1.0f, 24.0f);
+            if (hr >= 0.0f) {
+                hr = std::fmod(hr, 24.0f);
+                if (hr < 0.0f) {
+                    hr += 24.0f;
+                }
+            }
+            options.dayNightHour = hr;
+        }
+    } else if (name == "daycycle") {
+        options.dayNightCycleSeconds = parseFloat(value, 10.0f, 86400.0f);
     } else {
         for (const auto &toggle : graphicsFeatureToggles()) {
             if (name == toggle.name) {
@@ -287,7 +372,12 @@ std::string graphicsOptionsJson(const GraphicsOptions &options) {
     const char *preset = matchesGraphicsPreset(options, GraphicsPreset::Enhanced)
                              ? "enhanced"
                              : (matchesGraphicsPreset(options, GraphicsPreset::Retail) ? "retail" : "custom");
+    const char *displayMode = options.fullscreen ? "fullscreen" : (options.borderless ? "borderless" : "windowed");
     out << "{\"preset\":\"" << preset << "\""
+        << ",\"width\":" << options.width
+        << ",\"height\":" << options.height
+        << ",\"refreshrate\":" << options.refreshRate
+        << ",\"displaymode\":\"" << displayMode << "\""
         << ",\"pbr\":" << (options.pbr ? 1 : 0)
         << ",\"bloom\":" << (options.bloom ? 1 : 0)
         << ",\"bloomintensity\":" << options.bloomIntensity
@@ -298,11 +388,16 @@ std::string graphicsOptionsJson(const GraphicsOptions &options) {
         << ",\"ssao\":" << (options.ssao ? 1 : 0)
         << ",\"anisotropy\":" << options.anisotropicFiltering
         << ",\"sharpen\":" << (options.sharpen ? 1 : 0)
-        << ",\"sharpenamount\":" << options.sharpenAmount;
+        << ",\"sharpenamount\":" << options.sharpenAmount
+        << ",\"daynight\":" << (options.dayNightCycle ? 1 : 0)
+        << ",\"daytime\":" << options.dayNightHour
+        << ",\"daycycle\":" << options.dayNightCycleSeconds;
     out << ",\"tonemapop\":\"" << toneMapOperatorName(options.tonemapOperator) << "\"";
     out << ",\"gradeprofile\":\"" << options.gradingOverride << "\"";
+    out << ",\"weather\":\"" << options.weatherOverride << "\"";
     out << ",\"normalmapstrength\":" << options.normalMapStrength
-        << ",\"normalmaptest\":" << (options.normalMapTest ? 1 : 0);
+        << ",\"normalmaptest\":" << (options.normalMapTest ? 1 : 0)
+        << ",\"vkrt\":" << (options.vkrt ? 1 : 0);
     for (const auto &toggle : graphicsFeatureToggles()) {
         out << ",\"" << toggle.name << "\":" << (options.*toggle.field ? 1 : 0);
     }

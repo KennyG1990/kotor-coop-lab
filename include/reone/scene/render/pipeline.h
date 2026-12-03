@@ -54,9 +54,32 @@ struct GraphicsOptions;
 
 namespace scene {
 
+class IRenderPass;
+class LightSceneNode;
+class MeshSceneNode;
+
 enum class RendererType {
     Retro,
-    PBR
+    PBR,
+    VulkanRT
+};
+
+/** Snapshot of visible scene state passed to optional hardware ray-tracing pipelines. */
+struct RayTraceSceneData {
+    const std::vector<MeshSceneNode *> *opaqueMeshes {nullptr};
+    const std::vector<MeshSceneNode *> *glowMeshes {nullptr};
+    const std::vector<LightSceneNode *> *lights {nullptr};
+    glm::vec3 ambientColor {0.5f};
+    bool fogEnabled {false};
+    float fogNear {0.0f};
+    float fogFar {0.0f};
+    glm::vec3 fogColor {0.0f};
+    glm::vec3 cameraPos {0.0f};
+    glm::mat4 view {1.0f};
+    glm::mat4 projection {1.0f};
+    glm::mat4 viewProj {1.0f};
+    glm::mat4 invViewProj {1.0f};
+    bool isGuiScene {false};
 };
 
 /**
@@ -132,6 +155,9 @@ public:
      * eye adaptation are left out.
      */
     virtual void setGuiScene(bool gui) {}
+
+    virtual void setRayTraceScene(const RayTraceSceneData &scene) {}
+    virtual std::string rayTraceStatsJson() const { return "{}"; }
 };
 
 /** Reflection probe faces: direction and up of face i (world, Z up), shared with f_pp_ssr. */

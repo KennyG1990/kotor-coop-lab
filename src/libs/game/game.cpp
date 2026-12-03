@@ -1180,6 +1180,11 @@ void Game::update(float frameTime) {
     float frameDt = frameTime * _gameSpeed;
     if (_coop) {
         _coop->pollNetwork();
+        if (_coop) {
+            if (auto redirect = _coop->takePendingRedirect(); !redirect.empty()) {
+                redirectCoopClient(redirect);
+            }
+        }
     }
     if (_chatInput.isOpen() && (!_coop || _screen != Screen::InGame || _movie)) {
         // A conversation, a menu or the session ending takes the chat line away.
@@ -4669,6 +4674,7 @@ void Game::updateAmbientRoomScale(float dt) {
     } else {
         _ambientRoomScale = std::max(target, _ambientRoomScale - step);
     }
+    _services.scene.graphs.get(kSceneMain).setListenerAmbientScale(_ambientRoomScale);
 }
 
 void Game::updateMusic(float dt) {
@@ -7220,14 +7226,17 @@ void Game::consoleGiveGold(const ConsoleArgs &args) {
 // line to paste - and the same commands drive other builds of the engine,
 // which keeps captures comparable between them.
 void Game::consoleCamera(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "free");
-    if (args[1].value() != "free") {
+    consoleCheckUsage(args, 1, 1, "free|third");
+    bool wantFirst = args[1].value() == "free";
+    bool wantThird = args[1].value() == "third";
+    if (!wantFirst && !wantThird) {
         throw std::runtime_error("Unknown camera: " + std::string(args[1].value()));
     }
     if (_screen != Screen::InGame) {
         throw std::runtime_error("The free camera needs the in-game screen");
     }
-    if (_cameraType != CameraType::FirstPerson) {
+    if ((wantFirst && _cameraType != CameraType::FirstPerson) ||
+        (wantThird && _cameraType != CameraType::ThirdPerson)) {
         toggleInGameCameraType();
     }
 }

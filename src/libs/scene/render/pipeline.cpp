@@ -30,6 +30,7 @@
 #include "reone/graphics/uniforms.h"
 #include "reone/scene/render/pipeline/pbr.h"
 #include "reone/scene/render/pipeline/retro.h"
+#include "reone/scene/render/pipeline/vkrt.h"
 
 using namespace reone::graphics;
 
@@ -54,6 +55,8 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.reflections ? 'F' : '-';
     key += options.dof ? 'C' : '-';
     key += options.motionBlur ? 'M' : '-';
+    key += options.vkrt ? 'X' : '-';
+    key += options.atmosphere ? 'A' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
 }
@@ -63,7 +66,7 @@ bool hdrSceneTargets(const GraphicsOptions &options) {
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
-    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi || options.reflections || options.dof || options.motionBlur;
+    return options.taa || options.gtao || options.reshade || options.volumetrics || options.atmosphere || options.softParticles || options.ssgi || options.reflections || options.dof || options.motionBlur;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {
@@ -174,11 +177,9 @@ static constexpr float kExposureMaxEV = 1.0f;
 static constexpr float kExposureSpeedBrighten = 1.2f;
 static constexpr float kExposureSpeedDarken = 2.5f;
 
-// Volumetric light: 20 steps over at most 40 m of a thin haze; an area with
-// fog gets a denser medium in the fog's colour (density from the distance
-// at which the retail fog is total). Intensity scales the in-scattered light.
-static constexpr int kVolumeSteps = 20;
-static constexpr float kVolumeMaxDistance = 40.0f;
+// Volumetric light: 36 quadratically clustered steps over up to 65 m.
+static constexpr int kVolumeSteps = 36;
+static constexpr float kVolumeMaxDistance = 65.0f;
 static constexpr float kVolumeHazeDensity = 0.012f;
 static constexpr float kVolumeFogDensityScale = 1.5f; // density = scale / fog far
 static constexpr float kVolumeMinFogDensity = 0.008f;
@@ -193,8 +194,8 @@ static constexpr float kSSGIRadius = 1.5f;
 static constexpr float kSSGIIntensity = 0.8f;
 
 // Reflections: SSR strength and reach; probe faces of 256 texels.
-static constexpr float kSSRStrength = 0.85f;
-static constexpr float kSSRMaxDistance = 18.0f;
+static constexpr float kSSRStrength = 0.88f;
+static constexpr float kSSRMaxDistance = 34.0f;
 static constexpr int kProbeFaceSize = 256;
 
 glm::vec3 probeFaceDirection(int face) {
@@ -262,7 +263,7 @@ void RenderPipelineBase::initEnhancedTargets() {
     if (_options.ssgi) {
         _gi = makeColorTarget("ssgi", glm::max(_targetSize / 2, glm::ivec2(1)), PixelFormat::RGBA16F);
     }
-    if (_options.volumetrics) {
+    if (_options.volumetrics || _options.atmosphere) {
         _volume = makeColorTarget("volume", glm::max(_targetSize / 2, glm::ivec2(1)), PixelFormat::RGBA16F);
     }
     if (_options.smaa) {
@@ -305,19 +306,57 @@ void RenderPipelineBase::applyToneMapping(Texture &src, Framebuffer &dst) {
 }
 
 void RenderPipelineBase::applyVolumetrics(Texture &scene, Texture &depth, int shadowType, Framebuffer &dst) {
-    // The medium: the area's fog where it has one, else a faint neutral haze.
-    float density = kVolumeHazeDensity;
-    glm::vec3 tint(1.0f);
+    // The medium: outdoor atmosphere, subtle indoor shafts, or explicit fog volumetrics.
     _uniforms.setGlobals([&](auto &globals) {
-        if (globals.fogFar > globals.fogNear && globals.fogFar > 0.0f) {
-            density = glm::clamp(kVolumeFogDensityScale / globals.fogFar, kVolumeMinFogDensity, kVolumeMaxFogDensity);
+        bool outdoorAtmos = _options.atmosphere && globals.atmosParams.x > 0.5f;
+        bool indoorAtmosOnly = _options.atmosphere && !_options.volumetrics && !outdoorAtmos;
+
+        float density = kVolumeHazeDensity;
+        float intensity = kVolumeIntensity;
+        float phaseG = kVolumePhaseG;
+        float ambientWeight = kVolumeAmbientWeight;
+        glm::vec3 tint(1.0f);
+
+        bool hasAreaFog = (globals.fogFar > globals.fogNear && globals.fogFar > 0.0f);
+        float fogDensityContrib = 0.0f;
+        if (hasAreaFog) {
+            fogDensityContrib = glm::clamp(kVolumeFogDensityScale / globals.fogFar, kVolumeMinFogDensity, kVolumeMaxFogDensity);
             glm::vec3 fog(globals.fogColor);
             float peak = glm::max(fog.r, glm::max(fog.g, fog.b));
-            tint = peak > 0.0f ? glm::mix(glm::vec3(1.0f), fog / peak, 0.6f) : glm::vec3(1.0f);
+            if (peak > 0.0f) {
+                tint = glm::mix(glm::vec3(1.0f), fog / peak, 0.6f);
+            }
         }
-        globals.volumeParams = glm::vec4(density, kVolumeIntensity, kVolumePhaseG, kVolumeMaxDistance);
+
+        if (outdoorAtmos) {
+            float precipIntensity = globals.weatherParams.x;
+            float precipType = globals.weatherConfig.x;
+            float lightningFlash = globals.weatherParams.w;
+            density = glm::clamp(0.010f * globals.atmosParams.y + fogDensityContrib * 0.45f + 0.016f * precipIntensity, 0.006f, 0.044f);
+            intensity = 0.52f * globals.atmosParams.z * glm::mix(1.0f, 1.32f, precipIntensity) + 0.25f * lightningFlash;
+            phaseG = (precipType > 1.5f && precipType < 2.5f) ? 0.62f : 0.80f;
+            ambientWeight = (precipType > 0.5f) ? 0.08f * precipIntensity : 0.0f;
+            glm::vec3 warmAtmos = glm::mix(glm::vec3(globals.atmosHorizonColor), glm::vec3(globals.atmosSunColor), 0.35f);
+            if (precipType > 1.5f && precipType < 2.5f && precipIntensity > 0.01f) {
+                warmAtmos = glm::mix(warmAtmos, glm::vec3(0.92f, 0.72f, 0.44f), 0.65f * precipIntensity);
+            } else if (precipType > 0.5f && precipType < 1.5f && precipIntensity > 0.01f) {
+                warmAtmos = glm::mix(warmAtmos, glm::vec3(0.74f, 0.84f, 0.96f), 0.55f * precipIntensity);
+            }
+            float peak = glm::max(warmAtmos.r, glm::max(warmAtmos.g, warmAtmos.b));
+            glm::vec3 normAtmos = peak > 0.0f ? (warmAtmos / peak) : glm::vec3(1.0f);
+            tint = glm::mix(tint, normAtmos, 0.72f);
+        } else if (indoorAtmosOnly) {
+            density = 0.0045f;
+            intensity = 0.20f;
+            phaseG = 0.45f;
+            ambientWeight = 0.03f;
+        } else if (hasAreaFog) {
+            density = fogDensityContrib;
+        }
+
+        globals.volumeParams = glm::vec4(density, intensity, phaseG, kVolumeMaxDistance);
         globals.volumeTint = glm::vec4(tint, static_cast<float>(kVolumeSteps));
-        globals.volumeShadow = glm::vec4(static_cast<float>(shadowType), static_cast<float>(_volumeFrame % 64), kVolumeAmbientWeight, 0.0f);
+        globals.volumeShadow = glm::vec4(static_cast<float>(shadowType), static_cast<float>(_volumeFrame % 64), ambientWeight, 0.0f);
     });
     ++_volumeFrame;
     _context.bindTexture(depth, TextureUnits::gBufDepth);
@@ -348,11 +387,20 @@ void RenderPipelineBase::applySSR(Texture &opaque, Texture &depth, Framebuffer &
     float noiseFrame = static_cast<float>(_ssrFrame++ % 64);
     glm::mat4 viewInv = glm::inverse(_view);
     bool probe = _probeValid && _probe.texture;
+    float waterTime = 0.0f;
+    bool atmosWater = false;
+    if (_options.atmosphere) {
+        _uniforms.setGlobals([&](auto &globals) {
+            waterTime = globals.atmosSunDir.w;
+            atmosWater = (globals.atmosParams.x > 0.5f || globals.atmosParams.w > 0.5f);
+        });
+    }
     _uniforms.setScreenEffect([&](auto &se) {
         se.screenResolution = glm::vec2(_targetSize);
         se.screenResolutionRcp = 1.0f / se.screenResolution;
         se.ssrParams = glm::vec4(kSSRStrength, kSSRMaxDistance, probe ? 1.0f : 0.0f, noiseFrame);
         se.ssrViewInv = viewInv;
+        se.lensParams = glm::vec4(waterTime, atmosWater ? 1.0f : 0.0f, 0.0f, 0.0f);
     });
     _context.bindTexture(opaque);
     _context.bindTexture(depth, TextureUnits::gBufDepth);
@@ -726,6 +774,16 @@ std::unique_ptr<IRenderPipeline> RenderPipelineFactory::create(RendererType type
             _context,
             _meshRegistry,
             _pbrTextures,
+            _shaderRegistry,
+            _statistic,
+            _textureRegistry,
+            _uniforms);
+    case RendererType::VulkanRT:
+        return std::make_unique<VkrtRenderPipeline>(
+            std::move(targetSize),
+            _options,
+            _context,
+            _meshRegistry,
             _shaderRegistry,
             _statistic,
             _textureRegistry,

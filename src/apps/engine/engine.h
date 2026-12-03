@@ -67,6 +67,14 @@ private:
         bool depth {false}; /**< the window's depth buffer, not its colour */
     };
 
+    struct BgCaptureRequest {
+        std::filesystem::path path;
+        int count {1};
+        int index {0};
+        int stride {2};
+        int frameTick {0};
+    };
+
     struct FrameStates {
         static constexpr int rendered = 0;
         static constexpr int updating = 1;
@@ -105,6 +113,7 @@ private:
     std::deque<std::string> _scriptedCommands;
     int _scriptPauseFrames {0};
     std::optional<CaptureRequest> _captureRequest;
+    std::optional<BgCaptureRequest> _bgCaptureRequest;
     bool _scriptQuitRequested {false};
     bool _harnessFocusLost {false}; // the harness's "focus lost": a headless run honours the focus gate
 

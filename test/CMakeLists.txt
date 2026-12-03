@@ -160,6 +160,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/gateg1.cpp
     ${TESTS_SOURCE_DIR}/game/talents.cpp
     ${TESTS_SOURCE_DIR}/game/companionbrain.cpp
+    ${TESTS_SOURCE_DIR}/game/tacticalbrain.cpp
     ${TESTS_SOURCE_DIR}/game/coopcontrol_policy.cpp
     ${TESTS_SOURCE_DIR}/game/pathfinder.cpp
     ${TESTS_SOURCE_DIR}/game/regeneration.cpp
@@ -198,6 +199,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
     ${TESTS_SOURCE_DIR}/graphics/grading.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
+    ${TESTS_SOURCE_DIR}/graphics/vkrt.cpp
     ${TESTS_SOURCE_DIR}/gui/control/progressbar.cpp
     ${TESTS_SOURCE_DIR}/gui/control/togglebutton.cpp
     ${TESTS_SOURCE_DIR}/gui/scrollview.cpp
@@ -254,6 +256,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/objectlights.cpp
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
+    ${TESTS_SOURCE_DIR}/scene/weatheraudio.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncswriter.cpp
     ${TESTS_SOURCE_DIR}/script/virtualmachine.cpp

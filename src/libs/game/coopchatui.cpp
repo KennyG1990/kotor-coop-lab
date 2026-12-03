@@ -4,6 +4,9 @@
 
 #include "reone/game/coopchat.h"
 
+#include <algorithm>
+#include <cctype>
+
 namespace reone {
 
 namespace game {
@@ -49,34 +52,244 @@ bool printable(KeyCode code) {
     return value >= 0x20 && value < 0x7f;
 }
 
+std::string trimBlanks(const std::string &raw) {
+    size_t begin = raw.find_first_not_of(' ');
+    if (begin == std::string::npos) {
+        return std::string();
+    }
+    size_t end = raw.find_last_not_of(' ');
+    return raw.substr(begin, end - begin + 1);
+}
+
+std::string lowerStr(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
 } // namespace
 
 void CoopChatInput::open() {
     _open = true;
     _text.clear();
+    _cursor = 0;
+    _historyPos = -1;
+    _draftBeforeHistory.clear();
+}
+
+void CoopChatInput::openWithPrefix(const std::string &prefix) {
+    _open = true;
+    _text = prefix.substr(0, std::min(prefix.size(), kMaxLength));
+    _cursor = _text.size();
+    _historyPos = -1;
+    _draftBeforeHistory.clear();
 }
 
 void CoopChatInput::close() {
     _open = false;
     _text.clear();
+    _cursor = 0;
+    _historyPos = -1;
+    _draftBeforeHistory.clear();
+}
+
+void CoopChatInput::setSendChannel(MmoChatChannel channel) {
+    if (isSendableMmoChannel(channel)) {
+        _sendChannel = channel;
+    }
+}
+
+MmoChatChannel CoopChatInput::cycleSendChannel(int delta) {
+    static constexpr MmoChatChannel kOrder[4] = {
+        MmoChatChannel::Planet,
+        MmoChatChannel::Local,
+        MmoChatChannel::Global,
+        MmoChatChannel::Party};
+    int curIdx = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (kOrder[i] == _sendChannel) {
+            curIdx = i;
+            break;
+        }
+    }
+    int step = delta >= 0 ? 1 : 3;
+    _sendChannel = kOrder[(curIdx + step) % 4];
+    return _sendChannel;
 }
 
 std::string CoopChatInput::takeLine() {
-    size_t begin = _text.find_first_not_of(' ');
-    size_t end = _text.find_last_not_of(' ');
-    std::string line = begin == std::string::npos ? std::string() : _text.substr(begin, end - begin + 1);
+    std::string line = trimBlanks(_text);
     _text.clear();
+    _cursor = 0;
+    _historyPos = -1;
+    _draftBeforeHistory.clear();
     return line;
+}
+
+CoopChatInput::OutgoingSubmission CoopChatInput::takeSubmission() {
+    OutgoingSubmission out;
+    std::string raw = trimBlanks(_text);
+    _text.clear();
+    _cursor = 0;
+    _historyPos = -1;
+    _draftBeforeHistory.clear();
+    if (raw.empty()) {
+        return out;
+    }
+    if (_sentHistory.empty() || _sentHistory.back() != raw) {
+        _sentHistory.push_back(raw);
+        while (_sentHistory.size() > kMaxSentHistory) {
+            _sentHistory.pop_front();
+        }
+    }
+    if (raw[0] == '/') {
+        size_t sp = raw.find(' ');
+        std::string cmd = lowerStr(sp == std::string::npos ? raw.substr(1) : raw.substr(1, sp - 1));
+        std::string rest = sp == std::string::npos ? std::string() : trimBlanks(raw.substr(sp + 1));
+        if (cmd == "clear" || cmd == "cls") {
+            out.action = OutgoingSubmission::Action::ClearLog;
+            return out;
+        }
+        if (cmd == "hide" || cmd == "close") {
+            out.action = OutgoingSubmission::Action::HideWindow;
+            return out;
+        }
+        if (auto ch = parseMmoChannelName(cmd); ch && isSendableMmoChannel(*ch)) {
+            _sendChannel = *ch;
+            if (rest.empty()) {
+                return out;
+            }
+            out.action = OutgoingSubmission::Action::SendChat;
+            out.channel = *ch;
+            out.text = std::move(rest);
+            return out;
+        }
+    }
+    out.action = OutgoingSubmission::Action::SendChat;
+    out.channel = (!raw.empty() && raw[0] == '!') ? MmoChatChannel::Local : _sendChannel;
+    out.text = std::move(raw);
+    return out;
+}
+
+void CoopChatInput::moveCursorLeft() {
+    while (_cursor > 0) {
+        --_cursor;
+        if ((static_cast<unsigned char>(_text[_cursor]) & 0xC0) != 0x80) {
+            break;
+        }
+    }
+}
+
+void CoopChatInput::moveCursorRight() {
+    if (_cursor >= _text.size()) {
+        return;
+    }
+    ++_cursor;
+    while (_cursor < _text.size() && (static_cast<unsigned char>(_text[_cursor]) & 0xC0) == 0x80) {
+        ++_cursor;
+    }
+}
+
+void CoopChatInput::deleteBeforeCursor() {
+    if (_cursor == 0 || _text.empty()) {
+        return;
+    }
+    size_t old = _cursor;
+    moveCursorLeft();
+    _text.erase(_cursor, old - _cursor);
+}
+
+void CoopChatInput::deleteAtCursor() {
+    if (_cursor >= _text.size()) {
+        return;
+    }
+    size_t end = _cursor + 1;
+    while (end < _text.size() && (static_cast<unsigned char>(_text[end]) & 0xC0) == 0x80) {
+        ++end;
+    }
+    _text.erase(_cursor, end - _cursor);
+}
+
+void CoopChatInput::recallHistory(int delta) {
+    if (_sentHistory.empty()) {
+        return;
+    }
+    if (delta < 0) { // Up -> older
+        if (_historyPos < 0) {
+            _draftBeforeHistory = _text;
+            _historyPos = static_cast<int>(_sentHistory.size()) - 1;
+        } else if (_historyPos > 0) {
+            --_historyPos;
+        }
+        _text = _sentHistory[static_cast<size_t>(_historyPos)];
+        _cursor = _text.size();
+    } else if (_historyPos >= 0) { // Down -> newer
+        if (_historyPos + 1 < static_cast<int>(_sentHistory.size())) {
+            ++_historyPos;
+            _text = _sentHistory[static_cast<size_t>(_historyPos)];
+        } else {
+            _historyPos = -1;
+            _text = _draftBeforeHistory;
+        }
+        _cursor = _text.size();
+    }
+}
+
+bool CoopChatInput::tryAutoSwitchLeadingSlashCommand() {
+    if (_cursor != _text.size() || _text.size() < 2 || _text[0] != '/') {
+        return false;
+    }
+    std::string cmd = lowerStr(_text.substr(1));
+    if (auto ch = parseMmoChannelName(cmd); ch && isSendableMmoChannel(*ch)) {
+        _sendChannel = *ch;
+        _text.clear();
+        _cursor = 0;
+        return true;
+    }
+    return false;
 }
 
 void CoopChatInput::type(const input::KeyEvent &key) {
     if (key.code == KeyCode::Backspace) {
-        if (!_text.empty()) {
-            _text.pop_back();
-        }
+        deleteBeforeCursor();
+        return;
+    }
+    if (key.code == KeyCode::Delete) {
+        deleteAtCursor();
+        return;
+    }
+    if (key.code == KeyCode::Left) {
+        moveCursorLeft();
+        return;
+    }
+    if (key.code == KeyCode::Right) {
+        moveCursorRight();
+        return;
+    }
+    if (key.code == KeyCode::Home) {
+        _cursor = 0;
+        return;
+    }
+    if (key.code == KeyCode::End) {
+        _cursor = _text.size();
+        return;
+    }
+    if (key.code == KeyCode::Up) {
+        recallHistory(-1);
+        return;
+    }
+    if (key.code == KeyCode::Down) {
+        recallHistory(1);
+        return;
+    }
+    if (key.code == KeyCode::Tab) {
+        bool shift = (key.mod & input::KeyModifiers::shift) != 0;
+        cycleSendChannel(shift ? -1 : 1);
         return;
     }
     if ((key.mod & (input::KeyModifiers::control | input::KeyModifiers::alt | input::KeyModifiers::gui)) != 0) {
+        return;
+    }
+    if (key.code == KeyCode::Space && tryAutoSwitchLeadingSlashCommand()) {
         return;
     }
     if (!printable(key.code) || _text.size() >= kMaxLength) {
@@ -92,7 +305,9 @@ void CoopChatInput::type(const input::KeyEvent &key) {
     } else if (shift) {
         c = shifted(c);
     }
-    _text.push_back(c);
+    _cursor = std::min(_cursor, _text.size());
+    _text.insert(_cursor, 1, c);
+    ++_cursor;
 }
 
 CoopChatInput::Result CoopChatInput::handle(const input::Event &event, KeyCode openKey) {
@@ -118,6 +333,12 @@ CoopChatInput::Result CoopChatInput::handle(const input::Event &event, KeyCode o
         close();
         return Result::Cancel;
     }
+    if (event.key.code == KeyCode::PageUp) {
+        return Result::ScrollUp;
+    }
+    if (event.key.code == KeyCode::PageDown) {
+        return Result::ScrollDown;
+    }
     type(event.key);
     return Result::Consumed;
 }
@@ -130,6 +351,12 @@ void applyChatInputResult(CoopChatInput::Result result, ChatLog &log) {
     case CoopChatInput::Result::Send:
     case CoopChatInput::Result::Cancel:
         log.setOpen(false);
+        break;
+    case CoopChatInput::Result::ScrollUp:
+        log.scroll(4);
+        break;
+    case CoopChatInput::Result::ScrollDown:
+        log.scroll(-4);
         break;
     default:
         break;

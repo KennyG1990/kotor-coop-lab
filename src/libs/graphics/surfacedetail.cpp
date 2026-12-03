@@ -26,12 +26,28 @@ namespace graphics {
 
 namespace surfacedetail {
 
+namespace {
+
+const char *mapSuffix(MapKind kind) {
+    switch (kind) {
+    case MapKind::Diffuse:
+        return "_d";
+    case MapKind::Normal:
+        return "_n";
+    case MapKind::Material:
+        return "_m";
+    }
+    return "_m";
+}
+
+} // namespace
+
 std::string mapFileName(const std::string &texture, MapKind kind) {
-    return boost::to_lower_copy(texture) + (kind == MapKind::Normal ? "_n.tga" : "_m.tga");
+    return boost::to_lower_copy(texture) + mapSuffix(kind) + ".tga";
 }
 
 std::string mapFileNameDds(const std::string &texture, MapKind kind) {
-    return boost::to_lower_copy(texture) + (kind == MapKind::Normal ? "_n.dds" : "_m.dds");
+    return boost::to_lower_copy(texture) + mapSuffix(kind) + ".dds";
 }
 
 std::optional<std::filesystem::path> findMapFile(const std::filesystem::path &folder, const std::string &texture, MapKind kind) {

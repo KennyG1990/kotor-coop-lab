@@ -25,6 +25,10 @@
 
 namespace reone {
 
+namespace scene {
+class ModelSceneNode;
+}
+
 namespace game {
 
 class LightsaberThrowEffect : public Effect {
@@ -79,7 +83,9 @@ private:
     struct Flight {
         float elapsed {0.0f};
         std::vector<Hit> hits; // in flight order
+        std::vector<glm::vec3> fallbackPos;
         size_t next {0};
+        std::shared_ptr<scene::ModelSceneNode> saberNode;
     };
     std::map<EffectId, Flight> _flights;
 };

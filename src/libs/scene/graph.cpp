@@ -44,6 +44,10 @@
 #include "reone/system/logutil.h"
 #include "reone/system/renderdiag.h"
 
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/constants.hpp>
+
 using namespace reone::graphics;
 
 namespace reone {
@@ -86,6 +90,11 @@ void SceneGraph::clear() {
     _grassRoots.clear();
     _activeLights.clear();
     _fadingModels.clear();
+    _shadowLight = nullptr;
+    _shadowActive = false;
+    _shadowStrength = 0.0f;
+    _atmosSunShadowActive = false;
+    _weatherAudio.stopAll();
 }
 
 static void startLightPresence(SceneNode &node) {
@@ -189,7 +198,6 @@ void SceneGraph::removeRoot(SoundSceneNode &node) {
 static constexpr float kForceSightPulsePeriod = 2.048f;
 
 void SceneGraph::update(float dt) {
-    _forceSightPhase = std::fmod(_forceSightPhase + dt, kForceSightPulsePeriod);
     updateModelRoots(dt);
     updatePresentation(dt);
 }
@@ -210,6 +218,319 @@ void SceneGraph::updateModelRoots(float dt) {
 // With tone mapping, retro lighting may reach twice the retail saturation;
 // the curve rolls the excess off instead of clipping it.
 static constexpr float kToneMappedLightClamp = 2.0f;
+
+namespace {
+
+struct WeatherState {
+    float precipIntensity {0.0f};
+    float wetness {0.0f};
+    float windScale {1.0f};
+    float lightningFlash {0.0f};
+    float precipType {0.0f};
+    float overcast {0.0f};
+    glm::vec2 windDir {0.76f, -0.65f};
+};
+
+float smoothStep01(float edge0, float edge1, float x) {
+    float t = glm::clamp((x - edge0) / std::max(edge1 - edge0, 1e-4f), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+WeatherState evaluateOutdoorWeather(
+    const std::string &mode,
+    const std::string &profile,
+    const ISceneGraph::WeatherProperties &areaWeather,
+    float windPower,
+    float atmosTime) {
+    WeatherState ws;
+    float wAngle = std::sin(atmosTime * 0.035f) * 0.18f;
+    float ca = std::cos(wAngle);
+    float sa = std::sin(wAngle);
+    glm::vec2 baseDir = glm::normalize(glm::vec2(0.76f, -0.65f));
+    ws.windDir = glm::vec2(baseDir.x * ca - baseDir.y * sa, baseDir.x * sa + baseDir.y * ca);
+    float baseWind = 1.0f + 0.22f * glm::clamp(windPower, 0.0f, 2.0f);
+    ws.windScale = baseWind;
+
+    auto applyStormLightning = [&]() {
+        float lp = std::fmod(atmosTime + 4.9f, 5.2f);
+        float d1 = (lp - 0.10f) / 0.055f;
+        float d2 = (lp - 0.26f) / 0.085f;
+        float f1 = std::exp(-(d1 * d1));
+        float f2 = 0.75f * std::exp(-(d2 * d2));
+        ws.lightningFlash = glm::clamp(f1 + f2, 0.0f, 1.0f);
+    };
+
+    if (mode == "off" || mode == "clear") {
+        return ws;
+    }
+    if (mode == "overcast") {
+        ws.wetness = 0.12f;
+        ws.overcast = 0.78f;
+        ws.windScale = baseWind * 1.35f;
+        return ws;
+    }
+    if (mode == "rain") {
+        ws.precipType = 1.0f;
+        ws.precipIntensity = 0.76f;
+        ws.wetness = 0.82f;
+        ws.overcast = 0.74f;
+        ws.windScale = baseWind * 1.45f;
+        return ws;
+    }
+    if (mode == "storm") {
+        ws.precipType = 1.0f;
+        ws.precipIntensity = 1.0f;
+        ws.wetness = 0.95f;
+        ws.overcast = 0.90f;
+        ws.windScale = baseWind * 2.15f;
+        applyStormLightning();
+        return ws;
+    }
+    if (mode == "lightning") {
+        ws.precipType = 1.0f;
+        ws.precipIntensity = 1.0f;
+        ws.wetness = 0.95f;
+        ws.overcast = 0.90f;
+        ws.windScale = baseWind * 2.15f;
+        ws.lightningFlash = 0.92f;
+        return ws;
+    }
+    if (mode == "sandstorm") {
+        ws.precipType = 2.0f;
+        ws.precipIntensity = 0.92f;
+        ws.wetness = 0.0f;
+        ws.overcast = 0.72f;
+        ws.windScale = baseWind * 2.35f;
+        return ws;
+    }
+    if (mode == "snow") {
+        ws.precipType = 3.0f;
+        ws.precipIntensity = 0.82f;
+        ws.wetness = 0.0f;
+        ws.overcast = 0.76f;
+        ws.windScale = baseWind * 1.25f;
+        return ws;
+    }
+
+    if (areaWeather.chanceRain > 0 || areaWeather.chanceSnow > 0 || areaWeather.chanceLightning > 0) {
+        float wave = 0.55f + 0.45f * std::sin(atmosTime * 0.045f);
+        if (areaWeather.chanceSnow >= areaWeather.chanceRain && areaWeather.chanceSnow > 0) {
+            float amt = glm::clamp(static_cast<float>(areaWeather.chanceSnow) / 100.0f, 0.25f, 1.0f) * wave;
+            ws.precipType = 3.0f;
+            ws.precipIntensity = amt * 0.85f;
+            ws.overcast = glm::clamp(amt * 0.80f, 0.25f, 0.85f);
+            ws.windScale = baseWind * (1.0f + 0.35f * amt);
+        } else if (areaWeather.chanceRain > 0) {
+            float amt = glm::clamp(static_cast<float>(areaWeather.chanceRain) / 100.0f, 0.25f, 1.0f) * wave;
+            ws.precipType = 1.0f;
+            ws.precipIntensity = amt * 0.90f;
+            ws.wetness = glm::clamp(0.45f + 0.50f * amt, 0.0f, 0.95f);
+            ws.overcast = glm::clamp(0.35f + 0.55f * amt, 0.0f, 0.90f);
+            ws.windScale = baseWind * (1.0f + 0.95f * amt);
+            if (areaWeather.chanceLightning > 0 && wave > 0.75f) {
+                applyStormLightning();
+            }
+        } else if (areaWeather.chanceLightning > 0) {
+            ws.overcast = 0.72f;
+            ws.windScale = baseWind * 1.55f;
+            if (wave > 0.65f) {
+                applyStormLightning();
+            }
+        }
+        return ws;
+    }
+
+    if (atmosTime < 35.0f) {
+        return ws;
+    }
+    float cyc = std::fmod(atmosTime, 160.0f);
+    float front = smoothStep01(40.0f, 68.0f, cyc) * (1.0f - smoothStep01(108.0f, 138.0f, cyc));
+    if (front <= 0.005f) {
+        return ws;
+    }
+
+    if (profile == "tatooine") {
+        ws.precipType = 2.0f;
+        ws.precipIntensity = 0.55f * front;
+        ws.overcast = 0.42f * front;
+        ws.windScale = baseWind * (1.0f + 1.10f * front);
+    } else if (profile == "korriban") {
+        ws.precipType = 2.0f;
+        ws.precipIntensity = 0.50f * front;
+        ws.overcast = 0.48f * front;
+        ws.windScale = baseWind * (1.0f + 0.95f * front);
+        if (front > 0.72f) {
+            applyStormLightning();
+        }
+    } else if (profile == "unknownworld" || profile == "manaan" || profile == "dxun" || profile == "kashyyyk") {
+        ws.precipType = 1.0f;
+        ws.precipIntensity = 0.78f * front;
+        ws.wetness = 0.85f * front;
+        ws.overcast = 0.75f * front;
+        ws.windScale = baseWind * (1.0f + 0.90f * front);
+        if (front > 0.75f) {
+            applyStormLightning();
+        }
+    } else if (profile == "taris" || profile == "narshaddaa") {
+        ws.precipType = 1.0f;
+        ws.precipIntensity = 0.58f * front;
+        ws.wetness = 0.78f * front;
+        ws.overcast = 0.65f * front;
+        ws.windScale = baseWind * (1.0f + 0.55f * front);
+    } else if (profile == "malachor" || profile == "peragus") {
+        ws.precipType = 3.0f;
+        ws.precipIntensity = 0.50f * front;
+        ws.overcast = 0.55f * front;
+        ws.windScale = baseWind * (1.0f + 0.40f * front);
+    } else {
+        ws.precipType = 1.0f;
+        ws.precipIntensity = 0.48f * front;
+        ws.wetness = 0.60f * front;
+        ws.overcast = 0.52f * front;
+        ws.windScale = baseWind * (1.0f + 0.45f * front);
+    }
+    return ws;
+}
+
+struct AtmospherePalette {
+    const char *profile;
+    glm::vec3 zenithColor;
+    glm::vec3 horizonColor;
+    glm::vec3 sunColor;
+    glm::vec3 shadowTint;
+    glm::vec3 defaultSunDir;
+    float twinSun;
+    float cloudCoverage;
+    float cloudDensity;
+    float skyBlend;
+    float hazeStrength;
+    float godrayStrength;
+};
+
+const AtmospherePalette *atmospherePalette(const std::string &profile) {
+    static const AtmospherePalette kPalettes[] {
+        {"dantooine",
+         {0.11f, 0.23f, 0.52f},
+         {0.94f, 0.56f, 0.32f},
+         {1.42f, 0.94f, 0.46f},
+         {0.28f, 0.36f, 0.56f},
+         {0.48f, -0.78f, 0.30f},
+         0.0f, 0.52f, 0.90f, 0.92f, 0.45f, 0.80f},
+        {"tatooine",
+         {0.06f, 0.26f, 0.68f},
+         {0.94f, 0.76f, 0.50f},
+         {1.48f, 1.18f, 0.72f},
+         {0.26f, 0.36f, 0.54f},
+         {-0.55f, 0.65f, 0.32f},
+         1.0f, 0.34f, 0.72f, 0.92f, 0.36f, 0.65f},
+        {"korriban",
+         {0.20f, 0.09f, 0.22f},
+         {0.88f, 0.40f, 0.18f},
+         {1.42f, 0.68f, 0.28f},
+         {0.30f, 0.20f, 0.32f},
+         {0.42f, 0.82f, 0.28f},
+         0.0f, 0.56f, 0.90f, 0.92f, 0.52f, 0.78f},
+        {"unknownworld",
+         {0.06f, 0.34f, 0.78f},
+         {0.60f, 0.84f, 0.95f},
+         {1.42f, 1.28f, 1.02f},
+         {0.24f, 0.40f, 0.56f},
+         {-0.82f, -0.35f, 0.30f},
+         0.0f, 0.46f, 0.84f, 0.90f, 0.28f, 0.55f},
+        {"manaan",
+         {0.06f, 0.38f, 0.80f},
+         {0.65f, 0.90f, 0.98f},
+         {1.38f, 1.32f, 1.18f},
+         {0.22f, 0.44f, 0.62f},
+         {0.52f, -0.62f, 0.34f},
+         0.0f, 0.42f, 0.78f, 0.90f, 0.28f, 0.55f},
+        {"kashyyyk",
+         {0.07f, 0.15f, 0.22f},
+         {0.24f, 0.36f, 0.34f},
+         {0.85f, 0.95f, 0.68f},
+         {0.12f, 0.22f, 0.24f},
+         {0.40f, 0.60f, 0.68f},
+         0.0f, 0.30f, 0.45f, 0.25f, 0.60f, 0.85f},
+        {"taris",
+         {0.14f, 0.24f, 0.46f},
+         {0.74f, 0.66f, 0.58f},
+         {1.35f, 1.12f, 0.82f},
+         {0.24f, 0.32f, 0.48f},
+         {0.58f, 0.52f, 0.34f},
+         0.0f, 0.44f, 0.75f, 0.72f, 0.32f, 0.55f},
+        {"peragus",
+         {0.03f, 0.04f, 0.07f},
+         {0.36f, 0.22f, 0.14f},
+         {0.92f, 0.62f, 0.36f},
+         {0.14f, 0.18f, 0.24f},
+         {0.62f, -0.52f, 0.28f},
+         0.0f, 0.18f, 0.32f, 0.22f, 0.22f, 0.35f},
+        {"telos",
+         {0.08f, 0.26f, 0.56f},
+         {0.68f, 0.80f, 0.90f},
+         {1.34f, 1.32f, 1.24f},
+         {0.24f, 0.34f, 0.50f},
+         {0.44f, -0.72f, 0.36f},
+         0.0f, 0.48f, 0.80f, 0.88f, 0.34f, 0.55f},
+        {"narshaddaa",
+         {0.14f, 0.13f, 0.24f},
+         {0.68f, 0.54f, 0.34f},
+         {1.22f, 0.88f, 0.44f},
+         {0.18f, 0.26f, 0.34f},
+         {-0.60f, -0.58f, 0.26f},
+         0.0f, 0.62f, 0.86f, 0.68f, 0.58f, 0.62f},
+        {"dxun",
+         {0.07f, 0.14f, 0.16f},
+         {0.34f, 0.44f, 0.40f},
+         {0.98f, 1.04f, 0.84f},
+         {0.14f, 0.24f, 0.24f},
+         {0.38f, 0.62f, 0.52f},
+         0.0f, 0.74f, 0.94f, 0.84f, 0.62f, 0.72f},
+        {"onderon",
+         {0.14f, 0.22f, 0.48f},
+         {0.92f, 0.64f, 0.38f},
+         {1.44f, 1.06f, 0.58f},
+         {0.26f, 0.30f, 0.46f},
+         {0.54f, -0.74f, 0.30f},
+         0.0f, 0.46f, 0.82f, 0.86f, 0.40f, 0.74f},
+        {"malachor",
+         {0.05f, 0.11f, 0.09f},
+         {0.30f, 0.46f, 0.32f},
+         {0.92f, 1.12f, 0.82f},
+         {0.14f, 0.22f, 0.20f},
+         {-0.46f, 0.72f, 0.30f},
+         0.0f, 0.78f, 0.96f, 0.88f, 0.66f, 0.68f},
+    };
+    for (const auto &p : kPalettes) {
+        if (profile == p.profile) {
+            return &p;
+        }
+    }
+    return nullptr;
+}
+
+std::string resolveAtmosphereProfile(const graphics::GraphicsOptions &opt) {
+    std::string profile = opt.gradingProfile;
+    if (opt.gradingOverride != "auto" && !opt.gradingOverride.empty()) {
+        profile = (opt.gradingOverride == "neutral") ? "" : opt.gradingOverride;
+    }
+    return profile;
+}
+
+bool sceneHasSkyboxMesh(const std::vector<MeshSceneNode *> &opaqueMeshes) {
+    for (const auto *meshNode : opaqueMeshes) {
+        if (meshNode && meshNode->isSkybox()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool hasAtmospherePalette(const std::string &profile) {
+    return atmospherePalette(profile) != nullptr;
+}
 
 void SceneGraph::updatePresentation(float dt) {
     // Lights of removed models fade out, then go.
@@ -237,6 +558,8 @@ void SceneGraph::updatePresentation(float dt) {
     _presentationTime = dt;
     _trailFrameTime = dt;
     if (_updateRoots) {
+        _forceSightPhase = std::fmod(_forceSightPhase + dt, kForceSightPulsePeriod);
+        _atmosTime += dt;
         for (auto &root : _grassRoots) {
             root->update(dt);
         }
@@ -254,6 +577,31 @@ void SceneGraph::updatePresentation(float dt) {
     updateShadowLight(dt);
     updateFlareLights();
     updateSounds();
+
+    bool guiScene = !_modelRoots.empty() && std::all_of(_modelRoots.begin(), _modelRoots.end(), [](const auto &root) {
+        return root->usage() == ModelUsage::GUI;
+    });
+    std::string atmosProfile = resolveAtmosphereProfile(_graphicsOpt);
+    const AtmospherePalette *palette = atmospherePalette(atmosProfile);
+    bool outdoorAtmos = _graphicsOpt.atmosphere && !guiScene && palette != nullptr &&
+                        sceneHasSkyboxMesh(_opaqueMeshes) && !_areaWeather.interior;
+    WeatherState ws;
+    if (outdoorAtmos) {
+        ws = evaluateOutdoorWeather(_graphicsOpt.weatherOverride, atmosProfile, _areaWeather, _windPower, _atmosTime);
+    }
+    WeatherAudioInput waInput;
+    waInput.outdoorActive = outdoorAtmos;
+    waInput.simulationRunning = _updateRoots;
+    waInput.precipType = ws.precipType;
+    waInput.precipIntensity = ws.precipIntensity;
+    waInput.overcast = ws.overcast;
+    waInput.windScale = ws.windScale;
+    waInput.lightningFlash = ws.lightningFlash;
+    waInput.ambientScale = _listenerAmbientScale;
+    waInput.mode = _graphicsOpt.weatherOverride;
+    waInput.profile = atmosProfile;
+    _weatherAudio.update(dt, waInput);
+
     prepareOpaqueLeafs();
     prepareTransparentLeafs();
     // Lightsaber trails follow the blades as drawn (presentation only).
@@ -504,6 +852,21 @@ void SceneGraph::refresh() {
     }
 }
 
+static void collectCulledShadowLights(SceneNode &node, std::vector<LightSceneNode *> &lights) {
+    if (!node.isEnabled()) {
+        return;
+    }
+    if (node.type() == SceneNodeType::Light) {
+        auto &light = static_cast<LightSceneNode &>(node);
+        if (light.isDirectional() || (light.modelNode().light() && light.modelNode().light()->shadow)) {
+            lights.push_back(&light);
+        }
+    }
+    for (auto &child : node.children()) {
+        collectCulledShadowLights(*child, lights);
+    }
+}
+
 void SceneGraph::refreshFromNode(SceneNode &node) {
     // A disabled node (and its subtree) is skipped from the render lists, so
     // callers can suppress a specific mesh or emitter. The renderer otherwise
@@ -516,9 +879,11 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
 
     switch (node.type()) {
     case SceneNodeType::Model: {
-        // Ignore models that have been culled
+        // Ignore models that have been culled, but keep directional and shadow
+        // lights from culled rooms so looking away never drops the sun shadow.
         auto &model = static_cast<ModelSceneNode &>(node);
         if (model.isCulled()) {
+            collectCulledShadowLights(model, _lights);
             propagate = false;
         }
         break;
@@ -595,7 +960,17 @@ void SceneGraph::prepareOpaqueLeafs() {
 }
 
 bool SceneGraph::hasShadowLight() const {
-    return _graphicsOpt.shadows && _shadowLight;
+    return _graphicsOpt.shadows && (_shadowLight || _atmosSunShadowActive);
+}
+
+glm::vec3 SceneGraph::shadowLightPosition() const {
+    if (_shadowLight) {
+        return _shadowLight->origin();
+    }
+    if (_activeCamera && _activeCamera->camera()) {
+        return _activeCamera->camera()->position() + _atmosSunShadowDir * 500.0f;
+    }
+    return _atmosSunShadowDir * 500.0f;
 }
 
 void sortByTransparencyHint(std::vector<MeshSceneNode *> &meshes) {
@@ -716,14 +1091,16 @@ void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::iv
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Options that change render targets make a new pipeline (Options >
     // Graphics applies at once). The same options keep the same pipeline.
-    auto key = renderPipelineKey(_graphicsOpt);
+    auto key = renderPipelineKey(_graphicsOpt) + "|" + std::to_string(dim.x) + "x" + std::to_string(dim.y);
     if (_renderPipeline && key != _renderPipelineKey) {
         _graphicsSvc.context.resetDrawFramebuffer();
         _graphicsSvc.context.resetReadFramebuffer();
         _renderPipeline.reset();
     }
     if (!_renderPipeline) {
-        auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
+        auto rendererType = _graphicsOpt.vkrt
+                                ? RendererType::VulkanRT
+                                : (_graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro);
         _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
         _renderPipeline->init();
         _renderPipelineKey = std::move(key);
@@ -731,19 +1108,98 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
     pipeline.setFrameTime(_presentationTime);
-    pipeline.setGuiScene(!_modelRoots.empty() && std::all_of(_modelRoots.begin(), _modelRoots.end(), [](auto &root) {
+    bool guiScene = !_modelRoots.empty() && std::all_of(_modelRoots.begin(), _modelRoots.end(), [](auto &root) {
         return root->usage() == ModelUsage::GUI;
-    }));
+    });
+    pipeline.setGuiScene(guiScene);
 
     auto cameraNode = this->camera();
     if (cameraNode) {
         auto camera = cameraNode->get().camera();
+        std::string atmosProfile = resolveAtmosphereProfile(_graphicsOpt);
+        const AtmospherePalette *palette = atmospherePalette(atmosProfile);
+        bool hasSkyMesh = (palette && _graphicsOpt.atmosphere && !guiScene) ? sceneHasSkyboxMesh(_opaqueMeshes) : false;
+        bool outdoorAtmos = _graphicsOpt.atmosphere && !guiScene && palette != nullptr && hasSkyMesh;
+        bool indoorAtmos = _graphicsOpt.atmosphere && !guiScene && !outdoorAtmos;
+
+        glm::vec3 sunDir = palette ? glm::normalize(palette->defaultSunDir) : glm::normalize(glm::vec3(0.45f, -0.55f, 0.32f));
+        bool foundDirLight = false;
+        if (_shadowLight && _shadowLight->isDirectional()) {
+            glm::vec3 delta = _shadowLight->origin() - camera->position();
+            if (glm::dot(delta, delta) > 1e-4f) {
+                sunDir = glm::normalize(delta);
+                foundDirLight = true;
+            }
+        }
+        if (!foundDirLight) {
+            for (const auto *light : _activeLights) {
+                if (light && light->isDirectional()) {
+                    glm::vec3 delta = light->origin() - camera->position();
+                    if (glm::dot(delta, delta) > 1e-4f) {
+                        sunDir = glm::normalize(delta);
+                        foundDirLight = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (foundDirLight) {
+            float z = glm::clamp(sunDir.z, 0.18f, 0.34f);
+            glm::vec2 xy(sunDir.x, sunDir.y);
+            float xyLen = glm::length(xy);
+            if (xyLen > 1e-4f) {
+                sunDir = glm::vec3(xy * (std::sqrt(std::max(0.0f, 1.0f - z * z)) / xyLen), z);
+            } else {
+                sunDir = glm::normalize(glm::vec3(0.55f, -0.55f, z));
+            }
+        }
+        float solarHour = 12.0f;
+        glm::vec3 dayNightAmbientScale(1.0f);
+        float nightFactor = 0.0f;
+        float dawnFactor = 0.0f;
+        float duskFactor = 0.0f;
+        if (outdoorAtmos && palette && _graphicsOpt.dayNightCycle) {
+            if (_graphicsOpt.dayNightHour >= 0.0f) {
+                solarHour = std::fmod(_graphicsOpt.dayNightHour, 24.0f);
+            } else {
+                float cycleSec = std::max(10.0f, _graphicsOpt.dayNightCycleSeconds);
+                solarHour = std::fmod(10.0f + (_atmosTime / cycleSec) * 24.0f, 24.0f);
+            }
+            if (solarHour < 0.0f) {
+                solarHour += 24.0f;
+            }
+            auto smoothBand = [](float edge0, float edge1, float x) {
+                float t = glm::clamp((x - edge0) / std::max(1e-4f, edge1 - edge0), 0.0f, 1.0f);
+                return t * t * (3.0f - 2.0f * t);
+            };
+            dawnFactor = smoothBand(4.5f, 6.0f, solarHour) * (1.0f - smoothBand(6.2f, 7.8f, solarHour));
+            duskFactor = smoothBand(16.8f, 18.25f, solarHour) * (1.0f - smoothBand(18.5f, 20.0f, solarHour));
+            float dayWeight = smoothBand(5.2f, 7.4f, solarHour) * (1.0f - smoothBand(17.4f, 19.6f, solarHour));
+            nightFactor = glm::clamp(1.0f - dayWeight - 0.55f * (dawnFactor + duskFactor), 0.0f, 1.0f);
+
+            // Continuous sun orbit across the day, shifting to elevated moonlight at night so
+            // directional shadow maps remain stable and terrains stay navigable.
+            float az = ((solarHour - 6.0f) / 12.0f) * glm::pi<float>();
+            float sunElev = std::sin(az) * 0.72f;
+            float moonAz = ((solarHour + 6.0f) / 12.0f) * glm::pi<float>();
+            float dayElev = glm::max(0.16f, sunElev);
+            float nightElev = 0.42f + 0.14f * std::max(0.0f, std::cos(moonAz));
+            glm::vec3 solarVec = glm::normalize(glm::vec3(std::cos(az), -0.58f, dayElev));
+            glm::vec3 lunarVec = glm::normalize(glm::vec3(0.45f * std::cos(moonAz), 0.52f, nightElev));
+            sunDir = glm::normalize(glm::mix(solarVec, lunarVec, nightFactor));
+        }
+
+        _atmosSunShadowActive = outdoorAtmos && _graphicsOpt.shadows && !_shadowLight;
+        if (_atmosSunShadowActive) {
+            _atmosSunShadowDir = glm::normalize(glm::vec3(sunDir.x, sunDir.y, glm::max(sunDir.z, 0.38f)));
+        }
+
         // TAA jitters the projection of the draw only: the camera itself,
         // picking and everything the simulation sees keep the plain one.
         pipeline.setCamera(camera->projection(), camera->view());
         glm::vec2 jitter = pipeline.projectionJitter();
         float noiseFrame = pipeline.temporalNoiseFrame();
-        _graphicsSvc.uniforms.setGlobals([this, &camera, &jitter, &dim, &noiseFrame](auto &globals) {
+        _graphicsSvc.uniforms.setGlobals([this, &camera, &jitter, &dim, &noiseFrame, palette, outdoorAtmos, indoorAtmos, &sunDir, &atmosProfile, dawnFactor, duskFactor, nightFactor](auto &globals) {
             // Soft shadows (PCSS) or the retail filter; read per frame.
             globals.shadowSoftness = _graphicsOpt.softShadows ? 1.0f : 0.0f;
             globals.shadowNoiseFrame = noiseFrame;
@@ -782,6 +1238,8 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 globals.shadowCascadeFarPlanes = _shadowCascadeFarPlanes;
                 globals.shadowStrength = shadowStrength();
                 globals.shadowRadius = shadowRadius();
+            } else {
+                globals.shadowStrength = 0.0f;
             }
             globals.forceSight = glm::vec4(isForceSightEnabled() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
             if (isFogEnabled()) {
@@ -793,6 +1251,80 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 globals.fogColor = isForceSightEnabled()
                                        ? glm::vec4(glm::vec3(glm::dot(fogColor(), kForceSightFogLuminance) * 0.65f), 1.0f)
                                        : glm::vec4(fogColor(), 1.0f);
+            } else {
+                globals.fogNear = 0.0f;
+                globals.fogFar = 0.0f;
+            }
+            if (outdoorAtmos && palette) {
+                WeatherState ws;
+                if (!_areaWeather.interior) {
+                    ws = evaluateOutdoorWeather(_graphicsOpt.weatherOverride, atmosProfile, _areaWeather, _windPower, _atmosTime);
+                }
+                glm::vec3 effZenith = palette->zenithColor;
+                glm::vec3 effHorizon = palette->horizonColor;
+                glm::vec3 baseSunCol = palette->sunColor;
+                glm::vec3 effShadowTint = palette->shadowTint;
+                float effTwinSun = palette->twinSun;
+                float godrayMul = 1.0f;
+
+                if (_graphicsOpt.dayNightCycle) {
+                    // Apply continuous 4-phase Dawn -> Day -> Golden Dusk -> Starlit Night palette blending.
+                    effZenith = glm::mix(effZenith, glm::vec3(0.18f, 0.20f, 0.44f), dawnFactor * 0.85f);
+                    effHorizon = glm::mix(effHorizon, glm::vec3(0.92f, 0.50f, 0.34f), dawnFactor * 0.85f);
+                    baseSunCol = glm::mix(baseSunCol, glm::vec3(1.12f, 0.72f, 0.48f), dawnFactor * 0.85f);
+                    effShadowTint = glm::mix(effShadowTint, glm::vec3(0.42f, 0.34f, 0.56f), dawnFactor * 0.75f);
+
+                    effZenith = glm::mix(effZenith, glm::vec3(0.14f, 0.13f, 0.34f), duskFactor * 0.88f);
+                    effHorizon = glm::mix(effHorizon, glm::vec3(0.95f, 0.36f, 0.18f), duskFactor * 0.90f);
+                    baseSunCol = glm::mix(baseSunCol, glm::vec3(1.18f, 0.50f, 0.24f), duskFactor * 0.90f);
+                    effShadowTint = glm::mix(effShadowTint, glm::vec3(0.36f, 0.22f, 0.44f), duskFactor * 0.80f);
+                    godrayMul = glm::mix(godrayMul, 1.45f, duskFactor);
+
+                    // Night zenith remains < 0.10 RGB so i_sky.glsl enables the twinkling starfield while
+                    // keeping terrain illuminated with cool silver-blue moonlight.
+                    effZenith = glm::mix(effZenith, glm::vec3(0.022f, 0.038f, 0.088f), nightFactor);
+                    effHorizon = glm::mix(effHorizon, glm::vec3(0.060f, 0.100f, 0.190f), nightFactor);
+                    baseSunCol = glm::mix(baseSunCol, glm::vec3(0.28f, 0.40f, 0.62f), nightFactor * 0.92f);
+                    effShadowTint = glm::mix(effShadowTint, glm::vec3(0.18f, 0.24f, 0.42f), nightFactor * 0.88f);
+                    effTwinSun = glm::mix(effTwinSun, 0.0f, nightFactor * 0.90f);
+
+                    glm::vec3 ambientMul = glm::mix(glm::vec3(1.0f), glm::vec3(0.92f, 0.84f, 0.90f), dawnFactor * 0.65f);
+                    ambientMul = glm::mix(ambientMul, glm::vec3(0.94f, 0.78f, 0.70f), duskFactor * 0.70f);
+                    ambientMul = glm::mix(ambientMul, glm::vec3(0.46f, 0.56f, 0.78f), nightFactor);
+                    globals.worldAmbientColor = glm::vec4(glm::vec3(globals.worldAmbientColor) * ambientMul, 1.0f);
+                    if (isFogEnabled()) {
+                        glm::vec3 nightFog(0.06f, 0.10f, 0.18f);
+                        glm::vec3 duskFog(0.46f, 0.22f, 0.16f);
+                        glm::vec3 fogTint = glm::mix(glm::vec3(globals.fogColor), duskFog, duskFactor * 0.50f);
+                        fogTint = glm::mix(fogTint, nightFog, nightFactor * 0.80f);
+                        globals.fogColor = glm::vec4(fogTint, 1.0f);
+                    }
+                }
+
+                float effCov = glm::mix(palette->cloudCoverage, 0.90f, ws.overcast * 0.82f);
+                float effDens = glm::mix(palette->cloudDensity, 1.12f, ws.overcast * 0.75f);
+                glm::vec3 effSunCol = baseSunCol * glm::mix(1.0f, 0.46f, ws.overcast) +
+                                      glm::vec3(0.50f, 0.65f, 1.05f) * (ws.lightningFlash * 0.45f);
+                float effHaze = glm::mix(palette->hazeStrength, 0.95f, glm::max(ws.overcast * 0.55f, ws.precipIntensity * 0.85f));
+                float effGodray = palette->godrayStrength * godrayMul * glm::mix(1.0f, 0.55f, ws.overcast);
+
+                globals.atmosSunDir = glm::vec4(sunDir, _atmosTime);
+                globals.atmosSunColor = glm::vec4(effSunCol, effTwinSun);
+                globals.atmosZenithColor = glm::vec4(effZenith, effCov);
+                globals.atmosHorizonColor = glm::vec4(effHorizon, effDens);
+                globals.atmosShadowTint = glm::vec4(effShadowTint, palette->skyBlend);
+                globals.atmosParams = glm::vec4(1.0f, effHaze, effGodray, 0.0f);
+                globals.weatherParams = glm::vec4(ws.precipIntensity, ws.wetness, ws.windScale, ws.lightningFlash);
+                globals.weatherConfig = glm::vec4(ws.precipType, ws.overcast, ws.windDir.x, ws.windDir.y);
+            } else {
+                globals.atmosSunDir = glm::vec4(sunDir, _atmosTime);
+                globals.atmosSunColor = glm::vec4(0.0f);
+                globals.atmosZenithColor = glm::vec4(0.0f);
+                globals.atmosHorizonColor = glm::vec4(0.0f);
+                globals.atmosShadowTint = glm::vec4(0.0f);
+                globals.atmosParams = glm::vec4(0.0f, 0.0f, 0.0f, indoorAtmos ? 1.0f : 0.0f);
+                globals.weatherParams = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+                globals.weatherConfig = glm::vec4(0.0f, 0.0f, 0.76f, -0.65f);
             }
         });
         auto halfDim = dim / 2;
@@ -838,6 +1370,27 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     }
 
     pipeline.setFrameEffects(_frameEffects);
+    if (_graphicsOpt.vkrt) {
+        RayTraceSceneData rtScene;
+        rtScene.opaqueMeshes = &_opaqueMeshes;
+        rtScene.glowMeshes = &_glowMeshes;
+        rtScene.lights = &_lights;
+        rtScene.ambientColor = ambientLightColor();
+        rtScene.fogEnabled = isFogEnabled();
+        rtScene.fogNear = fogNear();
+        rtScene.fogFar = fogFar();
+        rtScene.fogColor = fogColor();
+        rtScene.isGuiScene = guiScene;
+        if (cameraNode) {
+            auto cam = cameraNode->get().camera();
+            rtScene.cameraPos = cam->position();
+            rtScene.view = cam->view();
+            rtScene.projection = cam->projection();
+            rtScene.viewProj = cam->projection() * cam->view();
+            rtScene.invViewProj = glm::inverse(rtScene.viewProj);
+        }
+        pipeline.setRayTraceScene(rtScene);
+    }
     return pipeline.render();
 }
 
@@ -845,7 +1398,7 @@ void SceneGraph::renderShadows(IRenderPass &pass) {
     if (!_activeCamera) {
         return;
     }
-    _graphicsSvc.context.withFaceCullMode(FaceCullMode::Front, [this, &pass]() {
+    _graphicsSvc.context.withFaceCullMode(FaceCullMode::None, [this, &pass]() {
         for (auto &mesh : _shadowMeshes) {
             mesh->renderShadow(pass);
         }
@@ -999,7 +1552,8 @@ static glm::mat4 computeDirectionalLightSpaceMatrix(
     }
     center /= corners.size();
 
-    auto lightView = glm::lookAt(center - lightDir, center, glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::vec3 up = std::abs(lightDir.z) < 0.98f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+    auto lightView = glm::lookAt(center - lightDir, center, up);
 
     float minX = std::numeric_limits<float>::max();
     float maxX = std::numeric_limits<float>::lowest();

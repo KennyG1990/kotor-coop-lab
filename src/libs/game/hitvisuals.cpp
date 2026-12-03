@@ -116,15 +116,20 @@ static glm::vec3 lookAtPoint(const Object &target) {
 }
 
 void presentAttack(Game &game, ServicesView &services, const Object &target,
-                   bool ranged, bool landed, bool deflected, int damageFlags) {
+                   bool ranged, bool landed, bool deflected, int damageFlags,
+                   bool parried) {
     if (ranged) {
         // A landed bolt shows its visuals on arrival (Projectile::presentImpact).
         if (deflected) {
             presentOn(game, services, kBlasterDeflection, target);
+            presentOn(game, services, kSparksMelee, target);
         }
         return;
     }
     if (!landed) {
+        if (parried) {
+            presentOn(game, services, kSparksMelee, target);
+        }
         return;
     }
     bool creature = dyn_cast<Creature>(&target) != nullptr;

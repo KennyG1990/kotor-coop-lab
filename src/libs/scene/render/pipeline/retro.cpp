@@ -252,6 +252,7 @@ Texture &RetroRenderPipeline::render() {
             auto &ao = applyGTAO(*_targets.opaqueDepthTexture);
             _context.bindTexture(*_targets.opaqueColor);
             _context.bindTexture(ao, TextureUnits::ssao);
+            _context.bindTexture(*_targets.opaqueDepthTexture, TextureUnits::gBufDepth);
             drawFullscreen(ShaderProgramId::postAOApply, *_targets.ping, _targetSize);
             _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
         }
@@ -321,14 +322,22 @@ Texture &RetroRenderPipeline::render() {
                 FramebufferBlitFlags::depth);
             _context.bindDrawFramebuffer(*_targets.transparent, {0, 1});
             _context.clearColor({0.0f, 0.0f, 0.0f, 1.0f});
-            // Soft particles read the opaque depth (a texture of its own,
-            // not an attachment of the transparent target).
+            // Soft particles, water SSR, and refraction read opaque depth & opaque color.
             bool softParticles = _options.softParticles && _targets.opaqueDepthTexture;
-            if (softParticles) {
+            bool bindOpaqueDepth = (_options.softParticles || _options.atmosphere || _options.reflections) && _targets.opaqueDepthTexture;
+            bool refractScene = _options.reflections && _targets.opaqueDepthTexture && _targets.opaqueColor;
+            if (bindOpaqueDepth) {
                 _context.bindTexture(*_targets.opaqueDepthTexture, TextureUnits::gBufDepth);
             }
-            _uniforms.setGlobals([softParticles](auto &globals) {
-                globals.particleParams = glm::vec4(softParticles ? kSoftParticleFade : 0.0f, 0.0f, 0.0f, 0.0f);
+            if (refractScene) {
+                _context.bindTexture(*_targets.opaqueColor, TextureUnits::ssr);
+            }
+            _uniforms.setGlobals([this, softParticles, bindOpaqueDepth, refractScene](auto &globals) {
+                globals.particleParams = glm::vec4(
+                    softParticles ? kSoftParticleFade : 0.0f,
+                    bindOpaqueDepth ? 1.0f : 0.0f,
+                    _options.saberFx ? 1.0f : 0.0f,
+                    refractScene ? 1.0f : 0.0f);
             });
             _context.withBlendMode(BlendMode::OIT_Transparent, [this, &pass]() {
                 _context.withDepthMask(false, [this, &pass]() {
@@ -355,7 +364,7 @@ Texture &RetroRenderPipeline::render() {
         // Not in a GUI scene: its lights are authored for a lit backdrop (the
         // character screen's key light has multiplier 50), and scattered
         // through the haze they filled the panel with a flat glare.
-        if (_options.volumetrics && !_guiScene && _volume.texture && _targets.opaqueDepthTexture) {
+        if ((_options.volumetrics || _options.atmosphere) && !_guiScene && _volume.texture && _targets.opaqueDepthTexture) {
             gputimer::Scope timer("volumetrics");
             if (dirLightShadows) {
                 _context.bindTexture(*_targets.dirLightShadowsDepth, TextureUnits::shadowMapArray);

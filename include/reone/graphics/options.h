@@ -26,6 +26,7 @@ namespace graphics {
 struct GraphicsOptions {
     int width {1024};
     int height {768};
+    int refreshRate {0}; /**< 0 = automatic maximum supported monitor refresh rate */
     int winScale {100};
     /** Exclusive fullscreen: the display switches to the closest mode to width x height. */
     bool fullscreen {false};
@@ -137,6 +138,16 @@ struct GraphicsOptions {
     std::string normalMapFolder;
     /** Development: procedural test patterns instead of the folder (not final quality). */
     bool normalMapTest {false};
+    /** Physical outdoor sky, volumetric clouds, sun shafts, aerial haze, and warm/cool lighting. */
+    bool atmosphere {false};
+    /** Continuous 4-phase outdoor Day/Night sky & lighting cycle. */
+    bool dayNightCycle {true};
+    /** Pinned or synced solar hour in [0, 24), or < 0 for automatic time progression. */
+    float dayNightHour {-1.0f};
+    /** Full 24h Day/Night cycle period in real seconds (default 1200s = 20 min). */
+    float dayNightCycleSeconds {1200.0f};
+    /** Vulkan hardware ray tracing + OpenGL interop pipeline (experimental). */
+    bool vkrt {false};
     /** Presentation state, set by the game each frame: focus distance (m) and blur amount (0-1). */
     float dofFocus {0.0f};
     float dofAmount {0.0f};
@@ -147,6 +158,7 @@ struct GraphicsOptions {
      */
     std::string gradingProfile;
     std::string gradingOverride {"auto"};
+    std::string weatherOverride {"auto"};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

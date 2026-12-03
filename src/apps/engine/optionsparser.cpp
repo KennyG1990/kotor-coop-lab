@@ -133,7 +133,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-sim-jitter", value<int>()->default_value(0), "co-op test: milliseconds of random extra delay on sends") //
         ("coop-record", value<std::string>()->default_value(""), "write the game and co-op state once a second to this JSON-lines file (bug reports)") //
         ("coop-password", value<std::string>()->default_value(""), "co-op: a host requires this password of every guest, a guest sends it (empty: none)") //
-        ("coop-max-players", value<int>()->default_value(game::kDedicatedMaxPlayers), "dedicated host: how many guests it takes, 1 to 8") //
+        ("coop-start-zone", value<std::string>()->default_value(""), "sandbox client: preferred starting zone for a new character") //
+        ("coop-max-players", value<int>()->default_value(game::kDedicatedDefaultPlayers), "dedicated host: how many guests it takes, 1 to 16") //
         ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "run a dedicated co-op host: Free Mode with no local player, no window or audio; the port is --host's (default 27015)") //
         ("dedicated-save-slot", value<int>()->default_value(static_cast<int>(game::kDedicatedDefaultSaveSlot)), "dedicated host: the save slot it resumes from and autosaves to") //
         ("dedicated-autosave", value<float>()->default_value(static_cast<float>(game::kDedicatedDefaultAutosaveSeconds)), "dedicated host: seconds between autosaves, 0 for none (it still saves on shutdown)") //
@@ -155,6 +156,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("autocombat", value<bool>()->default_value(false)->implicit_value(true), "the player character starts with auto-combat on (the AI fights for it; any input overrides)") //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
         ("height", value<int>()->default_value(options->graphics.height), "render height")                                      //
+        ("refresh-rate", value<int>()->default_value(options->graphics.refreshRate), "target monitor refresh rate in Hz (0 = max supported by display)") //
+        ("day-night", value<bool>()->default_value(options->graphics.dayNightCycle), "enable outdoor day/night sky & lighting cycle") //
         ("winscale", value<int>()->default_value(options->graphics.winScale), "window scale")                                   //
         ("fullscreen", value<bool>()->default_value(options->graphics.fullscreen), "enable fullscreen")                         //
         ("borderless", value<bool>()->default_value(true), "fullscreen windowed: a borderless window over the desktop (overrides fullscreen; set width and height to the desktop resolution)") //
@@ -182,6 +185,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("normalmap-strength", value<float>()->default_value(options->graphics.normalMapStrength), "surface detail strength, 0 to 1") //
         ("normalmap-folder", value<std::string>()->default_value(""), "surface detail: folder of generated <texture>_n / _m maps (.dds, or .tga; a .dds wins); default enhanced_textures beside the executable") //
         ("normalmap-test", value<bool>()->default_value(false), "surface detail: procedural test patterns instead of the folder (development)") //
+        ("vkrt", value<bool>()->default_value(options->graphics.vkrt), "Vulkan hardware ray tracing + OpenGL interop (experimental)") //
         ("texquality", value<int>()->default_value(static_cast<int>(options->graphics.textureQuality)), "texture quality")      //
         ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution, 1 << (10 + n): 1 is 2048 (default), 2 is 4096") //
         ("anisofilter", value<int>()->default_value(options->graphics.anisotropicFiltering), "anisotropic filtering, log2: 0 off, 2 is 4x (default), 4 is 16x") //
@@ -249,6 +253,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->game.autoPause = game::AutoPauseOptions::load(options->game.configurationPath, false);
     options->graphics.width = vars["width"].as<int>();
     options->graphics.height = vars["height"].as<int>();
+    options->graphics.refreshRate = vars["refresh-rate"].as<int>();
+    options->graphics.dayNightCycle = vars["day-night"].as<bool>();
     options->graphics.winScale = vars["winscale"].as<int>();
     options->graphics.fullscreen = vars["fullscreen"].as<bool>();
     options->graphics.borderless = vars["borderless"].as<bool>();
@@ -276,6 +282,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.normalMapStrength = vars["normalmap-strength"].as<float>();
     options->graphics.normalMapFolder = vars["normalmap-folder"].as<std::string>();
     options->graphics.normalMapTest = vars["normalmap-test"].as<bool>();
+    options->graphics.vkrt = vars["vkrt"].as<bool>();
     for (const auto &toggle : graphicsFeatureToggles()) {
         options->graphics.*toggle.field = vars[toggle.name].as<bool>();
     }
@@ -457,6 +464,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         throw std::invalid_argument("coop-mode must be story or free");
     }
     options->coop.password = vars["coop-password"].as<std::string>();
+    options->coop.startZone = vars["coop-start-zone"].as<std::string>();
 
     if (vars["dedicated"].as<bool>()) {
         auto &dedicated = options->dedicated;

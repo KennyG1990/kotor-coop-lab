@@ -17,6 +17,8 @@
 
 #include "reone/scene/node/mesh.h"
 
+#include <boost/algorithm/string.hpp>
+
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/lumautil.h"
@@ -212,15 +214,20 @@ bool MeshSceneNode::shouldCastShadows() const {
         return false;
     }
     std::shared_ptr<ModelNode::TriangleMesh> mesh(_modelNode.mesh());
-    if (!mesh) {
+    if (!mesh || !mesh->mesh) {
         return false;
     }
-    // A model faded out completely casts no shadow.
-    if (_model.lightingRoot().fadeAlpha() == 0.0f) {
+    // A model faded out completely or nearly invisible casts no shadow.
+    if (_model.lightingRoot().fadeAlpha() == 0.0f || effectiveAlpha() < 0.25f) {
+        return false;
+    }
+    if (_modelNode.isAABBMesh() || _modelNode.isSaberMesh() || isGlowMesh()) {
         return false;
     }
     if (_model.usage() == ModelUsage::Creature) {
-        return mesh->shadow && !_modelNode.isSkinMesh();
+        return mesh->render && (mesh->shadow || _modelNode.isDanglymesh());
+    } else if (_model.usage() == ModelUsage::Equipment) {
+        return mesh->render && !isTransparent();
     } else if (_model.usage() == ModelUsage::Placeable) {
         return mesh->render;
     } else {
@@ -232,6 +239,71 @@ bool MeshSceneNode::isGlowMesh() const {
     return _nodeTextures.diffuse &&
            _nodeTextures.diffuse->features().blending == Texture::Blending::Additive &&
            _model.model().classification() == MdlClassification::lightsaber;
+}
+
+bool MeshSceneNode::isSkybox() const {
+    auto mesh = _modelNode.mesh();
+    if (!mesh) {
+        return false;
+    }
+    if (mesh->backgroundGeometry) {
+        return true;
+    }
+    if (!_nodeTextures.diffuse || !mesh->lightmap.empty() || mesh->shadow || !mesh->mesh) {
+        return false;
+    }
+    const AABB &aabb = mesh->mesh->aabb();
+    if (aabb.isDegenerate() || glm::length(aabb.max() - aabb.min()) < 120.0f) {
+        return false;
+    }
+    std::string tex = boost::to_lower_copy(_nodeTextures.diffuse->name());
+    if (tex.find("sky") == std::string::npos) {
+        return false;
+    }
+    if (tex.find("bsky") != std::string::npos ||
+        tex.find("skytwr") != std::string::npos ||
+        tex.rfind("leh_", 0) == 0) {
+        return false;
+    }
+    return true;
+}
+
+bool MeshSceneNode::isEyeMesh() const {
+    if (_model.usage() != ModelUsage::Creature || !_nodeTextures.diffuse || _nodeTextures.envmap || _modelNode.isSkinMesh()) {
+        return false;
+    }
+    std::string n = boost::to_lower_copy(_modelNode.name());
+    if (n.find("lid") != std::string::npos ||
+        n.find("brow") != std::string::npos ||
+        n.find("lash") != std::string::npos ||
+        n.find("socket") != std::string::npos ||
+        n.find("_g") != std::string::npos) {
+        return false;
+    }
+    return n.find("eye") != std::string::npos;
+}
+
+bool MeshSceneNode::isFaceSkinMesh() const {
+    if (_model.usage() != ModelUsage::Creature || !_nodeTextures.diffuse || _nodeTextures.envmap || isEyeMesh()) {
+        return false;
+    }
+    std::string n = boost::to_lower_copy(_modelNode.name());
+    if (n.find("_g") != std::string::npos ||
+        n.find("hair") != std::string::npos ||
+        n.find("teeth") != std::string::npos ||
+        n.find("tth") != std::string::npos ||
+        n.find("tongue") != std::string::npos ||
+        n.find("helmet") != std::string::npos ||
+        n.find("mask") != std::string::npos ||
+        n.find("visor") != std::string::npos ||
+        n.find("goggle") != std::string::npos) {
+        return false;
+    }
+    if (_modelNode.isSkinMesh() && (n.rfind("head", 0) == 0 || n.rfind("face", 0) == 0)) {
+        return true;
+    }
+    return n.find("lid") != std::string::npos &&
+           (n.find("eye") != std::string::npos || n == "l_lid" || n == "r_lid");
 }
 
 bool MeshSceneNode::isTransparent() const {
@@ -307,8 +379,26 @@ void MeshSceneNode::render(IRenderPass &pass) {
             material.textures.insert({TextureUnits::normalMap, *_nodeTextures.bumpmap});
         }
     }
-    if (material.type == MaterialType::OpaqueModel && !_modelNode.isSaberMesh()) {
+    const bool skybox = isSkybox();
+    const bool eyeMesh = isEyeMesh();
+    const auto &diffFeatures = _nodeTextures.diffuse->features();
+    const bool animatedDiffuse = diffFeatures.procedureType != Texture::ProcedureType::Invalid || diffFeatures.numX > 1 || diffFeatures.numY > 1;
+    const bool allowDiffuseOverride =
+        (material.type == MaterialType::OpaqueModel ||
+         (material.type == MaterialType::TransparentModel && diffFeatures.blending != Texture::Blending::Additive)) &&
+        !_modelNode.isSaberMesh() && !skybox && !animatedDiffuse;
+    if (allowDiffuseOverride) {
+        applyEnhancedDiffuse(material);
+    }
+    if (material.type == MaterialType::OpaqueModel && !_modelNode.isSaberMesh() && !skybox && !eyeMesh) {
         applySurfaceDetail(*mesh->mesh, material);
+    }
+    if (material.type == MaterialType::OpaqueModel && !_modelNode.isSaberMesh() && !skybox) {
+        if (eyeMesh) {
+            material.eyeSpec = 1.0f;
+        } else if (isFaceSkinMesh()) {
+            material.skinWrap = 1.0f;
+        }
     }
     material.uv = glm::mat3x4(
         glm::vec4(1.0f, 0.0f, 0.0f, 0.0f),
@@ -323,6 +413,7 @@ void MeshSceneNode::render(IRenderPass &pass) {
         material.selfIllumColor += *hilite;
     }
     material.staticObject = _static;
+    material.backgroundGeometry = skybox;
     const auto &lightingRoot = _model.lightingRoot();
     if (!_static && lightingRoot.usesObjectLighting() && lightingRoot.hasObjectLights()) {
         const auto &lights = lightingRoot.objectLights();
@@ -549,6 +640,14 @@ void MeshSceneNode::renderProjectedBeam(IRenderPass &pass) {
     pass.drawProjectedBeam(*beam.mesh, _absTransform, _absTransformInv, kProjectedBeamColor);
 }
 
+std::vector<glm::mat4> MeshSceneNode::skinBoneTransforms() const {
+    auto mesh = _modelNode.mesh();
+    if (!_modelNode.isSkinMesh() || !mesh || !mesh->skin) {
+        return {};
+    }
+    return buildSkinBoneTransforms();
+}
+
 std::vector<glm::mat4> MeshSceneNode::buildSkinBoneTransforms() const {
     const auto &skin = *_modelNode.mesh()->skin;
     auto bones = std::vector<glm::mat4>(kMaxBones, glm::mat4(1.0f));
@@ -670,18 +769,36 @@ void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material, const glm::v
     }
 }
 
+void MeshSceneNode::resolveSurfaceMaps(int generation) {
+    if (_surfaceMaps.generation != generation || _surfaceMaps.diffuse != _nodeTextures.diffuse) {
+        _surfaceMaps.generation = generation;
+        _surfaceMaps.diffuse = _nodeTextures.diffuse;
+        const auto &name = _nodeTextures.diffuse->name();
+        _surfaceMaps.diffuseOverride = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Diffuse);
+        _surfaceMaps.normal = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Normal);
+        _surfaceMaps.material = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Material);
+    }
+}
+
+void MeshSceneNode::applyEnhancedDiffuse(Material &material) {
+    auto state = _resourceSvc.textures.surfaceDetail();
+    if (!state.enabled) {
+        return;
+    }
+    resolveSurfaceMaps(state.generation);
+    if (!_surfaceMaps.diffuseOverride) {
+        return;
+    }
+    _surfaceMaps.diffuseOverride->setFeatures(_nodeTextures.diffuse->features());
+    material.textures.insert_or_assign(TextureUnits::mainTex, std::ref(*_surfaceMaps.diffuseOverride));
+}
+
 void MeshSceneNode::applySurfaceDetail(Mesh &mesh, Material &material) {
     auto state = _resourceSvc.textures.surfaceDetail();
     if (!state.enabled || state.strength <= 0.0f) {
         return;
     }
-    if (_surfaceMaps.generation != state.generation || _surfaceMaps.diffuse != _nodeTextures.diffuse) {
-        _surfaceMaps.generation = state.generation;
-        _surfaceMaps.diffuse = _nodeTextures.diffuse;
-        const auto &name = _nodeTextures.diffuse->name();
-        _surfaceMaps.normal = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Normal);
-        _surfaceMaps.material = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Material);
-    }
+    resolveSurfaceMaps(state.generation);
     // The game's own bump map wins: such a surface keeps its retail look.
     auto source = surfacedetail::chooseNormalSource(true, _nodeTextures.bumpmap != nullptr, _surfaceMaps.normal != nullptr);
     if (source == surfacedetail::NormalSource::Game) {
@@ -734,15 +851,15 @@ void MeshSceneNode::renderAt(IRenderPass &pass, const glm::mat4 &transform, floa
 
 void MeshSceneNode::renderShadow(IRenderPass &pass) {
     std::shared_ptr<ModelNode::TriangleMesh> mesh(_modelNode.mesh());
-    if (!mesh) {
+    if (!mesh || !mesh->mesh || _modelNode.isSaberMesh()) {
         return;
     }
     Material material;
     material.type = _sceneGraph.isShadowLightDirectional()
                         ? MaterialType::DirLightShadow
                         : MaterialType::PointLightShadow;
-    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha);
-    pass.draw(*mesh->mesh, material, _absTransform, _absTransformInv);
+    material.color = glm::vec4(1.0f, 1.0f, 1.0f, effectiveAlpha());
+    drawMesh(pass, material);
 }
 
 bool MeshSceneNode::isLightingEnabled() const {

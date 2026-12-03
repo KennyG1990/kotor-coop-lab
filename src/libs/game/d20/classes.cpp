@@ -31,7 +31,13 @@ std::shared_ptr<CreatureClass> Classes::doGet(ClassType type) {
     std::shared_ptr<TwoDA> classes(_twoDas.get(kClassesTableResRef));
 
     auto clazz = std::make_shared<CreatureClass>(type, *this, _strings, _twoDas);
-    clazz->load(*classes, static_cast<int>(type));
+    int row = static_cast<int>(type);
+    if ((type == ClassType::TechSpecialist || type == ClassType::BountyHunter || type == ClassType::Commando) &&
+        (!classes || row >= classes->getRowCount())) {
+        clazz->loadBuiltinNonForceAdvanced();
+    } else {
+        clazz->load(*classes, row);
+    }
 
     return clazz;
 }

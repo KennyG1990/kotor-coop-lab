@@ -22,24 +22,34 @@
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/effect/damage.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/experience.h"
 #include "reone/game/game.h"
+#include "reone/game/modmenu.h"
+#include "reone/game/outsidedialog.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/game/gui/confirmpopup.h"
+#include "reone/game/reputes.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/hitvisuals.h"
+#include "reone/game/visualeffects.h"
+#include "reone/game/object/door.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/scene/node/model.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/store.h"
 #include "reone/game/party.h"
 #include "reone/game/partyseats.h"
 #include "reone/game/storesession.h"
+#include "reone/game/tacticalbrain.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/script/program.h"
 #include "reone/script/routines.h"
@@ -225,6 +235,66 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
     return std::string();
 }
 
+GuestCharacter sanitizeNewDedicatedGuest(const GuestCharacter &raw) {
+    GuestCharacter clean;
+    clean.name = raw.name.substr(0, 32);
+    if (clean.name.empty()) {
+        clean.name = "Hero";
+    }
+    clean.appearance = raw.appearance;
+    clean.gender = raw.gender;
+    clean.portrait = raw.portrait;
+
+    int16_t pickedClass = static_cast<int16_t>(ClassType::Soldier);
+    if (!raw.classes.empty()) {
+        int16_t c = raw.classes.front().clazz;
+        if (c == static_cast<int16_t>(ClassType::Soldier) ||
+            c == static_cast<int16_t>(ClassType::Scout) ||
+            c == static_cast<int16_t>(ClassType::Scoundrel)) {
+            pickedClass = c;
+        }
+    }
+    clean.classes.push_back({pickedClass, 1});
+
+    int abilitySum = 0;
+    for (int i = 0; i < kAbilityCount; ++i) {
+        int v = std::clamp<int>(raw.abilities[i], 8, 18);
+        clean.abilities[i] = static_cast<uint8_t>(v);
+        abilitySum += v;
+    }
+    while (abilitySum > 78) {
+        bool reduced = false;
+        for (int i = 0; i < kAbilityCount && abilitySum > 78; ++i) {
+            if (clean.abilities[i] > 10) {
+                --clean.abilities[i];
+                --abilitySum;
+                reduced = true;
+            }
+        }
+        if (!reduced) {
+            break;
+        }
+    }
+    for (int i = 0; i < kSkillCount; ++i) {
+        clean.skills[i] = static_cast<uint8_t>(std::clamp<int>(raw.skills[i], 0, 4));
+    }
+    for (auto feat : raw.feats) {
+        if (feat == static_cast<uint16_t>(FeatType::ForceSensitive) || clean.feats.size() >= 6) {
+            continue;
+        }
+        clean.feats.push_back(feat);
+    }
+    clean.spells.clear();
+    clean.items.clear();
+    clean.goodEvil = 50;
+    clean.xp = 0;
+    clean.credits = 0;
+    clean.baseHp = static_cast<int16_t>(std::clamp<int>(raw.baseHp, 8, 14));
+    clean.currentHp = 0;
+    clean.baseFp = 0;
+    return clean;
+}
+
 void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &guest) {
     if (client.guestReceived) {
         return; // the host's record is the character from here on
@@ -235,27 +305,39 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         // A rejoin with the token the record belongs to: the host's copy is the current one.
         client.guestReceived = true;
         client.requestOrder = _nextRequestOrder++;
+        if (_authoritativeVault) {
+            send(client.connection, encode(known->second));
+        }
         info("Co-op: " + client.name + " rejoins as " + known->second.name);
         return;
     }
     if (known != _guests.end()) {
+        if (_authoritativeVault && owner != _guestOwners.end() && owner->second != 0) {
+            warn("Co-op: refused " + client.name + ": registered vault character belongs to another token");
+            hostReject(client, RejectReason::Declined, "character name is already registered on this server");
+            return;
+        }
         // Someone else's record under this name (their token is gone): the
         // name is only a label, and this player brings their own character.
         hostRetireGuest(client.name, true);
     }
-    auto why = hostCheckGuest(guest);
+    GuestCharacter accepted = _authoritativeVault ? sanitizeNewDedicatedGuest(guest) : guest;
+    auto why = hostCheckGuest(accepted);
     if (!why.empty()) {
         warn("Co-op: refused " + client.name + "'s character: " + why);
         hostReject(client, RejectReason::Malformed, "character: " + why);
         return;
     }
-    _guests[client.name] = guest;
+    _guests[client.name] = accepted;
     _guestOwners[client.name] = client.rejoinToken;
     client.guestReceived = true;
     client.requestOrder = _nextRequestOrder++;
     hostTrimAbsentGuests();
-    info("Co-op: " + client.name + " brings " + guest.name + " (" + std::to_string(guest.items.size()) + " items, " +
-         std::to_string(guest.credits) + " credits)");
+    if (_authoritativeVault) {
+        send(client.connection, encode(_guests[client.name]));
+    }
+    info("Co-op: " + client.name + " brings " + accepted.name + " (" + std::to_string(accepted.items.size()) + " items, " +
+         std::to_string(accepted.credits) + " credits)");
 }
 
 void CoopSession::hostUpdateGuests() {
@@ -303,6 +385,7 @@ void CoopSession::hostUpdateGuests() {
         }
         std::shared_ptr<Creature> existing = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
         if (client.guestId && (!existing || !existing->isRuntimeLive())) {
+            _game.services().game.reputes.setPvpGuest(client.guestId, false);
             _standInSource.erase(client.guestId);
             client.guestId = 0;
             existing.reset();
@@ -410,12 +493,13 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
             break;
         }
         creature->setPosition(leader.position() + glm::vec3(offset, 0.0f));
-        if (area.landObject(*creature)) {
+        if (area.snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f)) {
             placed = true;
         }
     }
     if (!placed) {
         creature->setPosition(leader.position());
+        area.snapObjectToWalkmeshSafe(*creature, 0.55f, 14.0f);
     }
     if (!returned) {
         creature->setFacing(leader.getFacing());
@@ -424,6 +508,13 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     client.guestId = creature->id();
     client.guestSyncTick = _game.tickCount();
     _standInSource[creature->id()] = creature->id();
+    _game.services().game.reputes.setPvpGuest(creature->id(), true);
+    if (client.phaseId == 0) {
+        client.phaseId = hostResolveInitialPhase(client);
+    }
+    if (client.phaseId != 0) {
+        _game.services().game.reputes.setPhase(creature->id(), client.phaseId);
+    }
     info("Co-op: " + client.name + "'s " + guest.name + " is in " + module->name() + " (id " + std::to_string(creature->id()) + ")");
     return creature;
 }
@@ -491,6 +582,7 @@ void CoopSession::hostDespawnGuest(HostClient &client) {
     uint32_t id = client.guestId;
     client.guestId = 0;
     _standInSource.erase(id);
+    _game.services().game.reputes.setPvpGuest(id, false);
     auto creature = _game.getObjectById<Creature>(id);
     auto module = _game.module();
     if (creature && module && module->area()) {
@@ -802,18 +894,73 @@ std::vector<GuestRosterEntry> CoopSession::guestList() const {
     return result;
 }
 
+std::vector<GuestRosterEntry> CoopSession::guestListForPhase(uint32_t phaseId) const {
+    std::vector<GuestRosterEntry> result;
+    if (!freeMode() || isClient()) {
+        return result;
+    }
+    for (const auto &[connection, client] : _clients) {
+        auto record = _guests.find(client.name);
+        if (!client.welcomed || !client.guestReceived || record == _guests.end()) {
+            continue;
+        }
+        if ((phaseId != 0 || client.phaseId != 0) && client.phaseId != phaseId) {
+            continue;
+        }
+        GuestRosterEntry entry;
+        entry.name = record->second.name.substr(0, 32);
+        int level = 0;
+        for (const auto &clazz : record->second.classes) {
+            level += clazz.level;
+        }
+        entry.hp = record->second.currentHp > 0 ? record->second.currentHp : record->second.baseHp;
+        entry.maxHp = record->second.baseHp;
+        entry.present = false;
+        if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
+            entry.hp = static_cast<int16_t>(std::clamp(creature->currentHitPoints(), -32768, 32767));
+            entry.maxHp = static_cast<int16_t>(std::clamp(creature->maxHitPoints(), 0, 32767));
+            level = creature->attributes().getAggregateLevel();
+            entry.present = true;
+        }
+        entry.level = static_cast<uint8_t>(std::clamp(level, 1, 50));
+        if (result.size() < 16) {
+            result.push_back(std::move(entry));
+        }
+    }
+    return result;
+}
+
 void CoopSession::hostSendRoster() {
-    GuestRoster roster;
-    roster.entries = guestList();
-    auto bytes = encode(roster);
-    if (bytes == _rosterSent) {
+    bool anyPhased = _isolateNewGuests || std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) {
+        return entry.second.phaseId != 0;
+    });
+    if (!anyPhased) {
+        GuestRoster roster;
+        roster.entries = guestList();
+        auto bytes = encode(roster);
+        if (bytes == _rosterSent) {
+            return;
+        }
+        _rosterSent = bytes;
+        for (auto &[connection, client] : _clients) {
+            if (client.welcomed) {
+                send(connection, bytes);
+            }
+        }
         return;
     }
-    _rosterSent = bytes;
     for (auto &[connection, client] : _clients) {
-        if (client.welcomed) {
-            send(connection, bytes);
+        if (!client.welcomed) {
+            continue;
         }
+        GuestRoster roster;
+        roster.entries = guestListForPhase(client.phaseId);
+        auto bytes = encode(roster);
+        if (bytes == client.rosterSent) {
+            continue;
+        }
+        client.rosterSent = std::move(bytes);
+        send(connection, client.rosterSent);
     }
 }
 
@@ -1590,6 +1737,1962 @@ std::string CoopSession::hostSettleWager(const std::string &who, int deltaToGues
         return "";
     }
     return "no such player";
+}
+
+std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boost::json::object &out) {
+    if (args.empty()) {
+        return "Usage: coopsandbox <init_host|spawn|grant|perk|move|revive|redirect|set_faction|kill|inspect_barks> ...";
+    }
+    const std::string op = boost::to_lower_copy(args[0]);
+    if (op != "inspect_barks" && (!isHost() || !freeMode())) {
+        return "coopsandbox: host, Free Mode only";
+    }
+    auto findClient = [&](const std::string &who) -> HostClient * {
+        for (auto &[connection, client] : _clients) {
+            if (boost::iequals(client.name, who) || std::to_string(client.clientId) == who) {
+                return &client;
+            }
+        }
+        return nullptr;
+    };
+    auto parseFloat = [](const std::string &s, float &val) -> bool {
+        try {
+            size_t idx = 0;
+            val = std::stof(s, &idx);
+            return idx == s.size() && std::isfinite(val);
+        } catch (const std::exception &) {
+            return false;
+        }
+    };
+    auto parseInt = [](const std::string &s, int &val) -> bool {
+        try {
+            size_t idx = 0;
+            val = std::stoi(s, &idx);
+            return idx == s.size();
+        } catch (const std::exception &) {
+            return false;
+        }
+    };
+
+    if (op == "init_host") {
+        _sandboxHostActive = true;
+        auto module = _game.module();
+        auto area = module ? module->area() : nullptr;
+        if (!module || !area) {
+            return "no active area";
+        }
+        if (auto pc = _game.party().actualPlayer()) {
+            pc->setImmortal(true);
+            pc->setFaction(Faction::Neutral);
+        }
+        bool neutralize = args.size() < 2 || args[1] != "0";
+        int neutralized = 0;
+        if (neutralize) {
+            for (auto &obj : area->getObjectsByType(ObjectType::Creature)) {
+                auto c = std::static_pointer_cast<Creature>(obj);
+                if (!c || c->isDead() || !c->isRuntimeLive() ||
+                    _game.party().isMember(*c) || isStandIn(c->id()) || isPlayerControlled(c->id())) {
+                    continue;
+                }
+                if (c->faction() != Faction::Neutral) {
+                    c->setFaction(Faction::Neutral);
+                    ++neutralized;
+                }
+            }
+        }
+        out["ok"] = true;
+        out["module"] = module->name();
+        out["leader"] = _game.party().actualPlayer() ? _game.party().actualPlayer()->id() : 0;
+        out["neutralized"] = neutralized;
+        return "";
+    }
+
+    if (op == "spawn") {
+        if (args.size() < 6) {
+            return "Usage: coopsandbox spawn <tpl> <x> <y> <z> <faction> [hp]";
+        }
+        auto module = _game.module();
+        auto area = module ? module->area() : nullptr;
+        if (!area) {
+            return "no active area";
+        }
+        std::string tpl = boost::to_lower_copy(args[1]);
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        int fac = 1, hpOverride = 0;
+        if (!parseFloat(args[2], x) || !parseFloat(args[3], y) || !parseFloat(args[4], z) || !parseInt(args[5], fac)) {
+            return "coopsandbox spawn: invalid coordinates or faction";
+        }
+        if (args.size() >= 7 && !parseInt(args[6], hpOverride)) {
+            return "coopsandbox spawn: invalid hp override";
+        }
+        if (!_game.services().resource.gffs.get(tpl, resource::ResType::Utc)) {
+            return "blueprint not found: " + tpl;
+        }
+        auto creature = _game.newCreatureFromBlueprint(tpl);
+        if (!creature || creature->maxHitPoints() <= 0) {
+            return "failed to spawn creature: " + tpl;
+        }
+        creature->setPosition(glm::vec3(x, y, z));
+        area->snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f);
+        area->add(creature);
+        creature->runSpawnScript();
+        creature->setFaction(static_cast<Faction>(fac));
+        if (hpOverride > 0) {
+            creature->setMaxHitPoints(hpOverride);
+            creature->setCurrentHitPoints(hpOverride);
+        }
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["tpl"] = tpl;
+        out["hp"] = creature->currentHitPoints();
+        out["maxhp"] = creature->maxHitPoints();
+        return "";
+    }
+
+    if (op == "grant") {
+        if (args.size() < 4) {
+            return "Usage: coopsandbox grant <who> <xp_delta> <credit_delta> [csv_items]";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "no guest record for that player";
+        }
+        int xpDelta = 0, crDelta = 0;
+        if (!parseInt(args[2], xpDelta) || !parseInt(args[3], crDelta)) {
+            return "coopsandbox grant: invalid xp or credit delta";
+        }
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        if (xpDelta > 0) {
+            if (creature && creature->isRuntimeLive()) {
+                creature->giveXP(xpDelta);
+                record->second.xp = static_cast<int32_t>(creature->xp());
+            } else {
+                record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(record->second.xp) + xpDelta, INT32_MAX));
+            }
+        }
+        if (crDelta != 0) {
+            record->second.credits = static_cast<int32_t>(std::clamp<int64_t>(static_cast<int64_t>(record->second.credits) + crDelta, 0, kMaxGuestCredits));
+        }
+        boost::json::array added;
+        boost::json::array skipped;
+        auto validItemResRef = [](const std::string &resref) -> bool {
+            if (resref.empty() || resref.size() > 16) {
+                return false;
+            }
+            for (char c : resref) {
+                if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_')) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (args.size() >= 5 && !args[4].empty() && args[4] != "-") {
+            std::vector<std::string> tokens;
+            boost::split(tokens, args[4], boost::is_any_of(","));
+            for (auto &rawTok : tokens) {
+                std::string itemTpl = boost::to_lower_copy(boost::trim_copy(rawTok));
+                if (itemTpl.empty() || itemTpl == "-") {
+                    continue;
+                }
+                if (!validItemResRef(itemTpl) ||
+                    !_game.services().resource.gffs.get(itemTpl, resource::ResType::Uti)) {
+                    skipped.push_back(boost::json::value(itemTpl));
+                    continue;
+                }
+                if (creature && creature->isRuntimeLive()) {
+                    auto item = _game.newItemFromBlueprint(itemTpl);
+                    if (item) {
+                        creature->addItem(item);
+                        added.push_back(boost::json::value(itemTpl));
+                    } else {
+                        skipped.push_back(boost::json::value(itemTpl));
+                    }
+                } else if (record->second.items.size() < kMaxGuestItems) {
+                    record->second.items.push_back({itemTpl, 1, kGuestInventory, 0, -1});
+                    added.push_back(boost::json::value(itemTpl));
+                }
+            }
+        }
+        client->sheetSent.clear();
+        client->inventorySent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendGuestInventory(*client);
+        hostSendSheets();
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["xp"] = record->second.xp;
+        out["credits"] = record->second.credits;
+        out["items"] = std::move(added);
+        out["skipped"] = std::move(skipped);
+        return "";
+    }
+
+    if (op == "move") {
+        if (args.size() < 5) {
+            return "Usage: coopsandbox move <who> <x> <y> <z> [hp]";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        auto area = _game.module() ? _game.module()->area() : nullptr;
+        if (!creature || !creature->isRuntimeLive() || !area) {
+            return "that player's character is not here";
+        }
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (!parseFloat(args[2], x) || !parseFloat(args[3], y) || !parseFloat(args[4], z)) {
+            return "coopsandbox move: invalid coordinates";
+        }
+        creature->clearAllActions();
+        creature->setPosition(glm::vec3(x, y, z));
+        area->snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f);
+        if (args.size() >= 6) {
+            int hpVal = 0;
+            if (!parseInt(args[5], hpVal)) {
+                return "coopsandbox move: invalid hp";
+            }
+            if (hpVal > 0 && !creature->isDead()) {
+                creature->setCurrentHitPoints(std::clamp(hpVal, 1, std::max(1, creature->maxHitPoints())));
+            }
+        }
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["hp"] = creature->currentHitPoints();
+        return "";
+    }
+
+    if (op == "revive") {
+        if (args.size() < 5) {
+            return "Usage: coopsandbox revive <who> <x> <y> <z> [hp_pct]";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        auto area = _game.module() ? _game.module()->area() : nullptr;
+        if (!creature || !creature->isRuntimeLive() || !area) {
+            return "that player's character is not here";
+        }
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        int hpPct = 100;
+        if (!parseFloat(args[2], x) || !parseFloat(args[3], y) || !parseFloat(args[4], z)) {
+            return "coopsandbox revive: invalid coordinates";
+        }
+        if (args.size() >= 6 && !parseInt(args[5], hpPct)) {
+            return "coopsandbox revive: invalid hp_pct";
+        }
+        hpPct = std::clamp(hpPct, 1, 100);
+        if (creature->isDead()) {
+            creature->setRaiseable(true);
+            if (!creature->resurrect(hpPct)) {
+                int targetHp = std::max(1, static_cast<int>((static_cast<int64_t>(creature->maxHitPoints()) * hpPct) / 100));
+                creature->setCurrentHitPoints(targetHp);
+            }
+        } else {
+            int targetHp = std::max(1, static_cast<int>((static_cast<int64_t>(creature->maxHitPoints()) * hpPct) / 100));
+            creature->setCurrentHitPoints(std::max(creature->currentHitPoints(), targetHp));
+        }
+        creature->deactivateCombat(0.0f);
+        creature->clearAllActions();
+        creature->setPosition(glm::vec3(x, y, z));
+        area->snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f);
+        client->sheetSent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendSheets();
+        hostNotice(*client, NoticeKind::Info, "Medbay evac: revived at sanctuary");
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["hp"] = creature->currentHitPoints();
+        out["dead"] = creature->isDead();
+        return "";
+    }
+
+    if (op == "redirect") {
+        if (args.size() < 3 || args[2].empty()) {
+            return "Usage: coopsandbox redirect <who> <target_addr>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        std::string guestName = client->name;
+        uint64_t tok = client->rejoinToken;
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        std::string vaultB64;
+        if (auto grecord = _guests.find(guestName); grecord != _guests.end()) {
+            auto raw = encode(grecord->second);
+            vaultB64 = encodeBase64(std::string(raw.begin(), raw.end()));
+        }
+        hostNotice(*client, NoticeKind::Redirect, args[2]);
+        hostDespawnGuest(*client);
+        client->rejoinToken = 0;
+        if (!_authoritativeVault) {
+            if (tok) {
+                hostRetireToken(tok);
+            } else {
+                hostRetireGuest(guestName, true);
+            }
+        } else if (tok) {
+            _guestOwners[guestName] = tok;
+            if (!_rejoinTokens.count(tok)) {
+                _rejoinTokens[tok] = RejoinToken {guestName, true};
+                _rejoinTokenOrder.push_back(tok);
+            }
+        }
+        out["ok"] = true;
+        out["guest"] = guestName;
+        out["target"] = args[2];
+        out["token"] = std::to_string(tok);
+        if (!vaultB64.empty()) {
+            out["vault_b64"] = std::move(vaultB64);
+        }
+        return "";
+    }
+
+    if (op == "set_faction") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox set_faction <obj_id> <faction>";
+        }
+        int oid = 0, fac = 5;
+        if (!parseInt(args[1], oid) || oid <= 0 || !parseInt(args[2], fac)) {
+            return "coopsandbox set_faction: invalid object id or faction";
+        }
+        auto c = _game.getObjectById<Creature>(static_cast<uint32_t>(oid));
+        if (!c || !c->isRuntimeLive()) {
+            return "object not found";
+        }
+        c->setFaction(static_cast<Faction>(fac));
+        out["ok"] = true;
+        out["id"] = oid;
+        out["faction"] = fac;
+        return "";
+    }
+
+    if (op == "kill") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox kill <obj_id>";
+        }
+        int oid = 0;
+        if (!parseInt(args[1], oid) || oid <= 0) {
+            return "coopsandbox kill: invalid object id";
+        }
+        auto c = _game.getObjectById<Creature>(static_cast<uint32_t>(oid));
+        if (!c || !c->isRuntimeLive()) {
+            return "object not found";
+        }
+        c->setMinOneHP(false);
+        c->setImmortal(false);
+        auto dmg = _game.newEffect<DamageEffect>(100000, DamageType::Universal, DamagePower::Normal);
+        c->applyEffect(std::move(dmg), DurationType::Instant);
+        out["ok"] = true;
+        out["id"] = oid;
+        out["dead"] = c->isDead();
+        return "";
+    }
+
+    if (op == "perk") {
+        if (args.size() < 4) {
+            return "Usage: coopsandbox perk <who> <feats_csv|-> <spells_csv|-> [fp_bonus]";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        auto &services = _game.services().game;
+
+        boost::json::array addedFeats;
+        if (!args[2].empty() && args[2] != "-") {
+            std::vector<std::string> tokens;
+            boost::split(tokens, args[2], boost::is_any_of(","));
+            for (auto &tok : tokens) {
+                boost::trim(tok);
+                int fid = 0;
+                if (tok.empty() || tok == "-") {
+                    continue;
+                }
+                if (!parseInt(tok, fid) || fid <= 0 || fid >= 256 ||
+                    !services.feats.get(static_cast<FeatType>(fid))) {
+                    return "coopsandbox perk: invalid feat " + tok;
+                }
+                auto ftype = static_cast<FeatType>(fid);
+                if (creature && creature->isRuntimeLive()) {
+                    creature->attributes().addFeat(ftype);
+                }
+                auto &vec = record->second.feats;
+                if (std::find(vec.begin(), vec.end(), static_cast<uint16_t>(fid)) == vec.end() && vec.size() < 128) {
+                    vec.push_back(static_cast<uint16_t>(fid));
+                    addedFeats.push_back(fid);
+                }
+            }
+        }
+
+        boost::json::array addedSpells;
+        if (!args[3].empty() && args[3] != "-") {
+            std::vector<std::string> tokens;
+            boost::split(tokens, args[3], boost::is_any_of(","));
+            for (auto &tok : tokens) {
+                boost::trim(tok);
+                int sid = 0;
+                if (tok.empty() || tok == "-") {
+                    continue;
+                }
+                if (!parseInt(tok, sid) || sid < 0 ||
+                    !services.spells.get(static_cast<SpellType>(sid))) {
+                    return "coopsandbox perk: invalid spell " + tok;
+                }
+                auto stype = static_cast<SpellType>(sid);
+                if (creature && creature->isRuntimeLive()) {
+                    creature->attributes().addSpell(stype);
+                }
+                auto &vec = record->second.spells;
+                if (std::find(vec.begin(), vec.end(), static_cast<uint16_t>(sid)) == vec.end() && vec.size() < 128) {
+                    vec.push_back(static_cast<uint16_t>(sid));
+                    addedSpells.push_back(sid);
+                }
+            }
+        }
+
+        if (args.size() >= 5 && !args[4].empty() && args[4] != "-") {
+            int fpBonus = 0;
+            if (!parseInt(args[4], fpBonus)) {
+                return "coopsandbox perk: invalid fp_bonus";
+            }
+            fpBonus = std::clamp(fpBonus, 0, 500);
+            if (fpBonus > 0) {
+                record->second.baseFp = static_cast<int16_t>(std::min<int>(32767, static_cast<int>(record->second.baseFp) + fpBonus));
+                if (creature && creature->isRuntimeLive()) {
+                    creature->addBaseForcePoints(fpBonus);
+                    creature->setCurrentForcePoints(creature->maxForcePoints());
+                }
+            }
+        }
+
+        client->sheetSent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendSheets();
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["feats"] = std::move(addedFeats);
+        out["spells"] = std::move(addedSpells);
+        out["fp"] = (creature && creature->isRuntimeLive()) ? creature->maxForcePoints() : static_cast<int>(record->second.baseFp);
+        return "";
+    }
+
+    if (op == "abort_dialog") {
+        if (_game.outsideDialogRunning()) {
+            out["ok"] = true;
+            out["aborted"] = false;
+            out["reason"] = "outside_dialog";
+            return "";
+        }
+        if (_game._conversation && _game._conversation->isRunning()) {
+            auto st = _game._conversation->inspectionState();
+            std::string res = st.dialog ? st.dialog->resRef : "";
+            _game._conversation->abort();
+            out["ok"] = true;
+            out["aborted"] = true;
+            out["dialog"] = res;
+            return "";
+        }
+        out["ok"] = true;
+        out["aborted"] = false;
+        return "";
+    }
+
+    if (op == "tune_npc") {
+        if (args.size() < 5) {
+            return "Usage: coopsandbox tune_npc <obj_id> <hp_or_xMult> <fp_pool> <ai_profile> [spells_csv|-] [feats_csv|-]";
+        }
+        int objIdInt = 0;
+        if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
+            return "coopsandbox tune_npc: invalid object id";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objIdInt));
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        std::string hpSpec = boost::trim_copy(args[2]);
+        int desiredMaxHp = creature->maxHitPoints();
+        if (!hpSpec.empty() && hpSpec != "-") {
+            bool isMult = false;
+            std::string numStr = hpSpec;
+            if (numStr.front() == 'x' || numStr.front() == 'X') {
+                isMult = true;
+                numStr.erase(numStr.begin());
+            } else if (numStr.back() == 'x' || numStr.back() == 'X') {
+                isMult = true;
+                numStr.pop_back();
+            }
+            if (isMult) {
+                float mult = 1.0f;
+                if (!parseFloat(numStr, mult) || mult <= 0.0f) {
+                    return "coopsandbox tune_npc: invalid hp multiplier";
+                }
+                desiredMaxHp = static_cast<int>(std::lround(static_cast<double>(std::max(1, creature->maxHitPoints())) * mult));
+            } else {
+                int absHp = 0;
+                if (!parseInt(hpSpec, absHp) || absHp <= 0) {
+                    return "coopsandbox tune_npc: invalid hp";
+                }
+                desiredMaxHp = absHp;
+            }
+            desiredMaxHp = std::clamp(desiredMaxHp, 50, 50000);
+            int curMax = std::max(1, creature->maxHitPoints());
+            int curHp = std::max(0, creature->currentHitPoints());
+            int safeBase = std::min(desiredMaxHp, 30000);
+            creature->setMaxHitPoints(safeBase);
+            int actualMax = creature->maxHitPoints();
+            if (curHp >= curMax) {
+                creature->setCurrentHitPoints(actualMax);
+            } else if (curHp > 0) {
+                int scaledCur = std::max(1, static_cast<int>(std::lround(static_cast<double>(curHp) * actualMax / curMax)));
+                creature->setCurrentHitPoints(std::min(actualMax, scaledCur));
+            }
+        }
+        int fpPool = -1;
+        if (!args[3].empty() && args[3] != "-") {
+            if (!parseInt(args[3], fpPool) || fpPool < 0) {
+                return "coopsandbox tune_npc: invalid fp_pool";
+            }
+            fpPool = std::clamp(fpPool, 0, 5000);
+            if (fpPool > creature->maxForcePoints()) {
+                int delta = fpPool - creature->maxForcePoints();
+                creature->addBaseForcePoints(delta);
+                if (creature->maxForcePoints() < fpPool) {
+                    creature->addTemporaryForcePoints(fpPool - creature->maxForcePoints());
+                }
+            }
+            creature->setCurrentForcePoints(std::max(fpPool, creature->maxForcePoints()));
+        }
+        std::string profLower = boost::to_lower_copy(boost::trim_copy(args[4]));
+        auto profile = tactical::parseTacticalAIProfile(profLower);
+        if (profile == tactical::TacticalAIProfile::Default &&
+            profLower != "default" && profLower != "0" && !profLower.empty() && profLower != "-") {
+            return "coopsandbox tune_npc: invalid ai_profile";
+        }
+        creature->setTacticalAIProfile(profile);
+
+        auto &services = _game.services().game;
+        boost::json::array spellsAdded;
+        if (args.size() >= 6 && !args[5].empty() && args[5] != "-") {
+            std::vector<std::string> tokens;
+            boost::split(tokens, args[5], boost::is_any_of(","));
+            for (auto &tok : tokens) {
+                boost::trim(tok);
+                if (tok.empty() || tok == "-") {
+                    continue;
+                }
+                int sid = 0;
+                if (!parseInt(tok, sid) || sid < 0 || !services.spells.get(static_cast<SpellType>(sid))) {
+                    return "coopsandbox tune_npc: invalid spell " + tok;
+                }
+                auto stype = static_cast<SpellType>(sid);
+                if (!creature->attributes().hasSpell(stype)) {
+                    creature->attributes().addSpell(stype);
+                    spellsAdded.push_back(sid);
+                }
+            }
+        }
+        boost::json::array featsAdded;
+        if (args.size() >= 7 && !args[6].empty() && args[6] != "-") {
+            std::vector<std::string> tokens;
+            boost::split(tokens, args[6], boost::is_any_of(","));
+            for (auto &tok : tokens) {
+                boost::trim(tok);
+                if (tok.empty() || tok == "-") {
+                    continue;
+                }
+                int fid = 0;
+                if (!parseInt(tok, fid) || fid <= 0 || fid >= 256 || !services.feats.get(static_cast<FeatType>(fid))) {
+                    return "coopsandbox tune_npc: invalid feat " + tok;
+                }
+                auto ftype = static_cast<FeatType>(fid);
+                if (!creature->attributes().hasFeat(ftype)) {
+                    creature->attributes().addFeat(ftype);
+                    featsAdded.push_back(fid);
+                }
+            }
+        }
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["hp"] = creature->currentHitPoints();
+        out["maxhp"] = creature->maxHitPoints();
+        out["fp"] = creature->currentForce();
+        out["maxfp"] = creature->maxForcePoints();
+        out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
+        out["spells_added"] = std::move(spellsAdded);
+        out["feats_added"] = std::move(featsAdded);
+        return "";
+    }
+
+    if (op == "npc_status") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox npc_status <obj_id>";
+        }
+        int objIdInt = 0;
+        if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
+            return "coopsandbox npc_status: invalid object id";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objIdInt));
+        if (!creature) {
+            return "no such creature";
+        }
+        const auto &st = creature->tacticalState();
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["hp"] = creature->currentHitPoints();
+        out["maxhp"] = creature->maxHitPoints();
+        out["fp"] = creature->currentForce();
+        out["maxfp"] = creature->maxForcePoints();
+        out["dead"] = creature->isDead();
+        out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
+        out["rounds"] = st.roundCount;
+        out["force_casts"] = st.totalForceCasts;
+        out["combos"] = st.combosExecuted;
+        out["last_reason"] = st.lastReason;
+        out["last_spell"] = st.lastSpellId;
+        return "";
+    }
+
+    if (op == "set_alignment") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox set_alignment <who> <0..100>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        int val = 50;
+        if (!parseInt(args[2], val)) {
+            return "coopsandbox set_alignment: invalid value";
+        }
+        val = std::clamp(val, 0, 100);
+        if (auto rec = _guests.find(client->name); rec != _guests.end()) {
+            rec->second.goodEvil = static_cast<uint8_t>(val);
+        }
+        if (auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr) {
+            creature->setGoodEvil(val);
+        }
+        out["ok"] = true;
+        out["player"] = client->name;
+        out["good_evil"] = val;
+        return "";
+    }
+
+    if (op == "party") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox party <set|clear|clear_all> ...";
+        }
+        std::string sub = boost::to_lower_copy(args[1]);
+        auto &reputes = _game.services().game.reputes;
+        if (sub == "clear_all") {
+            reputes.clearAllCustomParties();
+            out["ok"] = true;
+            return "";
+        }
+        if (sub == "clear") {
+            if (args.size() < 3) {
+                return "Usage: coopsandbox party clear <who>";
+            }
+            auto *client = findClient(args[2]);
+            if (!client || !client->guestId) {
+                return "no such player";
+            }
+            reputes.setCustomParty(client->guestId, 0);
+            reputes.clearPvpHostilityFor(client->guestId);
+            out["ok"] = true;
+            out["player"] = client->name;
+            out["party_id"] = 0;
+            return "";
+        }
+        if (sub == "set") {
+            if (args.size() < 4) {
+                return "Usage: coopsandbox party set <party_id> <who1> [who2 ...]";
+            }
+            int pidInt = 0;
+            if (!parseInt(args[2], pidInt) || pidInt < 0) {
+                return "coopsandbox party set: invalid party_id";
+            }
+            boost::json::array updated;
+            for (size_t i = 3; i < args.size(); ++i) {
+                auto *client = findClient(args[i]);
+                if (!client || !client->guestId) {
+                    continue;
+                }
+                reputes.setPvpGuest(client->guestId, true);
+                reputes.setCustomParty(client->guestId, static_cast<uint32_t>(pidInt));
+                updated.push_back(boost::json::value(client->name));
+            }
+            out["ok"] = true;
+            out["party_id"] = pidInt;
+            out["members"] = std::move(updated);
+            return "";
+        }
+        return "Usage: coopsandbox party <set|clear|clear_all> ...";
+    }
+
+    if (op == "pvp") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox pvp <sanctuary|ffa|align|order|hostile|peace|status> ...";
+        }
+        std::string sub = boost::to_lower_copy(args[1]);
+        auto &reputes = _game.services().game.reputes;
+        auto orderStr = [](PvpOrder o) -> std::string {
+            if (o == PvpOrder::Jedi) return "jedi";
+            if (o == PvpOrder::Sith) return "sith";
+            return "none";
+        };
+        if (sub == "status") {
+            boost::json::array arr;
+            for (const auto &[connection, client] : _clients) {
+                if (!client.guestId) {
+                    continue;
+                }
+                auto creature = _game.getObjectById<Creature>(client.guestId);
+                auto rec = _guests.find(client.name);
+                boost::json::object row;
+                row["client_id"] = client.clientId;
+                row["id"] = client.guestId;
+                row["name"] = client.name;
+                row["party_id"] = reputes.customPartyOf(client.guestId);
+                row["good_evil"] = creature ? creature->goodEvil() : (rec != _guests.end() ? static_cast<int>(rec->second.goodEvil) : 50);
+                row["sanctuary"] = reputes.isSanctuaryProtected(client.guestId);
+                row["ffa"] = reputes.isFfaPvp(client.guestId);
+                row["align_pvp"] = reputes.isAlignPvp(client.guestId);
+                row["order"] = orderStr(reputes.pvpOrderOf(client.guestId));
+                arr.push_back(std::move(row));
+            }
+            out["ok"] = true;
+            out["guests"] = std::move(arr);
+            return "";
+        }
+        if (sub == "sanctuary" || sub == "ffa" || sub == "align") {
+            if (args.size() < 4) {
+                return "Usage: coopsandbox pvp " + sub + " <who> <0|1>";
+            }
+            auto *client = findClient(args[2]);
+            if (!client || !client->guestId) {
+                return "no such player";
+            }
+            bool on = args[3] != "0";
+            reputes.setPvpGuest(client->guestId, true);
+            if (sub == "sanctuary") {
+                reputes.setSanctuaryProtected(client->guestId, on);
+            } else if (sub == "align") {
+                reputes.setAlignPvp(client->guestId, on);
+            } else {
+                reputes.setFfaPvp(client->guestId, on);
+            }
+            out["ok"] = true;
+            out["player"] = client->name;
+            out[sub] = on;
+            return "";
+        }
+        if (sub == "order") {
+            if (args.size() < 4) {
+                return "Usage: coopsandbox pvp order <who> <none|jedi|sith>";
+            }
+            auto *client = findClient(args[2]);
+            if (!client || !client->guestId) {
+                return "no such player";
+            }
+            std::string ordRaw = boost::to_lower_copy(args[3]);
+            PvpOrder ord = PvpOrder::None;
+            if (ordRaw == "jedi" || ordRaw == "jedi_order") {
+                ord = PvpOrder::Jedi;
+            } else if (ordRaw == "sith" || ordRaw == "sith_academy") {
+                ord = PvpOrder::Sith;
+            } else if (ordRaw != "none" && ordRaw != "0") {
+                return "Usage: coopsandbox pvp order <who> <none|jedi|sith>";
+            }
+            reputes.setPvpGuest(client->guestId, true);
+            reputes.setPvpOrder(client->guestId, ord);
+            out["ok"] = true;
+            out["player"] = client->name;
+            out["order"] = orderStr(ord);
+            return "";
+        }
+        if (sub == "hostile") {
+            if (args.size() < 4) {
+                return "Usage: coopsandbox pvp hostile <whoA> <whoB>";
+            }
+            auto *cA = findClient(args[2]);
+            auto *cB = findClient(args[3]);
+            if (!cA || !cA->guestId || !cB || !cB->guestId) {
+                return "no such player";
+            }
+            reputes.triggerPartyPvp(cA->guestId, cB->guestId);
+            out["ok"] = true;
+            return "";
+        }
+        if (sub == "peace") {
+            if (args.size() < 3 || boost::iequals(args[2], "all")) {
+                reputes.clearAllPvpHostility();
+                out["ok"] = true;
+                out["cleared"] = "all";
+                return "";
+            }
+            auto *client = findClient(args[2]);
+            if (!client || !client->guestId) {
+                return "no such player";
+            }
+            reputes.clearPvpHostilityFor(client->guestId);
+            out["ok"] = true;
+            out["cleared"] = client->name;
+            return "";
+        }
+        return "Usage: coopsandbox pvp <sanctuary|ffa|hostile|peace|status> ...";
+    }
+
+    if (op == "safe_point") {
+        if (args.size() < 4) {
+            return "Usage: coopsandbox safe_point <x> <y> <z> [min_clearance]";
+        }
+        auto area = _game.module() ? _game.module()->area() : nullptr;
+        if (!area) {
+            return "no active area";
+        }
+        float x = 0.0f, y = 0.0f, z = 0.0f, clearance = 0.75f;
+        if (!parseFloat(args[1], x) || !parseFloat(args[2], y) || !parseFloat(args[3], z)) {
+            return "coopsandbox safe_point: invalid coordinates";
+        }
+        if (args.size() >= 5 && !parseFloat(args[4], clearance)) {
+            return "coopsandbox safe_point: invalid clearance";
+        }
+        glm::vec3 safe = area->findSafeWalkmeshPoint(glm::vec3(x, y, z), clearance, 14.0f, nullptr);
+        out["ok"] = true;
+        out["x"] = safe.x;
+        out["y"] = safe.y;
+        out["z"] = safe.z;
+        out["clearance"] = area->measureWallClearance(safe, 2.0f, nullptr);
+        out["on_walkmesh"] = static_cast<bool>(area->walkablePointAt(safe));
+        return "";
+    }
+
+    if (op == "saber") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox saber <id|player> <on|off|flourish>";
+        }
+        std::shared_ptr<Creature> creature;
+        int oid = 0;
+        if (parseInt(args[1], oid) && oid > 0) {
+            creature = _game.getObjectById<Creature>(static_cast<uint32_t>(oid));
+        } else if (auto *client = findClient(args[1]); client && client->guestId) {
+            creature = _game.getObjectById<Creature>(client->guestId);
+        }
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        std::string mode = boost::to_lower_copy(args[2]);
+        if (mode == "on") {
+            creature->setLightsabersPowered(true, true);
+        } else if (mode == "off") {
+            creature->setLightsabersPowered(false, true);
+        } else if (mode == "flourish") {
+            creature->flourishLightsaber();
+        } else {
+            return "coopsandbox saber: expected on|off|flourish";
+        }
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["powered"] = creature->areLightsabersPowered();
+        return "";
+    }
+
+    if (op == "vfx") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox vfx <row> <target_id|player> [source_id|player]";
+        }
+        int row = -1;
+        if (!parseInt(args[1], row) || row < 0) {
+            return "coopsandbox vfx: invalid visualeffects row";
+        }
+        auto resolveObj = [&](const std::string &tok) -> std::shared_ptr<Object> {
+            int oid = 0;
+            if (parseInt(tok, oid) && oid > 0) {
+                return _game.getObjectById(static_cast<uint32_t>(oid));
+            }
+            if (auto *client = findClient(tok); client && client->guestId) {
+                return _game.getObjectById(client->guestId);
+            }
+            return nullptr;
+        };
+        auto target = resolveObj(args[2]);
+        if (!target || !target->isRuntimeLive()) {
+            return "no such target";
+        }
+        auto desc = _game._services.game.visualEffects.get(row);
+        if (!desc || !*desc) {
+            return "coopsandbox vfx: unknown visualeffects row";
+        }
+        if (args.size() >= 4) {
+            auto source = resolveObj(args[3]);
+            auto req = std::make_shared<VisualEffectPresenter::Request>();
+            req->desc = *desc;
+            req->targetId = target->id();
+            req->location = target->position();
+            req->facing = target->getFacing();
+            if (source) {
+                req->sourceId = source->id();
+                req->sourceBodyNode = 0;
+            }
+            onVisualEffectBegin(req);
+            _game.visualEffectPresenter().begin(std::move(req));
+        } else {
+            hitvisuals::presentOn(_game, _game._services, row, *target);
+        }
+        out["ok"] = true;
+        out["row"] = row;
+        out["target_id"] = target->id();
+        return "";
+    }
+
+    if (op == "inspect_sabers") {
+        auto area = _game.module() ? _game.module()->area() : nullptr;
+        if (!area) {
+            return "no active area";
+        }
+        boost::json::array arr;
+        for (const auto &obj : area->getObjectsByType(ObjectType::Creature)) {
+            auto *creature = dynamic_cast<Creature *>(obj.get());
+            if (!creature || creature->isDead()) {
+                continue;
+            }
+            std::string bladeAnim = "none";
+            if (auto body = std::dynamic_pointer_cast<scene::ModelSceneNode>(creature->sceneNode())) {
+                for (const char *hook : {"rhand", "lhand"}) {
+                    if (auto *w = dynamic_cast<scene::ModelSceneNode *>(body->getAttachment(hook))) {
+                        if (w->model().classification() == graphics::MdlClassification::lightsaber) {
+                            bladeAnim = w->activeAnimationName();
+                            break;
+                        }
+                    }
+                }
+            }
+            boost::json::object item;
+            item["id"] = creature->id();
+            item["tag"] = creature->tag();
+            item["name"] = creature->name();
+            item["saber_powered"] = creature->areLightsabersPowered();
+            item["in_combat"] = creature->isInCombat();
+            item["blade_anim"] = bladeAnim;
+            item["on_walkmesh"] = static_cast<bool>(area->walkablePointAt(creature->position()));
+            item["wall_clearance"] = area->measureWallClearance(creature->position(), 2.0f, creature);
+            item["x"] = creature->position().x;
+            item["y"] = creature->position().y;
+            item["z"] = creature->position().z;
+            arr.push_back(std::move(item));
+        }
+        out["ok"] = true;
+        out["creatures"] = std::move(arr);
+        return "";
+    }
+
+    if (op == "damage") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox damage <obj_id> <amount>";
+        }
+        int oid = 0, amount = 0;
+        if (!parseInt(args[1], oid) || oid <= 0 || !parseInt(args[2], amount) || amount <= 0) {
+            return "coopsandbox damage: invalid arguments";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(oid));
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        auto effect = std::make_shared<DamageEffect>(amount, DamageType::Universal, DamagePower::Normal);
+        creature->applyEffect(std::move(effect), DurationType::Instant);
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["hp"] = creature->currentHitPoints();
+        out["maxhp"] = creature->maxHitPoints();
+        out["dead"] = creature->isDead();
+        return "";
+    }
+
+    if (op == "sethp") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox sethp <obj_id> <hp>";
+        }
+        int oid = 0, hpVal = 0;
+        if (!parseInt(args[1], oid) || oid <= 0 || !parseInt(args[2], hpVal) || hpVal < 1) {
+            return "coopsandbox sethp: invalid arguments";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(oid));
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        creature->setCurrentHitPoints(std::clamp(hpVal, 1, std::max(1, creature->maxHitPoints())));
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["hp"] = creature->currentHitPoints();
+        out["maxhp"] = creature->maxHitPoints();
+        return "";
+    }
+
+    if (op == "npc_bark") {
+        if (args.size() < 6) {
+            return "Usage: coopsandbox npc_bark <obj_id> <sound_entry> <style> <duration> <text...>";
+        }
+        int oid = 0, soundEntry = -1, style = 0;
+        float duration = 4.0f;
+        if (!parseInt(args[1], oid) || oid <= 0 || !parseInt(args[2], soundEntry) ||
+            !parseInt(args[3], style) || !parseFloat(args[4], duration)) {
+            return "coopsandbox npc_bark: invalid arguments";
+        }
+        std::string text;
+        for (size_t i = 5; i < args.size(); ++i) {
+            if (i > 5) {
+                text += ' ';
+            }
+            text += args[i];
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(oid));
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        hostBroadcastCreatureBark(creature->id(), soundEntry, style, duration, text);
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["soundEntry"] = soundEntry;
+        out["style"] = style;
+        return "";
+    }
+
+    if (op == "inspect_barks") {
+        out["ok"] = true;
+        out["barksReceived"] = _creatureBarksReceived;
+        out["activeSpeechCount"] = _game.floatingText().activeSpeechCount();
+        out["activeSpeech"] = boost::json::parse(_game.floatingText().activeSpeechJson());
+        return "";
+    }
+
+    if (op == "set_time") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox set_time <hour> [cycle_sec] [enabled]";
+        }
+        float hour = 12.0f;
+        if (!parseFloat(args[1], hour)) {
+            return "coopsandbox set_time: invalid hour";
+        }
+        float cycleSec = _game.options().graphics.dayNightCycleSeconds;
+        if (args.size() >= 3) {
+            parseFloat(args[2], cycleSec);
+        }
+        bool enabled = _game.options().graphics.dayNightCycle;
+        if (args.size() >= 4) {
+            int flag = 1;
+            if (parseInt(args[3], flag)) {
+                enabled = (flag != 0);
+            }
+        }
+        hostBroadcastWorldClock(hour, cycleSec, enabled);
+        out["ok"] = true;
+        out["hour"] = _game.options().graphics.dayNightHour;
+        out["cycleSeconds"] = _game.options().graphics.dayNightCycleSeconds;
+        out["enabled"] = _game.options().graphics.dayNightCycle;
+        return "";
+    }
+
+    if (op == "prepare_restart") {
+        int eta = 180;
+        if (args.size() >= 2) {
+            parseInt(args[1], eta);
+        }
+        std::string reason;
+        for (size_t i = 2; i < args.size(); ++i) {
+            if (i > 2) {
+                reason += ' ';
+            }
+            reason += args[i];
+        }
+        prepareForServerRestart(eta, reason);
+        out["ok"] = true;
+        out["eta"] = std::clamp(eta, 5, 600);
+        out["reason"] = reason;
+        return "";
+    }
+
+    if (op == "vault_mode") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox vault_mode <0|1>";
+        }
+        int flag = 1;
+        if (!parseInt(args[1], flag)) {
+            return "coopsandbox vault_mode: invalid flag";
+        }
+        _authoritativeVault = (flag != 0);
+        if (flag != 0) {
+            _sandboxHostActive = true;
+        }
+        out["ok"] = true;
+        out["strict"] = _authoritativeVault;
+        return "";
+    }
+
+    if (op == "vault_export") {
+        std::string filter = args.size() >= 2 ? args[1] : std::string();
+        for (auto &[connection, client] : _clients) {
+            if (!client.welcomed || !client.guestReceived) {
+                continue;
+            }
+            if (!filter.empty() && !boost::iequals(client.name, filter) && std::to_string(client.clientId) != filter) {
+                continue;
+            }
+            hostSyncGuest(client, false);
+        }
+        boost::json::array playersOut;
+        for (const auto &[pname, grecord] : _guests) {
+            if (!filter.empty() && !boost::iequals(pname, filter)) {
+                continue;
+            }
+            uint64_t tok = 0;
+            if (auto oit = _guestOwners.find(pname); oit != _guestOwners.end()) {
+                tok = oit->second;
+            }
+            for (const auto &[connection, client] : _clients) {
+                if (client.welcomed && client.name == pname && client.rejoinToken) {
+                    tok = client.rejoinToken;
+                    break;
+                }
+            }
+            auto raw = encode(grecord);
+            boost::json::object entry;
+            entry["name"] = pname;
+            entry["token"] = std::to_string(tok);
+            entry["b64"] = encodeBase64(std::string(raw.begin(), raw.end()));
+            playersOut.push_back(std::move(entry));
+        }
+        out["ok"] = true;
+        out["players"] = std::move(playersOut);
+        return "";
+    }
+
+    if (op == "vault_import") {
+        if (args.size() < 4) {
+            return "Usage: coopsandbox vault_import <player_name> <token_u64> <b64>";
+        }
+        const std::string &pname = args[1];
+        if (pname.empty() || pname.size() > 32) {
+            return "coopsandbox vault_import: invalid player_name";
+        }
+        uint64_t tok = 0;
+        try {
+            size_t idx = 0;
+            tok = std::stoull(args[2], &idx);
+            if (idx != args[2].size()) {
+                return "coopsandbox vault_import: invalid token";
+            }
+        } catch (const std::exception &) {
+            return "coopsandbox vault_import: invalid token";
+        }
+        std::string decodedStr;
+        try {
+            decodedStr = decodeBase64(args[3]);
+        } catch (const std::exception &e) {
+            return std::string("coopsandbox vault_import: ") + e.what();
+        }
+        std::vector<uint8_t> raw(decodedStr.begin(), decodedStr.end());
+        GuestCharacter g;
+        if (!decode(raw, g)) {
+            return "coopsandbox vault_import: malformed guest record";
+        }
+        auto why = hostCheckGuest(g);
+        if (!why.empty()) {
+            return "coopsandbox vault_import: " + why;
+        }
+        _guests[pname] = std::move(g);
+        _guestOwners[pname] = tok;
+        if (tok != 0) {
+            constexpr size_t kMaxVaultRejoinTokens = 256;
+            if (_rejoinTokens.size() >= kMaxVaultRejoinTokens && !_rejoinTokens.count(tok)) {
+                for (auto it = _rejoinTokenOrder.begin(); it != _rejoinTokenOrder.end(); ++it) {
+                    uint64_t oldest = *it;
+                    bool inUse = std::any_of(_clients.begin(), _clients.end(), [&](const auto &e) {
+                        return e.second.welcomed && e.second.rejoinToken == oldest;
+                    });
+                    if (!inUse) {
+                        _rejoinTokens.erase(oldest);
+                        _rejoinTokenOrder.erase(it);
+                        break;
+                    }
+                }
+            }
+            if (!_rejoinTokens.count(tok)) {
+                _rejoinTokenOrder.push_back(tok);
+            }
+            _rejoinTokens[tok] = RejoinToken {pname, true};
+        }
+        out["ok"] = true;
+        out["name"] = pname;
+        out["token"] = std::to_string(tok);
+        return "";
+    }
+
+    if (op == "spawn_placeable") {
+        if (args.size() < 9) {
+            return "Usage: coopsandbox spawn_placeable <appearance> <tag> <role> <x> <y> <z> <facing> <name...>";
+        }
+        auto module = _game.module();
+        auto area = module ? module->area() : nullptr;
+        if (!area) {
+            return "no active area";
+        }
+        int appearance = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f, facing = 0.0f;
+        if (!parseInt(args[1], appearance) || appearance < 0 || appearance >= 100000 ||
+            !parseFloat(args[4], x) || !parseFloat(args[5], y) || !parseFloat(args[6], z) || !parseFloat(args[7], facing)) {
+            return "coopsandbox spawn_placeable: invalid numeric argument";
+        }
+        std::string tag = args[2].substr(0, 32);
+        std::string role = args[3].substr(0, 32);
+        std::string name;
+        for (size_t i = 8; i < args.size(); ++i) {
+            if (i > 8) {
+                name += ' ';
+            }
+            name += args[i];
+        }
+        if (name.empty()) {
+            name = tag;
+        }
+        auto gff = resource::Gff::Builder()
+                       .field(resource::Gff::Field::newCExoString("Tag", tag))
+                       .field(resource::Gff::Field::newDword("Appearance", static_cast<uint32_t>(appearance)))
+                       .field(resource::Gff::Field::newByte("Useable", 1))
+                       .field(resource::Gff::Field::newByte("HasInventory", 0))
+                       .field(resource::Gff::Field::newFloat("Bearing", facing))
+                       .field(resource::Gff::Field::newFloat("X", x))
+                       .field(resource::Gff::Field::newFloat("Y", y))
+                       .field(resource::Gff::Field::newFloat("Z", z))
+                       .build();
+        auto placeable = _game.newPlaceableFromGff(*gff, "mmo_plc");
+        if (!placeable) {
+            return "coopsandbox spawn_placeable: failed to instantiate";
+        }
+        placeable->setName(name.substr(0, 32));
+        bool wallHugged = false;
+        if (role == "rift_holo") {
+            area->snapObjectToWalkmeshSafe(*placeable, 0.75f, 14.0f);
+        } else {
+            wallHugged = area->snapPlaceableAgainstWall(*placeable, 0.45f, 7.0f);
+        }
+        area->add(placeable);
+        _sandboxInteractables[placeable->id()] = role;
+        out["ok"] = true;
+        out["id"] = placeable->id();
+        out["tag"] = placeable->tag();
+        out["role"] = role;
+        out["x"] = placeable->position().x;
+        out["y"] = placeable->position().y;
+        out["z"] = placeable->position().z;
+        out["facing"] = placeable->getFacing();
+        out["wall_hugged"] = wallHugged;
+        return "";
+    }
+
+    if (op == "remove_object") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox remove_object <obj_id>";
+        }
+        int oid = 0;
+        if (!parseInt(args[1], oid) || oid <= 0) {
+            return "coopsandbox remove_object: invalid object id";
+        }
+        _sandboxInteractables.erase(static_cast<uint32_t>(oid));
+        auto module = _game.module();
+        auto area = module ? module->area() : nullptr;
+        auto obj = area ? _game.getObjectById(static_cast<uint32_t>(oid)) : nullptr;
+        if (!area || !obj || !obj->isRuntimeLive() || isPlayerControlled(obj->id()) || _game.party().isMember(*obj)) {
+            out["ok"] = true;
+            out["removed"] = false;
+            return "";
+        }
+        area->destroyObject(*obj);
+        out["ok"] = true;
+        out["removed"] = true;
+        out["id"] = static_cast<uint32_t>(oid);
+        return "";
+    }
+
+    if (op == "interact_register") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox interact_register <obj_id> <role>";
+        }
+        int oid = 0;
+        if (!parseInt(args[1], oid) || oid <= 0) {
+            return "coopsandbox interact_register: invalid object id";
+        }
+        auto obj = _game.getObjectById(static_cast<uint32_t>(oid));
+        if (!obj || !obj->isRuntimeLive()) {
+            return "no such object";
+        }
+        _sandboxInteractables[obj->id()] = args[2].substr(0, 32);
+        out["ok"] = true;
+        out["id"] = obj->id();
+        out["role"] = _sandboxInteractables[obj->id()];
+        return "";
+    }
+
+    if (op == "interact_poll") {
+        boost::json::array items;
+        for (const auto &ev : _sandboxInteractions) {
+            boost::json::object item;
+            item["clientId"] = ev.clientId;
+            item["player"] = ev.player;
+            item["actorId"] = ev.actorId;
+            item["targetId"] = ev.targetId;
+            item["tag"] = ev.tag;
+            item["role"] = ev.role;
+            item["action"] = ev.action;
+            item["skill"] = ev.skill;
+            item["distance"] = ev.distance;
+            items.push_back(std::move(item));
+        }
+        _sandboxInteractions.clear();
+        out["ok"] = true;
+        out["events"] = std::move(items);
+        return "";
+    }
+
+    if (op == "send_menu") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox send_menu <who> <base64_json_or_close>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        if (args[2] != "close") {
+            try {
+                (void)ModMenuModel::parse(decodeBase64(args[2]));
+            } catch (const std::exception &e) {
+                return std::string("coopsandbox send_menu: ") + e.what();
+            }
+        }
+        if (args[2].size() > kMaxStructuredNoticeBytes) {
+            return "coopsandbox send_menu: payload too large";
+        }
+        hostNotice(*client, NoticeKind::RemoteModMenu, args[2]);
+        out["ok"] = true;
+        out["guest"] = client->name;
+        return "";
+    }
+
+    if (op == "journal_to") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox journal_to <who> <base64_json>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        if (args[2].size() > kMaxStructuredNoticeBytes) {
+            return "coopsandbox journal_to: payload too large";
+        }
+        try {
+            auto parsed = boost::json::parse(decodeBase64(args[2]));
+            if (!parsed.is_object()) {
+                return "coopsandbox journal_to: expected json object";
+            }
+            const auto &obj = parsed.as_object();
+            if (!obj.contains("plot_id") || !obj.at("plot_id").is_string() || obj.at("plot_id").as_string().empty() ||
+                !obj.contains("title") || !obj.at("title").is_string() || obj.at("title").as_string().empty()) {
+                return "coopsandbox journal_to: requires non-empty plot_id and title";
+            }
+        } catch (const std::exception &e) {
+            return std::string("coopsandbox journal_to: ") + e.what();
+        }
+        hostNotice(*client, NoticeKind::JournalQuest, args[2]);
+        out["ok"] = true;
+        out["guest"] = client->name;
+        return "";
+    }
+
+    if (op == "mmo_hud") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox mmo_hud <base64_json>";
+        }
+        if (args[1].size() > kMaxStructuredNoticeBytes) {
+            return "coopsandbox mmo_hud: payload too large";
+        }
+        std::string jsonText;
+        try {
+            jsonText = decodeBase64(args[1]);
+        } catch (const std::exception &e) {
+            return std::string("coopsandbox mmo_hud: ") + e.what();
+        }
+        if (!applyMmoHudJson(jsonText)) {
+            return "coopsandbox mmo_hud: invalid json";
+        }
+        Notice msg {NoticeKind::MmoHudState, args[1]};
+        auto bytes = encode(msg);
+        for (auto &[connection, client] : _clients) {
+            if (client.welcomed) {
+                send(connection, bytes);
+            }
+        }
+        out["ok"] = true;
+        out["updates"] = _mmoHudUpdates;
+        return "";
+    }
+
+    if (op == "mmo_hud_to") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox mmo_hud_to <who> <base64_json>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        if (args[2].size() > kMaxStructuredNoticeBytes) {
+            return "coopsandbox mmo_hud_to: payload too large";
+        }
+        std::string jsonText;
+        try {
+            jsonText = decodeBase64(args[2]);
+        } catch (const std::exception &e) {
+            return std::string("coopsandbox mmo_hud_to: ") + e.what();
+        }
+        if (!applyMmoHudJson(jsonText)) {
+            return "coopsandbox mmo_hud_to: invalid json";
+        }
+        hostNotice(*client, NoticeKind::MmoHudState, args[2]);
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["updates"] = _mmoHudUpdates;
+        return "";
+    }
+
+    if (op == "inspect_hud") {
+        out["ok"] = true;
+        out["updates"] = _mmoHudUpdates;
+        out["active"] = _mmoHudState.active;
+        out["bossActive"] = _mmoHudState.bossActive;
+        out["bossName"] = _mmoHudState.bossName;
+        out["bossPhase"] = _mmoHudState.bossPhase;
+        out["bossMaxPhase"] = _mmoHudState.bossMaxPhase;
+        out["bossHp"] = _mmoHudState.bossHp;
+        out["bossMaxHp"] = _mmoHudState.bossMaxHp;
+        out["bossWardActive"] = _mmoHudState.bossWardActive;
+        out["objectiveTitle"] = _mmoHudState.objectiveTitle;
+        out["objectiveDetail"] = _mmoHudState.objectiveDetail;
+        out["inSanctuary"] = _mmoHudState.inSanctuary;
+        out["primersCount"] = _mmoHudState.primers.size();
+        out["carrierHostId"] = _mmoHudState.carrierHostId;
+        out["remoteMenuActive"] = _remoteModMenuActive;
+        return "";
+    }
+
+    if (op == "phase") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox phase <isolate|expect|set|status|clear_all> ...";
+        }
+        auto parseUint = [](const std::string &s, uint32_t &val) -> bool {
+            if (s.empty() || s[0] == '-') {
+                return false;
+            }
+            try {
+                size_t idx = 0;
+                unsigned long long raw = std::stoull(s, &idx);
+                if (idx != s.size() || raw > 0xffffffffULL) {
+                    return false;
+                }
+                val = static_cast<uint32_t>(raw);
+                return true;
+            } catch (const std::exception &) {
+                return false;
+            }
+        };
+        std::string sub = boost::to_lower_copy(args[1]);
+        if (sub == "isolate") {
+            if (args.size() < 3) {
+                return "Usage: coopsandbox phase isolate <0|1>";
+            }
+            bool on = args[2] != "0";
+            _isolateNewGuests = on;
+            if (on) {
+                for (auto &[connection, client] : _clients) {
+                    if (client.welcomed && client.phaseId == 0) {
+                        uint32_t fallback = hostResolveInitialPhase(client);
+                        if (fallback != 0) {
+                            hostSetClientPhase(client, fallback);
+                        }
+                    }
+                }
+            }
+            out["ok"] = true;
+            out["isolate"] = _isolateNewGuests;
+            return "";
+        }
+        if (sub == "expect") {
+            if (args.size() < 4) {
+                return "Usage: coopsandbox phase expect <player_name> <phase_id>";
+            }
+            uint32_t pid = 0;
+            if (!parseUint(args[3], pid)) {
+                return "coopsandbox phase expect: invalid phase_id";
+            }
+            std::string key = boost::to_lower_copy(args[2]);
+            if (pid == 0) {
+                _expectedPhases.erase(key);
+            } else {
+                _expectedPhases[key] = pid;
+            }
+            for (auto &[connection, client] : _clients) {
+                if (boost::iequals(client.name, args[2])) {
+                    hostSetClientPhase(client, pid);
+                }
+            }
+            out["ok"] = true;
+            out["player"] = args[2];
+            out["phase_id"] = pid;
+            return "";
+        }
+        if (sub == "set") {
+            if (args.size() < 4) {
+                return "Usage: coopsandbox phase set <who> <phase_id>";
+            }
+            auto *client = findClient(args[2]);
+            if (!client) {
+                return "no such player";
+            }
+            uint32_t pid = 0;
+            if (!parseUint(args[3], pid)) {
+                return "coopsandbox phase set: invalid phase_id";
+            }
+            std::string key = boost::to_lower_copy(client->name);
+            if (pid == 0) {
+                _expectedPhases.erase(key);
+            } else {
+                _expectedPhases[key] = pid;
+            }
+            hostSetClientPhase(*client, pid);
+            out["ok"] = true;
+            out["player"] = client->name;
+            out["phase_id"] = pid;
+            return "";
+        }
+        if (sub == "clear_all") {
+            _isolateNewGuests = false;
+            _expectedPhases.clear();
+            for (auto &[connection, client] : _clients) {
+                hostSetClientPhase(client, 0);
+            }
+            _game.services().game.reputes.clearAllPhases();
+            out["ok"] = true;
+            return "";
+        }
+        if (sub == "status") {
+            boost::json::array arr;
+            for (const auto &[connection, client] : _clients) {
+                if (!client.welcomed) {
+                    continue;
+                }
+                boost::json::object row;
+                row["client_id"] = client.clientId;
+                row["id"] = client.guestId;
+                row["name"] = client.name;
+                row["phase_id"] = client.phaseId;
+                arr.push_back(std::move(row));
+            }
+            out["ok"] = true;
+            out["isolate"] = _isolateNewGuests;
+            out["guests"] = std::move(arr);
+            return "";
+        }
+        return "Usage: coopsandbox phase <isolate|expect|set|status|clear_all> ...";
+    }
+
+    if (op == "say_phase") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox say_phase <phase_id> <text...>";
+        }
+        uint32_t pid = 0;
+        try {
+            size_t idx = 0;
+            unsigned long long raw = std::stoull(args[1], &idx);
+            if (idx != args[1].size() || raw > 0xffffffffULL) {
+                return "coopsandbox say_phase: invalid phase_id";
+            }
+            pid = static_cast<uint32_t>(raw);
+        } catch (const std::exception &) {
+            return "coopsandbox say_phase: invalid phase_id";
+        }
+        std::string rawText;
+        for (size_t i = 2; i < args.size(); ++i) {
+            if (i > 2) {
+                rawText += ' ';
+            }
+            rawText += args[i];
+        }
+        std::string clean = validUtf8(rawText) ? stripChatControls(rawText) : std::string();
+        if (clean.size() > kMaxChatBytes) {
+            size_t end = kMaxChatBytes;
+            while (end > 0 && (static_cast<unsigned char>(clean[end]) & 0xC0) == 0x80) {
+                --end;
+            }
+            clean.resize(end);
+        }
+        ChatMessage msg;
+        msg.sender = 0;
+        msg.name = _config.playerName.empty() ? "Host" : _config.playerName.substr(0, 32);
+        msg.colour = chatColourFor(0);
+        msg.channel = ChatChannel::All;
+        msg.text = clean;
+        int sent = 0;
+        if (!clean.empty()) {
+            auto bytes = encode(msg);
+            chatReceived(msg);
+            for (auto &[connection, client] : _clients) {
+                if (client.welcomed && (pid == 0 || client.phaseId == pid)) {
+                    send(connection, bytes);
+                    ++sent;
+                }
+            }
+        }
+        out["ok"] = true;
+        out["phase_id"] = pid;
+        out["sent"] = sent;
+        return "";
+    }
+
+    if (op == "say_to") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox say_to <who> <text...>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client || !client->welcomed) {
+            return "no such player";
+        }
+        std::string rawText;
+        for (size_t i = 2; i < args.size(); ++i) {
+            if (i > 2) {
+                rawText += ' ';
+            }
+            rawText += args[i];
+        }
+        std::string clean = validUtf8(rawText) ? stripChatControls(rawText) : std::string();
+        if (clean.size() > kMaxChatBytes) {
+            size_t end = kMaxChatBytes;
+            while (end > 0 && (static_cast<unsigned char>(clean[end]) & 0xC0) == 0x80) {
+                --end;
+            }
+            clean.resize(end);
+        }
+        if (!clean.empty()) {
+            ChatMessage msg;
+            msg.sender = 0;
+            msg.name = _config.playerName.empty() ? "Host" : _config.playerName.substr(0, 32);
+            msg.colour = chatColourFor(0);
+            msg.channel = ChatChannel::All;
+            msg.text = clean;
+            chatReceived(msg);
+            send(client->connection, encode(msg));
+        }
+        out["ok"] = true;
+        out["guest"] = client->name;
+        return "";
+    }
+
+    if (op == "open_doors") {
+        auto module = _game.module();
+        auto area = module ? module->area() : nullptr;
+        if (!area) {
+            return "no active area";
+        }
+        int opened = 0;
+        for (const auto &obj : area->getObjectsByType(ObjectType::Door)) {
+            auto door = std::static_pointer_cast<Door>(obj);
+            if (!door || !door->isRuntimeLive() || door->isStatic() || !door->linkedToModule().empty()) {
+                continue;
+            }
+            door->setLocked(false);
+            if (door->state() == DoorState::Closed && !door->isOpening()) {
+                door->open(nullptr);
+            }
+            ++opened;
+        }
+        out["ok"] = true;
+        out["opened"] = opened;
+        return "";
+    }
+
+    if (op == "promote_class") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox promote_class <who> <class_id>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        int cid = -1;
+        if (!parseInt(args[2], cid)) {
+            return "coopsandbox promote_class: invalid class_id";
+        }
+        auto targetType = static_cast<ClassType>(cid);
+        bool targetForce = (targetType == ClassType::JediGuardian ||
+                            targetType == ClassType::JediConsular ||
+                            targetType == ClassType::JediSentinel);
+        bool targetNonForce = (targetType == ClassType::TechSpecialist ||
+                               targetType == ClassType::BountyHunter ||
+                               targetType == ClassType::Commando);
+        if (!targetForce && !targetNonForce) {
+            return "coopsandbox promote_class: unsupported target class";
+        }
+
+        auto &guest = record->second;
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        CreatureAttributes attrs = (creature && creature->isRuntimeLive())
+                                       ? creature->attributes()
+                                       : guestAttributes(_game, guest);
+        if (attrs.classLevels().size() != 1) {
+            return "already promoted or multiclassed";
+        }
+        CreatureClass *baseClazz = attrs.classLevels().front().first;
+        ClassType baseType = baseClazz ? baseClazz->type() : ClassType::Invalid;
+        if (baseType != ClassType::Soldier && baseType != ClassType::Scout && baseType != ClassType::Scoundrel) {
+            return "already in an advanced class";
+        }
+
+        auto targetClazz = _game.services().game.classes.get(targetType);
+        if (!targetClazz) {
+            return "target class did not load";
+        }
+
+        if (targetNonForce && (attrs.hasFeat(FeatType::ForceSensitive) || !attrs.spells().empty())) {
+            return "force users cannot take non-force advanced classes";
+        }
+
+        int curLvl = attrs.getAggregateLevel();
+        if (curLvl < 8 && guest.xp < 28000) {
+            return "requires level 8";
+        }
+
+        int hpDelta = 0;
+        int baseLvl = attrs.getClassLevel(baseType);
+        if (curLvl < 8 && guest.xp >= 28000) {
+            int addBase = 8 - curLvl;
+            attrs.addClassLevels(baseClazz, addBase);
+            baseLvl += addBase;
+            baseClazz->grantFeatsUpToLevel(attrs, baseLvl);
+            hpDelta += addBase * baseClazz->hitdie();
+            curLvl = attrs.getAggregateLevel();
+        }
+
+        if (targetForce) {
+            attrs.addFeat(FeatType::ForceSensitive);
+            attrs.addFeat(FeatType::WeaponProficiencyLightsaber);
+            attrs.addFeat(FeatType::JediDefense);
+        }
+
+        if (curLvl >= kCoopGuestLevelCap) {
+            int shiftedBase = std::max(1, baseLvl - 1);
+            CreatureAttributes rebuilt;
+            rebuilt.addClassLevels(baseClazz, shiftedBase);
+            rebuilt.addMultiClass(targetClazz.get());
+            rebuilt.addClassLevels(targetClazz.get(), 1);
+            for (int a = 0; a < kAbilityCount; ++a) {
+                rebuilt.setAbilityScore(static_cast<Ability>(a), attrs.getAbilityScore(static_cast<Ability>(a)));
+            }
+            for (int s = 0; s < kSkillCount; ++s) {
+                rebuilt.setSkillRank(static_cast<SkillType>(s), attrs.getSkillRank(static_cast<SkillType>(s)));
+            }
+            for (auto feat : attrs.feats()) {
+                rebuilt.addFeat(feat);
+            }
+            for (auto spell : attrs.spells()) {
+                rebuilt.addSpell(spell);
+            }
+            attrs = std::move(rebuilt);
+            targetClazz->grantFeatsUpToLevel(attrs, 1);
+            hpDelta += std::max(0, targetClazz->hitdie() - baseClazz->hitdie());
+        } else {
+            attrs.addMultiClass(targetClazz.get());
+            attrs.addClassLevels(targetClazz.get(), 1);
+            targetClazz->grantFeatsUpToLevel(attrs, 1);
+            hpDelta += targetClazz->hitdie();
+        }
+
+        int newAgg = attrs.getAggregateLevel();
+        int32_t minXp = static_cast<int32_t>(newAgg * (newAgg - 1) * 500);
+        int fpDelta = targetClazz->forcePointsPerLevel();
+
+        guest.baseHp = static_cast<int16_t>(std::clamp(static_cast<int>(guest.baseHp) + hpDelta, 1, 32767));
+        guest.baseFp = static_cast<int16_t>(std::clamp(static_cast<int>(guest.baseFp) + fpDelta, 0, 32767));
+        guest.xp = std::max(guest.xp, minXp);
+
+        if (creature && creature->isRuntimeLive()) {
+            creature->attributes() = attrs;
+            creature->setMaxHitPoints(guest.baseHp);
+            creature->setCurrentHitPoints(creature->maxHitPoints());
+            if (fpDelta > 0) {
+                creature->addBaseForcePoints(fpDelta);
+                creature->setCurrentForcePoints(creature->maxForcePoints());
+            }
+            creature->setXP(guest.xp);
+        } else {
+            guest.currentHp = guest.baseHp;
+        }
+        writeAttributes(attrs, guest);
+        guest.currentHp = creature && creature->isRuntimeLive() ? static_cast<int16_t>(std::min(32767, creature->currentHitPoints())) : guest.baseHp;
+
+        client->sheetSent.clear();
+        client->inventorySent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendSheets();
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["class_id"] = static_cast<int>(targetType);
+        out["class_name"] = targetClazz->name();
+        out["aggregate_level"] = newAgg;
+        out["xp"] = guest.xp;
+        out["maxhp"] = creature && creature->isRuntimeLive() ? creature->maxHitPoints() : static_cast<int>(guest.baseHp);
+        return "";
+    }
+
+    if (op == "set_level") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox set_level <who> <1..20>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        int targetLvl = 1;
+        if (!parseInt(args[2], targetLvl) || targetLvl < 1 || targetLvl > kCoopGuestLevelCap) {
+            return "coopsandbox set_level: level must be 1..20";
+        }
+
+        auto &guest = record->second;
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        CreatureAttributes attrs = (creature && creature->isRuntimeLive())
+                                       ? creature->attributes()
+                                       : guestAttributes(_game, guest);
+        int curLvl = attrs.getAggregateLevel();
+        if (curLvl < 1) {
+            return "guest has no classes";
+        }
+        ClassType effType = attrs.getEffectiveClass();
+        auto effClazz = _game.services().game.classes.get(effType);
+        if (!effClazz) {
+            return "effective class did not load";
+        }
+        int hpDelta = 0;
+        int fpDelta = 0;
+        if (targetLvl > curLvl) {
+            int delta = targetLvl - curLvl;
+            attrs.addClassLevels(effClazz.get(), delta);
+            effClazz->grantFeatsUpToLevel(attrs, attrs.getClassLevel(effType));
+            hpDelta = delta * effClazz->hitdie();
+            fpDelta = delta * effClazz->forcePointsPerLevel();
+            Ability primary = effClazz->primaryAbility().value_or(Ability::Strength);
+            int capScore = 18 + targetLvl / 4 + 2;
+            for (int lv = curLvl + 1; lv <= targetLvl; ++lv) {
+                if (lv % 4 == 0) {
+                    int curScore = attrs.getAbilityScore(primary);
+                    if (curScore < capScore) {
+                        attrs.setAbilityScore(primary, curScore + 1);
+                    }
+                }
+            }
+        }
+        int newAgg = attrs.getAggregateLevel();
+        int32_t minXp = static_cast<int32_t>(newAgg * (newAgg - 1) * 500);
+        guest.baseHp = static_cast<int16_t>(std::clamp(static_cast<int>(guest.baseHp) + hpDelta, 1, 32767));
+        guest.baseFp = static_cast<int16_t>(std::clamp(static_cast<int>(guest.baseFp) + fpDelta, 0, 32767));
+        guest.xp = std::max(guest.xp, minXp);
+
+        if (creature && creature->isRuntimeLive()) {
+            creature->attributes() = attrs;
+            creature->setMaxHitPoints(guest.baseHp);
+            creature->setCurrentHitPoints(creature->maxHitPoints());
+            if (fpDelta > 0) {
+                creature->addBaseForcePoints(fpDelta);
+                creature->setCurrentForcePoints(creature->maxForcePoints());
+            }
+            creature->setXP(guest.xp);
+        }
+        writeAttributes(attrs, guest);
+        guest.currentHp = creature && creature->isRuntimeLive() ? static_cast<int16_t>(std::min(32767, creature->currentHitPoints())) : guest.baseHp;
+
+        client->sheetSent.clear();
+        client->inventorySent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendSheets();
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["level"] = newAgg;
+        out["effective_class"] = effClazz->name();
+        out["xp"] = guest.xp;
+        out["maxhp"] = creature && creature->isRuntimeLive() ? creature->maxHitPoints() : static_cast<int>(guest.baseHp);
+        return "";
+    }
+
+    if (op == "chat_poll") {
+        auto drained = takeOutboundClusterChat();
+        boost::json::array arr;
+        for (const auto &item : drained) {
+            boost::json::object obj;
+            obj["seq"] = static_cast<int64_t>(item.seq);
+            obj["sender"] = item.sender;
+            obj["name"] = item.name;
+            obj["colour"] = static_cast<int>(item.colour);
+            obj["channel"] = mmoChannelId(item.channel);
+            obj["text"] = item.text;
+            obj["phase"] = item.phaseId;
+            arr.push_back(std::move(obj));
+        }
+        out["ok"] = true;
+        out["messages"] = std::move(arr);
+        return "";
+    }
+
+    if (op == "chat_inject") {
+        if (args.size() < 5) {
+            return "Usage: coopsandbox chat_inject <channel> <colour> <name_b64> <text_b64> [target_player]";
+        }
+        auto ch = parseMmoChannelName(args[1]);
+        if (!ch) {
+            return "coopsandbox chat_inject: invalid channel";
+        }
+        int colour = 0;
+        (void)parseInt(args[2], colour);
+        std::string senderName = decodeBase64(args[3]);
+        std::string textBody = decodeBase64(args[4]);
+        std::string targetPlayer = args.size() > 5 ? args[5] : std::string();
+        hostInjectMmoChat(*ch, senderName, static_cast<uint8_t>(std::clamp(colour, 0, 255)), textBody, targetPlayer);
+        out["ok"] = true;
+        out["channel"] = mmoChannelId(*ch);
+        return "";
+    }
+
+    return "coopsandbox: unknown operation '" + op + "'";
 }
 
 // Client

@@ -24,6 +24,7 @@
 
 #include "reone/game/coopsession.h"
 #include "reone/game/dedicated.h"
+#include "reone/game/types.h"
 #include "reone/graphics/format/tgawriter.h"
 #include "reone/graphics/gamepadevents.h"
 #include "reone/graphics/gputimer.h"
@@ -32,6 +33,7 @@
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/gameprobe.h"
 #include "reone/resource/presentationresources.h"
+#include "reone/scene/graphs.h"
 #include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 #include "reone/system/stream/fileoutput.h"
@@ -214,6 +216,22 @@ void Engine::init() {
         *_services,
         *_console,
         _pointer);
+    _game->setDisplayModesQuery([this]() {
+        std::vector<Game::DisplayModeEntry> entries;
+        for (const auto &m : _window->queryDisplayModes()) {
+            entries.emplace_back(m.width, m.height, m.refreshRate, m.nativeDesktop);
+        }
+        return entries;
+    });
+    _game->setDisplayModeChangedCallback([this]() {
+        _window->applyDisplayMode(_options.graphics);
+        _services->graphics.context.setDefaultViewport(
+            glm::ivec4(0, 0, _options.graphics.width, _options.graphics.height),
+            _window->drawableSize());
+    });
+    _services->graphics.context.setDefaultViewport(
+        glm::ivec4(0, 0, _options.graphics.width, _options.graphics.height),
+        _window->drawableSize());
     _game->init();
 
     if (_options.controlPort > 0) {
@@ -243,6 +261,7 @@ void Engine::init() {
     defaults.relayOnly = _options.coop.relayOnly;
     defaults.askToJoin = _options.coop.askJoin;
     defaults.password = _options.coop.password;
+    defaults.startZone = _options.coop.startZone;
     _game->setCoopDefaults(defaults);
     if (!_options.coop.recordPath.empty()) {
         _game->setCoopRecordPath(_options.coop.recordPath);
@@ -456,6 +475,7 @@ int Engine::run() {
             if (_options.graphics.pbr) {
                 _services->graphics.pbrTextures.refresh();
             }
+            _services->graphics.context.resetDrawFramebuffer();
             _services->graphics.context.clearColorDepth();
             graphics::gputimer::begin("frame");
             _game->render();
@@ -465,6 +485,7 @@ int Engine::run() {
             captureIfRequested(quit);
             graphics::gputimer::end("frame");
             graphics::gputimer::endFrame();
+            _services->graphics.context.presentToWindow();
             frameperf::Scope swapScope(frameperf::Phase::Swap);
             _window->swap();
         });
@@ -475,6 +496,7 @@ int Engine::run() {
         frameperf::endFrame();
     }
 
+    _services->graphics.context.deinitPresentTarget();
     imguiShutdown();
     return _exitCode;
 }
@@ -598,12 +620,30 @@ void Engine::initAutomationCommands() {
                 throw std::invalid_argument("usage: gfx <option> <value>");
             }
             int anisotropy = _options.graphics.anisotropicFiltering;
+            int prevW = _options.graphics.width;
+            int prevH = _options.graphics.height;
+            int prevHz = _options.graphics.refreshRate;
+            bool prevFs = _options.graphics.fullscreen;
+            bool prevBorderless = _options.graphics.borderless;
+            bool prevVsync = _options.graphics.vsync;
             graphics::setGraphicsOption(_options.graphics, std::string(*name), std::string(*value));
             if (_options.graphics.anisotropicFiltering != anisotropy) {
                 _services->resource.textures.applyAnisotropy();
             }
+            if (_options.graphics.width != prevW || _options.graphics.height != prevH ||
+                _options.graphics.refreshRate != prevHz || _options.graphics.fullscreen != prevFs ||
+                _options.graphics.borderless != prevBorderless || _options.graphics.vsync != prevVsync) {
+                _window->applyDisplayMode(_options.graphics);
+                _services->graphics.context.setDefaultViewport(
+                    glm::ivec4(0, 0, _options.graphics.width, _options.graphics.height),
+                    _window->drawableSize());
+                _game->applyDisplayModeChange();
+            }
         }
         _console->printLine(graphics::graphicsOptionsJson(_options.graphics));
+    });
+    _console->registerCommand("displaymodes", "enumerate supported monitor resolutions & max refresh rates as JSON", [this](const auto &) {
+        _console->printLine(_window->displayModesJson());
     });
     _console->registerCommand("surfacedetail", "surface detail (gfx normalmaps): folder, maps found and missed, tangent cost, as one line of JSON", [this](const auto &) {
         _console->printLine(_services->resource.textures.surfaceDetailJson());
@@ -624,6 +664,28 @@ void Engine::initAutomationCommands() {
     _console->registerCommand("rdiag", "print the render diagnostics summary as one line of JSON", [this](const auto &) {
         _console->printLine(renderdiag::summaryJson());
     });
+    _console->registerCommand("vkrtstats", "print Vulkan hardware ray tracing status and telemetry as one line of JSON", [this](const auto &) {
+        _console->printLine(_services->scene.graphs.get(kSceneMain).rayTraceStatsJson());
+    });
+    _console->registerCommand("weatheraudio", "weather audio status/control: weatheraudio [on|off|export <dir>], one line of JSON", [this](const auto &args) {
+        auto &scene = _services->scene.graphs.get(kSceneMain);
+        if (auto arg = args[1]) {
+            if (*arg == "on") {
+                scene.setWeatherAudioEnabled(true);
+            } else if (*arg == "off") {
+                scene.setWeatherAudioEnabled(false);
+            } else if (*arg == "export") {
+                auto dir = args[2];
+                if (!dir) {
+                    throw std::invalid_argument("usage: weatheraudio export <dir>");
+                }
+                scene.exportWeatherAudioWavs(std::filesystem::path(std::string(*dir)));
+            } else {
+                throw std::invalid_argument("usage: weatheraudio [on|off|export <dir>]");
+            }
+        }
+        _console->printLine(scene.weatherAudioStatsJson());
+    });
     _console->registerCommand("capture", "capture one or more rendered frames", [this](const auto &args) {
         auto path = args[1];
         auto count = args.template get<int>(2).value_or(1);
@@ -631,6 +693,37 @@ void Engine::initAutomationCommands() {
             throw std::invalid_argument("usage: capture <path> [frames], where frames is positive");
         }
         _captureRequest = CaptureRequest {std::filesystem::path(std::string(*path)), count, 0};
+    });
+    _console->registerCommand("capturebg", "non-blocking frame sequence capture: capturebg <path> <frames> [stride] | status | stop", [this](const auto &args) {
+        auto first = args[1];
+        if (!first) {
+            throw std::invalid_argument("usage: capturebg <path> <frames> [stride] | status | stop");
+        }
+        std::string cmd = std::string(*first);
+        if (cmd == "stop") {
+            _bgCaptureRequest.reset();
+            _console->printLine("{\"ok\":true,\"active\":false}");
+            return;
+        }
+        if (cmd == "status") {
+            if (_bgCaptureRequest) {
+                _console->printLine("{\"ok\":true,\"active\":true,\"written\":" +
+                                    std::to_string(_bgCaptureRequest->index) + ",\"target\":" +
+                                    std::to_string(_bgCaptureRequest->count) + ",\"stride\":" +
+                                    std::to_string(_bgCaptureRequest->stride) + "}");
+            } else {
+                _console->printLine("{\"ok\":true,\"active\":false}");
+            }
+            return;
+        }
+        auto count = args.template get<int>(2).value_or(0);
+        int stride = std::max(1, args.template get<int>(3).value_or(2));
+        if (count < 1) {
+            throw std::invalid_argument("usage: capturebg <path> <frames> [stride]");
+        }
+        _bgCaptureRequest = BgCaptureRequest {std::filesystem::path(cmd), count, 0, stride, 0};
+        _console->printLine("{\"ok\":true,\"active\":true,\"target\":" + std::to_string(count) +
+                            ",\"stride\":" + std::to_string(stride) + "}");
     });
     _console->registerCommand("capturedepth", "capture the window's depth buffer as a grey image, with its range as JSON: capturedepth <path>", [this](const auto &args) {
         auto path = args[1];
@@ -749,6 +842,21 @@ void Engine::captureIfRequested(bool &quit) {
         ++_captureRequest->index;
         if (_captureRequest->index >= _captureRequest->count) {
             _captureRequest.reset();
+        }
+    }
+    if (_bgCaptureRequest) {
+        if ((_bgCaptureRequest->frameTick % std::max(1, _bgCaptureRequest->stride)) == 0) {
+            CaptureRequest req {_bgCaptureRequest->path, _bgCaptureRequest->count, _bgCaptureRequest->index, false};
+            auto screenshot = _services->graphics.context.captureScreen(
+                _options.graphics.width, _options.graphics.height);
+            auto path = numberedCapturePath(req);
+            auto stream = FileOutputStream(path);
+            TgaWriter(screenshot).save(stream);
+            ++_bgCaptureRequest->index;
+        }
+        ++_bgCaptureRequest->frameTick;
+        if (_bgCaptureRequest->index >= _bgCaptureRequest->count) {
+            _bgCaptureRequest.reset();
         }
     }
 }

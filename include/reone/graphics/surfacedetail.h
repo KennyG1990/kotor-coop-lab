@@ -39,14 +39,15 @@ namespace graphics {
 namespace surfacedetail {
 
 enum class MapKind {
+    Diffuse, /**< <texture>_d.tga or .dds (BC7 RGBA): enhanced albedo/diffuse override; alpha preserved for envmap/cutout */
     Normal,  /**< <texture>_n.tga or .dds (BC5: X and Y only, Z is rebuilt in the shader): tangent-space normal, +X along +u, +Y along +v */
     Material /**< <texture>_m.tga: R roughness, G specular / metal hint, B unused */
 };
 
-/** The file a map of a texture is read from: lower-case name plus _n.tga or _m.tga. */
+/** The file a map of a texture is read from: lower-case name plus _d.tga, _n.tga or _m.tga. */
 std::string mapFileName(const std::string &texture, MapKind kind);
 
-/** The compressed variant of the same map: lower-case name plus _n.dds or _m.dds. */
+/** The compressed variant of the same map: lower-case name plus _d.dds, _n.dds or _m.dds. */
 std::string mapFileNameDds(const std::string &texture, MapKind kind);
 
 /**

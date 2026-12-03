@@ -18,6 +18,9 @@
 #include "reone/game/floatingtext.h"
 
 #include <algorithm>
+#include <sstream>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "reone/game/game.h"
 #include "reone/game/gui.h"
@@ -26,7 +29,11 @@
 #include "reone/game/object/creature.h"
 #include "reone/graphics/camera.h"
 #include "reone/graphics/context.h"
+#include "reone/graphics/di/services.h"
 #include "reone/graphics/font.h"
+#include "reone/graphics/mesh.h"
+#include "reone/graphics/meshregistry.h"
+#include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/provider/fonts.h"
@@ -128,6 +135,81 @@ void FloatingText::addMessage(const Object &object, const std::string &text) {
     if (!text.empty()) {
         add(object, text, Style::Experience, kExperienceTextDuration);
     }
+}
+
+void FloatingText::addSpeech(const Object &object, std::string text, int styleCode, float duration) {
+    if (text.empty()) {
+        return;
+    }
+    if (text.size() > 140) {
+        text = text.substr(0, 137) + "...";
+    }
+    Style style = styleCode == 2 ? Style::BossSpeech
+                  : (styleCode == 1 ? Style::AllySpeech : Style::HostileSpeech);
+    float life = std::clamp(duration, 1.0f, 12.0f);
+    _entries.erase(
+        std::remove_if(_entries.begin(), _entries.end(), [&object](const Entry &entry) {
+            bool isSpeech = entry.style == Style::HostileSpeech ||
+                            entry.style == Style::BossSpeech ||
+                            entry.style == Style::AllySpeech;
+            return isSpeech && entry.objectId == object.id();
+        }),
+        _entries.end());
+    _entries.push_back({object.id(),
+                        std::move(text),
+                        style,
+                        life,
+                        life,
+                        1,
+                        std::nullopt});
+}
+
+size_t FloatingText::activeSpeechCount() const {
+    size_t count = 0;
+    for (const auto &entry : _entries) {
+        if (entry.style == Style::HostileSpeech ||
+            entry.style == Style::BossSpeech ||
+            entry.style == Style::AllySpeech) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+std::string FloatingText::activeSpeechJson() const {
+    auto esc = [](const std::string &s) {
+        std::string out;
+        out.reserve(s.size());
+        for (char c : s) {
+            if (c == '"' || c == '\\') {
+                out.push_back('\\');
+                out.push_back(c);
+            } else if (static_cast<unsigned char>(c) >= 0x20) {
+                out.push_back(c);
+            }
+        }
+        return out;
+    };
+    std::ostringstream ss;
+    ss << "[";
+    bool first = true;
+    for (const auto &entry : _entries) {
+        if (entry.style != Style::HostileSpeech &&
+            entry.style != Style::BossSpeech &&
+            entry.style != Style::AllySpeech) {
+            continue;
+        }
+        if (!first) {
+            ss << ",";
+        }
+        first = false;
+        ss << "{\"objectId\":" << entry.objectId
+           << ",\"style\":" << (entry.style == Style::BossSpeech ? 2 : (entry.style == Style::AllySpeech ? 1 : 0))
+           << ",\"remaining\":" << entry.remaining
+           << ",\"text\":\"" << esc(entry.text) << "\"}";
+    }
+    ss << "]";
+    return ss.str();
 }
 
 bool FloatingText::hasText(uint32_t objectId, const std::string &text) const {
@@ -271,6 +353,61 @@ void FloatingText::render() {
                                         }
 
                                         const glm::vec3 position = model->origin();
+                                        bool isSpeech = entry.style == Style::HostileSpeech ||
+                                                        entry.style == Style::BossSpeech ||
+                                                        entry.style == Style::AllySpeech;
+                                        if (isSpeech) {
+                                            glm::vec3 headPos = position + glm::vec3(0.0f, 0.0f, 2.22f);
+                                            if (glm::dot(cameraForward, headPos - cameraPosition) <= 0.0f ||
+                                                glm::distance(cameraPosition, headPos) > 38.0f) {
+                                                continue;
+                                            }
+                                            glm::vec2 sp = projectToScreen(
+                                                headPos,
+                                                view,
+                                                projection,
+                                                options.width,
+                                                options.height);
+                                            float elapsed = std::max(0.0f, entry.duration - entry.remaining);
+                                            float alpha = std::clamp(std::min(elapsed * 6.0f, entry.remaining * 2.5f), 0.0f, 1.0f);
+                                            float speechScale = std::max(0.45f, layoutScale * options.guiTextScale * 0.95f);
+                                            float lineH = _font->height() * speechScale * 1.25f;
+                                            float padX = 10.0f * speechScale;
+                                            float padY = 4.0f * speechScale;
+                                            float tw = _font->measure(entry.text, speechScale);
+                                            float boxW = tw + padX * 2.0f;
+                                            float boxH = lineH + padY * 2.0f;
+                                            float bx = std::clamp(sp.x - boxW * 0.5f, 8.0f, std::max(8.0f, static_cast<float>(options.width) - boxW - 8.0f));
+                                            float by = std::clamp(sp.y - boxH, 8.0f, std::max(8.0f, static_cast<float>(options.height) - boxH - 8.0f));
+                                            glm::vec3 accent = entry.style == Style::BossSpeech
+                                                                   ? glm::vec3(1.0f, 0.84f, 0.30f)
+                                                                   : (entry.style == Style::AllySpeech
+                                                                          ? glm::vec3(0.48f, 0.88f, 1.0f)
+                                                                          : glm::vec3(1.0f, 0.50f, 0.25f));
+                                            auto drawQuad = [&](float qx, float qy, float qw, float qh, const glm::vec4 &col) {
+                                                glm::mat4 transform(1.0f);
+                                                transform = glm::translate(transform, glm::vec3(qx, qy, 0.0f));
+                                                transform = glm::scale(transform, glm::vec3(qw, qh, 1.0f));
+                                                _services.graphics.uniforms.setLocals([transform, col](auto &locals) {
+                                                    locals.reset();
+                                                    locals.model = transform;
+                                                    locals.color = col;
+                                                });
+                                                _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::mvpColor));
+                                                _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
+                                            };
+                                            drawQuad(bx, by, boxW, boxH, glm::vec4(0.04f, 0.055f, 0.09f, 0.82f * alpha));
+                                            float trimH = std::max(1.5f, 2.0f * speechScale);
+                                            drawQuad(bx, by, boxW, trimH, glm::vec4(accent, 0.92f * alpha));
+                                            drawQuad(bx, by + boxH - trimH, boxW, trimH, glm::vec4(accent, 0.55f * alpha));
+                                            _font->render(
+                                                entry.text,
+                                                glm::vec3(bx + boxW * 0.5f, by + boxH * 0.5f, 0.0f),
+                                                glm::vec4(1.0f, 0.96f, 0.90f, alpha),
+                                                TextGravity::CenterCenter,
+                                                speechScale);
+                                            continue;
+                                        }
                                         if (glm::dot(cameraForward, position) <=
                                             glm::dot(cameraForward, cameraPosition)) {
                                             continue;
@@ -299,6 +436,7 @@ void FloatingText::render() {
                                             color = kMissColor;
                                             break;
                                         case Style::Experience:
+                                        default:
                                             color = kExperienceColor;
                                             break;
                                         }

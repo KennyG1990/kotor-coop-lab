@@ -59,6 +59,7 @@ struct UniformsFeatureFlags {
     static constexpr int shell = 1 << 18;         /**< a programmed body overlay pass (surfaceParams.yzw) */
     static constexpr int cutout = 1 << 19;        /**< a Punch-Through particle: alpha test at surfaceParams.x */
     static constexpr int forceglow = 1 << 20;     /**< under Force Sight the surface glows (forceSightColor) */
+    static constexpr int background = 1 << 21;    /**< unlit skybox/backdrop geometry */
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -97,6 +98,14 @@ struct GlobalUniforms {
     glm::vec4 volumeShadow {0.0f};             /**< shadow type (0 none, 1 sun, 2 point), noise frame, ambient weight */
     glm::vec4 particleParams {0.0f};           /**< soft-particle fade distance (m; 0 off); y: 1 writes reflectivity to the opaque alpha; z: 1 core-and-halo blades */
     glm::vec4 forceSight {0.0f};               /**< x: 1 under Force Sight (upstream #356) */
+    glm::vec4 atmosSunDir {0.0f};              /**< xyz = unit vector TO sun (world Z-up), w = elapsed time (s) */
+    glm::vec4 atmosSunColor {0.0f};            /**< rgb = warm sun HDR radiance, w = twinSun flag (1 on Tatooine) */
+    glm::vec4 atmosZenithColor {0.0f};         /**< rgb = upper sky zenith colour, w = cloud coverage (0-1) */
+    glm::vec4 atmosHorizonColor {0.0f};        /**< rgb = horizon scatter / haze colour, w = cloud density */
+    glm::vec4 atmosShadowTint {0.0f};          /**< rgb = cool sky shadow fill tint, w = sky blend (0-1) */
+    glm::vec4 atmosParams {0.0f};              /**< x = outdoorAtmos (0/1), y = hazeStrength, z = godrayStrength, w = indoorAtmos (0/1) */
+    glm::vec4 weatherParams {0.0f};            /**< x = precipIntensity (0-1), y = wetness (0-1), z = windScale, w = lightningFlash (0-1) */
+    glm::vec4 weatherConfig {0.0f};            /**< x = precipType (0 none, 1 rain, 2 sand, 3 snow), y = overcast (0-1), zw = windDirXY */
 
     void reset() {
         projection = glm::mat4(1.0f);
@@ -118,6 +127,14 @@ struct GlobalUniforms {
         shadowSoftness = 0.0f;
         shadowNoiseFrame = 0.0f;
         lightClamp = 1.0f;
+        atmosSunDir = glm::vec4(0.0f);
+        atmosSunColor = glm::vec4(0.0f);
+        atmosZenithColor = glm::vec4(0.0f);
+        atmosHorizonColor = glm::vec4(0.0f);
+        atmosShadowTint = glm::vec4(0.0f);
+        atmosParams = glm::vec4(0.0f);
+        weatherParams = glm::vec4(0.0f);
+        weatherConfig = glm::vec4(0.0f);
     }
 };
 

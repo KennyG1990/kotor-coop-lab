@@ -52,6 +52,12 @@ net::CommandReject CoopSession::hostDriverConversation(HostClient &client, const
 }
 
 void CoopSession::hostUpdateDedicated() {
+    if (auto pc = _game.party().actualPlayer(); pc && pc->isRuntimeLive()) {
+        pc->setImmortal(true);
+        if (pc->faction() != Faction::Neutral) {
+            pc->setFaction(Faction::Neutral);
+        }
+    }
     // Who drives the story: the guest longest in the session whose character is in.
     std::vector<uint32_t> present;
     for (const auto &[connection, client] : _clients) {

@@ -17,12 +17,22 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "options.h"
 #include "types.h"
 
 namespace reone {
 
 namespace graphics {
+
+struct DisplayModeInfo {
+    int width {0};
+    int height {0};
+    int refreshRate {60};
+    bool nativeDesktop {false};
+};
 
 class Cursor;
 
@@ -38,6 +48,13 @@ public:
 
     void init();
     void deinit();
+
+    void applyDisplayMode(const GraphicsOptions &options);
+    std::vector<DisplayModeInfo> queryDisplayModes() const;
+    int maxMonitorRefreshRate(int width = 0, int height = 0) const;
+    int activeRefreshRate() const { return _activeRefreshRate; }
+    glm::ivec2 drawableSize() const;
+    std::string displayModesJson() const;
 
     bool isAssociatedWith(const SDL_Event &event) const;
     bool handle(const SDL_Event &event);
@@ -69,6 +86,7 @@ private:
 
     bool _inFocus {true};
     bool _closeRequested {false};
+    int _activeRefreshRate {60};
 
     bool handleKeyDownEvent(const SDL_KeyboardEvent &event);
 };

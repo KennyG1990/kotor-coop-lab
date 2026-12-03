@@ -407,6 +407,69 @@ TEST(NetProtocol, snapshot_acks_are_small_and_checked) {
     EXPECT_TRUE(isHostMessage(MessageType::Events));
 }
 
+TEST(NetProtocol, combat_hit_and_saber_throw_events_round_trip_and_validate) {
+    EventBatch batch;
+    batch.generation = 2;
+    batch.tick = 44;
+
+    NetEvent hit;
+    hit.kind = EventKind::CombatHit;
+    hit.a = 10;
+    hit.b = 20;
+    hit.location = {1.5f, -2.25f, 0.75f};
+    hit.flags = 1 | 4; // ranged deflected
+    batch.events.push_back(hit);
+
+    NetEvent throwEv;
+    throwEv.kind = EventKind::SaberThrow;
+    throwEv.a = 10;
+    throwEv.b = 20;
+    throwEv.row = 30;
+    throwEv.location = {4.0f, 5.0f, 0.0f};
+    throwEv.flags = 3;
+    batch.events.push_back(throwEv);
+
+    auto bytes = encode(batch);
+    EventBatch out;
+    ASSERT_TRUE(decode(bytes, out));
+    ASSERT_EQ(2u, out.events.size());
+    EXPECT_EQ(EventKind::CombatHit, out.events[0].kind);
+    EXPECT_EQ(10u, out.events[0].a);
+    EXPECT_EQ(20u, out.events[0].b);
+    EXPECT_EQ(5, out.events[0].flags);
+    EXPECT_EQ(EventKind::SaberThrow, out.events[1].kind);
+    EXPECT_EQ(30u, out.events[1].row);
+    EXPECT_EQ(3, out.events[1].flags);
+    expectEveryTruncationRejected<EventBatch>(bytes);
+
+    // Negative check: invalid flags or zero entity ids rejected.
+    batch.events[0].flags = 32;
+    EXPECT_FALSE(decode(encode(batch), out));
+    batch.events[0].flags = 1;
+    batch.events[1].flags = 0;
+    EXPECT_FALSE(decode(encode(batch), out));
+    batch.events[1].flags = 4;
+    EXPECT_FALSE(decode(encode(batch), out));
+    batch.events[1].flags = 2;
+    batch.events[1].a = 0;
+    EXPECT_FALSE(decode(encode(batch), out));
+
+    // Saber power flag in EntityState::progress round-trips cleanly.
+    Snapshot snap;
+    snap.generation = 1;
+    snap.tick = 5;
+    snap.baseTick = 0;
+    EntityRecord rec;
+    rec.fields = kFieldProgress;
+    rec.state = sampleEntity();
+    rec.state.progress = kProgressLevelUp | kProgressSaberPowered;
+    snap.entities.push_back(rec);
+    Snapshot snapOut;
+    ASSERT_TRUE(decode(encode(snap), snapOut));
+    ASSERT_EQ(1u, snapOut.entities.size());
+    EXPECT_EQ(kProgressLevelUp | kProgressSaberPowered, snapOut.entities[0].state.progress);
+}
+
 TEST(NetProtocol, a_combat_queue_change_is_its_own_field) {
     auto a = sampleEntity();
     auto b = a;
@@ -646,8 +709,19 @@ TEST(NetProtocol, notice_round_trips_and_rejects_control_characters) {
     expectEveryTruncationRejected<Notice>(bytes);
     notice.text = "bad\nline";
     EXPECT_FALSE(decode(encode(notice), out));
-    bytes[1] = 9;
+    notice.text = std::string(kMaxStringBytes + 1, 'a');
+    EXPECT_FALSE(decode(encode(notice), out)) << "legacy short notice kinds must still reject > 128 bytes";
+    bytes[1] = 99;
     EXPECT_FALSE(decode(bytes, out));
+
+    for (auto kind : {NoticeKind::CreatureBark, NoticeKind::ServerRestarting, NoticeKind::WorldClock,
+                      NoticeKind::RemoteModMenu, NoticeKind::MmoHudState}) {
+        Notice n {kind, std::string(300, 'b')};
+        Notice decoded;
+        ASSERT_TRUE(decode(encode(n), decoded));
+        EXPECT_EQ(kind, decoded.kind);
+        EXPECT_EQ(n.text, decoded.text);
+    }
 }
 
 TEST(NetProtocol, container_view_round_trips_and_is_bounded) {

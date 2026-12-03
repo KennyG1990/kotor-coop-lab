@@ -534,6 +534,9 @@ bool HUD::handle(const input::Event &event) {
     if (_statusSummary && _statusSummary->isVisible()) {
         return _statusSummary->handle(event);
     }
+    if (handleCoopChatEvent(event)) {
+        return true;
+    }
     if (handleCoopPortraitClick(event)) {
         return true;
     }
@@ -900,6 +903,7 @@ void HUD::render() {
     _actionBar.render(_gui->scale());
     _game.floatingText().render();
     renderCoopNameTags();
+    renderMmoHudOverlays();
     renderCoopChat();
 }
 
@@ -907,6 +911,7 @@ void HUD::renderModal() {
     if (_statusSummary && _statusSummary->isVisible()) {
         _statusSummary->render();
     }
+    renderCoopReconnectOverlay();
 }
 
 void HUD::renderGuestList() {

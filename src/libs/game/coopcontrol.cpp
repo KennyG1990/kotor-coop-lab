@@ -37,7 +37,7 @@ namespace {
 /** Changes of direction smaller than this ride on the next keepalive. */
 constexpr float kSteerFacingStep = 0.035f; // about 2 degrees
 /** At most this often for a change; a held direction repeats this often. */
-constexpr float kSteerMinInterval = 1.0f / 20.0f;
+constexpr float kSteerMinInterval = 1.0f / 60.0f;
 constexpr float kSteerKeepalive = 0.1f;
 /** The prediction looks ahead by the round trip and one tick, never further than this. */
 constexpr float kMaxPredictionLead = 0.15f;
@@ -358,6 +358,22 @@ void CoopSession::clientUpdatePrediction(float dt) {
     float length = glm::length(_predictOffset);
     if (length > kMaxPredictionOffset) {
         _predictOffset *= kMaxPredictionOffset / length;
+    }
+    if (creature && glm::length(_predictOffset) > 0.005f) {
+        if (auto module = _game.module(); module && module->area()) {
+            auto &area = *module->area();
+            glm::vec3 curPos = creature->position();
+            glm::vec3 predPos = curPos + glm::vec3(_predictOffset.x, _predictOffset.y, 0.0f);
+            if (!area.isStraightWalkClear(curPos, predPos, creature.get()) ||
+                !area.walkablePointAt(predPos) ||
+                area.measureWallClearance(predPos, 0.45f, creature.get()) < 0.35f) {
+                _predictOffset *= 0.25f;
+                glm::vec3 backed = curPos + glm::vec3(_predictOffset.x, _predictOffset.y, 0.0f);
+                if (!area.isStraightWalkClear(curPos, backed, creature.get()) || !area.walkablePointAt(backed)) {
+                    _predictOffset = glm::vec2(0.0f);
+                }
+            }
+        }
     }
     if (!creature || (!_steering && glm::length(_predictOffset) < 0.005f)) {
         _predictOffset = glm::vec2(0.0f);

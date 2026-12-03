@@ -24,7 +24,8 @@ namespace game {
 // Settings
 
 constexpr int kDedicatedMinPlayers = 1;
-constexpr int kDedicatedMaxPlayers = 8;
+constexpr int kDedicatedDefaultPlayers = 8;
+constexpr int kDedicatedMaxPlayers = 16;
 constexpr uint16_t kDedicatedDefaultPort = 27015;
 constexpr uint32_t kDedicatedDefaultSaveSlot = 1000;
 constexpr double kDedicatedDefaultAutosaveSeconds = 300.0;
@@ -32,7 +33,7 @@ constexpr double kDedicatedDefaultAutosaveSeconds = 300.0;
 struct DedicatedSettings {
     bool enabled {false};
     uint16_t port {kDedicatedDefaultPort};
-    int maxPlayers {kDedicatedMaxPlayers}; // guests; the host seat is not a player
+    int maxPlayers {kDedicatedDefaultPlayers}; // guests; the host seat is not a player
     std::string password;                  // empty: open
     std::string server;                    // join-code service host[:port]; empty: direct ip:port only
     uint32_t saveSlot {kDedicatedDefaultSaveSlot};

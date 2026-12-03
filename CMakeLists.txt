@@ -38,6 +38,7 @@ option(BUILD_TEXGEN "build the texgen enhanced-texture generator (never part of 
 
 option(ENABLE_MOVIE "enable movie playback" ON)
 option(REONE_NETWORK "co-op networking through GameNetworkingSockets (off at runtime unless --host/--join)" ON)
+option(REONE_VULKAN_RT "enable Vulkan hardware ray-tracing interop" ON)
 option(ENABLE_ASAN "enable address sanitizer" OFF)
 option(REONE_ASAN "build with AddressSanitizer (GCC/Clang)" OFF)
 option(REONE_UBSAN "build with UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
@@ -96,6 +97,25 @@ if(REONE_NETWORK)
         message(STATUS "Co-op networking: GameNetworkingSockets found")
     else()
         message(WARNING "REONE_NETWORK is ON but GameNetworkingSockets was not found; building without a network transport")
+    endif()
+endif()
+
+set(REONE_HAVE_VULKAN_RT OFF)
+if(REONE_VULKAN_RT AND WIN32)
+    find_path(VULKAN_RT_INCLUDE_DIR vulkan/vulkan.h
+        HINTS
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include"
+            "$ENV{VULKAN_SDK}/Include")
+    find_program(GLSLANG_VALIDATOR glslangValidator
+        HINTS
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/tools/glslang"
+            "$ENV{VULKAN_SDK}/Bin")
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(VULKAN_RT_INCLUDE_DIR AND GLSLANG_VALIDATOR AND Python3_Interpreter_FOUND)
+        set(REONE_HAVE_VULKAN_RT ON)
+        message(STATUS "Vulkan hardware RT: enabled (${VULKAN_RT_INCLUDE_DIR}, ${GLSLANG_VALIDATOR})")
+    else()
+        message(WARNING "REONE_VULKAN_RT is ON but vulkan.h, glslangValidator, or Python3 was not found; building without Vulkan RT")
     endif()
 endif()
 

@@ -100,6 +100,9 @@ OutsideDialog buildOutsideDialog(const OutsideDialogSpec &spec, const std::strin
 /** Decodes standard base64 (the console takes one word, so the JSON arrives encoded). Throws std::invalid_argument. */
 std::string decodeBase64(const std::string &text);
 
+/** Encodes raw bytes or UTF-8 string into standard base64. */
+std::string encodeBase64(const std::string &bytes);
+
 const char *outsideDialogKindName(OutsideDialogNode::Kind kind);
 
 } // namespace game

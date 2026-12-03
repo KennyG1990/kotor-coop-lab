@@ -309,6 +309,10 @@ public:
     CameoDirector &cameos() { return _cameos; }
     /** The co-op chat line the player types into, for the HUD to draw. */
     const CoopChatInput &chatInput() const { return _chatInput; }
+    CoopChatInput &chatInput() { return _chatInput; }
+    void closeChatInput();
+    void saveChatSettings();
+    void syncChatSettings(CoopSession &session);
 
     /**
      * Co-op from the menus (design note coop_online): what every session
@@ -320,6 +324,7 @@ public:
     const CoopLaunch &coopDefaults() const;
     bool startCoopHost(std::string &error, const std::string &mode = std::string());
     bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
+    bool redirectCoopClient(const std::string &targetAddress);
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
     /**
@@ -521,6 +526,7 @@ public:
     // END Minigames
 
     void openInGameMenu(InGameMenuTab tab);
+    bool openModMenuScreen();
     void openLevelUp();
     /** Level up a given party member through the level-up screen. */
     void openLevelUp(const std::shared_ptr<Creature> &member);
@@ -574,6 +580,14 @@ public:
     void updatePad(float dt);
     /** Push the settings into the running options, then save them. */
     void applyUserSettings(bool save = true);
+
+    using DisplayModeEntry = std::tuple<int, int, int, bool>; // width, height, refreshRate, nativeDesktop
+    using DisplayModeCallback = std::function<void()>;
+    using DisplayModesQuery = std::function<std::vector<DisplayModeEntry>()>;
+    void setDisplayModeChangedCallback(DisplayModeCallback cb) { _onDisplayModeChanged = std::move(cb); }
+    void setDisplayModesQuery(DisplayModesQuery query) { _displayModesQuery = std::move(query); }
+    void applyDisplayModeChange();
+    std::vector<DisplayModeEntry> queryDisplayModes() const;
     /** Pick and cycle radius, metres from the camera (design note p1_ui, "Selection radius"). */
     float selectionRadius() const { return _selectionRadius; }
     /** The target's action choices dock at a fixed spot on the HUD (design note p1_ui). */
@@ -1621,6 +1635,8 @@ private:
     bool handleTranslated(const input::Event &event);
     float _selectionRadius {kDefaultSelectionRadius};
     bool _fixedActionBar {true};
+    DisplayModeCallback _onDisplayModeChanged;
+    DisplayModesQuery _displayModesQuery;
     // The command-line values settings fall back to when a key is unset.
     struct LaunchOptions {
         audio::AudioOptions audio;

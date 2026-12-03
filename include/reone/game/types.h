@@ -426,6 +426,7 @@ enum class ClassType {
     SithMarauder = 14,
     SithLord = 15,
     SithAssassin = 16,
+    Commando = 17,
 
     Invalid = 255
 };

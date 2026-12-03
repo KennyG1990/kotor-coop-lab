@@ -18,13 +18,17 @@
 #include <gtest/gtest.h>
 
 #include "reone/graphics/animation.h"
+#include "reone/graphics/material.h"
+#include "reone/graphics/mesh.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/texture.h"
+#include "reone/graphics/types.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/node/mesh.h"
 #include "reone/scene/node/model.h"
+#include "reone/scene/render/pass.h"
 
 #include "../fixtures/audio.h"
 #include "../fixtures/graphics.h"
@@ -190,4 +194,438 @@ TEST(MeshSceneNode, should_propagate_runtime_texture_to_every_mesh_of_a_model) {
     // then
     EXPECT_TRUE(fixture.meshNode("torso_g").shouldRender());
     EXPECT_TRUE(fixture.meshNode("head_g").shouldRender());
+}
+
+namespace {
+
+std::shared_ptr<Mesh> makeBoxMesh(float halfExtent) {
+    Mesh::VertexLayout layout;
+    layout.stride = 3 * sizeof(float);
+    layout.offPosition = 0;
+    std::vector<float> vertices {
+        -halfExtent, -halfExtent, -halfExtent,
+        halfExtent, halfExtent, halfExtent,
+        halfExtent, -halfExtent, -halfExtent,
+    };
+    return std::make_shared<Mesh>(std::move(vertices), layout, std::vector<Mesh::Face>());
+}
+
+std::shared_ptr<Texture> makeNamedTexture(const std::string &name) {
+    return std::make_shared<Texture>(name, TextureType::TwoDim, Texture::Properties());
+}
+
+} // namespace
+
+TEST(MeshSceneNode, is_skybox_matches_large_unlightmapped_sky_texture) {
+    MeshFixture fixture;
+    auto skyTex = makeNamedTexture("lda_sky0001");
+    ON_CALL(fixture.resourceModule.textures(), get("lda_sky0001", _)).WillByDefault(Return(skyTex));
+    EXPECT_CALL(fixture.resourceModule.textures(), get("lda_sky0001", _)).WillRepeatedly(Return(skyTex));
+    auto mesh = fixture.addMesh(1, "sky_g", "lda_sky0001");
+    mesh->mesh = makeBoxMesh(100.0f);
+    fixture.build();
+
+    EXPECT_TRUE(fixture.meshNode("sky_g").isSkybox());
+}
+
+TEST(MeshSceneNode, is_skybox_rejects_skylines_small_holos_and_lightmapped_geometry) {
+    MeshFixture fixture;
+    auto tarisSkyline = makeNamedTexture("lts_bsky01");
+    auto eboHolo = makeNamedTexture("leh_dantsky01");
+    auto validSky = makeNamedTexture("lda_sky0001");
+    auto lmTex = makeNamedTexture("m14aa_lm0");
+    EXPECT_CALL(fixture.resourceModule.textures(), get("lts_bsky01", _)).WillRepeatedly(Return(tarisSkyline));
+    EXPECT_CALL(fixture.resourceModule.textures(), get("leh_dantsky01", _)).WillRepeatedly(Return(eboHolo));
+    EXPECT_CALL(fixture.resourceModule.textures(), get("lda_sky0001", _)).WillRepeatedly(Return(validSky));
+    EXPECT_CALL(fixture.resourceModule.textures(), get("m14aa_lm0", _)).WillRepeatedly(Return(lmTex));
+
+    auto skyline = fixture.addMesh(1, "skyline_g", "lts_bsky01");
+    skyline->mesh = makeBoxMesh(100.0f);
+
+    auto holo = fixture.addMesh(2, "holo_g", "leh_dantsky01");
+    holo->mesh = makeBoxMesh(100.0f);
+
+    auto smallMesh = fixture.addMesh(3, "small_g", "lda_sky0001");
+    smallMesh->mesh = makeBoxMesh(5.0f);
+
+    auto lightmapped = fixture.addMesh(4, "lit_g", "lda_sky0001");
+    lightmapped->mesh = makeBoxMesh(100.0f);
+    lightmapped->lightmap = "m14aa_lm0";
+
+    auto explicitBg = fixture.addMesh(5, "bgflag_g", "lda_sky0001");
+    explicitBg->mesh = makeBoxMesh(5.0f);
+    explicitBg->backgroundGeometry = true;
+
+    fixture.build();
+
+    EXPECT_FALSE(fixture.meshNode("skyline_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("holo_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("small_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("lit_g").isSkybox());
+    EXPECT_TRUE(fixture.meshNode("bgflag_g").isSkybox());
+}
+
+namespace {
+
+class ShadowRecordingPass : public IRenderPass {
+public:
+    int drawCalls {0};
+    int drawSkinnedCalls {0};
+    int drawDanglyCalls {0};
+    MaterialType lastMaterialType {MaterialType::OpaqueModel};
+
+    void draw(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &) override {
+        ++drawCalls;
+        lastMaterialType = material.type;
+    }
+    void drawSkinned(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &, const std::vector<glm::mat4> &) override {
+        ++drawSkinnedCalls;
+        lastMaterialType = material.type;
+    }
+    void drawDangly(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &, const std::vector<glm::vec4> &) override {
+        ++drawDanglyCalls;
+        lastMaterialType = material.type;
+    }
+    void drawSaber(Mesh &, Material &, const glm::mat4 &, const glm::mat4 &, const glm::vec4 &) override {}
+    void drawBillboard(Texture &, const glm::vec4 &, const glm::mat4 &, const glm::mat4 &, std::optional<float>) override {}
+    void drawParticles(Texture &, FaceCullMode, bool, float, const glm::ivec2 &, const std::vector<ParticleInstance> &) override {}
+    void drawProjectedBeam(Mesh &, const glm::mat4 &, const glm::mat4 &, const glm::vec4 &) override {}
+    void drawGrass(float, float, Texture &, std::optional<std::reference_wrapper<Texture>> &, const std::vector<GrassInstance> &) override {}
+    void drawAABB(const std::vector<glm::vec4> &) override {}
+    void drawImage(Texture &, const glm::ivec2 &, const glm::ivec2 &, glm::vec4, glm::mat3x4, ImageAlphaMode) override {}
+};
+
+} // namespace
+
+TEST(MeshSceneNode, creature_skinned_and_dangly_meshes_cast_shadows_while_proxies_and_sabers_do_not) {
+    MeshFixture fixture;
+
+    auto skinned = fixture.addMesh(1, "torso", "pmbbm01", true);
+    skinned->mesh = makeBoxMesh(1.0f);
+    skinned->shadow = true;
+    skinned->skin = std::make_shared<ModelNode::Skin>();
+
+    auto proxy = fixture.addMesh(2, "pelvis_g", "", false);
+    proxy->mesh = makeBoxMesh(0.5f);
+    proxy->shadow = true;
+
+    auto dangly = fixture.addMesh(3, "hair", "p_carthh01", true);
+    dangly->mesh = makeBoxMesh(0.3f);
+    dangly->shadow = false;
+    dangly->danglymesh = std::make_shared<ModelNode::Danglymesh>();
+    dangly->danglymesh->positions.push_back(glm::vec3(0.0f));
+
+    auto saber = fixture.addMesh(4, "blade", "w_lsabered01", true);
+    saber->mesh = makeBoxMesh(0.2f);
+    saber->shadow = true;
+    saber->saber = true;
+
+    fixture.build();
+
+    EXPECT_TRUE(fixture.meshNode("torso").shouldCastShadows());
+    EXPECT_FALSE(fixture.meshNode("pelvis_g").shouldCastShadows());
+    EXPECT_TRUE(fixture.meshNode("hair").shouldCastShadows());
+    EXPECT_FALSE(fixture.meshNode("blade").shouldCastShadows());
+
+    ShadowRecordingPass pass;
+    fixture.meshNode("torso").renderShadow(pass);
+    fixture.meshNode("hair").renderShadow(pass);
+    EXPECT_EQ(0, pass.drawCalls);
+    EXPECT_EQ(1, pass.drawSkinnedCalls);
+    EXPECT_EQ(1, pass.drawDanglyCalls);
+    EXPECT_EQ(MaterialType::PointLightShadow, pass.lastMaterialType);
+
+    fixture.node->setFadeAlpha(0.0f);
+    EXPECT_FALSE(fixture.meshNode("torso").shouldCastShadows());
+    EXPECT_FALSE(fixture.meshNode("hair").shouldCastShadows());
+}
+
+TEST(MeshSceneNode, equipment_opaque_casts_shadow_and_saber_blade_does_not) {
+    MeshFixture fixture;
+    auto hilt = fixture.addMesh(1, "hilt_g", "w_lghtsbr_001", true);
+    hilt->mesh = makeBoxMesh(0.2f);
+    hilt->shadow = false;
+
+    auto blade = fixture.addMesh(2, "blade_g", "w_lsabered01", true);
+    blade->mesh = makeBoxMesh(0.5f);
+    blade->shadow = true;
+    blade->saber = true;
+
+    fixture.model = std::make_unique<Model>("eq_model", 0, fixture.rootNode,
+                                            std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    fixture.node = std::make_shared<ModelSceneNode>(*fixture.model, ModelUsage::Equipment, *fixture.scene,
+                                                    fixture.graphicsModule.services(),
+                                                    fixture.audioModule.services(),
+                                                    fixture.resourceModule.services());
+    fixture.node->init();
+
+    EXPECT_TRUE(fixture.meshNode("hilt_g").shouldCastShadows());
+    EXPECT_FALSE(fixture.meshNode("blade_g").shouldCastShadows());
+}
+
+TEST(MeshSceneNode, eye_and_face_skin_mesh_classification) {
+    MeshFixture fixture;
+
+    auto eyeLa = fixture.addMesh(1, "eyeLA", "pmhc01", true);
+    eyeLa->mesh = makeBoxMesh(0.05f);
+    auto eyeRa = fixture.addMesh(2, "eyeRA", "pmhc01", true);
+    eyeRa->mesh = makeBoxMesh(0.05f);
+    auto eyeL01 = fixture.addMesh(3, "eyeL01", "n_darthmalakh01", true);
+    eyeL01->mesh = makeBoxMesh(0.05f);
+    auto selkathEye = fixture.addMesh(4, "L_eye", "n_selkath01", true);
+    selkathEye->mesh = makeBoxMesh(0.05f);
+
+    auto faceHead = fixture.addMesh(5, "head", "pmhc01", true);
+    faceHead->mesh = makeBoxMesh(0.2f);
+    faceHead->skin = std::make_shared<ModelNode::Skin>();
+    auto faceNew = fixture.addMesh(6, "headnew", "p_juhanih01", true);
+    faceNew->mesh = makeBoxMesh(0.2f);
+    faceNew->skin = std::make_shared<ModelNode::Skin>();
+    auto lid = fixture.addMesh(7, "eyeLlid", "pmhc01", true);
+    lid->mesh = makeBoxMesh(0.06f);
+    auto selkathLid = fixture.addMesh(8, "R_lid", "n_selkath01", true);
+    selkathLid->mesh = makeBoxMesh(0.06f);
+
+    auto hair = fixture.addMesh(9, "hair", "p_carthh01", true);
+    hair->mesh = makeBoxMesh(0.2f);
+    hair->skin = std::make_shared<ModelNode::Skin>();
+    auto teeth = fixture.addMesh(10, "teethU", "pmhc01", true);
+    teeth->mesh = makeBoxMesh(0.1f);
+    auto tongue = fixture.addMesh(11, "tongue", "pmhc01", true);
+    tongue->mesh = makeBoxMesh(0.1f);
+    tongue->skin = std::make_shared<ModelNode::Skin>();
+    auto boneProxy = fixture.addMesh(12, "f_llweye_g", "pmhc01", false);
+    boneProxy->mesh = makeBoxMesh(0.05f);
+    auto helmetedHead = fixture.addMesh(14, "head_env", "n_sithsoldier03", true);
+    helmetedHead->mesh = makeBoxMesh(0.2f);
+    helmetedHead->skin = std::make_shared<ModelNode::Skin>();
+
+    fixture.build();
+    auto envTex = makeNamedTexture("cm_baremetal");
+    fixture.meshNode("head_env").setEnvironmentMap(envTex.get());
+
+    for (const char *eyeName : {"eyeLA", "eyeRA", "eyeL01", "L_eye"}) {
+        EXPECT_TRUE(fixture.meshNode(eyeName).isEyeMesh()) << eyeName;
+        EXPECT_FALSE(fixture.meshNode(eyeName).isFaceSkinMesh()) << eyeName;
+    }
+    for (const char *skinName : {"head", "headnew", "eyeLlid", "R_lid"}) {
+        EXPECT_TRUE(fixture.meshNode(skinName).isFaceSkinMesh()) << skinName;
+        EXPECT_FALSE(fixture.meshNode(skinName).isEyeMesh()) << skinName;
+    }
+    for (const char *other : {"hair", "teethU", "tongue", "f_llweye_g", "head_env"}) {
+        EXPECT_FALSE(fixture.meshNode(other).isEyeMesh()) << other;
+        EXPECT_FALSE(fixture.meshNode(other).isFaceSkinMesh()) << other;
+    }
+
+    // Rigid droid "head" (skin == nullptr) and non-Creature Room must also reject.
+    MeshFixture droidFix;
+    auto rigHead = droidFix.addMesh(1, "head", "p_hk47_01", true);
+    rigHead->mesh = makeBoxMesh(0.2f);
+    droidFix.build();
+    EXPECT_FALSE(droidFix.meshNode("head").isEyeMesh());
+    EXPECT_FALSE(droidFix.meshNode("head").isFaceSkinMesh());
+
+    MeshFixture roomFix;
+    auto roomHead = roomFix.addMesh(1, "eyeLA", "some_tex", true);
+    roomHead->mesh = makeBoxMesh(0.2f);
+    roomFix.model = std::make_unique<Model>("room_model", 0, roomFix.rootNode,
+                                            std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    roomFix.node = std::make_shared<ModelSceneNode>(*roomFix.model, ModelUsage::Room, *roomFix.scene,
+                                                    roomFix.graphicsModule.services(),
+                                                    roomFix.audioModule.services(),
+                                                    roomFix.resourceModule.services());
+    roomFix.node->init();
+    EXPECT_FALSE(roomFix.meshNode("eyeLA").isEyeMesh());
+    EXPECT_FALSE(roomFix.meshNode("eyeLA").isFaceSkinMesh());
+}
+
+TEST(SceneGraph, atmosphere_palettes_cover_k1_and_tsl_planets) {
+    for (const char *k1 : {"dantooine", "tatooine", "korriban", "unknownworld", "manaan", "kashyyyk", "taris"}) {
+        EXPECT_TRUE(hasAtmospherePalette(k1)) << k1;
+    }
+    for (const char *tsl : {"peragus", "telos", "narshaddaa", "dxun", "onderon", "malachor"}) {
+        EXPECT_TRUE(hasAtmospherePalette(tsl)) << tsl;
+    }
+    EXPECT_FALSE(hasAtmospherePalette(""));
+    EXPECT_FALSE(hasAtmospherePalette("unknown"));
+}
+
+namespace {
+
+class SurfaceOverrideTestTextures : public ITextures {
+public:
+    SurfaceDetailState state {1, true, 1.0f};
+    std::unordered_map<std::string, std::shared_ptr<Texture>> baseTextures;
+    std::unordered_map<std::string, std::shared_ptr<Texture>> diffuseOverrides;
+    std::unordered_map<std::string, std::shared_ptr<Texture>> normalOverrides;
+
+    void clear() override {}
+
+    std::shared_ptr<Texture> get(const std::string &resRef, TextureUsage) override {
+        auto it = baseTextures.find(resRef);
+        return it != baseTextures.end() ? it->second : nullptr;
+    }
+
+    SurfaceDetailState surfaceDetail() override { return state; }
+
+    std::shared_ptr<Texture> getSurfaceMap(const std::string &texture, surfacedetail::MapKind kind) override {
+        if (!state.enabled) {
+            return nullptr;
+        }
+        if (kind == surfacedetail::MapKind::Diffuse) {
+            auto it = diffuseOverrides.find(texture);
+            return it != diffuseOverrides.end() ? it->second : nullptr;
+        }
+        if (kind == surfacedetail::MapKind::Normal) {
+            auto it = normalOverrides.find(texture);
+            return it != normalOverrides.end() ? it->second : nullptr;
+        }
+        return nullptr;
+    }
+};
+
+class MainTexCapturePass : public IRenderPass {
+public:
+    const Texture *lastMainTex {nullptr};
+    bool lastSurfaceDetail {false};
+
+    void record(const Material &material) {
+        auto it = material.textures.find(TextureUnits::mainTex);
+        lastMainTex = it != material.textures.end() ? &it->second.get() : nullptr;
+        lastSurfaceDetail = material.surfaceDetail;
+    }
+
+    void draw(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &) override { record(material); }
+    void drawSkinned(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &, const std::vector<glm::mat4> &) override { record(material); }
+    void drawDangly(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &, const std::vector<glm::vec4> &) override { record(material); }
+    void drawSaber(Mesh &, Material &material, const glm::mat4 &, const glm::mat4 &, const glm::vec4 &) override { record(material); }
+    void drawBillboard(Texture &, const glm::vec4 &, const glm::mat4 &, const glm::mat4 &, std::optional<float>) override {}
+    void drawParticles(Texture &, FaceCullMode, bool, float, const glm::ivec2 &, const std::vector<ParticleInstance> &) override {}
+    void drawProjectedBeam(Mesh &, const glm::mat4 &, const glm::mat4 &, const glm::vec4 &) override {}
+    void drawGrass(float, float, Texture &, std::optional<std::reference_wrapper<Texture>> &, const std::vector<GrassInstance> &) override {}
+    void drawAABB(const std::vector<glm::vec4> &) override {}
+    void drawImage(Texture &, const glm::ivec2 &, const glm::ivec2 &, glm::vec4, glm::mat3x4, ImageAlphaMode) override {}
+};
+
+} // namespace
+
+TEST(MeshSceneNode, enhanced_diffuse_override_swaps_main_tex_preserves_features_and_skips_excluded_meshes) {
+    GraphicsOptions graphicsOpt;
+    MockRenderPipelineFactory pipelineFactory;
+    TestGraphicsModule graphicsModule;
+    TestAudioModule audioModule;
+    TestResourceModule resourceModule;
+    graphicsModule.init();
+    audioModule.init();
+    resourceModule.init();
+
+    SurfaceOverrideTestTextures fakeTextures;
+    auto &orig = resourceModule.services();
+    ResourceServices customRes(
+        orig.gffs, orig.resources, orig.replacements, orig.strings, orig.twoDas,
+        orig.scripts, orig.movies, orig.audioClips, orig.cursors, orig.fonts,
+        orig.lips, orig.models, fakeTextures, orig.walkmeshes, orig.dialogs,
+        orig.layouts, orig.paths, orig.soundSets, orig.visibilities, orig.ltrs,
+        orig.shaders, orig.director);
+
+    auto makeTex = [](const std::string &name, PixelFormat fmt, Texture::Blending blend = Texture::Blending::None, float waterAlpha = -1.0f) {
+        auto t = makeNamedTexture(name);
+        t->setPixelFormat(fmt);
+        Texture::Features f;
+        f.blending = blend;
+        f.waterAlpha = waterAlpha;
+        t->setFeatures(f);
+        return t;
+    };
+
+    auto headBase = makeTex("pmhc01", PixelFormat::DXT1, Texture::Blending::None, 0.35f);
+    auto headHd = makeTex("pmhc01", PixelFormat::BC7);
+    auto hairBase = makeTex("hair_tex", PixelFormat::DXT5, Texture::Blending::Default);
+    auto hairHd = makeTex("hair_tex", PixelFormat::BC7);
+    auto addBase = makeTex("fx_glow", PixelFormat::DXT5, Texture::Blending::Additive);
+    auto addHd = makeTex("fx_glow", PixelFormat::BC7);
+    auto animBase = makeTex("anim_tex", PixelFormat::DXT1);
+    {
+        auto f = animBase->features();
+        f.procedureType = Texture::ProcedureType::Cycle;
+        f.numX = 2;
+        animBase->setFeatures(f);
+    }
+    auto animHd = makeTex("anim_tex", PixelFormat::BC7);
+    auto skyBase = makeTex("lda_sky0001", PixelFormat::DXT1);
+    auto skyHd = makeTex("lda_sky0001", PixelFormat::BC7);
+    auto saberBase = makeTex("w_lsabered01", PixelFormat::DXT1);
+    auto saberHd = makeTex("w_lsabered01", PixelFormat::BC7);
+
+    fakeTextures.baseTextures = {
+        {"pmhc01", headBase}, {"hair_tex", hairBase}, {"fx_glow", addBase},
+        {"anim_tex", animBase}, {"lda_sky0001", skyBase}, {"w_lsabered01", saberBase},
+    };
+    fakeTextures.diffuseOverrides = {
+        {"pmhc01", headHd}, {"hair_tex", hairHd}, {"fx_glow", addHd},
+        {"anim_tex", animHd}, {"lda_sky0001", skyHd}, {"w_lsabered01", saberHd},
+    };
+
+    auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt,
+                                              graphicsModule.services(),
+                                              audioModule.services(),
+                                              customRes);
+    auto rootNode = std::make_shared<ModelNode>(0, "root", glm::vec3(0.0f),
+                                                glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto addM = [&](int num, const std::string &name, const std::string &diff, float boxHalf = 1.0f, bool saber = false) {
+        auto m = std::make_shared<ModelNode::TriangleMesh>();
+        m->render = true;
+        m->diffuseMap = diff;
+        m->saber = saber;
+        m->mesh = makeBoxMesh(boxHalf);
+        auto n = std::make_shared<ModelNode>(num, name, glm::vec3(0.0f),
+                                             glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, rootNode.get());
+        n->setMesh(m);
+        rootNode->addChild(n);
+    };
+    addM(1, "head", "pmhc01");
+    addM(2, "eyeLA", "pmhc01");
+    addM(3, "hair", "hair_tex");
+    addM(4, "glow", "fx_glow");
+    addM(5, "flipbook", "anim_tex");
+    addM(6, "sky_g", "lda_sky0001", 100.0f);
+    addM(7, "blade", "w_lsabered01", 1.0f, true);
+
+    auto model = std::make_unique<Model>("test_mdl", 0, rootNode, std::vector<std::shared_ptr<Animation>>(), "", 1.0f);
+    auto node = std::make_shared<ModelSceneNode>(*model, ModelUsage::Creature, *scene,
+                                                 graphicsModule.services(),
+                                                 audioModule.services(),
+                                                 customRes);
+    node->init();
+
+    auto meshAt = [&](const std::string &name) -> MeshSceneNode & {
+        return *static_cast<MeshSceneNode *>(node->getNodeByName(name));
+    };
+
+    MainTexCapturePass pass;
+    meshAt("head").render(pass);
+    EXPECT_EQ(headHd.get(), pass.lastMainTex);
+    EXPECT_FLOAT_EQ(0.35f, pass.lastMainTex->features().waterAlpha);
+
+    meshAt("eyeLA").render(pass);
+    EXPECT_EQ(headHd.get(), pass.lastMainTex);
+    EXPECT_FALSE(pass.lastSurfaceDetail) << "eyeballs get enhanced diffuse without Sobel normal detail";
+
+    meshAt("hair").render(pass);
+    EXPECT_EQ(hairHd.get(), pass.lastMainTex);
+    EXPECT_EQ(Texture::Blending::Default, pass.lastMainTex->features().blending);
+
+    meshAt("glow").render(pass);
+    EXPECT_EQ(addBase.get(), pass.lastMainTex);
+    meshAt("flipbook").render(pass);
+    EXPECT_EQ(animBase.get(), pass.lastMainTex);
+    meshAt("sky_g").render(pass);
+    EXPECT_EQ(skyBase.get(), pass.lastMainTex);
+    meshAt("blade").render(pass);
+    EXPECT_EQ(saberBase.get(), pass.lastMainTex);
+
+    // Toggling off restores vanilla diffuse immediately on next draw.
+    fakeTextures.state = {2, false, 1.0f};
+    meshAt("head").render(pass);
+    EXPECT_EQ(headBase.get(), pass.lastMainTex);
 }

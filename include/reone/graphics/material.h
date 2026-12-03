@@ -57,6 +57,7 @@ public:
     glm::vec3 selfIllumColor {0.0f};
 
     bool staticObject {false};
+    bool backgroundGeometry {false};
     bool affectedByShadows {false};
     bool affectedByFog {false};
 
@@ -77,6 +78,10 @@ public:
      */
     bool surfaceDetail {false};
     float surfaceStrength {1.0f};
+    /** Organic character face skin wrap-diffuse / SSS weight (0-1), passed in surfaceParams.z. */
+    float skinWrap {0.0f};
+    /** Organic character eyeball cornea catchlight weight (0-1), passed in surfaceParams.w. */
+    float eyeSpec {0.0f};
 
     /**
      * A programmed body overlay pass (FEATURE_SHELL): x the distance the
