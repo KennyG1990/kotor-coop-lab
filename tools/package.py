@@ -70,11 +70,12 @@ FILES = ('tools/companion.py', 'tools/launcher.py', 'tools/setup_game.py', 'tool
          'tools/key_locker.py', 'tools/sandbox_server.py', 'tools/sandbox_client.py',
          'tools/sandbox_runner.py', 'tools/custom_character_pipeline.py', 'play/fork/engine.json')
 SKIP = ('__pycache__', '*.pyc', '*.log', 'saves', 'imgui.ini', 'companion-process.log', 'engine.log', '*.dmp', 'Temp',
-        'currentgame', 'gameinprogress', 'logs', '*.obj', '*.res')
+        'currentgame', 'gameinprogress', 'logs', '*.obj', '*.res', 'crash-reports')
 # Anything matching these must never be in a package; the build stops if one turns up.
 FORBIDDEN = ('profile.json', 'openrouter.json', 'openrouter-spend.json', 'openrouter-models-cache.json',
              '*.sqlite', '*.key', 'chitin.key', 'dialog.tlk', '*.bif', '*.rim',
-             'swkotor.exe', '*.sav', 'locker.json', 'locker-session.json', 'server.json', 'launcher-server.json')
+             'swkotor.exe', '*.sav', 'locker.json', 'locker-session.json', 'server.json', 'launcher-server.json',
+             'github-diag-token.json', 'github-diag-uploads.json', 'latest-crash-report.json')
 GAME_FILE = 'player2-game.json'
 FIND_PYTHON = r"""set "PY=%~dp0python\python.exe"
 if not exist "%PY%" set "PY=py -3"

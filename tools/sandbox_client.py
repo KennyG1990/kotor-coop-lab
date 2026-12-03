@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from kotor_player2 import engine as eng_mod, sandbox as sandbox_mod  # noqa: E402
+from kotor_player2 import engine as eng_mod, games as games_mod, sandbox as sandbox_mod  # noqa: E402
 
 
 def build_client_args(
@@ -26,11 +26,18 @@ def build_client_args(
     display_mode='borderless',
     enhanced=True,
     start_zone='',
+    galaxy_mode='k1',
+    k1_dir=None,
+    k2_dir=None,
 ):
+    mode = sandbox_mod.normalize_galaxy_mode(galaxy_mode)
+    start_spec = sandbox_mod.ZONE_BY_ID.get(str(start_zone or '').strip().lower())
+    start_is_k2 = (start_spec is not None and start_spec.game_id == 'k2') or mode == 'k2'
+    hud_profile = 'k2' if (mode in ('k2', 'combined') or start_is_k2) else 'k1'
     args = [
         str(exe_path),
         '--game', str(game_dir),
-        '--hud', 'k1',
+        '--hud', hud_profile,
         '--coop-mode', 'free',
         '--coop-name', player_name,
         '--join', str(address).strip(),
@@ -39,6 +46,14 @@ def build_client_args(
         '--headless', '0' if visible else '1',
         '--logsev', '3',
     ]
+    if mode == 'combined':
+        if start_is_k2:
+            if k1_dir:
+                args += ['--k1game', str(k1_dir)]
+        elif k2_dir:
+            args += ['--k2game', str(k2_dir), '--k2merge', '1']
+    elif mode == 'k2' and k1_dir and (Path(k1_dir) / 'chitin.key').is_file():
+        args += ['--k1game', str(k1_dir)]
     if start_zone:
         args += ['--coop-start-zone', str(start_zone).strip()]
     if visible:
@@ -65,6 +80,9 @@ def main(argv=None):
     parser.add_argument('--password', default='', help='Optional server password')
     parser.add_argument('--base-class', default='soldier', help='Recommended starting base class reminder')
     parser.add_argument('--start-zone', default='', help='Preferred starting planet/zone for a new character')
+    parser.add_argument('--galaxy-mode', choices=('k1', 'k2', 'combined'), default='k1',
+                        help='Universe ruleset matching the target server (k1, combined, k2)')
+    parser.add_argument('--k2-dir', default='', help='Optional KotOR II installation path override')
     parser.add_argument('--headless', action='store_true', help='Run hidden window (automation)')
     parser.add_argument('--resolution', default='', help='Target resolution e.g. 3840x2160, 2560x1440, 3440x1440')
     parser.add_argument('--refresh-rate', type=int, default=0, help='Monitor refresh rate in Hz (0 = max supported)')
@@ -89,9 +107,18 @@ def main(argv=None):
 
     exe_path = cdir / 'engine.exe'
     eng_mod.verify_engine(exe_path, eset['sha256'])
-    game_dir = ROOT / 'test-install'
+    mode = sandbox_mod.normalize_galaxy_mode(args.galaxy_mode)
+    k1_dir = ROOT / 'test-install'
+    k2_dir = Path(args.k2_dir).resolve() if args.k2_dir else Path(games_mod.copied_game_dir(ROOT, 'k2')[0])
+    gal_ok, gal_reason, _ = games_mod.validate_galaxy_installs(ROOT, mode)
+    if not gal_ok:
+        if not (mode == 'k2' and args.k2_dir and (k2_dir / 'chitin.key').is_file()):
+            raise RuntimeError(gal_reason or 'Required game installation missing.')
+    start_spec = sandbox_mod.ZONE_BY_ID.get(str(args.start_zone or '').strip().lower())
+    boot_k2 = (mode == 'k2') or (mode == 'combined' and start_spec is not None and start_spec.game_id == 'k2')
+    game_dir = k2_dir if boot_k2 else k1_dir
     if not (game_dir / 'chitin.key').is_file():
-        raise RuntimeError('Isolated game data missing in test-install.')
+        raise RuntimeError(f'Isolated game data missing in {game_dir}.')
 
     cmd = build_client_args(
         exe_path,
@@ -105,6 +132,9 @@ def main(argv=None):
         display_mode=args.display_mode,
         enhanced=not args.retail,
         start_zone=args.start_zone,
+        galaxy_mode=mode,
+        k1_dir=k1_dir,
+        k2_dir=k2_dir,
     )
     proc = subprocess.Popen(
         cmd,

@@ -85,8 +85,8 @@ SANDBOX_CLASSES = (
         faction='force',
         class_slot=0,
         alignment=76,
-        armor_candidates=('g_a_kghtrobe01', 'g_a_jedirobe01', 'g_a_clothes01'),
-        weapon_candidates=('g_w_lghtsbr01', 'g_w_vbroswrd01'),
+        armor_candidates=('g_a_kghtrobe01', 'g_a_jedirobe01', 'a_robe_01', 'g_a_clothes01'),
+        weapon_candidates=('g_w_lghtsbr01', 'g_w_vbroswrd01', 'w_melee_01'),
         feats=(FEAT_FORCE_SENSITIVE, FEAT_WP_LIGHTSABER, FEAT_JEDI_DEFENSE, FEAT_TWO_WEAPON_FIGHTING, FEAT_PROFICIENCY_ALL),
         spells=(SPELL_FORCE_JUMP, SPELL_FORCE_PUSH, SPELL_KNIGHT_SPEED, SPELL_FORCE_ARMOR, SPELL_CURE),
         fp=120,
@@ -101,8 +101,8 @@ SANDBOX_CLASSES = (
         faction='force',
         class_slot=2,
         alignment=84,
-        armor_candidates=('g_a_jedirobe01', 'g_a_kghtrobe01', 'g_a_clothes01'),
-        weapon_candidates=('g_w_lghtsbr03', 'g_w_lghtsbr01', 'g_w_vbroswrd01'),
+        armor_candidates=('g_a_jedirobe01', 'g_a_kghtrobe01', 'a_robe_01', 'g_a_clothes01'),
+        weapon_candidates=('g_w_lghtsbr03', 'g_w_lghtsbr01', 'g_w_vbroswrd01', 'w_melee_01'),
         feats=(FEAT_FORCE_SENSITIVE, FEAT_WP_LIGHTSABER, FEAT_JEDI_DEFENSE, FEAT_PROFICIENCY_ALL),
         spells=(SPELL_FORCE_PUSH, SPELL_FORCE_WAVE, SPELL_HEAL, SPELL_CURE, SPELL_STUN, SPELL_KNIGHT_SPEED, SPELL_FORCE_AURA),
         fp=180,
@@ -117,8 +117,8 @@ SANDBOX_CLASSES = (
         faction='force',
         class_slot=1,
         alignment=68,
-        armor_candidates=('g_a_jedirobe01', 'g_a_kghtrobe01', 'g_a_clothes01'),
-        weapon_candidates=('g_w_lghtsbr04', 'g_w_lghtsbr01', 'g_w_vbroswrd01'),
+        armor_candidates=('g_a_jedirobe01', 'g_a_kghtrobe01', 'a_robe_01', 'g_a_clothes01'),
+        weapon_candidates=('g_w_lghtsbr04', 'g_w_lghtsbr01', 'g_w_vbroswrd01', 'w_melee_01'),
         feats=(FEAT_FORCE_SENSITIVE, FEAT_WP_LIGHTSABER, FEAT_JEDI_DEFENSE, FEAT_TWO_WEAPON_FIGHTING, FEAT_PROFICIENCY_ALL),
         spells=(SPELL_FORCE_PUSH, SPELL_KNIGHT_SPEED, SPELL_FORCE_IMMUNITY, SPELL_CURE, SPELL_STUN),
         fp=140,
@@ -133,8 +133,8 @@ SANDBOX_CLASSES = (
         faction='none',
         class_slot=0,
         alignment=50,
-        armor_candidates=('g_a_class6001', 'g_a_class5001', 'g_a_class4001', 'g_a_clothes01'),
-        weapon_candidates=('g_w_rptnblstr01', 'g_w_blstrrfl001', 'g_w_vbroswrd01'),
+        armor_candidates=('g_a_class6001', 'g_a_class5001', 'g_a_class4001', 'a_light_01', 'g_a_clothes01'),
+        weapon_candidates=('g_w_rptnblstr01', 'g_w_blstrrfl001', 'g_w_vbroswrd01', 'w_melee_01', 'w_blaste_01'),
         feats=(FEAT_PROFICIENCY_ALL, FEAT_TWO_WEAPON_FIGHTING, 30, 29, 28, 84),
         spells=(),
         fp=0,
@@ -149,8 +149,8 @@ SANDBOX_CLASSES = (
         faction='none',
         class_slot=2,
         alignment=50,
-        armor_candidates=('g_a_class4001', 'g_a_clothes06', 'g_a_clothes01'),
-        weapon_candidates=('g_w_dsrptpstl001', 'g_w_sonicpstl01', 'g_w_blstrpstl005', 'g_w_blstrpstl001'),
+        armor_candidates=('g_a_class4001', 'g_a_clothes06', 'a_light_01', 'g_a_clothes01'),
+        weapon_candidates=('g_w_dsrptpstl001', 'g_w_sonicpstl01', 'g_w_blstrpstl005', 'g_w_blstrpstl001', 'w_blaste_01'),
         feats=(FEAT_PROFICIENCY_ALL, FEAT_AMBIDEXTERITY, FEAT_TWO_WEAPON_FIGHTING, 30, 31, 8, 84),
         spells=(),
         fp=0,
@@ -165,8 +165,8 @@ SANDBOX_CLASSES = (
         faction='none',
         class_slot=1,
         alignment=50,
-        armor_candidates=('g_a_class5001', 'g_a_class4001', 'g_a_clothes02', 'g_a_clothes01'),
-        weapon_candidates=('g_w_dsrptrfl001', 'g_w_sonicrfl01', 'g_w_blstrcrbn001', 'g_w_blstrrfl001', 'g_w_blstrpstl001'),
+        armor_candidates=('g_a_class5001', 'g_a_class4001', 'g_a_clothes02', 'a_light_01', 'g_a_clothes01'),
+        weapon_candidates=('g_w_dsrptrfl001', 'g_w_sonicrfl01', 'g_w_blstrcrbn001', 'g_w_blstrrfl001', 'g_w_blstrpstl001', 'w_blaste_01'),
         feats=(FEAT_PROFICIENCY_ALL, 30, 31, 11, 84),
         spells=(),
         fp=0,
@@ -238,6 +238,70 @@ ADVANCED_CLASS_SPECS = {
     ),
 }
 
+# KotOR II Prestige Classes (ClassType 11..16; unlocked at Level >= 15 in TSL / Combined Galaxy)
+PRESTIGE_CLASS_SPECS = {
+    'weapon_master': dict(
+        key='weapon_master',
+        class_id=11,
+        label='Jedi Weapon Master',
+        force=True,
+        alignment=80,
+        items=('a_robe_15', 'g_w_lghtsbr01', 'g_i_medeqpmnt01'),
+        feats=(159, 190),
+        blurb='Light-side combat pinnacle: Juyo lightsaber mastery & Superior Weapon Focus.',
+    ),
+    'jedi_master': dict(
+        key='jedi_master',
+        class_id=12,
+        label='Jedi Master',
+        force=True,
+        alignment=85,
+        items=('a_robe_15', 'g_w_lghtsbr03', 'g_i_medeqpmnt01'),
+        feats=(),
+        blurb='Light-side Force sage: Inspiring Aura & unmatched Force potency.',
+    ),
+    'watchman': dict(
+        key='watchman',
+        class_id=13,
+        label='Jedi Watchman',
+        force=True,
+        alignment=75,
+        items=('a_robe_15', 'g_w_lghtsbr04', 'g_i_medeqpmnt01'),
+        feats=(159,),
+        blurb='Light-side investigator: Force Camouflage, Sneak Attack, and immunity traits.',
+    ),
+    'sith_marauder': dict(
+        key='sith_marauder',
+        class_id=14,
+        label='Sith Marauder',
+        force=True,
+        alignment=10,
+        items=('a_robe_15', 'g_w_lghtsbr02', 'g_i_medeqpmnt01'),
+        feats=(159, 190),
+        blurb='Dark-side fury juggernaut: Juyo strikes, Superior Melee/Lightsaber Focus, Ignore Pain.',
+    ),
+    'sith_lord': dict(
+        key='sith_lord',
+        class_id=15,
+        label='Sith Lord',
+        force=True,
+        alignment=5,
+        items=('a_robe_15', 'g_w_lghtsbr05', 'g_i_medeqpmnt01'),
+        feats=(),
+        blurb='Dark-side dread overlord: Force Crush, Corrupt Presence, and bottomless Force pool.',
+    ),
+    'sith_assassin': dict(
+        key='sith_assassin',
+        class_id=16,
+        label='Sith Assassin',
+        force=True,
+        alignment=15,
+        items=('a_robe_15', 'g_w_shortsbr02', 'g_i_medeqpmnt01'),
+        feats=(159,),
+        blurb='Dark-side stalker: Force Cloak ambush & lethal Sneak Attack chains.',
+    ),
+}
+
 FACTION_TITLE_PREFIXES = {
     'jedi_order': 'Jedi',
     'sith_academy': 'Sith',
@@ -270,6 +334,7 @@ class SandboxZoneSpec:
     module_name: str = ''
     is_hub: bool = False
     is_safe_zone: bool = False
+    game_id: str = 'k1'
 
     @property
     def engine_module(self) -> str:
@@ -399,6 +464,50 @@ SANDBOX_ZONES = (
         is_safe_zone=False,
     ),
     SandboxZoneSpec(
+        '301nar',
+        'Nar Shaddaa',
+        'Nar Shaddaa — Refugee Landing Pad',
+        'city',
+        'Smog Rain',
+        'Smuggler-moon spaceport promenade beside cantina docks, Refugee Sector, and Exchange enforcers.',
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        '303nar',
+        'Nar Shaddaa',
+        'Nar Shaddaa — Refugee Sector & Docks',
+        'wilds',
+        'Industrial Haze',
+        'Contested refugee walkways, Serocco/Exchange hunting alleys, and smuggling berths off the landing pad.',
+        is_hub=False,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        '201tel',
+        'Telos',
+        'Telos — Citadel Station Promenade',
+        'city',
+        'Orbital Atrium',
+        'Republic restoration citadel docking promenade overlooking ruined Telos IV.',
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        '401dxn',
+        'Dxun',
+        'Dxun — Jungle & Mandalorian Outpost',
+        'wilds',
+        'Monsoon Rain',
+        'Predator-choked jungle moon of Onderon — hunting grounds of the Neo-Crusader clans.',
+        is_hub=True,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
         'ebo_m12aa',
         'Ebon Hawk',
         'Ebon Hawk — Ship Interior',
@@ -421,6 +530,9 @@ PLANET_SPACEPORT = {
     'Kashyyyk': 'kas_m22aa',
     'Taris': 'tar_m02aa',
     'Lehon': 'unk_m41aa',
+    'Nar Shaddaa': '301nar',
+    'Telos': '201tel',
+    'Dxun': '401dxn',
 }
 
 PLANET_HUNTING_ZONE = {
@@ -432,6 +544,9 @@ PLANET_HUNTING_ZONE = {
     'Kashyyyk': 'kas_m24aa',
     'Lehon': 'unk_m41aa',
     'Mandalore Sector': 'unk_m41aa',
+    'Nar Shaddaa': '303nar',
+    'Telos': '303nar',
+    'Dxun': '401dxn',
 }
 
 STARTING_WORLDS = (
@@ -454,7 +569,44 @@ STARTING_WORLDS = (
          hunting_zone='kas_m24aa', faction_hint='Wookiee / Frontier',
          blurb='Start high in the wroshyr canopy with rapid transit down to the Shadowlands.'),
 )
-STARTING_WORLD_BY_ID = {w['zone_id']: w for w in STARTING_WORLDS}
+K2_STARTING_WORLDS = (
+    dict(zone_id='301nar', planet='Nar Shaddaa', label='Nar Shaddaa — Refugee Landing Pad',
+         hunting_zone='303nar', faction_hint='Smuggler / Exchange (K2)', game_id='k2',
+         blurb='Start on the smuggler-moon docks with rapid access to the Refugee Sector hunting lanes.'),
+    dict(zone_id='201tel', planet='Telos', label='Telos — Citadel Station Promenade',
+         hunting_zone='303nar', faction_hint='Republic Restoration (K2)', game_id='k2',
+         blurb='Begin aboard Citadel Station above ruined Telos IV beside Czerka & TSF brokers.'),
+    dict(zone_id='401dxn', planet='Dxun', label='Dxun — Jungle & Mandalorian Outpost',
+         hunting_zone='401dxn', faction_hint='Mandalorian Clan / Wilds (K2)', game_id='k2',
+         blurb='Drop straight into the monsoon jungle among Cannoks, Bomas, and Mandalorian clans.'),
+)
+ALL_STARTING_WORLDS = STARTING_WORLDS + K2_STARTING_WORLDS
+STARTING_WORLD_BY_ID = {w['zone_id']: w for w in ALL_STARTING_WORLDS}
+
+
+def normalize_galaxy_mode(mode: str | None) -> str:
+    low = str(mode or 'k1').strip().lower()
+    if low in ('k1', 'k2', 'combined'):
+        return low
+    return 'k1'
+
+
+def zones_for_galaxy_mode(galaxy_mode: str = 'k1') -> tuple[SandboxZoneSpec, ...]:
+    mode = normalize_galaxy_mode(galaxy_mode)
+    if mode == 'combined':
+        return SANDBOX_ZONES
+    if mode == 'k2':
+        return tuple(z for z in SANDBOX_ZONES if z.game_id == 'k2')
+    return tuple(z for z in SANDBOX_ZONES if z.game_id == 'k1')
+
+
+def starting_worlds_for_mode(galaxy_mode: str = 'k1') -> tuple[dict, ...]:
+    mode = normalize_galaxy_mode(galaxy_mode)
+    if mode == 'combined':
+        return ALL_STARTING_WORLDS
+    if mode == 'k2':
+        return K2_STARTING_WORLDS
+    return STARTING_WORLDS
 
 ZONE_BY_ID = {z.zone_id: z for z in SANDBOX_ZONES}
 
@@ -528,6 +680,18 @@ ZONE_ALIASES = {
     'mandalorians': 'liv_m99aa',
     'war station': 'liv_m99aa',
     'yavin': 'liv_m99aa',
+    'nar shaddaa': '301nar',
+    'narshaddaa': '301nar',
+    'nar': '301nar',
+    '301nar': '301nar',
+    'nar docks': '303nar',
+    'refugee sector': '303nar',
+    '303nar': '303nar',
+    'telos': '201tel',
+    'citadel': '201tel',
+    '201tel': '201tel',
+    'dxun': '401dxn',
+    '401dxn': '401dxn',
     'leviathan': 'raid_leviathan',
     'raid_leviathan': 'raid_leviathan',
     'saul karath': 'raid_leviathan',
@@ -547,7 +711,7 @@ def resolve_starting_zone(raw: str) -> str | None:
         return 'choose'
     if txt in STARTING_WORLD_BY_ID:
         return txt
-    for w in STARTING_WORLDS:
+    for w in ALL_STARTING_WORLDS:
         if txt == w['planet'].lower() or txt in w['label'].lower():
             return w['zone_id']
     z = resolve_zone(txt)
@@ -659,28 +823,63 @@ def zone_installed(root, zone_id):
     if not root:
         return True
     base = Path(root)
-    mod_dir = base / 'modules' if (base / 'modules').is_dir() else (base / 'test-install' / 'modules')
-    if not mod_dir.is_dir():
-        return True
     key = str(zone_id or '').strip().lower()
-    mod_id = ZONE_BY_ID[key].engine_module if key in ZONE_BY_ID else key
-    return (mod_dir / f'{mod_id}.rim').is_file()
+    spec = ZONE_BY_ID.get(key)
+    mod_id = spec.engine_module if spec is not None else key
+    game_id = spec.game_id if spec is not None else 'k1'
+    low_name = base.name.lower()
+    if low_name == 'test-install':
+        ws_root = base.parent
+    elif low_name == 'k2' and base.parent.name.lower() == 'games':
+        ws_root = base.parent.parent
+    else:
+        ws_root = base
+    if game_id == 'k2':
+        for cand in (ws_root / 'games' / 'k2' / 'Modules', ws_root / 'games' / 'k2' / 'modules'):
+            if cand.is_dir():
+                return (cand / f'{mod_id}.rim').is_file()
+        if (base / 'swkotor2.exe').is_file() or (base / 'swkotor2.ini').is_file():
+            for cand in (base / 'Modules', base / 'modules'):
+                if cand.is_dir():
+                    return (cand / f'{mod_id}.rim').is_file()
+            return False
+        if not (ws_root / 'test-install').is_dir() and not (base / 'modules').is_dir():
+            return True
+        if not (ws_root / 'test-install').is_dir() and (base / 'modules').is_dir():
+            return (base / 'modules' / f'{mod_id}.rim').is_file()
+        return False
+    k1_mods = ws_root / 'test-install' / 'modules'
+    if k1_mods.is_dir():
+        return (k1_mods / f'{mod_id}.rim').is_file()
+    if (base / 'swkotor2.exe').is_file() or (base / 'swkotor2.ini').is_file():
+        return False
+    if (base / 'modules').is_dir():
+        return (base / 'modules' / f'{mod_id}.rim').is_file()
+    return True
 
 
-def launcher_catalog(root=None):
+def launcher_catalog(root=None, *, galaxy_mode='k1'):
     """Return sandbox options cleanly structured for the Unified Launcher JSON snapshot."""
+    mode = normalize_galaxy_mode(galaxy_mode)
     return dict(
         classes=[dict(key=c.key, label=c.label, faction=c.faction, alignment=c.alignment, blurb=c.blurb)
                  for c in SANDBOX_CLASSES]
         + [dict(key='random', label='Random Class (Surprise Me)', faction='any', alignment=50,
                 blurb='Picks one of the seven Jedi, Sith, Soldier, Scoundrel, or Scout loadouts at drop-in.')],
+        prestige_classes=[
+            dict(key=p['key'], class_id=p['class_id'], label=p['label'], blurb=p['blurb'])
+            for p in PRESTIGE_CLASS_SPECS.values()
+        ],
         zones=[dict(id=z.zone_id, planet=z.planet, label=z.label, kind=z.kind, weather=z.weather,
                     blurb=z.blurb, installed=zone_installed(root, z.zone_id),
-                    is_hub=bool(z.is_hub), is_safe_zone=bool(z.is_safe_zone))
+                    is_hub=bool(z.is_hub), is_safe_zone=bool(z.is_safe_zone), game_id=z.game_id)
                for z in SANDBOX_ZONES]
         + [dict(id='random', planet='Random', label='Random Planet / City', kind='any', weather='Dynamic',
                 blurb='Drops you onto a random planet plaza, cantina, or frontier wilderness.', installed=True,
-                is_hub=False, is_safe_zone=False)],
+                is_hub=False, is_safe_zone=False, game_id='k1')],
+        starting_worlds=list(starting_worlds_for_mode(mode)),
+        k1_starting_worlds=list(STARTING_WORLDS),
+        k2_starting_worlds=list(K2_STARTING_WORLDS),
         bot_presets=[
             dict(count=16, label='16 AI Travellers (8 Local + 8 Off-World)'),
             dict(count=12, label='12 AI Travellers (6 Local + 6 Off-World)'),
@@ -715,7 +914,7 @@ def resolve_player_selection(class_key='soldier', zone_id=DEFAULT_HUB_ZONE_ID, *
 
 
 def generate_galaxy_roster(total_bots=DEFAULT_TOTAL_BOTS, active_zone=DEFAULT_HUB_ZONE_ID, *,
-                           local_count=DEFAULT_LOCAL_BOTS, seed=None, root=None):
+                           local_count=DEFAULT_LOCAL_BOTS, seed=None, root=None, galaxy_mode='k1'):
     """Create `total_bots` distinct bot profiles; up to `local_count` spawn locally, rest simulate off-world."""
     total = max(0, min(MAX_TOTAL_BOTS, int(total_bots)))
     if total == 0:
@@ -725,7 +924,8 @@ def generate_galaxy_roster(total_bots=DEFAULT_TOTAL_BOTS, active_zone=DEFAULT_HU
 
     indices = list(range(len(BOT_PERSONAS)))
     rng.shuffle(indices)
-    installed_zones = [z.zone_id for z in SANDBOX_ZONES if zone_installed(root, z.zone_id)] or [z.zone_id for z in SANDBOX_ZONES]
+    pool = zones_for_galaxy_mode(galaxy_mode)
+    installed_zones = [z.zone_id for z in pool if zone_installed(root, z.zone_id)] or [z.zone_id for z in pool]
     other_zones = [zid for zid in installed_zones if zid != active_zone] or [active_zone]
 
     # Ensure faction mix locally if total >= 2 (at least one Jedi + one Sith/martial when available)

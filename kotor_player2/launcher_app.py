@@ -7,6 +7,7 @@ Serves `launcher_ui.html`, the 16-slide convention hype deck (`/slides/*`), and 
 - Guided OpenRouter encrypted key-locker setup, Player2 one-click launch, and live Companion TTS voice test
 - Desktop shortcut creation and launching `tools/companion.py --play`
 """
+from dataclasses import asdict
 from datetime import date
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,7 @@ import webbrowser
 
 from . import backend
 from . import budget as mod_budget
+from . import diagnostics as diag_mod
 from . import epilogue
 from . import games
 from . import github_updater
@@ -179,7 +181,12 @@ class LauncherState:
         self._last_github_check = None
         self._last_github_check_ts = 0.0
         self.sandbox_server_proc = None
-        self.sandbox_server_dir = self.root / 'local' / 'sandbox-server'
+        (
+            self.sandbox_server_dir,
+            self.root_writable,
+            self.storage_redirect_note,
+        ) = diag_mod.resolve_sandbox_server_dir(self.root)
+        self._last_captured_exit = None
         self.selected_game = 'k1'
         self.copy_job = dict(
             state='idle',          # idle | running | done | error
@@ -394,7 +401,7 @@ class LauncherState:
             companion_panel_url=panel_url,
             chronicles_count=len(self.gallery_entries()),
             mod_settings=self.get_mod_settings(),
-            sandbox=sandbox_mod.launcher_catalog(self.root),
+            sandbox=sandbox_mod.launcher_catalog(self.root, galaxy_mode=sandbox_srv.load_server_config(self.root).galaxy_mode),
             sandbox_server=self.sandbox_server_snapshot(),
         )
 
@@ -476,7 +483,13 @@ class LauncherState:
                             mb_per_sec=round(mb_s, 1),
                         )
 
-                install.copy_game(src, dest, progress=log_line, on_progress=on_prog)
+                install.copy_game(
+                    src,
+                    dest,
+                    progress=log_line,
+                    on_progress=on_prog,
+                    validator=lambda p: games.check_game_source(game_id, p),
+                )
                 if saved_backup and saved_backup.is_dir():
                     target_saves = dest / 'saves'
                     target_saves.mkdir(exist_ok=True)
@@ -497,7 +510,7 @@ class LauncherState:
                     self.copy_job['logs'].append('Error: ' + str(error))
 
         threading.Thread(target=worker, name='launcher-copy-worker', daemon=True).start()
-        return dict(started=True, message='Copying and SHA-256 verifying KotOR I game data...')
+        return dict(started=True, message=f'Copying and SHA-256 verifying {spec["short_title"]} game data...')
 
     def configure_ai(self, payload):
         provider = str(payload.get('provider') or 'player2').strip().lower()
@@ -695,16 +708,38 @@ class LauncherState:
             f'--max-players {cfg.max_players} --xp-mult {cfg.xp_multiplier}',
             f'--jedi-level {cfg.jedi_unlock_level} --bots {cfg.bot_count}',
         ]
+        if cfg.galaxy_mode != 'k1':
+            cli_parts.append(f'--galaxy-mode {cfg.galaxy_mode}')
         if cfg.single_port_mux:
             cli_parts.append('--single-port-mux')
         if cfg.password:
-            cli_parts.append(f'--password {cfg.password}')
+            cli_parts.append('--password <REDACTED>')
+        if exit_code not in (None, 0):
+            exit_key = (getattr(srv_proc, 'pid', 0), exit_code)
+            if self._last_captured_exit != exit_key:
+                self._last_captured_exit = exit_key
+                try:
+                    lat_p = self.sandbox_server_dir / 'latest-crash-report.json'
+                    fresh = lat_p.is_file() and (time.time() - lat_p.stat().st_mtime) < 12.0
+                    if not fresh:
+                        bundle = diag_mod.collect_diagnostic_bundle(
+                            self.root,
+                            self.sandbox_server_dir,
+                            exit_code=exit_code,
+                            config_dict=asdict(cfg),
+                        )
+                        diag_mod.save_crash_bundle(self.sandbox_server_dir, bundle)
+                except Exception:
+                    pass
+        latest_diag = diag_mod.load_latest_crash_report(self.sandbox_server_dir)
+        tok_cfg = diag_mod.load_diag_token_settings(self.sandbox_server_dir)
         net_snap = self.network_manager.status_snapshot(cfg.port)
         local_sha = ''
         try:
             local_sha = str(self.updater.current_head() or '')
         except Exception:
             local_sha = ''
+        gal_ok, gal_reason, gal_paths = games.validate_galaxy_installs(self.root, cfg.galaxy_mode)
         return dict(
             running=srv_running,
             pid=getattr(srv_proc, 'pid', 0) if srv_running else 0,
@@ -714,20 +749,44 @@ class LauncherState:
             network_access=net_snap,
             github_update=self._last_github_check,
             local_sha=local_sha,
-            log_tail=log_tail,
+            log_tail=[diag_mod.scrub_sensitive_text(ln, extra_secrets=(cfg.password,)) for ln in log_tail],
+            storage_warning=self.storage_redirect_note,
+            diagnostics=dict(
+                has_crash_report=bool(latest_diag.get('md_path') or latest_diag.get('json_path')),
+                latest_report_path=diag_mod.scrub_sensitive_text(str(latest_diag.get('md_path') or '')),
+                latest_error_signature=str(latest_diag.get('error_signature') or ''),
+                latest_reason=diag_mod.scrub_sensitive_text(str(latest_diag.get('reason') or '')),
+                latest_issue_url=str(latest_diag.get('issue_url') or ''),
+                github_token_configured=bool(tok_cfg.get('configured')),
+                github_token_hint=str(tok_cfg.get('token_hint') or ''),
+                auto_upload_enabled=bool(tok_cfg.get('auto_upload') or getattr(cfg, 'auto_report_crashes', False)),
+                from_env=bool(tok_cfg.get('from_env')),
+            ),
             config=asdict(cfg),
             status=live_status,
             active_shards=list(live_status.get('active_shards') or []),
             cli_preview=' '.join(cli_parts),
             models=[m[0] for m in openrouter_setup.MODELS],
+            galaxy_validation=dict(
+                ok=bool(gal_ok),
+                reason=str(gal_reason or ''),
+                k1_ready=bool(gal_paths.get('k1')),
+                k2_ready=bool(gal_paths.get('k2')),
+            ),
         )
 
-    def _require_core_install(self):
+    def _require_core_install(self, galaxy_mode='k1'):
+        mode = sandbox_mod.normalize_galaxy_mode(galaxy_mode)
         pf = self.refresh_preflight(deep_ai=False)
         by_id = {c['id']: c for c in pf['checks']}
-        for must_pass in ('engine_integrity', 'runtime_deps', 'game_data', 'workspace_ready'):
+        required = ('engine_integrity', 'runtime_deps', 'game_data', 'workspace_ready') if mode in ('k1', 'combined') else ('engine_integrity', 'runtime_deps', 'workspace_ready')
+        for must_pass in required:
             if by_id[must_pass]['status'] != 'pass':
                 raise ValueError(f'Cannot launch yet: {by_id[must_pass]["label"]} — {by_id[must_pass]["summary"]}')
+        if mode in ('k2', 'combined'):
+            gal_ok, gal_reason, _ = games.validate_galaxy_installs(self.root, mode)
+            if not gal_ok:
+                raise ValueError(f'Cannot launch {mode} galaxy yet: {gal_reason or "KotOR II installation missing."}')
 
     def ping_sandbox_ai(self, payload):
         api_key = str((payload or {}).get('api_key') or '').strip()
@@ -743,10 +802,11 @@ class LauncherState:
             if self.sandbox_server_proc is not None and self.sandbox_server_proc.poll() is None:
                 return dict(ok=True, already_running=True, server=self.sandbox_server_snapshot(),
                             message='Dedicated Sandbox Server is already running.')
-        self._require_core_install()
         cfg = sandbox_srv.load_server_config(self.root)
+        next_mode = sandbox_mod.normalize_galaxy_mode((payload or {}).get('galaxy_mode', cfg.galaxy_mode) if isinstance(payload, dict) else cfg.galaxy_mode)
+        self._require_core_install(galaxy_mode=next_mode)
         for key in (
-            'server_name', 'port', 'max_players', 'password', 'zone_id', 'bot_count',
+            'server_name', 'port', 'max_players', 'password', 'galaxy_mode', 'zone_id', 'bot_count',
             'xp_multiplier', 'jedi_unlock_level', 'camp_respawn_sec', 'chest_respawn_sec',
             'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec', 'boss_hp_multiplier',
             'public_host', 'idle_shard_ttl_sec', 'single_port_mux',
@@ -979,12 +1039,120 @@ class LauncherState:
         res['server'] = self.sandbox_server_snapshot()
         return res
 
+    def get_sandbox_diagnostics(self, *, exit_code=None, reason: str = ''):
+        cfg = sandbox_srv.load_server_config(self.root)
+        with self._lock:
+            srv_proc = self.sandbox_server_proc
+        if exit_code is None and srv_proc is not None and srv_proc.poll() is not None:
+            exit_code = srv_proc.poll()
+        bundle = diag_mod.collect_diagnostic_bundle(
+            self.root,
+            self.sandbox_server_dir,
+            exit_code=exit_code,
+            reason=reason,
+            config_dict=asdict(cfg),
+        )
+        issue_url = diag_mod.build_github_issue_url(bundle, repo=cfg.github_repo)
+        tok = diag_mod.load_diag_token_settings(self.sandbox_server_dir)
+        return dict(
+            ok=True,
+            bundle=bundle,
+            issue_url=issue_url,
+            token_configured=bool(tok['configured']),
+            token_hint=tok['token_hint'],
+            auto_upload_enabled=bool(tok['auto_upload'] or cfg.auto_report_crashes),
+            from_env=bool(tok['from_env']),
+            storage_warning=self.storage_redirect_note,
+        )
+
+    def report_sandbox_issue(self, payload: dict, *, opener=None):
+        body = payload if isinstance(payload, dict) else {}
+        mode = str(body.get('mode') or 'open_browser').strip().lower()
+        cfg = sandbox_srv.load_server_config(self.root)
+
+        if mode == 'save_settings':
+            token_val = body.get('token')
+            clear_tok = bool(body.get('clear_token', False))
+            auto_up = body.get('auto_upload')
+            saved_tok = diag_mod.save_diag_token_settings(
+                self.sandbox_server_dir,
+                token=(str(token_val).strip() if token_val else None),
+                auto_upload=auto_up,
+                clear_token=clear_tok,
+            )
+            if auto_up is not None:
+                cfg.auto_report_crashes = bool(auto_up)
+                sandbox_srv.save_server_config(self.root, cfg)
+            return dict(
+                ok=True,
+                mode='save_settings',
+                token_configured=bool(saved_tok['configured']),
+                token_hint=saved_tok['token_hint'],
+                auto_upload_enabled=bool(saved_tok['auto_upload']),
+                message='Saved diagnostic auto-report settings locally (never synced to public packages).',
+                server=self.sandbox_server_snapshot(),
+            )
+
+        with self._lock:
+            srv_proc = self.sandbox_server_proc
+        exit_code = srv_proc.poll() if (srv_proc is not None and srv_proc.poll() is not None) else body.get('exit_code')
+        bundle = diag_mod.collect_diagnostic_bundle(
+            self.root,
+            self.sandbox_server_dir,
+            exit_code=exit_code,
+            reason=str(body.get('reason') or ''),
+            config_dict=asdict(cfg),
+        )
+        json_path, md_path = diag_mod.save_crash_bundle(self.sandbox_server_dir, bundle)
+        issue_url = diag_mod.build_github_issue_url(bundle, repo=cfg.github_repo)
+
+        if mode == 'api_upload':
+            tok = str(body.get('token') or diag_mod.load_diag_token_settings(self.sandbox_server_dir).get('token') or '').strip()
+            up = diag_mod.upload_github_issue(
+                bundle,
+                repo=cfg.github_repo,
+                token=tok,
+                state_dir=self.sandbox_server_dir,
+                opener=opener,
+            )
+            return dict(
+                ok=bool(up.get('ok')),
+                mode='api_upload',
+                issue_url=up.get('issue_url') or issue_url,
+                issue_number=int(up.get('issue_number') or 0),
+                deduplicated=bool(up.get('deduplicated')),
+                markdown=bundle['markdown'],
+                saved_path=diag_mod.scrub_sensitive_text(str(md_path)),
+                error=up.get('error', ''),
+                message=up.get('message', ''),
+                server=self.sandbox_server_snapshot(),
+            )
+
+        if mode == 'open_browser':
+            if body.get('open_browser', True):
+                webbrowser.open(issue_url)
+            return dict(
+                ok=True,
+                mode='open_browser',
+                issue_url=issue_url,
+                markdown=bundle['markdown'],
+                saved_path=diag_mod.scrub_sensitive_text(str(md_path)),
+                json_path=diag_mod.scrub_sensitive_text(str(json_path)),
+                message='Prepared scrubbed diagnostic bundle & opened GitHub Issue form.',
+                server=self.sandbox_server_snapshot(),
+            )
+
+        raise ValueError(f'Unknown report mode: {mode!r}')
+
     def connect_sandbox_client(self, payload):
         with self._lock:
             if self.game_proc is not None and self.game_proc.poll() is None:
                 return dict(ok=True, already_running=True, message='A KotOR: Unscripted client is already running.')
-        self._require_core_install()
         body = payload if isinstance(payload, dict) else {}
+        galaxy_mode = sandbox_mod.normalize_galaxy_mode(
+            body.get('galaxy_mode') or sandbox_srv.load_server_config(self.root).galaxy_mode
+        )
+        self._require_core_install(galaxy_mode=galaxy_mode)
         address = str(body.get('address') or '').strip()
         if not address:
             raise ValueError('Enter a server IP:Port (or join code) to connect.')
@@ -1004,6 +1172,7 @@ class LauncherState:
             '--name', player_name,
             '--address', address,
             '--base-class', base_class,
+            '--galaxy-mode', galaxy_mode,
         ]
         if start_zone:
             cmd += ['--start-zone', start_zone]
@@ -1012,7 +1181,8 @@ class LauncherState:
 
         if self._client_spawner is not None:
             proc = self._client_spawner(
-                cmd, dict(player_name=player_name, address=address, base_class=base_class, start_zone=start_zone or '')
+                cmd, dict(player_name=player_name, address=address, base_class=base_class,
+                          start_zone=start_zone or '', galaxy_mode=galaxy_mode)
             )
         else:
             log_path = self.root / 'local' / 'player2' / 'launcher-client.log'
@@ -1167,6 +1337,9 @@ def make_launcher_server(state, port=0):
                 return
             if route == '/api/sandbox/github-status':
                 self._send_json(state.check_github_update(force=False))
+                return
+            if route == '/api/sandbox/diagnostics':
+                self._send_json(state.get_sandbox_diagnostics())
                 return
             if route == '/api/openrouter/models':
                 qs = parse_qs(parsed.query)
@@ -1343,6 +1516,10 @@ def make_launcher_server(state, port=0):
                     return
                 if route == '/api/sandbox/network-access':
                     res = state.configure_network_access(body)
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/report-issue':
+                    res = state.report_sandbox_issue(body)
                     self._send_json(res)
                     return
                 self.send_error(HTTPStatus.NOT_FOUND)

@@ -13,10 +13,10 @@ import shutil
 import time
 
 # What the engine reads. Saves, Override (mods), ReShade and the like are left behind on purpose.
-RESOURCE_ROOTS = ('data', 'movies', 'streammusic', 'streamsounds', 'streamwaves', 'lips', 'TexturePacks', 'rims',
-                  'modules', 'miles')
-ROOT_FILES = ('swkotor.exe', 'binkw32.dll', 'Mss32.dll', 'Patchw32.dll', 'chitin.key', 'dialog.tlk', 'patch.erf',
-              'swkotor.ini')
+RESOURCE_ROOTS = ('data', 'movies', 'streammusic', 'streamsounds', 'streamwaves', 'streamvoice', 'lips',
+                  'TexturePacks', 'rims', 'modules', 'miles')
+ROOT_FILES = ('swkotor.exe', 'swkotor2.exe', 'binkw32.dll', 'Mss32.dll', 'Patchw32.dll', 'chitin.key', 'dialog.tlk',
+              'patch.erf', 'swkotor.ini', 'swkotor2.ini')
 NEEDED = ('chitin.key', 'dialog.tlk')           # without these it is not a KotOR installation
 NEEDED_FOLDERS = ('data', 'modules')
 EMPTY_FOLDERS = ('saves', 'Override', 'logs', 'Temp', 'currentgame', 'gameinprogress')
@@ -110,10 +110,19 @@ def find_install(env=None, registry=_registry):
 
 def _selected(source):
     """(files to copy, total bytes). Links are refused: a copy follows nothing out of the game folder."""
-    files = [source / name for name in ROOT_FILES if (source / name).is_file()]
+    children = {entry.name.lower(): entry for entry in source.iterdir()}
+    files = []
+    seen_files = set()
+    for name in ROOT_FILES:
+        cand = children.get(name.lower())
+        if cand is not None and cand.is_file():
+            key = str(cand).lower()
+            if key not in seen_files:
+                seen_files.add(key)
+                files.append(cand)
     for name in RESOURCE_ROOTS:
-        start = source / name
-        if not start.exists():
+        start = children.get(name.lower())
+        if start is None or not start.exists():
             continue
         if start.is_symlink():
             raise SetupError(f'{name} in the game folder is a link; copy refused.')
@@ -125,11 +134,12 @@ def _selected(source):
     return files, sum(path.stat().st_size for path in files)
 
 
-def copy_game(source, destination, progress=print, disk_usage=shutil.disk_usage, on_progress=None):
+def copy_game(source, destination, progress=print, disk_usage=shutil.disk_usage, on_progress=None, *, validator=None):
     """Copy the game data from source (a KotOR installation) into destination, which must not exist yet. Each file is
     checked by its hash after copying. Returns dict(files, bytes). Raises SetupError with a plain reason."""
     source, destination = Path(source).absolute(), Path(destination).absolute()
-    wrong = check_install(source)
+    check_fn = validator or check_install
+    wrong = check_fn(source)
     if wrong:
         raise SetupError(wrong)
     if destination.exists():

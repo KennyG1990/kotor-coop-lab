@@ -22,7 +22,9 @@ import subprocess
 import threading
 import time
 
+from . import diagnostics as diag_mod
 from . import engine as eng_mod
+from . import games as games_mod
 from . import github_updater as updater_mod
 from . import network_access
 from . import sandbox as sandbox_mod
@@ -229,13 +231,18 @@ class ClusterUdpMux:
             pass
 
 
-def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, control_port: int):
+def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, control_port: int, *,
+                         k1_dir=None, k2_dir=None):
     """CLI arguments for a dedicated headless shard (--coop-enemy-scaling 0 for D20 solo balance)."""
     mod_name = _module_for_zone(cfg.zone_id)
+    mode = sandbox_mod.normalize_galaxy_mode(getattr(cfg, 'galaxy_mode', 'k1'))
+    zspec = sandbox_mod.ZONE_BY_ID.get(str(cfg.zone_id or '').strip().lower())
+    shard_game = zspec.game_id if zspec is not None else 'k1'
+    hud_profile = 'k2' if (mode in ('k2', 'combined') or shard_game == 'k2') else 'k1'
     args = [
         str(exe_path),
         '--game', str(game_dir),
-        '--hud', 'k1',
+        '--hud', hud_profile,
         '--dedicated',
         '--host', str(cfg.port),
         '--coop-max-players', str(cfg.max_players),
@@ -250,12 +257,23 @@ def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, c
         '--run-unfocused', '1',
         '--logsev', '3',
     ]
+    if mode == 'combined':
+        if shard_game == 'k1':
+            if k2_dir:
+                args += ['--k2game', str(k2_dir), '--k2merge', '1']
+        elif k1_dir:
+            args += ['--k1game', str(k1_dir)]
+        args += ['--coop-require-k2']
+    elif mode == 'k2':
+        if k1_dir and (Path(k1_dir) / 'chitin.key').is_file():
+            args += ['--k1game', str(k1_dir)]
+        args += ['--coop-require-k2']
     if cfg.password:
         args += ['--coop-password', cfg.password]
     return args
 
 
-def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float = 65.0):
+def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float = 90.0):
     """Advance through initial Endar Spire load cleanly until dedicated host runs `zone_id`."""
     target = _module_for_zone(zone_id)
     deadline = time.monotonic() + timeout
@@ -325,11 +343,13 @@ class SandboxClusterCoordinator:
         loopback_only: bool = True,
         isolated_runtime: bool = False,
         game_dir: Path | None = None,
+        k2_game_dir: Path | None = None,
     ):
         self.root = Path(root)
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.game_dir = Path(game_dir) if game_dir is not None else (self.root / 'test-install')
+        self.k2_game_dir = Path(k2_game_dir) if k2_game_dir is not None else Path(games_mod.copied_game_dir(self.root, 'k2')[0])
         self.config = config.clean()
         self.gateway_zone = self.config.zone_id
         self.seed = seed
@@ -388,6 +408,23 @@ class SandboxClusterCoordinator:
             cand = eng_mod.available_port(socket.SOCK_DGRAM)
         return cand
 
+    @staticmethod
+    def _read_shard_log_tails(shard_dir: Path, runtime_dir: Path, max_lines: int = 12) -> str:
+        sections = []
+        for label, path in (
+            ('dedicated-engine.log', Path(shard_dir) / 'dedicated-engine.log'),
+            ('engine.log', Path(runtime_dir) / 'engine.log'),
+        ):
+            if not path.is_file():
+                continue
+            try:
+                lines = [ln.strip() for ln in path.read_text(encoding='utf-8', errors='replace').splitlines() if ln.strip()]
+            except OSError:
+                continue
+            if lines:
+                sections.append(f'[{label} tail]\n' + '\n'.join(lines[-max_lines:]))
+        return '\n'.join(sections)
+
     def _log_event(self, text: str):
         clean = ' '.join(str(text or '').split())[:180]
         if clean:
@@ -407,15 +444,35 @@ class SandboxClusterCoordinator:
                     shutil.copy2(f, dst)
         exe_path = runtime_dir / 'engine.exe'
         eng_mod.verify_engine(exe_path, eset['sha256'])
-        game_dir = self.game_dir
-        if not (game_dir / 'chitin.key').is_file():
+        mode = sandbox_mod.normalize_galaxy_mode(getattr(shard_cfg, 'galaxy_mode', 'k1'))
+        zspec = sandbox_mod.ZONE_BY_ID.get(str(shard_cfg.zone_id or '').strip().lower())
+        shard_game = zspec.game_id if zspec is not None else 'k1'
+        if mode == 'combined':
+            if not (self.game_dir / 'chitin.key').is_file():
+                raise RuntimeError('KotOR I data missing in test-install for Combined Galaxy mode.')
+            if not (self.k2_game_dir / 'chitin.key').is_file():
+                raise RuntimeError('KotOR II data missing in games/k2 for Combined Galaxy mode.')
+        elif mode == 'k2':
+            if not (self.k2_game_dir / 'chitin.key').is_file():
+                raise RuntimeError('KotOR II data missing in games/k2.')
+        elif not (self.game_dir / 'chitin.key').is_file():
             raise RuntimeError('Isolated game data missing in test-install.')
+        game_dir = self.k2_game_dir if shard_game == 'k2' else self.game_dir
 
         control_port = eng_mod.available_port(socket.SOCK_STREAM)
-        cmd = build_dedicated_args(exe_path, game_dir, shard_cfg, control_port)
+        cmd = build_dedicated_args(
+            exe_path,
+            game_dir,
+            shard_cfg,
+            control_port,
+            k1_dir=self.game_dir,
+            k2_dir=self.k2_game_dir,
+        )
         # In single_port_mux mode, bind all backend shards strictly to 127.0.0.1 so only the mux UDP port is exposed.
         bind_loopback = bool(self.loopback_only or getattr(self.config, 'single_port_mux', False))
         env = dict(os.environ, REONE_COOP_LOOPBACK='1' if bind_loopback else '0')
+        env.setdefault('ALSOFT_DRIVERS', 'null')
+        env.setdefault('REONE_DEDICATED_NO_AUDIO', '1')
         out_log = (shard_dir / 'dedicated-engine.log').open('ab')
         proc = subprocess.Popen(
             cmd,
@@ -425,12 +482,23 @@ class SandboxClusterCoordinator:
             env=env,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
+        try:
+            boot_timeout = float(os.environ.get('KOTOR_SHARD_BOOT_TIMEOUT') or 150.0)
+        except ValueError:
+            boot_timeout = 150.0
+        boot_timeout = max(0.3, boot_timeout)
         host = None
-        deadline = time.monotonic() + 45.0
+        deadline = time.monotonic() + boot_timeout
         while time.monotonic() < deadline:
             if proc.poll() is not None:
+                out_log.flush()
                 out_log.close()
-                raise RuntimeError(f'Dedicated shard ({shard_cfg.zone_id}) exited early with code {proc.returncode}')
+                tail = self._read_shard_log_tails(shard_dir, runtime_dir)
+                msg = f'Dedicated shard ({shard_cfg.zone_id}) exited early with code {proc.returncode}'
+                if tail:
+                    msg += f'\n{tail}'
+                self._record_error(shard_cfg.zone_id, 'spawn_shard', msg)
+                raise RuntimeError(msg)
             try:
                 host = eng_mod.Channel(control_port)
                 break
@@ -438,9 +506,25 @@ class SandboxClusterCoordinator:
                 time.sleep(0.25)
         if host is None:
             proc.terminate()
+            try:
+                proc.wait(timeout=3.0)
+            except Exception:
+                pass
+            out_log.flush()
             out_log.close()
-            raise TimeoutError(f'Dedicated shard ({shard_cfg.zone_id}) control port did not open.')
-        wait_for_dedicated_world(host, shard_cfg.zone_id)
+            tail = self._read_shard_log_tails(shard_dir, runtime_dir)
+            msg = f'Dedicated shard ({shard_cfg.zone_id}) control port did not open within {boot_timeout:.0f}s.'
+            if tail:
+                msg += f'\n{tail}'
+            self._record_error(shard_cfg.zone_id, 'spawn_shard', msg)
+            raise TimeoutError(msg)
+        try:
+            wait_for_dedicated_world(host, shard_cfg.zone_id)
+        except Exception as err:
+            tail = self._read_shard_log_tails(shard_dir, runtime_dir)
+            detail = f'{err}\n{tail}' if tail else str(err)
+            self._record_error(shard_cfg.zone_id, 'world_boot', detail)
+            raise RuntimeError(detail) from err
         return dict(proc=proc, host=host, log_handle=out_log, runtime_dir=runtime_dir, control_port=control_port)
 
     def ensure_shard(self, zone_id: str):
@@ -469,6 +553,8 @@ class SandboxClusterCoordinator:
         spawner = self.shard_spawner or self._default_spawn_shard
         spawned = spawner(shard_cfg, shard_dir)
         host = spawned['host']
+        zspec = sandbox_mod.ZONE_BY_ID.get(zid)
+        shard_game_dir = self.k2_game_dir if (zspec is not None and zspec.game_id == 'k2') else self.game_dir
         daemon = sbx_srv.SandboxServerDaemon(
             self.root,
             host,
@@ -478,7 +564,7 @@ class SandboxClusterCoordinator:
             seed=self.seed + len(self.shards),
             transfer_callback=self.request_player_transfer,
             shared_players_lock=self.players_lock,
-            game_dir=self.game_dir,
+            game_dir=shard_game_dir,
         )
         boot = daemon.initialize_world()
         if is_gateway and single_mux and self._udp_mux is None:
@@ -505,11 +591,21 @@ class SandboxClusterCoordinator:
         return rec
 
     def boot_gateway(self):
+        if self.shard_spawner is None:
+            gal_ok, gal_reason, _ = games_mod.validate_galaxy_installs(self.root, self.config.galaxy_mode)
+            if not gal_ok:
+                raise RuntimeError(gal_reason or 'Required game files are not installed.')
         return self.ensure_shard(self.gateway_zone)
 
     def request_player_transfer(self, source_daemon: sbx_srv.SandboxServerDaemon, guest_entry: dict, target_zone: str) -> bool:
         zid = str(target_zone or '').strip().lower()
         if zid not in sandbox_mod.ZONE_BY_ID or zid == source_daemon.zone.zone_id:
+            return False
+        dest_spec = sandbox_mod.ZONE_BY_ID[zid]
+        mode = sandbox_mod.normalize_galaxy_mode(getattr(self.config, 'galaxy_mode', 'k1'))
+        if mode == 'k1' and dest_spec.game_id == 'k2':
+            return False
+        if mode == 'k2' and dest_spec.game_id == 'k1':
             return False
         dest = self.ensure_shard(zid)
         now = time.monotonic()
@@ -538,6 +634,8 @@ class SandboxClusterCoordinator:
             if self.config.public_host
             else f':{target_port}'
         )
+        if mode == 'combined' and dest_spec.game_id != source_daemon.zone.game_id:
+            redirect_target = f'{redirect_target}|game={dest_spec.game_id}'
         tref = str(int(cid)) if cid is not None else gname
         ok = source_daemon.redirect_guest(tref, redirect_target)
         if ok:
@@ -1065,6 +1163,7 @@ class SandboxClusterCoordinator:
                 '  kill <id> [zone]       - Defeat NPC by object ID',
                 '  restart [reason]       - Rolling server restart (warns & holds connected players)',
                 '  update_restart         - Pull clean GitHub fast-forward update + rolling restart',
+                '  diag                   - Save sanitized System Info + Engine logs & show GitHub Issue URL',
                 '  raw <zone> <cmd...>    - Execute low-level engine console command (diagnostics)',
             ]
         elif verb == 'status':
@@ -1204,6 +1303,23 @@ class SandboxClusterCoordinator:
                 f"Update & Restart complete (old={str(upd.get('old_sha') or '')[:8]} -> new={str(upd.get('new_sha') or '')[:8]}, updated={upd.get('updated')})."
             ]
             data = upd
+        elif verb in ('diag', 'bugreport', 'diagnostics'):
+            reason = ' '.join(args) if args else 'Manual RCON diagnostic dump'
+            bundle = diag_mod.collect_diagnostic_bundle(
+                self.root,
+                self.state_dir,
+                reason=reason,
+                config_dict=asdict(self.config),
+            )
+            json_path, md_path = diag_mod.save_crash_bundle(self.state_dir, bundle)
+            issue_url = diag_mod.build_github_issue_url(bundle, repo=self.config.github_repo)
+            si = bundle['system_info']
+            output_lines = [
+                f"Diagnostic bundle saved (sig={bundle['error_signature']}): {diag_mod.scrub_sensitive_text(str(md_path))}",
+                f"System: {si['os']} | CPU: {si['cpu']} ({si['cpu_cores']} cores) | RAM: {si['ram_avail_mb']}/{si['ram_total_mb']} MB | ProgramFiles={si['in_program_files']}",
+                f"GitHub Issue URL: {issue_url}",
+            ]
+            data = dict(json_path=str(json_path), md_path=str(md_path), signature=bundle['error_signature'], issue_url=issue_url)
         elif verb == 'raw':
             if len(args) < 2:
                 raise ValueError('Usage: raw <zone> <engine_command...>')

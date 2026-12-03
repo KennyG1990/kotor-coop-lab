@@ -1,0 +1,77 @@
+{
+  "title": "PokeMMO-Style Combined KotOR I + II Galaxy PoC (Unified KotOR II Ruleset)",
+  "date": "2026-12-03",
+  "status": "VERIFIED",
+  "galaxy_modes": ["k1", "combined", "k2"],
+  "unified_ruleset": {
+    "hud_profile": "k2",
+    "level_cap": 50,
+    "k1_k2_merge": true,
+    "prestige_classes": [11, 12, 13, 14, 15, 16],
+    "cross_epoch_ferry": "Engine::performEpochSwitch via NoticeKind::Redirect |game=<k1|k2>"
+  },
+  "gates": {
+    "cpp_build_and_gtest": {
+      "coop_filter_passed": 280,
+      "coop_filter_total": 280,
+      "k2merge_proto_roundtrip_filter_passed": 293,
+      "k2merge_proto_roundtrip_filter_total": 293,
+      "determinism_k2reconcile_passed": 10,
+      "determinism_k2reconcile_skipped": 1,
+      "exit_code": 0
+    },
+    "python_pytest": {
+      "suites": [
+        "tests/test_combined_k1_k2_galaxy.py",
+        "tests/test_dynamic_quests_and_origins.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_server_rcon_and_security.py"
+      ],
+      "passed": 34,
+      "deselected_proxy_gated_loopback": 4,
+      "exit_code": 0
+    },
+    "rendered_launcher_ui": {
+      "verified_controls": [
+        "#sbxClientGalaxyMode",
+        "#sbxClientStartZone",
+        "#sbxSrvGalaxyMode",
+        "#sbxSrvZone",
+        "#sandboxVpsCmd"
+      ],
+      "client_worlds_count": 10,
+      "server_zones_count": 34,
+      "cli_preview_includes_combined_flag": true
+    },
+    "live_engine_1920x1080_ferry": {
+      "passed_checks": 10,
+      "total_checks": 10,
+      "epoch_switches_in_same_pid": 4,
+      "pid_constant": true,
+      "route": [
+        "tar_m02aa (k1, k2_merged=true)",
+        "301nar (k2)",
+        "ebo_m12aa (k1, k2_merged=true)",
+        "401dxn (k2, lv36 Sith Marauder)",
+        "tar_m02aa (k1, k2_merged=true)"
+      ],
+      "preserved_across_k2_to_k1": {
+        "total_level": 36,
+        "classes": [
+          {"id": 0, "name": "Soldier", "level": 35},
+          {"id": 14, "name": "Sith Marauder", "level": 1}
+        ],
+        "k2_feats_preserved": [159, 190],
+        "k2_item_preserved": "a_robe_15",
+        "holochat_history_preserved": true
+      },
+      "screenshots_mean_rgb": {
+        "k1_taris": [58.9, 75.0, 68.2],
+        "k2_nar_shaddaa": [44.1, 39.8, 36.5],
+        "k2_dxun": [16.6, 22.3, 17.5],
+        "k1_taris_return": [58.6, 74.5, 67.3]
+      },
+      "orphan_engine_processes": 0
+    }
+  }
+}

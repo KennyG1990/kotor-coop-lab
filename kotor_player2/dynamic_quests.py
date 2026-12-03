@@ -55,6 +55,9 @@ PLANET_PATRON_FACTION = {
     'Kashyyyk': ('wookiee_resistance', 'Czerka & Elder Arbiter'),
     'Lehon': ('jedi_order', 'Expedition Command'),
     'Mandalore Sector': ('mandalorians', 'Crusader Arbiters'),
+    'Nar Shaddaa': ('bounty_guild', 'Exchange Refugee Relief'),
+    'Telos': ('republic_fleet', 'Citadel Restoration Security'),
+    'Dxun': ('mandalorians', 'Mandalorian Clan Arbiters'),
 }
 
 PLANET_FLAVOR = {
@@ -141,6 +144,48 @@ PLANET_FLAVOR = {
             ('Smuggler Vree', 'Spice Courier', 'n_commonf01'),
         ),
         locations=('Czerka Crane Walk', 'Lift Landing Bay', 'Elder Watch-Post'),
+    ),
+    'Nar Shaddaa': dict(
+        broker_name='Atton\'s Contact Tarek',
+        broker_title='Refugee Dock Broker',
+        broker_tpl='g_sithcomm01',
+        hostile_label='Exchange Enforcers & Dock Thugs',
+        fugitives=('Saquesh\'s Courier', 'Serocco Marauder'),
+        victims=('Refugee Pilot Mira', 'Dock Slicer Vorn', 'Freight Quartermaster Kel'),
+        suspects=(
+            ('Borvo the Smuggler', 'Pylon Salvager', 'g_sithcomm01'),
+            ('Odis the Dockhand', 'Cargo Bay Mechanic', 'g_sithass01'),
+            ('Visa Rhen', 'Exchange Debt Collector', 'g_darkjedi01'),
+        ),
+        locations=('Refugee Landing Pad', 'Pylon Three Alcove', 'Jekk\'Jekk Tarr Freight Gate'),
+    ),
+    'Telos': dict(
+        broker_name='Lt. Grenn (Citadel Watch)',
+        broker_title='TSF Investigations Chief',
+        broker_tpl='g_sithcomm01',
+        hostile_label='Black Market Thugs & Rogue Droids',
+        fugitives=('Czerka Saboteur Dax', 'Bounty Hunter Batono'),
+        victims=('Ithorian Botanist Opo', 'TSF Deputy Harlan', 'Shuttle Tech Venn'),
+        suspects=(
+            ('Contractor Lorso', 'Czerka Liaison', 'g_sithcomm01'),
+            ('Slicer Corrun', 'Docking Monitor', 'g_sithass01'),
+            ('Mercenary Zherron', 'Cantina Regular', 'g_darkjedi01'),
+        ),
+        locations=('Entertainment Promenade', 'Docking Module 126', 'Ithorian Vivarium Gate'),
+    ),
+    'Dxun': dict(
+        broker_name='Mandalorian Scout Kelborn',
+        broker_title='Clan Ordo Pathfinder',
+        broker_tpl='n_mandalorian',
+        hostile_label='Jungle Cannoks, Bomas & Zakkeg Beasts',
+        fugitives=('Deserter Kex', 'Sith Assassin Cell Lead'),
+        victims=('Clan Tracker Zuka', 'Supply Runner Bral', 'Recon Probe Tech'),
+        suspects=(
+            ('Warrior Davrel', 'Perimeter Sentry', 'n_mandalorian'),
+            ('Technician Xarga', 'Armory Quartermaster', 'g_sithass01'),
+            ('Sith Stalker Vash', 'Cloaked Infiltrator', 'g_darkjedi01'),
+        ),
+        locations=('Mandalorian Cache Ridge', 'Crashed Shuttle Ravine', 'Perimeter Turret Gate'),
     ),
 }
 

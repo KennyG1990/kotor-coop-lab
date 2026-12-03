@@ -1187,18 +1187,30 @@
           </div>
         </div>
       </div>
-      <div>
-        <label for="sbxClientStartZone">Starting World (New Characters)</label>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <select id="sbxClientStartZone" class="holo-select">
-            <option value="manm26aa">Manaan — Ahto West Plaza (Republic / Neutral Hub)</option>
-            <option value="korr_m33aa">Korriban — Dreshdae &amp; Sith Academy (Sith / Dark Side)</option>
-            <option value="danm13">Dantooine — Jedi Enclave (Jedi / Republic)</option>
-            <option value="tar_m02aa">Taris — Upper City Promenade (Mercenary / Swoop)</option>
-            <option value="tat_m17aa">Tatooine — Anchorhead Spaceport (Bounty Guild / Czerka)</option>
-            <option value="kas_m22aa">Kashyyyk — Czerka Landing Port (Wookiee / Shadowlands)</option>
-            <option value="choose">Choose In-Game Menu on Login</option>
-          </select>
+      <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px;">
+        <div>
+          <label for="sbxClientGalaxyMode">Universe Ruleset</label>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <select id="sbxClientGalaxyMode" class="holo-select" onchange="onClientGalaxyModeChange()">
+              <option value="k1">KotOR I Only (3956 BBY)</option>
+              <option value="combined">Combined Galaxy — KotOR I + II (PokeMMO Lv 50 K2 Rules)</option>
+              <option value="k2">KotOR II: TSL Only (3951 BBY)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="sbxClientStartZone">Starting World (New Characters)</label>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <select id="sbxClientStartZone" class="holo-select">
+              <option value="manm26aa">Manaan — Ahto West Plaza (Republic / Neutral Hub)</option>
+              <option value="korr_m33aa">Korriban — Dreshdae &amp; Sith Academy (Sith / Dark Side)</option>
+              <option value="danm13">Dantooine — Jedi Enclave (Jedi / Republic)</option>
+              <option value="tar_m02aa">Taris — Upper City Promenade (Mercenary / Swoop)</option>
+              <option value="tat_m17aa">Tatooine — Anchorhead Spaceport (Bounty Guild / Czerka)</option>
+              <option value="kas_m22aa">Kashyyyk — Czerka Landing Port (Wookiee / Shadowlands)</option>
+              <option value="choose">Choose In-Game Menu on Login</option>
+            </select>
+          </div>
         </div>
       </div>
       <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
@@ -1276,6 +1288,17 @@
             <div>
               <label for="sbxSrvPassword">Server Password</label>
               <input id="sbxSrvPassword" type="password" class="holo-select" placeholder="None (Public)" oninput="updateServerCliPreview()" />
+            </div>
+          </div>
+
+          <div>
+            <label for="sbxSrvGalaxyMode">Galaxy Server Ruleset</label>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <select id="sbxSrvGalaxyMode" class="holo-select" onchange="onServerGalaxyModeChange()">
+                <option value="k1">KotOR I Only (3956 BBY)</option>
+                <option value="combined">Combined Galaxy — KotOR I + II (PokeMMO Lv 50 Unified K2 Rules)</option>
+                <option value="k2">KotOR II: TSL Only (3951 BBY)</option>
+              </select>
             </div>
           </div>
 
@@ -1372,10 +1395,36 @@
             Uptime: — • RAM: — • Shards: 0 • Players: 0
           </div>
         </div>
+        <div id="sbxStorageWarning" style="display:none;padding:6px 9px;border-radius:7px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);font-size:11px;color:#fde68a;"></div>
         <div id="sbxShardSummary" style="font-size:11.5px;font-family:Consolas,monospace;color:#b8d4f4;line-height:1.45;">
           Start Dedicated Server to stream live memory, shard ticks, ENet connection stats, and errors.
         </div>
         <div id="sbxHealthErrors" style="display:none;padding:6px 9px;border-radius:7px;background:rgba(120,25,35,0.35);border:1px solid rgba(242,95,107,0.45);font-size:11px;font-family:Consolas,monospace;color:#ffb4bc;max-height:85px;overflow-y:auto;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding-top:2px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-gold" id="sbxReportGithubBtn" style="padding:4px 10px;font-size:11px;" onclick="reportIssueToGithub()">🐞 Dump Error &amp; System Info to GitHub</button>
+            <button class="btn btn-holo" id="sbxCopyDiagBtn" style="padding:4px 10px;font-size:11px;" onclick="copySanitizedDiagBundle()">📋 Copy Sanitized Log Bundle</button>
+            <button class="btn btn-holo" id="sbxToggleDiagPreviewBtn" style="padding:4px 10px;font-size:11px;" onclick="toggleDiagPreview()">👁 Inspect Report</button>
+          </div>
+          <span id="sbxDiagStatusLabel" style="font-size:10.5px;color:var(--text-muted);">Zero-secret browser issue or local PAT auto-upload.</span>
+        </div>
+        <pre id="sbxDiagPreviewBox" style="display:none;margin:0;padding:8px 10px;border-radius:7px;background:#030712;border:1px solid rgba(94,156,220,0.28);font-family:Consolas,monospace;font-size:10.5px;color:#cde3ff;max-height:145px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;user-select:text;"></pre>
+        <details id="sbxDiagTokenDetails" style="padding:6px 9px;border-radius:7px;background:rgba(12,20,38,0.75);border:1px solid rgba(94,156,220,0.2);">
+          <summary style="cursor:pointer;font-size:11px;font-weight:700;color:var(--cyan);user-select:none;">⚙ Headless Mini PC Auto-Dump Settings (Optional GitHub Issues Token)</summary>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;font-size:11px;color:var(--text-muted);">
+            <div>Shared write tokens are never bundled in public builds. Paste your own fine-grained GitHub PAT (<b>Issues: Write</b> only) to auto-post crashes from headless Mini PCs, or leave blank for 1-click browser submission.</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input id="sbxDiagTokenInput" type="password" class="holo-select" style="flex:1;min-width:190px;font-size:11px;" placeholder="github_pat_... (stored locally, never packaged)" />
+              <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer;color:var(--text-main);">
+                <input type="checkbox" id="sbxDiagAutoChk" />
+                Auto-upload crashes
+              </label>
+              <button class="btn btn-emerald" style="padding:4px 10px;font-size:11px;" onclick="saveDiagAutoSettings(false)">Save</button>
+              <button class="btn btn-holo" id="sbxClearDiagTokenBtn" style="padding:4px 9px;font-size:11px;" onclick="saveDiagAutoSettings(true)">Clear PAT</button>
+            </div>
+            <div id="sbxDiagTokenHint" style="font-size:10.5px;color:var(--text-muted);">No local diagnostic token saved (1-click GitHub browser issue active).</div>
+          </div>
+        </details>
       </div>
 
       <!-- 5. LIVE NPC ID INSPECTOR + ARMA 3 RCON CLI -->
@@ -2549,13 +2598,15 @@ function switchSandboxTab(tab) {
 function updateServerCliPreview() {
   const port = document.getElementById('sbxSrvPort').value || '27016';
   const maxP = document.getElementById('sbxSrvMaxPlayers').value || '8';
-  const zone = document.getElementById('sbxSrvZone').value || 'manm26aa';
+  const mode = (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || 'k1';
+  const zone = document.getElementById('sbxSrvZone').value || (mode === 'k2' ? '301nar' : 'manm26aa');
   const xp = document.getElementById('sbxSrvXpMult').value || '1';
   const jedi = document.getElementById('sbxSrvJediLevel').value || '8';
   const bots = document.getElementById('sbxSrvBots').value || '4';
   const pw = document.getElementById('sbxSrvPassword').value;
   const singleMux = document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked;
   let cmd = `python tools/sandbox_server.py --port ${port} --zone ${zone} --max-players ${maxP} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
+  if (mode !== 'k1') cmd += ` --galaxy-mode ${mode}`;
   if (singleMux) cmd += ' --single-port-mux';
   if (pw) cmd += ' --password ***';
   document.getElementById('sandboxVpsCmd').textContent = cmd;
@@ -2645,6 +2696,61 @@ function _renderNetworkBox(srv) {
   }
 }
 
+function _syncServerActionButtons(srv) {
+  const cfg = (srv && srv.config) || {};
+  const statusPill = document.getElementById('sbxClientServerStatus');
+  const stopBtn = document.getElementById('stopSandboxServerBtn');
+  const startBtn = document.getElementById('startSandboxServerBtn');
+  const reportBtn = document.getElementById('sbxReportGithubBtn');
+  const storeWarn = document.getElementById('sbxStorageWarning');
+  const hintEl = document.getElementById('sbxDiagTokenHint');
+  const autoChk = document.getElementById('sbxDiagAutoChk');
+
+  if (storeWarn) {
+    if (srv && srv.storage_warning) {
+      storeWarn.style.display = 'block';
+      storeWarn.textContent = srv.storage_warning;
+    } else {
+      storeWarn.style.display = 'none';
+    }
+  }
+  const diag = (srv && srv.diagnostics) || {};
+  if (hintEl) {
+    hintEl.textContent = diag.github_token_configured
+      ? `Local diagnostic PAT saved (${diag.github_token_hint || '***'})${diag.auto_upload_enabled ? ' • Auto-upload ON' : ''}.`
+      : 'No local diagnostic token saved (1-click GitHub browser issue active).';
+  }
+  if (autoChk && document.activeElement !== autoChk && diag.auto_upload_enabled !== undefined) {
+    autoChk.checked = Boolean(diag.auto_upload_enabled);
+  }
+  if (reportBtn) {
+    const hasErr = Boolean((srv && srv.exit_code) || diag.has_crash_report);
+    reportBtn.className = hasErr ? 'btn btn-gold' : 'btn btn-holo';
+    reportBtn.textContent = hasErr ? '🐞 Dump Crash & System Info to GitHub' : '🐞 Dump System Info & Logs to GitHub';
+  }
+
+  if (srv && srv.running) {
+    const shards = Array.isArray(srv.active_shards) && srv.active_shards.length ? srv.active_shards.length : 1;
+    if (statusPill) {
+      statusPill.innerHTML = `<span style="color:#4ade80;font-weight:700;">● Local Dedicated Server ONLINE</span> on port <b>${Number(cfg.port || 27016)}</b> (gateway <b>${escapeHtml(cfg.zone_id || 'manm26aa')}</b>, ${shards} shard(s), PID ${Number(srv.pid || 0)}).`;
+    }
+    if (stopBtn) stopBtn.style.display = 'inline-flex';
+    if (startBtn) {
+      startBtn.textContent = '● Server Running';
+      startBtn.disabled = true;
+    }
+  } else {
+    if (statusPill) {
+      statusPill.innerHTML = 'Enter any remote VPS / LAN host or start your own Dedicated Server in the next tab, then connect below (`--coop-no-pause` real-time MMO mode).';
+    }
+    if (stopBtn) stopBtn.style.display = 'none';
+    if (startBtn) {
+      startBtn.textContent = '▶ LAUNCH DEDICATED SERVER';
+      startBtn.disabled = false;
+    }
+  }
+}
+
 function _renderServerHealthAndNpcs(srv) {
   const badge = document.getElementById('sbxHealthBadge');
   const metrics = document.getElementById('sbxHealthMetrics');
@@ -2728,14 +2834,75 @@ function _renderServerHealthAndNpcs(srv) {
   }
 }
 
+function _renderClientStartZones(mode, preserveVal) {
+  const sbx = (appState && appState.sandbox) || {};
+  const sel = document.getElementById('sbxClientStartZone');
+  if (!sel) return;
+  const k1W = Array.isArray(sbx.k1_starting_worlds) ? sbx.k1_starting_worlds : [];
+  const k2W = Array.isArray(sbx.k2_starting_worlds) ? sbx.k2_starting_worlds : [];
+  const pool = mode === 'combined' ? [...k1W, ...k2W] : (mode === 'k2' ? k2W : k1W);
+  if (pool.length) {
+    const cur = preserveVal || sel.value;
+    sel.innerHTML = pool.map(w => {
+      const tag = String(w.game_id || (k2W.includes(w) ? 'k2' : 'k1')).toUpperCase();
+      return `<option value="${escapeHtml(w.zone_id)}">[${tag}] ${escapeHtml(w.label)}</option>`;
+    }).join('') + '<option value="choose">Choose In-Game Menu on Login</option>';
+    if (Array.from(sel.options).some(o => o.value === cur)) {
+      sel.value = cur;
+    }
+  }
+}
+
+function _renderServerZones(mode, preserveVal) {
+  const sbx = (appState && appState.sandbox) || {};
+  const srvZoneSel = document.getElementById('sbxSrvZone');
+  if (!srvZoneSel || !Array.isArray(sbx.zones)) return;
+  const filtered = sbx.zones.filter(z => {
+    if (z.id === 'random') return false;
+    if (mode === 'combined') return true;
+    return (z.game_id || 'k1') === mode;
+  });
+  const cur = preserveVal || srvZoneSel.value;
+  srvZoneSel.innerHTML = filtered.map(z => {
+    const tag = String(z.game_id || 'k1').toUpperCase();
+    return `<option value="${escapeHtml(z.id)}"${z.installed === false ? ' disabled' : ''}>[${tag}] ${escapeHtml(z.label)}</option>`;
+  }).join('');
+  if (Array.from(srvZoneSel.options).some(o => o.value === cur)) {
+    srvZoneSel.value = cur;
+  } else if (srvZoneSel.options.length) {
+    srvZoneSel.selectedIndex = 0;
+  }
+}
+
+function onClientGalaxyModeChange() {
+  const modeSel = document.getElementById('sbxClientGalaxyMode');
+  if (modeSel) modeSel.dataset.userTouched = '1';
+  _renderClientStartZones((modeSel && modeSel.value) || 'k1');
+}
+
+function onServerGalaxyModeChange() {
+  const modeSel = document.getElementById('sbxSrvGalaxyMode');
+  if (modeSel) modeSel.dataset.userTouched = '1';
+  _renderServerZones((modeSel && modeSel.value) || 'k1');
+  updateServerCliPreview();
+}
+
 function populateSandboxModal() {
   const sbx = (appState && appState.sandbox) || {};
   const srv = (appState && appState.sandbox_server) || {};
   const cfg = srv.config || {};
+  const srvMode = cfg.galaxy_mode || 'k1';
   const clsSel = document.getElementById('sandboxClassSelect');
   const zoneSel = document.getElementById('sandboxZoneSelect');
   const botsSel = document.getElementById('sandboxBotsSelect');
-  const srvZoneSel = document.getElementById('sbxSrvZone');
+  const srvModeSel = document.getElementById('sbxSrvGalaxyMode');
+  const cliModeSel = document.getElementById('sbxClientGalaxyMode');
+  if (srvModeSel && !srvModeSel.dataset.userTouched) {
+    srvModeSel.value = srvMode;
+  }
+  if (cliModeSel && !cliModeSel.dataset.userTouched) {
+    cliModeSel.value = srvMode;
+  }
   if (!clsSel.options.length && Array.isArray(sbx.classes)) {
     clsSel.innerHTML = sbx.classes.map(c =>
       `<option value="${escapeHtml(c.key)}">${escapeHtml(c.label)}</option>`
@@ -2748,12 +2915,8 @@ function populateSandboxModal() {
     ).join('');
     zoneSel.value = (sbx.defaults && sbx.defaults.zone_id) || 'manm26aa';
   }
-  if (!srvZoneSel.options.length && Array.isArray(sbx.zones)) {
-    srvZoneSel.innerHTML = sbx.zones.filter(z => z.id !== 'random').map(z =>
-      `<option value="${escapeHtml(z.id)}"${z.installed === false ? ' disabled' : ''}>${escapeHtml(z.label)}</option>`
-    ).join('');
-    srvZoneSel.value = cfg.zone_id || 'manm26aa';
-  }
+  _renderServerZones((srvModeSel && srvModeSel.value) || srvMode, cfg.zone_id || 'manm26aa');
+  _renderClientStartZones((cliModeSel && cliModeSel.value) || srvMode);
   if (!botsSel.options.length && Array.isArray(sbx.bot_presets)) {
     botsSel.innerHTML = sbx.bot_presets.map(p =>
       `<option value="${Number(p.count)}">${escapeHtml(p.label)}</option>`
@@ -2774,21 +2937,7 @@ function populateSandboxModal() {
     muxChk.checked = Boolean(cfg.single_port_mux);
   }
 
-  const statusPill = document.getElementById('sbxClientServerStatus');
-  const stopBtn = document.getElementById('stopSandboxServerBtn');
-  const startBtn = document.getElementById('startSandboxServerBtn');
-  if (srv.running) {
-    const shards = Array.isArray(srv.active_shards) && srv.active_shards.length ? srv.active_shards.length : 1;
-    statusPill.innerHTML = `<span style="color:#4ade80;font-weight:700;">● Local Dedicated Server ONLINE</span> on port <b>${Number(cfg.port || 27016)}</b> (gateway <b>${escapeHtml(cfg.zone_id || 'manm26aa')}</b>, ${shards} shard(s), PID ${Number(srv.pid || 0)}).`;
-    stopBtn.style.display = 'inline-flex';
-    startBtn.textContent = '● Server Running';
-    startBtn.disabled = true;
-  } else {
-    statusPill.innerHTML = 'Enter any remote VPS / LAN host or start your own Dedicated Server in the next tab, then connect below (`--coop-no-pause` real-time MMO mode).';
-    stopBtn.style.display = 'none';
-    startBtn.textContent = '▶ LAUNCH DEDICATED SERVER';
-    startBtn.disabled = false;
-  }
+  _syncServerActionButtons(srv);
   _renderGithubBanner(srv);
   _renderNetworkBox(srv);
   _renderServerHealthAndNpcs(srv);
@@ -2835,11 +2984,100 @@ async function refreshSandboxServerTelemetry() {
     const snap = await apiGet('/api/sandbox/server-status');
     if (snap && appState) {
       appState.sandbox_server = snap;
+      _syncServerActionButtons(snap);
       _renderGithubBanner(snap);
       _renderNetworkBox(snap);
       _renderServerHealthAndNpcs(snap);
     }
   } catch (e) {}
+}
+
+async function copySanitizedDiagBundle() {
+  const lbl = document.getElementById('sbxDiagStatusLabel');
+  if (lbl) lbl.textContent = 'Collecting sanitized system info & engine logs…';
+  const res = await apiGet('/api/sandbox/diagnostics');
+  const md = (res && res.bundle && res.bundle.markdown) || '';
+  if (!md) {
+    showToast('Could not build diagnostic bundle.', 4500);
+    return;
+  }
+  const box = document.getElementById('sbxDiagPreviewBox');
+  if (box) {
+    box.textContent = md;
+    box.style.display = 'block';
+  }
+  try {
+    await navigator.clipboard.writeText(md);
+    if (lbl) lbl.textContent = `Copied scrubbed bundle (sig ${res.bundle.error_signature}) to clipboard.`;
+    showToast('Sanitized error & system info copied to clipboard!');
+  } catch (e) {
+    if (lbl) lbl.textContent = `Report ready below (sig ${res.bundle.error_signature}).`;
+    showToast('Report shown below — copy from preview box.');
+  }
+}
+
+async function toggleDiagPreview() {
+  const box = document.getElementById('sbxDiagPreviewBox');
+  if (!box) return;
+  if (box.style.display === 'block') {
+    box.style.display = 'none';
+    return;
+  }
+  const res = await apiGet('/api/sandbox/diagnostics');
+  box.textContent = (res && res.bundle && res.bundle.markdown) || 'No diagnostics available.';
+  box.style.display = 'block';
+}
+
+async function reportIssueToGithub() {
+  const srv = (appState && appState.sandbox_server) || {};
+  const diag = srv.diagnostics || {};
+  const btn = document.getElementById('sbxReportGithubBtn');
+  const lbl = document.getElementById('sbxDiagStatusLabel');
+  if (btn) btn.disabled = true;
+  if (lbl) lbl.textContent = 'Scrubbing secrets & preparing GitHub issue…';
+  try {
+    const mode = (diag.github_token_configured && diag.auto_upload_enabled) ? 'api_upload' : 'open_browser';
+    const res = await apiPost('/api/sandbox/report-issue', { mode });
+    if (res.markdown) {
+      const box = document.getElementById('sbxDiagPreviewBox');
+      if (box) box.textContent = res.markdown;
+      try { await navigator.clipboard.writeText(res.markdown); } catch (e) {}
+    }
+    if (!res.ok) {
+      if (lbl) lbl.textContent = res.error || res.message || 'GitHub report failed.';
+      showToast(res.error || 'GitHub report failed.', 5500);
+      return;
+    }
+    if (lbl) lbl.textContent = res.issue_url ? `Issue ready: ${res.issue_url}` : (res.message || 'Done.');
+    showToast(res.message || 'GitHub diagnostic issue ready!');
+    if (res.server && appState) {
+      appState.sandbox_server = res.server;
+      _syncServerActionButtons(res.server);
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function saveDiagAutoSettings(clearToken = false) {
+  const inp = document.getElementById('sbxDiagTokenInput');
+  const chk = document.getElementById('sbxDiagAutoChk');
+  const res = await apiPost('/api/sandbox/report-issue', {
+    mode: 'save_settings',
+    token: clearToken ? '' : (inp ? inp.value.trim() : ''),
+    auto_upload: Boolean(chk && chk.checked),
+    clear_token: Boolean(clearToken),
+  });
+  if (!res.ok) {
+    showToast(res.error || 'Could not save diagnostic settings.', 5000);
+    return;
+  }
+  if (inp) inp.value = '';
+  if (res.server && appState) {
+    appState.sandbox_server = res.server;
+    _syncServerActionButtons(res.server);
+  }
+  showToast(res.message || 'Diagnostic settings saved.');
 }
 
 function _appendRconOutput(text) {
@@ -3002,6 +3240,7 @@ function _readServerFormPayload() {
     port: Number(document.getElementById('sbxSrvPort').value || 27016),
     max_players: Number(document.getElementById('sbxSrvMaxPlayers').value || 16),
     password: document.getElementById('sbxSrvPassword').value || '',
+    galaxy_mode: (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || 'k1',
     zone_id: document.getElementById('sbxSrvZone').value || 'manm26aa',
     xp_multiplier: Number(document.getElementById('sbxSrvXpMult').value || 1),
     jedi_unlock_level: Number(document.getElementById('sbxSrvJediLevel').value || 8),
@@ -3075,6 +3314,7 @@ async function connectSandboxClient() {
       password: document.getElementById('sbxJoinPassword').value || '',
       player_name: document.getElementById('sbxClientName').value.trim(),
       base_class: document.getElementById('sbxClientClass').value || 'soldier',
+      galaxy_mode: (document.getElementById('sbxClientGalaxyMode') && document.getElementById('sbxClientGalaxyMode').value) || 'k1',
       start_zone: (document.getElementById('sbxClientStartZone') && document.getElementById('sbxClientStartZone').value) || '',
     });
     if (!res.ok) {

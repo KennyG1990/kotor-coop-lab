@@ -1,0 +1,51 @@
+{
+  "title": "KotOR II Volumetric Skyboxes, Hub Spawn/Gear/Terminal Polish & v0.6.0-rc2",
+  "date": "2026-12-03",
+  "status": "PARTIAL",
+  "notes": "All local code, C++/Python tests, 7x K2 skybox captures, and 4x combined K1+K2 hub polish captures verified; external GitHub push/release blocked by sandbox TLS proxy and physical Mini PC check remains user-side.",
+  "engine_commit": "2ae9ec373e375e823b061d65e02e6263d9371bde",
+  "engine_sha256": "07d263789e665d26d78863bca91909dfc7f971a360a3ac25bcf6923df8e06a23",
+  "gates": {
+    "cpp_gtest": {
+      "filter": "Coop*:Dedicated*:MeshSceneNode*:ShaderSemantics*",
+      "passed": 329,
+      "total": 329,
+      "elapsed_ms": 5634,
+      "exit_code": 0
+    },
+    "python_pytest": {
+      "suites": [
+        "tests/test_hub_polish_and_auto_equip.py",
+        "tests/test_combined_k1_k2_galaxy.py",
+        "tests/test_diagnostics_and_crash_reporter.py"
+      ],
+      "passed": 15,
+      "total": 15,
+      "exit_code": 0
+    },
+    "k2_skybox_visual_audit_1920x1080": {
+      "modules": ["231tel", "301nar", "401dxn", "501ond", "601dan", "701kor", "901mal"],
+      "mean_rgb": {
+        "231tel": [94.2, 115.4, 129.0],
+        "301nar": [31.3, 26.5, 23.6],
+        "401dxn": [43.1, 61.9, 67.0],
+        "501ond": [104.8, 105.7, 124.3],
+        "601dan": [73.5, 77.5, 95.5],
+        "701kor": [103.8, 34.2, 25.3],
+        "901mal": [17.5, 24.9, 25.2]
+      },
+      "terrain_false_positives_visually_confirmed_absent": true,
+      "volumetric_clouds_visually_confirmed": true
+    },
+    "combined_k1_k2_hub_polish_harness": {
+      "passed": 10,
+      "total": 10,
+      "pid_constant": true,
+      "clothed_k1_taris": true,
+      "clothed_k2_nar_shaddaa": true,
+      "dxun_arrival_clear_of_cannoks": true,
+      "k1_return_preserves_marauder_and_robe": true,
+      "orphan_engine_processes": 0
+    }
+  }
+}

@@ -1,0 +1,737 @@
+"""Sanitized System Telemetry, Writeable-State Fallback & GitHub Crash Reporter.
+
+Solves two problems discovered on real Mini PC deployments:
+1. Installs inside UAC write-protected `C:\\Program Files (x86)\\...` silently
+   fail or hit VirtualStore when writing server logs/configs/shards.
+   `resolve_sandbox_server_dir(root)` detects read-only roots cleanly and
+   redirects mutable server state to `%LOCALAPPDATA%\\KotOR Unscripted\\local\\sandbox-server`.
+2. When a dedicated server fails or stalls, operators need rich system telemetry
+   (OS, CPU, RAM, GPU, disk, DLLs, Program Files UAC status, config & shard engine logs)
+   with ZERO secret leakage:
+   - Tier 1 (Zero-Secret Default): Saves a scrubbed crash bundle locally and opens
+     a pre-filled GitHub Issue URL in the user's normal signed-in browser.
+   - Tier 2 (Optional Unattended Auto-Dump): If the server owner stores a local
+     fine-grained GitHub Issues PAT in `github-diag-token.json` or
+     `KOTOR_GITHUB_DIAG_TOKEN`, automatically uploads deduplicated, rate-limited
+     crash issues to GitHub via the Issues REST API.
+"""
+from datetime import datetime, timezone
+import ctypes
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import quote
+import urllib.error
+import urllib.request
+
+DEFAULT_GITHUB_REPO = 'KennyG1990/kotor-coop-lab'
+REPO_SLUG_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+CORE_AND_VC_DLLS = (
+    'SDL3.dll',
+    'OpenAL32.dll',
+    'GameNetworkingSockets.dll',
+    'vcruntime140.dll',
+    'msvcp140.dll',
+)
+
+_SECRET_PATTERNS = (
+    re.compile(r'sk-or-(?:v1-)?[A-Za-z0-9_.-]{8,}', re.IGNORECASE),
+    re.compile(r'\bsk-[A-Za-z0-9_-]{16,}\b'),
+    re.compile(r'\bgithub_pat_[A-Za-z0-9_]{12,}\b'),
+    re.compile(r'\bgh[pousr]_[A-Za-z0-9]{12,}\b'),
+    re.compile(r'(--(?:coop-)?password\s+)(\S+)', re.IGNORECASE),
+    re.compile(r'("(?:password|token|api_key|rcon_token|Authorization)"\s*:\s*")([^"]+)(")', re.IGNORECASE),
+    re.compile(r'(Bearer\s+)([A-Za-z0-9_.-]{10,})', re.IGNORECASE),
+)
+_WIN_HOME_RE = re.compile(r'([A-Za-z]:[\\/]+Users[\\/]+)([^\\/\s"\':;]+)', re.IGNORECASE)
+_UNIX_HOME_RE = re.compile(r'(/(?:Users|home)/)([^/\s"\':;]+)')
+_IPV4_RE = re.compile(r'(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?![\w.])')
+
+
+def is_program_files_path(path) -> bool:
+    """True when `path` resides inside Windows `Program Files` or `Program Files (x86)`."""
+    parts = [p.lower() for p in Path(path).parts]
+    return any(p in ('program files', 'program files (x86)') or p.startswith('program files') for p in parts)
+
+
+def is_dir_writable(path: Path) -> bool:
+    """Deterministically verify create/write/delete inside `path` without touching real user files."""
+    try:
+        target = Path(path)
+        target.mkdir(parents=True, exist_ok=True)
+        probe = target / f'.write_probe_{os.getpid()}_{time.monotonic_ns()}'
+        probe.write_text('ok', encoding='utf-8')
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _fallback_app_data_root() -> Path:
+    base = (
+        os.environ.get('LOCALAPPDATA')
+        or os.environ.get('APPDATA')
+        or os.environ.get('XDG_STATE_HOME')
+        or tempfile.gettempdir()
+    )
+    return Path(base) / 'KotOR Unscripted' / 'local' / 'sandbox-server'
+
+
+def resolve_sandbox_server_dir(root, *, probe_fn=None) -> tuple[Path, bool, str]:
+    """Return `(writable_server_dir, is_local_to_root, warning_note)`.
+
+    Falls back to `%LOCALAPPDATA%\\KotOR Unscripted\\local\\sandbox-server` when the
+    install folder is UAC write-protected (e.g. `C:\\Program Files (x86)\\...`).
+    """
+    root_path = Path(root).resolve()
+    preferred = root_path / 'local' / 'sandbox-server'
+    checker = probe_fn if probe_fn is not None else is_dir_writable
+    if checker(preferred):
+        note = ''
+        if is_program_files_path(root_path):
+            note = (
+                'Installed inside Program Files; recommended location is '
+                '%LOCALAPPDATA%\\Programs\\KotOR Unscripted to avoid Windows UAC restrictions.'
+            )
+        return preferred, True, note
+
+    fallback = _fallback_app_data_root()
+    fallback.mkdir(parents=True, exist_ok=True)
+    return (
+        fallback,
+        False,
+        'Install folder is write-protected by Windows UAC (Program Files); '
+        f'redirected server runtime state & logs cleanly to {fallback}.',
+    )
+
+
+def _scrub_ipv4_match(match: re.Match) -> str:
+    candidate = match.group(1)
+    start = match.start(1)
+    text = match.string
+    if start > 0 and text[start - 1] in ('v', 'V'):
+        return candidate
+    prefix = text[max(0, start - 16):start].lower()
+    if any(prefix.endswith(tok) for tok in ('drv ', 'driver ', 'driver=', 'version ', 'version=', 'ver ', 'build ')):
+        return candidate
+    if candidate.startswith('10.0.') and text.lower().startswith('10.0.', start):
+        # Leave Windows build strings like 10.0.22631.1 intact (also private 10/8 anyway)
+        return candidate
+    try:
+        addr = ipaddress.IPv4Address(candidate)
+    except ValueError:
+        return candidate
+    if addr.is_global and not addr.is_multicast:
+        return '<PUBLIC_IP>'
+    return candidate
+
+
+def scrub_sensitive_text(text: str, *, extra_secrets=()) -> str:
+    """Deterministically scrub API keys, tokens, passwords, usernames, and public WAN IPs."""
+    out = str(text or '')
+    if not out:
+        return out
+    for secret in sorted({str(s) for s in (extra_secrets or ()) if s and len(str(s)) >= 3}, key=len, reverse=True):
+        out = out.replace(secret, '<REDACTED>')
+
+    try:
+        home_str = str(Path.home())
+        if len(home_str) >= 4:
+            out = re.compile(re.escape(home_str), re.IGNORECASE).sub('<USER_HOME>', out)
+    except Exception:
+        pass
+    user_env = os.environ.get('USERNAME') or os.environ.get('USER') or ''
+    if len(user_env) >= 2:
+        out = re.compile(rf'([\\/])({re.escape(user_env)})([\\/])', re.IGNORECASE).sub(r'\1<USER>\3', out)
+
+    out = _WIN_HOME_RE.sub(r'\1<USER>', out)
+    out = _UNIX_HOME_RE.sub(r'\1<USER>', out)
+    for pat in _SECRET_PATTERNS[:4]:
+        out = pat.sub('<REDACTED_KEY>', out)
+    out = _SECRET_PATTERNS[4].sub(r'\1<REDACTED>', out)
+    out = _SECRET_PATTERNS[5].sub(r'\1<REDACTED>\3', out)
+    out = _SECRET_PATTERNS[6].sub(r'\1<REDACTED>', out)
+    out = _IPV4_RE.sub(_scrub_ipv4_match, out)
+    return out
+
+
+def _windows_ram_mb() -> tuple[int, int]:
+    if os.name != 'nt':
+        return 0, 0
+
+    class _MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [
+            ('dwLength', ctypes.c_uint32),
+            ('dwMemoryLoad', ctypes.c_uint32),
+            ('ullTotalPhys', ctypes.c_uint64),
+            ('ullAvailPhys', ctypes.c_uint64),
+            ('ullTotalPageFile', ctypes.c_uint64),
+            ('ullAvailPageFile', ctypes.c_uint64),
+            ('ullTotalVirtual', ctypes.c_uint64),
+            ('ullAvailVirtual', ctypes.c_uint64),
+            ('sullAvailExtendedVirtual', ctypes.c_uint64),
+        ]
+
+    try:
+        st = _MEMORYSTATUSEX()
+        st.dwLength = ctypes.sizeof(st)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+            return int(st.ullTotalPhys // (1024 * 1024)), int(st.ullAvailPhys // (1024 * 1024))
+    except Exception:
+        pass
+    return 0, 0
+
+
+def _is_windows_admin() -> bool:
+    if os.name != 'nt':
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _query_windows_hardware() -> dict:
+    if os.name != 'nt':
+        return {}
+    ps_script = (
+        "$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name); "
+        "$gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object { "
+        "[PSCustomObject]@{ name=$_.Name; driver=$_.DriverVersion } }); "
+        "[PSCustomObject]@{ cpu=$cpu; gpus=$gpus } | ConvertTo-Json -Compress"
+    )
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    try:
+        res = subprocess.run(
+            ['powershell', '-NoProfile', '-NonInteractive', '-Command', ps_script],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=4.5,
+            creationflags=flags,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            data = json.loads(res.stdout.strip())
+            if isinstance(data, dict):
+                return data
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return {}
+
+
+def collect_system_info(root, state_dir=None, *, hw_probe_fn=None) -> dict:
+    """Collect privacy-scrubbed host OS, CPU, RAM, GPU, disk, UAC, and install metadata."""
+    root_path = Path(root).resolve()
+    resolved_dir, root_writable, redirect_note = resolve_sandbox_server_dir(root_path)
+    active_state_dir = Path(state_dir).resolve() if state_dir is not None else resolved_dir
+
+    ram_total_mb, ram_avail_mb = _windows_ram_mb()
+    hw = hw_probe_fn() if hw_probe_fn is not None else _query_windows_hardware()
+    cpu_name = str(hw.get('cpu') or platform.processor() or platform.machine() or 'unknown').strip()
+    gpus_raw = hw.get('gpus') or []
+    if isinstance(gpus_raw, dict):
+        gpus_raw = [gpus_raw]
+    gpus = []
+    for item in gpus_raw:
+        if isinstance(item, dict) and item.get('name'):
+            gpus.append(f"{item['name']} (drv {item.get('driver') or '?'})")
+
+    try:
+        du = shutil.disk_usage(active_state_dir if active_state_dir.exists() else root_path)
+        disk_total_gb = round(du.total / (1024 ** 3), 1)
+        disk_free_gb = round(du.free / (1024 ** 3), 1)
+    except OSError:
+        disk_total_gb = 0.0
+        disk_free_gb = 0.0
+
+    manifest = {}
+    manifest_path = root_path / 'play' / 'fork' / 'engine.json'
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            manifest = {}
+
+    build_info = {}
+    bv_path = root_path / 'build-version.json'
+    if bv_path.is_file():
+        try:
+            build_info = json.loads(bv_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            build_info = {}
+
+    host_dir = root_path / 'play' / 'fork' / 'host'
+    sys32_dir = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' if os.name == 'nt' else None
+    dlls = {}
+    for name in CORE_AND_VC_DLLS:
+        present = (host_dir / name).is_file()
+        if not present and sys32_dir is not None and name in ('vcruntime140.dll', 'msvcp140.dll'):
+            present = (sys32_dir / name).is_file()
+        dlls[name] = present
+    double_nested = (root_path.name.lower() == root_path.parent.name.lower()) if root_path.parent else False
+
+    return dict(
+        os=platform.platform(),
+        os_release=platform.release(),
+        arch=platform.machine(),
+        python_version=sys.version.split()[0],
+        bundled_python=(root_path / 'python' / 'python.exe').is_file(),
+        cpu=cpu_name,
+        cpu_cores=os.cpu_count() or 0,
+        ram_total_mb=ram_total_mb,
+        ram_avail_mb=ram_avail_mb,
+        gpus=gpus,
+        disk_total_gb=disk_total_gb,
+        disk_free_gb=disk_free_gb,
+        install_root=scrub_sensitive_text(str(root_path)),
+        state_dir=scrub_sensitive_text(str(active_state_dir)),
+        in_program_files=is_program_files_path(root_path),
+        double_nested_dir=double_nested,
+        root_writable=root_writable,
+        state_dir_redirected=(not root_writable) or (active_state_dir != root_path / 'local' / 'sandbox-server'),
+        storage_warning=scrub_sensitive_text(redirect_note),
+        is_admin=_is_windows_admin(),
+        engine_exe_present=(host_dir / 'engine.exe').is_file(),
+        engine_sha256=str(manifest.get('sha256') or '')[:16],
+        engine_commit=str(manifest.get('source_commit') or '')[:12],
+        lab_commit=str(build_info.get('lab_commit') or '')[:12],
+        release_tag=str(build_info.get('release_tag') or ''),
+        k1_installed=(root_path / 'test-install' / 'chitin.key').is_file(),
+        k2_installed=(root_path / 'games' / 'k2' / 'chitin.key').is_file(),
+        dlls=dlls,
+    )
+
+
+def _tail_lines(path: Path, limit: int = 55) -> list[str]:
+    if not path.is_file():
+        return []
+    try:
+        lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+        return lines[-limit:]
+    except OSError:
+        return []
+
+
+def _diagnose_hints(sys_info: dict, reason: str, logs_blob: str) -> list[str]:
+    hints = []
+    if sys_info.get('in_program_files'):
+        hints.append('Installed inside Windows Program Files (UAC-protected); prefer `%LOCALAPPDATA%\\Programs\\KotOR Unscripted`.')
+    if sys_info.get('double_nested_dir'):
+        hints.append('Double-nested install folder detected (`KotOR Unscripted\\KotOR Unscripted`).')
+    if not sys_info.get('engine_exe_present'):
+        hints.append('`play/fork/host/engine.exe` is missing — re-unpack or Repair installation.')
+    missing_dlls = [k for k, ok in (sys_info.get('dlls') or {}).items() if not ok]
+    if missing_dlls:
+        hints.append('Missing runtime DLLs beside `host/engine.exe`: ' + ', '.join(missing_dlls))
+    if not sys_info.get('k1_installed'):
+        hints.append('KotOR I data (`test-install/chitin.key`) is missing.')
+    combined = f'{reason}\n{logs_blob}'.lower()
+    if 'control port did not open' in combined:
+        hints.append('Shard control port did not open before timeout — check `engine.log` for OpenGL/GLSL/Audio/filesystem stall.')
+    if 'sdl_gl_createcontext' in combined or 'opengl' in combined:
+        hints.append('OpenGL context / shader compilation failure — verify iGPU/GPU OpenGL 4.0 driver support.')
+    if 'alcopendevice' in combined or 'openal' in combined:
+        hints.append('Audio device initialization failure in headless mode (requires `ALSOFT_DRIVERS=null`).')
+    return hints
+
+
+def collect_diagnostic_bundle(
+    root,
+    state_dir=None,
+    *,
+    exit_code=None,
+    reason: str = '',
+    config_dict: dict | None = None,
+    extra_secrets=(),
+    hw_probe_fn=None,
+) -> dict:
+    """Build a complete, deterministically scrubbed crash/error + system-info diagnostic bundle."""
+    root_path = Path(root).resolve()
+    resolved_dir, _, _ = resolve_sandbox_server_dir(root_path)
+    sdir = Path(state_dir).resolve() if state_dir is not None else resolved_dir
+
+    secrets = list(extra_secrets or ())
+    cfg_raw = dict(config_dict or {})
+    if not cfg_raw:
+        for candidate in (sdir / 'server-config.json', root_path / 'local' / 'sandbox-server' / 'server-config.json'):
+            if candidate.is_file():
+                try:
+                    loaded = json.loads(candidate.read_text(encoding='utf-8'))
+                    if isinstance(loaded, dict):
+                        cfg_raw = loaded
+                        break
+                except (OSError, ValueError):
+                    pass
+    if cfg_raw.get('password'):
+        secrets.append(str(cfg_raw['password']))
+        cfg_raw['password'] = '<SET>'
+    token_info = load_diag_token_settings(sdir)
+    if token_info.get('token'):
+        secrets.append(str(token_info['token']))
+    if os.environ.get('KOTOR_GITHUB_DIAG_TOKEN'):
+        secrets.append(str(os.environ['KOTOR_GITHUB_DIAG_TOKEN']))
+    rcon_file = sdir / 'rcon.json'
+    if rcon_file.is_file():
+        try:
+            rcon_data = json.loads(rcon_file.read_text(encoding='utf-8'))
+            if isinstance(rcon_data, dict) and rcon_data.get('token'):
+                secrets.append(str(rcon_data['token']))
+        except (OSError, ValueError):
+            pass
+
+    secret_tuple = tuple(secrets)
+    sys_info = collect_system_info(root_path, sdir, hw_probe_fn=hw_probe_fn)
+
+    server_status = {}
+    status_file = sdir / 'server-status.json'
+    if status_file.is_file():
+        try:
+            server_status = json.loads(status_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            server_status = {}
+
+    logs = {}
+    srv_log_lines = _tail_lines(sdir / 'launcher-server.log', 65)
+    if not srv_log_lines:
+        srv_log_lines = _tail_lines(root_path / 'local' / 'sandbox-server' / 'launcher-server.log', 65)
+    if srv_log_lines:
+        logs['launcher-server.log'] = scrub_sensitive_text('\n'.join(srv_log_lines), extra_secrets=secret_tuple)
+
+    if sdir.is_dir():
+        shard_dirs = sorted(
+            [p for p in sdir.glob('shard_*') if p.is_dir()],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for sh in shard_dirs[:3]:
+            ded_lines = _tail_lines(sh / 'dedicated-engine.log', 50)
+            if ded_lines:
+                logs[f'{sh.name}/dedicated-engine.log'] = scrub_sensitive_text(
+                    '\n'.join(ded_lines), extra_secrets=secret_tuple
+                )
+            eng_lines = _tail_lines(sh / 'host' / 'engine.log', 50)
+            if eng_lines:
+                logs[f'{sh.name}/host/engine.log'] = scrub_sensitive_text(
+                    '\n'.join(eng_lines), extra_secrets=secret_tuple
+                )
+
+    clean_reason = scrub_sensitive_text(reason, extra_secrets=secret_tuple).strip()
+    if not clean_reason:
+        for line in reversed(srv_log_lines):
+            if any(tok in line for tok in ('Error:', 'Exception', 'RuntimeError', 'TimeoutError', 'FATAL', 'failed')):
+                clean_reason = scrub_sensitive_text(line.strip(), extra_secrets=secret_tuple)
+                break
+    if not clean_reason:
+        clean_reason = (
+            f'Dedicated Server exited with code {exit_code}'
+            if exit_code is not None
+            else 'Manual diagnostic dump'
+        )
+
+    logs_joined = '\n'.join(logs.values())
+    hints = [scrub_sensitive_text(h, extra_secrets=secret_tuple) for h in _diagnose_hints(sys_info, clean_reason, logs_joined)]
+
+    zone = str(cfg_raw.get('zone_id') or server_status.get('gateway_zone') or 'unknown')
+    sig_seed = f'{clean_reason}|{zone}|{exit_code}|{sys_info.get("engine_sha256")}'
+    error_sig = hashlib.sha256(sig_seed.encode('utf-8', 'replace')).hexdigest()[:12]
+    ts_utc = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    cfg_clean_json = scrub_sensitive_text(json.dumps(cfg_raw, indent=2, default=str), extra_secrets=secret_tuple)
+    gpu_line = ', '.join(sys_info['gpus']) if sys_info.get('gpus') else 'Unknown / Headless'
+    dll_line = ', '.join(f'{k}:{"OK" if v else "MISSING"}' for k, v in (sys_info.get('dlls') or {}).items())
+
+    md_parts = [
+        '### KotOR: Unscripted — Server Diagnostic & System Info Report',
+        f'- **Timestamp (UTC):** `{ts_utc}`',
+        f'- **Signature:** `{error_sig}` | **Exit Code:** `{exit_code}`',
+        f'- **Summary / Error:** `{clean_reason[:220]}`',
+        '',
+        '#### System & Install Environment',
+        f'- **OS:** `{sys_info["os"]}` (`{sys_info["arch"]}`)',
+        f'- **CPU:** `{sys_info["cpu"]}` ({sys_info["cpu_cores"]} cores)',
+        f'- **RAM:** `{sys_info["ram_avail_mb"]} MB free / {sys_info["ram_total_mb"]} MB total`',
+        f'- **GPU:** `{gpu_line}`',
+        f'- **Disk:** `{sys_info["disk_free_gb"]} GB free / {sys_info["disk_total_gb"]} GB total`',
+        f'- **Python:** `{sys_info["python_version"]}` (bundled={sys_info["bundled_python"]})',
+        f'- **Install Root:** `{sys_info["install_root"]}` (in_program_files={sys_info["in_program_files"]}, root_writable={sys_info["root_writable"]}, admin={sys_info["is_admin"]})',
+        f'- **State Dir:** `{sys_info["state_dir"]}` (redirected={sys_info["state_dir_redirected"]})',
+        f'- **Build:** tag=`{sys_info["release_tag"] or "dev"}` lab=`{sys_info["lab_commit"] or "dirty"}` engine=`{sys_info["engine_sha256"] or "missing"}`',
+        f'- **Data & DLLs:** k1={sys_info["k1_installed"]} k2={sys_info["k2_installed"]} | `{dll_line}`',
+    ]
+    if hints:
+        md_parts.append('')
+        md_parts.append('#### Automated Root-Cause Hints')
+        for h in hints:
+            md_parts.append(f'- {h}')
+    if cfg_raw:
+        md_parts.extend([
+            '',
+            '<details><summary>Sanitized Server Config</summary>',
+            '',
+            '```json',
+            cfg_clean_json,
+            '```',
+            '</details>',
+        ])
+    for log_name, log_body in logs.items():
+        md_parts.extend([
+            '',
+            f'<details><summary>{log_name}</summary>',
+            '',
+            '```text',
+            log_body,
+            '```',
+            '</details>',
+        ])
+
+    markdown = scrub_sensitive_text('\n'.join(md_parts), extra_secrets=secret_tuple)
+    title_reason = clean_reason.splitlines()[-1][:72]
+    issue_title = scrub_sensitive_text(
+        f'[Server Diagnostics] {zone}: {title_reason}',
+        extra_secrets=secret_tuple,
+    )
+    return dict(
+        timestamp_utc=ts_utc,
+        error_signature=error_sig,
+        exit_code=exit_code,
+        reason=clean_reason,
+        hints=hints,
+        system_info=sys_info,
+        server_config=json.loads(cfg_clean_json) if cfg_raw else {},
+        logs=logs,
+        issue_title=issue_title,
+        markdown=markdown,
+    )
+
+
+def save_crash_bundle(state_dir, bundle: dict, *, keep: int = 20) -> tuple[Path, Path]:
+    """Persist scrubbed crash bundle (.json + .md) under `state_dir/crash-reports/` and update latest pointer."""
+    sdir = Path(state_dir).resolve()
+    reports_dir = sdir / 'crash-reports'
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')
+    sig = str(bundle.get('error_signature') or 'manual')[:8]
+    stem = f'crash-{stamp}-{sig}'
+    json_path = reports_dir / f'{stem}.json'
+    md_path = reports_dir / f'{stem}.md'
+    json_path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    md_path.write_text(str(bundle.get('markdown') or '') + '\n', encoding='utf-8')
+
+    latest = dict(
+        json_path=str(json_path),
+        md_path=str(md_path),
+        error_signature=bundle.get('error_signature', ''),
+        timestamp_utc=bundle.get('timestamp_utc', ''),
+        reason=bundle.get('reason', ''),
+        exit_code=bundle.get('exit_code'),
+        issue_url=bundle.get('uploaded_issue_url', ''),
+    )
+    (sdir / 'latest-crash-report.json').write_text(json.dumps(latest, indent=2) + '\n', encoding='utf-8')
+
+    existing = sorted(reports_dir.glob('crash-*.json'), key=lambda p: p.stat().st_mtime, reverse=True)
+    for stale in existing[max(1, int(keep)):]:
+        try:
+            stale.unlink(missing_ok=True)
+            stale.with_suffix('.md').unlink(missing_ok=True)
+        except OSError:
+            pass
+    return json_path, md_path
+
+
+def load_latest_crash_report(state_dir) -> dict:
+    p = Path(state_dir) / 'latest-crash-report.json'
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def build_github_issue_url(bundle: dict, repo: str = DEFAULT_GITHUB_REPO, *, max_url_len: int = 7800) -> str:
+    """Build a zero-secret pre-filled GitHub New Issue URL within safe browser length limits."""
+    clean_repo = str(repo or DEFAULT_GITHUB_REPO).strip()
+    if not REPO_SLUG_RE.fullmatch(clean_repo):
+        clean_repo = DEFAULT_GITHUB_REPO
+    title = str(bundle.get('issue_title') or '[Server Diagnostics] Dedicated Server Issue')[:140]
+    body = str(bundle.get('markdown') or '')
+    base = f'https://github.com/{clean_repo}/issues/new?labels=bug,server-diagnostics&title={quote(title, safe="")}&body='
+
+    budget = max(400, int(max_url_len) - len(base))
+    encoded_body = quote(body, safe='')
+    if len(encoded_body) <= budget:
+        return base + encoded_body
+
+    notice = '\n\n...(truncated for URL length — full sanitized report saved locally / copied to clipboard)...'
+    lo, hi = 0, len(body)
+    best = ''
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        cand = quote(body[:mid] + notice, safe='')
+        if len(cand) <= budget:
+            best = cand
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return base + best
+
+
+def _token_file_path(state_dir) -> Path:
+    return Path(state_dir).resolve() / 'github-diag-token.json'
+
+
+def load_diag_token_settings(state_dir) -> dict:
+    p = _token_file_path(state_dir)
+    out = dict(token='', token_hint='', auto_upload=False, from_env=False)
+    env_tok = str(os.environ.get('KOTOR_GITHUB_DIAG_TOKEN') or '').strip()
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding='utf-8'))
+            if isinstance(raw, dict):
+                tok = str(raw.get('token') or '').strip()
+                out['token'] = tok
+                out['auto_upload'] = bool(raw.get('auto_upload', False))
+        except (OSError, ValueError):
+            pass
+    if not out['token'] and env_tok:
+        out['token'] = env_tok
+        out['from_env'] = True
+    if out['token']:
+        t = out['token']
+        out['token_hint'] = f'{t[:7]}...{t[-4:]}' if len(t) > 12 else '***'
+    out['configured'] = bool(out['token'])
+    return out
+
+
+def save_diag_token_settings(state_dir, *, token=None, auto_upload=None, clear_token: bool = False) -> dict:
+    sdir = Path(state_dir).resolve()
+    sdir.mkdir(parents=True, exist_ok=True)
+    current = load_diag_token_settings(sdir)
+    next_tok = '' if clear_token else (str(token).strip() if token is not None else ('' if current['from_env'] else current['token']))
+    next_auto = current['auto_upload'] if auto_upload is None else bool(auto_upload)
+    p = _token_file_path(sdir)
+    p.write_text(json.dumps(dict(token=next_tok, auto_upload=next_auto), indent=2) + '\n', encoding='utf-8')
+    return load_diag_token_settings(sdir)
+
+
+def should_auto_upload(state_dir, cfg=None) -> bool:
+    st = load_diag_token_settings(state_dir)
+    if not st['configured']:
+        return False
+    return bool(st['auto_upload'] or (cfg is not None and getattr(cfg, 'auto_report_crashes', False)))
+
+
+def upload_github_issue(
+    bundle: dict,
+    *,
+    repo: str = DEFAULT_GITHUB_REPO,
+    token: str,
+    state_dir=None,
+    opener=None,
+    cooldown_sec: float = 600.0,
+    max_per_hour: int = 5,
+    timeout: float = 10.0,
+) -> dict:
+    """Upload a scrubbed crash bundle to GitHub Issues API with signature deduplication & rate limiting."""
+    clean_tok = str(token or '').strip()
+    if not clean_tok:
+        return dict(ok=False, error='No GitHub diagnostic token configured.', message='Missing GitHub token.')
+    clean_repo = str(repo or DEFAULT_GITHUB_REPO).strip()
+    if not REPO_SLUG_RE.fullmatch(clean_repo):
+        return dict(ok=False, error=f'Invalid GitHub repo slug: {clean_repo!r}', message='Invalid GitHub repo slug.')
+
+    sig = str(bundle.get('error_signature') or 'manual')
+    now = time.time()
+    ledger_path = (Path(state_dir).resolve() / 'github-diag-uploads.json') if state_dir is not None else None
+    uploads = []
+    if ledger_path is not None and ledger_path.is_file():
+        try:
+            loaded = json.loads(ledger_path.read_text(encoding='utf-8'))
+            if isinstance(loaded, list):
+                uploads = [u for u in loaded if isinstance(u, dict)]
+        except (OSError, ValueError):
+            uploads = []
+
+    for item in reversed(uploads):
+        if item.get('error_signature') == sig and (now - float(item.get('uploaded_at') or 0)) < float(cooldown_sec):
+            return dict(
+                ok=True,
+                deduplicated=True,
+                issue_url=str(item.get('issue_url') or ''),
+                issue_number=int(item.get('issue_number') or 0),
+                message=f'Same crash signature ({sig}) already uploaded recently; reusing existing issue.',
+            )
+
+    recent_hour = [u for u in uploads if (now - float(u.get('uploaded_at') or 0)) < 3600.0]
+    if len(recent_hour) >= int(max_per_hour):
+        return dict(
+            ok=False,
+            rate_limited=True,
+            error=f'Upload rate limit reached ({max_per_hour}/hour). Use browser issue link instead.',
+            message=f'Crash upload rate-limited ({max_per_hour}/hour max).',
+        )
+
+    url = f'https://api.github.com/repos/{clean_repo}/issues'
+    payload = dict(
+        title=str(bundle.get('issue_title') or '[Server Diagnostics] Dedicated Server Crash')[:200],
+        body=str(bundle.get('markdown') or '')[:60000],
+        labels=['bug', 'server-diagnostics'],
+    )
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode('utf-8'),
+        headers={
+            'Accept': 'application/vnd.github+json',
+            'Authorization': f'Bearer {clean_tok}',
+            'Content-Type': 'application/json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'User-Agent': 'KotOR-Unscripted-Diagnostics',
+        },
+        method='POST',
+    )
+    open_fn = opener if opener is not None else urllib.request.urlopen
+    try:
+        with open_fn(req, timeout=float(timeout)) as resp:
+            raw = resp.read().decode('utf-8', 'replace')
+            data = json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode('utf-8', 'replace')[:240]
+        return dict(ok=False, error=f'GitHub API HTTP {err.code}: {detail}', message=f'GitHub API HTTP {err.code}')
+    except (OSError, ValueError) as err:
+        return dict(ok=False, error=str(err), message=f'GitHub API error: {err}')
+
+    issue_url = str(data.get('html_url') or '')
+    issue_num = int(data.get('number') or 0)
+    if ledger_path is not None:
+        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        uploads.append(dict(error_signature=sig, issue_url=issue_url, issue_number=issue_num, uploaded_at=round(now, 1)))
+        uploads = uploads[-40:]
+        ledger_path.write_text(json.dumps(uploads, indent=2) + '\n', encoding='utf-8')
+        latest_path = Path(state_dir).resolve() / 'latest-crash-report.json'
+        if latest_path.is_file():
+            try:
+                lat = json.loads(latest_path.read_text(encoding='utf-8'))
+                if isinstance(lat, dict):
+                    lat['issue_url'] = issue_url
+                    lat['issue_number'] = issue_num
+                    latest_path.write_text(json.dumps(lat, indent=2) + '\n', encoding='utf-8')
+            except (OSError, ValueError):
+                pass
+    return dict(
+        ok=True,
+        deduplicated=False,
+        issue_url=issue_url,
+        issue_number=issue_num,
+        message=f'Uploaded diagnostic issue #{issue_num} to {clean_repo}.',
+    )

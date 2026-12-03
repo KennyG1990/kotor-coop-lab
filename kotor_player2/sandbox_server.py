@@ -24,6 +24,7 @@ import time
 
 from . import (
     backend,
+    diagnostics as diag_mod,
     dynamic_quests as dq_mod,
     engine as eng_mod,
     factions as factions_mod,
@@ -38,6 +39,7 @@ from . import (
 MODEL_SLUG_RE = re.compile(r'^[A-Za-z0-9_.:-]+/[A-Za-z0-9_.:-]+$')
 DEFAULT_PROJECT_GAME_ID = '00000000-0000-4000-8000-000000000001'
 D20_LEVEL_THRESHOLDS = tuple(lvl * (lvl - 1) * 500 for lvl in range(1, 21))
+D20_K2_LEVEL_THRESHOLDS = tuple(lvl * (lvl - 1) * 500 for lvl in range(1, 51))
 
 # Static high-tier uniques stripped from containers and restricted to 5-player World Boss drops.
 RAID_ONLY_UNIQUES = (
@@ -73,6 +75,20 @@ CHEST_LOOT_TABLE = (
     ('g_a_class4001', 'Combat Suit'),
 )
 
+# KotOR II native chest loot & starter kits (verified in games/k2/chitin.key)
+K2_CHEST_LOOT_TABLE = (
+    ('g_i_medeqpmnt01', 'Medpac'),
+    ('g_i_medeqpmnt04', 'Advanced Medpac'),
+    ('g_w_fraggren01', 'Frag Grenade'),
+    ('g_w_iongren01', 'Ion Grenade'),
+    ('g_w_stungren01', 'Stun Grenade'),
+    ('w_blaste_01', 'Blaster Pistol'),
+    ('w_blaste_05', 'Heavy Blaster'),
+    ('w_melee_01', 'Short Sword'),
+    ('a_light_01', 'Light Combat Suit'),
+    ('a_robe_05', 'Jedi Robe'),
+)
+
 WORLD_BOSS_UNIQUE_LOOT = (
     ('g_a_mstrrobe01', 'Jedi Master Robes'),
     ('g_w_dblsbr001', 'Double-Bladed Lightsaber'),
@@ -96,6 +112,12 @@ STARTER_KITS = {
         'g_a_class4001', 'g_w_dsrptpstl001', 'g_w_sonicpstl01',
         'g_w_iongren01', 'g_w_cryobgren001', 'g_i_medeqpmnt01', 'g_i_frarmbnds01',
     ),
+}
+
+K2_STARTER_KITS = {
+    'soldier': ('a_light_01', 'w_melee_01', 'w_blaste_01', 'g_w_fraggren01', 'g_w_iongren01', 'g_i_medeqpmnt01'),
+    'scout': ('a_light_01', 'w_blaste_01', 'w_melee_01', 'g_w_stungren01', 'g_w_sonicgren01', 'g_i_medeqpmnt01'),
+    'scoundrel': ('g_a_clothes01', 'w_blaste_01', 'g_w_iongren01', 'g_i_medeqpmnt01'),
 }
 
 NONFORCE_STARTER_FEATS = {
@@ -158,6 +180,12 @@ CLASS_ID_TO_KEY = {
     5: 'sentinel',
     9: 'tech_specialist',
     10: 'bounty_hunter',
+    11: 'weapon_master',
+    12: 'jedi_master',
+    13: 'watchman',
+    14: 'sith_marauder',
+    15: 'sith_lord',
+    16: 'sith_assassin',
     17: 'commando',
 }
 DISTRICT_ORDER = ('hub_plaza', 'frontier_camp', 'outpost_ridge')
@@ -202,6 +230,14 @@ CAMP_BLUEPRINTS_BY_ZONE = {
         dict(name='Shadowlands Kinrath Brood', xp=290, credits=110, templates=('g_kinrath01', 'g_kinrath02')),
         dict(name='Czerka Slaver Patrol', xp=350, credits=150, templates=('g_mandalor01', 'g_assaultdroid01')),
     ),
+    '303nar': (
+        dict(name='Exchange Enforcer Squad', xp=340, credits=140, templates=('g_sithcomm01', 'g_assaultdroid01')),
+        dict(name='Serocco Street Gang', xp=380, credits=165, templates=('g_sithass01', 'g_darkjedi01')),
+    ),
+    '401dxn': (
+        dict(name='Dxun Cannok Pack', xp=360, credits=130, templates=('c_cannok01', 'c_boma01')),
+        dict(name='Sith Jungle Stalkers', xp=440, credits=190, templates=('g_sithass01', 'g_darkjedi01')),
+    ),
 }
 DEFAULT_CAMPS = (
     dict(name='Outer Rim Raiders', xp=240, credits=90, templates=('g_mandalor01', 'g_blkvulkgang01')),
@@ -217,6 +253,8 @@ BOSS_BY_ZONE = {
     'tar_m05aa': ('Sewer Alpha Terentatek', 'g_rancor01', 'c_rakghoul', 1700, 950),
     'manm27aa': ('Sith Base Commander', 'g_sithcomm01', 'g_darkjedi01', 1850, 1050),
     'kas_m24aa': ('Shadowlands Terentatek', 'g_rancor01', 'g_kinrath02', 1900, 1100),
+    '303nar': ("Visquis's Exchange Enforcer", 'g_darkjedi01', 'g_assaultdroid01', 1950, 1150),
+    '401dxn': ('Elder Dxun Zakkeg', 'c_boma01', 'c_cannok01', 2200, 1350),
 }
 DEFAULT_BOSS = ('Apex Rancor Titan', 'g_rancor01', 'g_assaultdroid01', 1600, 900)
 
@@ -316,6 +354,7 @@ class SandboxServerConfig:
     port: int = 27016
     max_players: int = 16
     password: str = ''
+    galaxy_mode: str = 'k1'
     zone_id: str = sandbox_mod.DEFAULT_HUB_ZONE_ID
     bot_count: int = 4
     xp_multiplier: float = 1.0
@@ -339,6 +378,7 @@ class SandboxServerConfig:
     single_port_mux: bool = False
     enforce_raid_level_gate: bool = True
     auto_update_enabled: bool = False
+    auto_report_crashes: bool = False
     github_repo: str = 'KennyG1990/kotor-coop-lab'
     github_branch: str = 'main'
     github_remote_url: str = ''
@@ -357,11 +397,21 @@ class SandboxServerConfig:
         self.port = max(1024, min(65535, int(self.port)))
         self.max_players = max(1, min(16, int(self.max_players)))
         self.password = str(self.password or '').strip()[:32]
+        self.galaxy_mode = sandbox_mod.normalize_galaxy_mode(self.galaxy_mode)
         zid = str(self.zone_id or sandbox_mod.DEFAULT_HUB_ZONE_ID).strip().lower()
-        self.zone_id = zid if zid in sandbox_mod.ZONE_BY_ID else sandbox_mod.DEFAULT_HUB_ZONE_ID
+        if zid not in sandbox_mod.ZONE_BY_ID:
+            zid = '301nar' if self.galaxy_mode == 'k2' else sandbox_mod.DEFAULT_HUB_ZONE_ID
+        else:
+            zspec = sandbox_mod.ZONE_BY_ID[zid]
+            if self.galaxy_mode == 'k2' and zspec.game_id != 'k2':
+                zid = '301nar'
+            elif self.galaxy_mode == 'k1' and zspec.game_id != 'k1':
+                zid = sandbox_mod.DEFAULT_HUB_ZONE_ID
+        self.zone_id = zid
         self.bot_count = max(0, min(8, int(self.bot_count)))
         self.xp_multiplier = round(max(0.25, min(5.0, float(self.xp_multiplier))), 2)
-        self.jedi_unlock_level = max(1, min(20, int(self.jedi_unlock_level)))
+        max_unlock_lvl = 50 if self.galaxy_mode in ('k2', 'combined') else 20
+        self.jedi_unlock_level = max(1, min(max_unlock_lvl, int(self.jedi_unlock_level)))
         self.camp_respawn_sec = max(15, min(3600, int(self.camp_respawn_sec)))
         self.chest_respawn_sec = max(20, min(3600, int(self.chest_respawn_sec)))
         self.boss_respawn_sec = max(30, min(7200, int(self.boss_respawn_sec)))
@@ -383,6 +433,7 @@ class SandboxServerConfig:
         self.single_port_mux = bool(self.single_port_mux)
         self.enforce_raid_level_gate = bool(self.enforce_raid_level_gate)
         self.auto_update_enabled = bool(self.auto_update_enabled)
+        self.auto_report_crashes = bool(self.auto_report_crashes)
         self.github_repo = str(self.github_repo or 'KennyG1990/kotor-coop-lab').strip()[:120]
         self.github_branch = str(self.github_branch or 'main').strip()[:80]
         self.github_remote_url = str(self.github_remote_url or '').strip()[:260]
@@ -406,12 +457,20 @@ class SandboxServerConfig:
 
 
 def server_config_path(root):
-    return Path(root) / 'local' / 'sandbox-server' / 'server-config.json'
+    server_dir, _, _ = diag_mod.resolve_sandbox_server_dir(root)
+    preferred = server_dir / 'server-config.json'
+    if preferred.is_file():
+        return preferred
+    legacy = Path(root) / 'local' / 'sandbox-server' / 'server-config.json'
+    if legacy.is_file() and preferred != legacy:
+        return legacy
+    return preferred
 
 
 def save_server_config(root, config: SandboxServerConfig):
     cfg = config.clean()
-    path = server_config_path(root)
+    server_dir, _, _ = diag_mod.resolve_sandbox_server_dir(root)
+    path = server_dir / 'server-config.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(asdict(cfg), indent=2) + '\n', encoding='utf-8')
     return cfg, path
@@ -616,10 +675,11 @@ def ping_ai_backend(root, config_payload=None, *, explicit_key='', client_factor
     return router.ping()
 
 
-def d20_level_from_xp(xp):
+def d20_level_from_xp(xp, *, max_level: int = 20):
     xp_val = max(0, int(xp or 0))
+    cap = max(1, min(50, int(max_level or 20)))
     level = 1
-    for idx, req in enumerate(D20_LEVEL_THRESHOLDS, 1):
+    for idx, req in enumerate(D20_K2_LEVEL_THRESHOLDS[:cap], 1):
         if xp_val >= req:
             level = idx
     return level
@@ -630,11 +690,13 @@ def is_unique_item(tpl):
     return low in RAID_ONLY_UNIQUES or any(low.startswith(pref) for pref in BANNED_STATIC_PREFIXES)
 
 
-def strip_and_seed_containers(host, leader_id, nearby, *, container_timers, rng, chest_respawn_sec, now, boot_origin=None):
+def strip_and_seed_containers(host, leader_id, nearby, *, container_timers, rng, chest_respawn_sec, now, boot_origin=None,
+                              loot_table=None):
     """Strip vanilla items from all world containers and seed/respawn randomized non-unique supplies."""
     stripped_now = 0
     seeded_now = 0
     moved_leader = False
+    active_table = loot_table if loot_table is not None else CHEST_LOOT_TABLE
     for obj in nearby or ():
         if not isinstance(obj, dict) or obj.get('type') != 'placeable' or not obj.get('hasInventory'):
             continue
@@ -672,7 +734,7 @@ def strip_and_seed_containers(host, leader_id, nearby, *, container_timers, rng,
         count_now = int(obj.get('itemCount') or 0)
         if not rec.get('has_loot') and (rec['next_refill_at'] == 0.0 or now >= rec['next_refill_at'] or count_now == 0):
             if rec['next_refill_at'] == 0.0 or now >= rec['next_refill_at']:
-                picks = rng.sample(CHEST_LOOT_TABLE, k=rng.choice((1, 2)))
+                picks = rng.sample(active_table, k=rng.choice((1, 2)))
                 placed = False
                 for tpl, _label in picks:
                     if is_unique_item(tpl):
@@ -1780,8 +1842,14 @@ class SandboxServerDaemon:
         except RuntimeError:
             return False
 
+    def _current_epoch_tag(self) -> str:
+        return 'k2' if (self.zone.game_id == 'k2' or self.config.galaxy_mode == 'k2') else 'k1'
+
     def _grant_starter_kit(self, guest_entry, cls_key, *, announce=True):
-        cls_key = cls_key if cls_key in STARTER_KITS else 'soldier'
+        epoch = self._current_epoch_tag()
+        kits = K2_STARTER_KITS if epoch == 'k2' else STARTER_KITS
+        cls_key = cls_key if cls_key in kits else 'soldier'
+        kit_token = f'{epoch}:{cls_key}'
         g = (guest_entry or {}).get('guest') or {}
         cid = guest_entry.get('id')
         gname = g.get('name') or guest_entry.get('name') or 'Traveller'
@@ -1791,8 +1859,11 @@ class SandboxServerDaemon:
         granted_list = list(prec.get('granted_kits') or [])
         granted_items = list(prec.get('granted_items') or [])
         newly = 0
-        if cls_key not in granted_list:
-            missing = [tpl for tpl in STARTER_KITS[cls_key] if tpl not in granted_items]
+        # Track kits per epoch (`k1:soldier` vs `k2:soldier`) so ferrying K1 -> K2
+        # still outfits & auto-equips valid K2 armor/weapons on first arrival.
+        has_epoch_kit = (kit_token in granted_list) or (epoch == 'k1' and cls_key in granted_list)
+        if not has_epoch_kit:
+            missing = [tpl for tpl in kits[cls_key] if tpl not in granted_items or epoch == 'k2']
             if missing:
                 try:
                     res = self._sandbox_op('grant', tref, 0, 0, ','.join(missing))
@@ -1800,15 +1871,18 @@ class SandboxServerDaemon:
                     added_set = set(added) if added is not None else set(missing)
                     for tpl in missing:
                         if tpl in added_set or added is None:
-                            granted_items.append(tpl)
+                            if tpl not in granted_items:
+                                granted_items.append(tpl)
                             newly += 1
                 except RuntimeError as err:
                     self.last_give_error = f'{tref} kit: {err}'
             prec['granted_items'] = granted_items
-            if all(t in granted_items for t in STARTER_KITS[cls_key]):
+            if kit_token not in granted_list:
+                granted_list.append(kit_token)
+            if epoch == 'k1' and cls_key not in granted_list:
                 granted_list.append(cls_key)
-                prec['granted_kits'] = granted_list
-                prec['starter_kit_granted'] = True
+            prec['granted_kits'] = granted_list
+            prec['starter_kit_granted'] = True
         feats = NONFORCE_STARTER_FEATS.get(cls_key) or ()
         if feats and not prec.get('awakened') and (not prec.get('starter_feats_granted') or prec.get('feat_class_key') != cls_key):
             try:
@@ -1819,7 +1893,7 @@ class SandboxServerDaemon:
                 pass
         self._save_players()
         if announce and newly:
-            self._say(f"[ARRIVAL] {gname} outfitted with {cls_key.title()} starter gear ({newly} items in bag).")
+            self._say(f"[ARRIVAL] {gname} outfitted with {cls_key.title()} starter gear ({newly} items equipped/in bag).")
         return newly
 
     def _provision_new_guests(self, clients):
@@ -1862,13 +1936,20 @@ class SandboxServerDaemon:
                     self._next_party_id = max(self._next_party_id, pid_saved + 1)
                 if gname not in p_obj['members'] and len(p_obj['members']) < 4:
                     p_obj['members'].append(gname)
-            wanted_cls = prec.get('class_key')
-            needs_kit = (not prec.get('starter_kit_granted')) or (
-                wanted_cls in STARTER_KITS and wanted_cls not in (prec.get('granted_kits') or ())
+            wanted_cls = prec.get('class_key') or self._guest_class_key(c, prec)
+            epoch_tag = f'{self._current_epoch_tag()}:{wanted_cls}'
+            granted_kits = prec.get('granted_kits') or ()
+            needs_kit = (
+                (not prec.get('starter_kit_granted'))
+                or (
+                    wanted_cls in STARTER_KITS
+                    and epoch_tag not in granted_kits
+                    and not (self._current_epoch_tag() == 'k1' and wanted_cls in granted_kits)
+                )
             )
             if needs_kit:
                 cls_key = self._guest_class_key(c, prec)
-                self._grant_starter_kit(c, cls_key, announce=not bool(prec.get('starter_kit_granted')))
+                self._grant_starter_kit(c, cls_key, announce=True)
                 if not prec.get('district') and self.districts:
                     dname = DISTRICT_ORDER[idx % len(DISTRICT_ORDER)]
                     prec['district'] = dname
@@ -2063,6 +2144,15 @@ class SandboxServerDaemon:
             cid = int(res.get('id') or 0)
             mhp = int(res.get('maxhp') or 60)
             if cid:
+                hub_pt = self.districts.get('hub_plaza')
+                rx, ry = res.get('x'), res.get('y')
+                if hub_pt and rx is not None and ry is not None:
+                    if math.hypot(float(rx) - float(hub_pt[0]), float(ry) - float(hub_pt[1])) < 16.0:
+                        try:
+                            self._sandbox_op('remove_object', cid)
+                        except RuntimeError:
+                            pass
+                        continue
                 tuned_hp = self._tune_npc_combat_ai(cid, tpl, tier=actual_tier, player_count=player_count)
                 if tuned_hp > 0:
                     mhp = tuned_hp
@@ -2125,31 +2215,42 @@ class SandboxServerDaemon:
                         pass
         return set(self._removed_story_ids)
 
-    def _spawn_placeable_terminal(self, appearance: int, tag: str, role: str, pos, name: str, facing: float = 0.0):
+    def _spawn_placeable_terminal(self, appearance: int, tag: str, role: str, pos, name: str, facing: float = 0.0,
+                                  *, avoid_pts=()):
         px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
         seed_pos = self._safe_point((px, py, pz), clearance=0.95) if role == 'rift_holo' else (px, py, pz)
+        avoid = [tuple(float(v) for v in p[:2]) for p in (avoid_pts or ()) if p]
+        for rec in self.terminals.values():
+            rpos = rec.get('pos')
+            if rpos and len(rpos) >= 2:
+                avoid.append((float(rpos[0]), float(rpos[1])))
+
         offsets = ((0.0, 0.0),) if role == 'rift_holo' else (
-            (0.0, 0.0), (-4.5, 4.0), (4.5, -3.5), (-4.0, -4.0), (0.0, 6.0), (6.0, 0.0)
+            (0.0, 0.0), (2.4, 1.8), (-2.4, 1.8), (3.2, -2.2), (-3.2, -2.2), (-4.5, 4.0), (4.5, -3.5), (0.0, 5.2)
         )
         res = None
         oid = 0
         try:
             for idx_o, (dx, dy) in enumerate(offsets):
-                if oid > 0 and idx_o > 0:
+                cand_pt = seed_pos if idx_o == 0 else (px + dx, py + dy, pz)
+                if role != 'rift_holo' and any(math.hypot(cand_pt[0] - ax, cand_pt[1] - ay) < 2.2 for ax, ay in avoid):
+                    # Try further offsets before accepting a tight spot
+                    if idx_o < len(offsets) - 1:
+                        continue
+                if oid > 0:
                     try:
                         self._sandbox_op('remove_object', oid)
                     except RuntimeError:
                         pass
                     oid = 0
-                try_pos = seed_pos if idx_o == 0 else (px + dx, py + dy, pz)
                 cand_res = self._sandbox_op(
                     'spawn_placeable',
                     int(appearance),
                     tag,
                     role,
-                    f'{float(try_pos[0]):.2f}',
-                    f'{float(try_pos[1]):.2f}',
-                    f'{float(try_pos[2]):.2f}',
+                    f'{float(cand_pt[0]):.2f}',
+                    f'{float(cand_pt[1]):.2f}',
+                    f'{float(cand_pt[2]):.2f}',
                     f'{float(facing):.2f}',
                     name,
                 )
@@ -2158,7 +2259,10 @@ class SandboxServerDaemon:
                     continue
                 res = cand_res
                 oid = cand_id
-                if 'wall_hugged' not in res or bool(res.get('wall_hugged')):
+                rx, ry = res.get('x'), res.get('y')
+                ax_pt = (float(rx), float(ry)) if (rx is not None and ry is not None) else (cand_pt[0], cand_pt[1])
+                too_close = role != 'rift_holo' and any(math.hypot(ax_pt[0] - ax, ax_pt[1] - ay) < 2.0 for ax, ay in avoid)
+                if ('wall_hugged' not in res or bool(res.get('wall_hugged'))) and not too_close:
                     break
             if oid > 0 and isinstance(res, dict):
                 rx = res.get('x')
@@ -2183,6 +2287,184 @@ class SandboxServerDaemon:
         except RuntimeError:
             pass
         return None
+
+    @staticmethod
+    def _pick_clear_hub_spot(base_pt, walkable_pts, occupied, *, min_base=2.5, max_base=11.0, min_sep=2.2):
+        bx, by, bz = float(base_pt[0]), float(base_pt[1]), float(base_pt[2])
+        for pt in (walkable_pts or ()):
+            d_base = math.hypot(pt[0] - bx, pt[1] - by)
+            if not (min_base <= d_base <= max_base):
+                continue
+            if any(math.hypot(pt[0] - ox, pt[1] - oy) < min_sep for ox, oy, *_ in occupied):
+                continue
+            spot = (float(pt[0]), float(pt[1]), float(pt[2] if len(pt) >= 3 else bz))
+            occupied.append(spot)
+            return spot
+        for ring in (3.0, 4.4, 5.8):
+            for step in range(8):
+                ang = (2.0 * math.pi * step) / 8.0 + 0.35
+                cx, cy = bx + ring * math.cos(ang), by + ring * math.sin(ang)
+                if any(math.hypot(cx - ox, cy - oy) < min_sep for ox, oy, *_ in occupied):
+                    continue
+                spot = (cx, cy, bz)
+                occupied.append(spot)
+                return spot
+        ang = 0.65 * max(1, len(occupied))
+        spot = (bx + 3.2 * math.cos(ang), by + 3.2 * math.sin(ang), bz)
+        occupied.append(spot)
+        return spot
+
+    def _clear_arrival_hostiles(self, base_pt, nearby, walkable_pts, *, min_clearance=18.0):
+        bx, by, bz = float(base_pt[0]), float(base_pt[1]), float(base_pt[2])
+        relocated = []
+        far_spots = [
+            pt for pt in (walkable_pts or ())
+            if math.hypot(pt[0] - bx, pt[1] - by) >= 28.0
+        ]
+        beast_tokens = ('cannok', 'boma', 'zakkeg', 'kinrath', 'rakghoul', 'tukata', 'kath')
+        for idx, obj in enumerate(nearby or ()):
+            if not isinstance(obj, dict) or obj.get('dead') or obj.get('type') != 'creature':
+                continue
+            oid = int(obj.get('id') or 0)
+            if oid <= 0 or oid in (self.leader_id, self.player_id):
+                continue
+            label = f"{obj.get('tag') or ''} {obj.get('name') or ''}".lower()
+            is_hazard = (
+                bool(obj.get('hostile'))
+                or obj.get('faction') in (1, 3, 6, 10)
+                or any(tok in label for tok in beast_tokens)
+            )
+            if not is_hazard:
+                continue
+            pos = obj.get('pos')
+            if not isinstance(pos, (list, tuple)) or len(pos) < 2:
+                continue
+            dist = math.hypot(float(pos[0]) - bx, float(pos[1]) - by)
+            if dist >= min_clearance:
+                continue
+            dst = far_spots[idx % len(far_spots)] if far_spots else (bx + 30.0, by + 18.0, bz)
+            try:
+                res = self._sandbox_op('move', str(oid), f'{float(dst[0]):.2f}', f'{float(dst[1]):.2f}', f'{float(dst[2]):.2f}')
+                rx = (res or {}).get('x') if isinstance(res, dict) else None
+                ry = (res or {}).get('y') if isinstance(res, dict) else None
+                if rx is not None and ry is not None and math.hypot(float(rx) - bx, float(ry) - by) < min_clearance:
+                    self._sandbox_op('remove_object', oid)
+                relocated.append(oid)
+            except RuntimeError:
+                try:
+                    self._sandbox_op('remove_object', oid)
+                    relocated.append(oid)
+                except RuntimeError:
+                    pass
+        return relocated
+
+    def _spawn_hub_terminals(self, base_pt, nearby, safe_zone_active: bool):
+        bx, by, bz = float(base_pt[0]), float(base_pt[1]), float(base_pt[2])
+        occupied_terms = []
+        avoid = [base_pt]
+        if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            try:
+                self._sandbox_op('phase', 'isolate', 1)
+            except RuntimeError:
+                pass
+            try:
+                self._sandbox_op('open_doors')
+            except RuntimeError:
+                pass
+            for obj in (nearby or ()):
+                if (
+                    isinstance(obj, dict)
+                    and obj.get('type') == 'placeable'
+                    and str(obj.get('tag') or '').strip().lower() == 'galaxymap'
+                    and int(obj.get('id') or 0) > 0
+                ):
+                    gmid = int(obj['id'])
+                    gmpos = tuple(float(v) for v in (obj.get('pos') or base_pt)[:3])
+                    try:
+                        self._sandbox_op('interact_register', gmid, 'galaxy_map')
+                        self.terminals['galaxy_map'] = dict(
+                            id=gmid,
+                            tag=str(obj.get('tag') or 'GalaxyMap'),
+                            role='galaxy_map',
+                            name='Ebon Hawk Galaxy Map',
+                            pos=gmpos,
+                        )
+                        occupied_terms.append(gmpos)
+                        break
+                    except RuntimeError:
+                        pass
+            if 'galaxy_map' not in self.terminals:
+                rec = self._spawn_placeable_terminal(
+                    self.PLC_COMP_PANEL, 'mmo_galaxy_map', 'galaxy_map',
+                    (bx - 1.8, by - 1.2, bz),
+                    'Ebon Hawk Galaxy Map',
+                    avoid_pts=avoid,
+                )
+                if rec:
+                    occupied_terms.append(rec['pos'])
+            ramp_pos = (
+                (62.5, 51.5, 1.8)
+                if math.hypot(bx - 52.8, by - 75.7) < 25.0
+                else (bx + 2.8, by - 2.0, bz)
+            )
+            rec = self._spawn_placeable_terminal(
+                self.PLC_INFO_TERMINAL, 'mmo_ebon_ramp', 'ebon_ramp',
+                ramp_pos,
+                'Boarding Ramp Control',
+                avoid_pts=avoid,
+            )
+            if rec:
+                occupied_terms.append(rec['pos'])
+            kolto_pos = (
+                (49.8, 57.5, 1.8)
+                if math.hypot(bx - 52.8, by - 75.7) < 25.0
+                else (bx - 2.5, by - 2.5, bz)
+            )
+            rec = self._spawn_placeable_terminal(
+                self.PLC_FOOTLOCKER, 'mmo_kolto_tank', 'kolto_tank',
+                kolto_pos,
+                'Ship Kolto Locker',
+                avoid_pts=avoid,
+            )
+            if rec:
+                occupied_terms.append(rec['pos'])
+        elif self.zone.is_hub and safe_zone_active:
+            is_spaceport = self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values()
+            t_role = 'ebon_board' if is_spaceport else 'local_transit'
+            t_tag = 'mmo_ebon_board' if is_spaceport else 'mmo_local_transit'
+            t_name = 'Ebon Hawk Docking Terminal' if is_spaceport else 'Local City Transit'
+            rec1 = self._spawn_placeable_terminal(
+                self.PLC_INFO_TERMINAL, t_tag, t_role,
+                (bx + 2.8, by + 2.4, bz), t_name, avoid_pts=avoid,
+            )
+            if rec1:
+                occupied_terms.append(rec1['pos'])
+            rec2 = self._spawn_placeable_terminal(
+                self.PLC_FOOTLOCKER, 'mmo_kolto_tank', 'kolto_tank',
+                (bx - 3.2, by + 2.2, bz), 'Sanctuary Med-Station', avoid_pts=avoid,
+            )
+            if rec2:
+                occupied_terms.append(rec2['pos'])
+            rec3 = self._spawn_placeable_terminal(
+                self.PLC_COMP_PANEL, 'mmo_ops_board', 'ops_board',
+                (bx + 0.4, by - 3.2, bz), 'Galactic Operations Console', avoid_pts=avoid,
+            )
+            if rec3:
+                occupied_terms.append(rec3['pos'])
+        else:
+            if self.zone.zone_id == 'unk_m41aa' or self.zone.kind in ('flashpoint', 'raid'):
+                rec = self._spawn_placeable_terminal(
+                    self.PLC_INFO_TERMINAL, 'mmo_ebon_board', 'ebon_board',
+                    (bx + 3.0, by + 2.4, bz), 'Ebon Hawk Docking Terminal', avoid_pts=avoid,
+                )
+            else:
+                rec = self._spawn_placeable_terminal(
+                    self.PLC_INFO_TERMINAL, 'mmo_local_transit', 'local_transit',
+                    (bx + 3.0, by + 2.4, bz), 'Surface Speeder Transit', avoid_pts=avoid,
+                )
+            if rec:
+                occupied_terms.append(rec['pos'])
+        return occupied_terms
 
     def initialize_world(self):
         """Discover anchors, configure authoritative vault, spawn 3D terminals / Flashpoint / World Boss."""
@@ -2267,6 +2549,13 @@ class SandboxServerDaemon:
         except RuntimeError:
             pass
 
+        relocated_hostiles = set(self._clear_arrival_hostiles(base_pt, nearby, walkable_pts, min_clearance=18.0))
+        if relocated_hostiles:
+            nearby = [
+                obj for obj in nearby
+                if not (isinstance(obj, dict) and int(obj.get('id') or 0) in relocated_hostiles)
+            ]
+
         if self.zone.zone_id == 'liv_m99aa':
             try:
                 self._sandbox_op('open_doors')
@@ -2279,6 +2568,7 @@ class SandboxServerDaemon:
             container_timers=self.container_timers, rng=self.rng,
             chest_respawn_sec=self.config.chest_respawn_sec, now=time.monotonic(),
             boot_origin=lpos,
+            loot_table=(K2_CHEST_LOOT_TABLE if (self.zone.game_id == 'k2' or self.config.galaxy_mode == 'k2') else CHEST_LOOT_TABLE),
         )
         self.containers_stripped += stripped
         self.containers_seeded += seeded
@@ -2315,36 +2605,31 @@ class SandboxServerDaemon:
                     pos=[base_pt[0] + off[0], base_pt[1] + off[1], base_pt[2]],
                 ))
 
+        safe_zone_active = self._zone_is_safe()
+        occupied_hub = [base_pt]
+        occupied_hub.extend(self._spawn_hub_terminals(base_pt, nearby, safe_zone_active))
+
         hq_spec, hq_npcs = factions_mod.hq_npcs_for_zone(self.zone.zone_id)
         if hq_npcs:
-            ring_spots = [
-                pt for pt in walkable_pts
-                if 2.2 <= math.hypot(pt[0] - base_pt[0], pt[1] - base_pt[1]) <= 9.0
-            ]
-            for idx, npc in enumerate(hq_npcs):
+            for npc in hq_npcs:
                 info = sandbox_mod.spawn_and_equip_bot(
                     self.host,
                     dict(name=npc.name, tag=npc.tag, class_key=npc.class_key, faction=hq_spec.faction_id),
                 )
-                spot = None
-                if idx < len(ring_spots):
-                    spot = ring_spots[idx]
-                else:
-                    ang = (2.0 * math.pi * idx) / max(1, len(hq_npcs))
-                    spot = (base_pt[0] + 2.6 * math.cos(ang), base_pt[1] + 2.6 * math.sin(ang), base_pt[2])
-                if spot is not None:
-                    try:
-                        self.host.cmd(f"moveto {float(spot[0]):.2f} {float(spot[1]):.2f} run=0 @{npc.tag}")
-                    except RuntimeError:
-                        pass
+                spot = self._pick_clear_hub_spot(base_pt, walkable_pts, occupied_hub, min_base=2.6, max_base=11.0, min_sep=2.2)
+                nid = int(info['id'])
                 try:
-                    self._sandbox_op('set_faction', int(info['id']), 5)
+                    self._sandbox_op('move', str(nid), f'{float(spot[0]):.2f}', f'{float(spot[1]):.2f}', f'{float(spot[2]):.2f}')
+                except RuntimeError:
+                    pass
+                try:
+                    self._sandbox_op('set_faction', nid, 5)
                 except RuntimeError:
                     pass
                 self.hub_legends[npc.tag] = dict(
                     id=info['id'], tag=npc.tag, name=npc.name, role=npc.role,
                     class_key=npc.class_key, faction_id=hq_spec.faction_id, title=npc.title, greeting=npc.greeting,
-                    talkRequests=0, pos=list(spot) if spot else (info.get('position') or list(lpos)),
+                    talkRequests=0, pos=list(spot),
                 )
         else:
             for npc in HUB_NPCS:
@@ -2353,12 +2638,18 @@ class SandboxServerDaemon:
                     dict(name=npc['name'], tag=npc['tag'], class_key='guardian' if npc['role'] != 'bounty' else 'soldier',
                          faction=npc['role']),
                 )
+                spot = self._pick_clear_hub_spot(base_pt, walkable_pts, occupied_hub, min_base=2.6, max_base=11.0, min_sep=2.2)
+                nid = int(info['id'])
                 try:
-                    self._sandbox_op('set_faction', int(info['id']), 5)  # Faction::Neutral: clickable hub NPCs do not steal player camps
+                    self._sandbox_op('move', str(nid), f'{float(spot[0]):.2f}', f'{float(spot[1]):.2f}', f'{float(spot[2]):.2f}')
+                except RuntimeError:
+                    pass
+                try:
+                    self._sandbox_op('set_faction', nid, 5)  # Faction::Neutral: clickable hub NPCs do not steal player camps
                 except RuntimeError:
                     pass
                 self.hub_legends[npc['tag']] = dict(
-                    id=info['id'], tag=npc['tag'], name=npc['name'], role=npc['role'], talkRequests=0, pos=info.get('position') or list(lpos)
+                    id=info['id'], tag=npc['tag'], name=npc['name'], role=npc['role'], talkRequests=0, pos=list(spot)
                 )
 
         if self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID and self.zone.kind not in ('flashpoint', 'raid'):
@@ -2370,7 +2661,7 @@ class SandboxServerDaemon:
                 self.rng,
                 planet_hunting_zone=hunt_z,
             )
-            bspot = self._safe_point((base_pt[0] + 2.4, base_pt[1] - 1.8, base_pt[2]), clearance=0.75)
+            bspot = self._pick_clear_hub_spot(base_pt, walkable_pts, occupied_hub, min_base=2.6, max_base=11.0, min_sep=2.2)
             try:
                 binfo = sandbox_mod.spawn_and_equip_bot(
                     self.host,
@@ -2387,7 +2678,7 @@ class SandboxServerDaemon:
                 except RuntimeError:
                     pass
                 try:
-                    self.host.cmd(f"moveto {float(bspot[0]):.2f} {float(bspot[1]):.2f} run=0 @mmo_quest_broker")
+                    self._sandbox_op('move', str(bid), f'{float(bspot[0]):.2f}', f'{float(bspot[1]):.2f}', f'{float(bspot[2]):.2f}')
                 except RuntimeError:
                     pass
                 try:
@@ -2407,17 +2698,24 @@ class SandboxServerDaemon:
                 self.quest_broker = None
 
         roster = sandbox_mod.generate_galaxy_roster(
-            self.config.bot_count, self.zone.zone_id, local_count=self.config.bot_count, seed=19, root=self.root
+            self.config.bot_count, self.zone.zone_id, local_count=self.config.bot_count, seed=19,
+            root=self.root, galaxy_mode=self.config.galaxy_mode,
         )
         for idx, entry in enumerate(roster):
             binfo = sandbox_mod.spawn_and_equip_bot(self.host, entry)
+            spot = self._pick_clear_hub_spot(base_pt, walkable_pts, occupied_hub, min_base=3.0, max_base=14.0, min_sep=2.2)
+            bid = int(binfo['id'])
             try:
-                self._sandbox_op('set_faction', int(binfo['id']), 5)
+                self._sandbox_op('move', str(bid), f'{float(spot[0]):.2f}', f'{float(spot[1]):.2f}', f'{float(spot[2]):.2f}')
+            except RuntimeError:
+                pass
+            try:
+                self._sandbox_op('set_faction', bid, 5)
             except RuntimeError:
                 pass
             self.roaming_bots[binfo['tag']] = dict(
                 id=binfo['id'], tag=binfo['tag'], name=entry['name'], role='traveller',
-                class_key=entry['class_key'], talkRequests=0, pos=binfo.get('position') or list(lpos),
+                class_key=entry['class_key'], talkRequests=0, pos=list(spot),
                 next_move_at=time.monotonic() + idx * 1.5,
             )
 
@@ -2460,7 +2758,7 @@ class SandboxServerDaemon:
                 )
             ]
         if not outer_anchors:
-            min_hq_dist = 10.0 if self.zone.kind in ('hq', 'sanctuary', 'cantina') else 16.0
+            min_hq_dist = 10.0 if self.zone.kind in ('hq', 'sanctuary', 'cantina') else 24.0
             outer_anchors = sorted(
                 (pt for pt in walkable_pts if math.hypot(pt[0] - base_pt[0], pt[1] - base_pt[1]) >= min_hq_dist),
                 key=lambda pt: math.hypot(pt[0] - base_pt[0], pt[1] - base_pt[1]),
@@ -2469,10 +2767,12 @@ class SandboxServerDaemon:
         if not outer_anchors:
             outer_anchors = [
                 pt for pt in self.anchors
-                if math.hypot(pt[0] - base_pt[0], pt[1] - base_pt[1]) >= 16.0
-            ] or list(reversed(self.anchors)) or [(base_pt[0] + 34.0, base_pt[1], base_pt[2])]
+                if math.hypot(pt[0] - base_pt[0], pt[1] - base_pt[1]) >= 22.0
+            ] or [
+                (base_pt[0] + 32.0, base_pt[1] + 8.0, base_pt[2]),
+                (base_pt[0] - 28.0, base_pt[1] + 20.0, base_pt[2]),
+            ]
         self.outer_anchors = list(outer_anchors)
-        safe_zone_active = self._zone_is_safe()
         suppress_wild_spawns = bool(safe_zone_active or self.zone.kind in ('hq', 'sanctuary', 'cantina', 'ship'))
         blueprints = CAMP_BLUEPRINTS_BY_ZONE.get(self.zone.zone_id, DEFAULT_CAMPS)
         now_boot = time.monotonic()
@@ -2559,99 +2859,6 @@ class SandboxServerDaemon:
             )
             self._spawn_world_boss()
         self.broadcast_world_clock(self.world_hour, enabled=True)
-        # Ebon Hawk Cockpit vs Spaceport Boarding Hatches vs Local Planetary Transit
-        if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
-            try:
-                self._sandbox_op('phase', 'isolate', 1)
-            except RuntimeError:
-                pass
-            try:
-                self._sandbox_op('open_doors')
-            except RuntimeError:
-                pass
-            for obj in nearby:
-                if (
-                    isinstance(obj, dict)
-                    and obj.get('type') == 'placeable'
-                    and str(obj.get('tag') or '').strip().lower() == 'galaxymap'
-                    and int(obj.get('id') or 0) > 0
-                ):
-                    gmid = int(obj['id'])
-                    gmpos = tuple(float(v) for v in (obj.get('pos') or base_pt)[:3])
-                    try:
-                        self._sandbox_op('interact_register', gmid, 'galaxy_map')
-                        self.terminals['galaxy_map'] = dict(
-                            id=gmid,
-                            tag=str(obj.get('tag') or 'GalaxyMap'),
-                            role='galaxy_map',
-                            name='Ebon Hawk Galaxy Map',
-                            pos=gmpos,
-                        )
-                        break
-                    except RuntimeError:
-                        pass
-            if 'galaxy_map' not in self.terminals:
-                self._spawn_placeable_terminal(
-                    self.PLC_COMP_PANEL, 'mmo_galaxy_map', 'galaxy_map',
-                    (base_pt[0] - 1.8, base_pt[1] - 1.2, base_pt[2]),
-                    'Ebon Hawk Galaxy Map',
-                )
-            ramp_pos = (
-                (62.5, 51.5, 1.8)
-                if math.hypot(base_pt[0] - 52.8, base_pt[1] - 75.7) < 25.0
-                else (base_pt[0] + 2.8, base_pt[1] - 2.0, base_pt[2])
-            )
-            self._spawn_placeable_terminal(
-                self.PLC_INFO_TERMINAL, 'mmo_ebon_ramp', 'ebon_ramp',
-                ramp_pos,
-                'Boarding Ramp Control',
-            )
-            kolto_pos = (
-                (49.8, 57.5, 1.8)
-                if math.hypot(base_pt[0] - 52.8, base_pt[1] - 75.7) < 25.0
-                else (base_pt[0] - 2.5, base_pt[1] - 2.5, base_pt[2])
-            )
-            self._spawn_placeable_terminal(
-                self.PLC_FOOTLOCKER, 'mmo_kolto_tank', 'kolto_tank',
-                kolto_pos,
-                'Ship Kolto Locker',
-            )
-        elif self.zone.is_hub and safe_zone_active:
-            if self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values():
-                self._spawn_placeable_terminal(
-                    self.PLC_INFO_TERMINAL, 'mmo_ebon_board', 'ebon_board',
-                    (base_pt[0] + 2.6, base_pt[1] + 2.0, base_pt[2]),
-                    'Ebon Hawk Docking Terminal',
-                )
-            else:
-                self._spawn_placeable_terminal(
-                    self.PLC_INFO_TERMINAL, 'mmo_local_transit', 'local_transit',
-                    (base_pt[0] + 2.6, base_pt[1] + 2.0, base_pt[2]),
-                    'Local City Transit',
-                )
-            self._spawn_placeable_terminal(
-                self.PLC_FOOTLOCKER, 'mmo_kolto_tank', 'kolto_tank',
-                (base_pt[0] - 2.6, base_pt[1] + 2.0, base_pt[2]),
-                'Sanctuary Med-Station',
-            )
-            self._spawn_placeable_terminal(
-                self.PLC_COMP_PANEL, 'mmo_ops_board', 'ops_board',
-                (base_pt[0], base_pt[1] + 3.0, base_pt[2]),
-                'Galactic Operations Console',
-            )
-        else:
-            if self.zone.zone_id == 'unk_m41aa' or self.zone.kind in ('flashpoint', 'raid'):
-                self._spawn_placeable_terminal(
-                    self.PLC_INFO_TERMINAL, 'mmo_ebon_board', 'ebon_board',
-                    (base_pt[0] + 2.6, base_pt[1] + 2.0, base_pt[2]),
-                    'Ebon Hawk Docking Terminal',
-                )
-            else:
-                self._spawn_placeable_terminal(
-                    self.PLC_INFO_TERMINAL, 'mmo_local_transit', 'local_transit',
-                    (base_pt[0] + 2.6, base_pt[1] + 2.0, base_pt[2]),
-                    'Surface Speeder Transit',
-                )
         self.write_status()
         return dict(
             zone=self.zone.zone_id,
@@ -3259,6 +3466,61 @@ class SandboxServerDaemon:
         self._say(f"[CLASS PROMOTION] {gname} advanced to {composed}! {spec['blurb']}")
         return dict(promoted=True, advanced_class=spec['key'], class_id=spec['class_id'], title=composed)
 
+    def _promote_prestige_class(self, speaker: str, guest_entry, prestige_key: str) -> dict:
+        if self.config.galaxy_mode == 'k1':
+            self._say(f"{speaker}: Prestige classes require Combined or KotOR II server ruleset.")
+            return dict(promoted=False, reason='k1_mode_disallowed')
+        raw = str(prestige_key or '').strip().lower().replace('-', '_')
+        spec = sandbox_mod.PRESTIGE_CLASS_SPECS.get(raw)
+        if spec is None:
+            opts = ', '.join(sandbox_mod.PRESTIGE_CLASS_SPECS.keys())
+            self._say(f"{speaker}: unknown Prestige class '{prestige_key}'. Choose: {opts}.")
+            return dict(promoted=False, reason='unknown_prestige_class')
+        g = (guest_entry or {}).get('guest') or {}
+        gname = g.get('name') or (guest_entry or {}).get('name') or speaker
+        prec = self._ensure_player(gname, mark_dirty=True)
+        lvl = self._effective_level(guest_entry)
+        if lvl < 15:
+            self._say(f"{gname}: reach Level 15 first to unlock {spec['label']} Prestige trials (currently Level {lvl}).")
+            return dict(promoted=False, reason='level_too_low', level=lvl, required=15)
+        cid = (guest_entry or {}).get('id')
+        tref = str(int(cid)) if cid is not None else gname
+        try:
+            self._sandbox_op('promote_class', tref, int(spec['class_id']))
+        except RuntimeError as exc:
+            self._say(f"{gname}: Prestige promotion rejected ({exc}).")
+            return dict(promoted=False, reason='engine_rejected', error=str(exc))
+        feats = tuple(spec.get('feats') or ())
+        if feats:
+            try:
+                self._sandbox_op('perk', tref, ','.join(str(int(f)) for f in feats), '-', '-')
+            except RuntimeError:
+                pass
+        granted = list(prec.get('granted_items') or [])
+        new_items = [tpl for tpl in spec.get('items', ()) if tpl not in granted]
+        if new_items:
+            try:
+                self._sandbox_op('grant', tref, 0, 0, ','.join(new_items))
+                granted.extend(new_items)
+            except RuntimeError:
+                pass
+        prec['granted_items'] = granted
+        prec['prestige_class'] = spec['key']
+        prec['advanced_class'] = spec['key']
+        prec['class_key'] = spec['key']
+        prec['class_id'] = int(spec['class_id'])
+        prec['class_label'] = spec['label']
+        prec['awakened'] = True
+        affs = list(prec.get('affiliations') or ())
+        composed = sandbox_mod.compose_player_title(affs, spec['label'])
+        prec['composed_title'] = composed
+        prec['rank'] = composed
+        self._dirty_players.add(gname)
+        self._save_players()
+        self.sync_vault_snapshots()
+        self._say(f"[PRESTIGE ASCENSION] {gname} ascended to {composed}! {spec['blurb']}")
+        return dict(promoted=True, prestige_class=spec['key'], class_id=spec['class_id'], title=composed)
+
     def _open_class_promotion_menu(self, cid: int, pname: str, guest, *, page: int = 1):
         prec = self._ensure_player(pname)
         lvl = self._effective_level(guest)
@@ -3370,10 +3632,17 @@ class SandboxServerDaemon:
         g = guest_entry.get('guest') or {}
         gname = g.get('name') or guest_entry.get('name') or 'Traveller'
         prec = self._ensure_player(gname)
+        max_lvl = 50 if self.config.galaxy_mode in ('k2', 'combined') else 20
+        class_lvl_sum = sum(
+            int(c.get('level') or 0)
+            for c in (g.get('classes') or ())
+            if isinstance(c, dict)
+        )
         lvl = max(
             int(g.get('level') or 1),
-            d20_level_from_xp(int(g.get('xp') or 0)),
-            d20_level_from_xp(int(prec.get('xp_granted') or 0)),
+            class_lvl_sum,
+            d20_level_from_xp(int(g.get('xp') or 0), max_level=max_lvl),
+            d20_level_from_xp(int(prec.get('xp_granted') or 0), max_level=max_lvl),
         )
         prec['last_level'] = lvl
         return lvl
@@ -4167,10 +4436,18 @@ class SandboxServerDaemon:
         prec = self._ensure_player(pname, mark_dirty=True)
         if prec.get('origin_chosen') and not allow_already_chosen:
             return False
+        mode = self.config.galaxy_mode
+        default_zid = '301nar' if mode == 'k2' else 'tar_m02aa'
         zid = sandbox_mod.resolve_starting_zone(raw_zone)
         if not zid or zid == 'choose' or zid not in sandbox_mod.ZONE_BY_ID:
-            zid = 'tar_m02aa'
+            zid = default_zid
         zspec = sandbox_mod.ZONE_BY_ID[zid]
+        if mode == 'k1' and zspec.game_id != 'k1':
+            self._say(f"{pname}: {zspec.label} requires Combined or KotOR II server mode; starting on {default_zid}.")
+            zspec = sandbox_mod.ZONE_BY_ID[default_zid]
+        elif mode == 'k2' and zspec.game_id != 'k2':
+            self._say(f"{pname}: {zspec.label} requires Combined or KotOR I server mode; starting on {default_zid}.")
+            zspec = sandbox_mod.ZONE_BY_ID[default_zid]
         prec['origin_chosen'] = True
         prec['starting_zone'] = zspec.zone_id
         prec['ship_planet'] = sandbox_mod.PLANET_SPACEPORT.get(zspec.planet, zspec.zone_id)
@@ -4187,25 +4464,35 @@ class SandboxServerDaemon:
         return True
 
     def _open_starting_world_menu(self, cid: int, pname: str, guest_entry: dict, page: int = 0):
-        worlds = list(sandbox_mod.STARTING_WORLDS)
-        if page == 0:
+        worlds = list(sandbox_mod.starting_worlds_for_mode(self.config.galaxy_mode))
+        if len(worlds) <= 5:
+            rows = [f"{i + 1}. {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(worlds)]
+            actions = [
+                lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=True)
+                for w in worlds
+            ]
+        elif page == 0:
             chunk = worlds[:4]
-            rows = [f"{i + 1}. {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(chunk)]
+            rows = [f"{i + 1}. [{w.get('game_id', 'k1').upper()}] {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(chunk)]
             actions = [
                 lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=True)
                 for w in chunk
             ]
-            rows.append('5. More Worlds (Manaan / Kashyyyk)')
+            rows.append('5. More Worlds (Next Page)')
             actions.append(lambda c=cid, p=pname, g=guest_entry: self._open_starting_world_menu(c, p, g, page=1))
         else:
-            chunk = worlds[4:]
-            rows = [f"{i + 1}. {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(chunk)]
+            chunk = worlds[4:8]
+            rows = [f"{i + 1}. [{w.get('game_id', 'k1').upper()}] {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(chunk)]
             actions = [
                 lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=True)
                 for w in chunk
             ]
-            rows.append(f'{len(chunk) + 1}. Back to Page 1')
-            actions.append(lambda c=cid, p=pname, g=guest_entry: self._open_starting_world_menu(c, p, g, page=0))
+            if len(worlds) > 8:
+                rows.append('5. Page 1 / Previous')
+                actions.append(lambda c=cid, p=pname, g=guest_entry: self._open_starting_world_menu(c, p, g, page=0))
+            else:
+                rows.append(f'{len(chunk) + 1}. Back to Page 1')
+                actions.append(lambda c=cid, p=pname, g=guest_entry: self._open_starting_world_menu(c, p, g, page=0))
         spec = {
             'button': 'Origin World',
             'title': 'CHOOSE STARTING WORLD',
@@ -4768,6 +5055,8 @@ class SandboxServerDaemon:
                         self._say(f"{speaker}: no command NPC matching '{who_q}' here.")
                     else:
                         self._talk_to_hq_npc(guest, match, speech=speech_q.strip())
+            elif vlow == '!prestige':
+                self._promote_prestige_class(speaker, guest, arg)
             elif vlow == '!class':
                 req_cls = arg.lower()
                 if req_cls not in STARTER_KITS:
@@ -5423,7 +5712,8 @@ class SandboxServerDaemon:
             return False
         ready.sort(key=lambda item: item[0])
         _, _chid, rec = ready[0]
-        tpl, label = self.rng.choice(CHEST_LOOT_TABLE)
+        loot_table = K2_CHEST_LOOT_TABLE if (self.zone.game_id == 'k2' or self.config.galaxy_mode == 'k2') else CHEST_LOOT_TABLE
+        tpl, label = self.rng.choice(loot_table)
         if is_unique_item(tpl):
             return False
         if self._give_item_to_guest(tref, tpl):
@@ -5470,7 +5760,13 @@ class SandboxServerDaemon:
         if spec is None or (dest_id not in sandbox_mod.PLANET_SPACEPORT.values() and spec.kind not in ('flashpoint', 'raid')):
             self._say_to_player(speaker, actor_c, f"{speaker}: Ebon Hawk can only chart Spaceports, Flashpoints, or Raids (not '{dest_zone_id}').")
             return False
-        if not sandbox_mod.zone_installed(self.game_dir, dest_id):
+        if self.config.galaxy_mode == 'k1' and spec.game_id == 'k2':
+            self._say_to_player(speaker, actor_c, f"[GALAXY MODE] {speaker}: KotOR II worlds ({dest_id}) require a Combined or KotOR II server.")
+            return False
+        if self.config.galaxy_mode == 'k2' and spec.game_id == 'k1':
+            self._say_to_player(speaker, actor_c, f"[GALAXY MODE] {speaker}: KotOR I worlds ({dest_id}) require a Combined or KotOR I server.")
+            return False
+        if not (sandbox_mod.zone_installed(self.game_dir, dest_id) or sandbox_mod.zone_installed(self.root, dest_id)):
             self._say_to_player(speaker, actor_c, f"{speaker}: '{spec.label}' is not installed on this server.")
             return False
         sinfo = self._ship_instance_for(speaker, refresh_owner=True)
@@ -5596,13 +5892,27 @@ class SandboxServerDaemon:
         if zid not in sandbox_mod.ZONE_BY_ID:
             self._say(f"{speaker}: unknown zone '{target_zone}'. Use '!zones' to browse.")
             return False
-        if not sandbox_mod.zone_installed(self.game_dir, zid):
+        dest_spec = sandbox_mod.ZONE_BY_ID[zid]
+        if self.config.galaxy_mode == 'k1' and dest_spec.game_id == 'k2':
+            self._say(f"[GALAXY MODE] {speaker}: KotOR II worlds ({zid}) require a Combined or KotOR II server.")
+            return False
+        if self.config.galaxy_mode == 'k2' and dest_spec.game_id == 'k1':
+            self._say(f"[GALAXY MODE] {speaker}: KotOR I worlds ({zid}) require a Combined or KotOR I server.")
+            return False
+        if not (sandbox_mod.zone_installed(self.game_dir, zid) or sandbox_mod.zone_installed(self.root, zid)):
             self._say(f"{speaker}: zone '{zid}' is not installed on this server.")
             return False
         if zid == self.zone.zone_id:
             self._say(f"{speaker}: already stationed on {self.zone.label}.")
             return False
-        ok_route, route_reason = (True, '') if bypass_cross_planet_check else sandbox_mod.validate_travel_route(self.zone.zone_id, zid)
+        spaceport_ids = set(sandbox_mod.PLANET_SPACEPORT.values())
+        inter_epoch_ferry = (
+            self.config.galaxy_mode == 'combined'
+            and dest_spec.game_id != self.zone.game_id
+            and self.zone.zone_id in spaceport_ids
+            and zid in spaceport_ids
+        )
+        ok_route, route_reason = (True, 'inter_epoch_ferry') if (bypass_cross_planet_check or inter_epoch_ferry) else sandbox_mod.validate_travel_route(self.zone.zone_id, zid)
         if not ok_route:
             if route_reason == 'need_spaceport':
                 sp_id = sandbox_mod.PLANET_SPACEPORT.get(self.zone.planet, 'manm26aa')
@@ -6221,6 +6531,7 @@ class SandboxServerDaemon:
             self.host, self.leader_id, dump.get('nearby'),
             container_timers=self.container_timers, rng=self.rng,
             chest_respawn_sec=self.config.chest_respawn_sec, now=now,
+            loot_table=(K2_CHEST_LOOT_TABLE if (self.zone.game_id == 'k2' or self.config.galaxy_mode == 'k2') else CHEST_LOOT_TABLE),
         )
         self.containers_stripped += stripped
         self.containers_seeded += seeded

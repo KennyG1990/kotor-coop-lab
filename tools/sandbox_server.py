@@ -9,10 +9,12 @@ from pathlib import Path
 import signal
 import sys
 import time
+import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from kotor_player2 import diagnostics as diag_mod  # noqa: E402
 from kotor_player2.sandbox_cluster import (  # noqa: E402,F401
     SandboxClusterCoordinator,
     build_dedicated_args,
@@ -30,6 +32,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='KotOR: Unscripted Dedicated Galaxy Cluster Server')
     parser.add_argument('--config', default='', help='Optional JSON server config path.')
     parser.add_argument('--port', type=int, default=0, help='Override gateway UDP host port.')
+    parser.add_argument('--galaxy-mode', choices=('k1', 'k2', 'combined'), default='',
+                        help='Universe ruleset: k1 (default), combined (K1+K2 PokeMMO unified K2 rules), or k2 (TSL only).')
     parser.add_argument('--zone', default='', help='Override gateway starting module ID (default: manm26aa).')
     parser.add_argument('--max-players', type=int, default=0, help='Override max players (1-16).')
     parser.add_argument('--password', default=None, help='Override server password.')
@@ -59,6 +63,8 @@ def main(argv=None):
         cfg = SandboxServerConfig(**known).clean()
     if args.port > 0:
         cfg.port = args.port
+    if args.galaxy_mode:
+        cfg.galaxy_mode = args.galaxy_mode
     if args.zone:
         cfg.zone_id = args.zone
     if args.max_players > 0:
@@ -98,8 +104,14 @@ def main(argv=None):
         print(json.dumps(res, ensure_ascii=False), flush=True)
         return 0 if res.get('ok') else 1
 
-    server_dir = Path(args.state_dir).resolve() if args.state_dir else (ROOT / 'local' / 'sandbox-server')
+    if args.state_dir:
+        server_dir = Path(args.state_dir).resolve()
+        redirect_note = ''
+    else:
+        server_dir, _, redirect_note = diag_mod.resolve_sandbox_server_dir(ROOT)
     server_dir.mkdir(parents=True, exist_ok=True)
+    if redirect_note:
+        print(f'[Diagnostics] {redirect_note}', file=sys.stderr, flush=True)
     if not args.state_dir:
         save_server_config(ROOT, cfg)
 
@@ -134,6 +146,24 @@ def main(argv=None):
             if args.max_seconds and (time.monotonic() - began) >= args.max_seconds:
                 break
             cluster.wait_next_tick(0.45)
+    except Exception as exc:
+        traceback.print_exc()
+        try:
+            bundle = diag_mod.collect_diagnostic_bundle(
+                ROOT,
+                server_dir,
+                exit_code=1,
+                reason=f'{type(exc).__name__}: {exc}',
+            )
+            _jpath, md_path = diag_mod.save_crash_bundle(server_dir, bundle)
+            print(f'[Diagnostics] Saved scrubbed crash report: {md_path}', file=sys.stderr, flush=True)
+            if not args.state_dir and diag_mod.should_auto_upload(server_dir, cfg):
+                tok = diag_mod.load_diag_token_settings(server_dir).get('token') or ''
+                up = diag_mod.upload_github_issue(bundle, repo=cfg.github_repo, token=tok, state_dir=server_dir)
+                print(f"[Diagnostics] GitHub Auto-Upload: {up.get('issue_url') or up.get('message')}", file=sys.stderr, flush=True)
+        except Exception as diag_err:
+            print(f'[Diagnostics] Failed writing crash bundle: {diag_err}', file=sys.stderr, flush=True)
+        return 1
     finally:
         cluster.shutdown()
     return 0

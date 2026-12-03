@@ -1,0 +1,42 @@
+{
+  "task": "mini-pc-dedicated-fix-and-github-diagnostics",
+  "status": "VERIFIED",
+  "date_utc": "2026-12-03",
+  "engine_sha256": "7e0f93bfce62515455ec378a1e0f0722eae01d1016db914c95a875da8cb56524",
+  "checks": {
+    "cpp_gtest_coop_dedicated": {
+      "command": "tests.exe --gtest_filter=Coop*:Dedicated*",
+      "passed": 316,
+      "failed": 0,
+      "duration_ms": 6044
+    },
+    "pytest_diagnostics_and_combined_galaxy": {
+      "command": "pytest tests/test_diagnostics_and_crash_reporter.py tests/test_combined_k1_k2_galaxy.py -q",
+      "passed": 11,
+      "failed": 0,
+      "duration_sec": 5.03
+    },
+    "live_dedicated_shard_smoke_manm26aa": {
+      "exit_code": 0,
+      "ready": true,
+      "zone": "manm26aa",
+      "elapsed_sec": 39.05,
+      "orphan_engine_processes": 0
+    },
+    "chromium_launcher_ui_verification": {
+      "verified_against_browser_host_facts": true,
+      "exited_badge": "EXITED (1)",
+      "start_button_enabled_after_exit": true,
+      "start_button_text": "▶ LAUNCH DEDICATED SERVER",
+      "storage_warning_visible": true,
+      "secret_leak_count": 0
+    }
+  },
+  "security_controls": [
+    "No shared GitHub write token shipped in public binaries or repository",
+    "Zero-secret pre-filled GitHub Issue browser URL default",
+    "Optional local fine-grained Issues PAT excluded by .gitignore and tools/package.py FORBIDDEN",
+    "Deterministic scrubbing of usernames/home paths, public WAN IPs, API keys, PATs, passwords, and RCON tokens",
+    "600s crash-signature deduplication and 5/hour rate limit on API uploads"
+  ]
+}

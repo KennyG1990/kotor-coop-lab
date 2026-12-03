@@ -37,22 +37,22 @@ GAME_PROFILES = {
         id='k2',
         title='Star Wars: KotOR II — The Sith Lords',
         short_title='KotOR II',
-        subtitle='The Sith Lords • Unscripted Expansion',
-        era_badge='3951 BBY • COMING SOON',
-        enabled=False,
-        status='coming_soon',
+        subtitle='The Sith Lords • PokeMMO Combined Epoch & Campaign',
+        era_badge='3951 BBY • ACTIVE',
+        enabled=True,
+        status='active',
         steam_app='208580',
         gog_id='1421404581',
         steam_folder='Knights of the Old Republic II',
         exe='swkotor2.exe',
         install_subdir='games/k2',
         alt_subdirs=(),
-        engine_flag='--tsl',
+        engine_flag='--hud k2',
         estimated_gb=4.2,
         headroom_gb=2.0,
         summary=(
-            'Pre-wired in this launcher for future release: bring an unscripted AI companion aboard the Ebon Hawk '
-            'from Peragus to Malachor V with deep influence webs, Sith/Jedi prestige paths, and TSLRCM awareness.'
+            'Required for Combined K1 + K2 PokeMMO Galaxy mode and KotOR II Dedicated Shards: fly the Ebon Hawk '
+            'between Taris/Korriban/Dantooine and Nar Shaddaa/Telos/Dxun in one open client using KotOR II mechanics.'
         ),
     ),
 }
@@ -132,6 +132,35 @@ def copied_game_dir(root, game_id='k1'):
         if candidate.exists() and check_game_source(game_id, candidate) is None:
             return candidate, True
     return primary, False
+
+
+def validate_galaxy_installs(root, galaxy_mode='k1'):
+    """Validate isolated local game copies required for `galaxy_mode` ('k1', 'k2', or 'combined').
+
+    Returns `(ok: bool, error_message: str, paths: {'k1': Path | None, 'k2': Path | None})`.
+    """
+    root = Path(root)
+    mode = str(galaxy_mode or 'k1').strip().lower()
+    if mode not in ('k1', 'k2', 'combined'):
+        return False, f'Unknown galaxy mode: {galaxy_mode!r}', {}
+    k1_dir, k1_ok = copied_game_dir(root, 'k1')
+    k2_dir, k2_ok = copied_game_dir(root, 'k2')
+    need_k1 = mode in ('k1', 'combined')
+    need_k2 = mode in ('k2', 'combined')
+    missing = []
+    if need_k1 and not k1_ok:
+        missing.append('KotOR I (test-install)')
+    if need_k2 and not k2_ok:
+        missing.append('KotOR II (games/k2)')
+    if missing:
+        return (
+            False,
+            f'{mode.title()} galaxy mode requires isolated game data for: ' + ', '.join(missing)
+            + '. Copy them in Launcher Step 2 or run `python tools/setup_game.py --game '
+            + ('both' if mode == 'combined' else mode) + '`.',
+            {'k1': k1_dir if k1_ok else None, 'k2': k2_dir if k2_ok else None},
+        )
+    return True, '', {'k1': k1_dir if k1_ok else None, 'k2': k2_dir if k2_ok else None}
 
 
 def catalog_snapshot(root, *, env=None, registry=install._registry):
