@@ -4886,7 +4886,7 @@ class SandboxServerDaemon:
                     self._say(f"[JOB BOARD] {summary or 'No contracts here.'} | Accept: '!jobs accept <1..3>' or '!jobs murder'")
                 continue
             elif vlow == '!help':
-                self._say('Commands: !status | !jobs | !case | !verdict | !origin | !party | !rift | !align | !pvp | !board | !travel <z> | !zones | !where | !boss | !unstuck | !rest | !abandon | !factions | !join <f> | !quest | !talk <npc>')
+                self._say('Commands: !status | !jobs | !case | !verdict | !origin | !party | !rift | !echoes | !align | !pvp | !board | !travel <z> | !zones | !where | !boss | !unstuck | !rest | !abandon | !factions | !join <f> | !quest | !talk <npc> | !prestige <cls>')
             elif vlow == '!status':
                 prec = self._ensure_player(speaker)
                 lvl = self._effective_level(guest)
