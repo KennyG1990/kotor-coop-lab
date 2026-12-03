@@ -39,6 +39,7 @@ def build_client_args(
         '--game', str(game_dir),
         '--hud', hud_profile,
         '--coop-mode', 'free',
+        '--coop-no-pause',
         '--coop-name', player_name,
         '--join', str(address).strip(),
         '--run-unfocused', '1',

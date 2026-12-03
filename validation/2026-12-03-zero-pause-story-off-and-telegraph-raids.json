@@ -1,0 +1,88 @@
+{
+  "release_tag": "v0.6.0-rc3",
+  "date": "2026-12-03",
+  "status": "VERIFIED",
+  "scope": [
+    "zero_pause_enforcement",
+    "engine_story_suppression",
+    "native_3d_ground_telegraphs",
+    "combined_lv50_stat_scaling_and_k1_isolation",
+    "lv50_endgame_raids_revan_and_triumvirate"
+  ],
+  "gtest": {
+    "filter": "Coop*:Dedicated*:MeshSceneNode*:ShaderSemantics*:NetProtocol*:NetRoundTrip*:NetCoverage*",
+    "suites": 54,
+    "tests_passed": 396,
+    "tests_failed": 0,
+    "exit_code": 0
+  },
+  "pytest": {
+    "suites": [
+      "tests/test_zero_pause_story_off_and_raids.py",
+      "tests/test_hub_polish_and_auto_equip.py",
+      "tests/test_combined_k1_k2_galaxy.py",
+      "tests/test_diagnostics_and_crash_reporter.py"
+    ],
+    "tests_passed": 18,
+    "tests_failed": 0,
+    "exit_code": 0
+  },
+  "live_engine_harness": {
+    "script": "tools/mmo_telegraph_nopause_nostory_harness.py",
+    "resolution": "1920x1080",
+    "passed": true,
+    "passed_count": 6,
+    "total_count": 6,
+    "checks": [
+      {
+        "name": "zero_pause_enforced_host_and_client",
+        "passed": true,
+        "client_paused": false,
+        "host_paused": false,
+        "conversation": null
+      },
+      {
+        "name": "tune_npc_lv50_full_stats",
+        "passed": true,
+        "level": 50,
+        "maxhp": 30008,
+        "defense": 41
+      },
+      {
+        "name": "aoe_resolve_inside_vs_outside",
+        "passed": true,
+        "inside_hit_count": 1,
+        "outside_hit_count": 0
+      },
+      {
+        "name": "shot_taris_telegraphs_valid",
+        "passed": true,
+        "resolution": "1920x1080",
+        "bytes": 2637333,
+        "mean_rgb": [65.7, 85.2, 73.3]
+      },
+      {
+        "name": "k2_onderon_no_story_cutscenes_or_pause",
+        "passed": true,
+        "module": "501ond",
+        "client_conv": null,
+        "client_movie": false,
+        "host_conv": null,
+        "host_movie": false,
+        "paused": false
+      },
+      {
+        "name": "revan_711kor_no_story_lv50_and_telegraph_shot",
+        "passed": true,
+        "module": "711kor",
+        "revan_level": 50,
+        "revan_hp": 30003,
+        "conv": null,
+        "resolution": "1920x1080",
+        "bytes": 2579254,
+        "mean_rgb": [31.5, 40.4, 34.4]
+      }
+    ],
+    "orphan_engine_processes": 0
+  }
+}

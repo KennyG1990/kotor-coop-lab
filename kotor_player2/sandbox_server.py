@@ -255,6 +255,8 @@ BOSS_BY_ZONE = {
     'kas_m24aa': ('Shadowlands Terentatek', 'g_rancor01', 'g_kinrath02', 1900, 1100),
     '303nar': ("Visquis's Exchange Enforcer", 'g_darkjedi01', 'g_assaultdroid01', 1950, 1150),
     '401dxn': ('Elder Dxun Zakkeg', 'c_boma01', 'c_cannok01', 2200, 1350),
+    '402dxn': ('Mandalorian Arena Champion', 'c_boma01', 'c_cannok01', 2400, 1450),
+    '501ond': ('Iziz Royal Sith Inquisitor', 'g_darkjedi005', 'n_sithsoldier01', 2350, 1400),
 }
 DEFAULT_BOSS = ('Apex Rancor Titan', 'g_rancor01', 'g_assaultdroid01', 1600, 900)
 
@@ -305,7 +307,7 @@ def select_combat_bark_for_template(tpl, *, hp_ratio=1.0, tier='mob', rng=None):
         pool = COMBAT_BARK_POOLS['boss_low'] if hp_ratio <= 0.45 else COMBAT_BARK_POOLS['boss_high']
         entry, text = chooser(pool)
         return dict(sound_entry=entry, style=2, text=text)
-    if any(tok in low for tok in ('darkjedi', 'sith', 'revan', 'malak', 'bandon')):
+    if any(tok in low for tok in ('darkjedi', 'sith', 'revan', 'malak', 'bandon', 'nihilu', 'sion', 'traya', 'kreia', 'darkpc', 'lightsaber')):
         pool = COMBAT_BARK_POOLS['sith_low'] if hp_ratio <= 0.35 else COMBAT_BARK_POOLS['sith']
         entry, text = chooser(pool)
         return dict(sound_entry=entry, style=0, text=text)
@@ -2093,43 +2095,73 @@ class SandboxServerDaemon:
     @staticmethod
     def _is_force_blueprint(tpl):
         low = str(tpl or '').lower()
-        return any(k in low for k in ('darkjedi', 'jedi', 'sithmaster', 'revan', 'malak', 'bandon'))
+        return any(k in low for k in ('darkjedi', 'jedi', 'sithmaster', 'revan', 'malak', 'bandon', 'nihilu', 'sion', 'traya', 'kreia', 'darkpc', 'lightsaber'))
 
     @staticmethod
     def _is_ranged_blueprint(tpl):
         low = str(tpl or '').lower()
         return any(k in low for k in ('droid', 'trp', 'troop', 'mandalor', 'bounty', 'sithcomm'))
 
-    def _tune_npc_combat_ai(self, cid, tpl, *, tier='mob', hp_override=None, player_count=1):
+    def _effective_zone_target_level(self, target_level=None):
+        if target_level is not None:
+            lvl = int(target_level)
+            return max(1, min(50, lvl)) if lvl > 0 else None
+        gmode = str(getattr(getattr(self, 'config', None), 'galaxy_mode', 'k1') or 'k1').lower()
+        if gmode not in ('combined', 'k2'):
+            return None
+        zid = getattr(getattr(self, 'zone', None), 'zone_id', '')
+        if not zid:
+            return None
+        return sandbox_mod.zone_target_level(zid, gmode)
+
+    def _tune_npc_combat_ai(self, cid, tpl, *, tier='mob', hp_override=None, player_count=1, target_level=None):
         force_tpl = self._is_force_blueprint(tpl)
         ranged_tpl = self._is_ranged_blueprint(tpl)
         feats_csv = self._RANGED_FEATS if ranged_tpl else self._MELEE_FEATS
+        eff_level = self._effective_zone_target_level(target_level)
+        lv_hp_mult = 1.0 + max(0, (eff_level or 0) - 20) * 0.12
+        sc_players = int(player_count)
+        if tier == 'raid_boss' and eff_level is not None and eff_level >= 45:
+            sc_players = max(4, sc_players)
         if tier == 'raid_boss':
-            extra_mult = min(2.5, 1.0 + 0.25 * max(0, int(player_count) - 2))
+            extra_mult = min(2.5, 1.0 + 0.25 * max(0, sc_players - 2))
             if hp_override is not None:
                 hp_spec = str(int(hp_override))
             else:
-                hp_spec = str(max(2000, int(round(480 * float(self.config.boss_hp_multiplier) * extra_mult))))
+                hp_spec = str(max(2000, int(round(480 * float(self.config.boss_hp_multiplier) * extra_mult * lv_hp_mult))))
             ai_profile = 'raid_boss'
-            fp_pool = 500 if force_tpl else 0
+            fp_pool = (1400 if (eff_level or 0) >= 45 else 500) if force_tpl else 0
             spells_csv = self._FORCE_BOSS_SPELLS if force_tpl else '-'
         elif tier == 'champion':
             ai_profile = 'force_boss' if force_tpl else 'skirmisher'
-            hp_spec = str(int(hp_override)) if hp_override is not None else 'x2.0'
-            fp_pool = 260 if force_tpl else 0
+            if hp_override is not None:
+                hp_spec = str(int(hp_override))
+            elif eff_level is not None and eff_level >= 25:
+                hp_spec = str(max(900, int(round(120 * eff_level * 0.65))))
+            else:
+                hp_spec = 'x2.0'
+            fp_pool = (700 if (eff_level or 0) >= 45 else 260) if force_tpl else 0
             spells_csv = self._FORCE_BOSS_SPELLS if force_tpl else '-'
         else:
             ai_profile = 'force_adept' if force_tpl else 'skirmisher'
-            hp_spec = str(int(hp_override)) if hp_override is not None else '-'
-            fp_pool = 200 if force_tpl else 0
+            if hp_override is not None:
+                hp_spec = str(int(hp_override))
+            elif eff_level is not None and eff_level >= 25:
+                hp_spec = str(max(350, int(round(42 * eff_level))))
+            else:
+                hp_spec = '-'
+            fp_pool = (450 if (eff_level or 0) >= 45 else 200) if force_tpl else 0
             spells_csv = self._FORCE_ADEPT_SPELLS if force_tpl else '-'
         try:
-            res = self._sandbox_op('tune_npc', int(cid), hp_spec, fp_pool, ai_profile, spells_csv, feats_csv)
+            args = [int(cid), hp_spec, fp_pool, ai_profile, spells_csv, feats_csv]
+            if eff_level is not None:
+                args.append(int(eff_level))
+            res = self._sandbox_op('tune_npc', *args)
             return int(res.get('maxhp') or 0) if isinstance(res, dict) else 0
         except RuntimeError:
             return 0
 
-    def _spawn_hostile_creature(self, templates, pos, *, boss_buff=False, tier='mob', player_count=1):
+    def _spawn_hostile_creature(self, templates, pos, *, boss_buff=False, tier='mob', player_count=1, target_level=None):
         tpl_list = (templates,) if isinstance(templates, str) else tuple(templates)
         actual_tier = 'raid_boss' if boss_buff else tier
         for tpl in tpl_list:
@@ -2153,7 +2185,9 @@ class SandboxServerDaemon:
                         except RuntimeError:
                             pass
                         continue
-                tuned_hp = self._tune_npc_combat_ai(cid, tpl, tier=actual_tier, player_count=player_count)
+                tuned_hp = self._tune_npc_combat_ai(
+                    cid, tpl, tier=actual_tier, player_count=player_count, target_level=target_level,
+                )
                 if tuned_hp > 0:
                     mhp = tuned_hp
                 return cid, tpl, mhp
@@ -2609,7 +2643,7 @@ class SandboxServerDaemon:
         occupied_hub = [base_pt]
         occupied_hub.extend(self._spawn_hub_terminals(base_pt, nearby, safe_zone_active))
 
-        hq_spec, hq_npcs = factions_mod.hq_npcs_for_zone(self.zone.zone_id)
+        hq_spec, hq_npcs = factions_mod.hq_npcs_for_zone(self.zone.zone_id, galaxy_mode=self.config.galaxy_mode)
         if hq_npcs:
             for npc in hq_npcs:
                 info = sandbox_mod.spawn_and_equip_bot(
@@ -2953,7 +2987,7 @@ class SandboxServerDaemon:
         if now - self.last_npc_check < 5.0:
             return
         self.last_npc_check = now
-        hq_spec, _ = factions_mod.hq_npcs_for_zone(self.zone.zone_id)
+        hq_spec, _ = factions_mod.hq_npcs_for_zone(self.zone.zone_id, galaxy_mode=self.config.galaxy_mode)
         for tag, rec in list(self.hub_legends.items()):
             nid = rec.get('id')
             obj = by_id.get(nid) if nid else None
@@ -3014,9 +3048,12 @@ class SandboxServerDaemon:
     def _spawn_world_boss(self, player_count=1):
         if not self.boss:
             return
+        eff_level = self._effective_zone_target_level()
         sc_players = max(1, int(player_count))
+        if eff_level is not None and eff_level >= 45:
+            sc_players = max(4, sc_players)
         res = self._spawn_hostile_creature(
-            self.boss['tpl'], self.boss['anchor'], boss_buff=True, tier='raid_boss', player_count=sc_players,
+            self.boss['tpl'], self.boss['anchor'], boss_buff=True, tier='raid_boss', player_count=sc_players, target_level=eff_level,
         )
         if res:
             cid, _tpl, mhp = res
@@ -3778,8 +3815,9 @@ class SandboxServerDaemon:
     def _default_player_faction(self, prec: dict, raw_faction: str = ''):
         if str(raw_faction or '').strip():
             return factions_mod.resolve_faction(raw_faction)
-        if self.zone.zone_id in factions_mod.FACTIONS_BY_HQ_ZONE:
-            return factions_mod.FACTIONS_BY_HQ_ZONE[self.zone.zone_id]
+        hq_spec, _ = factions_mod.hq_npcs_for_zone(self.zone.zone_id, galaxy_mode=self.config.galaxy_mode)
+        if hq_spec is not None:
+            return hq_spec
         for fid in prec.get('affiliations') or ():
             if fid in factions_mod.FACTION_BY_ID:
                 return factions_mod.FACTION_BY_ID[fid]
@@ -3790,8 +3828,8 @@ class SandboxServerDaemon:
         gname = g.get('name') or guest_entry.get('name')
         prec = self._ensure_player(gname, mark_dirty=True)
         spec = factions_mod.resolve_faction(raw_faction)
-        if spec is None and self.zone.zone_id in factions_mod.FACTIONS_BY_HQ_ZONE and not str(raw_faction or '').strip():
-            spec = factions_mod.FACTIONS_BY_HQ_ZONE[self.zone.zone_id]
+        if spec is None and not str(raw_faction or '').strip():
+            spec, _ = factions_mod.hq_npcs_for_zone(self.zone.zone_id, galaxy_mode=self.config.galaxy_mode)
         if spec is None:
             names = ', '.join(f.faction_id for f in factions_mod.FACTIONS)
             self._say(f"{gname}: unknown faction '{raw_faction}'. Options: {names}")
@@ -3843,7 +3881,8 @@ class SandboxServerDaemon:
         composed_title = sandbox_mod.compose_player_title(prec.get('affiliations') or (), cls_lbl)
         prec['composed_title'] = composed_title
         self._save_players()
-        self._say(f"[AFFILIATION] {gname} swore into {spec.name} as {rank_title} ({composed_title}, {rep_map[spec.faction_id]} rep, HQ: {spec.hq_zone})!")
+        hq_lbl = factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)
+        self._say(f"[AFFILIATION] {gname} swore into {spec.name} as {rank_title} ({composed_title}, {rep_map[spec.faction_id]} rep, HQ: {hq_lbl})!")
         return dict(joined=True, faction=spec.faction_id, rank=rank_title, title=composed_title, rep=rep_map[spec.faction_id])
 
     def _leave_faction(self, guest_entry, raw_faction: str):
@@ -5001,7 +5040,10 @@ class SandboxServerDaemon:
                     except RuntimeError:
                         self._say(f"{speaker}: unable to rest right now.")
             elif vlow == '!factions':
-                parts = [f"{f.faction_id}({f.hq_zone})" for f in factions_mod.FACTIONS]
+                parts = [
+                    f"{f.faction_id}({factions_mod.hq_zone_for_mode(f.faction_id, self.config.galaxy_mode)})"
+                    for f in factions_mod.FACTIONS
+                ]
                 self._say(f"[FACTIONS] {' | '.join(parts)}")
             elif vlow == '!join':
                 self._join_faction(guest, arg)
@@ -5636,7 +5678,14 @@ class SandboxServerDaemon:
                     'fp_enclave': 'Enclave Siege',
                     'raid_leviathan': 'Leviathan',
                     'raid_star_forge': 'Star Forge',
+                    'raid_ravager': 'The Ravager',
+                    'raid_trayus': 'Trayus Core',
+                    'raid_revan': 'Echo of Revan',
                     'liv_m99aa': 'Mandalore HQ',
+                    '402dxn': 'Dxun Camp',
+                    '301nar': 'Nar Shaddaa',
+                    '501ond': 'Onderon Iziz',
+                    '201tel': 'Telos Station',
                 }
                 if dest_id in short_map:
                     dest_short = short_map[dest_id]
@@ -5723,9 +5772,20 @@ class SandboxServerDaemon:
             return True
         return False
 
-    def _star_forge_level_block(self, speaker: str, actor_c, names=None) -> bool:
+    def _raid_level_block(self, dest_id: str, speaker: str, actor_c, names=None) -> bool:
         if not self.config.enforce_raid_level_gate:
             return False
+        gmode = str(self.config.galaxy_mode or 'k1').lower()
+        endgame_lv50 = gmode in ('combined', 'k2')
+        raid_reqs = {
+            'raid_star_forge': (50 if endgame_lv50 else 20, 'The Star Forge'),
+            'raid_ravager': (50, 'The Ravager'),
+            'raid_trayus': (50, 'Malachor V - Trayus Core'),
+            'raid_revan': (50, 'Korriban Secret Tomb (Revan)'),
+        }
+        if dest_id not in raid_reqs:
+            return False
+        req_lvl, raid_title = raid_reqs[dest_id]
         try:
             net = self.host.state('netstatus')
             live_clients = (net or {}).get('clients') or ()
@@ -5742,16 +5802,19 @@ class SandboxServerDaemon:
             else:
                 pr = self._ensure_player(pname)
                 lvl = max(int(pr.get('last_level') or 1), d20_level_from_xp(int(pr.get('xp_granted') or 0)))
-            if lvl < 20:
+            if lvl < req_lvl:
                 under.append(f'{pname} (Lv {lvl})')
         if under:
             self._say_to_player(
                 speaker,
                 actor_c,
-                f"[RAID GATE] The Star Forge is tuned for Level 20 heroes! Under-leveled: {', '.join(under)}.",
+                f"[RAID GATE] {raid_title} is tuned for Level {req_lvl} heroes! Under-leveled: {', '.join(under)}.",
             )
             return True
         return False
+
+    def _star_forge_level_block(self, speaker: str, actor_c, names=None) -> bool:
+        return self._raid_level_block('raid_star_forge', speaker, actor_c, names)
 
     def _chart_ebon_hawk_course(self, speaker, dest_zone_id: str, clients=None) -> bool:
         dest_id = str(dest_zone_id or '').strip().lower()
@@ -5781,7 +5844,7 @@ class SandboxServerDaemon:
         names = list(party.get('members') or ()) if party else [speaker]
         if speaker not in names:
             names.append(speaker)
-        if dest_id == 'raid_star_forge' and self._star_forge_level_block(speaker, actor_c, names):
+        if dest_id in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(dest_id, speaker, actor_c, names):
             return False
         for pname in names:
             prec = self._ensure_player(pname, mark_dirty=True)
@@ -5821,7 +5884,57 @@ class SandboxServerDaemon:
             self.send_remote_menu(int(cid), spec, callbacks)
             return
         ship_hdr = "Your Ebon Hawk (Party)" if sinfo['mode'] == 'party' else "Your Ebon Hawk (Solo)"
-        if page == 3:
+        has_k2 = str(self.config.galaxy_mode or 'k1').lower() in ('combined', 'k2')
+        if has_k2 and page == 5:
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - LV50 ENDGAME',
+                'text': f'{ship_hdr}\nPlotted Course: {cur_lbl}\n\nSith Triumvirate & Secret Tomb Lv 50 Raids:',
+                'rows': [
+                    '1. Raid: The Ravager - Nihilus (Lv50)',
+                    '2. Raid: Trayus Core - Sion/Traya (50)',
+                    '3. Raid: Secret Tomb - Revan (Lv 50)',
+                    '4. << KotOR II Worlds',
+                    '5. << Classic Core Worlds',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_ravager', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_trayus', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_revan', cl),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=4),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
+            ]
+        elif has_k2 and page == 4:
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - K2 & TRIUMVIRATE',
+                'text': f'{ship_hdr}\nPlotted Course: {cur_lbl}\n\nPlot KotOR II Frontier Worlds or advance to Lv 50 Triumvirate Raids:',
+                'rows': [
+                    '1. Fly to Nar Shaddaa (301nar)',
+                    '2. Fly to Dxun Camp (402dxn)',
+                    '3. Fly to Onderon Iziz (501ond)',
+                    '4. Sith Triumvirate & Revan (Lv50) >>',
+                    '5. << Co-Op Flashpoints & Raids',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, '301nar', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, '402dxn', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, '501ond', cl),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=5),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=3),
+            ]
+        elif page == 3:
+            sf_row = '3. Raid: The Star Forge (Lv 50 Malak)' if has_k2 else '3. Raid: The Star Forge (Lv 20 Endgame)'
+            nav_row4 = '4. K2 Worlds & Lv 50 Raids >>' if has_k2 else '4. << Outer Rim Worlds'
+            nav_cb4 = (
+                (lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=4))
+                if has_k2
+                else (lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=2))
+            )
             spec = {
                 'button': 'Galaxy Map',
                 'title': 'EBON HAWK - CO-OP RAIDS',
@@ -5829,8 +5942,8 @@ class SandboxServerDaemon:
                 'rows': [
                     '1. Flashpoint: Enclave Siege',
                     '2. Raid: Interdictor Leviathan (Malak)',
-                    '3. Raid: The Star Forge (Lv 20 Endgame)',
-                    '4. << Outer Rim Worlds',
+                    sf_row,
+                    nav_row4,
                     '5. << Core Worlds',
                 ],
                 'back': 'Close',
@@ -5839,7 +5952,7 @@ class SandboxServerDaemon:
                 lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'fp_enclave', cl),
                 lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_leviathan', cl),
                 lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_star_forge', cl),
-                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=2),
+                nav_cb4,
                 lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
             ]
         elif page == 2:
@@ -5939,7 +6052,7 @@ class SandboxServerDaemon:
                         f"{hint}, plot a course at the Galaxy Map, then take the Boarding Ramp."
                     )
             return False
-        if zid == 'raid_star_forge' and self._star_forge_level_block(speaker, guest_entry, [speaker]):
+        if zid in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(zid, speaker, guest_entry, [speaker]):
             return False
         prec = self._ensure_player(speaker)
         if zid == sandbox_mod.EBON_HAWK_ZONE_ID:

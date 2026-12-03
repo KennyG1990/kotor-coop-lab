@@ -508,6 +508,64 @@ SANDBOX_ZONES = (
         game_id='k2',
     ),
     SandboxZoneSpec(
+        '402dxn',
+        'Dxun',
+        'Dxun — Mandalorian Jungle Camp (HQ)',
+        'hq',
+        'Jungle Canopy',
+        "Mandalore the Preserver's fortified Mandalorian Clan war-camp deep in Dxun's jungle.",
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        '501ond',
+        'Onderon',
+        'Onderon — Iziz Western Square & Spaceport',
+        'wilds',
+        'Royal Sunset',
+        'Contested walled capital of Onderon patrolled by Vaklu Royalists, mercenaries, and beasts.',
+        is_hub=True,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        'raid_ravager',
+        'Raid',
+        'Raid: The Ravager — Darth Nihilus (Lv 50)',
+        'raid',
+        'Void Bridge',
+        'Endgame 4-16 player Level-50 Sith Triumvirate raid aboard the flagship Ravager against Darth Nihilus.',
+        module_name='852nih',
+        is_hub=False,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        'raid_trayus',
+        'Raid',
+        'Raid: Malachor V — Trayus Core (Lv 50)',
+        'raid',
+        'Storm Core',
+        'Endgame 4-16 player Level-50 Sith Triumvirate raid at the Trayus Core against Darth Sion & Darth Traya.',
+        module_name='907mal',
+        is_hub=False,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        'raid_revan',
+        'Raid',
+        'Raid: Korriban Secret Tomb — Echo of Darth Revan (Apex Lv 50)',
+        'raid',
+        'Dark Force Nexus',
+        'Apex 4-16 player Level-50 raid inside the Shyrack Cave Secret Tomb against the Echo of Darth Revan.',
+        module_name='711kor',
+        is_hub=False,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
         'ebo_m12aa',
         'Ebon Hawk',
         'Ebon Hawk — Ship Interior',
@@ -533,6 +591,7 @@ PLANET_SPACEPORT = {
     'Nar Shaddaa': '301nar',
     'Telos': '201tel',
     'Dxun': '401dxn',
+    'Onderon': '501ond',
 }
 
 PLANET_HUNTING_ZONE = {
@@ -547,6 +606,7 @@ PLANET_HUNTING_ZONE = {
     'Nar Shaddaa': '303nar',
     'Telos': '303nar',
     'Dxun': '401dxn',
+    'Onderon': '501ond',
 }
 
 STARTING_WORLDS = (
@@ -692,6 +752,26 @@ ZONE_ALIASES = {
     '201tel': '201tel',
     'dxun': '401dxn',
     '401dxn': '401dxn',
+    'dxun camp': '402dxn',
+    'mandalorian camp': '402dxn',
+    '402dxn': '402dxn',
+    'onderon': '501ond',
+    'iziz': '501ond',
+    '501ond': '501ond',
+    'ravager': 'raid_ravager',
+    'nihilus': 'raid_ravager',
+    'darth nihilus': 'raid_ravager',
+    'raid_ravager': 'raid_ravager',
+    'trayus': 'raid_trayus',
+    'malachor': 'raid_trayus',
+    'sion': 'raid_trayus',
+    'traya': 'raid_trayus',
+    'raid_trayus': 'raid_trayus',
+    'revan': 'raid_revan',
+    'darth revan': 'raid_revan',
+    'secret tomb': 'raid_revan',
+    '711kor': 'raid_revan',
+    'raid_revan': 'raid_revan',
     'leviathan': 'raid_leviathan',
     'raid_leviathan': 'raid_leviathan',
     'saul karath': 'raid_leviathan',
@@ -700,6 +780,29 @@ ZONE_ALIASES = {
     'raid_star_forge': 'raid_star_forge',
     'malak': 'raid_star_forge',
 }
+
+# Progression level bands: pure K1 stays 1..20; K2/Combined uses a 1..42 planet ladder + Lv 50 raids.
+ZONE_LEVEL_BANDS_K1 = {
+    'tar_m03aa': 5, 'tar_m05aa': 7, 'danm14aa': 10, 'tat_m18aa': 13,
+    'kas_m24aa': 15, 'manm27aa': 16, 'korr_m36aa': 18, 'unk_m41aa': 20,
+    'fp_enclave': 10, 'raid_leviathan': 15, 'raid_star_forge': 20,
+}
+ZONE_LEVEL_BANDS_COMBINED = {
+    'tar_m03aa': 8, 'tar_m05aa': 11, 'danm14aa': 14, '201tel': 14, 'fp_enclave': 16,
+    'tat_m18aa': 20, 'kas_m24aa': 24, '303nar': 26, 'manm27aa': 28,
+    'korr_m36aa': 34, '501ond': 36, '401dxn': 38, 'unk_m41aa': 40,
+    'raid_leviathan': 42, 'raid_star_forge': 50,
+    'raid_ravager': 50, 'raid_trayus': 50, 'raid_revan': 50,
+}
+
+
+def zone_target_level(zone_id: str, galaxy_mode: str = 'k1') -> int:
+    """Return authoritative target combat level for `zone_id` respecting galaxy mode isolation."""
+    zid = str(zone_id or '').strip().lower()
+    mode = normalize_galaxy_mode(galaxy_mode)
+    if mode in ('k2', 'combined'):
+        return int(ZONE_LEVEL_BANDS_COMBINED.get(zid, 24))
+    return int(ZONE_LEVEL_BANDS_K1.get(zid, 10))
 
 
 def resolve_starting_zone(raw: str) -> str | None:

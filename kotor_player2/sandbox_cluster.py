@@ -247,6 +247,7 @@ def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, c
         '--host', str(cfg.port),
         '--coop-max-players', str(cfg.max_players),
         '--coop-no-pause',
+        '--coop-no-story',
         '--coop-host-only-scenes',
         '--coop-enemy-scaling', '0.0',
         '--dedicated-save-slot', str(cfg.save_slot),

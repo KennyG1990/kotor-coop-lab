@@ -695,9 +695,24 @@ def passive_bonuses_for_player(prec: dict) -> dict:
     )
 
 
-def hq_npcs_for_zone(zone_id: str):
-    """Return `(FactionSpec, tuple[FactionNpcSpec, ...])` if `zone_id` is a faction HQ, else `(None, ())`."""
-    spec = FACTIONS_BY_HQ_ZONE.get(str(zone_id or '').strip().lower())
-    if not spec:
-        return None, ()
-    return spec, spec.npcs
+def hq_zone_for_mode(faction_id: str, galaxy_mode: str = 'k1') -> str:
+    """Return HQ zone for `faction_id`, upgrading Mandalorians -> Dxun Camp & Hunters -> Nar Shaddaa only when K2 is active."""
+    fid = str(faction_id or '').strip().lower()
+    spec = FACTION_BY_ID.get(fid)
+    mode = str(galaxy_mode or 'k1').strip().lower()
+    if mode in ('k2', 'combined'):
+        if fid == 'mandalorians':
+            return '402dxn'
+        if fid == 'hunters_lodge':
+            return '301nar'
+    return spec.hq_zone if spec is not None else ''
+
+
+def hq_npcs_for_zone(zone_id: str, galaxy_mode: str = 'k1'):
+    """Return `(FactionSpec, tuple[FactionNpcSpec, ...])` if `zone_id` is a faction HQ in `galaxy_mode`, else `(None, ())`."""
+    zid = str(zone_id or '').strip().lower()
+    mode = str(galaxy_mode or 'k1').strip().lower()
+    for spec in FACTIONS:
+        if hq_zone_for_mode(spec.faction_id, mode) == zid:
+            return spec, spec.npcs
+    return None, ()
