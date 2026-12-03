@@ -424,6 +424,7 @@ class FlashpointEncounterManager:
         loot_items: tuple,
         announcement: str,
         is_raid: bool = False,
+        revan_echo: str | None = None,
     ):
         if self.stage >= 4:
             return
@@ -436,6 +437,7 @@ class FlashpointEncounterManager:
             self.daemon.boss['ward_active'] = False
             self.daemon.boss['dead_until'] = 1e12
         self.daemon.boss_kills += 1
+        echo_names = []
         for c in (clients or ()):
             g = c.get('guest') or {}
             gname = g.get('name') or c.get('name')
@@ -453,16 +455,21 @@ class FlashpointEncounterManager:
                 if item_tpl not in uniques:
                     uniques.append(item_tpl)
             prec['uniques_earned'] = uniques
+            if revan_echo and hasattr(self.daemon, 'grant_revan_echo'):
+                if self.daemon.grant_revan_echo(gname, revan_echo):
+                    echo_names.append(gname)
         try:
             self.daemon.sync_vault_snapshots()
         except Exception:
             self.daemon._save_players()
-        self.extraction_shuttle_id = self._spawn_term(
-            103, 'mmo_shuttle_term', 'shuttle_term',
-            (base[0] + 2.2, base[1] + 0.0, base[2]),
-            'Extraction Shuttle Terminal',
-        )
-        self.daemon._say(announcement)
+        if self.extraction_shuttle_id is None:
+            self.extraction_shuttle_id = self._spawn_term(
+                103, 'mmo_shuttle_term', 'shuttle_term',
+                (base[0] + 2.2, base[1] + 0.0, base[2]),
+                'Extraction Shuttle Terminal',
+            )
+        extra = f" [REVAN ECHO '{revan_echo}' unlocked for {', '.join(echo_names)}!]" if echo_names else ''
+        self.daemon._say(announcement + extra)
 
     def _finish_flashpoint(self, clients):
         self._finish_operation(
@@ -884,7 +891,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
 
 
 class StarForgeRaidEncounterManager(FlashpointEncounterManager):
-    """Endgame Raid (`raid_star_forge` -> `sta_m45ad`): Lv 20 in pure K1, Lv 50 multi-phase + telegraphs + Phantom Revan in Combined."""
+    """Endgame Raid (`raid_star_forge` -> `sta_m45ad`): Lv 20 in pure K1, Lv 50 in Combined + Hard Mode Crucible Darth Revan."""
 
     STAGE_TITLES = {
         1: 'Star Forge 1/3: Foundry Breach',
@@ -905,16 +912,24 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.next_drain_at: float = 0.0
         self.next_mech_at: float = 0.0
         self.mech_seq: int = 0
-        self.phase2_spawned: bool = False
         self.phase3_shatterpoint: bool = False
-        self.revan_add_id: int | None = None
+        self.dark_drains: int = 0
+        self.secret_revan_unlocked: bool = False
+        self.revan_phase: str = 'none'  # 'none' | 'altar_ready' | 'ritual' | 'boss'
+        self.revan_altar_id: int | None = None
 
     def current_objective(self) -> tuple[str, str]:
         lv50 = self._is_lv50_mode()
         title = self.STAGE_TITLES.get(self.stage, 'Star Forge Raid')
-        if self.stage == 3:
-            title = 'Star Forge 3/3: Darth Malak (Lv50)' if lv50 else 'Star Forge 3/3: Darth Malak (Lv20)'
         detail = self.STAGE_DETAILS.get(self.stage, '')
+        if self.stage == 3:
+            if self.revan_phase == 'altar_ready':
+                return 'Star Forge: Crucible Altar', 'Activate Crucible Altar for Darth Revan (or use Shuttle)'
+            if self.revan_phase == 'ritual':
+                return 'Star Forge: Awakening Ritual', 'Hold the Cyan Crucible Soak to summon Darth Revan!'
+            if self.revan_phase == 'boss':
+                return ('Secret Boss: Darth Revan (Lv50)' if lv50 else 'Secret Boss: Darth Revan (Lv20)'), 'Defeat the Dark Lord of the Crucible!'
+            title = 'Star Forge 3/3: Darth Malak (Lv50)' if lv50 else 'Star Forge 3/3: Darth Malak (Lv20)'
         return title, detail
 
     def _start_stage1(self):
@@ -923,6 +938,9 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         t_lvl = 50 if lv50 else None
         droid_hp = 6200 if lv50 else 2600
         self.stage = 1
+        self.revan_phase = 'none'
+        self.secret_revan_unlocked = False
+        self.dark_drains = 0
         self.stage1_guards = []
         self.mine_console_id = self._spawn_term(
             23, 'mmo_sf_foundry', 'fp_sf_foundry',
@@ -1007,13 +1025,13 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         lv50 = self._is_lv50_mode()
         t_lvl = 50 if lv50 else None
         self.stage = 3
+        self.revan_phase = 'none'
+        self.dark_drains = 0
         self.stasis_tanks = []
         self.next_drain_at = 0.0
         self.next_mech_at = time.monotonic() + 5.0
         self.mech_seq = 0
-        self.phase2_spawned = False
         self.phase3_shatterpoint = False
-        self.revan_add_id = None
         raw_p = max(1, len(self.daemon._active_guest_names))
         pcount = max(4, raw_p) if lv50 else raw_p
         target_hp = (24000 + 6000 * min(4, max(0, pcount - 2))) if lv50 else (12000 + 4000 * min(4, max(0, pcount - 1)))
@@ -1079,16 +1097,18 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 duration=4.5,
             )
             self.daemon._say(
-                f'[STAR FORGE ENDGAME] Darth Malak ({maxhp} HP, {lvl_lbl}) rises! Watch red AoE telegraphs, stack on Cyan Soaks, & sever Stasis Tanks!'
+                f'[STAR FORGE ENDGAME] Darth Malak ({maxhp} HP, {lvl_lbl}) rises! Leave a Stasis Tank unbroken or Drain Dark Force to unlock the Hard Mode Crucible!'
             )
 
     def _sever_stasis_tank(self, actor_name: str, client_entry, target_id: int, *, dark_drain: bool = False):
-        if self.stage != 3 or not self.stasis_tanks:
+        if self.stage != 3 or self.revan_phase != 'none' or not self.stasis_tanks:
             return False
         tid = int(target_id) if int(target_id) in self.stasis_tanks else self.stasis_tanks[0]
         if tid in self.stasis_tanks:
             self.stasis_tanks.remove(tid)
         self._remove_prop(tid)
+        if dark_drain:
+            self.dark_drains += 1
         if client_entry is not None:
             self.daemon._grant_xp_and_credits(client_entry, 500, 0)
             if dark_drain:
@@ -1122,6 +1142,170 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         )
         return True
 
+    def _unlock_crucible_altar(self, clients):
+        base = self._base()
+        lv50 = self._is_lv50_mode()
+        xp = 6500 if lv50 else 3500
+        cred = 5000 if lv50 else 2500
+        for tid in list(self.stasis_tanks):
+            self._remove_prop(tid)
+        self.stasis_tanks.clear()
+        self.telegraphs.clear_all()
+        self.boss_id = None
+        self.daemon.boss = None
+        self.daemon.boss_kills += 1
+        self.secret_revan_unlocked = True
+        self.revan_phase = 'altar_ready'
+        for c in (clients or ()):
+            g = c.get('guest') or {}
+            gname = g.get('name') or c.get('name')
+            cid = c.get('id')
+            tref = str(int(cid)) if cid is not None else gname
+            self.daemon._grant_xp_and_credits(c, xp, cred)
+            for item_tpl in ('g_a_mstrrobe07', 'g_w_sbrcrstl19'):
+                self.daemon._give_item_to_guest(tref, item_tpl)
+            if hasattr(self.daemon, 'grant_revan_echo'):
+                self.daemon.grant_revan_echo(gname, 'star_forge')
+        try:
+            self.daemon.sync_vault_snapshots()
+        except Exception:
+            self.daemon._save_players()
+        if self.extraction_shuttle_id is None:
+            self.extraction_shuttle_id = self._spawn_term(
+                103, 'mmo_shuttle_term', 'shuttle_term',
+                (base[0] + 2.2, base[1] + 0.0, base[2]),
+                'Extraction Shuttle Terminal',
+            )
+        self.revan_altar_id = self._spawn_term(
+            133, 'mmo_sf_revan_altar', 'fp_sf_revan_altar',
+            (base[0] + 6.2, base[1] + 0.0, base[2]),
+            'Rakatan Crucible Altar',
+        )
+        self.daemon._say(
+            '[HARD MODE UNLOCKED — THE UNBROKEN CRUCIBLE!] Darth Malak fell with unbroken Force reservoirs! Interact with the Rakatan Crucible Altar to summon DARTH REVAN (or depart via Shuttle)!'
+        )
+
+    def _begin_revan_awakening_ritual(self, actor_name: str):
+        if self.stage != 3 or self.revan_phase != 'altar_ready':
+            return False
+        base = self._base()
+        lv50 = self._is_lv50_mode()
+        self.revan_phase = 'ritual'
+        altar_pos = self.term_positions.get('fp_sf_revan_altar') or (base[0] + 6.2, base[1], base[2])
+        self.telegraphs.spawn(
+            self.telegraphs.next_id('sf_revan_soak'),
+            'soak',
+            altar_pos,
+            3.2,
+            dur_ms=5500,
+            color_kind='soak',
+            effect_kind='heal',
+            amount=350 if lv50 else 150,
+            min_soak=2 if lv50 else 1,
+            strict_multiplayer=lv50,
+            on_soak_pass=lambda *_a: self._summon_crucible_revan(),
+            on_soak_fail=lambda inside_cnt, req_cnt: self._fail_revan_ritual(inside_cnt, req_cnt),
+            label='Crucible Awakening Soak',
+        )
+        self.telegraphs.spawn(
+            self.telegraphs.next_id('sf_plasma_l'),
+            'circle',
+            (altar_pos[0], altar_pos[1] - 4.2, altar_pos[2]),
+            2.2,
+            dur_ms=5000,
+            color_kind='hazard',
+            effect_kind='damage',
+            amount=450 if lv50 else 180,
+            label='Forge Plasma Flare',
+        )
+        self.telegraphs.spawn(
+            self.telegraphs.next_id('sf_plasma_r'),
+            'circle',
+            (altar_pos[0], altar_pos[1] + 4.2, altar_pos[2]),
+            2.2,
+            dur_ms=5000,
+            color_kind='hazard',
+            effect_kind='damage',
+            amount=450 if lv50 else 180,
+            label='Forge Plasma Flare',
+        )
+        req_lbl = '2+ heroes' if lv50 else 'a hero'
+        self.daemon._say(f'[CRUCIBLE RITUAL] {actor_name} ignited the Rakatan Crucible Altar! Stand inside the Cyan Awakening Soak ({req_lbl}) for 5.5s!')
+        return True
+
+    def _fail_revan_ritual(self, inside_cnt: int, req_cnt: int):
+        if self.revan_phase == 'ritual':
+            self.revan_phase = 'altar_ready'
+        self.daemon._say(
+            f'[CRUCIBLE RITUAL FAILED ({inside_cnt}/{req_cnt})!] Not enough heroes held the Awakening Soak — Darth Revan rejected the summon. Interact with the Altar to try again!'
+        )
+
+    def _summon_crucible_revan(self):
+        base = self._base()
+        lv50 = self._is_lv50_mode()
+        t_lvl = 50 if lv50 else 20
+        self.revan_phase = 'boss'
+        self._remove_prop(self.revan_altar_id)
+        self.revan_altar_id = None
+        self.next_mech_at = time.monotonic() + 4.0
+        self.mech_seq = 0
+        raw_p = max(1, len(self.daemon._active_guest_names))
+        pcount = max(4, raw_p) if lv50 else raw_p
+        target_hp = 36000 if lv50 else 15000
+        rpos = self.daemon._safe_point((base[0] + 6.8, base[1] + 0.0, base[2]), clearance=0.95)
+        res = self.daemon._spawn_hostile_creature(
+            ('n_darthrevan', 'n_darthrevan002', 'revan_fake', 'g_darkjedi005'),
+            rpos,
+            boss_buff=True,
+            tier='raid_boss',
+            player_count=pcount,
+            target_level=t_lvl,
+        )
+        if res:
+            cid, tpl, _ = res
+            self.boss_id = int(cid)
+            tuned = self.daemon._tune_npc_combat_ai(
+                self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=t_lvl,
+            )
+            maxhp = max(target_hp, int(tuned or target_hp))
+            try:
+                self.daemon._sandbox_op('vfx', 4004, self.boss_id)
+            except Exception:
+                pass
+            lvl_lbl = 'Lv 50' if lv50 else 'Lv 20'
+            self.daemon.boss = dict(
+                name=f'Darth Revan ({lvl_lbl})',
+                tpl=tpl,
+                add_tpl='k_sta_assault4',
+                xp=5000 if lv50 else 2500,
+                credits=4000 if lv50 else 2000,
+                anchor=rpos,
+                id=self.boss_id,
+                phase=3,
+                total_phases=4,
+                maxhp=maxhp,
+                base_maxhp=maxhp,
+                scaled_players=pcount,
+                dead_until=1e12,
+                ward_active=True,
+                ward_triggered=True,
+                ward_hp_floor=maxhp,
+                ward_last_hp=maxhp,
+                ward_guards=set(),
+                ward_vulnerable_until=0.0,
+                flashpoint_managed=True,
+            )
+            self.daemon._send_npc_bark(
+                self.boss_id, tpl, tier='raid_boss',
+                custom_text='The Star Forge was mine long before Malak claimed it — kneel!',
+                sound_entry=11, style=2, duration=4.5,
+            )
+            if hasattr(self.daemon, 'broadcast_world_event'):
+                self.daemon.broadcast_world_event('The Rakatan Crucible on the Star Forge has ignited — Secret Boss DARTH REVAN has been summoned!')
+            self.daemon._say(
+                f'[SECRET BOSS SUMMONED!] DARTH REVAN — Dark Lord of the Sith ({maxhp} HP, {lvl_lbl}) takes command of the Star Forge!'
+            )
+
     def _run_malak_telegraphs(self, bpos, ppts, now: float):
         if now < self.next_mech_at or not ppts:
             return
@@ -1132,6 +1316,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         target_name, target_pos = ppts[self.mech_seq % len(ppts)]
         step = self.mech_seq % 3
         self.mech_seq += 1
+        boss_lbl = 'Darth Revan' if self.revan_phase == 'boss' else 'Darth Malak'
         if step == 0:
             self.telegraphs.spawn(
                 self.telegraphs.next_id('sf_nova'),
@@ -1142,10 +1327,10 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 color_kind='hazard',
                 effect_kind='damage',
                 amount=dmg_nova,
-                label="Malak's Dark Nova",
+                label=f"{boss_lbl}'s Force Storm" if self.revan_phase == 'boss' else "Malak's Dark Nova",
                 now=now,
             )
-            self.daemon._say(f"[MECHANIC] Darth Malak targets {target_name} with DARK NOVA — step out of the red circle!")
+            self.daemon._say(f"[MECHANIC] {boss_lbl} targets {target_name} — step out of the red circle!")
         elif step == 1:
             ang = self._aim_deg(bpos, target_pos)
             self.telegraphs.spawn(
@@ -1162,7 +1347,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 label='Sith Saber Cleave',
                 now=now,
             )
-            self.daemon._say("[MECHANIC] Darth Malak winds up SITH SABER CLEAVE — clear the front cone!")
+            self.daemon._say(f"[MECHANIC] {boss_lbl} winds up SITH SABER CLEAVE — clear the front cone!")
         else:
             soak_pos = self.daemon._safe_point((bpos[0] - 2.6, bpos[1] + 2.2, bpos[2]), clearance=0.6)
             self.telegraphs.spawn(
@@ -1189,8 +1374,8 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 amount=250 if lv50 else 120,
                 min_soak=2 if lv50 else 1,
                 strict_multiplayer=lv50,
-                on_soak_pass=self._soak_shatter_callback('Darth Malak'),
-                on_soak_fail=self._soak_punish_callback('Darth Malak', bpos[0], bpos[1], bpos[2], dmg_cleave, 0),
+                on_soak_pass=self._soak_shatter_callback(boss_lbl),
+                on_soak_fail=self._soak_punish_callback(boss_lbl, bpos[0], bpos[1], bpos[2], dmg_cleave, 0),
                 label='Jedi Resonance Conduit',
                 now=now,
             )
@@ -1201,7 +1386,22 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         for tid in list(self.stasis_tanks):
             self._remove_prop(tid)
         self.stasis_tanks.clear()
+        self._remove_prop(self.revan_altar_id)
+        self.revan_altar_id = None
         lv50 = self._is_lv50_mode()
+        if self.revan_phase == 'boss':
+            xp = 5000 if lv50 else 2500
+            cred = 4000 if lv50 else 2000
+            self._finish_operation(
+                clients,
+                xp=xp,
+                credits=cred,
+                loot_items=('g_a_mstrrobe07', 'g_w_drkjdisbr001', 'g_w_sbrcrstl19'),
+                announcement=f'[SECRET CRUCIBLE CLEARED!] DARTH REVAN defeated (+{xp} XP, +{cred} cr, Darth Revan Saber & Star Forge Robe vaulted)!',
+                is_raid=True,
+                revan_echo='star_forge',
+            )
+            return
         xp = 6500 if lv50 else 3500
         cred = 5000 if lv50 else 2500
         lvl_lbl = 'Lv 50 Endgame' if lv50 else 'Lv 20'
@@ -1212,6 +1412,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             loot_items=('g_a_mstrrobe07', 'g_w_sbrcrstl19', 'g_w_rptnblstr03'),
             announcement=f'[STAR FORGE DESTROYED!] Darth Malak ({lvl_lbl}) defeated (+{xp} XP, +{cred} cr, Star Forge Master Robe & Heart of the Guardian vaulted)!',
             is_raid=True,
+            revan_echo='star_forge',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
@@ -1255,7 +1456,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 ],
             )
             return True
-        if role == 'fp_sf_stasis' and self.stage == 3 and self.stasis_tanks:
+        if role == 'fp_sf_stasis' and self.stage == 3 and self.revan_phase == 'none' and self.stasis_tanks:
             spec = {
                 'button': 'Stasis Conduit',
                 'title': 'CAPTIVE JEDI STASIS TANK',
@@ -1272,6 +1473,26 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 [
                     lambda: self._sever_stasis_tank(pname, client_entry, target_id, dark_drain=False),
                     lambda: self._sever_stasis_tank(pname, client_entry, target_id, dark_drain=True),
+                ],
+            )
+            return True
+        if role == 'fp_sf_revan_altar' and self.stage == 3 and self.revan_phase == 'altar_ready':
+            spec = {
+                'button': 'Crucible Altar',
+                'title': 'RAKATAN CRUCIBLE ALTAR',
+                'text': 'Malak fell under Hard Mode.\n\nChannel the Awakening Soak with your party to summon Secret Boss DARTH REVAN?',
+                'rows': [
+                    '1. Begin Darth Revan Summoning Ritual',
+                    '2. Cancel',
+                ],
+                'back': 'Close',
+            }
+            self.daemon.send_remote_menu(
+                cid,
+                spec,
+                [
+                    lambda: self._begin_revan_awakening_ritual(pname),
+                    lambda: None,
                 ],
             )
             return True
@@ -1301,28 +1522,32 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 self._reward_all_shard_players(2200 if self._is_lv50_mode() else 1500, 1000)
                 self._start_stage3()
         elif self.stage == 3:
+            if self.revan_phase in ('altar_ready', 'ritual'):
+                self.telegraphs.tick(now, clients)
+                return
             bid = self.boss_id or (self.daemon.boss or {}).get('id')
             bobj = by_id.get(bid) if bid else None
+            if bid is not None and (bobj is None or bobj.get('dead')):
+                if self.revan_phase == 'none':
+                    hard_mode = bool(self.stasis_tanks) or self.dark_drains >= 1
+                    if hard_mode:
+                        self._unlock_crucible_altar(clients)
+                    else:
+                        self._finish_flashpoint(clients)
+                    return
+                if self.revan_phase == 'boss':
+                    self._finish_flashpoint(clients)
+                    return
             if bid is not None and bobj is not None and not bobj.get('dead') and self.daemon.boss:
                 hp = int(bobj.get('hp') or 0)
                 mhp = max(self.daemon.boss['maxhp'], int(bobj.get('maxhp') or 1))
                 bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
                 ppts = self._player_positions(clients, by_id)
-                if self._is_lv50_mode() and not self.phase2_spawned and hp <= int(mhp * 0.66):
-                    self.phase2_spawned = True
-                    rpos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]) + 2.4, float(bpos[2])), clearance=0.85)
-                    rres = self.daemon._spawn_hostile_creature(
-                        ('revan_fake', 'g_darkpc', 'g_darkjedi005'), rpos, tier='champion', target_level=50,
-                    )
-                    if rres:
-                        self.revan_add_id = int(rres[0])
-                        self.daemon._tune_npc_combat_ai(self.revan_add_id, rres[1], tier='champion', hp_override=9500, target_level=50)
-                    self.daemon._say("[PHASE 2!] Malak tore open a Dark Vision: PHANTOM OF DARTH REVAN (Lv 50) joins the Star Forge!")
-                if self._is_lv50_mode() and not self.phase3_shatterpoint and hp <= int(mhp * 0.33):
+                if self.revan_phase == 'none' and self._is_lv50_mode() and not self.phase3_shatterpoint and hp <= int(mhp * 0.33):
                     self.phase3_shatterpoint = True
                     self.daemon._say("[PHASE 3 — SHATTERPOINT!] Malak fractures the tank's armor! Off-tank taunt & burn remaining HP!")
                 self._run_malak_telegraphs(bpos, ppts, now)
-                if self.stasis_tanks and hp <= int(mhp * 0.55) and now >= self.next_drain_at:
+                if self.revan_phase == 'none' and self.stasis_tanks and hp <= int(mhp * 0.55) and now >= self.next_drain_at:
                     tid = self.stasis_tanks.pop(0)
                     self._remove_prop(tid)
                     healed_hp = min(mhp, hp + (5500 if self._is_lv50_mode() else 3500))
@@ -1510,6 +1735,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             loot_items=('a_robe_15', 'g_w_lghtsbr06', 'u_l_crys_18'),
             announcement='[RAVAGER DESTROYED!] Darth Nihilus consumed (+7500 XP, +6000 cr, Visas/Nihilus Endgame Robe & Void Crystal vaulted)!',
             is_raid=True,
+            revan_echo='ravager',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
@@ -1732,6 +1958,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             loot_items=('a_robe_16', 'g_w_drkjdisbr01', 'u_l_crys_19'),
             announcement='[TRAYUS CORE CLEARED!] Darth Sion & Darth Traya vanquished (+9000 XP, +7500 cr, Traya Robes & Betrayal Saber vaulted)!',
             is_raid=True,
+            revan_echo='malachor',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
@@ -1809,91 +2036,333 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
 
 
 class RevanApexRaidEncounterManager(FlashpointEncounterManager):
-    """Apex Lv 50 Secret Raid (`raid_revan` -> `711kor`): Korriban Secret Tomb & Echo of Darth Revan."""
+    """Apex Lv 50 Event-Summon Raid (`raid_revan` -> `711kor`):
+    4 Galaxy Echo Beacons + Simultaneous Twin Polarity Ritual -> Darth Revan & Revan the Prodigal Knight -> Revan Reborn!
+    """
+
+    BEACONS = (
+        ('star_forge', 'fp_rev_beacon_sf', 'Star Forge Echo [Malak]', (-2.0, 2.2), ('k_sta_assault4', 'g_darkjedi005')),
+        ('ravager', 'fp_rev_beacon_rav', 'Hunger Echo [Nihilus]', (2.0, 2.2), ('g_dark_jed01m001', 'g_darkjedi005')),
+        ('malachor', 'fp_rev_beacon_tr', 'Betrayal Echo [Traya]', (-2.0, 5.2), ('g_sithass002', 'g_darkjedi005')),
+        ('rift', 'fp_rev_beacon_rift', 'Relic Rift Echo [Tomb]', (2.0, 5.2), ('hssiss', 'shyrack_wyrm', 'g_darkjedi01')),
+    )
+    BEACON_BY_ROLE = {b[1]: b for b in BEACONS}
 
     STAGE_TITLES = {
-        1: 'Secret Tomb 1/3: Tomb Shadows',
-        2: 'Secret Tomb 2/3: Vision of Malak',
-        3: 'Secret Tomb 3/3: Echo of Revan (Lv50)',
+        1: 'Secret Tomb: Dormant Mirror (0/4)',
+        2: 'Secret Tomb: Twin Polarity Ritual',
+        3: 'Twin Revans: Split Soul (Lv50)',
         4: 'Revan Crucible Conquered!',
     }
     STAGE_DETAILS = {
-        1: 'Cleanse Sith Tomb Beasts',
-        2: 'Defeat the Dark Vision of Malak',
-        3: 'Balance Light/Dark & share 2P Dual Soak!',
-        4: 'Apex Revan loot vaulted - use Shuttle',
+        1: 'Light 4 Echo Beacons to wake Mirror',
+        2: '1 Light Hero Left + 1 Dark Hero Right!',
+        3: 'Keep Twin Revans within 20% HP!',
+        4: 'Apex Dual-Revan loot vaulted - Shuttle',
     }
 
     def __init__(self, daemon):
         super().__init__(daemon)
+        self.beacon_props: dict[str, int] = {}
+        self.beacon_guards: dict[str, list[int]] = {}
+        self.lit_beacons: set[str] = set()
+        self.mirror_id: int | None = None
+        self.mirror_pos: tuple[float, float, float] | None = None
+        self.light_pad: tuple[float, float, float] | None = None
+        self.dark_pad: tuple[float, float, float] | None = None
+        self.ritual_resolve_at: float = 0.0
+        self.dark_revan_id: int | None = None
+        self.light_revan_id: int | None = None
+        self.reborn_id: int | None = None
+        self.twin_active: bool = False
+        self._twins_seen_live: bool = False
+        self.reborn_active: bool = False
         self.next_mech_at: float = 0.0
+        self.next_balance_at: float = 0.0
         self.mech_seq: int = 0
         self.pylon_ids: list[int] = []
-        self.apex_phase2: bool = False
+
+    def current_objective(self) -> tuple[str, str]:
+        if self.stage == 1:
+            return (
+                f'Secret Tomb: Mirror ({len(self.lit_beacons)}/4)',
+                'Ignite 4 Beacons, then use Mirror!',
+            )
+        if self.stage == 2:
+            return ('Twin Polarity Ritual', 'Hold Left Cyan & Right Red Pads!')
+        if self.stage == 3:
+            if self.reborn_active:
+                return ('Revan Reborn (Lv50)', 'Shatter Pylons & slay Revan Reborn!')
+            return ('Twin Revans (Lv50)', 'Keep Twin Revans within 20% HP!')
+        return (self.STAGE_TITLES.get(self.stage, 'Secret Tomb'), self.STAGE_DETAILS.get(self.stage, ''))
 
     def _start_stage1(self):
         base = self._base()
         self.stage = 1
-        self.stage1_guards = []
-        for idx in range(3):
-            off_y = (-2.4, 0.0, 2.4)[idx]
-            pos = self.daemon._safe_point((base[0] + 5.8, base[1] + off_y, base[2]), clearance=0.80)
-            res = self.daemon._spawn_hostile_creature(
-                ('hssiss', 'shyrack_wyrm', 'g_darkjedi01'),
-                pos, tier='champion', target_level=50,
-            )
-            if res:
-                did, dtpl, _ = res
-                self.daemon._tune_npc_combat_ai(did, dtpl, tier='champion', hp_override=7500, target_level=50)
-                self.stage1_guards.append(int(did))
-        self.daemon._say('[SECRET TOMB 1/3] Lv 50 Hssiss Horrors stalk the Korriban Vision Cavern — clear the outer chamber!')
+        self.beacon_props.clear()
+        self.beacon_guards.clear()
+        self.lit_beacons.clear()
+        self.dark_revan_id = None
+        self.light_revan_id = None
+        self.reborn_id = None
+        self.boss_id = None
+        self.daemon.boss = None
+        self.twin_active = False
+        self.reborn_active = False
+        self.ritual_resolve_at = 0.0
 
-    def _start_stage2(self):
-        base = self._base()
-        self.stage = 2
-        pos = self.daemon._safe_point((base[0] + 6.8, base[1], base[2]), clearance=0.95)
-        res = self.daemon._spawn_hostile_creature(
-            ('npc_v_malak', 'g_darkpc', 'g_darkjedi005'),
-            pos, tier='raid_boss', player_count=max(4, len(self.daemon._active_guest_names)), target_level=50,
+        for ekey, role, name, (ox, oy), _tpls in self.BEACONS:
+            pid = self._spawn_term(133, f'mmo_{role}', role, (base[0] + ox, base[1] + oy, base[2]), name)
+            if pid:
+                self.beacon_props[ekey] = int(pid)
+        mpos = self.daemon._safe_point((base[0] + 0.0, base[1] + 3.7, base[2]), clearance=0.85)
+        self.mirror_pos = mpos
+        self.mirror_id = self._spawn_term(91, 'mmo_fp_rev_mirror', 'fp_rev_mirror', mpos, 'Shattered Mirror of Revan')
+        self.daemon._say(
+            "[SECRET TOMB] The cavern stands silent — NO Revan awaits an idle wanderer. Ignite all 4 Galaxy Echo Beacons & wake the Shattered Mirror!"
         )
-        self.stage2_overseer_id = None
-        if res:
-            cid, tpl, _ = res
-            self.stage2_overseer_id = int(cid)
-            self.daemon._tune_npc_combat_ai(self.stage2_overseer_id, tpl, tier='raid_boss', hp_override=20000, player_count=4, target_level=50)
-        self.daemon._say('[SECRET TOMB 2/3] A Phantom of Malak (Lv 50, 20000 HP) emerges from the cavern mist — defeat him!')
 
-    def _start_stage3(self):
-        base = self._base()
+    def _compute_polarity_pads(self) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        center = self.mirror_pos or self._base()
+        cand_x = (
+            self.daemon._safe_point((center[0] - 2.5, center[1], center[2]), clearance=0.6),
+            self.daemon._safe_point((center[0] + 2.5, center[1], center[2]), clearance=0.6),
+        )
+        cand_y = (
+            self.daemon._safe_point((center[0], center[1] - 3.0, center[2]), clearance=0.6),
+            self.daemon._safe_point((center[0], center[1] + 3.0, center[2]), clearance=0.6),
+        )
+        dx = math.hypot(cand_x[0][0] - cand_x[1][0], cand_x[0][1] - cand_x[1][1])
+        dy = math.hypot(cand_y[0][0] - cand_y[1][0], cand_y[0][1] - cand_y[1][1])
+        return cand_x if (dx >= 4.4 or dx >= dy) else cand_y
+
+    def _shard_holds_echo(self, echo_key: str, actor_name: str, clients=None) -> str | None:
+        names = [actor_name]
+        for c in (clients or ()):
+            g = c.get('guest') or {}
+            nm = str(g.get('name') or c.get('name') or '')
+            if nm and nm not in names:
+                names.append(nm)
+        for nm in names:
+            try:
+                prec = self.daemon._ensure_player(nm, refresh_from_disk=True)
+            except TypeError:
+                prec = self.daemon._ensure_player(nm)
+            if echo_key in (prec.get('revan_echoes') or ()):
+                return nm
+        return None
+
+    def _ignite_beacon(self, echo_key: str, actor_name: str, via: str = 'Echo'):
+        if echo_key in self.lit_beacons:
+            return
+        self.lit_beacons.add(echo_key)
+        self.beacon_guards.pop(echo_key, None)
+        pid = self.beacon_props.pop(echo_key, None)
+        if pid:
+            try:
+                self.daemon._sandbox_op('vfx', 4004, int(pid))
+            except Exception:
+                pass
+            self._remove_prop(pid)
+        left = 4 - len(self.lit_beacons)
+        if left == 0:
+            self.daemon._say(
+                f'[ALL 4 ECHOES LIT!] {actor_name} ignited {echo_key} ({via})! Step to the Shattered Mirror Shrine to begin the Twin Polarity Ritual!'
+            )
+        else:
+            self.daemon._say(
+                f'[BEACON LIT ({len(self.lit_beacons)}/4)] {actor_name} awakened {echo_key} ({via}) — {left} Echo Beacon(s) remain!'
+            )
+
+    def _summon_beacon_trial(self, echo_key: str, role: str, actor_name: str, templates: tuple):
+        if echo_key in self.lit_beacons or self.beacon_guards.get(echo_key):
+            return
+        pos0 = self.term_positions.get(role) or self._base()
+        gids = []
+        for idx in range(2):
+            off_x = -1.2 if idx == 0 else 1.2
+            gpos = self.daemon._safe_point((pos0[0] + off_x, pos0[1], pos0[2]), clearance=0.75)
+            res = self.daemon._spawn_hostile_creature(templates, gpos, tier='champion', target_level=50)
+            if res:
+                gid, gtpl, _ = res
+                self.daemon._tune_npc_combat_ai(gid, gtpl, tier='champion', hp_override=6500, target_level=50)
+                gids.append(int(gid))
+        if gids:
+            self.beacon_guards[echo_key] = gids
+            self.daemon._say(f'[ECHO TRIAL] {actor_name} challenged {echo_key} — defeat both Trial Guardians to light this Beacon!')
+        else:
+            self._ignite_beacon(echo_key, actor_name, via='Trial')
+
+    def _begin_twin_ritual(self, actor_name: str):
+        if len(self.lit_beacons) < 4:
+            missing = [b[0] for b in self.BEACONS if b[0] not in self.lit_beacons]
+            self.daemon._say(f"[SHATTERED MIRROR] Sealed! Light all 4 Beacons first. Dormant: {', '.join(missing)}.")
+            return False
+        if self.stage != 1:
+            return False
+        self.stage = 2
+        self.light_pad, self.dark_pad = self._compute_polarity_pads()
+        lp, dp = self.light_pad, self.dark_pad
+        center = self.mirror_pos or self._base()
+        dur_ms = 5500
+        # Visual telegraphs only on the 2 ritual pads + warning perimeter; tick resolves BOTH simultaneously.
+        try:
+            self.daemon._sandbox_op(
+                'telegraph', 'rev_ritual_light', 'soak',
+                f'{lp[0]:.2f}', f'{lp[1]:.2f}', f'{lp[2]:.2f}', '2.20', '0.0', '360.0', dur_ms, 'soak', '0.0',
+            )
+            self.daemon._sandbox_op(
+                'telegraph', 'rev_ritual_dark', 'circle',
+                f'{dp[0]:.2f}', f'{dp[1]:.2f}', f'{dp[2]:.2f}', '2.20', '0.0', '360.0', dur_ms, 'hazard', '0.0',
+            )
+            self.daemon._sandbox_op(
+                'telegraph', 'rev_ritual_ring', 'ring',
+                f'{center[0]:.2f}', f'{center[1]:.2f}', f'{center[2]:.2f}', '8.00', '0.0', '360.0', dur_ms, 'safe', '5.80',
+            )
+        except Exception:
+            pass
+        self.ritual_resolve_at = time.monotonic() + (dur_ms / 1000.0)
+        self.daemon._say(
+            f'[SHATTERED MIRROR RITUAL] {actor_name} struck the Mirror! Stand on BOTH pads for 5.5s: 1+ Hero in WEST CYAN Light + 1+ Hero in EAST RED Dark!'
+        )
+        return True
+
+    def _probe_pad_occupancy(self, pos: tuple[float, float, float], radius: float = 2.2) -> int:
+        try:
+            res = self.daemon._sandbox_op(
+                'aoe_resolve', 'soak',
+                f'{pos[0]:.2f}', f'{pos[1]:.2f}', f'{pos[2]:.2f}', f'{float(radius):.2f}', '0.0', '360.0', 0, 'heal', '0.0',
+            )
+            return int((res or {}).get('inside_count') or len((res or {}).get('inside') or ()))
+        except Exception:
+            return 0
+
+    def _resolve_twin_ritual(self):
+        self.ritual_resolve_at = 0.0
+        self.telegraphs.clear_all()
+        lp = self.light_pad or self._base()
+        dp = self.dark_pad or self._base()
+        l_cnt = self._probe_pad_occupancy(lp, 2.2)
+        d_cnt = self._probe_pad_occupancy(dp, 2.2)
+        if l_cnt < 1 or d_cnt < 1:
+            self.stage = 1
+            self.daemon._say(
+                f'[MIRROR RITUAL FAILED (Light={l_cnt}/1, Dark={d_cnt}/1)!] Two heroes MUST hold opposite polarity pads simultaneously — interact with the Mirror to retry!'
+            )
+            return False
+        self._remove_prop(self.mirror_id)
+        self.mirror_id = None
+        if hasattr(self.daemon, 'broadcast_world_event'):
+            self.daemon.broadcast_world_event(
+                'The Shattered Mirror in Korriban Secret Tomb has broken — DARTH REVAN & REVAN THE PRODIGAL KNIGHT awaken!'
+            )
+        self._start_stage3_twin_revans()
+        return True
+
+    def _start_stage3_twin_revans(self):
+        lp, dp = self.light_pad or self._base(), self.dark_pad or self._base()
         self.stage = 3
-        self.next_mech_at = time.monotonic() + 4.0
+        self.twin_active = True
+        self._twins_seen_live = False
+        self.reborn_active = False
+        self.next_mech_at = time.monotonic() + 4.5
+        self.next_balance_at = time.monotonic() + 6.0
         self.mech_seq = 0
-        self.apex_phase2 = False
         self.pylon_ids = []
         pcount = max(4, len(self.daemon._active_guest_names))
-        target_hp = 48000 + 6000 * min(4, max(0, pcount - 2))
-        boss_pos = self.daemon._safe_point((base[0] + 7.2, base[1] + 0.0, base[2]), clearance=0.95)
-        for off_y, role, name in ((-3.2, 'fp_rev_light', 'Revan Light Resonance Pylon'), (3.2, 'fp_rev_dark', 'Revan Dark Crucible Pylon')):
-            pid = self._spawn_term(91, f'mmo_{role}', role, (base[0] + 5.2, base[1] + off_y, base[2]), name)
+        twin_hp = 30000
+
+        dark_pos = self.daemon._safe_point((dp[0], dp[1], dp[2]), clearance=0.95)
+        light_pos = self.daemon._safe_point((lp[0], lp[1], lp[2]), clearance=0.95)
+        dres = self.daemon._spawn_hostile_creature(
+            ('revan_fake', 'n_darthrevan', 'n_darthrevan002', 'g_darkjedi005'),
+            dark_pos, boss_buff=True, tier='raid_boss', player_count=pcount, target_level=50,
+        )
+        lres = self.daemon._spawn_hostile_creature(
+            ('n_jedicounm001', 'n_jedicounm', 'n_jedimemm', 'g_darkjedi005'),
+            light_pos, boss_buff=True, tier='raid_boss', player_count=pcount, target_level=50,
+        )
+        if dres:
+            dcid, dtpl, _ = dres
+            self.dark_revan_id = int(dcid)
+            self.daemon._tune_npc_combat_ai(self.dark_revan_id, dtpl, tier='raid_boss', hp_override=twin_hp, player_count=pcount, target_level=50)
+        if lres:
+            lcid, ltpl, _ = lres
+            self.light_revan_id = int(lcid)
+            self.daemon._tune_npc_combat_ai(self.light_revan_id, ltpl, tier='raid_boss', hp_override=twin_hp, player_count=pcount, target_level=50)
+        self.boss_id = self.dark_revan_id or self.light_revan_id
+        if self.boss_id:
+            self.daemon.boss = dict(
+                name='Twin Revans (Lv 50)',
+                tpl='revan_fake',
+                add_tpl='g_darkpc',
+                xp=15000,
+                credits=12000,
+                anchor=dark_pos,
+                id=self.boss_id,
+                phase=3,
+                total_phases=4,
+                maxhp=twin_hp,
+                base_maxhp=twin_hp,
+                scaled_players=pcount,
+                dead_until=1e12,
+                ward_active=False,
+                ward_triggered=False,
+                ward_hp_floor=twin_hp,
+                ward_last_hp=twin_hp,
+                ward_guards=set(),
+                ward_vulnerable_until=0.0,
+                flashpoint_managed=True,
+            )
+            self.daemon._send_npc_bark(
+                self.boss_id, 'revan_fake', tier='raid_boss',
+                custom_text='Darkness and Light torn apart — burn both halves together or be unmade!',
+                sound_entry=11, style=2, duration=4.5,
+            )
+        self.daemon._say(
+            '[TWIN REVANS — PHASE 1: SPLIT SOUL!] DARTH REVAN (Dark Lord) & REVAN THE PRODIGAL KNIGHT (Light Master) appear! Keep their HP within 20%!'
+        )
+
+    def _trigger_convergence_reborn(self, dark_obj, light_obj):
+        center = self.mirror_pos or self._base()
+        for tid in (self.dark_revan_id, self.light_revan_id):
+            if tid:
+                try:
+                    self.daemon._sandbox_op('vfx', 4004, int(tid))
+                except Exception:
+                    pass
+                self._remove_prop(tid)
+        self.dark_revan_id = None
+        self.light_revan_id = None
+        self.twin_active = False
+        self.reborn_active = True
+        self.telegraphs.clear_all()
+        self.next_mech_at = time.monotonic() + 3.5
+
+        pcount = max(4, len(self.daemon._active_guest_names))
+        boss_pos = self.daemon._safe_point(center, clearance=0.95)
+        for off_y, role, name in ((-2.8, 'fp_rev_light', 'Revan Light Resonance Pylon'), (2.8, 'fp_rev_dark', 'Revan Dark Crucible Pylon')):
+            pid = self._spawn_term(91, f'mmo_{role}', role, (boss_pos[0], boss_pos[1] + off_y, boss_pos[2]), name)
             if pid:
                 self.pylon_ids.append(int(pid))
         res = self.daemon._spawn_hostile_creature(
-            ('revan_fake', 'g_darkpc_male', 'g_darkjedi005'),
+            ('n_darthrevan002', 'revan_fake', 'g_darkjedi005'),
             boss_pos, boss_buff=True, tier='raid_boss', player_count=pcount, target_level=50,
         )
         if res:
             cid, tpl, _ = res
+            self.reborn_id = int(cid)
             self.boss_id = int(cid)
             tuned = self.daemon._tune_npc_combat_ai(
-                self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=50,
+                self.boss_id, tpl, tier='raid_boss', hp_override=42000, player_count=pcount, target_level=50,
             )
-            maxhp = max(target_hp, int(tuned or target_hp))
+            maxhp = max(30000, int(tuned or 30000))
             self.daemon.boss = dict(
-                name='Echo of Darth Revan (Lv 50)',
+                name='Revan Reborn (Lv 50 Apex)',
                 tpl=tpl,
                 add_tpl='g_darkpc',
-                xp=12000,
-                credits=10000,
+                xp=15000,
+                credits=12000,
                 anchor=boss_pos,
                 id=self.boss_id,
                 phase=3,
@@ -1912,12 +2381,14 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
             )
             self.daemon._send_npc_bark(
                 self.boss_id, tpl, tier='raid_boss',
-                custom_text='Light and Dark converge in me — prove your strength together!',
+                custom_text='Light and Dark converge once more — I am Revan Reborn!',
                 sound_entry=11, style=2, duration=4.5,
             )
-            self.daemon._say(
-                f'[APEX RAID Lv50] ECHO OF DARTH REVAN ({maxhp} HP) awaits! Shatter his Ward at the Light/Dark Pylons & survive Dual-Force telegraphs!'
-            )
+        if hasattr(self.daemon, 'broadcast_world_event'):
+            self.daemon.broadcast_world_event('Both halves of Revan have converged — REVAN REBORN walks in Korriban Secret Tomb!')
+        self.daemon._say(
+            '[PHASE 2 — CONVERGENCE!] REVAN REBORN merges Light & Dark! Shatter his Ward at the Resonance Pylons & survive Dual-Force telegraphs!'
+        )
 
     def _activate_pylon(self, actor_name: str, target_id: int, light: bool):
         if self.stage != 3 or target_id not in self.pylon_ids:
@@ -1935,22 +2406,85 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 pass
             self.daemon._apply_npc_damage(self.boss_id, 3500)
         pol = 'Light' if light else 'Dark'
-        self.daemon._say(f'[REVAN PYLON] {actor_name} harmonized the {pol} Resonance Pylon (-3500 dmg & Force Ward SHATTERED)!')
+        self.daemon._say(f"[REVAN PYLON] {actor_name} harmonized the {pol} Resonance Pylon (-3500 dmg & Force Ward SHATTERED)!")
 
     def _finish_flashpoint(self, clients):
         for pid in list(self.pylon_ids):
             self._remove_prop(pid)
         self.pylon_ids.clear()
+        for tid in (*self.beacon_props.values(), self.mirror_id):
+            if tid:
+                self._remove_prop(tid)
+        self.beacon_props.clear()
+        self.mirror_id = None
+        if hasattr(self.daemon, 'broadcast_world_event'):
+            self.daemon.broadcast_world_event('REVAN REBORN has been conquered by the Alliance in Korriban Secret Tomb!')
         self._finish_operation(
             clients,
-            xp=12000,
-            credits=10000,
-            loot_items=('g_a_mstrrobe07', 'g_w_lghtsbr06', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19'),
-            announcement='[APEX CRUCIBLE CLEARED!] Echo of Darth Revan defeated (+12000 XP, +10000 cr, Mantle + Heart of the Guardian vaulted)!',
+            xp=15000,
+            credits=12000,
+            loot_items=('g_a_mstrrobe06', 'g_a_mstrrobe07', 'g_w_lghtsbr06', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19'),
+            announcement='[APEX CRUCIBLE CLEARED!] Revan Reborn defeated (+15000 XP, +12000 cr, Twin Revan Master Robes, Mantle & Heart of the Guardian vaulted)!',
             is_raid=True,
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
+        if role in self.BEACON_BY_ROLE and self.stage == 1:
+            echo_key, _r, label, _off, tpls = self.BEACON_BY_ROLE[role]
+            if echo_key in self.lit_beacons:
+                return True
+            try:
+                net_clients = (self.daemon.host.state('netstatus') or {}).get('clients') or ()
+            except Exception:
+                net_clients = ()
+            holder = self._shard_holds_echo(echo_key, pname, net_clients)
+            rows = []
+            cbs = []
+            if holder:
+                rows.append(f"1. Channel {holder}'s {echo_key} Echo -> Light Beacon")
+                cbs.append(lambda ek=echo_key, p=pname: self._ignite_beacon(ek, p, via=f"{holder}'s Echo"))
+                rows.append('2. Summon Echo Trial Guardians Instead')
+                cbs.append(lambda ek=echo_key, rl=role, p=pname, t=tpls: self._summon_beacon_trial(ek, rl, p, t))
+                msg = f'{label}\n\n{holder} holds this Galaxy Echo!\nLight immediately or fight Trial Guardians:'
+            else:
+                rows.append('1. Summon Echo Trial Guardians (Defeat to Light)')
+                cbs.append(lambda ek=echo_key, rl=role, p=pname, t=tpls: self._summon_beacon_trial(ek, rl, p, t))
+                rows.append('2. Close')
+                cbs.append(lambda: None)
+                msg = f'{label}\n\nNo party member carries the {echo_key} Echo yet.\nDefeat the Trial Guardians to force this Beacon awake:'
+            spec = {
+                'button': 'Echo Beacon',
+                'title': label[:38],
+                'text': msg,
+                'rows': rows,
+                'back': 'Close',
+            }
+            self.daemon.send_remote_menu(cid, spec, cbs)
+            return True
+
+        if role == 'fp_rev_mirror' and self.stage == 1:
+            missing = [b[0] for b in self.BEACONS if b[0] not in self.lit_beacons]
+            if missing:
+                self.daemon._say(f"[SHATTERED MIRROR] Light all 4 Galaxy Echo Beacons first! Dormant: {', '.join(missing)}.")
+                spec = {
+                    'button': 'Shattered Mirror',
+                    'title': 'SHATTERED MIRROR SHRINE',
+                    'text': f"Lit: {len(self.lit_beacons)}/4 Beacons.\nDormant: {', '.join(missing)}.\n\nIgnite all 4 Beacons to begin the Twin Polarity Ritual.",
+                    'rows': ['1. Acknowledge'],
+                    'back': 'Close',
+                }
+                self.daemon.send_remote_menu(cid, spec, [lambda: None])
+                return True
+            spec = {
+                'button': 'Shattered Mirror',
+                'title': 'SHATTERED MIRROR RITUAL',
+                'text': 'All 4 Echoes burn bright!\n\nOccupy BOTH West Cyan Light & East Red Dark Pads together for 5.5s to summon Both Revans:',
+                'rows': ['1. Strike Mirror -> Begin Twin Ritual', '2. Cancel'],
+                'back': 'Close',
+            }
+            self.daemon.send_remote_menu(cid, spec, [lambda: self._begin_twin_ritual(pname), lambda: None])
+            return True
+
         if role in ('fp_rev_light', 'fp_rev_dark') and self.stage == 3 and target_id in self.pylon_ids:
             light = role == 'fp_rev_light'
             spec = {
@@ -1964,68 +2498,138 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
             return True
         return False
 
+    def _check_twin_balance(self, dark_obj: dict, light_obj: dict, now: float):
+        if now < self.next_balance_at:
+            return
+        d_mhp = max(1, int(dark_obj.get('maxhp') or 1))
+        l_mhp = max(1, int(light_obj.get('maxhp') or 1))
+        d_pct = float(dark_obj.get('hp') or 0) / d_mhp
+        l_pct = float(light_obj.get('hp') or 0) / l_mhp
+        if abs(d_pct - l_pct) <= 0.20:
+            return
+        self.next_balance_at = now + 12.0
+        weak_id, weak_obj, weak_mhp, weak_lbl = (
+            (self.dark_revan_id, dark_obj, d_mhp, 'Darth Revan')
+            if d_pct < l_pct
+            else (self.light_revan_id, light_obj, l_mhp, 'Revan the Prodigal Knight')
+        )
+        new_hp = min(weak_mhp, int(weak_obj.get('hp') or 0) + 2500)
+        if weak_id:
+            try:
+                self.daemon._sandbox_op('sethp', int(weak_id), int(new_hp))
+            except Exception:
+                pass
+            weak_obj['hp'] = new_hp
+        center = self.mirror_pos or self._base()
+        try:
+            self.daemon._sandbox_op(
+                'aoe_resolve', 'circle',
+                f'{center[0]:.2f}', f'{center[1]:.2f}', f'{center[2]:.2f}', '40.0', '0.0', '360.0', 320, 'damage', '0.0',
+            )
+        except Exception:
+            pass
+        self.daemon._say(
+            f'[FRACTURED BALANCE!] Twin HP diverged ({int(d_pct*100)}% vs {int(l_pct*100)}%)! Force Equalization healed {weak_lbl} (+2500) & shocked raid!'
+        )
+
     def tick(self, by_id: dict, clients: list, now: float):
         if self.stage == 1:
             self.telegraphs.tick(now, clients)
-            alive = [did for did in self.stage1_guards if did in by_id and not (by_id[did] or {}).get('dead')]
-            if self.stage1_guards and not alive:
-                self._reward_all_shard_players(2000, 1200)
-                self._start_stage2()
-        elif self.stage == 2:
-            self.telegraphs.tick(now, clients)
-            ov = by_id.get(self.stage2_overseer_id) if self.stage2_overseer_id else None
-            if self.stage2_overseer_id and (ov is None or ov.get('dead')):
-                self._reward_all_shard_players(3500, 2000)
-                self._start_stage3()
-        elif self.stage == 3:
-            bid = self.boss_id or (self.daemon.boss or {}).get('id')
-            bobj = by_id.get(bid) if bid else None
-            if bid is not None and bobj is not None and not bobj.get('dead') and self.daemon.boss:
-                hp = int(bobj.get('hp') or 0)
-                mhp = max(self.daemon.boss['maxhp'], int(bobj.get('maxhp') or 1))
-                bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
+            for ekey, gids in list(self.beacon_guards.items()):
+                alive = [gid for gid in gids if gid in by_id and not (by_id[gid] or {}).get('dead')]
+                if gids and not alive:
+                    self._ignite_beacon(ekey, 'Party', via='Echo Trial')
+            return
+        if self.stage == 2:
+            if self.ritual_resolve_at > 0.0 and now >= self.ritual_resolve_at:
+                self._resolve_twin_ritual()
+            return
+        if self.stage == 3:
+            if self.twin_active:
+                self.telegraphs.tick(now, clients)
+                dobj = by_id.get(self.dark_revan_id) if self.dark_revan_id else None
+                lobj = by_id.get(self.light_revan_id) if self.light_revan_id else None
+                if dobj is not None and not dobj.get('dead') and lobj is not None and not lobj.get('dead'):
+                    self._twins_seen_live = True
+                if dobj is not None and lobj is not None:
+                    d_dead = bool(dobj.get('dead'))
+                    l_dead = bool(lobj.get('dead'))
+                    d_pct = 0.0 if d_dead else float(dobj.get('hp') or 0) / max(1, int(dobj.get('maxhp') or 1))
+                    l_pct = 0.0 if l_dead else float(lobj.get('hp') or 0) / max(1, int(lobj.get('maxhp') or 1))
+                    if (d_pct <= 0.25 and l_pct <= 0.25) or (self._twins_seen_live and ((d_dead and l_pct <= 0.35) or (l_dead and d_pct <= 0.35))):
+                        self._trigger_convergence_reborn(dobj, lobj)
+                        return
+                    if not d_dead and not l_dead:
+                        self._check_twin_balance(dobj, lobj, now)
+                else:
+                    d_dead = dobj is None or bool(dobj.get('dead'))
+                    l_dead = lobj is None or bool(lobj.get('dead'))
                 ppts = self._player_positions(clients, by_id)
-                if not self.apex_phase2 and hp <= int(mhp * 0.50):
-                    self.apex_phase2 = True
-                    self.daemon._say('[PHASE 2 — PRODIGAL KNIGHT!] Revan wields Light & Dark simultaneously — telegraphs accelerate!')
-                cd = 6.5 if self.apex_phase2 else 8.0
                 if now >= self.next_mech_at and ppts:
-                    self.next_mech_at = now + cd
+                    self.next_mech_at = now + 7.5
                     tname, tpos = ppts[self.mech_seq % len(ppts)]
-                    step = self.mech_seq % 3
+                    bpos = (dobj or lobj or {}).get('position') or self.mirror_pos or self._base()
+                    step = self.mech_seq % 2
                     self.mech_seq += 1
-                    if step == 0:
+                    if step == 0 and not d_dead:
                         self.telegraphs.spawn(
-                            self.telegraphs.next_id('rev_storm'),
-                            'circle', tpos, 4.4, dur_ms=3000, color_kind='hazard',
-                            effect_kind='damage', amount=560, label="Revan's Dark Storm", now=now,
+                            self.telegraphs.next_id('twin_dark'),
+                            'circle', tpos, 4.0, dur_ms=3000, color_kind='hazard',
+                            effect_kind='damage', amount=520, label="Darth Revan's Dark Storm", now=now,
                         )
-                        self.daemon._say(f"[MECHANIC] REVAN'S DARK STORM targets {tname} — evacuate the red zone!")
-                    elif step == 1:
-                        ang = self._aim_deg(bpos, tpos)
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('rev_arc'),
-                            'cone', bpos, 8.5, facing_deg=ang, arc_deg=100.0, dur_ms=2800,
-                            color_kind='hazard', effect_kind='damage', amount=600, label='Prodigal Saber Arc', now=now,
-                        )
-                        self.daemon._say('[MECHANIC] PRODIGAL SABER ARC — clear the red frontal cone!')
+                        self.daemon._say(f"[MECHANIC] DARTH REVAN casts DARK STORM on {tname} — evacuate!")
                     else:
-                        soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
+                        soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.0, float(bpos[1]), float(bpos[2])), clearance=0.6)
                         self.telegraphs.spawn(
-                            self.telegraphs.next_id('rev_ring'),
-                            'ring', bpos, 15.0, inner_radius=4.5, dur_ms=3600,
-                            color_kind='hazard', effect_kind='damage', amount=540, label='Star Map Outer Pulse', now=now,
+                            self.telegraphs.next_id('twin_light_ring'),
+                            'ring', bpos, 14.0, inner_radius=4.2, dur_ms=3400, color_kind='hazard',
+                            effect_kind='damage', amount=480, label='Blinding Light Surge', now=now,
                         )
                         self.telegraphs.spawn(
-                            self.telegraphs.next_id('rev_soak'),
-                            'soak', soak_pos, 3.0, dur_ms=3600, color_kind='soak',
-                            effect_kind='heal', amount=400, min_soak=2, strict_multiplayer=True,
-                            on_soak_pass=self._soak_shatter_callback('Echo of Darth Revan'),
-                            on_soak_fail=self._soak_punish_callback('Echo of Darth Revan', bpos[0], bpos[1], bpos[2], 640, 2500),
-                            label='Dual-Alignment Crucible', now=now,
+                            self.telegraphs.next_id('twin_light_soak'),
+                            'soak', soak_pos, 2.8, dur_ms=3400, color_kind='soak',
+                            effect_kind='heal', amount=350, min_soak=2, strict_multiplayer=True,
+                            on_soak_pass=lambda *_a: self.daemon._say('[LIGHT RESONANCE!] Party stabilized the Prodigal Light!'),
+                            on_soak_fail=self._soak_punish_callback('Twin Revans', bpos[0], bpos[1], bpos[2], 540, 0),
+                            label='Prodigal Resonance', now=now,
                         )
-                        self.daemon._say('[MECHANIC] DUAL-ALIGNMENT CRUCIBLE! 2+ heroes soak Cyan center while dodging the outer ring!')
-            super().tick(by_id, clients, now)
+                        self.daemon._say('[MECHANIC] BLINDING LIGHT SURGE! 2+ players soak Cyan center!')
+                return
+            if self.reborn_active:
+                bid = self.boss_id or (self.daemon.boss or {}).get('id')
+                bobj = by_id.get(bid) if bid else None
+                if bid is not None and bobj is not None and not bobj.get('dead') and self.daemon.boss:
+                    bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
+                    ppts = self._player_positions(clients, by_id)
+                    if now >= self.next_mech_at and ppts:
+                        self.next_mech_at = now + 6.5
+                        tname, tpos = ppts[self.mech_seq % len(ppts)]
+                        step = self.mech_seq % 3
+                        self.mech_seq += 1
+                        if step == 0:
+                            self.telegraphs.spawn(
+                                self.telegraphs.next_id('reb_storm'),
+                                'circle', tpos, 4.4, dur_ms=2800, color_kind='hazard',
+                                effect_kind='damage', amount=580, label='Revan Force Storm', now=now,
+                            )
+                        elif step == 1:
+                            ang = self._aim_deg(bpos, tpos)
+                            self.telegraphs.spawn(
+                                self.telegraphs.next_id('reb_arc'),
+                                'cone', bpos, 8.5, facing_deg=ang, arc_deg=100.0, dur_ms=2800,
+                                color_kind='hazard', effect_kind='damage', amount=620, label='Reborn Saber Arc', now=now,
+                            )
+                        else:
+                            soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
+                            self.telegraphs.spawn(
+                                self.telegraphs.next_id('reb_soak'),
+                                'soak', soak_pos, 3.0, dur_ms=3400, color_kind='soak',
+                                effect_kind='heal', amount=400, min_soak=2, strict_multiplayer=True,
+                                on_soak_pass=self._soak_shatter_callback('Revan Reborn'),
+                                on_soak_fail=self._soak_punish_callback('Revan Reborn', bpos[0], bpos[1], bpos[2], 650, 2500),
+                                label='Unity Crucible', now=now,
+                            )
+                super().tick(by_id, clients, now)
 
 
 def create_encounter_manager(daemon):

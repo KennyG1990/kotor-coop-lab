@@ -1,0 +1,65 @@
+{
+  "release_tag": "v0.6.0-rc4",
+  "date": "2026-12-03",
+  "status": "VERIFIED",
+  "scope": [
+    "galaxy_wide_world_event_broadcast",
+    "revan_echoes_persistence_and_chat_command",
+    "star_forge_hard_mode_crucible_altar_darth_revan",
+    "korriban_secret_tomb_4_beacons_twin_polarity_ritual_dual_revans_and_revan_reborn"
+  ],
+  "pytest": {
+    "suites": [
+      "tests/test_revan_summon_events.py",
+      "tests/test_zero_pause_story_off_and_raids.py",
+      "tests/test_hub_polish_and_auto_equip.py",
+      "tests/test_combined_k1_k2_galaxy.py",
+      "tests/test_diagnostics_and_crash_reporter.py"
+    ],
+    "tests_passed": 20,
+    "tests_failed": 0,
+    "exit_code": 0
+  },
+  "live_engine_harness": {
+    "script": "tools/mmo_revan_dual_summon_harness.py",
+    "clients": 2,
+    "resolution": "1920x1080",
+    "passed": true,
+    "passed_count": 4,
+    "total_count": 4,
+    "checks": [
+      {
+        "name": "tomb_starts_empty_without_pre_spawned_revans",
+        "passed": true,
+        "stage": 1,
+        "boss_id": null,
+        "dark_revan_id": null,
+        "light_revan_id": null,
+        "beacons": 4
+      },
+      {
+        "name": "echoes_command_and_4_beacons_ignited",
+        "passed": true,
+        "echoes_seen": true,
+        "lit_beacons": ["malachor", "ravager", "rift", "star_forge"]
+      },
+      {
+        "name": "twin_polarity_ritual_summoned_both_revans_and_world_event",
+        "passed": true,
+        "started": true,
+        "summoned": true,
+        "d_alive": true,
+        "l_alive": true,
+        "world_event_seen": true
+      },
+      {
+        "name": "shot_twin_summon_valid",
+        "passed": true,
+        "resolution": "1920x1080",
+        "bytes": 2571212,
+        "mean_rgb": [24.6, 33.2, 31.9]
+      }
+    ],
+    "orphan_engine_processes": 0
+  }
+}

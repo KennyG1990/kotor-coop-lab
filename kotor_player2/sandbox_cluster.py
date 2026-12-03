@@ -564,6 +564,7 @@ class SandboxClusterCoordinator:
             ai_router=self.ai_router,
             seed=self.seed + len(self.shards),
             transfer_callback=self.request_player_transfer,
+            broadcast_callback=self.broadcast_world_event,
             shared_players_lock=self.players_lock,
             game_dir=shard_game_dir,
         )
@@ -590,6 +591,17 @@ class SandboxClusterCoordinator:
         self.shards[zid] = rec
         self._log_event(f"[CLUSTER] Shard {zid} online on UDP {shard_cfg.port} (max {shard_cfg.max_players} players).")
         return rec
+
+    def broadcast_world_event(self, message: str):
+        clean = str(message or '').strip()
+        if not clean:
+            return
+        for zid, shard in list(self.shards.items()):
+            try:
+                shard['daemon']._say(f'[WORLD EVENT] {clean}')
+            except Exception as err:
+                self._record_error(zid, 'world_event', err)
+        self._log_event(f'[WORLD EVENT] {clean}')
 
     def boot_gateway(self):
         if self.shard_spawner is None:

@@ -794,8 +794,8 @@ class SandboxServerDaemon:
     })
 
     def __init__(self, root, host, server_dir, config: SandboxServerConfig, *,
-                 ai_router=None, seed=None, transfer_callback=None, shared_players_lock=None,
-                 game_dir=None):
+                 ai_router=None, seed=None, transfer_callback=None, broadcast_callback=None,
+                 shared_players_lock=None, game_dir=None):
         self.root = Path(root)
         self.game_dir = Path(game_dir) if game_dir is not None else (self.root / 'test-install')
         self.host = host
@@ -806,6 +806,7 @@ class SandboxServerDaemon:
         self.rng = random.Random(seed)
         self.ai_router = ai_router or SandboxAiRouter(self.root, self.config)
         self.transfer_callback = transfer_callback
+        self.broadcast_callback = broadcast_callback
         self.shared_players_lock = shared_players_lock
 
         self.leader_id = None
@@ -2178,7 +2179,7 @@ class SandboxServerDaemon:
             if cid:
                 hub_pt = self.districts.get('hub_plaza')
                 rx, ry = res.get('x'), res.get('y')
-                if hub_pt and rx is not None and ry is not None:
+                if self.zone.kind not in ('flashpoint', 'raid') and hub_pt and rx is not None and ry is not None:
                     if math.hypot(float(rx) - float(hub_pt[0]), float(ry) - float(hub_pt[1])) < 16.0:
                         try:
                             self._sandbox_op('remove_object', cid)
@@ -3224,6 +3225,7 @@ class SandboxServerDaemon:
                         if math.dist(mpos[:2], cpos[:2]) <= 45.0:
                             recipients.append(mentry)
             loot_tpl, loot_label = RELIC_CRYSTAL_LOOT
+            echo_unlocked = []
             for rec_c in recipients:
                 rname = (rec_c.get('guest') or {}).get('name') or rec_c.get('name')
                 rtref = str(int(rec_c['id'])) if rec_c.get('id') is not None else rname
@@ -3232,10 +3234,39 @@ class SandboxServerDaemon:
                 prec = self._ensure_player(rname, mark_dirty=True)
                 for fid in (prec.get('affiliations') or ()):
                     factions_mod.award_reputation(prec, fid, 75)
+                if self.grant_revan_echo(rname, 'rift'):
+                    echo_unlocked.append(rname)
             self._save_players()
+            extra = f" [REVAN ECHO: rift unlocked for {', '.join(echo_unlocked)}!]" if echo_unlocked else ''
             self._say(
-                f"[HOLOCRON CAPTURED!] {carrier} anchored the Relic (+900 XP, +600cr, +75 rep, {loot_label})!"
+                f"[HOLOCRON CAPTURED!] {carrier} anchored the Relic (+900 XP, +600cr, +75 rep, {loot_label})!{extra}"
             )
+
+    def broadcast_world_event(self, text: str):
+        clean = str(text or '').strip()
+        if not clean:
+            return
+        if callable(self.broadcast_callback):
+            try:
+                self.broadcast_callback(clean)
+                return
+            except Exception:
+                pass
+        self._say(f'[WORLD EVENT] {clean}')
+
+    def grant_revan_echo(self, player_name: str, echo_key: str) -> bool:
+        key = str(echo_key or '').strip().lower()
+        if not key:
+            return False
+        prec = self._ensure_player(player_name, mark_dirty=True)
+        echoes = list(prec.get('revan_echoes') or ())
+        if key in echoes:
+            return False
+        echoes.append(key)
+        prec['revan_echoes'] = sorted(set(echoes))
+        self._dirty_players.add(str(player_name))
+        self._save_players()
+        return True
 
     def _apply_npc_damage(self, target_id, amount, *, cur_hp=None, max_hp=None):
         tid = int(target_id)
@@ -5045,6 +5076,12 @@ class SandboxServerDaemon:
                     for f in factions_mod.FACTIONS
                 ]
                 self._say(f"[FACTIONS] {' | '.join(parts)}")
+            elif vlow == '!echoes':
+                prec = self._ensure_player(speaker, refresh_from_disk=True)
+                held = list(prec.get('revan_echoes') or ())
+                all_keys = ('star_forge', 'ravager', 'malachor', 'rift')
+                marks = [f"{k}:{'OK' if k in held else '--'}" for k in all_keys]
+                self._say(f"[REVAN ECHOES] {speaker} ({len(held)}/4): {' | '.join(marks)}")
             elif vlow == '!join':
                 self._join_faction(guest, arg)
             elif vlow == '!leave':
