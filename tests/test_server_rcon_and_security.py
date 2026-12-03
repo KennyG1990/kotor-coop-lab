@@ -1,0 +1,401 @@
+"""Security, RCON CLI, Health Watchdog, ClusterUdpMux, Safe UPnP, and GitHub Updater tests."""
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
+
+from kotor_player2 import (  # noqa: E402
+    github_updater,
+    launcher_app,
+    network_access,
+    sandbox_cluster as sbx_clu,
+    sandbox_server as sbx_srv,
+)
+from test_launcher_server import _make_fake_kotor, _make_fake_mod_root  # noqa: E402
+from test_sandbox_server import FakeDedicatedHost  # noqa: E402
+
+
+class SecurityHardeningTests(unittest.TestCase):
+    def test_host_header_csrf_and_content_type_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            state = launcher_app.LauncherState(root, local_rcon_fn=lambda cmd: dict(ok=True, output_text='ok'))
+            srv = launcher_app.make_launcher_server(state, port=0)
+            port = srv.server_port
+            t = threading.Thread(target=srv.serve_forever, kwargs=dict(poll_interval=0.05), daemon=True)
+            t.start()
+            base = f'http://127.0.0.1:{port}'
+            try:
+                # 1. Served HTML embeds the dynamic X-Launcher-Token CSRF meta tag
+                html = urlopen(base + '/').read().decode('utf-8')
+                self.assertIn(f'<meta name="launcher-csrf" content="{state.csrf_token}">', html)
+
+                # 2. Negative: DNS rebinding Host header rejected on both GET and POST with 403
+                with self.assertRaises(HTTPError) as g_err:
+                    urlopen(Request(base + '/api/state', headers={'Host': 'evil.attacker.com:8080'}))
+                self.assertEqual(g_err.exception.code, 403)
+
+                with self.assertRaises(HTTPError) as p_err:
+                    urlopen(Request(base + '/api/sandbox/rcon', data=b'{"command":"status"}',
+                                    headers={'Host': 'evil.attacker.com', 'Content-Type': 'application/json'},
+                                    method='POST'))
+                self.assertEqual(p_err.exception.code, 403)
+
+                # 3. Negative: Cross-origin browser POST or missing/wrong X-Launcher-Token rejected with 403
+                with self.assertRaises(HTTPError) as o_err:
+                    urlopen(Request(base + '/api/sandbox/rcon', data=b'{"command":"status"}',
+                                    headers={'Origin': 'https://attacker.example',
+                                             'Content-Type': 'application/json',
+                                             'X-Launcher-Token': state.csrf_token},
+                                    method='POST'))
+                self.assertEqual(o_err.exception.code, 403)
+
+                with self.assertRaises(HTTPError) as t_err:
+                    urlopen(Request(base + '/api/sandbox/rcon', data=b'{"command":"status"}',
+                                    headers={'Origin': base, 'Content-Type': 'application/json'},
+                                    method='POST'))
+                self.assertEqual(t_err.exception.code, 403)
+
+                with self.assertRaises(HTTPError) as c_err:
+                    urlopen(Request(base + '/api/sandbox/rcon', data=b'command=status',
+                                    headers={'Content-Type': 'text/plain'},
+                                    method='POST'))
+                self.assertEqual(c_err.exception.code, 403)
+
+                # 4. Positive: Valid same-origin + X-Launcher-Token passes
+                res = json.loads(urlopen(Request(
+                    base + '/api/sandbox/rcon',
+                    data=b'{"command":"status"}',
+                    headers={'Origin': base, 'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
+                    method='POST',
+                )).read())
+                self.assertTrue(res['ok'])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_upnp_ssrf_xxe_and_one_click_lease_cleanup(self):
+        # SSRF guard blocks loopback, metadata (169.254.169.254), and public IPs
+        self.assertTrue(network_access.is_rfc1918_private_ip('192.168.1.1'))
+        self.assertTrue(network_access.is_rfc1918_private_ip('10.0.0.1'))
+        self.assertTrue(network_access.is_rfc1918_private_ip('172.16.4.1'))
+        self.assertFalse(network_access.is_rfc1918_private_ip('169.254.169.254'))
+        self.assertFalse(network_access.is_rfc1918_private_ip('127.0.0.1'))
+        self.assertFalse(network_access.is_rfc1918_private_ip('8.8.8.8'))
+
+        # Negative: SSRF router location rejected
+        ssrf_mapper = network_access.UpnpPortMapper(
+            ssdp_fn=lambda st, to: ['http://169.254.169.254/latest/meta-data/'],
+            http_fn=lambda *a, **kw: (200, '<root/>'),
+        )
+        with self.assertRaises(ValueError):
+            ssrf_mapper.discover_gateway()
+
+        # Negative: XXE DTD/ENTITY payload rejected before XML parse
+        xxe_mapper = network_access.UpnpPortMapper(
+            ssdp_fn=lambda st, to: ['http://192.168.1.1:5000/rootDesc.xml'],
+            http_fn=lambda *a, **kw: (200, '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///c:/windows/win.ini">]><root/>'),
+        )
+        with self.assertRaises(ValueError):
+            xxe_mapper.discover_gateway()
+
+        # Positive: Clean mock IGD router maps strictly UDP port 27016 with finite lease and revokes on disable
+        soap_calls = []
+        desc_xml = (
+            '<root><device><serviceList><service>'
+            '<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>'
+            '<controlURL>/ctl/IPConn</controlURL>'
+            '</service></serviceList></device></root>'
+        )
+
+        def fake_http(url, *, method='GET', body=None, headers=None, timeout=3.0):
+            if method == 'GET':
+                return 200, desc_xml
+            soap_action = (headers or {}).get('SOAPACTION', '')
+            soap_calls.append((url, soap_action, (body or b'').decode('utf-8')))
+            if 'GetExternalIPAddress' in soap_action:
+                return 200, '<u:GetExternalIPAddressResponse><NewExternalIPAddress>203.0.113.42</NewExternalIPAddress></u:GetExternalIPAddressResponse>'
+            return 200, '<u:Response/>'
+
+        mapper = network_access.UpnpPortMapper(
+            ssdp_fn=lambda st, to: ['http://192.168.1.1:5000/rootDesc.xml'],
+            http_fn=fake_http,
+        )
+        mgr = network_access.NetworkAccessManager(
+            mapper=mapper,
+            firewall_runner=lambda op, p, cmd: True,
+            lan_ip_fn=lambda: '192.168.1.77',
+            register_atexit=False,
+        )
+        opened = mgr.enable_one_click_access(27016, open_upnp=True, open_firewall=False)
+        self.assertTrue(opened['ok'])
+        self.assertTrue(opened['upnp_active'])
+        self.assertEqual(opened['external_ip'], '203.0.113.42')
+        self.assertEqual(opened['external_ip_masked'], '203.0.***.***')
+        self.assertTrue(any('<NewProtocol>UDP</NewProtocol>' in b and '<NewLeaseDuration>3600</NewLeaseDuration>' in b for _, _, b in soap_calls))
+
+        closed = mgr.disable_access(27016)
+        self.assertFalse(closed['upnp_active'])
+        self.assertTrue(any('DeletePortMapping' in act and '<NewExternalPort>27016</NewExternalPort>' in b for _, act, b in soap_calls))
+
+    def test_udp_mux_packet_filter_and_real_client_ip_resolution(self):
+        front_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        front_sock.bind(('127.0.0.1', 0))
+        front_port = front_sock.getsockname()[1]
+        front_sock.close()
+
+        backend_a = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        backend_a.bind(('127.0.0.1', 0))
+        backend_a.settimeout(2.0)
+        port_a = backend_a.getsockname()[1]
+
+        backend_b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        backend_b.bind(('127.0.0.1', 0))
+        backend_b.settimeout(2.0)
+        port_b = backend_b.getsockname()[1]
+
+        mux = sbx_clu.ClusterUdpMux('127.0.0.1', front_port, port_a, max_pps_per_ip=200)
+        cli = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        cli.settimeout(2.0)
+        try:
+            # Oversized (>2048B) packet dropped cleanly without crashing mux
+            cli.sendto(b'X' * 2500, ('127.0.0.1', front_port))
+            time.sleep(0.1)
+            self.assertGreaterEqual(mux.packets_dropped, 1)
+
+            # Normal packet forwards to default backend A and resolves real client IP from proxy port
+            cli.sendto(b'HELLO_A', ('127.0.0.1', front_port))
+            pkt, proxy_addr = backend_a.recvfrom(1024)
+            self.assertEqual(pkt, b'HELLO_A')
+            resolved = mux.resolve_client_ip(f'127.0.0.1:{proxy_addr[1]}')
+            self.assertEqual(resolved, '127.0.0.1')
+
+            # Reserve transfer -> next packet from resolved IP lands cleanly on backend B
+            mux.reserve_transfer(resolved, port_b)
+            cli.sendto(b'HELLO_B', ('127.0.0.1', front_port))
+            pkt_b, _ = backend_b.recvfrom(1024)
+            self.assertEqual(pkt_b, b'HELLO_B')
+        finally:
+            cli.close()
+            backend_a.close()
+            backend_b.close()
+            mux.stop()
+
+
+class RconHealthAndGithubUpdateTests(unittest.TestCase):
+    def _init_git_repo_with_bare_remote(self, base: Path):
+        bare = base / 'remote.git'
+        work = base / 'local'
+        seed = base / 'seed'
+        subprocess.run(['git', 'init', '--bare', str(bare)], check=True, capture_output=True)
+        subprocess.run(['git', 'clone', str(bare), str(seed)], check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(seed), 'checkout', '-b', 'self-directed-build'], check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(seed), 'config', 'user.email', 'test@example.com'], check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(seed), 'config', 'user.name', 'Test'], check=True, capture_output=True)
+        (seed / 'version.txt').write_text('v1\n', encoding='utf-8')
+        subprocess.run(['git', '-C', str(seed), 'add', 'version.txt'], check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(seed), 'commit', '-m', 'init v1'], check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(seed), 'push', '-u', 'origin', 'self-directed-build'], check=True, capture_output=True)
+        subprocess.run(['git', 'clone', '-b', 'self-directed-build', str(bare), str(work)], check=True, capture_output=True)
+        return bare, seed, work
+
+    def test_rcon_server_auth_npcs_health_and_rolling_restart(self):
+        with tempfile.TemporaryDirectory() as td:
+            mod_root = _make_fake_mod_root(Path(td))
+            hosts = []
+
+            def spawner(shard_cfg, shard_dir):
+                h = FakeDedicatedHost(module=sbx_clu._module_for_zone(shard_cfg.zone_id))
+                h.clients = [
+                    dict(id=11, name='Vader', address='192.168.1.99:55123', pingMs=14, acks=90, resends=1,
+                         commandsAccepted=40, commandsRejected=0, violations=0,
+                         guest=dict(id=211, name='Vader', level=8, xp=28000, credits=500, hp=95, position=[12.0, 14.0, 0.0]))
+                ]
+                hosts.append(h)
+                return dict(proc=None, host=h, log_handle=None, runtime_dir=shard_dir, control_port=0)
+
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', server_name='ArmaOpsTest', port=29680, single_port_mux=False, bot_count=0).clean()
+            cluster = sbx_clu.SandboxClusterCoordinator(mod_root, mod_root / 'cluster', cfg, shard_spawner=spawner, loopback_only=True)
+            stop_bg = threading.Event()
+
+            def pump():
+                while not stop_bg.is_set():
+                    cluster.step_all()
+                    cluster.wait_next_tick(0.05)
+
+            pump_thread = None
+            try:
+                rcon_info = cluster.start_rcon_server()
+                cluster.boot_gateway()
+                pump_thread = threading.Thread(target=pump, daemon=True)
+                pump_thread.start()
+
+                url = f"http://127.0.0.1:{rcon_info['port']}/rcon"
+                # Negative: bad X-Rcon-Token rejected with 403
+                with self.assertRaises(HTTPError) as auth_err:
+                    urlopen(Request(url, data=b'{"command":"status"}',
+                                    headers={'Content-Type': 'application/json', 'X-Rcon-Token': 'wrong'},
+                                    method='POST'))
+                self.assertEqual(auth_err.exception.code, 403)
+
+                def rcon(cmd):
+                    return json.loads(urlopen(Request(
+                        url,
+                        data=json.dumps(dict(command=cmd)).encode('utf-8'),
+                        headers={'Content-Type': 'application/json', 'X-Rcon-Token': rcon_info['token']},
+                        method='POST',
+                    )).read())
+
+                st = rcon('status')
+                self.assertTrue(st['ok'])
+                self.assertIn('Memory:', st['output_text'])
+                self.assertGreater(float(st['data']['total_rss_mb']), 0.0)
+
+                npcs = rcon('npcs')
+                self.assertTrue(npcs['ok'])
+                self.assertGreater(npcs['data']['count'], 0)
+                self.assertIn('id=', npcs['output_text'])
+
+                say_res = rcon('say Server reboot in 60s')
+                self.assertTrue(any('Server reboot in 60s' in c for c in hosts[0].commands))
+
+                # Inject runtime error and verify health watchdog surfaces it clearly
+                cluster._record_error('tar_m02aa', 'test_fault', 'Simulated tick glitch')
+                hres = rcon('health')
+                self.assertEqual(hres['data']['status'], 'warn')
+                self.assertIn('Simulated tick glitch', hres['output_text'])
+
+                # Rolling restart works via RCON without crashing client loop
+                rres = rcon('restart Manual RCON Test')
+                self.assertTrue(rres['ok'])
+                self.assertEqual(rres['data']['update_restarts'], 1)
+                self.assertGreaterEqual(len(hosts), 2)
+            finally:
+                stop_bg.set()
+                if pump_thread is not None:
+                    pump_thread.join(timeout=2.0)
+                cluster.shutdown()
+
+    def test_launcher_github_mismatch_and_dirty_guard_and_update_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            bare, seed, work = self._init_git_repo_with_bare_remote(tpath)
+            _make_fake_mod_root(work)
+            retail = _make_fake_kotor(tpath / 'retail')
+
+            # Push commit v2 from seed
+            (seed / 'version.txt').write_text('v2\n', encoding='utf-8')
+            subprocess.run(['git', '-C', str(seed), 'add', 'version.txt'], check=True, capture_output=True)
+            subprocess.run(['git', '-C', str(seed), 'commit', '-m', 'release v2'], check=True, capture_output=True)
+            subprocess.run(['git', '-C', str(seed), 'push', 'origin', 'self-directed-build'], check=True, capture_output=True)
+
+            updater = github_updater.GitHubUpdateManager(work, remote_url=str(bare), branch='self-directed-build')
+
+            class FakeProc:
+                pid = 51515
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+
+            spawns = []
+            state = launcher_app.LauncherState(
+                work,
+                updater=updater,
+                server_spawner=lambda cmd, cfg_p: (spawns.append(cmd), FakeProc())[1],
+                network_manager=network_access.NetworkAccessManager(register_atexit=False),
+            )
+            state.start_copy(str(retail), game_id='k1')
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline and state.snapshot()['copy_job']['state'] not in ('done', 'error'):
+                time.sleep(0.05)
+
+            srv = launcher_app.make_launcher_server(state, port=0)
+            base = f'http://127.0.0.1:{srv.server_port}'
+            t = threading.Thread(target=srv.serve_forever, kwargs=dict(poll_interval=0.05), daemon=True)
+            t.start()
+            try:
+                # 1. Detect version mismatch against remote
+                chk = json.loads(urlopen(Request(base + '/api/sandbox/check-update', data=b'{}',
+                                                 headers={'Content-Type': 'application/json'}, method='POST')).read())
+                self.assertTrue(chk['ok'])
+                self.assertTrue(chk['update_available'])
+                self.assertEqual(chk['blocked_reason'], '')
+
+                # 2. Negative: dirty tracked file blocks update cleanly without overwriting user edits
+                (work / 'version.txt').write_text('local-edit\n', encoding='utf-8')
+                blocked = json.loads(urlopen(Request(base + '/api/sandbox/apply-update',
+                                                     data=json.dumps(dict(restart_server=False)).encode('utf-8'),
+                                                     headers={'Content-Type': 'application/json'}, method='POST')).read())
+                self.assertFalse(blocked['ok'])
+                self.assertEqual(blocked['error'], 'dirty_worktree')
+
+                # Clean local edit, apply update + start/restart server cleanly
+                subprocess.run(['git', '-C', str(work), 'checkout', '--', 'version.txt'], check=True, capture_output=True)
+                applied = json.loads(urlopen(Request(base + '/api/sandbox/apply-update',
+                                                     data=json.dumps(dict(restart_server=True)).encode('utf-8'),
+                                                     headers={'Content-Type': 'application/json'}, method='POST')).read())
+                self.assertTrue(applied['ok'])
+                self.assertTrue(applied['updated'])
+                self.assertTrue(applied['restart_triggered'])
+                self.assertEqual((work / 'version.txt').read_text(encoding='utf-8').strip(), 'v2')
+                self.assertEqual(len(spawns), 1)
+            finally:
+                state.stop_sandbox_server()
+                srv.shutdown()
+                srv.server_close()
+
+    def test_github_updater_packaged_build_version_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            bare, seed, _work = self._init_git_repo_with_bare_remote(tpath)
+            v1_sha = subprocess.run(
+                ['git', '-C', str(seed), 'rev-parse', 'HEAD'],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            # Push v2 commit on main branch in bare repo
+            subprocess.run(['git', '-C', str(seed), 'checkout', '-b', 'main'], check=True, capture_output=True)
+            (seed / 'version.txt').write_text('v2\n', encoding='utf-8')
+            subprocess.run(['git', '-C', str(seed), 'add', 'version.txt'], check=True, capture_output=True)
+            subprocess.run(['git', '-C', str(seed), 'commit', '-m', 'release v2 on main'], check=True, capture_output=True)
+            subprocess.run(['git', '-C', str(seed), 'push', 'origin', 'main'], check=True, capture_output=True)
+
+            packaged = tpath / 'unpacked_rc1'
+            packaged.mkdir(parents=True, exist_ok=True)
+            (packaged / 'build-version.json').write_text(json.dumps(dict(
+                release_tag='v0.6.0-rc1',
+                lab_commit=v1_sha,
+                engine_commit='abc1234',
+                branch='main',
+                repo='KennyG1990/kotor-coop-lab',
+            )), encoding='utf-8')
+
+            mgr = github_updater.GitHubUpdateManager(packaged, remote_url=str(bare), branch='main')
+            self.assertFalse(mgr.is_git_checkout())
+            self.assertEqual(mgr.current_head(), v1_sha)
+            chk = mgr.check_for_update()
+            self.assertTrue(chk['ok'])
+            self.assertTrue(chk['update_available'])
+            self.assertTrue(chk['packaged_install'])
+            self.assertEqual(chk['release_tag'], 'v0.6.0-rc1')
+            self.assertEqual(chk['blocked_reason'], 'packaged_install_download_release')
+
+            # Negative path: packaged install must not try git fetch/merge
+            res = mgr.apply_update()
+            self.assertFalse(res['ok'])
+            self.assertFalse(res['updated'])
+            self.assertEqual(res['error'], 'packaged_install_download_release')
+
+
+if __name__ == '__main__':
+    unittest.main()

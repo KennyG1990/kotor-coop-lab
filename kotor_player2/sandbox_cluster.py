@@ -1,0 +1,1333 @@
+"""Demand-Paged Multi-Shard Galaxy Coordinator (`SandboxClusterCoordinator`).
+
+Hosts up to 16 independent players across demand-paged KotOR planet shards.
+Player A can travel to Korriban (`!travel korr_m33aa`) via `NoticeKind::Redirect`
+without pulling Player B off Dantooine; players traveling to the same planet
+meet automatically on the same live shard, and empty non-gateway shards
+hibernate cleanly after `idle_shard_ttl_sec`.
+"""
+import base64
+from dataclasses import asdict
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import queue
+import secrets
+import select
+import shutil
+import socket
+import subprocess
+import threading
+import time
+
+from . import engine as eng_mod
+from . import github_updater as updater_mod
+from . import network_access
+from . import sandbox as sandbox_mod
+from . import sandbox_server as sbx_srv
+
+
+def _module_for_zone(zone_id: str) -> str:
+    key = str(zone_id or '').strip().lower()
+    if key in sandbox_mod.ZONE_BY_ID:
+        return sandbox_mod.ZONE_BY_ID[key].engine_module
+    return key
+
+
+class ClusterUdpMux:
+    """Hardened opt-in single-port UDP multiplexer for multi-shard firewall/NAT traversal."""
+
+    def __init__(
+        self,
+        bind_host: str,
+        front_port: int,
+        default_backend_port: int,
+        *,
+        max_sessions: int = 64,
+        idle_timeout_sec: float = 90.0,
+        max_pps_per_ip: int = 450,
+    ):
+        self.bind_host = bind_host
+        self.front_port = int(front_port)
+        self.default_backend_port = int(default_backend_port)
+        self.max_sessions = max(4, int(max_sessions))
+        self.idle_timeout_sec = max(15.0, float(idle_timeout_sec))
+        self.max_pps_per_ip = max(50, int(max_pps_per_ip))
+        self._front_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._front_sock.bind((self.bind_host, self.front_port))
+        self._front_sock.setblocking(False)
+        self._lock = threading.Lock()
+        self._sessions = {}  # client_addr -> [proxy_sock, backend_port, last_seen]
+        self._sock_to_client = {}
+        self._proxy_port_to_client = {}  # local proxy UDP port -> client_addr
+        self._reserved = {}  # client_ip -> (backend_port, expires_at)
+        self._ip_rate = {}   # client_ip -> [window_sec_int, count]
+        self.packets_forwarded = 0
+        self.packets_dropped = 0
+        self._last_gc = time.monotonic()
+        self._stop_event = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name='ClusterUdpMux', daemon=True)
+        self._thread.start()
+
+    def resolve_client_ip(self, raw_addr: str) -> str:
+        """Resolve real client IP from a local muxed proxy port ('127.0.0.1:<proxy_port>') or direct IP:port."""
+        raw = str(raw_addr or '').strip()
+        host = raw
+        port = 0
+        if ':' in raw:
+            h, p = raw.rsplit(':', 1)
+            host = h.strip('[]')
+            if p.isdigit():
+                port = int(p)
+        if host in ('127.0.0.1', 'localhost', '') and port:
+            with self._lock:
+                caddr = self._proxy_port_to_client.get(port)
+                if caddr:
+                    return str(caddr[0])
+        return host or '127.0.0.1'
+
+    def _allow_packet(self, ip: str, data_len: int, now: float) -> bool:
+        if data_len < 2 or data_len > 2048:
+            return False
+        sec = int(now)
+        bucket = self._ip_rate.get(ip)
+        if bucket is None or bucket[0] != sec:
+            self._ip_rate[ip] = [sec, 1]
+            if len(self._ip_rate) > 512:
+                self._ip_rate = {k: v for k, v in self._ip_rate.items() if v[0] >= sec - 1}
+            return True
+        bucket[1] += 1
+        return bucket[1] <= self.max_pps_per_ip
+
+    def _evict_idle(self, now: float):
+        if (now - self._last_gc) < 10.0:
+            return
+        self._last_gc = now
+        with self._lock:
+            stale = [caddr for caddr, (_ps, _bp, ts) in self._sessions.items() if (now - ts) > self.idle_timeout_sec]
+            for caddr in stale:
+                psock, _bp, _ts = self._sessions.pop(caddr)
+                self._sock_to_client.pop(psock, None)
+                try:
+                    self._proxy_port_to_client.pop(int(psock.getsockname()[1]), None)
+                except OSError:
+                    pass
+                try:
+                    psock.close()
+                except OSError:
+                    pass
+
+    def reserve_transfer(self, client_ip: str, backend_port: int, ttl_sec: float = 12.0):
+        """Route the next incoming UDP flow from `client_ip` onto `backend_port`."""
+        with self._lock:
+            self._reserved[str(client_ip)] = (int(backend_port), time.monotonic() + float(ttl_sec))
+            # Evict stale active sockets from that IP so ENet handshake opens fresh backend flow
+            for caddr in [k for k in self._sessions if k[0] == str(client_ip)]:
+                psock, _bport, _ts = self._sessions.pop(caddr)
+                self._sock_to_client.pop(psock, None)
+                try:
+                    self._proxy_port_to_client.pop(int(psock.getsockname()[1]), None)
+                except OSError:
+                    pass
+                try:
+                    psock.close()
+                except OSError:
+                    pass
+
+    def _route_for_client(self, client_addr) -> socket.socket | None:
+        now = time.monotonic()
+        with self._lock:
+            entry = self._sessions.get(client_addr)
+            if entry is not None:
+                entry[2] = now
+                return entry[0]
+            if len(self._sessions) >= self.max_sessions:
+                return None
+            ip = str(client_addr[0])
+            bport = self.default_backend_port
+            res = self._reserved.get(ip)
+            if res is not None:
+                res_port, exp = res
+                if now <= exp:
+                    bport = int(res_port)
+                self._reserved.pop(ip, None)
+            psock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            psock.bind(('127.0.0.1', 0))
+            psock.setblocking(False)
+            self._sessions[client_addr] = [psock, bport, now]
+            self._sock_to_client[psock] = client_addr
+            self._proxy_port_to_client[int(psock.getsockname()[1])] = client_addr
+            return psock
+
+    def _loop(self):
+        while not self._stop_event.is_set():
+            now = time.monotonic()
+            self._evict_idle(now)
+            with self._lock:
+                socks = [self._front_sock] + list(self._sock_to_client.keys())
+            try:
+                readable, _, _ = select.select(socks, [], [], 0.05)
+            except (OSError, ValueError):
+                continue
+            for r in readable:
+                if r is self._front_sock:
+                    try:
+                        data, caddr = self._front_sock.recvfrom(4096)
+                    except OSError:
+                        continue
+                    if not self._allow_packet(str(caddr[0]), len(data), now):
+                        self.packets_dropped += 1
+                        continue
+                    psock = self._route_for_client(caddr)
+                    if psock is None:
+                        self.packets_dropped += 1
+                        continue
+                    with self._lock:
+                        bport = (self._sessions.get(caddr) or [None, self.default_backend_port, 0.0])[1]
+                    try:
+                        psock.sendto(data, ('127.0.0.1', int(bport)))
+                        self.packets_forwarded += 1
+                    except OSError:
+                        pass
+                else:
+                    try:
+                        data, _ = r.recvfrom(4096)
+                    except OSError:
+                        continue
+                    if len(data) < 2 or len(data) > 2048:
+                        self.packets_dropped += 1
+                        continue
+                    with self._lock:
+                        caddr = self._sock_to_client.get(r)
+                        if caddr and caddr in self._sessions:
+                            self._sessions[caddr][2] = time.monotonic()
+                    if caddr:
+                        try:
+                            self._front_sock.sendto(data, caddr)
+                            self.packets_forwarded += 1
+                        except OSError:
+                            pass
+
+    def stop(self):
+        self._stop_event.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2.0)
+        with self._lock:
+            for psock, _bport, _ts in self._sessions.values():
+                try:
+                    psock.close()
+                except OSError:
+                    pass
+            self._sessions.clear()
+            self._sock_to_client.clear()
+            self._proxy_port_to_client.clear()
+        try:
+            self._front_sock.close()
+        except OSError:
+            pass
+
+
+def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, control_port: int):
+    """CLI arguments for a dedicated headless shard (--coop-enemy-scaling 0 for D20 solo balance)."""
+    mod_name = _module_for_zone(cfg.zone_id)
+    args = [
+        str(exe_path),
+        '--game', str(game_dir),
+        '--hud', 'k1',
+        '--dedicated',
+        '--host', str(cfg.port),
+        '--coop-max-players', str(cfg.max_players),
+        '--coop-no-pause',
+        '--coop-host-only-scenes',
+        '--coop-enemy-scaling', '0.0',
+        '--dedicated-save-slot', str(cfg.save_slot),
+        '--dedicated-autosave', '300',
+        '--dedicated-start-module', str(mod_name),
+        '--dedicated-stdin', '0',
+        '--control-port', str(control_port),
+        '--run-unfocused', '1',
+        '--logsev', '3',
+    ]
+    if cfg.password:
+        args += ['--coop-password', cfg.password]
+    return args
+
+
+def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float = 65.0):
+    """Advance through initial Endar Spire load cleanly until dedicated host runs `zone_id`."""
+    target = _module_for_zone(zone_id)
+    deadline = time.monotonic() + timeout
+    stable = 0
+    last_tick = -1
+    host.cmd('autoskipenable 1')
+    host.cmd('autoskipentries ' + ' '.join(['1'] * 256))
+    host.cmd('autoskipreplies ' + ' '.join(['1'] * 64))
+    while time.monotonic() < deadline:
+        try:
+            dstat = host.state('dedicated status')
+        except RuntimeError:
+            dstat = {}
+        state = host.state('dumpstate')
+        if state.get('movie'):
+            host.cmd('skipmovie')
+        mod = str(state.get('module') or '').strip().lower()
+        conv = state.get('conversation')
+        if conv:
+            if mod == target:
+                try:
+                    host.cmd('coopsandbox abort_dialog')
+                except RuntimeError:
+                    pass
+            if conv.get('entryEnded') and conv.get('replies'):
+                try:
+                    host.cmd('pickreply 0')
+                except RuntimeError:
+                    pass
+        if state.get('paused'):
+            host.cmd('key Space')
+        mod = str(state.get('module') or '').strip().lower()
+        ok = (
+            dstat.get('state') == 'running'
+            and mod == target
+            and state.get('screen') == 'in_game'
+            and not state.get('movie')
+            and not state.get('conversation')
+            and not state.get('paused')
+        )
+        tick = int(state.get('tick') or 0)
+        stable = stable + 1 if ok and tick > last_tick else 0
+        last_tick = tick
+        if stable >= 2:
+            host.cmd('autoskipenable 0')
+            return state
+        time.sleep(0.35)
+    try:
+        host.cmd('autoskipenable 0')
+    except Exception:
+        pass
+    raise TimeoutError(f'Dedicated server did not reach module {zone_id} within {timeout}s')
+
+
+class SandboxClusterCoordinator:
+    """Manages Gateway + demand-paged per-planet dedicated server shards (up to 16 players)."""
+
+    def __init__(
+        self,
+        root,
+        state_dir,
+        config: sbx_srv.SandboxServerConfig,
+        *,
+        shard_spawner=None,
+        seed=42,
+        ai_router=None,
+        loopback_only: bool = True,
+        isolated_runtime: bool = False,
+        game_dir: Path | None = None,
+    ):
+        self.root = Path(root)
+        self.state_dir = Path(state_dir)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.game_dir = Path(game_dir) if game_dir is not None else (self.root / 'test-install')
+        self.config = config.clean()
+        self.gateway_zone = self.config.zone_id
+        self.seed = seed
+        self.ai_router = ai_router
+        self.loopback_only = bool(loopback_only)
+        self.isolated_runtime = bool(isolated_runtime)
+        self.shard_spawner = shard_spawner
+        self.players_lock = threading.Lock()
+        self.shards = {}  # zone_id -> shard dict
+        self._next_slot_offset = 1
+        self.cluster_events = []
+        self._last_status_write = 0.0
+        self._udp_mux = None
+        self._chat_seen_seqs = set()
+        self.started_at = time.time()
+        self.recent_errors = []
+        self.rcon_history = []
+        self._shard_tick_state = {}
+        self._shard_cached_npcs = {}
+        self._rcon_queue = queue.Queue()
+        self._wake_event = threading.Event()
+        self._rcon_server = None
+        self._rcon_thread = None
+        self._rcon_token = ''
+        self._rcon_port = 0
+        self.updater = updater_mod.GitHubUpdateManager(
+            self.root,
+            github_repo=self.config.github_repo,
+            branch=self.config.github_branch,
+            remote_url=self.config.github_remote_url,
+        )
+        self._last_update_check = time.monotonic()
+        self.last_update_check = None
+        self.update_restarts = 0
+
+    def _allocate_shard_port(self) -> int:
+        """Pick a contiguous UDP port from `[port + 1, port + shard_port_span - 1]` for firewall predictability."""
+        used = {int(s['port']) for s in self.shards.values()}
+        span = max(2, int(getattr(self.config, 'shard_port_span', 16)))
+        bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
+        for cand in range(self.config.port + 1, self.config.port + span):
+            if self.loopback_only and cand == 27015:
+                continue
+            if cand in used:
+                continue
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                probe.bind((bind_host, cand))
+                return cand
+            except OSError:
+                continue
+            finally:
+                probe.close()
+        cand = eng_mod.available_port(socket.SOCK_DGRAM)
+        while cand == 27015 or cand in used:
+            cand = eng_mod.available_port(socket.SOCK_DGRAM)
+        return cand
+
+    def _log_event(self, text: str):
+        clean = ' '.join(str(text or '').split())[:180]
+        if clean:
+            self.cluster_events.append(clean)
+            self.cluster_events = self.cluster_events[-30:]
+
+    def _default_spawn_shard(self, shard_cfg: sbx_srv.SandboxServerConfig, shard_dir: Path):
+        eset = eng_mod.engine_set(self.root)
+        runtime_dir = shard_dir / 'host'
+        if self.isolated_runtime:
+            eng_mod.copy_runtime(eset['host'], runtime_dir)
+        else:
+            runtime_dir.mkdir(parents=True, exist_ok=True)
+            for f in eset['host'].iterdir():
+                dst = runtime_dir / f.name
+                if f.is_file() and (not dst.exists() or dst.stat().st_size != f.stat().st_size):
+                    shutil.copy2(f, dst)
+        exe_path = runtime_dir / 'engine.exe'
+        eng_mod.verify_engine(exe_path, eset['sha256'])
+        game_dir = self.game_dir
+        if not (game_dir / 'chitin.key').is_file():
+            raise RuntimeError('Isolated game data missing in test-install.')
+
+        control_port = eng_mod.available_port(socket.SOCK_STREAM)
+        cmd = build_dedicated_args(exe_path, game_dir, shard_cfg, control_port)
+        # In single_port_mux mode, bind all backend shards strictly to 127.0.0.1 so only the mux UDP port is exposed.
+        bind_loopback = bool(self.loopback_only or getattr(self.config, 'single_port_mux', False))
+        env = dict(os.environ, REONE_COOP_LOOPBACK='1' if bind_loopback else '0')
+        out_log = (shard_dir / 'dedicated-engine.log').open('ab')
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(runtime_dir),
+            stdout=out_log,
+            stderr=subprocess.STDOUT,
+            env=env,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+        host = None
+        deadline = time.monotonic() + 45.0
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                out_log.close()
+                raise RuntimeError(f'Dedicated shard ({shard_cfg.zone_id}) exited early with code {proc.returncode}')
+            try:
+                host = eng_mod.Channel(control_port)
+                break
+            except OSError:
+                time.sleep(0.25)
+        if host is None:
+            proc.terminate()
+            out_log.close()
+            raise TimeoutError(f'Dedicated shard ({shard_cfg.zone_id}) control port did not open.')
+        wait_for_dedicated_world(host, shard_cfg.zone_id)
+        return dict(proc=proc, host=host, log_handle=out_log, runtime_dir=runtime_dir, control_port=control_port)
+
+    def ensure_shard(self, zone_id: str):
+        zid = str(zone_id or self.gateway_zone).strip().lower()
+        if zid in self.shards:
+            return self.shards[zid]
+        is_gateway = (zid == self.gateway_zone and zid not in self.shards and len(self.shards) == 0)
+        single_mux = bool(getattr(self.config, 'single_port_mux', False))
+        if is_gateway and not single_mux:
+            port = self.config.port
+            save_slot = self.config.save_slot
+        elif is_gateway and single_mux:
+            port = self._allocate_shard_port()
+            save_slot = self.config.save_slot
+        else:
+            port = self._allocate_shard_port()
+            save_slot = self.config.save_slot + self._next_slot_offset
+            self._next_slot_offset += 1
+
+        cfg_dict = asdict(self.config)
+        cfg_dict.update(zone_id=zid, port=port, save_slot=save_slot)
+        shard_cfg = sbx_srv.SandboxServerConfig(**cfg_dict).clean()
+        shard_dir = self.state_dir / f'shard_{zid}'
+        shard_dir.mkdir(parents=True, exist_ok=True)
+
+        spawner = self.shard_spawner or self._default_spawn_shard
+        spawned = spawner(shard_cfg, shard_dir)
+        host = spawned['host']
+        daemon = sbx_srv.SandboxServerDaemon(
+            self.root,
+            host,
+            self.state_dir,
+            shard_cfg,
+            ai_router=self.ai_router,
+            seed=self.seed + len(self.shards),
+            transfer_callback=self.request_player_transfer,
+            shared_players_lock=self.players_lock,
+            game_dir=self.game_dir,
+        )
+        boot = daemon.initialize_world()
+        if is_gateway and single_mux and self._udp_mux is None:
+            bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
+            self._udp_mux = ClusterUdpMux(bind_host, self.config.port, shard_cfg.port)
+        now = time.monotonic()
+        rec = dict(
+            zone_id=zid,
+            port=shard_cfg.port,
+            save_slot=save_slot,
+            is_gateway=(zid == self.gateway_zone),
+            shard_dir=shard_dir,
+            daemon=daemon,
+            host=host,
+            proc=spawned.get('proc'),
+            log_handle=spawned.get('log_handle'),
+            boot=boot,
+            booted_at=now,
+            last_occupied_at=now,
+            last_clients=[],
+        )
+        self.shards[zid] = rec
+        self._log_event(f"[CLUSTER] Shard {zid} online on UDP {shard_cfg.port} (max {shard_cfg.max_players} players).")
+        return rec
+
+    def boot_gateway(self):
+        return self.ensure_shard(self.gateway_zone)
+
+    def request_player_transfer(self, source_daemon: sbx_srv.SandboxServerDaemon, guest_entry: dict, target_zone: str) -> bool:
+        zid = str(target_zone or '').strip().lower()
+        if zid not in sandbox_mod.ZONE_BY_ID or zid == source_daemon.zone.zone_id:
+            return False
+        dest = self.ensure_shard(zid)
+        now = time.monotonic()
+        dest['last_occupied_at'] = now
+        cid = guest_entry.get('id')
+        gname = ((guest_entry.get('guest') or {}).get('name') or guest_entry.get('name') or 'Traveller')
+        # Sync & push authoritative character vault snapshot to destination BEFORE redirecting client
+        try:
+            source_daemon.sync_vault_snapshots()
+            dest['daemon'].import_player_vault(gname)
+        except Exception:
+            pass
+        if zid == sandbox_mod.EBON_HAWK_ZONE_ID:
+            try:
+                sinfo = source_daemon._ship_instance_for(gname, refresh_owner=True)
+                dest['daemon'].expect_player_phase(gname, int(sinfo['phase_id']))
+            except Exception:
+                pass
+        target_port = int(dest['port'])
+        if self._udp_mux is not None:
+            client_ip = self._udp_mux.resolve_client_ip(str(guest_entry.get('address') or ''))
+            self._udp_mux.reserve_transfer(client_ip, target_port)
+            target_port = int(self.config.port)
+        redirect_target = (
+            f'{self.config.public_host}:{target_port}'
+            if self.config.public_host
+            else f':{target_port}'
+        )
+        tref = str(int(cid)) if cid is not None else gname
+        ok = source_daemon.redirect_guest(tref, redirect_target)
+        if ok:
+            self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {zid} (UDP {dest['port']}).")
+            self.write_cluster_status(now=now)
+        return ok
+
+    def _close_shard(self, shard: dict):
+        host = shard.get('host')
+        proc = shard.get('proc')
+        log_handle = shard.get('log_handle')
+        if host is not None:
+            try:
+                host.cmd('dedicated shutdown')
+            except Exception:
+                try:
+                    host.cmd('quit')
+                except Exception:
+                    pass
+            try:
+                host.close()
+            except Exception:
+                pass
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=6)
+                except Exception:
+                    proc.kill()
+        if log_handle is not None:
+            try:
+                log_handle.close()
+            except Exception:
+                pass
+
+    def _record_error(self, shard_id: str, source: str, err):
+        msg = f'{err}'[:240]
+        self.recent_errors.append(dict(
+            ts=round(time.time(), 2),
+            shard=str(shard_id or 'cluster'),
+            source=str(source or 'runtime'),
+            message=msg,
+        ))
+        self.recent_errors = self.recent_errors[-30:]
+
+    def wait_next_tick(self, timeout: float = 0.45):
+        self._wake_event.wait(max(0.05, float(timeout)))
+        self._wake_event.clear()
+
+    def _collect_shard_npcs(self, zid: str, shard: dict, net: dict | None = None, dstate: dict | None = None) -> list:
+        d = shard['daemon']
+        clients = (net or {}).get('clients') or shard.get('last_clients') or ()
+        guest_ids = {int((c.get('guest') or {}).get('id') or 0) for c in clients} - {0}
+        by_id = {}
+
+        def upsert(oid, *, name='', tag='', tpl='', role='NPC', hp=0, maxhp=0, dead=False, pos=None):
+            try:
+                iid = int(oid)
+            except (TypeError, ValueError):
+                return
+            if iid <= 0 or iid in guest_ids:
+                return
+            prev = by_id.get(iid) or {}
+            by_id[iid] = dict(
+                id=iid,
+                name=str(name or prev.get('name') or tpl or tag or f'NPC #{iid}'),
+                tag=str(tag or prev.get('tag') or ''),
+                tpl=str(tpl or prev.get('tpl') or ''),
+                role=str(role or prev.get('role') or 'NPC'),
+                hp=int(hp if hp or not prev else prev.get('hp', 0)),
+                maxhp=int(maxhp if maxhp or not prev else prev.get('maxhp', 0)),
+                dead=bool(dead or prev.get('dead', False)),
+                pos=list(pos) if pos is not None else list(prev.get('pos') or [0.0, 0.0, 0.0]),
+            )
+
+        for ent in ((dstate or {}).get('nearby') or ()):
+            etype = str(ent.get('type') or '').lower()
+            if etype and etype != 'creature':
+                continue
+            upsert(
+                ent.get('id'),
+                name=ent.get('name') or ent.get('tag') or '',
+                tag=ent.get('tag') or '',
+                tpl=ent.get('tpl') or '',
+                role='Creature',
+                hp=int(ent.get('hp') or 0),
+                maxhp=int(ent.get('maxhp') or 0),
+                dead=bool(ent.get('dead')),
+                pos=ent.get('pos'),
+            )
+        for lg in ((net or {}).get('legends') or ()):
+            upsert(
+                lg.get('id'),
+                name=lg.get('name') or lg.get('tag') or '',
+                tag=lg.get('tag') or '',
+                tpl=lg.get('tpl') or '',
+                role='Hub Legend',
+                hp=int(lg.get('hp') or 0),
+                maxhp=int(lg.get('maxhp') or 0),
+                dead=bool(lg.get('dead')),
+                pos=lg.get('pos'),
+            )
+        if d.boss and d.boss.get('id') is not None:
+            upsert(
+                d.boss.get('id'),
+                name=d.boss.get('name') or 'World Boss',
+                tpl=d.boss.get('tpl') or '',
+                role='World Boss',
+                maxhp=int(d.boss.get('maxhp') or 0),
+                pos=d.boss.get('anchor'),
+            )
+        for camp in getattr(d, 'camps', ()) or ():
+            cname = str(camp.get('name') or 'Camp')
+            for mid, minfo in (camp.get('mobs') or {}).items():
+                upsert(
+                    mid,
+                    name=(minfo.get('name') if isinstance(minfo, dict) else '') or (minfo.get('tpl') if isinstance(minfo, dict) else cname),
+                    tpl=(minfo.get('tpl') if isinstance(minfo, dict) else ''),
+                    role=f'Camp: {cname}',
+                    hp=(int(minfo.get('hp') or 0) if isinstance(minfo, dict) else 0),
+                    maxhp=(int(minfo.get('maxhp') or 0) if isinstance(minfo, dict) else 0),
+                    pos=(minfo.get('pos') if isinstance(minfo, dict) else camp.get('anchor')),
+                )
+        for pat in getattr(d, 'patrols', ()) or ():
+            if pat.get('mob_id') is not None:
+                upsert(
+                    pat.get('mob_id'),
+                    name=pat.get('name') or pat.get('tpl') or 'Patrol',
+                    tpl=pat.get('tpl') or '',
+                    role='Patrol',
+                    pos=pat.get('anchor'),
+                )
+        return sorted(by_id.values(), key=lambda x: x['id'])
+
+    def perform_rolling_update_restart(self, reason='Applying update from GitHub and restarting...', *, apply_update: bool | None = None):
+        """Warn all players via NoticeKind::ServerRestarting + Bye so clients hold connection,
+        optionally apply a clean fast-forward Git update, then reboot the gateway on the same UDP port."""
+        clean_reason = ' '.join(str(reason or 'Server updating...').split())[:140]
+        should_apply = bool(self.updater and (self.config.auto_update_enabled or self.config.github_remote_url)) if apply_update is None else bool(apply_update)
+        update_result = None
+        if apply_update is True and self.updater:
+            # Verify / pull cleanly BEFORE disconnecting active players so dirty-tree errors don't disrupt play.
+            update_result = self.updater.apply_update()
+            if not update_result.get('ok'):
+                return dict(
+                    ok=False,
+                    gateway=None,
+                    update_result=update_result,
+                    update_restarts=self.update_restarts,
+                    error=update_result.get('error') or 'update_failed',
+                )
+
+        for shard in list(self.shards.values()):
+            try:
+                shard['daemon']._save_players()
+            except Exception:
+                pass
+            try:
+                shard['host'].cmd('dedicated save')
+            except Exception:
+                pass
+            try:
+                shard['daemon']._sandbox_op('prepare_restart', 180, clean_reason)
+            except Exception:
+                pass
+            try:
+                shard['daemon']._say(f"[SERVER UPDATE] {clean_reason} — holding your connection.")
+            except Exception:
+                pass
+
+        # Allow ENet to flush reliable ServerRestarting notices before shutting down shards cleanly
+        time.sleep(0.75)
+
+        for zid in list(self.shards.keys()):
+            shard = self.shards.pop(zid, None)
+            if shard:
+                self._close_shard(shard)
+
+        if should_apply and apply_update is None and self.updater:
+            update_result = self.updater.apply_update()
+        if update_result is not None:
+            if update_result.get('ok') and update_result.get('updated'):
+                new_sha = str(update_result.get('new_sha') or '')[:8]
+                self._log_event(f"[AUTO-UPDATE] Updated to commit {new_sha}; restarting gateway on UDP {self.config.port}.")
+            elif not update_result.get('ok'):
+                self._log_event(f"[AUTO-UPDATE] Pull skipped ({update_result.get('error')}); rebooting gateway safely.")
+
+        gw = self.boot_gateway()
+        self.update_restarts += 1
+        self._log_event(f"[CLUSTER] Gateway rebooted cleanly on UDP {self.config.port}; clients rejoining.")
+        self.write_cluster_status()
+        return dict(ok=True, gateway=gw, update_result=update_result, update_restarts=self.update_restarts)
+
+    def step_all(self, *, now=None):
+        now = time.monotonic() if now is None else float(now)
+        self._drain_rcon_queue()
+        if self.config.auto_update_enabled and (now - self._last_update_check) >= float(self.config.update_check_interval_sec):
+            self._last_update_check = now
+            chk = self.updater.check_for_update()
+            self.last_update_check = chk
+            if chk.get('update_available') and not chk.get('blocked_reason'):
+                summary = chk.get('summary') or 'GitHub update detected'
+                self.perform_rolling_update_restart(reason=f"Updating server ({summary})...")
+                return self.write_cluster_status(now=now)
+        for zid in list(self.shards.keys()):
+            shard = self.shards.get(zid)
+            if not shard:
+                continue
+            proc = shard.get('proc')
+            if proc is not None and proc.poll() is not None:
+                self._record_error(zid, 'process_exit', f'Shard process exited with code {proc.returncode}')
+            try:
+                shard['daemon'].step()
+            except Exception as err:
+                self._record_error(zid, 'daemon.step', err)
+            try:
+                net = shard['host'].state('netstatus')
+            except Exception as err:
+                self._record_error(zid, 'host.netstatus', err)
+                net = {}
+            try:
+                dstate = shard['host'].state('dumpstate')
+            except Exception:
+                dstate = {}
+            clients = list((net or {}).get('clients') or ())
+            shard['last_clients'] = clients
+            shard['last_netstatus'] = net or {}
+            tick = int((dstate or {}).get('tick') or 0)
+            prev_tick, prev_ts = self._shard_tick_state.get(zid, (-1, now))
+            if tick != prev_tick or tick == 0:
+                self._shard_tick_state[zid] = (tick, now)
+            shard['last_tick'] = tick
+            shard['tick_stalled'] = bool(proc is not None and (now - self._shard_tick_state[zid][1]) > 8.0)
+            self._shard_cached_npcs[zid] = self._collect_shard_npcs(zid, shard, net=net, dstate=dstate)
+            if clients:
+                shard['last_occupied_at'] = now
+
+        self._relay_cross_shard_chat()
+        self._drain_rcon_queue()
+
+        # Reap idle non-gateway shards after grace window + idle_shard_ttl_sec
+        for zid in list(self.shards.keys()):
+            shard = self.shards.get(zid)
+            if not shard or shard.get('is_gateway'):
+                continue
+            if shard.get('last_clients'):
+                continue
+            since_boot = now - float(shard.get('booted_at') or now)
+            since_occ = now - float(shard.get('last_occupied_at') or now)
+            if since_boot >= 30.0 and since_occ >= float(self.config.idle_shard_ttl_sec):
+                self._close_shard(shard)
+                del self.shards[zid]
+                self._log_event(f"[CLUSTER] Hibernated empty shard {zid}.")
+
+        if now - self._last_status_write >= 1.5:
+            self._last_status_write = now
+            return self.write_cluster_status(now=now)
+        return None
+
+    def _relay_cross_shard_chat(self):
+        """Relay Global (galaxy-wide), Planet (same-planet), and Party (cross-shard party) MMO chat."""
+        shards = list(self.shards.items())
+        for src_zid, src_shard in shards:
+            try:
+                polled = src_shard['daemon']._sandbox_op('chat_poll')
+            except Exception:
+                continue
+            msgs = list((polled or {}).get('messages') or ())
+            if not msgs:
+                continue
+            src_zone = sandbox_mod.ZONE_BY_ID.get(src_zid)
+            src_planet = str(getattr(src_zone, 'planet', '') or '').strip().lower()
+            for m in msgs:
+                seq = int(m.get('seq') or 0)
+                key = (src_zid, seq)
+                if key in self._chat_seen_seqs:
+                    continue
+                self._chat_seen_seqs.add(key)
+                if len(self._chat_seen_seqs) > 4096:
+                    self._chat_seen_seqs.clear()
+                ch = str(m.get('channel') or 'local').strip().lower()
+                sender_name = str(m.get('name') or 'Player')
+                colour = int(m.get('colour') or 0)
+                text = str(m.get('text') or '')
+                phase = int(m.get('phase') or 0)
+                if not text:
+                    continue
+                name_b64 = base64.b64encode(sender_name.encode('utf-8', 'replace')).decode('ascii')
+                text_b64 = base64.b64encode(text.encode('utf-8', 'replace')).decode('ascii')
+
+                party_id = 0
+                if ch == 'party':
+                    try:
+                        pinfo = src_shard['daemon']._party_of(sender_name)
+                        if pinfo and pinfo.get('id'):
+                            party_id = int(pinfo['id'])
+                        else:
+                            party_id = int((src_shard['daemon']._ensure_player(sender_name, refresh_from_disk=True) or {}).get('party_id') or 0)
+                    except Exception:
+                        party_id = 0
+                    if party_id <= 0:
+                        continue
+
+                for dst_zid, dst_shard in shards:
+                    if dst_zid == src_zid:
+                        continue
+                    if ch == 'global':
+                        try:
+                            dst_shard['host'].cmd(f'coopsandbox chat_inject global {colour} {name_b64} {text_b64}')
+                        except Exception:
+                            pass
+                    elif ch == 'planet':
+                        if phase != 0 or src_zid == 'ebo_m12aa' or dst_zid == 'ebo_m12aa' or not src_planet:
+                            continue
+                        dst_zone = sandbox_mod.ZONE_BY_ID.get(dst_zid)
+                        dst_planet = str(getattr(dst_zone, 'planet', '') or '').strip().lower()
+                        if dst_planet == src_planet:
+                            try:
+                                dst_shard['host'].cmd(f'coopsandbox chat_inject planet {colour} {name_b64} {text_b64}')
+                            except Exception:
+                                pass
+                    elif ch == 'party':
+                        for c in (dst_shard.get('last_clients') or ()):
+                            cname = str((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
+                            if not cname:
+                                continue
+                            try:
+                                cp = dst_shard['daemon']._party_of(cname)
+                                if cp and cp.get('id'):
+                                    c_pid = int(cp['id'])
+                                else:
+                                    c_pid = int((dst_shard['daemon']._ensure_player(cname, refresh_from_disk=True) or {}).get('party_id') or 0)
+                            except Exception:
+                                c_pid = 0
+                            if c_pid == party_id:
+                                try:
+                                    dst_shard['host'].cmd(f"coopsandbox chat_inject party {colour} {name_b64} {text_b64} {c.get('id')}")
+                                except Exception:
+                                    pass
+
+    def write_cluster_status(self, *, now=None):
+        active_shards = []
+        online_players = []
+        recent_events = list(self.cluster_events)
+        issues = []
+        coord_rss = network_access.process_rss_mb(os.getpid())
+        total_rss = coord_rss
+        for zid, shard in self.shards.items():
+            d = shard['daemon']
+            clients = shard.get('last_clients') or []
+            proc = shard.get('proc')
+            pid = int(getattr(proc, 'pid', 0) or 0) if proc is not None else 0
+            alive = True if proc is None else (proc.poll() is None)
+            rss_mb = network_access.process_rss_mb(pid) if (pid and alive) else 0.0
+            total_rss += rss_mb
+            tick = int(shard.get('last_tick') or 0)
+            tick_stalled = bool(shard.get('tick_stalled', False))
+            npcs = list(self._shard_cached_npcs.get(zid) or self._collect_shard_npcs(zid, shard, net=shard.get('last_netstatus')))
+            bphase, btotal = d._boss_human_phase() if hasattr(d, '_boss_human_phase') else (1, 4)
+
+            clients_detail = []
+            for c in clients:
+                g = c.get('guest') or {}
+                gname = g.get('name') or c.get('name')
+                prec = d._ensure_player(gname)
+                rej = int(c.get('commandsRejected') or 0)
+                viol = int(c.get('violations') or 0)
+                if viol > 0:
+                    issues.append(f'Player {gname} on {zid} has {viol} protocol violation(s)')
+                clients_detail.append(dict(
+                    id=c.get('id'),
+                    name=gname,
+                    address=str(c.get('address') or ''),
+                    ping_ms=int(c.get('pingMs') if c.get('pingMs') is not None else -1),
+                    acks=int(c.get('acks') or 0),
+                    resends=int(c.get('resends') or 0),
+                    accepted=int(c.get('commandsAccepted') or 0),
+                    rejected=rej,
+                    violations=viol,
+                    phase=int(c.get('phase') or 0),
+                    level=d._effective_level(c),
+                    hp=g.get('hp', 0),
+                ))
+                online_players.append(dict(
+                    id=c.get('id'),
+                    name=gname,
+                    zone=zid,
+                    port=shard['port'],
+                    address=str(c.get('address') or ''),
+                    ping_ms=int(c.get('pingMs') if c.get('pingMs') is not None else -1),
+                    level=d._effective_level(c),
+                    xp=g.get('xp', 0),
+                    credits=g.get('credits', 0),
+                    affiliations=list(prec.get('affiliations') or ()),
+                    reputation=dict(prec.get('reputation') or {}),
+                ))
+
+            if not alive:
+                issues.append(f'Shard {zid} process exited unexpectedly')
+            if tick_stalled:
+                issues.append(f'Shard {zid} simulation tick stalled at {tick}')
+
+            active_shards.append(dict(
+                zone=zid,
+                zone_label=d.zone.label,
+                port=shard['port'],
+                pid=pid,
+                alive=alive,
+                rss_mb=round(rss_mb, 1),
+                tick=tick,
+                tick_stalled=tick_stalled,
+                is_gateway=bool(shard.get('is_gateway')),
+                players_count=len(clients),
+                clients_detail=clients_detail,
+                npcs_count=len(npcs),
+                npcs=npcs[:40],
+                camps_alive=sum(len(c['mobs']) for c in d.camps),
+                patrols_alive=sum(1 for p in getattr(d, 'patrols', ()) if p.get('mob_id') is not None),
+                boss_alive=bool(d.boss and d.boss.get('id') is not None),
+                boss_phase=(bphase if (d.boss and d.boss.get('id') is not None) else 0),
+                boss_total_phases=(btotal if d.boss else 0),
+            ))
+            for ev in d.events[-4:]:
+                if ev not in recent_events:
+                    recent_events.append(ev)
+
+        health_status = 'healthy'
+        if any((not s['alive']) for s in active_shards) or any(s['tick_stalled'] for s in active_shards):
+            health_status = 'fault'
+        elif issues or self.recent_errors:
+            health_status = 'warn'
+
+        mux_dropped = int(self._udp_mux.packets_dropped) if self._udp_mux is not None else 0
+        mux_forwarded = int(self._udp_mux.packets_forwarded) if self._udp_mux is not None else 0
+        port_span = max(2, int(getattr(self.config, 'shard_port_span', 16)))
+        single_mux = bool(getattr(self.config, 'single_port_mux', False))
+        summary = dict(
+            mode='multishard_cluster',
+            server_name=self.config.server_name,
+            pid=os.getpid(),
+            rcon_port=self._rcon_port,
+            uptime_sec=round(max(0.0, time.time() - self.started_at), 1),
+            port=self.config.port,
+            single_port_mux=single_mux,
+            port_range=str(self.config.port) if single_mux else f'{self.config.port}-{self.config.port + port_span - 1}',
+            lan_ip=network_access.detect_lan_ipv4(),
+            max_players=self.config.max_players,
+            zone=self.gateway_zone,
+            gateway_zone=self.gateway_zone,
+            coordinator_rss_mb=round(coord_rss, 1),
+            total_rss_mb=round(total_rss, 1),
+            active_shards=active_shards,
+            online_players=online_players,
+            players=online_players,
+            health=dict(
+                status=health_status,
+                issues=issues,
+                recent_errors=list(self.recent_errors[-10:]),
+                mux_dropped=mux_dropped,
+                mux_forwarded=mux_forwarded,
+            ),
+            rcon_history=list(self.rcon_history[-25:]),
+            events=recent_events[-12:],
+            updated_at=time.time() if now is None else now,
+        )
+        (self.state_dir / 'server-status.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
+        return summary
+
+    def _find_shard_for_target(self, zone_hint: str = ''):
+        if zone_hint:
+            z = zone_hint.strip().lower()
+            if z in self.shards:
+                return z, self.shards[z]
+            raise ValueError(f'Unknown active shard zone: {zone_hint}')
+        if self.gateway_zone in self.shards:
+            return self.gateway_zone, self.shards[self.gateway_zone]
+        if self.shards:
+            zid = next(iter(self.shards.keys()))
+            return zid, self.shards[zid]
+        raise ValueError('No active shards running.')
+
+    def _tail_shard_logs(self, limit_lines: int = 12) -> list[str]:
+        lines = []
+        for zid, shard in self.shards.items():
+            lp = shard['shard_dir'] / 'dedicated-engine.log'
+            if not lp.is_file():
+                continue
+            try:
+                tail = lp.read_text(encoding='utf-8', errors='replace').splitlines()[-limit_lines:]
+                for ln in tail:
+                    if ln.strip():
+                        lines.append(f'[{zid}] {ln.strip()}')
+            except OSError:
+                pass
+        return lines[-limit_lines:]
+
+    def execute_rcon(self, command_line: str) -> dict:
+        """Execute an Arma-3 style admin RCON command synchronously on the cluster coordinator."""
+        raw = str(command_line or '').strip()
+        if not raw:
+            return dict(ok=True, command='', output_text='', data={})
+        parts = raw.split()
+        verb = parts[0].lower()
+        args = parts[1:]
+        output_lines = []
+        data = {}
+
+        if verb in ('help', '?'):
+            output_lines = [
+                'KotOR Dedicated Server RCON Commands:',
+                '  status                 - Server uptime, IP/port shield, RAM MB, shard/player counts',
+                '  health                 - Server health state, tick stalls, ENet errors, recent errors & logs',
+                '  shards                 - List active planet shards with PID, UDP port, RAM, tick & NPC counts',
+                '  players                - List connected players with ping, acks, resends & rejections',
+                '  npcs [zone]            - List live NPC/boss/camp IDs, roles, HP and coordinates',
+                '  dump <obj_id> [zone]   - Dump full engine state of an NPC/object ID',
+                '  say <message...>       - Broadcast [SERVER] announcement across all shards',
+                '  save                   - Save player vaults + world snapshots on all shards',
+                '  revive <player>        - Revive a downed player on their current shard',
+                '  kick <id|name> [zone]  - Kick player from shard',
+                '  sethp <id> <hp> [zone] - Set NPC hit points cleanly',
+                '  kill <id> [zone]       - Defeat NPC by object ID',
+                '  restart [reason]       - Rolling server restart (warns & holds connected players)',
+                '  update_restart         - Pull clean GitHub fast-forward update + rolling restart',
+                '  raw <zone> <cmd...>    - Execute low-level engine console command (diagnostics)',
+            ]
+        elif verb == 'status':
+            snap = self.write_cluster_status()
+            h = snap['health']
+            output_lines = [
+                f"Server: {snap['server_name']} | Health: {h['status'].upper()} | Uptime: {snap['uptime_sec']}s",
+                f"LAN: {snap['lan_ip']}:{snap['port']} | Ports: {snap['port_range']} | Mux: {'ON (1-port shield)' if snap['single_port_mux'] else 'MULTI-PORT'}",
+                f"Memory: {snap['total_rss_mb']} MB total (Coordinator {snap['coordinator_rss_mb']} MB) | Shards: {len(snap['active_shards'])} | Players: {len(snap['online_players'])}",
+            ]
+            data = snap
+        elif verb == 'health':
+            snap = self.write_cluster_status()
+            h = snap['health']
+            output_lines = [
+                f"HEALTH: {h['status'].upper()} | Mux forwarded={h['mux_forwarded']} dropped={h['mux_dropped']} | Issues: {len(h['issues'])} | Errors: {len(h['recent_errors'])}",
+            ]
+            for iss in h['issues']:
+                output_lines.append(f'  [ISSUE] {iss}')
+            for err in h['recent_errors']:
+                output_lines.append(f"  [ERR {err['shard']}/{err['source']}] {err['message']}")
+            for logln in self._tail_shard_logs(6):
+                output_lines.append(f'  [LOG] {logln}')
+            if not h['issues'] and not h['recent_errors']:
+                output_lines.append('  All shards alive, ticks advancing, zero runtime errors recorded.')
+            data = h
+        elif verb == 'shards':
+            snap = self.write_cluster_status()
+            for s in snap['active_shards']:
+                output_lines.append(
+                    f"  {s['zone']:10s} UDP:{s['port']} PID:{s['pid']} RAM:{s['rss_mb']}MB Tick:{s['tick']}{' [STALL]' if s['tick_stalled'] else ''} Players:{s['players_count']} NPCs:{s['npcs_count']} ({s['zone_label']})"
+                )
+            data = dict(shards=snap['active_shards'])
+        elif verb in ('players', 'list'):
+            snap = self.write_cluster_status()
+            if not snap['online_players']:
+                output_lines = ['No players currently connected.']
+            else:
+                for s in snap['active_shards']:
+                    for c in s['clients_detail']:
+                        output_lines.append(
+                            f"  #{c['id']} {c['name']} [{s['zone']}] Lv{c['level']} HP:{c['hp']} Ping:{c['ping_ms']}ms Ack:{c['acks']} Resend:{c['resends']} Rej:{c['rejected']} Viol:{c['violations']} Addr:{c['address']}"
+                        )
+            data = dict(players=snap['online_players'])
+        elif verb == 'npcs':
+            target_z = args[0].lower() if args else ''
+            snap = self.write_cluster_status()
+            shown = 0
+            for s in snap['active_shards']:
+                if target_z and s['zone'] != target_z:
+                    continue
+                for n in s['npcs']:
+                    pos_s = ','.join(f'{float(v):.1f}' for v in (n.get('pos') or [0, 0, 0])[:3])
+                    output_lines.append(
+                        f"  [{s['zone']}] id={n['id']} {n['name']} ({n['role']}) HP:{n['hp']}/{n['maxhp']} pos=({pos_s})"
+                    )
+                    shown += 1
+            if not shown:
+                output_lines = ['No tracked NPCs/entities found on target shard(s).']
+            data = dict(count=shown)
+        elif verb == 'dump':
+            if not args or not args[0].isdigit():
+                raise ValueError('Usage: dump <object_id> [zone]')
+            zid, shard = self._find_shard_for_target(args[1] if len(args) >= 2 else '')
+            dumped = shard['host'].state(f'dumpobject {int(args[0])}')
+            output_lines = [f"[{zid}] object #{args[0]}: {json.dumps(dumped, ensure_ascii=False)}"]
+            data = dumped
+        elif verb in ('say', 'announce'):
+            if not args:
+                raise ValueError('Usage: say <message...>')
+            msg = ' '.join(args)
+            for zid, shard in self.shards.items():
+                try:
+                    shard['daemon']._say(f'[SERVER] {msg}')
+                except Exception as err:
+                    self._record_error(zid, 'rcon.say', err)
+            self._log_event(f'[RCON SAY] {msg}')
+            output_lines = [f'Broadcasted to {len(self.shards)} shard(s): [SERVER] {msg}']
+        elif verb == 'save':
+            for zid, shard in self.shards.items():
+                try:
+                    shard['daemon']._save_players()
+                    shard['host'].cmd('dedicated save')
+                except Exception as err:
+                    self._record_error(zid, 'rcon.save', err)
+            output_lines = [f'Saved player vaults & world state across {len(self.shards)} shard(s).']
+        elif verb == 'revive':
+            if not args:
+                raise ValueError('Usage: revive <player>')
+            target = args[0]
+            hit = False
+            for zid, shard in self.shards.items():
+                g = shard['daemon']._find_guest_by_name(shard.get('last_clients'), target)
+                if g is not None:
+                    res = shard['daemon']._sandbox_op('revive', target, 0, 0, 0, 100)
+                    output_lines = [f'[{zid}] Revived {target}: {json.dumps(res)}']
+                    data = res
+                    hit = True
+                    break
+            if not hit:
+                raise ValueError(f'Player {target!r} not found on any active shard.')
+        elif verb == 'kick':
+            if not args:
+                raise ValueError('Usage: kick <id|name> [zone]')
+            who = args[0]
+            zid, shard = self._find_shard_for_target(args[1] if len(args) >= 2 else '')
+            res = shard['host'].cmd(f'dedicated kick {who}')
+            output_lines = [f'[{zid}] Kicked {who}: ' + ' '.join(res.get('output') or ['ok'])]
+        elif verb in ('sethp', 'kill'):
+            if not args or not args[0].isdigit():
+                raise ValueError(f'Usage: {verb} <npc_id>' + (' <hp> [zone]' if verb == 'sethp' else ' [zone]'))
+            oid = int(args[0])
+            if verb == 'sethp':
+                if len(args) < 2:
+                    raise ValueError('Usage: sethp <npc_id> <hp> [zone]')
+                hpv = int(args[1])
+                zid, shard = self._find_shard_for_target(args[2] if len(args) >= 3 else '')
+                res = shard['daemon']._sandbox_op('sethp', oid, hpv)
+                output_lines = [f'[{zid}] sethp #{oid} -> {hpv}: {json.dumps(res)}']
+                data = res
+            else:
+                zid, shard = self._find_shard_for_target(args[1] if len(args) >= 2 else '')
+                res = shard['daemon']._sandbox_op('kill', oid)
+                output_lines = [f'[{zid}] kill #{oid}: {json.dumps(res)}']
+                data = res
+        elif verb == 'restart':
+            reason = ' '.join(args) if args else 'Admin rolling restart via RCON'
+            res = self.perform_rolling_update_restart(reason=reason, apply_update=False)
+            output_lines = [f"Rolling restart complete (restarts={res['update_restarts']}, gateway UDP {self.config.port})."]
+            data = dict(ok=True, update_restarts=res['update_restarts'])
+        elif verb == 'update_restart':
+            res = self.perform_rolling_update_restart(reason='Applying GitHub update from RCON...', apply_update=True)
+            if not res.get('ok'):
+                raise ValueError(f"Update blocked/failed: {res.get('error')} {res.get('update_result')}")
+            upd = res.get('update_result') or {}
+            output_lines = [
+                f"Update & Restart complete (old={str(upd.get('old_sha') or '')[:8]} -> new={str(upd.get('new_sha') or '')[:8]}, updated={upd.get('updated')})."
+            ]
+            data = upd
+        elif verb == 'raw':
+            if len(args) < 2:
+                raise ValueError('Usage: raw <zone> <engine_command...>')
+            zid, shard = self._find_shard_for_target(args[0])
+            sub_cmd = ' '.join(args[1:])
+            sub_verb = args[1].lower()
+            if sub_verb in ('quit', 'exit', 'shutdown'):
+                raise ValueError('Use `restart` or Stop Server instead of shutting down a single shard directly.')
+            res = shard['host'].cmd(sub_cmd)
+            out_list = list(res.get('output') or ())
+            output_lines = [f'[{zid}] > {sub_cmd}'] + ([f'  {ln}' for ln in out_list] if out_list else ['  (ok)'])
+            data = res
+        else:
+            raise ValueError(f"Unknown RCON command {verb!r}. Type 'help' for available commands.")
+
+        text = '\n'.join(output_lines)
+        self.rcon_history.append(dict(ts=round(time.time(), 2), command=raw, ok=True, output=text))
+        self.rcon_history = self.rcon_history[-60:]
+        return dict(ok=True, command=raw, output_text=text, data=data)
+
+    def _drain_rcon_queue(self):
+        while True:
+            try:
+                cmd_line, fut = self._rcon_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                fut['result'] = self.execute_rcon(cmd_line)
+            except Exception as err:
+                err_txt = str(err)
+                self._record_error('cluster', 'rcon', err_txt)
+                self.rcon_history.append(dict(ts=round(time.time(), 2), command=cmd_line, ok=False, output=err_txt))
+                self.rcon_history = self.rcon_history[-60:]
+                fut['result'] = dict(ok=False, command=cmd_line, output_text=err_txt, error=err_txt)
+            finally:
+                fut['event'].set()
+
+    def start_rcon_server(self) -> dict:
+        """Start localhost-only token-authenticated RCON HTTP server for Launcher & local CLI."""
+        if self._rcon_server is not None:
+            return dict(host='127.0.0.1', port=self._rcon_port, token=self._rcon_token)
+        token = secrets.token_hex(24)
+        coord = self
+
+        class RconHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def _send(self, code, payload):
+                raw = json.dumps(payload).encode('utf-8')
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self):
+                if self.client_address[0] != '127.0.0.1' or self.headers.get('X-Rcon-Token') != token:
+                    self._send(HTTPStatus.FORBIDDEN, dict(ok=False, error='Forbidden RCON token or source address.'))
+                    return
+                if self.path != '/rcon':
+                    self._send(HTTPStatus.NOT_FOUND, dict(ok=False, error='Unknown RCON route.'))
+                    return
+                length = int(self.headers.get('Content-Length') or 0)
+                body_raw = self.rfile.read(min(length, 16384)) if length > 0 else b'{}'
+                try:
+                    body = json.loads(body_raw.decode('utf-8')) if body_raw else {}
+                except ValueError:
+                    self._send(HTTPStatus.BAD_REQUEST, dict(ok=False, error='Invalid JSON.'))
+                    return
+                cmd_line = str(body.get('command') or '').strip()
+                fut = {'event': threading.Event(), 'result': None}
+                coord._rcon_queue.put((cmd_line, fut))
+                coord._wake_event.set()
+                if not fut['event'].wait(timeout=25.0):
+                    self._send(HTTPStatus.GATEWAY_TIMEOUT, dict(ok=False, error='RCON command timed out waiting for cluster step.'))
+                    return
+                res = fut['result'] or dict(ok=False, error='No RCON result.')
+                self._send(HTTPStatus.OK if res.get('ok') else HTTPStatus.BAD_REQUEST, res)
+
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), RconHandler)
+        self._rcon_server = srv
+        self._rcon_token = token
+        self._rcon_port = int(srv.server_port)
+        self._rcon_thread = threading.Thread(target=srv.serve_forever, kwargs=dict(poll_interval=0.1), name='ClusterRconServer', daemon=True)
+        self._rcon_thread.start()
+        info = dict(host='127.0.0.1', port=self._rcon_port, token=self._rcon_token, pid=os.getpid())
+        (self.state_dir / 'rcon.json').write_text(json.dumps(info, indent=2), encoding='utf-8')
+        return info
+
+    def all_procs_alive(self) -> bool:
+        for shard in self.shards.values():
+            proc = shard.get('proc')
+            if proc is not None and proc.poll() is not None:
+                return False
+        return True
+
+    def shutdown(self):
+        if self._rcon_server is not None:
+            try:
+                self._rcon_server.shutdown()
+                self._rcon_server.server_close()
+            except Exception:
+                pass
+            self._rcon_server = None
+            self._rcon_port = 0
+            try:
+                rcon_file = self.state_dir / 'rcon.json'
+                if rcon_file.exists():
+                    rcon_file.unlink()
+            except OSError:
+                pass
+        if self._udp_mux is not None:
+            try:
+                self._udp_mux.stop()
+            except Exception:
+                pass
+            self._udp_mux = None
+        for zid in list(self.shards.keys()):
+            shard = self.shards.pop(zid, None)
+            if shard:
+                self._close_shard(shard)
+        if self.isolated_runtime:
+            eng_mod._discard_engine_copies(wait=15)
+
+    stop = shutdown

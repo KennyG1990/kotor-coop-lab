@@ -1,0 +1,38 @@
+{
+  "feature": "arma-rcon-health-updater-and-port-shield",
+  "date_utc": "2026-12-03",
+  "status": "VERIFIED",
+  "python_pytest": {
+    "suites": [
+      "tests/test_factions.py",
+      "tests/test_sandbox.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_custom_character_and_flashpoint.py",
+      "tests/test_launcher_server.py",
+      "tests/test_mod_settings.py",
+      "tests/test_server_rcon_and_security.py"
+    ],
+    "tests_passed": 57,
+    "tests_failed": 0,
+    "new_tests": [
+      "SecurityHardeningTests.test_host_header_csrf_and_content_type_guards",
+      "SecurityHardeningTests.test_upnp_ssrf_xxe_and_one_click_lease_cleanup",
+      "SecurityHardeningTests.test_udp_mux_packet_filter_and_real_client_ip_resolution",
+      "RconHealthAndGithubUpdateTests.test_rcon_server_auth_npcs_health_and_rolling_restart",
+      "RconHealthAndGithubUpdateTests.test_launcher_github_mismatch_and_dirty_guard_and_update_restart"
+    ]
+  },
+  "browser_ui_verified": {
+    "subagent_role": "Launcher RCON UI Verifier",
+    "verified_controls": [
+      "GitHub Version Monitor banner + Update & Restart Server button",
+      "1-Click Safe Server Access & Port Shield + Single-Port UDP Shield checkbox + Masked Public IP Reveal",
+      "Server Health & Telemetry box (Uptime, RAM MB, Shards, Players, Error Box)",
+      "Active NPC IDs list + Inspect button",
+      "RCON CLI input/output (npcs, health)"
+    ]
+  },
+  "clean_state": {
+    "running_engine_processes": 0
+  }
+}

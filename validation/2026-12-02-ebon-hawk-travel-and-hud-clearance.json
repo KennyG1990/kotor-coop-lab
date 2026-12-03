@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-02",
+  "feature": "ebon-hawk-travel-and-hud-clearance",
+  "status": "VERIFIED",
+  "repos": {
+    "kotor-coop-player2": {
+      "branch": "self-directed-levelup",
+      "base_rev": "7e6f6ca"
+    },
+    "kotor-coop": {
+      "branch": "self-directed-build",
+      "base_rev": "d752591"
+    }
+  },
+  "staged_fork": {
+    "engine_exe_sha256": "3b14629f1ad51e1dfe81ecd5fe47a06db8fba7b66310df89369da409f7215930",
+    "preflight_status": "pass"
+  },
+  "checks": {
+    "cpp_release_build": {
+      "targets": ["create_shaderpack", "engine", "tests"],
+      "steps_built": 251,
+      "exit_code": 0
+    },
+    "cpp_gtest_filtered": {
+      "suites": 77,
+      "passed": 434,
+      "failed": 0,
+      "duration_ms": 7971,
+      "exit_code": 0
+    },
+    "python_pytest": {
+      "suites": [
+        "kotor-coop/tests/test_sandbox_server.py",
+        "kotor-coop/tests/test_custom_character_and_flashpoint.py",
+        "kotor-coop/tests/test_factions.py",
+        "kotor-coop/tests/test_sandbox.py",
+        "kotor-coop/tests/test_window.py",
+        "kotor-coop/tests/test_launcher_server.py"
+      ],
+      "passed": 38,
+      "failed": 0,
+      "duration_s": 26.72,
+      "exit_code": 0
+    },
+    "live_multishard_harness": {
+      "script": "kotor-coop/tools/mmo_systematic_overhaul_harness.py",
+      "passed_checks": 29,
+      "total_checks": 29,
+      "all_passed": true,
+      "key_verifications": [
+        "cross_planet_teleport_rejected_in_hub",
+        "ebon_hawk_shard_booted",
+        "both_party_boarded_ebon_hawk",
+        "galaxy_map_menu_opened",
+        "ebon_hawk_course_charted_fp",
+        "boarding_ramp_menu_opened",
+        "both_party_members_transferred_to_fp",
+        "fp_2p_force_combo_shattered_ward",
+        "fp_nonforce_tech_shattered_ward",
+        "open_world_danm14aa_not_safe_zone",
+        "cross_planet_teleport_rejected_in_wild",
+        "open_world_pvp_order_and_optin_verified"
+      ],
+      "screenshots_verified": [
+        {
+          "name": "mmo-hub-terminals-and-hud.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 2744847
+        },
+        {
+          "name": "mmo-remote-modmenu-shuttle.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 599139
+        },
+        {
+          "name": "mmo-ebon-hawk-cockpit.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 1320130
+        },
+        {
+          "name": "mmo-raid-hud-primer-and-custom-boss.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 3115780
+        }
+      ],
+      "exit_code": 0
+    }
+  },
+  "hygiene": {
+    "engine_processes": 0,
+    "test_install_override_files": 0,
+    "machine_path_leaks": 0
+  }
+}

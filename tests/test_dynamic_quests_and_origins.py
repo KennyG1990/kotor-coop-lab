@@ -1,0 +1,339 @@
+import base64
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS_DIR = Path(__file__).resolve().parent
+for _p in (ROOT, TESTS_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+from kotor_player2 import dynamic_quests as dq_mod  # noqa: E402
+from kotor_player2 import launcher_app, sandbox  # noqa: E402
+from kotor_player2 import sandbox_server  # noqa: E402
+from test_launcher_server import _make_fake_kotor  # noqa: E402
+from test_sandbox_server import (  # noqa: E402
+    FakeDedicatedHost,
+    _make_fake_mod_root,
+)
+import shutil
+
+
+class ChatCapableHost(FakeDedicatedHost):
+    def __init__(self, module='tar_m02aa'):
+        super().__init__(module=module)
+        self.chat_lines = []
+        self.journal_packets = []
+        self.said = []
+
+    def add_client(self, cid, name, pos, credits=500, level=5):
+        gid = 200 + int(cid)
+        xp = ((level - 1) * level // 2) * 1000
+        self.clients = [
+            dict(
+                id=int(cid),
+                name=name,
+                guest=dict(
+                    id=gid,
+                    name=name,
+                    level=int(level),
+                    xp=xp,
+                    credits=int(credits),
+                    hp=60,
+                    position=list(pos),
+                ),
+            )
+        ]
+
+    def say_from(self, speaker, text):
+        self.chat_lines.append(f'{speaker}: {text}')
+
+    def cmd(self, command):
+        line = str(command or '').strip()
+        if line.startswith('coopchat'):
+            return dict(ok=True, output=list(self.chat_lines[-100:]))
+        if line.startswith('coopsay '):
+            self.said.append(line[len('coopsay '):])
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == 'coopsandbox' and parts[1].lower() == 'journal_to':
+            self.commands.append(line)
+            decoded = json.loads(base64.b64decode(parts[3]).decode('utf-8'))
+            self.journal_packets.append((parts[2], decoded))
+            return dict(ok=True, output=[json.dumps(dict(ok=True, guest=parts[2]))])
+        return super().cmd(command)
+
+
+def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None):
+    root = _make_fake_mod_root(Path(tmp) / 'mod')
+    mod_dir = root / 'test-install' / 'modules'
+    mod_dir.mkdir(parents=True, exist_ok=True)
+    for zid in (
+        'tar_m02aa', 'tar_m03aa', 'danm13', 'danm14aa', 'korr_m33aa',
+        'korr_m36aa', 'tat_m17aa', 'tat_m18aa', 'manm26aa', 'manm27aa',
+        'kas_m22aa', 'kas_m24aa', 'ebo_m12aa',
+    ):
+        (mod_dir / f'{zid}.rim').write_bytes(b'RIM ')
+    host = ChatCapableHost(module=module)
+    host.add_client(11, 'Kaelen', [10.0, 20.0, 0.0], credits=500, level=5)
+    cfg = sandbox_server.SandboxServerConfig(
+        zone_id=module,
+        bot_count=0,
+    ).clean()
+    router = sandbox_server.SandboxAiRouter(root, cfg, explicit_key='')
+    daemon = sandbox_server.SandboxServerDaemon(
+        root,
+        host,
+        Path(tmp) / 'srv',
+        cfg,
+        ai_router=router,
+        seed=13,
+        transfer_callback=transfer_cb,
+    )
+    daemon.initialize_world()
+    daemon.step()
+    return daemon, host
+
+
+class DynamicQuestsAndOriginsTests(unittest.TestCase):
+    def test_six_starting_worlds_and_hunting_pairs_cover_all_planets(self):
+        self.assertEqual(len(sandbox.STARTING_WORLDS), 6)
+        for sw in sandbox.STARTING_WORLDS:
+            planet = sw['planet']
+            szid = sw['zone_id']
+            self.assertIn(planet, sandbox.PLANET_HUNTING_ZONE)
+            hz = sandbox.PLANET_HUNTING_ZONE[planet]
+            self.assertIn(hz, sandbox.ZONE_BY_ID)
+            self.assertFalse(sandbox.ZONE_BY_ID[hz].is_safe_zone)
+            self.assertIn(hz, sandbox_server.CAMP_BLUEPRINTS_BY_ZONE)
+            self.assertIn(hz, sandbox_server.BOSS_BY_ZONE)
+            self.assertEqual(sandbox.resolve_starting_zone(planet), szid)
+            self.assertEqual(sandbox.resolve_starting_zone(szid), szid)
+        self.assertIsNone(sandbox.resolve_starting_zone('unknown-planet'))
+        self.assertEqual(sandbox.resolve_starting_zone('choose'), 'choose')
+
+    def test_startzone_redirects_fresh_character_and_refuses_returning_reset(self):
+        transfers = []
+
+        def fake_transfer(srv, guest_entry, target_zone):
+            transfers.append((guest_entry['name'], target_zone))
+            return True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host = _make_daemon(tmp, module='tar_m02aa', transfer_cb=fake_transfer)
+            host.say_from('Kaelen', '!_startzone korr_m33aa')
+            daemon.step()
+            self.assertEqual(transfers, [('Kaelen', 'korr_m33aa')])
+            prec = daemon._ensure_player('Kaelen')
+            self.assertTrue(prec['origin_chosen'])
+            self.assertEqual(prec['starting_zone'], 'korr_m33aa')
+            self.assertEqual(prec['ship_planet'], 'korr_m33aa')
+
+            # Negative check: once origin is chosen, silent re-join must NOT reset or redirect
+            transfers.clear()
+            host.add_client(11, 'Kaelen', [10.0, 20.0, 0.0], credits=500, level=5)
+            host.say_from('Kaelen', '!_startzone danm13')
+            daemon.step()
+            self.assertEqual(transfers, [])
+            self.assertEqual(daemon._ensure_player('Kaelen')['starting_zone'], 'korr_m33aa')
+
+    def test_npc_grounded_quest_inquiry_cites_live_board_without_hallucinating(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host = _make_daemon(tmp, module='korr_m33aa')
+            self.assertIsNotNone(daemon.quest_broker)
+            self.assertGreaterEqual(len(daemon.board_offers), 3)
+
+            host.say_from('Kaelen', 'Is there anything I can do here?')
+            daemon.step()
+            said = '\n'.join(host.said)
+            npc_names = {daemon.quest_broker['name']} | {r['name'] for r in daemon.hub_legends.values()}
+            self.assertTrue(any(n in said for n in npc_names))
+            self.assertTrue(
+                any(off['title'] in said for off in daemon.board_offers) or '!jobs' in said
+            )
+
+    def test_murder_mystery_end_to_end_negative_evidence_guard_conviction_bribe_and_false_accuse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host = _make_daemon(tmp, module='korr_m33aa')
+            host.say_from('Kaelen', '!jobs murder')
+            daemon.step()
+
+            prec = daemon._ensure_player('Kaelen')
+            q = prec['active_dynamic_quests'][0]
+            self.assertEqual(q['archetype'], 'murder_investigation')
+            qid = q['qid']
+            sp = daemon.dq_spawns[qid]
+            self.assertTrue(sp['corpse_id'] > 0)
+            self.assertTrue(sp['clue_id'] > 0)
+            self.assertEqual(len(sp['suspect_ids']), 2)
+            self.assertTrue(any(p['plot_id'] == f'dq_{qid}' and not p['completed'] for _, p in host.journal_packets))
+
+            # Negative check: verdict before examining corpse + clue must be rejected
+            culprit_idx = int(q['culprit_index'])
+            host.say_from('Kaelen', f'!verdict {culprit_idx + 1}')
+            daemon.step()
+            self.assertFalse(q['completed'])
+            self.assertTrue(any('inspect BOTH' in s for s in host.said))
+
+            # Inspect physical corpse & evidence case via interact_poll
+            host.interactions.append({
+                'clientId': 11, 'player': 'Kaelen', 'role': f'dq_corpse_{qid}',
+                'targetId': sp['corpse_id'], 'tag': f'dq_corpse_{qid}',
+            })
+            host.interactions.append({
+                'clientId': 11, 'player': 'Kaelen', 'role': f'dq_clue_{qid}',
+                'targetId': sp['clue_id'], 'tag': f'dq_clue_{qid}',
+            })
+            daemon.step()
+            self.assertTrue(q['corpse_examined'])
+            self.assertTrue(q['evidence_examined'])
+
+            # Interrogate suspect menu opens cleanly
+            host.interactions.append({
+                'clientId': 11, 'player': 'Kaelen', 'role': f'dq_suspect_{qid}_{culprit_idx}',
+                'targetId': sp['suspect_ids'][culprit_idx], 'tag': f'dq_sus_{qid}_{culprit_idx}',
+            })
+            daemon.step()
+            self.assertTrue(host.menus_sent)
+            host.say_from('Kaelen', '!_menu 0')
+            daemon.step()
+
+            # Deliver righteous verdict
+            align_before = prec['alignment']
+            xp_before = prec['xp_granted']
+            cr_before = prec['credits_granted']
+            host.say_from('Kaelen', f'!verdict {culprit_idx + 1}')
+            daemon.step()
+            self.assertTrue(q['completed'])
+            self.assertEqual(q['outcome'], 'righteous_conviction')
+            self.assertGreater(prec['xp_granted'], xp_before)
+            self.assertGreater(prec['credits_granted'], cr_before)
+            self.assertGreater(prec['alignment'], align_before)
+            self.assertGreater(prec['influence'], 0)
+            self.assertGreater(prec['npc_opinions'].get(q['patron_name'], 0), 0)
+            self.assertGreater(sum((prec.get('reputation') or {}).values()), 0)
+            self.assertIn(q['reward_item'][0].lower(), host.granted_by_who['11'])
+            self.assertTrue(any(p['plot_id'] == f'dq_{qid}' and p['completed'] for _, p in host.journal_packets))
+
+            # Second mystery: false accusation penalty (negative outcome)
+            q2 = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'murder_investigation', 'Kaelen', 5, rng=daemon.rng)
+            daemon._accept_dynamic_quest('Kaelen', host.clients[0], q2)
+            q2_live = prec['active_dynamic_quests'][-1]
+            q2_live['corpse_examined'] = True
+            q2_live['evidence_examined'] = True
+            items_before = len(host.granted_by_who['11'])
+            align_pre_bad = prec['alignment']
+            innocent2 = 1 - int(q2_live['culprit_index'])
+            host.say_from('Kaelen', f'!verdict {innocent2 + 1}')
+            daemon.step()
+            self.assertEqual(q2_live['outcome'], 'false_verdict')
+            self.assertLess(prec['alignment'], align_pre_bad)
+            self.assertLess(prec['npc_opinions'][q2_live['patron_name']], 20)
+            self.assertEqual(len(host.granted_by_who['11']), items_before)
+
+            # Third mystery: corrupt hush-money bribe
+            q3 = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'murder_investigation', 'Kaelen', 5, rng=daemon.rng)
+            daemon._accept_dynamic_quest('Kaelen', host.clients[0], q3)
+            q3_live = prec['active_dynamic_quests'][-1]
+            q3_live['corpse_examined'] = True
+            q3_live['evidence_examined'] = True
+            cr_pre_bribe = prec['credits_granted']
+            host.say_from('Kaelen', '!verdict bribe')
+            daemon.step()
+            self.assertEqual(q3_live['outcome'], 'bribed')
+            self.assertGreater(prec['credits_granted'] - cr_pre_bribe, q3_live['credit_reward'])
+
+    def test_remaining_four_dynamic_quest_archetypes_complete_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host = _make_daemon(tmp, module='korr_m36aa')
+            prec = daemon._ensure_player('Kaelen')
+            guest = host.clients[0]
+
+            # 1. cull_hunt
+            q_cull = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'cull_hunt', 'Kaelen', 5, rng=daemon.rng)
+            q_cull['target_count'] = 2
+            daemon._accept_dynamic_quest('Kaelen', guest, q_cull)
+            q_cull_live = prec['active_dynamic_quests'][-1]
+            camp = dict(name='Tukata Pack')
+            mob = dict(xp=100, credits=25)
+            daemon._on_mob_killed(camp, mob, [guest], host.clients)
+            self.assertFalse(q_cull_live['completed'])
+            daemon._on_mob_killed(camp, mob, [guest], host.clients)
+            self.assertTrue(q_cull_live['completed'])
+
+            # 2. salvage_recovery (Footlocker 39)
+            q_sal = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'salvage_recovery', 'Kaelen', 5, rng=daemon.rng)
+            daemon._accept_dynamic_quest('Kaelen', guest, q_sal)
+            q_sal_live = prec['active_dynamic_quests'][-1]
+            sp_sal = daemon.dq_spawns[q_sal_live['qid']]
+            host.interactions.append({
+                'clientId': 11, 'player': 'Kaelen', 'role': f"dq_salvage_{q_sal_live['qid']}",
+                'targetId': sp_sal['salvage_id'], 'tag': f"dq_salvage_{q_sal_live['qid']}",
+            })
+            daemon.step()
+            self.assertTrue(q_sal_live['completed'])
+
+            # 3. sabotage_sweep (CompPanel 23)
+            q_sab = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'sabotage_sweep', 'Kaelen', 5, rng=daemon.rng)
+            q_sab['target_count'] = 2
+            daemon._accept_dynamic_quest('Kaelen', guest, q_sab)
+            q_sab_live = prec['active_dynamic_quests'][-1]
+            nids = list(daemon.dq_spawns[q_sab_live['qid']]['node_ids'])
+            self.assertEqual(len(nids), 2)
+            for idx, oid in enumerate(nids):
+                host.interactions.append({
+                    'clientId': 11, 'player': 'Kaelen', 'role': f"dq_node_{q_sab_live['qid']}_{idx}",
+                    'targetId': oid, 'tag': f"dq_node_{q_sab_live['qid']}_{idx}",
+                })
+            daemon.step()
+            self.assertTrue(q_sab_live['completed'])
+
+            # 4. bounty_execution (fugitive champion death)
+            q_bnt = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'bounty_execution', 'Kaelen', 5, rng=daemon.rng)
+            daemon._accept_dynamic_quest('Kaelen', guest, q_bnt)
+            q_bnt_live = prec['active_dynamic_quests'][-1]
+            champ_id = daemon.dq_spawns[q_bnt_live['qid']]['champion_id']
+            for s in host.spawned:
+                if s['id'] == champ_id:
+                    s['hp'] = 0
+                    s['dead'] = True
+            daemon._update_combat_and_spawns(host.state('netstatus'), host.state('dumpstate'), time.monotonic())
+            self.assertTrue(q_bnt_live['completed'])
+            self.assertGreaterEqual(prec['dynamic_quests_completed'], 4)
+
+    def test_launcher_connect_sandbox_client_accepts_and_validates_start_zone(self):
+        client_launches = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            retail = _make_fake_kotor(Path(tmp) / 'retail')
+            shutil.copytree(retail, root / 'test-install', dirs_exist_ok=True)
+            state = launcher_app.LauncherState(
+                root,
+                balance_fn=lambda: 0.0,
+                client_spawner=lambda cmd, info: client_launches.append((cmd, info)) or type('P', (), {'pid': 43210, 'poll': lambda self: None})(),
+            )
+            out = state.connect_sandbox_client({
+                'player_name': 'DarthVex',
+                'address': '127.0.0.1:27015',
+                'start_zone': 'korr_m33aa',
+            })
+            self.assertTrue(out['ok'])
+            argv, info = client_launches[-1]
+            self.assertEqual(info['start_zone'], 'korr_m33aa')
+            self.assertIn('--start-zone', argv)
+            self.assertIn('korr_m33aa', argv)
+
+            state.game_proc = None
+            with self.assertRaises(ValueError):
+                state.connect_sandbox_client({
+                    'player_name': 'DarthVex',
+                    'address': '127.0.0.1:27015',
+                    'start_zone': 'bogus_zone_999',
+                })
+
+
+if __name__ == '__main__':
+    unittest.main()

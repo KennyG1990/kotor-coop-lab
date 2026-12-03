@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-02",
+  "lane": "FULL",
+  "status": "VERIFIED",
+  "repos": {
+    "kotor_coop_branch": "self-directed-build",
+    "kotor_coop_player2_branch": "self-directed-levelup",
+    "staged_engine_sha256": "56f20ddf4aa08bd7ba53011b2b576379d3516a1980ff6322bf2e7689e810129d",
+    "staged_shaderpack_sha256": "b156d460a5bfed19b4e7ebb35ad43e36cb080ebd5404a39bea8cbd457c83bc57e",
+    "preflight_engine_integrity": "pass"
+  },
+  "honest_audit_disclosures": {
+    "morluto_rea_installed": false,
+    "wow_binary_disassembled": false,
+    "wow_logs_inspected_only": ["Connection.log", "WowConnection.log"],
+    "wow_transport_observed": "bsSocket TCP + QuicTransport (client-authoritative movement splines, structurally distinct from host-authoritative reone ENet UDP)"
+  },
+  "checks": {
+    "cpp_gtest": {
+      "filter": "*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*StepF*:*Tactical*:*GateG1*:*Creature*:*BlasterDeflection*:*c08b*:*Shader*:*Preset*",
+      "passed": 442,
+      "total": 442,
+      "exit_code": 0
+    },
+    "python_pytest": {
+      "suite": "tests/test_sandbox_server.py",
+      "passed": 14,
+      "total": 14,
+      "exit_code": 0
+    },
+    "live_4client_showcase_harness": {
+      "script": "tools/mmo_live_gameplay_showcase_harness.py",
+      "passed": 4,
+      "total": 4,
+      "exit_code": 0,
+      "scenes": {
+        "scene_1_holocron_rift": {
+          "carrier": "AriaVanguard",
+          "host_ok": true,
+          "all_clients_sabers_valid": true,
+          "wall_clearance_m": 2.0,
+          "scene_snapshots_dropped": 0
+        },
+        "scene_2_boss_force_ward_and_combo": {
+          "force_combos": 2,
+          "wards_shattered": 1,
+          "ward_active": false,
+          "host_ok": true,
+          "all_clients_sabers_valid": true,
+          "wall_clearance_m": 2.0,
+          "scene_snapshots_dropped": 0
+        },
+        "scene_3_pvp_saber_clash": {
+          "host_ok": true,
+          "all_clients_sabers_valid": true,
+          "wall_clearance_m": 2.0,
+          "scene_snapshots_dropped": 0
+        }
+      },
+      "leftover_engine_procs": 0
+    },
+    "video_900_frame_artifact_scan": {
+      "clips_checked": 6,
+      "resolution": "1920x1080",
+      "fps": 24.0,
+      "codec": "h264",
+      "pix_fmt": "yuv420p",
+      "total_frames_scanned": 900,
+      "artifact_hits": 0
+    },
+    "director_trailer_qc": {
+      "slug": "kotor-unscripted-living-galaxy-mmo-trail",
+      "ok": true,
+      "seconds": 56.25,
+      "resolution": "1920x1080",
+      "fps": 24.0,
+      "bytes": 77084048,
+      "mean_db": -18.2,
+      "max_db": -2.9,
+      "clipping": false,
+      "silent": false,
+      "black_spans": [],
+      "mid_shot_cuts": [],
+      "mid_shot_jumps": [],
+      "issues": [],
+      "spent_usd": 0.0
+    }
+  }
+}

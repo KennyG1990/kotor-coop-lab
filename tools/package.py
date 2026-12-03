@@ -27,6 +27,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 from uuid import UUID
 import zipfile
@@ -66,7 +67,8 @@ LIBRARIES = (
 # (source, destination) folders and files copied whole, then filtered by SKIP.
 TREES = ('kotor_player2', 'tools/launcher_exe', 'play/fork/host', 'play/fork/join')
 FILES = ('tools/companion.py', 'tools/launcher.py', 'tools/setup_game.py', 'tools/setup_openrouter.py',
-         'tools/key_locker.py', 'play/fork/engine.json')
+         'tools/key_locker.py', 'tools/sandbox_server.py', 'tools/sandbox_client.py',
+         'tools/sandbox_runner.py', 'tools/custom_character_pipeline.py', 'play/fork/engine.json')
 SKIP = ('__pycache__', '*.pyc', '*.log', 'saves', 'imgui.ini', 'companion-process.log', 'engine.log', '*.dmp', 'Temp',
         'currentgame', 'gameinprogress', 'logs', '*.obj', '*.res')
 # Anything matching these must never be in a package; the build stops if one turns up.
@@ -114,15 +116,19 @@ What you need
 - Windows 10 or 11, 64-bit, and about {gb} GB free for a copy of the game data.
 - One of the two ways to the AI model below.{needs}
 
-Playing
+Playing (Single-Player Companion, Dedicated Server, or MMO Client)
 1. Run "KotOR-Unscripted-Setup-<version>.exe" to unpack into a clean folder, or unzip this folder anywhere and
-   double-click "KotOR Unscripted.exe" (or "Play KotOR Unscripted.cmd" for the direct command-line launcher).
+   double-click "KotOR Unscripted.exe".
 2. In the unified Setup & Launcher window:
-   - Browse the 16-slide showcase, verify your Player2 or OpenRouter AI service + Companion Voice before launching,
-     and point Step 2 at your Knights of the Old Republic folder (auto-detected for Steam & GOG).
-   - Setup copies and SHA-256 checks the game archives into test-install\\ here without ever modifying your retail
-     game folder, saves, or Override mods, then gives a 5-point Thumbs-Up readiness check.
-3. Click "Play KotOR: Unscripted". Your companion is made in the game and walks in. Click them to talk!
+   - Step 1: Choose Player2 or OpenRouter AI service + voice.
+   - Step 2: Point at your Knights of the Old Republic folder (auto-detected for Steam & GOG). Setup copies and
+     SHA-256 checks the game data into test-install\\ without ever modifying your retail game folder, saves, or mods.
+   - Single-Player Companion: Click "Play KotOR: Unscripted".
+   - Mini PC Dedicated Server: Open Multiplayer Sandbox -> Dedicated Server tab, configure port (UDP 27015+) /
+     password / AI budget, and click "Start Dedicated Server". Includes live RCON console, server health,
+     one-click UPnP port forwarding, and GitHub main update checks.
+   - MMO Client: Open Multiplayer Sandbox -> Connect to Server, enter your server IP + port, choose your Starting
+     World (Taris, Korriban, Dantooine, Kashyyyk, Tatooine, or Manaan), and click "Launch & Connect".
 
 Where your companion's words come from
 - Player2 (the usual way): install the Player2 app from https://player2.game, sign in, and leave it running while
@@ -294,7 +300,23 @@ def setup_exe_path(out_dir, version):
     return Path(out_dir) / f'{NAME}-Setup-{version}.exe'
 
 
-def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, vc_folder=None, launcher_exe=True):
+def _resolve_lab_commit(given=None):
+    if given:
+        return str(given).strip()
+    try:
+        res = subprocess.run(
+            ['git', '-C', str(ROOT), 'rev-parse', 'HEAD'],
+            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=5.0,
+        )
+        if res.returncode == 0:
+            return res.stdout.strip()
+    except OSError:
+        pass
+    return ''
+
+
+def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, vc_folder=None, launcher_exe=True,
+          lab_commit=None, release_tag='v0.6.0-rc1'):
     manifest = json.loads((ROOT / 'play/fork/engine.json').read_text(encoding='utf-8'))
     engine = ROOT / 'play/fork/host/engine.exe'
     if hashlib.sha256(engine.read_bytes()).hexdigest() != manifest['sha256']:
@@ -320,6 +342,17 @@ def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, 
         copied.append(Path(name))
     (target / GAME_FILE).write_text(json.dumps(dict(game='KotOR: Unscripted', game_client_id=game_id), indent=2) + '\n',
                                     encoding='utf-8')
+    resolved_lab = _resolve_lab_commit(lab_commit)
+    (target / 'build-version.json').write_text(
+        json.dumps(dict(
+            release_tag=str(release_tag or 'v0.6.0-rc1'),
+            engine_commit=manifest.get('source_commit', ''),
+            lab_commit=resolved_lab,
+            branch='main',
+            repo='KennyG1990/kotor-coop-lab',
+        ), indent=2) + '\n',
+        encoding='utf-8',
+    )
     vc_bundled = None
     if vc_folder is not None:
         missing = [n for n in VC_RUNTIME if not (Path(vc_folder) / n).is_file()]
@@ -384,13 +417,16 @@ def main(argv=None):
     parser.add_argument('--game-client-id', help='the Player2 Game Client ID to ship (default: the lab\'s own)')
     parser.add_argument('--licence', action='append', default=[], help='another licence file to include (repeat)')
     parser.add_argument('--version')
+    parser.add_argument('--lab-commit', help='explicit 40-char commit sha of kotor-coop-lab to record in build-version.json')
+    parser.add_argument('--release-tag', default='v0.6.0-rc1', help='release tag recorded in build-version.json')
     args = parser.parse_args(argv)
     vc_folder = None if args.no_vc_runtime else vc_runtime_folder(args.vc_runtime)
     if vc_folder is None and not args.no_vc_runtime:
         raise SystemExit('The Visual C++ runtime folder was not found; give --vc-runtime, or --no-vc-runtime.')
     target, archive, count, size, sources = build(args.out, None if args.no_python else args.python, args.licence, args.version,
                                          game_id=game_client_id(args.game_client_id), vc_folder=vc_folder,
-                                         launcher_exe=not args.no_launcher_exe)
+                                         launcher_exe=not args.no_launcher_exe,
+                                         lab_commit=args.lab_commit, release_tag=args.release_tag)
     print(f'Package: {target} ({count} files from the lab, {size / 1024 ** 2:.0f} MB)')
     print(f'Zip: {archive} ({archive.stat().st_size / 1024 ** 2:.0f} MB)')
     ver = target.name.removeprefix(NAME + '-')

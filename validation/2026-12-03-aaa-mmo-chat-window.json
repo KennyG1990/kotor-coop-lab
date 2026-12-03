@@ -1,0 +1,76 @@
+{
+  "feature": "aaa-mmo-chat-window",
+  "date_utc": "2026-12-03",
+  "status": "VERIFIED",
+  "engine_sha256": "59365e427d9fb73b29b2a89b4a11b4a941ecaf365707f0ec627b061fddda0eaa",
+  "cpp_gtests": {
+    "suites": 82,
+    "tests_total": 453,
+    "tests_passed": 453,
+    "tests_failed": 0,
+    "new_suites": [
+      "CoopMmoChatModel.unpack_wire_tags_and_legacy_fallback",
+      "CoopMmoChatLog.channel_filtering_scroll_and_hide_unread_count",
+      "CoopMmoChatInput.cursor_editing_history_tab_and_slash_commands"
+    ]
+  },
+  "python_pytest": {
+    "suites": [
+      "tests/test_factions.py",
+      "tests/test_sandbox.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_custom_character_and_flashpoint.py",
+      "tests/test_launcher_server.py",
+      "tests/test_mod_settings.py"
+    ],
+    "tests_passed": 52,
+    "tests_failed": 0
+  },
+  "live_1080p_harness": {
+    "script": "tools/mmo_aaa_chat_harness.py",
+    "resolution": "1920x1080",
+    "checks_passed": 15,
+    "checks_total": 15,
+    "checks": [
+      "chat_input_box_open_and_text",
+      "chat_default_channel_saved",
+      "local_within_35m_delivered",
+      "local_beyond_35m_isolated_negative",
+      "party_chat_delivered_and_isolated",
+      "live_combat_d20_log",
+      "server_channel_broadcast",
+      "global_cross_planet_relay",
+      "planet_same_planet_only_isolated_from_dantooine",
+      "shot_all_open_captured",
+      "channel_filter_toggles_hide_excluded",
+      "shot_filtered_captured",
+      "chat_hidden_counts_unread_messages",
+      "shot_hidden_captured",
+      "chat_restore_clears_unread"
+    ],
+    "screenshots_inspected": [
+      {
+        "name": "mmo-chat-all-channels-open.png",
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2517909
+      },
+      {
+        "name": "mmo-chat-filtered-channels.png",
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2506641
+      },
+      {
+        "name": "mmo-chat-hidden-minimal.png",
+        "width": 1920,
+        "height": 1080,
+        "bytes": 2512151
+      }
+    ]
+  },
+  "clean_state": {
+    "running_engine_processes": 0,
+    "override_files": 0
+  }
+}

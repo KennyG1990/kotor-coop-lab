@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-02",
+  "feature": "mmo-barks-4k-daynight-autoupdate",
+  "status": "VERIFIED",
+  "build": {
+    "targets": ["create_shaderpack", "engine", "tests"],
+    "exit_code": 0,
+    "staged_sha256": "1236d87db9cc8a56a0e51570c4a45efdb8ee5af274f4e1527f0605d53a285348"
+  },
+  "cpp_gtests": {
+    "filter": "*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*NetCoverage*:*StepF*:*Tactical*:*GateG1*:*Creature*:*Shader*:*Preset*:*Graphics*",
+    "suites": 94,
+    "passed": 479,
+    "failed": 0
+  },
+  "python_pytest": {
+    "files": ["tests/test_sandbox_server.py", "tests/test_window.py"],
+    "passed": 19,
+    "failed": 0
+  },
+  "live_hidden_harness": {
+    "script": "tools/mmo_world_systems_harness.py",
+    "uhd_4k": {
+      "width": 3840,
+      "height": 2160,
+      "displaymodes_count": 22,
+      "mean_rgb": [93.94, 64.45, 49.56]
+    },
+    "day_night": {
+      "Dawn (06:00)": [86.2, 59.09, 48.1],
+      "Midday (12:30)": [93.84, 64.23, 49.39],
+      "Golden Dusk (18:15)": [90.93, 51.09, 40.64],
+      "Starlit Night (00:30)": [41.9, 36.83, 36.9]
+    },
+    "npc_bark": {
+      "barks_received": 1,
+      "active_speech_count": 1,
+      "line": "Strike together if you dare face the Dark Side!"
+    },
+    "auto_update_restart": {
+      "updated": true,
+      "old_sha_prefix": "76aac094",
+      "new_sha_prefix": "842a41dc",
+      "hang_reconnecting": true,
+      "hang_server_restarting": true,
+      "host_restart_rejoins": 1,
+      "pos_preserved": [176.03, 111.53, 1.46]
+    }
+  },
+  "engine_procs_after": 0
+}

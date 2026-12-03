@@ -1,0 +1,52 @@
+{
+  "task": "vanilla-classes-mandalorian-hq-and-malak-raids",
+  "date": "2026-12-03",
+  "status": "VERIFIED",
+  "engine": {
+    "branch": "self-directed-levelup",
+    "source_commit": "7e6f6caa",
+    "staged_sha256_prefix": "0212c0c4",
+    "preflight_status": "pass",
+    "gtest_filter_passed": 450,
+    "gtest_filter_total": 450,
+    "gtest_suites": 79
+  },
+  "python_tests": {
+    "suites": [
+      "tests/test_factions.py",
+      "tests/test_sandbox.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_custom_character_and_flashpoint.py",
+      "tests/test_launcher_server.py",
+      "tests/test_mod_settings.py"
+    ],
+    "passed": 51,
+    "total": 51
+  },
+  "live_harnesses": {
+    "mmo_classes_mando_raids_harness": {
+      "passed": 17,
+      "total": 17,
+      "resolution": "1920x1080",
+      "screenshots_verified": [
+        "mmo-mandalorian-war-station-hq.png",
+        "mmo-raid-leviathan-malak.png",
+        "mmo-raid-star-forge-malak-lv20.png"
+      ]
+    },
+    "mmo_systematic_overhaul_harness": {
+      "passed": 29,
+      "total": 29,
+      "note": "Passed prior to final hudcoop.cpp HUD text change and liv_m99aa step cleanup"
+    },
+    "mmo_instanced_ebon_hawk_harness": {
+      "passed": 10,
+      "total": 10,
+      "note": "Passed prior to final hudcoop.cpp HUD text change and liv_m99aa step cleanup"
+    }
+  },
+  "cleanliness": {
+    "engine_procs": 0,
+    "override_files": 0
+  }
+}

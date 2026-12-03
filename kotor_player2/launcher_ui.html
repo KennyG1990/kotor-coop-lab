@@ -1139,6 +1139,316 @@
   </div>
 </div>
 
+<!-- GALAXY SANDBOX MODAL (ARMA-STYLE DEDICATED SERVER + REMOTE CLIENT + SOLO) -->
+<div class="modal-backdrop" id="sandboxModal">
+  <div class="modal-card" style="width:min(920px,95vw);max-height:92vh;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div>
+        <div class="brand-kicker">REAL-TIME COMBAT (NO PAUSE) • CLIENT / SERVER SEPARATION • LV 8 FORCE TRIALS</div>
+        <h3 style="color:var(--gold-bright);font-size:18px;">Galaxy Sandbox — Client &amp; Dedicated Server</h3>
+      </div>
+      <button class="ctrl-icon-btn" onclick="closeSandboxModal()">✕</button>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid rgba(94,156,220,0.28);padding-bottom:10px;">
+      <button class="btn btn-gold" id="sandboxTabClientBtn" onclick="switchSandboxTab('client')">🎮 Connect Client</button>
+      <button class="btn btn-holo" id="sandboxTabServerBtn" onclick="switchSandboxTab('server')">🖥 Dedicated Server (Host / VPS)</button>
+      <button class="btn btn-holo" id="sandboxTabSoloBtn" onclick="switchSandboxTab('solo')">⚡ Quick Local Solo</button>
+    </div>
+
+    <!-- TAB 1: CONNECT CLIENT -->
+    <div id="sandboxClientPane" style="display:flex;flex-direction:column;gap:11px;">
+      <div id="sbxClientServerStatus" style="padding:8px 12px;border-radius:8px;background:rgba(11,22,38,0.88);border:1px solid rgba(94,156,220,0.34);font-size:12px;color:var(--text-muted);">
+        Connect to any local or VPS Dedicated Sandbox Server over UDP (`--coop-no-pause`, story scripts stripped, randomized chests &amp; 5-phase world bosses).
+      </div>
+      <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
+        <div>
+          <label for="sbxJoinAddress">Server IP:Port or Join Code</label>
+          <input id="sbxJoinAddress" type="text" class="holo-select" value="127.0.0.1:27016" placeholder="127.0.0.1:27016" />
+        </div>
+        <div>
+          <label for="sbxJoinPassword">Password (optional)</label>
+          <input id="sbxJoinPassword" type="password" class="holo-select" placeholder="Open server" />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label for="sbxClientName">Character Name</label>
+          <input id="sbxClientName" type="text" maxlength="24" class="holo-select" value="Wanderer" placeholder="Wanderer" />
+        </div>
+        <div>
+          <label for="sbxClientClass">Base Class (Jedi/Sith Trials Unlock @ Lv 8)</label>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <select id="sbxClientClass" class="holo-select">
+              <option value="soldier">Republic Soldier (Lv 1 Starter)</option>
+              <option value="scout">Frontier Scout (Lv 1 Starter)</option>
+              <option value="scoundrel">Outer Rim Scoundrel (Lv 1 Starter)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div>
+        <label for="sbxClientStartZone">Starting World (New Characters)</label>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <select id="sbxClientStartZone" class="holo-select">
+            <option value="manm26aa">Manaan — Ahto West Plaza (Republic / Neutral Hub)</option>
+            <option value="korr_m33aa">Korriban — Dreshdae &amp; Sith Academy (Sith / Dark Side)</option>
+            <option value="danm13">Dantooine — Jedi Enclave (Jedi / Republic)</option>
+            <option value="tar_m02aa">Taris — Upper City Promenade (Mercenary / Swoop)</option>
+            <option value="tat_m17aa">Tatooine — Anchorhead Spaceport (Bounty Guild / Czerka)</option>
+            <option value="kas_m22aa">Kashyyyk — Czerka Landing Port (Wookiee / Shadowlands)</option>
+            <option value="choose">Choose In-Game Menu on Login</option>
+          </select>
+        </div>
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
+        <button class="btn btn-holo" onclick="closeSandboxModal()">Cancel</button>
+        <button class="btn btn-emerald" id="connectSandboxClientBtn" onclick="connectSandboxClient()">▶ CONNECT CLIENT TO SERVER</button>
+      </div>
+    </div>
+
+    <!-- TAB 2: DEDICATED SERVER (ARMA 3 OPS / RCON / PORT SHIELD / GITHUB UPDATER) -->
+    <div id="sandboxServerPane" style="display:none;flex-direction:column;gap:11px;">
+      <!-- 1. GITHUB VERSION MISMATCH & UPDATE/RESTART BAR -->
+      <div id="sbxGithubBanner" style="padding:9px 12px;border-radius:10px;background:rgba(11,22,38,0.90);border:1px solid rgba(94,156,220,0.34);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;flex-direction:column;gap:2px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:var(--gold-bright);">GitHub Version Monitor</span>
+            <span id="sbxGithubBadge" class="status-dot-pill pill-soon">Not Checked</span>
+          </div>
+          <div id="sbxGithubDetail" style="font-size:11.5px;color:var(--text-muted);font-family:Consolas,monospace;">Local: — • GitHub: —</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-holo" id="sbxCheckGithubBtn" style="padding:5px 10px;font-size:11.5px;" onclick="checkGithubUpdate(true)">↻ Check GitHub</button>
+          <button class="btn btn-gold" id="sbxApplyUpdateBtn" style="padding:5px 10px;font-size:11.5px;display:none;" onclick="applyGithubUpdate(false)">⬆ Update</button>
+          <button class="btn btn-emerald" id="sbxUpdateRestartBtn" style="padding:5px 10px;font-size:11.5px;display:none;" onclick="applyGithubUpdate(true)">⬆ Update &amp; Restart Server</button>
+        </div>
+      </div>
+
+      <!-- 2. SAFE 1-CLICK NETWORK ACCESS & SINGLE-PORT SHIELD -->
+      <div id="sbxNetworkBox" style="padding:9px 12px;border-radius:10px;background:rgba(10,20,35,0.88);border:1px solid rgba(58,212,247,0.30);display:flex;flex-direction:column;gap:7px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <span style="font-size:12px;font-weight:700;color:var(--cyan);">1-Click Safe Server Access &amp; Port Shield</span>
+            <span id="sbxNetStatusBadge" class="status-dot-pill pill-setup" style="margin-left:6px;">LAN Ready</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button class="btn btn-holo" style="padding:5px 10px;font-size:11.5px;" onclick="copyTextValue(document.getElementById('sbxLanEndpoint').textContent, 'LAN IP:Port')">📋 Copy LAN IP</button>
+            <button class="btn btn-emerald" id="sbxNetToggleBtn" style="padding:5px 11px;font-size:11.5px;" onclick="toggleNetworkAccess()">🌐 1-Click Forward UDP Port</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;">
+          <div>
+            LAN Connect: <code id="sbxLanEndpoint" style="color:var(--gold-bright);">127.0.0.1:27016</code>
+            <span id="sbxPublicEndpointWrap" style="margin-left:10px;display:none;">
+              • Public: <code id="sbxPublicEndpoint" style="color:var(--emerald);">—</code>
+              <button class="btn btn-holo" id="sbxRevealPubBtn" style="padding:2px 7px;font-size:10.5px;margin-left:4px;" onclick="toggleRevealPublicIp()">Reveal</button>
+              <button class="btn btn-holo" style="padding:2px 7px;font-size:10.5px;margin-left:2px;" onclick="copyPublicIp()">Copy</button>
+            </span>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11.5px;color:var(--text-main);">
+            <input type="checkbox" id="sbxSrvSingleMux" checked onchange="updateServerCliPreview()" />
+            Single-Port UDP Shield (1 external port; backend shards localhost-only)
+          </label>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11px;color:var(--text-muted);">
+            <input type="checkbox" id="sbxFwRuleChk" />
+            Also ensure Windows Firewall inbound UDP rule (triggers standard UAC if needed)
+          </label>
+          <span id="sbxNetSecurityNote" style="font-size:11px;color:var(--text-muted);">Only game UDP port is leased via UPnP (auto-closes on Stop); Launcher &amp; RCON remain locked to 127.0.0.1.</span>
+        </div>
+      </div>
+
+      <!-- 3. LAUNCH CONFIGURATION (COLLAPSIBLE ONCE RUNNING) -->
+      <details id="sbxConfigDetails" open style="padding:9px 11px;border-radius:10px;background:rgba(12,19,34,0.75);border:1px solid var(--border-holo);">
+        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-main);user-select:none;">⚙ Server Launch Settings &amp; CLI Preview</summary>
+        <div style="display:flex;flex-direction:column;gap:9px;margin-top:9px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+            <div>
+              <label for="sbxSrvPort">UDP Port</label>
+              <input id="sbxSrvPort" type="number" min="1024" max="65535" class="holo-select" value="27016" oninput="updateServerCliPreview()" />
+            </div>
+            <div>
+              <label for="sbxSrvMaxPlayers">Max Players (1–16)</label>
+              <input id="sbxSrvMaxPlayers" type="number" min="1" max="16" class="holo-select" value="16" oninput="updateServerCliPreview()" />
+            </div>
+            <div>
+              <label for="sbxSrvPassword">Server Password</label>
+              <input id="sbxSrvPassword" type="password" class="holo-select" placeholder="None (Public)" oninput="updateServerCliPreview()" />
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;">
+            <div>
+              <label for="sbxSrvZone">Starting Planet / Zone</label>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <select id="sbxSrvZone" class="holo-select" onchange="updateServerCliPreview()"></select>
+              </div>
+            </div>
+            <div>
+              <label for="sbxSrvXpMult">XP Multiplier</label>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <select id="sbxSrvXpMult" class="holo-select" onchange="updateServerCliPreview()">
+                  <option value="0.5">0.5x MMO Slow Burn</option>
+                  <option value="1" selected>1.0x Balanced</option>
+                  <option value="1.5">1.5x Fast</option>
+                  <option value="2">2.0x Double XP</option>
+                  <option value="3">3.0x Accelerated</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label for="sbxSrvJediLevel">Jedi / Sith Trial Unlock</label>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <select id="sbxSrvJediLevel" class="holo-select" onchange="updateServerCliPreview()">
+                  <option value="8" selected>Level 8 (Standard MMO)</option>
+                  <option value="4">Level 4 (Fast Trial)</option>
+                  <option value="1">Level 1 (Instant Test)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <label for="sbxSrvBots">Ambient AI Travellers (0–8)</label>
+              <input id="sbxSrvBots" type="number" min="0" max="8" class="holo-select" value="4" oninput="updateServerCliPreview()" />
+            </div>
+            <div>
+              <label for="sbxSrvRespawn">Camp / Chest Respawn (sec)</label>
+              <input id="sbxSrvRespawn" type="number" min="15" max="3600" class="holo-select" value="90" />
+            </div>
+          </div>
+
+          <!-- AI PROVIDER & FALLBACK PING -->
+          <div style="padding:9px 11px;border-radius:10px;background:rgba(11,22,38,0.88);border:1px solid rgba(94,156,220,0.34);display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:12px;font-weight:700;color:var(--gold-bright);">Server NPC AI &amp; Fallback Router</span>
+              <button class="btn btn-gold" id="pingSandboxAiBtn" style="padding:5px 11px;font-size:11.5px;" onclick="pingSandboxAi()">⚡ Ping AI</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;">
+              <div>
+                <label for="sbxAiProvider">AI Backend</label>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <select id="sbxAiProvider" class="holo-select">
+                    <option value="openrouter">OpenRouter (with Fallbacks)</option>
+                    <option value="player2">Player2 App</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label for="sbxAiPrimaryModel">Primary Model Slug</label>
+                <input id="sbxAiPrimaryModel" type="text" class="holo-select" value="anthropic/claude-haiku-5.5" />
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:10px;">
+              <div>
+                <label for="sbxAiFallbacks">Fallback Models (comma-separated)</label>
+                <input id="sbxAiFallbacks" type="text" class="holo-select" value="google/gemini-2.5-flash, deepseek/deepseek-chat-v3.1" />
+              </div>
+              <div>
+                <label for="sbxAiKey">API Key (optional if in Locker/Env)</label>
+                <input id="sbxAiKey" type="password" class="holo-select" placeholder="sk-or-... (leave blank if saved)" />
+              </div>
+            </div>
+            <div id="sandboxAiPingBadge" style="font-size:11.5px;color:var(--text-muted);">Click <b>⚡ Ping AI</b> to verify live OpenRouter fallback chain or Player2 connection.</div>
+          </div>
+
+          <div style="padding:7px 10px;border-radius:8px;background:#040812;border:1px solid rgba(94,156,220,0.22);font-family:monospace;font-size:11px;color:#8cc4ff;overflow-x:auto;" id="sandboxVpsCmd">
+            python tools/sandbox_server.py --port 27016 --zone manm26aa --single-port-mux
+          </div>
+        </div>
+      </details>
+
+      <!-- 4. SERVER HEALTH & GLITCH WATCHDOG BOX -->
+      <div id="sbxHealthBox" style="padding:9px 12px;border-radius:10px;background:rgba(8,14,26,0.92);border:1px solid rgba(94,156,220,0.34);display:flex;flex-direction:column;gap:7px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:var(--gold-bright);">Server Health &amp; Telemetry</span>
+            <span id="sbxHealthBadge" class="status-dot-pill pill-soon">OFFLINE</span>
+          </div>
+          <div id="sbxHealthMetrics" style="font-size:11.5px;font-family:Consolas,monospace;color:var(--text-muted);">
+            Uptime: — • RAM: — • Shards: 0 • Players: 0
+          </div>
+        </div>
+        <div id="sbxShardSummary" style="font-size:11.5px;font-family:Consolas,monospace;color:#b8d4f4;line-height:1.45;">
+          Start Dedicated Server to stream live memory, shard ticks, ENet connection stats, and errors.
+        </div>
+        <div id="sbxHealthErrors" style="display:none;padding:6px 9px;border-radius:7px;background:rgba(120,25,35,0.35);border:1px solid rgba(242,95,107,0.45);font-size:11px;font-family:Consolas,monospace;color:#ffb4bc;max-height:85px;overflow-y:auto;"></div>
+      </div>
+
+      <!-- 5. LIVE NPC ID INSPECTOR + ARMA 3 RCON CLI -->
+      <div id="sbxRconBox" style="padding:9px 12px;border-radius:10px;background:rgba(5,9,18,0.95);border:1px solid rgba(58,212,247,0.30);display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:700;color:var(--cyan);">Arma-Style RCON Command Console &amp; Live NPC IDs</span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn btn-holo" style="padding:3px 8px;font-size:11px;" onclick="sendQuickRcon('status')">status</button>
+            <button class="btn btn-holo" style="padding:3px 8px;font-size:11px;" onclick="sendQuickRcon('health')">health</button>
+            <button class="btn btn-holo" style="padding:3px 8px;font-size:11px;" onclick="sendQuickRcon('shards')">shards</button>
+            <button class="btn btn-holo" style="padding:3px 8px;font-size:11px;" onclick="sendQuickRcon('players')">players</button>
+            <button class="btn btn-holo" style="padding:3px 8px;font-size:11px;" onclick="sendQuickRcon('npcs')">npcs</button>
+            <button class="btn btn-holo" style="padding:3px 8px;font-size:11px;" onclick="sendQuickRcon('save')">save</button>
+            <button class="btn btn-gold" id="sbxRestartServerBtn" style="padding:3px 9px;font-size:11px;display:none;" onclick="restartSandboxServer()">↻ Restart Server</button>
+          </div>
+        </div>
+        <div id="sbxNpcListBox" style="display:none;max-height:92px;overflow-y:auto;padding:5px 8px;border-radius:7px;background:#07101f;border:1px solid rgba(94,156,220,0.20);font-family:Consolas,monospace;font-size:11px;color:#cfe2ff;"></div>
+        <pre id="sbxRconOutput" style="margin:0;padding:8px 10px;border-radius:8px;background:#02050b;border:1px solid rgba(94,156,220,0.22);font-family:Consolas,monospace;font-size:11.5px;color:#d6e9ff;height:145px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;user-select:text;">[RCON] Type `help`, `status`, `health`, `players`, `npcs`, `dump &lt;id&gt;`, `say &lt;msg&gt;`, or `restart`.</pre>
+        <div style="display:flex;gap:8px;">
+          <input id="sbxRconInput" type="text" class="holo-select" style="font-family:Consolas,monospace;font-size:12px;flex:1;"
+                 placeholder="RCON > help | status | health | players | npcs | dump 501 | say Hello | restart"
+                 onkeydown="handleRconKey(event)" />
+          <button class="btn btn-cyan" id="sbxRconSendBtn" style="padding:6px 14px;font-size:12px;background:rgba(58,212,247,0.18);border:1px solid rgba(58,212,247,0.5);color:#bdf3ff;" onclick="submitRconInput()">Send</button>
+        </div>
+      </div>
+
+      <div class="btn-row" style="justify-content:space-between;margin-top:2px;">
+        <button class="btn btn-holo" id="stopSandboxServerBtn" onclick="stopSandboxServer()" style="display:none;">■ Stop Dedicated Server</button>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button class="btn btn-holo" onclick="closeSandboxModal()">Close</button>
+          <button class="btn btn-emerald" id="startSandboxServerBtn" onclick="startSandboxServer()">▶ LAUNCH DEDICATED SERVER</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: QUICK LOCAL SOLO (PHASE M0) -->
+    <div id="sandboxSoloPane" style="display:none;flex-direction:column;gap:11px;">
+      <p style="font-size:12.5px;color:var(--text-muted);line-height:1.45;">
+        Single-host quick drop-in with starting class gear, feats, Force powers, and 16 GTA-style autonomous travellers.
+      </p>
+      <div>
+        <label for="sandboxNameInput">Character Name</label>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <input id="sandboxNameInput" type="text" maxlength="24" class="holo-select" value="Wanderer" placeholder="Wanderer" />
+        </div>
+      </div>
+      <div>
+        <label for="sandboxClassSelect">Starting Class &amp; Loadout</label>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <select id="sandboxClassSelect" class="holo-select" onchange="updateSandboxPreview()"></select>
+        </div>
+      </div>
+      <div>
+        <label for="sandboxZoneSelect">Starting Planet / City</label>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <select id="sandboxZoneSelect" class="holo-select" onchange="updateSandboxPreview()"></select>
+        </div>
+      </div>
+      <div>
+        <label for="sandboxBotsSelect">Galaxy AI Population</label>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <select id="sandboxBotsSelect" class="holo-select" onchange="updateSandboxPreview()"></select>
+        </div>
+      </div>
+      <div id="sandboxPreviewBox" style="padding:10px 12px;border-radius:10px;background:rgba(11,22,38,0.88);border:1px solid rgba(94,156,220,0.34);font-size:12px;line-height:1.5;color:var(--text-main);"></div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
+        <button class="btn btn-holo" onclick="closeSandboxModal()">Cancel</button>
+        <button class="btn btn-emerald" id="launchSandboxBtn" onclick="launchSandbox()">▶ DROP INTO GALAXY SANDBOX</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast-banner" id="toastBanner"></div>
 
 <script>
@@ -1171,9 +1481,14 @@ async function apiGet(path) {
 }
 
 async function apiPost(path, body = {}) {
+  const csrfMeta = document.querySelector('meta[name="launcher-csrf"]');
+  const headers = { 'Content-Type': 'application/json' };
+  if (csrfMeta && csrfMeta.content) {
+    headers['X-Launcher-Token'] = csrfMeta.content;
+  }
   const r = await fetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   });
   return await r.json();
@@ -1516,12 +1831,20 @@ function renderStageContent() {
 
   const thumbsReady = pf.thumbs_up;
   const running = appState.game_running;
+  const sbxSrv = appState.sandbox_server || {};
+  const sbxStat = sbxSrv.status || {};
+  const srvOnlineBanner = sbxSrv.running ? `
+    <div style="width:100%;padding:7px 10px;border-radius:8px;background:rgba(16,44,32,0.55);border:1px solid rgba(52,224,155,0.4);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
+      <span><b style="color:var(--emerald);">● Dedicated Server ONLINE</b> (UDP ${Number((sbxSrv.config || {}).port || 27016)} • ${(sbxStat.online_players || []).length}p • ${sbxStat.total_rss_mb !== undefined ? sbxStat.total_rss_mb + ' MB' : 'Booting'})</span>
+      <button class="btn btn-holo" style="padding:4px 10px;font-size:11.5px;" onclick="openSandboxModal('server')">🖥 Open RCON Console</button>
+    </div>` : '';
 
   box.innerHTML = `
     <div class="stage-grid">
       <div class="checks-list">${checksHtml}</div>
 
       <div class="thumbs-card ${thumbsReady ? '' : 'not-ready'}">
+        ${srvOnlineBanner}
         ${thumbsReady ? `
           <div class="thumbs-badge" title="All 5 Pre-Launch Gates Verified!">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#34e09b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1550,6 +1873,9 @@ function renderStageContent() {
           ${pf.game_installed ? `
             <button class="btn btn-emerald" onclick="launchGame()" ${running ? 'disabled' : ''}>
               ${running ? '● KotOR: Unscripted Running' : '▶ PLAY KOTOR: UNSCRIPTED'}
+            </button>
+            <button class="btn btn-holo" id="openSandboxModalBtn" onclick="openSandboxModal()" ${running ? 'disabled' : ''}>
+              🌌 Galaxy Sandbox
             </button>
           ` : `
             <button class="btn btn-gold" onclick="goStep(2)">Complete Step 2 Setup ▶</button>
@@ -2192,6 +2518,602 @@ async function launchGame() {
   setTimeout(pollState, 1200);
 }
 
+let sbxServerPollTimer = null;
+let sbxGithubPollTimer = null;
+let sbxPublicIpRevealed = false;
+const sbxRconHistory = [];
+let sbxRconHistIdx = -1;
+
+function switchSandboxTab(tab) {
+  const panes = {
+    client: document.getElementById('sandboxClientPane'),
+    server: document.getElementById('sandboxServerPane'),
+    solo: document.getElementById('sandboxSoloPane'),
+  };
+  const btns = {
+    client: document.getElementById('sandboxTabClientBtn'),
+    server: document.getElementById('sandboxTabServerBtn'),
+    solo: document.getElementById('sandboxTabSoloBtn'),
+  };
+  for (const k of Object.keys(panes)) {
+    if (panes[k]) panes[k].style.display = (k === tab) ? 'flex' : 'none';
+    if (btns[k]) {
+      btns[k].className = 'btn ' + (k === tab ? 'btn-gold' : 'btn-holo');
+    }
+  }
+  if (tab === 'server') {
+    checkGithubUpdate(false);
+  }
+}
+
+function updateServerCliPreview() {
+  const port = document.getElementById('sbxSrvPort').value || '27016';
+  const maxP = document.getElementById('sbxSrvMaxPlayers').value || '8';
+  const zone = document.getElementById('sbxSrvZone').value || 'manm26aa';
+  const xp = document.getElementById('sbxSrvXpMult').value || '1';
+  const jedi = document.getElementById('sbxSrvJediLevel').value || '8';
+  const bots = document.getElementById('sbxSrvBots').value || '4';
+  const pw = document.getElementById('sbxSrvPassword').value;
+  const singleMux = document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked;
+  let cmd = `python tools/sandbox_server.py --port ${port} --zone ${zone} --max-players ${maxP} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
+  if (singleMux) cmd += ' --single-port-mux';
+  if (pw) cmd += ' --password ***';
+  document.getElementById('sandboxVpsCmd').textContent = cmd;
+}
+
+function _renderGithubBanner(srv, updOverride) {
+  const badge = document.getElementById('sbxGithubBadge');
+  const detail = document.getElementById('sbxGithubDetail');
+  const applyBtn = document.getElementById('sbxApplyUpdateBtn');
+  const restartUpdBtn = document.getElementById('sbxUpdateRestartBtn');
+  if (!badge || !detail) return;
+  const upd = updOverride || srv.github_update || {};
+  const localShort = ((upd.local_sha || srv.local_sha || '') + '').slice(0, 8) || '—';
+  const remoteShort = ((upd.remote_sha || '') + '').slice(0, 8) || '—';
+  const branch = upd.branch || (srv.config && srv.config.github_branch) || 'self-directed-build';
+
+  if (upd.ok && upd.update_available) {
+    badge.className = 'status-dot-pill pill-setup';
+    badge.textContent = upd.blocked_reason ? `Update Blocked (${upd.blocked_reason})` : '⬆ Update Available!';
+    detail.textContent = `Local ${localShort} -> GitHub (${branch}) ${remoteShort}${upd.summary ? ' • ' + upd.summary : ''}`;
+    applyBtn.style.display = (!srv.running && !upd.blocked_reason) ? 'inline-flex' : 'none';
+    restartUpdBtn.style.display = (!upd.blocked_reason) ? 'inline-flex' : 'none';
+  } else if (upd.ok) {
+    badge.className = 'status-dot-pill pill-ready';
+    badge.textContent = '✔ Up To Date';
+    detail.textContent = `Local ${localShort} matches GitHub (${branch}) ${remoteShort}`;
+    applyBtn.style.display = 'none';
+    restartUpdBtn.style.display = 'none';
+  } else if (upd.error) {
+    badge.className = 'status-dot-pill pill-soon';
+    badge.textContent = 'Offline / Unchecked';
+    detail.textContent = `Local ${localShort} • ${upd.error}`;
+    applyBtn.style.display = 'none';
+    restartUpdBtn.style.display = 'none';
+  } else {
+    badge.className = 'status-dot-pill pill-soon';
+    badge.textContent = 'Pending Check';
+    detail.textContent = `Local ${localShort} • Click Check GitHub`;
+    applyBtn.style.display = 'none';
+    restartUpdBtn.style.display = 'none';
+  }
+}
+
+function _renderNetworkBox(srv) {
+  const net = srv.network_access || {};
+  const cfg = srv.config || {};
+  const muxChk = document.getElementById('sbxSrvSingleMux');
+  if (muxChk && cfg.single_port_mux !== undefined && (srv.running || net.upnp_active)) {
+    muxChk.checked = Boolean(cfg.single_port_mux);
+    updateServerCliPreview();
+  }
+  const port = Number(cfg.port || net.port || 27016);
+  const lanIp = net.lan_ip || srv.lan_ip || '127.0.0.1';
+  const lanEl = document.getElementById('sbxLanEndpoint');
+  if (lanEl) lanEl.textContent = `${lanIp}:${port}`;
+
+  const pubWrap = document.getElementById('sbxPublicEndpointWrap');
+  const pubEl = document.getElementById('sbxPublicEndpoint');
+  const revBtn = document.getElementById('sbxRevealPubBtn');
+  const netBadge = document.getElementById('sbxNetStatusBadge');
+  const netBtn = document.getElementById('sbxNetToggleBtn');
+  if (net.upnp_active) {
+    if (netBadge) {
+      netBadge.className = 'status-dot-pill pill-ready';
+      netBadge.textContent = `UPnP UDP ${port} OPEN (${Math.floor((net.lease_remaining_sec || 0) / 60)}m)`;
+    }
+    if (netBtn) {
+      netBtn.textContent = '🔒 Close Public Port';
+      netBtn.className = 'btn btn-gold';
+    }
+    if (pubWrap && pubEl) {
+      pubWrap.style.display = 'inline';
+      const val = sbxPublicIpRevealed ? (net.external_ip || 'Active') : (net.external_ip_masked || '***');
+      pubEl.textContent = `${val}:${port}`;
+      if (revBtn) revBtn.textContent = sbxPublicIpRevealed ? 'Hide' : 'Reveal';
+    }
+  } else {
+    if (netBadge) {
+      netBadge.className = 'status-dot-pill pill-setup';
+      netBadge.textContent = net.firewall_rule_present ? `LAN + FW UDP ${port}` : 'LAN Ready (Port Closed)';
+    }
+    if (netBtn) {
+      netBtn.textContent = '🌐 1-Click Forward UDP Port';
+      netBtn.className = 'btn btn-emerald';
+    }
+    if (pubWrap) pubWrap.style.display = 'none';
+  }
+}
+
+function _renderServerHealthAndNpcs(srv) {
+  const badge = document.getElementById('sbxHealthBadge');
+  const metrics = document.getElementById('sbxHealthMetrics');
+  const summaryEl = document.getElementById('sbxShardSummary');
+  const errEl = document.getElementById('sbxHealthErrors');
+  const npcBox = document.getElementById('sbxNpcListBox');
+  const restartBtn = document.getElementById('sbxRestartServerBtn');
+  if (!badge) return;
+
+  const st = srv.status || {};
+  const shards = Array.isArray(st.active_shards) ? st.active_shards : [];
+  const players = Array.isArray(st.online_players) ? st.online_players : [];
+  const health = st.health || {};
+  const errLines = [];
+  for (const iss of (health.issues || [])) errLines.push(`ISSUE: ${iss}`);
+  for (const er of (health.recent_errors || [])) errLines.push(`[${er.shard}/${er.source}] ${er.message}`);
+
+  if (!srv.running) {
+    badge.className = srv.exit_code ? 'status-dot-pill pill-setup' : 'status-dot-pill pill-soon';
+    badge.textContent = srv.exit_code ? `EXITED (${srv.exit_code})` : 'OFFLINE';
+    metrics.textContent = 'Uptime: — • RAM: — • Shards: 0 • Players: 0';
+    summaryEl.textContent = 'Server stopped. Configure settings above and click Launch Dedicated Server.';
+    if (restartBtn) restartBtn.style.display = 'none';
+    const tail = Array.isArray(srv.log_tail) ? srv.log_tail : [];
+    if (srv.exit_code && tail.length) {
+      errEl.style.display = 'block';
+      errEl.innerHTML = tail.slice(-8).map(l => escapeHtml(l)).join('<br/>');
+    } else {
+      errEl.style.display = 'none';
+    }
+    if (npcBox) npcBox.style.display = 'none';
+    return;
+  }
+
+  if (restartBtn) restartBtn.style.display = 'inline-flex';
+  const hStatus = String(health.status || 'healthy').toLowerCase();
+  badge.className = hStatus === 'healthy' ? 'status-dot-pill pill-ready' : 'status-dot-pill pill-setup';
+  badge.textContent = hStatus === 'healthy' ? '● HEALTHY' : (hStatus === 'fault' ? '✖ FAULT' : '▲ WARNING');
+  metrics.textContent = `Uptime: ${Math.round(st.uptime_sec || 0)}s • RAM: ${st.total_rss_mb !== undefined ? st.total_rss_mb + ' MB' : '—'} • Shards: ${shards.length} • Players: ${players.length}`;
+
+  if (shards.length) {
+    const rows = shards.map(s =>
+      `[${escapeHtml(s.zone)}] UDP:${s.port} PID:${s.pid || 0} RAM:${s.rss_mb || 0}MB Tick:${s.tick || 0}${s.tick_stalled ? ' [STALL]' : ''} P:${s.players_count || 0} NPCs:${s.npcs_count || 0}`
+    );
+    for (const s of shards) {
+      for (const c of (s.clients_detail || [])) {
+        rows.push(`  Player #${c.id} ${escapeHtml(c.name)} (${escapeHtml(s.zone)}) ping:${c.ping_ms}ms ack:${c.acks} rej:${c.rejected} viol:${c.violations}`);
+      }
+    }
+    summaryEl.innerHTML = rows.join('<br/>');
+  } else {
+    summaryEl.textContent = `Coordinator PID ${srv.pid || 0} booting gateway shard… (RCON ${srv.rcon_ready ? 'ready' : 'initializing'})`;
+  }
+
+  if (errLines.length) {
+    errEl.style.display = 'block';
+    errEl.innerHTML = errLines.map(e => escapeHtml(e)).join('<br/>');
+  } else {
+    errEl.style.display = 'none';
+  }
+
+  if (npcBox) {
+    const npcRows = [];
+    for (const s of shards) {
+      for (const n of (s.npcs || [])) {
+        const posStr = (n.pos || [0, 0, 0]).slice(0, 3).map(v => Number(v || 0).toFixed(1)).join(',');
+        npcRows.push(
+          `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:1px 0;">` +
+          `<span>[${escapeHtml(s.zone)}] <b>#${n.id}</b> ${escapeHtml(n.name)} <span style="color:#8ea9cc;">(${escapeHtml(n.role)}) HP:${n.hp}/${n.maxhp} @ ${posStr}</span></span>` +
+          `<button class="btn btn-holo" style="padding:1px 6px;font-size:10px;" onclick="sendQuickRcon('dump ${Number(n.id)} ${escapeHtml(s.zone)}')">Inspect</button>` +
+          `</div>`
+        );
+      }
+    }
+    if (npcRows.length) {
+      npcBox.style.display = 'block';
+      npcBox.innerHTML = npcRows.join('');
+    } else {
+      npcBox.style.display = 'none';
+    }
+  }
+}
+
+function populateSandboxModal() {
+  const sbx = (appState && appState.sandbox) || {};
+  const srv = (appState && appState.sandbox_server) || {};
+  const cfg = srv.config || {};
+  const clsSel = document.getElementById('sandboxClassSelect');
+  const zoneSel = document.getElementById('sandboxZoneSelect');
+  const botsSel = document.getElementById('sandboxBotsSelect');
+  const srvZoneSel = document.getElementById('sbxSrvZone');
+  if (!clsSel.options.length && Array.isArray(sbx.classes)) {
+    clsSel.innerHTML = sbx.classes.map(c =>
+      `<option value="${escapeHtml(c.key)}">${escapeHtml(c.label)}</option>`
+    ).join('');
+    clsSel.value = (sbx.defaults && sbx.defaults.class_key) || 'guardian';
+  }
+  if (!zoneSel.options.length && Array.isArray(sbx.zones)) {
+    zoneSel.innerHTML = sbx.zones.map(z =>
+      `<option value="${escapeHtml(z.id)}"${z.installed === false ? ' disabled' : ''}>${escapeHtml(z.label)}${z.weather ? ' • ' + escapeHtml(z.weather) : ''}</option>`
+    ).join('');
+    zoneSel.value = (sbx.defaults && sbx.defaults.zone_id) || 'manm26aa';
+  }
+  if (!srvZoneSel.options.length && Array.isArray(sbx.zones)) {
+    srvZoneSel.innerHTML = sbx.zones.filter(z => z.id !== 'random').map(z =>
+      `<option value="${escapeHtml(z.id)}"${z.installed === false ? ' disabled' : ''}>${escapeHtml(z.label)}</option>`
+    ).join('');
+    srvZoneSel.value = cfg.zone_id || 'manm26aa';
+  }
+  if (!botsSel.options.length && Array.isArray(sbx.bot_presets)) {
+    botsSel.innerHTML = sbx.bot_presets.map(p =>
+      `<option value="${Number(p.count)}">${escapeHtml(p.label)}</option>`
+    ).join('');
+    botsSel.value = String((sbx.defaults && sbx.defaults.bot_count !== undefined) ? sbx.defaults.bot_count : 16);
+  }
+  if (cfg.port) document.getElementById('sbxSrvPort').value = String(cfg.port);
+  if (cfg.max_players) document.getElementById('sbxSrvMaxPlayers').value = String(cfg.max_players);
+  if (cfg.xp_multiplier) document.getElementById('sbxSrvXpMult').value = String(cfg.xp_multiplier);
+  if (cfg.jedi_unlock_level) document.getElementById('sbxSrvJediLevel').value = String(cfg.jedi_unlock_level);
+  if (cfg.bot_count !== undefined) document.getElementById('sbxSrvBots').value = String(cfg.bot_count);
+  if (cfg.camp_respawn_sec) document.getElementById('sbxSrvRespawn').value = String(cfg.camp_respawn_sec);
+  if (cfg.ai_provider) document.getElementById('sbxAiProvider').value = cfg.ai_provider;
+  if (cfg.primary_model) document.getElementById('sbxAiPrimaryModel').value = cfg.primary_model;
+  if (Array.isArray(cfg.fallback_models)) document.getElementById('sbxAiFallbacks').value = cfg.fallback_models.join(', ');
+  const muxChk = document.getElementById('sbxSrvSingleMux');
+  if (muxChk && cfg.single_port_mux !== undefined && srv.running) {
+    muxChk.checked = Boolean(cfg.single_port_mux);
+  }
+
+  const statusPill = document.getElementById('sbxClientServerStatus');
+  const stopBtn = document.getElementById('stopSandboxServerBtn');
+  const startBtn = document.getElementById('startSandboxServerBtn');
+  if (srv.running) {
+    const shards = Array.isArray(srv.active_shards) && srv.active_shards.length ? srv.active_shards.length : 1;
+    statusPill.innerHTML = `<span style="color:#4ade80;font-weight:700;">● Local Dedicated Server ONLINE</span> on port <b>${Number(cfg.port || 27016)}</b> (gateway <b>${escapeHtml(cfg.zone_id || 'manm26aa')}</b>, ${shards} shard(s), PID ${Number(srv.pid || 0)}).`;
+    stopBtn.style.display = 'inline-flex';
+    startBtn.textContent = '● Server Running';
+    startBtn.disabled = true;
+  } else {
+    statusPill.innerHTML = 'Enter any remote VPS / LAN host or start your own Dedicated Server in the next tab, then connect below (`--coop-no-pause` real-time MMO mode).';
+    stopBtn.style.display = 'none';
+    startBtn.textContent = '▶ LAUNCH DEDICATED SERVER';
+    startBtn.disabled = false;
+  }
+  _renderGithubBanner(srv);
+  _renderNetworkBox(srv);
+  _renderServerHealthAndNpcs(srv);
+  updateServerCliPreview();
+  updateSandboxPreview();
+}
+
+function updateSandboxPreview() {
+  const sbx = (appState && appState.sandbox) || {};
+  const clsKey = document.getElementById('sandboxClassSelect').value;
+  const zoneId = document.getElementById('sandboxZoneSelect').value;
+  const cls = (sbx.classes || []).find(c => c.key === clsKey);
+  const zone = (sbx.zones || []).find(z => z.id === zoneId);
+  const box = document.getElementById('sandboxPreviewBox');
+  if (!box) return;
+  const lines = [];
+  if (cls) lines.push(`<b>${escapeHtml(cls.label)}:</b> ${escapeHtml(cls.blurb || '')}`);
+  if (zone) lines.push(`<b>${escapeHtml(zone.label)}:</b> ${escapeHtml(zone.blurb || '')}`);
+  box.innerHTML = lines.join('<br/>') || 'Pick any class and starting world to drop directly into the sandbox.';
+}
+
+function openSandboxModal(initialTab = 'client') {
+  populateSandboxModal();
+  switchSandboxTab(initialTab);
+  document.getElementById('sandboxModal').classList.add('open');
+  clearInterval(sbxServerPollTimer);
+  sbxServerPollTimer = setInterval(refreshSandboxServerTelemetry, 2500);
+  clearInterval(sbxGithubPollTimer);
+  sbxGithubPollTimer = setInterval(() => checkGithubUpdate(false), 120000);
+}
+
+function closeSandboxModal() {
+  document.getElementById('sandboxModal').classList.remove('open');
+  clearInterval(sbxServerPollTimer);
+  sbxServerPollTimer = null;
+  clearInterval(sbxGithubPollTimer);
+  sbxGithubPollTimer = null;
+}
+
+async function refreshSandboxServerTelemetry() {
+  const modal = document.getElementById('sandboxModal');
+  if (!modal || !modal.classList.contains('open')) return;
+  try {
+    const snap = await apiGet('/api/sandbox/server-status');
+    if (snap && appState) {
+      appState.sandbox_server = snap;
+      _renderGithubBanner(snap);
+      _renderNetworkBox(snap);
+      _renderServerHealthAndNpcs(snap);
+    }
+  } catch (e) {}
+}
+
+function _appendRconOutput(text) {
+  const out = document.getElementById('sbxRconOutput');
+  if (!out) return;
+  out.textContent = (out.textContent ? out.textContent + '\n' : '') + text;
+  if (out.textContent.length > 24000) {
+    out.textContent = out.textContent.slice(-20000);
+  }
+  out.scrollTop = out.scrollHeight;
+}
+
+async function sendQuickRcon(cmd) {
+  const clean = String(cmd || '').trim();
+  if (!clean) return;
+  _appendRconOutput(`> ${clean}`);
+  try {
+    const res = await apiPost('/api/sandbox/rcon', { command: clean });
+    if (res.output_text) {
+      _appendRconOutput(res.output_text);
+    } else if (res.error) {
+      _appendRconOutput(`[ERROR] ${res.error}`);
+    }
+    if (res.server && appState) {
+      appState.sandbox_server = res.server;
+      _renderServerHealthAndNpcs(res.server);
+    }
+  } catch (e) {
+    _appendRconOutput(`[ERROR] ${e.message || e}`);
+  }
+}
+
+function submitRconInput() {
+  const inp = document.getElementById('sbxRconInput');
+  if (!inp) return;
+  const cmd = inp.value.trim();
+  if (!cmd) return;
+  sbxRconHistory.push(cmd);
+  if (sbxRconHistory.length > 40) sbxRconHistory.shift();
+  sbxRconHistIdx = sbxRconHistory.length;
+  inp.value = '';
+  sendQuickRcon(cmd);
+}
+
+function handleRconKey(ev) {
+  const inp = document.getElementById('sbxRconInput');
+  if (!inp) return;
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    submitRconInput();
+  } else if (ev.key === 'ArrowUp' && sbxRconHistory.length) {
+    ev.preventDefault();
+    sbxRconHistIdx = Math.max(0, sbxRconHistIdx - 1);
+    inp.value = sbxRconHistory[sbxRconHistIdx] || '';
+  } else if (ev.key === 'ArrowDown' && sbxRconHistory.length) {
+    ev.preventDefault();
+    sbxRconHistIdx = Math.min(sbxRconHistory.length, sbxRconHistIdx + 1);
+    inp.value = sbxRconHistory[sbxRconHistIdx] || '';
+  }
+}
+
+async function restartSandboxServer() {
+  _appendRconOutput('> restart Admin restart from Launcher RCON');
+  const res = await apiPost('/api/sandbox/restart-server', { reason: 'Admin restart from Launcher RCON' });
+  if (!res.ok) {
+    showToast(res.error || 'Restart failed.', 5200);
+    _appendRconOutput(`[ERROR] ${res.error || 'Restart failed'}`);
+    return;
+  }
+  showToast(res.message || 'Dedicated Server restarted.');
+  _appendRconOutput(res.output_text || res.message || 'Dedicated Server restarted.');
+  await refreshSandboxServerTelemetry();
+}
+
+async function checkGithubUpdate(force = false) {
+  const btn = document.getElementById('sbxCheckGithubBtn');
+  if (btn && force) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  try {
+    const res = force ? await apiPost('/api/sandbox/check-update', {}) : await apiGet('/api/sandbox/github-status');
+    const srv = (appState && appState.sandbox_server) || {};
+    srv.github_update = res;
+    _renderGithubBanner(srv, res);
+    if (force && res.ok && res.update_available) {
+      showToast('GitHub update available — click Update & Restart Server to apply.');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '↻ Check GitHub'; }
+  }
+}
+
+async function applyGithubUpdate(restartServer = true) {
+  const btn = document.getElementById(restartServer ? 'sbxUpdateRestartBtn' : 'sbxApplyUpdateBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiPost('/api/sandbox/apply-update', { restart_server: restartServer });
+    if (!res.ok) {
+      showToast(res.error || res.message || 'Update failed.', 6000);
+      _appendRconOutput(`[UPDATE ERROR] ${res.message || res.error}`);
+      return;
+    }
+    showToast(res.message || 'Update applied!');
+    _appendRconOutput(`[UPDATE] ${res.message}`);
+    await pollState();
+    populateSandboxModal();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function toggleRevealPublicIp() {
+  sbxPublicIpRevealed = !sbxPublicIpRevealed;
+  const srv = (appState && appState.sandbox_server) || {};
+  _renderNetworkBox(srv);
+}
+
+async function copyTextValue(val, label) {
+  try {
+    await navigator.clipboard.writeText(String(val || '').trim());
+    showToast(`Copied ${label}: ${val}`);
+  } catch (e) {
+    showToast(`${label}: ${val}`, 5000);
+  }
+}
+
+function copyPublicIp() {
+  const srv = (appState && appState.sandbox_server) || {};
+  const net = srv.network_access || {};
+  const port = Number((srv.config || {}).port || net.port || 27016);
+  if (!net.external_ip) {
+    showToast('Public UPnP IP unavailable yet.');
+    return;
+  }
+  copyTextValue(`${net.external_ip}:${port}`, 'Public Server Address');
+}
+
+async function toggleNetworkAccess() {
+  const srv = (appState && appState.sandbox_server) || {};
+  const active = Boolean((srv.network_access || {}).upnp_active);
+  const openFw = Boolean(document.getElementById('sbxFwRuleChk') && document.getElementById('sbxFwRuleChk').checked);
+  const btn = document.getElementById('sbxNetToggleBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiPost('/api/sandbox/network-access', {
+      action: active ? 'close' : 'open',
+      open_upnp: true,
+      open_firewall: openFw,
+    });
+    if (res.server && appState) {
+      appState.sandbox_server = res.server;
+      _renderNetworkBox(res.server);
+    }
+    showToast(res.message || (active ? 'Closed UPnP port.' : 'Port updated!'), 5200);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function _readServerFormPayload() {
+  return {
+    port: Number(document.getElementById('sbxSrvPort').value || 27016),
+    max_players: Number(document.getElementById('sbxSrvMaxPlayers').value || 16),
+    password: document.getElementById('sbxSrvPassword').value || '',
+    zone_id: document.getElementById('sbxSrvZone').value || 'manm26aa',
+    xp_multiplier: Number(document.getElementById('sbxSrvXpMult').value || 1),
+    jedi_unlock_level: Number(document.getElementById('sbxSrvJediLevel').value || 8),
+    bot_count: Number(document.getElementById('sbxSrvBots').value || 4),
+    camp_respawn_sec: Number(document.getElementById('sbxSrvRespawn').value || 90),
+    single_port_mux: Boolean(document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked),
+    ai_provider: document.getElementById('sbxAiProvider').value || 'openrouter',
+    primary_model: document.getElementById('sbxAiPrimaryModel').value.trim(),
+    fallback_models: document.getElementById('sbxAiFallbacks').value.split(',').map(s => s.trim()).filter(Boolean),
+    api_key: document.getElementById('sbxAiKey').value.trim(),
+  };
+}
+
+async function pingSandboxAi() {
+  const btn = document.getElementById('pingSandboxAiBtn');
+  const badge = document.getElementById('sandboxAiPingBadge');
+  btn.disabled = true;
+  btn.textContent = 'Pinging…';
+  badge.innerHTML = 'Sending test prompt with fallback chain…';
+  try {
+    const res = await apiPost('/api/sandbox/ping-ai', _readServerFormPayload());
+    if (res.ok) {
+      badge.innerHTML = `<span style="color:#4ade80;font-weight:700;">✔ ${escapeHtml(res.message)}</span><br/><span style="color:var(--text-muted);">Reply: "${escapeHtml(res.greeting || '')}"</span>`;
+    } else {
+      badge.innerHTML = `<span style="color:#f87171;font-weight:700;">✖ ${escapeHtml(res.message || res.error || 'Ping failed.')}</span>`;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '⚡ Ping AI';
+  }
+}
+
+async function startSandboxServer() {
+  const btn = document.getElementById('startSandboxServerBtn');
+  btn.disabled = true;
+  btn.textContent = 'Booting Server…';
+  try {
+    const res = await apiPost('/api/sandbox/start-server', _readServerFormPayload());
+    if (!res.ok) {
+      showToast(res.error || 'Failed to launch dedicated server.', 5800);
+      return;
+    }
+    if (res.address) {
+      document.getElementById('sbxJoinAddress').value = res.address;
+    }
+    const cfgDet = document.getElementById('sbxConfigDetails');
+    if (cfgDet) cfgDet.open = false;
+    showToast(res.message || 'Dedicated Server started!');
+    await pollState();
+    populateSandboxModal();
+    setTimeout(refreshSandboxServerTelemetry, 900);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function stopSandboxServer() {
+  const res = await apiPost('/api/sandbox/stop-server', {});
+  showToast(res.message || 'Dedicated Server stopped.');
+  await pollState();
+  populateSandboxModal();
+}
+
+async function connectSandboxClient() {
+  const btn = document.getElementById('connectSandboxClientBtn');
+  btn.disabled = true;
+  btn.textContent = 'Connecting…';
+  try {
+    const res = await apiPost('/api/sandbox/connect-client', {
+      address: document.getElementById('sbxJoinAddress').value.trim(),
+      password: document.getElementById('sbxJoinPassword').value || '',
+      player_name: document.getElementById('sbxClientName').value.trim(),
+      base_class: document.getElementById('sbxClientClass').value || 'soldier',
+      start_zone: (document.getElementById('sbxClientStartZone') && document.getElementById('sbxClientStartZone').value) || '',
+    });
+    if (!res.ok) {
+      showToast(res.error || 'Could not connect client.', 5800);
+      return;
+    }
+    showToast(res.message || 'Client launching and connecting!');
+    closeSandboxModal();
+    setTimeout(pollState, 1200);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '▶ CONNECT CLIENT TO SERVER';
+  }
+}
+
+async function launchSandbox() {
+  const btn = document.getElementById('launchSandboxBtn');
+  btn.disabled = true;
+  btn.textContent = 'Deploying…';
+  try {
+    const res = await apiPost('/api/launch-sandbox', {
+      player_name: document.getElementById('sandboxNameInput').value,
+      class_key: document.getElementById('sandboxClassSelect').value,
+      zone_id: document.getElementById('sandboxZoneSelect').value,
+      bot_count: Number(document.getElementById('sandboxBotsSelect').value),
+    });
+    if (!res.ok) {
+      showToast(res.error || 'Sandbox launch blocked.', 5800);
+      return;
+    }
+    showToast(res.message || 'Dropping into Galaxy Sandbox!');
+    closeSandboxModal();
+    setTimeout(pollState, 1200);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '▶ DROP INTO GALAXY SANDBOX';
+  }
+}
+
 async function pollState() {
   const params = new URLSearchParams(window.location.search);
   const st = await apiGet('/api/state');
@@ -2226,6 +3148,8 @@ async function pollState() {
       openChroniclesModal();
     } else if (params.get('modal') === 'settings') {
       openModSettingsModal();
+    } else if (params.get('modal') === 'sandbox') {
+      openSandboxModal(params.get('tab') || 'client');
     }
     if (params.get('autodeep') === '1') {
       await runVerify(true);

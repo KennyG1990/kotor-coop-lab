@@ -280,5 +280,82 @@ class NativeSelfExtractingExeTests(unittest.TestCase):
             self.assertNotEqual(bad_res.returncode, 0)
 
 
+class SandboxLauncherConfigTests(unittest.TestCase):
+    def test_sandbox_start_server_persists_boss_hp_and_patrol_respawn_config(self):
+        from kotor_player2 import sandbox_server as sbx_srv
+
+        class FakeProc:
+            pid = 42424
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                return 0
+
+            def terminate(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            retail = _make_fake_kotor(Path(tmp) / 'retail-kotor')
+            spawned_cmds = []
+
+            def fake_spawner(cmd, cfg_path):
+                spawned_cmds.append((cmd, Path(cfg_path)))
+                return FakeProc()
+
+            state = launcher_app.LauncherState(root, server_spawner=fake_spawner)
+            server = launcher_app.make_launcher_server(state, port=0)
+            port = server.server_port
+            thread = threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.05), daemon=True)
+            thread.start()
+            base = f'http://127.0.0.1:{port}'
+            try:
+                copy_req = Request(
+                    base + '/api/start-copy',
+                    data=json.dumps(dict(source=str(retail), game_id='k1')).encode('utf-8'),
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                urlopen(copy_req).read()
+                deadline = time.monotonic() + 25.0
+                while time.monotonic() < deadline:
+                    st = json.loads(urlopen(base + '/api/state').read())
+                    if st['copy_job']['state'] in ('done', 'error'):
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(st['copy_job']['state'], 'done')
+
+                req = Request(
+                    base + '/api/sandbox/start-server',
+                    data=json.dumps(
+                        dict(
+                            zone_id='danm14aa',
+                            boss_hp_multiplier=4.5,
+                            patrol_respawn_sec=120.0,
+                            npc_respawn_sec=25.0,
+                            idle_shard_ttl_sec=90.0,
+                            public_host='play.example.net',
+                        )
+                    ).encode('utf-8'),
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                res = json.loads(urlopen(req).read())
+                self.assertTrue(res['ok'])
+                self.assertEqual(len(spawned_cmds), 1)
+                saved = sbx_srv.load_server_config(root)
+                self.assertAlmostEqual(saved.boss_hp_multiplier, 4.5)
+                self.assertAlmostEqual(saved.patrol_respawn_sec, 120.0)
+                self.assertAlmostEqual(saved.npc_respawn_sec, 25.0)
+                self.assertAlmostEqual(saved.idle_shard_ttl_sec, 90.0)
+                self.assertEqual(saved.public_host, 'play.example.net')
+            finally:
+                state.stop_sandbox_server()
+                server.shutdown()
+                server.server_close()
+
+
 if __name__ == '__main__':
     unittest.main()

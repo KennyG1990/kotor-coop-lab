@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-02",
+  "plan_doc": "kotor-coop/docs/plans/2026-12-02-city-landing-hubs-and-safe-zone-rules.md",
+  "status": "VERIFIED",
+  "repo": {
+    "kotor-coop": {
+      "branch": "self-directed-build",
+      "base_commit": "d752591"
+    }
+  },
+  "module_hostile_audit": {
+    "city_landing_hubs_0_hostiles": [
+      {"zone_id": "manm26aa", "native_hostiles": 0, "native_creatures": 29, "default_hub": true},
+      {"zone_id": "tat_m17aa", "native_hostiles": 0, "native_creatures": 41},
+      {"zone_id": "danm13", "native_hostiles": 0, "native_creatures": 22},
+      {"zone_id": "tar_m02aa", "native_hostiles": 0, "native_creatures": 14},
+      {"zone_id": "tar_m02ae", "native_hostiles": 0, "native_creatures": 40},
+      {"zone_id": "korr_m33aa", "native_hostiles": 0, "native_creatures": 30},
+      {"zone_id": "korr_m35aa", "native_hostiles": 0, "native_creatures": 36},
+      {"zone_id": "kas_m22aa", "native_hostiles": 0, "native_creatures": 16}
+    ],
+    "hostile_zones_non_safe": [
+      {"zone_id": "danm14aa", "native_hostiles": 10, "native_creatures": 22},
+      {"zone_id": "tar_m03aa", "native_hostiles": 2, "native_creatures": 19},
+      {"zone_id": "tar_m05aa", "native_hostiles": 27, "native_creatures": 29},
+      {"zone_id": "tar_m11aa", "native_hostiles": 1, "native_creatures": 14},
+      {"zone_id": "tar_m10aa", "native_hostiles": 23, "native_creatures": 26},
+      {"zone_id": "tar_m08aa", "native_hostiles": 24, "native_creatures": 34}
+    ]
+  },
+  "checks": {
+    "python_pytest": {
+      "suites": [
+        "kotor-coop/tests/test_sandbox_server.py",
+        "kotor-coop/tests/test_custom_character_and_flashpoint.py",
+        "kotor-coop/tests/test_factions.py",
+        "kotor-coop/tests/test_sandbox.py",
+        "kotor-coop/tests/test_window.py",
+        "kotor-coop/tests/test_launcher_server.py"
+      ],
+      "passed": 37,
+      "total": 37,
+      "duration_seconds": 35.38,
+      "exit_code": 0
+    },
+    "live_multishard_harness": {
+      "script": "kotor-coop/tools/mmo_systematic_overhaul_harness.py",
+      "passed": 19,
+      "total": 19,
+      "all_passed": true,
+      "exit_code": 0,
+      "gateway_hub": {
+        "zone": "manm26aa",
+        "hostiles": false,
+        "boss": false,
+        "camps": 0,
+        "terminals": ["shuttle_term", "kolto_tank", "ops_board"]
+      },
+      "flashpoint_instance": {
+        "zone": "fp_enclave",
+        "safe": false,
+        "boss_tpl": "n_rakatboss",
+        "ward": true,
+        "clears": 1
+      },
+      "open_world_frontier": {
+        "zone": "danm14aa",
+        "hostiles": true,
+        "safe": false,
+        "terminals": ["shuttle_term"]
+      },
+      "screenshots": {
+        "hub_terminals_and_hud": {
+          "file": "mmo-hub-terminals-and-hud.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 2727334,
+          "mean_rgb": [88.2, 106.2, 117.7]
+        },
+        "remote_modmenu_shuttle": {
+          "file": "mmo-remote-modmenu-shuttle.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 615126,
+          "mean_rgb": [13.3, 18.2, 31.8]
+        },
+        "raid_hud_primer_and_custom_boss": {
+          "file": "mmo-raid-hud-primer-and-custom-boss.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 3192504,
+          "mean_rgb": [51.7, 42.8, 37.2]
+        }
+      }
+    }
+  },
+  "hygiene": {
+    "orphan_engine_processes": 0,
+    "test_install_override_files": 0,
+    "meshy_spend_usd": 0.0
+  }
+}

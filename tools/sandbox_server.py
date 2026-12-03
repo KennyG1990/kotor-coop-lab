@@ -1,0 +1,143 @@
+"""Standalone Arma-style Dedicated Galaxy Cluster Server & AI Ping CLI.
+
+Starts demand-paged headless planet shards (`play/fork/host/engine.exe --dedicated --coop-no-pause`)
+via `SandboxClusterCoordinator` so up to 16 players can roam independently across planets.
+"""
+import argparse
+import json
+from pathlib import Path
+import signal
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from kotor_player2.sandbox_cluster import (  # noqa: E402,F401
+    SandboxClusterCoordinator,
+    build_dedicated_args,
+    wait_for_dedicated_world,
+)
+from kotor_player2.sandbox_server import (  # noqa: E402
+    SandboxServerConfig,
+    load_server_config,
+    ping_ai_backend,
+    save_server_config,
+)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='KotOR: Unscripted Dedicated Galaxy Cluster Server')
+    parser.add_argument('--config', default='', help='Optional JSON server config path.')
+    parser.add_argument('--port', type=int, default=0, help='Override gateway UDP host port.')
+    parser.add_argument('--zone', default='', help='Override gateway starting module ID (default: manm26aa).')
+    parser.add_argument('--max-players', type=int, default=0, help='Override max players (1-16).')
+    parser.add_argument('--password', default=None, help='Override server password.')
+    parser.add_argument('--public-host', default=None, help='Optional public IP/hostname advertised in cross-shard redirects.')
+    parser.add_argument('--xp-mult', type=float, default=0.0, help='Override XP multiplier (0.25-5.0).')
+    parser.add_argument('--jedi-level', type=int, default=0, help='Override Level-8 Jedi/Sith Trial unlock level.')
+    parser.add_argument('--bots', type=int, default=-1, help='Override ambient GTA bot count per shard (0-8).')
+    parser.add_argument('--idle-ttl', type=int, default=0, help='Idle non-gateway shard hibernation seconds (30-3600).')
+    parser.add_argument('--day-cycle', type=float, default=0.0, help='Day/night full cycle duration in seconds (0 = keep config).')
+    parser.add_argument('--initial-hour', type=float, default=-1.0, help='Starting solar hour 0..24 (-1 = keep config).')
+    parser.add_argument('--auto-update', action='store_true', help='Opt-in: poll GitHub for clean fast-forward updates and restart cleanly.')
+    parser.add_argument('--github-repo', default='', help='GitHub owner/repo for auto-update checks.')
+    parser.add_argument('--github-branch', default='', help='GitHub branch for auto-update checks.')
+    parser.add_argument('--github-remote-url', default='', help='Optional git remote URL override for updates.')
+    parser.add_argument('--update-interval', type=float, default=0.0, help='Seconds between GitHub update checks.')
+    parser.add_argument('--state-dir', default='', help='Isolated cluster directory (for testing).')
+    parser.add_argument('--loopback-only', action='store_true', help='Bind REONE_COOP_LOOPBACK=1 (local tests).')
+    parser.add_argument('--single-port-mux', action='store_true', help='Expose only 1 external UDP port and bind backend shards to localhost.')
+    parser.add_argument('--ping-ai', action='store_true', help='Ping configured OpenRouter/Player2 endpoint and exit.')
+    parser.add_argument('--max-seconds', type=float, default=0.0, help='Optional clean stop duration for tests.')
+    args = parser.parse_args(argv)
+
+    cfg = load_server_config(ROOT)
+    if args.config and Path(args.config).is_file():
+        raw = json.loads(Path(args.config).read_text(encoding='utf-8'))
+        known = {k: v for k, v in raw.items() if k in SandboxServerConfig.__dataclass_fields__}
+        cfg = SandboxServerConfig(**known).clean()
+    if args.port > 0:
+        cfg.port = args.port
+    if args.zone:
+        cfg.zone_id = args.zone
+    if args.max_players > 0:
+        cfg.max_players = args.max_players
+    if args.password is not None:
+        cfg.password = args.password
+    if args.public_host is not None:
+        cfg.public_host = args.public_host
+    if args.xp_mult > 0:
+        cfg.xp_multiplier = args.xp_mult
+    if args.jedi_level > 0:
+        cfg.jedi_unlock_level = args.jedi_level
+    if args.bots >= 0:
+        cfg.bot_count = args.bots
+    if args.idle_ttl > 0:
+        cfg.idle_shard_ttl_sec = args.idle_ttl
+    if args.day_cycle > 0:
+        cfg.day_night_cycle_sec = args.day_cycle
+    if args.initial_hour >= 0.0:
+        cfg.initial_world_hour = args.initial_hour
+    if args.auto_update:
+        cfg.auto_update_enabled = True
+    if args.github_repo:
+        cfg.github_repo = args.github_repo
+    if args.github_branch:
+        cfg.github_branch = args.github_branch
+    if args.github_remote_url:
+        cfg.github_remote_url = args.github_remote_url
+    if args.update_interval > 0:
+        cfg.update_check_interval_sec = args.update_interval
+    if args.single_port_mux:
+        cfg.single_port_mux = True
+    cfg.clean()
+
+    if args.ping_ai:
+        res = ping_ai_backend(ROOT, vars(cfg))
+        print(json.dumps(res, ensure_ascii=False), flush=True)
+        return 0 if res.get('ok') else 1
+
+    server_dir = Path(args.state_dir).resolve() if args.state_dir else (ROOT / 'local' / 'sandbox-server')
+    server_dir.mkdir(parents=True, exist_ok=True)
+    if not args.state_dir:
+        save_server_config(ROOT, cfg)
+
+    cluster = SandboxClusterCoordinator(
+        ROOT,
+        server_dir,
+        cfg,
+        loopback_only=bool(args.loopback_only),
+        isolated_runtime=bool(args.state_dir),
+    )
+
+    stop_flag = {'stop': False}
+
+    def _on_sig(signum, frame):
+        stop_flag['stop'] = True
+
+    signal.signal(signal.SIGINT, _on_sig)
+    if hasattr(signal, 'SIGTERM'):
+        signal.signal(signal.SIGTERM, _on_sig)
+
+    try:
+        rcon_info = cluster.start_rcon_server()
+        gw = cluster.boot_gateway()
+        cluster.write_cluster_status()
+        print(json.dumps(dict(ready=True, port=cfg.port, rcon_port=rcon_info['port'], zone=cfg.zone_id, max_players=cfg.max_players, boot=gw['boot']), ensure_ascii=False), flush=True)
+        began = time.monotonic()
+        stop_file = server_dir / 'stop-server'
+        if stop_file.exists():
+            stop_file.unlink()
+        while cluster.all_procs_alive() and not stop_flag['stop'] and not stop_file.exists():
+            cluster.step_all()
+            if args.max_seconds and (time.monotonic() - began) >= args.max_seconds:
+                break
+            cluster.wait_next_tick(0.45)
+    finally:
+        cluster.shutdown()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

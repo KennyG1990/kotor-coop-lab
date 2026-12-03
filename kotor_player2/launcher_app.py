@@ -13,24 +13,31 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 from urllib.parse import parse_qs, urlparse
+import urllib.request
 import webbrowser
 
 from . import backend
 from . import budget as mod_budget
 from . import epilogue
 from . import games
+from . import github_updater
 from . import hype_deck
 from . import install
+from . import network_access
 from . import openrouter_catalog
 from . import openrouter_setup
 from . import preflight
 from . import retire
+from . import sandbox as sandbox_mod
+from . import sandbox_server as sandbox_srv
 from . import settings as mod_settings
 from .locker import Locker, LockerError
 from .profile import ProfileStore
@@ -152,13 +159,27 @@ class LauncherState:
     """Thread-safe state controller for the Launcher HTTP server."""
 
     def __init__(self, root, *, client_factory=None, balance_fn=None, voice_client_factory=None,
-                 folder_picker=pick_folder_dialog):
+                 folder_picker=pick_folder_dialog, sandbox_spawner=None,
+                 server_spawner=None, client_spawner=None, sandbox_client_factory=None,
+                 updater=None, network_manager=None, local_rcon_fn=None):
         self.root = Path(root).resolve()
         self._lock = threading.Lock()
         self._client_factory = client_factory
         self._balance_fn = balance_fn
         self._voice_client_factory = voice_client_factory
         self._folder_picker = folder_picker
+        self._sandbox_spawner = sandbox_spawner
+        self._server_spawner = server_spawner
+        self._client_spawner = client_spawner
+        self._sandbox_client_factory = sandbox_client_factory
+        self.updater = updater if updater is not None else github_updater.GitHubUpdateManager(self.root)
+        self.network_manager = network_manager if network_manager is not None else network_access.NetworkAccessManager()
+        self._local_rcon_fn = local_rcon_fn
+        self.csrf_token = secrets.token_hex(24)
+        self._last_github_check = None
+        self._last_github_check_ts = 0.0
+        self.sandbox_server_proc = None
+        self.sandbox_server_dir = self.root / 'local' / 'sandbox-server'
         self.selected_game = 'k1'
         self.copy_job = dict(
             state='idle',          # idle | running | done | error
@@ -373,6 +394,8 @@ class LauncherState:
             companion_panel_url=panel_url,
             chronicles_count=len(self.gallery_entries()),
             mod_settings=self.get_mod_settings(),
+            sandbox=sandbox_mod.launcher_catalog(self.root),
+            sandbox_server=self.sandbox_server_snapshot(),
         )
 
     def inspect_source_folder(self, folder, game_id='k1'):
@@ -586,6 +609,437 @@ class LauncherState:
             self.game_proc = proc
         return dict(ok=True, pid=proc.pid, message='Launching KotOR: Unscripted! Stepping aboard...')
 
+    def launch_sandbox(self, *, player_name='', class_key='guardian', zone_id=sandbox_mod.DEFAULT_HUB_ZONE_ID, bot_count=16):
+        with self._lock:
+            if self.game_proc is not None and self.game_proc.poll() is None:
+                return dict(ok=True, already_running=True, message='A KotOR: Unscripted session is already running.')
+
+        pf = self.refresh_preflight(deep_ai=False)
+        by_id = {c['id']: c for c in pf['checks']}
+        for must_pass in ('engine_integrity', 'runtime_deps', 'game_data', 'workspace_ready'):
+            if by_id[must_pass]['status'] != 'pass':
+                raise ValueError(f'Cannot launch Sandbox yet: {by_id[must_pass]["label"]} — {by_id[must_pass]["summary"]}')
+
+        resolved_name = sandbox_mod.sanitize_player_name(player_name)
+        resolved_cls, resolved_zone = sandbox_mod.resolve_player_selection(class_key, zone_id, root=self.root)
+        bots = max(0, min(sandbox_mod.MAX_TOTAL_BOTS, int(bot_count)))
+
+        cfg_path = self.root / 'local' / 'player2' / 'sandbox-config.json'
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_payload = dict(
+            player_name=resolved_name,
+            class_key=resolved_cls.key,
+            zone_id=resolved_zone.zone_id,
+            bot_count=bots,
+        )
+        cfg_path.write_text(json.dumps(cfg_payload, indent=2), encoding='utf-8')
+
+        bundled_py = self.root / 'python' / 'python.exe'
+        py_exe = bundled_py if bundled_py.is_file() else Path(sys.executable)
+        runner_script = self.root / 'tools' / 'sandbox_runner.py'
+        cmd = [str(py_exe), str(runner_script), '--play', '--config', str(cfg_path)]
+
+        if self._sandbox_spawner is not None:
+            proc = self._sandbox_spawner(cmd, cfg_payload)
+        else:
+            flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            log_path = self.root / 'local' / 'player2' / 'launcher-sandbox.log'
+            out_handle = log_path.open('ab')
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(self.root),
+                    stdout=out_handle,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    creationflags=flags,
+                )
+            finally:
+                out_handle.close()
+        with self._lock:
+            self.game_proc = proc
+        return dict(
+            ok=True,
+            pid=getattr(proc, 'pid', 0),
+            resolved=cfg_payload,
+            message=(
+                f'Dropping {resolved_name} ({resolved_cls.label}) onto {resolved_zone.label} '
+                f'with {bots} Galaxy AI travellers...'
+            ),
+        )
+
+    def sandbox_server_snapshot(self):
+        from dataclasses import asdict
+        with self._lock:
+            srv_proc = self.sandbox_server_proc
+        srv_running = srv_proc is not None and srv_proc.poll() is None
+        exit_code = srv_proc.poll() if (srv_proc is not None and not srv_running) else None
+        cfg = sandbox_srv.load_server_config(self.root)
+        status_file = self.sandbox_server_dir / 'server-status.json'
+        live_status = {}
+        if srv_running and status_file.is_file():
+            try:
+                live_status = json.loads(status_file.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                live_status = {}
+        log_tail = []
+        srv_log = self.sandbox_server_dir / 'launcher-server.log'
+        if srv_log.is_file():
+            try:
+                log_tail = srv_log.read_text(encoding='utf-8', errors='replace').splitlines()[-18:]
+            except OSError:
+                log_tail = []
+        rcon_ready = bool(srv_running and ((self.sandbox_server_dir / 'rcon.json').is_file() or self._local_rcon_fn is not None))
+        cli_parts = [
+            f'python tools/sandbox_server.py --port {cfg.port} --zone {cfg.zone_id}',
+            f'--max-players {cfg.max_players} --xp-mult {cfg.xp_multiplier}',
+            f'--jedi-level {cfg.jedi_unlock_level} --bots {cfg.bot_count}',
+        ]
+        if cfg.single_port_mux:
+            cli_parts.append('--single-port-mux')
+        if cfg.password:
+            cli_parts.append(f'--password {cfg.password}')
+        net_snap = self.network_manager.status_snapshot(cfg.port)
+        local_sha = ''
+        try:
+            local_sha = str(self.updater.current_head() or '')
+        except Exception:
+            local_sha = ''
+        return dict(
+            running=srv_running,
+            pid=getattr(srv_proc, 'pid', 0) if srv_running else 0,
+            exit_code=exit_code,
+            rcon_ready=rcon_ready,
+            lan_ip=net_snap['lan_ip'],
+            network_access=net_snap,
+            github_update=self._last_github_check,
+            local_sha=local_sha,
+            log_tail=log_tail,
+            config=asdict(cfg),
+            status=live_status,
+            active_shards=list(live_status.get('active_shards') or []),
+            cli_preview=' '.join(cli_parts),
+            models=[m[0] for m in openrouter_setup.MODELS],
+        )
+
+    def _require_core_install(self):
+        pf = self.refresh_preflight(deep_ai=False)
+        by_id = {c['id']: c for c in pf['checks']}
+        for must_pass in ('engine_integrity', 'runtime_deps', 'game_data', 'workspace_ready'):
+            if by_id[must_pass]['status'] != 'pass':
+                raise ValueError(f'Cannot launch yet: {by_id[must_pass]["label"]} — {by_id[must_pass]["summary"]}')
+
+    def ping_sandbox_ai(self, payload):
+        api_key = str((payload or {}).get('api_key') or '').strip()
+        return sandbox_srv.ping_ai_backend(
+            self.root,
+            payload if isinstance(payload, dict) else {},
+            explicit_key=api_key,
+            client_factory=self._sandbox_client_factory,
+        )
+
+    def start_sandbox_server(self, payload):
+        with self._lock:
+            if self.sandbox_server_proc is not None and self.sandbox_server_proc.poll() is None:
+                return dict(ok=True, already_running=True, server=self.sandbox_server_snapshot(),
+                            message='Dedicated Sandbox Server is already running.')
+        self._require_core_install()
+        cfg = sandbox_srv.load_server_config(self.root)
+        for key in (
+            'server_name', 'port', 'max_players', 'password', 'zone_id', 'bot_count',
+            'xp_multiplier', 'jedi_unlock_level', 'camp_respawn_sec', 'chest_respawn_sec',
+            'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec', 'boss_hp_multiplier',
+            'public_host', 'idle_shard_ttl_sec', 'single_port_mux',
+            'auto_update_enabled', 'github_repo', 'github_branch', 'github_remote_url',
+            'ai_provider', 'primary_model', 'fallback_models', 'temperature', 'usd_hour_cap',
+        ):
+            if isinstance(payload, dict) and key in payload:
+                setattr(cfg, key, payload[key])
+        cfg, cfg_path = sandbox_srv.save_server_config(self.root, cfg)
+
+        stale_rcon = self.sandbox_server_dir / 'rcon.json'
+        if stale_rcon.exists():
+            try:
+                stale_rcon.unlink()
+            except OSError:
+                pass
+
+        bundled_py = self.root / 'python' / 'python.exe'
+        py_exe = bundled_py if bundled_py.is_file() else Path(sys.executable)
+        script = self.root / 'tools' / 'sandbox_server.py'
+        cmd = [str(py_exe), str(script), '--config', str(cfg_path)]
+        if self._server_spawner is not None:
+            proc = self._server_spawner(cmd, cfg_path)
+        else:
+            self.sandbox_server_dir.mkdir(parents=True, exist_ok=True)
+            log_path = self.sandbox_server_dir / 'launcher-server.log'
+            out_handle = log_path.open('ab')
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(self.root),
+                    stdout=out_handle,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                )
+            finally:
+                out_handle.close()
+        with self._lock:
+            self.sandbox_server_proc = proc
+        return dict(
+            ok=True,
+            pid=getattr(proc, 'pid', 0),
+            address=f'127.0.0.1:{cfg.port}',
+            server=self.sandbox_server_snapshot(),
+            message=f'Dedicated Server booting on UDP {cfg.port} ({cfg.zone_id}, Lv {cfg.jedi_unlock_level} Jedi/Sith gate).',
+        )
+
+    def stop_sandbox_server(self):
+        with self._lock:
+            proc = self.sandbox_server_proc
+            self.sandbox_server_proc = None
+        stop_file = self.sandbox_server_dir / 'stop-server'
+        self.sandbox_server_dir.mkdir(parents=True, exist_ok=True)
+        stop_file.touch(exist_ok=True)
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.wait(timeout=4)
+            except Exception:
+                proc.terminate()
+        rcon_file = self.sandbox_server_dir / 'rcon.json'
+        if rcon_file.exists():
+            try:
+                rcon_file.unlink()
+            except OSError:
+                pass
+        cfg = sandbox_srv.load_server_config(self.root)
+        if getattr(self.network_manager, 'upnp_active', False):
+            try:
+                self.network_manager.disable_access(cfg.port)
+            except Exception:
+                pass
+        return dict(ok=True, server=self.sandbox_server_snapshot(), message='Dedicated Sandbox Server stopped.')
+
+    def send_sandbox_rcon(self, command: str):
+        cmd_line = str(command or '').strip()
+        if not cmd_line:
+            raise ValueError('Enter an RCON command (type `help` for a list).')
+        if len(cmd_line) > 512:
+            raise ValueError('RCON command is too long (max 512 chars).')
+        if self._local_rcon_fn is not None:
+            res = dict(self._local_rcon_fn(cmd_line))
+            res.setdefault('command', cmd_line)
+            res['server'] = self.sandbox_server_snapshot()
+            return res
+        rcon_file = self.sandbox_server_dir / 'rcon.json'
+        if not rcon_file.is_file():
+            raise ValueError('Dedicated Server RCON is not ready yet (start or wait for gateway shard to finish booting).')
+        info = json.loads(rcon_file.read_text(encoding='utf-8'))
+        url = f"http://127.0.0.1:{int(info['port'])}/rcon"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(dict(command=cmd_line)).encode('utf-8'),
+            headers={'Content-Type': 'application/json', 'X-Rcon-Token': str(info['token'])},
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=25.0) as resp:
+                res = json.loads(resp.read().decode('utf-8'))
+        except urllib.error.HTTPError as err:
+            err_body = err.read().decode('utf-8', 'replace')
+            try:
+                parsed = json.loads(err_body)
+                msg = parsed.get('error') or parsed.get('output_text') or err_body
+            except ValueError:
+                msg = err_body or str(err)
+            res = dict(ok=False, command=cmd_line, output_text=str(msg), error=str(msg))
+        res['server'] = self.sandbox_server_snapshot()
+        return res
+
+    def restart_sandbox_server(self, reason: str = 'Admin restart from Launcher RCON'):
+        with self._lock:
+            srv_proc = self.sandbox_server_proc
+        srv_running = srv_proc is not None and srv_proc.poll() is None
+        rcon_file = self.sandbox_server_dir / 'rcon.json'
+        if srv_running and (rcon_file.is_file() or self._local_rcon_fn is not None):
+            clean_reason = ' '.join(str(reason or 'Admin restart').split())[:140]
+            return self.send_sandbox_rcon(f'restart {clean_reason}')
+        if srv_running:
+            self.stop_sandbox_server()
+        res = self.start_sandbox_server({})
+        res['output_text'] = res.get('message', 'Dedicated Server restarted.')
+        return res
+
+    def check_github_update(self, *, force: bool = False):
+        now = time.monotonic()
+        if not force and self._last_github_check is not None and (now - self._last_github_check_ts) < 120.0:
+            return dict(self._last_github_check, cached=True)
+        if sandbox_srv.server_config_path(self.root).is_file():
+            cfg = sandbox_srv.load_server_config(self.root)
+            if getattr(cfg, 'github_repo', '') and hasattr(self.updater, 'github_repo'):
+                self.updater.github_repo = cfg.github_repo
+            if getattr(cfg, 'github_branch', '') and hasattr(self.updater, 'branch'):
+                self.updater.branch = cfg.github_branch
+            if getattr(cfg, 'github_remote_url', '') and hasattr(self.updater, 'remote_url'):
+                self.updater.remote_url = cfg.github_remote_url
+        res = dict(self.updater.check_for_update())
+        res['checked_at'] = round(time.time(), 1)
+        res['branch'] = getattr(self.updater, 'branch', '')
+        res['repo'] = getattr(self.updater, 'github_repo', '')
+        self._last_github_check = res
+        self._last_github_check_ts = now
+        return res
+
+    def apply_github_update(self, *, restart_server: bool = True):
+        with self._lock:
+            srv_proc = self.sandbox_server_proc
+        srv_running = srv_proc is not None and srv_proc.poll() is None
+        rcon_file = self.sandbox_server_dir / 'rcon.json'
+
+        if srv_running and restart_server and (rcon_file.is_file() or self._local_rcon_fn is not None):
+            rcon_res = self.send_sandbox_rcon('update_restart')
+            self._last_github_check_ts = 0.0
+            chk = self.check_github_update(force=True)
+            ok = bool(rcon_res.get('ok'))
+            return dict(
+                ok=ok,
+                updated=bool((rcon_res.get('data') or {}).get('updated', ok)),
+                restart_triggered=ok,
+                message=rcon_res.get('output_text') or ('Updated and restarted server.' if ok else rcon_res.get('error', '')),
+                error='' if ok else str(rcon_res.get('error') or rcon_res.get('output_text') or 'Update & restart failed.'),
+                github_update=chk,
+                server=self.sandbox_server_snapshot(),
+            )
+
+        if srv_running and not restart_server:
+            raise ValueError('Use Update & Restart Server while Dedicated Server is running.')
+
+        if srv_running and restart_server:
+            self.stop_sandbox_server()
+        upd = dict(self.updater.apply_update())
+        self._last_github_check_ts = 0.0
+        chk = self.check_github_update(force=True)
+        if not upd.get('ok'):
+            return dict(
+                ok=False,
+                updated=False,
+                restart_triggered=False,
+                old_sha=upd.get('old_sha', ''),
+                new_sha=upd.get('new_sha', ''),
+                dirty_files=upd.get('dirty_files', []),
+                error=upd.get('error') or 'update_failed',
+                message=f"GitHub update refused ({upd.get('error')}).",
+                github_update=chk,
+                server=self.sandbox_server_snapshot(),
+            )
+        restarted = False
+        if restart_server:
+            self.start_sandbox_server({})
+            restarted = True
+        return dict(
+            ok=True,
+            updated=bool(upd.get('updated')),
+            restart_triggered=restarted,
+            old_sha=upd.get('old_sha', ''),
+            new_sha=upd.get('new_sha', ''),
+            error='',
+            message=(
+                f"Updated {str(upd.get('old_sha', ''))[:8]} -> {str(upd.get('new_sha', ''))[:8]}"
+                + (' and restarted Dedicated Server.' if restarted else '.')
+            ),
+            github_update=chk,
+            server=self.sandbox_server_snapshot(),
+        )
+
+    def configure_network_access(self, payload: dict):
+        body = payload if isinstance(payload, dict) else {}
+        action = str(body.get('action') or 'status').strip().lower()
+        cfg = sandbox_srv.load_server_config(self.root)
+        if action == 'open':
+            cfg.single_port_mux = True
+            sandbox_srv.save_server_config(self.root, cfg)
+            res = self.network_manager.enable_one_click_access(
+                cfg.port,
+                open_upnp=bool(body.get('open_upnp', True)),
+                open_firewall=bool(body.get('open_firewall', False)),
+            )
+        elif action == 'close':
+            res = self.network_manager.disable_access(
+                cfg.port,
+                remove_firewall=bool(body.get('remove_firewall', False)),
+            )
+        elif action == 'status':
+            fw = self.network_manager.check_windows_firewall_rule(cfg.port, use_cache=False)
+            res = self.network_manager.status_snapshot(cfg.port)
+            res['ok'] = True
+            res['firewall_rule_present'] = fw
+        else:
+            raise ValueError(f'Unknown network access action: {action!r}')
+        res['server'] = self.sandbox_server_snapshot()
+        return res
+
+    def connect_sandbox_client(self, payload):
+        with self._lock:
+            if self.game_proc is not None and self.game_proc.poll() is None:
+                return dict(ok=True, already_running=True, message='A KotOR: Unscripted client is already running.')
+        self._require_core_install()
+        body = payload if isinstance(payload, dict) else {}
+        address = str(body.get('address') or '').strip()
+        if not address:
+            raise ValueError('Enter a server IP:Port (or join code) to connect.')
+        player_name = sandbox_mod.sanitize_player_name(body.get('player_name') or 'Wanderer')
+        password = str(body.get('password') or '').strip()
+        base_class = str(body.get('base_class') or 'soldier').strip().lower()
+        raw_start = str(body.get('start_zone') or '').strip().lower()
+        start_zone = sandbox_mod.resolve_starting_zone(raw_start) if raw_start else ''
+        if raw_start and start_zone is None:
+            raise ValueError(f'Unknown starting zone: {raw_start!r}')
+
+        bundled_py = self.root / 'python' / 'python.exe'
+        py_exe = bundled_py if bundled_py.is_file() else Path(sys.executable)
+        script = self.root / 'tools' / 'sandbox_client.py'
+        cmd = [
+            str(py_exe), str(script),
+            '--name', player_name,
+            '--address', address,
+            '--base-class', base_class,
+        ]
+        if start_zone:
+            cmd += ['--start-zone', start_zone]
+        if password:
+            cmd += ['--password', password]
+
+        if self._client_spawner is not None:
+            proc = self._client_spawner(
+                cmd, dict(player_name=player_name, address=address, base_class=base_class, start_zone=start_zone or '')
+            )
+        else:
+            log_path = self.root / 'local' / 'player2' / 'launcher-client.log'
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            out_handle = log_path.open('ab')
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(self.root),
+                    stdout=out_handle,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                )
+            finally:
+                out_handle.close()
+        with self._lock:
+            self.game_proc = proc
+        return dict(
+            ok=True,
+            pid=getattr(proc, 'pid', 0),
+            address=address,
+            player_name=player_name,
+            start_zone=start_zone or '',
+            message=f'Connecting {player_name} to {address} (real-time combat enabled)...',
+        )
+
 
 def make_launcher_server(state, port=0):
     """Create a localhost-only `ThreadingHTTPServer` serving the unified Setup & Launcher UI."""
@@ -612,11 +1066,54 @@ def make_launcher_server(state, port=0):
             self.end_headers()
             self.wfile.write(data)
 
+        def _check_host_header(self) -> bool:
+            raw_host = str(self.headers.get('Host') or '').strip().lower()
+            if not raw_host:
+                return True
+            host_only = raw_host
+            if raw_host.startswith('['):
+                host_only = raw_host.split(']', 1)[0] + ']'
+            elif ':' in raw_host:
+                host_only = raw_host.rsplit(':', 1)[0]
+            if host_only not in ('127.0.0.1', 'localhost', '[::1]'):
+                self._send_json(dict(ok=False, error=f'Forbidden Host header ({raw_host}); DNS rebinding blocked.'), HTTPStatus.FORBIDDEN)
+                return False
+            return True
+
+        def _check_post_security(self) -> bool:
+            if not self._check_host_header():
+                return False
+            ctype = str(self.headers.get('Content-Type') or '').strip().lower()
+            if ctype and not ctype.startswith('application/json'):
+                self._send_json(dict(ok=False, error='Forbidden Content-Type; expected application/json.'), HTTPStatus.FORBIDDEN)
+                return False
+            sfs = str(self.headers.get('Sec-Fetch-Site') or '').strip().lower()
+            if sfs and sfs not in ('same-origin', 'none'):
+                self._send_json(dict(ok=False, error=f'Blocked cross-site fetch ({sfs}).'), HTTPStatus.FORBIDDEN)
+                return False
+            origin = str(self.headers.get('Origin') or '').strip().lower()
+            if origin:
+                srv_port = int(self.server.server_port)
+                allowed_origins = (f'http://127.0.0.1:{srv_port}', f'http://localhost:{srv_port}')
+                if origin not in allowed_origins:
+                    self._send_json(dict(ok=False, error=f'Forbidden cross-origin request ({origin}).'), HTTPStatus.FORBIDDEN)
+                    return False
+                if self.headers.get('X-Launcher-Token') != state.csrf_token:
+                    self._send_json(dict(ok=False, error='Missing or invalid X-Launcher-Token CSRF header.'), HTTPStatus.FORBIDDEN)
+                    return False
+            return True
+
         def do_GET(self):
+            if not self._check_host_header():
+                return
             parsed = urlparse(self.path)
             route = parsed.path
             if route in ('/', '/index.html'):
-                html_bytes = UI_HTML_PATH.read_bytes()
+                html_text = UI_HTML_PATH.read_text(encoding='utf-8')
+                csrf_meta = f'<meta name="launcher-csrf" content="{state.csrf_token}">'
+                if '</head>' in html_text:
+                    html_text = html_text.replace('</head>', f'  {csrf_meta}\n</head>', 1)
+                html_bytes = html_text.encode('utf-8')
                 self.send_response(HTTPStatus.OK)
                 self.send_header('Content-Type', 'text/html; charset=utf-8')
                 self.send_header('Cache-Control', 'no-store')
@@ -665,6 +1162,12 @@ def make_launcher_server(state, port=0):
                 gid = (qs.get('game') or ['k1'])[0]
                 self._send_json(state.inspect_source_folder(folder, game_id=gid))
                 return
+            if route == '/api/sandbox/server-status':
+                self._send_json(dict(ok=True, **state.sandbox_server_snapshot()))
+                return
+            if route == '/api/sandbox/github-status':
+                self._send_json(state.check_github_update(force=False))
+                return
             if route == '/api/openrouter/models':
                 qs = parse_qs(parsed.query)
                 force = (qs.get('refresh') or ['0'])[0] == '1'
@@ -694,6 +1197,8 @@ def make_launcher_server(state, port=0):
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self):
+            if not self._check_post_security():
+                return
             parsed = urlparse(self.path)
             route = parsed.path
             length = int(self.headers.get('Content-Length') or 0)
@@ -793,6 +1298,51 @@ def make_launcher_server(state, port=0):
                     return
                 if route == '/api/launch':
                     res = state.launch_game(allow_unverified_ai=bool(body.get('allow_unverified_ai', False)))
+                    self._send_json(res)
+                    return
+                if route == '/api/launch-sandbox':
+                    res = state.launch_sandbox(
+                        player_name=str(body.get('player_name') or ''),
+                        class_key=str(body.get('class_key') or 'guardian'),
+                        zone_id=str(body.get('zone_id') or sandbox_mod.DEFAULT_HUB_ZONE_ID),
+                        bot_count=int(body.get('bot_count', sandbox_mod.DEFAULT_TOTAL_BOTS)),
+                    )
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/ping-ai':
+                    res = state.ping_sandbox_ai(body)
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/start-server':
+                    res = state.start_sandbox_server(body)
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/stop-server':
+                    res = state.stop_sandbox_server()
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/connect-client':
+                    res = state.connect_sandbox_client(body)
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/rcon':
+                    res = state.send_sandbox_rcon(str(body.get('command') or ''))
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/restart-server':
+                    res = state.restart_sandbox_server(str(body.get('reason') or 'Admin restart from Launcher RCON'))
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/check-update':
+                    res = state.check_github_update(force=True)
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/apply-update':
+                    res = state.apply_github_update(restart_server=bool(body.get('restart_server', True)))
+                    self._send_json(res)
+                    return
+                if route == '/api/sandbox/network-access':
+                    res = state.configure_network_access(body)
                     self._send_json(res)
                     return
                 self.send_error(HTTPStatus.NOT_FOUND)

@@ -254,18 +254,27 @@ def desktop_size():
     return size if size[0]>=640 and size[1]>=480 else None
 
 
-def window_arguments(setting=None,desktop=None):
+def window_arguments(setting=None, desktop=None, *, refresh_rate=None, display_mode=None):
     """How the game you watch is shown. The whole screen, as a borderless window over the desktop (the owner,
     2026-11-13: a fixed 1024 by 768 window read as "the game doesn't support full screen"). KOTOR_PLAYER2_WINDOW set
-    to a size such as 1280x720 gives a window of that size instead."""
-    setting=os.environ.get(WINDOW,'') if setting is None else setting
-    sized=re.fullmatch(r'(\d{3,5})x(\d{3,5})',setting.strip().lower())
+    to a size such as 1280x720 gives a window of that size instead. Supports 4K (3840x2160), 2K (2560x1440), ultrawide
+    (3440x1440), and --refresh-rate (0 = max supported by the display)."""
+    setting = os.environ.get(WINDOW, '') if setting is None else setting
+    mode = str(display_mode).strip().lower() if display_mode is not None else None
+    hz_args = ['--refresh-rate', str(max(0, int(refresh_rate)))] if refresh_rate is not None else []
+    sized = re.fullmatch(r'(\d{3,5})x(\d{3,5})(?:@(\d{2,4}|max))?', setting.strip().lower())
     if sized:
-        return ['--fullscreen','0','--borderless','0','--width',sized.group(1),'--height',sized.group(2)]
-    size=desktop if desktop is not None else desktop_size()
+        fs_flag = '1' if mode == 'fullscreen' else '0'
+        bl_flag = '1' if mode == 'borderless' else '0'
+        if sized.group(3):
+            hz_args = ['--refresh-rate', '0' if sized.group(3) == 'max' else str(int(sized.group(3)))]
+        return ['--fullscreen', fs_flag, '--borderless', bl_flag, '--width', sized.group(1), '--height', sized.group(2)] + hz_args
+    size = desktop if desktop is not None else desktop_size()
     if not size:
-        return ['--fullscreen','0','--borderless','0','--width','1024','--height','768']
-    return ['--fullscreen','0','--borderless','1','--width',str(size[0]),'--height',str(size[1])]
+        return ['--fullscreen', '0', '--borderless', '0', '--width', '1024', '--height', '768'] + hz_args
+    fs_flag = '1' if mode == 'fullscreen' else '0'
+    bl_flag = '1' if (mode is None or mode == 'borderless') else '0'
+    return ['--fullscreen', fs_flag, '--borderless', bl_flag, '--width', str(size[0]), '--height', str(size[1])] + hz_args
 
 
 def start_engine(executable,game,directory,name,control,*,host_port=None,visible=False,

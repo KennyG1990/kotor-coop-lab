@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-03",
+  "scope": "Starting Worlds (All 6 Planets), Grounded LLM Dynamic Quests & Murder Mysteries, Wall-Hugged Hub Kiosks, Safe tar_m02aa, Native Ramp/Module Transitions, and GitHub Project v2 Workbook",
+  "status": "VERIFIED",
+  "repos": {
+    "companion_repo": "KennyG1990/kotor-coop-lab (branch: self-directed-build)",
+    "engine_repo": "KennyG1990/kotor-coop-player2 (branch: self-directed-levelup)"
+  },
+  "github_project": {
+    "number": 6,
+    "title": "KotOR: Unscripted Agent Workbook",
+    "url": "https://github.com/users/KennyG1990/projects/6",
+    "issues_linked": [1, 2, 3, 4, 5, 6, 7]
+  },
+  "checks": {
+    "cpp_gtest_targeted": {
+      "command": "tests.exe --gmock_verbose=error --gtest_filter=\"Coop*:Proto*:Roundtrip*\"",
+      "result": "279/279 PASSED (0 failed)"
+    },
+    "cpp_gtest_net_coverage_and_full_non_startup": {
+      "command": "tests.exe --gmock_verbose=error --gtest_filter=\"Coop*:Proto*:Roundtrip*:NetCoverage.*\" && tests.exe --gmock_verbose=error --gtest_filter=\"-StartupSettingsTest.*\"",
+      "result": "290/290 PASSED; 4069/4069 executed PASSED (13 pre-existing skipped, 0 failed; StartupSettingsTest excluded due to pre-existing CB_ATMOSPHERE default issue)",
+      "note": "Targeted Coop*:Proto*:Roundtrip* re-run 279/279 PASS after final trigger.cpp/area.cpp edit"
+    },
+    "engine_staging_preflight": {
+      "command": "preflight.check_engine_integrity(root)",
+      "result": "pass (sha256 matched across fork/host/join)"
+    },
+    "python_pytest_full_5_suites": {
+      "command": "pytest tests/test_dynamic_quests_and_origins.py tests/test_sandbox_server.py tests/test_server_rcon_and_security.py tests/test_sandbox.py tests/test_factions.py -v",
+      "result": "44/44 PASSED"
+    },
+    "python_pytest_post_wallhug_retry": {
+      "command": "pytest tests/test_dynamic_quests_and_origins.py tests/test_sandbox_server.py -v",
+      "result": "27/27 PASSED"
+    },
+    "launcher_ui_browser_subagent": {
+      "target": "#sandboxClientPane -> #sbxClientStartZone",
+      "verified_against": "BROWSER_HOST_FACTS",
+      "result": "PASSED (all 6 worlds + In-Game Menu choice present, selected korr_m33aa, 0 overlaps, 0 overflows)"
+    },
+    "live_engine_hub_kiosk_and_safezone_harness": {
+      "script": "tools/mmo_hub_kiosk_and_safezone_harness.py",
+      "result": "6/6 PASSED",
+      "verified_facts": {
+        "tar_m02aa_safe": true,
+        "tar_m02aa_ambushers_removed": 3,
+        "tar_m02aa_kiosks": {
+          "ebon_board": {"appearance": 53, "wall_hugged": true},
+          "kolto_tank": {"appearance": 39, "wall_hugged": true},
+          "ops_board": {"appearance": 23, "wall_hugged": true}
+        },
+        "native_dan13_ebon_ramp_redirected": true,
+        "ebon_hawk_galaxymap_hooked": true,
+        "screenshots": [
+          "mmo-taris-safe-wall-kiosks.png",
+          "mmo-ebon-hawk-clean-ramp.png"
+        ]
+      }
+    },
+    "live_engine_origins_and_dynamic_quests_harness": {
+      "script": "tools/mmo_origins_and_dynamic_quests_harness.py",
+      "result": "6/6 PASSED",
+      "verified_facts": {
+        "all_6_starting_world_pairs_installed": true,
+        "startzone_redirected_to_korr_m33aa": true,
+        "npc_grounded_quest_inquiry_answered": true,
+        "murder_investigation_corpse_clue_suspects_spawned": true,
+        "murder_solved_6_reward_axes": {
+          "xp": 698,
+          "credits": 360,
+          "reputation": {"sith_academy": 175},
+          "influence": 15,
+          "npc_opinion": {"Inquisitor Drexus": 20},
+          "alignment": 55
+        },
+        "native_journal_ui_entry_rendered": "Murder Case: Acolyte Taren",
+        "screenshot": "mmo-korriban-murder-mystery-and-journal.png"
+      }
+    }
+  }
+}

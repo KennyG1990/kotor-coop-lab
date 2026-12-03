@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-02",
+  "plan_doc": "kotor-coop/docs/plans/2026-12-02-instanced-ebon-hawk-party-and-solo.md",
+  "status": "VERIFIED",
+  "repos": {
+    "kotor-coop-player2": {
+      "branch": "self-directed-levelup",
+      "base_commit": "7e6f6ca",
+      "staged_engine_sha256": "96eb92580a6bf6412dcc4ab77b1af310c808e2fcbf32d20ab02f0319ab4287c7"
+    },
+    "kotor-coop": {
+      "branch": "self-directed-build",
+      "base_commit": "d752591"
+    }
+  },
+  "checks": {
+    "cpp_gtest": {
+      "filter": "*K1HUD*:*Dedicated*:*Coop*:*Protocol*:*Roundtrip*:*NetCoverage*:*Chat*:*StepF*:*Tactical*:*Shader*:*Graphics*:*BlasterDeflection*",
+      "suites": 77,
+      "passed": 436,
+      "total": 436,
+      "exit_code": 0
+    },
+    "python_pytest": {
+      "suites": [
+        "kotor-coop/tests/test_sandbox_server.py",
+        "kotor-coop/tests/test_sandbox.py",
+        "kotor-coop/tests/test_launcher_server.py",
+        "kotor-coop/tests/test_factions.py",
+        "kotor-coop/tests/test_custom_character_and_flashpoint.py",
+        "kotor-coop/tests/test_mod_settings.py"
+      ],
+      "passed": 49,
+      "total": 49,
+      "duration_seconds": 25.58,
+      "exit_code": 0
+    },
+    "live_instanced_ebon_hawk_harness": {
+      "script": "kotor-coop/tools/mmo_instanced_ebon_hawk_harness.py",
+      "passed": 10,
+      "total": 10,
+      "all_passed": true,
+      "exit_code": 0,
+      "single_shard_zone": "ebo_m12aa",
+      "party_phase_id": 1,
+      "solo_phase_id": 431707536,
+      "midship_leave_rephased_id": 759929328,
+      "cross_phase_passthrough_meters": 1.136,
+      "screenshots": {
+        "mmo-ebon-hawk-party-instance": {
+          "width": 1920,
+          "height": 1080,
+          "bytes": 1630261,
+          "mean_rgb": [10.7, 13.9, 17.0]
+        },
+        "mmo-ebon-hawk-solo-instance": {
+          "width": 1920,
+          "height": 1080,
+          "bytes": 1609138,
+          "mean_rgb": [10.4, 13.6, 16.8]
+        }
+      },
+      "checks_passed": [
+        "party_formed_and_solo_separate",
+        "aria_boarded_alone_without_yanking_party",
+        "single_ebon_hawk_shard_two_isolated_phases",
+        "3d_snapshot_and_roster_isolated",
+        "cross_phase_collision_passthrough",
+        "non_leader_blocked_and_solo_course_chat_isolated",
+        "shots_party_and_solo_captured",
+        "solo_disembarked_alone_to_tatooine",
+        "party_disembarked_together_to_dantooine_solo_untouched",
+        "dynamic_midship_party_leave_rephases_live"
+      ]
+    },
+    "live_systematic_overhaul_regression": {
+      "script": "kotor-coop/tools/mmo_systematic_overhaul_harness.py",
+      "passed": 29,
+      "total": 29,
+      "all_passed": true,
+      "exit_code": 0,
+      "screenshots": {
+        "mmo-ebon-hawk-cockpit": {
+          "width": 1920,
+          "height": 1080,
+          "bytes": 1561085,
+          "mean_rgb": [9.5, 13.1, 16.6]
+        }
+      }
+    },
+    "preflight_engine_integrity": {
+      "status": "pass",
+      "sha256": "96eb92580a6bf6412dcc4ab77b1af310c808e2fcbf32d20ab02f0319ab4287c7"
+    },
+    "runtime_hygiene": {
+      "engine_procs": 0,
+      "override_files": 0
+    }
+  }
+}

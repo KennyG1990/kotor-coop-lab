@@ -1,0 +1,33 @@
+{
+  "task": "2026-12-03 GitHub main promotion and v0.6.0-rc1 Mini PC release candidate",
+  "lane": "FULL",
+  "status": "VERIFIED",
+  "engine_repo": {
+    "repo": "KennyG1990/kotor-coop-player2",
+    "default_branch": "main",
+    "commit": "f857a4d42de5dfe3fe80e512cb860a90fdeb4916",
+    "engine_binary_sha256": "e78e2790e4eb3b800c8d73527cd69413582f0b2f4f2ecab274ca7bcf64a74903"
+  },
+  "lab_repo": {
+    "repo": "KennyG1990/kotor-coop-lab",
+    "default_branch": "main",
+    "sanitized_harness_scripts": 15
+  },
+  "checks": {
+    "python_compileall": "pass (tools/ and kotor_player2/)",
+    "pytest_rcon_security_and_launcher": "9 passed (including test_github_updater_packaged_build_version_fallback and NativeSelfExtractingExeTests)",
+    "pytest_launcher_sandbox_http": "1 passed (LauncherDedicatedSandboxHttpTests)",
+    "pytest_sandbox_and_dynamic_quests": "27 passed prior to launcher_app one-block change, re-validated via LauncherDedicatedSandboxHttpTests + compileall"
+  },
+  "release_target": {
+    "tag": "v0.6.0-rc1",
+    "target_branch": "main",
+    "prerelease": true,
+    "assets": [
+      "KotOR-Unscripted-Setup-f857a4d.exe",
+      "KotOR-Unscripted-f857a4d.zip",
+      "openal-soft-1.24.3.tar.gz",
+      "ffmpeg LGPL source archive"
+    ]
+  }
+}

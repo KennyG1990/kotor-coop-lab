@@ -1,0 +1,703 @@
+"""Galaxy Factions, Gangs, HQ Command Structures, Reputation, Hidden Quests & Engine Perks.
+
+Defines all 11 joinable orders, gangs, syndicates, tribes, and secret societies across KotOR 1:
+- Orders (Level-8 Trial required): Jedi Order (`danm13`), Sith Academy (`korr_m35aa`)
+- Gangs / Syndicates / Guilds: Hidden Beks (`tar_m11aa`), Black Vulkars (`tar_m10aa`),
+  The Exchange (`tar_m08aa`), Bounty Hunters' Guild (`tat_m17ad`)
+- Corps / Tribes / Factions / Secret Orders: Czerka Corporation (`tat_m17ag`),
+  Sand People (`tat_m20aa`), Wookiee Resistance (`kas_m23aa`),
+  GenoHaradan (`manm26ab`), Republic Fleet Command (`manm26ae`)
+"""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class FactionNpcSpec:
+    tag: str
+    name: str
+    role: str           # 'leader' | 'officer' | 'quartermaster' | 'secret'
+    title: str
+    class_key: str      # valid key in sandbox.CLASS_BY_KEY
+    greeting: str
+
+
+@dataclass(frozen=True)
+class RankPerkSpec:
+    rank_index: int     # 0-based into spec.ranks
+    label: str
+    feats: tuple = ()
+    spells: tuple = ()
+    fp_bonus: int = 0
+    xp_bonus: float = 0.0
+    credit_bonus: float = 0.0
+    drop_bonus: float = 0.0
+    items: tuple = ()
+
+
+@dataclass(frozen=True)
+class HiddenQuestSpec:
+    title: str
+    rep_required: int
+    prompt: str
+    target_name: str
+    target_tpl: str
+    reward_items: tuple
+    bonus_feats: tuple = ()
+    bonus_spells: tuple = ()
+    bonus_fp: int = 0
+    perk_label: str = ''
+
+
+@dataclass(frozen=True)
+class FactionSpec:
+    faction_id: str
+    name: str
+    short_label: str
+    hq_zone: str
+    category: str       # 'order' | 'gang' | 'syndicate' | 'guild' | 'corp' | 'tribe' | 'secret' | 'military'
+    rivals: tuple
+    trial_required: bool
+    join_blurb: str
+    ranks: tuple        # tuple of (rep_threshold, rank_title)
+    npcs: tuple         # tuple of FactionNpcSpec
+    rank_perks: tuple   # tuple of RankPerkSpec
+    hidden_quest: HiddenQuestSpec
+    dynamic_quests: tuple
+
+
+FACTIONS = (
+    FactionSpec(
+        faction_id='jedi_order',
+        name='Jedi Order',
+        short_label='Jedi',
+        hq_zone='danm13',
+        category='order',
+        rivals=('sith_academy', 'the_exchange', 'genoharadan'),
+        trial_required=True,
+        join_blurb='Guardians of the Light headquartered at the Dantooine Jedi Enclave.',
+        ranks=((0, 'Enclave Hopeful'), (100, 'Padawan'), (250, 'Jedi Knight'), (450, 'Jedi Master'), (700, 'Council Sentinel')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_jedi_leader', 'Master Vandar Tokare', 'leader', 'Council Grand Master', 'consular',
+                           'The Force moves through these halls, initiate. Prove your calm before claiming a saber.'),
+            FactionNpcSpec('p2legend_hq_jedi_officer', 'Master Zhar Lestin', 'officer', 'Padawan Instructor', 'guardian',
+                           'Steel and serenity alike require trial in the field. Ask me for Council assignments.'),
+            FactionNpcSpec('p2legend_hq_jedi_secret', 'Master Dorak', 'secret', 'Chronicler of the Enclave', 'sentinel',
+                           'Deep beneath Dantooine sleep visions of an older darkness. Earn our trust first.'),
+            FactionNpcSpec('p2legend_hq_jedi_qm', 'Enclave Quartermaster Talia', 'quartermaster', 'Armory Keeper', 'guardian',
+                           'Robes, crystals, and Enclave battle focus belong to those who serve the Light.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Padawan Initiation (Force Sensitive, Lightsaber, Force Push, +60 FP, +10% XP)',
+                         feats=(116, 43, 55), spells=(23,), fp_bonus=60, xp_bonus=0.10),
+            RankPerkSpec(2, 'Knight Mastery (Adv. Jedi Defense, Knight Speed, +40 FP)',
+                         feats=(1,), spells=(34,), fp_bonus=40),
+            RankPerkSpec(4, 'Council Sentinel Blessing (Master Jedi Defense, Force Wave, Heal, +50 FP, +20% XP)',
+                         feats=(24,), spells=(26, 28), fp_bonus=50, xp_bonus=0.20, items=('g_a_jedirobe02',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Echoes of the Star Forge',
+            rep_required=250,
+            prompt='A fallen shadow lingers near Dantooine ruins. Strike down the Rogue Dark Shade.',
+            target_name='Rogue Dark Shade',
+            target_tpl='g_darkjedi005',
+            reward_items=('g_a_kghtrobe01', 'g_w_sbrcrstl09', 'g_i_belt006'),
+            bonus_feats=(89,),
+            perk_label='Council Lore: Force Focus Advanced',
+        ),
+        dynamic_quests=(
+            ('Purge the Kath Pack Threat', 'Thin dangerous predators encroaching on Enclave settlers.'),
+            ('Track Rogue Dark Acolytes', 'Intercept fallen Force-users operating along frontier roads.'),
+            ('Secure Ancient Holocron Shards', 'Defeat Tomb/Ruins scavengers threatening Jedi relics.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='sith_academy',
+        name='Sith Academy',
+        short_label='Sith',
+        hq_zone='korr_m35aa',
+        category='order',
+        rivals=('jedi_order', 'republic_fleet'),
+        trial_required=True,
+        join_blurb='Aspirants of Passion trained in Dreshdae and the Korriban Sith Academy.',
+        ranks=((0, 'Hopeful'), (100, 'Sith Acolyte'), (250, 'Sith Marauder'), (450, 'Sith Assassin'), (700, 'Dark Lord')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_sith_leader', 'Master Uthar Wynn', 'leader', 'Academy Headmaster', 'consular',
+                           'Strength decides who walks out of Korriban alive, acolyte. Impress me and claim prestige.'),
+            FactionNpcSpec('p2legend_hq_sith_officer', 'Yuthura Ban', 'officer', 'Senior Sith Instructor', 'guardian',
+                           'A true Sith takes territory and destroys rivals cleanly. Request prestige tasks here.'),
+            FactionNpcSpec('p2legend_hq_sith_secret', 'Lashowe', 'secret', 'Tomb Rival & Seeker', 'sentinel',
+                           'Old tombs hold artifacts Uthar locks away. Prove your ruthlessness for the hidden key.'),
+            FactionNpcSpec('p2legend_hq_sith_qm', 'Overseer Harkun', 'quartermaster', 'Armory Overseer', 'guardian',
+                           'Crimson focus crystals and Academy iron are earned in blood, never begged for.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Sith Awakening (Force Sensitive, Lightsaber, Shock, +60 FP, +10% XP)',
+                         feats=(116, 43, 55), spells=(43,), fp_bonus=60, xp_bonus=0.10),
+            RankPerkSpec(2, 'Marauder Wrath (Power Attack, Lightning, Choke, +40 FP)',
+                         feats=(28,), spells=(35, 9), fp_bonus=40),
+            RankPerkSpec(4, 'Dark Lord Sovereignty (Master Power Attack, Force Storm, +50 FP, +20% XP)',
+                         feats=(83,), spells=(25,), fp_bonus=50, xp_bonus=0.20, items=('g_a_clothes05',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Blood of Ajunta Pall',
+            rep_required=250,
+            prompt='A tomb usurper claims the ancient blade right. Destroy the Tomb Usurper.',
+            target_name='Tomb Usurper',
+            target_tpl='g_darkjedi005',
+            reward_items=('g_a_clothes05', 'g_w_lghtsbr02', 'g_w_sbrcrstl08', 'g_i_gauntlet04'),
+            bonus_feats=(90,),
+            perk_label='Sith Dominance: Force Focus Mastery',
+        ),
+        dynamic_quests=(
+            ('Break Weak Hopefuls', 'Crush feral Tuk\'ata packs and rival scavengers for prestige.'),
+            ('Silence Korriban Dissidents', 'Eliminate deserting dark acolytes before Uthar notices.'),
+            ('Tribute from the Ash Valley', 'Reclaim stolen Sith war-tech from rogue patrol droids.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='hidden_beks',
+        name='Hidden Beks',
+        short_label='Beks',
+        hq_zone='tar_m11aa',
+        category='gang',
+        rivals=('black_vulkars',),
+        trial_required=False,
+        join_blurb='Honor-bound Lower City swoop gang resisting Vulkar terror under Gadon Thek.',
+        ranks=((0, 'Rookie Rider'), (100, 'Street Runner'), (250, 'Enforcer'), (450, 'Lieutenant'), (700, 'Bek Captain')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_bek_leader', 'Gadon Thek', 'leader', 'Bek Founder & Boss', 'scoundrel',
+                           'Even blind I can size up a shooter. Keep faith with the Beks and Taris backs you.'),
+            FactionNpcSpec('p2legend_hq_bek_officer', 'Zaerdra', 'officer', 'First Lieutenant', 'soldier',
+                           'Black Vulkars hit our couriers every hour. Grab a contract and teach them manners.'),
+            FactionNpcSpec('p2legend_hq_bek_secret', 'Bek Scout Jax', 'secret', 'Prototype Watcher', 'scout',
+                           'Someone slipped an accelerator schematic down to the Lower tunnels. Get rep and ask again.'),
+            FactionNpcSpec('p2legend_hq_bek_qm', 'Bek Quartermaster Dax', 'quartermaster', 'Garage Quartermaster', 'scout',
+                           'Tuned carbines, armor plates, and stimpacks ready for riders in good standing.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Bek Grit (Toughness, +5% XP)', feats=(84,), xp_bonus=0.05),
+            RankPerkSpec(2, 'Swoop Gunner (Rapid Shot, Weapon Focus Blaster)', feats=(30, 32)),
+            RankPerkSpec(4, 'Turf Commander (Improved Toughness, Improved Rapid Shot, +15% Credits)',
+                         feats=(123, 92), credit_bonus=0.15, items=('g_a_class5002',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Stolen Accelerator Core',
+            rep_required=200,
+            prompt='A Vulkar saboteur stole our experimental prototype. Hunt down the Vulkar Saboteur.',
+            target_name='Vulkar Saboteur',
+            target_tpl='g_blkvulkgang01',
+            reward_items=('g_a_class5002', 'g_w_blstrpstl005', 'g_i_belt004'),
+            bonus_feats=(113,),
+            perk_label='Street Duelist Reflexes (Dueling)',
+        ),
+        dynamic_quests=(
+            ('Push Back Black Vulkar Prowlers', 'Clear hostile street gangs out of Lower City lanes.'),
+            ('Cull Rakghoul Incursions', 'Clear Under-tunnel monsters before they breach the Bek lift.'),
+            ('Intercept Taris Contraband', 'Disrupt hostile raiders hauling stolen swoop parts.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='black_vulkars',
+        name='Black Vulkars',
+        short_label='Vulkars',
+        hq_zone='tar_m10aa',
+        category='gang',
+        rivals=('hidden_beks',),
+        trial_required=False,
+        join_blurb='Ruthless Taris cyber-gang seizing Lower City swoop racks by brute force.',
+        ranks=((0, 'Prospect'), (100, 'Pit Bruiser'), (250, 'Speed Freak'), (450, 'Cyber Chief'), (700, 'Vulkar Warboss')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_vulkar_leader', 'Brejik', 'leader', 'Black Vulkar Boss', 'soldier',
+                           'Rules belong to whoever owns the track. Ride hard, break Bek skulls, get paid.'),
+            FactionNpcSpec('p2legend_hq_vulkar_officer', 'Kandon Ark', 'officer', 'Operations Chief', 'scoundrel',
+                           'Gadon gets soft and old. Take a raid job if you want Vulkar chrome and credits.'),
+            FactionNpcSpec('p2legend_hq_vulkar_secret', 'Vexis the Mechanic', 'secret', 'Black-Ops Tuner', 'scout',
+                           'We got an off-book hit list tucked under the spice crates. Prove your nerve first.'),
+            FactionNpcSpec('p2legend_hq_vulkar_qm', 'Vulkar Enforcer Rusk', 'quartermaster', 'Armory Bruiser', 'soldier',
+                           'Heavy vibroblades and scarred battle suits for anyone earning real turf cuts.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Garage Brawler (Power Attack, +10% Credits)', feats=(28,), credit_bonus=0.10),
+            RankPerkSpec(2, 'Street Cutter (Critical Strike, Weapon Focus Melee)', feats=(8, 37)),
+            RankPerkSpec(4, 'Vulkar Chrome Mastery (Imp. Power Attack, Master Critical Strike, +20% Credits)',
+                         feats=(17, 81), credit_bonus=0.20, items=('g_a_class6002',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Garage Blood Pact',
+            rep_required=200,
+            prompt='An armored Bek hit-squad leader marked our garage. Wipe out the Bek Hit-Squad Champion.',
+            target_name='Bek Hit-Squad Champion',
+            target_tpl='g_mandalor01',
+            reward_items=('g_a_class6002', 'g_w_vbroswrd03', 'g_i_gauntlet03'),
+            bonus_feats=(51,),
+            perk_label='Melee Mastery (Weapon Specialization Melee)',
+        ),
+        dynamic_quests=(
+            ('Smash Rival Swoop Crews', 'Take down opposing gang patrols and raiders for protection cuts.'),
+            ('Strip Security Patrols', 'Crack hostile patrol droids for black-market servomotors.'),
+            ('Dominate Outer Hunting Lanes', 'Collect trophy kills to remind Taris who owns the streets.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='the_exchange',
+        name='The Exchange',
+        short_label='Exchange',
+        hq_zone='tar_m08aa',
+        category='syndicate',
+        rivals=('republic_fleet', 'jedi_order'),
+        trial_required=False,
+        join_blurb='Galactic crime syndicate moving spice, black-market hardware, and bounties.',
+        ranks=((0, 'Smuggler Contact'), (100, 'Syndicate Courier'), (250, 'Cartel Enforcer'), (450, 'Vigo'), (700, 'Syndicate Baron')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_exch_leader', 'Davik Kang', 'leader', 'Taris Exchange Crime Lord', 'scoundrel',
+                           'Power is merely credit balance with a sharper trigger. Earn for The Exchange and thrive.'),
+            FactionNpcSpec('p2legend_hq_exch_officer', 'Calo Nord', 'officer', 'Chief Syndicate Enforcer', 'soldier',
+                           'One. Two. Finish your contracts quickly and nobody asks questions.'),
+            FactionNpcSpec('p2legend_hq_exch_secret', 'Hutt Broker Zax', 'secret', 'Ledger Whisperer', 'scoundrel',
+                           'Someone skims off Davik\'s off-world crates. Hit 200 standing and I\'ll name the target.'),
+            FactionNpcSpec('p2legend_hq_exch_qm', 'Exchange Quartermaster Hudrow', 'quartermaster', 'Vault Keeper', 'scout',
+                           'Smuggled heavy pistols and syndicate shielding for proven earners.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Cartel Shrewdness (Empathy, +15% Credits)', feats=(10,), credit_bonus=0.15),
+            RankPerkSpec(2, 'Dual-Trigger Finesse (Two-Weapon Fighting, Ambidexterity)', feats=(9, 3)),
+            RankPerkSpec(4, 'Syndicate Vigo Privilege (Adv. Two-Weapon Fighting, Skill Focus Persuade, +25% Credits)',
+                         feats=(85, 73), credit_bonus=0.25, items=('g_a_class7001',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title="Davik's Off-World Ledger",
+            rep_required=200,
+            prompt='A rogue auditor fled with encrypted Exchange accounts. Silence the Rogue Syndicate Auditor.',
+            target_name='Rogue Syndicate Auditor',
+            target_tpl='g_mandalor02',
+            reward_items=('g_w_blstrpstl006', 'g_a_class7001', 'g_i_belt010'),
+            bonus_feats=(46,),
+            perk_label='Cartel Gunfighter (Weapon Specialization Blaster)',
+        ),
+        dynamic_quests=(
+            ('Collect Syndicate Debt', 'Eliminate stubborn raiders dodging Exchange tariffs.'),
+            ('Clear Smuggler Shipping Lanes', 'Destroy beasts and patrols delaying spice freighters.'),
+            ('Seize Rival Stockpiles', 'Secure high-risk combat targets across outer zones.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='hunters_lodge',
+        name="Hunters' Lodge",
+        short_label='Hunters Lodge',
+        hq_zone='tat_m17ad',
+        category='guild',
+        rivals=(),
+        trial_required=False,
+        join_blurb='Independent Rim marksmen operating out of the Anchorhead Hunting Lodge.',
+        ranks=((0, 'Freelance Tracker'), (100, 'Licensed Hunter'), (250, 'Trophy Marksman'), (450, 'Master Stalker'), (700, 'Apex Grandhunter')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_bh_leader', 'Fazil the Huntmaster', 'leader', 'Lodge Guildmaster', 'scout',
+                           'No politics here — only clean contracts, paid marks, and steady aim.'),
+            FactionNpcSpec('p2legend_hq_bh_officer', 'Marshal Cassus', 'officer', 'Contract Dispatcher', 'soldier',
+                           'Got fresh prey prowling every starport perimeter. Ask me for work anytime.'),
+            FactionNpcSpec('p2legend_hq_bh_secret', 'Mandalorian Veteran Ordo', 'secret', 'Apex Contract Holder', 'soldier',
+                           'Real prey isn\'t listed on the public board. Earn 200 Lodge rep to hear the big mark.'),
+            FactionNpcSpec('p2legend_hq_bh_qm', 'Lodge Armorer Greel', 'quartermaster', 'Lodge Armory Master', 'scout',
+                           'Long-range carbines, heavy repeaters, and hunting visors stocked for Lodge blood.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Guild Marksmanship (Sniper Shot, +10% Drop Bonus)', feats=(31,), drop_bonus=0.10),
+            RankPerkSpec(2, 'Long-Range Precision (Weapon Focus Rifle, Imp. Sniper Shot)', feats=(33, 20)),
+            RankPerkSpec(4, 'Apex Stalker Edge (Master Sniper Shot, Weapon Spec Rifle, +20% Drop Bonus)',
+                         feats=(77, 47), drop_bonus=0.20, items=('g_a_class8001',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Apex Trophy Contract',
+            rep_required=200,
+            prompt='A rogue Mandalorian hunter poached our top Guild client. Defeat the Rogue Mandalorian Hunter.',
+            target_name='Rogue Mandalorian Hunter',
+            target_tpl='g_mandalor02',
+            reward_items=('g_w_hvyblstr02', 'g_a_class8001', 'g_i_mask05'),
+            bonus_feats=(49,),
+            perk_label='Heavy Ordinance Training (Weapon Spec Heavy Weapons)',
+        ),
+        dynamic_quests=(
+            ('Cull Desert Predators', 'Clear high-danger wildlife packs for Guild pelts and bounties.'),
+            ('Eliminate Wanted Mercenaries', 'Bring down rogue raiders operating outside Anchorhead.'),
+            ('Track Rogue Assassin Droids', 'Recover targeting cores from malfunctioning combat droids.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='czerka_corp',
+        name='Czerka Corporation',
+        short_label='Czerka',
+        hq_zone='tat_m17ag',
+        category='corp',
+        rivals=('wookiee_resistance', 'sand_people'),
+        trial_required=False,
+        join_blurb='Galactic megacorporation funding aggressive mining, slaving, and droid R&D.',
+        ranks=((0, 'Contractor'), (100, 'Security Operative'), (250, 'Regional Factor'), (450, 'Executive Director'), (700, 'Board Enforcer')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_cz_leader', 'Greeta Holda', 'leader', 'Tatooine Czerka Director', 'scoundrel',
+                           'Profit solves what diplomacy merely delays. Protect Czerka assets and collect hazard pay.'),
+            FactionNpcSpec('p2legend_hq_cz_officer', 'Protocol Officer Krel', 'officer', 'Compliance Liaison', 'scout',
+                           'Every eliminated threat raises quarterly margin. Request field contracts here.'),
+            FactionNpcSpec('p2legend_hq_cz_secret', 'Security Chief Dax', 'secret', 'Black-Budget R&D Lead', 'soldier',
+                           'Our off-grid prototype went rogue outside Anchorhead. Prove corporate loyalty first.'),
+            FactionNpcSpec('p2legend_hq_cz_qm', 'Czerka Requisitions Officer', 'quartermaster', 'Corporate Vault Lead', 'scout',
+                           'Corporate implants, heavy shields, and military-issue rifles for top performers.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Corporate Technician (Gear Head, +15% Credits)', feats=(12,), credit_bonus=0.15),
+            RankPerkSpec(2, 'R&D Cybernetics (Implant Lv 1, Skill Focus Repair)', feats=(14, 74)),
+            RankPerkSpec(4, 'Executive Cyber-Suite (Implant Lv 2 & Lv 3, +25% Credits)',
+                         feats=(15, 16), credit_bonus=0.25, items=('g_i_frarmbnds04',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Project Sandcrawler Blackfile',
+            rep_required=200,
+            prompt='A classified Czerka assault unit went rogue with executive data. Scrap the Rogue Droid Prototype.',
+            target_name='Rogue Droid Prototype',
+            target_tpl='g_assaultdroid01',
+            reward_items=('g_i_implant301', 'g_w_blstrrfl004', 'g_i_frarmbnds04'),
+            bonus_feats=(75,),
+            perk_label='Corporate Override (Skill Focus Security)',
+        ),
+        dynamic_quests=(
+            ('Pacify Mining Perimeters', 'Drive off hostile wildlife stalling Czerka sandcrawlers.'),
+            ('Audit Hostile Raider Camps', 'Clear unauthorized scavengers near frontier outposts.'),
+            ('Salvage Haywire War Droids', 'Destroy defective units and recover proprietary circuitry.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='sand_people',
+        name='Sand People',
+        short_label='Tuskens',
+        hq_zone='tat_m20aa',
+        category='tribe',
+        rivals=('czerka_corp',),
+        trial_required=False,
+        join_blurb='Fierce Tatooine dune tribes defending sacred oasis territory with Gaffi steel.',
+        ranks=((0, 'Outsider'), (100, 'Dune Scout'), (250, 'Gaffi Warrior'), (450, 'Bantha Champion'), (700, 'Tribal War-Chief')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_tusken_leader', 'Tusken Chieftain', 'leader', 'Enclave War-Chief', 'soldier',
+                           'Few off-worlders earn breath inside our canyon. Hunt with honor and the desert opens.'),
+            FactionNpcSpec('p2legend_hq_tusken_officer', 'Gaffi War-Leader', 'officer', 'Raiding Pack Master', 'scout',
+                           'Water thieves and metal beasts spoil the sands. Strike them down for tribal standing.'),
+            FactionNpcSpec('p2legend_hq_tusken_secret', 'Storyteller Elder', 'secret', 'Keeper of the Sands', 'scoundrel',
+                           'Old legends speak of a Krayt-haunted alpha roaming the dunes. Earn 200 rep first.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Desert Endurance (Great Fortitude, +10% XP)', feats=(13,), xp_bonus=0.10),
+            RankPerkSpec(2, 'Gaffi Frenzy (Flurry, Weapon Focus Melee)', feats=(11, 37)),
+            RankPerkSpec(4, 'Dune Warlord Vitality (Improved Flurry, Master Toughness)',
+                         feats=(91, 124), items=('g_a_class6002',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Pearl of the Shifting Dunes',
+            rep_required=200,
+            prompt='An enormous beast terrorizes the sacred ridge. Slay the Dune Stalker Alpha.',
+            target_name='Dune Stalker Alpha',
+            target_tpl='g_wraid02',
+            reward_items=('g_w_gaffi001', 'g_a_class6002', 'g_i_belt005'),
+            bonus_feats=(51,),
+            perk_label='Gaffi Mastery (Weapon Specialization Melee)',
+        ),
+        dynamic_quests=(
+            ('Drive Out Dune Predators', 'Hunt savage wraids and stalkers near tribal waterlines.'),
+            ('Repel Off-World Intruders', 'Clear armed trespassers encroaching on desert territory.'),
+            ('Scrap Metal Watchers', 'Smash hostile frontier droids intruding on canyon trails.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='wookiee_resistance',
+        name='Wookiee Resistance',
+        short_label='Wookiees',
+        hq_zone='kas_m23aa',
+        category='tribe',
+        rivals=('czerka_corp',),
+        trial_required=False,
+        join_blurb='Rwookrrorro defenders fighting Czerka slavers and Shadowlands horrors under Freyyr.',
+        ranks=((0, 'Honor Ally'), (100, 'Canopy Guard'), (250, 'Bowcaster Warden'), (450, 'Elder Champion'), (700, 'Wroshyr Liberator')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_wook_leader', 'Freyyr', 'leader', 'Chieftain of Rwookrrorro', 'soldier',
+                           'Stand against slavers and predators, friend, and the canopy itself stands behind you.'),
+            FactionNpcSpec('p2legend_hq_wook_officer', 'Worrroznor', 'officer', 'Village War-Captain', 'soldier',
+                           'Czerka thugs and wild beasts prowl beneath the walkways. Aid our patrols for honor.'),
+            FactionNpcSpec('p2legend_hq_wook_secret', 'Shadowlands Guide Rorworr', 'secret', 'Deep-Canopy Hunter', 'scout',
+                           'Deep below the lifts lurks a nightmare kinrath alpha. Prove your strength at 200 rep.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Wroshyr Vigor (Wookiee Endurance, +10% XP)', feats=(95,), xp_bonus=0.10),
+            RankPerkSpec(2, 'Canopy Defender (Toughness, Weapon Focus Rifle)', feats=(84, 33)),
+            RankPerkSpec(4, 'Elder Sentinel Might (Improved Toughness, Weapon Spec Rifle)',
+                         feats=(123, 47), items=('g_w_bowcstr001',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Shadowlands Ritual Blade',
+            rep_required=200,
+            prompt='A monstrous alpha stalks hunters in the lower canopy. Slay the Shadowlands Beast Champion.',
+            target_name='Shadowlands Beast Champion',
+            target_tpl='g_kinrath02',
+            reward_items=('g_w_bowcstr002', 'g_w_vbroswrd04', 'g_i_gauntlet04'),
+            bonus_feats=(13,),
+            perk_label='Life-Debt Resilience (Great Fortitude)',
+        ),
+        dynamic_quests=(
+            ('Break Czerka Slaver Raids', 'Eliminate hostile mercenary patrols threatening Wookiee lifts.'),
+            ('Thin Shadowlands Packs', 'Cut back wild beasts climbing toward village walkways.'),
+            ('Destroy Armed Security Units', 'Smash corporate patrols guarding illicit cages.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='genoharadan',
+        name='GenoHaradan',
+        short_label='GenoHaradan',
+        hq_zone='manm26ab',
+        category='secret',
+        rivals=('republic_fleet', 'jedi_order'),
+        trial_required=False,
+        join_blurb='Shadow guild manipulating galactic history from hidden chambers in Ahto City.',
+        ranks=((0, 'Unseen Initiate'), (100, 'Silent Knife'), (250, 'Veiled Handler'), (450, 'Shadow Arbiter'), (700, 'Overseer of Five')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_geno_leader', 'Hulas', 'leader', 'Master Overseer', 'scoundrel',
+                           'History remembers queens and generals. We decide which of them live past sunset.'),
+            FactionNpcSpec('p2legend_hq_geno_officer', 'Silent Handler Vorn', 'officer', 'Contract Courier', 'scout',
+                           'Clean targets, zero noise. Accept a covert elimination contract when ready.'),
+            FactionNpcSpec('p2legend_hq_geno_secret', 'Shadow Mask Rael', 'secret', 'Inner Circle Watcher', 'scoundrel',
+                           'A rogue assassin threatens exposure. Reach 200 standing to unlock the Fifth Mark.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Unseen Blade (Sneak Attack 1d6, Skill Focus Stealth, +15% Drop Bonus)',
+                         feats=(60, 71), drop_bonus=0.15),
+            RankPerkSpec(2, 'Shadow Evasion (Sneak Attack 2d6, Lightning Reflexes)', feats=(61, 22)),
+            RankPerkSpec(4, 'Fifth-Mark Phantom (Sneak Attack 3d6, Uncanny Dodge, +25% Drop Bonus)',
+                         feats=(62, 56), drop_bonus=0.25, items=('g_i_mask06',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='The Fifth Mark',
+            rep_required=200,
+            prompt='A rogue high-value Force assassin broke the covenant. Silence the High-Value Rogue Mark.',
+            target_name='High-Value Rogue Mark',
+            target_tpl='g_darkjedi02',
+            reward_items=('g_w_vbroshort03', 'g_i_mask06', 'g_i_frarmbnds03'),
+            bonus_feats=(57,),
+            perk_label='Phantom Instinct (Uncanny Dodge II)',
+        ),
+        dynamic_quests=(
+            ('Erase Unwanted Witnesses', 'Execute high-risk targets beyond city jurisdiction.'),
+            ('Purge Compromised Operatives', 'Clear rogue squads threatening GenoHaradan anonymity.'),
+            ('Covert Asset Recovery', 'Eliminate field threats and recover encrypted drop caches.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='republic_fleet',
+        name='Republic Fleet Command',
+        short_label='Republic',
+        hq_zone='manm26ae',
+        category='military',
+        rivals=('sith_academy', 'the_exchange', 'genoharadan'),
+        trial_required=False,
+        join_blurb='Republic intelligence and vanguard command defending kolto routes from Manaan.',
+        ranks=((0, 'Auxiliary'), (100, 'Ensign'), (250, 'SpecForce Lieutenant'), (450, 'Fleet Commander'), (700, 'Vanguard Admiral')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_rep_leader', 'Roland Wann', 'leader', 'Republic Ambassador', 'scoundrel',
+                           'Without Manaan\'s kolto, the fleet bleeds out. Stand with the Republic and hold the line.'),
+            FactionNpcSpec('p2legend_hq_rep_officer', 'Commander Grann', 'officer', 'SpecForce Dispatcher', 'soldier',
+                           'Sith saboteurs and syndicate raiders test our perimeter daily. Sign onto a sortie.'),
+            FactionNpcSpec('p2legend_hq_rep_secret', 'Intel Officer Shen', 'secret', 'Fleet Counter-Intel', 'scout',
+                           'Sith infiltration reached Ahto East\'s vents. Build 200 standing for classified orders.'),
+            FactionNpcSpec('p2legend_hq_rep_qm', 'Republic Quartermaster Vex', 'quartermaster', 'Armory Officer', 'soldier',
+                           'Standardized Fleet battle suits and SpecForce carbines reserved for active duty.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, 'Fleet Resolve (Iron Will, +10% XP)', feats=(21,), xp_bonus=0.10),
+            RankPerkSpec(2, 'SpecForce Drill (Weapon Focus Rifle, Medium Armor)', feats=(33, 6)),
+            RankPerkSpec(4, 'Vanguard Command (Heavy Armor, Master Power Blast, +15% XP, +10% Credits)',
+                         feats=(4, 82), xp_bonus=0.15, credit_bonus=0.10, items=('g_a_class9001',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Kolto Sabotage Ring',
+            rep_required=200,
+            prompt='A Sith commando infiltrator planted charges near kolto conduits. Defeat the Sith Infiltrator Commander.',
+            target_name='Sith Infiltrator Commander',
+            target_tpl='g_sithcomm01',
+            reward_items=('g_a_class9001', 'g_w_blstrcrbn003', 'g_i_mask04'),
+            bonus_feats=(29,),
+            perk_label='SpecForce Ordinance (Power Blast)',
+        ),
+        dynamic_quests=(
+            ('Disrupt Sith Forward Squads', 'Neutralize hostile Sith and mercenary cells across sectors.'),
+            ('Defend Outer Supply Routes', 'Clear beast packs and raiders threatening kolto convoys.'),
+            ('Reclaim Compromised Relay Nodes', 'Eliminate rogue security droids outside embassy range.'),
+        ),
+    ),
+    FactionSpec(
+        faction_id='mandalorians',
+        name='Mandalorian Clans',
+        short_label='Mandalorian',
+        hq_zone='liv_m99aa',
+        category='military',
+        rivals=('jedi_order', 'sith_academy', 'republic_fleet'),
+        trial_required=False,
+        join_blurb='Honor-bound Neo-Crusader warriors staging from the Mandalore Sector Crusader War-Station.',
+        ranks=((0, 'Verd Recruit'), (100, 'Clan Warrior'), (250, 'Neo-Crusader'), (450, 'Supercommando'), (700, 'Rally Master')),
+        npcs=(
+            FactionNpcSpec('p2legend_hq_mando_leader', 'Rally Master Rohlan', 'leader', 'Crusader Rally Master', 'soldier',
+                           'A Mandalorian is forged by trial and iron, not mysticism. Swear the Resol\'nare and claim your armor.'),
+            FactionNpcSpec('p2legend_hq_mando_officer', 'Field Marshal Cassus', 'officer', 'Crusader War Marshal', 'soldier',
+                           'The galaxy breeds fat targets and weak sentries. Take a clan contract and prove your aim.'),
+            FactionNpcSpec('p2legend_hq_mando_secret', 'Veteran Neo-Crusader Jagi', 'secret', 'Concord Dawn Duelist', 'scout',
+                           'Only warriors holding 200 Clan standing hear of the rogue warlord stain on our honor.'),
+            FactionNpcSpec('p2legend_hq_mando_qm', 'Beskar Armorer Kelborn', 'quartermaster', 'Beskar Forge Master', 'scoundrel',
+                           'Heavy Mandalorian battleplate, disruptor barrels, and thermal charges forged for the Clans.'),
+        ),
+        rank_perks=(
+            RankPerkSpec(1, "Beskar Grit (Toughness, Weapon Focus Heavy Weapons, +10% XP)", feats=(84, 35), xp_bonus=0.10),
+            RankPerkSpec(2, "Crusader Arsenal (Improved Rapid Shot, Improved Toughness)", feats=(92, 123)),
+            RankPerkSpec(4, "Supercommando Forge (Heavy Armor, Weapon Spec Heavy Weapons, +15% XP, +15% Credits)",
+                         feats=(4, 49), xp_bonus=0.15, credit_bonus=0.15, items=('g_a_class9003',)),
+        ),
+        hidden_quest=HiddenQuestSpec(
+            title='Oath of Concord Dawn',
+            rep_required=200,
+            prompt='A dishonored mercenary marauds under stolen Neo-Crusader banners. Defeat the Dishonored Clan Marauder.',
+            target_name='Dishonored Clan Marauder',
+            target_tpl='g_mandalor03',
+            reward_items=('g_a_class9003', 'g_w_dsrptpstl002', 'g_i_frarmbnds07'),
+            bonus_feats=(49,),
+            perk_label='Clan Ordnance Mastery (Weapon Specialization Heavy Weapons)',
+        ),
+        dynamic_quests=(
+            ('Hunt Worthy Apex Quarry', 'Drop frontier packs and armored raiders to temper clan steel.'),
+            ('Purge Cowardly Ambushes', 'Crush hostile gang patrols and corsairs across outer sectors.'),
+            ('Test Beskar Against Steel', 'Destroy rogue heavy combat droids on contested worlds.'),
+        ),
+    ),
+)
+
+FACTION_BY_ID = {f.faction_id: f for f in FACTIONS}
+FACTIONS_BY_HQ_ZONE = {f.hq_zone: f for f in FACTIONS}
+
+FACTION_ALIASES = {
+    'jedi': 'jedi_order',
+    'jedi_order': 'jedi_order',
+    'order': 'jedi_order',
+    'enclave': 'jedi_order',
+    'sith': 'sith_academy',
+    'sith_academy': 'sith_academy',
+    'academy': 'sith_academy',
+    'bek': 'hidden_beks',
+    'beks': 'hidden_beks',
+    'hidden_bek': 'hidden_beks',
+    'hidden_beks': 'hidden_beks',
+    'vulkar': 'black_vulkars',
+    'vulkars': 'black_vulkars',
+    'black_vulkar': 'black_vulkars',
+    'black_vulkars': 'black_vulkars',
+    'exchange': 'the_exchange',
+    'the_exchange': 'the_exchange',
+    'davik': 'the_exchange',
+    'bounty': 'hunters_lodge',
+    'hunters': 'hunters_lodge',
+    'bounty_hunters': 'hunters_lodge',
+    'hunters_lodge': 'hunters_lodge',
+    'lodge': 'hunters_lodge',
+    'guild': 'hunters_lodge',
+    'czerka': 'czerka_corp',
+    'czerka_corp': 'czerka_corp',
+    'sand': 'sand_people',
+    'tusken': 'sand_people',
+    'tuskens': 'sand_people',
+    'sand_people': 'sand_people',
+    'wookiee': 'wookiee_resistance',
+    'wookiees': 'wookiee_resistance',
+    'rwookrrorro': 'wookiee_resistance',
+    'wookiee_resistance': 'wookiee_resistance',
+    'geno': 'genoharadan',
+    'genoharadan': 'genoharadan',
+    'republic': 'republic_fleet',
+    'fleet': 'republic_fleet',
+    'republic_fleet': 'republic_fleet',
+    'mando': 'mandalorians',
+    'mandalorian': 'mandalorians',
+    'mandalorians': 'mandalorians',
+    'clans': 'mandalorians',
+    'crusaders': 'mandalorians',
+}
+
+
+def resolve_faction(query: str):
+    """Resolve user-entered faction ID, alias, or display substring to a FactionSpec."""
+    clean = str(query or '').strip().lower().replace('-', '_').replace(' ', '_')
+    if not clean:
+        return None
+    if clean in FACTION_ALIASES:
+        return FACTION_BY_ID.get(FACTION_ALIASES[clean])
+    if clean in FACTION_BY_ID:
+        return FACTION_BY_ID[clean]
+    if len(clean) < 3:
+        return None
+    for fid, spec in FACTION_BY_ID.items():
+        if clean in fid or clean in spec.name.lower().replace(' ', '_') or clean in spec.short_label.lower():
+            return spec
+    return None
+
+
+def rank_for_reputation(spec: FactionSpec, rep: int):
+    """Return `(rank_index, rank_title)` for `rep` reputation."""
+    val = int(rep or 0)
+    idx_out = 0
+    title_out = spec.ranks[0][1]
+    for idx, (thresh, title) in enumerate(spec.ranks):
+        if val >= thresh:
+            idx_out = idx
+            title_out = title
+    return idx_out, title_out
+
+
+def unlocked_perks_for_rep(spec: FactionSpec, rep: int):
+    """Return all `RankPerkSpec` unlocked at or below `rep` reputation."""
+    rank_idx, _ = rank_for_reputation(spec, rep)
+    return [perk for perk in spec.rank_perks if rank_idx >= perk.rank_index]
+
+
+def check_join_conflicts(spec: FactionSpec, joined_ids):
+    """Return list of currently-joined rival `FactionSpec` objects blocking join."""
+    joined_set = set(joined_ids or ())
+    conflicts = []
+    for fid in joined_set:
+        if fid == spec.faction_id:
+            continue
+        other = FACTION_BY_ID.get(fid)
+        if not other:
+            continue
+        if fid in spec.rivals or spec.faction_id in other.rivals:
+            conflicts.append(other)
+    return conflicts
+
+
+def passive_bonuses_for_player(prec: dict) -> dict:
+    """Aggregate passive XP, credit, and drop multipliers across joined faction ranks."""
+    xp_bonus = 0.0
+    credit_bonus = 0.0
+    drop_bonus = 0.0
+    affiliations = list((prec or {}).get('affiliations') or ())
+    rep_map = (prec or {}).get('reputation') or {}
+    for fid in affiliations:
+        spec = FACTION_BY_ID.get(fid)
+        if not spec:
+            continue
+        rep = int(rep_map.get(fid, 0))
+        for perk in unlocked_perks_for_rep(spec, rep):
+            xp_bonus += float(perk.xp_bonus)
+            credit_bonus += float(perk.credit_bonus)
+            drop_bonus += float(perk.drop_bonus)
+    return dict(
+        xp_mult=round(1.0 + min(1.0, xp_bonus), 3),
+        credit_mult=round(1.0 + min(1.0, credit_bonus), 3),
+        drop_bonus=round(min(0.45, drop_bonus), 3),
+    )
+
+
+def hq_npcs_for_zone(zone_id: str):
+    """Return `(FactionSpec, tuple[FactionNpcSpec, ...])` if `zone_id` is a faction HQ, else `(None, ())`."""
+    spec = FACTIONS_BY_HQ_ZONE.get(str(zone_id or '').strip().lower())
+    if not spec:
+        return None, ()
+    return spec, spec.npcs
