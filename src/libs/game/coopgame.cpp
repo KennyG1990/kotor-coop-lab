@@ -1152,7 +1152,7 @@ void Game::initCoopConsole() {
         }
         _console.printLine(json::serialize(out));
     });
-    _console.registerCommand("coopsandbox", "co-op Free Mode host: atomic dedicated sandbox API (init_host|spawn|grant|perk|abort_dialog|tune_npc|npc_status|move|revive|redirect|set_faction|kill|inspect_barks|inspect_hud|vault_mode|vault_export|vault_import|spawn_placeable|remove_object|interact_register|interact_poll|send_menu|mmo_hud|mmo_hud_to|phase|say_phase|say_to|open_doors)", [this](const ConsoleArgs &args) {
+    _console.registerCommand("coopsandbox", "co-op Free Mode host: atomic dedicated sandbox API (init_host|spawn|grant|perk|abort_dialog|tune_npc|npc_status|move|revive|redirect|set_faction|kill|inspect_barks|inspect_hud|vault_mode|vault_export|vault_import|spawn_placeable|remove_object|interact_register|interact_poll|send_menu|mmo_hud|mmo_hud_to|phase|say_phase|say_to|open_doors|telegraph|telegraph_clear|aoe_resolve)", [this](const ConsoleArgs &args) {
         bool clientInspect = (args.size() >= 2 && args[1] && (*args[1] == "inspect_barks" || *args[1] == "inspect_hud"));
         if (!_coop || (!clientInspect && !_coop->isHost())) {
             throw std::runtime_error("coopsandbox: not a co-op host");
@@ -2232,6 +2232,11 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.hostOnlyTrading = launch.hostOnlyTrading;
     config.hostOnlyScenes = launch.hostOnlyScenes;
     config.noPause = launch.noPause;
+    config.noStory = launch.noStory;
+    if (config.dedicated) {
+        config.noPause = true;
+        config.noStory = true;
+    }
     config.pauseCooldown = launch.pauseCooldown;
     config.enemyScaling = launch.enemyScaling;
     config.build = coopBuildVersion(launch.executablePath);

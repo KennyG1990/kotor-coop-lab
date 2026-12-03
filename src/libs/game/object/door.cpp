@@ -506,8 +506,13 @@ DoorState Door::transitionTarget(DoorTransition transition) const {
     return DoorState::Closed;
 }
 
+static bool skipDoorStoryScript(Game &game) {
+    auto *coop = game.coop();
+    return coop && coop->sandboxNoStory();
+}
+
 void Door::onOpen(uint32_t triggererId) {
-    if (_onOpen.empty()) {
+    if (_onOpen.empty() || skipDoorStoryScript(_game)) {
         return;
     }
     if (auto *coop = _game.coop()) {
@@ -531,7 +536,7 @@ void Door::onFailToOpen(const Object &triggerer) {
         clicker = coop->scriptActor(clicker, _onFailToOpen);
     }
     setLastEntered(clicker);
-    if (_onFailToOpen.empty()) {
+    if (_onFailToOpen.empty() || skipDoorStoryScript(_game)) {
         return;
     }
 
@@ -544,14 +549,14 @@ void Door::onFailToOpen(const Object &triggerer) {
 void Door::runLockScript(bool locked, uint32_t actor) {
     noteLockChange(locked, actor);
     const std::string &script = locked ? _onLock : _onUnlock;
-    if (script.empty()) {
+    if (script.empty() || skipDoorStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(script, _id);
 }
 
 void Door::runClosedScript(uint32_t closerId) {
-    if (_onClosed.empty()) {
+    if (_onClosed.empty() || skipDoorStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -561,7 +566,7 @@ void Door::runClosedScript(uint32_t closerId) {
 }
 
 void Door::runClickScript(uint32_t clickerId) {
-    if (_onClick.empty()) {
+    if (_onClick.empty() || skipDoorStoryScript(_game)) {
         return;
     }
     if (auto *coop = _game.coop()) {
@@ -576,7 +581,7 @@ void Door::runClickScript(uint32_t clickerId) {
 }
 
 void Door::runMeleeAttackedScript(uint32_t attackerId) {
-    if (_onMeleeAttacked.empty()) {
+    if (_onMeleeAttacked.empty() || skipDoorStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -586,7 +591,7 @@ void Door::runMeleeAttackedScript(uint32_t attackerId) {
 }
 
 void Door::runDamagedScript() {
-    if (_onDamaged.empty()) {
+    if (_onDamaged.empty() || skipDoorStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -597,7 +602,7 @@ void Door::runDamagedScript() {
 }
 
 void Door::runDeathScript() {
-    if (_onDeath.empty()) {
+    if (_onDeath.empty() || skipDoorStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(

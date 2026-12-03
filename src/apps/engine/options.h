@@ -63,6 +63,7 @@ struct Options {
         bool hostOnlyScenes {true};       // --coop-host-only-scenes
         bool hostOnlyTrading {false};     // --coop-host-only-trading
         bool noPause {false};             // --coop-no-pause
+        bool noStory {false};             // --coop-no-story
         float pauseCooldown {0.0f};       // --coop-pause-cooldown <seconds>
         float enemyScaling {1.0f};        // --coop-enemy-scaling <strength>, 0 off
         // Online play (design note coop_online)

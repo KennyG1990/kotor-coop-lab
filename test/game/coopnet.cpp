@@ -7395,5 +7395,57 @@ TEST_F(CoopDedicatedSessionTest, combined_redirect_meta_and_require_k2_enforceme
     EXPECT_TRUE(rejectedK2);
 }
 
+TEST_F(CoopDedicatedSessionTest, dedicated_host_enforces_zero_pause_sends_session_flags_and_blocks_story) {
+    auto trans = std::make_unique<MultiHubHostTransport>();
+    auto *tptr = trans.get();
+    CoopConfig cfg;
+    cfg.role = CoopRole::Host;
+    cfg.mode = "free";
+    cfg.dedicated = true;
+    cfg.noPause = true;
+    cfg.noStory = true;
+    cfg.maxClients = 4;
+    cfg.build = "build-zp";
+    cfg.k1 = {true, 1, 2, 3};
+    auto host = std::make_shared<CoopSession>(*_game, cfg, std::move(trans));
+    _game->setCoopSession(host);
+
+    EXPECT_TRUE(host->pauseDisabled());
+    EXPECT_TRUE(host->sandboxNoStory());
+
+    net::Hello hi;
+    hi.build = "build-zp";
+    hi.mode = "free";
+    hi.playerName = "ZeroPauseGuest";
+    hi.k1 = {true, 1, 2, 3};
+    tptr->connect(11);
+    tptr->push(11, net::encode(hi));
+    host->pollNetwork();
+
+    bool sawFlags = false;
+    for (const auto &pkt : tptr->outbound[11]) {
+        net::Notice nt;
+        if (net::decode(pkt, nt) && nt.kind == net::NoticeKind::SessionFlags &&
+            nt.text.find("noPause=1") != std::string::npos && nt.text.find("noStory=1") != std::string::npos) {
+            sawFlags = true;
+        }
+    }
+    EXPECT_TRUE(sawFlags);
+
+    // Pause command from guest is rejected and host simulation stays unpaused.
+    net::Command pause;
+    pause.seq = 1;
+    pause.type = net::CommandType::Pause;
+    pause.param = 1;
+    tptr->push(11, net::encode(pause));
+    host->pollNetwork();
+    host->beforeTick();
+    EXPECT_FALSE(_game->isPaused());
+    _game->setPaused(true);
+    EXPECT_FALSE(_game->isPaused());
+
+    _game->setCoopSession(nullptr);
+}
+
 
 

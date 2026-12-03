@@ -5139,6 +5139,10 @@ void Game::setGlobalLocation(const std::string &name, const std::shared_ptr<Loca
 }
 
 void Game::setPaused(bool paused) {
+    if (paused && _coop && _coop->pauseDisabled()) {
+        _paused = false;
+        return;
+    }
     _paused = paused;
 }
 
@@ -6450,6 +6454,10 @@ void Game::startCharacterGeneration() {
 void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &resRef,
                        GlobalFade::DialogTicket admission) {
     if (_captureHUDPresentation) {
+        return;
+    }
+    if (_coop && _coop->sandboxNoStory()) {
+        _globalFade.finishDialog(admission);
         return;
     }
     if (admission && !_globalFade.isCurrentDialog(admission)) {

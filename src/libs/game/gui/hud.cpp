@@ -1028,7 +1028,8 @@ static void syncToggle(const std::shared_ptr<ToggleButton> &toggle, bool visible
 
 void HUD::updateModeToggles() {
     const bool present = _game.party().getLeader() != nullptr;
-    syncToggle(_controls.TB_PAUSE, present, _game.isPaused());
+    const bool allowPause = !(_game.coop() && _game.coop()->pauseDisabled());
+    syncToggle(_controls.TB_PAUSE, present && allowPause, allowPause && _game.isPaused());
     syncToggle(_controls.TB_SOLO, present && soloToggleAvailable(), _game.party().isSoloMode());
     auto leader = _game.party().getLeader();
     syncToggle(_controls.TB_STEALTH, present && stealthToggleAvailable(), leader && leader->isStealthed());

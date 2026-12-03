@@ -17,6 +17,7 @@
 
 #include "reone/game/object/encounter.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -502,8 +503,13 @@ bool Encounter::findSpawnSpot(const Creature &creature, const glm::vec3 &origin,
     return false;
 }
 
+static bool skipEncounterStoryScript(Game &game) {
+    auto *coop = game.coop();
+    return coop && coop->sandboxNoStory();
+}
+
 void Encounter::runExhaustedScript() {
-    if (_onExhausted.empty()) {
+    if (_onExhausted.empty() || skipEncounterStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -513,7 +519,7 @@ void Encounter::runExhaustedScript() {
 
 void Encounter::runEnteredScript(uint32_t entering) {
     setLastEntered(entering);
-    if (_onEntered.empty()) {
+    if (_onEntered.empty() || skipEncounterStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -524,7 +530,7 @@ void Encounter::runEnteredScript(uint32_t entering) {
 
 void Encounter::runExitScript(uint32_t exiting) {
     setLastLeft(exiting);
-    if (_onExit.empty()) {
+    if (_onExit.empty() || skipEncounterStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(

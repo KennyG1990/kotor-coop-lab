@@ -371,8 +371,13 @@ void Placeable::damage(
     runDeathScript();
 }
 
+static bool skipPlaceableStoryScript(Game &game) {
+    auto *coop = game.coop();
+    return coop && coop->sandboxNoStory();
+}
+
 void Placeable::onOpen(uint32_t triggererId) {
-    if (_onOpen.empty()) {
+    if (_onOpen.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
     if (auto *coop = _game.coop()) {
@@ -404,7 +409,7 @@ Placeable::ClickAction Placeable::clickAction() const {
 }
 
 void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
-    if (_onUsed.empty()) {
+    if (_onUsed.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
 
@@ -423,7 +428,7 @@ void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
 }
 
 void Placeable::runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item) {
-    if (_onInvDisturbed.empty()) {
+    if (_onInvDisturbed.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
 
@@ -503,14 +508,14 @@ void Placeable::update(float dt) {
 void Placeable::runLockScript(bool locked, uint32_t actor) {
     noteLockChange(locked, actor);
     const std::string &script = locked ? _onLock : _onUnlock;
-    if (script.empty()) {
+    if (script.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(script, _id);
 }
 
 void Placeable::runClosedScript(uint32_t closer) {
-    if (_onClosed.empty()) {
+    if (_onClosed.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -520,14 +525,14 @@ void Placeable::runClosedScript(uint32_t closer) {
 }
 
 void Placeable::runEndDialogueScript() {
-    if (_onEndDialogue.empty()) {
+    if (_onEndDialogue.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_onEndDialogue, _id);
 }
 
 void Placeable::runMeleeAttackedScript(uint32_t attackerId) {
-    if (_onMeleeAttacked.empty()) {
+    if (_onMeleeAttacked.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -537,7 +542,7 @@ void Placeable::runMeleeAttackedScript(uint32_t attackerId) {
 }
 
 void Placeable::runDamagedScript() {
-    if (_onDamaged.empty()) {
+    if (_onDamaged.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -548,7 +553,7 @@ void Placeable::runDamagedScript() {
 }
 
 void Placeable::runDeathScript() {
-    if (_onDeath.empty()) {
+    if (_onDeath.empty() || skipPlaceableStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(

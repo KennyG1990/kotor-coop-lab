@@ -82,6 +82,7 @@ struct CoopConfig {
     bool hostOnlyTrading {false};     // Story Mode: only the host may open stores
     bool hostOnlyScenes {true};       // only the host's character starts scripted conversations and cutscenes (both modes)
     bool noPause {false};             // "No pause in co-op"
+    bool noStory {false};             // Suppress vanilla story scripts & cutscenes
     float pauseCooldown {0.0f};       // seconds between one player's pauses
     float enemyScaling {1.0f};        // strength of the per-player enemy curve; 0 off
     // Guest minigames (swoop races a guest starts, turrets the host hands over)
@@ -147,6 +148,7 @@ struct CoopLaunch {
     bool hostOnlyTrading {false};
     bool hostOnlyScenes {true};
     bool noPause {false};
+    bool noStory {false};
     float pauseCooldown {0.0f};
     float enemyScaling {1.0f};
     // Dedicated host (docs/dedicated_host.md): Free Mode with no local player.
@@ -196,6 +198,8 @@ public:
     CoopRole role() const { return _config.role; }
     bool isHost() const { return _config.role == CoopRole::Host; }
     bool isSandboxHost() const { return isHost() && _sandboxHostActive; }
+    bool pauseDisabled() const { return _config.noPause || _config.dedicated || _sandboxHostActive || _clientNoPause; }
+    bool sandboxNoStory() const { return isHost() && (_config.noStory || _config.dedicated || _sandboxHostActive); }
 
     /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */
     CoopLootLedger &lootLedger() { return _lootLedger; }
@@ -1209,6 +1213,8 @@ private:
     uint32_t _hostRestartRejoins {0};
     bool _authoritativeVault {false};
     bool _sandboxHostActive {false};
+    bool _clientNoPause {false};
+    bool _clientNoStory {false};
     bool _remoteModMenuActive {false};
     bool _startZoneSent {false};
     struct SandboxInteraction {
@@ -1435,6 +1441,9 @@ private:
     void clientShowConversation(const net::ConversationState &conversation);
     void clientShowMovie();
     void clientShowPause();
+    void clientHandleGroundTelegraph(const std::string &payload);
+    void clientHandleSessionFlags(const std::string &payload);
+    std::string hostSessionFlagsPayload() const;
     void clientCloseContainerScreen(bool silent);
     void showNotice(net::NoticeKind kind, const std::string &text);
     std::vector<LegendNpc> _legends;

@@ -24,6 +24,7 @@
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/texture.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/scene/collision.h"
@@ -95,6 +96,7 @@ void SceneGraph::clear() {
     _shadowStrength = 0.0f;
     _atmosSunShadowActive = false;
     _weatherAudio.stopAll();
+    _groundTelegraphs.clear();
 }
 
 static void startLightPresence(SceneNode &node) {
@@ -200,6 +202,31 @@ static constexpr float kForceSightPulsePeriod = 2.048f;
 void SceneGraph::update(float dt) {
     updateModelRoots(dt);
     updatePresentation(dt);
+}
+
+void SceneGraph::upsertGroundTelegraph(GroundTelegraph telegraph) {
+    if (telegraph.id.empty()) {
+        return;
+    }
+    for (auto &existing : _groundTelegraphs) {
+        if (existing.id == telegraph.id) {
+            existing = std::move(telegraph);
+            return;
+        }
+    }
+    _groundTelegraphs.push_back(std::move(telegraph));
+}
+
+void SceneGraph::removeGroundTelegraph(const std::string &id) {
+    _groundTelegraphs.erase(
+        std::remove_if(_groundTelegraphs.begin(), _groundTelegraphs.end(), [&id](const GroundTelegraph &t) {
+            return t.id == id;
+        }),
+        _groundTelegraphs.end());
+}
+
+void SceneGraph::clearGroundTelegraphs() {
+    _groundTelegraphs.clear();
 }
 
 float SceneGraph::forceSightPulse() const {
@@ -533,6 +560,14 @@ bool hasAtmospherePalette(const std::string &profile) {
 }
 
 void SceneGraph::updatePresentation(float dt) {
+    for (auto it = _groundTelegraphs.begin(); it != _groundTelegraphs.end();) {
+        it->elapsed += std::max(0.0f, dt);
+        if (it->elapsed >= it->duration + 0.25f) {
+            it = _groundTelegraphs.erase(it);
+        } else {
+            ++it;
+        }
+    }
     // Lights of removed models fade out, then go.
     for (auto it = _fadingModels.begin(); it != _fadingModels.end();) {
         bool lit = false;
@@ -1461,6 +1496,110 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     // Programmed body overlays: additive passes over the meshes beneath.
     for (auto &mesh : _overlayMeshes) {
         mesh->renderOverlays(pass);
+    }
+    if (!_groundTelegraphs.empty()) {
+        renderGroundTelegraphs(pass);
+    }
+}
+
+void SceneGraph::renderGroundTelegraphs(IRenderPass &pass) {
+    if (!_telegraphWhiteTex) {
+        Texture::Properties props;
+        props.minFilter = Texture::Filtering::Linear;
+        props.magFilter = Texture::Filtering::Linear;
+        props.wrap = Texture::Wrapping::ClampToEdge;
+        _telegraphWhiteTex = std::make_unique<Texture>("telegraph_white", TextureType::TwoDim, std::move(props));
+        auto pixels = std::make_shared<ByteBuffer>(16 * 4, 255);
+        _telegraphWhiteTex->setPixels(4, 4, PixelFormat::RGBA8, Texture::Layer {std::move(pixels)}, true);
+        _telegraphWhiteTex->init();
+    }
+    if (!_telegraphMesh) {
+        auto layout = Mesh::VertexLayoutBuilder()
+                          .stride(8 * sizeof(float))
+                          .offPosition(0)
+                          .offNormals(3 * sizeof(float))
+                          .offUV1(6 * sizeof(float))
+                          .build();
+        std::vector<Mesh::Vertex> initVerts;
+        for (int i = 0; i < 3; ++i) {
+            initVerts.push_back(Mesh::VertexBuilder().position(glm::vec3(0.0f)).normal(glm::vec3(0.0f, 0.0f, 1.0f)).uv1(glm::vec2(0.5f)).build());
+        }
+        std::vector<Mesh::Face> initFaces {{Mesh::Face({0, 1, 2})}};
+        _telegraphMesh = std::make_unique<Mesh>(std::move(initVerts), std::move(layout), std::move(initFaces));
+        _telegraphMesh->init();
+    }
+
+    auto emitRingArc = [&](float innerR, float outerR, float z, float startAng, float endAng, int segs,
+                           const glm::vec3 &center, const glm::vec3 &color, float alpha, bool additive) {
+        if (outerR <= innerR + 0.01f || segs < 2) {
+            return;
+        }
+        std::vector<Mesh::Vertex> verts;
+        std::vector<Mesh::Face> faces;
+        verts.reserve((segs + 1) * 2);
+        faces.reserve(segs * 2);
+        const glm::vec3 nrm(0.0f, 0.0f, 1.0f);
+        const glm::vec2 uv(0.5f, 0.5f);
+        if (innerR <= 0.01f) {
+            verts.push_back(Mesh::VertexBuilder().position(glm::vec3(center.x, center.y, z)).normal(nrm).uv1(uv).build());
+            for (int i = 0; i <= segs; ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(segs);
+                float a = startAng + (endAng - startAng) * t;
+                glm::vec3 p(center.x + outerR * std::cos(a), center.y + outerR * std::sin(a), z);
+                verts.push_back(Mesh::VertexBuilder().position(p).normal(nrm).uv1(uv).build());
+            }
+            for (int i = 0; i < segs; ++i) {
+                faces.push_back(Mesh::Face({0, static_cast<uint16_t>(i + 1), static_cast<uint16_t>(i + 2)}));
+            }
+        } else {
+            for (int i = 0; i <= segs; ++i) {
+                float t = static_cast<float>(i) / static_cast<float>(segs);
+                float a = startAng + (endAng - startAng) * t;
+                float ca = std::cos(a), sa = std::sin(a);
+                verts.push_back(Mesh::VertexBuilder().position(glm::vec3(center.x + innerR * ca, center.y + innerR * sa, z)).normal(nrm).uv1(uv).build());
+                verts.push_back(Mesh::VertexBuilder().position(glm::vec3(center.x + outerR * ca, center.y + outerR * sa, z)).normal(nrm).uv1(uv).build());
+            }
+            for (int i = 0; i < segs; ++i) {
+                uint16_t b = static_cast<uint16_t>(i * 2);
+                faces.push_back(Mesh::Face({b, static_cast<uint16_t>(b + 1), static_cast<uint16_t>(b + 3)}));
+                faces.push_back(Mesh::Face({b, static_cast<uint16_t>(b + 3), static_cast<uint16_t>(b + 2)}));
+            }
+        }
+        _telegraphMesh->update(verts, faces);
+        Material mat;
+        mat.type = MaterialType::TransparentModel;
+        mat.textures.insert({TextureUnits::mainTex, *_telegraphWhiteTex});
+        mat.color = glm::vec4(color, alpha);
+        mat.diffuseColor = glm::vec3(1.0f);
+        mat.shell = glm::vec3(0.0f, 0.0f, additive ? 1.0f : 0.0f);
+        mat.faceCulling = FaceCullMode::None;
+        pass.draw(*_telegraphMesh, mat, glm::mat4(1.0f), glm::mat4(1.0f));
+    };
+
+    for (const auto &t : _groundTelegraphs) {
+        const float progress = glm::clamp(t.elapsed / std::max(0.1f, t.duration), 0.0f, 1.0f);
+        const bool isCone = (t.shape == 1);
+        const bool isRing = (t.shape == 2);
+        const bool isSoak = (t.shape == 3);
+        const float halfArc = isCone ? glm::clamp(t.arcRad * 0.5f, 0.08f, glm::pi<float>()) : glm::pi<float>();
+        const float startAng = t.facingRad - halfArc;
+        const float endAng = t.facingRad + halfArc;
+        const int segs = isCone ? std::clamp(static_cast<int>(std::ceil(halfArc * 20.0f)), 10, 40) : 40;
+        const float baseInner = isRing ? std::max(0.25f, t.innerRadius) : 0.0f;
+        const float rimW = std::clamp(t.radius * 0.06f, 0.14f, 0.42f);
+
+        // Layer 1: translucent ground zone footprint
+        emitRingArc(baseInner, t.radius, t.center.z + 0.12f, startAng, endAng, segs, t.center, t.color, 0.24f, false);
+        // Layer 2: expanding charge fill showing exact detonation progress
+        float fillOuter = isSoak ? t.radius : (baseInner + (t.radius - baseInner) * progress);
+        float fillAlpha = isSoak ? (0.30f + 0.25f * std::sin(t.elapsed * 7.0f)) : (0.34f + 0.24f * progress);
+        emitRingArc(baseInner, fillOuter, t.center.z + 0.14f, startAng, endAng, segs, t.center, t.color, fillAlpha, true);
+        // Layer 3: high-contrast outer perimeter ring (and inner ring for donuts)
+        float rimAlpha = 0.82f + 0.18f * std::abs(std::sin(t.elapsed * 6.0f));
+        emitRingArc(std::max(0.05f, t.radius - rimW), t.radius, t.center.z + 0.16f, startAng, endAng, segs, t.center, t.color * 1.15f, rimAlpha, true);
+        if (isRing && baseInner > 0.2f) {
+            emitRingArc(baseInner, baseInner + rimW, t.center.z + 0.16f, startAng, endAng, segs, t.center, t.color * 1.15f, rimAlpha, true);
+        }
     }
 }
 

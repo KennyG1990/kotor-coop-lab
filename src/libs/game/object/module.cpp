@@ -189,6 +189,9 @@ void Module::runOnActivateItem(const Object &item, const Object &activator, cons
     if (_info.onActivateItem.empty()) {
         return;
     }
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        return;
+    }
     // GetItemActivated/GetItemActivator read the event's own arguments; the
     // target and its location come from the record above.
     _game.scriptRunner().run(
@@ -236,6 +239,9 @@ void Module::runOnClientEnterScript(const Object &entering) {
     if (_info.onClientEnter.empty()) {
         return;
     }
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        return;
+    }
     _game.scriptRunner().run(
         _info.onClientEnter,
         {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
@@ -245,6 +251,9 @@ void Module::runOnClientEnterScript(const Object &entering) {
 void Module::runOnClientLeaveScript(const Object &exiting) {
     setLastLeft(exiting.id());
     if (_info.onClientLeave.empty()) {
+        return;
+    }
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
         return;
     }
     _game.scriptRunner().run(
@@ -307,8 +316,13 @@ void Module::dispatchModuleEvent(const ModuleEvent &event) {
     }
 }
 
+static bool skipModuleStoryScript(Game &game) {
+    auto *coop = game.coop();
+    return coop && coop->sandboxNoStory();
+}
+
 void Module::runHeartbeatScript() {
-    if (_info.onHeartbeat.empty()) {
+    if (_info.onHeartbeat.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onHeartbeat, _id);
@@ -318,42 +332,42 @@ void Module::runHeartbeatScript() {
 // routines read; the scripts run as the module.
 
 void Module::runPlayerDyingScript(uint32_t creature) {
-    if (_info.onPlayerDying.empty()) {
+    if (_info.onPlayerDying.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onPlayerDying, _id);
 }
 
 void Module::runPlayerDeathScript(uint32_t creature) {
-    if (_info.onPlayerDeath.empty()) {
+    if (_info.onPlayerDeath.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onPlayerDeath, _id);
 }
 
 void Module::runRespawnButtonScript(uint32_t presser) {
-    if (_info.onRespawnButton.empty()) {
+    if (_info.onRespawnButton.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onRespawnButton, _id);
 }
 
 void Module::runAcquireItemScript(uint32_t item, uint32_t from) {
-    if (_info.onAcquireItem.empty()) {
+    if (_info.onAcquireItem.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onAcquireItem, _id);
 }
 
 void Module::runUnacquireItemScript(uint32_t item, uint32_t lostBy) {
-    if (_info.onUnacquireItem.empty()) {
+    if (_info.onUnacquireItem.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onUnacquireItem, _id);
 }
 
 void Module::runPlayerRestScript(uint32_t creature) {
-    if (_info.onPlayerRest.empty()) {
+    if (_info.onPlayerRest.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onPlayerRest, _id);
@@ -597,14 +611,14 @@ void Module::loadParty(const std::string &entry, bool preserveSavedPlacement) {
 }
 
 void Module::runOnLoadScript() {
-    if (_info.onModLoad.empty()) {
+    if (_info.onModLoad.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onModLoad, id());
 }
 
 void Module::runOnStartScript() {
-    if (_info.onModStart.empty()) {
+    if (_info.onModStart.empty() || skipModuleStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_info.onModStart, id());
@@ -1010,7 +1024,7 @@ void Module::deliverSavedEvent(PublishedSavedEvent &published) {
 
     switch (static_cast<SavedEventType>(savedEvent.eventId)) {
     case SavedEventType::Timed:
-        if (published.continuation) {
+        if (published.continuation && !skipModuleStoryScript(_game)) {
             _game.scriptRunner().run(
                 *published.continuation, _game, target->id());
         }

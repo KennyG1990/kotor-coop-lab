@@ -64,6 +64,19 @@ static constexpr float kElevationTestZ = 1024.0f;
 
 struct Collision;
 
+struct GroundTelegraph {
+    std::string id;
+    int shape {0}; // 0=circle, 1=cone, 2=ring, 3=soak
+    glm::vec3 center {0.0f};
+    float radius {3.0f};
+    float innerRadius {0.0f};
+    float facingRad {0.0f};
+    float arcRad {6.2831853f};
+    float elapsed {0.0f};
+    float duration {3.0f};
+    glm::vec3 color {1.0f, 0.14f, 0.10f};
+};
+
 class IAnimationEventListener;
 class IRenderPass;
 class IRenderPipelineFactory;
@@ -191,6 +204,10 @@ public:
      */
     virtual void setNodeResources(resource::ResourceServices *resourceSvc) {}
 
+    virtual void upsertGroundTelegraph(GroundTelegraph telegraph) {}
+    virtual void removeGroundTelegraph(const std::string &id) {}
+    virtual void clearGroundTelegraphs() {}
+
     virtual std::shared_ptr<CameraSceneNode> newCamera() = 0;
     virtual std::shared_ptr<ModelSceneNode> newModel(graphics::Model &model, ModelUsage usage) = 0;
     virtual std::shared_ptr<WalkmeshSceneNode> newWalkmesh(graphics::Walkmesh &walkmesh) = 0;
@@ -247,6 +264,9 @@ public:
     void updateObjectLighting(float dt);
     void updateModelRoots(float dt) override;
     void updatePresentation(float dt) override;
+    void upsertGroundTelegraph(GroundTelegraph telegraph) override;
+    void removeGroundTelegraph(const std::string &id) override;
+    void clearGroundTelegraphs() override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
     std::string rayTraceStatsJson() const override { return _renderPipeline ? _renderPipeline->rayTraceStatsJson() : "{}"; }
@@ -490,6 +510,11 @@ private:
     void updateShadowLight(float dt);
     void updateFlareLights();
     void updateSounds();
+    void renderGroundTelegraphs(IRenderPass &pass);
+
+    std::vector<GroundTelegraph> _groundTelegraphs;
+    std::unique_ptr<graphics::Texture> _telegraphWhiteTex;
+    std::unique_ptr<graphics::Mesh> _telegraphMesh;
 
     void prepareOpaqueLeafs();
     void prepareTransparentLeafs();

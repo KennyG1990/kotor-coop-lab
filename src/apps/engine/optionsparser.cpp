@@ -151,6 +151,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-host-only-scenes", value<bool>()->default_value(true)->implicit_value(true), "co-op host: only the host's character starts scripted conversations and cutscenes (a guest entering their trigger does not)") //
         ("coop-host-only-trading", value<bool>()->default_value(false)->implicit_value(true), "co-op host: only the host may open Story Mode stores") //
         ("coop-no-pause", value<bool>()->default_value(false)->implicit_value(true), "co-op host: nobody can pause (fully real-time)") //
+        ("coop-no-story", value<bool>()->default_value(false)->implicit_value(true), "co-op host: suppress vanilla story scripts, cutscenes, and movies") //
         ("coop-pause-cooldown", value<float>()->default_value(0.0f), "co-op host: seconds a player waits between pauses") //
         ("coop-enemy-scaling", value<float>()->default_value(1.0f), "co-op host: enemy HP/damage scaling per extra player; 1 is the design curve, 0 off") //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
@@ -416,6 +417,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->coop.hostOnlyScenes = vars["coop-host-only-scenes"].as<bool>();
     options->coop.hostOnlyTrading = vars["coop-host-only-trading"].as<bool>();
     options->coop.noPause = vars["coop-no-pause"].as<bool>();
+    options->coop.noStory = vars["coop-no-story"].as<bool>();
     options->coop.pauseCooldown = vars["coop-pause-cooldown"].as<float>();
     options->coop.enemyScaling = vars["coop-enemy-scaling"].as<float>();
     options->coop.server = vars["coop-server"].as<std::string>();

@@ -74,6 +74,13 @@ TEST_F(DedicatedOptionsParse, dedicated_implies_headless_free_mode_and_no_sound)
     EXPECT_TRUE(options->dedicated.adminStdin);
     // The dedicated host starts hosting itself; the engine must not also start a story host.
     EXPECT_EQ(0, options->coop.hostPort);
+    EXPECT_FALSE(options->coop.noStory);
+}
+
+TEST_F(DedicatedOptionsParse, coop_no_story_and_no_pause_flags_parse) {
+    auto options = parseArgs({"--dedicated", "--coop-no-pause", "--coop-no-story"});
+    EXPECT_TRUE(options->coop.noPause);
+    EXPECT_TRUE(options->coop.noStory);
 }
 
 TEST_F(DedicatedOptionsParse, the_command_line_sets_everything) {

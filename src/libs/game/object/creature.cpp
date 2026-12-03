@@ -2594,6 +2594,11 @@ int Creature::getNeededXP() const {
     return experienceForNextLevel(_services.resource.twoDas, _attributes.getAggregateLevel());
 }
 
+static bool skipCreatureStoryScript(Game &game) {
+    auto *coop = game.coop();
+    return coop && coop->sandboxNoStory();
+}
+
 void Creature::runSpawnScript() {
     // Retail gates the creation script on CreatnScrptFird, so it fires at most
     // once per creature rather than once per area attachment. A party member
@@ -2605,13 +2610,13 @@ void Creature::runSpawnScript() {
         return;
     }
     _spawnScriptFired = true;
-    if (!_onSpawn.empty()) {
+    if (!_onSpawn.empty() && !skipCreatureStoryScript(_game)) {
         _game.scriptRunner().run(_onSpawn, _id);
     }
 }
 
 void Creature::runBlockedScript(uint32_t blockingDoorId) {
-    if (_onBlocked.empty()) {
+    if (_onBlocked.empty() || skipCreatureStoryScript(_game)) {
         return;
     }
     // The obstructing door travels with the run as an argument, so every
@@ -2928,12 +2933,15 @@ void Creature::runEndRoundScript() {
         tactical::runTacticalCombatRound(_game, *this);
         return;
     }
-    if (!_onEndRound.empty()) {
+    if (!_onEndRound.empty() && !skipCreatureStoryScript(_game)) {
         _game.scriptRunner().run(_onEndRound, _id);
     }
 }
 
 void Creature::runDialogueScript(uint32_t speakerId, int32_t listenNumber) {
+    if (_onDialogue.empty() || skipCreatureStoryScript(_game)) {
+        return;
+    }
     _game.scriptRunner().run(
         _onDialogue,
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
@@ -2981,7 +2989,7 @@ void Creature::runPendingScriptEvents() {
 }
 
 void Creature::runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId) {
-    if (_onDisturbed.empty()) {
+    if (_onDisturbed.empty() || skipCreatureStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -3003,14 +3011,14 @@ void Creature::finishRest() {
 }
 
 void Creature::runRestedScript() {
-    if (_onRested.empty()) {
+    if (_onRested.empty() || skipCreatureStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_onRested, _id);
 }
 
 void Creature::runEndDialogueScript() {
-    if (_onEndDialogue.empty()) {
+    if (_onEndDialogue.empty() || skipCreatureStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(_onEndDialogue, _id);
@@ -3215,7 +3223,7 @@ void Creature::playSound(SoundSetEntry entry, bool positional) {
 }
 
 void Creature::runAttackedScript(uint32_t attackerId) {
-    if (_onAttacked.empty() || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
+    if (_onAttacked.empty() || skipCreatureStoryScript(_game) || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
         return;
     }
     _game.scriptRunner().run(
@@ -3225,7 +3233,7 @@ void Creature::runAttackedScript(uint32_t attackerId) {
 }
 
 void Creature::runDamagedScript() {
-    if (_onDamaged.empty() || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
+    if (_onDamaged.empty() || skipCreatureStoryScript(_game) || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
         return;
     }
     _game.scriptRunner().run(
@@ -3261,7 +3269,7 @@ void Creature::awardKillExperience() {
 }
 
 void Creature::runDeathScript() {
-    if (_onDeath.empty()) {
+    if (_onDeath.empty() || skipCreatureStoryScript(_game)) {
         return;
     }
     _game.scriptRunner().run(
@@ -3340,7 +3348,7 @@ void Creature::runOnNotice(const Object &object, bool heard, bool seen) {
     // differently when an object is just "heard" assuming that it is not
     // "seen".
 
-    if (_onNotice.empty() || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
+    if (_onNotice.empty() || skipCreatureStoryScript(_game) || !coopcontrol::mayRunReactionScripts(controlFacts(*this))) {
         return;
     }
 

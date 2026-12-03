@@ -905,6 +905,9 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     welcome.mode = _config.mode;
     welcome.rejoinToken = client.rejoinToken;
     send(client.connection, encode(welcome));
+    if (pauseDisabled() || sandboxNoStory()) {
+        hostNotice(client, NoticeKind::SessionFlags, hostSessionFlagsPayload());
+    }
     info("Co-op: welcomed client " + std::to_string(client.clientId) + " (" + client.name + ")");
     if (_ready.active()) {
         CoopReadyCheck::Player player;
@@ -3535,6 +3538,11 @@ void CoopSession::clientShowMovie() {
 }
 
 void CoopSession::clientShowPause() {
+    if (pauseDisabled()) {
+        _game._paused = false;
+        showNotice(NoticeKind::Pause, std::string());
+        return;
+    }
     _game._paused = _world.paused;
     if (_world.paused) {
         showNotice(NoticeKind::Pause, "Paused by " + (_world.pausedBy.empty() ? std::string("the host") : _world.pausedBy));

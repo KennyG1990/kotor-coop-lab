@@ -24,6 +24,9 @@
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
 #include "reone/game/location.h"
+#include "reone/game/types.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/graphs.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -154,7 +157,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         return CommandReject::None;
 
     case CommandType::Pause: {
-        if (_config.noPause) {
+        if (pauseDisabled()) {
             return CommandReject::PauseDisabled;
         }
         if (command.param != 0 && command.param != 1) {
@@ -865,16 +868,16 @@ bool CoopSession::forceTransition() {
 // Pause (design, "Pause")
 
 bool CoopSession::handlePauseKey() {
+    if (pauseDisabled()) {
+        bark("Real-time server: pausing is disabled", 2.0f);
+        return true;
+    }
     if (isClient()) {
         submitRequest(CommandType::Pause, 0, _world.paused ? 0 : 1);
         return true;
     }
     if (!isHost() || !std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) { return entry.second.welcomed; })) {
         return false; // alone: the single-player pause
-    }
-    if (_config.noPause) {
-        bark("Pause is off in this session", 3.0f);
-        return true;
     }
     bool pause = !_game.isPaused();
     if (pause) {
@@ -1195,7 +1198,70 @@ void CoopSession::clientHandleNotice(const Notice &notice) {
         clientHandleJournalQuest(notice.text);
         return;
     }
+    if (notice.kind == NoticeKind::GroundTelegraph) {
+        clientHandleGroundTelegraph(notice.text);
+        return;
+    }
+    if (notice.kind == NoticeKind::SessionFlags) {
+        clientHandleSessionFlags(notice.text);
+        return;
+    }
     showNotice(notice.kind, notice.text);
+}
+
+std::string CoopSession::hostSessionFlagsPayload() const {
+    return std::string("noPause=") + (pauseDisabled() ? "1" : "0") +
+           "|noStory=" + (sandboxNoStory() ? "1" : "0");
+}
+
+void CoopSession::clientHandleSessionFlags(const std::string &payload) {
+    _clientNoPause = payload.find("noPause=1") != std::string::npos;
+    _clientNoStory = payload.find("noStory=1") != std::string::npos;
+    if (_clientNoPause) {
+        _game.setPaused(false);
+    }
+}
+
+void CoopSession::clientHandleGroundTelegraph(const std::string &payload) {
+    std::vector<std::string> parts;
+    boost::split(parts, payload, boost::is_any_of("|"));
+    if (parts.empty()) {
+        return;
+    }
+    try {
+        auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+        if (parts[0] == "clear" && parts.size() >= 2) {
+            if (parts[1] == "all" || parts[1].empty()) {
+                sceneGraph.clearGroundTelegraphs();
+            } else {
+                sceneGraph.removeGroundTelegraph(parts[1]);
+            }
+            return;
+        }
+        if (parts[0] == "upsert" && parts.size() >= 12) {
+            scene::GroundTelegraph t;
+            t.id = parts[1];
+            t.shape = std::clamp(std::stoi(parts[2]), 0, 3);
+            t.center = glm::vec3(std::stof(parts[3]), std::stof(parts[4]), std::stof(parts[5]));
+            t.radius = std::clamp(std::stof(parts[6]), 0.4f, 40.0f);
+            t.innerRadius = std::clamp(std::stof(parts[7]), 0.0f, std::max(0.0f, t.radius - 0.35f));
+            t.facingRad = glm::radians(std::stof(parts[8]));
+            t.arcRad = glm::radians(std::clamp(std::stof(parts[9]), 10.0f, 360.0f));
+            t.duration = std::clamp(std::stof(parts[10]) * 0.001f, 0.25f, 60.0f);
+            const std::string colorKind = boost::to_lower_copy(parts[11]);
+            if (colorKind == "soak") {
+                t.color = glm::vec3(0.16f, 0.92f, 0.42f);
+            } else if (colorKind == "void") {
+                t.color = glm::vec3(0.68f, 0.20f, 0.96f);
+            } else if (colorKind == "warn") {
+                t.color = glm::vec3(1.00f, 0.56f, 0.12f);
+            } else {
+                t.color = glm::vec3(1.00f, 0.14f, 0.10f);
+            }
+            sceneGraph.upsertGroundTelegraph(std::move(t));
+        }
+    } catch (...) {
+    }
 }
 
 void CoopSession::hostBroadcastWorldClock(float hour, float cycleSeconds, bool enabled) {

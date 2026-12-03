@@ -588,7 +588,9 @@ enum class NoticeKind : uint8_t {
     WorldClock = 9,       // synchronized planetary solar hour & day/night rate ("<hour>|<cycleSec>|<enabled>")
     RemoteModMenu = 10,   // host -> guest: base64 ModMenuSpec JSON (or "close") opened interactively in Options
     MmoHudState = 11,     // host -> client: base64 JSON MMO Raid Boss / Ward / Primer / Party / PvP HUD state
-    JournalQuest = 12     // host -> client: base64 JSON custom quest upsert for native journal.gui
+    JournalQuest = 12,    // host -> client: base64 JSON custom quest upsert for native journal.gui
+    GroundTelegraph = 13, // host -> client: 3D floor telegraph upsert|... or clear|<id|all>
+    SessionFlags = 14     // host -> client: authoritative flags e.g. noPause=1|noStory=1
 };
 
 /** A line the client shows its player (a refusal, who paused). */

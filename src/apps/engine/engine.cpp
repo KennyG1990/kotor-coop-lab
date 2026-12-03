@@ -289,6 +289,7 @@ void Engine::initGameSession(bool startNetworking) {
     defaults.hostOnlyTrading = _options.coop.hostOnlyTrading;
     defaults.hostOnlyScenes = _options.coop.hostOnlyScenes;
     defaults.noPause = _options.coop.noPause;
+    defaults.noStory = _options.coop.noStory;
     defaults.pauseCooldown = _options.coop.pauseCooldown;
     defaults.enemyScaling = _options.coop.enemyScaling;
     defaults.gamePath = _options.game.path;

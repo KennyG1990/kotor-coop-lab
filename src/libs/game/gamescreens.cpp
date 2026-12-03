@@ -337,6 +337,9 @@ void Game::endCreditSequence() {
 // --- Movie queue ------------------------------------------------------------
 
 void Game::queueMovie(const std::string &name, bool skippable) {
+    if (_coop && _coop->sandboxNoStory()) {
+        return;
+    }
     _scriptMovieQueue.push_back({name, skippable});
 }
 

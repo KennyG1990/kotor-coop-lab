@@ -5839,6 +5839,9 @@ static Variable EnableVideoEffect(const std::vector<Variable> &args, const Routi
 }
 
 static Variable StartNewModule(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    if (auto *coop = ctx.game.coop(); coop && coop->sandboxNoStory()) {
+        return Variable::ofNull();
+    }
     // Load
     auto sModuleName = getString(args, 0);
     auto sWayPoint = getStringOrElse(args, 1, "");

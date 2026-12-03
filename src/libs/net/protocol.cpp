@@ -1235,7 +1235,7 @@ bool decode(const std::vector<uint8_t> &bytes, Notice &out) {
     }
     uint8_t kind = r.u8();
     out.text = r.str();
-    if (!finish(r) || kind > static_cast<uint8_t>(NoticeKind::JournalQuest) || !validText(out.text)) {
+    if (!finish(r) || kind > static_cast<uint8_t>(NoticeKind::SessionFlags) || !validText(out.text)) {
         return false;
     }
     if (kind < static_cast<uint8_t>(NoticeKind::CreatureBark) && out.text.size() > kMaxStringBytes) {

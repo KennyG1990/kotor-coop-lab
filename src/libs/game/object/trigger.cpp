@@ -229,6 +229,9 @@ void Trigger::update(float dt) {
         if (_onExit.empty() || !tenant) {
             continue;
         }
+        if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+            continue;
+        }
 
         _game.scriptRunner().run(
             _onExit,
@@ -264,6 +267,9 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
     if (_onEnter.empty() || held) {
         return;
     }
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        return;
+    }
 
     _game.scriptRunner().run(
         _onEnter,
@@ -274,6 +280,9 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
 
 void Trigger::runClickScript(uint32_t clickerId) {
     if (_onClick.empty()) {
+        return;
+    }
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
         return;
     }
     if (auto *coop = _game.coop()) {

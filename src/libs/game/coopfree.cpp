@@ -10,6 +10,7 @@
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 
@@ -1789,8 +1790,18 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "init_host") {
         _sandboxHostActive = true;
+        _game.setPaused(false);
         _game._globalFade.resetSession();
         _game._dialogFade.resetSession();
+        {
+            Notice msg {NoticeKind::SessionFlags, hostSessionFlagsPayload()};
+            auto bytes = encode(msg);
+            for (auto &[connection, client] : _clients) {
+                if (client.welcomed) {
+                    send(connection, bytes);
+                }
+            }
+        }
         auto module = _game.module();
         auto area = module ? module->area() : nullptr;
         if (!module || !area) {
@@ -2368,12 +2379,54 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 }
             }
         }
+        if (args.size() >= 8 && !args[7].empty() && args[7] != "-") {
+            int targetLevel = 0;
+            if (!parseInt(args[7], targetLevel) || targetLevel < 1 || targetLevel > 50) {
+                return "coopsandbox tune_npc: invalid target_level (1..50)";
+            }
+            auto &attrs = creature->attributes();
+            int curLevel = std::max(0, attrs.getAggregateLevel());
+            if (targetLevel > curLevel) {
+                CreatureClass *primaryClazz = nullptr;
+                if (!attrs.classLevels().empty()) {
+                    primaryClazz = attrs.classLevels().front().first;
+                }
+                if (!primaryClazz) {
+                    if (auto c = services.classes.get(ClassType::JediGuardian)) {
+                        primaryClazz = c.get();
+                    } else if (auto c = services.classes.get(ClassType::Soldier)) {
+                        primaryClazz = c.get();
+                    }
+                    if (primaryClazz) {
+                        attrs.addClassLevels(primaryClazz, targetLevel - curLevel);
+                    }
+                } else {
+                    attrs.addClassLevels(primaryClazz, targetLevel - curLevel);
+                }
+            }
+            int scaledAbility = std::min(38, 14 + static_cast<int>(std::lround((targetLevel - 1) * 0.45)));
+            for (Ability ab : {Ability::Strength, Ability::Dexterity, Ability::Constitution, Ability::Wisdom, Ability::Charisma}) {
+                if (attrs.getAbilityScore(ab) < scaledAbility) {
+                    attrs.setAbilityScore(ab, scaledAbility);
+                }
+            }
+            if (targetLevel > 20) {
+                int saveBonus = (targetLevel - 20) / 5;
+                if (saveBonus > 0) {
+                    for (int sv = 0; sv < 3; ++sv) {
+                        attrs.modifyBaseSavingThrow(sv, saveBonus);
+                    }
+                }
+            }
+        }
         out["ok"] = true;
         out["id"] = creature->id();
         out["hp"] = creature->currentHitPoints();
         out["maxhp"] = creature->maxHitPoints();
         out["fp"] = creature->currentForce();
         out["maxfp"] = creature->maxForcePoints();
+        out["level"] = creature->attributes().getAggregateLevel();
+        out["defense"] = creature->attributes().getDefense();
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["spells_added"] = std::move(spellsAdded);
         out["feats_added"] = std::move(featsAdded);
@@ -2399,6 +2452,8 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["maxhp"] = creature->maxHitPoints();
         out["fp"] = creature->currentForce();
         out["maxfp"] = creature->maxForcePoints();
+        out["level"] = creature->attributes().getAggregateLevel();
+        out["defense"] = creature->attributes().getDefense();
         out["dead"] = creature->isDead();
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["rounds"] = st.roundCount;
@@ -3780,6 +3835,163 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         hostInjectMmoChat(*ch, senderName, static_cast<uint8_t>(std::clamp(colour, 0, 255)), textBody, targetPlayer);
         out["ok"] = true;
         out["channel"] = mmoChannelId(*ch);
+        return "";
+    }
+
+    if (op == "telegraph") {
+        if (args.size() < 11) {
+            return "Usage: coopsandbox telegraph <id> <circle|cone|ring|soak> <x> <y> <z> <radius> <facing_deg> <arc_deg> <duration_ms> <danger|void|soak|warn> [inner_radius]";
+        }
+        std::string id = args[1];
+        std::replace(id.begin(), id.end(), '|', '_');
+        std::string shapeLow = boost::to_lower_copy(args[2]);
+        int shapeInt = 0;
+        if (shapeLow == "cone") {
+            shapeInt = 1;
+        } else if (shapeLow == "ring") {
+            shapeInt = 2;
+        } else if (shapeLow == "soak") {
+            shapeInt = 3;
+        } else if (shapeLow != "circle") {
+            return "coopsandbox telegraph: invalid shape";
+        }
+        float x = 0.0f, y = 0.0f, z = 0.0f, radius = 3.0f, facingDeg = 0.0f, arcDeg = 360.0f, innerRadius = 0.0f;
+        int durMs = 3000;
+        if (!parseFloat(args[3], x) || !parseFloat(args[4], y) || !parseFloat(args[5], z) ||
+            !parseFloat(args[6], radius) || !parseFloat(args[7], facingDeg) || !parseFloat(args[8], arcDeg) ||
+            !parseInt(args[9], durMs)) {
+            return "coopsandbox telegraph: invalid numeric parameters";
+        }
+        if (args.size() >= 12 && !parseFloat(args[11], innerRadius)) {
+            return "coopsandbox telegraph: invalid inner_radius";
+        }
+        radius = std::clamp(radius, 0.4f, 40.0f);
+        innerRadius = std::clamp(innerRadius, 0.0f, std::max(0.0f, radius - 0.35f));
+        durMs = std::clamp(durMs, 250, 60000);
+        std::string colorKind = boost::to_lower_copy(args[10]);
+        std::replace(colorKind.begin(), colorKind.end(), '|', '_');
+        std::string payload = "upsert|" + id + "|" + std::to_string(shapeInt) + "|" +
+                              std::to_string(x) + "|" + std::to_string(y) + "|" + std::to_string(z) + "|" +
+                              std::to_string(radius) + "|" + std::to_string(innerRadius) + "|" +
+                              std::to_string(facingDeg) + "|" + std::to_string(arcDeg) + "|" +
+                              std::to_string(durMs) + "|" + colorKind;
+        clientHandleGroundTelegraph(payload);
+        Notice msg {NoticeKind::GroundTelegraph, payload};
+        auto bytes = encode(msg);
+        for (auto &[connection, client] : _clients) {
+            if (client.welcomed) {
+                send(connection, bytes);
+            }
+        }
+        out["ok"] = true;
+        out["id"] = id;
+        return "";
+    }
+
+    if (op == "telegraph_clear") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox telegraph_clear <id|all>";
+        }
+        std::string targetId = args[1];
+        std::replace(targetId.begin(), targetId.end(), '|', '_');
+        std::string payload = "clear|" + targetId;
+        clientHandleGroundTelegraph(payload);
+        Notice msg {NoticeKind::GroundTelegraph, payload};
+        auto bytes = encode(msg);
+        for (auto &[connection, client] : _clients) {
+            if (client.welcomed) {
+                send(connection, bytes);
+            }
+        }
+        out["ok"] = true;
+        out["cleared"] = targetId;
+        return "";
+    }
+
+    if (op == "aoe_resolve") {
+        if (args.size() < 10) {
+            return "Usage: coopsandbox aoe_resolve <circle|cone|ring|soak> <x> <y> <z> <radius> <facing_deg> <arc_deg> <amount> <damage|heal|stun> [inner_radius]";
+        }
+        const std::string shapeLow = boost::to_lower_copy(args[1]);
+        float x = 0.0f, y = 0.0f, z = 0.0f, radius = 3.0f, facingDeg = 0.0f, arcDeg = 360.0f, innerRadius = 0.0f;
+        int amount = 0;
+        if (!parseFloat(args[2], x) || !parseFloat(args[3], y) || !parseFloat(args[4], z) ||
+            !parseFloat(args[5], radius) || !parseFloat(args[6], facingDeg) || !parseFloat(args[7], arcDeg) ||
+            !parseInt(args[8], amount)) {
+            return "coopsandbox aoe_resolve: invalid numeric parameters";
+        }
+        if (args.size() >= 11 && !parseFloat(args[10], innerRadius)) {
+            return "coopsandbox aoe_resolve: invalid inner_radius";
+        }
+        const std::string effectKind = boost::to_lower_copy(args[9]);
+        const float facingRad = glm::radians(facingDeg);
+        const float halfArcRad = glm::radians(std::clamp(arcDeg, 10.0f, 360.0f)) * 0.5f;
+        constexpr float kPi = 3.14159265358979323846f;
+
+        boost::json::array hitNames;
+        boost::json::array insideNames;
+        boost::json::array missedNames;
+        for (auto &[connection, client] : _clients) {
+            if (!client.welcomed || !client.guestId) {
+                continue;
+            }
+            auto creature = _game.getObjectById<Creature>(client.guestId);
+            if (!creature || !creature->isRuntimeLive() || creature->isDead()) {
+                continue;
+            }
+            const float dx = creature->position().x - x;
+            const float dy = creature->position().y - y;
+            const float dist = std::hypot(dx, dy);
+            bool inside = false;
+            if (shapeLow == "ring") {
+                inside = (dist >= innerRadius && dist <= radius);
+            } else if (shapeLow == "cone") {
+                if (dist <= radius) {
+                    if (dist <= 0.35f) {
+                        inside = true;
+                    } else {
+                        float ang = std::atan2(dy, dx) - facingRad;
+                        while (ang > kPi) {
+                            ang -= 2.0f * kPi;
+                        }
+                        while (ang < -kPi) {
+                            ang += 2.0f * kPi;
+                        }
+                        inside = (std::fabs(ang) <= halfArcRad);
+                    }
+                }
+            } else {
+                inside = (dist <= radius);
+            }
+            if (!inside) {
+                missedNames.push_back(boost::json::value(client.name));
+                continue;
+            }
+            insideNames.push_back(boost::json::value(client.name));
+            if (effectKind == "heal") {
+                if (amount > 0) {
+                    creature->damage(-amount, nullptr);
+                }
+                hitNames.push_back(boost::json::value(client.name));
+            } else if (effectKind == "stun") {
+                creature->clearAllActions(true);
+                if (amount > 0) {
+                    creature->damage(amount, nullptr);
+                }
+                hitNames.push_back(boost::json::value(client.name));
+            } else if (effectKind == "damage") {
+                if (amount > 0) {
+                    creature->damage(amount, nullptr);
+                }
+                hitNames.push_back(boost::json::value(client.name));
+            }
+        }
+        out["ok"] = true;
+        out["hit_count"] = static_cast<int>(hitNames.size());
+        out["inside_count"] = static_cast<int>(insideNames.size());
+        out["hit"] = std::move(hitNames);
+        out["inside"] = std::move(insideNames);
+        out["missed"] = std::move(missedNames);
         return "";
     }
 

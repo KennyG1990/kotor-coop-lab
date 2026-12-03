@@ -715,7 +715,8 @@ TEST(NetProtocol, notice_round_trips_and_rejects_control_characters) {
     EXPECT_FALSE(decode(bytes, out));
 
     for (auto kind : {NoticeKind::CreatureBark, NoticeKind::ServerRestarting, NoticeKind::WorldClock,
-                      NoticeKind::RemoteModMenu, NoticeKind::MmoHudState}) {
+                      NoticeKind::RemoteModMenu, NoticeKind::MmoHudState, NoticeKind::JournalQuest,
+                      NoticeKind::GroundTelegraph, NoticeKind::SessionFlags}) {
         Notice n {kind, std::string(300, 'b')};
         Notice decoded;
         ASSERT_TRUE(decode(encode(n), decoded));

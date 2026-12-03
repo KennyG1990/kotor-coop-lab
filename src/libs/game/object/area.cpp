@@ -2150,6 +2150,9 @@ void Area::runSpawnScripts() {
 void Area::runOnEnterScript() {
     if (_onEnter.empty())
         return;
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        return;
+    }
 
     auto player = _game.party().player();
     if (!player)
@@ -2165,6 +2168,9 @@ void Area::runOnEnterScript() {
 void Area::runOnExitScript() {
     if (_onExit.empty())
         return;
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        return;
+    }
 
     auto player = _game.party().player();
     if (!player)
@@ -2198,6 +2204,9 @@ void Area::update3rdPersonCameraFacing() {
 }
 
 void Area::startDialog(const std::shared_ptr<Object> &object, const std::string &resRef) {
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        return;
+    }
     std::string finalResRef(resRef);
     if (resRef.empty()) {
         finalResRef = object->conversation();
@@ -2368,14 +2377,15 @@ void Area::updateLeaderTriggerOccupancy() {
 void Area::updateHeartbeat(float dt) {
     _heartbeatTimer.update(dt);
     if (_heartbeatTimer.elapsed()) {
-        if (!_onHeartbeat.empty()) {
+        auto *coop = _game.coop();
+        const bool noStory = coop && coop->sandboxNoStory();
+        if (!_onHeartbeat.empty() && !noStory) {
             _game.scriptRunner().run(_onHeartbeat, _id);
         }
-        auto *coop = _game.coop();
         for (auto &object : _objects) {
             std::string heartbeat(object->getOnHeartbeat());
             // A companion a co-op client controls is not AI-driven.
-            if (!heartbeat.empty() && !(coop && coop->isPlayerControlled(object->id()))) {
+            if (!noStory && !heartbeat.empty() && !(coop && coop->isPlayerControlled(object->id()))) {
                 _game.scriptRunner().run(heartbeat, object->id());
             }
             // Confusion, fear and psychic static run their statescripts.2da
