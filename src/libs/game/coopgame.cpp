@@ -201,6 +201,12 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
     return startCoopSession(*this, launch, error) != nullptr;
 }
 
+std::optional<Game::EpochSwitchRequest> Game::takePendingEpochSwitch() {
+    auto req = std::move(_pendingEpochSwitch);
+    _pendingEpochSwitch.reset();
+    return req;
+}
+
 bool Game::redirectCoopClient(const std::string &targetAddress) {
     if (!_coop || !_coop->isClient()) {
         return false;
@@ -211,6 +217,34 @@ bool Game::redirectCoopClient(const std::string &targetAddress) {
     std::string resolved = resolveCoopRedirectAddress(_coop->dialAddress(), targetAddress);
     if (resolved.empty()) {
         return false;
+    }
+    std::string wantedGame = parseCoopRedirectGame(targetAddress);
+    std::string currentGame = isTSL() ? "k2" : "k1";
+    if (!wantedGame.empty() && wantedGame != currentGame) {
+        const auto &d = coopDefaults();
+        std::filesystem::path targetPath = (wantedGame == "k2")
+                                               ? (_options.game.k2Path.empty() ? d.k2Path : _options.game.k2Path)
+                                               : (_options.game.k1Path.empty() ? d.k1Path : _options.game.k1Path);
+        if (targetPath.empty()) {
+            warn("Co-op: cannot epoch-switch to " + wantedGame + " (" + resolved + "): install path not configured");
+            return false;
+        }
+        std::vector<ChatLine> chatHistory(
+            _coop->chatLog().lines().begin(),
+            _coop->chatLog().lines().end());
+        _coop->flushClientGuestSave();
+        endCoopSession();
+        EpochSwitchRequest req;
+        req.targetGame = (wantedGame == "k2") ? resource::GameID::TSL : resource::GameID::KotOR;
+        req.targetGamePath = std::move(targetPath);
+        req.targetAddress = resolved;
+        req.playerName = std::move(savedName);
+        req.password = std::move(savedPass);
+        req.rejoinToken = savedToken;
+        req.chatHistory = std::move(chatHistory);
+        _pendingEpochSwitch = std::move(req);
+        info("Co-op: queued in-window epoch switch to " + wantedGame + " shard " + resolved);
+        return true;
     }
     _coop->flushClientGuestSave();
     endCoopSession();
@@ -2216,6 +2250,7 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.dialAddress = launch.address;
     config.rejoinTokenOverride = launch.rejoinTokenOverride;
     config.askToJoin = launch.askToJoin < 0 ? !game.options().graphics.headless : launch.askToJoin == 1;
+    config.requireK2 = launch.requireK2;
     if (config.dedicated) {
         config.askToJoin = false; // nobody at the host to press Accept
     }

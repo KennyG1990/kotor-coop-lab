@@ -421,7 +421,7 @@ vec4 skyMarchClouds(
         }
     }
 
-    float horizonFade = smoothstep(0.004, 0.055, skyDir.z);
+    float horizonFade = smoothstep(-0.012, 0.042, skyDir.z);
     float rawAlpha = 1.0 - transmittance;
     float alpha = clamp(rawAlpha * horizonFade, 0.0, 1.0);
     outTransmittance = 1.0 - alpha;
@@ -432,8 +432,8 @@ vec4 skyMarchClouds(
 
     vec3 cloudCol = skyHighlightShoulder(accumLight / max(rawAlpha, 1e-4), 0.88);
     float avgT = weightedT / max(rawAlpha, 1e-4);
-    float aerialFade = 1.0 - exp(-max(avgT - 3.5, 0.0) * 0.024);
-    cloudCol = mix(cloudCol, physSky, aerialFade * 0.74);
+    float aerialFade = 1.0 - exp(-max(avgT - 4.5, 0.0) * 0.016);
+    cloudCol = mix(cloudCol, physSky, aerialFade * 0.54);
     return vec4(cloudCol * alpha, alpha);
 }
 
@@ -636,10 +636,10 @@ vec3 skyRenderFull(
     }
 
     // City & forest canopy skyboxes keep their painted lower silhouettes while
-    // open-sky worlds use full physical atmosphere + volumetric clouds.
+    // open-sky worlds (and third-person sightlines) reveal full physical atmosphere + volumetric clouds.
     float blendW = (skyBlend >= 0.82)
                        ? clamp(skyBlend + 0.06, 0.90, 0.99) * smoothstep(-0.08, -0.01, skyDir.z)
-                       : clamp(skyBlend * smoothstep(0.05, 0.28, skyDir.z), 0.0, 0.92);
+                       : clamp(skyBlend * smoothstep(-0.02, 0.14, skyDir.z), 0.0, 0.94);
     return mix(vanillaSky, skyLit, blendW);
 }
 

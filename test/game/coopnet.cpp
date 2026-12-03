@@ -7355,5 +7355,45 @@ TEST_F(CoopDedicatedSessionTest, freeroam_intercept_transition_records_and_debou
     EXPECT_TRUE(sawJournal);
 }
 
+TEST_F(CoopDedicatedSessionTest, combined_redirect_meta_and_require_k2_enforcement) {
+    EXPECT_EQ(":27024", stripCoopRedirectMeta(":27024|game=k2"));
+    EXPECT_EQ("k2", parseCoopRedirectGame(":27024|game=k2"));
+    EXPECT_EQ("k1", parseCoopRedirectGame("192.168.1.50:27015|GAME=K1"));
+    EXPECT_EQ("", parseCoopRedirectGame(":27024"));
+    EXPECT_EQ("10.0.0.5:27024", resolveCoopRedirectAddress("10.0.0.5:27015", ":27024|game=k2"));
+
+    // Negative test: host with requireK2=true rejects a client without K2 fingerprint.
+    auto trans = std::make_unique<MultiHubHostTransport>();
+    auto *tptr = trans.get();
+    CoopConfig reqCfg;
+    reqCfg.role = CoopRole::Host;
+    reqCfg.mode = "free";
+    reqCfg.dedicated = true;
+    reqCfg.maxClients = 4;
+    reqCfg.build = "build-k2req";
+    reqCfg.k1 = {true, 1, 2, 3};
+    reqCfg.requireK2 = true;
+    auto reqHost = std::make_shared<CoopSession>(*_game, reqCfg, std::move(trans));
+
+    net::Hello missingK2;
+    missingK2.build = "build-k2req";
+    missingK2.mode = "free";
+    missingK2.playerName = "NoK2Player";
+    missingK2.k1 = {true, 1, 2, 3};
+    missingK2.k2 = net::Fingerprint {}; // absent!
+    tptr->connect(7);
+    tptr->push(7, net::encode(missingK2));
+    reqHost->pollNetwork();
+
+    bool rejectedK2 = false;
+    for (const auto &pkt : tptr->outbound[7]) {
+        net::Reject rej;
+        if (net::decode(pkt, rej) && rej.reason == net::RejectReason::FilesMismatchK1) {
+            rejectedK2 = true;
+        }
+    }
+    EXPECT_TRUE(rejectedK2);
+}
+
 
 

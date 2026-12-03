@@ -110,6 +110,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options_description descCommon;
     descCommon.add_options()                                                                                                    //
         ("game", value<std::string>(), "path to game directory")                                                                //
+        ("k1game", value<std::string>()->default_value(""), "path to a K1 install (used when hopping epochs in Combined K1+K2 mode)") //
         ("k2game", value<std::string>()->default_value(""), "path to a K2 install: its GUI resources (--hud k2) and the K2 systems merge") //
         ("k2merge", value<bool>()->default_value(true), "with --k2game, merge K2's feats, powers, classes, forms, crafting and the level-50 table into K1's data; 0 keeps K1 data only") //
         ("hud", value<std::string>()->default_value("k1"), "HUD presentation: k1 (default) or k2; empty follows the game")                //
@@ -134,6 +135,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-record", value<std::string>()->default_value(""), "write the game and co-op state once a second to this JSON-lines file (bug reports)") //
         ("coop-password", value<std::string>()->default_value(""), "co-op: a host requires this password of every guest, a guest sends it (empty: none)") //
         ("coop-start-zone", value<std::string>()->default_value(""), "sandbox client: preferred starting zone for a new character") //
+        ("coop-require-k2", value<bool>()->default_value(false)->implicit_value(true), "co-op host: require connecting clients to carry a valid KotOR II (--k2game) fingerprint") //
         ("coop-max-players", value<int>()->default_value(game::kDedicatedDefaultPlayers), "dedicated host: how many guests it takes, 1 to 16") //
         ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "run a dedicated co-op host: Free Mode with no local player, no window or audio; the port is --host's (default 27015)") //
         ("dedicated-save-slot", value<int>()->default_value(static_cast<int>(game::kDedicatedDefaultSaveSlot)), "dedicated host: the save slot it resumes from and autosaves to") //
@@ -242,6 +244,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->game.developer = vars["dev"].as<bool>();
     options->game.autoCombat = vars["autocombat"].as<bool>();
     options->game.smartCompanions = vars["smart-companions"].as<bool>();
+    if (auto k1game = vars["k1game"].as<std::string>(); !k1game.empty()) {
+        options->game.k1Path = std::filesystem::path(k1game);
+    }
     if (auto k2game = vars["k2game"].as<std::string>(); !k2game.empty()) {
         options->game.k2Path = std::filesystem::path(k2game);
     }
@@ -465,6 +470,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     }
     options->coop.password = vars["coop-password"].as<std::string>();
     options->coop.startZone = vars["coop-start-zone"].as<std::string>();
+    options->coop.requireK2 = vars["coop-require-k2"].as<bool>();
 
     if (vars["dedicated"].as<bool>()) {
         auto &dedicated = options->dedicated;

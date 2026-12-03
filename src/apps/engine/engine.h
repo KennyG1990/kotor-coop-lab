@@ -86,6 +86,9 @@ private:
 
     void configureHudPresentation(resource::GameID gameId);
     void configureK2Merge(resource::GameID gameId);
+    void initGameSession(bool startNetworking);
+    void deinitGameSession();
+    void performEpochSwitch(const game::Game::EpochSwitchRequest &req);
 
     std::unique_ptr<game::OptionsView> _optionsView;
     std::unique_ptr<graphics::Window> _window;

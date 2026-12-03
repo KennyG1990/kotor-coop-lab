@@ -1099,9 +1099,39 @@ void CoopSession::clientPromptReady() {
         [this, id]() { if (_clientReady.id == id) { answerReady(false); } });
 }
 
+std::string stripCoopRedirectMeta(const std::string &raw) {
+    auto pipe = raw.find('|');
+    return pipe == std::string::npos ? raw : raw.substr(0, pipe);
+}
+
+std::string parseCoopRedirectGame(const std::string &raw) {
+    auto pipe = raw.find('|');
+    if (pipe == std::string::npos) {
+        return std::string();
+    }
+    std::string meta = boost::to_lower_copy(raw.substr(pipe + 1));
+    size_t pos = 0;
+    while (pos < meta.size()) {
+        size_t amp = meta.find('&', pos);
+        std::string part = amp == std::string::npos ? meta.substr(pos) : meta.substr(pos, amp - pos);
+        if (boost::starts_with(part, "game=")) {
+            std::string val = boost::trim_copy(part.substr(5));
+            if (val == "k1" || val == "k2") {
+                return val;
+            }
+        }
+        if (amp == std::string::npos) {
+            break;
+        }
+        pos = amp + 1;
+    }
+    return std::string();
+}
+
 std::string resolveCoopRedirectAddress(const std::string &dialAddress, const std::string &redirectTarget) {
-    if (redirectTarget.empty() || redirectTarget[0] != ':') {
-        return redirectTarget;
+    std::string target = stripCoopRedirectMeta(redirectTarget);
+    if (target.empty() || target[0] != ':') {
+        return target;
     }
     std::string host;
     if (!dialAddress.empty() && dialAddress[0] == '[') {
@@ -1116,7 +1146,7 @@ std::string resolveCoopRedirectAddress(const std::string &dialAddress, const std
     if (host.empty()) {
         host = "127.0.0.1";
     }
-    return host + redirectTarget;
+    return host + target;
 }
 
 std::string CoopSession::takePendingRedirect() {

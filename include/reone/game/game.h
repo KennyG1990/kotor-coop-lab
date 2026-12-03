@@ -71,6 +71,7 @@
 #include "gui/upgrade.h"
 #include "hudpresentation.h"
 #include "journal.h"
+#include "coopchat.h"
 #include "coopchatui.h"
 #include "cameo.h"
 #include "keymap.h"
@@ -320,11 +321,22 @@ public:
      * player name, test settings), then Host and Join. Both return false
      * with error set when the session cannot start; nothing is left open.
      */
+    struct EpochSwitchRequest {
+        resource::GameID targetGame {resource::GameID::KotOR};
+        std::filesystem::path targetGamePath;
+        std::string targetAddress;
+        std::string playerName;
+        std::string password;
+        uint64_t rejoinToken {0};
+        std::vector<ChatLine> chatHistory;
+    };
+
     void setCoopDefaults(const CoopLaunch &launch);
     const CoopLaunch &coopDefaults() const;
     bool startCoopHost(std::string &error, const std::string &mode = std::string());
     bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
     bool redirectCoopClient(const std::string &targetAddress);
+    std::optional<EpochSwitchRequest> takePendingEpochSwitch();
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
     /**
@@ -1454,6 +1466,7 @@ private:
     // Duels set by coopduel: each pair (smaller id first) with whether each had minimum-one-hit-points before.
     std::map<std::pair<uint32_t, uint32_t>, std::pair<bool, bool>> _coopDuels;
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
+    std::optional<EpochSwitchRequest> _pendingEpochSwitch;
     std::shared_ptr<std::ofstream> _coopRecord;
     double _coopRecordClock {0.0};
     double _coopRecordNext {0.0};

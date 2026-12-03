@@ -44,7 +44,7 @@ static void flagK2StrRefs(Gff &gff) {
 std::shared_ptr<Gff> Gffs::get(const std::string &resRef, ResType type) {
     if (resRef.size() > 3 && resRef.compare(0, 3, "k2:") == 0) {
         if (!_k2Resources) {
-            return nullptr;
+            return get(resRef.substr(3), type);
         }
         ResourceId k2Id(resRef.substr(3), type);
         return _k2Cache.getOrAdd(k2Id, [this, &k2Id]() {
@@ -65,13 +65,26 @@ std::shared_ptr<Gff> Gffs::get(const std::string &resRef, ResType type) {
     ResourceId resId(resRef, type);
     return _cache.getOrAdd(resId, [this, &resId]() {
         auto res = _resources.find(resId);
-        if (!res) {
-            return std::shared_ptr<Gff>();
+        if (res) {
+            MemoryInputStream stream(res->data);
+            GffReader reader(stream);
+            reader.load();
+            return reader.root();
         }
-        MemoryInputStream stream(res->data);
-        GffReader reader(stream);
-        reader.load();
-        return reader.root();
+        if (resId.type == ResType::Uti && _k2Resources) {
+            auto k2Res = _k2Resources->find(resId);
+            if (k2Res) {
+                MemoryInputStream stream(k2Res->data);
+                GffReader reader(stream);
+                reader.load();
+                auto root = reader.root();
+                if (root) {
+                    flagK2StrRefs(*root);
+                }
+                return root;
+            }
+        }
+        return std::shared_ptr<Gff>();
     });
 }
 

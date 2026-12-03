@@ -243,29 +243,39 @@ bool MeshSceneNode::isGlowMesh() const {
 
 bool MeshSceneNode::isSkybox() const {
     auto mesh = _modelNode.mesh();
-    if (!mesh) {
+    if (!mesh || !mesh->lightmap.empty()) {
+        return false;
+    }
+    std::string tex = _nodeTextures.diffuse ? boost::to_lower_copy(_nodeTextures.diffuse->name()) : std::string();
+    // Exclude non-skybox terrain, foliage, city silhouettes, holographic globes, and orbital stars
+    // even when retail K2 MDLs mark them with backgroundGeometry = true (e.g. 601dan, 401dxn, 201tel).
+    if (!tex.empty() &&
+        (tex.find("grass") != std::string::npos ||
+         tex.find("treeline") != std::string::npos ||
+         tex.find("clif") != std::string::npos ||
+         tex.find("rock") != std::string::npos ||
+         tex.find("ground") != std::string::npos ||
+         tex.find("wall") != std::string::npos ||
+         tex.find("floor") != std::string::npos ||
+         tex.find("stars") != std::string::npos ||
+         tex.find("tel_plan") != std::string::npos ||
+         tex.find("skyline") != std::string::npos ||
+         tex.find("bsky") != std::string::npos ||
+         tex.find("skytwr") != std::string::npos ||
+         tex.rfind("leh_", 0) == 0)) {
         return false;
     }
     if (mesh->backgroundGeometry) {
         return true;
     }
-    if (!_nodeTextures.diffuse || !mesh->lightmap.empty() || mesh->shadow || !mesh->mesh) {
+    if (!_nodeTextures.diffuse || mesh->shadow || !mesh->mesh) {
         return false;
     }
     const AABB &aabb = mesh->mesh->aabb();
     if (aabb.isDegenerate() || glm::length(aabb.max() - aabb.min()) < 120.0f) {
         return false;
     }
-    std::string tex = boost::to_lower_copy(_nodeTextures.diffuse->name());
-    if (tex.find("sky") == std::string::npos) {
-        return false;
-    }
-    if (tex.find("bsky") != std::string::npos ||
-        tex.find("skytwr") != std::string::npos ||
-        tex.rfind("leh_", 0) == 0) {
-        return false;
-    }
-    return true;
+    return tex.find("sky") != std::string::npos || tex.find("_sb0") != std::string::npos;
 }
 
 bool MeshSceneNode::isEyeMesh() const {

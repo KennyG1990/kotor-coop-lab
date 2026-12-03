@@ -40,6 +40,7 @@
 #include "reone/system/stringutil.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <set>
@@ -121,6 +122,20 @@ void Engine::init() {
         _options.graphics.winScale = 100;
         _options.audio.muted = true;
     }
+    if (_options.dedicated.enabled) {
+        // Dedicated hosts never emit sound; select OpenAL Soft's null driver so headless
+        // Mini PCs and VPSs without monitors/speakers never stall or fail in alcOpenDevice.
+        const char *alDrivers = std::getenv("ALSOFT_DRIVERS");
+        if (!alDrivers || !*alDrivers) {
+#ifdef _WIN32
+            _putenv_s("ALSOFT_DRIVERS", "null");
+#else
+            setenv("ALSOFT_DRIVERS", "null", 0);
+#endif
+        }
+        info("Engine::init: dedicated mode starting (window & modules)");
+        Logger::instance.flush();
+    }
     _window = std::make_unique<Window>(_options.graphics);
     _window->init();
 
@@ -128,8 +143,6 @@ void Engine::init() {
     imguiInitWindow(*_window);
 
     _optionsView = _options.toView();
-    GameProbe probe {_options.game.path};
-    auto gameId = probe.probe();
 
     _clock = std::make_unique<Clock>();
     _clock->init();
@@ -139,6 +152,40 @@ void Engine::init() {
     _audioModule = std::make_unique<AudioModule>(_options.audio);
     _movieModule = std::make_unique<MovieModule>();
     _scriptModule = std::make_unique<ScriptModule>();
+    _systemModule->init();
+    _graphicsModule->init();
+    _audioModule->init();
+    _movieModule->init();
+    _scriptModule->init();
+
+    if (_options.dedicated.enabled) {
+        info("Engine::init: initializing game session");
+        Logger::instance.flush();
+    }
+    initGameSession(true);
+
+    if (_options.controlPort > 0) {
+        _channel = std::make_unique<ControlChannel>();
+        _channel->start(_options.controlPort);
+        if (_options.dedicated.enabled) {
+            info("Engine::init: control channel ready on 127.0.0.1:" + std::to_string(_options.controlPort));
+            Logger::instance.flush();
+        }
+    }
+
+    if (_options.coop.simLagMs || _options.coop.simLossPercent > 0.0f || _options.coop.simJitterMs) {
+        net::NetworkSimulation simulation;
+        simulation.lagMs = _options.coop.simLagMs;
+        simulation.lossPercent = _options.coop.simLossPercent;
+        simulation.jitterMs = _options.coop.simJitterMs;
+        net::setNetworkSimulation(simulation);
+    }
+}
+
+void Engine::initGameSession(bool startNetworking) {
+    GameProbe probe {_options.game.path};
+    auto gameId = probe.probe();
+
     _resourceModule = std::make_unique<ResourceModule>(
         gameId,
         _options.game.path,
@@ -167,11 +214,6 @@ void Engine::init() {
         *_audioModule,
         *_sceneModule,
         *_scriptModule);
-    _systemModule->init();
-    _graphicsModule->init();
-    _audioModule->init();
-    _movieModule->init();
-    _scriptModule->init();
     _resourceModule->init();
     _sceneModule->init();
     _guiModule->init();
@@ -234,11 +276,6 @@ void Engine::init() {
         _window->drawableSize());
     _game->init();
 
-    if (_options.controlPort > 0) {
-        _channel = std::make_unique<ControlChannel>();
-        _channel->start(_options.controlPort);
-    }
-
     // Co-op networking stays off unless asked for: --host / --join here, or
     // Host / Join on the Co-op screen. What sessions share is set up now.
     CoopLaunch defaults;
@@ -255,6 +292,7 @@ void Engine::init() {
     defaults.pauseCooldown = _options.coop.pauseCooldown;
     defaults.enemyScaling = _options.coop.enemyScaling;
     defaults.gamePath = _options.game.path;
+    defaults.k1Path = _options.game.k1Path;
     defaults.k2Path = _options.game.k2Path;
     defaults.executablePath = _options.executablePath;
     defaults.service = _options.coop.server;
@@ -262,16 +300,13 @@ void Engine::init() {
     defaults.askToJoin = _options.coop.askJoin;
     defaults.password = _options.coop.password;
     defaults.startZone = _options.coop.startZone;
+    defaults.requireK2 = _options.coop.requireK2;
     _game->setCoopDefaults(defaults);
     if (!_options.coop.recordPath.empty()) {
         _game->setCoopRecordPath(_options.coop.recordPath);
     }
-    if (_options.coop.simLagMs || _options.coop.simLossPercent > 0.0f || _options.coop.simJitterMs) {
-        net::NetworkSimulation simulation;
-        simulation.lagMs = _options.coop.simLagMs;
-        simulation.lossPercent = _options.coop.simLossPercent;
-        simulation.jitterMs = _options.coop.simJitterMs;
-        net::setNetworkSimulation(simulation);
+    if (!startNetworking) {
+        return;
     }
     bool joining = !_options.coop.joinAddress.empty() || !_options.coop.joinCode.empty();
     if (_options.dedicated.enabled) {
@@ -330,8 +365,13 @@ void Engine::configureK2Merge(resource::GameID gameId) {
     _resourceModule->setK2DataPath(k2Path);
 }
 
-void Engine::deinit() {
-    _channel.reset();
+void Engine::deinitGameSession() {
+    if (_services) {
+        _services->audio.mixer.stopAll();
+    }
+    if (_graphicsModule) {
+        _graphicsModule->services().context.resetProgram();
+    }
     _console.reset();
     _profiler.reset();
     _game.reset();
@@ -342,6 +382,50 @@ void Engine::deinit() {
     _guiModule.reset();
     _sceneModule.reset();
     _resourceModule.reset();
+}
+
+void Engine::performEpochSwitch(const game::Game::EpochSwitchRequest &req) {
+    info("Co-op: switching epoch in-window to " + req.targetGamePath.string() + " -> " + req.targetAddress);
+    if (_game) {
+        if (!_game->isTSL() && _options.game.k1Path.empty()) {
+            _options.game.k1Path = _options.game.path;
+        } else if (_game->isTSL() && _options.game.k2Path.empty()) {
+            _options.game.k2Path = _options.game.path;
+        }
+    }
+    deinitGameSession();
+
+    _options.game.path = req.targetGamePath;
+    _options.game.hud = game::HudProfile::K2;
+    if (req.targetGame == resource::GameID::KotOR) {
+        _options.game.k2Merge = true;
+    }
+
+    initGameSession(false);
+
+    CoopLaunch launch = _game->coopDefaults();
+    launch.role = CoopRole::Client;
+    launch.port = 0;
+    launch.mode.clear();
+    launch.address = req.targetAddress;
+    launch.playerName = req.playerName;
+    launch.password = req.password;
+    launch.rejoinTokenOverride = req.rejoinToken;
+    std::string error;
+    if (!startCoopSession(*_game, launch, error)) {
+        warn("Co-op: epoch switch connect to " + req.targetAddress + " failed: " + error);
+    } else if (auto *coop = _game->coop()) {
+        for (const auto &line : req.chatHistory) {
+            coop->chatLog().add(line);
+        }
+    }
+    _ticks = _services->system.clock.micros();
+    _game->consumeTimingDiscontinuity();
+}
+
+void Engine::deinit() {
+    _channel.reset();
+    deinitGameSession();
     _scriptModule.reset();
     _movieModule.reset();
     _audioModule.reset();
@@ -459,6 +543,14 @@ int Engine::run() {
             syncPointer(false);
             _profiler->update(frameTime);
         });
+        if (auto epochSwitch = _game->takePendingEpochSwitch()) {
+            if (!_options.dedicated.enabled) {
+                ImGui::EndFrame();
+            }
+            performEpochSwitch(*epochSwitch);
+            frameperf::endFrame();
+            continue;
+        }
         if (_options.dedicated.enabled) {
             // No rendering and no audio: a dedicated host only simulates. Sleep off the rest of the frame.
             frameperf::endFrame();

@@ -265,6 +265,62 @@ TEST(MeshSceneNode, is_skybox_rejects_skylines_small_holos_and_lightmapped_geome
     EXPECT_TRUE(fixture.meshNode("bgflag_g").isSkybox());
 }
 
+TEST(MeshSceneNode, is_skybox_handles_k2_skyboxes_and_rejects_k2_bg_terrain_and_space) {
+    MeshFixture fixture;
+    for (const char *name : {"tel_sb05", "dxn_sb05", "nar_sky1", "mal_sky05", "dan_grass07", "dxn_treeline2", "dxn_clif2", "per_stars", "tel_plan"}) {
+        auto tex = makeNamedTexture(name);
+        EXPECT_CALL(fixture.resourceModule.textures(), get(std::string(name), _)).WillRepeatedly(Return(tex));
+    }
+
+    auto telSky = fixture.addMesh(1, "tel_sky_g", "tel_sb05");
+    telSky->mesh = makeBoxMesh(100.0f);
+    telSky->backgroundGeometry = true;
+
+    auto dxnSky = fixture.addMesh(2, "dxn_sky_g", "dxn_sb05");
+    dxnSky->mesh = makeBoxMesh(100.0f);
+    dxnSky->backgroundGeometry = true;
+
+    auto narSky = fixture.addMesh(3, "nar_sky_g", "nar_sky1");
+    narSky->mesh = makeBoxMesh(100.0f);
+    narSky->backgroundGeometry = true;
+
+    auto malSky = fixture.addMesh(4, "mal_sky_g", "mal_sky05");
+    malSky->mesh = makeBoxMesh(100.0f);
+    malSky->backgroundGeometry = false;
+
+    auto danGrassBg = fixture.addMesh(5, "dan_grass_g", "dan_grass07");
+    danGrassBg->mesh = makeBoxMesh(100.0f);
+    danGrassBg->backgroundGeometry = true;
+
+    auto dxnTreesBg = fixture.addMesh(6, "dxn_trees_g", "dxn_treeline2");
+    dxnTreesBg->mesh = makeBoxMesh(100.0f);
+    dxnTreesBg->backgroundGeometry = true;
+
+    auto dxnCliffBg = fixture.addMesh(7, "dxn_clif_g", "dxn_clif2");
+    dxnCliffBg->mesh = makeBoxMesh(100.0f);
+    dxnCliffBg->backgroundGeometry = true;
+
+    auto perStarsBg = fixture.addMesh(8, "per_stars_g", "per_stars");
+    perStarsBg->mesh = makeBoxMesh(100.0f);
+    perStarsBg->backgroundGeometry = true;
+
+    auto telPlanetBg = fixture.addMesh(9, "tel_plan_g", "tel_plan");
+    telPlanetBg->mesh = makeBoxMesh(100.0f);
+    telPlanetBg->backgroundGeometry = true;
+
+    fixture.build();
+
+    EXPECT_TRUE(fixture.meshNode("tel_sky_g").isSkybox());
+    EXPECT_TRUE(fixture.meshNode("dxn_sky_g").isSkybox());
+    EXPECT_TRUE(fixture.meshNode("nar_sky_g").isSkybox());
+    EXPECT_TRUE(fixture.meshNode("mal_sky_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("dan_grass_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("dxn_trees_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("dxn_clif_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("per_stars_g").isSkybox());
+    EXPECT_FALSE(fixture.meshNode("tel_plan_g").isSkybox());
+}
+
 namespace {
 
 class ShadowRecordingPass : public IRenderPass {

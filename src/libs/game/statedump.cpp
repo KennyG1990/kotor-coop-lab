@@ -805,6 +805,8 @@ std::string Game::dumpStateJson(float radius) const {
     // Co-op only: a client's replicated objects keyed by the host's ids.
     if (_coop) {
         root["coop"] = _coop->dumpJson();
+        root["game_id"] = isTSL() ? "k2" : "k1";
+        root["k2_merged"] = (_services.resource.k2Merge != nullptr);
     }
 
     return toCompactString(root);

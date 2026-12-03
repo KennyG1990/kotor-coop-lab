@@ -86,6 +86,8 @@ const std::vector<TwoDAMergeRule> &k2MergeRules() {
         {"effecticon", K::LabelMatched, {"description", "namestrref"}, {}},
         // Lightsaber crystals (upgrade bench).
         {"upcrystals", K::IndexAligned, {}, {}},
+        // Base items (K1 0..91, K2 appends 92..103 including advanced/upgradable archetypes).
+        {"baseitems", K::IndexAligned, {"name"}, {}},
         // K2 crafting and breakdown (upgrade bench).
         {"itemcreate", K::K2Only, {"name"}, {}},
         {"chemicalcreate", K::K2Only, {"name"}, {}}};

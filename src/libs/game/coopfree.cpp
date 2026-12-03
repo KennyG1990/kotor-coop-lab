@@ -48,6 +48,8 @@
 #include "reone/game/storesession.h"
 #include "reone/game/tacticalbrain.h"
 #include "reone/resource/dialog.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/dialogs.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/scripts.h"
@@ -220,12 +222,12 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
         }
     }
     for (auto feat : guest.feats) {
-        if (!services.feats.get(static_cast<FeatType>(feat))) {
+        if (!services.feats.get(static_cast<FeatType>(feat)) && feat >= 1024) {
             return "unknown feat " + std::to_string(feat);
         }
     }
     for (auto spell : guest.spells) {
-        if (!services.spells.get(static_cast<SpellType>(spell))) {
+        if (!services.spells.get(static_cast<SpellType>(spell)) && spell >= 1024) {
             return "unknown power " + std::to_string(spell);
         }
     }
@@ -442,7 +444,18 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         creature->setTag("coop_guest_" + std::to_string(client.clientId));
         creature->setName(guest.name);
         creature->setGender(static_cast<Gender>(guest.gender));
-        creature->setAppearance(guest.appearance);
+        int chosenAppearance = guest.appearance;
+        if (auto app2da = _game.services().resource.twoDas.get("appearance")) {
+            bool validApp = chosenAppearance >= 0 && chosenAppearance < app2da->getRowCount();
+            std::string mtype = validApp ? app2da->getString(chosenAppearance, "modeltype") : std::string();
+            if (!validApp || (mtype != "B" && mtype != "F")) {
+                int fallbackApp = (static_cast<Gender>(guest.gender) == Gender::Female) ? 92 : 137;
+                if (fallbackApp < app2da->getRowCount()) {
+                    chosenAppearance = fallbackApp;
+                }
+            }
+        }
+        creature->setAppearance(chosenAppearance);
         try {
             creature->loadAppearance();
         } catch (const std::exception &e) {
@@ -1776,6 +1789,8 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "init_host") {
         _sandboxHostActive = true;
+        _game._globalFade.resetSession();
+        _game._dialogFade.resetSession();
         auto module = _game.module();
         auto area = module ? module->area() : nullptr;
         if (!module || !area) {
@@ -1841,11 +1856,15 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             creature->setMaxHitPoints(hpOverride);
             creature->setCurrentHitPoints(hpOverride);
         }
+        const glm::vec3 snappedPos = creature->position();
         out["ok"] = true;
         out["id"] = creature->id();
         out["tpl"] = tpl;
         out["hp"] = creature->currentHitPoints();
         out["maxhp"] = creature->maxHitPoints();
+        out["x"] = snappedPos.x;
+        out["y"] = snappedPos.y;
+        out["z"] = snappedPos.z;
         return "";
     }
 
@@ -1906,7 +1925,17 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 if (creature && creature->isRuntimeLive()) {
                     auto item = _game.newItemFromBlueprint(itemTpl);
                     if (item) {
-                        creature->addItem(item);
+                        bool equippedNow = false;
+                        if (item->isEquippable(InventorySlots::body) &&
+                            !creature->getEquippedItem(InventorySlots::body)) {
+                            equippedNow = creature->equip(InventorySlots::body, item);
+                        } else if (item->isEquippable(InventorySlots::rightWeapon) &&
+                                   !creature->getEquippedItem(InventorySlots::rightWeapon)) {
+                            equippedNow = creature->equip(InventorySlots::rightWeapon, item);
+                        }
+                        if (!equippedNow) {
+                            creature->addItem(item);
+                        }
                         added.push_back(boost::json::value(itemTpl));
                     } else {
                         skipped.push_back(boost::json::value(itemTpl));
@@ -1934,16 +1963,21 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "move") {
         if (args.size() < 5) {
-            return "Usage: coopsandbox move <who> <x> <y> <z> [hp]";
+            return "Usage: coopsandbox move <who_or_id> <x> <y> <z> [hp]";
         }
         auto *client = findClient(args[1]);
-        if (!client) {
-            return "no such player";
+        std::shared_ptr<Creature> creature;
+        if (client) {
+            creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        } else {
+            int objId = 0;
+            if (parseInt(args[1], objId) && objId > 0) {
+                creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objId));
+            }
         }
-        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
         auto area = _game.module() ? _game.module()->area() : nullptr;
         if (!creature || !creature->isRuntimeLive() || !area) {
-            return "that player's character is not here";
+            return client ? "that player's character is not here" : "no such player or creature";
         }
         float x = 0.0f, y = 0.0f, z = 0.0f;
         if (!parseFloat(args[2], x) || !parseFloat(args[3], y) || !parseFloat(args[4], z)) {
@@ -1961,9 +1995,13 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 creature->setCurrentHitPoints(std::clamp(hpVal, 1, std::max(1, creature->maxHitPoints())));
             }
         }
+        const glm::vec3 finalPos = creature->position();
         out["ok"] = true;
         out["id"] = creature->id();
         out["hp"] = creature->currentHitPoints();
+        out["x"] = finalPos.x;
+        out["y"] = finalPos.y;
+        out["z"] = finalPos.z;
         return "";
     }
 
@@ -2200,6 +2238,8 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             out["reason"] = "outside_dialog";
             return "";
         }
+        _game._globalFade.resetSession();
+        _game._dialogFade.resetSession();
         if (_game._conversation && _game._conversation->isRunning()) {
             auto st = _game._conversation->inspectionState();
             std::string res = st.dialog ? st.dialog->resRef : "";
@@ -3456,7 +3496,13 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         bool targetNonForce = (targetType == ClassType::TechSpecialist ||
                                targetType == ClassType::BountyHunter ||
                                targetType == ClassType::Commando);
-        if (!targetForce && !targetNonForce) {
+        bool targetPrestige = (targetType == ClassType::JediWeaponMaster ||
+                               targetType == ClassType::JediMaster ||
+                               targetType == ClassType::JediWatchman ||
+                               targetType == ClassType::SithMarauder ||
+                               targetType == ClassType::SithLord ||
+                               targetType == ClassType::SithAssassin);
+        if (!targetForce && !targetNonForce && !targetPrestige) {
             return "coopsandbox promote_class: unsupported target class";
         }
 
@@ -3465,12 +3511,29 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         CreatureAttributes attrs = (creature && creature->isRuntimeLive())
                                        ? creature->attributes()
                                        : guestAttributes(_game, guest);
-        if (attrs.classLevels().size() != 1) {
-            return "already promoted or multiclassed";
+        if (targetPrestige) {
+            if (attrs.classLevels().empty() || attrs.classLevels().size() >= 3) {
+                return "already prestige-classed";
+            }
+            for (const auto &[existingClazz, existingLvl] : attrs.classLevels()) {
+                if (!existingClazz) {
+                    continue;
+                }
+                ClassType ct = existingClazz->type();
+                if (ct == ClassType::JediWeaponMaster || ct == ClassType::JediMaster ||
+                    ct == ClassType::JediWatchman || ct == ClassType::SithMarauder ||
+                    ct == ClassType::SithLord || ct == ClassType::SithAssassin) {
+                    return "already in a prestige class";
+                }
+            }
+        } else {
+            if (attrs.classLevels().size() != 1) {
+                return "already promoted or multiclassed";
+            }
         }
         CreatureClass *baseClazz = attrs.classLevels().front().first;
         ClassType baseType = baseClazz ? baseClazz->type() : ClassType::Invalid;
-        if (baseType != ClassType::Soldier && baseType != ClassType::Scout && baseType != ClassType::Scoundrel) {
+        if (!targetPrestige && baseType != ClassType::Soldier && baseType != ClassType::Scout && baseType != ClassType::Scoundrel) {
             return "already in an advanced class";
         }
 
@@ -3484,13 +3547,17 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         }
 
         int curLvl = attrs.getAggregateLevel();
-        if (curLvl < 8 && guest.xp < 28000) {
+        if (targetPrestige) {
+            if (curLvl < 15 && guest.xp < 105000) {
+                return "requires level 15";
+            }
+        } else if (curLvl < 8 && guest.xp < 28000) {
             return "requires level 8";
         }
 
         int hpDelta = 0;
         int baseLvl = attrs.getClassLevel(baseType);
-        if (curLvl < 8 && guest.xp >= 28000) {
+        if (!targetPrestige && curLvl < 8 && guest.xp >= 28000) {
             int addBase = 8 - curLvl;
             attrs.addClassLevels(baseClazz, addBase);
             baseLvl += addBase;
@@ -3499,17 +3566,36 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             curLvl = attrs.getAggregateLevel();
         }
 
-        if (targetForce) {
+        if (targetForce || targetPrestige) {
             attrs.addFeat(FeatType::ForceSensitive);
             attrs.addFeat(FeatType::WeaponProficiencyLightsaber);
             attrs.addFeat(FeatType::JediDefense);
         }
 
         if (curLvl >= kCoopGuestLevelCap) {
-            int shiftedBase = std::max(1, baseLvl - 1);
             CreatureAttributes rebuilt;
-            rebuilt.addClassLevels(baseClazz, shiftedBase);
-            rebuilt.addMultiClass(targetClazz.get());
+            auto existingList = attrs.classLevels();
+            for (size_t i = 0; i < existingList.size(); ++i) {
+                CreatureClass *ec = existingList[i].first;
+                int elvl = existingList[i].second;
+                if (!ec || elvl <= 0) {
+                    continue;
+                }
+                if (i + 1 == existingList.size() && elvl > 1) {
+                    --elvl;
+                }
+                if (i == 0) {
+                    rebuilt.addClassLevels(ec, elvl);
+                } else {
+                    rebuilt.addMultiClass(ec);
+                    rebuilt.addClassLevels(ec, elvl);
+                }
+            }
+            if (attrs.classLevels().size() >= 2 && targetPrestige) {
+                rebuilt.addPrestigeClass(targetClazz.get());
+            } else {
+                rebuilt.addMultiClass(targetClazz.get());
+            }
             rebuilt.addClassLevels(targetClazz.get(), 1);
             for (int a = 0; a < kAbilityCount; ++a) {
                 rebuilt.setAbilityScore(static_cast<Ability>(a), attrs.getAbilityScore(static_cast<Ability>(a)));
@@ -3525,9 +3611,14 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             }
             attrs = std::move(rebuilt);
             targetClazz->grantFeatsUpToLevel(attrs, 1);
-            hpDelta += std::max(0, targetClazz->hitdie() - baseClazz->hitdie());
+            CreatureClass *lastExisting = existingList.back().first;
+            hpDelta += std::max(0, targetClazz->hitdie() - (lastExisting ? lastExisting->hitdie() : 0));
         } else {
-            attrs.addMultiClass(targetClazz.get());
+            if (attrs.classLevels().size() >= 2 && targetPrestige) {
+                attrs.addPrestigeClass(targetClazz.get());
+            } else {
+                attrs.addMultiClass(targetClazz.get());
+            }
             attrs.addClassLevels(targetClazz.get(), 1);
             targetClazz->grantFeatsUpToLevel(attrs, 1);
             hpDelta += targetClazz->hitdie();

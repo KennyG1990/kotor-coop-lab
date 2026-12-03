@@ -96,6 +96,7 @@ struct CoopConfig {
     // a participant in ready checks, and the story driver (the guest longest
     // in the session) makes the choices in conversations and terminals.
     bool dedicated {false};
+    bool requireK2 {false};
     // The session password. Host: guests must present it (empty: open).
     // Client: what is sent with the Hello.
     std::string password;
@@ -137,6 +138,7 @@ struct CoopLaunch {
     std::string playerName;
     std::string preferredTag;
     std::filesystem::path gamePath;
+    std::filesystem::path k1Path; // empty unless --k1game
     std::filesystem::path k2Path; // empty unless --k2game
     std::filesystem::path executablePath;
     bool hostOnlyTransitions {false};
@@ -149,6 +151,7 @@ struct CoopLaunch {
     float enemyScaling {1.0f};
     // Dedicated host (docs/dedicated_host.md): Free Mode with no local player.
     bool dedicated {false};
+    bool requireK2 {false};
     int maxPlayers {7};      // guests a dedicated host takes; its host seat is not a player
     std::string password;    // host: required of guests; client: sent with the Hello
     std::string startZone;   // client: --coop-start-zone preferred starting zone
@@ -1463,6 +1466,8 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
 
 /** Free Mode: resolve a relative shard redirect target (":27016") against the dialed host address. */
 std::string resolveCoopRedirectAddress(const std::string &dialAddress, const std::string &redirectTarget);
+std::string stripCoopRedirectMeta(const std::string &raw);
+std::string parseCoopRedirectGame(const std::string &raw);
 
 /** The shared area map as the host sends it (coopmap.cpp): the explored grid and the enabled map notes. */
 net::MapState coopMapState(Area &area);

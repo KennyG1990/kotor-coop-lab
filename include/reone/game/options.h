@@ -84,6 +84,7 @@ constexpr const char *kGraphicsAnisotropySetting = "graphics.anisotropy";     /*
 
 struct GameOptions {
     std::filesystem::path path;
+    std::filesystem::path k1Path;
     /// Optional K2 install: its GUI resources for the K2 HUD, and the data
     /// the K2 systems merge reads (design note k2_merge).
     std::filesystem::path k2Path;

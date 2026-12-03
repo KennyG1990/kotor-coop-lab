@@ -805,6 +805,10 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     if (tlkDiffers(_config.k1, hello.k1)) {
         warn("Co-op: " + hello.playerName + "'s K1 dialog.tlk differs (another language or a text mod); joining anyway");
     }
+    if (_config.requireK2 && _game.gameId() == resource::GameID::KotOR && !hello.k2.present) {
+        hostReject(client, RejectReason::FilesMismatchK1, "Combined K1+K2 server requires KotOR II (--k2game)");
+        return;
+    }
     // K2 only supplies names, menus and the merged feat and power tables here;
     // the host simulates and validates everything, and no K2 module is ever
     // loaded. A different K2 install (a mod, another language, another store
@@ -1895,7 +1899,7 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
 WorldState CoopSession::hostCaptureWorld() const {
     WorldState world;
     world.screen = static_cast<uint8_t>(_game._screen);
-    world.fadeOpacity = std::clamp(_game._globalFade.opacity(), 0.0f, 1.0f);
+    world.fadeOpacity = _sandboxHostActive ? 0.0f : std::clamp(_game._globalFade.opacity(), 0.0f, 1.0f);
     const auto &color = _game._globalFade.color();
     world.fadeColor = {color.x, color.y, color.z};
     world.movie = static_cast<bool>(_game._movie);

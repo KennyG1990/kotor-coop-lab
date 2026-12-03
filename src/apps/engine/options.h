@@ -76,6 +76,7 @@ struct Options {
         std::string recordPath; // --coop-record <file>: the tester's once-a-second state log
         std::string password;   // --coop-password: a host requires it, a guest presents it
         std::string startZone;  // --coop-start-zone: sandbox client starting world preference
+        bool requireK2 {false}; // --coop-require-k2: host requires client K2 fingerprint
     };
     Coop coop;
 
