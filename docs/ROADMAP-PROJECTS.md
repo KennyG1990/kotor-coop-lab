@@ -64,6 +64,7 @@ Target: Deepen co-op raid roles, social retention, and break up the Python serve
 ## Automated Pre-Release QA Sweeps (Run By Agent, Zero User Burden)
 
 1. **Adversarial All-39-Zones Sweep (`v0.7.0` Prep):** Spawn headless clients across every K1 (`30`) and K2 (`9`) zone, exercise walkmesh bounds, local transit loops, enemy camp pulls, death/evac, and Kolto interactions, and fix every geometry/script/crash bug automatically.
+   - Status: **Done (Local — `39/39 PASS` + `0` static issues in `validation/2026-12-04-wave2-all-39-zones-sweep.json`)**
 
 ---
 

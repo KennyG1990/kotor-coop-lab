@@ -259,7 +259,7 @@ BOSS_BY_ZONE = {
     '303nar': ("Visquis's Exchange Enforcer", 'g_darkjedi01', 'g_assaultdroid01', 1950, 1150),
     '401dxn': ('Elder Dxun Zakkeg', 'c_boma01', 'c_cannok01', 2200, 1350),
     '402dxn': ('Mandalorian Arena Champion', 'c_boma01', 'c_cannok01', 2400, 1450),
-    '501ond': ('Iziz Royal Sith Inquisitor', 'g_darkjedi005', 'n_sithsoldier01', 2350, 1400),
+    '501ond': ('Iziz Royal Sith Inquisitor', 'g_darkjedi005', 'g_sithtroop01', 2350, 1400),
 }
 DEFAULT_BOSS = ('Apex Rancor Titan', 'g_rancor01', 'g_assaultdroid01', 1600, 900)
 
@@ -2615,7 +2615,7 @@ class SandboxServerDaemon:
             )
             if rec:
                 occupied_terms.append(rec['pos'])
-        elif self.zone.is_hub and safe_zone_active:
+        elif self.zone.is_hub and self.zone.is_safe_zone:
             is_spaceport = self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values()
             t_role = 'ebon_board' if is_spaceport else 'local_transit'
             t_tag = 'mmo_ebon_board' if is_spaceport else 'mmo_local_transit'
@@ -3233,7 +3233,7 @@ class SandboxServerDaemon:
             anchor = mid
         safe_pos = self._safe_point(anchor, clearance=0.95)
         guards = {}
-        for idx, gtpl in enumerate(('g_assaultdroid01', 'n_sithsoldier01')):
+        for idx, gtpl in enumerate(('g_assaultdroid01', 'g_sithtroop01')):
             gpos = self._safe_point((safe_pos[0] + (1.8 if idx == 0 else -1.8), safe_pos[1] + 1.5, safe_pos[2]), clearance=0.75)
             res = self._spawn_hostile_creature(gtpl, gpos, tier='mob')
             if res:
@@ -6814,7 +6814,7 @@ class SandboxServerDaemon:
                             self.boss['ward_hp_floor'] = hp
                             self.boss['ward_last_hp'] = hp
                             ward_guards = set()
-                            for wg_idx, wgtpl in enumerate(('g_assaultdroid01', 'n_sithsoldier01')):
+                            for wg_idx, wgtpl in enumerate(('g_assaultdroid01', 'g_sithtroop01')):
                                 wgpos = self._safe_point(
                                     (self.boss['anchor'][0] + (2.4 if wg_idx == 0 else -2.4),
                                      self.boss['anchor'][1] - 2.0,

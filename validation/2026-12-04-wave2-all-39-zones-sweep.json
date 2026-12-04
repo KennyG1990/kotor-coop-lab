@@ -1,0 +1,444 @@
+{
+  "version": "v0.7.0-wave2",
+  "timestamp_utc": "2026-12-04T09:52:07.628438+00:00",
+  "static": {
+    "zone_count": 39,
+    "k1_utc_count": 205,
+    "k2_utc_count": 284,
+    "k1_uti_count": 557,
+    "k2_uti_count": 994,
+    "issues": [],
+    "passed": true
+  },
+  "live_total": 39,
+  "live_passed": 39,
+  "live_failed": 0,
+  "passed": true,
+  "zones": [
+    {
+      "zone_id": "manm26aa",
+      "game_id": "k1",
+      "kind": "city",
+      "module": "manm26aa",
+      "hub_snap_dist": 0.01,
+      "elapsed_s": 16.88,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tat_m17aa",
+      "game_id": "k1",
+      "kind": "city",
+      "module": "tat_m17aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 16.92,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "danm13",
+      "game_id": "k1",
+      "kind": "sanctuary",
+      "module": "danm13",
+      "hub_snap_dist": 5.85,
+      "elapsed_s": 18.14,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tar_m02aa",
+      "game_id": "k1",
+      "kind": "city",
+      "module": "tar_m02aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 17.95,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tar_m02ae",
+      "game_id": "k1",
+      "kind": "cantina",
+      "module": "tar_m02ae",
+      "hub_snap_dist": 0.65,
+      "elapsed_s": 15.83,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "korr_m33aa",
+      "game_id": "k1",
+      "kind": "city",
+      "module": "korr_m33aa",
+      "hub_snap_dist": 0.65,
+      "elapsed_s": 16.88,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "korr_m35aa",
+      "game_id": "k1",
+      "kind": "sanctuary",
+      "module": "korr_m35aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 21.73,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "kas_m22aa",
+      "game_id": "k1",
+      "kind": "city",
+      "module": "kas_m22aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 19.23,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tat_m17ad",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "tat_m17ad",
+      "hub_snap_dist": 2.6,
+      "elapsed_s": 16.3,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tat_m17ag",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "tat_m17ag",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 17.41,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "kas_m23aa",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "kas_m23aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 17.3,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "manm26ab",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "manm26ab",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 16.52,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "manm26ae",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "manm26ae",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 17.11,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "danm14aa",
+      "game_id": "k1",
+      "kind": "frontier",
+      "module": "danm14aa",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 6,
+      "boss_hp": 2408,
+      "elapsed_s": 16.64,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tat_m18aa",
+      "game_id": "k1",
+      "kind": "frontier",
+      "module": "tat_m18aa",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 4,
+      "boss_hp": 2620,
+      "elapsed_s": 20.72,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "korr_m36aa",
+      "game_id": "k1",
+      "kind": "frontier",
+      "module": "korr_m36aa",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 6,
+      "boss_hp": 6440,
+      "elapsed_s": 17.44,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "unk_m41aa",
+      "game_id": "k1",
+      "kind": "frontier",
+      "module": "unk_m41aa",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 4,
+      "boss_hp": 8300,
+      "elapsed_s": 15.56,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tar_m03aa",
+      "game_id": "k1",
+      "kind": "contested",
+      "module": "tar_m03aa",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 4,
+      "boss_hp": 2408,
+      "elapsed_s": 16.14,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tar_m05aa",
+      "game_id": "k1",
+      "kind": "frontier",
+      "module": "tar_m05aa",
+      "hub_snap_dist": 0.01,
+      "camp_mobs": 4,
+      "boss_hp": 2540,
+      "elapsed_s": 20.45,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tar_m11aa",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "tar_m11aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 18.02,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tar_m10aa",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "tar_m10aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 20.77,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tar_m08aa",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "tar_m08aa",
+      "hub_snap_dist": 0.01,
+      "elapsed_s": 20.06,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "tat_m20aa",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "tat_m20aa",
+      "hub_snap_dist": 0.65,
+      "elapsed_s": 22.45,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "manm27aa",
+      "game_id": "k1",
+      "kind": "contested",
+      "module": "manm27aa",
+      "hub_snap_dist": 0.01,
+      "camp_mobs": 4,
+      "boss_hp": 4709,
+      "elapsed_s": 20.95,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "kas_m24aa",
+      "game_id": "k1",
+      "kind": "frontier",
+      "module": "kas_m24aa",
+      "hub_snap_dist": 0.65,
+      "camp_mobs": 4,
+      "boss_hp": 3692,
+      "elapsed_s": 19.62,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "fp_enclave",
+      "game_id": "k1",
+      "kind": "flashpoint",
+      "module": "danm13",
+      "hub_snap_dist": 3.25,
+      "elapsed_s": 14.19,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "liv_m99aa",
+      "game_id": "k1",
+      "kind": "hq",
+      "module": "liv_m99aa",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 15.25,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "raid_leviathan",
+      "game_id": "k1",
+      "kind": "raid",
+      "module": "lev_m40ac",
+      "hub_snap_dist": 0.01,
+      "elapsed_s": 18.97,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "raid_star_forge",
+      "game_id": "k1",
+      "kind": "raid",
+      "module": "sta_m45ad",
+      "hub_snap_dist": 0.01,
+      "elapsed_s": 12.83,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "301nar",
+      "game_id": "k2",
+      "kind": "city",
+      "module": "301nar",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 17.36,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "303nar",
+      "game_id": "k2",
+      "kind": "wilds",
+      "module": "303nar",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 4,
+      "boss_hp": 4132,
+      "elapsed_s": 19.8,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "201tel",
+      "game_id": "k2",
+      "kind": "city",
+      "module": "201tel",
+      "hub_snap_dist": 0.65,
+      "elapsed_s": 12.91,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "401dxn",
+      "game_id": "k2",
+      "kind": "wilds",
+      "module": "401dxn",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 4,
+      "boss_hp": 7611,
+      "elapsed_s": 16.55,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "402dxn",
+      "game_id": "k2",
+      "kind": "hq",
+      "module": "402dxn",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 19.28,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "501ond",
+      "game_id": "k2",
+      "kind": "wilds",
+      "module": "501ond",
+      "hub_snap_dist": 0.0,
+      "camp_mobs": 4,
+      "boss_hp": 7016,
+      "elapsed_s": 13.08,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "raid_ravager",
+      "game_id": "k2",
+      "kind": "raid",
+      "module": "852nih",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 12.67,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "raid_trayus",
+      "game_id": "k2",
+      "kind": "raid",
+      "module": "907mal",
+      "hub_snap_dist": 0.0,
+      "elapsed_s": 7.72,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "raid_revan",
+      "game_id": "k2",
+      "kind": "raid",
+      "module": "711kor",
+      "hub_snap_dist": 0.01,
+      "elapsed_s": 14.05,
+      "failures": [],
+      "passed": true
+    },
+    {
+      "zone_id": "ebo_m12aa",
+      "game_id": "k1",
+      "kind": "ship",
+      "module": "ebo_m12aa",
+      "hub_snap_dist": 0.65,
+      "elapsed_s": 16.97,
+      "failures": [],
+      "passed": true
+    }
+  ],
+  "pytest": {
+    "files": 10,
+    "passed": 71,
+    "failed": 0,
+    "duration_s": 42.72
+  },
+  "visual_501ond": {
+    "width": 1920,
+    "height": 1080,
+    "bytes": 4164810,
+    "boss": "Iziz Royal Sith Inquisitor",
+    "add_tpl": "g_sithtroop01"
+  }
+}

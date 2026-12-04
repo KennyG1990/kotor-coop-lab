@@ -391,7 +391,7 @@ class FlashpointEncounterManager:
             off_y = -1.3 if idx == 0 else 1.3
             pos = self.daemon._safe_point((base[0] + 5.8, base[1] + off_y, base[2]), clearance=0.75)
             res = self.daemon._spawn_hostile_creature(
-                ('n_sithsoldier01', 'g_sithtroop01', 'g_darkjedi01'),
+                ('g_sithtroop01', 'g_darkjedi01'),
                 pos,
                 tier='mob',
             )
@@ -436,7 +436,7 @@ class FlashpointEncounterManager:
             off_y = -1.6 if idx == 0 else 1.6
             pos = self.daemon._safe_point((base[0] + 6.0, base[1] + off_y, base[2]), clearance=0.75)
             res = self.daemon._spawn_hostile_creature(
-                ('g_assaultdroid01', 'g_combatdroid01', 'n_sithsoldier01'),
+                ('g_assaultdroid01', 'g_combatdroid01', 'g_sithtroop01'),
                 pos,
                 tier='mob',
             )
@@ -783,7 +783,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
             off_y = (-1.6, 0.0, 1.6)[idx]
             pos = self.daemon._safe_point((base[0] + 5.8, base[1] + off_y, base[2]), clearance=0.75)
             res = self.daemon._spawn_hostile_creature(
-                ('lev40_sithtroopa', 'g_sithcomm02', 'n_sithsoldier01'),
+                ('lev40_sithtroopa', 'g_sithcomm02', 'g_sithtroop01'),
                 pos,
                 tier='mob',
             )
@@ -1749,7 +1749,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             off_y = (-2.6, -0.9, 0.9, 2.6)[idx]
             pos = self.daemon._safe_point((base[0] + 6.2, base[1] + off_y, base[2]), clearance=0.80)
             res = self.daemon._spawn_hostile_creature(
-                ('g_sithcomm002', 'g_sithtroop003', 'g_sithtroop004', 'n_sithsoldier01'),
+                ('g_sithcomm002', 'g_sithtroop003', 'g_sithtroop004', 'g_sithtroop01'),
                 pos,
                 tier='champion',
                 target_level=50,
@@ -2113,7 +2113,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             clients,
             xp=9000,
             credits=7500,
-            loot_items=('a_robe_16', 'g_w_drkjdisbr01', 'u_l_crys_19'),
+            loot_items=('a_robe_16', 'g_w_drkjdisbr001', 'u_l_crys_19'),
             announcement='[TRAYUS CORE CLEARED!] Darth Sion & Darth Traya vanquished (+9000 XP, +7500 cr, Traya Robes & Betrayal Saber vaulted)!',
             is_raid=True,
             revan_echo='malachor',
