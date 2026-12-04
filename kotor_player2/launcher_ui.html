@@ -2627,14 +2627,29 @@ function _renderGithubBanner(srv, updOverride) {
 
   if (upd.ok && upd.update_available) {
     badge.className = 'status-dot-pill pill-setup';
-    badge.textContent = upd.blocked_reason ? `Update Blocked (${upd.blocked_reason})` : '⬆ Update Available!';
-    detail.textContent = `Local ${localShort} -> GitHub (${branch}) ${remoteShort}${upd.summary ? ' • ' + upd.summary : ''}`;
-    applyBtn.style.display = (!srv.running && !upd.blocked_reason) ? 'inline-flex' : 'none';
-    restartUpdBtn.style.display = (!upd.blocked_reason) ? 'inline-flex' : 'none';
+    if (upd.update_mode === 'release_installer' && !upd.blocked_reason) {
+      const curTag = upd.release_tag || localShort;
+      const newTag = upd.latest_release_tag || remoteShort;
+      badge.textContent = `⬆ Release ${newTag} Ready!`;
+      detail.textContent = `Installed ${curTag} -> GitHub Release ${newTag} (${upd.asset_name || 'Setup .exe'})`;
+      applyBtn.textContent = `⬇ Install ${newTag}`;
+      restartUpdBtn.textContent = `⬇ Update & Restart (${newTag})`;
+      applyBtn.style.display = !srv.running ? 'inline-flex' : 'none';
+      restartUpdBtn.style.display = srv.running ? 'inline-flex' : 'none';
+    } else {
+      badge.textContent = upd.blocked_reason ? `Update Blocked (${upd.blocked_reason})` : '⬆ Update Available!';
+      detail.textContent = `Local ${localShort} -> GitHub (${branch}) ${remoteShort}${upd.summary ? ' • ' + upd.summary : ''}`;
+      applyBtn.textContent = '⬆ Update';
+      restartUpdBtn.textContent = '⬆ Update & Restart Server';
+      applyBtn.style.display = (!srv.running && !upd.blocked_reason) ? 'inline-flex' : 'none';
+      restartUpdBtn.style.display = (!upd.blocked_reason) ? 'inline-flex' : 'none';
+    }
   } else if (upd.ok) {
     badge.className = 'status-dot-pill pill-ready';
     badge.textContent = '✔ Up To Date';
-    detail.textContent = `Local ${localShort} matches GitHub (${branch}) ${remoteShort}`;
+    detail.textContent = upd.latest_release_tag
+      ? `Installed ${upd.release_tag || upd.latest_release_tag} matches latest GitHub Release`
+      : `Local ${localShort} matches GitHub (${branch}) ${remoteShort}`;
     applyBtn.style.display = 'none';
     restartUpdBtn.style.display = 'none';
   } else if (upd.error) {
@@ -3197,10 +3212,15 @@ async function applyGithubUpdate(restartServer = true) {
       _appendRconOutput(`[UPDATE ERROR] ${res.message || res.error}`);
       return;
     }
-    showToast(res.message || 'Update applied!');
+    showToast(res.message || 'Update applied!', res.installer_launched ? 9000 : 4000);
     _appendRconOutput(`[UPDATE] ${res.message}`);
+    if (res.installer_launched) {
+      return;
+    }
     await pollState();
     populateSandboxModal();
+  } catch (err) {
+    showToast('Updating in-place — Launcher restarting cleanly...', 7000);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -3444,6 +3464,9 @@ setInterval(() => {
     pollState();
   }
 }, 6000);
+setInterval(() => {
+  fetch('/api/heartbeat', { cache: 'no-store' }).catch(() => {});
+}, 4000);
 </script>
 </body>
 </html>

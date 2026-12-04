@@ -15,6 +15,7 @@ Endgame dungeons and raids in **KotOR: Unscripted** use active MMO boss choreogr
 
 ### Additional Boss Mechanics
 * **Force Ward (`80% DR`):** While active, incoming boss damage is reduced by 80%. Break Wards via **2-Player Force Combos**, **Cyan Soaks**, **Stasis Tanks**, or **Resonance Pylons**.
+* **Boss HP Ceiling & Soak Punishment:** Endgame raid bosses scale up to the engine's `30000` HP ceiling (`int16_t` wire compatibility), and failing a **Cyan Soak** actually **heals** the boss cleanly (`tune_npc +<heal>`) on top of triggering a Raid Shatter Nova.
 * **Shatterpoint (`33% HP`):** Off-tank should pull agro and burn hard during the final phase.
 * **No Pause & Raid Gates:** You cannot pause in raids (`Space` disabled). On `combined`/`k2` servers, all party members must meet **Level 50** to enter `raid_star_forge`, `raid_ravager`, `raid_trayus`, and `raid_revan` (Lv 20 for `raid_star_forge` in pure `k1`).
 

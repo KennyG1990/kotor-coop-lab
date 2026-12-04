@@ -892,7 +892,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
             tuned = self.daemon._tune_npc_combat_ai(
                 self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount,
             )
-            maxhp = max(target_hp, int(tuned or target_hp))
+            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
             try:
                 self.daemon._sandbox_op('vfx', 1011, self.boss_id)
             except Exception:
@@ -1181,7 +1181,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             tuned = self.daemon._tune_npc_combat_ai(
                 self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=t_lvl,
             )
-            maxhp = max(target_hp, int(tuned or target_hp))
+            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
             try:
                 self.daemon._sandbox_op('vfx', 1011, self.boss_id)
             except Exception:
@@ -1389,7 +1389,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             tuned = self.daemon._tune_npc_combat_ai(
                 self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=t_lvl,
             )
-            maxhp = max(target_hp, int(tuned or target_hp))
+            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
             try:
                 self.daemon._sandbox_op('vfx', 4004, self.boss_id)
             except Exception:
@@ -1834,7 +1834,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             tuned = self.daemon._tune_npc_combat_ai(
                 self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=50,
             )
-            maxhp = max(target_hp, int(tuned or target_hp))
+            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
             self.daemon.boss = dict(
                 name='Darth Nihilus (Lv 50)',
                 tpl=tpl,
@@ -2037,11 +2037,14 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             pos, tier='raid_boss', player_count=max(4, len(self.daemon._active_guest_names)), target_level=50,
         )
         self.stage2_overseer_id = None
+        sion_hp = 22000
         if res:
             cid, tpl, _ = res
             self.stage2_overseer_id = int(cid)
-            self.daemon._tune_npc_combat_ai(self.stage2_overseer_id, tpl, tier='raid_boss', hp_override=22000, player_count=4, target_level=50)
-        self.daemon._say('[TRAYUS CORE 2/3] DARTH SION, Lord of Pain (Lv 50, 22000 HP) blocks the Core! Dodge Pain Slam cones!')
+            stuned = self.daemon._tune_npc_combat_ai(self.stage2_overseer_id, tpl, tier='raid_boss', hp_override=22000, player_count=4, target_level=50)
+            if stuned and int(stuned) > 0:
+                sion_hp = int(stuned)
+        self.daemon._say(f'[TRAYUS CORE 2/3] DARTH SION, Lord of Pain (Lv 50, {sion_hp} HP) blocks the Core! Dodge Pain Slam cones!')
 
     def _start_stage3(self):
         base = self._base()
@@ -2070,7 +2073,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             tuned = self.daemon._tune_npc_combat_ai(
                 self.boss_id, tpl, tier='raid_boss', hp_override=target_hp, player_count=pcount, target_level=50,
             )
-            maxhp = max(target_hp, int(tuned or target_hp))
+            maxhp = int(tuned) if (tuned and int(tuned) > 0) else min(int(target_hp), 30000)
             self.daemon.boss = dict(
                 name='Darth Traya (Lv 50)',
                 tpl=tpl,
@@ -2513,7 +2516,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
             tuned = self.daemon._tune_npc_combat_ai(
                 self.boss_id, tpl, tier='raid_boss', hp_override=42000, player_count=pcount, target_level=50,
             )
-            maxhp = max(30000, int(tuned or 30000))
+            maxhp = int(tuned) if (tuned and int(tuned) > 0) else 30000
             self.daemon.boss = dict(
                 name='Revan Reborn (Lv 50 Apex)',
                 tpl=tpl,

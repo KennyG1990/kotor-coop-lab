@@ -5326,9 +5326,18 @@ class SandboxServerDaemon:
         if avail < 200:
             self._say(f'{speaker}: Kolto Supply Crate costs 200 cr (you have {avail} cr).')
             return False
+        try:
+            res = self._sandbox_op('grant', tref, 0, -200, '-')
+        except RuntimeError as err:
+            self._say(f'{speaker}: Kolto Supply requisition failed ({err}).')
+            return False
+        new_cr = int(res['credits']) if isinstance(res, dict) and 'credits' in res else max(0, avail - 200)
+        prec['server_credits'] = new_cr
+        self._dirty_players.add(speaker)
+        self._save_players()
         self._give_item_to_guest(tref, 'g_i_medeqpmnt04')
         self._give_item_to_guest(tref, 'g_w_sbrcrstl01')
-        self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & Adegan Crystal from Kolto Station!')
+        self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & Adegan Crystal (-200 cr, {new_cr} cr left)!')
         return True
 
     def _poll_interactions(self, clients, by_id, now):

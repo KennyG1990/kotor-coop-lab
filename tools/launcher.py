@@ -6,14 +6,40 @@
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
+import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from kotor_player2.launcher_app import LauncherState, make_launcher_server, open_launcher_window  # noqa: E402
 from kotor_player2.preflight import run_preflight  # noqa: E402
+
+
+def _wait_for_ui_idle(
+    state: LauncherState,
+    *,
+    initial_grace_sec: float = 30.0,
+    idle_timeout_sec: float = 15.0,
+    poll_sec: float = 0.5,
+    clock=time.monotonic,
+    sleeper=time.sleep,
+) -> str:
+    """Block until the browser tab stops heartbeating with zero active child processes."""
+    start = clock()
+    while True:
+        now = clock()
+        if not getattr(state, 'ui_seen', False):
+            if (now - start) >= initial_grace_sec and not state.has_active_children():
+                return 'never_opened_idle'
+        else:
+            last_hb = float(getattr(state, 'last_ui_heartbeat', start))
+            if (now - last_hb) >= idle_timeout_sec and not state.has_active_children():
+                return 'ui_closed_idle'
+        sleeper(poll_sec)
 
 
 def main(argv=None):
@@ -37,7 +63,7 @@ def main(argv=None):
     state_file = ROOT / 'local' / 'player2'
     state_file.mkdir(parents=True, exist_ok=True)
     (state_file / 'launcher-server.json').write_text(
-        json.dumps(dict(url=url, pid=__import__('os').getpid()), indent=2),
+        json.dumps(dict(url=url, pid=os.getpid()), indent=2),
         encoding='utf-8',
     )
     print(f'KotOR: Unscripted Launcher ready at {url}', flush=True)
@@ -46,17 +72,13 @@ def main(argv=None):
         app_proc = open_launcher_window(url)
     try:
         if app_proc is not None:
-            # Serve while the chromeless app window stays open (note: msedge --app may hand off to an existing Edge
-            # broker quickly, so only exit automatically if the window lived > 4s and then closed; else serve until Ctrl+C).
-            import threading
-            import time
             threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.3), daemon=True).start()
             t0 = time.monotonic()
             app_proc.wait()
             if time.monotonic() - t0 < 4.0:
-                # Edge handed off the --app window to an existing browser process; keep server alive!
-                while True:
-                    time.sleep(1.0)
+                # Edge handed off --app to an existing browser process: shut down cleanly once tab heartbeat stops.
+                _wait_for_ui_idle(state)
+                server.shutdown()
         else:
             server.serve_forever(poll_interval=0.3)
     except KeyboardInterrupt:

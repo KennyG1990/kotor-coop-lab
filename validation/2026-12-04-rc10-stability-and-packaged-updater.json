@@ -1,0 +1,52 @@
+{
+  "release_tag": "v0.6.0-rc10",
+  "date_utc": "2026-12-04T08:20:00Z",
+  "engine_repo": "KennyG1990/kotor-coop-player2",
+  "engine_branch": "self-directed-levelup",
+  "engine_commit": "925b016b83129c177fd75f4661c7ff605cd6d7fd",
+  "engine_sha256": "c2742a0aab3ed9b276fecd95ed4ad7d8d05a4459a0321f92d7980359496b6e39",
+  "lab_repo": "KennyG1990/kotor-coop-lab",
+  "lab_branch": "self-directed-build",
+  "suites": {
+    "cpp_gtest": {
+      "command": "tests.exe --gmock_verbose=error",
+      "total": 4095,
+      "passed": 4082,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 47735
+    },
+    "python_pytest_targeted_7_files": {
+      "passed": 56,
+      "failed": 0,
+      "duration_sec": 50.56,
+      "pre_existing_stale_failure_noted": "test_launcher_preflight.py::test_k1_active_and_k2_coming_soon_profiles (k2 enabled=True)"
+    },
+    "live_rc10_engine_checks": {
+      "passed": 4,
+      "total": 4,
+      "checks": [
+        "tune_npc_plus_heal_keeps_maxhp (15000 -> 16800 / 25008)",
+        "tune_npc_plus_invalid_rejected (+abc refused)",
+        "k1_vault_has_items_before_transfer",
+        "k2_vault_preserves_k1_items (311 -> 375 bytes, g_a_mstrrobe01 + g_a_class6001 preserved)"
+      ]
+    },
+    "live_endgame_raids_3": {
+      "passed": 4,
+      "total": 4,
+      "raids": [
+        "raid_star_forge (Darth Malak Lv 50, 30750/30750 HP synced, wipe reset + evac, 1920x1080 wrapped HUD verified)",
+        "raid_ravager (Darth Nihilus Lv 50, 30650/30650 HP, !raid reset)",
+        "raid_trayus (Darth Sion + Darth Traya Lv 50 + 3 sabers, 30650/30650 HP, !raid reset)"
+      ]
+    },
+    "live_launcher_web_ui": {
+      "passed": true,
+      "checks": [
+        "GitHub Version Monitor shows Release v0.6.0-rc10 Ready badge and Install v0.6.0-rc10 button without clipping",
+        "GET /api/heartbeat returns 200 OK JSON {ok: true, active_children: false}"
+      ]
+    }
+  }
+}

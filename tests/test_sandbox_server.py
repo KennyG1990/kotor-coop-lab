@@ -2212,6 +2212,53 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             finally:
                 cluster.shutdown()
 
+    def test_kolto_supply_crate_deducts_credits_and_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = FakeDedicatedHost(module='manm26aa')
+            aria = dict(
+                id=7, name='Aria',
+                guest=dict(id=200, name='Aria', level=5, xp=10000, credits=500, hp=80, position=[1.0, 2.0, 0.0]),
+            )
+            host.clients = [aria]
+            cfg = sbx_srv.SandboxServerConfig(zone_id='manm26aa', bot_count=0).clean()
+            daemon = sbx_srv.SandboxServerDaemon(
+                root, host, root / 'srv', cfg,
+                ai_router=sbx_srv.SandboxAiRouter(root, cfg, explicit_key=''),
+                seed=5,
+            )
+            daemon.initialize_world()
+
+            # Negative: < 200 credits refuses purchase with zero grant commands
+            aria['guest']['credits'] = 150
+            daemon._ensure_player('Aria')['server_credits'] = 150
+            self.assertFalse(daemon._buy_kolto_crystal('Aria', aria))
+            self.assertEqual(host.granted_by_who.get('7', []), [])
+
+            # Positive: >= 200 credits deducts -200 BEFORE granting medpac + crystal
+            aria['guest']['credits'] = 500
+            daemon._ensure_player('Aria')['server_credits'] = 500
+            self.assertTrue(daemon._buy_kolto_crystal('Aria', aria))
+            self.assertIn('coopsandbox grant 7 0 -200 -', host.commands)
+            self.assertEqual(daemon._ensure_player('Aria')['server_credits'], 300)
+            self.assertIn('g_i_medeqpmnt04', host.granted_by_who.get('7', []))
+            self.assertIn('g_w_sbrcrstl01', host.granted_by_who.get('7', []))
+
+            # Negative: engine grant error aborts without awarding free items
+            orig_sandbox_op = daemon._sandbox_op
+            host.granted_by_who['7'] = []
+            aria['guest']['credits'] = 400
+            def failing_grant(op, *args):
+                if op == 'grant' and len(args) >= 3 and int(args[2]) < 0:
+                    raise RuntimeError('simulated engine error')
+                return orig_sandbox_op(op, *args)
+            daemon._sandbox_op = failing_grant
+            try:
+                self.assertFalse(daemon._buy_kolto_crystal('Aria', aria))
+                self.assertEqual(host.granted_by_who.get('7', []), [])
+            finally:
+                daemon._sandbox_op = orig_sandbox_op
+
 
 if __name__ == '__main__':
     unittest.main()

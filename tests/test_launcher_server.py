@@ -496,7 +496,7 @@ class NativeSelfExtractingExeTests(unittest.TestCase):
                     encoding='utf-8',
                 )
                 r_stop = subprocess.run([
-                    str(s_v3), '--unpack-to', str(dest), '--no-launch', '--stop-running',
+                    str(s_v3), '--unpack-to', str(dest), '--no-launch', '--stop-running', '--delay-ms', '250',
                 ], timeout=20)
                 self.assertEqual(r_stop.returncode, 0)
                 bg_proc.wait(timeout=5)
@@ -505,6 +505,53 @@ class NativeSelfExtractingExeTests(unittest.TestCase):
                 if bg_proc.poll() is None:
                     bg_proc.kill()
                     bg_proc.wait(timeout=3)
+
+    def test_launcher_ui_heartbeat_and_idle_exit(self):
+        from tools import launcher as launcher_cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            state = launcher_app.LauncherState(root)
+            server = launcher_app.make_launcher_server(state, port=0)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with urlopen(f'http://127.0.0.1:{server.server_port}/api/heartbeat') as resp:
+                    status = resp.status
+                    body = json.loads(resp.read().decode('utf-8'))
+                self.assertEqual(status, 200)
+                self.assertTrue(body['ok'])
+                self.assertTrue(state.ui_seen)
+                self.assertFalse(body['active_children'])
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            # Active child process blocks idle shutdown, then idle triggers clean exit once child clears
+            class AliveChild:
+                def poll(self):
+                    return None
+            state.game_proc = AliveChild()
+            ticks = {'now': 100.0, 'polls': 0}
+
+            def fake_clock():
+                return ticks['now']
+
+            def fake_sleep(dt):
+                ticks['polls'] += 1
+                ticks['now'] += 10.0
+                if ticks['polls'] >= 2:
+                    state.game_proc = None
+
+            reason = launcher_cli._wait_for_ui_idle(
+                state,
+                initial_grace_sec=30.0,
+                idle_timeout_sec=15.0,
+                poll_sec=0.5,
+                clock=fake_clock,
+                sleeper=fake_sleep,
+            )
+            self.assertEqual(reason, 'ui_closed_idle')
+            self.assertGreaterEqual(ticks['polls'], 2)
 
 
 class SandboxLauncherConfigTests(unittest.TestCase):

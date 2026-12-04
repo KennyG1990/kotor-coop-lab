@@ -398,11 +398,143 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
             self.assertEqual(chk['release_tag'], 'v0.6.0-rc1')
             self.assertEqual(chk['blocked_reason'], 'packaged_install_download_release')
 
-            # Negative path: packaged install must not try git fetch/merge
+            # Negative path: packaged install with git remote fallback must not try git fetch/merge
             res = mgr.apply_update()
             self.assertFalse(res['ok'])
             self.assertFalse(res['updated'])
             self.assertEqual(res['error'], 'packaged_install_download_release')
+
+    def test_packaged_release_updater_downloads_verifies_and_rejects_unsafe_sources(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import io
+        import struct
+        import threading
+        import zipfile
+        from kotor_player2 import github_updater
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            packaged = tpath / 'packaged_install'
+            packaged.mkdir(parents=True, exist_ok=True)
+            stage = tpath / 'external_stage'
+            v9_sha = 'a' * 40
+            (packaged / 'build-version.json').write_text(json.dumps(dict(
+                release_tag='v0.6.0-rc9',
+                lab_commit=v9_sha,
+                engine_commit='b' * 40,
+                branch='self-directed-build',
+                repo='KennyG1990/kotor-coop-lab',
+            )), encoding='utf-8')
+
+            # Build a valid synthetic Setup EXE with KOTORUNS trailer
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w') as zf:
+                zf.writestr('KotOR-Unscripted/hello.txt', 'ok')
+            zip_bytes = buf.getvalue()
+            stub = b'MZ' + (b'\x00' * 126)
+            valid_exe = stub + zip_bytes + struct.pack('<QQ8s', len(stub), len(zip_bytes), b'KOTORUNS')
+            corrupt_exe = b'<html>502 bad gateway</html>' + (b'\x00' * 64)
+
+            srv_mode = {'tag': 'v0.6.0-rc10', 'include_asset': True, 'corrupt': False, 'bad_host': False}
+
+            class Handler(BaseHTTPRequestHandler):
+                def log_message(self, fmt, *args):
+                    pass
+
+                def do_GET(self):
+                    host_port = f'127.0.0.1:{self.server.server_port}'
+                    if self.path == '/releases/latest':
+                        dl_host = 'evil.example.com' if srv_mode['bad_host'] else host_port
+                        assets = []
+                        if srv_mode['include_asset']:
+                            assets.append(dict(
+                                name='KotOR-Unscripted-Setup-test123.exe',
+                                browser_download_url=f'http://{dl_host}/assets/KotOR-Unscripted-Setup-test123.exe',
+                                size=len(corrupt_exe if srv_mode['corrupt'] else valid_exe),
+                            ))
+                        body = json.dumps(dict(
+                            tag_name=srv_mode['tag'],
+                            html_url='https://github.com/KennyG1990/kotor-coop-lab/releases/latest',
+                            assets=assets,
+                        )).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json')
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    if self.path.startswith('/assets/'):
+                        blob = corrupt_exe if srv_mode['corrupt'] else valid_exe
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/octet-stream')
+                        self.send_header('Content-Length', str(len(blob)))
+                        self.end_headers()
+                        self.wfile.write(blob)
+                        return
+                    self.send_error(404)
+
+            httpd = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            launched = []
+            try:
+                api_url = f'http://127.0.0.1:{httpd.server_port}/releases/latest'
+                mgr = github_updater.GitHubUpdateManager(
+                    packaged,
+                    release_api_url=api_url,
+                    allow_local_release_url=True,
+                    staging_dir=stage,
+                    installer_launcher=lambda exe, argv: launched.append((exe, list(argv))),
+                )
+
+                # 1. Negative: non-GitHub SSRF download host rejected
+                srv_mode['bad_host'] = True
+                chk_bad_host = mgr.check_for_update()
+                self.assertTrue(chk_bad_host['ok'])
+                self.assertEqual(chk_bad_host['blocked_reason'], 'packaged_install_download_release')
+                self.assertFalse(mgr._is_allowed_url('https://evil.example.com/Setup.exe'))
+                self.assertTrue(mgr._is_allowed_url('https://github.com/KennyG1990/kotor-coop-lab/releases'))
+
+                # 2. Negative: corrupt non-EXE payload rejected without launching
+                srv_mode['bad_host'] = False
+                srv_mode['corrupt'] = True
+                res_corrupt = mgr.apply_update()
+                self.assertFalse(res_corrupt['ok'])
+                self.assertEqual(res_corrupt['error'], 'invalid_installer_payload')
+                self.assertEqual(launched, [])
+
+                # 3. Negative: release without Setup .exe asset falls back cleanly
+                srv_mode['corrupt'] = False
+                srv_mode['include_asset'] = False
+                chk_no_asset = mgr.check_for_update()
+                self.assertEqual(chk_no_asset['blocked_reason'], 'packaged_install_download_release')
+
+                # 4. Positive: valid Setup .exe downloads outside repo_dir, passes KOTORUNS check, and launches
+                srv_mode['include_asset'] = True
+                chk_ok = mgr.check_for_update()
+                self.assertTrue(chk_ok['ok'])
+                self.assertTrue(chk_ok['update_available'])
+                self.assertEqual(chk_ok['update_mode'], 'release_installer')
+                self.assertEqual(chk_ok['blocked_reason'], '')
+                res_ok = mgr.apply_update()
+                self.assertTrue(res_ok['ok'])
+                self.assertTrue(res_ok['installer_launched'])
+                self.assertEqual(len(launched), 1)
+                staged_path, argv = launched[0]
+                self.assertTrue(staged_path.is_file())
+                self.assertFalse(staged_path.is_relative_to(packaged))
+                self.assertIn('--unpack-to', argv)
+                self.assertIn('--stop-running', argv)
+                self.assertIn('--delay-ms', argv)
+
+                # 5. Up-to-date tag check reports no update
+                srv_mode['tag'] = 'v0.6.0-rc9'
+                chk_same = mgr.check_for_update()
+                self.assertTrue(chk_same['ok'])
+                self.assertFalse(chk_same['update_available'])
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
 
 
 if __name__ == '__main__':

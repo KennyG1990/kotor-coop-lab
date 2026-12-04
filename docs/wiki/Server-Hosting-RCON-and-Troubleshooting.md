@@ -32,12 +32,17 @@ Inside the Server Dashboard RCON panel (`127.0.0.1` localhost admin only):
 | `sethp <id> <hp> [zone]` | Set an NPC's HP directly |
 | `kill <id> [zone]` | Defeat an NPC by object ID |
 | `restart [reason]` | Rolling restart warning all connected players |
-| `update_restart` | Pull fast-forward GitHub update + rolling restart |
+| `update_restart` | Pull fast-forward GitHub update (or launch release auto-updater on packaged installs) + rolling restart |
 | `diag` | Write sanitized System Info + Engine log bundle and generate a 1-click GitHub Issue URL |
 
 ---
 
-## 3. Crash Diagnostics & GitHub Reporting
+## 3. Packaged In-App Auto-Updater & Clean Shutdown
+* Packaged Windows installs (`KotOR-Unscripted-Setup-*.exe`) check GitHub `/releases/latest` automatically inside **Multiplayer Sandbox Server -> Check GitHub** (no Git installation required).
+* Clicking **Install `<release>`** downloads the signed `KOTORUNS` setup `.exe` to a temporary folder, cleanly stops any running Launcher/server inside the install directory, updates files in place, and relaunches the updated Launcher.
+* Closing the chromeless Launcher window automatically exits the background Python host once the browser heartbeat stops (unless a game or dedicated server child process is running).
+
+## 4. Crash Diagnostics & GitHub Reporting
 
 If a shard fails to boot (`EXITED (1)` / `TimeoutError: Dedicated shard control port did not open`):
 1. Click **Report Crash on GitHub** in the Server Dashboard (or type `diag` in RCON).

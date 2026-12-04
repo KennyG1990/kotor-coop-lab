@@ -79,6 +79,7 @@ struct CliOptions {
     fs::path lnk_override;
     fs::path detect_out;
     fs::path preview_bmp_out;
+    int delay_ms = 0;
 };
 
 struct RunningProc {
@@ -1066,6 +1067,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                 opts.detect_out = fs::path(argv[++i]);
             } else if (arg == L"--preview-bmp" && i + 1 < argc) {
                 opts.preview_bmp_out = fs::path(argv[++i]);
+            } else if (arg == L"--delay-ms" && i + 1 < argc) {
+                int raw = _wtoi(argv[++i]);
+                opts.delay_ms = (std::max)(0, (std::min)(raw, 15000));
             }
         }
         LocalFree(argv);
@@ -1101,6 +1105,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             return 2;
         }
         try {
+            if (opts.delay_ms > 0) {
+                Sleep(static_cast<DWORD>(opts.delay_ms));
+            }
             if (opts.stop_running) {
                 stop_processes_in_dir(opts.unpack_target, nullptr, false);
             }

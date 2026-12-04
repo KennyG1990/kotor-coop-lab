@@ -230,8 +230,22 @@ class LauncherState:
         self.last_preflight = None
         self.game_proc = None
         self.companion_panel_url = ''
+        self.ui_seen = False
+        self.last_ui_heartbeat = time.monotonic()
         if sandbox_server_dir is None:
             _persist_install_dir_if_packaged(self.root)
+
+    def touch_ui_heartbeat(self):
+        with self._lock:
+            self.ui_seen = True
+            self.last_ui_heartbeat = time.monotonic()
+
+    def has_active_children(self) -> bool:
+        with self._lock:
+            copy_running = self.copy_job.get('state') == 'running'
+            srv_alive = self.sandbox_server_proc is not None and self.sandbox_server_proc.poll() is None
+            game_alive = self.game_proc is not None and self.game_proc.poll() is None
+        return bool(copy_running or srv_alive or game_alive)
 
     def _preflight_kwargs(self, *, deep_ai=False, game_id=None):
         kw = dict(game_id=game_id or self.selected_game, deep_ai=deep_ai)
@@ -1045,7 +1059,7 @@ class LauncherState:
         srv_running = srv_proc is not None and srv_proc.poll() is None
         rcon_file = self.sandbox_server_dir / 'rcon.json'
 
-        if srv_running and restart_server and (rcon_file.is_file() or self._local_rcon_fn is not None):
+        if self.updater.is_git_checkout() and srv_running and restart_server and (rcon_file.is_file() or self._local_rcon_fn is not None):
             rcon_res = self.send_sandbox_rcon('update_restart')
             self._last_github_check_ts = 0.0
             chk = self.check_github_update(force=True)
@@ -1078,6 +1092,22 @@ class LauncherState:
                 dirty_files=upd.get('dirty_files', []),
                 error=upd.get('error') or 'update_failed',
                 message=f"GitHub update refused ({upd.get('error')}).",
+                github_update=chk,
+                server=self.sandbox_server_snapshot(),
+            )
+        if upd.get('installer_launched'):
+            new_tag = str(upd.get('new_tag') or upd.get('new_sha') or 'latest release')
+            return dict(
+                ok=True,
+                updated=True,
+                installer_launched=True,
+                restart_triggered=True,
+                old_sha=upd.get('old_sha', ''),
+                new_sha=upd.get('new_sha', ''),
+                old_tag=upd.get('old_tag', ''),
+                new_tag=new_tag,
+                error='',
+                message=f'Installing {new_tag} in-place — Launcher will restart shortly...',
                 github_update=chk,
                 server=self.sandbox_server_snapshot(),
             )
@@ -1388,7 +1418,12 @@ def make_launcher_server(state, port=0):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             if route == '/api/state':
+                state.touch_ui_heartbeat()
                 self._send_json(state.snapshot())
+                return
+            if route == '/api/heartbeat':
+                state.touch_ui_heartbeat()
+                self._send_json(dict(ok=True, active_children=state.has_active_children()))
                 return
             if route == '/api/gallery':
                 self._send_json(dict(ok=True, entries=state.gallery_entries()))
