@@ -1405,6 +1405,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding-top:2px;">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <button class="btn btn-gold" id="sbxReportGithubBtn" style="padding:4px 10px;font-size:11px;" onclick="reportIssueToGithub()">🐞 Dump Error &amp; System Info to GitHub</button>
+            <button class="btn btn-holo" id="sbxExportZipDiagBtn" style="padding:4px 10px;font-size:11px;" onclick="exportSanitizedBugZip()">📦 Export Bug Report (.zip)</button>
             <button class="btn btn-holo" id="sbxCopyDiagBtn" style="padding:4px 10px;font-size:11px;" onclick="copySanitizedDiagBundle()">📋 Copy Sanitized Log Bundle</button>
             <button class="btn btn-holo" id="sbxToggleDiagPreviewBtn" style="padding:4px 10px;font-size:11px;" onclick="toggleDiagPreview()">👁 Inspect Report</button>
           </div>
@@ -3084,6 +3085,33 @@ async function reportIssueToGithub() {
     }
     if (lbl) lbl.textContent = res.issue_url ? `Issue ready: ${res.issue_url}` : (res.message || 'Done.');
     showToast(res.message || 'GitHub diagnostic issue ready!');
+    if (res.server && appState) {
+      appState.sandbox_server = res.server;
+      _syncServerActionButtons(res.server);
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function exportSanitizedBugZip() {
+  const btn = document.getElementById('sbxExportZipDiagBtn');
+  const lbl = document.getElementById('sbxDiagStatusLabel');
+  if (btn) btn.disabled = true;
+  if (lbl) lbl.textContent = 'Bundling scrubbed diagnostics & F12 screenshot (.zip)…';
+  try {
+    const res = await apiPost('/api/sandbox/report-issue', { mode: 'export_zip' });
+    if (res.markdown) {
+      const box = document.getElementById('sbxDiagPreviewBox');
+      if (box) box.textContent = res.markdown;
+    }
+    if (!res.ok) {
+      if (lbl) lbl.textContent = res.error || res.message || 'Bug report export failed.';
+      showToast(res.error || 'Bug report export failed.', 5500);
+      return;
+    }
+    if (lbl) lbl.textContent = res.message || `Exported ${res.filename || 'bug report zip'}.`;
+    showToast(res.message || 'Bug report .zip exported cleanly!');
     if (res.server && appState) {
       appState.sandbox_server = res.server;
       _syncServerActionButtons(res.server);

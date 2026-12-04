@@ -18,6 +18,7 @@ Solves two problems discovered on real Mini PC deployments:
 from datetime import datetime, timezone
 import ctypes
 import hashlib
+import io
 import ipaddress
 import json
 import os
@@ -28,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 import time
 from urllib.parse import quote
 import urllib.error
@@ -734,4 +736,213 @@ def upload_github_issue(
         issue_url=issue_url,
         issue_number=issue_num,
         message=f'Uploaded diagnostic issue #{issue_num} to {clean_repo}.',
+    )
+
+
+def find_latest_f12_reports(root, *, limit: int = 5, bug_report_dirs=None) -> list[dict]:
+    """Discover F12 in-game bug report JSONs (`f12-*-report.json`) newest-first."""
+    root_path = Path(root).resolve()
+    candidates: list[Path] = []
+    if bug_report_dirs is not None:
+        for d in bug_report_dirs:
+            if d:
+                candidates.append(Path(d))
+    else:
+        env_dir = (os.environ.get('KOTOR_BUGREPORT_DIR') or '').strip()
+        if env_dir:
+            candidates.append(Path(env_dir))
+        candidates.extend([
+            root_path / 'bug-reports',
+            root_path / 'local' / 'bug-reports',
+            root_path / 'play' / 'fork' / 'host' / 'bug-reports',
+            root_path / 'play' / 'fork' / 'join' / 'bug-reports',
+        ])
+
+    seen_dirs: set[Path] = set()
+    hits: list[tuple[float, str, Path]] = []
+    for d in candidates:
+        try:
+            resolved = d.resolve()
+        except OSError:
+            resolved = d
+        if resolved in seen_dirs or not resolved.is_dir():
+            continue
+        seen_dirs.add(resolved)
+        for rep in resolved.glob('f12-*-report.json'):
+            if not rep.is_file():
+                continue
+            try:
+                mtime = rep.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            stem = rep.name[:-len('-report.json')]
+            hits.append((mtime, stem, rep))
+
+    hits.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    out: list[dict] = []
+    for mtime, stem, rep in hits[:max(1, int(limit or 5))]:
+        shot = None
+        for shot_name in (f'{stem}.tga', f'{stem}-screenshot.tga', f'{stem}.png'):
+            cand = rep.parent / shot_name
+            if cand.is_file():
+                shot = cand
+                break
+        out.append({
+            'stem': stem,
+            'report_path': rep,
+            'screenshot_path': shot,
+            'mtime': mtime,
+        })
+    return out
+
+
+def _render_tga_to_png_bytes(tga_path: Path) -> bytes | None:
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        with Image.open(tga_path) as img:
+            buf = io.BytesIO()
+            img.save(buf, format='PNG', optimize=True)
+            return buf.getvalue()
+    except Exception:
+        return None
+
+
+def export_bug_report_zip(
+    root,
+    *,
+    note: str = '',
+    bug_report_dirs=None,
+    out_dir=None,
+    server_dir=None,
+    keep: int = 20,
+    max_bytes: int = 20 * 1024 * 1024,
+    extra_secrets=(),
+) -> dict:
+    """Package scrubbed diagnostics, logs, latest F12 breadcrumbs, and PNG screenshot into a `.zip`."""
+    root_path = Path(root).resolve()
+    sdir = Path(server_dir).resolve() if server_dir is not None else resolve_sandbox_server_dir(root_path)[0]
+    bundle = collect_diagnostic_bundle(root_path, sdir, reason=note)
+
+    secrets: list[str] = [str(s) for s in (extra_secrets or ()) if s and len(str(s)) >= 3]
+    cfg = bundle.get('server_config') or {}
+    # Also load raw password/tokens if present in config/token store so F12 strings get identical scrubbing.
+    cfg_path = sdir / 'server-config.json'
+    if cfg_path.is_file():
+        try:
+            raw_cfg = json.loads(cfg_path.read_text(encoding='utf-8', errors='replace'))
+            if isinstance(raw_cfg, dict):
+                for key in ('password', 'rcon_password', 'token', 'api_key'):
+                    val = raw_cfg.get(key)
+                    if isinstance(val, str) and len(val) >= 3:
+                        secrets.append(val)
+        except Exception:
+            pass
+    tok_info = load_diag_token_settings(sdir)
+    if tok_info.get('token'):
+        secrets.append(str(tok_info['token']))
+
+    f12_hits = find_latest_f12_reports(root_path, limit=3, bug_report_dirs=bug_report_dirs)
+    latest_f12 = f12_hits[0] if f12_hits else None
+
+    target_dir = Path(out_dir).resolve() if out_dir is not None else (root_path / 'local' / 'bug-reports')
+    if not is_dir_writable(target_dir):
+        target_dir = sdir / 'bug-reports'
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')
+    sig = str(bundle.get('error_signature') or 'manual')[:8]
+    zip_name = f'bug-report-{stamp}-{sig}.zip'
+    zip_path = target_dir / zip_name
+    counter = 1
+    while zip_path.exists():
+        counter += 1
+        zip_name = f'bug-report-{stamp}-{sig}-{counter}.zip'
+        zip_path = target_dir / zip_name
+
+    members_written: list[str] = []
+    screenshot_included = False
+    f12_stem = latest_f12['stem'] if latest_f12 else ''
+
+    # Build scrubbed JSON payload for bundle summary
+    bundle_payload = dict(bundle)
+    bundle_payload['note'] = scrub_sensitive_text(str(note or ''), extra_secrets=secrets)
+    bundle_json_text = scrub_sensitive_text(
+        json.dumps(bundle_payload, indent=2, ensure_ascii=False) + '\n',
+        extra_secrets=secrets,
+    )
+    readme_text = scrub_sensitive_text(
+        str(bundle.get('markdown') or '') + '\n',
+        extra_secrets=secrets,
+    )
+
+    entries: list[tuple[str, bytes]] = [
+        ('README.md', readme_text.encode('utf-8')),
+        ('diagnostic-bundle.json', bundle_json_text.encode('utf-8')),
+    ]
+
+    for log_name, log_body in (bundle.get('logs') or {}).items():
+        safe_name = re.sub(r'[^A-Za-z0-9._-]+', '_', str(log_name)) or 'engine.log'
+        clean_log = scrub_sensitive_text(str(log_body or ''), extra_secrets=secrets)
+        entries.append((f'logs/{safe_name}', clean_log.encode('utf-8')))
+
+    if latest_f12 is not None:
+        raw_rep = latest_f12['report_path'].read_text(encoding='utf-8', errors='replace')
+        clean_rep = scrub_sensitive_text(raw_rep, extra_secrets=secrets)
+        entries.append((f'f12/{f12_stem}-report.json', clean_rep.encode('utf-8')))
+
+        shot_path = latest_f12.get('screenshot_path')
+        if shot_path is not None and shot_path.is_file():
+            if shot_path.suffix.lower() == '.png':
+                entries.append((f'f12/{f12_stem}.png', shot_path.read_bytes()))
+                screenshot_included = True
+            else:
+                png_bytes = _render_tga_to_png_bytes(shot_path)
+                if png_bytes:
+                    entries.append((f'f12/{f12_stem}.png', png_bytes))
+                    screenshot_included = True
+                else:
+                    entries.append((f'f12/{shot_path.name}', shot_path.read_bytes()))
+                    screenshot_included = True
+
+    total_written = 0
+    with zipfile.ZipFile(zip_path, mode='w', compression=zipfile.ZIP_DEFLATED) as zf:
+        for arcname, raw_bytes in entries:
+            if total_written + len(raw_bytes) > max_bytes:
+                # Never exceed the bounded max_bytes safety cap cleanly.
+                if arcname.startswith('logs/'):
+                    continue
+                raise ValueError(f'Bug report bundle exceeded {max_bytes} byte limit before {arcname}')
+            zf.writestr(arcname, raw_bytes)
+            total_written += len(raw_bytes)
+            members_written.append(arcname)
+
+    zip_bytes = zip_path.stat().st_size if zip_path.is_file() else 0
+    if zip_bytes > max_bytes:
+        zip_path.unlink(missing_ok=True)
+        raise ValueError(f'Compressed bug report zip {zip_bytes} exceeds limit {max_bytes}')
+
+    if keep > 0:
+        existing = sorted(target_dir.glob('bug-report-*.zip'), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+        for old in existing[int(keep):]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+
+    return dict(
+        ok=True,
+        mode='export_zip',
+        zip_path=scrub_sensitive_text(str(zip_path), extra_secrets=secrets),
+        filename=zip_name,
+        size_bytes=int(zip_bytes),
+        members=members_written,
+        f12_stem=f12_stem,
+        screenshot_included=screenshot_included,
+        error_signature=str(bundle.get('error_signature') or ''),
+        scrubbed=True,
+        markdown=readme_text,
+        message=f'Exported sanitized bug report zip: {zip_name} ({len(members_written)} files, {zip_bytes} bytes).',
     )

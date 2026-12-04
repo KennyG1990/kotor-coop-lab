@@ -1260,6 +1260,15 @@ class LauncherState:
                 server=self.sandbox_server_snapshot(),
             )
 
+        if mode == 'export_zip':
+            exported = diag_mod.export_bug_report_zip(
+                self.root,
+                note=str(body.get('note') or body.get('reason') or ''),
+                server_dir=self.sandbox_server_dir,
+            )
+            exported['server'] = self.sandbox_server_snapshot()
+            return exported
+
         raise ValueError(f'Unknown report mode: {mode!r}')
 
     def connect_sandbox_client(self, payload):

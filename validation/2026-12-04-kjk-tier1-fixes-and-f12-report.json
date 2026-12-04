@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-04",
+  "title": "kjk Tier 1 Clean-Room Cherry-Picks + F12 Bug-Report Zip Bundle",
+  "kotor_coop_player2_commit": "8d49e72a7f101f102dced963527ea8827238331a",
+  "kotor_coop_player2_branch": "self-directed-levelup",
+  "engine_sha256": "259564f66daa5355c762f3db2324a24682e7addf54a08f0a392bc8fc0383b05a",
+  "cpp_build": {
+    "targets": ["engine", "tests"],
+    "parallel": 8,
+    "exit_code": 0
+  },
+  "cpp_tests": {
+    "command": "tests.exe --gmock_verbose=error",
+    "passed": 4089,
+    "skipped_preexisting": 13,
+    "failed": 0,
+    "suites": 597,
+    "duration_ms": 44200,
+    "new_or_extended_suites": [
+      "TriggerSceneNode.Q0023_concave_u_shape_excludes_notch_and_handles_degenerate_polys",
+      "SceneGraphWalkable.Q0024_walkable_elevations_at_returns_sorted_deduplicated_floors",
+      "TriggerHeight.Q0024_stacked_floors_isolated_while_single_floor_floating_triggers_preserved",
+      "TexturesTxiFallback.loose_override_tga_without_txi_inherits_stock_tpc_txi",
+      "TexturesTxiFallback.loose_nonempty_txi_overrides_stock_tpc_txi",
+      "TexturesTxiFallback.explicit_empty_loose_txi_suppresses_tpc_fallback",
+      "EmitterBehaviour.aligned_to_particle_dir_preserves_birth_heading_across_emitter_rotation"
+    ]
+  },
+  "live_f12_check": {
+    "passed": true,
+    "visible": false,
+    "loopback_only": true,
+    "module": "end_m01aa",
+    "screen": "in_game",
+    "console_bugreport": true,
+    "hotkey_f12": true,
+    "screenshot_size": [1024, 768],
+    "screenshot_max_channel": 255,
+    "f12_report_count": 2,
+    "zip_members": [
+      "README.md",
+      "diagnostic-bundle.json",
+      "f12/f12-20261204-194530-002-report.json",
+      "f12/f12-20261204-194530-002.png"
+    ],
+    "zip_size_bytes": 1289215,
+    "leaked_secrets": 0,
+    "orphan_engine_count": 0
+  },
+  "launcher_browser_ui_gate": {
+    "passed": true,
+    "route": "/?modal=sandbox&tab=server",
+    "button_id": "sbxExportZipDiagBtn",
+    "layout_clipping_or_overlap": false,
+    "api_endpoint": "/api/sandbox/report-issue",
+    "api_status": 200,
+    "zip_members": [
+      "README.md",
+      "diagnostic-bundle.json",
+      "f12/f12-20261204-143000-001-report.json",
+      "f12/f12-20261204-143000-001.png"
+    ],
+    "zip_size_bytes": 2687,
+    "console_errors": 0,
+    "http_4xx_5xx": 0
+  },
+  "python_tests": {
+    "focused_diagnostics_command": "python -m pytest tests/test_diagnostics_and_crash_reporter.py -v",
+    "focused_diagnostics_passed": 7,
+    "focused_diagnostics_failed": 0,
+    "full_suite_command": "python -m pytest tests/ -q",
+    "full_suite_passed": 1990,
+    "full_suite_failed_preexisting_unrelated": 2,
+    "preexisting_unrelated_failures": [
+      "tests/test_install.py::TheSetupTool::test_nothing_found_asks_and_enter_stops",
+      "tests/test_dynamic_quests_and_origins.py::DynamicQuestsAndOriginsTests::test_npc_grounded_quest_inquiry_cites_live_board_without_hallucinating"
+    ]
+  },
+  "github_projects_sync_dry_run": {
+    "command": "tools/sync_github_projects.ps1 -DryRun",
+    "exit_code": 0,
+    "roadmap_items_verified": 17
+  }
+}

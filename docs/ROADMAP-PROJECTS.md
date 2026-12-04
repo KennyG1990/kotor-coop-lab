@@ -68,6 +68,25 @@ Target: Deepen co-op raid roles, social retention, and break up the Python serve
 
 ---
 
+## Milestone 4 — `kjk` Clean-Room Cherry-Picks (Tier 1 & Tier 2 Spec Sheets)
+
+Full technical & legal spec sheets: [docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md](specs/2026-12-04-kjk-cherry-pick-spec-sheets.md) (MIT-attributed clean-room ports from `kjk-engine/kjk`; Tier 3 JA combat / wgpu DLSS / Bink explicitly excluded).
+
+| Key | Title | Repo | Acceptance Summary | Status |
+|---|---|---|---|---|
+| `KJK-T1-1` | Curated K1 & TSL Emissive Light-Fitting Tables | `kotor-coop-player2` | Parse `k1.toml`/`tsl.toml`/`fittings.toml` in PBR lighting loader to light consoles/fires/strips & skip `lamp=false` fakes | Spec Ready |
+| `KJK-T1-2` | `QUIRKS.md` Engine Fixes (`Q-0023`/`Q-0024` Triggers, TXI Fallback, `AlignedToParticleDir`) | `kotor-coop-player2` | Exact even-odd + multi-floor triggers, loose TGA->stock TPC TXI fallback, birth-heading particles (`Q-0133..0764` audit follow-up) | Done (Local) |
+| `KJK-T1-3` | One-Click `F12` Bug-Report Bundle (Hotkey + Sanitized `.zip` Exporter) | `Both` | `F12` / `bugreport` captures screenshot + breadcrumbs JSON; Launcher exports zero-secret `.zip` for easy playtest triage | Done (Local) |
+| `KJK-T2-1` | 6-Directional Per-Model Light Probes + Capsule Contact Shadows | `kotor-coop-player2` | Sample 6-axis lightmap irradiance per character + soft capsule floor/wall contact darkening in PBR shader | Spec Ready |
+| `KJK-T2-2` | Procedural Character Life (`head_look`, `foot_plant`, `hilt_stow`) | `kotor-coop-player2` | Procedural head tracking, ramp foot IK, and K2-robe-aware hip saber holstering without JA animation retargeting | Spec Ready |
+| `KJK-T2-3` | `glow_shell` ProgFX (`1401–1426`, `1800`) + Saber/Body Scorch Marks | `kotor-coop-player2` | 2 cm extruded Force shield/buff/stealth shells and persistent geometry/creature impact marks | Spec Ready |
+| `KJK-T2-4` | GPU Room Occlusion Queries (`GL_ANY_SAMPLES_PASSED`) + Fog VIS (`Q-0305`) | `kotor-coop-player2` | 15-frame hysteresis occlusion culling on room AABBs + fog-range VIS expansion for cantina archways | Spec Ready |
+| `KJK-T2-5` | Deterministic Peer-Synced TSL Weather (`FNV-1a` Epoch Seed) | `kotor-coop-player2` | Zero-bandwidth peer-synced rain/snow/lightning every 300 s epoch respecting `DisableWeather` rooms | Spec Ready |
+| `KJK-T2-6` | NAT-Free Co-Op Join Codes / UDP Relay & Persisted `seats.json` Recovery | `Both` | Persist `rejoinToken` per host across client crashes + add optional NAT hole-punch/relay join codes | Spec Ready |
+| `KJK-T2-7` | Client-Side Active Ragdolls & Optional Saber Dismemberment | `kotor-coop-player2` | View-only physics ragdolls + deterministic `(entity_id, kill_tick)` seeded severing with cooling caps (Jolt-gated) | Spec Ready (Low Priority) |
+
+---
+
 ## Syncing to GitHub From Your Host Terminal
 
 If you ran this build offline / behind sandbox TLS, push both repos and sync GitHub Releases + Projects from a normal Windows PowerShell terminal:

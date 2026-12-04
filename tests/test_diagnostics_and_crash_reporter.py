@@ -264,3 +264,104 @@ def test_launcher_state_diagnostics_endpoints_and_password_mask(tmp_path):
     browser_rep = state.report_sandbox_issue({'mode': 'open_browser', 'open_browser': False, 'reason': 'Test failure'})
     assert browser_rep['ok'] is True
     assert Path(browser_rep['json_path']).is_file() or state.sandbox_server_dir.joinpath('latest-crash-report.json').is_file()
+
+    exported = state.report_sandbox_issue({'mode': 'export_zip', 'note': 'Launcher ZIP check'})
+    assert exported['ok'] is True
+    assert exported['mode'] == 'export_zip'
+    assert exported['scrubbed'] is True
+    assert exported['filename'].endswith('.zip')
+    assert (root / 'local' / 'bug-reports' / exported['filename']).is_file()
+
+
+def _write_1x1_tga(path: Path):
+    buf = bytearray(22)
+    buf[2] = 2
+    buf[12] = 1
+    buf[14] = 1
+    buf[16] = 32
+    buf[17] = 8
+    buf[18:22] = b'\x20\x80\xff\xff'
+    path.write_bytes(bytes(buf))
+
+
+def test_find_and_export_f12_bug_report_zip_scrubs_all_secrets_and_prunes(tmp_path):
+    import os
+    import zipfile
+
+    root = tmp_path / 'root'
+    f12_dir = root / 'bug-reports'
+    srv_dir = root / 'local' / 'sandbox-server'
+    out_dir = root / 'local' / 'bug-reports'
+    f12_dir.mkdir(parents=True)
+    srv_dir.mkdir(parents=True)
+    (srv_dir / 'server-config.json').write_text(
+        json.dumps({'password': 'TopSecretServerPassword99', 'zone': 'danm13'}),
+        encoding='utf-8',
+    )
+    (srv_dir / 'sandbox-server.log').write_text(
+        'connect host 179.194.88.42 API_KEY=sk-or-v1-secretkey9988776655 path=C:\\Users\\SecretTester\\AppData\n',
+        encoding='utf-8',
+    )
+
+    # Older + newer F12 report pairs
+    old_rep = f12_dir / 'f12-20261204-120000-001-report.json'
+    old_rep.write_text(json.dumps({'stem': 'f12-20261204-120000-001', 'screen': 'in_game'}), encoding='utf-8')
+    _write_1x1_tga(f12_dir / 'f12-20261204-120000-001.tga')
+    os.utime(old_rep, (1000.0, 1000.0))
+
+    new_rep = f12_dir / 'f12-20261204-120500-002-report.json'
+    new_rep.write_text(
+        json.dumps({
+            'stem': 'f12-20261204-120500-002',
+            'screen': 'in_game',
+            'note': 'token ghp_abcdefghijklmnopqrstuvwxyz123456 at C:\\Users\\SecretTester\\file ip 45.77.12.34',
+            'password': 'TopSecretServerPassword99',
+        }),
+        encoding='utf-8',
+    )
+    _write_1x1_tga(f12_dir / 'f12-20261204-120500-002.tga')
+    os.utime(new_rep, (2000.0, 2000.0))
+
+    found = diag_mod.find_latest_f12_reports(root, bug_report_dirs=[f12_dir])
+    assert [r['stem'] for r in found] == ['f12-20261204-120500-002', 'f12-20261204-120000-001']
+
+    z1 = diag_mod.export_bug_report_zip(
+        root,
+        note='sk-or-v1-noteleak123456',
+        bug_report_dirs=[f12_dir],
+        out_dir=out_dir,
+        server_dir=srv_dir,
+        keep=2,
+    )
+    assert z1['ok'] is True
+    assert z1['f12_stem'] == 'f12-20261204-120500-002'
+    assert z1['screenshot_included'] is True
+
+    zip_file = out_dir / z1['filename']
+    assert zip_file.is_file()
+    with zipfile.ZipFile(zip_file, 'r') as zf:
+        names = set(zf.namelist())
+        assert 'README.md' in names
+        assert 'diagnostic-bundle.json' in names
+        assert 'f12/f12-20261204-120500-002-report.json' in names
+        assert ('f12/f12-20261204-120500-002.png' in names) or ('f12/f12-20261204-120500-002.tga' in names)
+        for member in names:
+            if member.endswith(('.png', '.tga')):
+                continue
+            txt = zf.read(member).decode('utf-8', errors='replace')
+            for forbidden in (
+                'TopSecretServerPassword99',
+                'sk-or-v1-secretkey9988776655',
+                'sk-or-v1-noteleak123456',
+                'ghp_abcdefghijklmnopqrstuvwxyz123456',
+                'SecretTester',
+                '179.194.88.42',
+                '45.77.12.34',
+            ):
+                assert forbidden not in txt, f'Secret leaked into {member}: {forbidden}'
+
+    # Retention keeps at most `keep=2` zip files
+    diag_mod.export_bug_report_zip(root, bug_report_dirs=[f12_dir], out_dir=out_dir, server_dir=srv_dir, keep=2)
+    diag_mod.export_bug_report_zip(root, bug_report_dirs=[f12_dir], out_dir=out_dir, server_dir=srv_dir, keep=2)
+    zips = list(out_dir.glob('bug-report-*.zip'))
+    assert len(zips) == 2

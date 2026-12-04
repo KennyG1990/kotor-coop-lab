@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Idempotently syncs KotOR: Unscripted roadmap items into GitHub Issues and an optional GitHub Project.
 .EXAMPLE
@@ -57,6 +57,66 @@ $RoadmapItems = @(
         Labels = @('enhancement')
         State = 'open'
         Body = "Persistent Guilds (!guild/!g) + private whispers (/w/!r) and extracted mmo_economy/mmo_comlink/mmo_social modules shipped in v0.7.0; full sandbox_server split remains open."
+    },
+    @{
+        Title = '[KJK-T1-1] Spec Sheet: Curated K1 & TSL Emissive Light-Fitting Tables'
+        Labels = @('enhancement', 'spec-sheet', 'graphics')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t1-1 — Parse MIT-licensed k1.toml/tsl.toml/fittings.toml light rules in pbr.cpp/objectlights.cpp while filtering lamp=false fake glows."
+    },
+    @{
+        Title = '[KJK-T1-2] QUIRKS.md Engine Fixes: Concave/Multi-Floor Triggers, TXI Fallback & Particle Birth-Heading'
+        Labels = @('bug', 'spec-sheet', 'engine')
+        State = 'closed'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t1-2 — Ported Q-0023/Q-0024 even-odd + stacked-floor Trigger::isIn, loose TGA -> stock TPC TXI fallback, and AlignedToParticleDir birth basis (Q-0133..0764 audit tracked in spec)."
+    },
+    @{
+        Title = '[KJK-T1-3] One-Click F12 Bug-Report Bundle (Engine Hotkey + Sanitized .zip Exporter)'
+        Labels = @('enhancement', 'spec-sheet', 'qa')
+        State = 'closed'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t1-3 — Added C++ F12 hotkey & bugreport console command plus Launcher/diagnostics zero-secret .zip exporter with screenshot and breadcrumbs."
+    },
+    @{
+        Title = '[KJK-T2-1] Spec Sheet: 6-Directional Per-Model Light Probes & Capsule Contact Shadows'
+        Labels = @('enhancement', 'spec-sheet', 'graphics')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-1 — Sample 6-axis lightmap irradiance per model + soft capsule contact darkening in OpenGL PBR shaders."
+    },
+    @{
+        Title = '[KJK-T2-2] Spec Sheet: Procedural Character Life (head_look, foot_plant, hilt_stow)'
+        Labels = @('enhancement', 'spec-sheet', 'animation')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-2 — Procedural speaker/target head look, stair/ramp foot IK, and K2-robe-aware hip saber holstering."
+    },
+    @{
+        Title = '[KJK-T2-3] Spec Sheet: glow_shell ProgFX & Saber/Body Scorch Decals'
+        Labels = @('enhancement', 'spec-sheet', 'graphics')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-3 — 2cm extruded energy shield/buff/stealth shells (ProgFX 1401-1426, 1800) and persistent saber/body impact marks."
+    },
+    @{
+        Title = '[KJK-T2-4] Spec Sheet: GPU Room Occlusion Queries & Fog-Range VIS Expansion'
+        Labels = @('enhancement', 'spec-sheet', 'performance')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-4 — GL_ANY_SAMPLES_PASSED room AABB culling (15-frame hysteresis) + Q-0305 SunFogFar room visibility expansion."
+    },
+    @{
+        Title = '[KJK-T2-5] Spec Sheet: Deterministic Peer-Synced TSL Weather'
+        Labels = @('enhancement', 'spec-sheet', 'world')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-5 — FNV-1a(resref, sim_time/300s) deterministic rain/snow/lightning honoring DisableWeather rooms at 0 net overhead."
+    },
+    @{
+        Title = '[KJK-T2-6] Spec Sheet: NAT-Free Co-Op Join Codes / UDP Relay & Persisted seats.json Recovery'
+        Labels = @('enhancement', 'spec-sheet', 'networking')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-6 — Disk-persisted rejoinToken per host (seats.json) + UDP hole-punch/relay join codes for zero-port-forward testing."
+    },
+    @{
+        Title = '[KJK-T2-7] Spec Sheet: Client-Side Active Ragdolls & Optional Saber Dismemberment'
+        Labels = @('enhancement', 'spec-sheet', 'low-priority')
+        State = 'open'
+        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-7 — View-only client ragdolls and deterministic seeded saber severing with cooling caps (deferred pending C++ physics integration)."
     }
 )
 
