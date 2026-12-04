@@ -316,8 +316,23 @@ def _resolve_lab_commit(given=None):
     return ''
 
 
+def _resolve_release_tag(given=None):
+    if given:
+        return str(given).strip()
+    try:
+        res = subprocess.run(
+            ['git', '-C', str(ROOT), 'describe', '--tags', '--abbrev=0'],
+            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=5.0,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except OSError:
+        pass
+    return 'v0.6.0-rc1'
+
+
 def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, vc_folder=None, launcher_exe=True,
-          lab_commit=None, release_tag='v0.6.0-rc1'):
+          lab_commit=None, release_tag=None):
     manifest = json.loads((ROOT / 'play/fork/engine.json').read_text(encoding='utf-8'))
     engine = ROOT / 'play/fork/host/engine.exe'
     if hashlib.sha256(engine.read_bytes()).hexdigest() != manifest['sha256']:
@@ -344,9 +359,10 @@ def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, 
     (target / GAME_FILE).write_text(json.dumps(dict(game='KotOR: Unscripted', game_client_id=game_id), indent=2) + '\n',
                                     encoding='utf-8')
     resolved_lab = _resolve_lab_commit(lab_commit)
+    resolved_tag = _resolve_release_tag(release_tag)
     (target / 'build-version.json').write_text(
         json.dumps(dict(
-            release_tag=str(release_tag or 'v0.6.0-rc1'),
+            release_tag=resolved_tag,
             engine_commit=manifest.get('source_commit', ''),
             lab_commit=resolved_lab,
             branch='main',
@@ -419,7 +435,7 @@ def main(argv=None):
     parser.add_argument('--licence', action='append', default=[], help='another licence file to include (repeat)')
     parser.add_argument('--version')
     parser.add_argument('--lab-commit', help='explicit 40-char commit sha of kotor-coop-lab to record in build-version.json')
-    parser.add_argument('--release-tag', default='v0.6.0-rc1', help='release tag recorded in build-version.json')
+    parser.add_argument('--release-tag', default=None, help='release tag recorded in build-version.json (default: git describe tag)')
     args = parser.parse_args(argv)
     vc_folder = None if args.no_vc_runtime else vc_runtime_folder(args.vc_runtime)
     if vc_folder is None and not args.no_vc_runtime:

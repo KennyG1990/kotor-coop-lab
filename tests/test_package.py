@@ -153,6 +153,13 @@ class Licences(unittest.TestCase):
             if dll.name.lower() not in package.VC_RUNTIME:
                 self.assertIsNotNone(package.library_of(dll), dll.name)
 
+    def test_resolve_release_tag_defaults_to_latest_git_tag_and_allows_override(self):
+        auto_tag = package._resolve_release_tag()
+        self.assertTrue(auto_tag.startswith('v0.'))
+        self.assertEqual(package._resolve_release_tag('v9.9.9-custom'), 'v9.9.9-custom')
+        with mock.patch.object(package.subprocess, 'run', side_effect=OSError('no git')):
+            self.assertEqual(package._resolve_release_tag(), 'v0.6.0-rc1')
+
 
 if __name__ == '__main__':
     unittest.main()

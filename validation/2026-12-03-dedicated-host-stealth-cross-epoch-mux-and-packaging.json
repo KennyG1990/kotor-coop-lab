@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-03",
+  "lane": "QA-E2E-Real",
+  "galaxy_mode": "combined",
+  "single_port_mux": true,
+  "passed": true,
+  "passed_count": 9,
+  "total_count": 9,
+  "checks": [
+    {
+      "name": "launcher_boots_real_single_port_mux_server",
+      "passed": true,
+      "detail": {
+        "mux_port": 53496,
+        "shards": [
+          "tar_m02aa"
+        ],
+        "rcon_ok": true,
+        "health_ok": true
+      }
+    },
+    {
+      "name": "two_clients_join_single_port_mux_same_ip",
+      "passed": true,
+      "detail": {
+        "online_count": 2,
+        "online_names": [
+          "QAA",
+          "QAB"
+        ],
+        "qaa_hp": 12,
+        "qab_hp": 12,
+        "qaa_eq": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01"
+        },
+        "qab_eq": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01"
+        }
+      }
+    },
+    {
+      "name": "dedicated_host_dummy_hidden_and_unselectable",
+      "passed": true,
+      "detail": {
+        "qaa_non_leader_party": [
+          {
+            "id": 2,
+            "selectable": false
+          }
+        ],
+        "qab_non_leader_party": [
+          {
+            "id": 2,
+            "selectable": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "zero_pause_enforced_across_clients",
+      "passed": true,
+      "detail": {
+        "qaa_paused": false,
+        "qab_paused": false,
+        "qab_moved_m": 4.141,
+        "walk_target": [
+          92.55,
+          101.14
+        ]
+      }
+    },
+    {
+      "name": "independent_planet_travel_zero_tether_under_single_port_mux",
+      "passed": true,
+      "detail": {
+        "qaa_ship": "ebo_m12aa",
+        "qaa_dest": "korr_m33aa",
+        "qab_during": "tar_m02aa",
+        "qab_after": "tar_m02aa",
+        "qab_drift_m": 0.0,
+        "qaa_conv": null,
+        "qab_conv": null,
+        "shots": {
+          "qaa_korriban": {
+            "width": 1280,
+            "height": 720,
+            "bytes": 1133777,
+            "mean_rgb": [
+              64.3,
+              50.4,
+              41.8
+            ]
+          },
+          "qab_taris": {
+            "width": 1280,
+            "height": 720,
+            "bytes": 1265350,
+            "mean_rgb": [
+              47.4,
+              65.8,
+              63.9
+            ]
+          },
+          "qaa_narshaddaa_k2": {
+            "width": 1280,
+            "height": 720,
+            "bytes": 1146625,
+            "mean_rgb": [
+              47.6,
+              42.8,
+              39.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "cross_epoch_k1_to_k2_ferry_under_single_port_mux",
+      "passed": true,
+      "detail": {
+        "qaa_pid": 70808,
+        "qaa_mod": "301nar",
+        "qaa_game_id": "k2",
+        "qab_mod": "tar_m02aa",
+        "qab_game_id": "k1",
+        "qab_drift_m": 0.0,
+        "shot": {
+          "width": 1280,
+          "height": 720,
+          "bytes": 1146625,
+          "mean_rgb": [
+            47.6,
+            42.8,
+            39.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "qol_commands_and_negative_invalid_travel",
+      "passed": true,
+      "detail": {
+        "module": "tar_m02aa",
+        "state": "joined",
+        "paused": false
+      }
+    },
+    {
+      "name": "disconnect_and_reconnect_no_ghost_duplicate",
+      "passed": true,
+      "detail": {
+        "online_mid": [
+          "QAB",
+          "QAA"
+        ],
+        "online_rejoined": [
+          "QAB",
+          "QAA"
+        ],
+        "qab_rejoined_eq": {
+          "1": "g_a_class6001",
+          "4": "g_w_rptnblstr01"
+        }
+      }
+    },
+    {
+      "name": "launcher_clean_shutdown_zero_orphans",
+      "passed": true,
+      "detail": {
+        "stop_ok": true,
+        "running_after_stop": false,
+        "exit_code": null,
+        "orphan_engine_count": 0
+      }
+    }
+  ]
+}

@@ -51,7 +51,8 @@ ARTIFACT_DIR = Path(
 )
 SHOT_QAA_KOR = ARTIFACT_DIR / 'qa-playera-korriban.png'
 SHOT_QAB_TARIS = ARTIFACT_DIR / 'qa-playerb-taris.png'
-VALIDATION_PATH = ROOT / 'validation' / '2026-12-03-end-to-end-launcher-qa-and-udp-mux-fix.json'
+SHOT_QAA_NAR_K2 = ARTIFACT_DIR / 'qa-playera-narshaddaa-k2.png'
+VALIDATION_PATH = ROOT / 'validation' / '2026-12-03-dedicated-host-stealth-cross-epoch-mux-and-packaging.json'
 SCRATCH_REPORT = ARTIFACT_DIR / 'scratch' / 'mmo_full_qa_report.json'
 
 
@@ -389,6 +390,19 @@ def main() -> int:
             ),
         )
 
+        # 2b. Dedicated host dummy must be hidden / non-selectable on both clients
+        non_lead_1 = [obj for obj in (ds1.get('party') or ()) if isinstance(obj, dict) and obj.get('id') != ds1.get('leader')]
+        non_lead_2 = [obj for obj in (ds2.get('party') or ()) if isinstance(obj, dict) and obj.get('id') != ds2.get('leader')]
+        check(
+            'dedicated_host_dummy_hidden_and_unselectable',
+            all(obj.get('selectable') is False for obj in non_lead_1)
+            and all(obj.get('selectable') is False for obj in non_lead_2),
+            dict(
+                qaa_non_leader_party=[dict(id=o.get('id'), selectable=o.get('selectable')) for o in non_lead_1],
+                qab_non_leader_party=[dict(id=o.get('id'), selectable=o.get('selectable')) for o in non_lead_2],
+            ),
+        )
+
         # 3. Zero-Pause Enforcement across both players (replicated client coopmove while peer spams Space + cooppause 1)
         qab_start = pos2
         # Pick a guaranteed walkable destination near a hub terminal if visible, else fallback offset
@@ -483,6 +497,51 @@ def main() -> int:
                 qaa_conv=ds1_kor.get('conversation'),
                 qab_conv=ds2_after_kor.get('conversation'),
                 shots=shots,
+            ),
+        )
+
+        # 4b. Cross-Epoch K1 (korr_m33aa) -> K2 (301nar) Ferry with SAME OS PID under single_port_mux=True while QAB stays on K1 Taris
+        qaa_pid = int(c1_proc.pid)
+        c1.cmd('coopsay !travel 301nar')
+        _st1_nar, ds1_nar = _wait_client_ready(c1, '301nar', 'k2', timeout=95.0)
+        time.sleep(1.2)
+        ds2_after_nar = c2.state('dumpstate') or {}
+        st2_after_nar = c2.state() or {}
+        qab_pos_nar = _pos_of_leader(ds2_after_nar)
+        drift_nar_m = (
+            math.hypot(qab_pos_nar[0] - qab_before_pos[0], qab_pos_nar[1] - qab_before_pos[1])
+            if (qab_before_pos and qab_pos_nar) else 999.0
+        )
+        try:
+            c1.cmd('gfx preset enhanced')
+            c1.cmd('gfx vkrt 0')
+        except RuntimeError:
+            pass
+        time.sleep(0.5)
+        shots['qaa_narshaddaa_k2'] = mmo_h._capture_png(c1, c1_dir, 'qa_playera_nar_k2', SHOT_QAA_NAR_K2)
+        check(
+            'cross_epoch_k1_to_k2_ferry_under_single_port_mux',
+            c1_proc.poll() is None
+            and int(c1_proc.pid) == qaa_pid
+            and ds1_nar.get('module') == '301nar'
+            and ds1_nar.get('game_id') == 'k2'
+            and ds1_nar.get('paused') is False
+            and ds1_nar.get('conversation') is None
+            and not ds1_nar.get('movie')
+            and ds2_after_nar.get('module') == 'tar_m02aa'
+            and ds2_after_nar.get('game_id') == 'k1'
+            and st2_after_nar.get('state') == 'joined'
+            and drift_nar_m < 1.5
+            and shots['qaa_narshaddaa_k2']['bytes'] > 15000
+            and max(shots['qaa_narshaddaa_k2']['mean_rgb']) > 8,
+            dict(
+                qaa_pid=qaa_pid,
+                qaa_mod=ds1_nar.get('module'),
+                qaa_game_id=ds1_nar.get('game_id'),
+                qab_mod=ds2_after_nar.get('module'),
+                qab_game_id=ds2_after_nar.get('game_id'),
+                qab_drift_m=round(drift_nar_m, 3),
+                shot=shots['qaa_narshaddaa_k2'],
             ),
         )
 
