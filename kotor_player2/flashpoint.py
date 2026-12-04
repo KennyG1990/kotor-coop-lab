@@ -186,6 +186,10 @@ class RaidTelegraphEngine:
 class FlashpointEncounterManager:
     """Orchestrates the 3-stage Enclave Siege Flashpoint on a dedicated `flashpoint` shard."""
 
+    WIPE_RESET_DELAY_SEC = 1.0  # Must stay < 3.0s medbay-evac delay in sandbox_server.py
+    RESET_COOLDOWN_SEC = 10.0
+    EMPTY_RESET_DELAY_SEC = 15.0
+
     STAGE_TITLES = {
         1: 'Stage 1/3: Perimeter Minefield',
         2: 'Stage 2/3: Defense Matrix',
@@ -212,19 +216,133 @@ class FlashpointEncounterManager:
         self.boss_id = None
         self.droids_flipped = False
         self.clears = 0
+        self.wipe_resets = 0
+        self._raid_engaged = False
+        self._wipe_detected_at = 0.0
+        self._empty_since = 0.0
+        self._last_reset_at = None
         self.term_positions = {}
         self.telegraphs = RaidTelegraphEngine(daemon)
 
     def _base(self):
         return self.daemon.districts.get('hub_plaza') or (0.0, 0.0, 0.0)
 
-    def _remove_prop(self, obj_id):
+    def _despawn_entity(self, obj_id):
         if not obj_id:
             return
         try:
             self.daemon._sandbox_op('remove_object', int(obj_id))
         except Exception:
-            pass
+            try:
+                self.daemon._sandbox_op('kill', int(obj_id))
+            except Exception:
+                pass
+
+    def _remove_prop(self, obj_id):
+        self._despawn_entity(obj_id)
+
+    def _cleanup_all_encounter_entities(self):
+        self.telegraphs.clear_all()
+        ids = [
+            self.mine_console_id,
+            self.mine_prop_id,
+            self.turret_console_id,
+            self.extraction_shuttle_id,
+            self.stage2_overseer_id,
+            self.boss_id,
+            (self.daemon.boss or {}).get('id'),
+        ]
+        ids.extend(self.stage1_guards)
+        ids.extend(self.stage2_droids)
+        seen = set()
+        for oid in ids:
+            if not oid:
+                continue
+            ival = int(oid)
+            if ival in seen:
+                continue
+            seen.add(ival)
+            self._despawn_entity(ival)
+        self.mine_console_id = None
+        self.mine_prop_id = None
+        self.turret_console_id = None
+        self.extraction_shuttle_id = None
+        self.stage1_guards = []
+        self.stage2_droids = []
+        self.stage2_overseer_id = None
+        self.boss_id = None
+        self.droids_flipped = False
+        self.term_positions.clear()
+        self.daemon.boss = None
+
+    def reset_encounter(self, *, reason: str = 'manual', actor: str = '', now: float | None = None) -> dict:
+        now_val = time.monotonic() if now is None else float(now)
+        if reason == 'manual' and self.stage < 4 and self._last_reset_at is not None:
+            elapsed = now_val - float(self._last_reset_at)
+            if elapsed < self.RESET_COOLDOWN_SEC:
+                return dict(
+                    ok=False,
+                    stage=self.stage,
+                    reason=reason,
+                    retry_in_sec=round(self.RESET_COOLDOWN_SEC - elapsed, 1),
+                    wipe_resets=self.wipe_resets,
+                )
+        self._cleanup_all_encounter_entities()
+        self._raid_engaged = False
+        self._wipe_detected_at = 0.0
+        self._empty_since = 0.0
+        self._last_reset_at = now_val
+        if reason == 'wipe':
+            self.wipe_resets += 1
+        self.start()
+        if reason == 'wipe':
+            self.daemon._say('[RAID WIPE] All heroes fell — encounter & bosses reset to Stage 1!')
+        elif reason == 'empty':
+            self.daemon._say('[RAID RESET] Empty raid instance reset cleanly to Stage 1.')
+        else:
+            who = f' by {actor}' if actor else ''
+            self.daemon._say(f'[RAID RESET] Encounter reset cleanly{who} — Stage 1 ready!')
+        return dict(ok=True, stage=self.stage, reason=reason, wipe_resets=self.wipe_resets)
+
+    @staticmethod
+    def _client_info(c):
+        g = (c or {}).get('guest') or {}
+        gid = int(g.get('id') or (c or {}).get('id') or 0)
+        gname = str(g.get('name') or (c or {}).get('name') or '')
+        return g, gid, gname
+
+    def _is_guest_downed(self, client_entry, by_id: dict) -> bool:
+        g, gid, gname = self._client_info(client_entry)
+        obj = (by_id or {}).get(gid) if gid else None
+        downed_map = getattr(self.daemon, '_downed_players', {}) or {}
+        return bool(int(g.get('hp') or 0) <= 0 or (obj and obj.get('dead')) or (gname and gname in downed_map))
+
+    def _check_party_wipe(self, by_id: dict, clients: list, now: float) -> bool:
+        if self.stage not in (1, 2, 3):
+            return False
+        if clients:
+            self._empty_since = 0.0
+            alive_count = sum(1 for c in clients if not self._is_guest_downed(c, by_id))
+            if alive_count > 0:
+                self._wipe_detected_at = 0.0
+                self._raid_engaged = True
+                return False
+            if self._raid_engaged:
+                if self._wipe_detected_at <= 0.0:
+                    self._wipe_detected_at = float(now)
+                cd_ok = (self._last_reset_at is None) or ((float(now) - float(self._last_reset_at)) >= self.RESET_COOLDOWN_SEC)
+                if (float(now) - self._wipe_detected_at) >= self.WIPE_RESET_DELAY_SEC and cd_ok:
+                    self.reset_encounter(reason='wipe', now=now)
+                    return True
+        else:
+            self._wipe_detected_at = 0.0
+            if self._raid_engaged and self.stage in (2, 3):
+                if self._empty_since <= 0.0:
+                    self._empty_since = float(now)
+                if (float(now) - self._empty_since) >= self.EMPTY_RESET_DELAY_SEC:
+                    self.reset_encounter(reason='empty', now=now)
+                    return True
+        return False
 
     def _spawn_term(self, appearance: int, tag: str, role: str, pos, name: str):
         safe = self.daemon._safe_point(pos, clearance=0.75)
@@ -589,6 +707,8 @@ class FlashpointEncounterManager:
         return _on_fail
 
     def tick(self, by_id: dict, clients: list, now: float):
+        if self._check_party_wipe(by_id, clients, now):
+            return
         self.telegraphs.tick(now, clients)
         if self.stage == 1:
             alive = [
@@ -866,6 +986,8 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
         return False
 
     def tick(self, by_id: dict, clients: list, now: float):
+        if self._check_party_wipe(by_id, clients, now):
+            return
         self.telegraphs.tick(now, clients)
         if self.stage == 1:
             alive = [
@@ -1382,6 +1504,21 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             need = '2+ heroes' if lv50 else 'an ally'
             self.daemon._say(f"[MECHANIC] STAR FORGE SURGE! Stack inside the Cyan Soak ({need}) & dodge the outer red ring!")
 
+    def _cleanup_all_encounter_entities(self):
+        for tid in list(self.stasis_tanks):
+            self._despawn_entity(tid)
+        self.stasis_tanks = []
+        self._despawn_entity(self.revan_altar_id)
+        self.revan_altar_id = None
+        self.next_drain_at = 0.0
+        self.next_mech_at = 0.0
+        self.mech_seq = 0
+        self.phase3_shatterpoint = False
+        self.dark_drains = 0
+        self.secret_revan_unlocked = False
+        self.revan_phase = 'none'
+        super()._cleanup_all_encounter_entities()
+
     def _finish_flashpoint(self, clients):
         for tid in list(self.stasis_tanks):
             self._remove_prop(tid)
@@ -1499,6 +1636,8 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         return False
 
     def tick(self, by_id: dict, clients: list, now: float):
+        if self._check_party_wipe(by_id, clients, now):
+            return
         if self.stage == 1:
             self.telegraphs.tick(now, clients)
             alive = [
@@ -1727,6 +1866,12 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 f'[RAVAGER ENDGAME] Darth Nihilus ({maxhp} HP, Lv 50) manifests! Dodge Drain Life circles & share 2P Void Breach soaks!'
             )
 
+    def _cleanup_all_encounter_entities(self):
+        self.next_mech_at = 0.0
+        self.mech_seq = 0
+        self.phase2_hunger = False
+        super()._cleanup_all_encounter_entities()
+
     def _finish_flashpoint(self, clients):
         self._finish_operation(
             clients,
@@ -1762,6 +1907,8 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
         return False
 
     def tick(self, by_id: dict, clients: list, now: float):
+        if self._check_party_wipe(by_id, clients, now):
+            return
         if self.stage == 1:
             self.telegraphs.tick(now, clients)
             alive = [did for did in self.stage1_guards if did in by_id and not (by_id[did] or {}).get('dead')]
@@ -1950,6 +2097,14 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
                 f'[TRAYUS CORE ENDGAME] Darth Traya ({maxhp} HP, Lv 50) & 3 Floating Sabers awaken! Dodge Telekinetic Barrages & share Malachor Echo soaks!'
             )
 
+    def _cleanup_all_encounter_entities(self):
+        for sid in list(self.saber_adds):
+            self._despawn_entity(sid)
+        self.saber_adds = []
+        self.next_mech_at = 0.0
+        self.mech_seq = 0
+        super()._cleanup_all_encounter_entities()
+
     def _finish_flashpoint(self, clients):
         self._finish_operation(
             clients,
@@ -1975,6 +2130,8 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         return False
 
     def tick(self, by_id: dict, clients: list, now: float):
+        if self._check_party_wipe(by_id, clients, now):
+            return
         if self.stage == 1:
             self.telegraphs.tick(now, clients)
             alive = [did for did in self.stage1_guards if did in by_id and not (by_id[did] or {}).get('dead')]
@@ -2408,6 +2565,36 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         pol = 'Light' if light else 'Dark'
         self.daemon._say(f"[REVAN PYLON] {actor_name} harmonized the {pol} Resonance Pylon (-3500 dmg & Force Ward SHATTERED)!")
 
+    def _cleanup_all_encounter_entities(self):
+        for pid in list(self.beacon_props.values()):
+            self._despawn_entity(pid)
+        for gids in list(self.beacon_guards.values()):
+            for gid in gids:
+                self._despawn_entity(gid)
+        for pid in list(self.pylon_ids):
+            self._despawn_entity(pid)
+        for eid in (self.mirror_id, self.dark_revan_id, self.light_revan_id, self.reborn_id):
+            self._despawn_entity(eid)
+        self.beacon_props.clear()
+        self.beacon_guards.clear()
+        self.lit_beacons.clear()
+        self.mirror_id = None
+        self.mirror_pos = None
+        self.light_pad = None
+        self.dark_pad = None
+        self.ritual_resolve_at = 0.0
+        self.dark_revan_id = None
+        self.light_revan_id = None
+        self.reborn_id = None
+        self.twin_active = False
+        self._twins_seen_live = False
+        self.reborn_active = False
+        self.next_mech_at = 0.0
+        self.next_balance_at = 0.0
+        self.mech_seq = 0
+        self.pylon_ids.clear()
+        super()._cleanup_all_encounter_entities()
+
     def _finish_flashpoint(self, clients):
         for pid in list(self.pylon_ids):
             self._remove_prop(pid)
@@ -2533,6 +2720,8 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         )
 
     def tick(self, by_id: dict, clients: list, now: float):
+        if self._check_party_wipe(by_id, clients, now):
+            return
         if self.stage == 1:
             self.telegraphs.tick(now, clients)
             for ekey, gids in list(self.beacon_guards.items()):

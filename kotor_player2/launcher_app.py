@@ -1219,13 +1219,13 @@ class LauncherState:
             if self.game_proc is not None and self.game_proc.poll() is None:
                 return dict(ok=True, already_running=True, message='A KotOR: Unscripted client is already running.')
         body = payload if isinstance(payload, dict) else {}
-        galaxy_mode = sandbox_mod.normalize_galaxy_mode(
-            body.get('galaxy_mode') or self._load_sandbox_cfg().galaxy_mode
-        )
-        self._require_core_install(galaxy_mode=galaxy_mode)
-        address = str(body.get('address') or '').strip()
+        address, invite_mode = sandbox_mod.parse_server_invite(body.get('address') or '')
         if not address:
             raise ValueError('Enter a server IP:Port (or join code) to connect.')
+        galaxy_mode = sandbox_mod.normalize_galaxy_mode(
+            invite_mode or body.get('galaxy_mode') or self._load_sandbox_cfg().galaxy_mode
+        )
+        self._require_core_install(galaxy_mode=galaxy_mode)
         player_name = sandbox_mod.sanitize_player_name(body.get('player_name') or 'Wanderer')
         password = str(body.get('password') or '').strip()
         base_class = str(body.get('base_class') or 'soldier').strip().lower()

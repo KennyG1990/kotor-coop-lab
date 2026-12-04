@@ -528,13 +528,13 @@
     transform: translateY(-1px);
   }
   .btn-holo {
-    background: rgba(20, 34, 60, 0.85);
-    color: var(--text-main);
-    border-color: rgba(94, 156, 220, 0.4);
+    background: rgba(24, 42, 74, 0.94);
+    color: #eef5ff;
+    border-color: rgba(122, 184, 245, 0.58);
   }
   .btn-holo:hover:not(:disabled) {
     border-color: var(--cyan);
-    background: rgba(28, 48, 84, 0.95);
+    background: rgba(34, 60, 104, 0.98);
   }
 
   /* Progress Bar */
@@ -1163,8 +1163,8 @@
       </div>
       <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
         <div>
-          <label for="sbxJoinAddress">Server IP:Port or Join Code</label>
-          <input id="sbxJoinAddress" type="text" class="holo-select" value="127.0.0.1:27016" placeholder="127.0.0.1:27016" />
+          <label for="sbxJoinAddress">Server IP:Port or Invite Code</label>
+          <input id="sbxJoinAddress" type="text" class="holo-select" value="127.0.0.1:27016" placeholder="127.0.0.1:27016|combined" oninput="onJoinAddressInput()" />
         </div>
         <div>
           <label for="sbxJoinPassword">Password (optional)</label>
@@ -1246,6 +1246,7 @@
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <button class="btn btn-holo" style="padding:5px 10px;font-size:11.5px;" onclick="copyTextValue(document.getElementById('sbxLanEndpoint').textContent, 'LAN IP:Port')">📋 Copy LAN IP</button>
+            <button class="btn btn-gold" id="sbxCopyLanInviteBtn" style="padding:5px 10px;font-size:11.5px;" onclick="copyInviteCode(false)">🔗 Copy Invite</button>
             <button class="btn btn-emerald" id="sbxNetToggleBtn" style="padding:5px 11px;font-size:11.5px;" onclick="toggleNetworkAccess()">🌐 1-Click Forward UDP Port</button>
           </div>
         </div>
@@ -1256,6 +1257,7 @@
               • Public: <code id="sbxPublicEndpoint" style="color:var(--emerald);">—</code>
               <button class="btn btn-holo" id="sbxRevealPubBtn" style="padding:2px 7px;font-size:10.5px;margin-left:4px;" onclick="toggleRevealPublicIp()">Reveal</button>
               <button class="btn btn-holo" style="padding:2px 7px;font-size:10.5px;margin-left:2px;" onclick="copyPublicIp()">Copy</button>
+              <button class="btn btn-gold" id="sbxCopyPubInviteBtn" style="padding:2px 7px;font-size:10.5px;margin-left:2px;" onclick="copyInviteCode(true)">Invite</button>
             </span>
           </div>
           <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11.5px;color:var(--text-main);">
@@ -2880,6 +2882,23 @@ function onClientGalaxyModeChange() {
   _renderClientStartZones((modeSel && modeSel.value) || 'k1');
 }
 
+function onJoinAddressInput() {
+  const addrEl = document.getElementById('sbxJoinAddress');
+  const modeSel = document.getElementById('sbxClientGalaxyMode');
+  if (!addrEl || !modeSel) return;
+  const raw = String(addrEl.value || '').trim();
+  const idx = raw.lastIndexOf('|');
+  if (idx > 0) {
+    const suf = raw.slice(idx + 1).trim().toLowerCase();
+    if (suf === 'k1' || suf === 'k2' || suf === 'combined') {
+      if (modeSel.value !== suf) {
+        modeSel.value = suf;
+        onClientGalaxyModeChange();
+      }
+    }
+  }
+}
+
 function onServerGalaxyModeChange() {
   const modeSel = document.getElementById('sbxSrvGalaxyMode');
   if (modeSel) modeSel.dataset.userTouched = '1';
@@ -3211,6 +3230,27 @@ function copyPublicIp() {
     return;
   }
   copyTextValue(`${net.external_ip}:${port}`, 'Public Server Address');
+}
+
+function copyInviteCode(usePublic) {
+  const srv = (appState && appState.sandbox_server) || {};
+  const cfg = srv.config || {};
+  const net = srv.network_access || {};
+  const modeSel = document.getElementById('sbxSrvGalaxyMode');
+  const mode = (cfg.galaxy_mode) || (modeSel && modeSel.value) || 'k1';
+  const port = Number(cfg.port || net.port || document.getElementById('sbxSrvPort').value || 27016);
+  let baseAddr = '';
+  if (usePublic) {
+    if (!net.external_ip) {
+      showToast('Public UPnP IP unavailable yet.');
+      return;
+    }
+    baseAddr = `${net.external_ip}:${port}`;
+  } else {
+    const lanEl = document.getElementById('sbxLanEndpoint');
+    baseAddr = (lanEl && lanEl.textContent.trim()) || `${net.lan_ip || srv.lan_ip || '127.0.0.1'}:${port}`;
+  }
+  copyTextValue(`${baseAddr}|${mode}`, usePublic ? 'Public Invite Code' : 'LAN Invite Code');
 }
 
 async function toggleNetworkAccess() {

@@ -651,6 +651,17 @@ def normalize_galaxy_mode(mode: str | None) -> str:
     return 'k1'
 
 
+def parse_server_invite(raw_address: str) -> tuple[str, str]:
+    """Split optional trailing `|<galaxy_mode>` invite suffix (`k1`, `k2`, or `combined`) from server endpoint."""
+    raw = str(raw_address or '').strip()
+    if '|' in raw:
+        addr_part, suffix = raw.rsplit('|', 1)
+        cand = suffix.strip().lower()
+        if cand in ('k1', 'k2', 'combined') and addr_part.strip():
+            return addr_part.strip(), cand
+    return raw, ''
+
+
 def zones_for_galaxy_mode(galaxy_mode: str = 'k1') -> tuple[SandboxZoneSpec, ...]:
     mode = normalize_galaxy_mode(galaxy_mode)
     if mode == 'combined':

@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-03",
+  "release_tag": "v0.6.0-rc7",
+  "engine_commit": "dcc1442ef92b034e97ad166e051bf48b6852c77b",
+  "cpp_full_gtest": {
+    "ran": 4095,
+    "passed": 4082,
+    "skipped": 13,
+    "failed": 0,
+    "suites": 593,
+    "duration_ms": 68601
+  },
+  "pytest_suite": {
+    "passed": 58,
+    "failed": 0,
+    "duration_sec": 31.31
+  },
+  "live_3_raid_qa": {
+    "passed": true,
+    "passed_count": 4,
+    "total_count": 4,
+    "checks": [
+      {
+        "name": "raid_star_forge_live_lv50_no_story_and_shot",
+        "passed": true,
+        "module": "sta_m45ad",
+        "boss_name": "Darth Malak (Lv 50)",
+        "boss_maxhp": 36000,
+        "tanks": 2,
+        "paused": false,
+        "conv": null
+      },
+      {
+        "name": "raid_star_forge_real_party_wipe_auto_reset_and_evac",
+        "passed": true,
+        "wipe_resets": 1,
+        "stage": 1,
+        "hp_after_evac": 650
+      },
+      {
+        "name": "raid_ravager_live_nihilus_no_story_and_manual_reset",
+        "passed": true,
+        "module": "852nih",
+        "boss_name": "Darth Nihilus (Lv 50)",
+        "boss_maxhp": 50000,
+        "post_reset_stage": 1,
+        "paused": false,
+        "conv": null
+      },
+      {
+        "name": "raid_trayus_live_sion_traya_no_story_and_manual_reset",
+        "passed": true,
+        "module": "907mal",
+        "boss_name": "Darth Traya (Lv 50)",
+        "boss_maxhp": 54000,
+        "saber_count": 3,
+        "post_reset_stage": 1,
+        "paused": false,
+        "conv": null
+      }
+    ]
+  },
+  "live_2p_single_port_mux_qa": {
+    "passed": true,
+    "passed_count": 9,
+    "total_count": 9,
+    "orphan_engine_count": 0
+  },
+  "live_web_ui_check": {
+    "passed": true,
+    "console_errors": 0,
+    "http_error_responses": 0,
+    "invite_auto_mode_verified": true,
+    "copy_invite_button_verified": true,
+    "tab_contrast_verified": true
+  }
+}

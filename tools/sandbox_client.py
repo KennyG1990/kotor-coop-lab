@@ -56,6 +56,14 @@ def build_client_args(
             args += ['--k2game', str(k2_dir), '--k2merge', '1']
     elif mode == 'k2' and k1_dir and (Path(k1_dir) / 'chitin.key').is_file():
         args += ['--k1game', str(k1_dir)]
+    elif (
+        mode == 'k1'
+        and k2_dir
+        and (Path(k2_dir) / 'chitin.key').is_file()
+        and (Path(k2_dir) / 'swkotor2.exe').is_file()
+    ):
+        # Pure K1 keeps K2 systems disabled (--k2merge 0), while enabling in-window epoch redirect if joining a Combined server.
+        args += ['--k2game', str(k2_dir), '--k2merge', '0']
     if start_zone:
         args += ['--coop-start-zone', str(start_zone).strip()]
     if visible:
@@ -113,7 +121,8 @@ def main(argv=None):
 
     exe_path = cdir / 'engine.exe'
     eng_mod.verify_engine(exe_path, eset['sha256'])
-    mode = sandbox_mod.normalize_galaxy_mode(args.galaxy_mode)
+    clean_addr, invite_mode = sandbox_mod.parse_server_invite(args.address)
+    mode = sandbox_mod.normalize_galaxy_mode(invite_mode or args.galaxy_mode)
     k1_dir = ROOT / 'test-install'
     k2_dir = Path(args.k2_dir).resolve() if args.k2_dir else Path(games_mod.copied_game_dir(ROOT, 'k2')[0])
     gal_ok, gal_reason, _ = games_mod.validate_galaxy_installs(ROOT, mode)
@@ -130,7 +139,7 @@ def main(argv=None):
         exe_path,
         game_dir,
         player_name,
-        args.address,
+        clean_addr,
         password=args.password,
         visible=not args.headless,
         resolution=args.resolution,

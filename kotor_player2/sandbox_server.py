@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import random
 import re
+import threading
 import time
 
 from . import (
@@ -1053,18 +1054,37 @@ class SandboxServerDaemon:
     def _players_path(self):
         return self.server_dir / 'players.json'
 
+    def _players_backup_path(self):
+        return self.server_dir / 'players.json.bak'
+
+    @staticmethod
+    def _read_json_dict(path: Path):
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            return data if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            return None
+
     def _load_players(self):
         p = self._players_path()
+        bak = self._players_backup_path()
         lock = self.shared_players_lock
         if lock is not None:
             lock.acquire()
         try:
-            if p.is_file():
+            data = self._read_json_dict(p)
+            if data is not None:
+                return data
+            bdata = self._read_json_dict(bak)
+            if bdata is not None:
                 try:
-                    data = json.loads(p.read_text(encoding='utf-8'))
-                    return data if isinstance(data, dict) else {}
-                except (OSError, ValueError):
+                    self.events.append('[VAULT] Recovered character vaults from players.json.bak after corrupt primary file.')
+                    self.events = self.events[-20:]
+                except Exception:
                     pass
+                return bdata
             return {}
         finally:
             if lock is not None:
@@ -1072,27 +1092,60 @@ class SandboxServerDaemon:
 
     def _save_players(self, names=None):
         p = self._players_path()
+        bak = self._players_backup_path()
         lock = self.shared_players_lock
         if lock is not None:
             lock.acquire()
+        tmp_path = None
+        bak_tmp = None
         try:
-            existing = {}
-            if p.is_file():
-                try:
-                    raw = json.loads(p.read_text(encoding='utf-8'))
-                    if isinstance(raw, dict):
-                        existing = raw
-                except (OSError, ValueError):
-                    existing = {}
+            p.parent.mkdir(parents=True, exist_ok=True)
+            primary_existing = self._read_json_dict(p)
+            if primary_existing is not None:
+                existing = primary_existing
+            else:
+                if p.is_file():
+                    try:
+                        raw_bytes = p.read_bytes()
+                        if raw_bytes.strip():
+                            corrupt_path = p.with_name(f'players.json.corrupt.{int(time.time())}')
+                            if not corrupt_path.exists():
+                                corrupt_path.write_bytes(raw_bytes)
+                    except OSError:
+                        pass
+                backup_existing = self._read_json_dict(bak)
+                existing = backup_existing if backup_existing is not None else {}
             merged = dict(existing)
             target_names = set(names) if names is not None else (set(self._dirty_players) | set(self._active_guest_names))
             for pname in target_names:
                 if pname in self.players:
                     merged[pname] = self.players[pname]
-            p.write_text(json.dumps(merged, indent=2), encoding='utf-8')
+            payload = json.dumps(merged, indent=2)
+            nonce = f'{os.getpid()}.{threading.get_ident()}'
+            if primary_existing is not None:
+                bak_tmp = p.with_name(f'players.json.bak.{nonce}.tmp')
+                with bak_tmp.open('w', encoding='utf-8') as bf:
+                    bf.write(json.dumps(primary_existing, indent=2))
+                    bf.flush()
+                    os.fsync(bf.fileno())
+                os.replace(bak_tmp, bak)
+                bak_tmp = None
+            tmp_path = p.with_name(f'players.json.{nonce}.tmp')
+            with tmp_path.open('w', encoding='utf-8') as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, p)
+            tmp_path = None
             if names is None:
                 self._dirty_players.clear()
         finally:
+            for orphan in (tmp_path, bak_tmp):
+                if orphan is not None:
+                    try:
+                        orphan.unlink(missing_ok=True)
+                    except OSError:
+                        pass
             if lock is not None:
                 lock.release()
 
@@ -4810,6 +4863,29 @@ class SandboxServerDaemon:
                     self._disembark_ebon_hawk_crew(speaker, guest, 'fp_enclave', clients)
                 else:
                     self._say(f"[EBON HAWK REQUIRED] {speaker}: board the Ebon Hawk ('!board' at any Spaceport) and chart Flashpoint from the Galaxy Map.")
+                continue
+            elif vlow == '!raid':
+                if self.flashpoint is None:
+                    self._say_to_player(
+                        speaker, guest,
+                        f"{speaker}: '!raid reset' / '!raid status' can only be used inside a Flashpoint or Raid instance.",
+                    )
+                    continue
+                sub = str(arg or '').strip().lower()
+                if sub == 'reset':
+                    rres = self.flashpoint.reset_encounter(reason='manual', actor=speaker)
+                    if not rres.get('ok'):
+                        wait_s = int(max(1, round(float(rres.get('retry_in_sec') or 1))))
+                        self._say_to_player(
+                            speaker, guest,
+                            f"{speaker}: raid reset on cooldown ({wait_s}s remaining).",
+                        )
+                else:
+                    title, detail = self.flashpoint.current_objective()
+                    self._say_to_player(
+                        speaker, guest,
+                        f"[RAID STATUS] Stage {self.flashpoint.stage} | Clears {self.flashpoint.clears} | Wipe Resets {getattr(self.flashpoint, 'wipe_resets', 0)} | {title} — {detail}",
+                    )
                 continue
             elif vlow == '!board' and not arg:
                 self._travel_to_zone(speaker, sandbox_mod.EBON_HAWK_ZONE_ID, guest_entry=guest)

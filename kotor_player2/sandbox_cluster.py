@@ -50,6 +50,7 @@ class ClusterUdpMux:
         max_sessions: int = 64,
         idle_timeout_sec: float = 90.0,
         max_pps_per_ip: int = 450,
+        max_pps_per_session: int | None = None,
     ):
         self.bind_host = bind_host
         self.front_port = int(front_port)
@@ -57,6 +58,10 @@ class ClusterUdpMux:
         self.max_sessions = max(4, int(max_sessions))
         self.idle_timeout_sec = max(15.0, float(idle_timeout_sec))
         self.max_pps_per_ip = max(50, int(max_pps_per_ip))
+        self.max_pps_per_session = max(
+            50,
+            int(self.max_pps_per_ip if max_pps_per_session is None else max_pps_per_session),
+        )
         self._front_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._front_sock.bind((self.bind_host, self.front_port))
         self._front_sock.setblocking(False)
@@ -67,6 +72,7 @@ class ClusterUdpMux:
         self._reserved = {}  # client_ip -> list[(backend_port, expires_at)] for NEW incoming UDP flows
         self._draining = {}  # old_client_addr -> deadline_monotonic after redirect delivery
         self._ip_rate = {}   # client_ip -> [window_sec_int, count]
+        self._session_rate = {}  # client_addr -> [window_sec_int, count]
         self.packets_forwarded = 0
         self.packets_dropped = 0
         self._last_gc = time.monotonic()
@@ -103,10 +109,23 @@ class ClusterUdpMux:
             return raw.rsplit(':', 1)[0].strip('[]') or '127.0.0.1'
         return raw or '127.0.0.1'
 
-    def _allow_packet(self, ip: str, data_len: int, now: float) -> bool:
+    def _allow_packet(self, client_addr, data_len: int, now: float) -> bool:
         if data_len < 2 or data_len > 2048:
             return False
         sec = int(now)
+        is_tuple = isinstance(client_addr, tuple)
+        ip = str(client_addr[0]) if is_tuple else str(client_addr)
+        with self._lock:
+            is_known_session = is_tuple and (client_addr in self._sessions)
+        if is_known_session:
+            bucket = self._session_rate.get(client_addr)
+            if bucket is None or bucket[0] != sec:
+                self._session_rate[client_addr] = [sec, 1]
+                if len(self._session_rate) > 512:
+                    self._session_rate = {k: v for k, v in self._session_rate.items() if v[0] >= sec - 1}
+                return True
+            bucket[1] += 1
+            return bucket[1] <= self.max_pps_per_session
         bucket = self._ip_rate.get(ip)
         if bucket is None or bucket[0] != sec:
             self._ip_rate[ip] = [sec, 1]
@@ -221,7 +240,7 @@ class ClusterUdpMux:
                         data, caddr = self._front_sock.recvfrom(4096)
                     except OSError:
                         continue
-                    if not self._allow_packet(str(caddr[0]), len(data), now):
+                    if not self._allow_packet(caddr, len(data), now):
                         self.packets_dropped += 1
                         continue
                     psock = self._route_for_client(caddr)
@@ -1237,6 +1256,7 @@ class SandboxClusterCoordinator:
                 '  kick <id|name> [zone]  - Kick player from shard',
                 '  sethp <id> <hp> [zone] - Set NPC hit points cleanly',
                 '  kill <id> [zone]       - Defeat NPC by object ID',
+                '  reset_raid [zone]      - Reset a Flashpoint/Raid shard encounter to Stage 1',
                 '  restart [reason]       - Rolling server restart (warns & holds connected players)',
                 '  update_restart         - Pull clean GitHub fast-forward update + rolling restart',
                 '  diag                   - Save sanitized System Info + Engine logs & show GitHub Issue URL',
@@ -1365,6 +1385,20 @@ class SandboxClusterCoordinator:
                 res = shard['daemon']._sandbox_op('kill', oid)
                 output_lines = [f'[{zid}] kill #{oid}: {json.dumps(res)}']
                 data = res
+        elif verb == 'reset_raid':
+            target_zone = args[0] if args else ''
+            if not target_zone:
+                for sz, sdata in self.shards.items():
+                    if getattr(sdata.get('daemon'), 'flashpoint', None) is not None:
+                        target_zone = sz
+                        break
+            zid, shard = self._find_shard_for_target(target_zone)
+            fp = getattr(shard['daemon'], 'flashpoint', None)
+            if fp is None:
+                raise ValueError(f'Shard {zid} is not running a Flashpoint or Raid encounter.')
+            rres = fp.reset_encounter(reason='admin', actor='RCON')
+            output_lines = [f"[{zid}] Raid reset -> Stage {rres.get('stage')} (wipe_resets={rres.get('wipe_resets')})"]
+            data = rres
         elif verb == 'restart':
             reason = ' '.join(args) if args else 'Admin rolling restart via RCON'
             res = self.perform_rolling_update_restart(reason=reason, apply_update=False)
