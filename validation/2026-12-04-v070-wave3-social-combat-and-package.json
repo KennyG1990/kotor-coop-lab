@@ -1,0 +1,59 @@
+{
+  "version": "v0.7.0-wave3",
+  "title": "Group Combat Depth, Persistent Guilds & Whispers, 16x AF HD Compat & Final v0.7.0 Setup Release",
+  "date_utc": "2026-12-04T10:12:00Z",
+  "repos": {
+    "kotor_coop_player2": {
+      "branch": "self-directed-levelup",
+      "commit": "7f157158263e91fce5f6fc86f892f03d0a7de7af"
+    },
+    "kotor_coop": {
+      "branch": "self-directed-build",
+      "packaged_lab_commit": "152d07b0e93c761c4602faeda2329871b20c139f"
+    }
+  },
+  "validation": {
+    "pytest_suite": {
+      "files": 11,
+      "passed": 74,
+      "failed": 0,
+      "duration_s": 43.6
+    },
+    "live_2p_hidden_engine": {
+      "script": "tools/mmo_v070_wave3_social_combat_live_check.py",
+      "passed": true,
+      "checks": [
+        {
+          "name": "persistent_guilds_and_private_gchat",
+          "passed": true,
+          "persisted_members": ["SocP1", "SocP2"]
+        },
+        {
+          "name": "private_whispers_and_reply",
+          "passed": true
+        },
+        {
+          "name": "boss_taunt_target_and_aggro_tracking",
+          "passed": true,
+          "boss_id": 554,
+          "boss_target": 558,
+          "gid1": 558
+        },
+        {
+          "name": "death_recap_on_pve_defeat_and_replay",
+          "passed": true,
+          "recap_reply": true
+        }
+      ]
+    },
+    "installer_package": {
+      "setup_exe": "dist/KotOR-Unscripted-Setup-v0.7.0.exe",
+      "size_mb": 53.0,
+      "sha256": "554ae659e087b14c8bed2137329d2e1f61daf4c63eda995d34025a08409ce69f",
+      "release_tag": "v0.7.0",
+      "unpack_exit": 0,
+      "missing_required_files": 0,
+      "orphan_engine_count": 0
+    }
+  }
+}

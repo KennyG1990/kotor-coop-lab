@@ -48,16 +48,16 @@ Target: Deepen co-op raid roles, social retention, and break up the Python serve
 
 1. **Tank Threat/Aggro Table, `!taunt` & Party Combat HUD**
    - Labels: `enhancement`, `combat`, `v0.8.0`
-   - Scope: Server/engine threat tracking, clickable/hotkey Tank Taunt, boss cast-bar/target indicator, party buff/debuff icons, and concise death recap line (`"Killed by Star Forge Shatter Nova for 420 dmg"`).
+   - Status: **Wave 3 Shipped Locally (`v0.7.0`)** — Added `coopsandbox taunt` / `!taunt`, Boss -> Target aggro indicator in `mmo_hud_to`, and PvE `[DEATH RECAP]` + `!recap`.
 2. **Guilds/Clans, Whispers (`/w`), & Public Server Directory**
    - Labels: `enhancement`, `social`, `v0.8.0`
-   - Scope: Persistent Guild rosters/tags/chat, private whispers, and opt-in server listing alongside existing invite codes.
+   - Status: **Guilds & Whispers Shipped Locally (`v0.7.0`)** — Persistent `<server_dir>/guilds.json` (`!guild`, `!g`) + private `/w` / `!w` / `!r` (`say_to`); public server directory deferred.
 3. **Decompose `sandbox_server.py` (6,846 lines) into Focused Modules**
    - Labels: `tech-debt`, `refactor`, `v0.8.0`
-   - Scope: Extract `economy.py`, `party_pvp.py`, `chat_commands.py`, `world_spawns.py`, and `player_vault.py` cleanly with existing pytest coverage preserved.
+   - Status: **Partial (`v0.7.0`)** — Extracted `mmo_economy.py`, `mmo_comlink.py`, and `mmo_social.py`; legacy raid/world helpers remain open.
 4. **HD `override/` Character Mod-Pack Compatibility & Engine Shader Polish**
    - Labels: `enhancement`, `graphics`, `v0.8.0`
-   - Scope: Ensure third-party HD `.mdl`/`.mdx` + alpha hair cards + 2K/4K `.tga`/`.dds` character packs in `override/` render crisply via wrap skin lighting, crisp alpha-hair cutoff/sorting, specular/normal support, and anisotropic filtering (zero ripped Nexus assets bundled).
+   - Status: **Wave 3 Shipped Locally (`v0.7.0`)** — Enabled `--anisofilter 4` (`16x` AF) on enhanced clients alongside `hashedAlphaTest` / `normalMaps` + `docs/wiki/HD-Mod-Packs-and-Override.md`.
 
 ---
 
@@ -80,12 +80,12 @@ gh auth login -h github.com
 git -C G:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop-player2 push origin self-directed-levelup
 git -C G:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop push origin self-directed-build
 
-# 3. Publish v0.6.0-rc10 release (enables one-click packaged auto-update!)
-gh release create v0.6.0-rc10 `
-  G:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop\dist\KotOR-Unscripted-Setup-925b016.exe `
+# 3. Publish v0.7.0 release (enables one-click packaged auto-update!)
+gh release create v0.7.0 `
+  G:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop\dist\KotOR-Unscripted-Setup-v0.7.0.exe `
   --repo KennyG1990/kotor-coop-lab `
   --target self-directed-build `
-  --title "v0.6.0-rc10 — Raid Soak Fix, Cross-Epoch Gear Preservation & Packaged Auto-Updater"
+  --title "v0.7.0 — MMO Economy, Galactic Comlink, 39-Zone Sweep, Guilds, Whispers & Combat Depth"
 
 # 4. Sync roadmap issues & link to your GitHub Project (optional: pass -ProjectNumber <N>)
 powershell -ExecutionPolicy Bypass -File G:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop\tools\sync_github_projects.ps1

@@ -49,14 +49,14 @@ $RoadmapItems = @(
     @{
         Title = '[v0.8.0] Tank Threat/Aggro, !taunt, Party Buff HUD & Death Recap'
         Labels = @('enhancement')
-        State = 'open'
-        Body = "Role-defining threat management, cast/buff frames, and combat breakdown on death."
+        State = 'closed'
+        Body = "Implemented !taunt C++ threat pull, Boss -> Target aggro indicator on Boss HUD, and PvE [DEATH RECAP] + !recap (v0.7.0 Wave 3)."
     },
     @{
         Title = '[v0.8.0] Guilds/Clans, Whispers & Refactor sandbox_server.py Monolith'
         Labels = @('enhancement')
         State = 'open'
-        Body = "Persistent Guilds + whispers and split 6800+ line sandbox_server.py into focused modules."
+        Body = "Persistent Guilds (!guild/!g) + private whispers (/w/!r) and extracted mmo_economy/mmo_comlink/mmo_social modules shipped in v0.7.0; full sandbox_server split remains open."
     }
 )
 
