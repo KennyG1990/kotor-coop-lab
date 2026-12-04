@@ -56,6 +56,69 @@ glm::vec3 tint(uint8_t index) {
     return glm::vec3(c.r, c.g, c.b);
 }
 
+std::vector<std::string> wrapHudText(const Font &font, const std::string &text, float textScale, float maxWidth, size_t maxLines) {
+    std::vector<std::string> lines;
+    if (text.empty() || maxLines == 0) {
+        return lines;
+    }
+    auto fitWithEllipsis = [&](std::string s) {
+        if (font.measure(s, textScale) <= maxWidth) {
+            return s;
+        }
+        while (s.size() > 1 && font.measure(s + "...", textScale) > maxWidth) {
+            s.pop_back();
+        }
+        return s + "...";
+    };
+    std::vector<std::string> words;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\n')) {
+            ++pos;
+        }
+        if (pos >= text.size()) {
+            break;
+        }
+        size_t end = pos;
+        while (end < text.size() && text[end] != ' ' && text[end] != '\t' && text[end] != '\n') {
+            ++end;
+        }
+        words.push_back(text.substr(pos, end - pos));
+        pos = end;
+    }
+    if (words.empty()) {
+        return lines;
+    }
+    std::string cur;
+    for (size_t i = 0; i < words.size(); ++i) {
+        const std::string &w = words[i];
+        std::string cand = cur.empty() ? w : (cur + " " + w);
+        if (font.measure(cand, textScale) <= maxWidth) {
+            cur = std::move(cand);
+            continue;
+        }
+        if (lines.size() + 1 >= maxLines) {
+            std::string tail = cur.empty() ? w : cand;
+            for (size_t j = i + 1; j < words.size(); ++j) {
+                tail += " " + words[j];
+            }
+            lines.push_back(fitWithEllipsis(std::move(tail)));
+            cur.clear();
+            break;
+        }
+        if (cur.empty()) {
+            lines.push_back(fitWithEllipsis(w));
+        } else {
+            lines.push_back(std::move(cur));
+            cur = font.measure(w, textScale) <= maxWidth ? w : fitWithEllipsis(w);
+        }
+    }
+    if (!cur.empty() && lines.size() < maxLines) {
+        lines.push_back(std::move(cur));
+    }
+    return lines;
+}
+
 } // namespace
 
 bool HUD::coopOverlaysShown() const {
@@ -437,7 +500,7 @@ void HUD::renderMmoHudOverlays() {
                         // 2. Sanctuary Badge & Objective Tracker (docked on opposite top corner from LBL_MAPVIEW)
                         bool minimapLeft = _controls.LBL_MAPVIEW &&
                                            (_gui->controlOffset().x + _controls.LBL_MAPVIEW->extent().left) < (static_cast<float>(options.width) * 0.4f);
-                        float panelW = std::clamp(290.0f * scale, 210.0f, static_cast<float>(options.width) * 0.30f);
+                        float panelW = std::clamp(310.0f * scale, 210.0f, static_cast<float>(options.width) * 0.26f);
                         float panelX = minimapLeft ? (static_cast<float>(options.width) - panelW - 14.0f * scale) : (14.0f * scale);
                         float curY = mmoSidePanelTopY(panelX, panelW, scale, static_cast<float>(options.height));
 
@@ -452,14 +515,31 @@ void HUD::renderMmoHudOverlays() {
                         }
 
                         if (!hudState.objectiveTitle.empty()) {
-                            float oh = (hudState.objectiveDetail.empty() ? 26.0f : 46.0f) * scale;
+                            float innerW = std::max(80.0f, panelW - 2.0f * pad);
+                            float titleScale = scale * 0.86f;
+                            float detailScale = scale * 0.78f;
+                            auto titleLines = wrapHudText(font, hudState.objectiveTitle, titleScale, innerW, 2);
+                            auto detailLines = wrapHudText(font, hudState.objectiveDetail, detailScale, innerW, 3);
+                            float titleLineH = std::max(14.0f * scale, font.height() * titleScale * 1.15f);
+                            float detailLineH = std::max(13.0f * scale, font.height() * detailScale * 1.15f);
+                            float oh = 10.0f * scale +
+                                       static_cast<float>(titleLines.size()) * titleLineH +
+                                       (detailLines.empty() ? 0.0f : (3.0f * scale + static_cast<float>(detailLines.size()) * detailLineH));
                             fillRect(_services, {panelX - 1.5f, curY - 1.5f}, {panelW + 3.0f, oh + 3.0f}, glm::vec4(0.25f, 0.64f, 0.96f, 0.88f));
                             fillRect(_services, {panelX, curY}, {panelW, oh}, glm::vec4(0.04f, 0.07f, 0.14f, 0.86f));
-                            font.render(hudState.objectiveTitle, glm::vec3(panelX + pad, curY + 12.0f * scale, 0.0f),
-                                        glm::vec4(1.0f, 0.84f, 0.32f, 1.0f), TextGravity::RightCenter, scale * 0.86f);
-                            if (!hudState.objectiveDetail.empty()) {
-                                font.render(hudState.objectiveDetail, glm::vec3(panelX + pad, curY + 32.0f * scale, 0.0f),
-                                            glm::vec4(0.90f, 0.95f, 1.0f, 1.0f), TextGravity::RightCenter, scale * 0.78f);
+                            float lineY = curY + 6.0f * scale + titleLineH * 0.5f;
+                            for (const auto &ln : titleLines) {
+                                font.render(ln, glm::vec3(panelX + pad, lineY, 0.0f),
+                                            glm::vec4(1.0f, 0.84f, 0.32f, 1.0f), TextGravity::RightCenter, titleScale);
+                                lineY += titleLineH;
+                            }
+                            if (!detailLines.empty()) {
+                                lineY += 2.0f * scale;
+                                for (const auto &ln : detailLines) {
+                                    font.render(ln, glm::vec3(panelX + pad, lineY, 0.0f),
+                                                glm::vec4(0.90f, 0.95f, 1.0f, 1.0f), TextGravity::RightCenter, detailScale);
+                                    lineY += detailLineH;
+                                }
                             }
                         }
                     });

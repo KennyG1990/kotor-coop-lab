@@ -1019,6 +1019,8 @@ private:
     // Free Mode, host: each guest's character by player name, kept current
     // from its creature, so it survives transitions, drops and rejoins.
     std::map<std::string, net::GuestCharacter> _guests;
+    // Cross-epoch items (e.g. K1-only resrefs on a K2 shard) preserved across hostSyncGuest.
+    std::map<std::string, std::vector<net::GuestItem>> _unloadedGuestItems;
     // The rejoin token each record belongs to. A name is only a label: the
     // record goes back to whoever holds that token, and retires with it.
     std::map<std::string, uint64_t> _guestOwners;

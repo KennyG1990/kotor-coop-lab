@@ -332,6 +332,7 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         return;
     }
     _guests[client.name] = accepted;
+    _unloadedGuestItems.erase(client.name);
     _guestOwners[client.name] = client.rejoinToken;
     client.guestReceived = true;
     client.requestOrder = _nextRequestOrder++;
@@ -471,9 +472,15 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         creature->addBaseForcePoints(guest.baseFp);
         creature->setCurrentForcePoints(creature->maxForcePoints());
         creature->setXP(guest.xp);
+        auto &unloaded = _unloadedGuestItems[client.name];
+        unloaded.clear();
         for (const auto &entry : guest.items) {
             auto item = _game.newItemFromBlueprint(entry.resref);
             if (!item) {
+                if (unloaded.size() < kMaxGuestItems) {
+                    unloaded.push_back(entry);
+                }
+                info("Co-op: preserving cross-epoch item '" + entry.resref + "' for " + client.name);
                 continue;
             }
             item->setStackSize(entry.stack);
@@ -560,6 +567,14 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
             if (!resref.empty() && guest.items.size() < kMaxGuestItems) {
                 guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), kGuestInventory,
                                        item->upgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
+            }
+        }
+        if (auto uit = _unloadedGuestItems.find(client.name); uit != _unloadedGuestItems.end()) {
+            for (const auto &preserved : uit->second) {
+                if (guest.items.size() >= kMaxGuestItems) {
+                    break;
+                }
+                guest.items.push_back(preserved);
             }
         }
     }
@@ -2280,39 +2295,50 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         std::string hpSpec = boost::trim_copy(args[2]);
         int desiredMaxHp = creature->maxHitPoints();
         if (!hpSpec.empty() && hpSpec != "-") {
-            bool isMult = false;
-            std::string numStr = hpSpec;
-            if (numStr.front() == 'x' || numStr.front() == 'X') {
-                isMult = true;
-                numStr.erase(numStr.begin());
-            } else if (numStr.back() == 'x' || numStr.back() == 'X') {
-                isMult = true;
-                numStr.pop_back();
-            }
-            if (isMult) {
-                float mult = 1.0f;
-                if (!parseFloat(numStr, mult) || mult <= 0.0f) {
-                    return "coopsandbox tune_npc: invalid hp multiplier";
+            if (hpSpec.front() == '+') {
+                int healDelta = 0;
+                if (!parseInt(hpSpec.substr(1), healDelta) || healDelta <= 0) {
+                    return "coopsandbox tune_npc: invalid heal delta";
                 }
-                desiredMaxHp = static_cast<int>(std::lround(static_cast<double>(std::max(1, creature->maxHitPoints())) * mult));
+                healDelta = std::clamp(healDelta, 1, 50000);
+                int actualMax = std::max(1, creature->maxHitPoints());
+                int curHp = std::max(0, creature->currentHitPoints());
+                creature->setCurrentHitPoints(std::min(actualMax, curHp + healDelta));
             } else {
-                int absHp = 0;
-                if (!parseInt(hpSpec, absHp) || absHp <= 0) {
-                    return "coopsandbox tune_npc: invalid hp";
+                bool isMult = false;
+                std::string numStr = hpSpec;
+                if (numStr.front() == 'x' || numStr.front() == 'X') {
+                    isMult = true;
+                    numStr.erase(numStr.begin());
+                } else if (numStr.back() == 'x' || numStr.back() == 'X') {
+                    isMult = true;
+                    numStr.pop_back();
                 }
-                desiredMaxHp = absHp;
-            }
-            desiredMaxHp = std::clamp(desiredMaxHp, 50, 50000);
-            int curMax = std::max(1, creature->maxHitPoints());
-            int curHp = std::max(0, creature->currentHitPoints());
-            int safeBase = std::min(desiredMaxHp, 30000);
-            creature->setMaxHitPoints(safeBase);
-            int actualMax = creature->maxHitPoints();
-            if (curHp >= curMax) {
-                creature->setCurrentHitPoints(actualMax);
-            } else if (curHp > 0) {
-                int scaledCur = std::max(1, static_cast<int>(std::lround(static_cast<double>(curHp) * actualMax / curMax)));
-                creature->setCurrentHitPoints(std::min(actualMax, scaledCur));
+                if (isMult) {
+                    float mult = 1.0f;
+                    if (!parseFloat(numStr, mult) || mult <= 0.0f) {
+                        return "coopsandbox tune_npc: invalid hp multiplier";
+                    }
+                    desiredMaxHp = static_cast<int>(std::lround(static_cast<double>(std::max(1, creature->maxHitPoints())) * mult));
+                } else {
+                    int absHp = 0;
+                    if (!parseInt(hpSpec, absHp) || absHp <= 0) {
+                        return "coopsandbox tune_npc: invalid hp";
+                    }
+                    desiredMaxHp = absHp;
+                }
+                desiredMaxHp = std::clamp(desiredMaxHp, 50, 50000);
+                int curMax = std::max(1, creature->maxHitPoints());
+                int curHp = std::max(0, creature->currentHitPoints());
+                int safeBase = std::min(desiredMaxHp, 30000);
+                creature->setMaxHitPoints(safeBase);
+                int actualMax = creature->maxHitPoints();
+                if (curHp >= curMax) {
+                    creature->setCurrentHitPoints(actualMax);
+                } else if (curHp > 0) {
+                    int scaledCur = std::max(1, static_cast<int>(std::lround(static_cast<double>(curHp) * actualMax / curMax)));
+                    creature->setCurrentHitPoints(std::min(actualMax, scaledCur));
+                }
             }
         }
         int fpPool = -1;
@@ -3012,6 +3038,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             return "coopsandbox vault_import: " + why;
         }
         _guests[pname] = std::move(g);
+        _unloadedGuestItems.erase(pname);
         _guestOwners[pname] = tok;
         if (tok != 0) {
             constexpr size_t kMaxVaultRejoinTokens = 256;

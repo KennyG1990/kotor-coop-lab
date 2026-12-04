@@ -1119,6 +1119,7 @@ bool CoopSession::hostForgetAbsentGuest(const std::string &name) {
 
 void CoopSession::hostRetireGuest(const std::string &name, bool loot) {
     _guests.erase(name);
+    _unloadedGuestItems.erase(name);
     _guestOwners.erase(name);
     if (loot) {
         _lootLedger.forgetGuest(name);
