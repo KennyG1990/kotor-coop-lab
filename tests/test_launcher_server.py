@@ -279,6 +279,133 @@ class NativeSelfExtractingExeTests(unittest.TestCase):
             bad_res = subprocess.run([str(corrupt_exe), '--unpack-to', str(bad_out), '--no-launch'], timeout=20)
             self.assertNotEqual(bad_res.returncode, 0)
 
+    def test_auto_detect_install_dir_persistence_shortcut_and_in_place_update(self):
+        if build_exe.find_vcvars64() is None:
+            self.skipTest('MSVC vcvars64 not installed')
+        import uuid
+        import winreg
+
+        test_subkey = f'Software\\KotOR Unscripted Test_{uuid.uuid4().hex[:10]}'
+
+        def _delete_test_key():
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, test_subkey)
+            except OSError:
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            stub = build_exe.compile_launcher_exe(tmp_dir / 'stub.exe')
+            v1_zip = tmp_dir / 'payload_v1.zip'
+            with zipfile.ZipFile(v1_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr('KotOR-Unscripted-v1/README.txt', 'v1-readme')
+                zf.writestr('KotOR-Unscripted-v1/tools/launcher.py', 'print("v1")\n')
+                zf.writestr('KotOR-Unscripted-v1/build-version.json', json.dumps({'release_tag': 'v1'}))
+            setup_v1 = build_exe.make_self_extracting_setup(stub, v1_zip, tmp_dir / 'SetupV1.exe')
+
+            v2_zip = tmp_dir / 'payload_v2.zip'
+            with zipfile.ZipFile(v2_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr('KotOR-Unscripted-v2/README.txt', 'v2-updated-readme')
+                zf.writestr('KotOR-Unscripted-v2/tools/launcher.py', 'print("v2")\n')
+                zf.writestr('KotOR-Unscripted-v2/build-version.json', json.dumps({'release_tag': 'v2'}))
+            setup_v2 = build_exe.make_self_extracting_setup(stub, v2_zip, tmp_dir / 'SetupV2.exe')
+
+            custom_dir = tmp_dir / 'CustomDrive' / 'Games' / 'KoToR Unscripted'
+            test_lnk = tmp_dir / 'Desktop' / 'KotOR Unscripted.lnk'
+            det_txt = tmp_dir / 'detect.txt'
+
+            def _run_detect(exe_path):
+                if det_txt.exists():
+                    det_txt.unlink()
+                r = subprocess.run([
+                    str(exe_path),
+                    '--reg-subkey', test_subkey,
+                    '--lnk-path', str(test_lnk),
+                    '--no-drive-scan',
+                    '--detect-to', str(det_txt),
+                ], timeout=20)
+                self.assertEqual(r.returncode, 0)
+                lines = det_txt.read_text(encoding='utf-8').splitlines()
+                return lines[0] == '1', (lines[1] if len(lines) > 1 else ''), (lines[2] if len(lines) > 2 else '')
+
+            try:
+                # 1. Fresh machine (no HKCU, no shortcut) -> falls back cleanly (existing=False)
+                exists, source, path_str = _run_detect(setup_v1)
+                self.assertFalse(exists)
+                self.assertEqual(source, '')
+                self.assertTrue(path_str.endswith('KotOR Unscripted'))
+
+                # 2. Unpack v1 with --save-install-dir and add user saves/game copy inside custom folder
+                r1 = subprocess.run([
+                    str(setup_v1),
+                    '--unpack-to', str(custom_dir),
+                    '--no-launch',
+                    '--save-install-dir',
+                    '--reg-subkey', test_subkey,
+                ], timeout=20)
+                self.assertEqual(r1.returncode, 0)
+                (custom_dir / 'local' / 'player2').mkdir(parents=True, exist_ok=True)
+                (custom_dir / 'local' / 'player2' / 'settings.json').write_text('{"keep": true}', encoding='utf-8')
+                (custom_dir / 'test-install').mkdir(parents=True, exist_ok=True)
+                (custom_dir / 'test-install' / 'chitin.key').write_bytes(b'USER_GAME_DATA')
+
+                # New v2 Setup auto-detects saved install location from HKCU
+                exists, source, path_str = _run_detect(setup_v2)
+                self.assertTrue(exists)
+                self.assertEqual(source, 'saved install location')
+                self.assertEqual(Path(path_str).resolve(), custom_dir.resolve())
+
+                # Capture real Win32 GUI preview in Update mode (verified by BMP creation)
+                bmp_upd = tmp_dir / 'preview_upd.bmp'
+                pr_upd = subprocess.run([
+                    str(setup_v2),
+                    '--reg-subkey', test_subkey,
+                    '--lnk-path', str(test_lnk),
+                    '--no-drive-scan',
+                    '--preview-bmp', str(bmp_upd),
+                ], timeout=20)
+                self.assertEqual(pr_upd.returncode, 0)
+                self.assertGreater(bmp_upd.stat().st_size, 50000)
+
+                # 3. Delete HKCU key, create .lnk pointing to custom_dir -> v2 auto-detects via Desktop shortcut!
+                _delete_test_key()
+                test_lnk.parent.mkdir(parents=True, exist_ok=True)
+                ps = (
+                    f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{str(test_lnk).replace(chr(39), chr(39)*2)}');"
+                    f"$s.TargetPath='{str(custom_dir / 'KotOR Unscripted.exe').replace(chr(39), chr(39)*2)}';"
+                    f"$s.WorkingDirectory='{str(custom_dir).replace(chr(39), chr(39)*2)}';$s.Save()"
+                )
+                subprocess.run(['powershell', '-NoProfile', '-Command', ps], check=True, timeout=15)
+                exists, source, path_str = _run_detect(setup_v2)
+                self.assertTrue(exists)
+                self.assertEqual(source, 'Desktop shortcut')
+                self.assertEqual(Path(path_str).resolve(), custom_dir.resolve())
+
+                # 4. In-place v2 update updates mod files while preserving local saves & isolated game install
+                r2 = subprocess.run([
+                    str(setup_v2),
+                    '--unpack-to', str(custom_dir),
+                    '--no-launch',
+                    '--save-install-dir',
+                    '--reg-subkey', test_subkey,
+                ], timeout=20)
+                self.assertEqual(r2.returncode, 0)
+                self.assertEqual((custom_dir / 'README.txt').read_text(encoding='utf-8'), 'v2-updated-readme')
+                self.assertEqual((custom_dir / 'local' / 'player2' / 'settings.json').read_text(encoding='utf-8'), '{"keep": true}')
+                self.assertEqual((custom_dir / 'test-install' / 'chitin.key').read_bytes(), b'USER_GAME_DATA')
+
+                # 5. Python _persist_install_dir_if_packaged writes HKCU only for packaged installs
+                _delete_test_key()
+                dev_dir = tmp_dir / 'dev-checkout'
+                dev_dir.mkdir()
+                self.assertFalse(launcher_app._persist_install_dir_if_packaged(dev_dir, subkey=test_subkey))
+                self.assertTrue(launcher_app._persist_install_dir_if_packaged(custom_dir, subkey=test_subkey))
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, test_subkey) as hk:
+                    val, _ = winreg.QueryValueEx(hk, 'InstallDir')
+                    self.assertEqual(Path(val).resolve(), custom_dir.resolve())
+            finally:
+                _delete_test_key()
+
 
 class SandboxLauncherConfigTests(unittest.TestCase):
     def test_sandbox_start_server_persists_boss_hp_and_patrol_respawn_config(self):

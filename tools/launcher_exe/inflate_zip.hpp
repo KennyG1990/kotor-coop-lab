@@ -429,7 +429,10 @@ inline size_t extract_zip_region(const std::filesystem::path& archive_file,
 
         std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
         if (!out) {
-            throw std::runtime_error("Cannot write file (check folder permissions): " + out_path.u8string());
+            throw std::runtime_error(
+                "Cannot write file (close KotOR: Unscripted / Server first, or check folder permissions): "
+                + out_path.u8string()
+            );
         }
         if (write_len > 0) {
             out.write(reinterpret_cast<const char*>(write_ptr), static_cast<std::streamsize>(write_len));

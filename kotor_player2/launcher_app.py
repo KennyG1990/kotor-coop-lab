@@ -116,6 +116,22 @@ def pick_folder_dialog(initial_dir='', title='Select your Star Wars: Knights of 
         return None
 
 
+def _persist_install_dir_if_packaged(root, *, subkey=r'Software\KotOR Unscripted'):
+    """Remember packaged install path in HKCU so future setup updates auto-target it without prompting."""
+    if os.name != 'nt':
+        return False
+    root_path = Path(root).resolve()
+    if not ((root_path / 'KotOR Unscripted.exe').is_file() and (root_path / 'build-version.json').is_file()):
+        return False
+    try:
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, str(subkey)) as key:
+            winreg.SetValueEx(key, 'InstallDir', 0, winreg.REG_SZ, str(root_path))
+        return True
+    except OSError:
+        return False
+
+
 def create_desktop_shortcut(root):
     """Create a `KotOR Unscripted.lnk` shortcut on the user's Desktop pointing to the installed launcher."""
     if os.name != 'nt':
@@ -214,6 +230,8 @@ class LauncherState:
         self.last_preflight = None
         self.game_proc = None
         self.companion_panel_url = ''
+        if sandbox_server_dir is None:
+            _persist_install_dir_if_packaged(self.root)
 
     def _preflight_kwargs(self, *, deep_ai=False, game_id=None):
         kw = dict(game_id=game_id or self.selected_game, deep_ai=deep_ai)
