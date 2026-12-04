@@ -406,6 +406,106 @@ class NativeSelfExtractingExeTests(unittest.TestCase):
             finally:
                 _delete_test_key()
 
+    def test_in_place_update_handles_locked_identical_dll_changed_dll_and_running_launcher(self):
+        if build_exe.find_vcvars64() is None:
+            self.skipTest('MSVC vcvars64 not installed')
+        import ctypes
+        import shutil
+
+        GENERIC_READ = 0x80000000
+        FILE_SHARE_READ = 0x00000001
+        FILE_SHARE_DELETE = 0x00000004
+        OPEN_EXISTING = 3
+        FILE_ATTRIBUTE_NORMAL = 0x00000080
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            stub = build_exe.compile_launcher_exe(tmp_dir / 'stub.exe')
+
+            def _make_setup(name, dll_bytes, readme_txt):
+                zp = tmp_dir / f'{name}.zip'
+                with zipfile.ZipFile(zp, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+                    zf.writestr(f'KotOR-Unscripted-{name}/README.txt', readme_txt)
+                    zf.writestr(f'KotOR-Unscripted-{name}/python/libcrypto-3.dll', dll_bytes)
+                    zf.writestr(f'KotOR-Unscripted-{name}/tools/launcher.py', 'print("ok")\n')
+                return build_exe.make_self_extracting_setup(stub, zp, tmp_dir / f'{name}.exe')
+
+            dll_v1 = b'LIBCRYPTO_V1_BYTES_' * 80
+            dll_v3 = b'LIBCRYPTO_V3_UPDATED_' * 80
+            s_v1 = _make_setup('v1', dll_v1, 'v1')
+            s_v2 = _make_setup('v2', dll_v1, 'v2')
+            s_v3 = _make_setup('v3', dll_v3, 'v3')
+
+            dest = tmp_dir / 'install'
+            self.assertEqual(subprocess.run([str(s_v1), '--unpack-to', str(dest), '--no-launch'], timeout=20).returncode, 0)
+            dll_path = dest / 'python' / 'libcrypto-3.dll'
+            aside_path = dest / 'python' / 'libcrypto-3.dll.old_update'
+
+            # 1. Hold Windows read+delete lock (no write share, mirroring loaded DLL image) while updating:
+            k32 = ctypes.windll.kernel32
+            k32.CreateFileW.restype = ctypes.c_void_p
+            handle = k32.CreateFileW(
+                str(dll_path),
+                GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_DELETE,
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+            self.assertNotEqual(handle, INVALID_HANDLE_VALUE)
+            try:
+                # 1a) Identical DLL fast-skips cleanly without touching locked DLL or creating .old_update
+                r_v2 = subprocess.run([str(s_v2), '--unpack-to', str(dest), '--no-launch'], timeout=20)
+                self.assertEqual(r_v2.returncode, 0)
+                self.assertEqual((dest / 'README.txt').read_text(encoding='utf-8'), 'v2')
+                self.assertFalse(aside_path.exists())
+
+                # 1b) Changed DLL renames locked file aside to .old_update and writes new version cleanly!
+                r_v3 = subprocess.run([str(s_v3), '--unpack-to', str(dest), '--no-launch'], timeout=20)
+                self.assertEqual(r_v3.returncode, 0)
+                self.assertEqual((dest / 'README.txt').read_text(encoding='utf-8'), 'v3')
+                self.assertEqual(dll_path.read_bytes(), dll_v3)
+                self.assertTrue(aside_path.is_file())
+            finally:
+                k32.CloseHandle(ctypes.c_void_p(handle))
+
+            # 2. Once lock releases, next run cleans up stale .old_update automatically
+            self.assertEqual(subprocess.run([str(s_v3), '--unpack-to', str(dest), '--no-launch'], timeout=20).returncode, 0)
+            self.assertFalse(aside_path.exists())
+
+            # 3. Running process inside dest_dir (such as invisible background Launcher python.exe) is cleanly stopped by --stop-running
+            py_src_dir = Path(sys.base_prefix)
+            py_exe_src = Path(sys.executable)
+            py_dst_dir = dest / 'python'
+            for fname in ('python.exe', 'python3.dll', 'python312.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'):
+                src_f = (py_exe_src.parent / fname) if (py_exe_src.parent / fname).is_file() else (py_src_dir / fname)
+                if src_f.is_file():
+                    shutil.copy2(src_f, py_dst_dir / fname)
+            bg_proc = subprocess.Popen(
+                [str(py_dst_dir / 'python.exe'), '-c', 'import time; time.sleep(30)'],
+                cwd=str(dest),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            try:
+                (dest / 'local' / 'player2').mkdir(parents=True, exist_ok=True)
+                (dest / 'local' / 'player2' / 'launcher-server.json').write_text(
+                    json.dumps({'url': 'http://127.0.0.1:0/', 'pid': bg_proc.pid}),
+                    encoding='utf-8',
+                )
+                r_stop = subprocess.run([
+                    str(s_v3), '--unpack-to', str(dest), '--no-launch', '--stop-running',
+                ], timeout=20)
+                self.assertEqual(r_stop.returncode, 0)
+                bg_proc.wait(timeout=5)
+                self.assertIsNotNone(bg_proc.poll())
+            finally:
+                if bg_proc.poll() is None:
+                    bg_proc.kill()
+                    bg_proc.wait(timeout=3)
+
 
 class SandboxLauncherConfigTests(unittest.TestCase):
     def test_sandbox_start_server_persists_boss_hp_and_patrol_respawn_config(self):

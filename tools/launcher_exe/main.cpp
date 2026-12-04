@@ -30,8 +30,11 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <tlhelp32.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -71,10 +74,17 @@ struct CliOptions {
     bool no_launch = false;
     bool save_install_dir = false;
     bool no_drive_scan = false;
+    bool stop_running = false;
     std::wstring reg_subkey = kDefaultRegSubkey;
     fs::path lnk_override;
     fs::path detect_out;
     fs::path preview_bmp_out;
+};
+
+struct RunningProc {
+    DWORD pid = 0;
+    std::wstring exe_name;
+    fs::path full_path;
 };
 
 struct InstallDetection {
@@ -397,6 +407,151 @@ bool launch_installed_deck(const fs::path& root_dir, std::wstring& err_out) {
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return true;
+}
+
+std::wstring normalize_dir_for_prefix(const fs::path& p) {
+    std::error_code ec;
+    fs::path canon = fs::weakly_canonical(p, ec);
+    std::wstring s = (ec ? p.lexically_normal() : canon).wstring();
+    while (s.size() > 3 && (s.back() == L'\\' || s.back() == L'/')) {
+        s.pop_back();
+    }
+    return s;
+}
+
+bool path_is_inside_dir(const fs::path& candidate, const fs::path& dir) {
+    if (candidate.empty() || dir.empty()) return false;
+    std::wstring c = normalize_dir_for_prefix(candidate);
+    std::wstring d = normalize_dir_for_prefix(dir);
+    if (c.size() < d.size()) return false;
+    if (_wcsnicmp(c.c_str(), d.c_str(), d.size()) != 0) return false;
+    if (c.size() == d.size()) return true;
+    return c[d.size()] == L'\\' || c[d.size()] == L'/';
+}
+
+DWORD read_launcher_server_pid(const fs::path& dest_dir) {
+    fs::path json_path = dest_dir / L"local" / L"player2" / L"launcher-server.json";
+    std::error_code ec;
+    if (!fs::is_regular_file(json_path, ec)) return 0;
+    std::ifstream f(json_path, std::ios::binary);
+    if (!f) return 0;
+    std::string content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    size_t pos = content.find("\"pid\"");
+    if (pos == std::string::npos) return 0;
+    pos = content.find(':', pos + 5);
+    if (pos == std::string::npos) return 0;
+    ++pos;
+    while (pos < content.size() && !std::isdigit(static_cast<unsigned char>(content[pos]))) {
+        if (content[pos] == '-' || !std::isspace(static_cast<unsigned char>(content[pos]))) return 0;
+        ++pos;
+    }
+    unsigned long val = 0;
+    while (pos < content.size() && std::isdigit(static_cast<unsigned char>(content[pos]))) {
+        val = val * 10ul + static_cast<unsigned long>(content[pos] - '0');
+        ++pos;
+    }
+    return static_cast<DWORD>(val);
+}
+
+std::vector<RunningProc> find_processes_in_dir(const fs::path& dest_dir) {
+    std::vector<RunningProc> found;
+    DWORD self_pid = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return found;
+
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (pe.th32ProcessID == 0 || pe.th32ProcessID == self_pid) continue;
+            HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+            if (!hp) continue;
+            std::wstring img(2048, L'\0');
+            DWORD len = static_cast<DWORD>(img.size());
+            BOOL ok = QueryFullProcessImageNameW(hp, 0, img.data(), &len);
+            CloseHandle(hp);
+            if (!ok || len == 0) continue;
+            img.resize(len);
+            fs::path full_p(img);
+            if (path_is_inside_dir(full_p, dest_dir)) {
+                found.push_back(RunningProc{pe.th32ProcessID, pe.szExeFile, full_p});
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return found;
+}
+
+bool stop_processes_in_dir(const fs::path& dest_dir, HWND owner, bool interactive) {
+    auto procs = find_processes_in_dir(dest_dir);
+    if (procs.empty()) return true;
+
+    DWORD launcher_pid = read_launcher_server_pid(dest_dir);
+    bool only_orphan_launcher = (procs.size() == 1 && launcher_pid != 0 && procs[0].pid == launcher_pid
+                                 && _wcsicmp(procs[0].exe_name.c_str(), L"python.exe") == 0);
+
+    if (interactive && !only_orphan_launcher) {
+        std::wstring names;
+        std::vector<std::wstring> seen;
+        for (const auto& pr : procs) {
+            if (std::find(seen.begin(), seen.end(), pr.exe_name) == seen.end()) {
+                seen.push_back(pr.exe_name);
+                if (!names.empty()) names += L", ";
+                names += pr.exe_name;
+            }
+        }
+        std::wstring msg = L"KotOR: Unscripted is currently running inside this folder (" + names
+                           + L").\n\nClose it now so the update can finish cleanly?";
+        int choice = MessageBoxW(owner, msg.c_str(), L"KotOR: Unscripted — Close Running App", MB_YESNO | MB_ICONQUESTION);
+        if (choice != IDYES) {
+            return false;
+        }
+    }
+
+    // Signal dedicated server graceful stop if present
+    std::error_code ec;
+    fs::path sbx_dir = dest_dir / L"local" / L"sandbox-server";
+    if (fs::is_directory(sbx_dir, ec)) {
+        std::ofstream stop_f(sbx_dir / L"stop-server", std::ios::binary | std::ios::trunc);
+        (void)stop_f;
+    }
+
+    DWORD start_ms = GetTickCount();
+    while ((GetTickCount() - start_ms) < 1500) {
+        procs = find_processes_in_dir(dest_dir);
+        if (procs.empty()) {
+            Sleep(150);
+            return true;
+        }
+        Sleep(100);
+    }
+
+    for (const auto& pr : procs) {
+        HANDLE hp = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pr.pid);
+        if (hp) {
+            TerminateProcess(hp, 0);
+            WaitForSingleObject(hp, 3000);
+            CloseHandle(hp);
+        }
+    }
+    Sleep(200);
+    return true;
+}
+
+void cleanup_stale_background_launcher(const fs::path& install_root) {
+    DWORD old_pid = read_launcher_server_pid(install_root);
+    if (old_pid == 0 || old_pid == GetCurrentProcessId()) return;
+    for (const auto& pr : find_processes_in_dir(install_root)) {
+        if (pr.pid == old_pid && _wcsicmp(pr.exe_name.c_str(), L"python.exe") == 0) {
+            HANDLE hp = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pr.pid);
+            if (hp) {
+                TerminateProcess(hp, 0);
+                WaitForSingleObject(hp, 2000);
+                CloseHandle(hp);
+            }
+            break;
+        }
+    }
 }
 
 bool save_hwnd_to_bmp24(HWND hwnd, const fs::path& out_bmp) {
@@ -726,6 +881,9 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             }
             st->chosen_dest = fs::path(raw);
             st->make_shortcut = (SendMessageW(st->chk_shortcut, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            if (!stop_processes_in_dir(st->chosen_dest, hwnd, true)) {
+                return 0;
+            }
             st->unpacking = true;
             EnableWindow(st->edit_path, FALSE);
             EnableWindow(st->btn_browse, FALSE);
@@ -898,6 +1056,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                 opts.save_install_dir = true;
             } else if (arg == L"--no-drive-scan") {
                 opts.no_drive_scan = true;
+            } else if (arg == L"--stop-running") {
+                opts.stop_running = true;
             } else if (arg == L"--reg-subkey" && i + 1 < argc) {
                 opts.reg_subkey = argv[++i];
             } else if (arg == L"--lnk-path" && i + 1 < argc) {
@@ -941,6 +1101,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             return 2;
         }
         try {
+            if (opts.stop_running) {
+                stop_processes_in_dir(opts.unpack_target, nullptr, false);
+            }
             unscripted_zip::extract_zip_region(self, trailer.zip_offset, trailer.zip_size, opts.unpack_target, true, nullptr);
             write_stripped_launcher_if_needed(self, trailer.zip_offset, opts.unpack_target);
             if (opts.save_install_dir) {
@@ -968,6 +1131,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     // Mode 2: Installed Daily Launcher (`KotOR Unscripted.exe`)
     fs::path install_root = self.parent_path();
     write_saved_install_dir(opts.reg_subkey, install_root);
+    cleanup_stale_background_launcher(install_root);
     std::wstring err;
     if (!launch_installed_deck(install_root, err)) {
         MessageBoxW(nullptr, err.c_str(), L"KotOR: Unscripted", MB_ICONERROR);

@@ -13,6 +13,16 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace unscripted_zip {
 
 inline uint32_t crc32_compute(const uint8_t* data, size_t len, uint32_t seed = 0) {
@@ -361,6 +371,19 @@ inline size_t extract_zip_region(const std::filesystem::path& archive_file,
     std::filesystem::create_directories(dest_root);
     std::filesystem::path canon_dest = std::filesystem::weakly_canonical(dest_root);
 
+    // Best-effort sweep of prior `.old_update` rename-aside leftovers once locks have cleared
+    {
+        std::error_code ec;
+        for (std::filesystem::recursive_directory_iterator it(canon_dest, std::filesystem::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end;
+             it.increment(ec)) {
+            std::error_code fec;
+            if (it->is_regular_file(fec) && it->path().extension() == L".old_update") {
+                std::filesystem::remove(it->path(), fec);
+            }
+        }
+    }
+
     std::vector<uint8_t> comp_buf;
     std::vector<uint8_t> out_buf;
     size_t files_written = 0;
@@ -427,7 +450,43 @@ inline size_t extract_zip_region(const std::filesystem::path& archive_file,
             throw std::runtime_error("CRC-32 integrity check failed on " + rel);
         }
 
+        // Fast-skip unchanged identical files so memory-mapped DLLs (e.g. libcrypto-3.dll / python312.dll) never lock updates
+        {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(out_path, ec)
+                && std::filesystem::file_size(out_path, ec) == write_len) {
+                bool identical = (write_len == 0);
+                if (!identical) {
+                    std::ifstream cur_in(out_path, std::ios::binary);
+                    if (cur_in) {
+                        std::vector<uint8_t> cur_buf(write_len);
+                        if (cur_in.read(reinterpret_cast<char*>(cur_buf.data()), static_cast<std::streamsize>(write_len))
+                            && crc32_compute(cur_buf.data(), write_len) == e.crc
+                            && std::memcmp(cur_buf.data(), write_ptr, write_len) == 0) {
+                            identical = true;
+                        }
+                    }
+                }
+                if (identical) {
+                    ++files_written;
+                    continue;
+                }
+            }
+        }
+
         std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
+#ifdef _WIN32
+        if (!out) {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(out_path, ec)) {
+                std::filesystem::path aside = out_path;
+                aside += L".old_update";
+                if (MoveFileExW(out_path.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                    out.open(out_path, std::ios::binary | std::ios::trunc);
+                }
+            }
+        }
+#endif
         if (!out) {
             throw std::runtime_error(
                 "Cannot write file (close KotOR: Unscripted / Server first, or check folder permissions): "
