@@ -1844,6 +1844,51 @@ bool SceneGraph::testElevation(const glm::vec3 &position, Collision &outCollisio
     return walkable;
 }
 
+std::vector<float> SceneGraph::walkableElevationsAt(const glm::vec2 &point) const {
+    if (_walkableSurfaces.empty()) {
+        return {};
+    }
+    static const glm::vec3 down(0.0f, 0.0f, -1.0f);
+    std::vector<float> elevations;
+    for (auto &root : _walkmeshRoots) {
+        if (!root->isEnabled()) {
+            continue;
+        }
+        if (!root->walkmesh().isAreaWalkmesh()) {
+            float distance2 = root->getSquareDistanceTo2D(glm::vec3(point.x, point.y, 0.0f));
+            if (distance2 > kMaxCollisionDistanceWalk2) {
+                continue;
+            }
+        }
+        const glm::mat4 &inv = root->absoluteTransformInverse();
+        const glm::mat4 &fwd = root->absoluteTransform();
+        auto objSpaceDir = glm::vec3(inv * glm::vec4(down, 0.0f));
+        float worldZ = 1000.0f;
+        for (int step = 0; step < 16 && worldZ > -1000.0f; ++step) {
+            auto objSpaceOrigin = glm::vec3(inv * glm::vec4(point.x, point.y, worldZ, 1.0f));
+            auto raycast = root->walkmesh().raycast(_walkableSurfaces, objSpaceOrigin, objSpaceDir, worldZ + 1000.0f, /*ignoreBackface=*/true);
+            if (raycast.fail) {
+                break;
+            }
+            float hitZ = glm::vec3(fwd * glm::vec4(objSpaceOrigin + raycast.distance * objSpaceDir, 1.0f)).z;
+            elevations.push_back(hitZ);
+            worldZ = hitZ - 0.05f;
+        }
+    }
+    if (elevations.empty()) {
+        return elevations;
+    }
+    std::sort(elevations.begin(), elevations.end());
+    std::vector<float> deduped;
+    deduped.reserve(elevations.size());
+    for (float z : elevations) {
+        if (deduped.empty() || std::abs(z - deduped.back()) > 0.25f) {
+            deduped.push_back(z);
+        }
+    }
+    return deduped;
+}
+
 bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const {
     auto originToDest = dest - origin;
     auto dir = glm::normalize(originToDest);

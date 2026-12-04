@@ -813,7 +813,7 @@ void CoopSession::hostCheckClientExits() {
             client.insideExit = 0;
             continue;
         }
-        glm::vec2 position(actor->position());
+        const glm::vec3 &position = actor->position();
         uint32_t inside = 0;
         std::shared_ptr<Trigger> exitTrigger;
         for (auto &object : area.getObjectsByType(ObjectType::Trigger)) {

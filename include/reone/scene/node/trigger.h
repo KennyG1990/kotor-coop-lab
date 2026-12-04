@@ -53,6 +53,8 @@ public:
     void render(IRenderPass &pass);
 
     bool isIn(const glm::vec2 &pt) const;
+    float worldMeanZ() const;
+    glm::vec2 worldZRange() const;
 
     void setDebugColor(glm::vec4 color) {
         _debugColor = std::move(color);

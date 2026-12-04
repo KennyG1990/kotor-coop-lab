@@ -71,6 +71,7 @@ public:
     void removeTenant(const Object *object);
 
     bool isIn(const glm::vec2 &point) const;
+    bool isIn(const glm::vec3 &point) const;
     bool isTenant(const std::shared_ptr<Object> &object) const;
     /** Objects currently inside the trigger (unordered). */
     const std::set<std::shared_ptr<Object>> &tenants() const { return _tenants; }

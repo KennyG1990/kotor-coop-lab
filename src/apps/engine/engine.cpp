@@ -536,6 +536,11 @@ int Engine::run() {
                 imguiNewFrame();
             }
             _game->update(frameTime);
+            if (auto capture = _game->takeBugReportCapture()) {
+                if (!_captureRequest) {
+                    _captureRequest = CaptureRequest {std::filesystem::path(*capture), 1, 0};
+                }
+            }
             if (auto capture = _game->takeAuditCapture()) {
                 if (!_captureRequest) {
                     _captureRequest = CaptureRequest {std::filesystem::path(*capture), 1, 0};

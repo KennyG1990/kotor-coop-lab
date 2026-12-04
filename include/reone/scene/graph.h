@@ -128,6 +128,7 @@ public:
     virtual float forceSightPulse() const = 0;
 
     virtual bool testElevation(const glm::vec3 &position, Collision &outCollision) const = 0;
+    virtual std::vector<float> walkableElevationsAt(const glm::vec2 &point) const = 0;
     virtual bool testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const = 0;
     virtual bool testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const = 0;
 
@@ -372,6 +373,7 @@ public:
     // Collision detection and object picking
 
     bool testElevation(const glm::vec3 &position, Collision &outCollision) const override;
+    std::vector<float> walkableElevationsAt(const glm::vec2 &point) const override;
     bool testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const override;
     bool testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const override;
 

@@ -17,6 +17,9 @@
 
 #include "reone/scene/node/trigger.h"
 
+#include <algorithm>
+#include <limits>
+
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/material.h"
@@ -34,6 +37,9 @@ namespace scene {
 
 void TriggerSceneNode::initGeometry() {
     size_t numVertices = _geometry.size();
+    if (numVertices == 0) {
+        return;
+    }
 
     std::vector<glm::vec3> normals(numVertices + 1, glm::vec3(0.0f));
     std::vector<Mesh::Face> faces;
@@ -101,10 +107,15 @@ void TriggerSceneNode::initGeometry() {
 }
 
 void TriggerSceneNode::init() {
-    _mesh->init();
+    if (_mesh) {
+        _mesh->init();
+    }
 }
 
 void TriggerSceneNode::render(IRenderPass &pass) {
+    if (!_mesh) {
+        return;
+    }
     _graphicsSvc.uniforms.setWalkmesh([this](auto &walkmesh) {
         walkmesh.materials[kMaxWalkmeshMaterials - 1] = _debugColor;
     });
@@ -117,20 +128,51 @@ void TriggerSceneNode::render(IRenderPass &pass) {
 }
 
 bool TriggerSceneNode::isIn(const glm::vec2 &pt) const {
-    static glm::vec3 down(0.0f, 0.0f, -1.0f);
+    const size_t n = _geometry.size();
+    if (n < 3) {
+        return false;
+    }
 
-    auto pointObjSpace = glm::vec3(_absTransformInv * glm::vec4(pt, 1000.0f, 1.0f));
-    auto intersection = glm::vec2(0.0f);
-    float distance = 0.0f;
-
-    for (auto &face : _mesh->faces()) {
-        auto verts = _mesh->faceVertexCoords(face);
-        if (glm::intersectRayTriangle(pointObjSpace, down, verts[0], verts[1], verts[2], intersection, distance)) {
-            return true;
+    auto pointObjSpace = glm::vec3(_absTransformInv * glm::vec4(pt.x, pt.y, 0.0f, 1.0f));
+    bool inside = false;
+    for (size_t i = 0, j = n - 1; i < n; j = i++) {
+        const glm::vec3 &a = _geometry[i];
+        const glm::vec3 &b = _geometry[j];
+        if ((a.y > pointObjSpace.y) != (b.y > pointObjSpace.y)) {
+            float xIntersect = a.x + (pointObjSpace.y - a.y) * (b.x - a.x) / (b.y - a.y);
+            if (pointObjSpace.x < xIntersect) {
+                inside = !inside;
+            }
         }
     }
 
-    return false;
+    return inside;
+}
+
+float TriggerSceneNode::worldMeanZ() const {
+    if (_geometry.empty()) {
+        return _absTransform[3].z;
+    }
+    float sum = 0.0f;
+    for (const auto &pt : _geometry) {
+        sum += glm::vec3(_absTransform * glm::vec4(pt, 1.0f)).z;
+    }
+    return sum / static_cast<float>(_geometry.size());
+}
+
+glm::vec2 TriggerSceneNode::worldZRange() const {
+    if (_geometry.empty()) {
+        float z = _absTransform[3].z;
+        return glm::vec2(z, z);
+    }
+    float minZ = std::numeric_limits<float>::max();
+    float maxZ = -std::numeric_limits<float>::max();
+    for (const auto &pt : _geometry) {
+        float z = glm::vec3(_absTransform * glm::vec4(pt, 1.0f)).z;
+        minZ = std::min(minZ, z);
+        maxZ = std::max(maxZ, z);
+    }
+    return glm::vec2(minZ, maxZ);
 }
 
 } // namespace scene

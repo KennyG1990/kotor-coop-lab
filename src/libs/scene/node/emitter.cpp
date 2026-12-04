@@ -449,7 +449,17 @@ ParticleSceneNode *EmitterSceneNode::doSpawnParticle(float pathFraction) {
     float dirLength = glm::length(worldDir);
     if (dirLength > 1e-6f) {
         worldDir /= dirLength;
+    } else {
+        worldDir = glm::vec3(0.0f, 0.0f, 1.0f);
     }
+    glm::vec3 rawRight = glm::vec3(_absTransform[0]);
+    glm::vec3 birthRight = rawRight - worldDir * glm::dot(rawRight, worldDir);
+    if (glm::dot(birthRight, birthRight) <= 1e-8f) {
+        glm::vec3 fallbackAxis = glm::abs(worldDir.z) < 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+        birthRight = glm::cross(fallbackAxis, worldDir);
+    }
+    birthRight = glm::normalize(birthRight);
+
     glm::vec3 velocity((_velocity + cosmeticRandomFloat(0.0f, _randomVelocity)) * worldDir);
     if (emitter.inheritVelocity) {
         velocity += _emitterVelocity;
@@ -459,6 +469,7 @@ ParticleSceneNode *EmitterSceneNode::doSpawnParticle(float pathFraction) {
     _particlePool.pop_front();
     addChild(*particle);
     particle->resetAt(worldPosition);
+    particle->setBirthBasis(birthRight, worldDir);
     particle->setVelocity(std::move(velocity));
 
     particle->setFrame(_frameStart);
@@ -732,8 +743,8 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
             break;
         }
         case ModelNode::Emitter::RenderMode::AlignedToParticleDir:
-            right = emitterRight;
-            up = emitterForward;
+            right = particle->birthRight();
+            up = particle->birthDir();
             break;
         case ModelNode::Emitter::RenderMode::Linked: {
             auto particleUp = particle->dir();

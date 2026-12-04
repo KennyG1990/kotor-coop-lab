@@ -279,6 +279,14 @@ public:
         _cutsceneAudit.pendingCapture.reset();
         return path;
     }
+    /** A frame an F12 / `bugreport` capture wants saved, once. */
+    std::optional<std::string> takeBugReportCapture() {
+        auto path = std::move(_pendingBugReportCapture);
+        _pendingBugReportCapture.reset();
+        return path;
+    }
+    /** Write an F12 bug-report JSON snapshot and queue its screenshot capture. */
+    std::string triggerBugReport(const std::string &note = "");
     int tickRate() const { return _simClock.tickRate(); }
     float tickSeconds() const { return _simClock.stepSeconds(); }
     void setTickRate(int tickRate) { _simClock.setTickRate(tickRate); }
@@ -1556,6 +1564,9 @@ private:
         int visible {0};
     } _cutsceneAudit;
 
+    std::optional<std::string> _pendingBugReportCapture;
+    uint32_t _bugReportSequence {0};
+
     void auditCutsceneFrame();
     bool _tickGate {false};
     uint64_t _tickAllowance {0};
@@ -2084,6 +2095,7 @@ private:
     void consoleShowImGui(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
     void consoleDumpState(const ConsoleArgs &tokens);
+    void consoleBugReport(const ConsoleArgs &tokens);
     void consoleCompanionState(const ConsoleArgs &tokens);
     void consoleCompanionTag(const ConsoleArgs &tokens);
     void consoleTickGate(const ConsoleArgs &tokens);

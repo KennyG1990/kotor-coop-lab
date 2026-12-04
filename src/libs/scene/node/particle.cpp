@@ -56,7 +56,16 @@ void ParticleSceneNode::translateBy(const glm::vec3 &offset) {
 void ParticleSceneNode::transformBy(const glm::mat4 &delta) {
     _position = glm::vec3(delta * glm::vec4(_position, 1.0f));
     _birthPosition = glm::vec3(delta * glm::vec4(_birthPosition, 1.0f));
-    _velocity = glm::mat3(delta) * _velocity;
+    glm::mat3 rot(delta);
+    _velocity = rot * _velocity;
+    glm::vec3 d = rot * _birthDir;
+    if (glm::dot(d, d) > 1e-8f) {
+        _birthDir = glm::normalize(d);
+    }
+    glm::vec3 r = rot * _birthRight;
+    if (glm::dot(r, r) > 1e-8f) {
+        _birthRight = glm::normalize(r);
+    }
 }
 
 void ParticleSceneNode::update(float dt) {

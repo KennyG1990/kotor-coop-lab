@@ -246,6 +246,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/sourcebuckets.cpp
     ${TESTS_SOURCE_DIR}/resource/sourcelifetimes.cpp
     ${TESTS_SOURCE_DIR}/resource/strings.cpp
+    ${TESTS_SOURCE_DIR}/resource/textures_txi_fallback.cpp
     ${TESTS_SOURCE_DIR}/scene/childorder.cpp
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
@@ -256,6 +257,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/objectlights.cpp
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
+    ${TESTS_SOURCE_DIR}/scene/trigger.cpp
     ${TESTS_SOURCE_DIR}/scene/weatheraudio.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncswriter.cpp

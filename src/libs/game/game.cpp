@@ -869,6 +869,7 @@ void Game::initConsole() {
     registerConsoleCommand("pazaakforfeit", "forfeit the Pazaak match", &Game::consolePazaakForfeit);
     initCoopConsole();
     initCompanionConsole();
+    registerConsoleCommand("bugreport", "write an F12 bug report snapshot and queue a screenshot: bugreport [note...]", &Game::consoleBugReport);
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
@@ -1581,6 +1582,13 @@ bool Game::handleKeyDown(const input::KeyEvent &event) {
             return true;
         }
         break;
+
+    case input::KeyCode::F12: {
+        std::string reportLine = triggerBugReport("hotkey_f12");
+        info("bugreport " + reportLine);
+        _console.printLine(reportLine);
+        return true;
+    }
 
     case input::KeyCode::U:
         // Auto-combat toggle for the leader (the HUD button does the same).

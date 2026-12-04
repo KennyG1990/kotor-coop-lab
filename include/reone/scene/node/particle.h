@@ -51,6 +51,8 @@ public:
     /** World-space position. Particles are simulated in world space. */
     const glm::vec3 &position() const { return _position; }
     const glm::vec3 &dir() const { return _dir; }
+    const glm::vec3 &birthDir() const { return _birthDir; }
+    const glm::vec3 &birthRight() const { return _birthRight; }
     const glm::vec3 &color() const { return _color; }
     /** World-space velocity. */
     const glm::vec3 &velocity() const { return _velocity; }
@@ -64,6 +66,10 @@ public:
     bool isStuck() const { return _stuck; }
 
     void setDir(glm::vec3 dir) { _dir = std::move(dir); }
+    void setBirthBasis(glm::vec3 right, glm::vec3 dir) {
+        _birthRight = std::move(right);
+        _birthDir = std::move(dir);
+    }
     void setVelocity(glm::vec3 velocity) { _velocity = std::move(velocity); }
     void setSize(glm::vec2 size) { _size = std::move(size); }
     void setColor(glm::vec3 color) { _color = std::move(color); }
@@ -99,6 +105,8 @@ private:
 
     glm::vec3 _position {0.0f};
     glm::vec3 _birthPosition {0.0f};
+    glm::vec3 _birthDir {0.0f, 0.0f, 1.0f};
+    glm::vec3 _birthRight {1.0f, 0.0f, 0.0f};
     glm::vec3 _dir {0.0f}; // used in Linked render mode
     glm::vec3 _color {1.0f};
     glm::vec3 _velocity {0.0f};

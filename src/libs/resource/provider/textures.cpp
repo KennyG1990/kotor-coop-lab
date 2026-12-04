@@ -277,8 +277,26 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
         auto tgaReader = TgaReader(tga, resRef, usage);
         tgaReader.load();
         texture = tgaReader.texture();
-        if (texture && features) {
-            texture->setFeatures(*features);
+        if (texture) {
+            if (features) {
+                texture->setFeatures(*features);
+            } else if (auto tpcRes = _resources.find(ResourceId(resRef, ResType::Tpc))) {
+                // K2 CAuroraInterface::GetResource rule: a loose override TGA with no
+                // loose .txi inherits the stock TPC's embedded TXI metadata (e.g.
+                // envmaptexture CM_Baremetal), preventing alpha shine masks from turning
+                // modded weapons/armor semi-transparent. An explicit empty .txi suppresses this.
+                try {
+                    auto tpc = MemoryInputStream(tpcRes->data);
+                    auto tpcReader = TpcReader(tpc, resRef, usage);
+                    tpcReader.load();
+                    if (auto tpcTex = tpcReader.texture()) {
+                        features = tpcTex->features();
+                        texture->setFeatures(*features);
+                    }
+                } catch (const std::exception &ex) {
+                    warn("TXI fallback skipped for " + resRef + ": " + ex.what(), LogChannel::Graphics);
+                }
+            }
         }
     }
 

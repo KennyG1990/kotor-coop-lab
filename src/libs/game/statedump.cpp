@@ -23,8 +23,15 @@
 #include "reone/game/game.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
 
 #include <boost/json.hpp>
 
@@ -955,6 +962,112 @@ void Game::consoleDumpObject(const ConsoleArgs &args) {
     }
     std::string line = dumpObjectJson(*object, true);
     info("dumpobject " + line);
+    _console.printLine(line);
+}
+
+std::string Game::triggerBugReport(const std::string &note) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path dir;
+    if (const char *envDir = std::getenv("KOTOR_BUGREPORT_DIR")) {
+        if (*envDir != '\0') {
+            dir = fs::path(envDir);
+        }
+    }
+    if (dir.empty()) {
+        dir = fs::current_path(ec) / "bug-reports";
+    }
+    fs::create_directories(dir, ec);
+    if (ec) {
+        json::object err;
+        err["ok"] = false;
+        err["error"] = "create_directories failed: " + ec.message();
+        return toCompactString(err);
+    }
+
+    auto now = std::chrono::system_clock::now();
+    std::time_t nowTime = std::chrono::system_clock::to_time_t(now);
+    std::tm utcTm {};
+#ifdef _WIN32
+    gmtime_s(&utcTm, &nowTime);
+#else
+    gmtime_r(&nowTime, &utcTm);
+#endif
+    uint32_t seq = ++_bugReportSequence;
+    std::ostringstream tsStream;
+    tsStream << std::put_time(&utcTm, "%Y%m%d-%H%M%S");
+    std::ostringstream stemStream;
+    stemStream << "f12-" << tsStream.str() << "-" << std::setw(3) << std::setfill('0') << seq;
+    std::string stem = stemStream.str();
+
+    std::ostringstream isoStream;
+    isoStream << std::put_time(&utcTm, "%Y-%m-%dT%H:%M:%SZ");
+
+    fs::path reportPath = dir / (stem + "-report.json");
+    fs::path screenshotPath = dir / (stem + ".tga");
+
+    std::string stateRaw = dumpStateJson(kDefaultDumpRadius);
+    json::value stateVal;
+    try {
+        stateVal = json::parse(stateRaw);
+    } catch (...) {
+        stateVal = json::value(nullptr);
+    }
+
+    std::shared_ptr<Area> area = _module ? _module->area() : nullptr;
+    json::object report;
+    report["stem"] = stem;
+    report["timestamp_utc"] = isoStream.str();
+    report["note"] = note;
+    report["game_id"] = isTSL() ? "TSL" : "KotOR";
+    report["screen"] = screenName(_screen);
+    report["frame"] = _frameCount;
+    report["tick"] = _tickCount;
+    report["time_ms"] = _worldTimeMilliseconds;
+    report["module"] = _module ? json::value(_module->name()) : json::value(nullptr);
+    report["area"] = area ? json::value(area->tag().empty() ? area->name() : area->tag()) : json::value(nullptr);
+    report["report_file"] = reportPath.generic_string();
+    report["screenshot_file"] = screenshotPath.generic_string();
+    report["screenshot_queued"] = true;
+    report["state"] = std::move(stateVal);
+
+    {
+        std::ofstream out(reportPath, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            json::object err;
+            err["ok"] = false;
+            err["error"] = "failed to write " + reportPath.generic_string();
+            return toCompactString(err);
+        }
+        out << json::serialize(report) << "\n";
+        if (!out.good()) {
+            json::object err;
+            err["ok"] = false;
+            err["error"] = "write error for " + reportPath.generic_string();
+            return toCompactString(err);
+        }
+    }
+
+    _pendingBugReportCapture = screenshotPath.generic_string();
+
+    json::object summary;
+    summary["ok"] = true;
+    summary["stem"] = stem;
+    summary["report_file"] = reportPath.generic_string();
+    summary["screenshot_file"] = screenshotPath.generic_string();
+    return toCompactString(summary);
+}
+
+void Game::consoleBugReport(const ConsoleArgs &args) {
+    std::string note;
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (!note.empty()) {
+            note += ' ';
+        }
+        note += args[i].value();
+    }
+    std::string line = triggerBugReport(note);
+    info("bugreport " + line);
     _console.printLine(line);
 }
 

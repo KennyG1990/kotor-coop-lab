@@ -18,6 +18,8 @@
 #include "reone/game/object/trigger.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 #include "reone/game/di/services.h"
 #include "reone/game/coopsession.h"
@@ -209,8 +211,7 @@ void Trigger::update(float dt) {
     std::vector<std::shared_ptr<Object>> tenantsToRemove;
     for (auto &tenant : _tenants) {
         if (tenant) {
-            glm::vec2 position2d(tenant->position());
-            if (isIn(position2d))
+            if (isIn(tenant->position()))
                 continue;
         }
         tenantsToRemove.push_back(tenant);
@@ -313,6 +314,58 @@ void Trigger::removeTenant(const Object *object) {
 bool Trigger::isIn(const glm::vec2 &point) const {
     auto sceneNode = std::static_pointer_cast<TriggerSceneNode>(_sceneNode);
     return sceneNode && sceneNode->isIn(point);
+}
+
+bool Trigger::isIn(const glm::vec3 &point) const {
+    auto sceneNode = std::static_pointer_cast<TriggerSceneNode>(_sceneNode);
+    if (!sceneNode || !sceneNode->isIn(glm::vec2(point))) {
+        return false;
+    }
+
+    auto floors = _services.scene.graphs.get(_sceneName).walkableElevationsAt(glm::vec2(point));
+    if (floors.size() == 1) {
+        // Single-floor spot: honor floating/depressed outlines (e.g. Dantooine Star Map, Tatooine dunes).
+        return true;
+    }
+    if (floors.empty()) {
+        glm::vec2 zRange = sceneNode->worldZRange();
+        constexpr float kOffMeshTriggerReachM = 2.0f;
+        return point.z >= zRange.x - kOffMeshTriggerReachM && point.z <= zRange.y + kOffMeshTriggerReachM;
+    }
+
+    // Stacked floors: match trigger floor nearest outline mean Z against actor's floor (step slack 0.5 m).
+    constexpr float kFloorStepSlackM = 0.5f;
+    float meanZ = sceneNode->worldMeanZ();
+    float triggerFloorZ = floors.front();
+    float bestDist = std::abs(triggerFloorZ - meanZ);
+    for (float z : floors) {
+        float dist = std::abs(z - meanZ);
+        if (dist < bestDist) {
+            bestDist = dist;
+            triggerFloorZ = z;
+        }
+    }
+
+    float actorFloorZ = floors.front();
+    bool foundBelow = false;
+    for (float z : floors) {
+        if (z <= point.z + kFloorStepSlackM) {
+            actorFloorZ = z;
+            foundBelow = true;
+        }
+    }
+    if (!foundBelow) {
+        float minActorDist = std::abs(actorFloorZ - point.z);
+        for (float z : floors) {
+            float d = std::abs(z - point.z);
+            if (d < minActorDist) {
+                minActorDist = d;
+                actorFloorZ = z;
+            }
+        }
+    }
+
+    return std::abs(triggerFloorZ - actorFloorZ) <= kFloorStepSlackM;
 }
 
 bool Trigger::isTenant(const std::shared_ptr<Object> &object) const {

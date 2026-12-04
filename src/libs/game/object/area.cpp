@@ -2285,7 +2285,7 @@ void Area::updateVisibility() {
 }
 
 void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, bool fireTransitions) {
-    glm::vec2 position2d(triggerrer->position());
+    const glm::vec3 &position = triggerrer->position();
 
     for (auto &object : _objectsByType[ObjectType::Trigger]) {
         auto trigger = std::static_pointer_cast<Trigger>(object);
@@ -2293,7 +2293,7 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
             trigger->removeTenant(triggerrer.get());
             continue;
         }
-        bool inside = trigger->isIn(position2d);
+        bool inside = trigger->isIn(position);
         trigger->markDebugTested(inside);
         if (trigger->isTenant(triggerrer) || !inside) {
             continue;

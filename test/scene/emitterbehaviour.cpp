@@ -601,3 +601,39 @@ TEST(EmitterAnimation, a_lightning_segment_is_as_wide_as_the_particle_size_not_t
     }
     EXPECT_NEAR(4.0f, length, 1e-3f);
 }
+
+TEST(EmitterBehaviour, aligned_to_particle_dir_preserves_birth_heading_across_emitter_rotation) {
+    Fixture f(ModelNode::Emitter::UpdateMode::Explosion);
+    f.emitter->renderMode = ModelNode::Emitter::RenderMode::AlignedToParticleDir;
+    f.rest(ControllerTypes::birthrate, 1.0f);
+    f.rest(ControllerTypes::spread, 1.2f);
+    f.rest(ControllerTypes::velocity, 2.0f);
+    auto &emitter = f.build();
+    f.graph->update(0.0f);
+
+    f.sceneModel->signalEvent("detonate");
+    auto particles = f.particles(emitter);
+    ASSERT_EQ(1u, particles.size());
+    auto *p = particles.front();
+    glm::vec3 initialDir = p->birthDir();
+    glm::vec3 initialRight = p->birthRight();
+
+    // Orthonormal birth basis matching velocity direction.
+    EXPECT_NEAR(1.0f, glm::length(initialDir), 1e-5f);
+    EXPECT_NEAR(1.0f, glm::length(initialRight), 1e-5f);
+    EXPECT_NEAR(0.0f, glm::dot(initialDir, initialRight), 1e-5f);
+    EXPECT_NEAR(1.0f, glm::dot(initialDir, glm::normalize(p->velocity())), 1e-5f);
+
+    // Rotate the emitter model 90 degrees about Z; particle without inherit keeps world birth basis.
+    glm::mat4 rotated = glm::rotate(glm::mat4(1.0f), glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+    f.sceneModel->setLocalTransform(rotated);
+    f.graph->update(0.05f);
+    EXPECT_NEAR(0.0f, glm::length(p->birthDir() - initialDir), 1e-5f);
+    EXPECT_NEAR(0.0f, glm::length(p->birthRight() - initialRight), 1e-5f);
+
+    // Direct transformBy (inherit=true emitters) rotates both birthDir and birthRight cleanly.
+    p->transformBy(rotated);
+    EXPECT_NEAR(1.0f, glm::length(p->birthDir()), 1e-5f);
+    EXPECT_NEAR(0.0f, glm::dot(p->birthDir(), p->birthRight()), 1e-5f);
+    EXPECT_GT(glm::length(p->birthRight() - initialRight), 0.1f);
+}
