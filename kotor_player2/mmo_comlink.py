@@ -287,10 +287,12 @@ def open_world_combat_menu(daemon, cid: int, pname: str, guest_entry: dict) -> b
 def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     party = daemon._party_of(pname)
     p_txt = f"Party #{party['id']}: {', '.join(party['members'])}" if party else 'Solo'
+    g = daemon.guild_mgr.guild_of(pname) if hasattr(daemon, 'guild_mgr') else None
+    g_txt = f"Guild: <{g['tag']}> {g['name']}" if g else 'Guild: None (!guild create)'
     spec = {
         'button': 'Galactic Comlink',
-        'title': 'PARTY, JOBS & FACTIONS',
-        'text': f'{p_txt}\nManage Strike Team, Job Board, and Galactic Factions.',
+        'title': 'PARTY, GUILD & FACTIONS',
+        'text': f'{p_txt}\n{g_txt}\nUse /w <p> <msg> or !g <msg> for private chat.',
         'rows': [
             '1. Form / View Strike Party',
             '2. Open Bounty & Job Board',

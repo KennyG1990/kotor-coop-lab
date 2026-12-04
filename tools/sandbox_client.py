@@ -48,6 +48,8 @@ def build_client_args(
         '--headless', '0' if visible else '1',
         '--logsev', '3',
     ]
+    if enhanced:
+        args += ['--anisofilter', '4']
     if mode == 'combined':
         if start_is_k2:
             if k1_dir:

@@ -1,0 +1,262 @@
+"""Persistent Guilds/Clans & Private Whispers for KotOR: Unscripted MMO shards."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import threading
+
+
+GUILD_TAG_RE = re.compile(r'^[A-Za-z0-9]{2,6}$')
+MAX_GUILD_MEMBERS = 40
+
+
+class GuildManager:
+    """Thread/process-locked persistent Guild registry stored in `<server_dir>/guilds.json`."""
+
+    def __init__(self, server_dir, *, lock=None):
+        self.server_dir = Path(server_dir)
+        self.lock = lock
+        self.guilds: dict[str, dict] = {}
+        self.invites: dict[str, str] = {}  # player_lower -> guild_tag
+        self._load()
+
+    def _guilds_path(self) -> Path:
+        return self.server_dir / 'guilds.json'
+
+    def _load(self) -> None:
+        p = self._guilds_path()
+        if self.lock is not None:
+            self.lock.acquire()
+        try:
+            if not p.is_file():
+                self.guilds = {}
+                return
+            try:
+                raw = json.loads(p.read_text(encoding='utf-8'))
+            except Exception:
+                raw = {}
+            self.guilds = {k: v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
+        finally:
+            if self.lock is not None:
+                self.lock.release()
+
+    def _save(self) -> None:
+        p = self._guilds_path()
+        if self.lock is not None:
+            self.lock.acquire()
+        tmp = None
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            nonce = f'{os.getpid()}.{threading.get_ident()}'
+            tmp = p.with_name(f'guilds.json.{nonce}.tmp')
+            with tmp.open('w', encoding='utf-8') as f:
+                f.write(json.dumps(self.guilds, indent=2))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, p)
+            tmp = None
+        finally:
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            if self.lock is not None:
+                self.lock.release()
+
+    def guild_of(self, player_name: str) -> dict | None:
+        self._load()
+        low = str(player_name or '').strip().lower()
+        if not low:
+            return None
+        for g in self.guilds.values():
+            if any(str(m).lower() == low for m in (g.get('members') or ())):
+                return g
+        return None
+
+    def create(self, founder: str, raw_tag: str, raw_name: str) -> tuple[bool, str]:
+        self._load()
+        if self.guild_of(founder) is not None:
+            return False, f"{founder}: leave your current guild ('!guild leave') before creating a new one."
+        tag = str(raw_tag or '').strip().upper()
+        if not GUILD_TAG_RE.match(tag):
+            return False, f"{founder}: guild tag must be 2..6 alphanumeric characters (e.g., '!guild create ORDO Clan Ordo')."
+        name = ' '.join(str(raw_name or '').split()).strip()
+        if len(name) < 3 or len(name) > 32:
+            return False, f"{founder}: guild name must be 3..32 characters."
+        if tag in self.guilds:
+            return False, f"{founder}: guild tag <{tag}> is already taken."
+        if any(str(g.get('name') or '').lower() == name.lower() for g in self.guilds.values()):
+            return False, f"{founder}: guild name '{name}' already exists."
+        self.guilds[tag] = {
+            'tag': tag,
+            'name': name,
+            'leader': founder,
+            'members': [founder],
+        }
+        self._save()
+        return True, f"[GUILD] {founder} founded <{tag}> {name}!"
+
+    def invite(self, inviter: str, target: str) -> tuple[bool, str]:
+        g = self.guild_of(inviter)
+        if g is None:
+            return False, f"{inviter}: you are not in a guild."
+        if str(g.get('leader') or '').lower() != inviter.lower():
+            return False, f"{inviter}: only Guild Leader {g.get('leader')} can invite members."
+        if str(target or '').strip().lower() == inviter.lower():
+            return False, f"{inviter}: cannot invite yourself."
+        if self.guild_of(target) is not None:
+            return False, f"{inviter}: {target} is already in a guild."
+        if len(g.get('members') or ()) >= MAX_GUILD_MEMBERS:
+            return False, f"{inviter}: <{g['tag']}> is full ({MAX_GUILD_MEMBERS} members max)."
+        self.invites[target.lower()] = g['tag']
+        return True, f"[GUILD] {inviter} invited {target} to <{g['tag']}> {g['name']}. Type '!guild accept'."
+
+    def accept(self, player: str) -> tuple[bool, str]:
+        self._load()
+        if self.guild_of(player) is not None:
+            self.invites.pop(player.lower(), None)
+            return False, f"{player}: already in a guild."
+        tag = self.invites.pop(player.lower(), None)
+        if not tag or tag not in self.guilds:
+            return False, f"{player}: no pending guild invitation."
+        g = self.guilds[tag]
+        members = list(g.get('members') or ())
+        if not any(m.lower() == player.lower() for m in members):
+            members.append(player)
+        g['members'] = members
+        self._save()
+        return True, f"[GUILD] {player} joined <{tag}> {g['name']} ({len(members)} members)!"
+
+    def leave(self, player: str) -> tuple[bool, str]:
+        self._load()
+        g = self.guild_of(player)
+        if g is None:
+            return False, f"{player}: you are not in a guild."
+        tag = g['tag']
+        low = player.lower()
+        members = [m for m in (g.get('members') or ()) if str(m).lower() != low]
+        if not members:
+            self.guilds.pop(tag, None)
+            self._save()
+            return True, f"[GUILD] {player} left <{tag}> — guild disbanded."
+        g['members'] = members
+        if str(g.get('leader') or '').lower() == low:
+            g['leader'] = members[0]
+            self._save()
+            return True, f"[GUILD] {player} left <{tag}> (New Leader: {g['leader']})."
+        self._save()
+        return True, f"[GUILD] {player} left <{tag}>."
+
+    def kick(self, actor: str, target: str) -> tuple[bool, str]:
+        self._load()
+        g = self.guild_of(actor)
+        if g is None:
+            return False, f"{actor}: you are not in a guild."
+        if str(g.get('leader') or '').lower() != actor.lower():
+            return False, f"{actor}: only Guild Leader {g['leader']} can kick members."
+        if str(target or '').strip().lower() == actor.lower():
+            return False, f"{actor}: use '!guild leave' instead of kicking yourself."
+        tlow = str(target or '').strip().lower()
+        members = list(g.get('members') or ())
+        kept = [m for m in members if str(m).lower() != tlow]
+        if len(kept) == len(members):
+            return False, f"{actor}: {target} is not in <{g['tag']}>."
+        g['members'] = kept
+        self._save()
+        return True, f"[GUILD] {actor} removed {target} from <{g['tag']}>."
+
+    def info(self, player: str) -> str:
+        g = self.guild_of(player)
+        if g is None:
+            return f"{player}: not in a guild. Use '!guild create <TAG> <Name>' or '!guild accept'."
+        members = ', '.join(g.get('members') or ())
+        return f"[GUILD <{g['tag']}> {g['name']}] Leader: {g['leader']} | Members ({len(g.get('members') or ())}): {members}"
+
+    def guild_chat(self, daemon, speaker: str, guest_entry: dict, text: str, clients: list) -> tuple[bool, str]:
+        clean = ' '.join(str(text or '').split()).strip()[:150]
+        if not clean:
+            return False, f"{speaker}: usage '!g <message>'."
+        g = self.guild_of(speaker)
+        if g is None:
+            return False, f"{speaker}: you are not in a guild."
+        member_lows = {str(m).lower() for m in (g.get('members') or ())}
+        line = f"[GUILD <{g['tag']}>] {speaker}: {clean}"
+        delivered = 0
+        seen_cids = set()
+        for c in (clients or ()):
+            if not isinstance(c, dict):
+                continue
+            cname = ((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
+            if cname.lower() in member_lows:
+                cid = c.get('id')
+                tref = str(int(cid)) if cid is not None else cname
+                try:
+                    daemon._sandbox_op('say_to', tref, line)
+                    delivered += 1
+                    seen_cids.add(cname.lower())
+                except RuntimeError:
+                    pass
+        if speaker.lower() not in seen_cids:
+            cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+            tref = str(int(cid)) if cid is not None else speaker
+            try:
+                daemon._sandbox_op('say_to', tref, line)
+                delivered += 1
+            except RuntimeError:
+                pass
+        return True, line
+
+
+class WhisperManager:
+    """Private 1-to-1 whispers (`/w`, `!w`, `!tell`, `!r`) delivered via `say_to` without public chat leak."""
+
+    def __init__(self):
+        self.last_sender: dict[str, str] = {}
+
+    def clear_player(self, player_name: str) -> None:
+        low = str(player_name or '').strip().lower()
+        if low:
+            self.last_sender.pop(low, None)
+
+    def whisper(self, daemon, sender: str, sender_entry: dict, target_name: str, text: str, clients: list) -> tuple[bool, str]:
+        msg = ' '.join(str(text or '').split()).strip()[:145]
+        tname = str(target_name or '').strip()
+        if not tname or not msg:
+            return False, f"{sender}: usage '/w <player> <message>' or '!w <player> <message>'."
+        if tname.lower() == sender.lower():
+            return False, f"{sender}: cannot whisper yourself."
+        target = None
+        for c in (clients or ()):
+            if not isinstance(c, dict):
+                continue
+            cn = ((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
+            if cn.lower() == tname.lower():
+                target = c
+                tname = cn
+                break
+        if target is None:
+            return False, f"{sender}: '{tname}' is not online in this shard."
+
+        tref_in = str(int(target['id'])) if target.get('id') is not None else tname
+        tref_out = str(int(sender_entry['id'])) if (isinstance(sender_entry, dict) and sender_entry.get('id') is not None) else sender
+        inbox_line = f"[WHISPER from {sender}]: {msg}"
+        echo_line = f"[WHISPER to {tname}]: {msg}"
+        try:
+            daemon._sandbox_op('say_to', tref_in, inbox_line)
+        except RuntimeError as err:
+            return False, f"{sender}: could not deliver whisper ({err})."
+        try:
+            daemon._sandbox_op('say_to', tref_out, echo_line)
+        except RuntimeError:
+            pass
+        self.last_sender[tname.lower()] = sender
+        return True, echo_line
+
+    def reply(self, daemon, sender: str, sender_entry: dict, text: str, clients: list) -> tuple[bool, str]:
+        target_name = self.last_sender.get(str(sender or '').strip().lower())
+        if not target_name:
+            return False, f"{sender}: nobody has whispered you recently."
+        return self.whisper(daemon, sender, sender_entry, target_name, text, clients)

@@ -61,6 +61,9 @@ You **cannot teleport across planets** from the middle of a dungeon or desert:
 | `!trade <player\|add\|credits\|confirm\|cancel>` | Atomic 2-player credit & item trade |
 | `!respec [confirm]` | Reset build to Level 1 while preserving XP & gear for scaling credit fee |
 | `!taunt` | Pull aggro from the nearest boss or hostile enemy onto yourself |
+| `!guild <create\|invite\|accept\|leave\|kick\|roster>` | Create or manage a persistent Guild (`!g <msg>` for private Guild chat) |
+| `/w <player> <msg>` / `!w` / `!r <msg>` | Send a private 1-on-1 Whisper or quick-reply to the last sender |
+| `!recap` | Replay your latest combat Death Recap (attacker, damage taken & zone) |
 | `!status` | Show level, rank, party, alignment band, PvP K/D, bounty, factions & active boss phase |
 | `!origin [zone]` | Pick your starting world (before lock-in) |
 | `!zones [filter]` | List zone IDs & planets (e.g., `!zones raid` or `!zones nar`) |

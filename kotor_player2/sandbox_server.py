@@ -34,6 +34,7 @@ from . import (
     locker as locker_mod,
     mmo_comlink as comlink_mod,
     mmo_economy as econ_mod,
+    mmo_social as social_mod,
     openrouter_setup,
     sandbox as sandbox_mod,
     settings_page,
@@ -880,6 +881,10 @@ class SandboxServerDaemon:
         self.board_offers = []
         self.dq_spawns = {}
         self.trade_mgr = econ_mod.TradeManager()
+        self.guild_mgr = social_mod.GuildManager(self.server_dir, lock=self.shared_players_lock)
+        self.whisper_mgr = social_mod.WhisperManager()
+        self._prev_guest_hp = {}
+        self._last_combat_hit = {}
         self.menus_opened = 0
         self.interactions_handled = 0
         self.events = []
@@ -922,6 +927,9 @@ class SandboxServerDaemon:
         partner = self.trade_mgr.clear_player(gname)
         if partner:
             self._say(f"[TRADE] Trade between {gname} and {partner} cancelled (player left zone).")
+        self.whisper_mgr.clear_player(gname)
+        self._prev_guest_hp.pop(gname, None)
+        self._last_combat_hit.pop(gname, None)
         self._despawn_personal_champion(gname)
         self._leave_party_by_name(gname, silent=True, evicting=True)
         self.party_invites.pop(gname, None)
@@ -1284,6 +1292,17 @@ class SandboxServerDaemon:
             except RuntimeError:
                 pass
 
+    def _say_private(self, speaker: str, guest_entry, text: str):
+        clean = ' '.join(str(text or '').split())[:180]
+        if not clean:
+            return
+        cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+        tref = str(int(cid)) if cid is not None else speaker
+        try:
+            self._sandbox_op('say_to', tref, clean)
+        except RuntimeError:
+            self._say_to_player(speaker, guest_entry, clean)
+
     def _ensure_player(self, name, *, refresh_from_disk=False, mark_dirty=False):
         rec = None if refresh_from_disk else self.players.get(name)
         if rec is None:
@@ -1337,6 +1356,8 @@ class SandboxServerDaemon:
                 npc_opinions={},
                 bank_credits=0,
                 bank_items=[],
+                guild_tag='',
+                last_death_recap='',
             )
             self.players[name] = rec
             self._dirty_players.add(name)
@@ -1371,6 +1392,8 @@ class SandboxServerDaemon:
             rec.setdefault('npc_opinions', {})
             rec.setdefault('bank_credits', 0)
             rec.setdefault('bank_items', [])
+            rec.setdefault('guild_tag', '')
+            rec.setdefault('last_death_recap', '')
         if mark_dirty:
             self._dirty_players.add(name)
         return rec
@@ -1617,6 +1640,94 @@ class SandboxServerDaemon:
         pname = ((target.get('guest') or {}).get('name') or target.get('name') or '').strip()
         _, msg = self.trade_mgr.open_trade(speaker, pname)
         self._say(msg)
+
+    def _handle_guild_command(self, speaker, guest_entry, arg, clients):
+        parts = str(arg or '').strip().split()
+        sub = parts[0].lower() if parts else 'info'
+        if sub in ('info', 'status', 'roster'):
+            self._say_to_player(speaker, guest_entry, self.guild_mgr.info(speaker))
+            return
+        if sub == 'create' and len(parts) >= 3:
+            ok, msg = self.guild_mgr.create(speaker, parts[1], ' '.join(parts[2:]))
+            if ok:
+                prec = self._ensure_player(speaker, mark_dirty=True)
+                g = self.guild_mgr.guild_of(speaker)
+                prec['guild_tag'] = (g or {}).get('tag', '')
+                self._dirty_players.add(speaker)
+                self._save_players()
+            self._say(msg)
+            return
+        if sub == 'invite' and len(parts) >= 2:
+            target = self._find_guest_by_name(clients, ' '.join(parts[1:]))
+            tname = ((target.get('guest') or {}).get('name') or target.get('name') or ' '.join(parts[1:])) if target else ' '.join(parts[1:])
+            _, msg = self.guild_mgr.invite(speaker, tname)
+            self._say(msg)
+            return
+        if sub in ('accept', 'join'):
+            ok, msg = self.guild_mgr.accept(speaker)
+            if ok:
+                prec = self._ensure_player(speaker, mark_dirty=True)
+                g = self.guild_mgr.guild_of(speaker)
+                prec['guild_tag'] = (g or {}).get('tag', '')
+                self._dirty_players.add(speaker)
+                self._save_players()
+            self._say(msg)
+            return
+        if sub == 'leave':
+            ok, msg = self.guild_mgr.leave(speaker)
+            if ok:
+                prec = self._ensure_player(speaker, mark_dirty=True)
+                prec['guild_tag'] = ''
+                self._dirty_players.add(speaker)
+                self._save_players()
+            self._say(msg)
+            return
+        if sub == 'kick' and len(parts) >= 2:
+            _, msg = self.guild_mgr.kick(speaker, ' '.join(parts[1:]))
+            self._say(msg)
+            return
+        self._say(f"{speaker}: usage '!guild <create <TAG> <Name> | invite <p> | accept | leave | kick <p> | roster>' or '!g <msg>'.")
+
+    def _record_guest_damage(self, gname, gid, g, obj, by_id, clients, now):
+        cur_hp = int(obj.get('hp') if isinstance(obj, dict) and obj.get('hp') is not None else (g.get('hp') or 0))
+        prev_hp = self._prev_guest_hp.get(gname)
+        self._prev_guest_hp[gname] = cur_hp
+        if prev_hp is None or cur_hp >= prev_hp:
+            return
+        dmg = int(prev_hp - cur_hp)
+        vpos = g.get('position') or (obj.get('pos') if isinstance(obj, dict) else None) or [0.0, 0.0, 0.0]
+        attacker = ''
+        if self.boss and self.boss.get('id'):
+            bid = int(self.boss['id'])
+            bobj = by_id.get(bid) or {}
+            if not bobj.get('dead'):
+                bpos = bobj.get('pos') or self.boss.get('anchor') or vpos
+                if int(bobj.get('attackTarget') or bobj.get('target') or 0) == int(gid) or math.dist(vpos[:2], bpos[:2]) <= 24.0:
+                    attacker = str(self.boss.get('name') or 'World Boss')
+        if not attacker:
+            best_d = 22.01
+            for oid, cobj in by_id.items():
+                if not isinstance(cobj, dict) or cobj.get('type') != 'creature' or cobj.get('dead'):
+                    continue
+                if oid == gid or not (cobj.get('hostile') or cobj.get('faction') == 1):
+                    continue
+                if int(cobj.get('attackTarget') or cobj.get('target') or 0) == int(gid):
+                    attacker = str(cobj.get('name') or 'Hostile Enemy')
+                    break
+                cpos = cobj.get('pos')
+                if isinstance(cpos, (list, tuple)) and len(cpos) >= 2:
+                    d = math.dist(vpos[:2], cpos[:2])
+                    if d < best_d:
+                        best_d = d
+                        attacker = str(cobj.get('name') or 'Hostile Enemy')
+        if not attacker and self.boss and self.boss.get('name'):
+            attacker = str(self.boss['name'])
+        self._last_combat_hit[gname] = dict(
+            attacker=attacker or 'Hostile Attack',
+            dmg=dmg,
+            at=now,
+            zone=self.zone.label,
+        )
 
     def _handle_party_command(self, speaker, guest_entry, arg, clients):
         parts = str(arg or '').strip().split()
@@ -4865,6 +4976,15 @@ class SandboxServerDaemon:
             guest = self._find_guest_by_name(clients, speaker)
             if not guest:
                 continue
+            mlow = msg.lower()
+            if mlow.startswith('/w '):
+                msg = '!w ' + msg[3:]
+            elif mlow.startswith('/whisper '):
+                msg = '!w ' + msg[9:]
+            elif mlow.startswith('/tell '):
+                msg = '!w ' + msg[6:]
+            elif mlow == '/r' or mlow.startswith('/r '):
+                msg = '!r' + msg[2:]
             if not msg.startswith('!'):
                 if dq_mod.looks_like_quest_inquiry(msg):
                     gpos = (guest.get('guest') or {}).get('position') or self.districts.get('hub_plaza') or (0.0, 0.0, 0.0)
@@ -5063,7 +5183,30 @@ class SandboxServerDaemon:
             elif vlow == '!help':
                 self._say(
                     'Commands: !menu | !shop | !buy | !sell | !bank | !trade | !respec | !taunt | '
-                    '!status | !jobs | !party | !rift | !travel <z> | !boss | !unstuck | !rest | !factions | !quest | !talk'
+                    '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !party | !rift | !travel <z> | !boss'
+                )
+            elif vlow == '!guild':
+                self._handle_guild_command(speaker, guest, arg, clients)
+            elif vlow in ('!g', '!gchat'):
+                ok, msg = self.guild_mgr.guild_chat(self, speaker, guest, arg, clients)
+                if not ok:
+                    self._say_private(speaker, guest, msg)
+            elif vlow in ('!w', '!tell', '!whisper'):
+                w_target, _, w_body = arg.partition(' ')
+                ok, msg = self.whisper_mgr.whisper(self, speaker, guest, w_target, w_body, clients)
+                if not ok:
+                    self._say_private(speaker, guest, msg)
+            elif vlow == '!r':
+                ok, msg = self.whisper_mgr.reply(self, speaker, guest, arg, clients)
+                if not ok:
+                    self._say_private(speaker, guest, msg)
+            elif vlow == '!recap':
+                prec = self._ensure_player(speaker, refresh_from_disk=True)
+                rec = str(prec.get('last_death_recap') or '').strip()
+                self._say_private(
+                    speaker,
+                    guest,
+                    f"[DEATH RECAP] {speaker}: {rec}" if rec else f"{speaker}: no recent defeat recorded.",
                 )
             elif vlow in ('!menu', '!comlink'):
                 cid = guest.get('id')
@@ -5864,7 +6007,16 @@ class SandboxServerDaemon:
                         break
                 if self.zone.kind == 'flashpoint' or bool(self.boss.get('engaged')) or near_player:
                     boss_active = True
-                    boss_name = str(self.boss.get('name') or 'World Boss')[:48]
+                    base_bname = str(self.boss.get('name') or 'World Boss')
+                    btgt = int(bobj.get('attackTarget') or bobj.get('target') or 0)
+                    tgt_name = ''
+                    if btgt > 0:
+                        for c in clients:
+                            cg = c.get('guest') or {}
+                            if int(cg.get('id') or 0) == btgt:
+                                tgt_name = str(cg.get('name') or c.get('name') or '').strip()
+                                break
+                    boss_name = f"{base_bname[:30]} -> {tgt_name[:14]}"[:48] if tgt_name else base_bname[:48]
                     boss_phase, boss_max_phase = self._boss_human_phase()
                     boss_hp = max(0, int(bobj.get('hp') or 0))
                     boss_max_hp = max(1, int(bobj.get('maxhp') or self.boss.get('maxhp') or 1))
@@ -6524,6 +6676,7 @@ class SandboxServerDaemon:
             prec = self._ensure_player(gname)
             prec.pop('downed_at', None)
             obj = by_id.get(gid)
+            self._record_guest_damage(gname, gid, g, obj, by_id, clients, now)
             is_dead = bool((obj and obj.get('dead')) or int(g.get('hp') or 0) <= 0)
             drec = self._downed_players.get(gname)
             if is_dead and drec is None:
@@ -6581,7 +6734,15 @@ class SandboxServerDaemon:
                                 self._say(f"[PVP KILL] {kname} struck down {gname}! Outlaw bounty on {kname}: {kprec['bounty_credits']} cr.")
                         self._save_players()
                         continue
-                self._say(f"[DOWNED] {gname} fell in combat — medical evac in 3s...")
+                hit = self._last_combat_hit.get(gname)
+                if hit and (now - float(hit['at'])) <= 15.0:
+                    recap = f"{hit['attacker']} (-{hit['dmg']} HP) in {hit['zone']}"
+                    prec['last_death_recap'] = recap
+                    self._dirty_players.add(gname)
+                    self._save_players()
+                    self._say(f"[DEATH RECAP] {gname} was defeated by {recap} — medical evac in 3s...")
+                else:
+                    self._say(f"[DOWNED] {gname} fell in combat — medical evac in 3s...")
             elif not is_dead and drec is not None:
                 # Keep countdown active if C++ hostUpdateGuests respawns a decayed corpse at 1 HP in-place
                 respawned_in_place = (int(gid) != int(drec['gid'])) or (int(g.get('hp') or 0) <= 1)
