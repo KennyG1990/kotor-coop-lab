@@ -227,6 +227,10 @@ bool Game::redirectCoopClient(const std::string &targetAddress) {
                                                : (_options.game.k1Path.empty() ? d.k1Path : _options.game.k1Path);
         if (targetPath.empty()) {
             warn("Co-op: cannot epoch-switch to " + wantedGame + " (" + resolved + "): install path not configured");
+            _coop->notifyLocalRefusal(
+                wantedGame == "k2"
+                    ? "Cannot travel to KotOR II planet: KotOR II (TSL) is not installed on this PC."
+                    : "Cannot travel to KotOR I planet: KotOR I is not installed on this PC.");
             return false;
         }
         std::vector<ChatLine> chatHistory(

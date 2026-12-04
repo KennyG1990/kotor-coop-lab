@@ -7522,6 +7522,29 @@ TEST_F(CoopDedicatedSessionTest, dedicated_host_hides_dummy_avatar_and_transmits
     _game->setCoopSession(nullptr);
 }
 
+TEST_F(CoopDedicatedSessionTest, notify_local_refusal_records_notice_and_server_chat_line) {
+    auto clientTrans = std::make_unique<MultiHubHostTransport>();
+    CoopConfig cfg;
+    cfg.role = CoopRole::Client;
+    cfg.mode = "free";
+    cfg.build = "build-refusal";
+    cfg.k1 = {true, 1, 2, 3};
+    auto cli = std::make_shared<CoopSession>(*_game, cfg, std::move(clientTrans));
+    _game->setCoopSession(cli);
+
+    const std::string msg = "Cannot travel to KotOR II planet: KotOR II (TSL) is not installed on this PC.";
+    cli->notifyLocalRefusal(msg);
+
+    EXPECT_EQ(cli->lastNotice(), msg);
+    ASSERT_FALSE(cli->chatLog().lines().empty());
+    const auto &back = cli->chatLog().lines().back();
+    EXPECT_EQ(back.mmoChannel, MmoChatChannel::Server);
+    EXPECT_EQ(back.name, "System");
+    EXPECT_EQ(back.text, msg);
+
+    _game->setCoopSession(nullptr);
+}
+
 
 
 

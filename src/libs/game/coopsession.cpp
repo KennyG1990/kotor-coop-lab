@@ -3597,6 +3597,22 @@ void CoopSession::showNotice(NoticeKind kind, const std::string &text) {
     }
 }
 
+void CoopSession::notifyLocalRefusal(const std::string &text) {
+    if (text.empty()) {
+        return;
+    }
+    showNotice(NoticeKind::Refusal, text);
+    ChatLine line;
+    line.time = chatNow();
+    line.sender = 0;
+    line.name = "System";
+    line.colour = 0;
+    line.channel = ChatChannel::All;
+    line.mmoChannel = MmoChatChannel::Server;
+    line.text = text;
+    _chatLog.add(std::move(line));
+}
+
 void CoopSession::onMovieStarted(const std::string &name) {
     if (isHost()) {
         _hostMovieName = name.substr(0, kMaxStringBytes);

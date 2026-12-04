@@ -403,6 +403,9 @@ public:
     /** Host: stop or allow a player (by name) to chat and ping. */
     bool chatMute(const std::string &name, bool muted);
     ChatLog &chatLog() { return _chatLog; }
+    /** Client/local: display a local refusal notice + [Server] chat line without server roundtrip. */
+    void notifyLocalRefusal(const std::string &text);
+    const std::string &lastNotice() const { return _lastNotice; }
     PingBoard &pingBoard() { return _pingBoard; }
     CoopChatPolicy &chatPolicy() { return _chatPolicy; }
     /** Seconds on the clock the chat log and ping board run on. */

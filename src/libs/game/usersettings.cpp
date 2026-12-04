@@ -51,6 +51,7 @@ const std::map<std::string, std::string> &UserSettings::builtinDefaults() {
         {"optgameplay.CB_CAMEOS", "1"},
         {"optgameplay.CB_SMARTCOMPANIONS", "1"},
         {"optgraphicsadv.CB_AMBIENTOCC", "1"},
+        {"optgraphicsadv.CB_ATMOSPHERE", "1"},
         {"optgraphicsadv.CB_AUTOEXPOSURE", "1"},
         {"optgraphicsadv.CB_BLOOM", "1"},
         {"optgraphicsadv.CB_CHROMATIC", "0"},
