@@ -168,6 +168,8 @@ class SecurityHardeningTests(unittest.TestCase):
         mux = sbx_clu.ClusterUdpMux('127.0.0.1', front_port, port_a, max_pps_per_ip=200)
         cli = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         cli.settimeout(2.0)
+        cli_redirected = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        cli_redirected.settimeout(2.0)
         try:
             # Oversized (>2048B) packet dropped cleanly without crashing mux
             cli.sendto(b'X' * 2500, ('127.0.0.1', front_port))
@@ -180,14 +182,20 @@ class SecurityHardeningTests(unittest.TestCase):
             self.assertEqual(pkt, b'HELLO_A')
             resolved = mux.resolve_client_ip(f'127.0.0.1:{proxy_addr[1]}')
             self.assertEqual(resolved, '127.0.0.1')
+            old_caddr = mux.resolve_client_addr(f'127.0.0.1:{proxy_addr[1]}')
 
-            # Reserve transfer -> next packet from resolved IP lands cleanly on backend B
-            mux.reserve_transfer(resolved, port_b)
-            cli.sendto(b'HELLO_B', ('127.0.0.1', front_port))
+            # Reserve transfer -> backend A can STILL deliver redirect to cli, then fresh ENet socket hits backend B
+            mux.reserve_transfer(resolved, port_b, old_client_addr=old_caddr)
+            backend_a.sendto(b'REDIRECT_B', proxy_addr)
+            redir_pkt, _ = cli.recvfrom(1024)
+            self.assertEqual(redir_pkt, b'REDIRECT_B')
+
+            cli_redirected.sendto(b'HELLO_B', ('127.0.0.1', front_port))
             pkt_b, _ = backend_b.recvfrom(1024)
             self.assertEqual(pkt_b, b'HELLO_B')
         finally:
             cli.close()
+            cli_redirected.close()
             backend_a.close()
             backend_b.close()
             mux.stop()

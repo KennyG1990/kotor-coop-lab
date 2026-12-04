@@ -3293,7 +3293,8 @@ async function startSandboxServer() {
     populateSandboxModal();
     setTimeout(refreshSandboxServerTelemetry, 900);
   } finally {
-    btn.disabled = false;
+    const curSrv = (appState && appState.sandbox_server) || {};
+    _syncServerActionButtons(curSrv);
   }
 }
 

@@ -163,7 +163,8 @@ class LauncherState:
     def __init__(self, root, *, client_factory=None, balance_fn=None, voice_client_factory=None,
                  folder_picker=pick_folder_dialog, sandbox_spawner=None,
                  server_spawner=None, client_spawner=None, sandbox_client_factory=None,
-                 updater=None, network_manager=None, local_rcon_fn=None):
+                 updater=None, network_manager=None, local_rcon_fn=None,
+                 sandbox_server_dir=None, sandbox_loopback_only=False):
         self.root = Path(root).resolve()
         self._lock = threading.Lock()
         self._client_factory = client_factory
@@ -181,11 +182,19 @@ class LauncherState:
         self._last_github_check = None
         self._last_github_check_ts = 0.0
         self.sandbox_server_proc = None
-        (
-            self.sandbox_server_dir,
-            self.root_writable,
-            self.storage_redirect_note,
-        ) = diag_mod.resolve_sandbox_server_dir(self.root)
+        self._sandbox_loopback_only = bool(sandbox_loopback_only)
+        if sandbox_server_dir is not None:
+            self._custom_sandbox_server_dir = Path(sandbox_server_dir).resolve()
+            self.sandbox_server_dir = self._custom_sandbox_server_dir
+            self.root_writable = True
+            self.storage_redirect_note = ''
+        else:
+            self._custom_sandbox_server_dir = None
+            (
+                self.sandbox_server_dir,
+                self.root_writable,
+                self.storage_redirect_note,
+            ) = diag_mod.resolve_sandbox_server_dir(self.root)
         self._last_captured_exit = None
         self.selected_game = 'k1'
         self.copy_job = dict(
@@ -401,7 +410,7 @@ class LauncherState:
             companion_panel_url=panel_url,
             chronicles_count=len(self.gallery_entries()),
             mod_settings=self.get_mod_settings(),
-            sandbox=sandbox_mod.launcher_catalog(self.root, galaxy_mode=sandbox_srv.load_server_config(self.root).galaxy_mode),
+            sandbox=sandbox_mod.launcher_catalog(self.root, galaxy_mode=self._load_sandbox_cfg().galaxy_mode),
             sandbox_server=self.sandbox_server_snapshot(),
         )
 
@@ -681,13 +690,37 @@ class LauncherState:
             ),
         )
 
+    def _load_sandbox_cfg(self) -> sandbox_srv.SandboxServerConfig:
+        if self._custom_sandbox_server_dir is None:
+            return sandbox_srv.load_server_config(self.root)
+        cfg_path = self.sandbox_server_dir / 'server-config.json'
+        if cfg_path.is_file():
+            try:
+                raw = json.loads(cfg_path.read_text(encoding='utf-8'))
+                if isinstance(raw, dict):
+                    fields = sandbox_srv.SandboxServerConfig.__dataclass_fields__
+                    known = {k: v for k, v in raw.items() if k in fields}
+                    return sandbox_srv.SandboxServerConfig(**known).clean()
+            except (OSError, ValueError, TypeError):
+                pass
+        return sandbox_srv.SandboxServerConfig().clean()
+
+    def _save_sandbox_cfg(self, cfg: sandbox_srv.SandboxServerConfig):
+        if self._custom_sandbox_server_dir is None:
+            return sandbox_srv.save_server_config(self.root, cfg)
+        cleaned = cfg.clean()
+        cfg_path = self.sandbox_server_dir / 'server-config.json'
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps(asdict(cleaned), indent=2) + '\n', encoding='utf-8')
+        return cleaned, cfg_path
+
     def sandbox_server_snapshot(self):
         from dataclasses import asdict
         with self._lock:
             srv_proc = self.sandbox_server_proc
         srv_running = srv_proc is not None and srv_proc.poll() is None
         exit_code = srv_proc.poll() if (srv_proc is not None and not srv_running) else None
-        cfg = sandbox_srv.load_server_config(self.root)
+        cfg = self._load_sandbox_cfg()
         status_file = self.sandbox_server_dir / 'server-status.json'
         live_status = {}
         if srv_running and status_file.is_file():
@@ -802,7 +835,7 @@ class LauncherState:
             if self.sandbox_server_proc is not None and self.sandbox_server_proc.poll() is None:
                 return dict(ok=True, already_running=True, server=self.sandbox_server_snapshot(),
                             message='Dedicated Sandbox Server is already running.')
-        cfg = sandbox_srv.load_server_config(self.root)
+        cfg = self._load_sandbox_cfg()
         next_mode = sandbox_mod.normalize_galaxy_mode((payload or {}).get('galaxy_mode', cfg.galaxy_mode) if isinstance(payload, dict) else cfg.galaxy_mode)
         self._require_core_install(galaxy_mode=next_mode)
         for key in (
@@ -815,7 +848,7 @@ class LauncherState:
         ):
             if isinstance(payload, dict) and key in payload:
                 setattr(cfg, key, payload[key])
-        cfg, cfg_path = sandbox_srv.save_server_config(self.root, cfg)
+        cfg, cfg_path = self._save_sandbox_cfg(cfg)
 
         stale_rcon = self.sandbox_server_dir / 'rcon.json'
         if stale_rcon.exists():
@@ -828,6 +861,10 @@ class LauncherState:
         py_exe = bundled_py if bundled_py.is_file() else Path(sys.executable)
         script = self.root / 'tools' / 'sandbox_server.py'
         cmd = [str(py_exe), str(script), '--config', str(cfg_path)]
+        if self._custom_sandbox_server_dir is not None:
+            cmd += ['--state-dir', str(self.sandbox_server_dir)]
+        if self._sandbox_loopback_only:
+            cmd.append('--loopback-only')
         if self._server_spawner is not None:
             proc = self._server_spawner(cmd, cfg_path)
         else:
@@ -859,21 +896,52 @@ class LauncherState:
         with self._lock:
             proc = self.sandbox_server_proc
             self.sandbox_server_proc = None
+        shard_pids = []
+        status_file = self.sandbox_server_dir / 'server-status.json'
+        if status_file.is_file():
+            try:
+                snap = json.loads(status_file.read_text(encoding='utf-8'))
+                for sh in (snap.get('active_shards') or ()):
+                    pid = int((sh or {}).get('pid') or 0)
+                    if pid > 0:
+                        shard_pids.append(pid)
+            except (OSError, ValueError, TypeError):
+                pass
         stop_file = self.sandbox_server_dir / 'stop-server'
         self.sandbox_server_dir.mkdir(parents=True, exist_ok=True)
         stop_file.touch(exist_ok=True)
+        forced_kill = False
         if proc is not None and proc.poll() is None:
             try:
-                proc.wait(timeout=4)
+                proc.wait(timeout=15)
             except Exception:
-                proc.terminate()
+                forced_kill = True
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+                except Exception:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=3)
+                    except Exception:
+                        pass
+        if forced_kill and os.name == 'nt' and shard_pids:
+            flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            for spid in shard_pids:
+                try:
+                    subprocess.run(
+                        ['taskkill', '/F', '/PID', str(int(spid))],
+                        capture_output=True, timeout=5, creationflags=flags,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    pass
         rcon_file = self.sandbox_server_dir / 'rcon.json'
         if rcon_file.exists():
             try:
                 rcon_file.unlink()
             except OSError:
                 pass
-        cfg = sandbox_srv.load_server_config(self.root)
+        cfg = self._load_sandbox_cfg()
         if getattr(self.network_manager, 'upnp_active', False):
             try:
                 self.network_manager.disable_access(cfg.port)
@@ -904,7 +972,8 @@ class LauncherState:
             method='POST',
         )
         try:
-            with urllib.request.urlopen(req, timeout=25.0) as resp:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=25.0) as resp:
                 res = json.loads(resp.read().decode('utf-8'))
         except urllib.error.HTTPError as err:
             err_body = err.read().decode('utf-8', 'replace')
@@ -935,8 +1004,9 @@ class LauncherState:
         now = time.monotonic()
         if not force and self._last_github_check is not None and (now - self._last_github_check_ts) < 120.0:
             return dict(self._last_github_check, cached=True)
-        if sandbox_srv.server_config_path(self.root).is_file():
-            cfg = sandbox_srv.load_server_config(self.root)
+        cfg_exists = (self.sandbox_server_dir / 'server-config.json').is_file() if self._custom_sandbox_server_dir is not None else sandbox_srv.server_config_path(self.root).is_file()
+        if cfg_exists:
+            cfg = self._load_sandbox_cfg()
             if getattr(cfg, 'github_repo', '') and hasattr(self.updater, 'github_repo'):
                 self.updater.github_repo = cfg.github_repo
             if getattr(cfg, 'github_branch', '') and hasattr(self.updater, 'branch'):
@@ -1015,10 +1085,10 @@ class LauncherState:
     def configure_network_access(self, payload: dict):
         body = payload if isinstance(payload, dict) else {}
         action = str(body.get('action') or 'status').strip().lower()
-        cfg = sandbox_srv.load_server_config(self.root)
+        cfg = self._load_sandbox_cfg()
         if action == 'open':
             cfg.single_port_mux = True
-            sandbox_srv.save_server_config(self.root, cfg)
+            self._save_sandbox_cfg(cfg)
             res = self.network_manager.enable_one_click_access(
                 cfg.port,
                 open_upnp=bool(body.get('open_upnp', True)),
@@ -1040,7 +1110,7 @@ class LauncherState:
         return res
 
     def get_sandbox_diagnostics(self, *, exit_code=None, reason: str = ''):
-        cfg = sandbox_srv.load_server_config(self.root)
+        cfg = self._load_sandbox_cfg()
         with self._lock:
             srv_proc = self.sandbox_server_proc
         if exit_code is None and srv_proc is not None and srv_proc.poll() is not None:
@@ -1068,7 +1138,7 @@ class LauncherState:
     def report_sandbox_issue(self, payload: dict, *, opener=None):
         body = payload if isinstance(payload, dict) else {}
         mode = str(body.get('mode') or 'open_browser').strip().lower()
-        cfg = sandbox_srv.load_server_config(self.root)
+        cfg = self._load_sandbox_cfg()
 
         if mode == 'save_settings':
             token_val = body.get('token')
@@ -1082,7 +1152,7 @@ class LauncherState:
             )
             if auto_up is not None:
                 cfg.auto_report_crashes = bool(auto_up)
-                sandbox_srv.save_server_config(self.root, cfg)
+                self._save_sandbox_cfg(cfg)
             return dict(
                 ok=True,
                 mode='save_settings',
@@ -1150,7 +1220,7 @@ class LauncherState:
                 return dict(ok=True, already_running=True, message='A KotOR: Unscripted client is already running.')
         body = payload if isinstance(payload, dict) else {}
         galaxy_mode = sandbox_mod.normalize_galaxy_mode(
-            body.get('galaxy_mode') or sandbox_srv.load_server_config(self.root).galaxy_mode
+            body.get('galaxy_mode') or self._load_sandbox_cfg().galaxy_mode
         )
         self._require_core_install(galaxy_mode=galaxy_mode)
         address = str(body.get('address') or '').strip()

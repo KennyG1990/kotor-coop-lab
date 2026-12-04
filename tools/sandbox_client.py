@@ -40,6 +40,7 @@ def build_client_args(
         '--hud', hud_profile,
         '--coop-mode', 'free',
         '--coop-no-pause',
+        '--coop-no-story',
         '--coop-name', player_name,
         '--join', str(address).strip(),
         '--run-unfocused', '1',
@@ -103,7 +104,11 @@ def main(argv=None):
         cdir.mkdir(parents=True, exist_ok=True)
         for f in eset['join'].iterdir():
             dst = cdir / f.name
-            if f.is_file() and (not dst.exists() or dst.stat().st_size != f.stat().st_size):
+            if f.is_file() and (
+                not dst.exists()
+                or dst.stat().st_size != f.stat().st_size
+                or int(dst.stat().st_mtime) != int(f.stat().st_mtime)
+            ):
                 shutil.copy2(f, dst)
 
     exe_path = cdir / 'engine.exe'

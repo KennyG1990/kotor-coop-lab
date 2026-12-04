@@ -64,7 +64,8 @@ class ClusterUdpMux:
         self._sessions = {}  # client_addr -> [proxy_sock, backend_port, last_seen]
         self._sock_to_client = {}
         self._proxy_port_to_client = {}  # local proxy UDP port -> client_addr
-        self._reserved = {}  # client_ip -> (backend_port, expires_at)
+        self._reserved = {}  # client_ip -> list[(backend_port, expires_at)] for NEW incoming UDP flows
+        self._draining = {}  # old_client_addr -> deadline_monotonic after redirect delivery
         self._ip_rate = {}   # client_ip -> [window_sec_int, count]
         self.packets_forwarded = 0
         self.packets_dropped = 0
@@ -73,8 +74,8 @@ class ClusterUdpMux:
         self._thread = threading.Thread(target=self._loop, name='ClusterUdpMux', daemon=True)
         self._thread.start()
 
-    def resolve_client_ip(self, raw_addr: str) -> str:
-        """Resolve real client IP from a local muxed proxy port ('127.0.0.1:<proxy_port>') or direct IP:port."""
+    def resolve_client_addr(self, raw_addr: str):
+        """Resolve real client `(ip, src_port)` from a muxed proxy port ('127.0.0.1:<proxy_port>') or direct IP:port."""
         raw = str(raw_addr or '').strip()
         host = raw
         port = 0
@@ -87,8 +88,20 @@ class ClusterUdpMux:
             with self._lock:
                 caddr = self._proxy_port_to_client.get(port)
                 if caddr:
-                    return str(caddr[0])
-        return host or '127.0.0.1'
+                    return (str(caddr[0]), int(caddr[1]))
+        if host and port:
+            return (host, port)
+        return None
+
+    def resolve_client_ip(self, raw_addr: str) -> str:
+        """Resolve real client IP from a local muxed proxy port ('127.0.0.1:<proxy_port>') or direct IP:port."""
+        caddr = self.resolve_client_addr(raw_addr)
+        if caddr is not None:
+            return str(caddr[0])
+        raw = str(raw_addr or '').strip()
+        if ':' in raw:
+            return raw.rsplit(':', 1)[0].strip('[]') or '127.0.0.1'
+        return raw or '127.0.0.1'
 
     def _allow_packet(self, ip: str, data_len: int, now: float) -> bool:
         if data_len < 2 or data_len > 2048:
@@ -104,12 +117,18 @@ class ClusterUdpMux:
         return bucket[1] <= self.max_pps_per_ip
 
     def _evict_idle(self, now: float):
-        if (now - self._last_gc) < 10.0:
+        if (now - self._last_gc) < 1.0:
             return
         self._last_gc = now
         with self._lock:
-            stale = [caddr for caddr, (_ps, _bp, ts) in self._sessions.items() if (now - ts) > self.idle_timeout_sec]
+            stale = [
+                caddr
+                for caddr, (_ps, _bp, ts) in self._sessions.items()
+                if (now - ts) > self.idle_timeout_sec
+                or (caddr in self._draining and now >= self._draining[caddr])
+            ]
             for caddr in stale:
+                self._draining.pop(caddr, None)
                 psock, _bp, _ts = self._sessions.pop(caddr)
                 self._sock_to_client.pop(psock, None)
                 try:
@@ -121,22 +140,41 @@ class ClusterUdpMux:
                 except OSError:
                     pass
 
-    def reserve_transfer(self, client_ip: str, backend_port: int, ttl_sec: float = 12.0):
-        """Route the next incoming UDP flow from `client_ip` onto `backend_port`."""
+    def reserve_transfer(self, client_ip: str, backend_port: int, ttl_sec: float = 12.0, old_client_addr=None):
+        """Queue a target `backend_port` for the next NEW UDP flow from `client_ip` without disrupting active sockets."""
+        now = time.monotonic()
+        ip_key = str(client_ip)
         with self._lock:
-            self._reserved[str(client_ip)] = (int(backend_port), time.monotonic() + float(ttl_sec))
-            # Evict stale active sockets from that IP so ENet handshake opens fresh backend flow
-            for caddr in [k for k in self._sessions if k[0] == str(client_ip)]:
-                psock, _bport, _ts = self._sessions.pop(caddr)
-                self._sock_to_client.pop(psock, None)
-                try:
-                    self._proxy_port_to_client.pop(int(psock.getsockname()[1]), None)
-                except OSError:
-                    pass
-                try:
-                    psock.close()
-                except OSError:
-                    pass
+            queue = [
+                (bp, exp)
+                for (bp, exp) in self._reserved.get(ip_key, ())
+                if exp > now
+            ]
+            queue.append((int(backend_port), now + float(ttl_sec)))
+            self._reserved[ip_key] = queue
+            if old_client_addr is not None:
+                caddr = (str(old_client_addr[0]), int(old_client_addr[1]))
+                if caddr in self._sessions:
+                    # Keep the pre-redirect socket open briefly so NoticeKind::Redirect delivers cleanly;
+                    # never touch other (ip, other_port) players sharing this IP/NAT.
+                    self._draining[caddr] = now + 8.0
+
+    def cancel_transfer(self, client_ip: str, backend_port: int, old_client_addr=None):
+        """Rollback a queued transfer reservation when source_daemon.redirect_guest fails."""
+        ip_key = str(client_ip)
+        bport = int(backend_port)
+        with self._lock:
+            queue = list(self._reserved.get(ip_key, ()))
+            for idx, (bp, _exp) in enumerate(queue):
+                if int(bp) == bport:
+                    queue.pop(idx)
+                    break
+            if queue:
+                self._reserved[ip_key] = queue
+            else:
+                self._reserved.pop(ip_key, None)
+            if old_client_addr is not None:
+                self._draining.pop((str(old_client_addr[0]), int(old_client_addr[1])), None)
 
     def _route_for_client(self, client_addr) -> socket.socket | None:
         now = time.monotonic()
@@ -149,11 +187,15 @@ class ClusterUdpMux:
                 return None
             ip = str(client_addr[0])
             bport = self.default_backend_port
-            res = self._reserved.get(ip)
-            if res is not None:
-                res_port, exp = res
+            queue = self._reserved.get(ip) or []
+            while queue:
+                res_port, exp = queue.pop(0)
                 if now <= exp:
                     bport = int(res_port)
+                    break
+            if queue:
+                self._reserved[ip] = queue
+            else:
                 self._reserved.pop(ip, None)
             psock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             psock.bind(('127.0.0.1', 0))
@@ -441,7 +483,11 @@ class SandboxClusterCoordinator:
             runtime_dir.mkdir(parents=True, exist_ok=True)
             for f in eset['host'].iterdir():
                 dst = runtime_dir / f.name
-                if f.is_file() and (not dst.exists() or dst.stat().st_size != f.stat().st_size):
+                if f.is_file() and (
+                    not dst.exists()
+                    or dst.stat().st_size != f.stat().st_size
+                    or int(dst.stat().st_mtime) != int(f.stat().st_mtime)
+                ):
                     shutil.copy2(f, dst)
         exe_path = runtime_dir / 'engine.exe'
         eng_mod.verify_engine(exe_path, eset['sha256'])
@@ -637,10 +683,15 @@ class SandboxClusterCoordinator:
                 dest['daemon'].expect_player_phase(gname, int(sinfo['phase_id']))
             except Exception:
                 pass
-        target_port = int(dest['port'])
+        dest_backend_port = int(dest['port'])
+        target_port = dest_backend_port
+        mux_reserved = None
         if self._udp_mux is not None:
-            client_ip = self._udp_mux.resolve_client_ip(str(guest_entry.get('address') or ''))
-            self._udp_mux.reserve_transfer(client_ip, target_port)
+            raw_addr = str(guest_entry.get('address') or '')
+            old_caddr = self._udp_mux.resolve_client_addr(raw_addr)
+            client_ip = old_caddr[0] if old_caddr else self._udp_mux.resolve_client_ip(raw_addr)
+            self._udp_mux.reserve_transfer(client_ip, dest_backend_port, old_client_addr=old_caddr)
+            mux_reserved = (client_ip, dest_backend_port, old_caddr)
             target_port = int(self.config.port)
         redirect_target = (
             f'{self.config.public_host}:{target_port}'
@@ -651,23 +702,26 @@ class SandboxClusterCoordinator:
             redirect_target = f'{redirect_target}|game={dest_spec.game_id}'
         tref = str(int(cid)) if cid is not None else gname
         ok = source_daemon.redirect_guest(tref, redirect_target)
+        if not ok and mux_reserved is not None and self._udp_mux is not None:
+            self._udp_mux.cancel_transfer(*mux_reserved)
         if ok:
             self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {zid} (UDP {dest['port']}).")
             self.write_cluster_status(now=now)
         return ok
 
-    def _close_shard(self, shard: dict):
+    def _close_shard(self, shard: dict, *, shutdown_sent: bool = False):
         host = shard.get('host')
         proc = shard.get('proc')
         log_handle = shard.get('log_handle')
         if host is not None:
-            try:
-                host.cmd('dedicated shutdown')
-            except Exception:
+            if not shutdown_sent:
                 try:
-                    host.cmd('quit')
+                    host.cmd('dedicated shutdown')
                 except Exception:
-                    pass
+                    try:
+                        host.cmd('quit')
+                    except Exception:
+                        pass
             try:
                 host.close()
             except Exception:
@@ -825,10 +879,19 @@ class SandboxClusterCoordinator:
         # Allow ENet to flush reliable ServerRestarting notices before shutting down shards cleanly
         time.sleep(0.75)
 
+        active_shards = []
         for zid in list(self.shards.keys()):
             shard = self.shards.pop(zid, None)
             if shard:
-                self._close_shard(shard)
+                active_shards.append(shard)
+                host = shard.get('host')
+                if host is not None:
+                    try:
+                        host.cmd('dedicated shutdown')
+                    except Exception:
+                        pass
+        for shard in active_shards:
+            self._close_shard(shard, shutdown_sent=True)
 
         if should_apply and apply_update is None and self.updater:
             update_result = self.updater.apply_update()
@@ -1452,10 +1515,19 @@ class SandboxClusterCoordinator:
             except Exception:
                 pass
             self._udp_mux = None
+        active_shards = []
         for zid in list(self.shards.keys()):
             shard = self.shards.pop(zid, None)
             if shard:
-                self._close_shard(shard)
+                active_shards.append(shard)
+                host = shard.get('host')
+                if host is not None:
+                    try:
+                        host.cmd('dedicated shutdown')
+                    except Exception:
+                        pass
+        for shard in active_shards:
+            self._close_shard(shard, shutdown_sent=True)
         if self.isolated_runtime:
             eng_mod._discard_engine_copies(wait=15)
 
