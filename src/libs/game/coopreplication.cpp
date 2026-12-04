@@ -2,6 +2,7 @@
 
 #include "reone/game/coopreplication.h"
 #include "reone/game/combatqueue.h"
+#include "reone/game/coopsession.h"
 
 #include <algorithm>
 #include <cmath>
@@ -209,7 +210,8 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         object.setFacing(state.facing);
     }
     if (fields & kFieldFlags) {
-        object.setVisible((state.flags & kFlagVisible) != 0);
+        const bool dummyHidden = (game.coop() && game.coop()->isDedicatedHostDummy(object));
+        object.setVisible(!dummyHidden && (state.flags & kFlagVisible) != 0);
         if (object.type() == ObjectType::Creature) {
             // The host's word on Stealth Mode: the HUD toggle and walking.
             // The shimmer arrives as the host's VfxBegin.

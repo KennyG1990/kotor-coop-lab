@@ -1222,6 +1222,12 @@ void CoopSession::clientHandleSessionFlags(const std::string &payload) {
     if (_clientNoPause) {
         _game.setPaused(false);
     }
+    if (_clientHostDedicated) {
+        auto controlled = localObjectForHost(controlledHostId());
+        if (auto dummy = _game.party().actualPlayer(); dummy && dummy != controlled) {
+            dummy->setVisible(false);
+        }
+    }
 }
 
 void CoopSession::clientHandleGroundTelegraph(const std::string &payload) {

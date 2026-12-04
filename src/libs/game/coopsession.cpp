@@ -1761,6 +1761,9 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
             }
             hostFillLook(static_cast<const Creature &>(*object), state.look);
         }
+        if (isDedicatedHostDummy(*object)) {
+            state.flags &= ~(net::kFlagVisible | net::kFlagSelectable);
+        }
         result.emplace(object->id(), std::move(state));
     }
     return result;
@@ -3678,7 +3681,7 @@ void CoopSession::clientMirrorParty() {
         }
         if (controlled && (_slot.status == SlotStatus::StandIn || _slot.status == SlotStatus::Guest)) {
             if (_clientHostDedicated) {
-                if (auto dummy = party.actualPlayer(); dummy && dummy != controlled && dummy->visible()) {
+                if (auto dummy = party.actualPlayer(); dummy && dummy != controlled) {
                     dummy->setVisible(false);
                 }
             }
