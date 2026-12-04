@@ -475,12 +475,22 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         auto &unloaded = _unloadedGuestItems[client.name];
         unloaded.clear();
         for (const auto &entry : guest.items) {
-            auto item = _game.newItemFromBlueprint(entry.resref);
-            if (!item) {
+            if (!_game.services().resource.gffs.get(entry.resref, resource::ResType::Uti)) {
                 if (unloaded.size() < kMaxGuestItems) {
                     unloaded.push_back(entry);
                 }
                 info("Co-op: preserving cross-epoch item '" + entry.resref + "' for " + client.name);
+                continue;
+            }
+            auto item = _game.newItemFromBlueprint(entry.resref);
+            if (!item || itemResRef(*item).empty()) {
+                if (item) {
+                    _game.destroyRuntimeObjectGraph(item);
+                }
+                if (unloaded.size() < kMaxGuestItems) {
+                    unloaded.push_back(entry);
+                }
+                info("Co-op: preserving unloaded item '" + entry.resref + "' for " + client.name);
                 continue;
             }
             item->setStackSize(entry.stack);
