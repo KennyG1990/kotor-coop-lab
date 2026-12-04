@@ -17,6 +17,7 @@
 #include <boost/algorithm/string.hpp>
 
 #include "reone/game/character.h"
+#include "reone/game/action/attackobject.h"
 #include "reone/game/coopstandin.h"
 #include "reone/game/d20/attributes.h"
 #include "reone/game/d20/class.h"
@@ -4029,6 +4030,286 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["hit"] = std::move(hitNames);
         out["inside"] = std::move(insideNames);
         out["missed"] = std::move(missedNames);
+        return "";
+    }
+
+    if (op == "inventory") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox inventory <who>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        boost::json::array itemsOut;
+        if (creature && creature->isRuntimeLive()) {
+            for (const auto &[slot, item] : creature->equipment()) {
+                std::string resref = item ? boost::to_lower_copy(itemResRef(*item)) : std::string();
+                if (resref.empty()) {
+                    continue;
+                }
+                boost::json::object entry;
+                entry["resref"] = resref;
+                entry["name"] = item->localizedName();
+                entry["tag"] = item->tag();
+                entry["stack"] = std::max(1, item->stackSize());
+                entry["equipped"] = true;
+                entry["slot"] = slot;
+                itemsOut.push_back(std::move(entry));
+            }
+            for (const auto &item : creature->items()) {
+                std::string resref = item ? boost::to_lower_copy(itemResRef(*item)) : std::string();
+                if (resref.empty()) {
+                    continue;
+                }
+                boost::json::object entry;
+                entry["resref"] = resref;
+                entry["name"] = item->localizedName();
+                entry["tag"] = item->tag();
+                entry["stack"] = std::max(1, item->stackSize());
+                entry["equipped"] = false;
+                entry["slot"] = static_cast<int>(kGuestInventory);
+                itemsOut.push_back(std::move(entry));
+            }
+        } else {
+            for (const auto &stored : record->second.items) {
+                std::string resref = boost::to_lower_copy(stored.resref);
+                if (resref.empty()) {
+                    continue;
+                }
+                boost::json::object entry;
+                entry["resref"] = resref;
+                entry["name"] = resref;
+                entry["tag"] = resref;
+                entry["stack"] = std::max(1, static_cast<int>(stored.stack));
+                entry["equipped"] = (stored.slot != kGuestInventory);
+                entry["slot"] = static_cast<int>(stored.slot);
+                itemsOut.push_back(std::move(entry));
+            }
+        }
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["credits"] = record->second.credits;
+        out["items"] = std::move(itemsOut);
+        return "";
+    }
+
+    if (op == "take_item") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox take_item <who> <resref> [count]";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        std::string targetResref = boost::to_lower_copy(boost::trim_copy(args[2]));
+        if (targetResref.empty() || targetResref.size() > 16) {
+            return "coopsandbox take_item: invalid resref";
+        }
+        int count = 1;
+        if (args.size() >= 4 && (!parseInt(args[3], count) || count < 1 || count > 999)) {
+            return "coopsandbox take_item: count must be 1..999";
+        }
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        int removed = 0;
+        if (creature && creature->isRuntimeLive()) {
+            int backpackTotal = 0;
+            for (const auto &it : creature->items()) {
+                if (it && boost::iequals(itemResRef(*it), targetResref)) {
+                    backpackTotal += std::max(1, it->stackSize());
+                }
+            }
+            if (backpackTotal < count) {
+                for (const auto &[slot, eq] : creature->equipment()) {
+                    (void)slot;
+                    if (eq && boost::iequals(itemResRef(*eq), targetResref)) {
+                        return "coopsandbox take_item: cannot remove equipped item '" + targetResref + "' (unequip first)";
+                    }
+                }
+                return "coopsandbox take_item: insufficient unequipped quantity of '" + targetResref + "'";
+            }
+            int remaining = count;
+            while (remaining > 0) {
+                std::shared_ptr<Item> found;
+                for (const auto &it : creature->items()) {
+                    if (it && boost::iequals(itemResRef(*it), targetResref)) {
+                        found = it;
+                        break;
+                    }
+                }
+                if (!found) {
+                    break;
+                }
+                bool last = false;
+                if (!creature->removeItem(found, last)) {
+                    break;
+                }
+                if (last) {
+                    _game.destroyRuntimeObjectGraph(found);
+                }
+                --remaining;
+                ++removed;
+            }
+        } else {
+            int backpackTotal = 0;
+            bool isEquipped = false;
+            for (const auto &stored : record->second.items) {
+                if (!boost::iequals(stored.resref, targetResref)) {
+                    continue;
+                }
+                if (stored.slot == kGuestInventory) {
+                    backpackTotal += std::max(1, static_cast<int>(stored.stack));
+                } else {
+                    isEquipped = true;
+                }
+            }
+            if (backpackTotal < count) {
+                if (isEquipped) {
+                    return "coopsandbox take_item: cannot remove equipped item '" + targetResref + "' (unequip first)";
+                }
+                return "coopsandbox take_item: insufficient unequipped quantity of '" + targetResref + "'";
+            }
+            int remaining = count;
+            for (auto it = record->second.items.begin(); it != record->second.items.end() && remaining > 0;) {
+                if (it->slot == kGuestInventory && boost::iequals(it->resref, targetResref)) {
+                    int stack = std::max(1, static_cast<int>(it->stack));
+                    int take = std::min(stack, remaining);
+                    remaining -= take;
+                    removed += take;
+                    if (take >= stack) {
+                        it = record->second.items.erase(it);
+                        continue;
+                    }
+                    it->stack = static_cast<uint16_t>(stack - take);
+                }
+                ++it;
+            }
+        }
+        client->sheetSent.clear();
+        client->inventorySent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendGuestInventory(*client);
+        hostSendSheets();
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["resref"] = targetResref;
+        out["removed"] = removed;
+        return "";
+    }
+
+    if (op == "respec") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox respec <who>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        auto &guest = record->second;
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        CreatureAttributes attrs = (creature && creature->isRuntimeLive())
+                                       ? creature->attributes()
+                                       : guestAttributes(_game, guest);
+        ClassType baseType = ClassType::Soldier;
+        if (!attrs.classLevels().empty() && attrs.classLevels().front().first) {
+            baseType = attrs.classLevels().front().first->type();
+        }
+        auto baseClazz = _game.services().game.classes.get(baseType);
+        if (!baseClazz) {
+            baseClazz = _game.services().game.classes.get(ClassType::Soldier);
+        }
+        if (!baseClazz) {
+            return "coopsandbox respec: base class did not load";
+        }
+
+        CreatureAttributes fresh;
+        fresh.addClassLevels(baseClazz.get(), 1);
+        const auto &defAttrs = baseClazz->defaultAttributes();
+        for (int a = 0; a < kAbilityCount; ++a) {
+            Ability ab = static_cast<Ability>(a);
+            int score = defAttrs.getAbilityScore(ab);
+            fresh.setAbilityScore(ab, std::clamp(score, 8, 18));
+        }
+        baseClazz->grantFeatsUpToLevel(fresh, 1);
+
+        int newBaseHp = std::clamp(baseClazz->hitdie(), 1, 32767);
+        int newBaseFp = std::clamp(baseClazz->forcePointsPerLevel(), 0, 32767);
+        guest.baseHp = static_cast<int16_t>(newBaseHp);
+        guest.baseFp = static_cast<int16_t>(newBaseFp);
+
+        if (creature && creature->isRuntimeLive()) {
+            creature->attributes() = fresh;
+            int fpDelta = newBaseFp - creature->forcePoints();
+            if (fpDelta != 0) {
+                creature->addBaseForcePoints(fpDelta);
+            }
+            creature->recalculateForcePoints();
+            creature->setCurrentForcePoints(creature->maxForcePoints());
+            creature->setMaxHitPoints(guest.baseHp);
+            creature->setCurrentHitPoints(creature->maxHitPoints());
+            creature->setXP(guest.xp);
+        }
+        writeAttributes(fresh, guest);
+        guest.currentHp = (creature && creature->isRuntimeLive())
+                              ? static_cast<int16_t>(std::min(32767, creature->currentHitPoints()))
+                              : guest.baseHp;
+
+        client->sheetSent.clear();
+        client->inventorySent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendGuestInventory(*client);
+        hostSendSheets();
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["level"] = 1;
+        out["base_class"] = baseClazz->name();
+        out["xp"] = guest.xp;
+        out["level_up_pending"] = (creature && creature->isRuntimeLive()) ? creature->isLevelUpPending() : (guest.xp >= 1000);
+        return "";
+    }
+
+    if (op == "taunt") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox taunt <who> <npc_cid>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto player = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        if (!player || !player->isRuntimeLive() || player->isDead()) {
+            return "target player not live";
+        }
+        int npcCid = 0;
+        if (!parseInt(args[2], npcCid) || npcCid <= 0) {
+            return "coopsandbox taunt: invalid npc_cid";
+        }
+        auto npc = _game.getObjectById<Creature>(static_cast<uint32_t>(npcCid));
+        if (!npc || !npc->isRuntimeLive() || npc->isDead()) {
+            return "npc not live";
+        }
+        npc->clearAllActions(true);
+        npc->setFaction(Faction::Hostile1);
+        npc->addAction(_game.newAction<AttackObjectAction>(player));
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["npc_cid"] = npcCid;
+        out["target_cid"] = static_cast<int>(player->id());
         return "";
     }
 
