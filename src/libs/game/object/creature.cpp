@@ -988,6 +988,7 @@ void Creature::loadAppearance() {
         _sceneNode = std::move(modelSceneNode);
         _sceneNode->setUser(*this);
         _sceneNode->setLocalTransform(_transform);
+        _sceneNode->setEnabled(_visible);
     }
 
     _animDirty = true;
@@ -1365,7 +1366,7 @@ bool Creature::resurrect(int hpPercent) {
 }
 
 bool Creature::isSelectable() const {
-    if (!_visible) {
+    if (!_visible || (_game.coop() && _game.coop()->isDedicatedHostDummy(*this))) {
         return false;
     }
     bool hasDropableItems = false;

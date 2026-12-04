@@ -7481,6 +7481,11 @@ TEST_F(CoopDedicatedSessionTest, dedicated_host_hides_dummy_avatar_and_transmits
     EXPECT_FALSE(_player->isSelectable());
     EXPECT_TRUE(_area->ignoresCreatureCollision(*_player, *_player));
 
+    // Room::setVisible(true) / Game::setPartyVisible(true) must never unhide dedicated dummy
+    _player->setVisible(true);
+    EXPECT_FALSE(_player->visible());
+    EXPECT_FALSE(_player->isSelectable());
+
     bool sawDedicatedFlag = false;
     bool sawStoryDriverPrompt = false;
     for (const auto &pkt : tptr->outbound[12]) {

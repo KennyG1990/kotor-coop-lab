@@ -25,6 +25,7 @@
 #include <typeinfo>
 
 #include "reone/game/action/startconversation.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
@@ -1313,8 +1314,15 @@ void Object::setFacing(float facing) {
 }
 
 void Object::setVisible(bool visible) {
-    if (_visible == visible)
+    if (visible && _game.coop() && _game.coop()->isDedicatedHostDummy(*this)) {
+        visible = false;
+    }
+    if (_visible == visible) {
+        if (!visible && _sceneNode) {
+            _sceneNode->setEnabled(false);
+        }
         return;
+    }
 
     _visible = visible;
 

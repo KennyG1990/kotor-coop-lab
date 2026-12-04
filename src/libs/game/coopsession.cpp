@@ -2789,6 +2789,11 @@ void CoopSession::clientEnterModule() {
     }
     _moduleLoaded = _game.loadModule(_module.module);
     _loadedGeneration = _module.generation;
+    if (_moduleLoaded && _clientHostDedicated) {
+        if (auto dummy = _game.party().actualPlayer()) {
+            dummy->setVisible(false);
+        }
+    }
     if (!_moduleLoaded) {
         warn("Co-op: could not load " + _module.module + " from the local install");
     }
