@@ -905,7 +905,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     welcome.mode = _config.mode;
     welcome.rejoinToken = client.rejoinToken;
     send(client.connection, encode(welcome));
-    if (pauseDisabled() || sandboxNoStory()) {
+    if (pauseDisabled() || sandboxNoStory() || _config.dedicated) {
         hostNotice(client, NoticeKind::SessionFlags, hostSessionFlagsPayload());
     }
     info("Co-op: welcomed client " + std::to_string(client.clientId) + " (" + client.name + ")");
@@ -1756,7 +1756,7 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
             if (_game.party().isMember(*object)) {
                 state.flags |= kFlagPartyMember;
             }
-            if (object == _game.party().getLeader() || isPlayerControlled(object->id())) {
+            if ((!_config.dedicated && object == _game.party().getLeader()) || isPlayerControlled(object->id())) {
                 state.flags |= kFlagPlayer;
             }
             hostFillLook(static_cast<const Creature &>(*object), state.look);
@@ -1764,6 +1764,14 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
         result.emplace(object->id(), std::move(state));
     }
     return result;
+}
+
+bool CoopSession::isDedicatedHostDummy(const Object &object) const {
+    if (!((isHost() && _config.dedicated) || (isClient() && _clientHostDedicated))) {
+        return false;
+    }
+    auto pc = _game.party().actualPlayer();
+    return pc && pc.get() == &object;
 }
 
 void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const {
@@ -3669,6 +3677,11 @@ void CoopSession::clientMirrorParty() {
             }
         }
         if (controlled && (_slot.status == SlotStatus::StandIn || _slot.status == SlotStatus::Guest)) {
+            if (_clientHostDedicated) {
+                if (auto dummy = party.actualPlayer(); dummy && dummy != controlled && dummy->visible()) {
+                    dummy->setVisible(false);
+                }
+            }
             // A stand-in is outside the host's party; in this presentation
             // party it takes a free roster number so it can lead.
             if (!party.isMember(*controlled)) {

@@ -7440,12 +7440,83 @@ TEST_F(CoopDedicatedSessionTest, dedicated_host_enforces_zero_pause_sends_sessio
     tptr->push(11, net::encode(pause));
     host->pollNetwork();
     host->beforeTick();
+    host->afterTick();
     EXPECT_FALSE(_game->isPaused());
     _game->setPaused(true);
     EXPECT_FALSE(_game->isPaused());
 
     _game->setCoopSession(nullptr);
 }
+
+TEST_F(CoopDedicatedSessionTest, dedicated_host_hides_dummy_avatar_and_transmits_dedicated_session_flag) {
+    auto trans = std::make_unique<MultiHubHostTransport>();
+    auto *tptr = trans.get();
+    CoopConfig cfg;
+    cfg.role = CoopRole::Host;
+    cfg.mode = "free";
+    cfg.dedicated = true;
+    cfg.noPause = true;
+    cfg.noStory = true;
+    cfg.maxClients = 4;
+    cfg.build = "build-hide";
+    cfg.k1 = {true, 1, 2, 3};
+    auto host = std::make_shared<CoopSession>(*_game, cfg, std::move(trans));
+    _game->setCoopSession(host);
+
+    ASSERT_TRUE(_player->visible());
+    EXPECT_TRUE(host->isDedicatedHostDummy(*_player));
+
+    net::Hello hi;
+    hi.build = "build-hide";
+    hi.mode = "free";
+    hi.playerName = "StealthCheckGuest";
+    hi.k1 = {true, 1, 2, 3};
+    tptr->connect(12);
+    tptr->push(12, net::encode(hi));
+    host->pollNetwork();
+    host->beforeTick();
+    host->afterTick();
+
+    EXPECT_FALSE(_player->visible());
+    EXPECT_FALSE(_player->isSelectable());
+    EXPECT_TRUE(_area->ignoresCreatureCollision(*_player, *_player));
+
+    bool sawDedicatedFlag = false;
+    bool sawStoryDriverPrompt = false;
+    for (const auto &pkt : tptr->outbound[12]) {
+        net::Notice nt;
+        if (net::decode(pkt, nt)) {
+            if (nt.kind == net::NoticeKind::SessionFlags && nt.text.find("dedicated=1") != std::string::npos) {
+                sawDedicatedFlag = true;
+            }
+            if (nt.text.find("lead the story") != std::string::npos) {
+                sawStoryDriverPrompt = true;
+            }
+        }
+    }
+    EXPECT_TRUE(sawDedicatedFlag);
+    EXPECT_FALSE(sawStoryDriverPrompt);
+
+    // Client-side session parses dedicated=1 from SessionFlags and identifies local actualPlayer dummy
+    auto clientTrans = std::make_unique<MultiHubHostTransport>();
+    auto *ctptr = clientTrans.get();
+    CoopConfig ccfg;
+    ccfg.role = CoopRole::Client;
+    ccfg.mode = "free";
+    ccfg.build = "build-hide";
+    ccfg.k1 = {true, 1, 2, 3};
+    auto cli = std::make_shared<CoopSession>(*_game, ccfg, std::move(clientTrans));
+    _game->setCoopSession(cli);
+    EXPECT_FALSE(cli->isDedicatedHostDummy(*_player));
+    net::Notice dedNotice {net::NoticeKind::SessionFlags, "noPause=1|noStory=1|dedicated=1"};
+    ctptr->connect(1);
+    ctptr->push(1, net::encode(dedNotice));
+    cli->pollNetwork();
+    EXPECT_TRUE(cli->isDedicatedHostDummy(*_player));
+
+    _game->setCoopSession(nullptr);
+}
+
 
 
 

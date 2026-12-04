@@ -651,12 +651,20 @@ void HUD::updatePartyPresentation() {
     // portrait no party member holds. It is not a party member: the portrait
     // buttons still switch between the party's own members only.
     std::array<std::shared_ptr<Creature>, kPartyPortraitCount> shown;
+    auto *coop = _game.coop();
+    int outIdx = 0;
     for (int i = 0; i < kPartyPortraitCount; ++i) {
-        shown[i] = party.getMember(i);
+        auto m = party.getMember(i);
+        if (m && coop && coop->isDedicatedHostDummy(*m)) {
+            continue;
+        }
+        if (m && outIdx < kPartyPortraitCount) {
+            shown[outIdx++] = std::move(m);
+        }
     }
     _seatedGuestNames.clear();
     _seatedGuestIds.clear();
-    if (auto *coop = _game.coop(); coop && coop->isHost()) {
+    if (coop && coop->isHost()) {
         auto seated = coop->partySeatGuests();
         if (!seated.empty()) {
             std::vector<uint32_t> memberIds;

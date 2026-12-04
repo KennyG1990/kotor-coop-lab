@@ -1365,6 +1365,9 @@ bool Creature::resurrect(int hpPercent) {
 }
 
 bool Creature::isSelectable() const {
+    if (!_visible) {
+        return false;
+    }
     bool hasDropableItems = false;
     for (auto &item : _items) {
         if (item->isDropable()) {

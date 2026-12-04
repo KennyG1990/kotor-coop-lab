@@ -1211,12 +1211,14 @@ void CoopSession::clientHandleNotice(const Notice &notice) {
 
 std::string CoopSession::hostSessionFlagsPayload() const {
     return std::string("noPause=") + (pauseDisabled() ? "1" : "0") +
-           "|noStory=" + (sandboxNoStory() ? "1" : "0");
+           "|noStory=" + (sandboxNoStory() ? "1" : "0") +
+           "|dedicated=" + (_config.dedicated ? "1" : "0");
 }
 
 void CoopSession::clientHandleSessionFlags(const std::string &payload) {
     _clientNoPause = payload.find("noPause=1") != std::string::npos;
     _clientNoStory = payload.find("noStory=1") != std::string::npos;
+    _clientHostDedicated = payload.find("dedicated=1") != std::string::npos;
     if (_clientNoPause) {
         _game.setPaused(false);
     }

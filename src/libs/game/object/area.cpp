@@ -2045,6 +2045,9 @@ bool Area::findCreatureCollision(
 }
 
 bool Area::ignoresCreatureCollision(const Creature &a, const Creature &b) const {
+    if (auto *coop = _game.coop(); coop && (coop->isDedicatedHostDummy(a) || coop->isDedicatedHostDummy(b))) {
+        return true;
+    }
     if (!_game.options().game.friendlyCollisionOff) {
         return false;
     }

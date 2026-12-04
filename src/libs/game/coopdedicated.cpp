@@ -57,6 +57,9 @@ void CoopSession::hostUpdateDedicated() {
         if (pc->faction() != Faction::Neutral) {
             pc->setFaction(Faction::Neutral);
         }
+        if (pc->visible()) {
+            pc->setVisible(false);
+        }
     }
     // Who drives the story: the guest longest in the session whose character is in.
     std::vector<uint32_t> present;
@@ -78,7 +81,9 @@ void CoopSession::hostUpdateDedicated() {
     }
     if (driver && _driverNoticed != driver->clientId) {
         _driverNoticed = driver->clientId;
-        hostNotice(*driver, NoticeKind::Info, "You lead the story: the server has no leader");
+        if (!_config.noStory && !_sandboxHostActive) {
+            hostNotice(*driver, NoticeKind::Info, "You lead the story: the server has no leader");
+        }
     } else if (!driver) {
         _driverNoticed = 0;
     }

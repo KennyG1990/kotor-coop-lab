@@ -334,6 +334,7 @@ public:
     // Dedicated host (coopdedicated.cpp)
 
     bool dedicated() const { return _config.dedicated; }
+    bool isDedicatedHostDummy(const Object &object) const;
     bool guestBrain() const { return _config.guestBrain; }
     /** Host: remove a player (the admin interface). False when no such client. */
     bool kick(uint32_t clientId);
@@ -1215,6 +1216,7 @@ private:
     bool _sandboxHostActive {false};
     bool _clientNoPause {false};
     bool _clientNoStory {false};
+    bool _clientHostDedicated {false};
     bool _remoteModMenuActive {false};
     bool _startZoneSent {false};
     struct SandboxInteraction {
