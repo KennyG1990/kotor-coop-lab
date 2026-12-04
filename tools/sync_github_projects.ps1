@@ -25,26 +25,26 @@ $RoadmapItems = @(
     @{
         Title = '[v0.7.0] Tiered Gear, Crystal & Mod Vendors (Credit Sink)'
         Labels = @('enhancement')
-        State = 'open'
-        Body = "Add Lv 10/20/30/40/50 gear, crystal, and upgrade mod vendors so credits drive real RPG progression."
+        State = 'closed'
+        Body = "Implemented verified 5-tier K1 & K2 vendor catalogs (!shop, !buy, !sell) with equipped-item protection and atomic credit rollback (v0.7.0 Wave 1)."
     },
     @{
         Title = '[v0.7.0] Player-to-Player !trade & Persistent !bank Stash'
         Labels = @('enhancement')
-        State = 'open'
-        Body = "Two-player confirmed item/credit trade workflow plus per-account cross-zone vault stash."
+        State = 'closed'
+        Body = "Implemented atomic 2-player !trade with confirm invalidation & rollback plus persistent K1<->K2 !bank vault stash (v0.7.0 Wave 1)."
     },
     @{
         Title = '[v0.7.0] Credit-Funded Character !respec Terminal'
         Labels = @('enhancement')
-        State = 'open'
-        Body = "Allow resetting feats, Force powers, skills, and Level 8/15 class promotion at hub terminals."
+        State = 'closed'
+        Body = "Implemented coopsandbox respec + !respec confirm resetting feats/powers/skills to Lv1 while preserving XP & gear (v0.7.0 Wave 1)."
     },
     @{
         Title = '[v0.7.0] Unified Galactic Comlink In-Game MMO Menu'
         Labels = @('enhancement')
-        State = 'open'
-        Body = "Surface Party, Factions, Job Board, Travel, PvP/Alignment, and Respec via interactive UI instead of 23 ! chat commands."
+        State = 'closed'
+        Body = "Implemented paginated Galactic Comlink ModMenuScreen on ops_board and !menu/!comlink (v0.7.0 Wave 1)."
     },
     @{
         Title = '[v0.8.0] Tank Threat/Aggro, !taunt, Party Buff HUD & Death Recap'

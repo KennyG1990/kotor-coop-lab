@@ -32,6 +32,8 @@ from . import (
     flashpoint as flashpoint_mod,
     jedi,
     locker as locker_mod,
+    mmo_comlink as comlink_mod,
+    mmo_economy as econ_mod,
     openrouter_setup,
     sandbox as sandbox_mod,
     settings_page,
@@ -877,6 +879,7 @@ class SandboxServerDaemon:
         self.quest_broker = None
         self.board_offers = []
         self.dq_spawns = {}
+        self.trade_mgr = econ_mod.TradeManager()
         self.menus_opened = 0
         self.interactions_handled = 0
         self.events = []
@@ -916,6 +919,9 @@ class SandboxServerDaemon:
     def _evict_player(self, gname):
         if not gname:
             return
+        partner = self.trade_mgr.clear_player(gname)
+        if partner:
+            self._say(f"[TRADE] Trade between {gname} and {partner} cancelled (player left zone).")
         self._despawn_personal_champion(gname)
         self._leave_party_by_name(gname, silent=True, evicting=True)
         self.party_invites.pop(gname, None)
@@ -992,6 +998,31 @@ class SandboxServerDaemon:
             return bool((res or {}).get('ok', True))
         except Exception:
             return False
+
+        else:
+            return False
+
+    def _ebon_hawk_zone_id(self):
+        return sandbox_mod.EBON_HAWK_ZONE_ID
+
+    def _latest_clients(self):
+        try:
+            net = self.host.state('netstatus')
+            return list((net or {}).get('clients') or ())
+        except Exception:
+            return []
+
+    def _unstuck_to_hub(self, speaker: str, guest_entry: dict) -> bool:
+        dpt = self._safe_point(self.districts.get('hub_plaza') or (0.0, 0.0, 0.0), clearance=0.75)
+        cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+        tref = str(int(cid)) if cid is not None else speaker
+        self._move_guest(tref, dpt)
+        prec = self._ensure_player(speaker, mark_dirty=True)
+        prec['district'] = 'hub_plaza'
+        self._dirty_players.add(speaker)
+        self._save_players()
+        self._say(f"[UNSTUCK] {speaker} returned cleanly to hub_plaza.")
+        return True
 
     def send_remote_menu(self, client_ref, spec: dict, actions: list) -> bool:
         """Validate `ModMenuSpec` invariants (`settings_page._validate_spec`) and push to guest HUD."""
@@ -1304,6 +1335,8 @@ class SandboxServerDaemon:
                 dynamic_quests_completed=0,
                 influence=0,
                 npc_opinions={},
+                bank_credits=0,
+                bank_items=[],
             )
             self.players[name] = rec
             self._dirty_players.add(name)
@@ -1336,6 +1369,8 @@ class SandboxServerDaemon:
             rec.setdefault('dynamic_quests_completed', 0)
             rec.setdefault('influence', 0)
             rec.setdefault('npc_opinions', {})
+            rec.setdefault('bank_credits', 0)
+            rec.setdefault('bank_items', [])
         if mark_dirty:
             self._dirty_players.add(name)
         return rec
@@ -1518,6 +1553,70 @@ class SandboxServerDaemon:
             else:
                 self._say(f"[PARTY] Party #{pid} disbanded.")
         return pid
+
+    def _handle_trade_command(self, speaker, guest_entry, arg, clients):
+        parts = str(arg or '').strip().split()
+        sub = parts[0].lower() if parts else 'status'
+        online_by_name = {}
+        for c in (clients or ()):
+            if isinstance(c, dict):
+                cn = ((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
+                if cn:
+                    online_by_name[cn.lower()] = c
+        online_by_name.setdefault(speaker.lower(), guest_entry)
+
+        if sub in ('status', 'info'):
+            sess = self.trade_mgr.get_session(speaker)
+            if sess is None:
+                self._say(f"{speaker}: no active trade. Usage: '!trade <player>', '!trade credits <n>', '!trade add <item> [qty]', '!trade confirm', '!trade cancel'.")
+            else:
+                p1, p2 = sess['players']
+                o1, o2 = sess['offers'][p1.lower()], sess['offers'][p2.lower()]
+                self._say(
+                    f"[TRADE] {p1} ({o1['credits']}cr, {sum(o1['items'].values())} items, ok={o1['confirmed']}) "
+                    f"<-> {p2} ({o2['credits']}cr, {sum(o2['items'].values())} items, ok={o2['confirmed']})"
+                )
+            return
+        if sub in ('cancel', 'reject', 'abort'):
+            partner = self.trade_mgr.clear_player(speaker)
+            if partner:
+                self._say(f"[TRADE] {speaker} cancelled trade with {partner}.")
+            else:
+                self._say(f"{speaker}: no active trade to cancel.")
+            return
+        if sub == 'confirm':
+            _, msg = self.trade_mgr.confirm(self, speaker, online_by_name)
+            self._say(msg)
+            return
+        if sub in ('credits', 'cr', 'gold') and len(parts) >= 2:
+            try:
+                amt = int(parts[1])
+            except ValueError:
+                self._say(f"{speaker}: invalid credit amount '{parts[1]}'.")
+                return
+            _, msg = self.trade_mgr.set_credits(self, guest_entry, speaker, amt)
+            self._say(msg)
+            return
+        if sub == 'add' and len(parts) >= 2:
+            qty = 1
+            item_q = parts[1]
+            if len(parts) >= 3 and parts[-1].isdigit():
+                qty = int(parts[-1])
+                item_q = ' '.join(parts[1:-1])
+            elif len(parts) > 2:
+                item_q = ' '.join(parts[1:])
+            _, msg = self.trade_mgr.add_item(self, guest_entry, speaker, item_q, qty)
+            self._say(msg)
+            return
+
+        # Otherwise treat `arg` as target player name to initiate a trade session.
+        target = self._find_guest_by_name(clients, str(arg or '').strip())
+        if target is None:
+            self._say(f"{speaker}: player '{arg}' is not online in this zone for trade.")
+            return
+        pname = ((target.get('guest') or {}).get('name') or target.get('name') or '').strip()
+        _, msg = self.trade_mgr.open_trade(speaker, pname)
+        self._say(msg)
 
     def _handle_party_command(self, speaker, guest_entry, arg, clients):
         parts = str(arg or '').strip().split()
@@ -4962,7 +5061,86 @@ class SandboxServerDaemon:
                     self._say(f"[JOB BOARD] {summary or 'No contracts here.'} | Accept: '!jobs accept <1..3>' or '!jobs murder'")
                 continue
             elif vlow == '!help':
-                self._say('Commands: !status | !jobs | !case | !verdict | !origin | !party | !rift | !echoes | !align | !pvp | !board | !travel <z> | !zones | !where | !boss | !unstuck | !rest | !abandon | !factions | !join <f> | !quest | !talk <npc> | !prestige <cls>')
+                self._say(
+                    'Commands: !menu | !shop | !buy | !sell | !bank | !trade | !respec | !taunt | '
+                    '!status | !jobs | !party | !rift | !travel <z> | !boss | !unstuck | !rest | !factions | !quest | !talk'
+                )
+            elif vlow in ('!menu', '!comlink'):
+                cid = guest.get('id')
+                if cid is None:
+                    self._say(f'{speaker}: Comlink UI requires an active game client connection.')
+                else:
+                    comlink_mod.open_main_comlink(self, int(cid), speaker, guest)
+            elif vlow == '!shop':
+                alow = arg.strip().lower()
+                if alow == 'menu':
+                    cid = guest.get('id')
+                    if cid is not None:
+                        comlink_mod.open_shop_menu(self, int(cid), speaker, guest)
+                elif not alow:
+                    self._say(econ_mod.format_shop_summary(self))
+                elif alow.isdigit() and 1 <= int(alow) <= 5:
+                    self._say(econ_mod.format_shop_summary(self, int(alow)))
+                else:
+                    self._say(f"{speaker}: usage '!shop [1..5 | menu]' or '!buy <code> [qty]'.")
+            elif vlow == '!buy':
+                parts = arg.split()
+                if not parts:
+                    self._say(f"{speaker}: usage '!buy <code_or_name> [qty=1]'. Type '!shop' for tiers.")
+                else:
+                    qty = 1
+                    item_q = arg.strip()
+                    if len(parts) >= 2 and parts[-1].isdigit():
+                        qty = int(parts[-1])
+                        item_q = ' '.join(parts[:-1])
+                    _, msg = econ_mod.buy_item(self, guest, speaker, item_q, qty)
+                    self._say(msg)
+            elif vlow == '!sell':
+                parts = arg.split()
+                if not parts:
+                    self._say(f"{speaker}: usage '!sell <item_or_#> [qty=1]'.")
+                else:
+                    qty = 1
+                    item_q = arg.strip()
+                    if len(parts) >= 2 and parts[-1].isdigit():
+                        qty = int(parts[-1])
+                        item_q = ' '.join(parts[:-1])
+                    _, msg = econ_mod.sell_item(self, guest, speaker, item_q, qty)
+                    self._say(msg)
+            elif vlow == '!bank':
+                parts = arg.split()
+                sub = parts[0].lower() if parts else ''
+                if not sub or sub == 'status':
+                    self._say(econ_mod.bank_summary(self, guest, speaker))
+                elif sub == 'menu':
+                    cid = guest.get('id')
+                    if cid is not None:
+                        comlink_mod.open_bank_menu(self, int(cid), speaker, guest)
+                elif sub in ('deposit', 'dep', 'store') and len(parts) >= 2:
+                    qty = 1
+                    target_tok = parts[1]
+                    if len(parts) >= 3 and parts[-1].isdigit():
+                        qty = int(parts[-1])
+                        target_tok = ' '.join(parts[1:-1])
+                    _, msg = econ_mod.bank_deposit(self, guest, speaker, target_tok, qty)
+                    self._say(msg)
+                elif sub in ('withdraw', 'get', 'take') and len(parts) >= 2:
+                    qty = 1
+                    target_tok = parts[1]
+                    if len(parts) >= 3 and parts[-1].isdigit():
+                        qty = int(parts[-1])
+                        target_tok = ' '.join(parts[1:-1])
+                    _, msg = econ_mod.bank_withdraw(self, guest, speaker, target_tok, qty)
+                    self._say(msg)
+                else:
+                    self._say(f"{speaker}: usage '!bank [deposit <amt|item> [qty] | withdraw <amt|item|#> [qty] | menu]'.")
+            elif vlow == '!trade':
+                self._handle_trade_command(speaker, guest, arg, clients)
+            elif vlow == '!respec':
+                _, msg = econ_mod.respec_player(self, guest, speaker, confirm=(arg.strip().lower() == 'confirm'))
+                self._say(msg)
+            elif vlow == '!taunt':
+                comlink_mod.taunt_nearest_hostile(self, guest, speaker)
             elif vlow == '!status':
                 prec = self._ensure_player(speaker)
                 lvl = self._effective_level(guest)
@@ -5527,39 +5705,7 @@ class SandboxServerDaemon:
                     ],
                 )
             elif role == 'ops_board':
-                prec = self._ensure_player(pname)
-                party = self._party_of(pname)
-                p_txt = f"Party #{party['id']}: {', '.join(party['members'])}" if party else 'Solo (No Active Strike Team)'
-                spec = {
-                    'button': 'Operations Board',
-                    'title': 'GALACTIC OPERATIONS BOARD',
-                    'text': f'{p_txt}\nVault Clears: {int(prec.get("flashpoint_clears") or 0)} | Boss Kills: {self.boss_kills}',
-                    'rows': [
-                        '1. Board Ebon Hawk (Raids & Flashpoints)',
-                        '2. Level 8+ Class Promotion',
-                        '3. Form Strike Party',
-                        '4. Track World Boss / Holocron Rift',
-                        '5. Save Authoritative Character Vault',
-                    ],
-                    'back': 'Close',
-                }
-                self.send_remote_menu(
-                    int(cid),
-                    spec,
-                    [
-                        lambda g=guest, p=pname: (
-                            self._travel_to_zone(p, sandbox_mod.EBON_HAWK_ZONE_ID, guest_entry=g)
-                            if self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values()
-                            else self._say(
-                                f"{p}: return to Spaceport ({sandbox_mod.PLANET_SPACEPORT.get(self.zone.planet, 'manm26aa')}) and board the Ebon Hawk to launch Raids or Flashpoints."
-                            )
-                        ),
-                        lambda c=int(cid), p=pname, g=guest: self._open_class_promotion_menu(c, p, g, page=1),
-                        lambda g=guest, p=pname, cl=clients: self._handle_party_command(p, g, 'create', cl),
-                        lambda g=guest, p=pname, n=now: self._handle_rift_command(p, g, '', n),
-                        lambda: self.sync_vault_snapshots(),
-                    ],
-                )
+                comlink_mod.open_main_comlink(self, int(cid), pname, guest)
             elif role == 'module_transition':
                 target_mod = str(ev.get('tag') or '').strip().lower()
                 if target_mod == sandbox_mod.EBON_HAWK_ZONE_ID:

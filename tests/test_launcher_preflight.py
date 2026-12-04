@@ -70,13 +70,13 @@ class HypeDeckTests(unittest.TestCase):
 
 
 class MultiGameProfileTests(unittest.TestCase):
-    def test_k1_active_and_k2_coming_soon_profiles(self):
+    def test_k1_active_and_k2_active_profiles(self):
         k1 = games.profile_for('k1')
         k2 = games.profile_for('k2')
         self.assertTrue(k1['enabled'])
         self.assertEqual(k1['status'], 'active')
-        self.assertFalse(k2['enabled'])
-        self.assertEqual(k2['status'], 'coming_soon')
+        self.assertTrue(k2['enabled'])
+        self.assertEqual(k2['status'], 'active')
         self.assertEqual(k2['steam_app'], '208580')
 
     def test_k1_and_k2_source_validation_distinguishes_games(self):

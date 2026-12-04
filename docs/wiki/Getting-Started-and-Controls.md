@@ -53,6 +53,14 @@ You **cannot teleport across planets** from the middle of a dungeon or desert:
 | Command | Effect |
 |---|---|
 | `!help` | Print command summary in chat |
+| `!menu` / `!comlink` | Open the **Galactic Comlink** UI menu (Vendor, Bank, Respec/Class, Travel/`!taunt`, Party/Jobs) |
+| `!shop [1..5 \| menu]` | Browse 5-tier K1/K2 vendor equipment & consumables (`!shop 1..5` or open Vendor menu) |
+| `!buy <code> [qty]` | Purchase gear, medpacs, crystals, or implants for credits |
+| `!sell <item\|#> [qty]` | Sell unequipped backpack items for credits (equipped gear protected) |
+| `!bank [deposit \| withdraw]` | Store or withdraw credits and items across planets & K1/K2 epochs |
+| `!trade <player\|add\|credits\|confirm\|cancel>` | Atomic 2-player credit & item trade |
+| `!respec [confirm]` | Reset build to Level 1 while preserving XP & gear for scaling credit fee |
+| `!taunt` | Pull aggro from the nearest boss or hostile enemy onto yourself |
 | `!status` | Show level, rank, party, alignment band, PvP K/D, bounty, factions & active boss phase |
 | `!origin [zone]` | Pick your starting world (before lock-in) |
 | `!zones [filter]` | List zone IDs & planets (e.g., `!zones raid` or `!zones nar`) |

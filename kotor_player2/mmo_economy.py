@@ -1,0 +1,738 @@
+"""Playable MMO economy: verified 5-tier K1/K2 vendor shops, persistent cross-epoch bank, atomic 2P trade, and credit-funded respec."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+
+RAID_ONLY_UNIQUES = frozenset({
+    'g_a_mstrrobe01', 'g_a_mstrrobe02', 'g_a_mstrrobe03',
+    'g_a_kghtrobe03', 'g_a_class8005',
+    'g_w_dblsbr001', 'g_w_lghtsbr05', 'g_w_lghtsbr06',
+    'g_w_sbrcrstl14', 'g_w_sbrcrstl15', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19',
+    'a_robe_15', 'a_robe_16', 'u_l_crys_18', 'u_l_crys_19',
+})
+BANNED_STATIC_PREFIXES = (
+    'g_a_mstrrobe',
+    'g_w_sbrcrstl14', 'g_w_sbrcrstl15', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19',
+)
+MAX_BANK_SLOTS = 40
+MAX_TRADE_QTY = 20
+DEFAULT_SELL_PRICE = 35
+
+
+@dataclass(frozen=True)
+class ShopItem:
+    tier: int
+    tier_name: str
+    code: str
+    resref: str
+    name: str
+    price: int
+    sell_price: int
+    min_level: int
+    category: str
+
+
+TIER_NAMES = {
+    1: 'Starter Supplies',
+    2: 'Field Armory',
+    3: 'Heavy Arsenal',
+    4: 'Jedi Enclave',
+    5: 'Master Quartermaster',
+}
+
+
+K1_CATALOG: tuple[ShopItem, ...] = (
+    # Tier 1: Starter Supplies (Lv 1+)
+    ShopItem(1, TIER_NAMES[1], 'medpac', 'g_i_medeqpmnt01', 'Medpac', 40, 20, 1, 'consumable'),
+    ShopItem(1, TIER_NAMES[1], 'vibro', 'g_w_vbroswrd01', 'Vibroblade', 150, 75, 1, 'melee'),
+    ShopItem(1, TIER_NAMES[1], 'blaster', 'g_w_blstrpstl001', 'Blaster Pistol', 160, 80, 1, 'ranged'),
+    ShopItem(1, TIER_NAMES[1], 'lightarmor', 'g_a_class4001', 'Combat Suit', 200, 100, 1, 'armor'),
+    ShopItem(1, TIER_NAMES[1], 'belt1', 'g_i_belt001', 'Adrenaline Stim Belt', 120, 60, 1, 'gear'),
+    # Tier 2: Field Armory (Lv 4+)
+    ShopItem(2, TIER_NAMES[2], 'advmed', 'g_i_medeqpmnt04', 'Advanced Medpac', 120, 60, 4, 'consumable'),
+    ShopItem(2, TIER_NAMES[2], 'rifle', 'g_w_blstrrfl001', 'Blaster Rifle', 420, 210, 4, 'ranged'),
+    ShopItem(2, TIER_NAMES[2], 'heavyblaster', 'g_w_hvyblstr01', 'Heavy Blaster', 480, 240, 4, 'ranged'),
+    ShopItem(2, TIER_NAMES[2], 'medarmor', 'g_a_class5001', 'Republic Armor', 550, 275, 4, 'armor'),
+    ShopItem(2, TIER_NAMES[2], 'gloves1', 'g_i_gauntlet01', 'Stabilizer Gauntlets', 360, 180, 4, 'gear'),
+    # Tier 3: Heavy Arsenal (Lv 8+)
+    ShopItem(3, TIER_NAMES[3], 'rptblaster', 'g_w_rptnblstr01', 'Light Repeating Blaster', 950, 475, 8, 'ranged'),
+    ShopItem(3, TIER_NAMES[3], 'disruptor', 'g_w_dsrptpstl001', 'Disruptor Pistol', 1100, 550, 8, 'ranged'),
+    ShopItem(3, TIER_NAMES[3], 'heavyarmor', 'g_a_class6001', 'Light Battle Armor', 1350, 675, 8, 'armor'),
+    ShopItem(3, TIER_NAMES[3], 'implant1', 'g_i_implant101', 'Cardio Package', 850, 425, 8, 'gear'),
+    ShopItem(3, TIER_NAMES[3], 'shieldband', 'g_i_frarmbnds01', 'Energy Shield', 650, 325, 8, 'gear'),
+    # Tier 4: Jedi Enclave (Lv 10+)
+    ShopItem(4, TIER_NAMES[4], 'jedirobe', 'g_a_jedirobe01', 'Jedi Padawan Robe', 1400, 700, 10, 'armor'),
+    ShopItem(4, TIER_NAMES[4], 'lightsaber', 'g_w_lghtsbr01', 'Lightsaber', 2400, 1200, 10, 'melee'),
+    ShopItem(4, TIER_NAMES[4], 'bluecrystal', 'g_w_sbrcrstl01', 'Rubat Saber Crystal', 1800, 900, 10, 'crystal'),
+    ShopItem(4, TIER_NAMES[4], 'implant2', 'g_i_implant201', 'Memory Package', 1650, 825, 10, 'gear'),
+    ShopItem(4, TIER_NAMES[4], 'wararmor', 'g_a_class7001', 'Heavy Combat Suit', 1900, 950, 10, 'armor'),
+    # Tier 5: Master Quartermaster (Lv 15+)
+    ShopItem(5, TIER_NAMES[5], 'knightrobe', 'g_a_kghtrobe01', 'Jedi Knight Robe', 3200, 1600, 15, 'armor'),
+    ShopItem(5, TIER_NAMES[5], 'mastersaber', 'g_w_lghtsbr04', 'Blue Master Saber', 4200, 2100, 15, 'melee'),
+    ShopItem(5, TIER_NAMES[5], 'silvercrystal', 'g_w_sbrcrstl16', 'Velmorite Crystal', 3500, 1750, 15, 'crystal'),
+    ShopItem(5, TIER_NAMES[5], 'implant3', 'g_i_implant301', 'Bavakar Strength Chip', 3000, 1500, 15, 'gear'),
+    ShopItem(5, TIER_NAMES[5], 'battleplate', 'g_a_class8001', 'Battle Armor Plate', 3800, 1900, 15, 'armor'),
+)
+
+
+K2_CATALOG: tuple[ShopItem, ...] = (
+    # Tier 1: Starter Supplies (Lv 1+)
+    ShopItem(1, TIER_NAMES[1], 'medpac', 'g_i_medeqpmnt01', 'Medpac', 40, 20, 1, 'consumable'),
+    ShopItem(1, TIER_NAMES[1], 'vibro', 'w_melee_01', 'Vibroblade', 150, 75, 1, 'melee'),
+    ShopItem(1, TIER_NAMES[1], 'blaster', 'w_blaste_01', 'Blaster Pistol', 160, 80, 1, 'ranged'),
+    ShopItem(1, TIER_NAMES[1], 'lightarmor', 'a_light_01', 'Light Flight Suit', 200, 100, 1, 'armor'),
+    ShopItem(1, TIER_NAMES[1], 'belt1', 'a_belt_01', 'Tech Specialist Belt', 120, 60, 1, 'gear'),
+    # Tier 2: Field Armory (Lv 4+)
+    ShopItem(2, TIER_NAMES[2], 'advmed', 'g_i_medeqpmnt04', 'Advanced Medpac', 120, 60, 4, 'consumable'),
+    ShopItem(2, TIER_NAMES[2], 'heavyvibro', 'w_melee_05', 'Zabrak Vibroblade', 440, 220, 4, 'melee'),
+    ShopItem(2, TIER_NAMES[2], 'heavyblaster', 'w_blaste_05', 'Repeating Blaster', 480, 240, 4, 'ranged'),
+    ShopItem(2, TIER_NAMES[2], 'medarmor', 'a_medium_01', 'Cinnagar War Suit', 550, 275, 4, 'armor'),
+    ShopItem(2, TIER_NAMES[2], 'gloves1', 'a_gloves_01', 'Targeter Gloves', 360, 180, 4, 'gear'),
+    # Tier 3: Heavy Arsenal (Lv 8+)
+    ShopItem(3, TIER_NAMES[3], 'elitesword', 'w_melee_10', 'Echani Vibrosword', 980, 490, 8, 'melee'),
+    ShopItem(3, TIER_NAMES[3], 'disruptor', 'w_blaste_10', 'Mandalorian Disintegrator', 1100, 550, 8, 'ranged'),
+    ShopItem(3, TIER_NAMES[3], 'heavyarmor', 'a_heavy_01', 'Heavy Durasteel Armor', 1350, 675, 8, 'armor'),
+    ShopItem(3, TIER_NAMES[3], 'implant1', 'e_imp1_01', 'Reflex Package', 850, 425, 8, 'gear'),
+    ShopItem(3, TIER_NAMES[3], 'belt2', 'a_belt_08', 'Inertial Inhibitor Belt', 650, 325, 8, 'gear'),
+    # Tier 4: Jedi Enclave (Lv 10+)
+    ShopItem(4, TIER_NAMES[4], 'jedirobe', 'a_robe_01', 'Padawan Robe', 1400, 700, 10, 'armor'),
+    ShopItem(4, TIER_NAMES[4], 'lightsaber', 'g_w_lghtsbr01', 'Lightsaber', 2400, 1200, 10, 'melee'),
+    ShopItem(4, TIER_NAMES[4], 'crystal1', 'u_l_crys_01', 'Focusing Crystal', 1800, 900, 10, 'crystal'),
+    ShopItem(4, TIER_NAMES[4], 'implant2', 'e_imp2_01', 'Pheromone Package', 1650, 825, 10, 'gear'),
+    ShopItem(4, TIER_NAMES[4], 'wararmor', 'a_heavy_06', 'Mandalorian Battle Armor', 1900, 950, 10, 'armor'),
+    # Tier 5: Master Quartermaster (Lv 15+)
+    ShopItem(5, TIER_NAMES[5], 'knightrobe', 'a_robe_05', 'Jedi Master Tunic', 3200, 1600, 15, 'armor'),
+    ShopItem(5, TIER_NAMES[5], 'mastersaber', 'g_w_lghtsbr04', 'Blue Master Saber', 4200, 2100, 15, 'melee'),
+    ShopItem(5, TIER_NAMES[5], 'crystal2', 'u_l_crys_10', 'Upari Saber Crystal', 3500, 1750, 15, 'crystal'),
+    ShopItem(5, TIER_NAMES[5], 'implant3', 'e_imp3_01', 'Immunity D-Package', 3000, 1500, 15, 'gear'),
+    ShopItem(5, TIER_NAMES[5], 'battleplate', 'a_heavy_10', 'Matrix Battle Armor', 3800, 1900, 15, 'armor'),
+)
+
+
+def is_raid_restricted(resref: str) -> bool:
+    low = str(resref or '').strip().lower()
+    if not low:
+        return True
+    if low in RAID_ONLY_UNIQUES:
+        return True
+    return any(low.startswith(pref) for pref in BANNED_STATIC_PREFIXES)
+
+
+def catalog_for_epoch(game_id: str) -> tuple[ShopItem, ...]:
+    gid = str(game_id or 'k1').strip().lower()
+    items = K2_CATALOG if gid == 'k2' else K1_CATALOG
+    return tuple(it for it in items if not is_raid_restricted(it.resref))
+
+
+def catalog_index_by_resref() -> dict[str, ShopItem]:
+    out: dict[str, ShopItem] = {}
+    for item in K1_CATALOG + K2_CATALOG:
+        out.setdefault(item.resref.lower(), item)
+    return out
+
+
+_ITEM_BY_RESREF = catalog_index_by_resref()
+
+
+def resolve_shop_item(query: str, *, game_id: str = 'k1') -> ShopItem | None:
+    q = str(query or '').strip().lower()
+    if not q:
+        return None
+    items = catalog_for_epoch(game_id)
+    for it in items:
+        if it.code == q or it.resref.lower() == q:
+            return it
+    for it in items:
+        if it.name.lower() == q or q in it.name.lower() or q in it.code:
+            return it
+    return None
+
+
+def tier_items(tier: int, *, game_id: str = 'k1') -> list[ShopItem]:
+    return [it for it in catalog_for_epoch(game_id) if it.tier == int(tier)]
+
+
+def sell_value_for(resref: str, *, game_id: str = 'k1') -> int:
+    low = str(resref or '').strip().lower()
+    for it in catalog_for_epoch(game_id):
+        if it.resref.lower() == low:
+            return max(10, int(it.sell_price))
+    spec = _ITEM_BY_RESREF.get(low)
+    if spec is not None:
+        return max(10, int(spec.sell_price))
+    if low.startswith(('g_w_lghtsbr', 'g_a_kghtrobe', 'g_a_class8', 'a_heavy_1', 'a_robe_')):
+        return 450
+    if low.startswith(('g_w_', 'g_a_', 'w_', 'a_')):
+        return 95
+    if low.startswith(('g_i_implant', 'e_imp')):
+        return 250
+    return DEFAULT_SELL_PRICE
+
+
+def display_name_for(item_dict: dict) -> str:
+    resref = str(item_dict.get('resref') or '').strip().lower()
+    spec = _ITEM_BY_RESREF.get(resref)
+    raw = str(item_dict.get('name') or '').strip()
+    if raw and raw.lower() != resref:
+        return raw
+    if spec is not None:
+        return spec.name
+    return resref
+
+
+def _player_epoch(daemon) -> str:
+    z = getattr(daemon, 'zone', None)
+    gid = getattr(z, 'game_id', 'k1')
+    return str(gid or 'k1').strip().lower()
+
+
+def _target_ref(guest_entry: dict, speaker: str) -> str:
+    cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+    return str(int(cid)) if cid is not None else str(speaker)
+
+
+def _speaker_name(guest_entry: dict, fallback: str = '') -> str:
+    g = guest_entry.get('guest') if isinstance(guest_entry, dict) else None
+    return str((g or {}).get('name') or guest_entry.get('name') or fallback or '').strip()
+
+
+def _parse_int(tok: str, default: int | None = None) -> int | None:
+    try:
+        return int(str(tok).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def inspect_inventory(daemon, guest_entry: dict, speaker: str) -> tuple[int, list[dict]]:
+    """Query live guest wallet + items via `coopsandbox inventory`."""
+    tref = _target_ref(guest_entry, speaker)
+    res = daemon._sandbox_op('inventory', tref)
+    credits = int(res.get('credits') or 0)
+    items = [x for x in (res.get('items') or ()) if isinstance(x, dict)]
+    return credits, items
+
+
+def find_backpack_match(items: list[dict], query: str) -> tuple[dict | None, str]:
+    """Match an unequipped backpack item by 1-based bag index, resref, code, or name.
+
+    Returns `(item_dict, '')` on success, `(None, error_reason)` on failure.
+    Never selects equipped slots for removal.
+    """
+    q = str(query or '').strip().lower()
+    if not q:
+        return None, 'specify an item index or name'
+    backpack = [it for it in items if not it.get('equipped')]
+    equipped = [it for it in items if it.get('equipped')]
+
+    idx = _parse_int(q)
+    if idx is not None:
+        if 1 <= idx <= len(backpack):
+            return backpack[idx - 1], ''
+        return None, f'no backpack item at slot #{idx} (bag has {len(backpack)} items)'
+
+    spec_match = resolve_shop_item(q, game_id='k1') or resolve_shop_item(q, game_id='k2')
+    want_resref = spec_match.resref.lower() if spec_match else q
+
+    for it in backpack:
+        rr = str(it.get('resref') or '').lower()
+        name = display_name_for(it).lower()
+        tag = str(it.get('tag') or '').lower()
+        if rr == q or rr == want_resref or name == q or tag == q:
+            return it, ''
+    for it in backpack:
+        rr = str(it.get('resref') or '').lower()
+        name = display_name_for(it).lower()
+        if q in rr or q in name:
+            return it, ''
+
+    for eq in equipped:
+        rr = str(eq.get('resref') or '').lower()
+        name = display_name_for(eq).lower()
+        if rr == q or rr == want_resref or q in name or q in rr:
+            return None, f"cannot use equipped '{display_name_for(eq)}' — unequip it in KotOR Inventory first"
+    return None, f"no unequipped item matching '{query}' in your backpack"
+
+
+def format_shop_summary(daemon, tier: int | None = None, *, game_id: str | None = None) -> str:
+    gid = game_id or _player_epoch(daemon)
+    if tier is None:
+        tiers = ' | '.join(f"{t}:{TIER_NAMES[t]}(Lv{min(it.min_level for it in tier_items(t, game_id=gid))}+)" for t in range(1, 6))
+        return f"[SHOP {gid.upper()}] Tiers {tiers} | '!shop <1..5>', '!buy <code> [qty]', '!sell <item|#> [qty]'"
+    items = tier_items(tier, game_id=gid)
+    if not items:
+        return f"[SHOP] Tier {tier} has no items."
+    bits = [f"{it.code}:{it.name}({it.price}cr/Lv{it.min_level})" for it in items]
+    return f"[SHOP T{tier} {TIER_NAMES.get(tier, '')}] {' | '.join(bits)}"
+
+
+def buy_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1) -> tuple[bool, str]:
+    """Purchase `count` units of `query` cleanly with fail-closed rollback on grant error."""
+    if count < 1 or count > MAX_TRADE_QTY:
+        return False, f"{speaker}: quantity must be between 1 and {MAX_TRADE_QTY}."
+    gid = _player_epoch(daemon)
+    spec = resolve_shop_item(query, game_id=gid)
+    if spec is None:
+        return False, f"{speaker}: unknown vendor item '{query}'. Try '!shop 1..5'."
+    if is_raid_restricted(spec.resref):
+        return False, f"{speaker}: '{spec.name}' is raid-restricted and cannot be purchased."
+    lvl = daemon._effective_level(guest_entry)
+    if lvl < spec.min_level:
+        return False, f"{speaker}: {spec.name} requires Level {spec.min_level} (you are Level {lvl})."
+
+    tref = _target_ref(guest_entry, speaker)
+    total_cost = int(spec.price) * int(count)
+    try:
+        credits, _ = inspect_inventory(daemon, guest_entry, speaker)
+    except RuntimeError as err:
+        return False, f"{speaker}: vendor link unavailable ({err})."
+    if credits < total_cost:
+        return False, f"{speaker}: need {total_cost} cr for {count}x {spec.name} (you have {credits} cr)."
+
+    try:
+        daemon._sandbox_op('grant', tref, 0, -total_cost, '-')
+    except RuntimeError as err:
+        return False, f"{speaker}: payment failed ({err})."
+
+    csv_items = ','.join([spec.resref] * int(count))
+    try:
+        gres = daemon._sandbox_op('grant', tref, 0, 0, csv_items)
+        added = list((gres or {}).get('items') or ())
+        skipped = list((gres or {}).get('skipped') or ())
+        if len(added) != int(count) or skipped:
+            if added:
+                try:
+                    daemon._sandbox_op('take_item', tref, spec.resref, len(added))
+                except RuntimeError:
+                    pass
+            try:
+                daemon._sandbox_op('grant', tref, 0, total_cost, '-')
+            except RuntimeError:
+                pass
+            return False, f"{speaker}: vendor could not deliver {spec.resref} in this zone — refunded {total_cost} cr."
+    except RuntimeError:
+        try:
+            daemon._sandbox_op('grant', tref, 0, total_cost, '-')
+        except RuntimeError:
+            pass
+        return False, f"{speaker}: item delivery failed — refunded {total_cost} cr."
+
+    return True, f"[SHOP] {speaker} bought {count}x {spec.name} for {total_cost} cr ({credits - total_cost} cr left)."
+
+
+def sell_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1) -> tuple[bool, str]:
+    """Sell `count` units of unequipped backpack item `query`, failing closed on equipped or missing stacks."""
+    if count < 1 or count > MAX_TRADE_QTY:
+        return False, f"{speaker}: quantity must be between 1 and {MAX_TRADE_QTY}."
+    tref = _target_ref(guest_entry, speaker)
+    try:
+        _, items = inspect_inventory(daemon, guest_entry, speaker)
+    except RuntimeError as err:
+        return False, f"{speaker}: cannot read inventory ({err})."
+
+    match, reason = find_backpack_match(items, query)
+    if match is None:
+        return False, f"{speaker}: {reason}."
+    resref = str(match.get('resref') or '').lower()
+    available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
+    if available < count:
+        return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} in backpack."
+
+    unit_price = sell_value_for(resref, game_id=_player_epoch(daemon))
+    payout = unit_price * int(count)
+    try:
+        tres = daemon._sandbox_op('take_item', tref, resref, int(count))
+        if int((tres or {}).get('removed') or 0) != int(count):
+            return False, f"{speaker}: sell failed (could not remove {count}x {resref})."
+    except RuntimeError as err:
+        return False, f"{speaker}: cannot sell item ({err})."
+
+    try:
+        daemon._sandbox_op('grant', tref, 0, payout, '-')
+    except RuntimeError:
+        try:
+            daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * int(count)))
+        except RuntimeError:
+            pass
+        return False, f"{speaker}: credit payout failed — item returned."
+
+    return True, f"[SHOP] {speaker} sold {count}x {display_name_for(match)} for +{payout} cr."
+
+
+def _bank_items_list(prec: dict) -> list[dict]:
+    items = prec.setdefault('bank_items', [])
+    if not isinstance(items, list):
+        items = []
+        prec['bank_items'] = items
+    return items
+
+
+def bank_summary(daemon, guest_entry: dict, speaker: str) -> str:
+    prec = daemon._ensure_player(speaker, refresh_from_disk=True)
+    credits = int(prec.get('bank_credits') or 0)
+    bitems = _bank_items_list(prec)
+    preview = ', '.join(f"#{i + 1}:{it.get('name') or it.get('resref')}x{int(it.get('count') or 1)}" for i, it in enumerate(bitems[:6]))
+    more = f' (+{len(bitems) - 6} more)' if len(bitems) > 6 else ''
+    return (
+        f"[BANK] {speaker}: Vault {credits} cr | {len(bitems)}/{MAX_BANK_SLOTS} items"
+        f"{' [' + preview + more + ']' if preview else ''} | Commands: '!bank deposit <cr|item> [qty]', '!bank withdraw <cr|item|#> [qty]'"
+    )
+
+
+def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: int = 1) -> tuple[bool, str]:
+    prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
+    tref = _target_ref(guest_entry, speaker)
+    amt = _parse_int(target)
+    if amt is not None and not target.startswith('#'):
+        # Numeric input without '#' deposits credits!
+        if amt <= 0:
+            return False, f"{speaker}: credit deposit must be positive."
+        try:
+            credits, _ = inspect_inventory(daemon, guest_entry, speaker)
+        except RuntimeError as err:
+            return False, f"{speaker}: cannot read wallet ({err})."
+        if credits < amt:
+            return False, f"{speaker}: wallet has only {credits} cr."
+        try:
+            daemon._sandbox_op('grant', tref, 0, -amt, '-')
+        except RuntimeError as err:
+            return False, f"{speaker}: deposit failed ({err})."
+        prec['bank_credits'] = int(prec.get('bank_credits') or 0) + amt
+        daemon._dirty_players.add(speaker)
+        daemon._save_players()
+        return True, f"[BANK] {speaker} deposited {amt} cr (Vault balance: {prec['bank_credits']} cr)."
+
+    # Item deposit (use #idx if numeric with # prefix or string name/resref)
+    if count < 1 or count > MAX_TRADE_QTY:
+        return False, f"{speaker}: item deposit quantity must be 1..{MAX_TRADE_QTY}."
+    q = target[1:] if target.startswith('#') else target
+    try:
+        _, items = inspect_inventory(daemon, guest_entry, speaker)
+    except RuntimeError as err:
+        return False, f"{speaker}: cannot read backpack ({err})."
+    match, reason = find_backpack_match(items, q)
+    if match is None:
+        return False, f"{speaker}: {reason}."
+    resref = str(match.get('resref') or '').lower()
+    available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
+    if available < count:
+        return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} available."
+
+    bitems = _bank_items_list(prec)
+    existing = next((b for b in bitems if str(b.get('resref') or '').lower() == resref), None)
+    if existing is None and len(bitems) >= MAX_BANK_SLOTS:
+        return False, f"{speaker}: Galactic Bank is full ({MAX_BANK_SLOTS} stacks max)."
+
+    try:
+        tres = daemon._sandbox_op('take_item', tref, resref, int(count))
+        if int((tres or {}).get('removed') or 0) != int(count):
+            return False, f"{speaker}: item deposit failed."
+    except RuntimeError as err:
+        return False, f"{speaker}: item deposit failed ({err})."
+
+    label = display_name_for(match)
+    if existing is not None:
+        existing['count'] = int(existing.get('count') or 1) + int(count)
+    else:
+        bitems.append({'resref': resref, 'name': label, 'count': int(count)})
+    daemon._dirty_players.add(speaker)
+    daemon._save_players()
+    return True, f"[BANK] {speaker} vaulted {count}x {label}."
+
+
+def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: int = 1) -> tuple[bool, str]:
+    prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
+    tref = _target_ref(guest_entry, speaker)
+    bitems = _bank_items_list(prec)
+    amt = _parse_int(target)
+    if amt is not None and not target.startswith('#'):
+        bank_cr = int(prec.get('bank_credits') or 0)
+        if amt <= 0:
+            return False, f"{speaker}: withdrawal amount must be positive."
+        if amt > bank_cr:
+            return False, f"{speaker}: Vault holds only {bank_cr} cr."
+        try:
+            daemon._sandbox_op('grant', tref, 0, amt, '-')
+        except RuntimeError as err:
+            return False, f"{speaker}: withdrawal failed ({err})."
+        prec['bank_credits'] = bank_cr - amt
+        daemon._dirty_players.add(speaker)
+        daemon._save_players()
+        return True, f"[BANK] {speaker} withdrew {amt} cr (Vault balance: {prec['bank_credits']} cr)."
+
+    if count < 1 or count > MAX_TRADE_QTY:
+        return False, f"{speaker}: withdrawal quantity must be 1..{MAX_TRADE_QTY}."
+    q = target[1:] if target.startswith('#') else target
+    entry = None
+    idx = _parse_int(q)
+    if idx is not None:
+        if 1 <= idx <= len(bitems):
+            entry = bitems[idx - 1]
+    else:
+        ql = q.strip().lower()
+        for b in bitems:
+            if str(b.get('resref') or '').lower() == ql or ql in str(b.get('name') or '').lower():
+                entry = b
+                break
+    if entry is None:
+        return False, f"{speaker}: no vaulted item matching '{target}'."
+
+    have = int(entry.get('count') or 1)
+    if count > have:
+        return False, f"{speaker}: Vault only holds {have}x {entry.get('name') or entry.get('resref')}."
+    resref = str(entry.get('resref') or '').lower()
+    try:
+        gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * int(count)))
+        added = list((gres or {}).get('items') or ())
+        skipped = list((gres or {}).get('skipped') or ())
+        if len(added) != int(count) or skipped:
+            if added:
+                try:
+                    daemon._sandbox_op('take_item', tref, resref, len(added))
+                except RuntimeError:
+                    pass
+            return False, f"{speaker}: '{resref}' is unavailable in this game epoch — kept safely in your Vault."
+    except RuntimeError as err:
+        return False, f"{speaker}: withdrawal failed ({err})."
+
+    if count >= have:
+        bitems.remove(entry)
+    else:
+        entry['count'] = have - int(count)
+    daemon._dirty_players.add(speaker)
+    daemon._save_players()
+    return True, f"[BANK] {speaker} withdrew {count}x {entry.get('name') or resref} from Vault."
+
+
+class TradeManager:
+    """Atomic 2-player direct trade coordinator with offer lock invalidation and inverse rollback."""
+
+    def __init__(self):
+        self.sessions: dict[frozenset[str], dict] = {}
+        self.by_player: dict[str, frozenset[str]] = {}
+
+    def get_session(self, player_name: str) -> dict | None:
+        key = self.by_player.get(str(player_name or '').strip().lower())
+        return self.sessions.get(key) if key else None
+
+    def clear_player(self, player_name: str) -> str | None:
+        low = str(player_name or '').strip().lower()
+        key = self.by_player.get(low)
+        if key is None:
+            return None
+        sess = self.sessions.pop(key, None)
+        if sess:
+            for p in sess.get('players', ()):
+                self.by_player.pop(p.lower(), None)
+            other = [p for p in sess.get('players', ()) if p.lower() != low]
+            return other[0] if other else None
+        self.by_player.pop(low, None)
+        return None
+
+    def open_trade(self, p1: str, p2: str) -> tuple[bool, str]:
+        p1_l, p2_l = p1.lower(), p2.lower()
+        if p1_l == p2_l:
+            return False, f"{p1}: cannot trade with yourself."
+        if p1_l in self.by_player:
+            existing = self.sessions[self.by_player[p1_l]]
+            return False, f"{p1}: already trading with {self._partner(existing, p1)} ('!trade cancel' first)."
+        if p2_l in self.by_player:
+            return False, f"{p1}: {p2} is already in another trade."
+        key = frozenset((p1_l, p2_l))
+        self.sessions[key] = {
+            'players': (p1, p2),
+            'offers': {
+                p1_l: {'name': p1, 'credits': 0, 'items': {}, 'confirmed': False},
+                p2_l: {'name': p2, 'credits': 0, 'items': {}, 'confirmed': False},
+            },
+        }
+        self.by_player[p1_l] = key
+        self.by_player[p2_l] = key
+        return True, f"[TRADE] {p1} opened trade with {p2}. Use '!trade credits <n>', '!trade add <item> [qty]', '!trade confirm', '!trade cancel'."
+
+    @staticmethod
+    def _partner(sess: dict, player_name: str) -> str:
+        low = player_name.lower()
+        for p in sess['players']:
+            if p.lower() != low:
+                return p
+        return ''
+
+    @staticmethod
+    def _reset_confirms(sess: dict) -> None:
+        for side in sess['offers'].values():
+            side['confirmed'] = False
+
+    def set_credits(self, daemon, guest_entry: dict, speaker: str, amount: int) -> tuple[bool, str]:
+        sess = self.get_session(speaker)
+        if sess is None:
+            return False, f"{speaker}: no active trade. Use '!trade <player>'."
+        if amount < 0:
+            return False, f"{speaker}: offered credits cannot be negative."
+        try:
+            credits, _ = inspect_inventory(daemon, guest_entry, speaker)
+        except RuntimeError as err:
+            return False, f"{speaker}: cannot verify credits ({err})."
+        if credits < amount:
+            return False, f"{speaker}: cannot offer {amount} cr (only {credits} cr in wallet)."
+        side = sess['offers'][speaker.lower()]
+        side['credits'] = int(amount)
+        self._reset_confirms(sess)
+        return True, f"[TRADE] {speaker} offered {amount} cr (both confirms reset — type '!trade confirm')."
+
+    def add_item(self, daemon, guest_entry: dict, speaker: str, query: str, count: int = 1) -> tuple[bool, str]:
+        sess = self.get_session(speaker)
+        if sess is None:
+            return False, f"{speaker}: no active trade. Use '!trade <player>'."
+        if count < 1 or count > MAX_TRADE_QTY:
+            return False, f"{speaker}: trade item quantity must be 1..{MAX_TRADE_QTY}."
+        try:
+            _, items = inspect_inventory(daemon, guest_entry, speaker)
+        except RuntimeError as err:
+            return False, f"{speaker}: cannot read backpack ({err})."
+        match, reason = find_backpack_match(items, query)
+        if match is None:
+            return False, f"{speaker}: {reason}."
+        resref = str(match.get('resref') or '').lower()
+        if is_raid_restricted(resref):
+            return False, f"{speaker}: '{display_name_for(match)}' is bound and cannot be traded."
+        side = sess['offers'][speaker.lower()]
+        new_qty = int(side['items'].get(resref) or 0) + int(count)
+        available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
+        if available < new_qty:
+            return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} available."
+        side['items'][resref] = new_qty
+        self._reset_confirms(sess)
+        return True, f"[TRADE] {speaker} added {count}x {display_name_for(match)} (total {new_qty}; confirms reset)."
+
+    def confirm(self, daemon, speaker: str, online_by_name: dict[str, dict]) -> tuple[bool, str]:
+        sess = self.get_session(speaker)
+        if sess is None:
+            return False, f"{speaker}: no active trade."
+        low = speaker.lower()
+        side = sess['offers'][low]
+        side['confirmed'] = True
+        p1, p2 = sess['players']
+        s1 = sess['offers'][p1.lower()]
+        s2 = sess['offers'][p2.lower()]
+        if not (s1['confirmed'] and s2['confirmed']):
+            partner = self._partner(sess, speaker)
+            return True, f"[TRADE] {speaker} locked offer. Waiting for {partner} to '!trade confirm'."
+
+        g1 = online_by_name.get(p1.lower())
+        g2 = online_by_name.get(p2.lower())
+        if g1 is None or g2 is None:
+            self._reset_confirms(sess)
+            return False, "[TRADE] Cannot finalize — both players must be online."
+
+        t1 = _target_ref(g1, p1)
+        t2 = _target_ref(g2, p2)
+
+        # Pre-flight snapshot check before mutating either party.
+        for pname, g_entry, offer in ((p1, g1, s1), (p2, g2, s2)):
+            try:
+                cr, inv = inspect_inventory(daemon, g_entry, pname)
+            except RuntimeError as err:
+                self._reset_confirms(sess)
+                return False, f"[TRADE ABORTED] Could not verify {pname} inventory ({err})."
+            if cr < int(offer['credits']):
+                self._reset_confirms(sess)
+                return False, f"[TRADE ABORTED] {pname} no longer has {offer['credits']} cr."
+            for rr, qty in offer['items'].items():
+                have = sum(int(it.get('stack') or 1) for it in inv if not it.get('equipped') and str(it.get('resref') or '').lower() == rr)
+                if have < int(qty):
+                    self._reset_confirms(sess)
+                    return False, f"[TRADE ABORTED] {pname} no longer has {qty}x unequipped {rr}."
+
+        # Execute debits & item removals first, recording inverse ops for atomic rollback.
+        undo_ops: list[tuple[str, str, int, str]] = []
+        try:
+            for pname, tref, offer in ((p1, t1, s1), (p2, t2, s2)):
+                cr_off = int(offer['credits'])
+                if cr_off > 0:
+                    daemon._sandbox_op('grant', tref, 0, -cr_off, '-')
+                    undo_ops.append(('grant', tref, cr_off, '-'))
+                for rr, qty in offer['items'].items():
+                    q = int(qty)
+                    if q > 0:
+                        tres = daemon._sandbox_op('take_item', tref, rr, q)
+                        removed = int((tres or {}).get('removed') or 0)
+                        if removed > 0:
+                            undo_ops.append(('grant', tref, 0, ','.join([rr] * removed)))
+                        if removed != q:
+                            raise RuntimeError(f'take_item {pname} {rr} short ({removed}/{q})')
+
+            # Deliver swapped credits & items to opposite sides.
+            for recv_tref, recv_name, give_offer in ((t2, p2, s1), (t1, p1, s2)):
+                cr_gain = int(give_offer['credits'])
+                if cr_gain > 0:
+                    daemon._sandbox_op('grant', recv_tref, 0, cr_gain, '-')
+                    undo_ops.append(('grant', recv_tref, -cr_gain, '-'))
+                for rr, qty in give_offer['items'].items():
+                    q = int(qty)
+                    if q > 0:
+                        gres = daemon._sandbox_op('grant', recv_tref, 0, 0, ','.join([rr] * q))
+                        added = list((gres or {}).get('items') or ())
+                        if added:
+                            undo_ops.append(('take_item', recv_tref, len(added), rr))
+                        if len(added) != q or (gres or {}).get('skipped'):
+                            raise RuntimeError(f'grant {recv_name} {rr} failed')
+        except Exception as err:
+            for kind, u_tref, u_n, u_arg in reversed(undo_ops):
+                try:
+                    if kind == 'grant':
+                        daemon._sandbox_op('grant', u_tref, 0, u_n, u_arg)
+                    else:
+                        daemon._sandbox_op('take_item', u_tref, u_arg, u_n)
+                except RuntimeError:
+                    pass
+            self._reset_confirms(sess)
+            return False, f"[TRADE ROLLED BACK] {err}"
+
+        self.clear_player(p1)
+        return True, f"[TRADE COMPLETE] {p1} <-> {p2} exchange finalized cleanly!"
+
+
+def respec_cost_for_level(level: int) -> int:
+    lvl = max(1, int(level or 1))
+    return max(250, min(5000, lvl * 250))
+
+
+def respec_player(daemon, guest_entry: dict, speaker: str, *, confirm: bool = False) -> tuple[bool, str]:
+    lvl = daemon._effective_level(guest_entry)
+    cost = respec_cost_for_level(lvl)
+    if not confirm:
+        return True, (
+            f"[RESPEC] {speaker}: Respec resets attributes/feats/powers to Level 1 while preserving XP & gear for {cost} cr. "
+            f"Run '!respec confirm' (or confirm in Comlink)."
+        )
+    tref = _target_ref(guest_entry, speaker)
+    try:
+        credits, _ = inspect_inventory(daemon, guest_entry, speaker)
+    except RuntimeError as err:
+        return False, f"{speaker}: cannot verify credits ({err})."
+    if credits < cost:
+        return False, f"{speaker}: respec costs {cost} cr (you have {credits} cr)."
+
+    try:
+        daemon._sandbox_op('grant', tref, 0, -cost, '-')
+    except RuntimeError as err:
+        return False, f"{speaker}: payment failed ({err})."
+
+    try:
+        rres = daemon._sandbox_op('respec', tref)
+        if not (rres or {}).get('ok'):
+            raise RuntimeError('respec returned not ok')
+    except RuntimeError as err:
+        try:
+            daemon._sandbox_op('grant', tref, 0, cost, '-')
+        except RuntimeError:
+            pass
+        return False, f"{speaker}: respec failed ({err}) — refunded {cost} cr."
+
+    prec = daemon._ensure_player(speaker, mark_dirty=True)
+    prec['last_level'] = 1
+    daemon._dirty_players.add(speaker)
+    daemon._save_players()
+    return True, f"[RESPEC] {speaker} paid {cost} cr and reset to Level 1 ({rres.get('base_class', 'Soldier')}) — XP & gear preserved! Open Level Up to rebuild."

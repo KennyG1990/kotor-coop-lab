@@ -25,19 +25,20 @@ Status: **Implemented & Packaged locally (`self-directed-build` / `self-directed
 ## Milestone 2 — `v0.7.0` ("Make It a Real Game Loop")
 
 Target: Give players a progression economy, direct item sharing, build recovery, and diegetic menus instead of 23 chat commands.
+Status: **Wave 1 Implemented & Live-Verified locally (`self-directed-build` + `self-directed-levelup` @ `7f15715`)**
 
 1. **Tiered Gear, Crystal & Mod Vendors (`economy` / `credits-sink`)**
    - Labels: `enhancement`, `mmo-economy`, `v0.7.0`
-   - Scope: Placeable/NPC gear quartermasters per planet/level tier (`Lv 10 / 20 / 30 / 40 / 50`) selling level-gated weapons, armor, upgrade mods, and crystals for credits so credits stop accumulating endlessly with nothing to buy.
+   - Status: **Done (Local)** — Verified 5-tier K1 & K2 vendor catalogs (`!shop`, `!buy`, `!sell`, equipped-sell protection, atomic rollback) in `mmo_economy.py`.
 2. **Player-to-Player `!trade` & Personal `!bank` Stash**
    - Labels: `enhancement`, `mmo-economy`, `v0.7.0`
-   - Scope: Secure two-player confirm-lock item/credit trade flow + persistent per-account cross-zone vault stash in `players.json`.
+   - Status: **Done (Local)** — Atomic 2P `!trade` with confirm reset & inverse rollback + persistent cross-epoch `!bank` across K1<->K2 (`players.json`).
 3. **Credit-Funded Character `!respec` Terminal**
    - Labels: `enhancement`, `rpg-systems`, `v0.7.0`
-   - Scope: Allow players to reset Feats, Force Powers, Skills, and Level 8/15 Class Promotion for a scaling credit cost.
+   - Status: **Done (Local)** — `coopsandbox respec` + `!respec confirm` resets attributes/feats/powers to Lv1 while keeping XP & gear intact.
 4. **Unified Diegetic "Galactic Comlink" MMO UI Menu**
    - Labels: `ux`, `enhancement`, `v0.7.0`
-   - Scope: Replace memorization of 23 `!` chat commands with a top-level in-game menu for Party, Travel/Ebon Hawk, Factions, Job Board, PvP/Alignment, and Respec.
+   - Status: **Done (Local)** — Multi-page `ModMenuScreen` on `ops_board` + `!menu`/`!comlink` covering Shop, Bank, Respec/Class, Travel/Boss/`!taunt`, Party/Jobs/Factions.
 
 ---
 
