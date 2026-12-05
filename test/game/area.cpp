@@ -163,4 +163,15 @@ TEST(Area, a_created_creature_off_the_walkmesh_is_placed_on_the_nearest_walkable
     EXPECT_EQ(far, area->findFreeCreaturePosition(*newcomer, far));
 }
 
+TEST(Area, Q0305_fog_range_vis_includes_rooms_within_sun_fog_far_and_skips_beyond) {
+    graphics::AABB archRoom(glm::vec3(18.0f, -6.0f, 0.0f), glm::vec3(32.0f, 6.0f, 5.0f));
+    glm::vec3 leader(0.0f, 0.0f, 1.0f); // 18 m from archRoom minimum X face
+
+    EXPECT_TRUE(isRoomWithinFogRange(leader, archRoom, true, 25.0f));
+    EXPECT_TRUE(isRoomWithinFogRange(leader, archRoom, true, 18.001f));
+    EXPECT_FALSE(isRoomWithinFogRange(leader, archRoom, true, 17.5f));
+    EXPECT_FALSE(isRoomWithinFogRange(leader, archRoom, false, 45.0f));
+    EXPECT_FALSE(isRoomWithinFogRange(leader, graphics::AABB(), true, 45.0f));
+}
+
 } // namespace

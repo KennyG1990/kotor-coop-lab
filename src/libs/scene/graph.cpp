@@ -43,6 +43,7 @@
 #include "reone/scene/node/trigger.h"
 #include "reone/scene/node/walkmesh.h"
 #include "reone/scene/render/pipeline.h"
+#include "reone/scene/weather.h"
 #include "reone/system/logutil.h"
 #include "reone/system/renderdiag.h"
 
@@ -249,27 +250,52 @@ static constexpr float kToneMappedLightClamp = 2.0f;
 
 namespace {
 
-struct WeatherState {
-    float precipIntensity {0.0f};
-    float wetness {0.0f};
-    float windScale {1.0f};
-    float lightningFlash {0.0f};
-    float precipType {0.0f};
-    float overcast {0.0f};
-    glm::vec2 windDir {0.76f, -0.65f};
-};
-
 float smoothStep01(float edge0, float edge1, float x) {
     float t = glm::clamp((x - edge0) / std::max(edge1 - edge0, 1e-4f), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
 
-WeatherState evaluateOutdoorWeather(
+} // namespace
+
+uint64_t weatherEpochHash(const std::string &areaResRef, uint64_t epoch, uint32_t channel) {
+    // 64-bit FNV-1a over lowercased areaResRef + ':' + epoch + ':' + channel.
+    uint64_t h = 14695981039346656037ULL;
+    auto feed = [&](unsigned char byte) {
+        h ^= static_cast<uint64_t>(byte);
+        h *= 1099511628211ULL;
+    };
+    for (unsigned char ch : areaResRef) {
+        feed(static_cast<unsigned char>(std::tolower(ch)));
+    }
+    feed(':');
+    for (int i = 0; i < 8; ++i) {
+        feed(static_cast<unsigned char>((epoch >> (i * 8)) & 0xFF));
+    }
+    feed(':');
+    for (int i = 0; i < 4; ++i) {
+        feed(static_cast<unsigned char>((channel >> (i * 8)) & 0xFF));
+    }
+    return h;
+}
+
+int weatherEpochRollPercent(const std::string &areaResRef, uint64_t epoch, uint32_t channel) {
+    uint64_t h = weatherEpochHash(areaResRef, epoch, channel);
+    // SplitMix64 finalizer so consecutive integers diffuse uniformly.
+    h += 0x9e3779b97f4a7c15ULL;
+    h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
+    h ^= (h >> 31);
+    return static_cast<int>(h % 100ULL);
+}
+
+WeatherState evaluateDeterministicWeather(
     const std::string &mode,
     const std::string &profile,
     const ISceneGraph::WeatherProperties &areaWeather,
     float windPower,
-    float atmosTime) {
+    float atmosTime,
+    double weatherClock) {
+    (void)profile;
     WeatherState ws;
     float wAngle = std::sin(atmosTime * 0.035f) * 0.18f;
     float ca = std::cos(wAngle);
@@ -279,8 +305,8 @@ WeatherState evaluateOutdoorWeather(
     float baseWind = 1.0f + 0.22f * glm::clamp(windPower, 0.0f, 2.0f);
     ws.windScale = baseWind;
 
-    auto applyStormLightning = [&]() {
-        float lp = std::fmod(atmosTime + 4.9f, 5.2f);
+    auto applyStormLightning = [&](double tSec) {
+        float lp = std::fmod(static_cast<float>(tSec) + 4.9f, 5.2f);
         float d1 = (lp - 0.10f) / 0.055f;
         float d2 = (lp - 0.26f) / 0.085f;
         float f1 = std::exp(-(d1 * d1));
@@ -311,7 +337,7 @@ WeatherState evaluateOutdoorWeather(
         ws.wetness = 0.95f;
         ws.overcast = 0.90f;
         ws.windScale = baseWind * 2.15f;
-        applyStormLightning();
+        applyStormLightning(atmosTime);
         return ws;
     }
     if (mode == "lightning") {
@@ -340,85 +366,78 @@ WeatherState evaluateOutdoorWeather(
         return ws;
     }
 
-    if (areaWeather.chanceRain > 0 || areaWeather.chanceSnow > 0 || areaWeather.chanceLightning > 0) {
-        float wave = 0.55f + 0.45f * std::sin(atmosTime * 0.045f);
-        if (areaWeather.chanceSnow >= areaWeather.chanceRain && areaWeather.chanceSnow > 0) {
-            float amt = glm::clamp(static_cast<float>(areaWeather.chanceSnow) / 100.0f, 0.25f, 1.0f) * wave;
-            ws.precipType = 3.0f;
-            ws.precipIntensity = amt * 0.85f;
-            ws.overcast = glm::clamp(amt * 0.80f, 0.25f, 0.85f);
-            ws.windScale = baseWind * (1.0f + 0.35f * amt);
-        } else if (areaWeather.chanceRain > 0) {
-            float amt = glm::clamp(static_cast<float>(areaWeather.chanceRain) / 100.0f, 0.25f, 1.0f) * wave;
-            ws.precipType = 1.0f;
-            ws.precipIntensity = amt * 0.90f;
-            ws.wetness = glm::clamp(0.45f + 0.50f * amt, 0.0f, 0.95f);
-            ws.overcast = glm::clamp(0.35f + 0.55f * amt, 0.0f, 0.90f);
-            ws.windScale = baseWind * (1.0f + 0.95f * amt);
-            if (areaWeather.chanceLightning > 0 && wave > 0.75f) {
-                applyStormLightning();
-            }
-        } else if (areaWeather.chanceLightning > 0) {
-            ws.overcast = 0.72f;
-            ws.windScale = baseWind * 1.55f;
-            if (wave > 0.65f) {
-                applyStormLightning();
-            }
-        }
+    if (areaWeather.interior || areaWeather.roomWeatherDisabled) {
+        return ws;
+    }
+    if (areaWeather.chanceRain <= 0 && areaWeather.chanceSnow <= 0 && areaWeather.chanceLightning <= 0) {
         return ws;
     }
 
-    if (atmosTime < 35.0f) {
-        return ws;
-    }
-    float cyc = std::fmod(atmosTime, 160.0f);
-    float front = smoothStep01(40.0f, 68.0f, cyc) * (1.0f - smoothStep01(108.0f, 138.0f, cyc));
-    if (front <= 0.005f) {
-        return ws;
-    }
+    const double clockSec = (weatherClock >= 0.0) ? weatherClock : static_cast<double>(std::max(0.0f, atmosTime));
+    const uint64_t epoch = static_cast<uint64_t>(std::max(0.0, clockSec) / kWeatherEpochSeconds);
+    const double tInEpoch = std::fmod(std::max(0.0, clockSec), kWeatherEpochSeconds);
 
-    if (profile == "tatooine") {
-        ws.precipType = 2.0f;
-        ws.precipIntensity = 0.55f * front;
-        ws.overcast = 0.42f * front;
-        ws.windScale = baseWind * (1.0f + 1.10f * front);
-    } else if (profile == "korriban") {
-        ws.precipType = 2.0f;
-        ws.precipIntensity = 0.50f * front;
-        ws.overcast = 0.48f * front;
-        ws.windScale = baseWind * (1.0f + 0.95f * front);
-        if (front > 0.72f) {
-            applyStormLightning();
+    auto evalEpoch = [&](uint64_t ep) -> WeatherState {
+        WeatherState e = ws;
+        const int snowRoll = weatherEpochRollPercent(areaWeather.areaResRef, ep, 1);
+        const int rainRoll = weatherEpochRollPercent(areaWeather.areaResRef, ep, 2);
+        const int lightRoll = weatherEpochRollPercent(areaWeather.areaResRef, ep, 3);
+        const int strengthRoll = weatherEpochRollPercent(areaWeather.areaResRef, ep, 4);
+        const float epochStrength = 0.60f + 0.40f * (static_cast<float>(strengthRoll) / 99.0f);
+
+        const bool snowHits = areaWeather.chanceSnow > 0 && snowRoll < areaWeather.chanceSnow;
+        const bool rainHits = areaWeather.chanceRain > 0 && rainRoll < areaWeather.chanceRain;
+        const bool lightHits = areaWeather.chanceLightning > 0 && lightRoll < areaWeather.chanceLightning;
+
+        if (snowHits && (areaWeather.chanceSnow >= areaWeather.chanceRain || !rainHits)) {
+            float amt = glm::clamp(static_cast<float>(areaWeather.chanceSnow) / 100.0f, 0.35f, 1.0f) * epochStrength;
+            e.precipType = 3.0f;
+            e.precipIntensity = amt * 0.85f;
+            e.overcast = glm::clamp(e.precipIntensity * 0.90f, 0.30f, 0.85f);
+            e.windScale = baseWind * (1.0f + 0.35f * amt);
+        } else if (rainHits) {
+            float amt = glm::clamp(static_cast<float>(areaWeather.chanceRain) / 100.0f, 0.35f, 1.0f) * epochStrength;
+            e.precipType = 1.0f;
+            e.precipIntensity = amt * 0.90f;
+            e.wetness = glm::clamp(0.45f + 0.50f * e.precipIntensity, 0.0f, 0.95f);
+            e.overcast = glm::clamp(0.35f + 0.55f * e.precipIntensity, 0.0f, 0.90f);
+            e.windScale = baseWind * (1.0f + 0.95f * amt);
+            if (lightHits) {
+                float lp = std::fmod(static_cast<float>(clockSec) + 4.9f, 5.2f);
+                float d1 = (lp - 0.10f) / 0.055f;
+                float d2 = (lp - 0.26f) / 0.085f;
+                e.lightningFlash = glm::clamp(std::exp(-(d1 * d1)) + 0.75f * std::exp(-(d2 * d2)), 0.0f, 1.0f);
+            }
+        } else if (lightHits) {
+            e.overcast = 0.72f;
+            e.windScale = baseWind * 1.55f;
+            float lp = std::fmod(static_cast<float>(clockSec) + 4.9f, 5.2f);
+            float d1 = (lp - 0.10f) / 0.055f;
+            float d2 = (lp - 0.26f) / 0.085f;
+            e.lightningFlash = glm::clamp(std::exp(-(d1 * d1)) + 0.75f * std::exp(-(d2 * d2)), 0.0f, 1.0f);
         }
-    } else if (profile == "unknownworld" || profile == "manaan" || profile == "dxun" || profile == "kashyyyk") {
-        ws.precipType = 1.0f;
-        ws.precipIntensity = 0.78f * front;
-        ws.wetness = 0.85f * front;
-        ws.overcast = 0.75f * front;
-        ws.windScale = baseWind * (1.0f + 0.90f * front);
-        if (front > 0.75f) {
-            applyStormLightning();
-        }
-    } else if (profile == "taris" || profile == "narshaddaa") {
-        ws.precipType = 1.0f;
-        ws.precipIntensity = 0.58f * front;
-        ws.wetness = 0.78f * front;
-        ws.overcast = 0.65f * front;
-        ws.windScale = baseWind * (1.0f + 0.55f * front);
-    } else if (profile == "malachor" || profile == "peragus") {
-        ws.precipType = 3.0f;
-        ws.precipIntensity = 0.50f * front;
-        ws.overcast = 0.55f * front;
-        ws.windScale = baseWind * (1.0f + 0.40f * front);
-    } else {
-        ws.precipType = 1.0f;
-        ws.precipIntensity = 0.48f * front;
-        ws.wetness = 0.60f * front;
-        ws.overcast = 0.52f * front;
-        ws.windScale = baseWind * (1.0f + 0.45f * front);
+        return e;
+    };
+
+    WeatherState cur = evalEpoch(epoch);
+    if (epoch > 0 && tInEpoch < kWeatherEpochBlendSeconds) {
+        WeatherState prev = evalEpoch(epoch - 1);
+        float alpha = smoothStep01(0.0f, static_cast<float>(kWeatherEpochBlendSeconds), static_cast<float>(tInEpoch));
+        WeatherState blended = cur;
+        blended.precipIntensity = glm::mix(prev.precipIntensity, cur.precipIntensity, alpha);
+        blended.wetness = glm::mix(prev.wetness, cur.wetness, alpha);
+        blended.windScale = glm::mix(prev.windScale, cur.windScale, alpha);
+        blended.lightningFlash = glm::mix(prev.lightningFlash, cur.lightningFlash, alpha);
+        blended.overcast = glm::mix(prev.overcast, cur.overcast, alpha);
+        blended.precipType = ((1.0f - alpha) * prev.precipIntensity >= alpha * cur.precipIntensity)
+                                 ? prev.precipType
+                                 : cur.precipType;
+        return blended;
     }
-    return ws;
+    return cur;
 }
+
+namespace {
 
 struct AtmospherePalette {
     const char *profile;
@@ -623,7 +642,7 @@ void SceneGraph::updatePresentation(float dt) {
                         sceneHasSkyboxMesh(_opaqueMeshes) && !_areaWeather.interior;
     WeatherState ws;
     if (outdoorAtmos) {
-        ws = evaluateOutdoorWeather(_graphicsOpt.weatherOverride, atmosProfile, _areaWeather, _windPower, _atmosTime);
+        ws = evaluateDeterministicWeather(_graphicsOpt.weatherOverride, atmosProfile, _areaWeather, _windPower, _atmosTime, _weatherClock);
     }
     WeatherAudioInput waInput;
     waInput.outdoorActive = outdoorAtmos;
@@ -1294,7 +1313,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
             if (outdoorAtmos && palette) {
                 WeatherState ws;
                 if (!_areaWeather.interior) {
-                    ws = evaluateOutdoorWeather(_graphicsOpt.weatherOverride, atmosProfile, _areaWeather, _windPower, _atmosTime);
+                    ws = evaluateDeterministicWeather(_graphicsOpt.weatherOverride, atmosProfile, _areaWeather, _windPower, _atmosTime, _weatherClock);
                 }
                 glm::vec3 effZenith = palette->zenithColor;
                 glm::vec3 effHorizon = palette->horizonColor;

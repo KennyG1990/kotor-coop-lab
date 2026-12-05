@@ -56,6 +56,7 @@ set(SCENE_HEADERS
     ${SCENE_INCLUDE_DIR}/render/vkrt.h
     ${SCENE_INCLUDE_DIR}/types.h
     ${SCENE_INCLUDE_DIR}/user.h
+    ${SCENE_INCLUDE_DIR}/weather.h
     ${SCENE_INCLUDE_DIR}/weatheraudio.h)
 
 set(SCENE_SOURCES

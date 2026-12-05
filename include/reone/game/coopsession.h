@@ -205,6 +205,7 @@ public:
     CoopLootLedger &lootLedger() { return _lootLedger; }
     const CoopLootLedger &lootLedger() const { return _lootLedger; }
     bool isClient() const { return _config.role == CoopRole::Client; }
+    uint32_t appliedTick() const { return _appliedTick; }
 
     // Game hooks
 

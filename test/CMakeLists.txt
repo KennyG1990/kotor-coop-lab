@@ -259,6 +259,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
     ${TESTS_SOURCE_DIR}/scene/trigger.cpp
+    ${TESTS_SOURCE_DIR}/scene/weather.cpp
     ${TESTS_SOURCE_DIR}/scene/weatheraudio.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncswriter.cpp

@@ -287,14 +287,23 @@ void Area::loadARE(const resource::generated::ARE &are) {
     // the night tracks, and no K1 area sets it.
     _musicState.setNightArea(are.IsNight != 0);
     _roomAmbientScale.clear();
+    _weatherDisabledRooms.clear();
     for (const auto &room : are.Rooms) {
-        _roomAmbientScale[boost::to_lower_copy(room.RoomName)] = std::clamp(room.AmbientScale, 0.0f, 1.0f);
+        std::string lowerName = boost::to_lower_copy(room.RoomName);
+        _roomAmbientScale[lowerName] = std::clamp(room.AmbientScale, 0.0f, 1.0f);
+        if (room.DisableWeather != 0) {
+            _weatherDisabledRooms.insert(std::move(lowerName));
+        }
     }
 }
 
 float Area::roomAmbientScale(const std::string &room) const {
     auto it = _roomAmbientScale.find(boost::to_lower_copy(room));
     return it != _roomAmbientScale.end() ? it->second : 1.0f;
+}
+
+bool Area::isRoomWeatherDisabled(const std::string &room) const {
+    return _weatherDisabledRooms.count(boost::to_lower_copy(room)) != 0;
 }
 
 void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
@@ -320,7 +329,8 @@ void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
     weatherProps.chanceLightning = _weather.chanceLightning;
     weatherProps.windPower = _weather.windPower;
     weatherProps.interior = isInterior();
-    graph().setAreaWeather(weatherProps);
+    weatherProps.areaResRef = boost::to_lower_copy(_name);
+    graph().setAreaWeather(std::move(weatherProps));
 }
 
 void Area::loadCameraStyle(const resource::generated::ARE &are) {
@@ -2231,6 +2241,14 @@ void Area::onPartyLeaderMoved(bool roomChanged) {
     update3rdPersonCameraTarget();
 }
 
+bool isRoomWithinFogRange(const glm::vec3 &point, const graphics::AABB &roomWorldAabb, bool fogEnabled, float fogFar) {
+    if (!fogEnabled || fogFar <= 0.0f || roomWorldAabb.isDegenerate()) {
+        return false;
+    }
+    glm::vec3 closest = glm::clamp(point, roomWorldAabb.min(), roomWorldAabb.max());
+    return glm::distance(point, closest) <= fogFar;
+}
+
 void Area::updateRoomVisibility() {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     Room *leaderRoom = partyLeader ? partyLeader->room() : nullptr;
@@ -2246,7 +2264,8 @@ void Area::updateRoomVisibility() {
             // Room is visible if either of the following is true:
             // 1. party leader is not in a room
             // 2. this room is the party leaders room
-            // 3. this room is adjacent to the party leaders room
+            // 3. this room is adjacent to the party leaders room (VIS)
+            // 4. Q-0305: any point of the room falls within SunFogFar so fogged cantinas never pop to raw fog
             bool visible = !leaderRoom || room.second.get() == leaderRoom;
             if (!visible) {
                 for (auto adjRoom = adjRoomNames.first; adjRoom != adjRoomNames.second; adjRoom++) {
@@ -2254,6 +2273,12 @@ void Area::updateRoomVisibility() {
                         visible = true;
                         break;
                     }
+                }
+            }
+            if (!visible && _fogEnabled && _fogFar > 0.0f && partyLeader && room.second && room.second->model()) {
+                graphics::AABB worldAabb = room.second->model()->aabb() * room.second->model()->absoluteTransform();
+                if (isRoomWithinFogRange(partyLeader->position(), worldAabb, _fogEnabled, _fogFar)) {
+                    visible = true;
                 }
             }
             room.second->setVisible(visible);

@@ -4672,9 +4672,11 @@ void Game::updateAmbientRoomScale(float dt) {
     // are Rooms/AmbientScale of the leader's room scales the ambient bed,
     // eased towards the new room's value over 1 s.
     float target = 1.0f;
+    bool weatherDisabled = false;
     if (_module && _module->area()) {
         if (auto leader = _party.getLeader(); leader && leader->room()) {
             target = _module->area()->roomAmbientScale(leader->room()->name());
+            weatherDisabled = _module->area()->isRoomWeatherDisabled(leader->room()->name());
         }
     }
     float step = std::max(0.0f, dt);
@@ -4683,7 +4685,13 @@ void Game::updateAmbientRoomScale(float dt) {
     } else {
         _ambientRoomScale = std::max(target, _ambientRoomScale - step);
     }
-    _services.scene.graphs.get(kSceneMain).setListenerAmbientScale(_ambientRoomScale);
+    auto &scene = _services.scene.graphs.get(kSceneMain);
+    scene.setListenerAmbientScale(_ambientRoomScale);
+    scene.setRoomWeatherDisabled(weatherDisabled);
+    uint64_t syncTick = (_coop && _coop->isClient() && _coop->appliedTick() > 0)
+                            ? static_cast<uint64_t>(_coop->appliedTick())
+                            : _tickCount;
+    scene.setWeatherClock(static_cast<double>(syncTick) * static_cast<double>(_simClock.stepSeconds()));
 }
 
 void Game::updateMusic(float dt) {

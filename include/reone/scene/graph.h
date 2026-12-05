@@ -154,10 +154,15 @@ public:
         int chanceLightning {0};
         int windPower {0};
         bool interior {false};
+        bool roomWeatherDisabled {false};
+        std::string areaResRef;
     };
 
-    virtual void setAreaWeather(WeatherProperties weather) { _areaWeather = weather; }
+    virtual void setAreaWeather(WeatherProperties weather) { _areaWeather = std::move(weather); }
     virtual const WeatherProperties &areaWeather() const { return _areaWeather; }
+    virtual void setRoomWeatherDisabled(bool disabled) { _areaWeather.roomWeatherDisabled = disabled; }
+    virtual void setWeatherClock(double simSeconds) { _weatherClock = simSeconds; }
+    virtual double weatherClock() const { return _weatherClock; }
     virtual void setListenerAmbientScale(float scale) { _listenerAmbientScale = std::clamp(scale, 0.0f, 1.0f); }
     virtual float listenerAmbientScale() const { return _listenerAmbientScale; }
     virtual void setWeatherAudioEnabled(bool enabled) {}
@@ -231,6 +236,7 @@ protected:
     float _windPower {0.0f};
     WeatherProperties _areaWeather;
     float _listenerAmbientScale {1.0f};
+    double _weatherClock {-1.0};
 };
 
 /** Order transparent meshes for drawing: ascending MDL transparency hint, stable. */

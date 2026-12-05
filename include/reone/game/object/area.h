@@ -25,6 +25,7 @@
 #include "reone/game/messagebus.h"
 #include "reone/game/minigame.h"
 #include "reone/game/transitioncandidate.h"
+#include "reone/graphics/aabb.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/types.h"
 #include "reone/input/event.h"
@@ -167,6 +168,7 @@ public:
     };
 
     const Weather &weather() const { return _weather; }
+    bool isRoomWeatherDisabled(const std::string &room) const;
 
     bool hasMinigame() const { return _miniGameSpec.has_value(); }
     const MinigameSpec &miniGame() const { return *_miniGameSpec; }
@@ -456,6 +458,7 @@ private:
     CameraStyle _camStyleCombat;
     AreaMusic _musicState;
     std::map<std::string, float> _roomAmbientScale;
+    std::set<std::string> _weatherDisabledRooms;
     float _combatExcitement {0.0f}; /**< seconds of battle music left */
     std::unordered_map<std::string, std::string> _roomScriptLoops;
     MapExploration _mapExploration;
@@ -646,6 +649,9 @@ private:
 
     // END User input
 };
+
+/** Q-0305: True when any point of roomWorldAabb lies within fogFar of point while fog is active. */
+bool isRoomWithinFogRange(const glm::vec3 &point, const graphics::AABB &roomWorldAabb, bool fogEnabled, float fogFar);
 
 } // namespace game
 
