@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-04",
+  "title": "KJK-T1-1 Emissive Light-Fitting Tables + 100% Green Python Test Suite",
+  "kotor_coop_player2_commits": [
+    "48f148cb10f0042b9f611b255d862afffc67ecf6",
+    "fe2461a880233fa7a3a73697195f965ab9895cec"
+  ],
+  "kotor_coop_player2_branch": "self-directed-levelup",
+  "engine_sha256": "269df35b376f37739c8f1dc8d8b8978fd80ee94e4f63ad9f8be2f499151c31f6",
+  "cpp_build": {
+    "targets": ["engine", "tests"],
+    "parallel": 8,
+    "exit_code": 0
+  },
+  "cpp_tests": {
+    "command": "tests.exe --gmock_verbose=error",
+    "passed": 4093,
+    "skipped_preexisting": 13,
+    "failed": 0,
+    "suites": 600,
+    "total_declared": 4106,
+    "duration_ms": 56758,
+    "new_suites": [
+      "LightFittingsTableTest.parses_valid_records_skips_lamp_false_and_survives_malformed_input",
+      "LightFittingsTableTest.embedded_k1_and_tsl_tables_cover_lamps_and_fake_glow_exclusions",
+      "LightFittingsPreset.enhanced_turns_emissive_fittings_on_retail_leaves_it_off",
+      "LightFittingsSpawn.spawns_for_gathered_placeable_skips_excluded_or_mdl_lit_and_caps_room"
+    ]
+  },
+  "live_emissive_ab_check": {
+    "passed": true,
+    "visible": false,
+    "loopback_only": true,
+    "enhanced_preset": true,
+    "orphan_engine_count": 0,
+    "end_m01aa": {
+      "width": 1280,
+      "height": 720,
+      "mean_rgb_off": [43.598, 59.457, 84.126],
+      "mean_rgb_on": [43.912, 59.784, 84.439],
+      "mean_abs_diff": 1.2936,
+      "max_abs_diff": 245,
+      "pct_pixels_changed": 9.845
+    },
+    "tar_m03aa": {
+      "width": 1280,
+      "height": 720,
+      "mean_rgb_off": [17.172, 19.787, 24.88],
+      "mean_rgb_on": [23.109, 25.224, 29.803],
+      "mean_abs_diff": 5.7768,
+      "max_abs_diff": 245,
+      "pct_pixels_changed": 95.373
+    }
+  },
+  "python_tests": {
+    "focused_command": "python -m pytest tests/test_install.py tests/test_dynamic_quests_and_origins.py -v",
+    "focused_passed": 18,
+    "focused_failed": 0,
+    "full_suite_command": "python -m pytest tests/ -q",
+    "full_suite_passed": 1992,
+    "full_suite_failed": 0,
+    "duration_seconds": 256.84
+  }
+}

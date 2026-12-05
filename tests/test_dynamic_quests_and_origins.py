@@ -67,6 +67,13 @@ class ChatCapableHost(FakeDedicatedHost):
         return super().cmd(command)
 
 
+class _OfflineAiRouter:
+    """Force deterministic offline fallback in unit tests (zero external LLM calls)."""
+
+    def _call_structured(self, *args, **kwargs):
+        raise RuntimeError('offline test router')
+
+
 def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None):
     root = _make_fake_mod_root(Path(tmp) / 'mod')
     mod_dir = root / 'test-install' / 'modules'
@@ -83,13 +90,12 @@ def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None):
         zone_id=module,
         bot_count=0,
     ).clean()
-    router = sandbox_server.SandboxAiRouter(root, cfg, explicit_key='')
     daemon = sandbox_server.SandboxServerDaemon(
         root,
         host,
         Path(tmp) / 'srv',
         cfg,
-        ai_router=router,
+        ai_router=_OfflineAiRouter(),
         seed=13,
         transfer_callback=transfer_cb,
     )

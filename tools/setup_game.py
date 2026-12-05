@@ -15,6 +15,11 @@ from kotor_player2 import games  # noqa: E402
 from kotor_player2.install import SetupError, copy_game  # noqa: E402
 
 
+def find_install(game_id='k1'):
+    """Locate a retail KotOR / TSL install folder on this machine."""
+    return games.find_retail_install(game_id)
+
+
 def _setup_one(game_id, explicit_source, if_needed, ask):
     spec = games.profile_for(game_id)
     destination = ROOT / spec['install_subdir']
@@ -27,7 +32,10 @@ def _setup_one(game_id, explicit_source, if_needed, ask):
         print(f'{destination} is there but incomplete ({problem}). '
               'Delete that folder and run this again.')
         return 1
-    source = Path(explicit_source) if explicit_source else games.find_retail_install(game_id)
+    if explicit_source:
+        source = Path(explicit_source)
+    else:
+        source = find_install() if game_id == 'k1' else find_install(game_id)
     if source is None:
         print(f'{spec["title"]} was not found in the usual Steam or GOG folders.')
         typed = ask(f'Paste the folder it is installed in (the one with {spec["exe"]}), or press Enter to stop: ').strip().strip('"')

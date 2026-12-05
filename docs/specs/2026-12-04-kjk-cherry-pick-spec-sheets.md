@@ -9,14 +9,15 @@
 ## Tier 1 — Immediate High-ROI Ports
 
 ### `KJK-T1-1` — Curated K1 & TSL Emissive Light-Fitting Tables
-- **Source:** `kjk` `data/lights/fittings.toml`, `data/lights/k1.toml`, `data/lights/tsl.toml`
-- **Status:** `Spec Locked (Next Graphics Wave)`
+- **Source:** `kjk` `data/lights/k1.toml`, `data/lights/tsl.toml`, MIT `LICENSE`
+- **Status:** `Verified Locally (This Wave)` (`kotor-coop-player2` @ `fe2461a`)
 - **Problem:** Vanilla KotOR room lightmaps leave many glowing displays, force cages (`plc_frcdist01`), burning junk piles (`plc_burnjunk`), firepits (`plc_firepit2`), and neon wall strips (`nar_jtrm`) flat/unlit dynamically, while naive auto-light heuristics falsely emit pools from crates, wall swords, beer glasses (`plc_beer`), or trim (`lda_trim03`).
-- **Scope:**
-  - Parse MIT-attributed fitting rules and `k1.toml`/`tsl.toml` overrides in `src/libs/scene/objectlights.cpp` and `src/libs/scene/render/pipeline/pbr.cpp`.
-  - Support light forms (`point`, `panel`, `strip`, `down`, `faint`), RGB colors, reach/radius, cone angles, `tint`, `dark`, and explicit `lamp = false` exclusions.
+- **Implemented (`kotor-coop-player2`):**
+  - Embedded MIT-attributed `k1.toml` (`185` entries) & `tsl.toml` (`197` entries) under `data/lights/` and `src/libs/scene/lightfittings_data.h`, parsed by `LightFittingsTable` (`include/reone/scene/lightfittings.h`, `src/libs/scene/lightfittings.cpp`).
+  - Wired `GraphicsOptions::emissiveFittings` (`false` in Retail, `true` in Enhanced), `--emissivefittings` / `CB_EMISSIVE` toggle, and `UserSettings::builtinDefaults()["optgraphicsadv.CB_EMISSIVE"] = "1"`.
+  - `ModelSceneNode::spawnEmissiveFittingLights()` spawns up to `6` Room or `2` Placeable synthetic `LightSceneNode`s at priority `100`, suppressing `lamp = false` exclusions and duplicates within `1.0f` m of native MDL lights, while `SceneGraph::computeClosestLights()` prioritizes native MDL lights before synthetic lights so native room lighting is never evicted.
 - **Acceptance Criteria:**
-  - K1/K2 glowing consoles, firepits, force cages, and wall strips spawn localized fill/dynamic lights bounded by area light limits without lighting `lamp = false` textures.
+  - K1/K2 glowing consoles, firepits, force cages, and wall strips spawn localized fill/dynamic lights bounded by area light limits without lighting `lamp = false` textures or evicting native MDL lights (`4093` C++ tests passed; live A/B visual check verified in `end_m01aa` and `tar_m03aa`).
   - Zero copyrighted assets bundled; TOML parser rejects malformed entries gracefully.
 
 ### `KJK-T1-2` — `QUIRKS.md` Engine Fixes (`Q-0023` / `Q-0024` Triggers, K2-Style TXI Fallback, Particle Orientation)

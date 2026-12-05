@@ -246,7 +246,11 @@ def looks_like_quest_inquiry(text: str) -> bool:
 
 
 def _clip(text, n):
-    return ' '.join(str(text or '').split())[:n]
+    clean = ' '.join(str(text or '').split())
+    if len(clean) <= n:
+        return clean
+    clipped = clean[:max(0, int(n))].rsplit(' ', 1)[0].rstrip(' ,;:')
+    return clipped if len(clipped) >= max(8, int(n) // 2) else clean[:max(0, int(n))]
 
 
 def _planet_flavor_for(planet: str) -> dict:
@@ -625,8 +629,8 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
 
     if top_offer is not None:
         fallback_reply = (
-            f"{npc_name}: We have urgent work — '{top_offer['title']}' ({top_offer['briefing']}) "
-            f"Check the Operations Board or use '!board accept 1'."
+            _clip(f"{npc_name}: '{top_offer['title']}' needs doing ({top_offer['briefing']})", 132)
+            + ' Use !jobs.'
         )
         fallback_idx = next((i for i, o in enumerate(board_offers) if o['qid'] == top_offer['qid']), 0)
     else:
@@ -634,7 +638,7 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
         fallback_idx = -1
 
     if ai_router is None:
-        return dict(reply=_clip(fallback_reply, 220), suggested_offer_index=fallback_idx)
+        return dict(reply=_clip(fallback_reply, 145), suggested_offer_index=fallback_idx)
 
     schema = dict(
         type='object',
@@ -669,9 +673,13 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
         idx = int(res.get('suggested_offer_index', -1))
         if not (-1 <= idx < len(board_offers or ())):
             idx = fallback_idx
-        return dict(reply=res['reply'], suggested_offer_index=idx)
+        reply_text = _clip(str(res.get('reply') or '').strip(), 145)
+        if board_offers and ('!jobs' not in reply_text) and not any(str(o.get('title') or '') in reply_text for o in board_offers):
+            suffix = ' (Use !jobs)'
+            reply_text = _clip(reply_text, 145 - len(suffix)) + suffix
+        return dict(reply=reply_text, suggested_offer_index=idx)
     except Exception:
-        return dict(reply=_clip(fallback_reply, 220), suggested_offer_index=fallback_idx)
+        return dict(reply=_clip(fallback_reply, 145), suggested_offer_index=fallback_idx)
 
 
 def interrogate_suspect(ai_router, quest: dict, suspect_idx: int, mode: str,

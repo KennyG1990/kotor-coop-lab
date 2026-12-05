@@ -74,7 +74,7 @@ Full technical & legal spec sheets: [docs/specs/2026-12-04-kjk-cherry-pick-spec-
 
 | Key | Title | Repo | Acceptance Summary | Status |
 |---|---|---|---|---|
-| `KJK-T1-1` | Curated K1 & TSL Emissive Light-Fitting Tables | `kotor-coop-player2` | Parse `k1.toml`/`tsl.toml`/`fittings.toml` in PBR lighting loader to light consoles/fires/strips & skip `lamp=false` fakes | Spec Ready |
+| `KJK-T1-1` | Curated K1 & TSL Emissive Light-Fitting Tables | `kotor-coop-player2` | Parse `k1.toml`/`tsl.toml` in `LightFittingsTable` / `ModelSceneNode` to light consoles/fires/strips & skip `lamp=false` fakes | Done (Local) |
 | `KJK-T1-2` | `QUIRKS.md` Engine Fixes (`Q-0023`/`Q-0024` Triggers, TXI Fallback, `AlignedToParticleDir`) | `kotor-coop-player2` | Exact even-odd + multi-floor triggers, loose TGA->stock TPC TXI fallback, birth-heading particles (`Q-0133..0764` audit follow-up) | Done (Local) |
 | `KJK-T1-3` | One-Click `F12` Bug-Report Bundle (Hotkey + Sanitized `.zip` Exporter) | `Both` | `F12` / `bugreport` captures screenshot + breadcrumbs JSON; Launcher exports zero-secret `.zip` for easy playtest triage | Done (Local) |
 | `KJK-T2-1` | 6-Directional Per-Model Light Probes + Capsule Contact Shadows | `kotor-coop-player2` | Sample 6-axis lightmap irradiance per character + soft capsule floor/wall contact darkening in PBR shader | Spec Ready |
