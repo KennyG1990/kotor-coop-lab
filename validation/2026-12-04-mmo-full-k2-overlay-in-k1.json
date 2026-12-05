@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-04",
+  "title": "MMO Full KotOR II Spells, Feats & UI Across KotOR I",
+  "kotor_coop_player2_commit": "fe2461a880233fa7a3a73697195f965ab9895cec",
+  "engine_sha256": "269df35b376f37739c8f1dc8d8b8978fd80ee94e4f63ad9f8be2f499151c31f6",
+  "python_tests": {
+    "focused_command": "python -m pytest tests/test_combined_k1_k2_galaxy.py tests/test_hardening_rc7.py -v",
+    "focused_passed": 10,
+    "focused_failed": 0,
+    "full_suite_command": "python -m pytest tests/ -q",
+    "full_suite_passed": 1993,
+    "full_suite_failed": 0,
+    "duration_seconds": 322.03
+  },
+  "live_mmo_k2_in_k1_check": {
+    "passed": true,
+    "visible": false,
+    "loopback_only": true,
+    "galaxy_mode": "k1",
+    "zone_id": "tar_m02aa",
+    "k2_merged": true,
+    "flags_asserted": ["--hud k2", "--k2game <k2_dir>", "--k2merge 1"],
+    "k2_feats_granted": [193, 240],
+    "k2_spells_granted": [138, 176, 177],
+    "ui_screen": "in_game_menu",
+    "hud_mean_rgb": [52.4, 72.48, 71.41],
+    "ui_mean_rgb": [42.33, 34.6, 23.86],
+    "orphan_engine_count": 0
+  },
+  "launcher_browser_ui_gate": {
+    "passed": true,
+    "routes": ["/?modal=sandbox", "/?modal=sandbox&tab=server"],
+    "client_galaxy_default": "combined",
+    "server_galaxy_default": "combined",
+    "cli_preview_contains": "--galaxy-mode combined",
+    "layout_clipping_or_overlap": false,
+    "console_errors": 0,
+    "http_4xx_5xx": 0
+  }
+}

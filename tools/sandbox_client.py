@@ -33,7 +33,9 @@ def build_client_args(
     mode = sandbox_mod.normalize_galaxy_mode(galaxy_mode)
     start_spec = sandbox_mod.ZONE_BY_ID.get(str(start_zone or '').strip().lower())
     start_is_k2 = (start_spec is not None and start_spec.game_id == 'k2') or mode == 'k2'
-    hud_profile = 'k2' if (mode in ('k2', 'combined') or start_is_k2) else 'k1'
+    k2_valid = games_mod.is_valid_k2_install(k2_dir)
+    use_k2_overlay = (mode == 'combined' and bool(k2_dir)) or (mode == 'k1' and k2_valid)
+    hud_profile = 'k2' if (mode in ('k2', 'combined') or start_is_k2 or use_k2_overlay) else 'k1'
     args = [
         str(exe_path),
         '--game', str(game_dir),
@@ -50,22 +52,12 @@ def build_client_args(
     ]
     if enhanced:
         args += ['--anisofilter', '4']
-    if mode == 'combined':
-        if start_is_k2:
-            if k1_dir:
-                args += ['--k1game', str(k1_dir)]
-        elif k2_dir:
-            args += ['--k2game', str(k2_dir), '--k2merge', '1']
-    elif mode == 'k2' and k1_dir and (Path(k1_dir) / 'chitin.key').is_file():
-        args += ['--k1game', str(k1_dir)]
-    elif (
-        mode == 'k1'
-        and k2_dir
-        and (Path(k2_dir) / 'chitin.key').is_file()
-        and (Path(k2_dir) / 'swkotor2.exe').is_file()
-    ):
-        # Pure K1 keeps K2 systems disabled (--k2merge 0), while enabling in-window epoch redirect if joining a Combined server.
-        args += ['--k2game', str(k2_dir), '--k2merge', '0']
+    if start_is_k2:
+        if k1_dir and ((mode == 'combined') or (Path(k1_dir) / 'chitin.key').is_file()):
+            args += ['--k1game', str(k1_dir)]
+    elif use_k2_overlay:
+        # Full KotOR II spells, feats, classes, forms, crafting, Lv-50 table, and KotOR II UI inside KotOR I.
+        args += ['--k2game', str(k2_dir), '--k2merge', '1']
     if start_zone:
         args += ['--coop-start-zone', str(start_zone).strip()]
     if visible:
@@ -92,8 +84,8 @@ def main(argv=None):
     parser.add_argument('--password', default='', help='Optional server password')
     parser.add_argument('--base-class', default='soldier', help='Recommended starting base class reminder')
     parser.add_argument('--start-zone', default='', help='Preferred starting planet/zone for a new character')
-    parser.add_argument('--galaxy-mode', choices=('k1', 'k2', 'combined'), default='k1',
-                        help='Universe ruleset matching the target server (k1, combined, k2)')
+    parser.add_argument('--galaxy-mode', choices=('', 'k1', 'k2', 'combined'), default='',
+                        help='Universe ruleset matching the target server (default: combined when K2 is installed, else k1).')
     parser.add_argument('--k2-dir', default='', help='Optional KotOR II installation path override')
     parser.add_argument('--headless', action='store_true', help='Run hidden window (automation)')
     parser.add_argument('--resolution', default='', help='Target resolution e.g. 3840x2160, 2560x1440, 3440x1440')
@@ -124,7 +116,7 @@ def main(argv=None):
     exe_path = cdir / 'engine.exe'
     eng_mod.verify_engine(exe_path, eset['sha256'])
     clean_addr, invite_mode = sandbox_mod.parse_server_invite(args.address)
-    mode = sandbox_mod.normalize_galaxy_mode(invite_mode or args.galaxy_mode)
+    mode = sandbox_mod.normalize_galaxy_mode(invite_mode or args.galaxy_mode or games_mod.default_mmo_galaxy_mode(ROOT))
     k1_dir = ROOT / 'test-install'
     k2_dir = Path(args.k2_dir).resolve() if args.k2_dir else Path(games_mod.copied_game_dir(ROOT, 'k2')[0])
     gal_ok, gal_reason, _ = games_mod.validate_galaxy_installs(ROOT, mode)

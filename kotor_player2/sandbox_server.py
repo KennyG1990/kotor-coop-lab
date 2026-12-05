@@ -30,6 +30,7 @@ from . import (
     engine as eng_mod,
     factions as factions_mod,
     flashpoint as flashpoint_mod,
+    games as games_mod,
     jedi,
     locker as locker_mod,
     mmo_comlink as comlink_mod,
@@ -492,7 +493,7 @@ def load_server_config(root) -> SandboxServerConfig:
                 return SandboxServerConfig(**known).clean()
         except (OSError, ValueError, TypeError):
             pass
-    return SandboxServerConfig().clean()
+    return SandboxServerConfig(galaxy_mode=games_mod.default_mmo_galaxy_mode(root)).clean()
 
 
 def _project_game_client_id(root):

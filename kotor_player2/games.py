@@ -163,6 +163,20 @@ def validate_galaxy_installs(root, galaxy_mode='k1'):
     return True, '', {'k1': k1_dir if k1_ok else None, 'k2': k2_dir if k2_ok else None}
 
 
+def is_valid_k2_install(path) -> bool:
+    """Return True when `path` is a usable KotOR II install (chitin.key + swkotor2.exe)."""
+    if not path:
+        return False
+    folder = Path(path)
+    return (folder / 'chitin.key').is_file() and (folder / 'swkotor2.exe').is_file()
+
+
+def default_mmo_galaxy_mode(root) -> str:
+    """Default MMO galaxy ruleset: 'combined' (full K2 spells/feats/UI across K1+K2) when K2 is installed."""
+    ok, _, _ = validate_galaxy_installs(root, 'combined')
+    return 'combined' if ok else 'k1'
+
+
 def catalog_snapshot(root, *, env=None, registry=install._registry):
     """Summary of all supported game profiles and their local installation state for the launcher sidebar."""
     out = []

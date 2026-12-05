@@ -735,7 +735,7 @@ class LauncherState:
                     return sandbox_srv.SandboxServerConfig(**known).clean()
             except (OSError, ValueError, TypeError):
                 pass
-        return sandbox_srv.SandboxServerConfig().clean()
+        return sandbox_srv.SandboxServerConfig(galaxy_mode=games.default_mmo_galaxy_mode(self.root)).clean()
 
     def _save_sandbox_cfg(self, cfg: sandbox_srv.SandboxServerConfig):
         if self._custom_sandbox_server_dir is None:

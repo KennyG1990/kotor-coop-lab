@@ -299,7 +299,8 @@ def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, c
     mode = sandbox_mod.normalize_galaxy_mode(getattr(cfg, 'galaxy_mode', 'k1'))
     zspec = sandbox_mod.ZONE_BY_ID.get(str(cfg.zone_id or '').strip().lower())
     shard_game = zspec.game_id if zspec is not None else 'k1'
-    hud_profile = 'k2' if (mode in ('k2', 'combined') or shard_game == 'k2') else 'k1'
+    has_k2_overlay = (mode == 'combined') or games_mod.is_valid_k2_install(k2_dir)
+    hud_profile = 'k2' if (mode in ('k2', 'combined') or shard_game == 'k2' or has_k2_overlay) else 'k1'
     args = [
         str(exe_path),
         '--game', str(game_dir),
@@ -319,15 +320,10 @@ def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, c
         '--run-unfocused', '1',
         '--logsev', '3',
     ]
-    if mode == 'combined':
-        if shard_game == 'k1':
-            if k2_dir:
-                args += ['--k2game', str(k2_dir), '--k2merge', '1']
-        elif k1_dir:
-            args += ['--k1game', str(k1_dir)]
-        args += ['--coop-require-k2']
-    elif mode == 'k2':
-        if k1_dir and (Path(k1_dir) / 'chitin.key').is_file():
+    if shard_game == 'k1' and k2_dir and has_k2_overlay:
+        args += ['--k2game', str(k2_dir), '--k2merge', '1', '--coop-require-k2']
+    elif shard_game == 'k2':
+        if k1_dir and ((mode == 'combined') or (Path(k1_dir) / 'chitin.key').is_file()):
             args += ['--k1game', str(k1_dir)]
         args += ['--coop-require-k2']
     if cfg.password:

@@ -9,6 +9,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from kotor_player2 import games  # noqa: E402
 from kotor_player2.engine import GameBridge, available_port  # noqa: E402
 from kotor_player2.profile import ProfileStore  # noqa: E402
 from kotor_player2.sandbox import DEFAULT_LOCAL_BOTS, DEFAULT_PLAYER_NAME, DEFAULT_TOTAL_BOTS, SandboxDirector  # noqa: E402
@@ -37,6 +38,8 @@ def main(argv=None):
     zone_id = args.zone or cfg.get('zone_id') or 'danm14aa'
     bot_count = args.bots if args.bots >= 0 else int(cfg.get('bot_count', DEFAULT_TOTAL_BOTS))
 
+    k2_dir, k2_ok = games.copied_game_dir(ROOT, 'k2')
+    overlay_kw = dict(hud='k2', k2_dir=k2_dir, k2_merge=True) if k2_ok else dict(hud='k1')
     visible = bool(args.play and not args.headless)
     if args.state_dir:
         run_dir = Path(args.state_dir).resolve()
@@ -44,12 +47,13 @@ def main(argv=None):
         host_port = available_port(socket.SOCK_DGRAM)
         profile = ProfileStore(run_dir / 'profile.json')
         bridge = GameBridge(ROOT, profile, host_port=host_port, visible=visible,
-                            host_runtime=run_dir / 'host', guest_runtime=run_dir / 'guest')
+                            host_runtime=run_dir / 'host', guest_runtime=run_dir / 'guest',
+                            **overlay_kw)
     else:
         profile_path = ROOT / 'local' / 'player2' / 'sandbox-profile.json'
         profile_path.parent.mkdir(parents=True, exist_ok=True)
         profile = ProfileStore(profile_path)
-        bridge = GameBridge(ROOT, profile, host_port=27015, visible=visible)
+        bridge = GameBridge(ROOT, profile, host_port=27015, visible=visible, **overlay_kw)
 
     bridge.launch_host(for_companion=False)
     try:

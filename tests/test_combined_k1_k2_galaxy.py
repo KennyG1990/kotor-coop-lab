@@ -3,12 +3,14 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from kotor_player2 import (  # noqa: E402
     dynamic_quests as dq_mod,
+    engine as eng_mod,
     games as games_mod,
     launcher_app,
     preflight,
@@ -118,10 +120,20 @@ class CombinedGalaxyUnitTests(unittest.TestCase):
         k2_dir = Path('games/k2')
 
         cfg_k1 = sbx_srv.SandboxServerConfig(galaxy_mode='k1', zone_id='tar_m02aa', port=27020).clean()
-        cmd_k1 = sbx_clu.build_dedicated_args(exe, k1_dir, cfg_k1, 29001, k1_dir=k1_dir, k2_dir=k2_dir)
+        # Negative path: without K2 installed, k1 stays pure K1
+        cmd_k1 = sbx_clu.build_dedicated_args(exe, k1_dir, cfg_k1, 29001, k1_dir=k1_dir, k2_dir=None)
         self.assertIn('k1', cmd_k1[cmd_k1.index('--hud') + 1])
         self.assertNotIn('--k2merge', cmd_k1)
         self.assertNotIn('--coop-require-k2', cmd_k1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            real_k2 = Path(tmp) / 'games' / 'k2'
+            _make_fake_install(real_k2, exe_name='swkotor2.exe', ini_name='swkotor2.ini', modules=('301nar',))
+            cmd_k1_with_k2 = sbx_clu.build_dedicated_args(exe, k1_dir, cfg_k1, 29001, k1_dir=k1_dir, k2_dir=real_k2)
+            self.assertEqual('k2', cmd_k1_with_k2[cmd_k1_with_k2.index('--hud') + 1])
+            self.assertEqual('1', cmd_k1_with_k2[cmd_k1_with_k2.index('--k2merge') + 1])
+            self.assertIn('--k2game', cmd_k1_with_k2)
+            self.assertIn('--coop-require-k2', cmd_k1_with_k2)
 
         cfg_comb_k1 = sbx_srv.SandboxServerConfig(galaxy_mode='combined', zone_id='tar_m02aa', port=27020).clean()
         cmd_comb_k1 = sbx_clu.build_dedicated_args(exe, k1_dir, cfg_comb_k1, 29002, k1_dir=k1_dir, k2_dir=k2_dir)
@@ -246,6 +258,47 @@ class CombinedGalaxyUnitTests(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx2:
                 state.connect_sandbox_client({'address': '127.0.0.1:27016', 'galaxy_mode': 'combined'})
             self.assertIn('KotOR II', str(ctx2.exception))
+
+    def test_default_mmo_galaxy_mode_and_solo_bridge_k2_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'mod'
+            _make_fake_install(root / 'test-install', exe_name='swkotor.exe', ini_name='swkotor.ini', modules=('tar_m02aa',))
+            self.assertEqual('k1', games_mod.default_mmo_galaxy_mode(root))
+            self.assertEqual('k1', sbx_srv.load_server_config(root).galaxy_mode)
+
+            k2_dir = root / 'games' / 'k2'
+            _make_fake_install(k2_dir, exe_name='swkotor2.exe', ini_name='swkotor2.ini', modules=('301nar',))
+            self.assertEqual('combined', games_mod.default_mmo_galaxy_mode(root))
+            self.assertEqual('combined', sbx_srv.load_server_config(root).galaxy_mode)
+
+            seen_cmds = []
+
+            class _FakeProc:
+                def poll(self):
+                    return None
+
+            def _fake_popen(cmd, **kw):
+                seen_cmds.append(list(cmd))
+                return _FakeProc()
+
+            fake_exe = root / 'engine.exe'
+            fake_exe.write_bytes(b'eng')
+            fake_sha = hashlib.sha256(b'eng').hexdigest()
+            with mock.patch.object(eng_mod.subprocess, 'Popen', side_effect=_fake_popen), \
+                 mock.patch.object(eng_mod, 'Channel', return_value=object()):
+                eng_mod.start_engine(
+                    fake_exe, root / 'test-install', root, 'HostPlayer', 29000,
+                    sha256=fake_sha, visible=False, hud='k2', k2_dir=k2_dir, k2_merge=True,
+                )
+                eng_mod.start_engine(
+                    fake_exe, root / 'test-install', root, 'HostPlayer', 29001,
+                    sha256=fake_sha, visible=False,
+                )
+            self.assertEqual('k2', seen_cmds[0][seen_cmds[0].index('--hud') + 1])
+            self.assertEqual('1', seen_cmds[0][seen_cmds[0].index('--k2merge') + 1])
+            self.assertEqual(str(k2_dir), seen_cmds[0][seen_cmds[0].index('--k2game') + 1])
+            self.assertEqual('k1', seen_cmds[1][seen_cmds[1].index('--hud') + 1])
+            self.assertNotIn('--k2game', seen_cmds[1])
 
 
 if __name__ == '__main__':

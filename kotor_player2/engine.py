@@ -278,13 +278,16 @@ def window_arguments(setting=None, desktop=None, *, refresh_rate=None, display_m
 
 
 def start_engine(executable,game,directory,name,control,*,host_port=None,visible=False,
-                 sha256=ENGINE_SHA256,host_args=(),this_pc_only=False):
+                 sha256=ENGINE_SHA256,host_args=(),this_pc_only=False,hud='k1',
+                 k2_dir=None,k2_merge=False):
     verify_engine(executable,sha256)
     if not (Path(game)/'chitin.key').is_file():
         raise RuntimeError('Isolated game data is missing.')
-    command=[str(executable),'--game',str(game),'--hud','k1','--coop-mode','free',
+    command=[str(executable),'--game',str(game),'--hud',str(hud or 'k1'),'--coop-mode','free',
              '--coop-name',name,'--control-port',str(control),'--run-unfocused','1',
              '--headless','0' if visible else '1','--logsev','3']
+    if k2_dir:
+        command+=['--k2game',str(k2_dir),'--k2merge','1' if k2_merge else '0']
     if visible:
         command+=window_arguments()
     else:
@@ -532,7 +535,7 @@ OPEN_HOST='KOTOR_PLAYER2_OPEN_HOST'
 
 class GameBridge:
     def __init__(self,root,profile,*,host_port=27015,visible=True,host_runtime=None,guest_runtime=None,
-                 this_pc_only=None):
+                 this_pc_only=None,hud='k1',k2_dir=None,k2_merge=False):
         """host_port, visible and the two runtime folders exist for bot tests, which run a
         hidden host on a free port in disposable copies. Play uses the defaults.
 
@@ -552,6 +555,9 @@ class GameBridge:
         self.visible=bool(visible)
         self.host_runtime=Path(host_runtime) if host_runtime else None
         self.guest_runtime=Path(guest_runtime) if guest_runtime else None
+        self.hud=str(hud or 'k1')
+        self.k2_dir=Path(k2_dir) if k2_dir else None
+        self.k2_merge=bool(k2_merge)
         self.engine=None
 
     def connect(self):
@@ -598,7 +604,7 @@ class GameBridge:
         self.host_proc,self.host=start_engine(runtime/'engine.exe',self.root/'test-install',runtime,
             'HostPlayer',available_port(),host_port=self.host_port,visible=self.visible,
             sha256=self.engine['sha256'],host_args=with_seats(self.engine['host_args'],getattr(self,'party_seats',None) if self.engine.get('guest_dir')=='guest-fork' else None),
-            this_pc_only=local)
+            this_pc_only=local,hud=self.hud,k2_dir=self.k2_dir,k2_merge=self.k2_merge)
         self.host_local=local
         self.host_pid=self.host_proc.pid
 

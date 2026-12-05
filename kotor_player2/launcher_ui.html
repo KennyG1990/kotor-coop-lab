@@ -1192,8 +1192,8 @@
           <label for="sbxClientGalaxyMode">Universe Ruleset</label>
           <div style="display:flex;align-items:center;gap:10px;">
             <select id="sbxClientGalaxyMode" class="holo-select" onchange="onClientGalaxyModeChange()">
-              <option value="k1">KotOR I Only (3956 BBY)</option>
-              <option value="combined">Combined Galaxy — KotOR I + II (PokeMMO Lv 50 K2 Rules)</option>
+              <option value="combined">Combined Galaxy — KotOR I + II (Full K2 Spells, Feats &amp; UI across K1 + K2)</option>
+              <option value="k1">KotOR I Planets Only (Uses Full K2 Spells, Feats &amp; UI if K2 Installed)</option>
               <option value="k2">KotOR II: TSL Only (3951 BBY)</option>
             </select>
           </div>
@@ -1297,8 +1297,8 @@
             <label for="sbxSrvGalaxyMode">Galaxy Server Ruleset</label>
             <div style="display:flex;align-items:center;gap:10px;">
               <select id="sbxSrvGalaxyMode" class="holo-select" onchange="onServerGalaxyModeChange()">
-                <option value="k1">KotOR I Only (3956 BBY)</option>
-                <option value="combined">Combined Galaxy — KotOR I + II (PokeMMO Lv 50 Unified K2 Rules)</option>
+                <option value="combined">Combined Galaxy — KotOR I + II (Full K2 Spells, Feats &amp; UI across K1 + K2)</option>
+                <option value="k1">KotOR I Planets Only (Uses Full K2 Spells, Feats &amp; UI if K2 Installed)</option>
                 <option value="k2">KotOR II: TSL Only (3951 BBY)</option>
               </select>
             </div>
@@ -2598,10 +2598,15 @@ function switchSandboxTab(tab) {
   }
 }
 
+function _defaultMmoGalaxyMode(srvObj) {
+  const s = srvObj || (appState && appState.sandbox_server) || {};
+  return (s.galaxy_validation && s.galaxy_validation.k2_ready) ? 'combined' : 'k1';
+}
+
 function updateServerCliPreview() {
   const port = document.getElementById('sbxSrvPort').value || '27016';
   const maxP = document.getElementById('sbxSrvMaxPlayers').value || '8';
-  const mode = (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || 'k1';
+  const mode = (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || _defaultMmoGalaxyMode();
   const zone = document.getElementById('sbxSrvZone').value || (mode === 'k2' ? '301nar' : 'manm26aa');
   const xp = document.getElementById('sbxSrvXpMult').value || '1';
   const jedi = document.getElementById('sbxSrvJediLevel').value || '8';
@@ -2926,7 +2931,7 @@ function populateSandboxModal() {
   const sbx = (appState && appState.sandbox) || {};
   const srv = (appState && appState.sandbox_server) || {};
   const cfg = srv.config || {};
-  const srvMode = cfg.galaxy_mode || 'k1';
+  const srvMode = cfg.galaxy_mode || _defaultMmoGalaxyMode(srv);
   const clsSel = document.getElementById('sandboxClassSelect');
   const zoneSel = document.getElementById('sandboxZoneSelect');
   const botsSel = document.getElementById('sandboxBotsSelect');
@@ -3285,7 +3290,7 @@ function copyInviteCode(usePublic) {
   const cfg = srv.config || {};
   const net = srv.network_access || {};
   const modeSel = document.getElementById('sbxSrvGalaxyMode');
-  const mode = (cfg.galaxy_mode) || (modeSel && modeSel.value) || 'k1';
+  const mode = (cfg.galaxy_mode) || (modeSel && modeSel.value) || _defaultMmoGalaxyMode(srv);
   const port = Number(cfg.port || net.port || document.getElementById('sbxSrvPort').value || 27016);
   let baseAddr = '';
   if (usePublic) {
@@ -3328,7 +3333,7 @@ function _readServerFormPayload() {
     port: Number(document.getElementById('sbxSrvPort').value || 27016),
     max_players: Number(document.getElementById('sbxSrvMaxPlayers').value || 16),
     password: document.getElementById('sbxSrvPassword').value || '',
-    galaxy_mode: (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || 'k1',
+    galaxy_mode: (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || _defaultMmoGalaxyMode(),
     zone_id: document.getElementById('sbxSrvZone').value || 'manm26aa',
     xp_multiplier: Number(document.getElementById('sbxSrvXpMult').value || 1),
     jedi_unlock_level: Number(document.getElementById('sbxSrvJediLevel').value || 8),
@@ -3403,7 +3408,7 @@ async function connectSandboxClient() {
       password: document.getElementById('sbxJoinPassword').value || '',
       player_name: document.getElementById('sbxClientName').value.trim(),
       base_class: document.getElementById('sbxClientClass').value || 'soldier',
-      galaxy_mode: (document.getElementById('sbxClientGalaxyMode') && document.getElementById('sbxClientGalaxyMode').value) || 'k1',
+      galaxy_mode: (document.getElementById('sbxClientGalaxyMode') && document.getElementById('sbxClientGalaxyMode').value) || _defaultMmoGalaxyMode(),
       start_zone: (document.getElementById('sbxClientStartZone') && document.getElementById('sbxClientStartZone').value) || '',
     });
     if (!res.ok) {

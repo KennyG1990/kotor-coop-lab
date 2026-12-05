@@ -287,22 +287,24 @@ class TestHardeningRC7(unittest.TestCase):
                     (gpath / fname).write_bytes(b'k' * 2048)
             k2_real = root / 'games' / 'k2'
 
-            # Pure K1 client with real K2 install keeps --k2merge 0 while providing --k2game for epoch switching
+            # K1 MMO client with real K2 install runs full K2 overlay (--hud k2 + --k2game + --k2merge 1)
             args_k1 = sandbox_client.build_client_args(
                 Path('engine.exe'), root / 'test-install', 'SoloK1', '127.0.0.1:27016',
                 galaxy_mode='k1', k1_dir=root / 'test-install', k2_dir=k2_real,
             )
             self.assertIn('--k2game', args_k1)
-            self.assertEqual(args_k1[args_k1.index('--k2merge') + 1], '0')
-            self.assertEqual(args_k1[args_k1.index('--hud') + 1], 'k1')
+            self.assertEqual(args_k1[args_k1.index('--k2merge') + 1], '1')
+            self.assertEqual(args_k1[args_k1.index('--hud') + 1], 'k2')
 
-            # Without a valid K2 install, --k2game is omitted cleanly
+            # Without a valid K2 install, --k2game/--k2merge are omitted and HUD falls back to k1
             k2_missing = root / 'games' / 'missing'
             args_no_k2 = sandbox_client.build_client_args(
                 Path('engine.exe'), root / 'test-install', 'OnlyK1', '127.0.0.1:27016',
                 galaxy_mode='k1', k1_dir=root / 'test-install', k2_dir=k2_missing,
             )
             self.assertNotIn('--k2game', args_no_k2)
+            self.assertNotIn('--k2merge', args_no_k2)
+            self.assertEqual(args_no_k2[args_no_k2.index('--hud') + 1], 'k1')
 
             # Launcher connect_sandbox_client overrides stale client galaxy_mode='k1' from invite '|combined'
             eng_bytes = b'eng-rc7'
