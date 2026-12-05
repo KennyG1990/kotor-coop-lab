@@ -26,6 +26,7 @@
 #include "reone/scene/lightfittings.h"
 #include "reone/scene/node/light.h"
 #include "reone/scene/node/model.h"
+#include "reone/scene/objectlights.h"
 #include "reone/system/threadutil.h"
 
 #include "../fixtures/audio.h"
@@ -240,7 +241,7 @@ TEST(LightFittingsSpawn, spawns_for_gathered_placeable_skips_excluded_or_mdl_lit
         EXPECT_EQ(1u, lights.size()); // only the MDL light itself, no synthetic added
     }
 
-    // 4. Room model with 12 spaced glowing lda_lite01 panels caps at <= 8 synthetic lights.
+    // 4. Room model with 12 spaced glowing lda_lite01 panels caps at <= 6 synthetic lights.
     {
         LightSpawnFixture f(true);
         auto roomRoot = std::make_shared<ModelNode>(0, "root", glm::vec3(0.0f), kIdentity, true, nullptr);
@@ -254,7 +255,35 @@ TEST(LightFittingsSpawn, spawns_for_gathered_placeable_skips_excluded_or_mdl_lit
                 true));
         }
         auto roomNode = f.buildModel(roomRoot, ModelUsage::Room);
-        EXPECT_EQ(8u, collectSyntheticLights(*roomNode).size());
+        auto roomLights = collectSyntheticLights(*roomNode);
+        ASSERT_EQ(6u, roomLights.size());
+        for (auto *light : roomLights) {
+            ASSERT_NE(nullptr, light->modelNode().light());
+            EXPECT_GE(light->modelNode().light()->priority, 100);
+        }
+    }
+
+    // 5. Synthetic lights (priority 100, dynamicType 1) never displace native MDL lights in selectObjectLights.
+    {
+        ObjectLightSource synth;
+        synth.position = glm::vec3(0.0f);
+        synth.color = glm::vec3(1.0f, 0.8f, 0.5f);
+        synth.radius = 8.0f;
+        synth.priority = 100;
+        synth.dynamicType = 1;
+        synth.affectDynamic = true;
+
+        ObjectLightSource mdlNative;
+        mdlNative.position = glm::vec3(2.0f, 0.0f, 0.0f);
+        mdlNative.color = glm::vec3(0.7f, 0.8f, 1.0f);
+        mdlNative.radius = 12.0f;
+        mdlNative.priority = 5;
+        mdlNative.dynamicType = 0;
+        mdlNative.affectDynamic = true;
+
+        auto picked = selectObjectLights({synth, mdlNative}, glm::vec3(0.0f), 1, true);
+        ASSERT_EQ(1u, picked.size());
+        EXPECT_EQ(1, picked.front());
     }
 }
 

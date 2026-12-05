@@ -249,7 +249,7 @@ void ModelSceneNode::spawnEmissiveFittingLights() {
     std::stable_sort(perMesh.begin(), perMesh.end(), [](const Candidate &a, const Candidate &b) {
         return a.score > b.score;
     });
-    const size_t maxPerModel = onPlaceable ? 2u : 8u;
+    const size_t maxPerModel = onPlaceable ? 2u : 6u;
     if (perMesh.size() > maxPerModel) {
         perMesh.resize(maxPerModel);
     }
@@ -257,7 +257,7 @@ void ModelSceneNode::spawnEmissiveFittingLights() {
     for (size_t idx = 0; idx < perMesh.size(); ++idx) {
         const auto &c = perMesh[idx];
         auto lightMeta = std::make_shared<graphics::ModelNode::Light>();
-        lightMeta->priority = 5;
+        lightMeta->priority = 100;
         lightMeta->dynamicType = 1;
         lightMeta->affectDynamic = true;
         lightMeta->ambientOnly = false;
@@ -274,7 +274,7 @@ void ModelSceneNode::spawnEmissiveFittingLights() {
         synthNode->setLight(lightMeta);
         synthNode->vectorTracks()[graphics::ControllerTypes::color].add(0.0f, c.color);
         synthNode->floatTracks()[graphics::ControllerTypes::radius].add(0.0f, c.reach);
-        synthNode->floatTracks()[graphics::ControllerTypes::multiplier].add(0.0f, c.strength * 0.65f);
+        synthNode->floatTracks()[graphics::ControllerTypes::multiplier].add(0.0f, c.strength * 0.85f);
         synthNode->init();
 
         _syntheticLightModelNodes.push_back(synthNode);

@@ -1792,6 +1792,11 @@ std::vector<LightSceneNode *> SceneGraph::computeClosestLights(int count, const 
         if (!aLight->isDirectional() && bLight->isDirectional()) {
             return false;
         }
+        const bool aSynthetic = aLight->modelNode().light() && aLight->modelNode().light()->priority >= 100;
+        const bool bSynthetic = bLight->modelNode().light() && bLight->modelNode().light()->priority >= 100;
+        if (aSynthetic != bSynthetic) {
+            return !aSynthetic;
+        }
         float aDistance = a.second;
         float bDistance = b.second;
         return aDistance < bDistance;
