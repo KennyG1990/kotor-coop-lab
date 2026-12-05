@@ -343,8 +343,14 @@ def sell_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 
     payout = unit_price * int(count)
     try:
         tres = daemon._sandbox_op('take_item', tref, resref, int(count))
-        if int((tres or {}).get('removed') or 0) != int(count):
-            return False, f"{speaker}: sell failed (could not remove {count}x {resref})."
+        removed = int((tres or {}).get('removed') or 0)
+        if removed != int(count):
+            if removed > 0:
+                try:
+                    daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * removed))
+                except RuntimeError:
+                    pass
+            return False, f"{speaker}: sell failed (could only remove {removed}/{count}x {resref}; rolled back)."
     except RuntimeError as err:
         return False, f"{speaker}: cannot sell item ({err})."
 
@@ -426,8 +432,14 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
 
     try:
         tres = daemon._sandbox_op('take_item', tref, resref, int(count))
-        if int((tres or {}).get('removed') or 0) != int(count):
-            return False, f"{speaker}: item deposit failed."
+        removed = int((tres or {}).get('removed') or 0)
+        if removed != int(count):
+            if removed > 0:
+                try:
+                    daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * removed))
+                except RuntimeError:
+                    pass
+            return False, f"{speaker}: item deposit failed (could only remove {removed}/{count}x {resref}; rolled back)."
     except RuntimeError as err:
         return False, f"{speaker}: item deposit failed ({err})."
 

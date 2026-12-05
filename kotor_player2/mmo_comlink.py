@@ -80,11 +80,14 @@ def open_shop_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     )
 
 
-def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: int) -> bool:
+def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: int, page: int = 0) -> bool:
     gid = getattr(daemon.zone, 'game_id', 'k1') or 'k1'
-    items = econ.tier_items(tier, game_id=gid)[:4]
-    if not items:
+    all_items = econ.tier_items(tier, game_id=gid)
+    if not all_items:
         return open_shop_menu(daemon, cid, pname, guest_entry)
+    max_page = max(0, (len(all_items) - 1) // 4)
+    pg = min(max(0, int(page)), max_page)
+    items = all_items[pg * 4:pg * 4 + 4]
     try:
         credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
     except RuntimeError:
@@ -92,21 +95,25 @@ def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: i
 
     rows = [f'{i + 1}. {it.name} ({it.price}cr Lv{it.min_level})'[:64] for i, it in enumerate(items)]
     actions = [
-        (lambda code=it.code, t=tier, c=int(cid), p=pname, g=guest_entry: (
+        (lambda code=it.code, t=tier, pno=pg, c=int(cid), p=pname, g=guest_entry: (
             daemon._say_to_player(p, g, econ.buy_item(daemon, g, p, code, 1)[1]),
-            open_shop_tier_menu(daemon, c, p, g, t),
+            open_shop_tier_menu(daemon, c, p, g, t, page=pno),
         ))
         for it in items
     ]
-    if tier == 1:
+    if (pg + 1) * 4 < len(all_items):
+        rows.append(f'5. More Items ({pg + 2}/{max_page + 1}) >'[:64])
+        actions.append(lambda pno=pg + 1, t=tier, c=int(cid), p=pname, g=guest_entry: open_shop_tier_menu(daemon, c, p, g, t, page=pno))
+    elif tier == 1:
         rows.append('5. Open Tier 2 Field Armory >')
-        actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_shop_tier_menu(daemon, c, p, g, 2))
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_shop_tier_menu(daemon, c, p, g, 2, page=0))
     else:
         rows.append('5. < Back to Comlink Hub')
         actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_main_comlink(daemon, c, p, g))
+    page_tag = f' ({pg + 1}/{max_page + 1})' if max_page > 0 else ''
     spec = {
         'button': 'Galactic Comlink',
-        'title': f'T{tier}: {econ.TIER_NAMES.get(tier, "Vendor")}'[:40],
+        'title': f'T{tier}: {econ.TIER_NAMES.get(tier, "Vendor")}{page_tag}'[:40],
         'text': f'Wallet: {credits} cr\nClick an item to buy 1 unit immediately.',
         'rows': rows,
         'back': 'Close',
@@ -122,6 +129,8 @@ def open_sell_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 
         return open_main_comlink(daemon, cid, pname, guest_entry)
     backpack = [it for it in items if not it.get('equipped')]
     gid = getattr(daemon.zone, 'game_id', 'k1') or 'k1'
+    max_page = max(0, (len(backpack) - 1) // 4) if backpack else 0
+    page = min(max(0, int(page)), max_page)
     chunk = backpack[page * 4:page * 4 + 4]
     if not chunk:
         spec = {
@@ -229,7 +238,7 @@ def open_character_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
         'rows': [
             f'1. Respec Character ({cost} cr)'[:64],
             '2. Level 8+ Class / Prestige Promotion',
-            '3. Full Kolto Medbay Refill (Free)',
+            '3. Kolto Supply Crate (200 cr)',
             '4. Attune Light (+25 Alignment)',
             '5. < Back to Comlink Hub',
         ],

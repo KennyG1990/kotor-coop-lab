@@ -79,6 +79,7 @@ def test_atomic_spec_sheets_valid_and_unbundled() -> None:
 
 def test_sync_github_projects_dry_run_discovers_all_specs() -> None:
     shell = _find_ps_shell()
+    expected_files = [p for p in SPECS_DIR.glob("*.md") if p.name != "README.md"]
     res = subprocess.run(
         [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SYNC_SCRIPT), "-DryRun"],
         capture_output=True,
@@ -86,13 +87,15 @@ def test_sync_github_projects_dry_run_discovers_all_specs() -> None:
         timeout=30,
     )
     assert res.returncode == 0, res.stderr + res.stdout
-    for expected_id in ("RC10-1", "OPS-1", "V070-6", "V080-3", "KJK-T1-1", "KJK-T2-1A", "KJK-T2-5"):
+    for expected_id in ("RC10-1", "OPS-1", "V070-6", "V080-3", "KJK-T1-1", "KJK-T2-1A", "KJK-T2-5", "MMO-BUG-1", "MMO-BUG-4"):
         assert f"[{expected_id}]" in res.stdout
-    assert "Validated 37 atomic spec sheets" in res.stdout
+    m = re.search(r"Validated (\d+) atomic spec sheets", res.stdout)
+    assert m and int(m.group(1)) == len(expected_files) and len(expected_files) >= 41
 
 
 def test_push_and_sync_wrapper_dry_run() -> None:
     shell = _find_ps_shell()
+    expected_files = [p for p in SPECS_DIR.glob("*.md") if p.name != "README.md"]
     res = subprocess.run(
         [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PUSH_SYNC_SCRIPT), "-DryRun"],
         capture_output=True,
@@ -101,7 +104,7 @@ def test_push_and_sync_wrapper_dry_run() -> None:
     )
     assert res.returncode == 0, res.stderr + res.stdout
     assert "[DRY-RUN] Would push" in res.stdout
-    assert "Validated 37 atomic spec sheets" in res.stdout
+    assert f"Validated {len(expected_files)} atomic spec sheets" in res.stdout
 
 
 def test_sync_github_projects_rejects_duplicate_ids_and_missing_sections(tmp_path: Path) -> None:

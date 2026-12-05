@@ -5644,7 +5644,17 @@ class SandboxServerDaemon:
         prec = self._ensure_player(speaker)
         cid = guest_entry.get('id')
         tref = str(int(cid)) if cid is not None else speaker
-        avail = int((guest_entry.get('guest') or {}).get('credits') or prec.get('server_credits') or 0)
+        raw_credits = (guest_entry.get('guest') or {}).get('credits')
+        try:
+            inv_res = self._sandbox_op('inventory', tref)
+            if isinstance(inv_res, dict) and inv_res.get('credits') is not None:
+                raw_credits = inv_res.get('credits')
+        except RuntimeError:
+            pass
+        if raw_credits is not None:
+            avail = int(raw_credits)
+        else:
+            avail = int(prec.get('server_credits') or 0)
         if avail < 200:
             self._say(f'{speaker}: Kolto Supply Crate costs 200 cr (you have {avail} cr).')
             return False
@@ -5657,9 +5667,11 @@ class SandboxServerDaemon:
         prec['server_credits'] = new_cr
         self._dirty_players.add(speaker)
         self._save_players()
+        crystal_tpl = 'u_l_crys_01' if getattr(self.zone, 'game_id', 'k1') == 'k2' else 'g_w_sbrcrstl01'
+        crystal_name = 'Focusing Crystal' if crystal_tpl == 'u_l_crys_01' else 'Adegan Crystal'
         self._give_item_to_guest(tref, 'g_i_medeqpmnt04')
-        self._give_item_to_guest(tref, 'g_w_sbrcrstl01')
-        self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & Adegan Crystal (-200 cr, {new_cr} cr left)!')
+        self._give_item_to_guest(tref, crystal_tpl)
+        self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & {crystal_name} (-200 cr, {new_cr} cr left)!')
         return True
 
     def _poll_interactions(self, clients, by_id, now):

@@ -3,11 +3,11 @@ id: KJK-T2-1A
 title: 6-Directional Per-Model Light Probes From Room Lightmaps
 repo: kotor-coop-player2
 milestone: kjk-tier2
-status: Todo
+status: Done
 labels: enhancement, graphics, spec-sheet, repo:kotor-coop-player2
 source_ref: kjk-engine/kjk crates/game/src/light_probes.rs, odyssey.wgsl (MIT)
-commits: Pending implementation (CPU lightmap pixels & UV2 verified already retained)
-validation: Pending C++ unit test + hidden-engine A/B lightmap room PNG inspection
+commits: kotor-coop-player2@7a6f369
+validation: validation/2026-12-05-kjk-t2-1-probes-contact-shadows-and-mmo-bughunt.json
 ---
 
 # [KJK-T2-1A] 6-Directional Per-Model Light Probes From Room Lightmaps
@@ -18,24 +18,26 @@ Dynamic characters and creatures currently receive uniform room ambient plus clo
 
 ## Scope & Target Functions
 
-- `kotor-coop-player2/include/reone/scene/` & `src/libs/scene/`: lightmap irradiance probe baker & spatial lookup
-- `kotor-coop-player2/src/libs/scene/node/model.cpp`: per-model 6-axis (`+-X/+-Y/+-Z`) probe sampling
-- `kotor-coop-player2/src/libs/graphics/shader/` & `glsl/f_model.glsl`: 6-dir ambient probe uniform evaluation
+- `kotor-coop-player2/include/reone/graphics/{options.h,uniforms.h,material.h}`, `src/libs/graphics/preset.cpp`, `src/libs/game/usersettings.cpp`: `lightProbes` (`CB_LIGHTPROBES`, Enhanced=true, Retail=false), `FEATURE_LIGHTPROBES` (`1 << 22`), and `uLightProbe[6]` (`offset 464`)
+- `kotor-coop-player2/include/reone/scene/lightprobes.h` & `src/libs/scene/lightprobes.cpp`: `decodeTextureRGB` (DXT1/DXT5/RGB/RGBA), `LightProbeGrid::build`, `LightProbeGrid::sample`, `generateProbePositionsFromWalkmeshes`
+- `kotor-coop-player2/src/libs/scene/node/model.cpp` & `graph.cpp`: lazy room probe bake (`SceneGraph::updateLightProbes`), `ModelSceneNode::updateLightProbe` (`0.25s` ease)
+- `kotor-coop-player2/src/libs/scene/node/mesh.cpp`, `render/pass/retro.cpp`, `glsl/u_locals.glsl`, `glsl/f_rtr_opaqmodel.glsl`: `evalLightProbe(normal)` + indoor IBL tinting
+- `kotor-coop-player2/test/scene/lightprobes.cpp`
 
 ## Design & Contracts
 
-- Reuse already-retained CPU `_layers[0].pixels` on lightmap `Texture`s and CPU vertices/UV2 on room `Mesh`es.
-- On room/area load, project static lightmap triangles into spatial 6-direction irradiance probes over room geometry.
-- Each frame, interpolate nearest probe(s) at dynamic `ModelSceneNode` world origin and blend directional probe ambient in `f_model.glsl`.
+- Reuse retained CPU `_layers[0].pixels` on lightmap/diffuse `Texture`s and CPU vertices/UV2 on room `Mesh`es.
+- Build voxelized ray grid over lightmapped room surfaces on area load; cast 5-ray cones per `+-X/+-Y/+-Z` axis from walkmesh points (`2.0m` spacing, `+1.0m` height) and sample bilinearly across up to `3.2m` XY / `1.6m` Z.
+- Evaluate weighted `n*n` directional irradiance in `evalLightProbe` inside `f_rtr_opaqmodel.glsl` without evicting combat/point lights.
 
 ## Acceptance Criteria
 
-- Characters standing near colored lightmapped floors/walls pick up subtle directional RGB bounce corresponding to nearby lightmaps without darkening flatly to black.
+- Characters standing near colored lightmapped floors/walls pick up subtle directional RGB bounce corresponding to nearby lightmaps without darkening flatly to black or blowing out highlights.
 
 ## Negative & Edge-Case Checks
 
-- Rooms lacking lightmap textures or outside probe bounds fall back smoothly to existing room ambient color with zero NaN.
+- Rooms lacking lightmap textures, empty rooms, GUI preview models, and out-of-range coordinates return `false` cleanly and fall back to existing room ambient with zero NaN.
 
 ## Validation
 
-- Planned: C++ probe-sampling unit tests + hidden-engine A/B rendered PNG capture in contrasted colored-lightmap room (`tar_m03aa` / `korr_m36aa`).
+- Verified via `tests.exe` (`LightProbesTest.*`, `4102 passed, 0 failed`), live hidden-engine `tar_m03ae` A/B capture (`qa-kjk-t2-1-baseline.png` vs `qa-kjk-t2-1-probes-only.png`, `mean_abs_diff = 0.8476`, `max_diff = 227`, visually inspected), and `validation/2026-12-05-kjk-t2-1-probes-contact-shadows-and-mmo-bughunt.json`.

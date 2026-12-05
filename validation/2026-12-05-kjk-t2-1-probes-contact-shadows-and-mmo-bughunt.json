@@ -1,0 +1,51 @@
+{
+  "task": "kjk-t2-1-probes-contact-shadows-and-mmo-bughunt",
+  "date": "2026-12-05",
+  "status": "VERIFIED_LOCALLY",
+  "engine_commit": "7a6f369e1e6b95a4937302670f566477e32ba495",
+  "staged_binaries": {
+    "engine_exe_sha256": "0d781e71473a5799a3aae746e196cbd5d74718d2b47de64d924e862b0747d7dd",
+    "shaderpack_erf_sha256": "0d99676e5e0cc8eedd8e5092f31a00c6c9095bb9cf39c3e0756f96cbe5211af7"
+  },
+  "cpp_tests": {
+    "ran": 4115,
+    "passed": 4102,
+    "skipped_preexisting": 13,
+    "failed": 0,
+    "duration_ms": 78148
+  },
+  "live_ab_visual_tar_m03ae": {
+    "baseline_mean_rgb": [30.76, 35.1, 31.37],
+    "probes_only_mean_rgb": [29.98, 34.45, 31.07],
+    "probes_and_contact_mean_rgb": [29.95, 34.43, 31.05],
+    "probe_vs_baseline_mean_diff": 0.8476,
+    "probe_vs_baseline_max_diff": 227,
+    "contact_vs_probes_mean_diff": 0.4532,
+    "contact_vs_probes_max_diff": 196,
+    "visually_inspected": true,
+    "orphan_engine_count": 0
+  },
+  "mmo_bug_hunt": {
+    "bugs_fixed": ["MMO-BUG-1", "MMO-BUG-2", "MMO-BUG-3", "MMO-BUG-4"],
+    "live_tar_m02aa_check": {
+      "k2_merged": true,
+      "zero_credit_kolto_blocked": true,
+      "shop_page2_belt_roundtrip_ok": true,
+      "bank_roundtrip_ok": true,
+      "kolto_ok": true,
+      "guild_create_ok": true,
+      "credits_after": 840,
+      "orphan_engine_count": 0
+    }
+  },
+  "python_tests": {
+    "command": "python -m pytest tests -q (NO_PROXY=127.0.0.1,localhost)",
+    "passed": 2002,
+    "failed": 0,
+    "duration_s": 265.7
+  },
+  "spec_sheets_dry_run": {
+    "total_specs": 41,
+    "exit_code": 0
+  }
+}

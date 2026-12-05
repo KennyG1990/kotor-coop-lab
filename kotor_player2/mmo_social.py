@@ -17,7 +17,7 @@ class GuildManager:
 
     def __init__(self, server_dir, *, lock=None):
         self.server_dir = Path(server_dir)
-        self.lock = lock
+        self.lock = lock if lock is not None else threading.RLock()
         self.guilds: dict[str, dict] = {}
         self.invites: dict[str, str] = {}  # player_lower -> guild_tag
         self._load()
@@ -25,37 +25,21 @@ class GuildManager:
     def _guilds_path(self) -> Path:
         return self.server_dir / 'guilds.json'
 
-    def _load(self) -> None:
-        p = self._guilds_path()
-        if self.lock is not None:
-            self.lock.acquire()
-        try:
-            if not p.is_file():
-                self.guilds = {}
-                return
-            try:
-                raw = json.loads(p.read_text(encoding='utf-8'))
-            except Exception:
-                raw = {}
-            self.guilds = {k: v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
-        finally:
-            if self.lock is not None:
-                self.lock.release()
+    def _invites_path(self) -> Path:
+        return self.server_dir / 'guild_invites.json'
 
-    def _save(self) -> None:
-        p = self._guilds_path()
-        if self.lock is not None:
-            self.lock.acquire()
+    @staticmethod
+    def _atomic_write_json(path: Path, payload: dict) -> None:
         tmp = None
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             nonce = f'{os.getpid()}.{threading.get_ident()}'
-            tmp = p.with_name(f'guilds.json.{nonce}.tmp')
+            tmp = path.with_name(f'{path.name}.{nonce}.tmp')
             with tmp.open('w', encoding='utf-8') as f:
-                f.write(json.dumps(self.guilds, indent=2))
+                f.write(json.dumps(payload, indent=2))
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp, p)
+            os.replace(tmp, path)
             tmp = None
         finally:
             if tmp is not None:
@@ -63,11 +47,44 @@ class GuildManager:
                     tmp.unlink(missing_ok=True)
                 except OSError:
                     pass
-            if self.lock is not None:
-                self.lock.release()
 
-    def guild_of(self, player_name: str) -> dict | None:
-        self._load()
+    def _load_unlocked(self) -> None:
+        p = self._guilds_path()
+        if not p.is_file():
+            self.guilds = {}
+        else:
+            try:
+                raw = json.loads(p.read_text(encoding='utf-8'))
+            except Exception:
+                raw = {}
+            self.guilds = {k: v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
+
+        ip = self._invites_path()
+        if not ip.is_file():
+            self.invites = {}
+        else:
+            try:
+                raw_inv = json.loads(ip.read_text(encoding='utf-8'))
+            except Exception:
+                raw_inv = {}
+            self.invites = (
+                {str(k).lower(): str(v).upper() for k, v in raw_inv.items() if isinstance(v, str)}
+                if isinstance(raw_inv, dict) else {}
+            )
+
+    def _load(self) -> None:
+        with self.lock:
+            self._load_unlocked()
+
+    def _save_unlocked(self) -> None:
+        self._atomic_write_json(self._guilds_path(), self.guilds)
+        self._atomic_write_json(self._invites_path(), self.invites)
+
+    def _save(self) -> None:
+        with self.lock:
+            self._save_unlocked()
+
+    def _guild_of_unlocked(self, player_name: str) -> dict | None:
         low = str(player_name or '').strip().lower()
         if not low:
             return None
@@ -76,97 +93,114 @@ class GuildManager:
                 return g
         return None
 
+    def guild_of(self, player_name: str) -> dict | None:
+        with self.lock:
+            self._load_unlocked()
+            return self._guild_of_unlocked(player_name)
+
     def create(self, founder: str, raw_tag: str, raw_name: str) -> tuple[bool, str]:
-        self._load()
-        if self.guild_of(founder) is not None:
-            return False, f"{founder}: leave your current guild ('!guild leave') before creating a new one."
-        tag = str(raw_tag or '').strip().upper()
-        if not GUILD_TAG_RE.match(tag):
-            return False, f"{founder}: guild tag must be 2..6 alphanumeric characters (e.g., '!guild create ORDO Clan Ordo')."
-        name = ' '.join(str(raw_name or '').split()).strip()
-        if len(name) < 3 or len(name) > 32:
-            return False, f"{founder}: guild name must be 3..32 characters."
-        if tag in self.guilds:
-            return False, f"{founder}: guild tag <{tag}> is already taken."
-        if any(str(g.get('name') or '').lower() == name.lower() for g in self.guilds.values()):
-            return False, f"{founder}: guild name '{name}' already exists."
-        self.guilds[tag] = {
-            'tag': tag,
-            'name': name,
-            'leader': founder,
-            'members': [founder],
-        }
-        self._save()
-        return True, f"[GUILD] {founder} founded <{tag}> {name}!"
+        with self.lock:
+            self._load_unlocked()
+            if self._guild_of_unlocked(founder) is not None:
+                return False, f"{founder}: leave your current guild ('!guild leave') before creating a new one."
+            tag = str(raw_tag or '').strip().upper()
+            if not GUILD_TAG_RE.match(tag):
+                return False, f"{founder}: guild tag must be 2..6 alphanumeric characters (e.g., '!guild create ORDO Clan Ordo')."
+            name = ' '.join(str(raw_name or '').split()).strip()
+            if len(name) < 3 or len(name) > 32:
+                return False, f"{founder}: guild name must be 3..32 characters."
+            if tag in self.guilds:
+                return False, f"{founder}: guild tag <{tag}> is already taken."
+            if any(str(g.get('name') or '').lower() == name.lower() for g in self.guilds.values()):
+                return False, f"{founder}: guild name '{name}' already exists."
+            self.guilds[tag] = {
+                'tag': tag,
+                'name': name,
+                'leader': founder,
+                'members': [founder],
+            }
+            self._save_unlocked()
+            return True, f"[GUILD] {founder} founded <{tag}> {name}!"
 
     def invite(self, inviter: str, target: str) -> tuple[bool, str]:
-        g = self.guild_of(inviter)
-        if g is None:
-            return False, f"{inviter}: you are not in a guild."
-        if str(g.get('leader') or '').lower() != inviter.lower():
-            return False, f"{inviter}: only Guild Leader {g.get('leader')} can invite members."
-        if str(target or '').strip().lower() == inviter.lower():
-            return False, f"{inviter}: cannot invite yourself."
-        if self.guild_of(target) is not None:
-            return False, f"{inviter}: {target} is already in a guild."
-        if len(g.get('members') or ()) >= MAX_GUILD_MEMBERS:
-            return False, f"{inviter}: <{g['tag']}> is full ({MAX_GUILD_MEMBERS} members max)."
-        self.invites[target.lower()] = g['tag']
-        return True, f"[GUILD] {inviter} invited {target} to <{g['tag']}> {g['name']}. Type '!guild accept'."
+        with self.lock:
+            self._load_unlocked()
+            g = self._guild_of_unlocked(inviter)
+            if g is None:
+                return False, f"{inviter}: you are not in a guild."
+            if str(g.get('leader') or '').lower() != inviter.lower():
+                return False, f"{inviter}: only Guild Leader {g.get('leader')} can invite members."
+            if str(target or '').strip().lower() == inviter.lower():
+                return False, f"{inviter}: cannot invite yourself."
+            if self._guild_of_unlocked(target) is not None:
+                return False, f"{inviter}: {target} is already in a guild."
+            if len(g.get('members') or ()) >= MAX_GUILD_MEMBERS:
+                return False, f"{inviter}: <{g['tag']}> is full ({MAX_GUILD_MEMBERS} members max)."
+            self.invites[target.lower()] = g['tag']
+            self._save_unlocked()
+            return True, f"[GUILD] {inviter} invited {target} to <{g['tag']}> {g['name']}. Type '!guild accept'."
 
     def accept(self, player: str) -> tuple[bool, str]:
-        self._load()
-        if self.guild_of(player) is not None:
-            self.invites.pop(player.lower(), None)
-            return False, f"{player}: already in a guild."
-        tag = self.invites.pop(player.lower(), None)
-        if not tag or tag not in self.guilds:
-            return False, f"{player}: no pending guild invitation."
-        g = self.guilds[tag]
-        members = list(g.get('members') or ())
-        if not any(m.lower() == player.lower() for m in members):
-            members.append(player)
-        g['members'] = members
-        self._save()
-        return True, f"[GUILD] {player} joined <{tag}> {g['name']} ({len(members)} members)!"
+        with self.lock:
+            self._load_unlocked()
+            if self._guild_of_unlocked(player) is not None:
+                if self.invites.pop(player.lower(), None) is not None:
+                    self._save_unlocked()
+                return False, f"{player}: already in a guild."
+            tag = self.invites.pop(player.lower(), None)
+            if not tag or tag not in self.guilds:
+                self._save_unlocked()
+                return False, f"{player}: no pending guild invitation."
+            g = self.guilds[tag]
+            members = list(g.get('members') or ())
+            if len(members) >= MAX_GUILD_MEMBERS:
+                self._save_unlocked()
+                return False, f"{player}: <{tag}> is full ({MAX_GUILD_MEMBERS} members max)."
+            if not any(m.lower() == player.lower() for m in members):
+                members.append(player)
+            g['members'] = members
+            self._save_unlocked()
+            return True, f"[GUILD] {player} joined <{tag}> {g['name']} ({len(members)} members)!"
 
     def leave(self, player: str) -> tuple[bool, str]:
-        self._load()
-        g = self.guild_of(player)
-        if g is None:
-            return False, f"{player}: you are not in a guild."
-        tag = g['tag']
-        low = player.lower()
-        members = [m for m in (g.get('members') or ()) if str(m).lower() != low]
-        if not members:
-            self.guilds.pop(tag, None)
-            self._save()
-            return True, f"[GUILD] {player} left <{tag}> — guild disbanded."
-        g['members'] = members
-        if str(g.get('leader') or '').lower() == low:
-            g['leader'] = members[0]
-            self._save()
-            return True, f"[GUILD] {player} left <{tag}> (New Leader: {g['leader']})."
-        self._save()
-        return True, f"[GUILD] {player} left <{tag}>."
+        with self.lock:
+            self._load_unlocked()
+            g = self._guild_of_unlocked(player)
+            if g is None:
+                return False, f"{player}: you are not in a guild."
+            tag = g['tag']
+            low = player.lower()
+            members = [m for m in (g.get('members') or ()) if str(m).lower() != low]
+            if not members:
+                self.guilds.pop(tag, None)
+                self._save_unlocked()
+                return True, f"[GUILD] {player} left <{tag}> — guild disbanded."
+            g['members'] = members
+            if str(g.get('leader') or '').lower() == low:
+                g['leader'] = members[0]
+                self._save_unlocked()
+                return True, f"[GUILD] {player} left <{tag}> (New Leader: {g['leader']})."
+            self._save_unlocked()
+            return True, f"[GUILD] {player} left <{tag}>."
 
     def kick(self, actor: str, target: str) -> tuple[bool, str]:
-        self._load()
-        g = self.guild_of(actor)
-        if g is None:
-            return False, f"{actor}: you are not in a guild."
-        if str(g.get('leader') or '').lower() != actor.lower():
-            return False, f"{actor}: only Guild Leader {g['leader']} can kick members."
-        if str(target or '').strip().lower() == actor.lower():
-            return False, f"{actor}: use '!guild leave' instead of kicking yourself."
-        tlow = str(target or '').strip().lower()
-        members = list(g.get('members') or ())
-        kept = [m for m in members if str(m).lower() != tlow]
-        if len(kept) == len(members):
-            return False, f"{actor}: {target} is not in <{g['tag']}>."
-        g['members'] = kept
-        self._save()
-        return True, f"[GUILD] {actor} removed {target} from <{g['tag']}>."
+        with self.lock:
+            self._load_unlocked()
+            g = self._guild_of_unlocked(actor)
+            if g is None:
+                return False, f"{actor}: you are not in a guild."
+            if str(g.get('leader') or '').lower() != actor.lower():
+                return False, f"{actor}: only Guild Leader {g['leader']} can kick members."
+            if str(target or '').strip().lower() == actor.lower():
+                return False, f"{actor}: use '!guild leave' instead of kicking yourself."
+            tlow = str(target or '').strip().lower()
+            members = list(g.get('members') or ())
+            kept = [m for m in members if str(m).lower() != tlow]
+            if len(kept) == len(members):
+                return False, f"{actor}: {target} is not in <{g['tag']}>."
+            g['members'] = kept
+            self._save_unlocked()
+            return True, f"[GUILD] {actor} removed {target} from <{g['tag']}>."
 
     def info(self, player: str) -> str:
         g = self.guild_of(player)
