@@ -251,6 +251,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
     ${TESTS_SOURCE_DIR}/scene/interp.cpp
+    ${TESTS_SOURCE_DIR}/scene/lightfittings.cpp
     ${TESTS_SOURCE_DIR}/scene/mesh.cpp
     ${TESTS_SOURCE_DIR}/scene/meshdetails.cpp
     ${TESTS_SOURCE_DIR}/scene/model.cpp

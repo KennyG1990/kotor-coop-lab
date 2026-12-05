@@ -939,6 +939,7 @@ void Game::setSceneSurfaces() {
     auto lineOfSight = _services.game.surfaces.getLineOfSightSurfaces();
     for (auto &name : _services.scene.graphs.sceneNames()) {
         auto &scene = _services.scene.graphs.get(name);
+        scene.setTSLScene(isTSL());
         scene.setWalkableSurfaces(walkable);
         scene.setWalkcheckSurfaces(walkcheck);
         scene.setLineOfSightSurfaces(lineOfSight);

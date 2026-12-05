@@ -37,6 +37,7 @@
 #include "reone/resource/provider/models.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/interp.h"
+#include "reone/scene/lightfittings.h"
 #include "reone/scene/node/emitter.h"
 #include "reone/scene/node/light.h"
 #include "reone/scene/node/mesh.h"
@@ -107,8 +108,182 @@ void ModelSceneNode::init() {
     if (_model->rootNode()) {
         buildNodeTree(*_model->rootNode(), *this);
     }
+    spawnEmissiveFittingLights();
     computeAABB();
     _point = _aabb.isDegenerate();
+}
+
+void ModelSceneNode::spawnEmissiveFittingLights() {
+    if (!_model || !_model->rootNode() || !_sceneGraph.emissiveFittingsEnabled()) {
+        return;
+    }
+    if (_usage != ModelUsage::Room && _usage != ModelUsage::Placeable) {
+        return;
+    }
+    const bool onPlaceable = (_usage == ModelUsage::Placeable);
+    const auto &table = defaultLightFittings(_sceneGraph.isTSLScene());
+
+    std::vector<glm::vec3> existingLightPos;
+    std::function<void(const graphics::ModelNode &)> collectLights = [&](const graphics::ModelNode &node) {
+        if (node.isLight()) {
+            existingLightPos.push_back(glm::vec3(node.absoluteTransform()[3]));
+        }
+        for (const auto &child : node.children()) {
+            collectLights(*child);
+        }
+    };
+    collectLights(*_model->rootNode());
+
+    struct Candidate {
+        std::string texture;
+        glm::vec3 pos;
+        glm::vec3 color;
+        float reach;
+        float strength;
+        float score;
+        bool gather;
+        size_t count;
+    };
+    std::vector<Candidate> gathered;
+    std::vector<Candidate> perMesh;
+
+    std::function<void(const graphics::ModelNode &)> walkMeshes = [&](const graphics::ModelNode &node) {
+        if (node.isMesh()) {
+            auto mesh = node.mesh();
+            if (mesh && mesh->render && !mesh->diffuseMap.empty()) {
+                const LightFitting *fit = table.find(mesh->diffuseMap, onPlaceable);
+                if (fit && fit->lamp && fit->strength > 0.0f) {
+                    glm::vec3 selfIllum(0.0f);
+                    node.vectorValueAtTime(graphics::ControllerTypes::selfIllumColor, 0.0f, selfIllum);
+                    bool hasSelfIllum = (selfIllum.r + selfIllum.g + selfIllum.b) > 0.05f;
+                    if (fit->always || fit->dark || hasSelfIllum) {
+                        glm::vec3 localCenter(0.0f);
+                        if (mesh->mesh && !mesh->mesh->aabb().isDegenerate()) {
+                            const auto &aabb = mesh->mesh->aabb();
+                            localCenter = 0.5f * (aabb.min() + aabb.max());
+                        }
+                        glm::vec3 modelPos(node.absoluteTransform() * glm::vec4(localCenter, 1.0f));
+                        if (fit->texture == "plc_burnjunk" || fit->texture == "plc_firepit2") {
+                            modelPos.z += 0.15f;
+                        } else if (fit->lift != 0.0f) {
+                            modelPos.z += 0.25f * fit->lift;
+                        }
+                        bool nearMdlLight = false;
+                        for (const auto &lp : existingLightPos) {
+                            if (glm::distance(lp, modelPos) < 1.0f) {
+                                nearMdlLight = true;
+                                break;
+                            }
+                        }
+                        if (!nearMdlLight) {
+                            glm::vec3 color = fit->color;
+                            if (fit->tint && hasSelfIllum) {
+                                float maxC = std::max({selfIllum.r, selfIllum.g, selfIllum.b});
+                                if (maxC > 0.05f) {
+                                    color = glm::clamp(selfIllum / maxC, glm::vec3(0.0f), glm::vec3(1.0f));
+                                }
+                            }
+                            if (fit->gather) {
+                                auto it = std::find_if(gathered.begin(), gathered.end(), [&](const Candidate &c) {
+                                    return c.texture == fit->texture;
+                                });
+                                if (it != gathered.end()) {
+                                    it->pos += modelPos;
+                                    it->count += 1;
+                                } else {
+                                    gathered.push_back(Candidate {
+                                        fit->texture,
+                                        modelPos,
+                                        color,
+                                        fit->reach,
+                                        fit->strength,
+                                        fit->reach * fit->strength,
+                                        true,
+                                        1,
+                                    });
+                                }
+                            } else {
+                                bool dup = false;
+                                if (!onPlaceable) {
+                                    for (const auto &c : perMesh) {
+                                        if (c.texture == fit->texture && glm::distance(c.pos, modelPos) < 1.8f) {
+                                            dup = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!dup) {
+                                    perMesh.push_back(Candidate {
+                                        fit->texture,
+                                        modelPos,
+                                        color,
+                                        fit->reach,
+                                        fit->strength,
+                                        fit->reach * fit->strength,
+                                        false,
+                                        1,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (const auto &child : node.children()) {
+            walkMeshes(*child);
+        }
+    };
+    walkMeshes(*_model->rootNode());
+
+    for (auto &c : gathered) {
+        if (c.count > 1) {
+            c.pos /= static_cast<float>(c.count);
+        }
+        perMesh.push_back(c);
+    }
+    if (perMesh.empty()) {
+        return;
+    }
+
+    std::stable_sort(perMesh.begin(), perMesh.end(), [](const Candidate &a, const Candidate &b) {
+        return a.score > b.score;
+    });
+    const size_t maxPerModel = onPlaceable ? 2u : 8u;
+    if (perMesh.size() > maxPerModel) {
+        perMesh.resize(maxPerModel);
+    }
+
+    for (size_t idx = 0; idx < perMesh.size(); ++idx) {
+        const auto &c = perMesh[idx];
+        auto lightMeta = std::make_shared<graphics::ModelNode::Light>();
+        lightMeta->priority = 5;
+        lightMeta->dynamicType = 1;
+        lightMeta->affectDynamic = true;
+        lightMeta->ambientOnly = false;
+        lightMeta->fading = true;
+        lightMeta->shadow = false;
+
+        auto synthNode = std::make_shared<graphics::ModelNode>(
+            static_cast<uint16_t>(60000u + idx),
+            "kjk_emissive_" + c.texture + "_" + std::to_string(idx),
+            c.pos,
+            glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+            false,
+            nullptr);
+        synthNode->setLight(lightMeta);
+        synthNode->vectorTracks()[graphics::ControllerTypes::color].add(0.0f, c.color);
+        synthNode->floatTracks()[graphics::ControllerTypes::radius].add(0.0f, c.reach);
+        synthNode->floatTracks()[graphics::ControllerTypes::multiplier].add(0.0f, c.strength * 0.65f);
+        synthNode->init();
+
+        _syntheticLightModelNodes.push_back(synthNode);
+        auto lightNode = _sceneGraph.newLight(*this, *synthNode);
+        if (lightNode) {
+            lightNode->setLocalTransform(glm::translate(c.pos));
+            addChild(*lightNode);
+        }
+    }
 }
 
 void ModelSceneNode::buildNodeTree(ModelNode &node, SceneNode &parent) {

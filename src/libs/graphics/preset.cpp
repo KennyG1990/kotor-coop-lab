@@ -151,6 +151,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"atmosphere", "CB_ATMOSPHERE", "Atmosphere & Sky",
          "atmosphere: physical planetary sky, volumetric clouds, sun shafts, aerial haze, and warm/cool outdoor lighting",
          &GraphicsOptions::atmosphere, true},
+        {"emissivefittings", "CB_EMISSIVE", "Emissive Light Fittings",
+         "emissive light fittings: curated K1/TSL glowing displays, firepits, force cages, and wall lamps emit localized fill light",
+         &GraphicsOptions::emissiveFittings, true},
     };
     return toggles;
 }

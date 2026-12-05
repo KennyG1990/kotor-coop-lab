@@ -140,6 +140,8 @@ struct GraphicsOptions {
     bool normalMapTest {false};
     /** Physical outdoor sky, volumetric clouds, sun shafts, aerial haze, and warm/cool lighting. */
     bool atmosphere {false};
+    /** Curated K1/TSL glowing displays, firepits, force cages, and wall lamps emit localized fill light. */
+    bool emissiveFittings {false};
     /** Continuous 4-phase outdoor Day/Night sky & lighting cycle. */
     bool dayNightCycle {true};
     /** Pinned or synced solar hour in [0, 24), or < 0 for automatic time progression. */

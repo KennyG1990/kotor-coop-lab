@@ -165,6 +165,9 @@ public:
     virtual int exportWeatherAudioWavs(const std::filesystem::path &dir) { return 0; }
     virtual bool hasShadowLight() const = 0;
     virtual bool isShadowLightDirectional() const = 0;
+    virtual bool emissiveFittingsEnabled() const { return false; }
+    virtual bool isTSLScene() const { return false; }
+    virtual void setTSLScene(bool tsl) {}
 
     virtual bool isFogEnabled() const = 0;
     virtual void setFog(FogProperties fog) = 0;
@@ -272,6 +275,9 @@ public:
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
     std::string rayTraceStatsJson() const override { return _renderPipeline ? _renderPipeline->rayTraceStatsJson() : "{}"; }
     void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) override;
+    bool emissiveFittingsEnabled() const override;
+    bool isTSLScene() const override { return _isTSL; }
+    void setTSLScene(bool tsl) override { _isTSL = tsl; }
 
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
@@ -429,6 +435,7 @@ private:
     float _trailFrameTime {0.0f};
 
     bool _updateRoots {true};
+    bool _isTSL {false};
 
     bool _renderAABB {false};
     bool _renderWalkmeshes {false};

@@ -23,6 +23,7 @@
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
+#include "reone/graphics/options.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/uniforms.h"
@@ -2090,6 +2091,10 @@ std::shared_ptr<GrassSceneNode> SceneGraph::newGrass(GrassProperties properties,
 std::shared_ptr<GrassClusterSceneNode> SceneGraph::newGrassCluster(GrassSceneNode &grass) {
     auto node = newSceneNode<GrassClusterSceneNode>();
     return std::move(node);
+}
+
+bool SceneGraph::emissiveFittingsEnabled() const {
+    return _graphicsOpt.emissiveFittings;
 }
 
 } // namespace scene

@@ -432,8 +432,10 @@ public:
 
 private:
     std::vector<ObjectLightSlot> _objectLightSlots;
+    std::vector<std::shared_ptr<graphics::ModelNode>> _syntheticLightModelNodes;
 
     void buildNodeTree(graphics::ModelNode &node, SceneNode &parent);
+    void spawnEmissiveFittingLights();
 
     // Animation
 

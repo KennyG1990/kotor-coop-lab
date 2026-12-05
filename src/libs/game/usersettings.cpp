@@ -56,6 +56,7 @@ const std::map<std::string, std::string> &UserSettings::builtinDefaults() {
         {"optgraphicsadv.CB_BLOOM", "1"},
         {"optgraphicsadv.CB_CHROMATIC", "0"},
         {"optgraphicsadv.CB_DOF", "0"},
+        {"optgraphicsadv.CB_EMISSIVE", "1"},
         {"optgraphicsadv.CB_FILMGRAIN", "0"},
         {"optgraphicsadv.CB_GRADING", "1"},
         {"optgraphicsadv.CB_LENSFLARES", "0"},
