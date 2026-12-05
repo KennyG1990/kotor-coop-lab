@@ -154,6 +154,12 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"emissivefittings", "CB_EMISSIVE", "Emissive Light Fittings",
          "emissive light fittings: curated K1/TSL glowing displays, firepits, force cages, and wall lamps emit localized fill light",
          &GraphicsOptions::emissiveFittings, true},
+        {"lightprobes", "CB_LIGHTPROBES", "6-Dir Light Probes",
+         "6-dir light probes: sample 6-axis room lightmap irradiance onto dynamic models",
+         &GraphicsOptions::lightProbes, true},
+        {"contactshadows", "CB_CONTACTSHADOWS", "Capsule Contact Shadows",
+         "capsule contact shadows: soft floor and wall contact darkening beneath creatures",
+         &GraphicsOptions::contactShadows, true},
     };
     return toggles;
 }

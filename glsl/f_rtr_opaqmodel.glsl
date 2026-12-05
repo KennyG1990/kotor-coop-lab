@@ -43,6 +43,51 @@ vec3 sanitizeHDR(vec3 c) {
         (isnan(c.b) || isinf(c.b)) ? 0.0 : clamp(c.b, 0.0, 60000.0));
 }
 
+vec3 evalLightProbe(vec3 n) {
+    vec3 w = n * n;
+    vec3 xCol = (n.x >= 0.0) ? uLightProbe[0].rgb : uLightProbe[1].rgb;
+    vec3 yCol = (n.y >= 0.0) ? uLightProbe[2].rgb : uLightProbe[3].rgb;
+    vec3 zCol = (n.z >= 0.0) ? uLightProbe[4].rgb : uLightProbe[5].rgb;
+    return w.x * xCol + w.y * yCol + w.z * zCol;
+}
+
+float evalContactShadow(vec3 worldPos, vec3 geomN) {
+    if (uContactShadowParams.w <= 0.5 || uContactShadowParams.x < 0.5) {
+        return 1.0;
+    }
+    int count = min(int(uContactShadowParams.x + 0.5), MAX_CONTACT_SHADOW_CAPSULES);
+    float reach = max(uContactShadowParams.y, 0.05);
+    float maxDarken = clamp(uContactShadowParams.z, 0.0, 0.85);
+    float vis = 1.0;
+    for (int i = 0; i < count; ++i) {
+        vec4 br = uContactShadowCapsules[i].baseRadius;
+        vec4 ts = uContactShadowCapsules[i].topStrength;
+        float r = br.w;
+        if (r <= 1e-4 || ts.w <= 1e-4) {
+            continue;
+        }
+        vec3 capMin = min(br.xyz, ts.xyz) - vec3(r + reach);
+        vec3 capMax = max(br.xyz, ts.xyz) + vec3(r + reach);
+        if (any(lessThan(worldPos, capMin)) || any(greaterThan(worldPos, capMax))) {
+            continue;
+        }
+        vec3 ab = ts.xyz - br.xyz;
+        float abLen2 = max(dot(ab, ab), 1e-6);
+        float t = clamp(dot(worldPos - br.xyz, ab) / abLen2, 0.0, 1.0);
+        vec3 closest = br.xyz + ab * t;
+        vec3 toCap = closest - worldPos;
+        float dist = length(toCap);
+        float gap = max(dist - r, 0.0);
+        if (gap >= reach) {
+            continue;
+        }
+        float facing = smoothstep(-0.12, 0.45, dot(geomN, toCap / max(dist, 1e-4)));
+        float occ = (1.0 - smoothstep(0.0, reach, gap)) * facing * ts.w;
+        vis *= (1.0 - occ * maxDarken);
+    }
+    return clamp(vis, 1.0 - maxDarken, 1.0);
+}
+
 float ggxDistribution(float NdotH, float alpha) {
     float a2 = alpha * alpha;
     float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
@@ -278,11 +323,23 @@ void main() {
         ambient += uAmbientColor.rgb * uWorldAmbientColor.rgb;
     }
     if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
-        // Lit per vertex in v_model (fixed-function look).
+        // Lit per vertex in v_model (fixed-function look), optionally modulated by 6-dir room light probes.
         float charAmbRelief = mix(0.68, 0.42, faceSkin);
-        ambient += (surfaceDetail ? mix(1.0, detail, charAmbRelief) : 1.0) * fragObjectAmbient;
-        diffuse += detail * fragObjectDiffuse;
-        keyLight += fragObjectDiffuse;
+        vec3 objAmb = fragObjectAmbient;
+        vec3 objDiff = fragObjectDiffuse;
+        if (isFeatureEnabled(FEATURE_LIGHTPROBES) && uForceSight.x <= 0.5) {
+            float probeW = clamp(uLightProbe[0].w, 0.0, 1.0);
+            vec3 probeIrr = max(evalLightProbe(normal), vec3(0.05));
+            vec3 flatAmb = (!isFeatureEnabled(FEATURE_LIGHTMAP) && !isFeatureEnabled(FEATURE_STATIC))
+                               ? clamp(uAmbientColor.rgb * uWorldAmbientColor.rgb, 0.0, 1.0)
+                               : vec3(0.0);
+            vec3 extraAmb = max(fragObjectAmbient - flatAmb, vec3(0.0));
+            objAmb = mix(flatAmb, probeIrr * uAmbientColor.rgb, probeW * 0.85) + extraAmb;
+            objDiff *= mix(1.0, 0.82, probeW);
+        }
+        ambient += (surfaceDetail ? mix(1.0, detail, charAmbRelief) : 1.0) * objAmb;
+        diffuse += detail * objDiff;
+        keyLight += objDiff;
     }
     for (int i = 0; i < uNumLights; ++i) {
         if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
@@ -338,7 +395,11 @@ void main() {
             shadowFill = shadow * max(vec3(0.0), diffuse) * skyFill;
         }
     }
-    vec3 litSum = ambient + (1.0 - shadow) * max(vec3(0.0), diffuse) + shadowFill;
+    float contactVis = 1.0;
+    if (!isFeatureEnabled(FEATURE_OBJECTLIGHTS) && !isFeatureEnabled(FEATURE_BACKGROUND) && uForceSight.x <= 0.5) {
+        contactVis = mix(1.0, evalContactShadow(fragPosWorld.xyz, geomNormal), 1.0 - shadow * 0.45);
+    }
+    vec3 litSum = (ambient + (1.0 - shadow) * max(vec3(0.0), diffuse) + shadowFill) * contactVis;
     float headroom = max(uLightClamp - 1.0, 1e-4);
     vec3 lit = min(litSum, vec3(1.0)) + headroom * (1.0 - exp(-max(litSum - 1.0, vec3(0.0)) / headroom));
     vec3 foliageBacklight = vec3(0.0);
@@ -535,7 +596,11 @@ void main() {
             float iblGain = mix(0.36, 0.82, metallic) * faceSpecCalm;
             ggxSpec += (hemiProbe + sunGlint) * Fenv * (iblGain * outdoorLightGate * mix(0.40, 1.0, 1.0 - shadow));
         } else {
-            vec3 indoorProbe = mix(min(lit, vec3(1.0)) * 0.48, min(lit, vec3(1.0)) * 1.18, smoothstep(-0.35, 0.45, R.z));
+            vec3 indoorBase = min(lit, vec3(1.0));
+            if (isFeatureEnabled(FEATURE_OBJECTLIGHTS) && isFeatureEnabled(FEATURE_LIGHTPROBES)) {
+                indoorBase = mix(indoorBase, max(evalLightProbe(R), vec3(0.06)), clamp(uLightProbe[0].w, 0.0, 1.0) * 0.70);
+            }
+            vec3 indoorProbe = mix(indoorBase * 0.48, indoorBase * 1.18, smoothstep(-0.35, 0.45, R.z));
             float iblGain = mix(0.30, 0.72, metallic) * faceSpecCalm;
             ggxSpec += indoorProbe * Fenv * iblGain;
         }

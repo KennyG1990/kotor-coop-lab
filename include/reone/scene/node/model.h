@@ -346,6 +346,11 @@ public:
         _objectLightsValid = true;
     }
 
+    const std::array<glm::vec3, 6> &lightProbeFaces() const { return _lightProbeFaces; }
+    float lightProbeWeight() const { return _lightProbeWeight; }
+    void updateLightProbe(const std::array<glm::vec3, 6> &targetFaces, bool hasTarget, float dt);
+    void resetLightProbe();
+
     // END Object lighting
 
     // Programmed body effects
@@ -425,6 +430,10 @@ private:
 
     std::vector<graphics::MaterialLight> _objectLights;
     bool _objectLightsValid {false};
+
+    std::array<glm::vec3, 6> _lightProbeFaces {};
+    float _lightProbeWeight {0.0f};
+    bool _lightProbeValid {false};
 
 public:
     /** This object's light set with fade weights (see updateObjectLightSlots). */

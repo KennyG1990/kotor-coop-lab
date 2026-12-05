@@ -154,6 +154,9 @@ int RetroRenderPass::materialFeatureMask(const Material &material) const {
     if (material.objectLighting) {
         mask |= UniformsFeatureFlags::objectlights;
     }
+    if (material.hasLightProbe && material.lightProbeWeight > 0.001f) {
+        mask |= UniformsFeatureFlags::lightprobes;
+    }
     if (material.surfaceDetail) {
         mask |= UniformsFeatureFlags::surfacedetail;
         if (textures.count(TextureUnits::materialMap) > 0) {
@@ -380,6 +383,11 @@ void RetroRenderPass::applyMaterialToLocals(const Material &material,
             dst.radius = src.radius;
             dst.ambientOnly = static_cast<int>(src.ambientOnly);
             dst.dynamicType = 0;
+        }
+    }
+    if (material.hasLightProbe && material.lightProbeWeight > 0.001f) {
+        for (int i = 0; i < 6; ++i) {
+            locals.lightProbe[i] = glm::vec4(material.lightProbeFaces[i], (i == 0) ? material.lightProbeWeight : 0.0f);
         }
     }
     if (material.textures.count(TextureUnits::mainTex) > 0) {

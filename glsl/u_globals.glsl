@@ -1,5 +1,6 @@
 const int MAX_LIGHTS = 32;
 const int NUM_SHADOW_LIGHT_SPACE = 6;
+const int MAX_CONTACT_SHADOW_CAPSULES = 24;
 
 struct Light {
     vec4 position;
@@ -8,6 +9,11 @@ struct Light {
     float radius;
     bool ambientOnly;
     int dynamicType;
+};
+
+struct ContactShadowCapsule {
+    vec4 baseRadius;
+    vec4 topStrength;
 };
 
 layout(std140) uniform Globals {
@@ -45,4 +51,6 @@ layout(std140) uniform Globals {
     vec4 uAtmosParams;
     vec4 uWeatherParams;
     vec4 uWeatherConfig;
+    vec4 uContactShadowParams;
+    ContactShadowCapsule uContactShadowCapsules[MAX_CONTACT_SHADOW_CAPSULES];
 };

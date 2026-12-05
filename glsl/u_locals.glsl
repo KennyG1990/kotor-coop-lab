@@ -20,6 +20,7 @@ const int FEATURE_SHELL = 1 << 18;
 const int FEATURE_CUTOUT = 1 << 19;
 const int FEATURE_FORCEGLOW = 1 << 20;
 const int FEATURE_BACKGROUND = 1 << 21;
+const int FEATURE_LIGHTPROBES = 1 << 22;
 
 const int MAX_OBJECT_LIGHTS = 3;
 
@@ -52,6 +53,7 @@ layout(std140) uniform Locals {
     int uNumObjectLights;
     vec4 uForceSightColor;
     vec4 uSurfaceParams;
+    vec4 uLightProbe[6];
 };
 
 uniform int uEnvMapDerivedLayer;

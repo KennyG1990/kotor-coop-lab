@@ -97,6 +97,9 @@ void SceneGraph::clear() {
     _shadowActive = false;
     _shadowStrength = 0.0f;
     _atmosSunShadowActive = false;
+    _lightProbeGrid.clear();
+    _lightProbeRooms.clear();
+    _contactShadowCapsules.clear();
     _weatherAudio.stopAll();
     _groundTelegraphs.clear();
 }
@@ -629,6 +632,8 @@ void SceneGraph::updatePresentation(float dt) {
     refresh();
     updateLighting();
     updateObjectLighting(dt);
+    updateLightProbes(dt);
+    updateContactShadows();
     updateShadowLight(dt);
     updateFlareLights();
     updateSounds();
@@ -808,6 +813,225 @@ void SceneGraph::updateObjectLighting(float dt) {
             lights.push_back(std::move(light));
         }
         root->setObjectLights(std::move(lights));
+    }
+}
+
+namespace {
+
+void collectRoomProbeSurfaces(
+    const SceneNode &node,
+    std::vector<ProbeTriangle> &surfaces,
+    std::vector<DecodedTextureRGB> &lightmaps,
+    std::vector<DecodedTextureRGB> &diffuses,
+    std::unordered_map<const graphics::Texture *, int> &lightmapIndex,
+    std::unordered_map<const graphics::Texture *, int> &diffuseIndex,
+    bool &hasAnyLightmap) {
+    if (!node.isEnabled()) {
+        return;
+    }
+    if (node.type() == SceneNodeType::Mesh) {
+        const auto &meshNode = static_cast<const MeshSceneNode &>(node);
+        auto triMesh = meshNode.modelNode().mesh();
+        if (triMesh && triMesh->mesh && meshNode.shouldRender() && !meshNode.isSkybox() && !meshNode.isTransparent()) {
+            const auto *lmTex = meshNode.lightmapTexture();
+            const auto *diffTex = meshNode.diffuseTexture();
+            int lmIdx = -1;
+            if (lmTex) {
+                auto it = lightmapIndex.find(lmTex);
+                if (it == lightmapIndex.end()) {
+                    DecodedTextureRGB decoded = decodeTextureRGB(*lmTex, 128);
+                    if (!decoded.empty()) {
+                        lmIdx = static_cast<int>(lightmaps.size());
+                        lightmaps.push_back(std::move(decoded));
+                    }
+                    lightmapIndex[lmTex] = lmIdx;
+                } else {
+                    lmIdx = it->second;
+                }
+                if (lmIdx >= 0) {
+                    hasAnyLightmap = true;
+                }
+            }
+            int diffIdx = -1;
+            if (diffTex) {
+                auto it = diffuseIndex.find(diffTex);
+                if (it == diffuseIndex.end()) {
+                    DecodedTextureRGB decoded = decodeTextureRGB(*diffTex, 64);
+                    if (!decoded.empty()) {
+                        diffIdx = static_cast<int>(diffuses.size());
+                        diffuses.push_back(std::move(decoded));
+                    }
+                    diffuseIndex[diffTex] = diffIdx;
+                } else {
+                    diffIdx = it->second;
+                }
+            }
+            const auto &mesh = *triMesh->mesh;
+            const auto &verts = mesh.vertices();
+            const glm::mat4 &xform = meshNode.absoluteTransform();
+            const glm::vec3 selfIllum = meshNode.selfIllumColor();
+            for (const auto &face : mesh.faces()) {
+                const auto i0 = face.vertices[0];
+                const auto i1 = face.vertices[1];
+                const auto i2 = face.vertices[2];
+                if (i0 >= verts.size() || i1 >= verts.size() || i2 >= verts.size()) {
+                    continue;
+                }
+                const glm::vec3 p0 = glm::vec3(xform * glm::vec4(verts[i0].position, 1.0f));
+                const glm::vec3 p1 = glm::vec3(xform * glm::vec4(verts[i1].position, 1.0f));
+                const glm::vec3 p2 = glm::vec3(xform * glm::vec4(verts[i2].position, 1.0f));
+                const glm::vec3 crossN = glm::cross(p1 - p0, p2 - p0);
+                const float nLen = glm::length(crossN);
+                if (nLen <= 1e-6f) {
+                    continue;
+                }
+                ProbeTriangle pt;
+                pt.corners = {p0, p1, p2};
+                pt.normal = crossN / nLen;
+                pt.lmUv = {
+                    verts[i0].uv2.value_or(glm::vec2(0.0f)),
+                    verts[i1].uv2.value_or(glm::vec2(0.0f)),
+                    verts[i2].uv2.value_or(glm::vec2(0.0f)),
+                };
+                pt.diffUv = {
+                    verts[i0].uv1.value_or(glm::vec2(0.0f)),
+                    verts[i1].uv1.value_or(glm::vec2(0.0f)),
+                    verts[i2].uv1.value_or(glm::vec2(0.0f)),
+                };
+                pt.lightmapIdx = lmIdx;
+                pt.diffuseIdx = diffIdx;
+                pt.selfIllum = selfIllum;
+                surfaces.push_back(pt);
+            }
+        }
+    }
+    for (const auto &child : node.children()) {
+        collectRoomProbeSurfaces(*child, surfaces, lightmaps, diffuses, lightmapIndex, diffuseIndex, hasAnyLightmap);
+    }
+}
+
+} // namespace
+
+void SceneGraph::updateLightProbes(float dt) {
+    bool guiScene = !_modelRoots.empty() && std::all_of(_modelRoots.begin(), _modelRoots.end(), [](const auto &root) {
+        return root->usage() == ModelUsage::GUI;
+    });
+    if (!_graphicsOpt.lightProbes || guiScene) {
+        for (auto &root : _modelRoots) {
+            if (root->usesObjectLighting()) {
+                root->resetLightProbe();
+            }
+        }
+        return;
+    }
+
+    std::vector<const ModelSceneNode *> roomSig;
+    for (const auto &root : _modelRoots) {
+        if (root->usage() == ModelUsage::Room) {
+            roomSig.push_back(root.get());
+        }
+    }
+    if (roomSig != _lightProbeRooms) {
+        _lightProbeRooms = roomSig;
+        _lightProbeGrid.clear();
+
+        if (!roomSig.empty()) {
+            std::vector<ProbeTriangle> surfaces;
+            std::vector<DecodedTextureRGB> lightmaps;
+            std::vector<DecodedTextureRGB> diffuses;
+            std::unordered_map<const graphics::Texture *, int> lightmapIndex;
+            std::unordered_map<const graphics::Texture *, int> diffuseIndex;
+            bool hasAnyLightmap = false;
+
+            for (const auto *room : roomSig) {
+                collectRoomProbeSurfaces(*room, surfaces, lightmaps, diffuses, lightmapIndex, diffuseIndex, hasAnyLightmap);
+            }
+            if (hasAnyLightmap && !surfaces.empty()) {
+                std::vector<const graphics::Walkmesh *> walkmeshes;
+                for (const auto &wm : _walkmeshRoots) {
+                    walkmeshes.push_back(&wm->walkmesh());
+                }
+                std::vector<glm::vec3> positions = generateProbePositionsFromWalkmeshes(walkmeshes);
+                if (positions.empty()) {
+                    for (const auto &tri : surfaces) {
+                        if (tri.normal.z > 0.45f && tri.lightmapIdx >= 0) {
+                            glm::vec3 center = (tri.corners[0] + tri.corners[1] + tri.corners[2]) / 3.0f;
+                            positions.push_back(center + glm::vec3(0.0f, 0.0f, LightProbeGrid::kProbeHeight));
+                        }
+                    }
+                }
+                _lightProbeGrid.build(surfaces, lightmaps, diffuses, positions);
+            }
+        }
+    }
+
+    if (_lightProbeGrid.empty()) {
+        for (auto &root : _modelRoots) {
+            if (root->usesObjectLighting()) {
+                root->resetLightProbe();
+            }
+        }
+        return;
+    }
+
+    for (auto &root : _modelRoots) {
+        if (!root->isEnabled() || !root->usesObjectLighting() || root->usage() == ModelUsage::GUI) {
+            continue;
+        }
+        std::array<glm::vec3, 6> faces {};
+        bool found = _lightProbeGrid.sample(root->origin(), faces);
+        root->updateLightProbe(faces, found, dt);
+    }
+}
+
+void SceneGraph::updateContactShadows() {
+    _contactShadowCapsules.clear();
+    bool guiScene = !_modelRoots.empty() && std::all_of(_modelRoots.begin(), _modelRoots.end(), [](const auto &root) {
+        return root->usage() == ModelUsage::GUI;
+    });
+    if (!_graphicsOpt.contactShadows || guiScene || !_activeCamera || !_activeCamera->camera()) {
+        return;
+    }
+    const glm::vec3 camPos = _activeCamera->camera()->position();
+    struct Candidate {
+        float dist2;
+        graphics::ContactShadowCapsule capsule;
+    };
+    std::vector<Candidate> candidates;
+    for (const auto &root : _modelRoots) {
+        if (!root->isEnabled() || root->usage() != ModelUsage::Creature) {
+            continue;
+        }
+        const float alpha = root->fadeAlpha() * root->bodyOpacity();
+        if (alpha < 0.25f) {
+            continue;
+        }
+        const auto &aabb = root->aabb();
+        if (aabb.isDegenerate()) {
+            continue;
+        }
+        const glm::vec3 halfExt = 0.5f * (aabb.max() - aabb.min());
+        const glm::vec3 wCenter = glm::vec3(root->absoluteTransform() * glm::vec4(0.5f * (aabb.min() + aabb.max()), 1.0f));
+        const glm::vec3 lo = wCenter - halfExt;
+        const glm::vec3 hi = wCenter + halfExt;
+        graphics::ContactShadowCapsule cap;
+        if (!buildContactShadowCapsule(lo, hi, std::clamp(alpha, 0.0f, 1.0f), cap)) {
+            continue;
+        }
+        const glm::vec3 d = glm::vec3(cap.baseRadius) - camPos;
+        const float dist2 = glm::dot(d, d);
+        if (dist2 > 45.0f * 45.0f) {
+            continue;
+        }
+        candidates.push_back(Candidate {dist2, cap});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate &a, const Candidate &b) {
+        return a.dist2 < b.dist2;
+    });
+    const size_t count = std::min(candidates.size(), static_cast<size_t>(graphics::kMaxContactShadowCapsules));
+    _contactShadowCapsules.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        _contactShadowCapsules.push_back(candidates[i].capsule);
     }
 }
 
@@ -1380,6 +1604,12 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 globals.atmosParams = glm::vec4(0.0f, 0.0f, 0.0f, indoorAtmos ? 1.0f : 0.0f);
                 globals.weatherParams = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
                 globals.weatherConfig = glm::vec4(0.0f, 0.0f, 0.76f, -0.65f);
+            }
+            const size_t capCount = std::min(_contactShadowCapsules.size(), static_cast<size_t>(graphics::kMaxContactShadowCapsules));
+            const bool contactOn = _graphicsOpt.contactShadows && capCount > 0 && !isForceSightEnabled();
+            globals.contactShadowParams = glm::vec4(static_cast<float>(capCount), 0.35f, 0.65f, contactOn ? 1.0f : 0.0f);
+            for (size_t i = 0; i < static_cast<size_t>(graphics::kMaxContactShadowCapsules); ++i) {
+                globals.contactShadowCapsules[i] = (i < capCount) ? _contactShadowCapsules[i] : graphics::ContactShadowCapsule();
             }
         });
         auto halfDim = dim / 2;

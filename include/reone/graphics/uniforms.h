@@ -60,6 +60,14 @@ struct UniformsFeatureFlags {
     static constexpr int cutout = 1 << 19;        /**< a Punch-Through particle: alpha test at surfaceParams.x */
     static constexpr int forceglow = 1 << 20;     /**< under Force Sight the surface glows (forceSightColor) */
     static constexpr int background = 1 << 21;    /**< unlit skybox/backdrop geometry */
+    static constexpr int lightprobes = 1 << 22;   /**< 6-directional room lightmap irradiance probe (uLightProbe) */
+};
+
+static constexpr int kMaxContactShadowCapsules = 24;
+
+struct alignas(16) ContactShadowCapsule {
+    glm::vec4 baseRadius {0.0f};  /**< xyz = world base, w = radius (m) */
+    glm::vec4 topStrength {0.0f}; /**< xyz = world top, w = strength (0..1) */
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -106,6 +114,8 @@ struct GlobalUniforms {
     glm::vec4 atmosParams {0.0f};              /**< x = outdoorAtmos (0/1), y = hazeStrength, z = godrayStrength, w = indoorAtmos (0/1) */
     glm::vec4 weatherParams {0.0f};            /**< x = precipIntensity (0-1), y = wetness (0-1), z = windScale, w = lightningFlash (0-1) */
     glm::vec4 weatherConfig {0.0f};            /**< x = precipType (0 none, 1 rain, 2 sand, 3 snow), y = overcast (0-1), zw = windDirXY */
+    glm::vec4 contactShadowParams {0.0f};      /**< x = count, y = reach (0.35 m), z = maxDarken, w = enabled (0/1) */
+    ContactShadowCapsule contactShadowCapsules[kMaxContactShadowCapsules];
 
     void reset() {
         projection = glm::mat4(1.0f);
@@ -135,6 +145,10 @@ struct GlobalUniforms {
         atmosParams = glm::vec4(0.0f);
         weatherParams = glm::vec4(0.0f);
         weatherConfig = glm::vec4(0.0f);
+        contactShadowParams = glm::vec4(0.0f);
+        for (auto &cap : contactShadowCapsules) {
+            cap = ContactShadowCapsule();
+        }
     }
 };
 
@@ -159,6 +173,7 @@ struct LocalUniforms {
     int padding1[3];
     glm::vec4 forceSightColor; /**< under Force Sight: a glowing surface's glow colour, or the alpha of a grey one */
     glm::vec4 surfaceParams; /**< x: surface-detail strength (0-1), or a cut-out particle's alpha test; yzw: body overlay (FEATURE_SHELL, Material::shell) */
+    glm::vec4 lightProbe[6]; /**< 6-axis (+X,-X,+Y,-Y,+Z,-Z) irradiance; lightProbe[0].w = blend weight (0..1) */
 
     LocalUniforms() {
         reset();
@@ -187,6 +202,9 @@ struct LocalUniforms {
         padding1[0] = padding1[1] = padding1[2] = 0;
         forceSightColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
         surfaceParams = glm::vec4(0.0f);
+        for (auto &face : lightProbe) {
+            face = glm::vec4(0.0f);
+        }
     }
 };
 
@@ -196,6 +214,7 @@ static_assert(offsetof(LocalUniforms, objectLights) == 272, "Locals layout");
 static_assert(offsetof(LocalUniforms, numObjectLights) == 416, "Locals layout");
 static_assert(offsetof(LocalUniforms, forceSightColor) == 432, "Locals layout");
 static_assert(offsetof(LocalUniforms, surfaceParams) == 448, "Locals layout");
+static_assert(offsetof(LocalUniforms, lightProbe) == 464, "Locals layout");
 
 struct BoneUniforms {
     glm::mat4 bones[kMaxBones] {glm::mat4(1.0f)};

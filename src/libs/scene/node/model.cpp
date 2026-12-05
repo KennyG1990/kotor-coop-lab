@@ -473,6 +473,36 @@ const ModelSceneNode &ModelSceneNode::lightingRoot() const {
     return *root;
 }
 
+void ModelSceneNode::updateLightProbe(const std::array<glm::vec3, 6> &targetFaces, bool hasTarget, float dt) {
+    if (!hasTarget) {
+        if (_lightProbeWeight > 0.0f) {
+            float decay = (dt > 0.0f) ? (1.0f - std::exp(-dt / 0.25f)) : 1.0f;
+            _lightProbeWeight = std::max(0.0f, _lightProbeWeight - decay);
+            if (_lightProbeWeight <= 0.001f) {
+                resetLightProbe();
+            }
+        }
+        return;
+    }
+    if (!_lightProbeValid || dt <= 0.0f) {
+        _lightProbeFaces = targetFaces;
+        _lightProbeWeight = 1.0f;
+        _lightProbeValid = true;
+        return;
+    }
+    const float alpha = 1.0f - std::exp(-dt / 0.25f);
+    for (int i = 0; i < 6; ++i) {
+        _lightProbeFaces[i] = glm::mix(_lightProbeFaces[i], targetFaces[i], alpha);
+    }
+    _lightProbeWeight = glm::mix(_lightProbeWeight, 1.0f, alpha);
+}
+
+void ModelSceneNode::resetLightProbe() {
+    _lightProbeFaces.fill(glm::vec3(0.0f));
+    _lightProbeWeight = 0.0f;
+    _lightProbeValid = false;
+}
+
 ModelNodeSceneNode *ModelSceneNode::getNodeByNumber(uint16_t number) {
     auto it = _nodeByNumber.find(number);
     return it != _nodeByNumber.end() ? it->second : nullptr;

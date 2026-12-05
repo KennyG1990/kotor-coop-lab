@@ -142,6 +142,10 @@ struct GraphicsOptions {
     bool atmosphere {false};
     /** Curated K1/TSL glowing displays, firepits, force cages, and wall lamps emit localized fill light. */
     bool emissiveFittings {false};
+    /** 6-directional room lightmap irradiance probes for dynamic characters/placeables/doors. */
+    bool lightProbes {false};
+    /** Soft capsule floor/wall contact darkening beneath creatures and characters. */
+    bool contactShadows {false};
     /** Continuous 4-phase outdoor Day/Night sky & lighting cycle. */
     bool dayNightCycle {true};
     /** Pinned or synced solar hour in [0, 24), or < 0 for automatic time progression. */

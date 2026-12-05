@@ -433,6 +433,11 @@ void MeshSceneNode::render(IRenderPass &pass) {
             material.objectLights[i] = lights[i];
         }
     }
+    if (!_static && lightingRoot.usesObjectLighting() && lightingRoot.lightProbeWeight() > 0.001f) {
+        material.hasLightProbe = true;
+        material.lightProbeWeight = lightingRoot.lightProbeWeight();
+        material.lightProbeFaces = lightingRoot.lightProbeFaces();
+    }
     if (mesh->uvAnimation.jitter > 0.0f && mesh->uvAnimation.jitterSpeed > 0.0f) {
         material.uvJitterAmplitude = 0.5f * mesh->uvAnimation.jitter;
         material.uvJitterSpeed = mesh->uvAnimation.jitterSpeed;

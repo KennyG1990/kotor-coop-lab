@@ -99,6 +99,11 @@ public:
      */
     glm::vec4 forceSightColor {0.0f, 0.0f, 0.0f, 1.0f};
 
+    /** 6-directional lightmap irradiance probe interpolated for this dynamic model. */
+    bool hasLightProbe {false};
+    float lightProbeWeight {0.0f};
+    std::array<glm::vec3, 6> lightProbeFaces {};
+
     std::optional<BlendMode> blending;
     std::optional<FaceCullMode> faceCulling;
     std::optional<PolygonMode> polygonMode;

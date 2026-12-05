@@ -20,6 +20,7 @@
 #include "reone/scene/render/pipeline.h"
 
 #include "fogproperties.h"
+#include "lightprobes.h"
 #include "node/camera.h"
 #include "node/dummy.h"
 #include "node/emitter.h"
@@ -486,6 +487,10 @@ private:
     /** Removed models whose lights are still fading out (about 80 ms). */
     std::vector<std::shared_ptr<ModelSceneNode>> _fadingModels;
 
+    LightProbeGrid _lightProbeGrid;
+    std::vector<const ModelSceneNode *> _lightProbeRooms;
+    std::vector<graphics::ContactShadowCapsule> _contactShadowCapsules;
+
     // END Lighting
 
     // Shadows
@@ -522,6 +527,8 @@ private:
     void refreshFromNode(SceneNode &node);
 
     void updateLighting();
+    void updateLightProbes(float dt);
+    void updateContactShadows();
     void updateShadowLight(float dt);
     void updateFlareLights();
     void updateSounds();
