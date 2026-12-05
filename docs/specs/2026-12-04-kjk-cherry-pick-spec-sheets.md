@@ -52,35 +52,35 @@
 - **Target:** `kotor-coop-player2` `src/libs/scene/node/model.cpp` + OpenGL PBR shaders
 - **Design:** Sample 6-axis irradiance (`±X/±Y/±Z`) from surrounding room lightmaps per dynamic model (`probe_list` style) and add soft capsule contact darkening (`CONTACT_REACH = 0.35 m`) against nearby floor/wall geometry so characters sit naturally inside lightmapped rooms instead of looking flatly lit by ambient alone.
 
-### `KJK-T2-2` — Procedural Character Life (`head_look`, `foot_plant`, `hilt_stow`)
+### `KJK-T2-2` — Procedural Character Life (`foot_plant`, `hilt_stow`; `head_look` Present)
 - **Source:** `kjk` `crates/game/src/head_look.rs`, `foot_plant.rs`, `hilt_stow.rs` (commit `f0053302`)
-- **Status:** `Spec Ready`
+- **Status:** `Partial (head_look Present in Fork)` | `foot_plant` & `hilt_stow` `Spec Ready`
 - **Target:** `kotor-coop-player2` `src/libs/scene/node/model.cpp`, `src/libs/game/object/creature.cpp`
-- **Design:** Procedural neck/head bone tracking toward active conversation speakers/targets, simple 2-bone/pelvis slope foot-planting on stairs/ramps, and hip-stowed saber hilts measuring hip bounds while excluding K2 robe skirt bones (`pmbnm`/`pfbnm` etc.) so hilts sit flush under robes.
+- **Design:** `ModelSceneNode::_lookAt` already implements smooth bone-clamped head/neck tracking; remaining scope adds 2-bone/pelvis slope foot-planting on stairs/ramps and hip-stowed saber hilts measuring hip bounds while excluding K2 robe skirt bones (`pmbnm`/`pfbnm` etc.) so hilts sit flush under robes.
 
-### `KJK-T2-3` — `glow_shell` ProgFX + Saber/Body Scorch Marks
+### `KJK-T2-3` — Saber/Body Scorch Marks (`glow_shell` Present)
 - **Source:** `kjk` `crates/game/src/glow_shell.rs`, `glow_shell.wgsl`, `saber_marks.rs`, `body_marks.rs`
-- **Status:** `Spec Ready`
+- **Status:** `Partial (FEATURE_SHELL Present in Fork)` | `saber_marks` & `body_marks` `Spec Ready`
 - **Target:** `kotor-coop-player2` `src/libs/game/effect/visual.cpp`, PBR/FX render passes
-- **Design:** Render 2 cm normal-extruded overlay shells for `ProgFX` energy shields/Force buffs (`1401–1426`) and stealth refraction (`1800`), plus projected saber scorch decals on static geometry and hit marks on creatures.
+- **Design:** `glsl/v_model.glsl` (`FEATURE_SHELL` + `uSurfaceParams.y`) already extrudes normal shells; remaining scope adds projected saber scorch decals on static geometry and hit marks on creatures.
 
 ### `KJK-T2-4` — GPU Room Occlusion Queries + Fog-Range VIS Expansion (`Q-0305`)
 - **Source:** `kjk` `crates/game/src/room_queries.rs`, `docs/GRASS-WEATHER.md`
-- **Status:** `Spec Ready`
+- **Status:** `Partial — Q-0305 Fog-Range VIS Verified Locally (kotor-coop-player2 @ 29eaea7)` | `GL_ANY_SAMPLES_PASSED Pending`
 - **Target:** `kotor-coop-player2` `src/libs/scene/graph.cpp`, `src/libs/game/object/area.cpp`
-- **Design:** Expand VIS visibility in fogged areas to include rooms within `SunFogFar` (`Q-0305` — fixes archway fog pop-in in Taris cantinas) and cull hidden rooms behind closed doors/walls via `GL_ANY_SAMPLES_PASSED` bounding-box queries with 15-frame hysteresis.
+- **Implemented (`KJK-T2-4a`):** `isRoomWithinFogRange()` + `Area::updateRoomVisibility()` now mark rooms within `SunFogFar` (`_fogFar`) visible even outside VIS links, eliminating cantina archway pop-in. Remaining `KJK-T2-4b` adds `GL_ANY_SAMPLES_PASSED` bounding-box queries with 15-frame hysteresis.
 
-### `KJK-T2-5` — Deterministic Peer-Synced TSL Weather
+### `KJK-T2-5` — Deterministic Peer-Synced Weather (`FNV-1a` Epoch Seed + `DisableWeather`)
 - **Source:** `kjk` `docs/GRASS-WEATHER.md`, `crates/game/src/weather.rs`
-- **Status:** `Spec Ready`
-- **Target:** `kotor-coop-player2` `src/libs/game/object/area.cpp`, `src/libs/scene/weatheraudio.cpp`
-- **Design:** Seed 300-second weather epochs deterministically using `FNV-1a(area_resref, epoch)` against `ChanceRain`/`ChanceSnow`/`ChanceLightning`, respecting `DisableWeather` rooms and synced sim clock so all MMO shard clients see identical storms at zero network cost.
+- **Status:** `Verified Locally (kotor-coop-player2 @ 29eaea7)`
+- **Target:** `kotor-coop-player2` `include/reone/scene/weather.h`, `src/libs/scene/graph.cpp`, `src/libs/game/object/area.cpp`, `src/libs/game/game.cpp`
+- **Implemented:** `evaluateDeterministicWeather()` seeds 300-second epochs via 64-bit `FNV-1a(area_resref, epoch, channel)` + SplitMix64 percent rolls against `ChanceRain`/`ChanceSnow`/`ChanceLightning` with a 12-second smooth epoch crossfade, synced to host simulation tick (`_tickCount` / `CoopSession::appliedTick()`), and shelters cleanly whenever `ARE_Rooms::DisableWeather != 0`.
 
-### `KJK-T2-6` — NAT-Free Co-Op Join Codes / UDP Relay & Persisted Crash Seat-Token Recovery
+### `KJK-T2-6` — NAT-Free Co-Op Join Codes / UDP Relay Polish (`coop_rejoin.json` + `--coop-server` Present)
 - **Source:** `kjk` `docs/NET.md`, `crates/game/src/seat_tokens.rs`
-- **Status:** `Spec Ready`
-- **Target:** `kotor-coop-player2` (`rejoinToken` client persistence) + `kotor-coop` (`launcher_app.py` / UDP relay)
-- **Design:** Persist client `rejoinToken` per host endpoint on disk (`seats.json`) so a crashed client automatically reclaims its companion/avatar within `RECONNECT` grace, paired with an optional lightweight rendezvous/UDP hole-punch or relay code so testers need zero router port forwarding.
+- **Status:** `Partial (coop_rejoin.json & --coop-server/TURN Relay Already Implemented)` | `Launcher Join-Code UI Polish Spec Ready`
+- **Target:** `kotor-coop` (`launcher_app.py` / `launcher_ui.html`) + end-to-end WAN verification
+- **Design:** `kotor-coop-player2` already persists `coop_rejoin.json` (`rejoinToken`) and implements `--coop-server` / `--coop-relay-only` (`net::createOnlineHostTransport` / `createCodeClientTransport`); remaining scope exposes one-click join-code creation/joining directly in the Unified Launcher UI.
 
 ### `KJK-T2-7` — Client-Side Active Ragdolls & Optional Saber Dismemberment
 - **Source:** `kjk` `docs/RAGDOLLS.md`, `crates/ragdoll`

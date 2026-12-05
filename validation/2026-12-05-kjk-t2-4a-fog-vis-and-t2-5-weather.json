@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-05",
+  "title": "KJK-T2-4a (Q-0305 Fog-Range VIS Expansion) & KJK-T2-5 (Deterministic Peer-Synced Weather)",
+  "kotor_coop_player2_commit": "29eaea79632e1ccfb40bbc4710a0c8ed30c562fe",
+  "kotor_coop_player2_branch": "self-directed-levelup",
+  "engine_sha256": "f296c068b7502d8732f7cd8c59f9589773922abdf5004afbf1db6770ac4e10ed",
+  "cpp_build": {
+    "targets": ["engine", "tests"],
+    "parallel": 8,
+    "exit_code": 0
+  },
+  "cpp_tests": {
+    "command": "tests.exe --gmock_verbose=error",
+    "passed": 4097,
+    "skipped_preexisting": 13,
+    "failed": 0,
+    "suites": 601,
+    "total_declared": 4110,
+    "duration_ms": 78184,
+    "new_suites": [
+      "Area.Q0305_fog_range_vis_includes_rooms_within_sun_fog_far_and_skips_beyond",
+      "DeterministicWeatherTest.fnv1a_epoch_hash_and_percent_are_deterministic_and_varied",
+      "DeterministicWeatherTest.peers_at_same_sim_clock_agree_and_disable_weather_shelters",
+      "DeterministicWeatherTest.zero_percent_chance_is_dry_and_epoch_boundary_crossfades_smoothly"
+    ]
+  },
+  "live_engine_check": {
+    "passed": true,
+    "visible": false,
+    "loopback_only": true,
+    "k2_overlay": true,
+    "enhanced_preset": true,
+    "tar_m03ae_mean_rgb": [22.83, 25.85, 23.39],
+    "danm13_mean_rgb": [107.12, 78.88, 44.92],
+    "orphan_engine_count": 0
+  }
+}
