@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Idempotently syncs KotOR: Unscripted roadmap items into GitHub Issues and an optional GitHub Project.
+    Idempotently syncs standalone atomic spec sheets (docs/specs/*.md) into GitHub Issues and GitHub Projects v2.
 .EXAMPLE
     .\tools\sync_github_projects.ps1 -DryRun
     .\tools\sync_github_projects.ps1 -Owner KennyG1990 -Repo KennyG1990/kotor-coop-lab -ProjectNumber 1
@@ -10,155 +10,382 @@ param(
     [string]$Owner = 'KennyG1990',
     [string]$Repo = 'KennyG1990/kotor-coop-lab',
     [int]$ProjectNumber = 0,
+    [string]$ProjectTitle = 'KotOR: Unscripted',
+    [string]$SpecsDir = '',
+    [switch]$SkipProject,
     [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
 
-$RoadmapItems = @(
-    @{
-        Title = '[v0.6.0-rc10] 2-Person Mini PC + WAN Playtest (COOP-001 / COOP-003)'
-        Labels = @('qa', 'playtest')
-        State = 'open'
-        Body = "Deploy v0.6.0-rc10 on Mini PC, test packaged auto-update & Single-Port Mux over WAN with 2 real players, and record UX friction points."
-    },
-    @{
-        Title = '[v0.7.0] Tiered Gear, Crystal & Mod Vendors (Credit Sink)'
-        Labels = @('enhancement')
-        State = 'closed'
-        Body = "Implemented verified 5-tier K1 & K2 vendor catalogs (!shop, !buy, !sell) with equipped-item protection and atomic credit rollback (v0.7.0 Wave 1)."
-    },
-    @{
-        Title = '[v0.7.0] Player-to-Player !trade & Persistent !bank Stash'
-        Labels = @('enhancement')
-        State = 'closed'
-        Body = "Implemented atomic 2-player !trade with confirm invalidation & rollback plus persistent K1<->K2 !bank vault stash (v0.7.0 Wave 1)."
-    },
-    @{
-        Title = '[v0.7.0] Credit-Funded Character !respec Terminal'
-        Labels = @('enhancement')
-        State = 'closed'
-        Body = "Implemented coopsandbox respec + !respec confirm resetting feats/powers/skills to Lv1 while preserving XP & gear (v0.7.0 Wave 1)."
-    },
-    @{
-        Title = '[v0.7.0] Unified Galactic Comlink In-Game MMO Menu'
-        Labels = @('enhancement')
-        State = 'closed'
-        Body = "Implemented paginated Galactic Comlink ModMenuScreen on ops_board and !menu/!comlink (v0.7.0 Wave 1)."
-    },
-    @{
-        Title = '[v0.8.0] Tank Threat/Aggro, !taunt, Party Buff HUD & Death Recap'
-        Labels = @('enhancement')
-        State = 'closed'
-        Body = "Implemented !taunt C++ threat pull, Boss -> Target aggro indicator on Boss HUD, and PvE [DEATH RECAP] + !recap (v0.7.0 Wave 3)."
-    },
-    @{
-        Title = '[v0.8.0] Guilds/Clans, Whispers & Refactor sandbox_server.py Monolith'
-        Labels = @('enhancement')
-        State = 'open'
-        Body = "Persistent Guilds (!guild/!g) + private whispers (/w/!r) and extracted mmo_economy/mmo_comlink/mmo_social modules shipped in v0.7.0; full sandbox_server split remains open."
-    },
-    @{
-        Title = '[KJK-T1-1] Spec Sheet: Curated K1 & TSL Emissive Light-Fitting Tables'
-        Labels = @('enhancement', 'spec-sheet', 'graphics')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t1-1 — Parse MIT-licensed k1.toml/tsl.toml/fittings.toml light rules in pbr.cpp/objectlights.cpp while filtering lamp=false fake glows."
-    },
-    @{
-        Title = '[KJK-T1-2] QUIRKS.md Engine Fixes: Concave/Multi-Floor Triggers, TXI Fallback & Particle Birth-Heading'
-        Labels = @('bug', 'spec-sheet', 'engine')
-        State = 'closed'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t1-2 — Ported Q-0023/Q-0024 even-odd + stacked-floor Trigger::isIn, loose TGA -> stock TPC TXI fallback, and AlignedToParticleDir birth basis (Q-0133..0764 audit tracked in spec)."
-    },
-    @{
-        Title = '[KJK-T1-3] One-Click F12 Bug-Report Bundle (Engine Hotkey + Sanitized .zip Exporter)'
-        Labels = @('enhancement', 'spec-sheet', 'qa')
-        State = 'closed'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t1-3 — Added C++ F12 hotkey & bugreport console command plus Launcher/diagnostics zero-secret .zip exporter with screenshot and breadcrumbs."
-    },
-    @{
-        Title = '[KJK-T2-1] Spec Sheet: 6-Directional Per-Model Light Probes & Capsule Contact Shadows'
-        Labels = @('enhancement', 'spec-sheet', 'graphics')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-1 — Sample 6-axis lightmap irradiance per model + soft capsule contact darkening in OpenGL PBR shaders."
-    },
-    @{
-        Title = '[KJK-T2-2] Spec Sheet: Procedural Character Life (head_look, foot_plant, hilt_stow)'
-        Labels = @('enhancement', 'spec-sheet', 'animation')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-2 — Procedural speaker/target head look, stair/ramp foot IK, and K2-robe-aware hip saber holstering."
-    },
-    @{
-        Title = '[KJK-T2-3] Spec Sheet: glow_shell ProgFX & Saber/Body Scorch Decals'
-        Labels = @('enhancement', 'spec-sheet', 'graphics')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-3 — 2cm extruded energy shield/buff/stealth shells (ProgFX 1401-1426, 1800) and persistent saber/body impact marks."
-    },
-    @{
-        Title = '[KJK-T2-4] Spec Sheet: GPU Room Occlusion Queries & Fog-Range VIS Expansion'
-        Labels = @('enhancement', 'spec-sheet', 'performance')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-4 — GL_ANY_SAMPLES_PASSED room AABB culling (15-frame hysteresis) + Q-0305 SunFogFar room visibility expansion."
-    },
-    @{
-        Title = '[KJK-T2-5] Spec Sheet: Deterministic Peer-Synced TSL Weather'
-        Labels = @('enhancement', 'spec-sheet', 'world')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-5 — FNV-1a(resref, sim_time/300s) deterministic rain/snow/lightning honoring DisableWeather rooms at 0 net overhead."
-    },
-    @{
-        Title = '[KJK-T2-6] Spec Sheet: NAT-Free Co-Op Join Codes / UDP Relay & Persisted seats.json Recovery'
-        Labels = @('enhancement', 'spec-sheet', 'networking')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-6 — Disk-persisted rejoinToken per host (seats.json) + UDP hole-punch/relay join codes for zero-port-forward testing."
-    },
-    @{
-        Title = '[KJK-T2-7] Spec Sheet: Client-Side Active Ragdolls & Optional Saber Dismemberment'
-        Labels = @('enhancement', 'spec-sheet', 'low-priority')
-        State = 'open'
-        Body = "Spec: docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md#kjk-t2-7 — View-only client ragdolls and deterministic seeded saber severing with cooling caps (deferred pending C++ physics integration)."
-    }
+if ([string]::IsNullOrWhiteSpace($SpecsDir)) {
+    $SpecsDir = Join-Path $PSScriptRoot '..\docs\specs'
+}
+
+$RequiredMetaKeys = @('id', 'title', 'repo', 'milestone', 'status', 'labels')
+$AllowedStatuses = @('Todo', 'In Progress', 'Done', 'Deferred')
+$RequiredHeadings = @(
+    '## Problem',
+    '## Scope & Target Functions',
+    '## Design & Contracts',
+    '## Acceptance Criteria',
+    '## Negative & Edge-Case Checks',
+    '## Validation'
 )
 
+function Get-ProjectStatusName {
+    param([string]$SpecStatus)
+    switch ($SpecStatus) {
+        'Done' { return 'Done' }
+        'In Progress' { return 'In Progress' }
+        default { return 'Todo' }
+    }
+}
+
+function Parse-SpecSheet {
+    param([System.IO.FileInfo]$File)
+
+    $raw = [System.IO.File]::ReadAllText($File.FullName, [System.Text.Encoding]::UTF8)
+    $normalized = $raw -replace "`r`n", "`n"
+    if (-not $normalized.StartsWith("---`n")) {
+        throw "Spec sheet '$($File.Name)' is missing opening YAML frontmatter '---'."
+    }
+    $endIdx = $normalized.IndexOf("`n---`n", 4)
+    if ($endIdx -lt 0) {
+        throw "Spec sheet '$($File.Name)' is missing closing YAML frontmatter '---'."
+    }
+
+    $yamlBlock = $normalized.Substring(4, $endIdx - 4)
+    $markdownBody = $normalized.Substring($endIdx + 5).Trim()
+
+    $meta = @{}
+    foreach ($line in ($yamlBlock -split "`n")) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed) { continue }
+        $colonIdx = $trimmed.IndexOf(':')
+        if ($colonIdx -lt 1) {
+            throw "Spec sheet '$($File.Name)' has invalid frontmatter line: '$trimmed'."
+        }
+        $k = $trimmed.Substring(0, $colonIdx).Trim()
+        $v = $trimmed.Substring($colonIdx + 1).Trim()
+        $meta[$k] = $v
+    }
+
+    foreach ($reqKey in $RequiredMetaKeys) {
+        if (-not $meta.ContainsKey($reqKey) -or [string]::IsNullOrWhiteSpace($meta[$reqKey])) {
+            throw "Spec sheet '$($File.Name)' is missing required frontmatter key '$reqKey'."
+        }
+    }
+
+    $statusVal = $meta['status']
+    if ($AllowedStatuses -notcontains $statusVal) {
+        throw "Spec sheet '$($File.Name)' has invalid status '$statusVal'. Allowed: $($AllowedStatuses -join ', ')."
+    }
+
+    foreach ($heading in $RequiredHeadings) {
+        if ($markdownBody -notmatch "(?m)^$([regex]::Escape($heading))\s*$") {
+            throw "Spec sheet '$($File.Name)' is missing required section '$heading'."
+        }
+    }
+
+    $labelsList = @()
+    foreach ($lbl in ($meta['labels'] -split ',')) {
+        $clean = $lbl.Trim()
+        if ($clean) { $labelsList += $clean }
+    }
+    if ($labelsList.Count -eq 0) {
+        throw "Spec sheet '$($File.Name)' must specify at least one label."
+    }
+
+    $targetState = 'open'
+    if ($statusVal -eq 'Done') {
+        $targetState = 'closed'
+    }
+
+    $sourceRef = '-'
+    if ($meta.ContainsKey('source_ref') -and $meta['source_ref']) { $sourceRef = $meta['source_ref'] }
+    $commitsRef = '-'
+    if ($meta.ContainsKey('commits') -and $meta['commits']) { $commitsRef = $meta['commits'] }
+    $validationRef = '-'
+    if ($meta.ContainsKey('validation') -and $meta['validation']) { $validationRef = $meta['validation'] }
+
+    $issueTitle = "[$($meta['id'])] $($meta['title'])"
+    $headerLines = @(
+        "| Field | Value |",
+        "|---|---|",
+        "| Spec File | ``docs/specs/$($File.Name)`` |",
+        "| Repo | ``$($meta['repo'])`` |",
+        "| Milestone | ``$($meta['milestone'])`` |",
+        "| Spec Status | ``$statusVal`` |",
+        "| Source Ref | $sourceRef |",
+        "| Commits | ``$commitsRef`` |",
+        "| Validation | ``$validationRef`` |",
+        "",
+        $markdownBody
+    )
+    $issueBody = $headerLines -join "`n"
+
+    return [PSCustomObject]@{
+        Id            = $meta['id']
+        Title         = $meta['title']
+        IssueTitle    = $issueTitle
+        FileName      = $File.Name
+        TargetRepo    = $meta['repo']
+        Milestone     = $meta['milestone']
+        Status        = $statusVal
+        TargetState   = $targetState
+        ProjectStatus = (Get-ProjectStatusName -SpecStatus $statusVal)
+        Labels        = $labelsList
+        Body          = $issueBody
+    }
+}
+
+if (-not (Test-Path -LiteralPath $SpecsDir)) {
+    throw "Specs directory not found: $SpecsDir"
+}
+
+$specFiles = @(Get-ChildItem -LiteralPath $SpecsDir -Filter '*.md' | Where-Object { $_.Name -ne 'README.md' } | Sort-Object Name)
+if ($specFiles.Count -eq 0) {
+    throw "No atomic spec sheets found in $SpecsDir."
+}
+
+$specs = @()
+$seenIds = @{}
+foreach ($f in $specFiles) {
+    $parsed = Parse-SpecSheet -File $f
+    if ($seenIds.ContainsKey($parsed.Id)) {
+        throw "Duplicate spec ID '$($parsed.Id)' found in '$($f.Name)' and '$($seenIds[$parsed.Id])'."
+    }
+    $seenIds[$parsed.Id] = $f.Name
+    $specs += $parsed
+}
+
 if ($DryRun) {
-    Write-Host "[DRY-RUN] Target Repo: $Repo (Project #$ProjectNumber)"
-    foreach ($item in $RoadmapItems) {
-        Write-Host " - Would ensure issue: $($item.Title)"
+    Write-Host "[DRY-RUN] Validated $($specs.Count) atomic spec sheets from $SpecsDir -> Repo: $Repo (Project #$ProjectNumber '$ProjectTitle')"
+    foreach ($s in $specs) {
+        $lblJoined = $s.Labels -join ','
+        Write-Host (" - {0} | state={1} | board={2} | milestone={3} | labels=[{4}]" -f $s.IssueTitle, $s.TargetState, $s.ProjectStatus, $s.Milestone, $lblJoined)
     }
     exit 0
 }
 
-$existingRaw = & gh issue list --repo $Repo --state all --limit 200 --json number,title,url
+& gh auth status 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    throw "Failed to list issues from $Repo. Run 'gh auth login -h github.com' first."
-}
-$existing = @()
-if ($existingRaw) {
-    $existing = $existingRaw | ConvertFrom-Json
-}
-$byTitle = @{}
-foreach ($ex in $existing) {
-    $byTitle[$ex.title] = $ex.url
+    throw "GitHub CLI is not authenticated. Run: gh auth login -h github.com -s project,repo"
 }
 
-foreach ($item in $RoadmapItems) {
-    $url = $byTitle[$item.Title]
-    if (-not $url) {
-        Write-Host "Creating issue: $($item.Title)"
-        $argsList = @('issue', 'create', '--repo', $Repo, '--title', $item.Title, '--body', $item.Body)
-        $created = & gh @argsList
-        if ($LASTEXITCODE -ne 0) {
-            throw "Failed to create issue: $($item.Title)"
-        }
-        $url = ($created | Select-Object -Last 1).Trim()
-    } else {
-        Write-Host "Already exists: $($item.Title) -> $url"
+# 1. Ensure all labels exist in target repository
+$uniqueLabels = @{}
+$uniqueMilestones = @{}
+foreach ($s in $specs) {
+    foreach ($l in $s.Labels) { $uniqueLabels[$l] = $true }
+    $uniqueMilestones[$s.Milestone] = $true
+}
+
+foreach ($lbl in ($uniqueLabels.Keys | Sort-Object)) {
+    & gh label create $lbl --repo $Repo --force 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Could not ensure label '$lbl' on $Repo."
     }
-    if ($ProjectNumber -gt 0 -and $url) {
-        & gh project item-add $ProjectNumber --owner $Owner --url $url | Out-Null
+}
+
+# 2. Ensure all milestones exist in target repository
+$existingMilestonesRaw = & gh api "repos/$Repo/milestones?state=all&per_page=100" 2>&1
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to list milestones on $Repo."
+}
+$existingMilestones = @()
+if ($existingMilestonesRaw) {
+    $existingMilestones = $existingMilestonesRaw | ConvertFrom-Json
+}
+$milestoneByTitle = @{}
+foreach ($m in $existingMilestones) {
+    $milestoneByTitle[$m.title] = $m.number
+}
+foreach ($msTitle in ($uniqueMilestones.Keys | Sort-Object)) {
+    if (-not $milestoneByTitle.ContainsKey($msTitle)) {
+        Write-Host "Creating milestone: $msTitle"
+        $createdMsRaw = & gh api "repos/$Repo/milestones" --method POST -f "title=$msTitle"
         if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Could not add $url to Project #$ProjectNumber (ensure 'project' scope on gh token)."
+            throw "Failed to create milestone '$msTitle' on $Repo."
+        }
+        $createdMs = $createdMsRaw | ConvertFrom-Json
+        $milestoneByTitle[$msTitle] = $createdMs.number
+    }
+}
+
+# 3. Fetch existing issues and index by leading [<ID>] prefix and exact title
+$existingRaw = & gh issue list --repo $Repo --state all --limit 500 --json number,title,url,state
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to list issues from $Repo."
+}
+$existingIssues = @()
+if ($existingRaw) {
+    $existingIssues = $existingRaw | ConvertFrom-Json
+}
+$byIdPrefix = @{}
+$byExactTitle = @{}
+foreach ($ex in $existingIssues) {
+    $byExactTitle[$ex.title] = $ex
+    if ($ex.title -match '^\[([A-Za-z0-9-]+)\]\s+') {
+        $byIdPrefix[$Matches[1]] = $ex
+    }
+}
+
+$syncedItems = @()
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+foreach ($s in $specs) {
+    $existing = $null
+    if ($byIdPrefix.ContainsKey($s.Id)) {
+        $existing = $byIdPrefix[$s.Id]
+    } elseif ($byExactTitle.ContainsKey($s.IssueTitle)) {
+        $existing = $byExactTitle[$s.IssueTitle]
+    }
+
+    $tmpBodyFile = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllText($tmpBodyFile, $s.Body, $utf8NoBom)
+        $issueUrl = $null
+        $currentState = 'OPEN'
+
+        if (-not $existing) {
+            Write-Host "Creating issue: $($s.IssueTitle)"
+            $createArgs = @('issue', 'create', '--repo', $Repo, '--title', $s.IssueTitle, '--body-file', $tmpBodyFile, '--milestone', $s.Milestone)
+            foreach ($lbl in $s.Labels) {
+                $createArgs += @('--label', $lbl)
+            }
+            $createdOut = & gh @createArgs
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to create issue: $($s.IssueTitle)"
+            }
+            $issueUrl = ($createdOut | Select-Object -Last 1).Trim()
+        } else {
+            $issueUrl = $existing.url
+            $currentState = $existing.state
+            Write-Host "Updating issue #$($existing.number): $($s.IssueTitle)"
+            $editArgs = @('issue', 'edit', [string]$existing.number, '--repo', $Repo, '--title', $s.IssueTitle, '--body-file', $tmpBodyFile, '--milestone', $s.Milestone)
+            foreach ($lbl in $s.Labels) {
+                $editArgs += @('--add-label', $lbl)
+            }
+            & gh @editArgs | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to update issue #$($existing.number): $($s.IssueTitle)"
+            }
+        }
+
+        if ($s.TargetState -eq 'closed' -and $currentState -ne 'CLOSED') {
+            & gh issue close $issueUrl --repo $Repo | Out-Null
+        } elseif ($s.TargetState -eq 'open' -and $currentState -eq 'CLOSED') {
+            & gh issue reopen $issueUrl --repo $Repo | Out-Null
+        }
+
+        $syncedItems += [PSCustomObject]@{
+            Spec = $s
+            Url  = $issueUrl
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tmpBodyFile) {
+            Remove-Item -LiteralPath $tmpBodyFile -Force -ErrorAction SilentlyContinue
         }
     }
 }
-Write-Host "GitHub Projects roadmap sync complete."
+
+# 4. Sync issues into GitHub Projects v2 and update Status field
+if (-not $SkipProject) {
+    if ($ProjectNumber -le 0) {
+        $projListRaw = & gh project list --owner $Owner --limit 50 --format json
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to list GitHub Projects for $Owner. Ensure 'project' scope: gh auth refresh -h github.com -s project"
+        }
+        $projListObj = $projListRaw | ConvertFrom-Json
+        $matched = $null
+        if ($projListObj.projects) {
+            foreach ($p in $projListObj.projects) {
+                if ($p.title -ieq $ProjectTitle) {
+                    $matched = $p
+                    break
+                }
+            }
+        }
+        if ($matched) {
+            $ProjectNumber = [int]$matched.number
+        } else {
+            Write-Host "Creating GitHub Project '$ProjectTitle' for $Owner..."
+            $createdProjRaw = & gh project create --owner $Owner --title $ProjectTitle --format json
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to create GitHub Project '$ProjectTitle'."
+            }
+            $createdProj = $createdProjRaw | ConvertFrom-Json
+            $ProjectNumber = [int]$createdProj.number
+        }
+    }
+
+    $projViewRaw = & gh project view $ProjectNumber --owner $Owner --format json
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to view GitHub Project #$ProjectNumber."
+    }
+    $projView = $projViewRaw | ConvertFrom-Json
+    $projectId = $projView.id
+
+    $fieldsRaw = & gh project field-list $ProjectNumber --owner $Owner --format json
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to list fields for GitHub Project #$ProjectNumber."
+    }
+    $fieldsObj = $fieldsRaw | ConvertFrom-Json
+    $statusFieldId = $null
+    $statusOptionByName = @{}
+    if ($fieldsObj.fields) {
+        foreach ($fld in $fieldsObj.fields) {
+            if ($fld.name -eq 'Status') {
+                $statusFieldId = $fld.id
+                if ($fld.options) {
+                    foreach ($opt in $fld.options) {
+                        $statusOptionByName[$opt.name.ToLowerInvariant()] = $opt.id
+                    }
+                }
+                break
+            }
+        }
+    }
+
+    $itemsRaw = & gh project item-list $ProjectNumber --owner $Owner --limit 500 --format json
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to list items for GitHub Project #$ProjectNumber."
+    }
+    $itemsObj = $itemsRaw | ConvertFrom-Json
+    $itemByUrl = @{}
+    if ($itemsObj.items) {
+        foreach ($it in $itemsObj.items) {
+            if ($it.content -and $it.content.url) {
+                $itemByUrl[$it.content.url] = $it.id
+            }
+        }
+    }
+
+    foreach ($entry in $syncedItems) {
+        $url = $entry.Url
+        if (-not $url) { continue }
+        $itemId = $itemByUrl[$url]
+        if (-not $itemId) {
+            $addedRaw = & gh project item-add $ProjectNumber --owner $Owner --url $url --format json
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Failed to add $url to Project #$ProjectNumber."
+                continue
+            }
+            $addedObj = $addedRaw | ConvertFrom-Json
+            $itemId = $addedObj.id
+        }
+
+        if ($itemId -and $statusFieldId) {
+            $optKey = $entry.Spec.ProjectStatus.ToLowerInvariant()
+            if ($statusOptionByName.ContainsKey($optKey)) {
+                $optId = $statusOptionByName[$optKey]
+                & gh project item-edit --project-id $projectId --id $itemId --field-id $statusFieldId --single-select-option-id $optId | Out-Null
+            }
+        }
+    }
+    Write-Host "Synced $($syncedItems.Count) spec sheets to GitHub Project #$ProjectNumber ('$ProjectTitle')."
+} else {
+    Write-Host "Synced $($syncedItems.Count) spec-sheet issues to $Repo (-SkipProject set)."
+}

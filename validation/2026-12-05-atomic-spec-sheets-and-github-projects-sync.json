@@ -1,0 +1,31 @@
+{
+  "task": "atomic-spec-sheets-and-github-projects-sync",
+  "date": "2026-12-05",
+  "status": "PARTIAL",
+  "reason": "All 37 standalone spec sheets, PowerShell sync/push scripts, and pytest gates passed locally; live git push and GitHub Projects v2 sync remain BLOCKED inside sandbox due to invalid gh keyring token and schannel SEC_E_UNTRUSTED_ROOT (0x80090325).",
+  "retired_monoliths": [
+    "docs/ROADMAP-PROJECTS.md",
+    "docs/specs/2026-12-04-kjk-cherry-pick-spec-sheets.md"
+  ],
+  "spec_count": 37,
+  "milestones": {
+    "v0.6.0-rc10": 8,
+    "v0.7.0": 7,
+    "v0.8.0": 5,
+    "kjk-tier1": 6,
+    "kjk-tier2": 11
+  },
+  "local_checks": {
+    "ps5_sync_dry_run_exit": 0,
+    "ps5_push_sync_dry_run_exit": 0,
+    "ps7_sync_dry_run_exit": 0,
+    "ps7_push_sync_dry_run_exit": 0,
+    "test_spec_sheets_pytest": "5 passed",
+    "full_pytest_no_proxy_loopback": "1998 passed, 0 failed (306.24s)"
+  },
+  "outbound_blocker": {
+    "gh_auth": "Failed to log in to github.com account KennyG1990 (keyring) - invalid token",
+    "git_push": "schannel: SEC_E_UNTRUSTED_ROOT (0x80090325)",
+    "github_mcp_server": "Not Found on KennyG1990/kotor-coop-lab (private) and no GitHub Projects v2 tools"
+  }
+}
