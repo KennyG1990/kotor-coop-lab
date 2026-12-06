@@ -570,6 +570,60 @@ TEST_F(CoopSessionTest, handshake_rejects_a_different_build) {
     EXPECT_EQ(net::RejectReason::BuildMismatch, rejects[0].reason);
 }
 
+TEST_F(CoopSessionTest, coopBuildVersion_matches_across_different_binary_bytes) {
+    auto tmpDir = std::filesystem::temp_directory_path();
+    auto pathA = tmpDir / "reone_coop_build_test_linux_elf.bin";
+    auto pathB = tmpDir / "reone_coop_build_test_win_pe.exe";
+    {
+        std::ofstream a(pathA, std::ios::binary | std::ios::trunc);
+        a << "\x7f" "ELF-synthetic-linux-binary-bytes-0001";
+        std::ofstream b(pathB, std::ios::binary | std::ios::trunc);
+        b << "MZ-synthetic-windows-binary-bytes-9999999";
+    }
+    std::string verA = coopBuildVersion(pathA);
+    std::string verB = coopBuildVersion(pathB);
+    std::error_code ec;
+    std::filesystem::remove(pathA, ec);
+    std::filesystem::remove(pathB, ec);
+
+    std::string expected = "reone-coop/p" + std::to_string(static_cast<unsigned>(net::kProtocolVersion)) + "/kotor-unscripted-2026.12-mp1";
+    EXPECT_EQ(expected, verA);
+    EXPECT_EQ(verA, verB);
+}
+
+TEST_F(CoopSessionTest, coopBuildVersion_env_override_sanitizes_and_differs) {
+    struct EnvGuard {
+        std::string previous;
+        bool hadPrevious {false};
+        explicit EnvGuard(const char *value) {
+            if (const char *cur = std::getenv("REONE_COOP_BUILD_ID")) {
+                hadPrevious = true;
+                previous = cur;
+            }
+            set(value);
+        }
+        ~EnvGuard() {
+            set(hadPrevious ? previous.c_str() : nullptr);
+        }
+        static void set(const char *value) {
+#ifdef _WIN32
+            _putenv_s("REONE_COOP_BUILD_ID", value ? value : "");
+#else
+            if (value) {
+                setenv("REONE_COOP_BUILD_ID", value, 1);
+            } else {
+                unsetenv("REONE_COOP_BUILD_ID");
+            }
+#endif
+        }
+    } guard(" staging/alpha 01 ");
+
+    std::string expected = "reone-coop/p" + std::to_string(static_cast<unsigned>(net::kProtocolVersion)) + "/stagingalpha01";
+    EXPECT_EQ(expected, coopBuildVersion({}));
+    EXPECT_NE("reone-coop/p" + std::to_string(static_cast<unsigned>(net::kProtocolVersion)) + "/kotor-unscripted-2026.12-mp1",
+              coopBuildVersion({}));
+}
+
 TEST_F(CoopSessionTest, handshake_rejects_free_mode_and_k2_mismatch) {
     auto message = hello();
     message.mode = "free";

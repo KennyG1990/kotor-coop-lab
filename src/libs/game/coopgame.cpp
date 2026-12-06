@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 
@@ -2187,10 +2188,20 @@ void Game::initCoopConsole() {
 }
 
 std::string coopBuildVersion(const std::filesystem::path &executable) {
-    char buffer[64];
-    std::snprintf(buffer, sizeof(buffer), "reone-coop/p%u/%016llx", static_cast<unsigned>(net::kProtocolVersion),
-                  static_cast<unsigned long long>(net::hashFile(executable)));
-    return buffer;
+    (void)executable;
+    constexpr const char *kDefaultCoopBuildTag = "kotor-unscripted-2026.12-mp1";
+    std::string cleanTag;
+    if (const char *envTag = std::getenv("REONE_COOP_BUILD_ID")) {
+        for (const unsigned char *p = reinterpret_cast<const unsigned char *>(envTag); *p && cleanTag.size() < 40; ++p) {
+            if (*p >= 0x21 && *p <= 0x7e && *p != '/') {
+                cleanTag.push_back(static_cast<char>(*p));
+            }
+        }
+    }
+    if (cleanTag.empty()) {
+        cleanTag = kDefaultCoopBuildTag;
+    }
+    return "reone-coop/p" + std::to_string(static_cast<unsigned>(net::kProtocolVersion)) + "/" + cleanTag;
 }
 
 std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &launch, std::string &error) {
