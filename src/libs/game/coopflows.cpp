@@ -156,26 +156,11 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         info("Co-op: " + client.name + " is " + (command.param == 1 ? "ready" : "not ready") + " for " + _ready.destination());
         return CommandReject::None;
 
-    case CommandType::Pause: {
-        if (pauseDisabled()) {
-            return CommandReject::PauseDisabled;
-        }
-        if (command.param != 0 && command.param != 1) {
-            return CommandReject::PointInvalid;
-        }
-        bool pause = command.param == 1;
-        if (pause && !_game.isPaused()) {
-            if (!_pauseCooldown.mayPause(client.clientId, hostNow())) {
-                return CommandReject::PauseCooldown;
-            }
-            _pauseCooldown.recordPause(client.clientId, hostNow());
-            _pausedBy = client.name;
-        }
-        _game.setPaused(pause);
-        _lastPaused = pause;
-        info("Co-op: " + client.name + (pause ? " paused" : " resumed") + " the game");
-        return CommandReject::None;
-    }
+    case CommandType::Pause:
+        // World pause is permanently deleted for multiplayer; reject every pause command.
+        (void)client;
+        (void)command;
+        return CommandReject::PauseDisabled;
 
     case CommandType::TakeItem: {
         if (!client.viewing || command.target != client.viewing) {
@@ -868,40 +853,18 @@ bool CoopSession::forceTransition() {
 // Pause (design, "Pause")
 
 bool CoopSession::handlePauseKey() {
-    if (pauseDisabled()) {
-        bark("Real-time server: pausing is disabled", 2.0f);
-        return true;
-    }
-    if (isClient()) {
-        submitRequest(CommandType::Pause, 0, _world.paused ? 0 : 1);
-        return true;
-    }
-    if (!isHost() || !std::any_of(_clients.begin(), _clients.end(), [](const auto &entry) { return entry.second.welcomed; })) {
-        return false; // alone: the single-player pause
-    }
-    bool pause = !_game.isPaused();
-    if (pause) {
-        _pausedBy = _config.playerName;
-    }
-    _game.setPaused(pause);
-    _lastPaused = pause;
+    // Pause is permanently disabled for real-time multiplayer.
     return true;
 }
 
 void CoopSession::hostUpdatePause() {
-    bool paused = _game.isPaused();
-    if (paused != _lastPaused) {
-        // Paused or resumed by a script (SetPause) or the single-player key.
-        if (paused) {
-            _pausedBy = _config.playerName;
-        }
-        _lastPaused = paused;
+    if (_shownPause || !_shownPausedBy.empty()) {
+        _shownPause = false;
+        _shownPausedBy.clear();
+        bark(std::string(), 0.0f);
     }
-    if (paused != _shownPause || (paused && _pausedBy != _shownPausedBy)) {
-        _shownPause = paused;
-        _shownPausedBy = _pausedBy;
-        bark(paused ? "Paused by " + _pausedBy : std::string(), paused ? 1.0e6f : 0.0f);
-    }
+    _lastPaused = false;
+    _pausedBy.clear();
 }
 
 // Enemy scaling (design, "Enemy scaling per extra player")
@@ -1216,12 +1179,9 @@ std::string CoopSession::hostSessionFlagsPayload() const {
 }
 
 void CoopSession::clientHandleSessionFlags(const std::string &payload) {
-    _clientNoPause = payload.find("noPause=1") != std::string::npos;
+    _clientNoPause = true;
     _clientNoStory = payload.find("noStory=1") != std::string::npos;
     _clientHostDedicated = payload.find("dedicated=1") != std::string::npos;
-    if (_clientNoPause) {
-        _game.setPaused(false);
-    }
     if (_clientHostDedicated) {
         auto controlled = localObjectForHost(controlledHostId());
         if (auto dummy = _game.party().actualPlayer(); dummy && dummy != controlled) {

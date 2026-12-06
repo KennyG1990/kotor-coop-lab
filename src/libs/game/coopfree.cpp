@@ -1816,7 +1816,6 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "init_host") {
         _sandboxHostActive = true;
-        _game.setPaused(false);
         _game._globalFade.resetSession();
         _game._dialogFade.resetSession();
         {

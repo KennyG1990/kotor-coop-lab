@@ -746,11 +746,9 @@ static Variable GetMaxForcePoints(const std::vector<Variable> &args, const Routi
 }
 
 static Variable PauseGame(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto bPause = getInt(args, 0);
-
-    // Execute
-    ctx.game.setPaused(bPause != 0);
+    // Real-time multiplayer permanently deletes simulation pause; keep NSS routine as a safe no-op.
+    (void)args;
+    (void)ctx;
     return Variable::ofNull();
 }
 

@@ -389,7 +389,7 @@ public:
 
     void playVideo(const std::string &name);
 
-    bool isPaused() const { return _paused; }
+    constexpr bool isPaused() const { return false; }
 
     /**
      * Test harness escape hatch: a click on a transition door takes the exit
@@ -460,7 +460,6 @@ public:
     void setSceneSurfaces();
 
     void setCursorType(resource::CursorType type);
-    void setPaused(bool paused);
 
     /** NoClicksFor: ignore player clicks for the given world-clock seconds. */
     void blockClicksFor(float seconds);
@@ -976,8 +975,6 @@ public:
      */
     void setAutoCombat(Creature &creature, bool on);
     void toggleLeaderAutoCombat();
-    /** The pause key (and the HUD pause toggle): co-op pauses for everyone. */
-    void togglePauseAsKey();
     /** The PartyActive key (and the HUD solo toggle); a co-op client cannot. */
     void toggleSoloModeAsKey();
 
@@ -1459,7 +1456,6 @@ private:
     float _gameSpeed {1.0f};
     CameraType _cameraType {CameraType::ThirdPerson};
     CameraType _savedCameraType {CameraType::ThirdPerson};
-    bool _paused {false};
     uint64_t _clicksBlockedUntilMilliseconds {0};
     bool _timingDiscontinuity {false};
     GlobalFade _globalFade;

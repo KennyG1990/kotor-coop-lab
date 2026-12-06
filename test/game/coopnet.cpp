@@ -1182,29 +1182,26 @@ TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
     EXPECT_TRUE(leader->actions().empty());
 }
 
-TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {
+TEST_F(CoopSessionTest, pause_commands_are_permanently_rejected_in_multiplayer) {
     _client.send(hello());
     exchange();
+    _client.inbox.clear();
     net::Command pause;
     pause.seq = 1;
     pause.type = net::CommandType::Pause;
     pause.param = 1;
     _client.send(pause);
     exchange();
-    _client.inbox.clear();
     tick();
-    EXPECT_TRUE(_game->isPaused());
+    EXPECT_FALSE(_game->isPaused());
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::PauseDisabled, results.back().reason);
     auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
     ASSERT_FALSE(snapshots.empty());
-    EXPECT_TRUE(snapshots.back().world.paused);
-    EXPECT_EQ("Guest", snapshots.back().world.pausedBy);
-
-    pause.seq = 2;
-    pause.param = 0;
-    _client.send(pause);
-    exchange();
-    tick();
-    EXPECT_FALSE(_game->isPaused()) << "any player resumes";
+    EXPECT_FALSE(snapshots.back().world.paused);
+    EXPECT_TRUE(snapshots.back().world.pausedBy.empty());
 }
 
 // N3: unreliable snapshots, deltas against the last acknowledged one
@@ -3547,7 +3544,11 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     say(1, pause);
     exchange();
     tick();
-    EXPECT_TRUE(_game->isPaused()) << "an accepted player pauses as before";
+    EXPECT_FALSE(_game->isPaused()) << "pause is permanently removed in multiplayer";
+    results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::PauseDisabled, results.back().reason);
 }
 
 TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owner_off) {
@@ -7441,8 +7442,6 @@ TEST_F(CoopDedicatedSessionTest, dedicated_host_enforces_zero_pause_sends_sessio
     host->pollNetwork();
     host->beforeTick();
     host->afterTick();
-    EXPECT_FALSE(_game->isPaused());
-    _game->setPaused(true);
     EXPECT_FALSE(_game->isPaused());
 
     _game->setCoopSession(nullptr);

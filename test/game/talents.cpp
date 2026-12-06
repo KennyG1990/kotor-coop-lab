@@ -536,7 +536,7 @@ TEST(AiEvents, total_damage_dealt_starts_at_zero) {
 TEST(SceneRoutines, pause_game) {
     RoutineHarness harness(GameID::KotOR);
     harness.call("PauseGame", {Variable::ofInt(1)});
-    EXPECT_TRUE(harness.game().isPaused());
+    EXPECT_FALSE(harness.game().isPaused());
     harness.call("PauseGame", {Variable::ofInt(0)});
     EXPECT_FALSE(harness.game().isPaused());
 }

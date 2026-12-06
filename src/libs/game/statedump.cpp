@@ -535,7 +535,7 @@ std::string Game::dumpStateJson(float radius) const {
     root["tick"] = _tickCount;
     root["time"] = _worldTimeMilliseconds;
     root["screen"] = screenName(_screen);
-    root["paused"] = _paused;
+    root["paused"] = isPaused();
     root["movie"] = static_cast<bool>(_movie);
     if (_globalFade.opacity() > 0.0f || _globalFade.locked() || _globalFade.heldForDialog()) {
         json::object fade;

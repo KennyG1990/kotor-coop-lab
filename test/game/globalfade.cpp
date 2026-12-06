@@ -326,7 +326,7 @@ TEST(GlobalFadeGame, presentation_advances_during_game_pause_and_menu_changes_do
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     game.globalFade().request(Direction::Out, 0, 2);
-    game.setPaused(true);
+    EXPECT_FALSE(game.isPaused());
     game.update(.9f);
     EXPECT_NEAR(.5f, game.globalFade().opacity(), 1e-6f);
     game.openInGame();

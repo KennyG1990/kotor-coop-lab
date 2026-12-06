@@ -1174,18 +1174,8 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
 }
 
 bool Module::handleKeyDown(const input::KeyEvent &event) {
-    switch (event.code) {
-    case input::KeyCode::Space: {
-        if (auto *coop = _game.coop(); coop && coop->handlePauseKey()) {
-            return true;
-        }
-        bool paused = !_game.isPaused();
-        _game.setPaused(paused);
-        return true;
-    }
-    default:
-        return false;
-    }
+    (void)event;
+    return false;
 }
 
 } // namespace game

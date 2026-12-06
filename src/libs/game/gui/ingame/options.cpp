@@ -17,6 +17,7 @@
 
 #include "reone/game/gui/ingame/options.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/gui/control/button.h"
 #include "reone/resource/parser/gff/gui.h"
@@ -67,6 +68,12 @@ void OptionsMenu::onGUILoaded() {
     addCoopButton();
     addModButton();
 
+    if (_controls.BTN_AUTOPAUSE) {
+        _controls.BTN_AUTOPAUSE->setVisible(false);
+        _controls.BTN_AUTOPAUSE->setDisabled(true);
+    }
+    refreshMultiplayerButtons();
+
     // The option pages open over this one; their Close comes back here.
     struct Page {
         std::shared_ptr<gui::Button> button;
@@ -75,7 +82,6 @@ void OptionsMenu::onGUILoaded() {
     const Page pages[] {
         {_controls.BTN_GAMEPLAY, guiResRef("optgameplay")},
         {_controls.BTN_FEEDBACK, guiResRef("optfeedback")},
-        {_controls.BTN_AUTOPAUSE, guiResRef("optautopause")},
         {_controls.BTN_GRAPHICS, guiResRef("optgraphics")},
         {_controls.BTN_SOUND, guiResRef("optsound")}};
     for (const auto &page : pages) {
@@ -221,6 +227,16 @@ void OptionsMenu::refreshModButton() {
     }
 }
 
+void OptionsMenu::refreshMultiplayerButtons() {
+    bool isClient = _game.coop() && _game.coop()->isClient();
+    for (auto &button : {_controls.BTN_SAVEGAME, _controls.BTN_LOADGAME}) {
+        if (button) {
+            button->setVisible(!isClient);
+            button->setDisabled(isClient);
+        }
+    }
+}
+
 void OptionsMenu::openModMenu() {
     if (!_game.modMenu().active()) {
         return;
@@ -274,6 +290,7 @@ bool OptionsMenu::handle(const input::Event &event) {
 
 void OptionsMenu::update(float dt) {
     refreshModButton();
+    refreshMultiplayerButtons();
     if (_coop && _coop->isOpen()) {
         _coop->update(dt);
         return;

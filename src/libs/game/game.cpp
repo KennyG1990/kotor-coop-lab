@@ -1276,7 +1276,7 @@ void Game::update(float frameTime) {
     updateCamera(frameDt);
     auditCutsceneFrame();
     bool updModule = !_movie && _module && worldRunsOnScreen();
-    if (updModule && !_paused) {
+    if (updModule) {
         _floatingText.update(frameDt);
     }
     auto gui = getScreenGUI();
@@ -1289,11 +1289,9 @@ void Game::update(float frameTime) {
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->update(frameDt);
     }
-    updateVisualEffects(_paused ? 0.0f : frameDt);
+    updateVisualEffects(frameDt);
     updateSceneGraph(frameDt);
-    if (!_paused) {
-        updateDrawDebug(frameDt);
-    }
+    updateDrawDebug(frameDt);
     if (_showImGui) {
         updateImGui(frameDt);
     }
@@ -1305,14 +1303,14 @@ bool Game::worldRunsOnScreen() const {
     case Screen::Conversation:
     case Screen::SwoopRace:
     case Screen::Turret:
-        return true;
     case Screen::InGameMenu:
     case Screen::Container:
     case Screen::Store:
     case Screen::Upgrade:
-        return !_options.game.pauseInMenus;
+    case Screen::PartySelection:
+    case Screen::SaveLoad:
     case Screen::Credits:
-        // The end-game check that waits for the credits is a heartbeat.
+        // World simulation always runs in real time (multiplayer never pauses).
         return true;
     default:
         return false;
@@ -1413,7 +1411,7 @@ void Game::tick(float dt) {
     tickMiniGame(dt);
 
     bool updModule = !_movie && _module && worldRunsOnScreen();
-    if (updModule && !_paused) {
+    if (updModule) {
         advanceWorldTime(dt);
         advancePlayedTime(dt);
         auto updatedModule = _module;
@@ -1461,7 +1459,7 @@ void Game::tick(float dt) {
     // animation ends on the same tick at any frame rate.
     if (!_movie && getActiveCamera()) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-        sceneGraph.setUpdateRoots(!_paused);
+        sceneGraph.setUpdateRoots(true);
         frameperf::Scope perfScope(frameperf::Phase::SimAnimation);
         sceneGraph.updateModelRoots(dt);
     }
@@ -1578,7 +1576,7 @@ bool Game::handleKeyDown(const input::KeyEvent &event) {
 
     switch (event.code) {
     case input::KeyCode::F4:
-        if (_screen == Screen::InGame) {
+        if (_screen == Screen::InGame && !(_coop && _coop->isClient())) {
             requestQuickSave();
             return true;
         }
@@ -2335,7 +2333,6 @@ void Game::retireRuntimeSession() {
     setCursorType(CursorType::Default);
     _cameraType = CameraType::ThirdPerson;
     _savedCameraType = CameraType::ThirdPerson;
-    _paused = false;
     _relativeMouseMode = false;
 
     _statusSummary.reset();
@@ -4566,7 +4563,7 @@ void Game::renderDeveloperWatchedValues() {
                         cameraTypeName(_cameraType)));
     lines.push_back(str(boost::format("speed=%.1fx paused=%d relativeMouse=%d room=%s") %
                         _gameSpeed %
-                        static_cast<int>(_paused) %
+                        0 %
                         static_cast<int>(_relativeMouseMode) %
                         room));
     lines.push_back(str(boost::format("leader=#%u %s hp=%d/%d pos=%.2f,%.2f,%.2f") %
@@ -4921,7 +4918,7 @@ void Game::updateSceneGraph(float dt) {
     }
     auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
     sceneGraph.setActiveCamera(camera->cameraSceneNode().get());
-    sceneGraph.setUpdateRoots(!_paused);
+    sceneGraph.setUpdateRoots(true);
     sceneGraph.setRenderAABB(isShowAABBEnabled());
     sceneGraph.setRenderWalkmeshes(isShowWalkmeshEnabled());
     bool renderDeveloperTriggers = _options.game.developer &&
@@ -5153,14 +5150,6 @@ void Game::setGlobalString(const std::string &name, const std::string &value) {
 
 void Game::setGlobalLocation(const std::string &name, const std::shared_ptr<Location> &location) {
     _globalLocations[name] = location;
-}
-
-void Game::setPaused(bool paused) {
-    if (paused && _coop && _coop->pauseDisabled()) {
-        _paused = false;
-        return;
-    }
-    _paused = paused;
 }
 
 void Game::blockClicksFor(float seconds) {

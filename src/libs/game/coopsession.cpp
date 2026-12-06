@@ -1964,10 +1964,7 @@ WorldState CoopSession::hostCaptureWorld() const {
     if (auto leader = _game.party().getLeader()) {
         world.leader = leader->id();
     }
-    world.paused = _game.isPaused();
-    if (world.paused) {
-        world.pausedBy = _pausedBy.substr(0, kMaxStringBytes);
-    }
+    world.paused = false;
     return world;
 }
 
@@ -3555,17 +3552,7 @@ void CoopSession::clientShowMovie() {
 }
 
 void CoopSession::clientShowPause() {
-    if (pauseDisabled()) {
-        _game._paused = false;
-        showNotice(NoticeKind::Pause, std::string());
-        return;
-    }
-    _game._paused = _world.paused;
-    if (_world.paused) {
-        showNotice(NoticeKind::Pause, "Paused by " + (_world.pausedBy.empty() ? std::string("the host") : _world.pausedBy));
-    } else {
-        showNotice(NoticeKind::Pause, std::string());
-    }
+    showNotice(NoticeKind::Pause, std::string());
 }
 
 void CoopSession::showNotice(NoticeKind kind, const std::string &text) {
@@ -4204,12 +4191,12 @@ json::object CoopSession::statusJson() const {
         root["partySeats"] = std::move(seats);
         options["hostOnlyTrading"] = _config.hostOnlyTrading;
         options["hostOnlyScenes"] = _config.hostOnlyScenes;
-        options["noPause"] = _config.noPause;
+        options["noPause"] = true;
         options["pauseCooldown"] = _config.pauseCooldown;
         options["enemyScaling"] = _config.enemyScaling;
         root["options"] = std::move(options);
-        root["paused"] = _game.isPaused();
-        root["pausedBy"] = _game.isPaused() ? _pausedBy : std::string();
+        root["paused"] = false;
+        root["pausedBy"] = std::string();
         {
             auto message = _ready.message(hostNow());
             json::object ready;

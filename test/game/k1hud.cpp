@@ -460,7 +460,8 @@ TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
         ASSERT_TRUE(session.game.party().addMember(kNpcPlayer, pc));
         session.game.party().setPlayer(pc);
         K1HUDTestAccess::updateToggles(hud);
-        EXPECT_TRUE(pause->isVisible());
+        EXPECT_FALSE(pause->isVisible()) << "pause button is permanently hidden for multiplayer";
+        EXPECT_TRUE(pause->isDisabled());
         EXPECT_TRUE(solo->isVisible());
         // No stealth mode in the build.
         EXPECT_FALSE(stealth->isVisible());
@@ -470,11 +471,9 @@ TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
 
         EXPECT_FALSE(pause->isOn());
         pause->handleClick(0, 0);
-        EXPECT_TRUE(session.game.isPaused());
-        K1HUDTestAccess::updateToggles(hud);
-        EXPECT_TRUE(pause->isOn());
-        pause->handleClick(0, 0);
         EXPECT_FALSE(session.game.isPaused());
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_FALSE(pause->isOn());
 
         solo->handleClick(0, 0);
         EXPECT_TRUE(session.game.party().isSoloMode());

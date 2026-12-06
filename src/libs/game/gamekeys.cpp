@@ -273,14 +273,6 @@ void Game::cycleSelection(bool previous) {
     area->selectObject(candidates[next].second);
 }
 
-void Game::togglePauseAsKey() {
-    // Co-op: anyone pauses for everyone, shown with who paused.
-    if (_coop && _coop->handlePauseKey()) {
-        return;
-    }
-    setPaused(!isPaused());
-}
-
 void Game::toggleSoloModeAsKey() {
     if (_coop && _coop->isClient()) {
         return; // co-op: the party's follow mode is the host's
@@ -350,7 +342,7 @@ bool Game::dispatchKeyAction(KeyAction action) {
         openInGameMenu(InGameMenuTab::Options);
         return true;
     case KeyAction::PauseKey:
-        togglePauseAsKey();
+        // World pause is permanently deleted for real-time multiplayer.
         return true;
     case KeyAction::TargetLeftAct:
     case KeyAction::TargetMiddleAct:

@@ -120,7 +120,7 @@ void Game::recordCoopState(float frameTime) {
     line["frame"] = _frameCount;
     line["tick"] = _tickCount;
     line["screen"] = static_cast<int>(_screen);
-    line["paused"] = _paused;
+    line["paused"] = false;
     line["module"] = _module ? boost::json::value(_module->name()) : boost::json::value(nullptr);
     boost::json::array party;
     for (const auto &member : _party.members()) {
@@ -303,8 +303,7 @@ void Game::tickCoopClient(float dt) {
     }
     if (!_movie && getActiveCamera()) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-        // The host's tactical pause freezes the scene here too.
-        sceneGraph.setUpdateRoots(!_paused);
+        sceneGraph.setUpdateRoots(true);
         sceneGraph.updateModelRoots(dt);
     }
 }
@@ -790,21 +789,8 @@ void Game::initCoopConsole() {
         }
         _console.printLine("coop forced");
     });
-    _console.registerCommand("cooppause", "co-op: pause or resume for everyone: cooppause [1|0]", [=](const ConsoleArgs &args) {
-        auto &session = anySession();
-        bool pause = args.size() < 2 || args[1].value() != "0";
-        if (session.isClient()) {
-            uint32_t seq = session.submitRequest(net::CommandType::Pause, 0, pause ? 1 : 0);
-            if (!seq) {
-                throw std::runtime_error("not connected to a host");
-            }
-            _console.printLine("coop pause seq=" + std::to_string(seq));
-            return;
-        }
-        if (pause != isPaused() && !session.handlePauseKey()) {
-            setPaused(pause);
-        }
-        _console.printLine(std::string("coop paused=") + (isPaused() ? "1" : "0"));
+    _console.registerCommand("cooppause", "co-op: world pause is permanently disabled for real-time multiplayer", [=](const ConsoleArgs &) {
+        _console.printLine("coop paused=0 (pause permanently disabled for multiplayer)");
     });
     _console.registerCommand("cooptake", "co-op client: take from the open container: cooptake [all|<host item id>]", [=](const ConsoleArgs &args) {
         auto &session = clientSession();

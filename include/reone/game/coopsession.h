@@ -198,7 +198,7 @@ public:
     CoopRole role() const { return _config.role; }
     bool isHost() const { return _config.role == CoopRole::Host; }
     bool isSandboxHost() const { return isHost() && _sandboxHostActive; }
-    bool pauseDisabled() const { return _config.noPause || _config.dedicated || _sandboxHostActive || _clientNoPause; }
+    constexpr bool pauseDisabled() const { return true; }
     bool sandboxNoStory() const { return isHost() && (_config.noStory || _config.dedicated || _sandboxHostActive); }
 
     /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */

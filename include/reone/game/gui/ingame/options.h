@@ -98,6 +98,7 @@ private:
     void addCoopButton();
     void addModButton();
     void refreshModButton();
+    void refreshMultiplayerButtons();
 
     void onGUILoaded() override;
 
