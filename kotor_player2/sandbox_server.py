@@ -1036,8 +1036,14 @@ class SandboxServerDaemon:
     def send_remote_menu(self, client_ref, spec: dict, actions: list) -> bool:
         """Validate `ModMenuSpec` invariants (`settings_page._validate_spec`) and push to guest HUD."""
         clean_spec = dict(spec)
+        clean_spec['button'] = settings_page._clip_utf8(clean_spec.get('button') or 'Menu', 24).strip() or 'Menu'
+        clean_spec['title'] = settings_page._clip_utf8(clean_spec.get('title') or 'Menu', 40).strip() or 'Menu'
+        clean_spec['back'] = settings_page._clip_utf8(clean_spec.get('back') or 'Close', 16).strip() or 'Close'
         clean_spec['text'] = settings_page._wrap_desc(str(clean_spec.get('text') or '').splitlines() or [''])
-        clean_spec['rows'] = [str(r)[:64] for r in (clean_spec.get('rows') or ())[:5]]
+        clean_spec['rows'] = [
+            settings_page._clip_utf8(r, 64).strip() or '-'
+            for r in (clean_spec.get('rows') or ())[:5]
+        ]
         settings_page._validate_spec(clean_spec)
         payload = json.dumps(clean_spec, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
         b64 = base64.b64encode(payload).decode('ascii')

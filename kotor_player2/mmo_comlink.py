@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import time
 
-from . import mmo_economy as econ
+from . import mmo_economy as econ, settings_page
 
 
 def _tier_range_label(tier: int, game_id: str) -> str:
@@ -21,7 +21,7 @@ def open_main_comlink(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     bank_cr = int(prec.get('bank_credits') or 0)
     spec = {
         'button': 'Galactic Comlink',
-        'title': f'COMLINK // {daemon.zone.label}'[:40],
+        'title': settings_page._clip_utf8(f"COMLINK // {str(daemon.zone.label).replace('—', '-')}", 40),
         'text': (
             f'{pname} Lv{lvl} | {p_txt} | Bank: {bank_cr} cr\n'
             f'Select a system module below:'

@@ -49,6 +49,15 @@ REFUSALS = 3             # refused this many times in a row: an engine without t
 DESC_WRAP_WIDTH = 44     # keeps LB_DESC text cleanly inside the right border of optionsmain.gui
 
 
+def _clip_utf8(value, max_bytes: int) -> str:
+    """Truncate text so its UTF-8 byte length matches C++ `ModMenuModel::parse` limits."""
+    limit = max(0, int(max_bytes))
+    raw = str(value or '').encode('utf-8')
+    if len(raw) <= limit:
+        return str(value or '')
+    return raw[:limit].decode('utf-8', errors='ignore')
+
+
 def _wrap_desc(lines, width=DESC_WRAP_WIDTH):
     wrapped = []
     for line in lines:
@@ -58,18 +67,22 @@ def _wrap_desc(lines, width=DESC_WRAP_WIDTH):
             continue
         sub_indent = '  ' if s.startswith('- ') else ''
         wrapped.extend(textwrap.wrap(s, width=width, subsequent_indent=sub_indent, break_long_words=False) or [s])
-    return '\n'.join(wrapped)[:2000]
+    return _clip_utf8('\n'.join(wrapped), 2000)
+
+
+def _utf8_len(value: str) -> int:
+    return len(value.encode('utf-8'))
 
 
 def _validate_spec(spec):
-    assert isinstance(spec.get('button'), str) and 1 <= len(spec['button']) <= 24, spec.get('button')
-    assert isinstance(spec.get('title'), str) and 1 <= len(spec['title']) <= 40, spec.get('title')
-    assert isinstance(spec.get('back'), str) and 1 <= len(spec['back']) <= 16, spec.get('back')
-    assert isinstance(spec.get('text'), str) and len(spec['text']) <= 2000, len(spec.get('text') or '')
+    assert isinstance(spec.get('button'), str) and 1 <= _utf8_len(spec['button']) <= 24, spec.get('button')
+    assert isinstance(spec.get('title'), str) and 1 <= _utf8_len(spec['title']) <= 40, spec.get('title')
+    assert isinstance(spec.get('back'), str) and 1 <= _utf8_len(spec['back']) <= 16, spec.get('back')
+    assert isinstance(spec.get('text'), str) and _utf8_len(spec['text']) <= 2000, _utf8_len(spec.get('text') or '')
     rows = spec.get('rows')
     assert isinstance(rows, list) and 1 <= len(rows) <= 5, rows
     for row in rows:
-        assert isinstance(row, str) and 1 <= len(row) <= 64, row
+        assert isinstance(row, str) and 1 <= _utf8_len(row) <= 64, row
     return spec
 
 
@@ -156,7 +169,7 @@ def page(
         if section == 'life':
             rows.append(RESET_COMPANION)
         rows.append(BACK_TO_HUB)
-        title = f'{short_who}: {SECTION_HEADINGS[section]}'[:40]
+        title = _clip_utf8(f'{short_who}: {SECTION_HEADINGS[section]}', 40)
         lines = [f"{who}'s own settings ({SECTION_HEADINGS[section]}). Click a row to cycle its value:", '']
         desc_by_key = {k: desc for k, _, _, _, desc in mod.COMPANION}
         for k in keys:

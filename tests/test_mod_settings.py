@@ -248,6 +248,22 @@ class EachCompanionsOwn(unittest.TestCase):
         self.assertIn('Republic crew or a passenger', persona.PREMISE)
         self.assertIn('Sith forces attacked and boarded it', persona.PREMISE)
 
+    def test_validate_spec_and_clip_utf8_enforce_byte_limits(self):
+        from kotor_player2.settings_page import _clip_utf8, _validate_spec
+
+        # 39 ASCII + 1 UTF-8 em-dash = 40 Python chars, but 42 UTF-8 bytes (> 40 C++ limit).
+        over_title = 'COMLINK // Dantooine \u2014 Jedi Enclave Land'
+        self.assertEqual(len(over_title), 40)
+        self.assertEqual(len(over_title.encode('utf-8')), 42)
+        with self.assertRaises(AssertionError):
+            _validate_spec(dict(button='Menu', title=over_title, text='ok', rows=['1. Ok'], back='Close'))
+
+        # Clipping in the middle of a 3-byte codepoint stays valid UTF-8 and <= max_bytes.
+        for lim in (40, 22, 23):
+            clipped = _clip_utf8('COMLINK // Dantooine \u2014 Jedi Enclave Landing Pad', lim)
+            self.assertLessEqual(len(clipped.encode('utf-8')), lim)
+            clipped.encode('utf-8').decode('utf-8')
+
 
 if __name__ == '__main__':
     unittest.main()

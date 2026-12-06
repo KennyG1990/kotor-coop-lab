@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-06",
+  "scope": [
+    "MP-1",
+    "MMO-BUG-6"
+  ],
+  "repos": {
+    "kotor-coop-player2": "36d1979",
+    "engine_exe_sha256": "b9147018dbdc746dbc6bbfd63759faaf120417f818ff250383d00fcf9e60f83c"
+  },
+  "cpp_tests": {
+    "command": "tests.exe --gmock_verbose=error",
+    "test_suites": 603,
+    "total_ran": 4115,
+    "passed": 4102,
+    "skipped": 13,
+    "failed": 0
+  },
+  "live_verification": {
+    "zone": "danm13",
+    "galaxy_mode": "combined",
+    "passed": true,
+    "passed_count": 4,
+    "total_count": 4,
+    "orphan_engine_count": 0,
+    "checks": [
+      {
+        "name": "space_cooppause_f4_never_pause_and_world_keeps_ticking",
+        "passed": true,
+        "tick_before": 141,
+        "tick_after": 242,
+        "client_paused": false,
+        "host_paused": false,
+        "quicksave_files_added": 0
+      },
+      {
+        "name": "hud_tb_pause_hidden_and_rendered_crisp",
+        "passed": true,
+        "tb_pause_visible": false,
+        "tb_solo_visible": false,
+        "resolution": "1920x1080",
+        "mean_rgb": [48.8, 40.8, 28.6]
+      },
+      {
+        "name": "client_options_hides_autopause_save_load",
+        "passed": true,
+        "btn_autopause_visible": false,
+        "btn_savegame_visible": false,
+        "btn_loadgame_visible": false,
+        "resolution": "1920x1080",
+        "mean_rgb": [31.0, 34.3, 24.8]
+      },
+      {
+        "name": "galactic_comlink_modmenu_intact",
+        "passed": true,
+        "menus_opened": 1,
+        "resolution": "1920x1080",
+        "mean_rgb": [28.8, 31.2, 22.1]
+      }
+    ]
+  }
+}
