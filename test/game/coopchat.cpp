@@ -416,3 +416,34 @@ TEST(CoopMmoChatInput, cursor_editing_history_tab_and_slash_commands) {
     EXPECT_EQ(CoopChatInput::Result::Send, sendKey(input::KeyCode::Return));
     EXPECT_EQ(CoopChatInput::OutgoingSubmission::Action::ClearLog, input.takeSubmission().action);
 }
+
+TEST(CoopMmoChatInput, slash_whisper_commands_force_local_channel_even_from_global) {
+    CoopChatInput input;
+    input.setSendChannel(MmoChatChannel::Global);
+
+    for (const char *cmd : {"/w Delta secret", "/WHISPER Delta hi", "/tell Delta hi", "/r ack"}) {
+        input.openWithPrefix(cmd);
+        auto sub = input.takeSubmission();
+        EXPECT_EQ(CoopChatInput::OutgoingSubmission::Action::SendChat, sub.action) << cmd;
+        EXPECT_EQ(MmoChatChannel::Local, sub.channel) << cmd;
+        EXPECT_EQ(cmd, sub.text);
+    }
+
+    input.openWithPrefix("/wave hello");
+    auto wave = input.takeSubmission();
+    EXPECT_EQ(CoopChatInput::OutgoingSubmission::Action::SendChat, wave.action);
+    EXPECT_EQ(MmoChatChannel::Global, wave.channel);
+    EXPECT_EQ("/wave hello", wave.text);
+}
+
+TEST(CoopChatPolicy, slash_whisper_commands_use_command_rate_limit_allowance) {
+    CoopChatPolicy policy;
+    std::string out;
+    for (int i = 0; i < kChatMessagesPerWindow + 3; ++i) {
+        EXPECT_EQ(ChatVerdict::Ok, policy.checkChat(1, "/w Delta ping", i * 0.05, out)) << i;
+    }
+    for (int i = 0; i < kChatMessagesPerWindow; ++i) {
+        EXPECT_EQ(ChatVerdict::Ok, policy.checkChat(2, "plain hi", i * 0.05, out)) << i;
+    }
+    EXPECT_EQ(ChatVerdict::RateLimited, policy.checkChat(2, "plain flood", 0.5, out));
+}

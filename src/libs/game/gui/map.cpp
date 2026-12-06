@@ -255,8 +255,9 @@ void Map::renderNotes(Mode mode, const glm::vec4 &bounds, float scale) {
         transform = glm::translate(transform, glm::vec3(notePos.x - 0.5f * noteSize, notePos.y - 0.5f * noteSize, 0.0f));
         transform = glm::scale(transform, glm::vec3(noteSize, noteSize, 1.0f));
 
-        auto guiColorHilight = _game.isTSL() ? kTSLGUIColorHilight : kGUIColorHilight;
-        auto guiColorBase = _game.isTSL() ? kTSLGUIColorBase : kGUIColorBase;
+        bool presentationTSL = _game.hudPresentation().isTSL();
+        auto guiColorHilight = presentationTSL ? kTSLGUIColorHilight : kGUIColorHilight;
+        auto guiColorBase = presentationTSL ? kTSLGUIColorBase : kGUIColorBase;
 
         _services.graphics.uniforms.setLocals([&](auto &locals) {
             locals.reset();

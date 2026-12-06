@@ -17,6 +17,8 @@
 
 #include "reone/game/object/camera/thirdperson.h"
 
+#include <cmath>
+
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/scene/collision.h"
@@ -177,7 +179,13 @@ void ThirdPersonCamera::updateSceneNode() {
         cameraPos = collision.intersection;
     }
 
-    glm::quat orientation(glm::quatLookAt(glm::normalize(targetPos - cameraPos), up));
+    glm::quat orientation;
+    if (std::isfinite(_style.pitch) && _style.pitch > 1.0f && _style.pitch < 179.0f) {
+        orientation = glm::angleAxis(_facing, up) *
+                      glm::angleAxis(glm::radians(_style.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+    } else {
+        orientation = glm::quatLookAt(glm::normalize(targetPos - cameraPos), up);
+    }
 
     glm::mat4 transform(1.0f);
     transform *= glm::translate(cameraPos);

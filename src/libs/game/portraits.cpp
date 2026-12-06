@@ -41,6 +41,10 @@ void Portraits::init() {
 
         Portrait portrait;
         portrait.resRef = resRef;
+        portrait.resRefE = boost::to_lower_copy(portraits->getString(row, "baseresrefe"));
+        portrait.resRefVE = boost::to_lower_copy(portraits->getString(row, "baseresrefve"));
+        portrait.resRefVVE = boost::to_lower_copy(portraits->getString(row, "baseresrefvve"));
+        portrait.resRefVVVE = boost::to_lower_copy(portraits->getString(row, "baseresrefvvve"));
         portrait.appearanceNumber = portraits->getInt(row, "appearancenumber");
         portrait.appearanceS = portraits->getInt(row, "appearance_s");
         portrait.appearanceL = portraits->getInt(row, "appearance_l");
@@ -52,25 +56,54 @@ void Portraits::init() {
 }
 
 std::shared_ptr<Texture> Portraits::getTextureByIndex(int index) const {
+    return getTextureByIndex(index, 0);
+}
+
+std::shared_ptr<Texture> Portraits::getTextureByIndex(int index, int darkSideStage) const {
     std::shared_ptr<Texture> result;
     if (index >= 0 && index < static_cast<int>(_portraits.size())) {
-        result = getPortraitTexture(_portraits[index]);
+        result = getPortraitTexture(_portraits[index], darkSideStage);
     }
     return result;
 }
 
 std::shared_ptr<Texture> Portraits::getTextureByAppearance(int appearance) const {
+    return getTextureByAppearance(appearance, 0);
+}
+
+std::shared_ptr<Texture> Portraits::getTextureByAppearance(int appearance, int darkSideStage) const {
     for (auto &portrait : _portraits) {
         if (portrait.appearanceNumber == appearance ||
             portrait.appearanceS == appearance ||
             portrait.appearanceL == appearance)
-            return getPortraitTexture(portrait);
+            return getPortraitTexture(portrait, darkSideStage);
     }
     return nullptr;
 }
 
-std::shared_ptr<Texture> Portraits::getPortraitTexture(const Portrait &portrait) const {
-    return _textures.get(portrait.resRef, TextureUsage::GUI);
+std::shared_ptr<Texture> Portraits::getPortraitTexture(const Portrait &portrait, int darkSideStage) const {
+    std::vector<const std::string *> candidates;
+    if (darkSideStage >= 4) {
+        candidates.push_back(&portrait.resRefVVVE);
+    }
+    if (darkSideStage >= 3) {
+        candidates.push_back(&portrait.resRefVVE);
+    }
+    if (darkSideStage >= 2) {
+        candidates.push_back(&portrait.resRefVE);
+    }
+    if (darkSideStage >= 1) {
+        candidates.push_back(&portrait.resRefE);
+    }
+    candidates.push_back(&portrait.resRef);
+    for (const std::string *candidate : candidates) {
+        if (!candidate->empty()) {
+            if (auto tex = _textures.get(*candidate, TextureUsage::GUI)) {
+                return tex;
+            }
+        }
+    }
+    return nullptr;
 }
 
 } // namespace game

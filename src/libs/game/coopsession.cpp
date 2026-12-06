@@ -3018,9 +3018,25 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
             was = it != _applied->entities.end() ? &it->second : nullptr;
         }
         uint16_t mask = was ? exactDiffEntity(*was, state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
-        if (was && id == _ownId && _ownTick >= recon->tick) {
+        const bool authoritativePosChanged = (mask & kFieldPosition) != 0;
+        const bool ownNewer = was && id == _ownId && _ownTick >= recon->tick;
+        if (ownNewer) {
             // This player's own creature already shows a newer state.
             mask &= ~(kFieldPosition | kFieldFacing | kFieldAnim);
+        }
+        if (auto repIt = _replicas.find(id); repIt != _replicas.end()) {
+            if (!authoritativePosChanged) {
+                repIt->second.velocity = glm::vec3(0.0f);
+                repIt->second.velocityTick = recon->tick;
+            }
+            if (!ownNewer) {
+                if (repIt->second.state.position != state.position) {
+                    mask |= kFieldPosition;
+                }
+                if (repIt->second.state.facing != state.facing) {
+                    mask |= kFieldFacing;
+                }
+            }
         }
         if (mask) {
             EntityRecord record;
@@ -3028,6 +3044,12 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
             record.state = state;
             record.state.id = id;
             clientApplyEntity(record);
+            if (!authoritativePosChanged) {
+                if (auto repIt = _replicas.find(id); repIt != _replicas.end()) {
+                    repIt->second.velocity = glm::vec3(0.0f);
+                    repIt->second.velocityTick = recon->tick;
+                }
+            }
         }
     }
     if (_applied) {
@@ -4511,6 +4533,7 @@ json::object CoopSession::dumpJson() const {
         // Where the client's own copy stands: must equal the host state.
         if (auto object = localObjectForHost(id)) {
             entry["localPos"] = json::array {object->position().x, object->position().y, object->position().z};
+            entry["localFacing"] = object->getFacing();
             if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
                 entry["localHp"] = creature->currentHitPoints();
                 entry["localDead"] = creature->isDead();

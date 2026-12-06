@@ -47,6 +47,7 @@
 #include "reone/scene/node/model.h"
 #include "reone/game/partyseats.h"
 #include "reone/game/reputes.h"
+#include "reone/game/species.h"
 #include "reone/game/script/runner.h"
 #include "reone/net/bytes.h"
 #include "reone/net/fingerprint.h"
@@ -2183,6 +2184,81 @@ void Game::initCoopConsole() {
         boost::json::object out;
         out["ok"] = true;
         out["creatures"] = std::move(arr);
+        _console.printLine(boost::json::serialize(out));
+    });
+    _console.registerCommand("specieslist", "list playable Tier 1 and Tier 2 species JSON", [=](const ConsoleArgs &) {
+        boost::json::array arr;
+        for (const auto &spec : allPlayableSpecies()) {
+            boost::json::object item;
+            item["id"] = spec.id;
+            item["name"] = spec.displayName;
+            item["tier"] = static_cast<int>(spec.tier);
+            item["dark_mode"] = static_cast<int>(spec.darkSideMode);
+            item["supports_female"] = spec.supportsFemale;
+            boost::json::array pals;
+            for (const auto &p : spec.palettes) {
+                pals.push_back(boost::json::value(p.id));
+            }
+            item["palettes"] = std::move(pals);
+            arr.push_back(std::move(item));
+        }
+        boost::json::object out;
+        out["ok"] = true;
+        out["species"] = std::move(arr);
+        _console.printLine(boost::json::serialize(out));
+    });
+    _console.registerCommand("setspecies", "set playable species & skin variant: setspecies <speciesId> [skinVariant] [accentVariant] [headResRef|-] [@id|tag]", [=](const ConsoleArgs &args) {
+        if (args.size() < 2) {
+            throw std::runtime_error("Usage: setspecies <speciesId> [skinVariant] [accentVariant] [headResRef|-] [@id|tag]");
+        }
+        std::string sid = boost::to_lower_copy(std::string(*args[1]));
+        const SpeciesSpec *spec = findPlayableSpecies(sid);
+        if (!spec) {
+            throw std::runtime_error("unknown species: " + sid);
+        }
+        SpeciesLook look;
+        look.speciesId = spec->id;
+        if (args.size() >= 3) {
+            auto sv = args.get<int>(2);
+            if (!sv || *sv < 0 || *sv > 255) {
+                throw std::runtime_error("skinVariant must be 0..255");
+            }
+            look.skinVariant = static_cast<uint8_t>(*sv);
+        }
+        if (args.size() >= 4) {
+            auto av = args.get<int>(3);
+            if (!av || *av < 0 || *av > 255) {
+                throw std::runtime_error("accentVariant must be 0..255");
+            }
+            look.accentVariant = static_cast<uint8_t>(*av);
+        }
+        if (args.size() >= 5 && std::string(*args[4]) != "-") {
+            look.headResRef = boost::to_lower_copy(std::string(*args[4]));
+        }
+        std::shared_ptr<Creature> actor = _party.getLeader() ? _party.getLeader() : _party.player();
+        if (args.size() >= 6) {
+            std::string targetArg = std::string(*args[5]);
+            if (targetArg.size() > 1 && targetArg[0] == '@') {
+                uint32_t oid = static_cast<uint32_t>(std::stoul(targetArg.substr(1)));
+                actor = std::dynamic_pointer_cast<Creature>(getObjectById(oid));
+            } else if (_module && _module->area()) {
+                actor = std::dynamic_pointer_cast<Creature>(_module->area()->getObjectByTag(targetArg));
+            }
+        }
+        if (!actor) {
+            throw std::runtime_error("setspecies: target creature not found");
+        }
+        actor->setSpeciesLook(look);
+        boost::json::object out;
+        out["ok"] = true;
+        out["id"] = actor->id();
+        out["tag"] = actor->tag();
+        out["species"] = spec->id;
+        out["tier"] = static_cast<int>(spec->tier);
+        out["dark_side_mode"] = static_cast<int>(spec->darkSideMode);
+        out["skin_variant"] = look.skinVariant;
+        out["dark_side_stage"] = actor->darkSideStage();
+        out["good_evil"] = actor->goodEvil();
         _console.printLine(boost::json::serialize(out));
     });
 }

@@ -2745,6 +2745,90 @@ TEST(CameraProjection, should_follow_a_resolution_change_after_all_camera_types_
     engine.options().graphics = originalGraphicsOptions;
 }
 
+TEST(ThirdPersonCameraPitch, applies_authored_camera_style_pitch_across_styles_and_facings) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto &graph = testSceneGraph(engine);
+    ON_CALL(graph, newCamera())
+        .WillByDefault(Invoke([&]() {
+            return std::make_shared<scene::CameraSceneNode>(
+                graph,
+                engine.services().graphics,
+                engine.services().audio,
+                engine.services().resource);
+        }));
+
+    struct StyleCase {
+        const char *name;
+        CameraStyle style;
+        float facing;
+    };
+    const std::array<StyleCase, 5> cases {{
+        {"Default_ZeroFacing", {"DEFAULT", 3.2f, 83.0f, 0.45f, 55.0f}, 0.0f},
+        {"OutDoor_ZeroFacing", {"OutDoor", 6.25f, 80.0f, 2.0f, 55.0f}, 0.0f},
+        {"Combat_QuarterTurn", {"Combat", 3.6f, 76.0f, 0.55f, 55.0f}, glm::half_pi<float>()},
+        {"Manaan_QuarterTurn", {"Manaan", 4.25f, 60.0f, 1.0f, 55.0f}, glm::half_pi<float>()},
+        {"DEFAULT_HalfTurn", {"DEFAULT", 3.2f, 83.0f, 0.45f, 55.0f}, glm::pi<float>()},
+    }};
+
+    for (const auto &c : cases) {
+        auto cam = game.newThirdPersonCamera(c.style);
+        cam->load();
+        cam->setTargetPosition(glm::vec3(10.0f, -5.0f, 1.2f));
+        cam->setFacing(c.facing);
+
+        const glm::mat3 rot(cam->cameraSceneNode()->localTransform());
+        const glm::vec3 forward = rot * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec3 camUp = rot * glm::vec3(0.0f, 1.0f, 0.0f);
+        const float p = glm::radians(c.style.pitch);
+        const glm::vec3 expectedForward(
+            -glm::sin(c.facing) * glm::sin(p),
+            glm::cos(c.facing) * glm::sin(p),
+            -glm::cos(p));
+
+        EXPECT_NEAR(forward.x, expectedForward.x, 1e-4f) << c.name;
+        EXPECT_NEAR(forward.y, expectedForward.y, 1e-4f) << c.name;
+        EXPECT_NEAR(forward.z, expectedForward.z, 1e-4f) << c.name;
+        EXPECT_GT(camUp.z, 0.0f) << c.name;
+    }
+}
+
+TEST(ThirdPersonCameraPitch, falls_back_to_lookat_when_pitch_is_unset_or_invalid) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto &graph = testSceneGraph(engine);
+    ON_CALL(graph, newCamera())
+        .WillByDefault(Invoke([&]() {
+            return std::make_shared<scene::CameraSceneNode>(
+                graph,
+                engine.services().graphics,
+                engine.services().audio,
+                engine.services().resource);
+        }));
+
+    for (float badPitch : {0.0f, 180.0f}) {
+        CameraStyle style {"BadPitch", 3.2f, badPitch, 0.45f, 55.0f};
+        auto cam = game.newThirdPersonCamera(style);
+        cam->load();
+        const glm::vec3 target(0.0f, 0.0f, 0.0f);
+        cam->setTargetPosition(target);
+        cam->setFacing(0.0f);
+
+        const glm::mat4 xform = cam->cameraSceneNode()->localTransform();
+        const glm::vec3 camPos(xform[3]);
+        const glm::vec3 forward = glm::mat3(xform) * glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec3 expectedTargetPos = target + glm::vec3(0.0f, -0.05f, 0.0f);
+        const glm::vec3 expectedForward = glm::normalize(expectedTargetPos - camPos);
+
+        EXPECT_TRUE(std::isfinite(forward.x) && std::isfinite(forward.y) && std::isfinite(forward.z));
+        EXPECT_NEAR(forward.x, expectedForward.x, 1e-4f);
+        EXPECT_NEAR(forward.y, expectedForward.y, 1e-4f);
+        EXPECT_NEAR(forward.z, expectedForward.z, 1e-4f);
+    }
+}
+
 TEST(TransitionPresentationPortals, should_expose_authored_transitions_without_touching_state) {
     TestEngine &engine = testEngine();
     StubConsole console;

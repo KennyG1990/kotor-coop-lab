@@ -31,8 +31,10 @@
 #include "reone/game/coopsession.h"
 
 #include "reone/game/d20/skills.h"
+#include "reone/game/darksidecorrupt.h"
 #include "reone/game/stealth.h"
 #include "reone/game/visualeffects.h"
+#include "reone/scene/node/mesh.h"
 
 #include <algorithm>
 #include <array>
@@ -949,33 +951,120 @@ float Creature::runSpeed() const {
     return _resolvedRunSpeed * getMovementSpeedFactor();
 }
 
+static bool resolveSpeciesFemaleBody(Gender gender, const SpeciesSpec &spec, const SpeciesLook &look) {
+    if (!spec.supportsFemale) {
+        return false;
+    }
+    if (spec.defaultMaleHead.empty() && !spec.defaultFemaleHead.empty()) {
+        return true;
+    }
+    std::string h = boost::to_lower_copy(look.headResRef);
+    if (!h.empty()) {
+        if (h == "p_baodurh" || h == "n_devh" || h.rfind("pmh", 0) == 0 ||
+            (h.size() >= 2 && h.compare(h.size() - 2, 2, "_m") == 0)) {
+            return false;
+        }
+        if (h == "p_juhanih" || h == "p_visash" || h == "p_handmaidenh" || h.rfind("pfh", 0) == 0 ||
+            (h.size() >= 2 && h.compare(h.size() - 2, 2, "_f") == 0)) {
+            return true;
+        }
+    }
+    if (spec.id == "zabrak" && h.empty() && spec.defaultFemaleHead == spec.defaultMaleHead) {
+        return false;
+    }
+    return gender == Gender::Female;
+}
+
 void Creature::loadAppearanceProperties() {
     std::shared_ptr<TwoDA> appearances(_services.resource.twoDas.get("appearance"));
     if (!appearances) {
         throw ResourceNotFoundException("appearance 2DA not found");
     }
 
-    _modelType = parseModelType(appearances->getString(_appearance, "modeltype"));
-    // walkdist/rundist are the ground one loop of the walk/run clip covers
-    // (design note p2_timing). The driveanim* columns belong to direct
-    // (keyboard) driving and are not the clip distances.
-    _walkSpeed = appearances->getFloat(_appearance, "walkdist", 1.0f);
-    _runSpeed = appearances->getFloat(_appearance, "rundist", 1.0f);
-    _appearanceMoveRate = boost::to_lower_copy(appearances->getString(_appearance, "moverate"));
-    _resolvedForAppearance = -1;
-    float personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
-    _creaturePersonalSpace = appearances->getFloat(_appearance, "creperspace", personalSpace);
-    _size = static_cast<CreatureSize>(appearances->getInt(
-        _appearance,
-        "sizecategory",
-        static_cast<int>(CreatureSize::Invalid)));
-    _footstepType = appearances->getInt(_appearance, "footsteptype", -1);
-    _envmap = boost::to_lower_copy(appearances->getString(_appearance, "envmap"));
-
-    if (_portraitId > 0) {
-        _portrait = _services.game.portraits.getTextureByIndex(_portraitId);
+    int effectiveApp = _appearance;
+    const SpeciesSpec *speciesSpec = !_speciesLook.empty() ? findPlayableSpecies(_speciesLook.speciesId) : nullptr;
+    if (speciesSpec) {
+        if (speciesSpec->tier == SpeciesTier::Tier2FixedAttire) {
+            _modelType = ModelType::Droid;
+            _walkSpeed = appearances->getFloat(_appearance, "walkdist", 1.0f);
+            _runSpeed = appearances->getFloat(_appearance, "rundist", 1.0f);
+            _appearanceMoveRate = boost::to_lower_copy(appearances->getString(_appearance, "moverate"));
+            _resolvedForAppearance = -1;
+            float personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
+            _creaturePersonalSpace = appearances->getFloat(_appearance, "creperspace", personalSpace);
+            _size = static_cast<CreatureSize>(appearances->getInt(
+                _appearance,
+                "sizecategory",
+                static_cast<int>(CreatureSize::Invalid)));
+            _footstepType = appearances->getInt(_appearance, "footsteptype", -1);
+            _envmap.clear();
+        } else {
+            effectiveApp = resolveSpeciesFemaleBody(_gender, *speciesSpec, _speciesLook)
+                               ? speciesSpec->k1k2FemaleBodyApp
+                               : speciesSpec->k1k2MaleBodyApp;
+            if (effectiveApp < 0 || effectiveApp >= appearances->getRowCount()) {
+                effectiveApp = _appearance;
+            }
+            _modelType = ModelType::Character;
+            _walkSpeed = appearances->getFloat(effectiveApp, "walkdist", 1.0f);
+            _runSpeed = appearances->getFloat(effectiveApp, "rundist", 1.0f);
+            _appearanceMoveRate = boost::to_lower_copy(appearances->getString(effectiveApp, "moverate"));
+            _resolvedForAppearance = -1;
+            float personalSpace = appearances->getFloat(effectiveApp, "perspace", 0.6f);
+            _creaturePersonalSpace = appearances->getFloat(effectiveApp, "creperspace", personalSpace);
+            _size = static_cast<CreatureSize>(appearances->getInt(
+                effectiveApp,
+                "sizecategory",
+                static_cast<int>(CreatureSize::Invalid)));
+            _footstepType = appearances->getInt(effectiveApp, "footsteptype", -1);
+            _envmap = boost::to_lower_copy(appearances->getString(effectiveApp, "envmap"));
+        }
     } else {
-        _portrait = _services.game.portraits.getTextureByAppearance(_appearance);
+        _modelType = parseModelType(appearances->getString(_appearance, "modeltype"));
+        // walkdist/rundist are the ground one loop of the walk/run clip covers
+        // (design note p2_timing). The driveanim* columns belong to direct
+        // (keyboard) driving and are not the clip distances.
+        _walkSpeed = appearances->getFloat(_appearance, "walkdist", 1.0f);
+        _runSpeed = appearances->getFloat(_appearance, "rundist", 1.0f);
+        _appearanceMoveRate = boost::to_lower_copy(appearances->getString(_appearance, "moverate"));
+        _resolvedForAppearance = -1;
+        float personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
+        _creaturePersonalSpace = appearances->getFloat(_appearance, "creperspace", personalSpace);
+        _size = static_cast<CreatureSize>(appearances->getInt(
+            _appearance,
+            "sizecategory",
+            static_cast<int>(CreatureSize::Invalid)));
+        _footstepType = appearances->getInt(_appearance, "footsteptype", -1);
+        _envmap = boost::to_lower_copy(appearances->getString(_appearance, "envmap"));
+    }
+
+    int dsStage = darkSideStage();
+    if (dsStage > 0) {
+        if (_portraitId > 0) {
+            _portrait = _services.game.portraits.getTextureByIndex(_portraitId, dsStage);
+        } else {
+            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp, dsStage);
+        }
+    } else {
+        if (_portraitId > 0) {
+            _portrait = _services.game.portraits.getTextureByIndex(_portraitId);
+        } else {
+            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp);
+        }
+    }
+    if (_portrait && speciesSpec) {
+        bool heavyPalette = !speciesSpec->palettes.empty() &&
+                            speciesSpec->palettes[_speciesLook.skinVariant % speciesSpec->palettes.size()].hueBlend > 0.35f;
+        if (heavyPalette || _speciesLook.skinVariant > 0) {
+            std::string synName = "__species_port:" + speciesSpec->id + ":" +
+                                  std::to_string(_speciesLook.skinVariant) + ":" + std::to_string(dsStage);
+            if (auto synPort = synthesizeSpeciesTexture(
+                    *_portrait, synName, *speciesSpec,
+                    _speciesLook.skinVariant, _speciesLook.accentVariant,
+                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase && !heavyPalette)) {
+                _portrait = std::move(synPort);
+            }
+        }
     }
 }
 
@@ -1966,7 +2055,95 @@ bool Creature::addMultiClass(ClassType classType) {
 }
 
 void Creature::adjustGoodEvil(int delta) {
+    int prevStage = darkSideStage();
+    _alignmentVisualsEnabled = true;
     _goodEvil = static_cast<uint8_t>(std::clamp(static_cast<int>(_goodEvil) + delta, 0, 100));
+    if (_sceneNode && darkSideStage() != prevStage) {
+        refreshSpeciesAndDarkSideVisuals();
+    }
+}
+
+void Creature::setGoodEvil(int value) {
+    int prevStage = darkSideStage();
+    _alignmentVisualsEnabled = true;
+    _goodEvil = static_cast<uint8_t>(std::clamp(value, 0, 100));
+    if (_sceneNode && darkSideStage() != prevStage) {
+        refreshSpeciesAndDarkSideVisuals();
+    }
+}
+
+int Creature::darkSideStage() const {
+    return _alignmentVisualsEnabled ? darkSideStageFromGoodEvil(_goodEvil) : 0;
+}
+
+void Creature::setSpeciesLook(const SpeciesLook &look) {
+    const SpeciesSpec *spec = !look.empty() ? findPlayableSpecies(look.speciesId) : nullptr;
+    if (!look.empty() && !spec) {
+        return;
+    }
+    _speciesLook = look;
+    _alignmentVisualsEnabled = true;
+    loadAppearanceProperties();
+    if (_sceneNode) {
+        updateModel();
+    }
+    refreshSpeciesAndDarkSideVisuals();
+}
+
+void Creature::clearSpeciesLook() {
+    if (_speciesLook.empty()) {
+        return;
+    }
+    _speciesLook = SpeciesLook {};
+    loadAppearanceProperties();
+    if (_sceneNode) {
+        updateModel();
+    }
+    refreshSpeciesAndDarkSideVisuals();
+}
+
+void Creature::refreshSpeciesAndDarkSideVisuals() {
+    int dsStage = darkSideStage();
+    const SpeciesSpec *speciesSpec = !_speciesLook.empty() ? findPlayableSpecies(_speciesLook.speciesId) : nullptr;
+    int effectiveApp = _appearance;
+    if (speciesSpec && speciesSpec->tier == SpeciesTier::Tier1FullArmor) {
+        int app = resolveSpeciesFemaleBody(_gender, *speciesSpec, _speciesLook)
+                      ? speciesSpec->k1k2FemaleBodyApp
+                      : speciesSpec->k1k2MaleBodyApp;
+        if (auto apps = _services.resource.twoDas.get("appearance"); apps && app >= 0 && app < apps->getRowCount()) {
+            effectiveApp = app;
+        }
+    }
+    if (dsStage > 0) {
+        if (_portraitId > 0) {
+            _portrait = _services.game.portraits.getTextureByIndex(_portraitId, dsStage);
+        } else {
+            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp, dsStage);
+        }
+    } else {
+        if (_portraitId > 0) {
+            _portrait = _services.game.portraits.getTextureByIndex(_portraitId);
+        } else {
+            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp);
+        }
+    }
+    if (_portrait && speciesSpec) {
+        bool heavyPalette = !speciesSpec->palettes.empty() &&
+                            speciesSpec->palettes[_speciesLook.skinVariant % speciesSpec->palettes.size()].hueBlend > 0.35f;
+        if (heavyPalette || _speciesLook.skinVariant > 0) {
+            std::string synName = "__species_port:" + speciesSpec->id + ":" +
+                                  std::to_string(_speciesLook.skinVariant) + ":" + std::to_string(dsStage);
+            if (auto synPort = synthesizeSpeciesTexture(
+                    *_portrait, synName, *speciesSpec,
+                    _speciesLook.skinVariant, _speciesLook.accentVariant,
+                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase && !heavyPalette)) {
+                _portrait = std::move(synPort);
+            }
+        }
+    }
+    if (_sceneNode) {
+        applySpeciesAndDarkSideTextures();
+    }
 }
 
 static int damageTypeIndex(int damageTypeBit) {
@@ -5626,6 +5803,183 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             }
         }
     }
+
+    // Record pristine pre-order mesh textures (excluding attached weapons/masks)
+    // and apply vanilla Dark Side head textures or procedural species corruption.
+    _originalMeshTextures.clear();
+    _speciesVisualTextures.clear();
+    auto collectMeshes = [&](auto &self, scene::SceneNode &node) -> void {
+        if (&node != &body && node.type() == SceneNodeType::Model) {
+            auto &subModel = static_cast<ModelSceneNode &>(node);
+            if (subModel.usage() == ModelUsage::Equipment) {
+                return;
+            }
+        }
+        if (node.type() == SceneNodeType::Mesh) {
+            auto &meshNode = static_cast<MeshSceneNode &>(node);
+            if (meshNode.model().usage() != ModelUsage::Equipment) {
+                _originalMeshTextures.emplace_back(&meshNode, const_cast<Texture *>(meshNode.diffuseTexture()));
+            }
+        }
+        for (auto *child : node.children()) {
+            if (child) {
+                self(self, *child);
+            }
+        }
+    };
+    collectMeshes(collectMeshes, body);
+    applySpeciesAndDarkSideTextures();
+}
+
+void Creature::applySpeciesAndDarkSideTextures() {
+    if (_originalMeshTextures.empty()) {
+        return;
+    }
+    int stage = darkSideStage();
+    const SpeciesSpec *speciesSpec = !_speciesLook.empty() ? findPlayableSpecies(_speciesLook.speciesId) : nullptr;
+    if (stage == 0 && !speciesSpec) {
+        _speciesVisualTextures.clear();
+        for (const auto &[meshNode, origTex] : _originalMeshTextures) {
+            meshNode->setMainTexture(origTex);
+        }
+        return;
+    }
+
+    const SpeciesSpec *effectiveSpec = speciesSpec ? speciesSpec : findPlayableSpecies("human");
+    if (!effectiveSpec) {
+        return;
+    }
+    uint8_t skinVar = speciesSpec ? _speciesLook.skinVariant : 0;
+    uint8_t accentVar = speciesSpec ? _speciesLook.accentVariant : 0;
+    bool heavyPalette = !effectiveSpec->palettes.empty() &&
+                        effectiveSpec->palettes[skinVar % effectiveSpec->palettes.size()].hueBlend > 0.35f;
+
+    // Resolve vanilla BioWare / Obsidian authored Dark Side head texture when stage > 0.
+    std::shared_ptr<Texture> authoredDarkHeadTex;
+    if (stage > 0 && effectiveSpec->authoredDarkBase && _modelType == ModelType::Character) {
+        std::string headModel = getHeadModelName();
+        std::vector<std::string> candidates;
+        if (auto heads = _services.resource.twoDas.get("heads"); heads && !headModel.empty()) {
+            int resolvedRow = _speciesLook.empty() ? headRow() : -1;
+            if (resolvedRow < 0 || resolvedRow >= heads->getRowCount()) {
+                for (int r = 0; r < heads->getRowCount(); ++r) {
+                    if (boost::iequals(heads->getString(r, "head"), headModel)) {
+                        resolvedRow = r;
+                        break;
+                    }
+                }
+            }
+            if (resolvedRow >= 0 && resolvedRow < heads->getRowCount()) {
+                auto addCol = [&](const char *col) {
+                    std::string v = boost::to_lower_copy(heads->getString(resolvedRow, col));
+                    if (!v.empty()) {
+                        candidates.push_back(std::move(v));
+                    }
+                };
+                if (stage >= 4) addCol("headtexvvve");
+                if (stage >= 3) addCol("headtexvve");
+                if (stage >= 2) addCol("headtexve");
+                if (stage >= 1) addCol("headtexe");
+            }
+        }
+        for (auto &c : resolveAuthoredHeadDarkCandidates(headModel, stage)) {
+            candidates.push_back(std::move(c));
+        }
+        for (const auto &cand : candidates) {
+            if (auto tex = _services.resource.textures.get(cand, TextureUsage::MainTex)) {
+                authoredDarkHeadTex = std::move(tex);
+                break;
+            }
+        }
+    }
+
+    auto classifyMesh = [&](const MeshSceneNode &meshNode) -> std::optional<CorruptionRegion> {
+        std::string n = boost::to_lower_copy(meshNode.modelNode().name());
+        bool isSubHeadModel = (_sceneNode != nullptr && &meshNode.model() != _sceneNode.get());
+        if (meshNode.isEyeMesh()) {
+            return (isSubHeadModel || effectiveSpec->tier == SpeciesTier::Tier2FixedAttire)
+                       ? std::optional<CorruptionRegion>(CorruptionRegion::Eyeball)
+                       : std::nullopt;
+        }
+        if (n.find("_g") != std::string::npos ||
+            (n.find("hair") != std::string::npos &&
+             effectiveSpec->darkSideMode != DarkSideMode::FurredDarkPelt &&
+             effectiveSpec->id != "twilek") ||
+            n.find("teeth") != std::string::npos ||
+            n.find("tth") != std::string::npos ||
+            n.find("tongue") != std::string::npos ||
+            n.find("neckwear") != std::string::npos ||
+            n.find("helmet") != std::string::npos ||
+            n.find("mask") != std::string::npos ||
+            n.find("visor") != std::string::npos ||
+            n.find("goggle") != std::string::npos ||
+            n.find("airtank") != std::string::npos ||
+            n.find("cape") != std::string::npos) {
+            return std::nullopt;
+        }
+        if (n.find("lid") != std::string::npos &&
+            (n.find("eye") != std::string::npos || n == "l_lid" || n == "r_lid")) {
+            return (isSubHeadModel || effectiveSpec->tier == SpeciesTier::Tier2FixedAttire)
+                       ? std::optional<CorruptionRegion>(CorruptionRegion::Eyelid)
+                       : std::nullopt;
+        }
+        if (n.rfind("head", 0) == 0 || n.rfind("face", 0) == 0 ||
+            n.rfind("tent", 0) == 0 || n.find("_ear_") != std::string::npos) {
+            return CorruptionRegion::Skin;
+        }
+        if (effectiveSpec->tier == SpeciesTier::Tier2FixedAttire &&
+            (effectiveSpec->darkSideMode == DarkSideMode::FurredDarkPelt ||
+             effectiveSpec->darkSideMode == DarkSideMode::MaskedWeathering)) {
+            return CorruptionRegion::Skin;
+        }
+        return std::nullopt;
+    };
+
+    _speciesVisualTextures.clear();
+    if (authoredDarkHeadTex) {
+        _speciesVisualTextures.push_back(authoredDarkHeadTex);
+    }
+
+    std::unordered_map<std::string, std::shared_ptr<Texture>> cacheByKey;
+    for (const auto &[meshNode, origTex] : _originalMeshTextures) {
+        if (!origTex) {
+            meshNode->setMainTexture(origTex);
+            continue;
+        }
+        bool isSubHeadModel = (_sceneNode != nullptr && &meshNode->model() != _sceneNode.get());
+
+        // Vanilla human (or un-tinted Zabrak/Echani/Miraluka with default palette) at Dark Side stage > 0:
+        // apply BioWare/Obsidian authored head texture verbatim across the entire head model.
+        if (isSubHeadModel && authoredDarkHeadTex && skinVar == 0 && !heavyPalette) {
+            meshNode->setMainTexture(authoredDarkHeadTex.get());
+            continue;
+        }
+
+        auto region = classifyMesh(*meshNode);
+        if (!region) {
+            meshNode->setMainTexture(origTex);
+            continue;
+        }
+
+        bool useAuthoredBase = (isSubHeadModel && authoredDarkHeadTex && !heavyPalette);
+        Texture *sourceTex = useAuthoredBase ? authoredDarkHeadTex.get() : origTex;
+        std::string key = sourceTex->name() + "|" + effectiveSpec->id + "|" +
+                          std::to_string(skinVar) + "|" + std::to_string(accentVar) + "|" +
+                          std::to_string(stage) + "|" + std::to_string(static_cast<int>(*region)) +
+                          (useAuthoredBase ? "|A" : "|P");
+        auto it = cacheByKey.find(key);
+        if (it == cacheByKey.end()) {
+            std::string synName = "__species:" + key;
+            auto syn = synthesizeSpeciesTexture(
+                *sourceTex, synName, *effectiveSpec, skinVar, accentVar,
+                stage, *region, useAuthoredBase);
+            it = cacheByKey.emplace(key, std::move(syn)).first;
+            if (it->second) {
+                _speciesVisualTextures.push_back(it->second);
+            }
+        }
+        meshNode->setMainTexture(it->second ? it->second.get() : origTex);
+    }
 }
 
 CreaturePresentation Creature::presentation() const {
@@ -5658,7 +6012,21 @@ void Creature::setPresentation(const CreaturePresentation &presentation) {
 }
 
 std::string Creature::getBodyModelName() const {
+    const SpeciesSpec *speciesSpec = !_speciesLook.empty() ? findPlayableSpecies(_speciesLook.speciesId) : nullptr;
+    if (speciesSpec && speciesSpec->tier == SpeciesTier::Tier2FixedAttire) {
+        if (_gender == Gender::Female && !speciesSpec->fixedFemaleBodyModel.empty()) {
+            return speciesSpec->fixedFemaleBodyModel;
+        }
+        return speciesSpec->fixedMaleBodyModel;
+    }
+
     std::string column;
+    int effectiveApp = _appearance;
+    if (speciesSpec && speciesSpec->tier == SpeciesTier::Tier1FullArmor) {
+        effectiveApp = resolveSpeciesFemaleBody(_gender, *speciesSpec, _speciesLook)
+                           ? speciesSpec->k1k2FemaleBodyApp
+                           : speciesSpec->k1k2MaleBodyApp;
+    }
 
     if (_modelType == Creature::ModelType::Character) {
         column = "model";
@@ -5683,16 +6051,33 @@ std::string Creature::getBodyModelName() const {
     if (!appearance) {
         throw ResourceNotFoundException("appearance 2DA not found");
     }
+    if (effectiveApp < 0 || effectiveApp >= appearance->getRowCount()) {
+        effectiveApp = _appearance;
+    }
 
-    std::string modelName(appearance->getString(_appearance, column));
+    std::string modelName(appearance->getString(effectiveApp, column));
     boost::to_lower(modelName);
 
     return modelName;
 }
 
 std::string Creature::getBodyTextureName() const {
+    const SpeciesSpec *speciesSpec = !_speciesLook.empty() ? findPlayableSpecies(_speciesLook.speciesId) : nullptr;
+    if (speciesSpec && speciesSpec->tier == SpeciesTier::Tier2FixedAttire) {
+        if (_gender == Gender::Female && !speciesSpec->fixedFemaleBodyTex.empty()) {
+            return speciesSpec->fixedFemaleBodyTex;
+        }
+        return speciesSpec->fixedMaleBodyTex;
+    }
+
     std::string column;
     std::shared_ptr<Item> bodyItem(getEquippedItem(InventorySlots::body));
+    int effectiveApp = _appearance;
+    if (speciesSpec && speciesSpec->tier == SpeciesTier::Tier1FullArmor) {
+        effectiveApp = resolveSpeciesFemaleBody(_gender, *speciesSpec, _speciesLook)
+                           ? speciesSpec->k1k2FemaleBodyApp
+                           : speciesSpec->k1k2MaleBodyApp;
+    }
 
     if (_modelType == Creature::ModelType::Character) {
         column = "tex";
@@ -5715,8 +6100,11 @@ std::string Creature::getBodyTextureName() const {
     if (!appearance) {
         throw ResourceNotFoundException("appearance 2DA not found");
     }
+    if (effectiveApp < 0 || effectiveApp >= appearance->getRowCount()) {
+        effectiveApp = _appearance;
+    }
 
-    std::string texName(boost::to_lower_copy(appearance->getString(_appearance, column)));
+    std::string texName(boost::to_lower_copy(appearance->getString(effectiveApp, column)));
     if (texName.empty())
         return "";
 
@@ -5744,6 +6132,19 @@ std::string Creature::getBodyTextureName() const {
 std::string Creature::getHeadModelName() const {
     if (_modelType != Creature::ModelType::Character) {
         return "";
+    }
+    if (!_speciesLook.empty()) {
+        if (const SpeciesSpec *speciesSpec = findPlayableSpecies(_speciesLook.speciesId)) {
+            if (speciesSpec->tier == SpeciesTier::Tier2FixedAttire) {
+                return "";
+            }
+            if (!_speciesLook.headResRef.empty()) {
+                return boost::to_lower_copy(_speciesLook.headResRef);
+            }
+            return (_gender == Gender::Female && !speciesSpec->defaultFemaleHead.empty())
+                       ? speciesSpec->defaultFemaleHead
+                       : speciesSpec->defaultMaleHead;
+        }
     }
     std::shared_ptr<TwoDA> appearance(_services.resource.twoDas.get("appearance"));
     if (!appearance) {
@@ -5920,7 +6321,9 @@ void Creature::deserializeAll(
     gff.readShort(_refBonus, "refbonus");
     gff.readShort(_willBonus, "willbonus");
     gff.readShort(_fortBonus, "fortbonus");
-    gff.readByte(_goodEvil, "GoodEvil");
+    if (gff.readByte(_goodEvil, "GoodEvil") && (_isPC || _tag.rfind("coop_guest_", 0) == 0)) {
+        _alignmentVisualsEnabled = true;
+    }
     gff.readInt(_activeForm, "CurrentForm");
     gff.readFloat(_challengeRating, "ChallengeRating");
     gff.readDword(_xp, "Experience");

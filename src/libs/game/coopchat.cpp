@@ -23,6 +23,31 @@ bool startsWithPrefix(const std::string &text, const char *prefix) {
     return text.size() >= len && text.compare(0, len, prefix) == 0;
 }
 
+bool isSandboxCommandText(const std::string &text) {
+    if (text.empty()) {
+        return false;
+    }
+    if (text[0] == '!') {
+        return true;
+    }
+    if (text[0] != '/' || text.size() < 2) {
+        return false;
+    }
+    auto matchSlash = [&](const char *cmd) -> bool {
+        size_t len = std::char_traits<char>::length(cmd);
+        if (text.size() < 1 + len) {
+            return false;
+        }
+        for (size_t i = 0; i < len; ++i) {
+            if (std::tolower(static_cast<unsigned char>(text[1 + i])) != static_cast<unsigned char>(cmd[i])) {
+                return false;
+            }
+        }
+        return text.size() == 1 + len || text[1 + len] == ' ';
+    };
+    return matchSlash("w") || matchSlash("whisper") || matchSlash("tell") || matchSlash("r");
+}
+
 } // namespace
 
 const char *mmoChannelId(MmoChatChannel channel) {
@@ -240,7 +265,9 @@ ChatVerdict CoopChatPolicy::checkChat(uint32_t sender, const std::string &raw, d
         return ChatVerdict::Empty;
     }
     if (sender != 0) {
-        if (text.front() == '!') {
+        std::string cmdBody;
+        unpackMmoWireTag(sender, net::ChatChannel::All, text, cmdBody);
+        if (isSandboxCommandText(cmdBody)) {
             auto it = _commands.try_emplace(sender, kCommandMessagesPerWindow, kChatWindowSeconds).first;
             if (!it->second.allow(now)) {
                 return ChatVerdict::RateLimited;

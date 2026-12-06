@@ -273,10 +273,12 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
             }
             syncSlot(game, creature, slot, want);
         }
-        if (look.headRow >= 0 && creature.headRow() != look.headRow) {
-            creature.setHeadOverride(look.headRow);
+        if (creature.speciesLook().empty()) {
+            if (look.headRow >= 0 && creature.headRow() != look.headRow) {
+                creature.setHeadOverride(look.headRow);
+            }
+            creature.setReplicaBodyLook(look.bodyVariation, look.textureVariation);
         }
-        creature.setReplicaBodyLook(look.bodyVariation, look.textureVariation);
     }
     if ((fields & kFieldLook) && object.type() == ObjectType::Placeable && !state.look.playerName.empty()) {
         object.setName(state.look.playerName);

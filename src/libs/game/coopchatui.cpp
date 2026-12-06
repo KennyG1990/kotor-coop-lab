@@ -16,6 +16,31 @@ using input::KeyCode;
 
 namespace {
 
+bool isSandboxCommandText(const std::string &text) {
+    if (text.empty()) {
+        return false;
+    }
+    if (text[0] == '!') {
+        return true;
+    }
+    if (text[0] != '/' || text.size() < 2) {
+        return false;
+    }
+    auto matchSlash = [&](const char *cmd) -> bool {
+        size_t len = std::char_traits<char>::length(cmd);
+        if (text.size() < 1 + len) {
+            return false;
+        }
+        for (size_t i = 0; i < len; ++i) {
+            if (std::tolower(static_cast<unsigned char>(text[1 + i])) != static_cast<unsigned char>(cmd[i])) {
+                return false;
+            }
+        }
+        return text.size() == 1 + len || text[1 + len] == ' ';
+    };
+    return matchSlash("w") || matchSlash("whisper") || matchSlash("tell") || matchSlash("r");
+}
+
 // US layout: the characters a shifted key types.
 char shifted(char c) {
     if (c >= 'a' && c <= 'z') {
@@ -165,7 +190,7 @@ CoopChatInput::OutgoingSubmission CoopChatInput::takeSubmission() {
         }
     }
     out.action = OutgoingSubmission::Action::SendChat;
-    out.channel = (!raw.empty() && raw[0] == '!') ? MmoChatChannel::Local : _sendChannel;
+    out.channel = isSandboxCommandText(raw) ? MmoChatChannel::Local : _sendChannel;
     out.text = std::move(raw);
     return out;
 }

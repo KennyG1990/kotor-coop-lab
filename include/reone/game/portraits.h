@@ -42,8 +42,15 @@ public:
     virtual ~IPortraits() = default;
 
     virtual std::shared_ptr<graphics::Texture> getTextureByIndex(int index) const = 0;
-    ;
+    virtual std::shared_ptr<graphics::Texture> getTextureByIndex(int index, int darkSideStage) const {
+        (void)darkSideStage;
+        return getTextureByIndex(index);
+    }
     virtual std::shared_ptr<graphics::Texture> getTextureByAppearance(int appearance) const = 0;
+    virtual std::shared_ptr<graphics::Texture> getTextureByAppearance(int appearance, int darkSideStage) const {
+        (void)darkSideStage;
+        return getTextureByAppearance(appearance);
+    }
 
     virtual const std::vector<Portrait> &portraits() const = 0;
 };
@@ -57,7 +64,9 @@ public:
     void init();
 
     std::shared_ptr<graphics::Texture> getTextureByIndex(int index) const override;
+    std::shared_ptr<graphics::Texture> getTextureByIndex(int index, int darkSideStage) const override;
     std::shared_ptr<graphics::Texture> getTextureByAppearance(int appearance) const override;
+    std::shared_ptr<graphics::Texture> getTextureByAppearance(int appearance, int darkSideStage) const override;
 
     const std::vector<Portrait> &portraits() const override { return _portraits; }
 
@@ -67,7 +76,7 @@ private:
 
     std::vector<Portrait> _portraits;
 
-    std::shared_ptr<graphics::Texture> getPortraitTexture(const Portrait &portrait) const;
+    std::shared_ptr<graphics::Texture> getPortraitTexture(const Portrait &portrait, int darkSideStage = 0) const;
 };
 
 } // namespace game

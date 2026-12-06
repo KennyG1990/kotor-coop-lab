@@ -30,6 +30,10 @@ struct Portrait {
     int appearanceL {0};
     bool forPC {false};
     int sex {0};
+    std::string resRefE;
+    std::string resRefVE;
+    std::string resRefVVE;
+    std::string resRefVVVE;
 };
 
 } // namespace game

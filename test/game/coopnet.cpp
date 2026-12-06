@@ -1430,6 +1430,21 @@ public:
             session.hostSendSnapshot(client, entities, world);
         }
     }
+
+    static void applyRecon(CoopSession &session, uint32_t tick, std::map<uint32_t, net::EntityState> entities) {
+        auto recon = std::make_shared<CoopSession::Recon>();
+        recon->tick = tick;
+        recon->entities = std::move(entities);
+        session.clientApplyRecon(recon);
+    }
+
+    static void simulateExtrapolatedOvershoot(CoopSession &session, uint32_t hostId, const glm::vec3 &pos) {
+        session._replicas[hostId].state.position = {pos.x, pos.y, pos.z};
+    }
+
+    static glm::vec3 replicaVelocity(const CoopSession &session, uint32_t hostId) {
+        return session._replicas.at(hostId).velocity;
+    }
 };
 
 } // namespace game
@@ -1593,6 +1608,49 @@ TEST_F(CoopClientSessionTest, a_table_the_guest_already_has_is_not_applied_again
     table.values = {{100, 0}, {0, 100}};
     TestCoopSession::receiveReputation(*_session, table);
     EXPECT_EQ(0u, _session->reputationTablesApplied());
+}
+
+TEST_F(CoopClientSessionTest, dead_reckoning_overshoot_reconciles_and_clears_velocity_when_host_stops) {
+    TestCoopSession::bindReplica(*_session, kHostSith, _sith->id());
+
+    net::EntityState sithState;
+    sithState.id = kHostSith;
+    sithState.type = static_cast<uint8_t>(ObjectType::Creature);
+    sithState.position = {0.0f, 0.0f, 0.0f};
+    sithState.hp = 30;
+    sithState.maxHp = 30;
+    sithState.flags = net::kFlagVisible;
+
+    TestCoopSession::applyRecon(*_session, 1, {{kHostSith, sithState}});
+
+    // Host moves 0.5m in 1 tick: client estimates non-zero horizontal velocity.
+    sithState.position = {0.5f, 0.0f, 0.0f};
+    TestCoopSession::applyRecon(*_session, 2, {{kHostSith, sithState}});
+    EXPECT_NEAR(0.5f, _sith->position().x, 1e-4f);
+    EXPECT_GT(TestCoopSession::replicaVelocity(*_session, kHostSith).x, 0.0f);
+
+    // Client extrapolates past authoritative host stop to 0.68m during a dropped snapshot.
+    const glm::vec3 overshoot(0.68f, 0.0f, 0.0f);
+    _sith->setPosition(overshoot);
+    TestCoopSession::simulateExtrapolatedOvershoot(*_session, kHostSith, overshoot);
+
+    // Host stops at 0.5m on tick 3 (authoritative pos unchanged vs tick 2): client must snap back and zero velocity.
+    TestCoopSession::applyRecon(*_session, 3, {{kHostSith, sithState}});
+    EXPECT_NEAR(0.5f, _sith->position().x, 1e-4f);
+    EXPECT_EQ(glm::vec3(0.0f), TestCoopSession::replicaVelocity(*_session, kHostSith));
+
+    auto dump = _session->dumpJson();
+    ASSERT_TRUE(dump.contains("objects"));
+    bool found = false;
+    for (const auto &v : dump.at("objects").as_array()) {
+        const auto &obj = v.as_object();
+        if (obj.at("id").to_number<uint32_t>() == kHostSith) {
+            found = true;
+            EXPECT_NEAR(0.5f, obj.at("pos").as_array()[0].to_number<double>(), 1e-4);
+            EXPECT_NEAR(0.5f, obj.at("localPos").as_array()[0].to_number<double>(), 1e-4);
+        }
+    }
+    EXPECT_TRUE(found);
 }
 
 TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
@@ -7723,6 +7781,104 @@ TEST_F(CoopDedicatedSessionTest, notify_local_refusal_records_notice_and_server_
     EXPECT_EQ(back.text, msg);
 
     _game->setCoopSession(nullptr);
+}
+
+class CoopFreeWhisperIsolationTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        auto fake = std::make_unique<FakeHostTransport>();
+        _fake = fake.get();
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.mode = "free";
+        config.build = "build-A";
+        config.k1 = {true, 1, 2, 3};
+        config.maxClients = 8;
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+        _game->setCoopSession(_session);
+        _session->pollNetwork();
+    }
+
+    void TearDown() override {
+        _game->setCoopSession(nullptr);
+    }
+
+    uint64_t join(net::ConnectionId connection, const std::string &name) {
+        _fake->connect(connection);
+        net::Hello hello;
+        hello.build = "build-A";
+        hello.mode = "free";
+        hello.playerName = name;
+        hello.k1 = {true, 1, 2, 3};
+        _fake->deliver(connection, net::encode(hello));
+        _session->pollNetwork();
+        auto welcomes = _fake->received<net::Welcome>(connection, net::MessageType::Welcome);
+        return welcomes.empty() ? 0 : welcomes.back().rejoinToken;
+    }
+
+    FakeHostTransport *_fake {nullptr};
+    std::shared_ptr<CoopSession> _session;
+};
+
+TEST_F(CoopFreeWhisperIsolationTest, slash_whispers_never_leak_to_other_clients_or_cross_shard_chat) {
+    ASSERT_NE(0u, join(1, "Alpha"));
+    ASSERT_NE(0u, join(2, "Bravo"));
+    _fake->forgetSent();
+    (void)_session->takeOutboundClusterChat();
+
+    const char *whispers[] = {
+        "/w Delta stealth ping",
+        "[#G] /whisper Delta top secret",
+        "/tell Delta hidden",
+        "/r ack",
+    };
+    const char *secrets[] = {"stealth ping", "top secret", "hidden", "ack"};
+
+    for (const char *body : whispers) {
+        net::ChatSend sendPkt;
+        sendPkt.channel = net::ChatChannel::All;
+        sendPkt.text = body;
+        _fake->deliver(1, net::encode(sendPkt));
+    }
+    _session->pollNetwork();
+
+    auto bravoMsgs = _fake->received<net::ChatMessage>(2, net::MessageType::ChatMessage);
+    for (const auto &msg : bravoMsgs) {
+        for (const char *secret : secrets) {
+            EXPECT_EQ(std::string::npos, msg.text.find(secret))
+                << "Bravo leaked secret '" << secret << "' in: " << msg.text;
+        }
+    }
+    EXPECT_TRUE(_session->takeOutboundClusterChat().empty());
+
+    const auto &hostLines = _session->chatLog().lines();
+    for (const char *secret : secrets) {
+        bool onHost = std::any_of(hostLines.begin(), hostLines.end(), [&](const ChatLine &ln) {
+            return ln.text.find(secret) != std::string::npos;
+        });
+        EXPECT_TRUE(onHost) << "Host missing whisper command containing: " << secret;
+    }
+
+    auto alphaMsgs = _fake->received<net::ChatMessage>(1, net::MessageType::ChatMessage);
+    for (const char *secret : secrets) {
+        bool echoed = std::any_of(alphaMsgs.begin(), alphaMsgs.end(), [&](const net::ChatMessage &m) {
+            return m.text.find(secret) != std::string::npos;
+        });
+        EXPECT_TRUE(echoed) << "Sender Alpha missing echo for: " << secret;
+    }
+
+    net::ChatSend publicPkt;
+    publicPkt.channel = net::ChatChannel::All;
+    publicPkt.text = "hello public";
+    _fake->deliver(1, net::encode(publicPkt));
+    _session->pollNetwork();
+
+    auto bravoPublic = _fake->received<net::ChatMessage>(2, net::MessageType::ChatMessage);
+    bool sawPublic = std::any_of(bravoPublic.begin(), bravoPublic.end(), [](const net::ChatMessage &m) {
+        return m.text.find("hello public") != std::string::npos;
+    });
+    EXPECT_TRUE(sawPublic);
 }
 
 

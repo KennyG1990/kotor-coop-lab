@@ -21,6 +21,8 @@
 
 #include <array>
 #include <deque>
+#include <utility>
+#include <vector>
 
 #include "reone/audio/clip.h"
 #include "reone/audio/source.h"
@@ -45,11 +47,20 @@
 #include "../visualeffectpresenter.h"
 
 #include "item.h"
+#include "../species.h"
 
 namespace reone {
 
 namespace resource {
 class Gff;
+}
+
+namespace graphics {
+class Texture;
+}
+
+namespace scene {
+class MeshSceneNode;
 }
 
 namespace game {
@@ -754,7 +765,13 @@ public:
 
     /** Shift GoodEvil by delta, kept within 0..100. */
     void adjustGoodEvil(int delta);
-    void setGoodEvil(int value) { _goodEvil = static_cast<uint8_t>(std::clamp(value, 0, 100)); }
+    void setGoodEvil(int value);
+    int darkSideStage() const;
+
+    const SpeciesLook &speciesLook() const { return _speciesLook; }
+    void setSpeciesLook(const SpeciesLook &look);
+    void clearSpeciesLook();
+    void refreshSpeciesAndDarkSideVisuals();
 
     /** GetDamageDealtByType: damage of one DAMAGE_TYPE_* bit in the last damage event. */
     int lastDamageOfType(int damageTypeBit) const;
@@ -974,6 +991,10 @@ private:
     std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
     int _replicaBodyVariation {-1};    /**< co-op stand-in look; runtime only */
     int _replicaTextureVariation {-1}; /**< co-op stand-in look; runtime only */
+    bool _alignmentVisualsEnabled {false};
+    SpeciesLook _speciesLook;
+    std::vector<std::pair<scene::MeshSceneNode *, graphics::Texture *>> _originalMeshTextures;
+    std::vector<std::shared_ptr<graphics::Texture>> _speciesVisualTextures;
     // Serializable
     RacialType _race {RacialType::Unknown};
     Subrace _subrace {Subrace::None};
@@ -1267,6 +1288,7 @@ private:
 
     std::shared_ptr<scene::ModelSceneNode> buildModel();
     void finalizeModel(scene::ModelSceneNode &body);
+    void applySpeciesAndDarkSideTextures();
 
     std::string getBodyModelName() const;
     std::string getBodyTextureName() const;

@@ -8,6 +8,7 @@
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include "reone/game/game.h"
@@ -42,6 +43,31 @@ std::string chatName(const std::string &name) {
     return out.empty() ? "Player" : out;
 }
 
+bool isSandboxCommandText(const std::string &text) {
+    if (text.empty()) {
+        return false;
+    }
+    if (text[0] == '!') {
+        return true;
+    }
+    if (text[0] != '/' || text.size() < 2) {
+        return false;
+    }
+    auto matchSlash = [&](const char *cmd) -> bool {
+        size_t len = std::char_traits<char>::length(cmd);
+        if (text.size() < 1 + len) {
+            return false;
+        }
+        for (size_t i = 0; i < len; ++i) {
+            if (std::tolower(static_cast<unsigned char>(text[1 + i])) != static_cast<unsigned char>(cmd[i])) {
+                return false;
+            }
+        }
+        return text.size() == 1 + len || text[1 + len] == ' ';
+    };
+    return matchSlash("w") || matchSlash("whisper") || matchSlash("tell") || matchSlash("r");
+}
+
 } // namespace
 
 double CoopSession::chatNow() const {
@@ -55,8 +81,8 @@ bool CoopSession::chatSayMmo(MmoChatChannel channel, const std::string &text) {
     if (!isSendableMmoChannel(channel)) {
         channel = MmoChatChannel::Local;
     }
-    // Preserve leading '!' sandbox text commands (!tech, !roll, !party, etc.) untagged so sandbox server parses them verbatim.
-    if (text[0] == '!') {
+    // Preserve leading '!' sandbox commands and slash-whispers untagged so sandbox_server parses them privately.
+    if (isSandboxCommandText(text)) {
         return chatSay(text, ChatChannel::All);
     }
     net::ChatChannel wireCh = (channel == MmoChatChannel::Party) ? ChatChannel::Team : ChatChannel::All;
@@ -349,7 +375,7 @@ void CoopSession::hostRelayChat(uint32_t sender, const std::string &name, ChatCh
     }
     std::string cleanBody;
     MmoChatChannel mmoCh = unpackMmoWireTag(sender, channel, message.text, cleanBody);
-    bool isBangCmd = !cleanBody.empty() && cleanBody[0] == '!';
+    bool isBangCmd = isSandboxCommandText(cleanBody);
     auto bytes = encode(message);
 
     if (freeMode()) {
@@ -396,7 +422,7 @@ void CoopSession::hostRelayChat(uint32_t sender, const std::string &name, ChatCh
         // Always record on host log (used by sandbox_server !commands & local display).
         chatReceived(message);
 
-        // '!' commands go to the host & back to the sender so sandbox handles them without global noise.
+        // '!' commands and private whisper slash commands (/w, /whisper, /tell, /r) go to the host & back to the sender without leaking to other clients.
         if (isBangCmd) {
             if (sender != 0) {
                 if (auto it = connections.find(sender); it != connections.end()) {
