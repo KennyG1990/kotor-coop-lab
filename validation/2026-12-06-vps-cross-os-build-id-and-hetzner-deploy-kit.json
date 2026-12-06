@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-06",
+  "wave": "Wave 20 — VPS-1 Cross-OS Build ID & Linux Cluster Portability + VPS-2 Hetzner/Remote PC Deploy Kit & WAN Probe",
+  "status": "VERIFIED_LOCAL_READY_FOR_REMOTE_DEPLOY",
+  "repos": {
+    "kotor-coop-player2": {
+      "branch": "self-directed-levelup",
+      "commit": "87c084d9243c9b208c989572bed7698c71c5da66",
+      "build_version_id": "reone-coop/p15/kotor-unscripted-2026.12-mp1"
+    },
+    "kotor-coop": {
+      "branch": "self-directed-build",
+      "staged_engine_sha256": "2423a0415ad31b559db1d9cb8bb9e15680f9edfd44f9ea8b670c16231fc74641"
+    }
+  },
+  "checks": {
+    "cpp_unit_tests": {
+      "command": "tests.exe --gmock_verbose=error",
+      "suites": 603,
+      "passed": 4104,
+      "skipped": 13,
+      "failed": 0
+    },
+    "python_full_coupled_pytest": {
+      "suites": [
+        "tests/test_vps_portability_and_deploy.py",
+        "tests/test_spec_sheets.py",
+        "tests/test_player2_companion.py",
+        "tests/test_diagnostics_and_crash_reporter.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_qa_launcher_and_udp_mux.py",
+        "tests/test_local_host.py",
+        "tests/test_heal.py"
+      ],
+      "passed": 126,
+      "failed": 0,
+      "duration_sec": 31.47
+    },
+    "python_post_polish_pytest": {
+      "suites": [
+        "tests/test_vps_portability_and_deploy.py",
+        "tests/test_spec_sheets.py",
+        "tests/test_diagnostics_and_crash_reporter.py",
+        "tests/test_qa_launcher_and_udp_mux.py"
+      ],
+      "passed": 23,
+      "failed": 0,
+      "duration_sec": 18.78
+    },
+    "live_combined_single_port_mux_probe": {
+      "galaxy_mode": "combined",
+      "zone": "manm26aa",
+      "single_port_mux": true,
+      "positive": {
+        "exit_code": 0,
+        "ok": true,
+        "build": "reone-coop/p15/kotor-unscripted-2026.12-mp1",
+        "module": "manm26aa",
+        "screen": "in_game",
+        "paused": false,
+        "visual_frame_checked": true
+      },
+      "negative_build_mismatch": {
+        "override_env": "REONE_COOP_BUILD_ID=mismatch-test-999",
+        "client_build": "reone-coop/p15/mismatch-test-999",
+        "exit_code": 1,
+        "ok": false,
+        "reject_reason": "build_mismatch"
+      },
+      "orphan_engine_count": 0
+    }
+  },
+  "remote_boundary_notes": [
+    "Linux Ubuntu 24.04 build/runtime and external Hetzner/PC2 WAN soak remain pending until executed on the target remote machine with uploaded retail K1/K2 archives.",
+    "Sandbox outbound HTTPS TLS remains blocked by SEC_E_UNTRUSTED_ROOT; local commits stay queued for user push."
+  ]
+}

@@ -420,8 +420,11 @@ class NetworkAccessManager:
         except Exception as err:
             return False, str(err)
 
-    def firewall_cli_hint(self, port: int) -> str:
+    def firewall_cli_hint(self, port: int, *, os_name: str | None = None) -> str:
         port = _validate_port(port)
+        target_os = os.name if os_name is None else str(os_name).strip().lower()
+        if target_os not in ('nt', 'win32', 'windows'):
+            return f'sudo ufw allow {port}/udp comment "KotOR Unscripted MMO"'
         return f'netsh advfirewall firewall add rule name="{_RULE_PREFIX}{port}" dir=in action=allow protocol=UDP localport={port}'
 
     def enable_one_click_access(self, port: int, *, open_upnp: bool = True, open_firewall: bool = False) -> dict:

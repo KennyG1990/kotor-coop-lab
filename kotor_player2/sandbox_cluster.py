@@ -331,6 +331,33 @@ def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, c
     return args
 
 
+def build_shard_launch_plan(
+    cmd: list[str],
+    runtime_dir: Path,
+    base_env: dict[str, str],
+    *,
+    os_name: str | None = None,
+    which_fn=shutil.which,
+) -> tuple[list[str], dict[str, str]]:
+    """Build cross-platform command and env for a dedicated shard (adds Xvfb + Mesa llvmpipe on headless POSIX)."""
+    launch_cmd = [str(part) for part in cmd]
+    env = dict(base_env)
+    target_os = os.name if os_name is None else str(os_name).strip().lower()
+    if target_os in ('nt', 'win32', 'windows'):
+        return launch_cmd, env
+    rt_str = str(Path(runtime_dir))
+    existing_ld = env.get('LD_LIBRARY_PATH', '').strip()
+    env['LD_LIBRARY_PATH'] = f'{rt_str}:{existing_ld}' if existing_ld else rt_str
+    has_display = bool(env.get('DISPLAY', '').strip())
+    if (not has_display or env.get('KOTOR_FORCE_SOFTWARE_GL') == '1') and env.get('KOTOR_NO_SOFTWARE_GL') != '1':
+        env.setdefault('LIBGL_ALWAYS_SOFTWARE', '1')
+        env.setdefault('MESA_GL_VERSION_OVERRIDE', '4.0')
+        env.setdefault('MESA_GLSL_VERSION_OVERRIDE', '400')
+    if not has_display and which_fn and which_fn('xvfb-run'):
+        launch_cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x720x24 +extension GLX'] + launch_cmd
+    return launch_cmd, env
+
+
 def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float = 90.0):
     """Advance through initial Endar Spire load cleanly until dedicated host runs `zone_id`."""
     target = _module_for_zone(zone_id)
@@ -504,20 +531,27 @@ class SandboxClusterCoordinator:
                     or int(dst.stat().st_mtime) != int(f.stat().st_mtime)
                 ):
                     shutil.copy2(f, dst)
-        exe_path = runtime_dir / 'engine.exe'
+        exe_path = runtime_dir / str(eset.get('binary_name') or eng_mod.engine_binary_name())
+        if os.name != 'nt' and exe_path.is_file():
+            try:
+                os.chmod(exe_path, exe_path.stat().st_mode | 0o111)
+            except OSError:
+                pass
         eng_mod.verify_engine(exe_path, eset['sha256'])
         mode = sandbox_mod.normalize_galaxy_mode(getattr(shard_cfg, 'galaxy_mode', 'k1'))
         zspec = sandbox_mod.ZONE_BY_ID.get(str(shard_cfg.zone_id or '').strip().lower())
         shard_game = zspec.game_id if zspec is not None else 'k1'
+        k1_key = games_mod.find_child_ci(self.game_dir, 'chitin.key')
+        k2_key = games_mod.find_child_ci(self.k2_game_dir, 'chitin.key')
         if mode == 'combined':
-            if not (self.game_dir / 'chitin.key').is_file():
+            if not (k1_key and k1_key.is_file()):
                 raise RuntimeError('KotOR I data missing in test-install for Combined Galaxy mode.')
-            if not (self.k2_game_dir / 'chitin.key').is_file():
+            if not (k2_key and k2_key.is_file()):
                 raise RuntimeError('KotOR II data missing in games/k2 for Combined Galaxy mode.')
         elif mode == 'k2':
-            if not (self.k2_game_dir / 'chitin.key').is_file():
+            if not (k2_key and k2_key.is_file()):
                 raise RuntimeError('KotOR II data missing in games/k2.')
-        elif not (self.game_dir / 'chitin.key').is_file():
+        elif not (k1_key and k1_key.is_file()):
             raise RuntimeError('Isolated game data missing in test-install.')
         game_dir = self.k2_game_dir if shard_game == 'k2' else self.game_dir
 
@@ -535,6 +569,7 @@ class SandboxClusterCoordinator:
         env = dict(os.environ, REONE_COOP_LOOPBACK='1' if bind_loopback else '0')
         env.setdefault('ALSOFT_DRIVERS', 'null')
         env.setdefault('REONE_DEDICATED_NO_AUDIO', '1')
+        cmd, env = build_shard_launch_plan(cmd, runtime_dir, env)
         out_log = (shard_dir / 'dedicated-engine.log').open('ab')
         proc = subprocess.Popen(
             cmd,

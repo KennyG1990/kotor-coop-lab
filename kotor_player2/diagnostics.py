@@ -168,7 +168,7 @@ def scrub_sensitive_text(text: str, *, extra_secrets=()) -> str:
 
 def _windows_ram_mb() -> tuple[int, int]:
     if os.name != 'nt':
-        return 0, 0
+        return _linux_ram_mb()
 
     class _MEMORYSTATUSEX(ctypes.Structure):
         _fields_ = [
@@ -193,9 +193,29 @@ def _windows_ram_mb() -> tuple[int, int]:
     return 0, 0
 
 
+def _linux_ram_mb(meminfo_path: Path = Path('/proc/meminfo')) -> tuple[int, int]:
+    """Read MemTotal and MemAvailable in MB from `/proc/meminfo` cleanly on POSIX."""
+    try:
+        lines = Path(meminfo_path).read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return 0, 0
+    kv = {}
+    for line in lines:
+        if ':' not in line:
+            continue
+        k, rest = line.split(':', 1)
+        parts = rest.strip().split()
+        if parts and parts[0].isdigit():
+            kv[k.strip()] = int(parts[0])
+    total_kb = kv.get('MemTotal', 0)
+    avail_kb = kv.get('MemAvailable', kv.get('MemFree', 0))
+    return total_kb // 1024, avail_kb // 1024
+
+
 def _is_windows_admin() -> bool:
     if os.name != 'nt':
-        return False
+        geteuid = getattr(os, 'geteuid', None)
+        return bool(geteuid is not None and geteuid() == 0)
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
@@ -273,13 +293,15 @@ def collect_system_info(root, state_dir=None, *, hw_probe_fn=None) -> dict:
             build_info = {}
 
     host_dir = root_path / 'play' / 'fork' / 'host'
+    engine_bin = 'engine.exe' if os.name == 'nt' else 'engine'
     sys32_dir = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' if os.name == 'nt' else None
     dlls = {}
-    for name in CORE_AND_VC_DLLS:
-        present = (host_dir / name).is_file()
-        if not present and sys32_dir is not None and name in ('vcruntime140.dll', 'msvcp140.dll'):
-            present = (sys32_dir / name).is_file()
-        dlls[name] = present
+    if os.name == 'nt':
+        for name in CORE_AND_VC_DLLS:
+            present = (host_dir / name).is_file()
+            if not present and sys32_dir is not None and name in ('vcruntime140.dll', 'msvcp140.dll'):
+                present = (sys32_dir / name).is_file()
+            dlls[name] = present
     double_nested = (root_path.name.lower() == root_path.parent.name.lower()) if root_path.parent else False
 
     return dict(
@@ -303,7 +325,7 @@ def collect_system_info(root, state_dir=None, *, hw_probe_fn=None) -> dict:
         state_dir_redirected=(not root_writable) or (active_state_dir != root_path / 'local' / 'sandbox-server'),
         storage_warning=scrub_sensitive_text(redirect_note),
         is_admin=_is_windows_admin(),
-        engine_exe_present=(host_dir / 'engine.exe').is_file(),
+        engine_exe_present=(host_dir / engine_bin).is_file(),
         engine_sha256=str(manifest.get('sha256') or '')[:16],
         engine_commit=str(manifest.get('source_commit') or '')[:12],
         lab_commit=str(build_info.get('lab_commit') or '')[:12],
@@ -331,7 +353,8 @@ def _diagnose_hints(sys_info: dict, reason: str, logs_blob: str) -> list[str]:
     if sys_info.get('double_nested_dir'):
         hints.append('Double-nested install folder detected (`KotOR Unscripted\\KotOR Unscripted`).')
     if not sys_info.get('engine_exe_present'):
-        hints.append('`play/fork/host/engine.exe` is missing — re-unpack or Repair installation.')
+        bin_label = 'play/fork/host/engine.exe' if os.name == 'nt' else 'play/fork/host/engine'
+        hints.append(f'`{bin_label}` is missing — re-unpack or Repair installation.')
     missing_dlls = [k for k, ok in (sys_info.get('dlls') or {}).items() if not ok]
     if missing_dlls:
         hints.append('Missing runtime DLLs beside `host/engine.exe`: ' + ', '.join(missing_dlls))
@@ -341,7 +364,10 @@ def _diagnose_hints(sys_info: dict, reason: str, logs_blob: str) -> list[str]:
     if 'control port did not open' in combined:
         hints.append('Shard control port did not open before timeout — check `engine.log` for OpenGL/GLSL/Audio/filesystem stall.')
     if 'sdl_gl_createcontext' in combined or 'opengl' in combined:
-        hints.append('OpenGL context / shader compilation failure — verify iGPU/GPU OpenGL 4.0 driver support.')
+        if os.name == 'nt':
+            hints.append('OpenGL context / shader compilation failure — verify iGPU/GPU OpenGL 4.0 driver support.')
+        else:
+            hints.append('OpenGL context / shader compilation failure — run under `Xvfb` with `LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.0`.')
     if 'alcopendevice' in combined or 'openal' in combined:
         hints.append('Audio device initialization failure in headless mode (requires `ALSOFT_DRIVERS=null`).')
     return hints

@@ -65,19 +65,49 @@ def profile_for(game_id='k1'):
     return dict(GAME_PROFILES[game_id])
 
 
+def find_child_ci(folder, name: str) -> Path | None:
+    """Case-insensitive child lookup so Windows retail copies work on Linux filesystems."""
+    base = Path(folder)
+    direct = base / name
+    if direct.exists():
+        return direct
+    if not base.is_dir():
+        return None
+    want = str(name).lower()
+    try:
+        for entry in base.iterdir():
+            if entry.name.lower() == want:
+                return entry
+    except OSError:
+        return None
+    return None
+
+
 def check_game_source(game_id, folder):
     """Return None when `folder` is a valid retail installation for `game_id`, else a plain-English reason."""
     spec = profile_for(game_id)
     folder = Path(folder)
     if game_id == 'k1':
+        if not folder.is_dir():
+            return install.check_install(folder)
+        if all(find_child_ci(folder, n) and find_child_ci(folder, n).is_file() for n in install.NEEDED) and all(
+            find_child_ci(folder, n) and find_child_ci(folder, n).is_dir() for n in install.NEEDED_FOLDERS
+        ):
+            if os.name == 'nt':
+                return install.check_install(folder)
+            if find_child_ci(folder, 'swkotor2.exe') and not find_child_ci(folder, 'swkotor.exe'):
+                return 'That is KotOR II. Select KotOR II in the sidebar instead.'
+            return None
         return install.check_install(folder)
     if not folder.is_dir():
         return 'That folder does not exist.'
-    missing = [name for name in install.NEEDED if not (folder / name).is_file()]
-    missing += [name + '/' for name in install.NEEDED_FOLDERS if not (folder / name).is_dir()]
+    missing = [name for name in install.NEEDED if not (find_child_ci(folder, name) and find_child_ci(folder, name).is_file())]
+    missing += [name + '/' for name in install.NEEDED_FOLDERS if not (find_child_ci(folder, name) and find_child_ci(folder, name).is_dir())]
     if missing:
         return f'That is not a {spec["short_title"]} folder (missing: ' + ', '.join(missing) + ').'
-    if (folder / 'swkotor.exe').is_file() and not (folder / 'swkotor2.exe').is_file():
+    has_k1_exe = bool(find_child_ci(folder, 'swkotor.exe') and find_child_ci(folder, 'swkotor.exe').is_file())
+    has_k2_exe = bool(find_child_ci(folder, 'swkotor2.exe') and find_child_ci(folder, 'swkotor2.exe').is_file())
+    if has_k1_exe and not has_k2_exe:
         return 'That is the first Knights of the Old Republic. Select KotOR I in the sidebar instead.'
     return None
 
@@ -168,7 +198,9 @@ def is_valid_k2_install(path) -> bool:
     if not path:
         return False
     folder = Path(path)
-    return (folder / 'chitin.key').is_file() and (folder / 'swkotor2.exe').is_file()
+    key = find_child_ci(folder, 'chitin.key')
+    exe = find_child_ci(folder, 'swkotor2.exe')
+    return bool(key and key.is_file() and exe and exe.is_file())
 
 
 def default_mmo_galaxy_mode(root) -> str:

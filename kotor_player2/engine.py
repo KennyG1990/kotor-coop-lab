@@ -38,10 +38,24 @@ def available_port(kind=socket.SOCK_STREAM):
         return sock.getsockname()[1]
 
 
+def engine_binary_name(os_name: str | None = None) -> str:
+    """Return the engine executable filename for `os_name` (defaults to current OS)."""
+    target = os.name if os_name is None else str(os_name).strip().lower()
+    return 'engine.exe' if target in ('nt', 'win32', 'windows') else 'engine'
+
+
 def process_running(pid):
-    # os.kill(pid, 0) is not a safe Windows liveness probe.
+    # os.kill(pid, 0) is not a safe Windows liveness probe; POSIX uses signal 0 directly.
     if not isinstance(pid,int) or pid <= 0:
         return False
+    if os.name != 'nt':
+        try:
+            os.kill(pid, 0)
+            return True
+        except PermissionError:
+            return True
+        except OSError:
+            return False
     kernel=ctypes.WinDLL('kernel32',use_last_error=True)
     kernel.OpenProcess.restype=ctypes.c_void_p
     kernel.OpenProcess.argtypes=[ctypes.c_ulong,ctypes.c_int,ctypes.c_ulong]
@@ -102,10 +116,11 @@ def upstream_engine_set(root):
     """The pinned upstream v0.5.2 release, as prepared in play/host and play/join."""
     root=Path(root)
     return dict(name='upstream v0.5.2',host=root/'play/host',join=root/'play/join',
-                sha256=ENGINE_SHA256,host_args=[],guest_dir='guest')
+                sha256=ENGINE_SHA256,linux_sha256='',binary_name=engine_binary_name(),
+                host_args=[],guest_dir='guest')
 
 
-def engine_set(root):
+def engine_set(root, *, os_name: str | None = None):
     """Which prepared engines the companion runs: host folder, join folder, expected hash.
 
     Default: the pinned upstream release. When play/fork/engine.json exists, the build of the
@@ -126,6 +141,11 @@ def engine_set(root):
     sha=data.get('sha256')
     if not isinstance(sha,str) or not re.fullmatch(r'[0-9a-f]{64}',sha):
         raise ValueError('Fork engine manifest needs the engine sha256 (64 lowercase hex).')
+    linux_sha=data.get('linux_sha256','')
+    if linux_sha is None:
+        linux_sha=''
+    if linux_sha != '' and (not isinstance(linux_sha,str) or not re.fullmatch(r'[0-9a-f]{64}',linux_sha)):
+        raise ValueError('Fork engine manifest linux_sha256 must be 64 lowercase hex.')
     seats=data.get('party_seats',0)
     if type(seats) is not int or not 0<=seats<=2:
         raise ValueError('party_seats must be 0, 1 or 2.')
@@ -135,8 +155,11 @@ def engine_set(root):
     brain=data.get('guest_brain',False)
     if type(brain) is not bool:
         raise ValueError('guest_brain must be true or false.')
+    target_os=os.name if os_name is None else str(os_name).strip().lower()
+    active_sha=(linux_sha or sha) if target_os not in ('nt','win32','windows') else sha
     # guest_brain: the host lets a guest's own character on auto-combat be fought for by the game's companion brain.
-    return dict(name=name,host=root/'play/fork/host',join=root/'play/fork/join',sha256=sha,
+    return dict(name=name,host=root/'play/fork/host',join=root/'play/fork/join',sha256=active_sha,
+                linux_sha256=linux_sha,binary_name=engine_binary_name(target_os),
                 host_args=(['--coop-party-seats',str(seats)] if seats else [])+(['--coop-guest-brain'] if brain else []),
                 guest_dir='guest-fork')
 
@@ -302,7 +325,7 @@ def start_engine(executable,game,directory,name,control,*,host_port=None,visible
         local=host_port is not None and (this_pc_only or not visible)
         env=dict(os.environ,REONE_COOP_LOOPBACK='1' if local else '0') if host_port is not None else None
         proc=subprocess.Popen(command,cwd=directory,stdout=output,stderr=subprocess.STDOUT,env=env,
-                              creationflags=subprocess.CREATE_NO_WINDOW)
+                              creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     finally:
         output.close()
     deadline=time.monotonic()+45

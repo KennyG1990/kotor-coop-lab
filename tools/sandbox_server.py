@@ -49,6 +49,8 @@ def main(argv=None):
     parser.add_argument('--github-branch', default='', help='GitHub branch for auto-update checks.')
     parser.add_argument('--github-remote-url', default='', help='Optional git remote URL override for updates.')
     parser.add_argument('--update-interval', type=float, default=0.0, help='Seconds between GitHub update checks.')
+    parser.add_argument('--k1-dir', default='', help='Override KotOR I data directory (default: <repo>/test-install).')
+    parser.add_argument('--k2-dir', default='', help='Override KotOR II data directory (default: <repo>/games/k2).')
     parser.add_argument('--state-dir', default='', help='Isolated cluster directory (for testing).')
     parser.add_argument('--loopback-only', action='store_true', help='Bind REONE_COOP_LOOPBACK=1 (local tests).')
     parser.add_argument('--single-port-mux', action='store_true', help='Expose only 1 external UDP port and bind backend shards to localhost.')
@@ -121,6 +123,8 @@ def main(argv=None):
         cfg,
         loopback_only=bool(args.loopback_only),
         isolated_runtime=bool(args.state_dir),
+        game_dir=(Path(args.k1_dir).resolve() if args.k1_dir else None),
+        k2_game_dir=(Path(args.k2_dir).resolve() if args.k2_dir else None),
     )
 
     stop_flag = {'stop': False}
