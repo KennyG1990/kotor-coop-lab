@@ -1,66 +1,102 @@
-# KotOR Co-op Lab
+<div align="center">
 
-Private integration, launch scripts and validation records for playing KotOR 1 with two players. This repository does not contain the game or either upstream co-op engine.
+# KotOR: UNSCRIPTED
 
-Project records: [GitHub](https://github.com/KennyG1990/kotor-coop-lab) and [private Notion project home](https://app.notion.com/p/4154618ed15b81eaae44c7dc702d8520?pvs=204). See [the dated status and acceptance gaps](docs/STATUS.md), [preparation instructions](docs/REPRODUCING.md), and [upstream attribution](NOTICE.md). These are paired records; automatic synchronization is not configured.
+### The Old Republic was never meant to be played alone.
 
-Target: **two players on separate PCs**, using their own copies of the original game.
-Current phase: **Free Mode passed 32 local paired-client checks**. The prepared host uses the replacement engine; two-PC internet reachability remains pending.
+**Knights of the Old Republic, reborn as a living galaxy: companions who think for themselves, friends at your side,
+and a server full of Jedi and Sith fighting over the same worlds.**
 
-## Candidates
+[**▶ Download v0.6.0-rc1 for Windows**](https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.6.0-rc1) ·
+[Installer (53 MB)](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-Setup-f857a4d.exe) ·
+[Portable zip](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-f857a4d.zip) ·
+[Engine source](https://github.com/KennyG1990/kotor-coop-player2)
 
-| Candidate | What it changes | Current package | Published evidence limits |
-|---|---|---|---|
-| [ChristopherVR/kotor-coop](https://github.com/ChristopherVR/kotor-coop/releases/tag/v0.1.0-beta.8) | Hooks the original engine; each player has their own character | beta.8, November 3 | Selected scenes and startup tests; complete campaign and independent-PC internet play unverified |
-| [McChaffeeFAF/kotor-coop](https://github.com/McChaffeeFAF/kotor-coop/releases/tag/v0.5.2) | Runs game data in reone; Story Mode uses companions, Free Mode supports separate characters | v0.5.2, October 26 | Our current package passed the local Free Mode smoke and connection simulations; outside reachability and full campaign remain unverified |
+![KotOR: Unscripted](docs/art/trailer-still.jpg)
 
-The ready candidate is **McChaffeeFAF v0.5.2, Free Mode**: you host and your friend creates their own character. The native beta installed correctly, but the copied Steam executable stopped before the plugin ran with `Application load error 5:0000065434`. Its added files were preserved under ignored `local/` and removed from the game-data copy; the copied core root files were verified against the original copy manifest.
+</div>
 
-Run [Play-KotOR-Coop.cmd](Play-KotOR-Coop.cmd). It uses fresh `play/host/` state and the isolated data copy. See [FRIEND-SETUP.md](FRIEND-SETUP.md) for the exact version and Free Mode join instructions.
+---
 
-## What has been checked
+Twenty years ago you walked off the Endar Spire with a party that said exactly what the script told them to.
+Every time. Every playthrough.
 
-- Both Windows ZIPs match their publisher's SHA-256 and asset size.
-- At preparation, the isolated copy contained 15,363 physically copied, hash-verified files (3,596,661,059 bytes), with an empty save directory and no reparse points. Later demo saves stay in the isolated runtime.
-- Every archive member was decompressed for hashing and ZIP CRC validation; no archive traversal or symlink members were found. That does not establish software safety or gameplay behavior.
-- The locally installed executable matches the shared playbook's documented Steam v1.0.3/build 4143502 baseline.
-- The existing installation contains graphics mods and Vortex links. The isolated baseline omits Override/ReShade and original saves. It is derived from existing data and is not asserted to be pristine Steam content.
-- The original game and saves have not been changed. Only project scripts, documentation and sanitized validation summaries are versioned here.
+**Not anymore.**
 
-Private identities, paths, package text, hashes and the copy manifest are under ignored `local/`. Archives are under ignored `packages/`.
+KotOR: Unscripted takes the RPG you love, runs it on a rebuilt open-source engine, and tears the script out. Your
+companions think. Your friends fight beside you. And the galaxy keeps moving whether you're watching or not.
 
-## Checks actually run
+## 🗣️ Companions who never read the script
 
-- Native beta.8: isolated installation and file-layout checks passed; runtime blocked by the Steam copied-launch error. No native co-op claim.
-- reone v0.5.2 Story Mode: 22 checks passed using two real localhost clients.
-- reone v0.5.2 **Free Mode: 32 checks passed**, including quick guest character creation, host/guest world binding, guest outside the host's companion party, actual movement and host/replica position agreement, separate credits, guest character file persistence, shared pause/resume, rendered captures and clean exits.
-- The bot used the game's console/control port and a scripted new game. It looted and equipped the opening gear and handled tutorial dialogue/party-selection screens. This is automated integration evidence, not an independent human playthrough. The guest was quick-generated through the harness rather than manually through every character-creation screen.
-- Earlier failed runs and their diagnostic captures are retained privately. They exposed sandbox launch restrictions and test-driver assumptions about host inspection, movement reachability and tutorial screens. An incorrect zero-based interpretation of the auto-skip reply command was corrected from the tagged source; actual `pickreply` and auto-skip use different numbering.
+Every companion is born for *your* game, powered by Player2 AI. No two are the same.
 
-## Online hosting still pending
+- **Their own person.** A personality, a past, a secret and a temper rolled fresh: the kind of loss they carry, how
+  their anger shows, what they want from you.
+- **Their own words.** No dialogue wheel. They speak, react, argue and joke in their own voice, and they remember
+  what you did three worlds ago.
+- **They watch your alignment.** Choke a merchant on Taris and they'll have something to say about it. Light side
+  or dark, they're keeping score.
+- **They live in the world.** They whisper reactions during canon quests, call out mines and hazards, spar with
+  you, learn from losing a duel, hand gifts to the people they trust, play pazaak, and talk to each other aboard the
+  Ebon Hawk between worlds.
+- **They write to you.** Datapad letters and keepsakes that live in your save, quests of their own, and a real
+  goodbye if you part ways, remembered in a gallery of past companions.
 
-The owner-approved Windows Firewall rule is **applied and independently verified** in active policy: **inbound UDP 27015**, limited to the prepared `play/host/engine.exe`, on Private/Public profiles. Windows reports its status as OK. The administrator prompt completed successfully; no protection was disabled. The rule can be removed with `tools/Enable-HostFirewall.ps1 -Remove` from an administrator shell, after authorization.
+## ⚔️ KotOR I and KotOR II, finally one game
 
-Router forwarding and tunnels are unchanged. Router forwarding or another authorized route may still be needed; genuinely outside reachability has not been tested. Private before/after evidence is under `local/`.
+Own KotOR II? Unscripted pulls its **feats, Force powers and classes** into the KotOR I campaign, with KotOR II's
+interface look if you want it. The whole Old Republic toolkit, on the original adventure.
 
-Combat, later area progression, save/reload and reconnect, stores/minigames, long sessions and a full co-op campaign were not gated by this 32-check smoke test. The character file check does not establish recovery across a crash or rejoin.
+## 🌌 A living galaxy: up to 16 players
 
-## Requested simulated connection — latest check
+This is the big one.
 
-A second real game client named **SimulatedFriend** connected to the exact prepared host executable on **UDP 27015**, through this PC's LAN IPv4 address. **32 checks passed, 0 failed**. The guest waited for explicit host approval, entered as its own character, moved with matching host/replica positions, exchanged chat in both directions, disconnected, restarted as a new process and rejoined with the same character without another approval. Rendered views were captured and inspected. Both owned test processes exited cleanly.
+- **Dedicated multi-shard server.** Host on a spare PC or a mini PC: up to 16 players, with each world running as
+  its own shard. Server password, one-click UPnP port forwarding, and a live RCON console for health, memory and
+  NPCs.
+- **Pick your starting world.** Begin on **Taris, Korriban, Dantooine, Kashyyyk, Tatooine or Manaan**, then cross
+  the galaxy on the Ebon Hawk.
+- **Factions and gangs.** Join an order, climb its Prestige ladder, take its trials, unlock its gear. Blood-ring
+  duels on Korriban, tomb relic hunts, bounties.
+- **Raids.** Party up against world bosses that scale with your group, all the way to **Darth Malak on the
+  Star Forge**.
+- **Jedi vs Sith PvP.** Open-world alignment combat in the frontier zones, with sabers and Force powers kept in
+  sync on every player's screen.
+- **Dynamic quests and HoloCom chat.** Fresh objectives on every world, plus a proper multi-channel chat window
+  for your party, your faction and the whole server.
 
-This closes a bounded **guest-process restart/rejoin** check with the same running host. It does not establish host-crash recovery, host save/reload, two-PC internet reachability or full campaign progression. The earlier 32-check smoke result remains a separate run.
+## 🎮 Play your way
 
-The read-only Windows UPnP query exposed a mapping collection but returned no UDP 27015 entry (lookup error `0x80070002`). This does not rule out a manually configured forward or establish the router's WAN/CGNAT situation. No router or firewall setting changed during the simulation.
+| Mode | Players | What it is |
+|---|---|---|
+| **Solo + AI companions** | 1 | The campaign with companions who think for themselves |
+| **Story co-op** | up to 3 | The host plays the hero, friends take over the party |
+| **Free co-op** | up to 8 | Everyone brings their own character |
+| **Living Galaxy server** | up to 16 | Dedicated multi-shard sandbox: factions, raids, PvP |
 
-The engine's automatic saves are placed beside its executable, even when its process working directory is disposable. There were no play saves before the run. The two new test-only autosave/checkpoint folders were archived privately, restoring the play save directory to its prior absent state. The simulation script now refuses existing play save entries and captures its generated autosaves on cleanup. Private evidence is under `local/connection-simulations/`.
+## 🚀 Get in
 
-## Visible live demo
+1. **[Download the installer](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-Setup-f857a4d.exe)**
+   and run it. No Python or Visual Studio needed: everything it uses is inside.
+2. Point the launcher at your **Star Wars: Knights of the Old Republic** folder. It works from a verified copy and
+   **never touches your original install or saves**.
+3. Play solo, host co-op, or open **Multiplayer Sandbox** to start a server or connect to one (UDP port 27015).
 
-At the owner's request, a **visible host window** was launched with a separate hidden real client named **SimulatedFriend**. The guest was admitted, its avatar was observed in the host's rendered view, and its network-driven movement was checked. The helper keeps the guest connected and uses ordinary movement intents to pace or follow near the host's current leader.
+**You need:** Windows 11 64-bit (the tested system) and **your own copy of KotOR** (Steam recommended). KotOR II is
+optional. AI companions use the [Player2](https://player2.game) app, or your own OpenRouter key.
 
-Tutorial automation is disabled after setup. The helper does not move the user's character or answer later dialogue; it waits during menus/conversations. Closing the host stops the guest/helper. The isolated demo saves are retained under `play/host/saves` because the owner may continue playing; the retail installation and its saves remain outside this setup.
+> **Release candidate.** v0.6.0-rc1 is the first public build: expect rough edges, and tell us what breaks in
+> [Issues](https://github.com/KennyG1990/kotor-coop-lab/issues).
 
-The live state is in ignored `local/live-demo-current.json`. Its last-position timestamp may pause while the host is in a menu or conversation. The game window and both engine processes were present/responding at handoff. The desktop screenshot tool's app approval timed out; verification used the game-owned rendered capture and process/window metadata instead. This remains a local demo, with no new internet-connectivity claim.
+---
 
-See [the plan](docs/plans/2026-11-11-kotor-coop.md) and [source-backed notes](games/kotor/NOTES.md).
+<sub>
+
+**Unofficial fan project.** KotOR: Unscripted is not affiliated with or endorsed by Lucasfilm, Disney, Electronic
+Arts, BioWare, Obsidian or Aspyr. Star Wars: Knights of the Old Republic and all related names belong to their
+owners. No game files are included or downloaded: you need your own copy. The engine is a GPL-3.0 fork of
+[McChaffeeFAF/kotor-coop](https://github.com/McChaffeeFAF/kotor-coop), itself based on
+[reone](https://github.com/seedhartha/reone); see [NOTICE.md](NOTICE.md). For developers:
+[how to reproduce a build](docs/REPRODUCING.md) and [status and acceptance checks](docs/STATUS.md).
+
+</sub>
