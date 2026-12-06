@@ -15,6 +15,8 @@ PORT="27016"
 GALAXY_MODE="combined"
 ZONE="manm26aa"
 MAX_PLAYERS="16"
+RCON_PORT="27099"
+PRESET="standard"
 SERVICE_USER="${SUDO_USER:-$(id -un)}"
 JOBS=""
 SKIP_DEPS=0
@@ -34,8 +36,10 @@ Usage: setup_hetzner_ubuntu.sh [options]
   --galaxy-mode MODE   combined | k1 | k2 (default: combined)
   --zone ZONE          Starting gateway zone module (default: manm26aa)
   --max-players N      Max concurrent players 1..16 (default: 16)
+  --rcon-port PORT     Loopback-only RCON HTTP port for SSH tunneling (default: 27099)
+  --preset NAME        Conan-style preset: standard | hardcore | fast-progression | raid-night (default: standard)
   --user USER          Systemd service Linux username (default: invoking user)
-  --jobs N             Parallel compile jobs, capped at 8 (default: min(nproc, 8))
+  --jobs N             Parallel compile jobs, capped at 8 (auto-capped at 1 on <= 4.5 GB RAM)
   --skip-deps          Skip apt / SDL3 / GameNetworkingSockets source install
   --skip-firewall      Skip ufw rule configuration
   --skip-systemd       Skip installing xvfb-kotor and kotor-unscripted-mmo services
@@ -55,6 +59,8 @@ while [ $# -gt 0 ]; do
         --galaxy-mode) GALAXY_MODE="$2"; shift 2 ;;
         --zone) ZONE="$2"; shift 2 ;;
         --max-players) MAX_PLAYERS="$2"; shift 2 ;;
+        --rcon-port) RCON_PORT="$2"; shift 2 ;;
+        --preset) PRESET="$2"; shift 2 ;;
         --user) SERVICE_USER="$2"; shift 2 ;;
         --jobs) JOBS="$2"; shift 2 ;;
         --skip-deps) SKIP_DEPS=1; shift ;;
@@ -74,6 +80,14 @@ if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ];
     echo "Invalid --port: $PORT (expected 1024..65535)" >&2
     exit 2
 fi
+if ! [[ "$RCON_PORT" =~ ^[0-9]+$ ]] || [ "$RCON_PORT" -lt 1024 ] || [ "$RCON_PORT" -gt 65535 ]; then
+    echo "Invalid --rcon-port: $RCON_PORT (expected 1024..65535)" >&2
+    exit 2
+fi
+case "$PRESET" in
+    standard|hardcore|fast-progression|raid-night) ;;
+    *) echo "Invalid --preset: $PRESET" >&2; exit 2 ;;
+esac
 
 if [ -z "$ENGINE_DIR" ] || [ ! -f "$ENGINE_DIR/CMakeLists.txt" ]; then
     echo "kotor-coop-player2 checkout not found (pass --engine-dir DIR)" >&2
@@ -81,8 +95,17 @@ if [ -z "$ENGINE_DIR" ] || [ ! -f "$ENGINE_DIR/CMakeLists.txt" ]; then
 fi
 
 CPU_COUNT="$(nproc 2>/dev/null || echo 4)"
+MEM_TOTAL_MB="$(awk '/MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)"
+SWAP_TOTAL_MB="$(awk '/SwapTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)"
 if [ -z "$JOBS" ]; then
     JOBS="$CPU_COUNT"
+    if [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -le 4600 ]; then
+        JOBS=1
+        echo "Detected ${MEM_TOTAL_MB} MB RAM (<= 4.5 GB): auto-capping JOBS=1 to prevent C++ OOM." >&2
+    fi
+fi
+if [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -le 4600 ] && [ "$SWAP_TOTAL_MB" -lt 2048 ]; then
+    echo "WARNING: ${MEM_TOTAL_MB} MB RAM with only ${SWAP_TOTAL_MB} MB swap — add a 4 GB swapfile before building if OOM occurs." >&2
 fi
 if [ "$JOBS" -gt 8 ]; then
     JOBS=8
@@ -200,6 +223,8 @@ if [ "$SKIP_SYSTEMD" -eq 0 ] && [ -d /etc/systemd/system ]; then
         -e "s|__PORT__|$PORT|g" \
         -e "s|__ZONE__|$ZONE|g" \
         -e "s|__MAX_PLAYERS__|$MAX_PLAYERS|g" \
+        -e "s|__RCON_PORT__|$RCON_PORT|g" \
+        -e "s|__PRESET__|$PRESET|g" \
         -e "s|__PUBLIC_HOST__|$ESC_PUB|g" \
         -e "s|__K1_DIR__|$ESC_K1|g" \
         -e "s|__K2_DIR__|$ESC_K2|g" \

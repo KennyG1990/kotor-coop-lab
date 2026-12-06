@@ -22,6 +22,7 @@ from kotor_player2.sandbox_cluster import (  # noqa: E402,F401
 )
 from kotor_player2.sandbox_server import (  # noqa: E402
     SandboxServerConfig,
+    apply_server_preset,
     load_server_config,
     ping_ai_backend,
     save_server_config,
@@ -44,6 +45,17 @@ def main(argv=None):
     parser.add_argument('--idle-ttl', type=int, default=0, help='Idle non-gateway shard hibernation seconds (30-3600).')
     parser.add_argument('--day-cycle', type=float, default=0.0, help='Day/night full cycle duration in seconds (0 = keep config).')
     parser.add_argument('--initial-hour', type=float, default=-1.0, help='Starting solar hour 0..24 (-1 = keep config).')
+    parser.add_argument('--preset', choices=('standard', 'hardcore', 'fast-progression', 'raid-night'), default='',
+                        help='Apply a Conan-style gameplay preset before individual overrides.')
+    parser.add_argument('--enemy-scaling', type=float, default=-1.0, help='Extra enemy scaling per connected player (0.0-2.0).')
+    parser.add_argument('--enemy-hp-mult', type=float, default=0.0, help='Enemy HP multiplier for mobs & champions (0.25-10.0).')
+    parser.add_argument('--enemy-dmg-mult', type=float, default=0.0, help='Enemy damage multiplier (0.25-5.0).')
+    parser.add_argument('--credit-mult', type=float, default=0.0, help='Credit reward multiplier (0.25-10.0).')
+    parser.add_argument('--loot-mult', type=float, default=0.0, help='Loot drop multiplier (0.25-5.0).')
+    parser.add_argument('--vendor-mult', type=float, default=0.0, help='Vendor purchase price multiplier (0.25-5.0).')
+    parser.add_argument('--pvp', action='store_true', help='Enable open PvP defaults on shards.')
+    parser.add_argument('--motd', default=None, help='Message of the Day shown when players arrive.')
+    parser.add_argument('--rcon-port', type=int, default=-1, help='Pin loopback RCON HTTP port (0 = ephemeral, 1024-65535 for SSH tunnel).')
     parser.add_argument('--auto-update', action='store_true', help='Opt-in: poll GitHub for clean fast-forward updates and restart cleanly.')
     parser.add_argument('--github-repo', default='', help='GitHub owner/repo for auto-update checks.')
     parser.add_argument('--github-branch', default='', help='GitHub branch for auto-update checks.')
@@ -63,6 +75,8 @@ def main(argv=None):
         raw = json.loads(Path(args.config).read_text(encoding='utf-8'))
         known = {k: v for k, v in raw.items() if k in SandboxServerConfig.__dataclass_fields__}
         cfg = SandboxServerConfig(**known).clean()
+    if args.preset:
+        apply_server_preset(cfg, args.preset)
     if args.port > 0:
         cfg.port = args.port
     if args.galaxy_mode:
@@ -87,6 +101,24 @@ def main(argv=None):
         cfg.day_night_cycle_sec = args.day_cycle
     if args.initial_hour >= 0.0:
         cfg.initial_world_hour = args.initial_hour
+    if args.enemy_scaling >= 0.0:
+        cfg.enemy_scaling_per_player = args.enemy_scaling
+    if args.enemy_hp_mult > 0.0:
+        cfg.enemy_hp_multiplier = args.enemy_hp_mult
+    if args.enemy_dmg_mult > 0.0:
+        cfg.enemy_damage_multiplier = args.enemy_dmg_mult
+    if args.credit_mult > 0.0:
+        cfg.credit_multiplier = args.credit_mult
+    if args.loot_mult > 0.0:
+        cfg.loot_drop_multiplier = args.loot_mult
+    if args.vendor_mult > 0.0:
+        cfg.vendor_price_multiplier = args.vendor_mult
+    if args.pvp:
+        cfg.pvp_enabled = True
+    if args.motd is not None:
+        cfg.motd = args.motd
+    if args.rcon_port >= 0:
+        cfg.rcon_port = args.rcon_port
     if args.auto_update:
         cfg.auto_update_enabled = True
     if args.github_repo:

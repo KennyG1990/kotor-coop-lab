@@ -47,6 +47,21 @@ python tools\wan_client_probe.py --host <YOUR_HETZNER_PUBLIC_IP>:27016 --galaxy-
 ```
 Or play visually from the KotOR: Unscripted Launcher (`Join Address: <YOUR_HETZNER_PUBLIC_IP>:27016|combined`).
 
+### 4. Remote Dev Diagnostic Harness, Server Config Presets & Backups
+- **Back up an existing VPS folder to a local drive first (dry-run preview then run):**
+  ```powershell
+  pwsh -File tools\vps\backup_remote_host.ps1 -TargetHost <USER>@<YOUR_HETZNER_PUBLIC_IP> -RemotePath /root/bots -LocalDest D:\Backups\Hetzner -DryRun
+  ```
+- **Inspect live server health, Conan settings, client anim sync, and `errors.jsonl` over an SSH tunnel** (RCON never binds `0.0.0.0`, only `127.0.0.1:27099`):
+  ```powershell
+  ssh -N -L 27099:127.0.0.1:27099 <USER>@<YOUR_HETZNER_PUBLIC_IP>
+  # Fetch remote RCON token from /var/lib/kotor-unscripted/rcon.json, then:
+  python tools\vps\dev_harness.py --rcon-url http://127.0.0.1:27099/rcon --token <TOKEN> --include-diag
+  # Live-tune Conan-style multipliers over RCON:
+  python tools\vps\dev_harness.py --rcon-url http://127.0.0.1:27099/rcon --token <TOKEN> --run "set enemy_hp_multiplier 1.75"
+  ```
+- See `tools/vps/server-config.example.json` for presets (`standard`, `hardcore`, `fast-progression`, `raid-night`) and gameplay multipliers (`--enemy-scaling`, `--enemy-hp-mult`, `--credit-mult`, `--loot-mult`, `--vendor-mult`, `--pvp`, `--motd`).
+
 ---
 
 ## Option B: Second Home Computer (LAN / Tailscale Lab)

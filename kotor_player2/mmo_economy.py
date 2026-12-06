@@ -282,7 +282,9 @@ def buy_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1
         return False, f"{speaker}: {spec.name} requires Level {spec.min_level} (you are Level {lvl})."
 
     tref = _target_ref(guest_entry, speaker)
-    total_cost = int(spec.price) * int(count)
+    v_mult = float(getattr(getattr(daemon, 'config', None), 'vendor_price_multiplier', 1.0))
+    unit_price = int(spec.price) if abs(v_mult - 1.0) < 1e-6 else max(1, int(round(int(spec.price) * v_mult)))
+    total_cost = unit_price * int(count)
     try:
         credits, _ = inspect_inventory(daemon, guest_entry, speaker)
     except RuntimeError as err:

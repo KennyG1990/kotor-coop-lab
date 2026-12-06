@@ -8,6 +8,7 @@ hibernate cleanly after `idle_shard_ttl_sec`.
 """
 import base64
 from dataclasses import asdict
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -311,7 +312,7 @@ def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, c
         '--coop-no-pause',
         '--coop-no-story',
         '--coop-host-only-scenes',
-        '--coop-enemy-scaling', '0.0',
+        '--coop-enemy-scaling', str(round(float(getattr(cfg, 'enemy_scaling_per_player', 0.0)), 2)),
         '--dedicated-save-slot', str(cfg.save_slot),
         '--dedicated-autosave', '300',
         '--dedicated-start-module', str(mod_name),
@@ -792,14 +793,31 @@ class SandboxClusterCoordinator:
                 pass
 
     def _record_error(self, shard_id: str, source: str, err):
-        msg = f'{err}'[:240]
-        self.recent_errors.append(dict(
+        msg = diag_mod.scrub_sensitive_text(f'{err}')[:240]
+        entry = dict(
+            utc=datetime.now(timezone.utc).isoformat(),
             ts=round(time.time(), 2),
             shard=str(shard_id or 'cluster'),
             source=str(source or 'runtime'),
             message=msg,
-        ))
-        self.recent_errors = self.recent_errors[-30:]
+        )
+        self.recent_errors.append(entry)
+        self.recent_errors = self.recent_errors[-50:]
+        err_file = self.state_dir / 'errors.jsonl'
+        try:
+            if err_file.is_file() and err_file.stat().st_size > 1024 * 1024:
+                tail = err_file.read_text(encoding='utf-8', errors='replace').splitlines()[-200:]
+                err_file.write_text('\n'.join(tail) + '\n', encoding='utf-8')
+            with err_file.open('a', encoding='utf-8') as handle:
+                handle.write(json.dumps(entry, ensure_ascii=False) + '\n')
+        except OSError:
+            pass
+
+    @staticmethod
+    def safe_config_snapshot(cfg: sbx_srv.SandboxServerConfig) -> dict:
+        raw = asdict(cfg)
+        raw['password_set'] = bool(raw.pop('password', ''))
+        return json.loads(diag_mod.scrub_sensitive_text(json.dumps(raw, ensure_ascii=False)))
 
     def wait_next_tick(self, timeout: float = 0.45):
         self._wake_event.wait(max(0.05, float(timeout)))
@@ -1280,6 +1298,10 @@ class SandboxClusterCoordinator:
                 '  shards                 - List active planet shards with PID, UDP port, RAM, tick & NPC counts',
                 '  players                - List connected players with ping, acks, resends & rejections',
                 '  npcs [zone]            - List live NPC/boss/camp IDs, roles, HP and coordinates',
+                '  config                 - Show current scrubbed server settings & multipliers',
+                '  set <key> <value...>   - Live-update an allowed server setting (Conan-style knobs)',
+                '  errors [limit]         - Show recent scrubbed runtime & RCON errors from errors.jsonl',
+                '  animsync [zone]        - Inspect live shard tick, client netstats, and entity animations',
                 '  dump <obj_id> [zone]   - Dump full engine state of an NPC/object ID',
                 '  say <message...>       - Broadcast [SERVER] announcement across all shards',
                 '  save                   - Save player vaults + world snapshots on all shards',
@@ -1351,6 +1373,110 @@ class SandboxClusterCoordinator:
             if not shown:
                 output_lines = ['No tracked NPCs/entities found on target shard(s).']
             data = dict(count=shown)
+        elif verb == 'config':
+            cfg_snap = self.safe_config_snapshot(self.config)
+            output_lines = [
+                f"Preset Knobs: galaxy={cfg_snap['galaxy_mode']} xp={cfg_snap['xp_multiplier']}x credits={cfg_snap['credit_multiplier']}x loot={cfg_snap['loot_drop_multiplier']}x vendor={cfg_snap['vendor_price_multiplier']}x",
+                f"Combat Knobs: enemy_hp={cfg_snap['enemy_hp_multiplier']}x enemy_dmg={cfg_snap['enemy_damage_multiplier']}x per_player={cfg_snap['enemy_scaling_per_player']} boss_hp={cfg_snap['boss_hp_multiplier']}x pvp={cfg_snap['pvp_enabled']}",
+                f"MOTD: {cfg_snap['motd'] or '(none)'} | RCON Port: {self._rcon_port or cfg_snap['rcon_port'] or 'ephemeral'}",
+            ]
+            data = cfg_snap
+        elif verb == 'set':
+            if len(args) < 2:
+                raise ValueError('Usage: set <key> <value...>')
+            key = args[0].strip().lower()
+            val_raw = ' '.join(args[1:]).strip()
+            float_keys = {
+                'xp_multiplier', 'boss_hp_multiplier', 'enemy_scaling_per_player',
+                'enemy_hp_multiplier', 'enemy_damage_multiplier', 'boss_damage_multiplier',
+                'credit_multiplier', 'loot_drop_multiplier', 'vendor_price_multiplier',
+                'day_night_cycle_sec',
+            }
+            int_keys = {
+                'bot_count', 'jedi_unlock_level', 'camp_respawn_sec', 'chest_respawn_sec',
+                'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec',
+                'idle_shard_ttl_sec', 'starting_level', 'starting_credits', 'death_credit_penalty_pct',
+            }
+            bool_keys = {'boss_force_ward', 'npc_barks_enabled', 'enforce_raid_level_gate', 'pvp_enabled'}
+            if key in float_keys:
+                parsed_val = float(val_raw)
+            elif key in int_keys:
+                parsed_val = int(float(val_raw))
+            elif key in bool_keys:
+                low = val_raw.lower()
+                if low not in ('1', 'true', 'yes', 'on', '0', 'false', 'no', 'off'):
+                    raise ValueError(f'Invalid boolean value {val_raw!r} for {key}.')
+                parsed_val = low in ('1', 'true', 'yes', 'on')
+            elif key == 'motd':
+                parsed_val = '' if val_raw in ('-', '""', "''") else val_raw
+            else:
+                raise ValueError(f'Setting {key!r} is locked or unknown and cannot be modified via RCON `set`.')
+            setattr(self.config, key, parsed_val)
+            self.config.clean()
+            for sh in self.shards.values():
+                if sh.get('daemon') is not None:
+                    sh['daemon'].config = self.config
+            new_val = getattr(self.config, key)
+            output_lines = [f'Updated {key} = {new_val!r} across {len(self.shards)} active shard(s).']
+            data = dict(key=key, value=new_val, config=self.safe_config_snapshot(self.config))
+        elif verb == 'errors':
+            limit = 20
+            if args and args[0].isdigit():
+                limit = max(1, min(100, int(args[0])))
+            entries = list(self.recent_errors)
+            err_file = self.state_dir / 'errors.jsonl'
+            if err_file.is_file():
+                disk_entries = []
+                for ln in err_file.read_text(encoding='utf-8', errors='replace').splitlines()[-limit:]:
+                    if ln.strip():
+                        try:
+                            disk_entries.append(json.loads(ln))
+                        except ValueError:
+                            pass
+                if disk_entries:
+                    entries = disk_entries
+            entries = entries[-limit:]
+            output_lines = [f'ERRORS ({len(entries)} recent entries):']
+            for e in entries:
+                output_lines.append(f"  [{e.get('shard', '?')}/{e.get('source', '?')}] {e.get('message', '')}")
+            if not entries:
+                output_lines.append('  (no recorded errors)')
+            data = dict(count=len(entries), errors=entries)
+        elif verb == 'animsync':
+            target_z = args[0].strip().lower() if args else ''
+            snap = self.write_cluster_status()
+            shards_sync = []
+            output_lines = ['ANIM & NETCODE SYNC SNAPSHOT:']
+            for s in snap['active_shards']:
+                zid = s['zone']
+                if target_z and zid != target_z:
+                    continue
+                shard_obj = self.shards.get(zid)
+                entities_sample = []
+                if shard_obj and shard_obj.get('host'):
+                    try:
+                        ds = shard_obj['host'].state('dumpstate') or {}
+                        for obj in (ds.get('objects') or ())[:25]:
+                            entities_sample.append(dict(
+                                id=obj.get('id'),
+                                tag=obj.get('tag'),
+                                type=obj.get('type'),
+                                pos=obj.get('pos'),
+                                anim=obj.get('anim', ''),
+                            ))
+                    except Exception as err:
+                        self._record_error(zid, 'rcon.animsync', err)
+                shards_sync.append(dict(
+                    zone=zid,
+                    tick=s['tick'],
+                    tick_stalled=s['tick_stalled'],
+                    clients=s['clients_detail'],
+                    entities=entities_sample,
+                ))
+                output_lines.append(
+                    f"  [{zid}] tick={s['tick']} clients={len(s['clients_detail'])} sampled_entities={len(entities_sample)}"
+                )
+            data = dict(shards=shards_sync)
         elif verb == 'dump':
             if not args or not args[0].isdigit():
                 raise ValueError('Usage: dump <object_id> [zone]')
@@ -1542,7 +1668,8 @@ class SandboxClusterCoordinator:
                 res = fut['result'] or dict(ok=False, error='No RCON result.')
                 self._send(HTTPStatus.OK if res.get('ok') else HTTPStatus.BAD_REQUEST, res)
 
-        srv = ThreadingHTTPServer(('127.0.0.1', 0), RconHandler)
+        req_port = int(getattr(self.config, 'rcon_port', 0) or 0)
+        srv = ThreadingHTTPServer(('127.0.0.1', req_port), RconHandler)
         self._rcon_server = srv
         self._rcon_token = token
         self._rcon_port = int(srv.server_port)

@@ -374,6 +374,19 @@ class SandboxServerConfig:
     boss_hp_multiplier: float = 5.0
     boss_force_ward: bool = True
     rift_hold_sec: int = 45
+    enemy_scaling_per_player: float = 0.0
+    enemy_hp_multiplier: float = 1.0
+    enemy_damage_multiplier: float = 1.0
+    boss_damage_multiplier: float = 1.0
+    credit_multiplier: float = 1.0
+    loot_drop_multiplier: float = 1.0
+    vendor_price_multiplier: float = 1.0
+    starting_level: int = 1
+    starting_credits: int = 500
+    death_credit_penalty_pct: int = 0
+    pvp_enabled: bool = False
+    motd: str = ''
+    rcon_port: int = 0
     save_slot: int = 1000
     public_host: str = ''
     idle_shard_ttl_sec: int = 180
@@ -427,6 +440,21 @@ class SandboxServerConfig:
         self.boss_hp_multiplier = round(max(2.0, min(12.0, float(self.boss_hp_multiplier))), 2)
         self.boss_force_ward = bool(self.boss_force_ward)
         self.rift_hold_sec = max(5, min(300, int(self.rift_hold_sec)))
+        self.enemy_scaling_per_player = round(max(0.0, min(2.0, float(self.enemy_scaling_per_player))), 2)
+        self.enemy_hp_multiplier = round(max(0.25, min(10.0, float(self.enemy_hp_multiplier))), 2)
+        self.enemy_damage_multiplier = round(max(0.25, min(5.0, float(self.enemy_damage_multiplier))), 2)
+        self.boss_damage_multiplier = round(max(0.25, min(5.0, float(self.boss_damage_multiplier))), 2)
+        self.credit_multiplier = round(max(0.25, min(10.0, float(self.credit_multiplier))), 2)
+        self.loot_drop_multiplier = round(max(0.25, min(5.0, float(self.loot_drop_multiplier))), 2)
+        self.vendor_price_multiplier = round(max(0.25, min(5.0, float(self.vendor_price_multiplier))), 2)
+        max_lvl = 50 if self.galaxy_mode in ('k2', 'combined') else 20
+        self.starting_level = max(1, min(max_lvl, int(self.starting_level)))
+        self.starting_credits = max(0, min(100000, int(self.starting_credits)))
+        self.death_credit_penalty_pct = max(0, min(50, int(self.death_credit_penalty_pct)))
+        self.pvp_enabled = bool(self.pvp_enabled)
+        self.motd = ' '.join(str(self.motd or '').split())[:160]
+        raw_rcon = int(self.rcon_port or 0)
+        self.rcon_port = 0 if raw_rcon <= 0 else max(1024, min(65535, raw_rcon))
         slot = int(self.save_slot)
         self.save_slot = 1000 if slot in (0, 1) else max(2, min(999999, slot))
         self.public_host = str(self.public_host or '').strip()[:120]
@@ -461,6 +489,72 @@ class SandboxServerConfig:
         self.temperature = round(max(0.0, min(1.5, float(self.temperature))), 2)
         self.usd_hour_cap = round(max(0.05, min(50.0, float(self.usd_hour_cap))), 2)
         return self
+
+
+SERVER_PRESETS: dict[str, dict] = {
+    'standard': dict(
+        xp_multiplier=1.0,
+        credit_multiplier=1.0,
+        loot_drop_multiplier=1.0,
+        vendor_price_multiplier=1.0,
+        enemy_scaling_per_player=0.0,
+        enemy_hp_multiplier=1.0,
+        enemy_damage_multiplier=1.0,
+        boss_hp_multiplier=5.0,
+        boss_damage_multiplier=1.0,
+        death_credit_penalty_pct=0,
+        pvp_enabled=False,
+    ),
+    'hardcore': dict(
+        xp_multiplier=1.0,
+        credit_multiplier=0.85,
+        loot_drop_multiplier=1.0,
+        vendor_price_multiplier=1.25,
+        enemy_scaling_per_player=0.35,
+        enemy_hp_multiplier=1.75,
+        enemy_damage_multiplier=1.5,
+        boss_hp_multiplier=7.5,
+        boss_damage_multiplier=1.5,
+        death_credit_penalty_pct=10,
+        pvp_enabled=True,
+    ),
+    'fast-progression': dict(
+        xp_multiplier=2.5,
+        credit_multiplier=2.0,
+        loot_drop_multiplier=2.0,
+        vendor_price_multiplier=0.75,
+        enemy_scaling_per_player=0.0,
+        enemy_hp_multiplier=1.0,
+        enemy_damage_multiplier=1.0,
+        boss_hp_multiplier=4.0,
+        boss_damage_multiplier=1.0,
+        death_credit_penalty_pct=0,
+        pvp_enabled=False,
+    ),
+    'raid-night': dict(
+        xp_multiplier=1.5,
+        credit_multiplier=1.5,
+        loot_drop_multiplier=2.5,
+        vendor_price_multiplier=1.0,
+        enemy_scaling_per_player=0.5,
+        enemy_hp_multiplier=1.5,
+        enemy_damage_multiplier=1.25,
+        boss_hp_multiplier=8.5,
+        boss_damage_multiplier=1.5,
+        death_credit_penalty_pct=0,
+        pvp_enabled=False,
+    ),
+}
+
+
+def apply_server_preset(cfg: SandboxServerConfig, preset_name: str) -> SandboxServerConfig:
+    """Apply a named Conan-style gameplay preset (`standard`, `hardcore`, `fast-progression`, `raid-night`)."""
+    key = str(preset_name or '').strip().lower()
+    if key not in SERVER_PRESETS:
+        raise ValueError(f"Unknown server preset {preset_name!r}; expected one of: {', '.join(sorted(SERVER_PRESETS))}.")
+    for field_name, val in SERVER_PRESETS[key].items():
+        setattr(cfg, field_name, val)
+    return cfg.clean()
 
 
 def server_config_path(root):
@@ -2239,6 +2333,9 @@ class SandboxServerDaemon:
                 if ag is not None:
                     self._materialize_player_quests_for_zone(aname, guest_entry=ag)
                     self._sync_player_dynamic_journals(aname, guest_entry=ag, notify=False)
+                    motd = str(getattr(self.config, 'motd', '') or '').strip()
+                    if motd:
+                        self._say_private(ag, aname, f"[MOTD] {motd}")
 
     def current_world_hour(self, now=None):
         ts = time.monotonic() if now is None else float(now)
@@ -2405,22 +2502,24 @@ class SandboxServerDaemon:
             spells_csv = self._FORCE_BOSS_SPELLS if force_tpl else '-'
         elif tier == 'champion':
             ai_profile = 'force_boss' if force_tpl else 'skirmisher'
+            enemy_hp_mult = float(getattr(self.config, 'enemy_hp_multiplier', 1.0))
             if hp_override is not None:
                 hp_spec = str(int(hp_override))
             elif eff_level is not None and eff_level >= 25:
-                hp_spec = str(max(900, int(round(120 * eff_level * 0.65))))
+                hp_spec = str(max(900, int(round(120 * eff_level * 0.65 * enemy_hp_mult))))
             else:
-                hp_spec = 'x2.0'
+                hp_spec = 'x2.0' if abs(enemy_hp_mult - 1.0) < 1e-6 else f'x{round(2.0 * enemy_hp_mult, 2):.2f}'
             fp_pool = (700 if (eff_level or 0) >= 45 else 260) if force_tpl else 0
             spells_csv = self._FORCE_BOSS_SPELLS if force_tpl else '-'
         else:
             ai_profile = 'force_adept' if force_tpl else 'skirmisher'
+            enemy_hp_mult = float(getattr(self.config, 'enemy_hp_multiplier', 1.0))
             if hp_override is not None:
                 hp_spec = str(int(hp_override))
             elif eff_level is not None and eff_level >= 25:
-                hp_spec = str(max(350, int(round(42 * eff_level))))
+                hp_spec = str(max(350, int(round(42 * eff_level * enemy_hp_mult))))
             else:
-                hp_spec = '-'
+                hp_spec = '-' if abs(enemy_hp_mult - 1.0) < 1e-6 else f'x{enemy_hp_mult:.2f}'
             fp_pool = (450 if (eff_level or 0) >= 45 else 200) if force_tpl else 0
             spells_csv = self._FORCE_ADEPT_SPELLS if force_tpl else '-'
         try:
@@ -3921,8 +4020,9 @@ class SandboxServerDaemon:
             int(round(max(0, xp_delta) * self.config.xp_multiplier * bonuses['xp_mult']))
             if xp_delta > 0 else 0
         )
+        credit_mult = float(getattr(self.config, 'credit_multiplier', 1.0))
         cr_delta = (
-            int(round(max(0, credit_delta) * bonuses['credit_mult']))
+            int(round(max(0, credit_delta) * credit_mult * bonuses['credit_mult']))
             if credit_delta > 0 else 0
         )
         if (scaled_xp > 0 or cr_delta > 0) and tref:
