@@ -1,94 +1,150 @@
 <div align="center">
 
-# KotOR: UNSCRIPTED
-
-### The Old Republic was never meant to be played alone.
-
-**Knights of the Old Republic, reborn as a living galaxy: companions who think for themselves, friends at your side,
-and a server full of Jedi and Sith fighting over the same worlds.**
-
-[**▶ Download v0.6.0-rc1 for Windows**](https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.6.0-rc1) ·
-[Installer (53 MB)](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-Setup-f857a4d.exe) ·
-[Portable zip](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-f857a4d.zip) ·
-[Engine source](https://github.com/KennyG1990/kotor-coop-player2)
-
 [![Watch the KotOR: Unscripted trailer](docs/art/trailer-still.jpg)](https://youtu.be/Iu-p1OAJNIM)
 
-**[▶ Watch the trailer on YouTube](https://youtu.be/Iu-p1OAJNIM)**
+# ⚔️ KotOR: UNSCRIPTED ⚔️
+
+## *The Old Republic was never meant to be played alone.*
+
+[![Download](https://img.shields.io/badge/DOWNLOAD-v0.6.0--rc1-FFD34D?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.6.0-rc1)
+[![Trailer](https://img.shields.io/badge/WATCH-TRAILER-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/Iu-p1OAJNIM)
+[![Players](https://img.shields.io/badge/UP_TO-16_PLAYERS-2EA043?style=for-the-badge)](#-the-living-galaxy)
+[![Price](https://img.shields.io/badge/PRICE-FREE-8957E5?style=for-the-badge)](#-get-in-the-game)
 
 </div>
 
 ---
 
-Twenty years ago you walked off the Endar Spire with a party that said exactly what the script told them to.
-Every time. Every playthrough.
+> *The lights go down. A familiar hum fills the hall. Twenty years after you first stepped off the Endar Spire,
+> the most beloved Star Wars RPG ever made is back. And this time, nobody is reading from a script.*
 
-**Not anymore.**
+**KotOR: Unscripted** rips the script out of Knights of the Old Republic and hands the galaxy back to you. Your
+companions **think for themselves**. Your friends **fight at your side**. And a server full of Jedi and Sith is
+**fighting over the same worlds you are**.
 
-KotOR: Unscripted takes the RPG you love, runs it on a rebuilt open-source engine, and tears the script out. Your
-companions think. Your friends fight beside you. And the galaxy keeps moving whether you're watching or not.
+This isn't a remaster. It's a resurrection.
 
-## 🗣️ Companions who never read the script
+<div align="center">
 
-Every companion is born for *your* game, powered by Player2 AI. No two are the same.
+### [**▶ DOWNLOAD NOW: FREE FOR WINDOWS**](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-Setup-f857a4d.exe)
 
-- **Their own person.** A personality, a past, a secret and a temper rolled fresh: the kind of loss they carry, how
+<sub>One-click installer, 53 MB · [portable zip](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-f857a4d.zip) · bring your own copy of KotOR</sub>
+
+</div>
+
+---
+
+## 🗣️ Your companions just woke up
+
+You remember Carth's lines. You could recite Bastila's. **Forget all of it.**
+
+In Unscripted, every companion is born for *your* game, powered by Player2 AI, and **no two playthroughs will ever
+meet the same person**.
+
+- 🎭 **A soul rolled from scratch.** A personality, a past, a buried secret, a temper. What they've lost, how
   their anger shows, what they want from you.
-- **Their own words.** No dialogue wheel. They speak, react, argue and joke in their own voice, and they remember
-  what you did three worlds ago.
-- **They watch your alignment.** Choke a merchant on Taris and they'll have something to say about it. Light side
-  or dark, they're keeping score.
-- **They live in the world.** They whisper reactions during canon quests, call out mines and hazards, spar with
-  you, learn from losing a duel, hand gifts to the people they trust, play pazaak, and talk to each other aboard the
-  Ebon Hawk between worlds.
-- **They write to you.** Datapad letters and keepsakes that live in your save, quests of their own, and a real
-  goodbye if you part ways, remembered in a gallery of past companions.
+- 💬 **No dialogue wheel. Ever.** They talk in their own words, argue, joke, and push back, and they remember what you
+  did **three planets ago**.
+- ⚖️ **They're watching your soul.** Force-choke a merchant on Taris and you *will* hear about it. Light side or
+  dark, they're keeping score.
+- 🗡️ **They live in the galaxy.** Whispered reactions during canon quests. Hazard callouts in a firefight. Sparring
+  matches, and lessons learned from losing a duel. Gifts for the people they trust. Pazaak at the cantina. Late-night
+  talks with each other aboard the Ebon Hawk.
+- 💌 **They leave a mark.** Handwritten datapad letters and keepsakes saved into your game. Quests of their very own.
+  And if you part ways, a real goodbye, remembered forever in your gallery of past companions.
 
-## ⚔️ KotOR I and KotOR II, finally one game
+*It's the party you always wished you had.*
 
-Own KotOR II? Unscripted pulls its **feats, Force powers and classes** into the KotOR I campaign, with KotOR II's
-interface look if you want it. The whole Old Republic toolkit, on the original adventure.
+---
 
-## 🌌 A living galaxy: up to 16 players
+## 🌌 The Living Galaxy
 
-This is the big one.
+<img src="docs/art/still-rift.jpg" width="49%"> <img src="docs/art/still-quad.jpg" width="49%">
 
-- **Dedicated multi-shard server.** Host on a spare PC or a mini PC: up to 16 players, with each world running as
-  its own shard. Server password, one-click UPnP port forwarding, and a live RCON console for health, memory and
-  NPCs.
-- **Pick your starting world.** Begin on **Taris, Korriban, Dantooine, Kashyyyk, Tatooine or Manaan**, then cross
-  the galaxy on the Ebon Hawk.
-- **Factions and gangs.** Join an order, climb its Prestige ladder, take its trials, unlock its gear. Blood-ring
-  duels on Korriban, tomb relic hunts, bounties.
-- **Raids.** Party up against world bosses that scale with your group, all the way to **Darth Malak on the
-  Star Forge**.
-- **Jedi vs Sith PvP.** Open-world alignment combat in the frontier zones, with sabers and Force powers kept in
-  sync on every player's screen.
-- **Dynamic quests and HoloCom chat.** Fresh objectives on every world, plus a proper multi-channel chat window
-  for your party, your faction and the whole server.
+**This is where it gets crazy.** Spin up a dedicated server and Knights of the Old Republic becomes a
+**16-player online galaxy**.
 
-## 🎮 Play your way
+| | |
+|---|---|
+| 🖥️ **Your own server** | Host on a gaming rig or a little mini PC in the corner. Each world runs as its own shard. Password lock, one-click UPnP port forwarding, a live RCON console. |
+| 🪐 **Pick your origin** | Start your legend on **Taris, Korriban, Dantooine, Kashyyyk, Tatooine or Manaan**, then jump between worlds on the Ebon Hawk. |
+| 🏴 **Factions and gangs** | Jedi Order or Sith Academy, Black Vulkars or the Bounty Hunters' Guild: swear yourself to a side. Pass its trial, climb its ranks, and unlock hidden quests for rare relic gear, like *Blood of Ajunta Pall* in the tombs of Korriban. |
+| 🐉 **Raids** | Gather your party and bring down world bosses that **scale to your group size**, all the way up to **Darth Malak himself on the Star Forge**. |
+| ⚡ **Jedi vs Sith** | Open-world alignment PvP in the frontier zones. Every saber swing and every Force power synced across every player's screen. |
+| 📡 **Always something to do** | Dynamic quests on every world, plus a full multi-channel HoloCom chat for your party, your faction and the whole server. |
 
-| Mode | Players | What it is |
-|---|---|---|
-| **Solo + AI companions** | 1 | The campaign with companions who think for themselves |
-| **Story co-op** | up to 3 | The host plays the hero, friends take over the party |
-| **Free co-op** | up to 8 | Everyone brings their own character |
-| **Living Galaxy server** | up to 16 | Dedicated multi-shard sandbox: factions, raids, PvP |
+<img src="docs/art/still-raid.jpg" width="49%"> <img src="docs/art/still-pvp.jpg" width="49%">
 
-## 🚀 Get in
+---
+
+## 🔥 One more thing…
+
+<img src="docs/art/still-k1k2.jpg" width="60%" align="right">
+
+**KotOR I and KotOR II. One game.**
+
+Got *The Sith Lords* installed? Unscripted pulls its **feats, Force powers and classes** straight into the original
+campaign, with KotOR II's interface look if you want it.
+
+Every tool the Old Republic ever gave you, in the adventure where it all began.
+
+<br clear="right">
+
+---
+
+## 🎮 Play it your way
+
+<div align="center">
+
+| 🧍 **Solo** | 👥 **Story Co-op** | 🧑‍🤝‍🧑 **Free Co-op** | 🌌 **Living Galaxy** |
+|:---:|:---:|:---:|:---:|
+| You + AI companions who think | Up to **3**: friends take over your party | Up to **8**: everyone brings a hero | Up to **16** on a dedicated server |
+
+</div>
+
+---
+
+## 🚀 Get in the game
 
 1. **[Download the installer](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-Setup-f857a4d.exe)**
-   and run it. No Python or Visual Studio needed: everything it uses is inside.
-2. Point the launcher at your **Star Wars: Knights of the Old Republic** folder. It works from a verified copy and
-   **never touches your original install or saves**.
-3. Play solo, host co-op, or open **Multiplayer Sandbox** to start a server or connect to one (UDP port 27015).
+   and run it. Everything it needs is inside: no Python, no Visual Studio, no fuss.
+2. **Point it at your KotOR folder.** It plays from a verified copy and **never touches your original install or
+   your saves**.
+3. **Choose your path:** play solo, host co-op, or open **Multiplayer Sandbox** to launch a server or join one
+   (UDP 27015).
 
-**You need:** Windows 11 64-bit (the tested system) and **your own copy of KotOR** (Steam recommended). KotOR II is
-optional. AI companions use the [Player2](https://player2.game) app, or your own OpenRouter key.
+**You'll need:** Windows 11 64-bit (the tested system) and **your own copy of Star Wars: Knights of the Old
+Republic** (Steam recommended). KotOR II is optional. AI companions run through the
+[Player2](https://player2.game) app, or your own OpenRouter key.
 
-> **Release candidate.** v0.6.0-rc1 is the first public build: expect rough edges, and tell us what breaks in
-> [Issues](https://github.com/KennyG1990/kotor-coop-lab/issues).
+<img src="docs/art/still-malak.jpg" width="100%">
+
+---
+
+## ❓ FAQ
+
+**Is it really free?** Yes. Free and open source, forever.
+
+**Do I need the original game?** Yes, your own copy. No game files are included or downloaded.
+
+**Will it mess up my install or saves?** No. It works from its own verified copy and leaves the original untouched.
+
+**Is it finished?** v0.6.0-rc1 is the first public release candidate. It's big, it's ambitious, and it has rough
+edges. Jump in, break it, and tell us in [Issues](https://github.com/KennyG1990/kotor-coop-lab/issues).
+
+---
+
+<div align="center">
+
+## ⭐ The galaxy is waiting.
+
+**[Download](https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.6.0-rc1)** ·
+**[Watch the trailer](https://youtu.be/Iu-p1OAJNIM)** · **Star this repo** to follow the launch ·
+**[Engine source](https://github.com/KennyG1990/kotor-coop-player2)**
+
+*May the Force be with you. Always.*
+
+</div>
 
 ---
 
