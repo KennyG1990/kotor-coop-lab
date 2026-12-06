@@ -199,7 +199,7 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
     return s;
 }
 
-void CoopReplication::apply(Game &game, Object &object, const EntityState &state, uint16_t fields) {
+void CoopReplication::apply(Game &game, Object &object, const EntityState &state, uint16_t fields, bool forceAnimRestart) {
     if (fields & kFieldPosition) {
         object.setPosition(glm::vec3(state.position.x, state.position.y, state.position.z));
         if (object.type() == ObjectType::Creature) {
@@ -302,14 +302,15 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
             scene::AnimationProperties properties;
             properties.flags = state.animFlags;
             properties.speed = state.animSpeed;
-            const auto &channels = model->animationChannels();
-            bool same = !channels.empty() && channels.front().anim &&
-                        channels.front().anim->name() == state.anim &&
-                        channels.front().properties.flags == properties.flags;
+            const auto *cur = replicatedChannel(*model);
+            bool same = !forceAnimRestart && cur && cur->anim &&
+                        cur->anim->name() == state.anim &&
+                        cur->properties.flags == properties.flags &&
+                        std::fabs(cur->properties.speed - properties.speed) <= 0.01f;
             if (!same) {
                 model->playAnimation(state.anim, nullptr, properties);
                 model->setAnimationTime(state.animTime);
-            } else if (std::abs(channels.front().time - state.animTime) > 0.18f) {
+            } else if (std::abs(cur->time - state.animTime) > 0.18f) {
                 model->setAnimationTime(state.animTime);
             }
         }

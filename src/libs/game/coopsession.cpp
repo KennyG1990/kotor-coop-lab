@@ -3192,6 +3192,9 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     Vec3 prevPos = replica.state.position;
     uint32_t prevTick = replica.velocityTick;
+    bool animRestarted = (record.fields & kFieldAnim) != 0 &&
+                         !replica.state.anim.empty() &&
+                         record.state.animSerial != replica.state.animSerial;
     mergeEntity(replica.state, record.state, record.fields);
     if ((record.fields & kFieldPosition) && replica.state.type == static_cast<uint8_t>(ObjectType::Creature)) {
         if (prevTick > 0 && _applyingTick > prevTick && (_applyingTick - prevTick) <= 10) {
@@ -3247,7 +3250,7 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     }
     auto *ownCreature = id == controlledHostId() ? dynamic_cast<Creature *>(object.get()) : nullptr;
     bool wasStealthed = ownCreature && ownCreature->isStealthed();
-    CoopReplication::apply(_game, *object, replica.state, record.fields);
+    CoopReplication::apply(_game, *object, replica.state, record.fields, animRestarted);
     if (ownCreature && ownCreature->isStealthed() != wasStealthed) {
         // The host turned this player's Stealth Mode on or off: its feedback line.
         _game.stealthFeedback(*ownCreature, ownCreature->isStealthed());
@@ -4480,6 +4483,8 @@ json::object CoopSession::dumpJson() const {
         entry["facing"] = s.facing;
         if (!s.anim.empty()) {
             entry["anim"] = s.anim;
+            entry["animSerial"] = s.animSerial;
+            entry["animSpeed"] = s.animSpeed;
         }
         entry["hp"] = s.hp;
         entry["maxhp"] = s.maxHp;

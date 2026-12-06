@@ -66,6 +66,11 @@
 #include "reone/resource/gff.h"
 #include "reone/net/transport.h"
 #include "reone/scene/collision.h"
+#include "reone/graphics/animation.h"
+#include "reone/graphics/model.h"
+#include "reone/graphics/modelnode.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/node/model.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -5553,6 +5558,128 @@ TEST(CoopAnimationTest, a_clip_goes_at_the_host_s_time_while_the_client_has_no_b
     EXPECT_TRUE(CoopReplication::animationDue(sent, now, 160, dt, false));
     net::EntityState still;
     EXPECT_FALSE(CoopReplication::animationDue(still, still, 160, dt, true)) << "no clip, nothing to send";
+}
+
+namespace {
+
+std::shared_ptr<graphics::Model> makeAnimSyncTestModel() {
+    auto root = std::make_shared<graphics::ModelNode>(
+        0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto makeAnim = [](const std::string &name) {
+        auto animRoot = std::make_shared<graphics::ModelNode>(
+            0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
+        return std::make_shared<graphics::Animation>(
+            name, 1.0f, 0.0f, "root_node", std::move(animRoot), std::vector<graphics::Animation::Event> {});
+    };
+    return std::make_shared<graphics::Model>(
+        "anim_sync_test",
+        graphics::MdlClassification::character,
+        std::move(root),
+        std::vector<std::shared_ptr<graphics::Animation>> {makeAnim("a1a"), makeAnim("pause1")},
+        "",
+        1.0f);
+}
+
+class AnimSyncTestCreature : public Creature {
+public:
+    using Creature::Creature;
+
+    void setSceneNode(std::shared_ptr<scene::SceneNode> node) {
+        _sceneNode = std::move(node);
+    }
+};
+
+} // namespace
+
+TEST_F(CoopNetTest, anim_apply_restarts_same_clip_when_serial_changes) {
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "anim_serial_test",
+        _engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        _engine.services().graphics,
+        _engine.services().audio,
+        _engine.services().resource);
+    auto model = makeAnimSyncTestModel();
+    auto bodyNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    AnimSyncTestCreature creature(9001, "anim_serial_test", *_game, _engine.services());
+    creature.setSceneNode(bodyNode);
+
+    net::EntityState s;
+    s.anim = "a1a";
+    s.animTime = 0.14f;
+    s.animSpeed = 1.0f;
+    CoopReplication::apply(*_game, creature, s, net::kFieldAnim, false);
+
+    std::string clip;
+    float time = 0.0f;
+    ASSERT_TRUE(CoopReplication::playingAnimation(creature, clip, time));
+    EXPECT_EQ("a1a", clip);
+    EXPECT_NEAR(0.14f, time, 0.01f);
+
+    // Same clip, animTime within 0.18s threshold, but serial changed (forceAnimRestart=true): must restart to 0.04s!
+    s.animTime = 0.04f;
+    CoopReplication::apply(*_game, creature, s, net::kFieldAnim, true);
+    ASSERT_TRUE(CoopReplication::playingAnimation(creature, clip, time));
+    EXPECT_EQ("a1a", clip);
+    EXPECT_NEAR(0.04f, time, 0.01f);
+}
+
+TEST_F(CoopNetTest, anim_apply_updates_speed_when_clip_name_unchanged) {
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "anim_speed_test",
+        _engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        _engine.services().graphics,
+        _engine.services().audio,
+        _engine.services().resource);
+    auto model = makeAnimSyncTestModel();
+    auto bodyNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    AnimSyncTestCreature creature(9002, "anim_speed_test", *_game, _engine.services());
+    creature.setSceneNode(bodyNode);
+
+    net::EntityState s;
+    s.anim = "a1a";
+    s.animTime = 0.20f;
+    s.animSpeed = 1.0f;
+    CoopReplication::apply(*_game, creature, s, net::kFieldAnim, false);
+    ASSERT_FALSE(bodyNode->animationChannels().empty());
+    EXPECT_NEAR(1.0f, bodyNode->animationChannels().front().properties.speed, 0.01f);
+
+    s.animSpeed = 2.0f;
+    CoopReplication::apply(*_game, creature, s, net::kFieldAnim, false);
+    ASSERT_FALSE(bodyNode->animationChannels().empty());
+    EXPECT_NEAR(2.0f, bodyNode->animationChannels().front().properties.speed, 0.01f);
+}
+
+TEST_F(CoopNetTest, anim_apply_negative_same_serial_within_threshold_does_not_snap) {
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "anim_no_snap_test",
+        _engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        _engine.services().graphics,
+        _engine.services().audio,
+        _engine.services().resource);
+    auto model = makeAnimSyncTestModel();
+    auto bodyNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    AnimSyncTestCreature creature(9003, "anim_no_snap_test", *_game, _engine.services());
+    creature.setSceneNode(bodyNode);
+
+    net::EntityState s;
+    s.anim = "a1a";
+    s.animTime = 0.30f;
+    s.animSpeed = 1.0f;
+    CoopReplication::apply(*_game, creature, s, net::kFieldAnim, false);
+
+    // Within 0.18s drift and same serial/speed -> must NOT snap time backwards
+    s.animTime = 0.22f;
+    CoopReplication::apply(*_game, creature, s, net::kFieldAnim, false);
+    std::string clip;
+    float time = 0.0f;
+    ASSERT_TRUE(CoopReplication::playingAnimation(creature, clip, time));
+    EXPECT_NEAR(0.30f, time, 0.01f);
 }
 
 // Better stand-ins (design note companion_standins): a copy of a companion

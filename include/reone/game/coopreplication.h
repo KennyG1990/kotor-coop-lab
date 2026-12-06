@@ -32,7 +32,7 @@ public:
      * Client: apply the named fields of a replicated state to the local copy.
      * No scripts, no actions, no dice; presentation follows the host.
      */
-    static void apply(Game &game, Object &object, const net::EntityState &state, uint16_t fields);
+    static void apply(Game &game, Object &object, const net::EntityState &state, uint16_t fields, bool forceAnimRestart = false);
 
     /** Client: the object's scene node at an interpolated transform. */
     static void presentTransform(Object &object, const net::Vec3 &position, float facing);
