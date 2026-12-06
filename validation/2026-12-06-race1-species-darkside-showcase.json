@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "utc": "2026-12-06T17:52:37.921883+00:00",
+  "species_count_listed": 23,
+  "showcased": [
+    {
+      "species": "human",
+      "label": "Human (Vanilla D)",
+      "tier": 1,
+      "dark_mode": 0
+    },
+    {
+      "species": "twilek",
+      "label": "Twi'lek Emerald (T1)",
+      "tier": 1,
+      "dark_mode": 1
+    },
+    {
+      "species": "chiss",
+      "label": "Chiss Cobalt (T1)",
+      "tier": 1,
+      "dark_mode": 0
+    },
+    {
+      "species": "zabrak",
+      "label": "Zabrak Crimson (T1)",
+      "tier": 1,
+      "dark_mode": 0
+    },
+    {
+      "species": "cathar",
+      "label": "Cathar Tawny (T1)",
+      "tier": 1,
+      "dark_mode": 2
+    },
+    {
+      "species": "duros",
+      "label": "Duros Slate (T2)",
+      "tier": 2,
+      "dark_mode": 1
+    },
+    {
+      "species": "wookiee",
+      "label": "Wookiee Brown (T2)",
+      "tier": 2,
+      "dark_mode": 2
+    }
+  ],
+  "screenshot": "<USER_HOME>\\.gemini\\antigravity\\brain\\c1eab47f-b606-4466-bfe0-00e2542f8193\\race1-darkside-showcase.png"
+}

@@ -1,0 +1,284 @@
+{
+  "ok": true,
+  "utc": "2026-12-06T11:36:54.154951+00:00",
+  "galaxy_mode": "combined",
+  "zone": "manm26aa",
+  "clients_connected": 4,
+  "client_names": [
+    "Alpha",
+    "Bravo",
+    "Charlie",
+    "Delta"
+  ],
+  "pairs_observed": 12,
+  "sample_count": 19,
+  "targets_chosen": [
+    {
+      "client": "Alpha",
+      "target": [
+        42.703,
+        -2.407
+      ],
+      "source": "mmo_ebon_board@direct(5.0m)"
+    },
+    {
+      "client": "Bravo",
+      "target": [
+        36.357,
+        -2.407
+      ],
+      "source": "mmo_kolto_tank@direct(2.8m)"
+    },
+    {
+      "client": "Charlie",
+      "target": [
+        39.848,
+        -7.544
+      ],
+      "source": "mmo_ops_board@direct(3.4m)"
+    }
+  ],
+  "start_positions": {
+    "Alpha": [
+      38.22,
+      -4.53,
+      59.1578
+    ],
+    "Bravo": [
+      39.56,
+      -6.3,
+      59.1576
+    ],
+    "Charlie": [
+      35.52,
+      -3.33,
+      59.158
+    ],
+    "Delta": [
+      38.1392,
+      -3.0492,
+      59.1579
+    ]
+  },
+  "end_positions": {
+    "Alpha": [
+      41.942,
+      -2.9334,
+      59.1577
+    ],
+    "Bravo": [
+      36.0971,
+      -3.374,
+      59.158
+    ],
+    "Charlie": [
+      39.0772,
+      -7.1557,
+      59.1576
+    ],
+    "Delta": [
+      38.1392,
+      -3.0492,
+      59.1579
+    ]
+  },
+  "displacements_m": {
+    "Alpha": 4.05,
+    "Bravo": 4.534
+  },
+  "sync_metrics": {
+    "local_vs_server_pos_drift_m": {
+      "count": 228,
+      "mean": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "settled_local_vs_server_pos_drift_m": {
+      "count": 60,
+      "mean": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "cross_observer_pos_spread_m": {
+      "count": 76,
+      "mean": 0.0049,
+      "p95": 0.0,
+      "max": 0.18
+    },
+    "settled_cross_observer_pos_spread_m": {
+      "count": 20,
+      "mean": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "facing_drift_deg": {
+      "count": 228,
+      "mean": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "anim_match_rate": 1.0,
+    "anim_checks": 228,
+    "anim_serial_bumps": 66,
+    "anim_speed_spread": {
+      "count": 76,
+      "mean": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "observer_tick_spread": {
+      "count": 19,
+      "mean": 0.7368,
+      "p95": 1.0,
+      "max": 1.0
+    },
+    "worst_spread_sample": {
+      "t": 11.063,
+      "phase": "moving",
+      "target": "Alpha",
+      "spread_m": 0.18,
+      "observers": {
+        "Bravo": {
+          "tick": 1532,
+          "pos": [
+            39.3956,
+            -4.4332,
+            59.1577
+          ],
+          "localPos": [
+            39.3956,
+            -4.4332,
+            59.1577
+          ],
+          "anim": "run",
+          "localAnim": "run"
+        },
+        "Charlie": {
+          "tick": 1532,
+          "pos": [
+            39.3827,
+            -4.2537,
+            59.1577
+          ],
+          "localPos": [
+            39.3827,
+            -4.2537,
+            59.1577
+          ],
+          "anim": "run",
+          "localAnim": "run"
+        },
+        "Delta": {
+          "tick": 1532,
+          "pos": [
+            39.3827,
+            -4.2537,
+            59.1577
+          ],
+          "localPos": [
+            39.3827,
+            -4.2537,
+            59.1577
+          ],
+          "anim": "run",
+          "localAnim": "run"
+        }
+      }
+    },
+    "worst_settled_spread_sample": {
+      "t": 1.172,
+      "phase": "settled",
+      "target": "Alpha",
+      "spread_m": 0.0,
+      "observers": {
+        "Bravo": {
+          "tick": 1240,
+          "pos": [
+            38.22,
+            -4.53,
+            59.1578
+          ],
+          "localPos": [
+            38.22,
+            -4.53,
+            59.1578
+          ],
+          "anim": "pause1",
+          "localAnim": "pause1"
+        },
+        "Charlie": {
+          "tick": 1240,
+          "pos": [
+            38.22,
+            -4.53,
+            59.1578
+          ],
+          "localPos": [
+            38.22,
+            -4.53,
+            59.1578
+          ],
+          "anim": "pause1",
+          "localAnim": "pause1"
+        },
+        "Delta": {
+          "tick": 1239,
+          "pos": [
+            38.22,
+            -4.53,
+            59.1578
+          ],
+          "localPos": [
+            38.22,
+            -4.53,
+            59.1578
+          ],
+          "anim": "pause1",
+          "localAnim": "pause1"
+        }
+      }
+    },
+    "hp_match_rate": 1.0,
+    "hp_checks": 228,
+    "target_anims_observed": {
+      "Alpha": [
+        "pause1",
+        "run"
+      ],
+      "Bravo": [
+        "pause1",
+        "run"
+      ],
+      "Charlie": [
+        "pause1",
+        "run"
+      ],
+      "Delta": [
+        "pause1"
+      ]
+    }
+  },
+  "multiplayer_checks": {
+    "party_invite_accept": true,
+    "guild_create_invite_accept_and_private_g": true,
+    "whisper_and_reply_isolated": true,
+    "factions_and_rep": true,
+    "economy_shop_bank_trade": true,
+    "rcon_sethp_cross_client_sync": {
+      "target_hp": 8,
+      "max_hp": 12,
+      "all_observers_synced": true
+    },
+    "rcon_players_online": [
+      "Alpha",
+      "Bravo",
+      "Charlie",
+      "Delta"
+    ],
+    "rcon_errors_count": 0
+  },
+  "screenshots": {
+    "group_cam_pitch": "<USER_HOME>\\.gemini\\antigravity\\brain\\c1eab47f-b606-4466-bfe0-00e2542f8193\\mmo-4client-cam-pitch.png",
+    "map_k2_notes_tint": "<USER_HOME>\\.gemini\\antigravity\\brain\\c1eab47f-b606-4466-bfe0-00e2542f8193\\mmo-k2-map-notes-tint.png"
+  }
+}
