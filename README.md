@@ -12,7 +12,9 @@ and a server full of Jedi and Sith fighting over the same worlds.**
 [Portable zip](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-f857a4d.zip) ·
 [Engine source](https://github.com/KennyG1990/kotor-coop-player2)
 
-![KotOR: Unscripted](docs/art/trailer-still.jpg)
+[![Watch the KotOR: Unscripted trailer](docs/art/trailer-still.jpg)](https://youtu.be/Iu-p1OAJNIM)
+
+**[▶ Watch the trailer on YouTube](https://youtu.be/Iu-p1OAJNIM)**
 
 </div>
 
