@@ -1,0 +1,568 @@
+{
+  "date": "2026-12-07",
+  "suite": "STORY-2 Live Emulated Multi-Step Quests (Player2 Unscripted Voicing)",
+  "player2_model": "gpt-oss-120b",
+  "ping_ms": 2141,
+  "scenarios_passed": 4,
+  "total_beats_voiced": 15,
+  "fallback_count": 0,
+  "max_server_step_sec": 0.093,
+  "max_wire_chars": 127,
+  "max_wire_bytes": 127,
+  "all_passed": true,
+  "scenarios": [
+    {
+      "scenario": "1. Stolen Heirloom Recovery (Taris)",
+      "archetype": "stolen_heirloom_recovery",
+      "player": "MiraSol (Light Lv4 Scoundrel)",
+      "invented_params": {
+        "title": "Stolen Relic: Vulkar Pickpocket Rix",
+        "target_thief": "Vulkar Pickpocket Rix",
+        "stolen_item": "Stolen Heirloom Robes (g_a_clothes05)",
+        "resolution_method": "persuaded",
+        "negative_turnin_blocked": "[TURN-IN BLOCKED] MiraSol: finish current objective first -> Loot Stolen Heirloom Robes (g_a_clothes05) from dropped pack.",
+        "take_item_verified": "1 -> 0"
+      },
+      "max_step_sec": 0.062,
+      "beats": [
+        {
+          "qid": "c14acd13",
+          "archetype": "stolen_heirloom_recovery",
+          "beat_kind": "quest_briefing",
+          "speaker": "Inspector Garren",
+          "speaker_role": "Upper City Directorate",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 9781,
+          "error": "",
+          "spoken": "You must confront Vulkar Pickpocket Rix, retrieve the Stolen Heirloom Robes and bring them to me.",
+          "npc_bark": "Time is short",
+          "mood": "respectful",
+          "wire_line": "[Inspector Garren] You must confront Vulkar Pickpocket Rix, retrieve the Stolen Heirloom Robes and bring them to me.",
+          "wire_chars": 116,
+          "wire_bytes": 116,
+          "params": {
+            "planet": "Taris",
+            "zone_id": "tar_m02aa",
+            "title": "Stolen Relic: Vulkar Pickpocket Rix",
+            "target_name": "Vulkar Pickpocket Rix",
+            "required_item_label": "Stolen Heirloom Robes",
+            "stage_kind": "defeat_or_confront",
+            "resolution_method": "",
+            "extra": {}
+          }
+        },
+        {
+          "qid": "c14acd13",
+          "archetype": "stolen_heirloom_recovery",
+          "beat_kind": "confront_persuade",
+          "speaker": "Vulkar Pickpocket Rix",
+          "speaker_role": "challenger_or_thief",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 8562,
+          "error": "",
+          "spoken": "You think you can take the robes? Hand them over, and I'll let you walk.",
+          "npc_bark": "Give it back",
+          "mood": "conspiratorial",
+          "wire_line": "[Vulkar Pickpocket Rix] You think you can take the robes? Hand them over, and I'll let you walk.",
+          "wire_chars": 96,
+          "wire_bytes": 96,
+          "params": {
+            "planet": "Taris",
+            "zone_id": "tar_m02aa",
+            "title": "Stolen Relic: Vulkar Pickpocket Rix",
+            "target_name": "Vulkar Pickpocket Rix",
+            "required_item_label": "Stolen Heirloom Robes",
+            "stage_kind": "defeat_or_confront",
+            "resolution_method": "persuaded",
+            "extra": {}
+          }
+        },
+        {
+          "qid": "c14acd13",
+          "archetype": "stolen_heirloom_recovery",
+          "beat_kind": "quest_complete",
+          "speaker": "Inspector Garren",
+          "speaker_role": "Upper City Directorate",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 4406,
+          "error": "",
+          "spoken": "Well done, you recovered the Heirloom Robes and returned them. The city thanks you for ending Rix's theft.",
+          "npc_bark": "Good work",
+          "mood": "respectful",
+          "wire_line": "[Inspector Garren] Well done, you recovered the Heirloom Robes and returned them. The city thanks you for ending Rix's theft.",
+          "wire_chars": 125,
+          "wire_bytes": 125,
+          "params": {
+            "planet": "Taris",
+            "zone_id": "tar_m02aa",
+            "title": "Stolen Relic: Vulkar Pickpocket Rix",
+            "target_name": "Vulkar Pickpocket Rix",
+            "required_item_label": "Stolen Heirloom Robes",
+            "stage_kind": "",
+            "resolution_method": "persuaded",
+            "extra": {
+              "resolution": "standard",
+              "resolution_method": "persuaded",
+              "outcome": "completed",
+              "is_induction": false,
+              "faction_name": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "2. Murder Investigation (Korriban)",
+      "archetype": "murder_investigation",
+      "player": "KaelVex (Dark Lv7 Sentinel)",
+      "invented_params": {
+        "title": "Murder Case: Archivist Soren",
+        "victim": "Archivist Soren",
+        "innocent_suspect": "Apprentice Korren",
+        "guilty_culprit": "Acolyte Nyssa",
+        "evidence": "Serrated Vibroblade Shard",
+        "clues_found": [
+          "Clean high-frequency vibroblade strike from behind while the victim was distracted.",
+          "Encrypted comlink logs showing urgent threats sent by Acolyte Nyssa ten minutes before death."
+        ],
+        "outcome": "righteous_conviction"
+      },
+      "max_step_sec": 0.031,
+      "beats": [
+        {
+          "qid": "3e485994",
+          "archetype": "murder_investigation",
+          "beat_kind": "quest_briefing",
+          "speaker": "Inquisitor Drexus",
+          "speaker_role": "Sith Academy Oversight",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 8813,
+          "error": "",
+          "spoken": "You must examine Soren's corpse, gather the vibroblade shard, and question Nyssa and Korren before judging.",
+          "npc_bark": "Proceed, sentinel",
+          "mood": "cautious",
+          "wire_line": "[Inquisitor Drexus] You must examine Soren's corpse, gather the vibroblade shard, and question Nyssa and Korren before judging.",
+          "wire_chars": 127,
+          "wire_bytes": 127,
+          "params": {
+            "planet": "Korriban",
+            "zone_id": "korr_m33aa",
+            "title": "Murder Case: Archivist Soren",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "interact_prop",
+            "resolution_method": "",
+            "extra": {
+              "victim_name": "Archivist Soren",
+              "suspects": [
+                "Acolyte Nyssa",
+                "Apprentice Korren"
+              ],
+              "evidence_label": "Serrated Vibroblade Shard"
+            }
+          }
+        },
+        {
+          "qid": "3e485994",
+          "archetype": "murder_investigation",
+          "beat_kind": "suspect_alibi",
+          "speaker": "Apprentice Korren",
+          "speaker_role": "Sith Hopeful",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 4062,
+          "error": "",
+          "spoken": "I argued over pay earlier, but four witnesses saw me at the cantina bar during shift change.",
+          "npc_bark": "...",
+          "mood": "cautious",
+          "wire_line": "[Apprentice Korren] I argued over pay earlier, but four witnesses saw me at the cantina bar during shift change.",
+          "wire_chars": 112,
+          "wire_bytes": 112,
+          "params": {
+            "planet": "Korriban",
+            "zone_id": "korr_m33aa",
+            "title": "Murder Case: Archivist Soren",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "talk_npc",
+            "resolution_method": "",
+            "extra": {
+              "victim_name": "Archivist Soren",
+              "suspect_title": "Sith Hopeful",
+              "is_guilty": false,
+              "alibi": "I argued over pay earlier, yes\u2014but four witnesses saw me at the cantina bar during the shift change.",
+              "clues": [
+                "Clean high-frequency vibroblade strike from behind while the victim was distracted.",
+                "Encrypted comlink logs showing urgent threats sent by Acolyte Nyssa ten minutes before death."
+              ]
+            }
+          }
+        },
+        {
+          "qid": "3e485994",
+          "archetype": "murder_investigation",
+          "beat_kind": "suspect_confront",
+          "speaker": "Acolyte Nyssa",
+          "speaker_role": "Tomb Excavations Lead",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 5297,
+          "error": "",
+          "spoken": "You think I killed Soren? My comlink was broken, I was nowhere near the tomb threshold.",
+          "npc_bark": "",
+          "mood": "conspiratorial",
+          "wire_line": "[Acolyte Nyssa] You think I killed Soren? My comlink was broken, I was nowhere near the tomb threshold.",
+          "wire_chars": 103,
+          "wire_bytes": 103,
+          "params": {
+            "planet": "Korriban",
+            "zone_id": "korr_m33aa",
+            "title": "Murder Case: Archivist Soren",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "talk_npc",
+            "resolution_method": "",
+            "extra": {
+              "victim_name": "Archivist Soren",
+              "suspect_title": "Tomb Excavations Lead",
+              "is_guilty": true,
+              "alibi": "My comlink was broken all morning! Nobody can place me anywhere near Tomb Threshold.",
+              "clues": [
+                "Clean high-frequency vibroblade strike from behind while the victim was distracted.",
+                "Encrypted comlink logs showing urgent threats sent by Acolyte Nyssa ten minutes before death."
+              ]
+            }
+          }
+        },
+        {
+          "qid": "3e485994",
+          "archetype": "murder_investigation",
+          "beat_kind": "quest_complete",
+          "speaker": "Inquisitor Drexus",
+          "speaker_role": "Sith Academy Oversight",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 9453,
+          "error": "",
+          "spoken": "Your verdict is just, KaelVex. The murderer of Archivist Soren shall face the Dark Council's judgment.",
+          "npc_bark": "Justice served",
+          "mood": "proud",
+          "wire_line": "[Inquisitor Drexus] Your verdict is just, KaelVex. The murderer of Archivist Soren shall face the Dark Council's judgment.",
+          "wire_chars": 122,
+          "wire_bytes": 122,
+          "params": {
+            "planet": "Korriban",
+            "zone_id": "korr_m33aa",
+            "title": "Murder Case: Archivist Soren",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "",
+            "resolution_method": "standard",
+            "extra": {
+              "resolution": "standard",
+              "resolution_method": "standard",
+              "outcome": "righteous_conviction",
+              "is_induction": false,
+              "faction_name": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "3. Faction Diplomacy Mediation (Manaan)",
+      "archetype": "faction_diplomacy_mediation",
+      "player": "TalenRye (Gray Lv6 Consular)",
+      "invented_params": {
+        "title": "Mediate: Republic Envoy Vex vs Sith Attache Mar",
+        "disputants": [
+          "Republic Envoy Vex",
+          "Sith Attache Mar"
+        ],
+        "outcome": "completed"
+      },
+      "max_step_sec": 0.093,
+      "beats": [
+        {
+          "qid": "4784ffa0",
+          "archetype": "faction_diplomacy_mediation",
+          "beat_kind": "quest_briefing",
+          "speaker": "Judge Shael",
+          "speaker_role": "Ahto High Court",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 5297,
+          "error": "",
+          "spoken": "You must hear Vex and Mar, verify the Charter Terminal, then I will issue my ruling.",
+          "npc_bark": "Proceed, consular",
+          "mood": "respectful",
+          "wire_line": "[Judge Shael] You must hear Vex and Mar, verify the Charter Terminal, then I will issue my ruling.",
+          "wire_chars": 98,
+          "wire_bytes": 98,
+          "params": {
+            "planet": "Manaan",
+            "zone_id": "manm26aa",
+            "title": "Mediate: Republic Envoy Vex vs Sith Attache Mar",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "talk_npc",
+            "resolution_method": "",
+            "extra": {
+              "disputants": [
+                "Republic Envoy Vex",
+                "Sith Attache Mar"
+              ]
+            }
+          }
+        },
+        {
+          "qid": "4784ffa0",
+          "archetype": "faction_diplomacy_mediation",
+          "beat_kind": "disputant_plea",
+          "speaker": "Republic Envoy Vex",
+          "speaker_role": "faction_delegate",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 8687,
+          "error": "",
+          "spoken": "You must hear both sides, verify the Charter Terminal, then I will render my ruling.",
+          "npc_bark": "Proceed",
+          "mood": "cautious",
+          "wire_line": "[Republic Envoy Vex] You must hear both sides, verify the Charter Terminal, then I will render my ruling.",
+          "wire_chars": 105,
+          "wire_bytes": 105,
+          "params": {
+            "planet": "Manaan",
+            "zone_id": "manm26aa",
+            "title": "Mediate: Republic Envoy Vex vs Sith Attache Mar",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "talk_npc",
+            "resolution_method": "",
+            "extra": {
+              "side_index": 0,
+              "disputants": [
+                "Republic Envoy Vex",
+                "Sith Attache Mar"
+              ]
+            }
+          }
+        },
+        {
+          "qid": "4784ffa0",
+          "archetype": "faction_diplomacy_mediation",
+          "beat_kind": "disputant_plea",
+          "speaker": "Sith Attache Mar",
+          "speaker_role": "faction_delegate",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 8750,
+          "error": "",
+          "spoken": "You must hear both sides before I rule, TalenRye.",
+          "npc_bark": "Hear them both",
+          "mood": "cautious",
+          "wire_line": "[Sith Attache Mar] You must hear both sides before I rule, TalenRye.",
+          "wire_chars": 68,
+          "wire_bytes": 68,
+          "params": {
+            "planet": "Manaan",
+            "zone_id": "manm26aa",
+            "title": "Mediate: Republic Envoy Vex vs Sith Attache Mar",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "talk_npc",
+            "resolution_method": "",
+            "extra": {
+              "side_index": 1,
+              "disputants": [
+                "Republic Envoy Vex",
+                "Sith Attache Mar"
+              ]
+            }
+          }
+        },
+        {
+          "qid": "4784ffa0",
+          "archetype": "faction_diplomacy_mediation",
+          "beat_kind": "quest_complete",
+          "speaker": "Judge Shael",
+          "speaker_role": "Ahto High Court",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 5656,
+          "error": "",
+          "spoken": "Your mediation succeeded, TalenRye. The Charter Terminal stands neutral, and peace endures here.",
+          "npc_bark": "",
+          "mood": "respectful",
+          "wire_line": "[Judge Shael] Your mediation succeeded, TalenRye. The Charter Terminal stands neutral, and peace endures here.",
+          "wire_chars": 110,
+          "wire_bytes": 110,
+          "params": {
+            "planet": "Manaan",
+            "zone_id": "manm26aa",
+            "title": "Mediate: Republic Envoy Vex vs Sith Attache Mar",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "",
+            "resolution_method": "peace_brokered",
+            "extra": {
+              "resolution": "peace_brokered",
+              "resolution_method": "peace_brokered",
+              "outcome": "completed",
+              "is_induction": false,
+              "faction_name": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "4. Mandalorian Lore Induction (Dxun Camp 402dxn)",
+      "archetype": "faction_induction",
+      "player": "OrdoVek (Unaligned Lv5 Soldier)",
+      "invented_params": {
+        "title": "Mandalorian: Rite of the Resol'nare",
+        "leader": "Rally Master Rohlan",
+        "challenger": "Clan Challenger Vexor",
+        "proof_item": "Beskar Oath Belt (a_belt_01)",
+        "take_item_verified": "1 -> 0",
+        "final_affiliations": [
+          "mandalorians"
+        ],
+        "reputation": {
+          "mandalorians": 100
+        }
+      },
+      "max_step_sec": 0.047,
+      "beats": [
+        {
+          "qid": "",
+          "archetype": "faction_induction",
+          "beat_kind": "hq_greeting",
+          "speaker": "Rally Master Rohlan",
+          "speaker_role": "Crusader Rally Master",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 9797,
+          "error": "",
+          "spoken": "Welcome, OrdoVek. You are eligible for the Rite of the Resol'nare.",
+          "npc_bark": "Ready your armor",
+          "mood": "respectful",
+          "wire_line": "[Rally Master Rohlan] Welcome, OrdoVek. You are eligible for the Rite of the Resol'nare.",
+          "wire_chars": 88,
+          "wire_bytes": 88,
+          "params": {
+            "planet": "Dxun",
+            "zone_id": "402dxn",
+            "title": "",
+            "target_name": "",
+            "required_item_label": "",
+            "stage_kind": "",
+            "resolution_method": "",
+            "extra": {
+              "faction_name": "Mandalorian Clans",
+              "rank_title": "Verd Recruit",
+              "rep": 0,
+              "induction_status": "eligible",
+              "induction_detail": "Eligible to start 'Rite of the Resol'nare' for Mandalorian Clans."
+            }
+          }
+        },
+        {
+          "qid": "39ef3877",
+          "archetype": "faction_induction",
+          "beat_kind": "confront_attack",
+          "speaker": "Clan Challenger Vexor",
+          "speaker_role": "faction_challenger",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 6500,
+          "error": "",
+          "spoken": "You think you can wear Neo-Crusader iron? Face me, OrdoVek, and earn the Beskar Oath Belt or die.",
+          "npc_bark": "Stand and fight!",
+          "mood": "hostile",
+          "wire_line": "[Clan Challenger Vexor] You think you can wear Neo-Crusader iron? Face me, OrdoVek, and earn the Beskar Oath Belt or die.",
+          "wire_chars": 121,
+          "wire_bytes": 121,
+          "params": {
+            "planet": "Dxun",
+            "zone_id": "402dxn",
+            "title": "Mandalorian: Rite of the Resol'nare",
+            "target_name": "Clan Challenger Vexor",
+            "required_item_label": "Beskar Oath Belt",
+            "stage_kind": "defeat_or_confront",
+            "resolution_method": "",
+            "extra": {}
+          }
+        },
+        {
+          "qid": "39ef3877",
+          "archetype": "faction_induction",
+          "beat_kind": "quest_briefing",
+          "speaker": "Rally Master Rohlan",
+          "speaker_role": "Mandalorian Clans Recruiter",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 7578,
+          "error": "",
+          "spoken": "You must face Clan Challenger Vexor, claim the Beskar Oath Belt, and bring it to me.",
+          "npc_bark": "Prove yourself.",
+          "mood": "proud",
+          "wire_line": "[Rally Master Rohlan] You must face Clan Challenger Vexor, claim the Beskar Oath Belt, and bring it to me.",
+          "wire_chars": 106,
+          "wire_bytes": 106,
+          "params": {
+            "planet": "Dxun",
+            "zone_id": "402dxn",
+            "title": "Mandalorian: Rite of the Resol'nare",
+            "target_name": "Clan Challenger Vexor",
+            "required_item_label": "Beskar Oath Belt",
+            "stage_kind": "defeat_or_confront",
+            "resolution_method": "",
+            "extra": {
+              "faction_name": "Mandalorian Clans Recruiter",
+              "challenger": "Clan Challenger Vexor"
+            }
+          }
+        },
+        {
+          "qid": "39ef3877",
+          "archetype": "faction_induction",
+          "beat_kind": "quest_complete",
+          "speaker": "Rally Master Rohlan",
+          "speaker_role": "Mandalorian Clans Recruiter",
+          "source": "player2",
+          "model": "gpt-oss-120b",
+          "latency_ms": 7109,
+          "error": "",
+          "spoken": "Well done, OrdoVek. You have claimed the Beskar Oath Belt and proven your worth.",
+          "npc_bark": "Honor earned",
+          "mood": "proud",
+          "wire_line": "[Rally Master Rohlan] Well done, OrdoVek. You have claimed the Beskar Oath Belt and proven your worth.",
+          "wire_chars": 102,
+          "wire_bytes": 102,
+          "params": {
+            "planet": "Dxun",
+            "zone_id": "402dxn",
+            "title": "Mandalorian: Rite of the Resol'nare",
+            "target_name": "Clan Challenger Vexor",
+            "required_item_label": "Beskar Oath Belt",
+            "stage_kind": "",
+            "resolution_method": "standard",
+            "extra": {
+              "resolution": "standard",
+              "resolution_method": "standard",
+              "outcome": "completed",
+              "is_induction": true,
+              "faction_name": "Mandalorian Clans"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

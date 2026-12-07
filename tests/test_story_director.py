@@ -258,6 +258,142 @@ class EmergentStoryAndPdvaGroundingTests(unittest.TestCase):
             )
             router.shutdown(wait=False)
 
+    def test_clean_spoken_dialogue_and_no_murder_spoiler_leak(self):
+        cleaned = story_mod._clean_spoken_dialogue(
+            '*nods slowly* [Inquisitor Drexus — Sith Investigator] \u201cBring me the pack before Side\u2011Alley dawn \u2014 hurry!\u201d *smirks*',
+            'Inquisitor Drexus',
+        )
+        self.assertEqual(cleaned, 'Bring me the pack before Side-Alley dawn - hurry!')
+        self.assertTrue(cleaned.isascii())
+
+        seen_prompts = []
+
+        class InspectingClient:
+            last_model = 'mock-voice-120b'
+
+            def __init__(self, gid, *, route=None, root=None, **kw):
+                pass
+
+            def _structured_call(self, messages, name, schema, resource, check, **kw):
+                seen_prompts.append(messages[0]['content'])
+                # Intentionally noisy reply with asterisk actions + prefix + long trailing text
+                return check(dict(
+                    spoken='*leans over datapad* [Inquisitor Drexus] Investigate the dock body — never reveal Suspect GuiltyOne.',
+                    npc_bark='*glares* Find the truth!',
+                    mood='conspiratorial',
+                ))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = ChatCapableHost(module='korr_m33aa')
+            host.add_client(9, 'DarthVex', [4.0, 2.0, 0.0], credits=500, level=5)
+            cfg = sbx_srv.SandboxServerConfig(zone_id='korr_m33aa', bot_count=0).clean()
+            router = sbx_srv.SandboxAiRouter(root, cfg, client_factory=InspectingClient)
+            daemon = sbx_srv.SandboxServerDaemon(
+                root, host, Path(tmp) / 'srv', cfg, ai_router=router, seed=11,
+            )
+            daemon.initialize_world()
+            daemon.step()
+
+            mq = dq_mod.build_deterministic_quest(daemon.zone, 'murder_investigation', player_level=5, rng=random.Random(3))
+            culprit = mq['suspects'][mq['culprit_index']]['name']
+            packet = story_mod.build_quest_beat_packet(
+                daemon, mq, mq['patron_name'], 'Arbiter', 'quest_briefing', 'DarthVex', host.clients[0],
+                extra=dict(
+                    victim_name=mq['victim_name'],
+                    suspects=[s['name'] for s in mq['suspects']],
+                    evidence_label=mq['evidence_label'],
+                    culprit_name=culprit,
+                    culprit_index=mq['culprit_index'],
+                ),
+            )
+            self.assertNotIn('culprit_name', packet['extra'])
+            self.assertNotIn('culprit_index', packet['extra'])
+            fb = story_mod.build_offline_beat_voice(packet)
+            vres = router.voice_quest_beat(packet, fallback=fb)
+            emitted = story_mod.emit_voiced_quest_beat(daemon, packet, vres, npc_id=841)
+            self.assertTrue(seen_prompts)
+            self.assertNotIn('is_guilty', seen_prompts[0])
+            self.assertNotIn('culprit_name', seen_prompts[0])
+            self.assertNotIn('culprit_index', seen_prompts[0])
+            self.assertNotIn('*', emitted['spoken'])
+            self.assertNotIn('*', emitted['npc_bark'])
+            self.assertLessEqual(emitted['wire_chars'], 180)
+            self.assertLessEqual(emitted['wire_bytes'], 200)
+            router.shutdown(wait=False)
+
+    def test_async_quest_beat_voicing_drives_beats_without_stalling_step(self):
+        prompts = []
+
+        class SequencedVoiceClient:
+            last_model = 'mock-p2-120b'
+
+            def __init__(self, gid, *, route=None, root=None, **kw):
+                pass
+
+            def _structured_call(self, messages, name, schema, resource, check, **kw):
+                sys_p = messages[0]['content']
+                prompts.append((name, sys_p))
+                if 'beat=confront_persuade' in sys_p:
+                    return check(dict(spoken='Mercy works, spacer! Grab the pack and forget my face.', npc_bark='Grab it!', mood='desperate'))
+                if 'beat=suspect_confront' in sys_p:
+                    return check(dict(spoken='Keep your voice down! Those port logs are forged, accept 300 credits instead.', npc_bark='Not here!', mood='conspiratorial'))
+                if 'beat=disputant_plea' in sys_p:
+                    return check(dict(spoken='Our guild held that charter fifty seasons before those smugglers docked!', npc_bark='Hear us!', mood='cautious'))
+                if 'beat=quest_complete' in sys_p:
+                    return check(dict(spoken='Well settled without blood spilled — take your cut cleanly.', npc_bark='', mood='warm'))
+                return check(dict(spoken='Engine facts locked — take this sector lead and watch your flank.', npc_bark='Stay sharp.', mood='respectful'))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = ChatCapableHost(module='tar_m02aa')
+            host.add_client(11, 'Kaelen', [10.0, 20.0, 0.0], credits=500, level=5)
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', ai_provider='player2', bot_count=0).clean()
+            router = sbx_srv.SandboxAiRouter(root, cfg, client_factory=SequencedVoiceClient)
+            daemon = sbx_srv.SandboxServerDaemon(
+                root, host, Path(tmp) / 'srv', cfg, ai_router=router, seed=19,
+            )
+            daemon.initialize_world()
+            daemon.step()
+
+            guest = host.clients[0]
+            # 1. Stolen heirloom: quest_briefing -> thief confront_persuade -> drop loot -> quest_complete
+            hq = dq_mod.build_deterministic_quest(daemon.zone, 'stolen_heirloom_recovery', player_level=5, rng=random.Random(5))
+            self.assertTrue(daemon._accept_dynamic_quest('Kaelen', guest, hq))
+            live_hq = daemon._ensure_player('Kaelen')['active_dynamic_quests'][-1]
+            sp_id = daemon.dq_spawns[live_hq['qid']]['thief_id']
+            daemon._open_thief_confront_menu(11, 'Kaelen', guest, live_hq, sp_id)
+            daemon._pending_menus[11][1]()  # Persuade option -> async quest beat #2
+            host.granted_by_who.setdefault('11', []).append(live_hq['required_item_tpl'])
+            live_hq['stages'][1]['done'] = True
+            live_hq['stage_index'] = 2
+            daemon._handle_dynamic_quest_turnin('Kaelen', guest, live_hq, resolution='standard')
+
+            # 2. Disputant plea voice dispatch via sequential beat without cooldown drop
+            dq = dq_mod.build_deterministic_quest(daemon.zone, 'faction_diplomacy_mediation', player_level=5, rng=random.Random(9))
+            self.assertTrue(daemon._accept_dynamic_quest('Kaelen', guest, dq))
+            live_dq = daemon._ensure_player('Kaelen')['active_dynamic_quests'][-1]
+            host.interactions.append(dict(clientId=11, player='Kaelen', role=f"dq_disp_{live_dq['qid']}_0", targetId=901))
+            host.interactions.append(dict(clientId=11, player='Kaelen', role=f"dq_disp_{live_dq['qid']}_1", targetId=902))
+
+            t0 = time.monotonic()
+            daemon.step()
+            self.assertLess(time.monotonic() - t0, 0.08)
+            for _ in range(30):
+                time.sleep(0.02)
+                daemon.step()
+                if router.inflight_count() == 0 and len(getattr(daemon, '_last_voiced_beats', ())) >= 6:
+                    break
+            beats = list(getattr(daemon, '_last_voiced_beats', ()))
+            kinds = [b['beat_kind'] for b in beats]
+            self.assertIn('quest_briefing', kinds)
+            self.assertIn('confront_persuade', kinds)
+            self.assertIn('quest_complete', kinds)
+            self.assertEqual(kinds.count('disputant_plea'), 2)
+            self.assertTrue(all(b['source'] == 'player2' for b in beats))
+            self.assertTrue(any('Forged' in line or 'Mercy works' in line for line in host.said))
+            router.shutdown(wait=False)
+
 
 if __name__ == '__main__':
     unittest.main()

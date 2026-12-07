@@ -15,6 +15,7 @@ Implements `STORY-1`, synthesizing four verified industry narrative architecture
 """
 from dataclasses import dataclass
 import random
+import re
 import time
 import uuid
 
@@ -927,3 +928,240 @@ def format_story_chronicle(prec: dict) -> str:
         f"[CHRONICLE] {ch['act_title']} | Traits: {', '.join(top_traits) or 'Unformed'} | "
         f"Nemeses: {nem_txt} | Recent Deeds: {recent_d}"
     )
+
+
+_ASTERISK_ACTION_RE = re.compile(r'\*[^*\n]{1,120}\*')
+_ASCII_TYPO_TRANS = str.maketrans({
+    '\u2014': ' - ',
+    '\u2013': '-',
+    '\u2011': '-',
+    '\u2010': '-',
+    '\u2212': '-',
+    '\u2018': "'",
+    '\u2019': "'",
+    '\u201c': '"',
+    '\u201d': '"',
+    '\u2026': '...',
+    '\u00a0': ' ',
+})
+
+
+def _clean_spoken_dialogue(text: str, speaker_name: str = '') -> str:
+    """Normalize KotOR ASCII typography, strip *stage directions*, leading tags, and outer quotes."""
+    raw = str(text or '').translate(_ASCII_TYPO_TRANS)
+    s = _ASTERISK_ACTION_RE.sub(' ', raw)
+    s = ' '.join(s.split()).strip()
+    sp = ' '.join(str(speaker_name or '').translate(_ASCII_TYPO_TRANS).split()).strip()
+    if s.startswith('['):
+        rb = s.find(']')
+        if 0 < rb <= 48:
+            inner = s[1:rb].strip()
+            if not sp or sp.lower() in inner.lower() or ' - ' in inner:
+                s = s[rb + 1:].lstrip(' :-')
+    if sp and s.lower().startswith(sp.lower() + ':'):
+        s = s[len(sp) + 1:].lstrip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
+        s = s[1:-1].strip()
+    return ' '.join(s.split()).strip()
+
+
+def build_quest_beat_packet(daemon, quest: dict | None, speaker_name: str, speaker_role: str,
+                            beat_kind: str, pname: str, guest_entry: dict | None,
+                            *, extra: dict | None = None) -> dict:
+    """Compile canonical engine-invented quest parameters for unscripted LLM voice-over."""
+    q = quest if isinstance(quest, dict) else {}
+    prec = daemon._ensure_player(pname) if hasattr(daemon, '_ensure_player') else {}
+    ch = ensure_chronicle(prec)
+    lvl = daemon._effective_level(guest_entry) if (guest_entry and hasattr(daemon, '_effective_level')) else max(1, int(prec.get('last_level') or 1))
+    st = dq_mod.current_stage(q) if q else None
+    req_tpl, req_lbl = dq_mod.quest_requires_item(q) if q else ('', '')
+    zone_obj = getattr(daemon, 'zone', None)
+    clean_extra = {}
+    for k, v in (extra or {}).items():
+        if beat_kind == 'quest_briefing' and k in ('culprit_index', 'culprit_name', 'is_guilty'):
+            continue
+        if isinstance(v, (list, tuple)):
+            clean_extra[k] = [str(x)[:96] for x in v[:6]]
+        elif isinstance(v, bool):
+            clean_extra[k] = v
+        elif isinstance(v, (int, float)):
+            clean_extra[k] = v
+        elif v is not None:
+            clean_extra[k] = str(v)[:180]
+    return dict(
+        qid=str(q.get('qid') or ''),
+        archetype=str(q.get('archetype') or ('faction_induction' if clean_extra.get('faction_name') else '')),
+        quest_tier=str(q.get('quest_tier') or 'contract'),
+        planet=str(getattr(zone_obj, 'planet', '') or q.get('planet') or 'Galaxy'),
+        zone_id=str(getattr(zone_obj, 'zone_id', '') or q.get('target_zone') or ''),
+        zone_label=str(getattr(zone_obj, 'label', '') or q.get('target_zone_label') or ''),
+        title=str(q.get('title') or ''),
+        briefing=str(q.get('briefing') or ''),
+        patron_name=str(q.get('patron_name') or ''),
+        target_name=str(q.get('target_name') or ''),
+        required_item_label=str(req_lbl or q.get('required_item_label') or ''),
+        required_item_tpl=str(req_tpl or ''),
+        stage_kind=str((st or {}).get('kind') or ''),
+        stage_label=str((st or {}).get('label') or ''),
+        speaker_name=str(speaker_name or 'Contact'),
+        speaker_role=str(speaker_role or 'npc'),
+        beat_kind=str(beat_kind or 'quest_briefing'),
+        resolution_method=str(q.get('resolution_method') or clean_extra.get('resolution_method') or ''),
+        player=dict(
+            name=str(pname or 'Traveller'),
+            level=int(lvl),
+            class_key=str(prec.get('class_key') or 'soldier'),
+            alignment_band=alignment_band_of(prec.get('alignment', 50)),
+            act_title=str(ch.get('act_title') or ACT_TITLES[1]),
+            affiliations=list(prec.get('affiliations') or ()),
+            recent_deeds=[str(d.get('title') or '') for d in (ch.get('deeds') or ())[-3:] if isinstance(d, dict)],
+            active_nemeses=[str(n.get('name') or '') for n in active_nemeses(prec)],
+        ),
+        extra=clean_extra,
+    )
+
+
+def build_offline_beat_voice(packet: dict) -> dict:
+    """Deterministic fallback voice lines keyed strictly from server quest parameters."""
+    bk = str(packet.get('beat_kind') or 'quest_briefing')
+    pname = str((packet.get('player') or {}).get('name') or 'spacer')
+    title = str(packet.get('title') or 'this contract')
+    brief = str(packet.get('briefing') or '')
+    item_lbl = str(packet.get('required_item_label') or 'the gear')
+    tname = str(packet.get('target_name') or 'my rival')
+    ex = packet.get('extra') or {}
+
+    if bk == 'confront_attack':
+        spoken = f"Try taking {item_lbl} from cold hands, {pname}!"
+        bark, mood = "Not without a fight!", 'hostile'
+    elif bk == 'confront_persuade':
+        spoken = f"Fine, {pname}! Keep my life out of it — grab {item_lbl} from the pack and let me vanish."
+        bark, mood = "Take it and walk!", 'desperate'
+    elif bk == 'confront_buyoff':
+        spoken = f"Credits speak louder than blasters, {pname}. Claim {item_lbl} and forget you saw me."
+        bark, mood = "Pleasure doing business.", 'cautious'
+    elif bk == 'escort_rally':
+        spoken = f"Stay close, {pname} — keep hostiles off me until we reach extraction."
+        bark, mood = "Keep moving!", 'desperate'
+    elif bk == 'disputant_plea':
+        spoken = f"Hear us out, {pname}: check the arbitration terminal carefully before judging this charter."
+        bark, mood = "Judge the charter fairly!", 'cautious'
+    elif bk == 'suspect_confront':
+        clues = list(ex.get('clues') or ())
+        if ex.get('is_guilty') and clues:
+            spoken = f"Watch your accusations, {pname}. Those logs prove nothing — keep quiet and we can make a deal."
+            bark, mood = "Lower your voice!", 'conspiratorial'
+        else:
+            spoken = str(ex.get('alibi') or f"Check the logs again, {pname} — I had nothing to do with it.")
+            bark, mood = "I stand by my alibi.", 'cautious'
+    elif bk == 'suspect_alibi':
+        spoken = str(ex.get('alibi') or f"Ask the dock sensors, {pname} — I wasn't near the body.")
+        bark, mood = '', 'cautious'
+    elif bk == 'hq_greeting':
+        f_name = str(ex.get('faction_name') or 'our order')
+        r_title = str(ex.get('rank_title') or 'Traveller')
+        spoken = f"Welcome to {packet.get('zone_label') or f_name}, {pname}. Deeds—not idle boasts—earn standing with {f_name} ({r_title})."
+        bark, mood = '', 'respectful'
+    elif bk == 'quest_complete':
+        res_m = str(ex.get('resolution_method') or ex.get('resolution') or 'standard')
+        if res_m == 'false_accuse':
+            spoken = f"You condemned the wrong spacer on '{title}', {pname} — the real killer slipped away."
+            mood = 'hostile'
+        elif res_m == 'bribe':
+            spoken = f"So hush money settled '{title}', {pname}. Remember secrets have weight in this galaxy."
+            mood = 'conspiratorial'
+        elif res_m == 'persuaded':
+            spoken = f"Impressive restraint settling '{title}' without bloodshed, {pname}. Take your earned cut."
+            mood = 'warm'
+        else:
+            spoken = f"Clean finish on '{title}', {pname} — word of this will spread across {packet.get('planet') or 'the sector'}."
+            mood = 'proud'
+        bark = ''
+    else:
+        spoken = brief or f"{pname}, '{title}' needs handling in {packet.get('zone_label') or 'this sector'}."
+        bark, mood = '', 'respectful'
+
+    return dict(spoken=spoken, npc_bark=bark, mood=mood, source='fallback', model='offline', latency_ms=0)
+
+
+def emit_voiced_quest_beat(daemon, packet: dict, voice_result: dict | None, *, npc_id: int = 0) -> dict:
+    """Clean unscripted LLM dialogue, enforce wire limits, emit to game chat/bark, and record telemetry."""
+    res = dict(voice_result or {})
+    speaker = str(packet.get('speaker_name') or 'Contact')
+    prefix = f"[{speaker}] "
+    max_body_chars = max(48, CHAT_WIRE_MAX_CHARS - len(prefix))
+    max_body_bytes = max(48, CHAT_WIRE_MAX_BYTES - len(prefix.encode('utf-8')))
+
+    fb = build_offline_beat_voice(packet)
+    cleaned = _clean_spoken_dialogue(str(res.get('spoken') or ''), speaker)
+    if not cleaned:
+        cleaned = _clean_spoken_dialogue(fb['spoken'], speaker)
+        source = 'fallback'
+        model = 'offline'
+    else:
+        source = str(res.get('source') or 'fallback')
+        model = str(res.get('model') or 'offline')
+    spoken = _clip_chat(cleaned, max_body_chars, max_body_bytes)
+    bark = _clip_chat(_clean_spoken_dialogue(str(res.get('npc_bark') or ''), speaker), 72, 84)
+    mood = str(res.get('mood') or fb.get('mood') or 'cautious')
+    latency_ms = int(res.get('latency_ms') or 0)
+
+    wire_line = f"{prefix}{spoken}"
+    if hasattr(daemon, '_say'):
+        daemon._say(wire_line)
+    if bark and int(npc_id or 0) > 0 and hasattr(daemon, '_sandbox_op'):
+        try:
+            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', bark)
+        except RuntimeError:
+            pass
+
+    rec = dict(
+        qid=str(packet.get('qid') or ''),
+        archetype=str(packet.get('archetype') or ''),
+        beat_kind=str(packet.get('beat_kind') or ''),
+        speaker=speaker,
+        speaker_role=str(packet.get('speaker_role') or ''),
+        source=source,
+        model=model,
+        latency_ms=latency_ms,
+        error=str(res.get('error') or '')[:160],
+        spoken=spoken,
+        npc_bark=bark,
+        mood=mood,
+        wire_line=wire_line,
+        wire_chars=len(wire_line),
+        wire_bytes=len(wire_line.encode('utf-8')),
+        params=dict(
+            planet=packet.get('planet'),
+            zone_id=packet.get('zone_id'),
+            title=packet.get('title'),
+            target_name=packet.get('target_name'),
+            required_item_label=packet.get('required_item_label'),
+            stage_kind=packet.get('stage_kind'),
+            resolution_method=packet.get('resolution_method'),
+            extra=dict(packet.get('extra') or {}),
+        ),
+    )
+    buf = getattr(daemon, '_last_voiced_beats', None)
+    if not isinstance(buf, list):
+        buf = []
+        daemon._last_voiced_beats = buf
+    buf.append(rec)
+    if len(buf) > 48:
+        del buf[:-48]
+
+    pname = str((packet.get('player') or {}).get('name') or '').strip()
+    if pname and hasattr(daemon, '_ensure_player'):
+        try:
+            prec = daemon._ensure_player(pname, mark_dirty=True)
+            ch = ensure_chronicle(prec)
+            mem_bucket = list((ch.get('npc_memory') or {}).get(speaker, ()))
+            mem_bucket.append(dq_mod._clip(f"{packet.get('beat_kind')}: {spoken[:68]}", 110))
+            ch.setdefault('npc_memory', {})[speaker] = mem_bucket[-3:]
+            if hasattr(daemon, '_dirty_players'):
+                daemon._dirty_players.add(pname)
+            if hasattr(daemon, '_save_players'):
+                daemon._save_players()
+        except Exception:
+            pass
+    return rec

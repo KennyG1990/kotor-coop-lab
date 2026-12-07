@@ -676,7 +676,7 @@ class SandboxAiRouter:
             return fallback
 
     def run_grounded_npc_turn(self, dossier: dict, speech: str, *, fallback: dict,
-                              max_tokens: int = 240, wait: int = 10) -> dict:
+                              max_tokens: int = 240, wait: int = 25) -> dict:
         """Run a PDVA-grounded NPC dialogue turn against Player2 or OpenRouter using canonical state dossier."""
         offers = dossier.get('available_offers') or []
         max_offer_idx = max(0, len(offers) - 1)
@@ -728,6 +728,7 @@ class SandboxAiRouter:
             f"- Faction Induction State Here: {ind.get('status')} ({ind.get('detail')})\n"
             f"ACTIVE QUESTS:\n{active_lines}\nAVAILABLE OFFERS HERE:\n{offer_lines}\n"
             f"RULES: Reply in 1-2 vivid in-character KotOR sentences matching exact deeds/alignment/faction state. "
+            f"FIRST-PERSON SPOKEN DIALOGUE ONLY (no third-person narration or *actions*, max 135 chars). "
             f"NEVER claim the player joined via '!join' or invent quests outside ACTIVE/AVAILABLE. "
             f"Pick `proposed_action` strictly from the enum; validator will reject impossible actions."
         )
@@ -752,6 +753,80 @@ class SandboxAiRouter:
             return out
         except Exception:
             return fallback
+
+    def voice_quest_beat(self, packet: dict, *, fallback: dict,
+                         max_tokens: int = 160, wait: int = 25) -> dict:
+        """Have Player2/OpenRouter voice an NPC quest beat strictly from engine-invented parameters."""
+        began = time.monotonic()
+        schema = dict(
+            type='object',
+            additionalProperties=False,
+            properties=dict(
+                spoken=dict(type='string', minLength=6, maxLength=150),
+                npc_bark=dict(type='string', maxLength=72),
+                mood=dict(type='string', enum=['respectful', 'cautious', 'hostile', 'warm', 'conspiratorial', 'desperate', 'proud']),
+            ),
+            required=['spoken', 'npc_bark', 'mood'],
+        )
+        pl = packet.get('player') or {}
+        ex = packet.get('extra') or {}
+        bk = str(packet.get('beat_kind') or 'quest_briefing')
+        extra_bits = []
+        for k, v in ex.items():
+            if bk == 'quest_briefing' and k in ('culprit_index', 'culprit_name', 'is_guilty'):
+                continue
+            extra_bits.append(f"{k}={v}")
+        extra_str = ', '.join(extra_bits) or 'none'
+        beat_rule_4 = (
+            "4. Stay strictly consistent with your guilt flag, fixed alibi, and discovered clues "
+            "(if confronted with clues and guilty, react defensively or hint at silence). "
+            if bk in ('suspect_alibi', 'suspect_confront')
+            else "4. Ground every word in the exact planet, item, faction, or target above. "
+        )
+        sys_prompt = (
+            f"ROLEPLAY: YOU are NPC {packet.get('speaker_name')} ({packet.get('speaker_role')}) on "
+            f"{packet.get('zone_label')} ({packet.get('planet')}) in Star Wars KotOR.\n"
+            f"ADDRESSEE: Player {pl.get('name')} (Lv {pl.get('level')} {pl.get('class_key')}, {pl.get('alignment_band')}, "
+            f"{pl.get('act_title')}, factions={', '.join(pl.get('affiliations') or ()) or 'Unaligned'}, "
+            f"deeds={'; '.join(pl.get('recent_deeds') or ()) or 'none'}, "
+            f"nemeses={', '.join(pl.get('active_nemeses') or ()) or 'none'}).\n"
+            f"ENGINE-INVENTED QUEST PARAMETERS (IMMUTABLE TRUTH - YOU ONLY VOICE YOUR NPC REACTION):\n"
+            f"- beat={bk} | archetype={packet.get('archetype')} | title='{packet.get('title')}'\n"
+            f"- briefing='{packet.get('briefing')}' | active_stage={packet.get('stage_kind')}\n"
+            f"- target={packet.get('target_name') or 'none'} | item={packet.get('required_item_label') or 'none'} | "
+            f"resolution={packet.get('resolution_method') or 'active'}\n"
+            f"- extra: {extra_str}\n"
+            f"STRICT VOICE RULES:\n"
+            f"1. Speak strictly as NPC {packet.get('speaker_name')} addressing {pl.get('name')} ('you'). NEVER speak from the player's POV ('I was tasked').\n"
+            f"2. FIRST-PERSON SPOKEN DIALOGUE ONLY - no third-person narration, no *stage directions*, no [Name]: prefix, UNDER 120 chars ending cleanly.\n"
+            f"3. NEVER invent quests, NPCs, items, planets, or mechanics outside the engine parameters above.\n"
+            f"4. On beat=quest_briefing for murder_investigation, NEVER reveal or guess who committed the crime.\n"
+            f"{beat_rule_4}`npc_bark` <= 6 spoken words (or empty)."
+        )
+        usr_prompt = (
+            f"Speak in-character as {packet.get('speaker_name')} to {pl.get('name')} for beat '{bk}'."
+        )
+        try:
+            out, model_used, _ = self._call_structured(
+                [dict(role='system', content=sys_prompt), dict(role='user', content=usr_prompt[:200])],
+                'sandbox_quest_beat_voice',
+                schema,
+                lambda v: dict(
+                    spoken=' '.join(str(v['spoken']).split()),
+                    npc_bark=' '.join(str(v.get('npc_bark') or '').split()),
+                    mood=str(v.get('mood') or 'cautious'),
+                ),
+                max_tokens=max_tokens,
+                wait=wait,
+            )
+            out['source'] = self.config.ai_provider
+            out['model'] = model_used
+            out['latency_ms'] = max(1, int(round((time.monotonic() - began) * 1000)))
+            return out
+        except Exception as err:
+            fb_err = dict(fallback)
+            fb_err['error'] = f'{type(err).__name__}: {err}'[:160]
+            return fb_err
 
 def ping_ai_backend(root, config_payload=None, *, explicit_key='', client_factory=None):
     cfg = load_server_config(root)

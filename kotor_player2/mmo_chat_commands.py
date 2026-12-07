@@ -1847,7 +1847,13 @@ class ChatAndInteractionsMixin:
                 qid = role.split('_', 2)[-1]
                 q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
-                    self._say(f"[{q.get('target_name') or 'Contact'}] Stay close — clear the way to extraction!")
+                    self._dispatch_quest_beat_voice(
+                        q_owner, q_guest, q,
+                        str(q.get('target_name') or 'Contact'),
+                        'vip_or_hostage',
+                        'escort_rally',
+                        npc_id=target_id,
+                    )
                     self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail=f"Rallied {q.get('target_name') or 'contact'}.")
             elif role.startswith('dq_extract_'):
                 qid = role[len('dq_extract_'):]
@@ -1872,7 +1878,14 @@ class ChatAndInteractionsMixin:
                         q['interviewed'] = inter
                         disps = q.get('disputants') or ('Delegate A', 'Delegate B')
                         d_name = disps[d_idx] if d_idx < len(disps) else f'Delegate #{d_idx + 1}'
-                        self._say(f"[{d_name}] Our claim to this charter is legitimate — audit the console and judge fairly!")
+                        self._dispatch_quest_beat_voice(
+                            q_owner, q_guest, q,
+                            d_name,
+                            'faction_delegate',
+                            'disputant_plea',
+                            npc_id=target_id,
+                            extra=dict(side_index=d_idx, disputants=list(disps)),
+                        )
                         self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail=f"Heard statement from {d_name}.")
             elif role.startswith('dq_salvage_'):
                 qid = role[len('dq_salvage_'):]

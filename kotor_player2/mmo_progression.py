@@ -849,12 +849,51 @@ class ProgressionAndQuestsMixin:
                     self, nr, pn, ge, res, d,
                 ),
                 fallback=fallback,
-                timeout_sec=10.0,
+                timeout_sec=28.0,
             )
             if not queued and status == 'cooldown':
                 return story_mod.validate_and_apply_pdva(self, npc_rec, gname, guest_entry, fallback, dossier)
             return dict(ok=True, async_queued=queued, status=status, reply=fallback['reply'])
         return story_mod.validate_and_apply_pdva(self, npc_rec, gname, guest_entry, fallback, dossier)
+
+    def _dispatch_quest_beat_voice(self, pname: str, guest_entry: dict | None, quest: dict | None,
+                                   speaker_name: str, speaker_role: str, beat_kind: str,
+                                   *, npc_id: int = 0, extra: dict | None = None,
+                                   live_only: bool = False) -> dict:
+        """Compile server quest parameters and asynchronously voice the NPC reaction via Player2/OpenRouter."""
+        packet = story_mod.build_quest_beat_packet(
+            self, quest, speaker_name, speaker_role, beat_kind, pname, guest_entry, extra=extra,
+        )
+        fallback = story_mod.build_offline_beat_voice(packet)
+        router = getattr(self, 'ai_router', None)
+        if (
+            router is not None
+            and hasattr(router, 'has_live_backend')
+            and router.has_live_backend()
+            and hasattr(router, 'submit_async')
+            and hasattr(router, 'voice_quest_beat')
+        ):
+            qid = str((quest or {}).get('qid') or 'hq')[:10]
+            req_key = f"qvoice:{qid}:{beat_kind}:{str(speaker_name or 'npc')[:18]}"
+            queued, status = router.submit_async(
+                pname,
+                req_key,
+                lambda p=packet, fb=fallback: router.voice_quest_beat(p, fallback=fb),
+                lambda res, p=packet, nid=int(npc_id or 0): story_mod.emit_voiced_quest_beat(
+                    self, p, res, npc_id=nid,
+                ),
+                fallback=fallback,
+                timeout_sec=28.0,
+                bypass_cooldown=True,
+            )
+            if queued or status == 'in_flight':
+                return dict(ok=True, async_queued=queued, status=status, packet=packet)
+            if live_only:
+                return dict(ok=True, async_queued=False, status=status, packet=packet)
+            return story_mod.emit_voiced_quest_beat(self, packet, fallback, npc_id=npc_id)
+        if live_only:
+            return dict(ok=True, async_queued=False, status='offline_skipped', packet=packet)
+        return story_mod.emit_voiced_quest_beat(self, packet, fallback, npc_id=npc_id)
 
     def _open_faction_leader_menu(self, cid: int, pname: str, guest_entry: dict, npc_rec: dict, spec: factions_mod.FactionSpec):
         prec = self._ensure_player(pname)
@@ -947,7 +986,24 @@ class ProgressionAndQuestsMixin:
         spec = factions_mod.FACTION_BY_ID.get(fid)
         rep = int((prec.get('reputation') or {}).get(fid, 0))
         _, rtitle = factions_mod.rank_for_reputation(spec, rep)
-        self._say(f"[{legend_rec['name']} — {legend_rec.get('title', role)}] {legend_rec.get('greeting', spec.join_blurb)}")
+        router = getattr(self, 'ai_router', None)
+        if router is not None and hasattr(router, 'has_live_backend') and router.has_live_backend():
+            ind_state = story_mod._induction_status_for_npc(self, legend_rec, gname, prec, lvl)
+            self._dispatch_quest_beat_voice(
+                gname, guest_entry, None,
+                str(legend_rec['name']), str(legend_rec.get('title', role)), 'hq_greeting',
+                npc_id=int(legend_rec.get('id') or 0),
+                extra=dict(
+                    faction_name=spec.name,
+                    rank_title=rtitle,
+                    rep=rep,
+                    induction_status=ind_state.get('status'),
+                    induction_detail=ind_state.get('detail'),
+                ),
+                live_only=True,
+            )
+        else:
+            self._say(f"[{legend_rec['name']} — {legend_rec.get('title', role)}] {legend_rec.get('greeting', spec.join_blurb)}")
         if role == 'leader':
             cid = guest_entry.get('id')
             if cid is not None:
@@ -1201,6 +1257,13 @@ class ProgressionAndQuestsMixin:
                         sp_rec['champion_id'] = cid
                         self.dq_spawns[qid] = sp_rec
                         made += 1
+                        if q.get('faction_induction_id') and guest_entry is not None:
+                            self._dispatch_quest_beat_voice(
+                                pname, guest_entry, q,
+                                str(meta.get('target_name') or q.get('target_name') or 'Challenger'),
+                                'faction_challenger', 'confront_attack',
+                                npc_id=cid, live_only=True,
+                            )
             elif kind == 'loot_pickup':
                 if not meta.get('drop_claimed'):
                     spot = self._safe_point((hub_pt[0] + 3.4, hub_pt[1] + 1.8, hub_pt[2]), clearance=0.7) if self._zone_is_safe() else self._quest_spawn_spot(1)
@@ -1411,6 +1474,7 @@ class ProgressionAndQuestsMixin:
 
         def _attack():
             meta['thief_attacked'] = True
+            quest['resolution_method'] = 'combat'
             sp = self.dq_spawns.get(qid)
             if isinstance(sp, dict):
                 sp['champion_id'] = sp.pop('thief_id', target_oid)
@@ -1421,17 +1485,22 @@ class ProgressionAndQuestsMixin:
                     pass
             self._dirty_players.add(pname)
             self._save_players()
-            self._say(f"[{tname}] Try taking it from cold hands, {pname}!")
+            self._dispatch_quest_beat_voice(
+                pname, guest_entry, quest, tname, 'challenger_or_thief', 'confront_attack', npc_id=target_oid,
+            )
 
         def _persuade():
             prec = self._ensure_player(pname, mark_dirty=True)
             prec['alignment'] = min(100, int(prec.get('alignment', 50)) + 4)
+            quest['resolution_method'] = 'persuaded'
             story_mod.record_deed(
                 prec, 'spared_thief', title=quest.get('title', ''),
                 planet=self.zone.planet, faction_id=quest.get('faction_id', ''),
                 summary=f"Persuaded {tname} to drop stolen gear without bloodshed.", rng=self.rng,
             )
-            self._say(f"[{tname}] Fine! Keep your life debt — the pack is right there, don't follow me!")
+            self._dispatch_quest_beat_voice(
+                pname, guest_entry, quest, tname, 'challenger_or_thief', 'confront_persuade', npc_id=target_oid,
+            )
             self._advance_dynamic_quest_stage(pname, guest_entry, quest, detail=f"Persuaded {tname} to yield stolen gear.")
 
         def _buyoff():
@@ -1450,12 +1519,15 @@ class ProgressionAndQuestsMixin:
             except RuntimeError:
                 self._say(f"{pname}: credit payment failed.")
                 return
+            quest['resolution_method'] = 'buyoff'
             story_mod.record_deed(
                 prec, 'buyoff_thief', title=quest.get('title', ''),
                 planet=self.zone.planet, faction_id=quest.get('faction_id', ''),
                 summary=f"Bought off {tname} for 100 cr.", rng=self.rng,
             )
-            self._say(f"[{tname}] Pleasure doing business. Claim the pack.")
+            self._dispatch_quest_beat_voice(
+                pname, guest_entry, quest, tname, 'challenger_or_thief', 'confront_buyoff', npc_id=target_oid,
+            )
             self._advance_dynamic_quest_stage(pname, guest_entry, quest, detail=f"Paid {tname} 100 cr for the pack.")
 
         menu_spec = {
@@ -1600,6 +1672,29 @@ class ProgressionAndQuestsMixin:
         self._say(
             f"[CONTRACT ACCEPTED] {pname}: '{qcopy['title']}' added to KotOR Journal [J] -> Sector {tz} ({brief})."
         )
+        ex_brief = {}
+        if qcopy.get('archetype') == 'murder_investigation':
+            ex_brief = dict(
+                victim_name=qcopy.get('victim_name', ''),
+                suspects=[s.get('name', '') for s in (qcopy.get('suspects') or ()) if isinstance(s, dict)],
+                evidence_label=qcopy.get('evidence_label', ''),
+            )
+        elif qcopy.get('disputants'):
+            ex_brief = dict(disputants=list(qcopy.get('disputants') or ()))
+        elif qcopy.get('faction_induction_id'):
+            ex_brief = dict(faction_name=qcopy.get('patron_label', ''), challenger=qcopy.get('target_name', ''))
+        patron_nid = 0
+        if isinstance(getattr(self, 'quest_broker', None), dict) and self.quest_broker.get('name') == qcopy.get('patron_name'):
+            patron_nid = int(self.quest_broker.get('id') or 0)
+        self._dispatch_quest_beat_voice(
+            pname, guest_entry, qcopy,
+            str(qcopy.get('patron_name') or 'Quest Broker'),
+            str(qcopy.get('patron_label') or 'patron'),
+            'quest_briefing',
+            npc_id=patron_nid,
+            extra=ex_brief,
+            live_only=True,
+        )
         return True
 
     def _complete_dynamic_quest(self, pname: str, guest_entry: dict, quest: dict, resolution: str = 'standard'):
@@ -1708,6 +1803,20 @@ class ProgressionAndQuestsMixin:
             f"{tag_lbl} {pname} resolved '{quest.get('title')}': "
             f"+{xp_got or xp_amt} XP, +{cr_amt} cr{item_note}, {rep_amt:+d} Rep({fid or 'Local'}), "
             f"{inf_amt:+d} Influence, Opinion({patron})={opinions[patron]}, Align={new_align}."
+        )
+        self._dispatch_quest_beat_voice(
+            pname, guest_entry, quest,
+            patron,
+            str(quest.get('patron_label') or 'patron'),
+            'quest_complete',
+            extra=dict(
+                resolution=resolution,
+                resolution_method=quest.get('resolution_method') or resolution,
+                outcome=quest.get('outcome') or '',
+                is_induction=bool(ind_fid),
+                faction_name=(factions_mod.FACTION_BY_ID[ind_fid].name if ind_fid and ind_fid in factions_mod.FACTION_BY_ID else ''),
+            ),
+            live_only=True,
         )
         return True
 
@@ -1894,8 +2003,26 @@ class ProgressionAndQuestsMixin:
             if suspect_idx not in interr:
                 interr.append(suspect_idx)
                 quest['interrogated'] = interr
-            line = dq_mod.interrogate_suspect(self.ai_router, quest, suspect_idx, mode, pname, self.zone.label)
-            self._say(f"[{sus.get('name')}] {line}")
+                self._dirty_players.add(pname)
+                self._save_players()
+            culprit_idx = int(quest.get('culprit_index', 0))
+            sp_rec = self.dq_spawns.get(str(quest.get('qid') or '')) or {}
+            s_ids = list(sp_rec.get('suspect_ids') or ())
+            sus_nid = int(s_ids[suspect_idx]) if suspect_idx < len(s_ids) else 0
+            self._dispatch_quest_beat_voice(
+                pname, guest_entry, quest,
+                str(sus.get('name') or 'Suspect'),
+                str(sus.get('title') or 'Witness'),
+                'suspect_confront' if mode == 'confront' else 'suspect_alibi',
+                npc_id=sus_nid,
+                extra=dict(
+                    victim_name=str(quest.get('victim_name') or ''),
+                    suspect_title=str(sus.get('title') or ''),
+                    is_guilty=(suspect_idx == culprit_idx),
+                    alibi=str(sus.get('alibi') or ''),
+                    clues=list(quest.get('clues_found') or ()),
+                ),
+            )
         self.send_remote_menu(
             cid,
             spec,
