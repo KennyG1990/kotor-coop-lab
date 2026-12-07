@@ -220,6 +220,41 @@ bool Game::redirectCoopClient(const std::string &targetAddress) {
     if (resolved.empty()) {
         return false;
     }
+    auto extractCoopHost = [](std::string addr) -> std::string {
+        auto asciiLower = [](std::string s) {
+            for (char &c : s) {
+                if (c >= 'A' && c <= 'Z') {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
+            }
+            return s;
+        };
+        std::string low = asciiLower(addr);
+        if (low.rfind("k1:", 0) == 0 || low.rfind("k2:", 0) == 0) {
+            addr.erase(0, 3);
+        }
+        while (!addr.empty() && (addr.front() == ' ' || addr.front() == '\t')) {
+            addr.erase(addr.begin());
+        }
+        if (!addr.empty() && addr.front() == '[') {
+            auto close = addr.find(']');
+            if (close != std::string::npos) {
+                return asciiLower(addr.substr(1, close - 1));
+            }
+        }
+        auto colon = addr.rfind(':');
+        if (colon != std::string::npos && addr.find(':') == colon) {
+            addr = addr.substr(0, colon);
+        }
+        return asciiLower(addr);
+    };
+    const std::string sourceHost = extractCoopHost(_coop->dialAddress());
+    const std::string targetHost = extractCoopHost(resolved);
+    if (!sourceHost.empty() && !targetHost.empty() && sourceHost != targetHost) {
+        savedPass.clear();
+        savedToken = 0;
+        warn("Co-op: cross-host redirect to " + resolved + " — stripped saved password and rejoin token");
+    }
     std::string wantedGame = parseCoopRedirectGame(targetAddress);
     std::string currentGame = isTSL() ? "k2" : "k1";
     if (!wantedGame.empty() && wantedGame != currentGame) {

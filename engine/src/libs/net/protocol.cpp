@@ -900,6 +900,9 @@ bool decode(const std::vector<uint8_t> &bytes, Hello &out) {
     if (r.ok() && r.remaining() > 0) {
         out.password = r.str();
     }
+    if (!validUtf8(out.playerName)) {
+        return false;
+    }
     return finish(r);
 }
 
@@ -1977,7 +1980,7 @@ bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out) {
     out.gender = r.u8();
     out.portrait = r.i32();
     uint8_t classes = r.u8();
-    if (!r.ok() || out.name.empty() || out.name.size() > 32 || !validText(out.name) || out.appearance < 0 ||
+    if (!r.ok() || out.name.empty() || out.name.size() > 32 || !validText(out.name) || !validUtf8(out.name) || out.appearance < 0 ||
         out.appearance > 100000 || out.gender > 4 || out.portrait < -1 || out.portrait > 100000 || classes == 0 || classes > 3) {
         return false;
     }
@@ -2678,7 +2681,7 @@ std::vector<uint8_t> encode(const ChatMessage &m) {
 }
 
 bool decode(const std::vector<uint8_t> &bytes, ChatMessage &out) {
-    ByteReader r(bytes, kMaxChatBytes);
+    ByteReader r(bytes, kMaxChatWireBytes);
     if (!expect(r, MessageType::ChatMessage)) {
         return false;
     }

@@ -147,6 +147,11 @@ void SignalLink::run() {
         }
         bool connected = rc == 0;
         while (!connected && !_stop && std::chrono::steady_clock::now() < deadline) {
+#ifndef _WIN32
+            if (static_cast<int>(s) >= FD_SETSIZE) {
+                break;
+            }
+#endif
             fd_set writable;
             fd_set failed;
             FD_ZERO(&writable);
@@ -195,6 +200,12 @@ void SignalLink::run() {
         if (pending.empty() && now - lastSend >= kPingInterval) {
             pending = "{\"op\":\"ping\"}\n";
         }
+#ifndef _WIN32
+        if (static_cast<int>(sock) >= FD_SETSIZE) {
+            fail("closed: socket descriptor exceeds FD_SETSIZE");
+            break;
+        }
+#endif
         fd_set readable;
         fd_set writable;
         FD_ZERO(&readable);

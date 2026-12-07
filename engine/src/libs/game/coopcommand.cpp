@@ -237,6 +237,19 @@ net::CommandReject validateCoopCommand(
     }
 
     case CommandType::SetMine: {
+        if (game.services().game.reputes.isSanctuaryProtected(actor->id())) {
+            return CommandReject::TargetInvalid;
+        }
+        size_t liveTraps = 0;
+        for (const auto &obj : area.getObjectsByType(ObjectType::Trigger)) {
+            auto trigger = std::static_pointer_cast<Trigger>(obj);
+            if (trigger && trigger->isRuntimeLive() && trigger->isTrap()) {
+                ++liveTraps;
+            }
+        }
+        if (liveTraps >= 16) {
+            return CommandReject::PointInvalid;
+        }
         std::shared_ptr<Item> item;
         std::shared_ptr<Spell> spell;
         bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor));
@@ -391,7 +404,26 @@ net::CommandReject validateCoopCommand(
         if (!found) {
             return CommandReject::ItemUnavailable;
         }
-        return resolveTarget(false);
+        auto reason = resolveTarget(false);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        if (spell && spell->hostile) {
+            const auto &reputes = game.services().game.reputes;
+            if (reputes.isSanctuaryProtected(actor->id())) {
+                return CommandReject::TargetInvalid;
+            }
+            if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+                if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                    if (actor == creature || !reputes.canPvpEngage(*actor, *creature, /*allowBreakSourceGrace=*/true)) {
+                        return CommandReject::TargetInvalid;
+                    }
+                } else if (reputes.isGarrisonFriendly(*actor, *creature)) {
+                    return CommandReject::TargetInvalid;
+                }
+            }
+        }
+        return CommandReject::None;
     }
 
     case CommandType::UseFeat: {
@@ -590,6 +622,18 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
                                        : resolveItemSpell(*actor, command.item, item, spell);
         if (!found) {
             break;
+        }
+        if (spell && spell->hostile) {
+            if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+                auto &reputes = game.services().game.reputes;
+                if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                    reputes.triggerPartyPvp(actor->id(), creature->id());
+                } else if (reputes.isPvpGuest(actor->id()) && reputes.garrisonOrderOf(creature->id()) != PvpOrder::None &&
+                           !reputes.isGarrisonFriendly(*actor, *creature)) {
+                    reputes.clearPvpGrace(actor->id());
+                    reputes.setBeaconContestant(actor->id(), true);
+                }
+            }
         }
         std::shared_ptr<Object> target = targets.target ? targets.target : std::static_pointer_cast<Object>(actor);
         auto action = game.newAction<CastSpellAtObjectAction>(spell, target, std::optional<std::shared_ptr<Item>>(item));

@@ -71,7 +71,7 @@
       "name": "diegetic_player_commands_blocked_by_default",
       "passed": true,
       "detail": {
-        "hour": 10.331259999999892,
+        "hour": 10.330320000000064,
         "screen": "in_game",
         "shards": [
           "tar_m02aa"
@@ -102,22 +102,9 @@
       "passed": true,
       "detail": {
         "pre": {
-          "CzOfficer": {
-            "client_id": 1,
-            "id": 534,
-            "name": "CzOfficer",
-            "party_id": 0,
-            "good_evil": 50,
-            "sanctuary": false,
-            "ffa": false,
-            "align_pvp": false,
-            "order": "czerka_corp",
-            "contestant": false,
-            "grace": true
-          },
           "WookChall": {
             "client_id": 2,
-            "id": 542,
+            "id": 540,
             "name": "WookChall",
             "party_id": 0,
             "good_evil": 50,
@@ -127,12 +114,38 @@
             "order": "wookiee_resistance",
             "contestant": false,
             "grace": true
+          },
+          "CzOfficer": {
+            "client_id": 1,
+            "id": 532,
+            "name": "CzOfficer",
+            "party_id": 0,
+            "good_evil": 50,
+            "sanctuary": false,
+            "ffa": false,
+            "align_pvp": false,
+            "order": "czerka_corp",
+            "contestant": false,
+            "grace": true
           }
         },
         "post": {
+          "WookChall": {
+            "client_id": 2,
+            "id": 540,
+            "name": "WookChall",
+            "party_id": 0,
+            "good_evil": 50,
+            "sanctuary": false,
+            "ffa": false,
+            "align_pvp": false,
+            "order": "wookiee_resistance",
+            "contestant": false,
+            "grace": true
+          },
           "CzOfficer": {
             "client_id": 1,
-            "id": 534,
+            "id": 532,
             "name": "CzOfficer",
             "party_id": 0,
             "good_evil": 50,
@@ -142,19 +155,6 @@
             "order": "czerka_corp",
             "contestant": true,
             "grace": false
-          },
-          "WookChall": {
-            "client_id": 2,
-            "id": 542,
-            "name": "WookChall",
-            "party_id": 0,
-            "good_evil": 50,
-            "sanctuary": false,
-            "ffa": false,
-            "align_pvp": false,
-            "order": "wookiee_resistance",
-            "contestant": false,
-            "grace": true
           }
         }
       }
@@ -179,11 +179,11 @@
         "gar": {
           "owner": "czerka_corp",
           "patrol_ids": [
-            550,
-            551
+            548,
+            549
           ],
           "quartermaster": {
-            "id": 555,
+            "id": 553,
             "tpl": "n_czerkaoff",
             "faction_id": "czerka_corp",
             "name": "Czerka Field Quartermaster",

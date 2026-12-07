@@ -198,30 +198,41 @@ OutsideDialog buildOutsideDialog(const OutsideDialogSpec &spec, const std::strin
 }
 
 std::string decodeBase64(const std::string &text) {
+    constexpr size_t kMaxBase64InputBytes = 262144;
+    if (text.size() > kMaxBase64InputBytes) {
+        throw std::invalid_argument("base64 input too large");
+    }
     std::string out;
-    int value = 0;
+    out.reserve((text.size() / 4) * 3 + 3);
+    uint32_t value = 0;
     int bits = -8;
+    bool seenPadding = false;
     for (unsigned char c : text) {
-        int digit;
+        uint32_t digit = 0;
+        if (c == '=') {
+            seenPadding = true;
+            continue;
+        }
+        if (seenPadding) {
+            throw std::invalid_argument("that is not base64");
+        }
         if (c >= 'A' && c <= 'Z') {
-            digit = c - 'A';
+            digit = static_cast<uint32_t>(c - 'A');
         } else if (c >= 'a' && c <= 'z') {
-            digit = c - 'a' + 26;
+            digit = static_cast<uint32_t>(c - 'a' + 26);
         } else if (c >= '0' && c <= '9') {
-            digit = c - '0' + 52;
+            digit = static_cast<uint32_t>(c - '0' + 52);
         } else if (c == '+' || c == '-') {
-            digit = 62;
+            digit = 62u;
         } else if (c == '/' || c == '_') {
-            digit = 63;
-        } else if (c == '=') {
-            break;
+            digit = 63u;
         } else {
             throw std::invalid_argument("that is not base64");
         }
         value = (value << 6) | digit;
         bits += 6;
         if (bits >= 0) {
-            out += static_cast<char>((value >> bits) & 0xFF);
+            out += static_cast<char>((value >> bits) & 0xFFu);
             bits -= 8;
         }
     }
@@ -232,18 +243,18 @@ std::string encodeBase64(const std::string &bytes) {
     static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
     out.reserve(((bytes.size() + 2) / 3) * 4);
-    int val = 0;
+    uint32_t val = 0;
     int bits = -6;
     for (unsigned char c : bytes) {
-        val = (val << 8) + c;
+        val = (val << 8) | static_cast<uint32_t>(c);
         bits += 8;
         while (bits >= 0) {
-            out.push_back(kAlphabet[(val >> bits) & 0x3F]);
+            out.push_back(kAlphabet[(val >> bits) & 0x3Fu]);
             bits -= 6;
         }
     }
     if (bits > -6) {
-        out.push_back(kAlphabet[((val << 8) >> (bits + 8)) & 0x3F]);
+        out.push_back(kAlphabet[((val << 8) >> (bits + 8)) & 0x3Fu]);
     }
     while (out.size() % 4) {
         out.push_back('=');

@@ -202,7 +202,8 @@ CoopLevelUpChoice coopLevelUpDiff(const CreatureAttributes &before, const Creatu
 }
 
 CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hostLevel,
-                                  const CoopLevelUpChoice &choice, CreatureAttributes &result) {
+                                  const CoopLevelUpChoice &choice, CreatureAttributes &result,
+                                  bool restrictJediMulticlass) {
     const auto &before = companion.attributes();
     int level = before.getAggregateLevel();
     if (!companion.isLevelUpPending() || level + 1 > hostLevel) {
@@ -226,6 +227,13 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
         return CommandReject::LevelUpInvalid;
     }
     if (newClass) {
+        const bool jediOrPrestige = classType == ClassType::JediGuardian ||
+                                    classType == ClassType::JediConsular ||
+                                    classType == ClassType::JediSentinel ||
+                                    prestige::isPrestigeClass(classType);
+        if (restrictJediMulticlass && jediOrPrestige && !before.hasFeat(FeatType::ForceSensitive)) {
+            return CommandReject::ClassLocked;
+        }
         switch (prestige::checkNewClass(game.prestigeFactsFor(companion, true), classType)) {
         case prestige::NewClassVerdict::Allowed:
             break;

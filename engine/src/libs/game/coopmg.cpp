@@ -148,7 +148,7 @@ CommandReject CoopSession::hostRequestGuestMiniGame(HostClient &client) {
     auto npc = _game.getObjectById(client.offer.target);
     auto module = npc ? miniGameModuleOf(_game, npc->conversation()) : std::string();
     client.offer = Offer();
-    if (!_config.guestMinigames || module.empty()) {
+    if (!_config.guestMinigames || _authoritativeVault || _sandboxHostActive || module.empty()) {
         return CommandReject::GuestsCannotRace;
     }
     if (_miniGame.running() || !_pendingMiniGame.module.empty() || _game.miniGame() ||

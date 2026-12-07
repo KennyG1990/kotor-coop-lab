@@ -324,6 +324,15 @@ void CoopSession::hostHandleChat(HostClient &client, const ChatSend &chat) {
         hostNotice(client, NoticeKind::Refusal, chatVerdictText(verdict));
         return;
     }
+    while (cleaned.rfind("[#S] ", 0) == 0 || cleaned.rfind("[#C] ", 0) == 0) {
+        cleaned.erase(0, 5);
+        cleaned = stripChatControls(cleaned);
+    }
+    if (cleaned.empty()) {
+        ++_chatsRefused;
+        hostNotice(client, NoticeKind::Refusal, chatVerdictText(ChatVerdict::Empty));
+        return;
+    }
     if (cleaned.rfind("!_menu ", 0) == 0 || cleaned.rfind("!_startzone ", 0) == 0) {
         ChatMessage internalMsg;
         internalMsg.sender = client.clientId;

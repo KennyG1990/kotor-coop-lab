@@ -10,9 +10,11 @@
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <limits>
 
 #include <boost/algorithm/string.hpp>
 
@@ -232,13 +234,15 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
             return "skill rank above level + 3";
         }
     }
+    const bool featsLoaded = services.feats.get(FeatType::ArmourProfLight) != nullptr;
     for (auto feat : guest.feats) {
-        if (!services.feats.get(static_cast<FeatType>(feat)) && feat >= 1024) {
+        if ((featsLoaded && !services.feats.get(static_cast<FeatType>(feat))) || feat >= 1024) {
             return "unknown feat " + std::to_string(feat);
         }
     }
+    const bool spellsLoaded = services.spells.get(SpellType::ForcePush) != nullptr;
     for (auto spell : guest.spells) {
-        if (!services.spells.get(static_cast<SpellType>(spell)) && spell >= 1024) {
+        if ((spellsLoaded && !services.spells.get(static_cast<SpellType>(spell))) || spell >= 1024) {
             return "unknown power " + std::to_string(spell);
         }
     }
@@ -259,20 +263,34 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
     return std::string();
 }
 
-GuestCharacter sanitizeNewDedicatedGuest(const GuestCharacter &raw) {
+GuestCharacter sanitizeNewDedicatedGuest(Game &game, const GuestCharacter &raw) {
     GuestCharacter clean;
-    clean.name = raw.name.substr(0, 32);
+    for (unsigned char c : raw.name) {
+        if ((std::isalnum(c) != 0 || c == '_' || c == '-') && clean.name.size() < 28) {
+            clean.name.push_back(static_cast<char>(c));
+        }
+    }
     if (clean.name.empty()) {
         clean.name = "Hero";
     }
     clean.appearance = raw.appearance;
     clean.gender = raw.gender;
     clean.portrait = raw.portrait;
-    if (!raw.species.empty() && findPlayableSpecies(raw.species.speciesId) && raw.species.headResRef.size() <= 32) {
-        clean.species.speciesId = boost::to_lower_copy(raw.species.speciesId);
-        clean.species.headResRef = boost::to_lower_copy(raw.species.headResRef);
-        clean.species.skinVariant = raw.species.skinVariant;
-        clean.species.accentVariant = raw.species.accentVariant;
+    if (!raw.species.empty()) {
+        if (const SpeciesSpec *sp = findPlayableSpecies(raw.species.speciesId);
+            sp && raw.species.headResRef.size() <= 32) {
+            clean.species.speciesId = boost::to_lower_copy(raw.species.speciesId);
+            clean.species.headResRef = boost::to_lower_copy(raw.species.headResRef);
+            if (!sp->palettes.empty()) {
+                clean.species.skinVariant =
+                    raw.species.skinVariant < sp->palettes.size() ? raw.species.skinVariant : 0;
+                clean.species.accentVariant =
+                    raw.species.accentVariant < sp->palettes.size() ? raw.species.accentVariant : 0;
+            } else {
+                clean.species.skinVariant = 0;
+                clean.species.accentVariant = 0;
+            }
+        }
     }
 
     int16_t pickedClass = static_cast<int16_t>(ClassType::Soldier);
@@ -286,40 +304,113 @@ GuestCharacter sanitizeNewDedicatedGuest(const GuestCharacter &raw) {
     }
     clean.classes.push_back({pickedClass, 1});
 
-    int abilitySum = 0;
+    auto abilityPointCost = [](int v) {
+        if (v <= 14) {
+            return std::max(0, v - 8);
+        }
+        if (v <= 16) {
+            return 6 + (v - 14) * 2;
+        }
+        return 10 + (v - 16) * 3;
+    };
+    int totalCost = 0;
     for (int i = 0; i < kAbilityCount; ++i) {
         int v = std::clamp<int>(raw.abilities[i], 8, 18);
         clean.abilities[i] = static_cast<uint8_t>(v);
-        abilitySum += v;
+        totalCost += abilityPointCost(v);
     }
-    while (abilitySum > 78) {
-        bool reduced = false;
-        for (int i = 0; i < kAbilityCount && abilitySum > 78; ++i) {
-            if (clean.abilities[i] > 10) {
-                --clean.abilities[i];
-                --abilitySum;
-                reduced = true;
+    while (totalCost > 30) {
+        int bestIdx = -1;
+        int bestScore = 8;
+        for (int i = 0; i < kAbilityCount; ++i) {
+            if (clean.abilities[i] > bestScore) {
+                bestScore = clean.abilities[i];
+                bestIdx = i;
             }
         }
-        if (!reduced) {
+        if (bestIdx < 0) {
             break;
         }
+        totalCost -= abilityPointCost(clean.abilities[bestIdx]);
+        --clean.abilities[bestIdx];
+        totalCost += abilityPointCost(clean.abilities[bestIdx]);
     }
+
+    auto &services = game.services().game;
+    std::shared_ptr<CreatureClass> cls;
+    try {
+        cls = services.classes.get(static_cast<ClassType>(pickedClass));
+    } catch (const std::exception &) {
+        cls.reset();
+    }
+
+    const int defaultHitDie = (pickedClass == static_cast<int16_t>(ClassType::Soldier))
+                                  ? 10
+                                  : (pickedClass == static_cast<int16_t>(ClassType::Scout) ? 8 : 6);
+    const int defaultSkillBase = (pickedClass == static_cast<int16_t>(ClassType::Soldier))
+                                     ? 2
+                                     : (pickedClass == static_cast<int16_t>(ClassType::Scout) ? 6 : 8);
+    const int intel = clean.abilities[static_cast<int>(Ability::Intelligence)];
+    const int intMod = (intel >= 10) ? ((intel - 10) / 2) : ((intel - 11) / 2);
+    const int skillBase = (cls && cls->skillPointBase() > 0) ? cls->skillPointBase() : defaultSkillBase;
+    int budget = 4 * std::max(1, (skillBase + intMod) / 2);
     for (int i = 0; i < kSkillCount; ++i) {
-        clean.skills[i] = static_cast<uint8_t>(std::clamp<int>(raw.skills[i], 0, 4));
+        const bool classSkill = cls ? cls->isClassSkill(static_cast<SkillType>(i)) : true;
+        const int cost = classSkill ? 1 : 2;
+        const int cap = classSkill ? 4 : 2;
+        int want = std::clamp<int>(raw.skills[i], 0, cap);
+        int maxAffordable = budget / cost;
+        int granted = std::min(want, maxAffordable);
+        clean.skills[i] = static_cast<uint8_t>(granted);
+        budget -= granted * cost;
     }
+
+    auto hasFeatInClean = [&clean](uint16_t id) {
+        return std::find(clean.feats.begin(), clean.feats.end(), id) != clean.feats.end();
+    };
+    CreatureAttributes tempAttrs;
+    if (cls) {
+        tempAttrs.addClassLevels(cls.get(), 1);
+    }
+    for (int i = 0; i < kAbilityCount; ++i) {
+        tempAttrs.setAbilityScore(static_cast<Ability>(i), clean.abilities[i]);
+    }
+    if (cls) {
+        for (auto f : cls->getGrantedFeats(1)) {
+            uint16_t id = static_cast<uint16_t>(f);
+            if (!hasFeatInClean(id) && id < 1024 && clean.feats.size() < 8) {
+                clean.feats.push_back(id);
+                tempAttrs.addFeat(f);
+            }
+        }
+    }
+    const bool featsLoaded = services.feats.get(FeatType::ArmourProfLight) != nullptr;
+    int bonusPicked = 0;
     for (auto feat : raw.feats) {
-        if (feat == static_cast<uint16_t>(FeatType::ForceSensitive) || clean.feats.size() >= 6) {
+        if (bonusPicked >= 1) {
+            break;
+        }
+        if (feat == static_cast<uint16_t>(FeatType::ForceSensitive) || feat >= 1024 || hasFeatInClean(feat)) {
             continue;
         }
+        const auto fType = static_cast<FeatType>(feat);
+        if (featsLoaded) {
+            if (!services.feats.get(fType)) {
+                continue;
+            }
+            if (cls && !services.feats.isLevelUpCandidate(fType, tempAttrs, *cls)) {
+                continue;
+            }
+        }
         clean.feats.push_back(feat);
+        ++bonusPicked;
     }
     clean.spells.clear();
     clean.items.clear();
     clean.goodEvil = 50;
     clean.xp = 0;
     clean.credits = 0;
-    clean.baseHp = static_cast<int16_t>(std::clamp<int>(raw.baseHp, 8, 14));
+    clean.baseHp = static_cast<int16_t>((cls && cls->hitdie() > 0) ? cls->hitdie() : defaultHitDie);
     clean.currentHp = 0;
     clean.baseFp = 0;
     return clean;
@@ -329,10 +420,34 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
     if (client.guestReceived) {
         return; // the host's record is the character from here on
     }
-    auto known = _guests.find(client.name);
-    auto owner = _guestOwners.find(client.name);
+    auto findCaseKey = [](const auto &map, const std::string &target) {
+        for (const auto &entry : map) {
+            if (boost::iequals(entry.first, target)) {
+                return entry.first;
+            }
+        }
+        return std::string();
+    };
+    const std::string existingKey = findCaseKey(_guests, client.name);
+    const std::string lookupName = existingKey.empty() ? client.name : existingKey;
+    auto known = _guests.find(lookupName);
+    auto owner = _guestOwners.find(lookupName);
+    if (owner == _guestOwners.end()) {
+        if (const std::string ownerKey = findCaseKey(_guestOwners, client.name); !ownerKey.empty()) {
+            owner = _guestOwners.find(ownerKey);
+        }
+    }
     if (known != _guests.end() && owner != _guestOwners.end() && client.rejoinToken && owner->second == client.rejoinToken) {
         // A rejoin with the token the record belongs to: the host's copy is the current one.
+        if (known->first != client.name) {
+            _guests[client.name] = known->second;
+            _guests.erase(known);
+            _guestOwners[client.name] = client.rejoinToken;
+            if (owner->first != client.name) {
+                _guestOwners.erase(owner);
+            }
+            known = _guests.find(client.name);
+        }
         client.guestReceived = true;
         client.requestOrder = _nextRequestOrder++;
         if (_authoritativeVault) {
@@ -341,7 +456,7 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         info("Co-op: " + client.name + " rejoins as " + known->second.name);
         return;
     }
-    if (known != _guests.end()) {
+    if (known != _guests.end() || (owner != _guestOwners.end() && owner->second != 0)) {
         if (_authoritativeVault && owner != _guestOwners.end() && owner->second != 0) {
             warn("Co-op: refused " + client.name + ": registered vault character belongs to another token");
             hostReject(client, RejectReason::Declined, "character name is already registered on this server");
@@ -349,9 +464,9 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         }
         // Someone else's record under this name (their token is gone): the
         // name is only a label, and this player brings their own character.
-        hostRetireGuest(client.name, true);
+        hostRetireGuest(lookupName, true);
     }
-    GuestCharacter accepted = _authoritativeVault ? sanitizeNewDedicatedGuest(guest) : guest;
+    GuestCharacter accepted = _authoritativeVault ? sanitizeNewDedicatedGuest(_game, guest) : guest;
     auto why = hostCheckGuest(accepted);
     if (!why.empty()) {
         warn("Co-op: refused " + client.name + "'s character: " + why);
@@ -754,6 +869,7 @@ bool CoopSession::hostOpenGuestStore(HostClient &client, const std::shared_ptr<O
         return false;
     }
     client.storeOpen = store->id();
+    client.storeMerchant = merchant->id();
     client.storeSent.clear();
     info("Co-op: " + client.name + " browses " + store->tag());
     hostSendStore(client, true);
@@ -817,13 +933,27 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
     if (command.type == CommandType::StoreClose) {
         hostSendStore(client, false);
         client.storeOpen = 0;
+        client.storeMerchant = 0;
         return CommandReject::None;
     }
     bool story = !freeMode();
     auto store = _game.getObjectById<Store>(client.storeOpen);
     auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
     auto record = _guests.find(client.name);
-    if (!store || !actor || actor->isDead() || (!story && record == _guests.end())) {
+    auto anchor = client.storeMerchant ? _game.getObjectById(client.storeMerchant) : nullptr;
+    if (!anchor) {
+        anchor = store;
+    }
+    auto outOfReach = [](const glm::vec3 &a, const glm::vec3 &b) {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        return (dx * dx + dy * dy) > (8.0f * 8.0f);
+    };
+    if (!store || !actor || actor->isDead() || actor->isInCombat() ||
+        outOfReach(actor->position(), anchor->position()) || (!story && record == _guests.end())) {
+        hostSendStore(client, false);
+        client.storeOpen = 0;
+        client.storeMerchant = 0;
         return CommandReject::StoreClosed;
     }
     // Story Mode debits/credits the shared party pool and inventory
@@ -1216,17 +1346,29 @@ CommandReject CoopSession::hostOfferCommand(HostClient &client, const Command &c
     if (!client.pazaakPlaying) {
         return CommandReject::NoOffer;
     }
+    if (_authoritativeVault) {
+        client.offer = Offer();
+        client.pazaakPlaying = false;
+        return CommandReject::NotSupported;
+    }
     int32_t delta = command.param;
     auto record = _guests.find(client.name);
-    if (record == _guests.end() || std::abs(delta) > client.offer.maximumWager || record->second.credits + delta < 0) {
+    if (record == _guests.end() || delta == std::numeric_limits<int32_t>::min()) {
         client.offer = Offer();
         client.pazaakPlaying = false;
         return CommandReject::NoOffer;
     }
-    record->second.credits += delta;
+    const int64_t absDelta = std::llabs(static_cast<int64_t>(delta));
+    const int64_t nextCredits = static_cast<int64_t>(record->second.credits) + static_cast<int64_t>(delta);
+    if (absDelta > client.offer.maximumWager || nextCredits < 0 || nextCredits > kMaxGuestCredits) {
+        client.offer = Offer();
+        client.pazaakPlaying = false;
+        return CommandReject::NoOffer;
+    }
+    record->second.credits = static_cast<int32_t>(nextCredits);
     client.offer = Offer();
     client.pazaakPlaying = false;
-    info("Co-op: " + client.name + (delta >= 0 ? " won " : " lost ") + std::to_string(std::abs(delta)) + " credits at Pazaak");
+    info("Co-op: " + client.name + (delta >= 0 ? " won " : " lost ") + std::to_string(absDelta) + " credits at Pazaak");
     return CommandReject::None;
 }
 
@@ -2582,7 +2724,12 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
     }
     auto findClient = [&](const std::string &who) -> HostClient * {
         for (auto &[connection, client] : _clients) {
-            if (boost::iequals(client.name, who) || std::to_string(client.clientId) == who) {
+            if (boost::iequals(client.name, who)) {
+                return &client;
+            }
+        }
+        for (auto &[connection, client] : _clients) {
+            if (std::to_string(client.clientId) == who) {
                 return &client;
             }
         }
@@ -4059,6 +4206,18 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         if (!why.empty()) {
             return "coopsandbox vault_import: " + why;
         }
+        auto eraseCaseVariants = [](auto &map, const std::string &canonical) {
+            for (auto it = map.begin(); it != map.end();) {
+                if (boost::iequals(it->first, canonical) && it->first != canonical) {
+                    it = map.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        };
+        eraseCaseVariants(_guests, pname);
+        eraseCaseVariants(_unloadedGuestItems, pname);
+        eraseCaseVariants(_guestOwners, pname);
         _guests[pname] = std::move(g);
         _unloadedGuestItems.erase(pname);
         _guestOwners[pname] = tok;
@@ -4864,10 +5023,22 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         }
         int colour = 0;
         (void)parseInt(args[2], colour);
-        std::string senderName = decodeBase64(args[3]);
-        std::string textBody = decodeBase64(args[4]);
+        colour = std::clamp(colour, 0, static_cast<int>(net::kChatColours) - 1);
+        std::string senderName;
+        std::string textBody;
+        try {
+            senderName = decodeBase64(args[3]);
+            textBody = decodeBase64(args[4]);
+        } catch (const std::exception &e) {
+            return std::string("coopsandbox chat_inject: ") + e.what();
+        }
         std::string targetPlayer = args.size() > 5 ? args[5] : std::string();
-        hostInjectMmoChat(*ch, senderName, static_cast<uint8_t>(std::clamp(colour, 0, 255)), textBody, targetPlayer);
+        if (!targetPlayer.empty()) {
+            if (auto *targetClient = findClient(targetPlayer)) {
+                targetPlayer = targetClient->name;
+            }
+        }
+        hostInjectMmoChat(*ch, senderName, static_cast<uint8_t>(colour), textBody, targetPlayer);
         out["ok"] = true;
         out["channel"] = mmoChannelId(*ch);
         return "";
@@ -4985,13 +5156,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     if (dist <= 0.35f) {
                         inside = true;
                     } else {
-                        float ang = std::atan2(dy, dx) - facingRad;
-                        while (ang > kPi) {
-                            ang -= 2.0f * kPi;
-                        }
-                        while (ang < -kPi) {
-                            ang += 2.0f * kPi;
-                        }
+                        float ang = std::remainder(std::atan2(dy, dx) - facingRad, 2.0f * kPi);
                         inside = (std::fabs(ang) <= halfArcRad);
                     }
                 }

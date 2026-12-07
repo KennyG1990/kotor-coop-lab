@@ -158,8 +158,16 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
                       free ? &record->second.chemicals : nullptr, context)) {
         return CommandReject::BenchClosed;
     }
+    auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
     auto placeable = _game.getObjectById<Placeable>(client.benchOpen);
-    if (!placeable || !placeable->isRuntimeLive()) {
+    auto outOfReach = [](const glm::vec3 &a, const glm::vec3 &b) {
+        const float dx = a.x - b.x;
+        const float dy = a.y - b.y;
+        return (dx * dx + dy * dy) > (8.0f * 8.0f);
+    };
+    if (!placeable || !placeable->isRuntimeLive() || !actor || actor->isDead() || actor->isInCombat() ||
+        outOfReach(actor->position(), placeable->position())) {
+        hostSendBench(client, false);
         client.benchOpen = 0;
         return CommandReject::BenchClosed;
     }

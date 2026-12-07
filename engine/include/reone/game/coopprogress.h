@@ -58,7 +58,8 @@ CoopLevelUpChoice coopLevelUpDiff(const CreatureAttributes &before, const Creatu
  * power is a level-up candidate by the game's own rules, in order.
  */
 net::CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hostLevel,
-                                       const CoopLevelUpChoice &choice, CreatureAttributes &result);
+                                       const CoopLevelUpChoice &choice, CreatureAttributes &result,
+                                       bool restrictJediMulticlass = false);
 
 /** Host: apply a validated level, as the level-up screen's finish does. */
 void applyCoopLevelUp(Game &game, Creature &companion, const CreatureAttributes &result);

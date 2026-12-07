@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <cstdlib>
 #include <set>
@@ -37,10 +38,15 @@
 #include "reone/game/combat.h"
 #include "reone/game/effect.h"
 #include "reone/game/coopreplication.h"
+#include "reone/game/coopchat.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/d20/prestige.h"
+#include "reone/game/d20/spell.h"
 #include "reone/game/gui/ingame/itembacking.h"
+#include "reone/game/outsidedialog.h"
 #include "reone/game/savewidesnapshot.h"
+#include "reone/game/traps.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
@@ -6651,6 +6657,14 @@ public:
         inbound.push_back(std::move(ev));
     }
 
+    void drop(net::ConnectionId cid, const std::string &reason = "dropped") {
+        net::TransportEvent ev;
+        ev.type = net::TransportEventType::Disconnected;
+        ev.connection = cid;
+        ev.reason = reason;
+        inbound.push_back(std::move(ev));
+    }
+
     void poll(std::vector<net::TransportEvent> &events) override {
         for (auto &ev : inbound) {
             events.push_back(std::move(ev));
@@ -8374,6 +8388,421 @@ TEST_F(CoopDedicatedSessionTest, tune_npc_damage_multiplier_and_poll_events) {
         return v.is_object() && v.as_object().contains("text") &&
                v.as_object().at("text").as_string().find("Fleet rally") != std::string::npos;
     }));
+}
+
+TEST_F(CoopHostileTest, sec1_empty_action_queue_steering_never_crashes_host) {
+    traskJoins();
+    join(1, "Guest");
+    say(1, net::SlotRequest());
+    exchange();
+    ASSERT_TRUE(lastSlot(1) && lastSlot(1)->status == net::SlotStatus::Assigned);
+
+    _trask->clearAllActions();
+    _trask->setMovementRestricted(true);
+
+    net::Steer steer;
+    steer.actor = _trask->id();
+    steer.seq = 1;
+    steer.moving = true;
+    steer.run = true;
+    steer.facing = 0.5f;
+    say(1, steer);
+    tick();
+
+    EXPECT_FALSE(_fake->wasClosedByHost(1));
+    EXPECT_TRUE(_trask->actions().empty());
+}
+
+TEST_F(CoopNetTest, sec1_sanitize_name_case_insensitive_vault_and_33_churn_preservation) {
+    NiceMock<MockStrings> vStrings;
+    NiceMock<MockTwoDAs> vTwoDas;
+    Classes vClasses(vStrings, vTwoDas);
+    std::map<ClassType, std::shared_ptr<CreatureClass>> vMade;
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([&](ClassType type) {
+        auto &made = vMade[type];
+        if (!made) {
+            made = std::make_shared<CreatureClass>(type, vClasses, vStrings, vTwoDas);
+        }
+        return made;
+    }));
+
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-sec1";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    boost::json::object out;
+    ASSERT_EQ("", hostSession->hostSandboxOp({"vault_mode", "1"}, out));
+
+    // Punctuation/spaces/colons stripped from Hello::playerName; length bounded.
+    net::Hello dirty;
+    dirty.build = "build-sec1";
+    dirty.mode = "free";
+    dirty.playerName = "Aria:Fake Name!";
+    dirty.k1 = {true, 1, 2, 3};
+    hubPtr->connect(1);
+    hubPtr->push(1, net::encode(dirty));
+    hostSession->pollNetwork();
+
+    uint64_t ariaToken = 0;
+    for (const auto &pkt : hubPtr->outbound[1]) {
+        net::Welcome w;
+        if (net::decode(pkt, w)) {
+            ariaToken = w.rejoinToken;
+        }
+    }
+    ASSERT_NE(0u, ariaToken);
+
+    net::GuestCharacter ariaSheet;
+    ariaSheet.name = "AriaFakeName";
+    ariaSheet.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 1});
+    for (int i = 0; i < 6; ++i) {
+        ariaSheet.abilities[i] = 12;
+    }
+    auto stepHost = [&]() {
+        hostSession->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        hostSession->beforeTick();
+        hostSession->afterTick();
+    };
+
+    ariaSheet.baseHp = 10;
+    hubPtr->push(1, net::encode(ariaSheet));
+    stepHost();
+
+    // Case-variant impostor without Aria's token is refused (Declined).
+    net::Hello caseImp;
+    caseImp.build = "build-sec1";
+    caseImp.mode = "free";
+    caseImp.playerName = "ariafakename";
+    caseImp.k1 = {true, 1, 2, 3};
+    hubPtr->connect(2);
+    hubPtr->push(2, net::encode(caseImp));
+    hostSession->pollNetwork();
+    bool sawDeclined = false;
+    for (const auto &pkt : hubPtr->outbound[2]) {
+        net::Reject rej;
+        if (net::decode(pkt, rej) && rej.reason == net::RejectReason::Declined) {
+            sawDeclined = true;
+        }
+    }
+    EXPECT_TRUE(sawDeclined);
+
+    // Churn 35 transient players past the non-vault 32-guest trim limit: Aria's vault record survives.
+    hubPtr->drop(1);
+    stepHost();
+    for (int i = 1; i <= 35; ++i) {
+        net::ConnectionId cid = static_cast<net::ConnectionId>(100 + i);
+        std::string nm = "Temp" + std::to_string(i);
+        net::Hello th;
+        th.build = "build-sec1";
+        th.mode = "free";
+        th.playerName = nm;
+        th.k1 = {true, 1, 2, 3};
+        hubPtr->connect(cid);
+        hubPtr->push(cid, net::encode(th));
+        stepHost();
+
+        net::GuestCharacter tg = ariaSheet;
+        tg.name = nm;
+        hubPtr->push(cid, net::encode(tg));
+        stepHost();
+
+        hubPtr->drop(cid);
+        stepHost();
+    }
+
+    net::Hello rejoin;
+    rejoin.build = "build-sec1";
+    rejoin.mode = "free";
+    rejoin.playerName = "AriaFakeName";
+    rejoin.rejoinToken = ariaToken;
+    rejoin.k1 = {true, 1, 2, 3};
+    hubPtr->connect(3);
+    hubPtr->push(3, net::encode(rejoin));
+    hostSession->pollNetwork();
+    hubPtr->push(3, net::encode(ariaSheet));
+    hostSession->pollNetwork();
+
+    net::GuestCharacter echoed;
+    bool gotVaultEcho = false;
+    for (const auto &pkt : hubPtr->outbound[3]) {
+        if (net::decode(pkt, echoed)) {
+            gotVaultEcho = true;
+        }
+    }
+    EXPECT_TRUE(gotVaultEcho);
+    EXPECT_EQ("AriaFakeName", echoed.name);
+}
+
+TEST_F(CoopNetTest, sec1_redirect_strips_credentials_cross_host_and_preserves_same_host) {
+    const auto oldK2 = _engine.gameOptions().k2Path;
+    _engine.gameOptions().k2Path = ".";
+
+    CoopLaunch launch;
+    launch.mode = "free";
+    launch.playerName = "Aria";
+    launch.password = "s3cretPass";
+    launch.rejoinTokenOverride = 0x123456789ABCDEF0ull;
+    _game->setCoopDefaults(launch);
+
+    std::string err;
+    ASSERT_TRUE(_game->startCoopJoin("127.0.0.1:27015", err)) << err;
+    ASSERT_TRUE(_game->coop() && _game->coop()->isClient());
+    ASSERT_TRUE(_game->redirectCoopClient("10.0.0.5:28000|game=k2"));
+    auto crossReq = _game->takePendingEpochSwitch();
+    ASSERT_TRUE(crossReq.has_value());
+    EXPECT_TRUE(crossReq->password.empty());
+    EXPECT_EQ(0u, crossReq->rejoinToken);
+
+    ASSERT_TRUE(_game->startCoopJoin("127.0.0.1:27015", err)) << err;
+    ASSERT_TRUE(_game->redirectCoopClient("127.0.0.1:27016|game=k2"));
+    auto sameReq = _game->takePendingEpochSwitch();
+    ASSERT_TRUE(sameReq.has_value());
+    EXPECT_EQ("s3cretPass", sameReq->password);
+    EXPECT_EQ(0x123456789ABCDEF0ull, sameReq->rejoinToken);
+
+    _game->endCoopSession();
+    _engine.gameOptions().k2Path = oldK2;
+}
+
+TEST_F(CoopNetTest, sec1_validate_level_up_gates_jedi_multiclass_when_restricted) {
+    NiceMock<MockStrings> strs;
+    NiceMock<MockTwoDAs> twoDas;
+    Classes classes(strs, twoDas);
+    auto soldierCls = std::make_shared<CreatureClass>(ClassType::Soldier, classes, strs, twoDas);
+    auto guardCls = std::make_shared<CreatureClass>(ClassType::JediGuardian, classes, strs, twoDas);
+    ON_CALL(_engine.gameModule().classes(), get(ClassType::Soldier)).WillByDefault(Return(soldierCls));
+    ON_CALL(_engine.gameModule().classes(), get(ClassType::JediGuardian)).WillByDefault(Return(guardCls));
+
+    auto c = _game->newCreature();
+    c->attributes().addClassLevels(soldierCls.get(), 1);
+    c->setXP(1500);
+    ASSERT_TRUE(c->isLevelUpPending());
+
+    CoopLevelUpChoice choice;
+    choice.clazz = static_cast<int>(ClassType::JediGuardian);
+    CreatureAttributes out;
+    EXPECT_EQ(net::CommandReject::ClassLocked,
+              validateCoopLevelUp(*_game, *c, 5, choice, out, /*restrictJediMulticlass=*/true));
+
+    c->attributes().addFeat(FeatType::ForceSensitive);
+    EXPECT_EQ(net::CommandReject::None,
+              validateCoopLevelUp(*_game, *c, 5, choice, out, /*restrictJediMulticlass=*/true));
+}
+
+TEST_F(CoopDedicatedSessionTest, sec1_vault_chargen_pazaak_pickslot_and_chat_inject_hardening) {
+    _password = "tableword";
+    boost::json::object vmOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"vault_mode", "1"}, vmOut));
+
+    net::GuestCharacter forged;
+    forged.name = "Neo";
+    forged.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 1});
+    for (int i = 0; i < 6; ++i) {
+        forged.abilities[i] = 18;
+    }
+    for (int i = 0; i < 8; ++i) {
+        forged.skills[i] = 4;
+    }
+    forged.feats = {
+        static_cast<uint16_t>(FeatType::ForceSensitive),
+        1, 2, 3, 4, 5
+    };
+    forged.species.speciesId = "twilek";
+    forged.species.skinVariant = 250;
+    forged.species.accentVariant = 250;
+    forged.baseHp = 999;
+    forged.credits = 999999;
+
+    join(forged);
+    tick();
+
+    auto echoed = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
+    ASSERT_FALSE(echoed.empty());
+    const auto &clean = echoed.back();
+    EXPECT_EQ(10, clean.baseHp);
+    EXPECT_EQ(0, clean.credits);
+    EXPECT_EQ(0u, clean.species.skinVariant);
+    EXPECT_EQ(std::find(clean.feats.begin(), clean.feats.end(), static_cast<uint16_t>(FeatType::ForceSensitive)),
+              clean.feats.end());
+    EXPECT_LE(clean.feats.size(), 1u);
+
+    auto abilityCost = [](int v) {
+        if (v <= 14) return std::max(0, v - 8);
+        if (v <= 16) return 6 + (v - 14) * 2;
+        return 10 + (v - 16) * 3;
+    };
+    int costSum = 0;
+    for (uint8_t a : clean.abilities) {
+        costSum += abilityCost(a);
+    }
+    EXPECT_LE(costSum, 30);
+
+    int skillSum = 0;
+    for (uint8_t s : clean.skills) {
+        skillSum += s;
+    }
+    EXPECT_LE(skillSum, 8);
+
+    const uint32_t neoId = guestId();
+    ASSERT_NE(0u, neoId);
+
+    // Pazaak under authoritativeVault and PickSlot in Free Mode both refuse safely.
+    EXPECT_EQ(net::CommandReject::NoOffer,
+              guestCommand(*_session, _client, neoId, net::CommandType::PazaakResult, 0, INT32_MIN, "", [this]() { tick(); }));
+    EXPECT_EQ(net::CommandReject::NotSupported,
+              guestCommand(*_session, _client, neoId, net::CommandType::PickSlot, 0, 0, "Trask", [this]() { tick(); }));
+
+    // chat_inject rejects corrupt Base64 cleanly and does not throw; extreme AoE angle terminates immediately.
+    boost::json::object chatErr;
+    EXPECT_NE("", _session->hostSandboxOp({"chat_inject", "global", "999", "!invalid_b64!", "SGk="}, chatErr));
+    boost::json::object aoeOut;
+    EXPECT_EQ("", _session->hostSandboxOp({"aoe_resolve", "cone", "0", "0", "0", "5", "1e9", "90", "10", "damage"}, aoeOut));
+}
+
+TEST_F(CoopNetTest, sec1_useitem_setmine_sanctuary_and_16_mine_cap) {
+    Reputes realReputes(_engine.services().resource.twoDas);
+    auto &mockRep = _engine.gameModule().reputes();
+    mockRep.pvpDelegate = &realReputes;
+    ON_CALL(mockRep, getIsEnemy(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsEnemy(s, t); }));
+    ON_CALL(mockRep, getIsFriend(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsFriend(s, t); }));
+    ON_CALL(mockRep, getIsNeutral(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsNeutral(s, t); }));
+
+    auto hostileSpell = std::make_shared<Spell>();
+    hostileSpell->type = SpellType::ForcePush;
+    hostileSpell->hostile = true;
+    EXPECT_CALL(_engine.gameModule().spells(), get(SpellType::ForcePush))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(hostileSpell));
+
+    auto baseItems = std::shared_ptr<resource::TwoDA>(
+        resource::TwoDA::Builder()
+            .columns({"equipableslots", "itemclass", "itemtype", "storepanelsort", "weapontype"})
+            .row({"0", "item", "0", "0", "0"})
+            .build());
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(baseItems));
+
+    auto area = _game->module()->area();
+    ASSERT_TRUE(area);
+    auto attacker = _game->newCreature();
+    auto victim = _game->newCreature();
+    attacker->setPosition({1.0f, 1.0f, 0.0f});
+    victim->setPosition({3.0f, 1.0f, 0.0f});
+    area->add(attacker);
+    area->add(victim);
+
+    realReputes.setPvpGuest(attacker->id(), true);
+    realReputes.setPvpGuest(victim->id(), true);
+
+    auto grenadeProp = resource::Gff::Builder()
+                           .field(resource::Gff::Field::newWord("PropertyName", static_cast<int>(ItemProperty::ActivateItem)))
+                           .field(resource::Gff::Field::newWord("Subtype", static_cast<int>(SpellType::ForcePush)))
+                           .field(resource::Gff::Field::newByte("CostTable", 3))
+                           .field(resource::Gff::Field::newWord("CostValue", 1))
+                           .build();
+    auto grenadeGff = resource::Gff::Builder()
+                          .field(resource::Gff::Field::newCExoString("Tag", "g_w_fraggren01"))
+                          .field(resource::Gff::Field::newInt("BaseItem", 0))
+                          .field(resource::Gff::Field::newWord("StackSize", 1))
+                          .field(resource::Gff::Field::newList("PropertiesList", {std::move(grenadeProp)}))
+                          .build();
+    auto grenade = _game->newItem();
+    grenade->deserialize(*grenadeGff, SerializedIdentityContext::templateResource());
+    attacker->addItem(grenade);
+
+    auto mineProp = resource::Gff::Builder()
+                        .field(resource::Gff::Field::newWord("PropertyName", kItemPropertyTrap))
+                        .field(resource::Gff::Field::newWord("Subtype", 0))
+                        .build();
+    auto mineGff = resource::Gff::Builder()
+                       .field(resource::Gff::Field::newCExoString("Tag", "g_i_trapkit001"))
+                       .field(resource::Gff::Field::newInt("BaseItem", 0))
+                       .field(resource::Gff::Field::newWord("StackSize", 1))
+                       .field(resource::Gff::Field::newList("PropertiesList", {std::move(mineProp)}))
+                       .build();
+    auto mine = _game->newItem();
+    mine->deserialize(*mineGff, SerializedIdentityContext::templateResource());
+    attacker->addItem(mine);
+
+    CoopCommandTargets targets;
+    net::Command useItem;
+    useItem.type = net::CommandType::UseItem;
+    useItem.actor = attacker->id();
+    useItem.target = victim->id();
+    useItem.param = static_cast<int32_t>(grenade->id());
+
+    // Unaffiliated guests cannot grenade each other outside FFA/orders.
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, useItem, attacker->id(), targets, /*standIn=*/true));
+
+    // Even mutual FFA cannot throw hostile grenades or plant mines inside Sanctuary.
+    realReputes.setFfaPvp(attacker->id(), true);
+    realReputes.setFfaPvp(victim->id(), true);
+    realReputes.setSanctuaryProtected(attacker->id(), true);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, useItem, attacker->id(), targets, /*standIn=*/true));
+
+    net::Command setMineCmd;
+    setMineCmd.type = net::CommandType::SetMine;
+    setMineCmd.actor = attacker->id();
+    setMineCmd.param = static_cast<int32_t>(mine->id());
+    setMineCmd.point = {1.5f, 1.0f, 0.0f};
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, setMineCmd, attacker->id(), targets, /*standIn=*/true));
+
+    // Outside Sanctuary, up to 16 live traps are allowed; the 17th is refused.
+    realReputes.setSanctuaryProtected(attacker->id(), false);
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, setMineCmd, attacker->id(), targets, /*standIn=*/true));
+    for (int i = 0; i < 16; ++i) {
+        auto t = _game->newTrigger();
+        t->configureMine(0, glm::vec3(2.0f, 2.0f, 0.0f), Faction::Friendly1, attacker->id(), 10, 10);
+        area->add(t);
+    }
+    EXPECT_EQ(net::CommandReject::PointInvalid, validateCoopCommand(*_game, setMineCmd, attacker->id(), targets, /*standIn=*/true));
+
+    mockRep.pvpDelegate = nullptr;
+}
+
+TEST(CoopSec1, chat_spoof_512b_wire_decode_base64_and_invalid_utf8_guards) {
+    std::string cleanOut;
+    EXPECT_EQ(MmoChatChannel::Local, unpackMmoWireTag(1u, net::ChatChannel::All, "[#S] Fake", cleanOut));
+    EXPECT_EQ(MmoChatChannel::Server, unpackMmoWireTag(0u, net::ChatChannel::All, "[#S] Real", cleanOut));
+    EXPECT_EQ("Real", cleanOut);
+
+    net::ChatMessage msg;
+    msg.sender = 0u;
+    msg.name = "Server";
+    msg.colour = 0;
+    msg.channel = net::ChatChannel::All;
+    msg.text = "[#S] " + std::string(350, 'A');
+    auto encoded = net::encode(msg);
+    net::ChatMessage decoded;
+    ASSERT_TRUE(net::decode(encoded, decoded));
+    EXPECT_EQ(msg.text, decoded.text);
+
+    net::Hello badHello;
+    badHello.build = "b";
+    badHello.mode = "free";
+    badHello.playerName = std::string("\xFF\xFE");
+    net::Hello helloOut;
+    EXPECT_FALSE(net::decode(net::encode(badHello), helloOut));
+
+    net::GuestCharacter badGuest = sampleGuest();
+    badGuest.name = std::string("\xFF\xFE");
+    net::GuestCharacter guestOut;
+    EXPECT_FALSE(net::decode(net::encode(badGuest), guestOut));
+
+    EXPECT_THROW(decodeBase64("YQ==trailing"), std::invalid_argument);
+    EXPECT_EQ("Hello", decodeBase64("SGVsbG8="));
 }
 
 

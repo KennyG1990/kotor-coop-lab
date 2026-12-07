@@ -451,7 +451,7 @@ public:
         switch (info->m_info.m_eState) {
         case k_ESteamNetworkingConnectionState_Connecting:
             if (_host) {
-                if (static_cast<int>(_connections.size()) >= _maxClients) {
+                if (static_cast<int>(_connections.size() + _accepted.size()) >= _maxClients) {
                     _sockets->CloseConnection(connection, 0, "session full", false);
                     break;
                 }
@@ -563,10 +563,12 @@ private:
     }
 
     std::vector<SteamNetworkingConfigValue_t> connectionOptions() const {
-        std::vector<SteamNetworkingConfigValue_t> options(3);
+        std::vector<SteamNetworkingConfigValue_t> options(5);
         options[0].SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged, reinterpret_cast<void *>(onStatusChanged));
         options[1].SetInt32(k_ESteamNetworkingConfig_TimeoutConnected, kTimeoutConnectedMs);
         options[2].SetInt32(k_ESteamNetworkingConfig_TimeoutInitial, kTimeoutInitialMs);
+        options[3].SetInt32(k_ESteamNetworkingConfig_SendBufferSize, 2 * 1024 * 1024);
+        options[4].SetInt32(k_ESteamNetworkingConfig_RecvMaxMessageSize, k_cbMaxSteamNetworkingSocketsMessageSizeSend);
         return options;
     }
 

@@ -37,10 +37,10 @@
       "file": "ailive-influence-book.png",
       "width": 1920,
       "height": 1080,
-      "bytes": 765332,
+      "bytes": 761279,
       "mean_rgb": [
         29.5,
-        32.2,
+        32.1,
         22.9
       ]
     }
@@ -131,10 +131,10 @@
           "file": "ailive-influence-book.png",
           "width": 1920,
           "height": 1080,
-          "bytes": 765332,
+          "bytes": 761279,
           "mean_rgb": [
             29.5,
-            32.2,
+            32.1,
             22.9
           ]
         }

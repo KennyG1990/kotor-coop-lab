@@ -71,16 +71,26 @@ constexpr size_t kMaxResults = 64;
 
 std::string sanitizeName(const std::string &name) {
     std::string result;
-    for (char c : name) {
-        if (std::isprint(static_cast<unsigned char>(c)) && result.size() < 32) {
-            result.push_back(c);
+    for (unsigned char c : name) {
+        if ((std::isalnum(c) != 0 || c == '_' || c == '-') && result.size() < 28) {
+            result.push_back(static_cast<char>(c));
         }
     }
     return result.empty() ? std::string("Player") : result;
 }
 
-/** A name without the " (2)" suffix the host adds when two players share one. */
+/** A name without the "_2" or legacy " (2)" suffix the host adds when two players share one. */
 std::string baseName(const std::string &name) {
+    auto underscore = name.rfind('_');
+    if (underscore != std::string::npos && underscore > 0 && underscore + 1 < name.size()) {
+        bool digits = true;
+        for (size_t i = underscore + 1; i < name.size(); ++i) {
+            digits = digits && std::isdigit(static_cast<unsigned char>(name[i]));
+        }
+        if (digits) {
+            return name.substr(0, underscore);
+        }
+    }
     auto open = name.rfind(" (");
     if (open != std::string::npos && name.size() > open + 3 && name.back() == ')') {
         bool digits = true;
@@ -375,6 +385,17 @@ void CoopSession::pollNetwork() {
         }
     }
     if (isHost()) {
+        const auto now = std::chrono::steady_clock::now();
+        std::vector<ConnectionId> timedOut;
+        for (const auto &[connection, client] : _clients) {
+            if (!client.welcomed && (now - client.connectedAt) >= std::chrono::seconds(10)) {
+                timedOut.push_back(connection);
+            }
+        }
+        for (auto connection : timedOut) {
+            _transport->close(connection, "handshake timeout");
+            hostDropClient(connection, "handshake timeout");
+        }
         hostResendSnapshots();
         hostPromptJoin();
     } else if (_everJoined && !_lostShown && showsPrompts() &&
@@ -829,7 +850,8 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     // gets no say over that player's connection.
     std::string requestedName = sanitizeName(hello.playerName);
     auto token = hello.rejoinToken ? _rejoinTokens.find(hello.rejoinToken) : _rejoinTokens.end();
-    bool owner = token != _rejoinTokens.end() && baseName(token->second.name) == requestedName;
+    bool owner = token != _rejoinTokens.end() &&
+                 (boost::iequals(token->second.name, requestedName) || boost::iequals(baseName(token->second.name), requestedName));
     if (owner) {
         std::vector<ConnectionId> stale;
         for (const auto &[connection, other] : _clients) {
@@ -856,14 +878,14 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     }
     auto nameTaken = [&](const std::string &name) {
         return std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
-            return entry.second.welcomed && entry.second.name == name;
+            return entry.second.welcomed && boost::iequals(entry.second.name, name);
         });
     };
     // A name belongs to the player a token was issued to for as long as that
     // player is away: nobody else is given it, so they can still come back to it.
     auto heldForAbsentPlayer = [&](const std::string &name) {
         for (const auto &[issued, owned] : _rejoinTokens) {
-            if (owned.name != name || (owner && issued == hello.rejoinToken)) {
+            if (!boost::iequals(owned.name, name) || (owner && issued == hello.rejoinToken)) {
                 continue;
             }
             bool here = std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
@@ -875,9 +897,16 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         }
         return false;
     };
+    auto hasGuestOwnerCaseInsensitive = [&](const std::string &name) {
+        for (const auto &[existingName, ownerToken] : _guestOwners) {
+            if (boost::iequals(existingName, name) && ownerToken != 0) {
+                return true;
+            }
+        }
+        return false;
+    };
     if (_authoritativeVault && !owner) {
-        auto gOwner = _guestOwners.find(requestedName);
-        if ((gOwner != _guestOwners.end() && gOwner->second != 0) || heldForAbsentPlayer(requestedName) || nameTaken(requestedName)) {
+        if (hasGuestOwnerCaseInsensitive(requestedName) || heldForAbsentPlayer(requestedName) || nameTaken(requestedName)) {
             warn("Co-op: refused impostor connection claiming registered character '" + requestedName + "'");
             hostReject(client, RejectReason::Declined, "character name is already registered on this server");
             return;
@@ -889,11 +918,12 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     }
     // Names identify a player on rejoin, so two connected players never share one.
     for (int suffix = 2; nameTaken(client.name) || heldForAbsentPlayer(client.name); ++suffix) {
-        client.name = requestedName + " (" + std::to_string(suffix) + ")";
+        std::string suffixStr = "_" + std::to_string(suffix);
+        client.name = requestedName.substr(0, std::min<size_t>(requestedName.size(), 32 - suffixStr.size())) + suffixStr;
     }
     client.welcomed = true;
     hostSetClientPhase(client, hostResolveInitialPhase(client));
-    if (owner && token->second.name == client.name) {
+    if (owner && boost::iequals(token->second.name, client.name)) {
         // The same player, back: same token. No Accept / Decline again, but
         // only if the host let them in before; a pending join stays pending.
         client.rejoinToken = token->first;
@@ -1153,8 +1183,9 @@ void CoopSession::hostTrimAbsentGuests() {
         }
         return count;
     };
-    // Oldest first, the way the token table makes room.
-    for (size_t i = 0; i < _rejoinTokenOrder.size() && absent() > kMaxAbsentGuests;) {
+    // Oldest first, the way the token table makes room. Preserve up to 256 vault owners.
+    const size_t limit = _authoritativeVault ? 256u : kMaxAbsentGuests;
+    for (size_t i = 0; i < _rejoinTokenOrder.size() && absent() > limit;) {
         uint64_t token = _rejoinTokenOrder[i];
         auto entry = _rejoinTokens.find(token);
         bool owns = entry != _rejoinTokens.end() && _guestOwners.count(entry->second.name) &&
@@ -2181,6 +2212,10 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     if (tick == 0 || (!client.history.empty() && client.history.back().tick >= tick)) {
         return; // this tick went out already
     }
+    if (client.ackedTick == 0 && client.snapshotsSent >= 4 && tick >= client.lastFullSnapshotTick &&
+        (tick - client.lastFullSnapshotTick) < 10) {
+        return; // throttle repeated unacked full snapshots to 1 per 10 ticks
+    }
     const HostClient::Sent *latest = client.history.empty() ? nullptr : &client.history.back();
 
     // What the client will hold for this tick: the latest state sent, with
@@ -2279,6 +2314,7 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     client.snapshotBytes += bytes.size();
     client.maxSnapshotBytes = std::max<uint64_t>(client.maxSnapshotBytes, bytes.size());
     if (client.ackedTick == 0) {
+        client.lastFullSnapshotTick = tick;
         client.fullSnapshotBytes = bytes.size();
     }
 }
@@ -3895,8 +3931,16 @@ uint32_t CoopSession::resolveHostId(const std::string &idOrTag) const {
     }
     bool numeric = std::all_of(idOrTag.begin(), idOrTag.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
     if (numeric) {
-        uint32_t id = static_cast<uint32_t>(std::stoul(idOrTag));
-        return _replicas.count(id) ? id : 0;
+        try {
+            size_t idx = 0;
+            uint32_t id = static_cast<uint32_t>(std::stoul(idOrTag, &idx));
+            if (idx != idOrTag.size()) {
+                return 0;
+            }
+            return _replicas.count(id) ? id : 0;
+        } catch (const std::exception &) {
+            return 0;
+        }
     }
     for (const auto &[id, replica] : _replicas) {
         if (boost::iequals(replica.state.tag, idOrTag)) {

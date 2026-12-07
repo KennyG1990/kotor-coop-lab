@@ -762,6 +762,8 @@ private:
         };
         std::deque<Sent> history;
         uint32_t ackedTick {0};
+        uint32_t lastFullSnapshotTick {0};
+        std::chrono::steady_clock::time_point connectedAt {std::chrono::steady_clock::now()};
         std::map<uint32_t, uint8_t> animSerials;
         std::chrono::steady_clock::time_point lastSnapshotSent;
         uint64_t acks {0};
@@ -811,6 +813,7 @@ private:
         bool packManageable {false};
         uint32_t talkRequests {0};
         uint32_t storeOpen {0};
+        uint32_t storeMerchant {0};
         std::vector<uint8_t> storeSent;
         // The workbench or lab this player has open (either mode), and what it was last sent.
         uint32_t benchOpen {0};

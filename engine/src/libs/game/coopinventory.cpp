@@ -122,7 +122,7 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     }
     int hostLevel = guest ? kCoopGuestLevelCap : owner->attributes().getAggregateLevel();
     CreatureAttributes result;
-    auto reason = validateCoopLevelUp(_game, *actor, hostLevel, choice, result);
+    auto reason = validateCoopLevelUp(_game, *actor, hostLevel, choice, result, _authoritativeVault || _sandboxHostActive);
     if (reason != CommandReject::None) {
         return reason;
     }

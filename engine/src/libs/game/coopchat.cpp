@@ -129,11 +129,12 @@ MmoChatChannel unpackMmoWireTag(uint32_t sender, net::ChatChannel netChannel, co
         cleanOut = rawText.substr(5);
         return MmoChatChannel::Local;
     }
-    if (startsWithPrefix(rawText, "[#C] ")) {
+    const bool systemSender = (sender == 0u || sender == 0xFFFFFFFEu);
+    if (systemSender && startsWithPrefix(rawText, "[#C] ")) {
         cleanOut = rawText.substr(5);
         return MmoChatChannel::Combat;
     }
-    if (startsWithPrefix(rawText, "[#S] ")) {
+    if (systemSender && startsWithPrefix(rawText, "[#S] ")) {
         cleanOut = rawText.substr(5);
         return MmoChatChannel::Server;
     }

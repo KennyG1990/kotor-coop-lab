@@ -235,6 +235,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
     }
 
     case CommandType::PickSlot: {
+        if (freeMode()) {
+            return CommandReject::NotSupported;
+        }
         // Pick again (design, "Lost companion"): a free companion by tag.
         auto &party = _game.party();
         for (const auto &member : party.members()) {
