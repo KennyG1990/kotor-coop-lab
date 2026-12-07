@@ -296,10 +296,20 @@ static std::string resolveCost(ServicesView &services, const Item::PropertyEntry
         services,
         property.propertyName,
         {"costtableresref", "costtable", "costtableres"}));
+    if (auto maybeTableIdx = parseInt(tableName)) {
+        tableName = resolveIndexedTableName(services, "iprp_costtable", *maybeTableIdx);
+    }
     if (tableName.empty()) {
         tableName = resolveIndexedTableName(services, "iprp_costtable", property.costTable);
     }
-    return resolveRowText(services, tableName, property.costValue);
+    std::string text(resolveRowText(services, tableName, property.costValue));
+    if (text.empty() && property.costTable != 0) {
+        std::string indexedTable(resolveIndexedTableName(services, "iprp_costtable", property.costTable));
+        if (!indexedTable.empty() && indexedTable != tableName) {
+            text = resolveRowText(services, indexedTable, property.costValue);
+        }
+    }
+    return text;
 }
 
 static std::string resolveParam(ServicesView &services, const Item::PropertyEntry &property) {
@@ -307,10 +317,20 @@ static std::string resolveParam(ServicesView &services, const Item::PropertyEntr
         services,
         property.propertyName,
         {"param1resref", "param1table", "paramtableresref", "param1"}));
+    if (auto maybeTableIdx = parseInt(tableName)) {
+        tableName = resolveIndexedTableName(services, "iprp_paramtable", *maybeTableIdx);
+    }
     if (tableName.empty()) {
         tableName = resolveIndexedTableName(services, "iprp_paramtable", property.paramTable);
     }
-    return resolveRowText(services, tableName, property.paramValue);
+    std::string text(resolveRowText(services, tableName, property.paramValue));
+    if (text.empty() && property.paramTable != 0) {
+        std::string indexedTable(resolveIndexedTableName(services, "iprp_paramtable", property.paramTable));
+        if (!indexedTable.empty() && indexedTable != tableName) {
+            text = resolveRowText(services, indexedTable, property.paramValue);
+        }
+    }
+    return text;
 }
 
 static std::string itemPropertyName(ItemProperty property) {
@@ -341,6 +361,8 @@ static std::string itemPropertyName(ItemProperty property) {
         return "Damage Reduction";
     case ItemProperty::DamageResistance:
         return "Damage Resistance";
+    case ItemProperty::DamageVulnerability:
+        return "Damage Vulnerability";
     case ItemProperty::Immunity:
         return "Immunity";
     case ItemProperty::ImprovedSavingThrow:
@@ -540,6 +562,67 @@ static std::string skillName(ServicesView &services, int skillIdx) {
         return skill->name;
     }
     return resolveRowText(services, "skills", skillIdx);
+}
+
+static std::string damageVulnerabilityLine(ServicesView &services, const Item::PropertyEntry &property) {
+    std::string subtype(resolveSubtype(services, property));
+    if (subtype.empty()) {
+        subtype = resolveRowText(services, "iprp_damagetype", property.subtype);
+    }
+
+    std::string tableName(resolvePropertyDefResRef(
+        services,
+        property.propertyName,
+        {"costtableresref", "costtable", "costtableres"}));
+    if (auto maybeTableIdx = parseInt(tableName)) {
+        tableName = resolveIndexedTableName(services, "iprp_costtable", *maybeTableIdx);
+    }
+    if (tableName.empty() && property.costTable != 0) {
+        tableName = resolveIndexedTableName(services, "iprp_costtable", property.costTable);
+    }
+    if (tableName.empty()) {
+        tableName = "iprp_damvulcost";
+    }
+
+    std::string pct;
+    if (auto vulTable = getTwoDA(services, tableName)) {
+        int row = static_cast<int>(property.costValue);
+        if (auto maybeVal = cell(*vulTable, row, {"value", "cost", "amount"})) {
+            if (auto parsed = parseInt(*maybeVal); parsed && *parsed > 0) {
+                pct = std::to_string(*parsed) + "%";
+            }
+        }
+        if (pct.empty()) {
+            if (auto maybeLabel = cell(*vulTable, row, {"label", "name", "stringref", "strref"})) {
+                std::string raw(textFromCell(services, *maybeLabel));
+                if (raw.find('%') != std::string::npos) {
+                    pct = raw;
+                } else if (auto parsed = parseInt(raw); parsed && *parsed > 0) {
+                    pct = std::to_string(*parsed) + "%";
+                }
+            }
+        }
+    }
+    if (pct.empty()) {
+        switch (property.costValue) {
+        case 1: pct = "5%"; break;
+        case 2: pct = "10%"; break;
+        case 3: pct = "25%"; break;
+        case 4: pct = "50%"; break;
+        case 5: pct = "75%"; break;
+        case 6: pct = "90%"; break;
+        case 7: pct = "100%"; break;
+        default: pct = std::to_string(property.costValue); break;
+        }
+    }
+
+    std::string detail;
+    if (!subtype.empty()) {
+        detail = subtype + " " + pct;
+    } else {
+        detail = pct;
+    }
+    return "Damage Vulnerability: " + detail;
 }
 
 static std::string damageTypeName(int flags) {
@@ -911,6 +994,9 @@ static void addProperties(ServicesView &services, const Item &item, DerivedPrope
         case ItemProperty::DamageReduction:
         case ItemProperty::DamageResistance:
             addPropertyLine(damageResistance, propertyDetailLine(services, property));
+            break;
+        case ItemProperty::DamageVulnerability:
+            addPropertyLine(special, damageVulnerabilityLine(services, property));
             break;
         case ItemProperty::Immunity:
             addPropertyLine(immunity, propertyDetailLine(services, property));

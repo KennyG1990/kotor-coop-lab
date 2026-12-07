@@ -53,7 +53,7 @@ from kotor_player2.profile import ProfileStore  # noqa: E402
 DEFAULT_BRAIN_DIR = Path(r'C:\Users\Moshi\.gemini\antigravity\brain\c1eab47f-b606-4466-bfe0-00e2542f8193')
 ARTIFACT_DIR = Path(os.environ.get('KOTOR_ARTIFACT_DIR') or (DEFAULT_BRAIN_DIR if DEFAULT_BRAIN_DIR.is_dir() else (ROOT / 'local' / 'artifacts')))
 SHOT_WORKBENCH = ARTIFACT_DIR / 'craft-workbench-synthesis.png'
-SHOT_INSPECT = ARTIFACT_DIR / 'craft-forged-item-inspect.png'
+SHOT_INSPECT = ARTIFACT_DIR / 'craft5-forged-tooltip-pct.png'
 
 
 def _find_obj_on_client(ch: eng_mod.Channel, rec: dict | None, *, obj_type: str = 'placeable'):
@@ -325,12 +325,14 @@ def main() -> int:
 
         cmgr = craft_mod._craft_mgr(gw_daemon)
         hi_stats = {'conductivity': 920, 'density': 830, 'resonance': 880, 'stability': 760}
-        for fam in ('ore', 'crystal', 'techparts'):
-            cmgr.add_material_lot('CrafterVex', fam, 'Korriban', hi_stats, 12)
-        cmgr.grant_salvage_core('CrafterVex', 'salvage_core_t2', 3)
+        for fam in ('ore', 'crystal', 'techparts', 'biopolymer'):
+            cmgr.add_material_lot('CrafterVex', fam, 'Korriban', hi_stats, 24)
+        cmgr.grant_salvage_core('CrafterVex', 'salvage_core_t2', 6)
         cmgr.grant_catalyst('CrafterVex', 'star_forge_alloy', 1)
         cmgr.grant_essence('CrafterVex', 'ion_capacitor', 1)
 
+        _send_chat_and_pump(cluster, c1, '!craft spec learn artifice', 0.5)
+        _send_chat_and_pump(cluster, c1, '!craft spec learn biochem', 0.5)
         _send_chat_and_pump(cluster, c1, '!craft part emitter_matrix salvage_core_t2', 0.9)
         _send_chat_and_pump(cluster, c1, '!craft part focusing_chamber salvage_core_t2', 0.9)
         _send_chat_and_pump(cluster, c1, '!craft part power_core salvage_core_t2', 0.9)
@@ -569,10 +571,61 @@ def main() -> int:
             dict(keep_still=keep_still, neg_rejects=neg_rejects),
         )
 
+        # 8. CRAFT-5 Live Bio-Chem Consumable + BoP Work-Order Escrow + Collect Payout
+        _, bag_pre_chem = _live_inventory(gw_daemon, g_vex)
+        med4_pre = sum(int(it.get('stack') or 1) for it in bag_pre_chem if str(it.get('resref') or '').lower() == 'g_i_medeqpmnt04')
+        _send_chat_and_pump(cluster, c1, '!craft chem life_support_pack', 0.9)
+        _, bag_post_chem = _live_inventory(gw_daemon, g_vex)
+        med4_post = sum(int(it.get('stack') or 1) for it in bag_post_chem if str(it.get('resref') or '').lower() == 'g_i_medeqpmnt04')
+
+        cmgr.grant_catalyst('BuyerLyra', 'star_forge_alloy', 1)
+        _send_chat_and_pump(cluster, c2, '!craft order post lightsaber star_forge_alloy 400', 0.9)
+        open_wo = cmgr.list_work_orders()
+        wo_id = open_wo[-1]['order_id'] if open_wo else ''
+        for part_k in ('emitter_matrix', 'focusing_chamber', 'power_core'):
+            _send_chat_and_pump(cluster, c1, f'!craft part {part_k} salvage_core_t2', 0.7)
+        if wo_id:
+            _send_chat_and_pump(cluster, c1, f'!craft order claim {wo_id}', 0.9)
+            _dismiss_menu(cluster, c1)
+            for act in ('weld', 'tune', 'weld', 'finish', 'finish', 'finalize'):
+                if 'craftervex' not in cmgr.sessions:
+                    break
+                _send_chat_and_pump(cluster, c1, f'!craft step {act}', 0.8)
+                _dismiss_menu(cluster, c1)
+
+        _, bag_lyra_wo = _live_inventory(gw_daemon, g_lyra)
+        bound_item = next(
+            (it for it in bag_lyra_wo if 'for BuyerLyra' in str(it.get('makerMark') or '')),
+            None,
+        )
+        ok_bop_list = True
+        if bound_item is not None:
+            ok_bop_list, _ = gw_daemon.vendor_mgr.consign_item(
+                gw_daemon, g_lyra, 'BuyerLyra', str(bound_item.get('craftId') or ''), 500
+            )
+        vex_cr_pre_wo, _ = _live_inventory(gw_daemon, g_vex)
+        _send_chat_and_pump(cluster, c1, '!craft order collect', 0.9)
+        vex_cr_post_wo, _ = _live_inventory(gw_daemon, g_vex)
+        check(
+            'craft5_live_biochem_and_bop_work_order_escrow',
+            (med4_post - med4_pre) == 3
+            and bool(wo_id)
+            and bound_item is not None
+            and (not ok_bop_list)
+            and vex_cr_post_wo == vex_cr_pre_wo + 400,
+            dict(
+                med4_delta=med4_post - med4_pre,
+                wo_id=wo_id,
+                bound_item=bound_item,
+                bop_consign_refused=(not ok_bop_list),
+                wo_fee_collected=vex_cr_post_wo - vex_cr_pre_wo,
+            ),
+        )
+
         passed_all = all(c['passed'] for c in checks)
         summary = {
             'date': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
-            'specs': ['CRAFT-0', 'CRAFT-1', 'CRAFT-2', 'CRAFT-3', 'CRAFT-4'],
+            'specs': ['CRAFT-0', 'CRAFT-1', 'CRAFT-2', 'CRAFT-3', 'CRAFT-4', 'CRAFT-5'],
             'passed': passed_all,
             'passed_count': sum(1 for c in checks if c['passed']),
             'total_checks': len(checks),

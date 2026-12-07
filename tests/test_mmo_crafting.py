@@ -333,6 +333,12 @@ class MmoCraftingTests(unittest.TestCase):
                 self.assertTrue(ok, msg)
                 self.assertIsNotNone(sub)
 
+            # 0. Non-specialist catalyst gate must block BoP Catalyst forging before specialization
+            ok_ns, msg_ns, _ = cmgr.start_synthesis_session('Vex', 'lightsaber', catalyst_id='star_forge_alloy', seed=12)
+            self.assertFalse(ok_ns)
+            self.assertIn('specialization', msg_ns.lower())
+            self.assertTrue(cmgr.learn_specialization(daemon, vex, 'Vex', 'artifice')[0])
+
             # 1. Negative: blow-out path (repeated overcharge) MUST preserve BoP Raid Catalyst!
             ok, msg, _ = cmgr.start_synthesis_session('Vex', 'lightsaber', catalyst_id='star_forge_alloy', seed=12)
             self.assertTrue(ok, msg)
@@ -557,6 +563,145 @@ class MmoCraftingTests(unittest.TestCase):
         self.assertEqual(audit['findings'], [])
         self.assertEqual(audit['econ_issues'], [])
         self.assertTrue(audit['all_envelopes_passed'])
+
+    def test_craft5_specializations_bop_work_orders_and_biochem_sinks(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td), zone_id='tar_m02aa')
+            host.register_player('Sera', 3, credits=6000, level=14)
+            cmgr: craft_mod.CraftingManager = daemon.craft_mgr
+            vex, lyra, sera = host.clients[0], host.clients[1], host.clients[2]
+
+            # 1. Specializations: choose-2-of-4 cap, paid respec, and -15% cost / +60 Q bonuses
+            hi_stats = {'conductivity': 820, 'density': 760, 'resonance': 840, 'stability': 800}
+            low_stats = {'conductivity': 420, 'density': 420, 'resonance': 420, 'stability': 420}
+            for who in ('Vex', 'Lyra', 'Sera'):
+                for fam in ('ore', 'crystal', 'techparts', 'biopolymer'):
+                    cmgr.add_material_lot(who, fam, 'Korriban', hi_stats, 16)
+                    cmgr.add_material_lot(who, fam, 'Taris', low_stats, 6)
+
+            self.assertTrue(cmgr.learn_specialization(daemon, vex, 'Vex', 'artifice')[0])
+            self.assertTrue(cmgr.learn_specialization(daemon, vex, 'Vex', 'biochem')[0])
+            ok3, msg3 = cmgr.learn_specialization(daemon, vex, 'Vex', 'armstech')
+            self.assertFalse(ok3)
+            self.assertIn('2/2', msg3)
+
+            # Non-specialist vs Specialist sub-component comparison
+            lyra_pre = host.wallets['Lyra']
+            _, _, sub_ns = cmgr.craft_subcomponent(daemon, lyra, 'Lyra', 'emitter_matrix')
+            lyra_spent = lyra_pre - host.wallets['Lyra']
+            vex_pre = host.wallets['Vex']
+            _, _, sub_sp = cmgr.craft_subcomponent(daemon, vex, 'Vex', 'emitter_matrix')
+            vex_spent = vex_pre - host.wallets['Vex']
+            self.assertEqual(lyra_spent, 60)
+            self.assertEqual(vex_spent, 51)  # -15% fee
+            self.assertEqual(sub_sp['quality'], min(1000, sub_ns['quality'] + 60))
+
+            # Paid respec negative & positive
+            host.wallets['Vex'] = 100
+            self.assertFalse(cmgr.drop_specialization(daemon, vex, 'Vex', 'biochem')[0])
+            host.wallets['Vex'] = 6000
+            self.assertTrue(cmgr.drop_specialization(daemon, vex, 'Vex', 'biochem')[0])
+            self.assertEqual(host.wallets['Vex'], 5500)
+            self.assertTrue(cmgr.learn_specialization(daemon, vex, 'Vex', 'biochem')[0])
+
+            # 2. BoP Work-Order Escrow: negative gates, blow-out preservation, TTL reap, online/offline delivery, BoP market lock
+            self.assertTrue(cmgr.grant_catalyst('Lyra', 'star_forge_alloy', 2)[0])
+            self.assertTrue(cmgr.grant_essence('Lyra', 'keen_edge', 1)[0])
+            # Mismatched catalyst vs frame & bad fee rejected
+            self.assertFalse(cmgr.post_work_order(daemon, lyra, 'Lyra', 'blaster', 'star_forge_alloy', 400)[0])
+            self.assertFalse(cmgr.post_work_order(daemon, lyra, 'Lyra', 'lightsaber', 'star_forge_alloy', 10)[0])
+
+            lyra_pre_wo = host.wallets['Lyra']
+            ok_p, msg_p, order = cmgr.post_work_order(
+                daemon, lyra, 'Lyra', 'lightsaber', 'star_forge_alloy', 450,
+                essence_id='keen_edge', feat_key='toughness', custom_name='Lyra Dawnblade', now_ts=1000.0,
+            )
+            self.assertTrue(ok_p, msg_p)
+            self.assertEqual(host.wallets['Lyra'], lyra_pre_wo - 450)
+            self.assertEqual(cmgr.data['players']['lyra']['catalysts']['star_forge_alloy'], 1)
+
+            # Negative: customer self-claim & wrong-spec claim refused
+            self.assertFalse(cmgr.claim_work_order('Lyra', order['order_id'], now_ts=1001.0)[0])
+            self.assertTrue(cmgr.learn_specialization(daemon, sera, 'Sera', 'armormech')[0])
+            for k in ('emitter_matrix', 'focusing_chamber', 'power_core'):
+                cmgr.craft_subcomponent(daemon, sera, 'Sera', k)
+                cmgr.craft_subcomponent(daemon, vex, 'Vex', k)
+            self.assertFalse(cmgr.claim_work_order('Sera', order['order_id'], now_ts=1002.0)[0])
+
+            # Claim & expire TTL -> automatically reopens to 'open'
+            self.assertTrue(cmgr.claim_work_order('Vex', order['order_id'], seed=12, now_ts=1005.0)[0])
+            reopened = cmgr.list_work_orders(now_ts=1005.0 + 905.0)
+            self.assertTrue(any(o['order_id'] == order['order_id'] and o['status'] == 'open' for o in reopened))
+
+            # Claim & blow-out -> crafter loses 3 parts, order returns 'open' with catalyst/fee intact
+            self.assertTrue(cmgr.claim_work_order('Vex', order['order_id'], seed=12, now_ts=2000.0)[0])
+            for _ in range(8):
+                ok_s, _, sess = cmgr.advance_synthesis_session(daemon, vex, 'Vex', 'overcharge')
+                if not ok_s and sess and sess.get('outcome') in ('blowout', 'timeout'):
+                    break
+            open_after_blow = cmgr.list_work_orders(now_ts=2010.0)
+            self.assertTrue(any(o['order_id'] == order['order_id'] for o in open_after_blow))
+
+            # Re-craft 3 parts, claim & complete -> bound item delivered to Lyra & fee queued for Vex
+            for k in ('emitter_matrix', 'focusing_chamber', 'power_core'):
+                self.assertTrue(cmgr.craft_subcomponent(daemon, vex, 'Vex', k)[0])
+            self.assertTrue(cmgr.claim_work_order('Vex', order['order_id'], seed=7, now_ts=2020.0)[0])
+            delivered_entry = None
+            for act in ('weld', 'tune', 'weld', 'finish', 'finish', 'finalize'):
+                if 'vex' not in cmgr.sessions:
+                    break
+                ok_s, msg_s, payload = cmgr.advance_synthesis_session(daemon, vex, 'Vex', act)
+                if payload and isinstance(payload, dict) and payload.get('craft_id'):
+                    delivered_entry = payload
+                    break
+            self.assertIsNotNone(delivered_entry)
+            self.assertEqual(delivered_entry['bound_to'], 'Lyra')
+            self.assertIn('for Lyra', delivered_entry['maker_mark'])
+            cid_bound = delivered_entry['craft_id']
+            self.assertTrue(any(it.get('craftId') == cid_bound for it in host.bags['Lyra']))
+
+            # Commissioned BoP gear cannot be listed on MARKET-1!
+            self.assertTrue(daemon.vendor_mgr.rent_shelf(daemon, lyra, 'Lyra', now_ts=2100.0)[0])
+            ok_cons, msg_cons = daemon.vendor_mgr.consign_item(daemon, lyra, 'Lyra', cid_bound, 500, now_ts=2101.0)
+            self.assertFalse(ok_cons)
+            self.assertIn('bound to lyra', msg_cons.lower())
+
+            # Vex collects escrowed fee payout
+            vex_before_collect = host.wallets['Vex']
+            ok_c, msg_c = cmgr.collect_work_order_rewards(daemon, vex, 'Vex')
+            self.assertTrue(ok_c, msg_c)
+            self.assertEqual(host.wallets['Vex'], vex_before_collect + 450)
+
+            # Cancellation + offline delivery collection test
+            ok_p2, _, ord2 = cmgr.post_work_order(daemon, lyra, 'Lyra', 'armor', 'star_forge_alloy', 300, now_ts=2200.0)
+            self.assertTrue(ok_p2)
+            self.assertTrue(cmgr.cancel_work_order(daemon, lyra, 'Lyra', ord2['order_id'])[0])
+            self.assertEqual(cmgr.data['players']['lyra']['catalysts']['star_forge_alloy'], 1)
+
+            # 3. Bio-Chem & Ordnance Consumables: Tier 1 open, Tier 2 locked to Biochem, grant failure rolls back credits
+            ok_t1, _, _ = cmgr.craft_consumable(daemon, lyra, 'Lyra', 'medpac')
+            self.assertTrue(ok_t1)
+            ok_t2_fail, msg_t2, _ = cmgr.craft_consumable(daemon, lyra, 'Lyra', 'life_support_pack')
+            self.assertFalse(ok_t2_fail)
+            self.assertIn('biochem', msg_t2.lower())
+
+            vex_pre_chem = host.wallets['Vex']
+            ok_t2, _, cres = cmgr.craft_consumable(daemon, vex, 'Vex', 'life_support_pack')
+            self.assertTrue(ok_t2)
+            self.assertEqual(cres['qty'], 3)  # Biochem specialist gets +1 yield
+            self.assertEqual(host.wallets['Vex'], vex_pre_chem - 120)
+
+            # Workbench & all ModMenuScreen submenus fit reone C++ limits
+            for fn in (
+                craft_mod.open_workbench_menu,
+                craft_mod.open_forge_submenu,
+                craft_mod.open_specializations_menu,
+                craft_mod.open_work_orders_menu,
+                craft_mod.open_biochem_menu,
+            ):
+                host.menus.clear()
+                self.assertTrue(fn(daemon, 1, 'Vex', vex))
+                settings_page._validate_spec(host.menus[-1][1])
 
 
 if __name__ == '__main__':

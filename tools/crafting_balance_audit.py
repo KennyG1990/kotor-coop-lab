@@ -308,6 +308,16 @@ def run_balance_audit() -> dict:
             bid = vendors_mod.max_npc_bid(rr, price_multiplier=mult, crafted_material_value=fspec['base_cost'])
             if bid >= fspec['base_cost']:
                 econ_issues.append(f'Frame {fkey}({rr}) npc_bid {bid} >= base_cost {fspec["base_cost"]}@{mult}x')
+        for rkey, rspec in craft_mod.CONSUMABLE_RECIPES.items():
+            max_q = int(rspec['base_qty']) + 1
+            for gid_tag, rr_key in (('k1', 'k1_resref'), ('k2', 'k2_resref')):
+                rr = rspec[rr_key]
+                bid = vendors_mod.max_npc_bid(rr, game_id=gid_tag, price_multiplier=mult)
+                max_payout = max_q * bid
+                if max_payout >= int(rspec['craft_cost']):
+                    econ_issues.append(
+                        f'Consumable {rkey}({gid_tag}:{rr}) max {max_q}x{bid}={max_payout} >= cost {rspec["craft_cost"]}@{mult}x'
+                    )
 
     # Balance Envelopes & Honest Critique Flags
     t5_dps = t5_master['dps']

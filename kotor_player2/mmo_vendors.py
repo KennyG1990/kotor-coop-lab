@@ -257,6 +257,13 @@ def max_npc_bid(
         if low == 'g_i_medeqpmnt04':
             spec_cap = min(spec_cap, 96)
 
+    from . import mmo_crafting as craft_mod
+    cons_cap = craft_mod.CONSUMABLE_CAP_BY_RESREF.get(low)
+    if cons_cap is not None and not (crafted_material_value and int(crafted_material_value) > 0):
+        # Enforce max_qty * npc_unit_cap < craft_cost across all multipliers (0.25x..5.0x).
+        scaled_cons = max(1, int(math.floor(int(cons_cap) * min(1.0, m))))
+        return min(scaled_cons, spec_cap) if spec_cap is not None else scaled_cons
+
     if crafted_material_value and int(crafted_material_value) > 0:
         # Never allow crafting a cheap item to sell to NPC travelers above its credit sink across any multiplier
         craft_cap = max(1, min(2500, int(math.floor(int(crafted_material_value) * 0.70 * min(1.0, m)))))
@@ -363,6 +370,9 @@ def _take_marketable_asset(daemon, guest_entry: dict, speaker: str, tref: str, q
                 cmgr._load_unlocked()
                 led = cmgr.data['crafted_ledger'].get(craft_id)
                 if isinstance(led, dict):
+                    bound_to = str(led.get('bound_to') or '').strip()
+                    if bound_to:
+                        return False, '', f"'{econ.display_name_for(match)}' is bound to {bound_to} and cannot be traded or listed", {}
                     spec = led.get('forge_spec')
                     meta.setdefault('material_value', int(led.get('material_value') or 300))
         if not isinstance(spec, dict):

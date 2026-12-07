@@ -1,4 +1,4 @@
-"""Deep MMO Crafting Engine (`CRAFT-1`..`CRAFT-4`) for KotOR: Unscripted.
+"""Deep MMO Crafting Engine (`CRAFT-1`..`CRAFT-5`) for KotOR: Unscripted.
 
 Architecture:
 - `CRAFT-1`: 4-axis planetary resource chemistry (`Conductivity`, `Density`, `Resonance`, `Stability`, 1..1000)
@@ -10,6 +10,8 @@ Architecture:
   attenuating craft bonuses below `20` without ever deleting items), and atomic Master Repair Kits.
 - `CRAFT-4`: 3-part modular sub-components (tradeable via `MARKET-1`/`MARKET-2`), Augment Essence Cores,
   and deterministic pity-protected Reverse Engineering with strict anti-arbitrage scrap caps.
+- `CRAFT-5`: 2-of-4 Crafting Specializations (`Artifice`, `Armormech`, `Armstech`, `Biochem`), BoP Raid
+  Catalyst Work Orders / Commission Escrow (`bound_to`), and Bio-Chem / Ordnance Consumable Sinks.
 """
 from __future__ import annotations
 
@@ -46,6 +48,169 @@ MAX_MATERIAL_LOTS = 30
 MAX_SUBCOMPONENT_STOCK = 36
 MAX_ESSENCE_STOCK = 24
 RE_PITY_THRESHOLD = 6
+
+MAX_SPECIALIZATIONS = 2
+SPEC_RESPEC_COST = 500
+WORK_ORDER_MIN_FEE = 100
+WORK_ORDER_MAX_FEE = 50000
+WORK_ORDER_CLAIM_TTL_SEC = 900.0
+MAX_OPEN_WORK_ORDERS_PER_PLAYER = 3
+
+CRAFT_SPECIALIZATIONS: dict[str, dict] = {
+    'artifice': {
+        'name': 'Artifice',
+        'short': 'Artifice',
+        'desc': 'Lightsabers, Shortsabers, Force Robes & BoP Force Catalysts',
+        'frames': ('lightsaber', 'shortsaber', 'robe'),
+        'parts': ('emitter_matrix', 'focusing_chamber', 'power_core'),
+        'tier2_consumables': False,
+    },
+    'armormech': {
+        'name': 'Armormech',
+        'short': 'Armormech',
+        'desc': 'Beskar Armor, Force Robes & BoP Armor Catalysts',
+        'frames': ('armor', 'robe'),
+        'parts': ('underlay_weave', 'overlay_plating', 'utility_harness'),
+        'tier2_consumables': False,
+    },
+    'armstech': {
+        'name': 'Armstech',
+        'short': 'Armstech',
+        'desc': 'Blasters, Pistols, Vibroblades & BoP Ordnance Catalysts',
+        'frames': ('blaster', 'pistol', 'vibroblade'),
+        'parts': ('rifled_barrel', 'targeting_scope', 'gas_power_pack'),
+        'tier2_consumables': False,
+    },
+    'biochem': {
+        'name': 'Biochem',
+        'short': 'Biochem',
+        'desc': 'Master Stims, Adrenals, Life Support Medpacs, Shields & Detonators',
+        'frames': (),
+        'parts': (),
+        'tier2_consumables': True,
+    },
+}
+
+# Verified K1+K2 retail consumable sinks (max_qty = base_qty + 1; max_qty * npc_unit_cap < craft_cost)
+CONSUMABLE_RECIPES: dict[str, dict] = {
+    'medpac': {
+        'name': 'Field Medpac Batch',
+        'tier': 1,
+        'biochem_only': False,
+        'k1_resref': 'g_i_medeqpmnt01',
+        'k2_resref': 'g_i_medeqpmnt01',
+        'inputs': {'biopolymer': 1},
+        'craft_cost': 30,
+        'base_qty': 2,
+        'npc_unit_cap': 6,
+    },
+    'alacrity_stim': {
+        'name': 'Battle Alacrity Stim',
+        'tier': 1,
+        'biochem_only': False,
+        'k1_resref': 'g_i_adrnaline001',
+        'k2_resref': 'g_i_adrnaline001',
+        'inputs': {'biopolymer': 1, 'crystal': 1},
+        'craft_cost': 45,
+        'base_qty': 2,
+        'npc_unit_cap': 10,
+    },
+    'frag_grenade': {
+        'name': 'Fragmentation Grenades',
+        'tier': 1,
+        'biochem_only': False,
+        'k1_resref': 'g_w_fraggren01',
+        'k2_resref': 'g_w_fraggren01',
+        'inputs': {'ore': 1, 'techparts': 1},
+        'craft_cost': 50,
+        'base_qty': 2,
+        'npc_unit_cap': 11,
+    },
+    'energy_shield': {
+        'name': 'Energy Shield Cell',
+        'tier': 1,
+        'biochem_only': False,
+        'k1_resref': 'g_i_frarmbnds01',
+        'k2_resref': 'a_shield_01',
+        'inputs': {'techparts': 1, 'crystal': 1},
+        'craft_cost': 55,
+        'base_qty': 1,
+        'npc_unit_cap': 18,
+    },
+    'life_support_pack': {
+        'name': 'Life Support Pack Batch',
+        'tier': 2,
+        'biochem_only': True,
+        'k1_resref': 'g_i_medeqpmnt04',
+        'k2_resref': 'g_i_medeqpmnt04',
+        'inputs': {'biopolymer': 2, 'crystal': 1},
+        'craft_cost': 120,
+        'base_qty': 2,
+        'npc_unit_cap': 26,
+    },
+    'hyper_alacrity': {
+        'name': 'Hyper-Alacrity Stim Pack',
+        'tier': 2,
+        'biochem_only': True,
+        'k1_resref': 'g_i_adrnaline004',
+        'k2_resref': 'g_i_adrnaline004',
+        'inputs': {'biopolymer': 2, 'crystal': 1},
+        'craft_cost': 140,
+        'base_qty': 2,
+        'npc_unit_cap': 30,
+    },
+    'hyper_strength': {
+        'name': 'Hyper-Battle Strength Stim',
+        'tier': 2,
+        'biochem_only': True,
+        'k1_resref': 'g_i_adrnaline005',
+        'k2_resref': 'g_i_adrnaline005',
+        'inputs': {'biopolymer': 2, 'ore': 1},
+        'craft_cost': 140,
+        'base_qty': 2,
+        'npc_unit_cap': 30,
+    },
+    'hyper_stamina': {
+        'name': 'Hyper-Endurance Stamina Stim',
+        'tier': 2,
+        'biochem_only': True,
+        'k1_resref': 'g_i_adrnaline006',
+        'k2_resref': 'g_i_adrnaline006',
+        'inputs': {'biopolymer': 2, 'techparts': 1},
+        'craft_cost': 140,
+        'base_qty': 2,
+        'npc_unit_cap': 30,
+    },
+    'verpine_shield': {
+        'name': 'Verpine Prototype Shield',
+        'tier': 2,
+        'biochem_only': True,
+        'k1_resref': 'g_i_frarmbnds04',
+        'k2_resref': 'a_shield_04',
+        'inputs': {'techparts': 2, 'crystal': 1},
+        'craft_cost': 160,
+        'base_qty': 1,
+        'npc_unit_cap': 52,
+    },
+    'thermal_detonator': {
+        'name': 'Thermal Detonator Pack',
+        'tier': 2,
+        'biochem_only': True,
+        'k1_resref': 'g_w_thermldet01',
+        'k2_resref': 'g_w_thermldet01',
+        'inputs': {'ore': 2, 'techparts': 1, 'crystal': 1},
+        'craft_cost': 180,
+        'base_qty': 2,
+        'npc_unit_cap': 38,
+    },
+}
+
+CONSUMABLE_CAP_BY_RESREF: dict[str, int] = {}
+for _rcp in CONSUMABLE_RECIPES.values():
+    for _rk in ('k1_resref', 'k2_resref'):
+        _rr = str(_rcp[_rk]).lower()
+        _cap = int(_rcp['npc_unit_cap'])
+        CONSUMABLE_CAP_BY_RESREF[_rr] = min(CONSUMABLE_CAP_BY_RESREF.get(_rr, _cap), _cap)
 
 # Verified placeable appearances & workbench anchor roles
 PLC_RESOURCE_VEINS = (14, 9, 44)  # Footlocker / Metal Case / Comp Panel
@@ -693,8 +858,12 @@ class CraftingManager:
             'server_seed': int(seed),
             'next_sub_id': 1,
             'next_craft_id': 1,
+            'next_order_id': 1,
             'players': {},
             'crafted_ledger': {},
+            'work_orders': [],
+            'pending_deliveries': {},
+            'pending_payouts': {},
         }
 
     @staticmethod
@@ -730,12 +899,22 @@ class CraftingManager:
                     state['players'] = raw['players']
                 if isinstance(raw.get('crafted_ledger'), dict):
                     state['crafted_ledger'] = raw['crafted_ledger']
+                if isinstance(raw.get('work_orders'), list):
+                    state['work_orders'] = raw['work_orders']
+                if isinstance(raw.get('pending_deliveries'), dict):
+                    state['pending_deliveries'] = raw['pending_deliveries']
+                if isinstance(raw.get('pending_payouts'), dict):
+                    state['pending_payouts'] = raw['pending_payouts']
                 try:
                     state['next_sub_id'] = max(1, int(raw.get('next_sub_id') or 1))
                 except (TypeError, ValueError):
                     pass
                 try:
                     state['next_craft_id'] = max(1, int(raw.get('next_craft_id') or 1))
+                except (TypeError, ValueError):
+                    pass
+                try:
+                    state['next_order_id'] = max(1, int(raw.get('next_order_id') or 1))
                 except (TypeError, ValueError):
                     pass
         self.data = state
@@ -762,6 +941,7 @@ class CraftingManager:
             'schematic_scrolls': {},  # tradeable blueprint_<slug> -> count
             'transponder_keys': {},   # raid_key -> count (RAID-1 single-use keys)
             're_pity': {},         # family -> int
+            'specializations': [], # up to MAX_SPECIALIZATIONS (CRAFT-5)
         }
 
     def _ensure_crafter_unlocked(self, name: str) -> dict:
@@ -786,6 +966,126 @@ class CraftingManager:
         idx = int(self.data.get('next_craft_id') or 1)
         self.data['next_craft_id'] = idx + 1
         return f'cr{idx:05d}'
+
+    def _alloc_order_id_unlocked(self) -> str:
+        idx = int(self.data.get('next_order_id') or 1)
+        self.data['next_order_id'] = idx + 1
+        return f'wo{idx:04d}'
+
+    @staticmethod
+    def has_specialization_for_frame(specs: list[str] | tuple[str, ...], frame_key: str) -> bool:
+        fk = str(frame_key or '').strip().lower()
+        for sk in specs or ():
+            info = CRAFT_SPECIALIZATIONS.get(str(sk).strip().lower())
+            if info and fk in info.get('frames', ()):
+                return True
+        return False
+
+    @staticmethod
+    def has_specialization_for_part(specs: list[str] | tuple[str, ...], part_kind: str) -> bool:
+        pk = str(part_kind or '').strip().lower()
+        for sk in specs or ():
+            info = CRAFT_SPECIALIZATIONS.get(str(sk).strip().lower())
+            if info and pk in info.get('parts', ()):
+                return True
+        return False
+
+    @staticmethod
+    def _matching_specs_for_frame(frame_key: str) -> list[str]:
+        fk = str(frame_key or '').strip().lower()
+        return [
+            CRAFT_SPECIALIZATIONS[sk]['name']
+            for sk, info in CRAFT_SPECIALIZATIONS.items()
+            if fk in info.get('frames', ())
+        ]
+
+    def get_specializations(self, pname: str) -> list[str]:
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            return list(rec.get('specializations') or ())
+
+    def learn_specialization(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        spec_key: str,
+    ) -> tuple[bool, str]:
+        sk = str(spec_key or '').strip().lower()
+        spec = CRAFT_SPECIALIZATIONS.get(sk)
+        if spec is None:
+            opts = ', '.join(sorted(CRAFT_SPECIALIZATIONS))
+            return False, f"{pname}: unknown profession '{spec_key}'. Choices: {opts}."
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            specs = [s for s in (rec.get('specializations') or []) if s in CRAFT_SPECIALIZATIONS]
+            if sk in specs:
+                return True, f"[SPEC] {pname} already specializes in {spec['name']}."
+            if len(specs) >= MAX_SPECIALIZATIONS:
+                cur_names = ', '.join(CRAFT_SPECIALIZATIONS[s]['name'] for s in specs)
+                return False, (
+                    f"{pname}: already holds {MAX_SPECIALIZATIONS}/{MAX_SPECIALIZATIONS} professions "
+                    f"({cur_names}). Drop one first with '!craft spec drop <id>' ({SPEC_RESPEC_COST} cr)."
+                )
+            specs.append(sk)
+            rec['specializations'] = specs
+            self._save_unlocked()
+        return True, f"[SPEC] {pname} learned crafting profession: {spec['name']} ({len(specs)}/{MAX_SPECIALIZATIONS})!"
+
+    def drop_specialization(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        spec_key: str,
+    ) -> tuple[bool, str]:
+        sk = str(spec_key or '').strip().lower()
+        spec = CRAFT_SPECIALIZATIONS.get(sk)
+        if spec is None:
+            return False, f"{pname}: unknown profession '{spec_key}'."
+        tref = econ._target_ref(guest_entry, pname)
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            specs = [s for s in (rec.get('specializations') or []) if s in CRAFT_SPECIALIZATIONS]
+            if sk not in specs:
+                return False, f"{pname}: not specialized in {spec['name']}."
+            active_sess = self.sessions.get(pname.lower())
+            if isinstance(active_sess, dict):
+                return False, f"{pname}: finish or abort active Workbench synthesis before respeccing."
+            for order in self.data.get('work_orders') or ():
+                if (
+                    str(order.get('status') or '') == 'claimed'
+                    and str(order.get('crafter') or '').lower() == pname.lower()
+                    and sk in [k for k, v in CRAFT_SPECIALIZATIONS.items() if order.get('frame_key') in v.get('frames', ())]
+                ):
+                    return False, f"{pname}: complete claimed Work Order {order.get('order_id')} before dropping {spec['name']}."
+
+            if guest_entry is not None and daemon is not None:
+                try:
+                    credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+                except RuntimeError as err:
+                    return False, f'{pname}: cannot verify wallet ({err}).'
+                if credits < SPEC_RESPEC_COST:
+                    return False, f"{pname}: need {SPEC_RESPEC_COST} cr to unlearn {spec['name']} (have {credits} cr)."
+                try:
+                    daemon._sandbox_op('grant', tref, 0, -SPEC_RESPEC_COST, '-')
+                except RuntimeError as err:
+                    return False, f'{pname}: respec fee deduction failed ({err}).'
+
+            rec['specializations'] = [s for s in specs if s != sk]
+            try:
+                self._save_unlocked()
+            except Exception as err:
+                if guest_entry is not None and daemon is not None:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, SPEC_RESPEC_COST, '-')
+                    except RuntimeError:
+                        pass
+                return False, f'{pname}: failed saving respec ({err}).'
+        return True, f"[SPEC] {pname} unlearned {spec['name']} for {SPEC_RESPEC_COST} cr."
 
     def add_material_lot(
         self,
@@ -1005,6 +1305,9 @@ class CraftingManager:
         with self.lock:
             self._load_unlocked()
             rec = self._ensure_crafter_unlocked(pname)
+            is_spec = self.has_specialization_for_part(rec.get('specializations') or (), skey)
+            if is_spec:
+                fee = max(1, int(round(fee * 0.85)))
             if len(rec['subcomponents']) >= MAX_SUBCOMPONENT_STOCK:
                 return False, f'{pname}: sub-component locker full (max {MAX_SUBCOMPONENT_STOCK}).', None
 
@@ -1070,6 +1373,8 @@ class CraftingManager:
                         avg_axes[a] = int(round((avg_axes[a] + min_floor) / 2.0))
 
             q_score = weighted_quality(avg_axes, spec['weights'])
+            if is_spec:
+                q_score = min(1000, q_score + 60)
             sub_id = self._alloc_sub_id_unlocked()
             sub_obj = {
                 'sub_id': sub_id,
@@ -1078,6 +1383,7 @@ class CraftingManager:
                 'family': spec['family'],
                 'quality': q_score,
                 'stats': avg_axes,
+                'specialist': bool(is_spec),
             }
             rec['subcomponents'].append(sub_obj)
             try:
@@ -1374,9 +1680,16 @@ class CraftingManager:
                     picked.append(dict(matches[0]))
 
             cat = (catalyst_id or '').strip().lower() or None
+            is_spec = self.has_specialization_for_frame(rec.get('specializations') or (), fkey)
             if cat:
                 if cat not in RAID_CATALYSTS or int(rec['catalysts'].get(cat) or 0) < 1:
                     return False, f"{pname}: missing Raid Catalyst '{catalyst_id}'.", None
+                if not is_spec:
+                    req_specs = ' or '.join(self._matching_specs_for_frame(fkey) or ['matching profession'])
+                    return False, (
+                        f"{pname}: forging BoP {RAID_CATALYSTS[cat]['name']} ({frame['name']}) "
+                        f"requires {req_specs} specialization. Post a Work Order ('!craft order post ...') or learn it ('!craft spec')."
+                    ), None
 
             ess = (essence_id or '').strip().lower() or None
             if ess:
@@ -1399,7 +1712,12 @@ class CraftingManager:
                 avg_q = min(1000, avg_q + int(RAID_CATALYSTS[cat]['quality_bonus']))
             avg_q = min(1000, avg_q + variant_bonus)
             start_stab = max(36, min(68, 34 + avg_stab // 30))
+            start_q = max(250, min(920, int(avg_q * 0.72)))
+            if is_spec:
+                start_stab = min(78, start_stab + 10)
+                start_q = min(940, start_q + 80)
             s_seed = int(seed if seed is not None else int(time.time() * 1000) % 1_000_000)
+            spec_tag = ' [Specialist]' if is_spec else ''
             sess = {
                 'player': pname,
                 'frame_key': fkey,
@@ -1415,14 +1733,15 @@ class CraftingManager:
                 'turn': 1,
                 'max_turns': 8,
                 'progress': 0,
-                'quality': max(250, min(920, int(avg_q * 0.72))),
+                'quality': start_q,
                 'stability': start_stab,
                 'stabilize_left': 2,
                 'condition': build_turn_condition(s_seed, 1),
                 'finished': False,
                 'outcome': '',
                 'corrupt_bonus_applied': False,
-                'last_log': f'Loaded {picked[0]["name"]} + 2 modules (Start Q{int(avg_q * 0.72)}, Stab {start_stab}).',
+                'specialist': bool(is_spec),
+                'last_log': f'Loaded {picked[0]["name"]} + 2 modules{spec_tag} (Start Q{start_q}, Stab {start_stab}).',
             }
             self.sessions[pname.lower()] = sess
             return True, sess['last_log'], sess
@@ -1445,17 +1764,54 @@ class CraftingManager:
         return self._finalize_forged_item(daemon, guest_entry, pname, sess)
 
     def _handle_failed_synthesis(self, daemon, guest_entry, pname: str, sess: dict, reason_msg: str) -> tuple[bool, str, dict | None]:
-        """Consume sub-components on blow-out/timeout, award modest salvage, and NEVER destroy BoP Raid Catalyst (`RAID-2`)."""
+        """Consume sub-components on blow-out/timeout, keep BoP Raid Catalyst intact, and reset any claimed Work Order."""
+        wo_id = str(sess.get('work_order_id') or '').strip()
         with self.lock:
             self._load_unlocked()
             rec = self._ensure_crafter_unlocked(pname)
             sub_ids = set(sess.get('sub_ids') or ())
             rec['subcomponents'] = [s for s in rec['subcomponents'] if s.get('sub_id') not in sub_ids]
+            if wo_id:
+                order = next((o for o in self.data.get('work_orders') or () if o.get('order_id') == wo_id), None)
+                if isinstance(order, dict) and order.get('status') == 'claimed':
+                    order['status'] = 'open'
+                    order['crafter'] = None
+                    order['claimed_at'] = None
+                    order['expires_at'] = None
             self._save_unlocked()
-        # Preserve BoP catalyst strictly untouched inside rec['catalysts']!
         cat = sess.get('catalyst_id')
-        cat_note = f" Your BoP {RAID_CATALYSTS[cat]['name']} was recovered intact!" if cat else ''
+        cat_note = (
+            f" Work Order {wo_id} reopened cleanly with customer's BoP {RAID_CATALYSTS[cat]['name']} in escrow!"
+            if wo_id and cat
+            else (f" Your BoP {RAID_CATALYSTS[cat]['name']} was recovered intact!" if cat else '')
+        )
         return False, f'[CRAFT FAILED] {pname}: {reason_msg}{cat_note}', sess
+
+    @staticmethod
+    def _deliver_forge_spec(daemon, recipient: str, spec: dict) -> tuple[bool, str]:
+        if daemon is None or getattr(daemon, 'host', None) is None:
+            return False, 'offline'
+        try:
+            net = daemon.host.state('netstatus') or {}
+        except Exception:
+            net = {}
+        entry = None
+        rlow = str(recipient or '').strip().lower()
+        for cl in (net.get('clients') or ()):
+            if str((cl or {}).get('name') or '').strip().lower() == rlow:
+                entry = cl
+                break
+        if entry is None:
+            return False, 'recipient_offline'
+        tref = econ._target_ref(entry, recipient)
+        b64 = base64.b64encode(json.dumps(spec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+        try:
+            fres = daemon._sandbox_op('forge_item', tref, b64)
+            if isinstance(fres, dict) and fres.get('ok'):
+                return True, ''
+            return False, 'forge_item_rejected'
+        except RuntimeError as err:
+            return False, str(err)
 
     def _finalize_forged_item(self, daemon, guest_entry: dict | None, pname: str, sess: dict) -> tuple[bool, str, dict | None]:
         fkey = sess['frame_key']
@@ -1471,7 +1827,7 @@ class CraftingManager:
             essence_id=sess.get('essence_id'),
             feat_key=sess.get('feat_key'),
         )
-        fee = int(frame['base_cost'])
+        wo_id = str(sess.get('work_order_id') or '').strip()
         gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
         resref = frame['k2_resref'] if gid == 'k2' else frame['k1_resref']
         tref = econ._target_ref(guest_entry, pname)
@@ -1484,32 +1840,48 @@ class CraftingManager:
             if len(removed_subs) != 3:
                 self.sessions.pop(pname.lower(), None)
                 return False, f'{pname}: sub-components changed before finalizing — craft aborted.', None
-            cat = sess.get('catalyst_id')
-            if cat and int(rec['catalysts'].get(cat) or 0) < 1:
-                self.sessions.pop(pname.lower(), None)
-                return False, f'{pname}: Raid Catalyst no longer in stock.', None
-            ess = sess.get('essence_id')
-            if ess and int(rec['essences'].get(ess) or 0) < 1:
-                self.sessions.pop(pname.lower(), None)
-                return False, f'{pname}: Augment Essence no longer in stock.', None
 
-            if guest_entry is not None and daemon is not None:
-                try:
-                    credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
-                except RuntimeError as err:
-                    return False, f'{pname}: cannot verify wallet ({err}).', None
-                if credits < fee:
-                    return False, f'{pname}: need {fee} cr assembly fee (have {credits} cr).', None
-                try:
-                    daemon._sandbox_op('grant', tref, 0, -fee, '-')
-                except RuntimeError as err:
-                    return False, f'{pname}: fee deduction failed ({err}).', None
+            order = None
+            recipient = pname
+            fee = int(frame['base_cost'])
+            cat = sess.get('catalyst_id')
+            ess = sess.get('essence_id')
+            if wo_id:
+                order = next((o for o in self.data.get('work_orders') or () if o.get('order_id') == wo_id), None)
+                if not isinstance(order, dict) or order.get('status') != 'claimed' or str(order.get('crafter') or '').lower() != pname.lower():
+                    self.sessions.pop(pname.lower(), None)
+                    return False, f'{pname}: Work Order {wo_id} claim is no longer active.', None
+                recipient = str(order['customer'])
+                fee = 0  # Customer already escrowed fee + BoP Catalyst + optional essence
+            else:
+                if cat and int(rec['catalysts'].get(cat) or 0) < 1:
+                    self.sessions.pop(pname.lower(), None)
+                    return False, f'{pname}: Raid Catalyst no longer in stock.', None
+                if ess and int(rec['essences'].get(ess) or 0) < 1:
+                    self.sessions.pop(pname.lower(), None)
+                    return False, f'{pname}: Augment Essence no longer in stock.', None
+
+                if guest_entry is not None and daemon is not None:
+                    try:
+                        credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+                    except RuntimeError as err:
+                        return False, f'{pname}: cannot verify wallet ({err}).', None
+                    if credits < fee:
+                        return False, f'{pname}: need {fee} cr assembly fee (have {credits} cr).', None
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, -fee, '-')
+                    except RuntimeError as err:
+                        return False, f'{pname}: fee deduction failed ({err}).', None
 
             craft_id = self._alloc_craft_id_unlocked()
             custom_name = str(sess.get('custom_name') or '').strip()
             if not custom_name:
                 custom_name = f"{tier} {frame['name']}"[:56]
-            maker_mark = f'Forged by {pname} - Q{quality}'[:64]
+            maker_mark = (
+                f'Forged by {pname} for {recipient} - Q{quality}'[:64]
+                if wo_id
+                else f'Forged by {pname} - Q{quality}'[:64]
+            )
 
             spec = {
                 'resref': resref,
@@ -1523,7 +1895,13 @@ class CraftingManager:
                 'props': props,
             }
 
-            if daemon is not None:
+            if wo_id:
+                delivered_live, _ = self._deliver_forge_spec(daemon, recipient, spec)
+                if not delivered_live:
+                    qlist = list(self.data['pending_deliveries'].get(recipient.lower()) or [])
+                    qlist.append(spec)
+                    self.data['pending_deliveries'][recipient.lower()] = qlist
+            elif daemon is not None:
                 b64 = base64.b64encode(json.dumps(spec, separators=(',', ':')).encode('utf-8')).decode('ascii')
                 try:
                     fres = daemon._sandbox_op('forge_item', tref, b64)
@@ -1537,16 +1915,26 @@ class CraftingManager:
                             pass
                     return False, f'{pname}: forging failed ({err}) — inputs & credits preserved.', None
 
-            # Commit material consumption only AFTER engine accepted forge_item!
+            # Commit material consumption only AFTER engine delivery/escrow persistence
             rec['subcomponents'] = [s for s in rec['subcomponents'] if s.get('sub_id') not in sub_ids]
-            if cat:
-                rec['catalysts'][cat] = int(rec['catalysts'].get(cat) or 0) - 1
-            if ess:
-                rec['essences'][ess] = int(rec['essences'].get(ess) or 0) - 1
+            if wo_id and order is not None:
+                payout = int(order['fee'])
+                self.data['pending_payouts'][pname.lower()] = int(self.data['pending_payouts'].get(pname.lower()) or 0) + payout
+                order['status'] = 'completed'
+                order['craft_id'] = craft_id
+                order['completed_at'] = time.time()
+            else:
+                if cat:
+                    rec['catalysts'][cat] = int(rec['catalysts'].get(cat) or 0) - 1
+                if ess:
+                    rec['essences'][ess] = int(rec['essences'].get(ess) or 0) - 1
+
             ledger_entry = {
                 'craft_id': craft_id,
-                'owner': pname,
+                'owner': recipient,
                 'maker': pname,
+                'bound_to': recipient if wo_id else '',
+                'work_order_id': wo_id or '',
                 'resref': resref,
                 'name': custom_name,
                 'maker_mark': maker_mark,
@@ -1556,13 +1944,476 @@ class CraftingManager:
                 'durability': 100,
                 'props': props,
                 'forge_spec': spec,
-                'material_value': fee,
+                'material_value': int(order['fee']) if (wo_id and order is not None) else fee,
             }
             self.data['crafted_ledger'][craft_id] = ledger_entry
             self._save_unlocked()
             self.sessions.pop(pname.lower(), None)
 
+        if wo_id and order is not None:
+            delivery_note = 'delivered live' if (daemon is not None and delivered_live) else 'queued for login collection'
+            return True, (
+                f"[WORK ORDER] {pname} completed {wo_id}: {custom_name} ({craft_id}, Q{quality}, {tier}, "
+                f"BoP -> {recipient}, {delivery_note})! Collect {order['fee']} cr payout via '!craft order collect'."
+            ), ledger_entry
         return True, f"[FORGED] {pname} crafted {custom_name} ({craft_id}, Q{quality}, {tier}) — {len(props)} stats!", ledger_entry
+
+    # -----------------------------------------------------------------------
+    # CRAFT-5: BoP Raid Catalyst Work Orders & Bio-Chem Consumable Sinks
+    # -----------------------------------------------------------------------
+
+    def _reap_expired_work_orders_unlocked(self, now_ts: float | None = None) -> bool:
+        now = float(time.time() if now_ts is None else now_ts)
+        changed = False
+        for order in self.data.get('work_orders') or ():
+            if order.get('status') == 'claimed' and order.get('expires_at') is not None:
+                if now >= float(order['expires_at']):
+                    old_crafter = str(order.get('crafter') or '').lower()
+                    if old_crafter and isinstance(self.sessions.get(old_crafter), dict):
+                        if self.sessions[old_crafter].get('work_order_id') == order.get('order_id'):
+                            self.sessions.pop(old_crafter, None)
+                    order['status'] = 'open'
+                    order['crafter'] = None
+                    order['claimed_at'] = None
+                    order['expires_at'] = None
+                    changed = True
+        return changed
+
+    def post_work_order(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        frame_key: str,
+        catalyst_id: str,
+        fee: int,
+        *,
+        essence_id: str | None = None,
+        feat_key: str | None = None,
+        custom_name: str | None = None,
+        now_ts: float | None = None,
+    ) -> tuple[bool, str, dict | None]:
+        fkey = str(frame_key or '').strip().lower()
+        frame = CHASSIS_FRAMES.get(fkey)
+        if frame is None:
+            return False, f"{pname}: unknown chassis frame '{frame_key}'.", None
+        cat = str(catalyst_id or '').strip().lower()
+        cat_spec = RAID_CATALYSTS.get(cat)
+        if cat_spec is None:
+            return False, f"{pname}: unknown BoP Raid Catalyst '{catalyst_id}'.", None
+        if fkey not in (cat_spec.get('families') or ()):
+            return False, f"{pname}: {cat_spec['name']} cannot be used on '{fkey}' ({', '.join(cat_spec['families'])}).", None
+        try:
+            fee_amt = int(fee)
+        except (TypeError, ValueError):
+            return False, f"{pname}: commission fee must be an integer ({WORK_ORDER_MIN_FEE}..{WORK_ORDER_MAX_FEE}).", None
+        if fee_amt < WORK_ORDER_MIN_FEE or fee_amt > WORK_ORDER_MAX_FEE:
+            return False, f"{pname}: commission fee must be {WORK_ORDER_MIN_FEE}..{WORK_ORDER_MAX_FEE} cr.", None
+
+        ess = (essence_id or '').strip().lower() or None
+        if ess and ess not in AUGMENT_ESSENCES:
+            return False, f"{pname}: unknown Augment Essence '{essence_id}'.", None
+        fk = (feat_key or '').strip().lower() or None
+        if fk and fk not in IMPRINTABLE_FEATS:
+            return False, f"{pname}: unknown imprint feat '{feat_key}'.", None
+
+        tref = econ._target_ref(guest_entry, pname)
+        ts = float(time.time() if now_ts is None else now_ts)
+        with self.lock:
+            self._load_unlocked()
+            self._reap_expired_work_orders_unlocked(ts)
+            rec = self._ensure_crafter_unlocked(pname)
+            active_mine = sum(
+                1 for o in (self.data.get('work_orders') or ())
+                if str(o.get('customer') or '').lower() == pname.lower()
+                and o.get('status') in ('open', 'claimed')
+            )
+            if active_mine >= MAX_OPEN_WORK_ORDERS_PER_PLAYER:
+                return False, f"{pname}: max {MAX_OPEN_WORK_ORDERS_PER_PLAYER} active Work Orders reached.", None
+            if int(rec['catalysts'].get(cat) or 0) < 1:
+                return False, f"{pname}: no BoP {cat_spec['name']} in stock.", None
+            if ess and int(rec['essences'].get(ess) or 0) < 1:
+                return False, f"{pname}: no {AUGMENT_ESSENCES[ess]['name']} in stock.", None
+
+            if guest_entry is not None and daemon is not None:
+                try:
+                    credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+                except RuntimeError as err:
+                    return False, f'{pname}: cannot verify credits ({err}).', None
+                if credits < fee_amt:
+                    return False, f'{pname}: need {fee_amt} cr commission fee (have {credits} cr).', None
+                try:
+                    daemon._sandbox_op('grant', tref, 0, -fee_amt, '-')
+                except RuntimeError as err:
+                    return False, f'{pname}: escrow credit debit failed ({err}).', None
+
+            # Lock BoP Catalyst (+ optional essence) into work-order escrow
+            rec['catalysts'][cat] = int(rec['catalysts'].get(cat) or 0) - 1
+            if ess:
+                rec['essences'][ess] = int(rec['essences'].get(ess) or 0) - 1
+            oid = self._alloc_order_id_unlocked()
+            order = {
+                'order_id': oid,
+                'customer': pname,
+                'frame_key': fkey,
+                'frame_name': frame['name'],
+                'catalyst_id': cat,
+                'essence_id': ess,
+                'feat_key': fk,
+                'custom_name': str(custom_name or '').strip()[:56],
+                'fee': fee_amt,
+                'status': 'open',
+                'crafter': None,
+                'created_at': ts,
+                'claimed_at': None,
+                'expires_at': None,
+                'craft_id': None,
+            }
+            self.data['work_orders'].append(order)
+            try:
+                self._save_unlocked()
+            except Exception as err:
+                # Full rollback on save failure
+                rec['catalysts'][cat] = int(rec['catalysts'].get(cat) or 0) + 1
+                if ess:
+                    rec['essences'][ess] = int(rec['essences'].get(ess) or 0) + 1
+                self.data['work_orders'] = [o for o in self.data['work_orders'] if o.get('order_id') != oid]
+                if guest_entry is not None and daemon is not None:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, fee_amt, '-')
+                    except RuntimeError:
+                        pass
+                return False, f'{pname}: failed saving Work Order ({err}).', None
+
+        req_specs = ' / '.join(self._matching_specs_for_frame(fkey) or ['Specialist'])
+        return True, (
+            f"[WORK ORDER] {pname} posted {oid}: {frame['name']} + {cat_spec['name']} "
+            f"({fee_amt} cr fee, requires {req_specs})."
+        ), dict(order)
+
+    def cancel_work_order(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        order_id: str,
+    ) -> tuple[bool, str]:
+        oid = str(order_id or '').strip().lower()
+        tref = econ._target_ref(guest_entry, pname)
+        with self.lock:
+            self._load_unlocked()
+            self._reap_expired_work_orders_unlocked()
+            order = next((o for o in (self.data.get('work_orders') or ()) if str(o.get('order_id') or '').lower() == oid), None)
+            if order is None:
+                return False, f"{pname}: Work Order '{order_id}' not found."
+            if str(order.get('customer') or '').lower() != pname.lower():
+                return False, f"{pname}: only {order['customer']} can cancel {order['order_id']}."
+            if order.get('status') != 'open':
+                return False, f"{pname}: cannot cancel {order['order_id']} (status={order.get('status')})."
+
+            rec = self._ensure_crafter_unlocked(pname)
+            cat = order['catalyst_id']
+            ess = order.get('essence_id')
+            fee_amt = int(order['fee'])
+            rec['catalysts'][cat] = int(rec['catalysts'].get(cat) or 0) + 1
+            if ess:
+                rec['essences'][ess] = int(rec['essences'].get(ess) or 0) + 1
+            order['status'] = 'cancelled'
+
+            refunded_live = False
+            if guest_entry is not None and daemon is not None:
+                try:
+                    daemon._sandbox_op('grant', tref, 0, fee_amt, '-')
+                    refunded_live = True
+                except RuntimeError:
+                    refunded_live = False
+            if not refunded_live:
+                self.data['pending_payouts'][pname.lower()] = int(self.data['pending_payouts'].get(pname.lower()) or 0) + fee_amt
+            self._save_unlocked()
+
+        note = f'{fee_amt} cr refunded' if refunded_live or daemon is None else f'{fee_amt} cr queued in payouts'
+        return True, f"[WORK ORDER] Cancelled {order['order_id']} — BoP {RAID_CATALYSTS[cat]['name']} & {note}."
+
+    def list_work_orders(
+        self,
+        frame_key: str | None = None,
+        *,
+        include_claimed: bool = False,
+        now_ts: float | None = None,
+    ) -> list[dict]:
+        fk = (frame_key or '').strip().lower() or None
+        allowed_statuses = ('open', 'claimed') if include_claimed else ('open',)
+        with self.lock:
+            self._load_unlocked()
+            if self._reap_expired_work_orders_unlocked(now_ts):
+                self._save_unlocked()
+            out = [
+                dict(o) for o in (self.data.get('work_orders') or ())
+                if o.get('status') in allowed_statuses and (fk is None or o.get('frame_key') == fk)
+            ]
+        return out
+
+    def claim_work_order(
+        self,
+        pname: str,
+        order_id: str,
+        *,
+        subcomponent_ids: tuple[str, str, str] | None = None,
+        skills: dict[str, int] | None = None,
+        seed: int | None = None,
+        now_ts: float | None = None,
+    ) -> tuple[bool, str, dict | None]:
+        oid = str(order_id or '').strip().lower()
+        ts = float(time.time() if now_ts is None else now_ts)
+        with self.lock:
+            self._load_unlocked()
+            self._reap_expired_work_orders_unlocked(ts)
+            if pname.lower() in self.sessions:
+                return False, f'{pname}: finish or abort active synthesis before claiming another Work Order.', None
+            order = next((o for o in (self.data.get('work_orders') or ()) if str(o.get('order_id') or '').lower() == oid), None)
+            if order is None:
+                return False, f"{pname}: Work Order '{order_id}' not found.", None
+            if order.get('status') != 'open':
+                return False, f"{pname}: Work Order {order['order_id']} is not open (status={order.get('status')}).", None
+            if str(order.get('customer') or '').lower() == pname.lower():
+                return False, f"{pname}: cannot claim your own BoP Work Order {order['order_id']}.", None
+
+            fkey = order['frame_key']
+            frame = CHASSIS_FRAMES[fkey]
+            rec = self._ensure_crafter_unlocked(pname)
+            if not self.has_specialization_for_frame(rec.get('specializations') or (), fkey):
+                req_specs = ' or '.join(self._matching_specs_for_frame(fkey) or ['matching profession'])
+                return False, f"{pname}: claiming {order['order_id']} ({frame['name']}) requires {req_specs} specialization.", None
+
+            needed_kinds = frame['parts']
+            picked: list[dict] = []
+            if subcomponent_ids:
+                if len(subcomponent_ids) != 3:
+                    return False, f'{pname}: select exactly 3 sub-components.', None
+                seen_ids = set()
+                for idx, sid in enumerate(subcomponent_ids):
+                    if sid in seen_ids:
+                        return False, f'{pname}: duplicate sub-component {sid}.', None
+                    seen_ids.add(sid)
+                    sc = next((s for s in rec['subcomponents'] if s.get('sub_id') == sid), None)
+                    if sc is None or sc.get('kind') != needed_kinds[idx]:
+                        return False, f"{pname}: slot {idx + 1} requires '{needed_kinds[idx]}' sub-component.", None
+                    picked.append(dict(sc))
+            else:
+                for kind in needed_kinds:
+                    matches = sorted(
+                        (s for s in rec['subcomponents'] if s.get('kind') == kind),
+                        key=lambda s: int(s.get('quality') or 0),
+                        reverse=True,
+                    )
+                    if not matches:
+                        return False, f"{pname}: missing sub-component '{SUBCOMPONENT_RECIPES[kind]['name']}'.", None
+                    picked.append(dict(matches[0]))
+
+            cat = order['catalyst_id']
+            avg_q = int(round(sum(int(sc.get('quality') or 400) for sc in picked) / 3.0))
+            avg_stab = int(round(sum(int((sc.get('stats') or {}).get('stability', 500)) for sc in picked) / 3.0))
+            variant_bonus = 0
+            for vslug in rec.get('schematics') or ():
+                vspec = VARIANT_SCHEMATICS.get(vslug)
+                if vspec and vspec['family'] == fkey:
+                    variant_bonus = max(variant_bonus, int(vspec['bonus_q']))
+            avg_q = min(1000, avg_q + int(RAID_CATALYSTS[cat]['quality_bonus']) + variant_bonus)
+            start_stab = min(78, max(36, min(68, 34 + avg_stab // 30)) + 10)
+            start_q = min(940, max(250, min(920, int(avg_q * 0.72))) + 80)
+            s_seed = int(seed if seed is not None else int(ts * 1000) % 1_000_000)
+
+            order['status'] = 'claimed'
+            order['crafter'] = pname
+            order['claimed_at'] = ts
+            order['expires_at'] = ts + WORK_ORDER_CLAIM_TTL_SEC
+            self._save_unlocked()
+
+            sess = {
+                'player': pname,
+                'work_order_id': order['order_id'],
+                'order_customer': order['customer'],
+                'order_fee': int(order['fee']),
+                'frame_key': fkey,
+                'frame_name': frame['name'],
+                'sub_ids': [sc['sub_id'] for sc in picked],
+                'subcomponents': picked,
+                'catalyst_id': cat,
+                'essence_id': order.get('essence_id'),
+                'feat_key': order.get('feat_key'),
+                'custom_name': str(order.get('custom_name') or '').strip()[:56],
+                'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
+                'seed': s_seed,
+                'turn': 1,
+                'max_turns': 8,
+                'progress': 0,
+                'quality': start_q,
+                'stability': start_stab,
+                'stabilize_left': 2,
+                'condition': build_turn_condition(s_seed, 1),
+                'finished': False,
+                'outcome': '',
+                'corrupt_bonus_applied': False,
+                'specialist': True,
+                'last_log': (
+                    f"Claimed {order['order_id']} for {order['customer']} ({RAID_CATALYSTS[cat]['name']}, "
+                    f"Start Q{start_q}, Stab {start_stab})."
+                ),
+            }
+            self.sessions[pname.lower()] = sess
+            return True, sess['last_log'], sess
+
+    def collect_work_order_rewards(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+    ) -> tuple[bool, str]:
+        pkey = pname.lower()
+        tref = econ._target_ref(guest_entry, pname)
+        delivered_names: list[str] = []
+        paid_credits = 0
+        errors: list[str] = []
+
+        with self.lock:
+            self._load_unlocked()
+            pending_items = list(self.data.get('pending_deliveries', {}).get(pkey) or [])
+            remaining_items: list[dict] = []
+            for idx, spec in enumerate(pending_items):
+                if daemon is not None:
+                    b64 = base64.b64encode(json.dumps(spec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+                    try:
+                        fres = daemon._sandbox_op('forge_item', tref, b64)
+                        if isinstance(fres, dict) and fres.get('ok'):
+                            delivered_names.append(str(spec.get('name') or spec.get('craft_id') or 'Commission Gear'))
+                            continue
+                    except RuntimeError as err:
+                        errors.append(str(err))
+                remaining_items = pending_items[idx:]
+                break
+            if remaining_items:
+                self.data['pending_deliveries'][pkey] = remaining_items
+            else:
+                self.data['pending_deliveries'].pop(pkey, None)
+
+            payout = int(self.data.get('pending_payouts', {}).get(pkey) or 0)
+            if payout > 0:
+                if guest_entry is not None and daemon is not None:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, payout, '-')
+                        self.data['pending_payouts'].pop(pkey, None)
+                        paid_credits = payout
+                    except RuntimeError as err:
+                        errors.append(str(err))
+                elif daemon is None:
+                    self.data['pending_payouts'].pop(pkey, None)
+                    paid_credits = payout
+            self._save_unlocked()
+
+        if not delivered_names and paid_credits <= 0:
+            if errors:
+                return False, f"{pname}: collection failed ({errors[0]})."
+            return False, f"{pname}: no pending Work Order items or payouts to collect."
+        parts = []
+        if delivered_names:
+            parts.append(f"received {len(delivered_names)} commissioned item(s): {', '.join(delivered_names)}")
+        if paid_credits > 0:
+            parts.append(f"collected {paid_credits} cr commission fee")
+        return True, f"[WORK ORDER] {pname}: " + ' & '.join(parts) + '.'
+
+    def craft_consumable(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        recipe_key: str,
+    ) -> tuple[bool, str, dict | None]:
+        rkey = str(recipe_key or '').strip().lower()
+        spec = CONSUMABLE_RECIPES.get(rkey)
+        if spec is None:
+            return False, f"{pname}: unknown consumable recipe '{recipe_key}'.", None
+
+        fee = int(spec['craft_cost'])
+        gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
+        resref = spec['k2_resref'] if gid == 'k2' else spec['k1_resref']
+        tref = econ._target_ref(guest_entry, pname)
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            specs = list(rec.get('specializations') or ())
+            if spec.get('biochem_only') and 'biochem' not in specs:
+                return False, f"{pname}: '{spec['name']}' (Tier 2) requires Biochem specialization ('!craft spec learn biochem').", None
+
+            chosen_deducts: list[tuple[dict, int]] = []
+            stab_sum = 0.0
+            total_units = 0
+            for fam, need in spec['inputs'].items():
+                matching = sorted(
+                    (l for l in rec['materials'] if l.get('family') == fam and int(l.get('qty') or 0) > 0),
+                    key=lambda l: int((l.get('stats') or {}).get('stability', 500)),
+                    reverse=True,
+                )
+                have = sum(int(l.get('qty') or 0) for l in matching)
+                if have < need:
+                    return False, f"{pname}: need {need}x {MATERIAL_FAMILIES[fam]['short']} for {spec['name']} (have {have}).", None
+                rem = need
+                for lot in matching:
+                    if rem <= 0:
+                        break
+                    take = min(int(lot['qty']), rem)
+                    chosen_deducts.append((lot, take))
+                    stab_sum += float((lot.get('stats') or {}).get('stability', 500)) * take
+                    total_units += take
+                    rem -= take
+
+            avg_stab = stab_sum / max(1, total_units)
+            bonus_qty = 1 if ('biochem' in specs or avg_stab >= 780) else 0
+            out_qty = min(int(spec['base_qty']) + 1, int(spec['base_qty']) + bonus_qty)
+
+            if guest_entry is not None and daemon is not None:
+                try:
+                    credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+                except RuntimeError as err:
+                    return False, f'{pname}: cannot verify wallet ({err}).', None
+                if credits < fee:
+                    return False, f"{pname}: need {fee} cr to synthesize {spec['name']} (have {credits} cr).", None
+                try:
+                    daemon._sandbox_op('grant', tref, 0, -fee, '-')
+                except RuntimeError as err:
+                    return False, f'{pname}: credit deduction failed ({err}).', None
+
+                try:
+                    gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * out_qty))
+                    granted = list((gres or {}).get('items') or ())
+                    if len(granted) < out_qty:
+                        raise RuntimeError(f'granted {len(granted)}/{out_qty} units')
+                except RuntimeError as err:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, fee, '-')
+                    except RuntimeError:
+                        pass
+                    return False, f'{pname}: consumable grant failed ({err}) — credits & materials preserved.', None
+
+            for lot, take in chosen_deducts:
+                lot['qty'] = int(lot['qty']) - take
+            rec['materials'] = [l for l in rec['materials'] if int(l.get('qty') or 0) > 0]
+            try:
+                self._save_unlocked()
+            except Exception as err:
+                if guest_entry is not None and daemon is not None:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, fee, '-')
+                    except RuntimeError:
+                        pass
+                return False, f'{pname}: failed saving consumable state ({err}).', None
+
+        return True, f"[BIOCHEM] {pname} synthesized {out_qty}x {spec['name']} ({resref}) for {fee} cr!", {
+            'recipe': rkey,
+            'resref': resref,
+            'qty': out_qty,
+            'craft_cost': fee,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -1723,21 +2574,143 @@ def open_synthesis_screen(daemon, cid: int, pname: str, guest_entry: dict) -> bo
     )
 
 
-def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+def open_specializations_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     mgr = _craft_mgr(daemon)
-    if pname.lower() in mgr.sessions:
-        return open_synthesis_screen(daemon, cid, pname, guest_entry)
     with mgr.lock:
         mgr._load_unlocked()
         rec = mgr._ensure_crafter_unlocked(pname)
-        mat_cnt = sum(int(l.get('qty') or 0) for l in rec['materials'])
-        sub_cnt = len(rec['subcomponents'])
-        kits = int(rec.get('repair_kits') or 0)
+        specs = set(rec.get('specializations') or ())
+
+    def _toggle(sk: str):
+        if sk in specs:
+            _, msg = mgr.drop_specialization(daemon, guest_entry, pname, sk)
+        else:
+            _, msg = mgr.learn_specialization(daemon, guest_entry, pname, sk)
+        daemon._say(msg)
+        open_specializations_menu(daemon, cid, pname, guest_entry)
+
+    rows = []
+    callbacks = []
+    keys = ('artifice', 'armormech', 'armstech', 'biochem')
+    for idx, sk in enumerate(keys, 1):
+        info = CRAFT_SPECIALIZATIONS[sk]
+        tag = f'[DROP {SPEC_RESPEC_COST}cr]' if sk in specs else '[LEARN FREE]'
+        rows.append(settings_page._clip_utf8(f"{idx}. {info['name']} {tag}", 64))
+        callbacks.append(lambda s=sk: _toggle(s))
+    rows.append('5. Back to Master Workbench')
+    callbacks.append(lambda: open_workbench_menu(daemon, cid, pname, guest_entry))
+
+    cur_txt = ', '.join(CRAFT_SPECIALIZATIONS[s]['name'] for s in specs if s in CRAFT_SPECIALIZATIONS) or 'None'
+    spec = settings_page._validate_spec({
+        'button': 'Professions',
+        'title': settings_page._clip_utf8('CRAFT PROFESSIONS (CHOOSE 2 OF 4)', 40),
+        'text': settings_page._clip_utf8(
+            f"{pname} | Active ({len(specs)}/{MAX_SPECIALIZATIONS}): {cur_txt}\n"
+            f"Specialists gain -15% part cost, +60 Part Q, +80/+10 synth start, "
+            f"BoP Catalyst mastery & Tier-2 Biochem batches.",
+            2000,
+        ),
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, callbacks)
+
+
+def open_work_orders_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    mgr = _craft_mgr(daemon)
+    orders = mgr.list_work_orders(include_claimed=False)
+    with mgr.lock:
+        mgr._load_unlocked()
+        pkey = pname.lower()
+        p_items = len(mgr.data.get('pending_deliveries', {}).get(pkey) or ())
+        p_pay = int(mgr.data.get('pending_payouts', {}).get(pkey) or 0)
+
+    def _claim(oid: str):
+        ok, msg, _ = mgr.claim_work_order(pname, oid, skills=_player_crafting_skills(daemon, pname))
+        daemon._say(msg)
+        if ok:
+            open_synthesis_screen(daemon, cid, pname, guest_entry)
+        else:
+            open_work_orders_menu(daemon, cid, pname, guest_entry)
+
+    def _collect():
+        _, msg = mgr.collect_work_order_rewards(daemon, guest_entry, pname)
+        daemon._say(msg)
+        open_work_orders_menu(daemon, cid, pname, guest_entry)
+
+    rows = []
+    callbacks = []
+    for idx, o in enumerate(orders[:3], 1):
+        cat_short = RAID_CATALYSTS.get(o['catalyst_id'], {}).get('name', o['catalyst_id'])
+        rows.append(settings_page._clip_utf8(
+            f"{idx}. Claim {o['order_id']} {o['frame_name']} ({o['fee']}cr {cat_short})",
+            64,
+        ))
+        callbacks.append(lambda oid=o['order_id']: _claim(oid))
+    if not rows:
+        rows.append('1. No Open Work Orders (!craft order post ...)')
+        callbacks.append(lambda: daemon._say(f"{pname}: Post a commission via '!craft order post <frame> <catalyst> <fee>'"))
+
+    rows.append(settings_page._clip_utf8(f"{len(rows)+1}. Collect Rewards (Items:{p_items} Pay:{p_pay}cr)", 64))
+    callbacks.append(_collect)
+    rows.append(settings_page._clip_utf8(f"{len(rows)+1}. Back to Master Workbench", 64))
+    callbacks.append(lambda: open_workbench_menu(daemon, cid, pname, guest_entry))
+
+    spec = settings_page._validate_spec({
+        'button': 'Work Orders',
+        'title': 'BOP WORK ORDER ESCROW',
+        'text': settings_page._clip_utf8(
+            f"{pname} | Open Orders: {len(orders)} | Pending Items: {p_items} | Payout: {p_pay} cr\n"
+            f"Use '!craft order post <frame> <catalyst> <fee>' to commission a Specialist.",
+            2000,
+        ),
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, callbacks)
+
+
+def open_biochem_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    mgr = _craft_mgr(daemon)
+
+    def _make(rkey: str):
+        _, msg, _ = mgr.craft_consumable(daemon, guest_entry, pname, rkey)
+        daemon._say(msg)
+        open_biochem_menu(daemon, cid, pname, guest_entry)
+
+    featured = ('medpac', 'alacrity_stim', 'life_support_pack', 'verpine_shield')
+    rows = []
+    callbacks = []
+    for idx, rk in enumerate(featured, 1):
+        rcp = CONSUMABLE_RECIPES[rk]
+        t_lbl = 'T2' if rcp['biochem_only'] else 'T1'
+        rows.append(settings_page._clip_utf8(f"{idx}. [{t_lbl}] {rcp['name']} ({rcp['craft_cost']}cr)", 64))
+        callbacks.append(lambda k=rk: _make(k))
+    rows.append('5. Back to Master Workbench')
+    callbacks.append(lambda: open_workbench_menu(daemon, cid, pname, guest_entry))
+
+    spec = settings_page._validate_spec({
+        'button': 'Biochem',
+        'title': 'BIO-CHEM & ORDNANCE LAB',
+        'text': settings_page._clip_utf8(
+            f"{pname} | T1 open to all, T2 requires Biochem spec. Or use '!craft chem <recipe>' "
+            f"(also hyper_alacrity, hyper_strength, hyper_stamina, frag_grenade, thermal_detonator).",
+            2000,
+        ),
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, callbacks)
+
+
+def open_forge_submenu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    mgr = _craft_mgr(daemon)
 
     def _quick_craft_parts(fkey: str):
         for kind in CHASSIS_FRAMES[fkey]['parts']:
-            mgr.craft_subcomponent(daemon, guest_entry, pname, kind)
-        open_workbench_menu(daemon, cid, pname, guest_entry)
+            _, msg, _ = mgr.craft_subcomponent(daemon, guest_entry, pname, kind)
+            daemon._say(msg)
+        open_forge_submenu(daemon, cid, pname, guest_entry)
 
     def _begin_forge(fkey: str):
         ok, msg, _ = mgr.start_synthesis_session(
@@ -1745,25 +2718,22 @@ def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
         )
         if not ok:
             daemon._say(msg)
-            open_workbench_menu(daemon, cid, pname, guest_entry)
+            open_forge_submenu(daemon, cid, pname, guest_entry)
             return
         open_synthesis_screen(daemon, cid, pname, guest_entry)
 
     spec = settings_page._validate_spec({
-        'button': 'Workbench',
-        'title': 'MASTER WORKBENCH // SYNTHESIS',
-        'text': (
-            f'{pname} | Mats:{mat_cnt} Parts:{sub_cnt} Kits:{kits}\n'
-            f'Select assembly path or !craft help in chat:'
-        ),
+        'button': 'Forge Menu',
+        'title': 'FORGE // MODULAR SYNTHESIS',
+        'text': f'{pname}: craft 3-part modules or begin Synthesis mini-game:',
         'rows': [
             '1. Assemble Lightsaber Parts (3-Part)',
             '2. Start Lightsaber Synthesis Mini-Game',
             '3. Start Armor Synthesis Mini-Game',
             '4. Start Blaster Synthesis Mini-Game',
-            f'5. Buy Master Repair Kit ({repair_cost_for(econ._daemon_price_multiplier(daemon))} cr)'[:64],
+            '5. Back to Master Workbench',
         ],
-        'back': 'Close',
+        'back': 'Back',
     })
     return daemon.send_remote_menu(
         int(cid),
@@ -1773,6 +2743,53 @@ def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
             lambda: _begin_forge('lightsaber'),
             lambda: _begin_forge('armor'),
             lambda: _begin_forge('blaster'),
+            lambda: open_workbench_menu(daemon, cid, pname, guest_entry),
+        ],
+    )
+
+
+def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    mgr = _craft_mgr(daemon)
+    if pname.lower() in mgr.sessions:
+        return open_synthesis_screen(daemon, cid, pname, guest_entry)
+    open_orders = mgr.list_work_orders()
+    with mgr.lock:
+        mgr._load_unlocked()
+        rec = mgr._ensure_crafter_unlocked(pname)
+        mat_cnt = sum(int(l.get('qty') or 0) for l in rec['materials'])
+        sub_cnt = len(rec['subcomponents'])
+        kits = int(rec.get('repair_kits') or 0)
+        specs = list(rec.get('specializations') or ())
+        pkey = pname.lower()
+        pend = len(mgr.data.get('pending_deliveries', {}).get(pkey) or ()) + int(
+            (mgr.data.get('pending_payouts', {}).get(pkey) or 0) > 0
+        )
+
+    spec = settings_page._validate_spec({
+        'button': 'Workbench',
+        'title': 'MASTER WORKBENCH // SYNTHESIS',
+        'text': settings_page._clip_utf8(
+            f'{pname} | Specs:{len(specs)}/{MAX_SPECIALIZATIONS} Mats:{mat_cnt} Parts:{sub_cnt} Kits:{kits}\n'
+            f'Choose station module or !craft help in chat:',
+            2000,
+        ),
+        'rows': [
+            '1. Gear Synthesis & Parts (Saber/Armor/Blaster)',
+            settings_page._clip_utf8(f'2. Professions ({len(specs)}/{MAX_SPECIALIZATIONS} Specs)', 64),
+            settings_page._clip_utf8(f'3. BoP Work Orders ({len(open_orders)} Open, Pend:{pend})', 64),
+            '4. Bio-Chem & Ordnance Consumables',
+            settings_page._clip_utf8(f'5. Buy Master Repair Kit ({repair_cost_for(econ._daemon_price_multiplier(daemon))} cr)', 64),
+        ],
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda: open_forge_submenu(daemon, cid, pname, guest_entry),
+            lambda: open_specializations_menu(daemon, cid, pname, guest_entry),
+            lambda: open_work_orders_menu(daemon, cid, pname, guest_entry),
+            lambda: open_biochem_menu(daemon, cid, pname, guest_entry),
             lambda: daemon._say(mgr.buy_repair_kit(daemon, guest_entry, pname, 1)[1]),
         ],
     )
@@ -1829,7 +2846,7 @@ def handle_craft_command(daemon, speaker: str, guest_entry: dict, arg: str, clie
 
     if not sub or sub == 'menu':
         if cid is not None:
-            if pname_in_session := mgr.sessions.get(speaker.lower()):
+            if mgr.sessions.get(speaker.lower()):
                 open_synthesis_screen(daemon, int(cid), speaker, guest_entry)
             else:
                 open_workbench_menu(daemon, int(cid), speaker, guest_entry)
@@ -1840,12 +2857,91 @@ def handle_craft_command(daemon, speaker: str, guest_entry: dict, arg: str, clie
         with mgr.lock:
             mgr._load_unlocked()
             rec = mgr._ensure_crafter_unlocked(speaker)
+            sp_txt = ', '.join(rec.get('specializations') or ()) or 'none'
             m_txt = ', '.join(f"{MATERIAL_FAMILIES[l['family']]['short']}x{l['qty']}" for l in rec['materials'][:5]) or 'none'
             s_txt = ', '.join(f"{s['sub_id']}(Q{s['quality']})" for s in rec['subcomponents'][:5]) or 'none'
             e_txt = ', '.join(f'{k}x{v}' for k, v in rec['essences'].items() if v > 0) or 'none'
             bp_txt = ', '.join(f'{k}x{v}' for k, v in rec['schematic_scrolls'].items() if v > 0) or 'none'
             key_txt = ', '.join(f'{k}x{v}' for k, v in rec['transponder_keys'].items() if v > 0) or 'none'
-            daemon._say(f"[CRAFT BAG] {speaker} | Mats: {m_txt} | Parts: {s_txt} | Ess: {e_txt} | Scrolls: {bp_txt} | Keys: {key_txt} | Kits: {rec['repair_kits']}")
+            daemon._say(
+                f"[CRAFT BAG] {speaker} | Specs({len(rec.get('specializations') or ())}/2): {sp_txt} "
+                f"| Mats: {m_txt} | Parts: {s_txt} | Ess: {e_txt} | Scrolls: {bp_txt} | Keys: {key_txt} | Kits: {rec['repair_kits']}"
+            )
+        return
+
+    if sub in ('spec', 'prof', 'profession'):
+        action = parts[1].lower() if len(parts) >= 2 else 'list'
+        if action in ('learn', 'add') and len(parts) >= 3:
+            _, msg = mgr.learn_specialization(daemon, guest_entry, speaker, parts[2])
+            daemon._say(msg)
+            return
+        if action in ('drop', 'unlearn', 'remove') and len(parts) >= 3:
+            _, msg = mgr.drop_specialization(daemon, guest_entry, speaker, parts[2])
+            daemon._say(msg)
+            return
+        cur = mgr.get_specializations(speaker)
+        cur_txt = ', '.join(cur) or 'none'
+        avail = ', '.join(sorted(CRAFT_SPECIALIZATIONS))
+        daemon._say(
+            f"[SPEC] {speaker} ({len(cur)}/{MAX_SPECIALIZATIONS}): {cur_txt} | All: {avail}. "
+            f"Use '!craft spec learn <id>' or '!craft spec drop <id>' ({SPEC_RESPEC_COST} cr)."
+        )
+        return
+
+    if sub in ('order', 'orders', 'wo'):
+        action = parts[1].lower() if len(parts) >= 2 else 'list'
+        if action == 'list':
+            orders = mgr.list_work_orders()
+            if not orders:
+                daemon._say('[WORK ORDER] No open BoP Work Orders. Post one via "!craft order post <frame> <catalyst> <fee>".')
+                return
+            summary = ' | '.join(
+                f"{o['order_id']}:{o['customer']}->{o['frame_key']}+{o['catalyst_id']}({o['fee']}cr)"
+                for o in orders[:5]
+            )
+            daemon._say(f'[WORK ORDERS] {summary}')
+            return
+        if action == 'post' and len(parts) >= 5:
+            ess = None
+            feat = None
+            for tok in parts[5:]:
+                tl = tok.lower()
+                if tl in AUGMENT_ESSENCES:
+                    ess = tl
+                elif tl in IMPRINTABLE_FEATS:
+                    feat = tl
+            _, msg, _ = mgr.post_work_order(
+                daemon, guest_entry, speaker, parts[2], parts[3], parts[4], essence_id=ess, feat_key=feat,
+            )
+            daemon._say(msg)
+            return
+        if action == 'claim' and len(parts) >= 3:
+            ok, msg, _ = mgr.claim_work_order(speaker, parts[2], skills=_player_crafting_skills(daemon, speaker))
+            daemon._say(msg)
+            if ok and cid is not None:
+                open_synthesis_screen(daemon, int(cid), speaker, guest_entry)
+            return
+        if action == 'cancel' and len(parts) >= 3:
+            _, msg = mgr.cancel_work_order(daemon, guest_entry, speaker, parts[2])
+            daemon._say(msg)
+            return
+        if action == 'collect':
+            _, msg = mgr.collect_work_order_rewards(daemon, guest_entry, speaker)
+            daemon._say(msg)
+            return
+        daemon._say(
+            f"{speaker}: '!craft order [list | post <frame> <catalyst> <fee> | claim <id> | cancel <id> | collect]'"
+        )
+        return
+
+    if sub in ('chem', 'biochem', 'consumable'):
+        target = parts[1].lower() if len(parts) >= 2 else 'list'
+        if target == 'list':
+            items = ', '.join(f"{k}(T{v['tier']}:{v['craft_cost']}cr)" for k, v in CONSUMABLE_RECIPES.items())
+            daemon._say(f"[BIOCHEM] {items}")
+            return
+        _, msg, _ = mgr.craft_consumable(daemon, guest_entry, speaker, target)
+        daemon._say(msg)
         return
 
     if sub == 'learn' and len(parts) >= 2:
@@ -1903,7 +2999,7 @@ def handle_craft_command(daemon, speaker: str, guest_entry: dict, arg: str, clie
         return
 
     daemon._say(
-        f"{speaker}: '!craft [menu | bag | part <kind> | start <lightsaber|armor|blaster> [feat] | step <act> | learn <blueprint> | salvage <blueprint> | key <raid> | buykit]'"
+        f"{speaker}: '!craft [menu | bag | spec | order | chem | part <kind> | start <frame> [feat] | step <act> | buykit]'"
     )
 
 

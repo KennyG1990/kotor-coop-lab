@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-07",
+  "specs": [
+    "CRAFT-5"
+  ],
+  "status": "VERIFIED",
+  "summary": "Closed three MMO crafting economy holes and fixed C++ DamageVulnerability tooltip formatting: added choose-2-of-4 Crafting Specializations (artifice, armormech, armstech, biochem), BoP Catalyst Work-Order Commission Escrow with bound_to delivery and offline payout queues, 10 Bio-Chem raid consumable recipes verified against 0.25x..5.0x NPC arbitrage, and C++ percentage formatting in engine/src/libs/game/itemdescription.cpp.",
+  "verification": {
+    "cpp_focused_suite": {
+      "binary": "engine/build/bin/tests.exe --gtest_filter=\"CraftForgeTest.*:NetRoundTrip.*:CoopDedicatedSessionTest.*\" --gtest_brief=1",
+      "passed": 47,
+      "failed": 0,
+      "regression_test": "CraftForgeTest.damage_vulnerability_tooltip_formats_percentage_instead_of_raw_row"
+    },
+    "d20_and_economic_balance_audit": {
+      "script": "tools/crafting_balance_audit.py",
+      "vendor_price_multiplier_checked": "0.25x..5.0x",
+      "consumables_checked": 10,
+      "findings": [],
+      "after_tuning": {
+        "std_vs_t3_dps": 0.933,
+        "fine_vs_t5_dps": 0.866,
+        "sup_vs_t5_dps": 1.0,
+        "mw_vs_t5_dps": 1.18,
+        "mw_cat_vs_t5_dps": 1.432,
+        "corrupted_vs_t5_dps": 1.487,
+        "corrupted_ehp_ratio": 0.683,
+        "corrupted_blaster_ehp_ratio": 0.683,
+        "tank_boss_hit_pct": 0.701,
+        "tank_mitigation_vs_t5": 0.346,
+        "worn_vs_corrupted_dps": 0.393
+      }
+    },
+    "python_pytest_suite": {
+      "files": [
+        "tests/test_mmo_crafting.py",
+        "tests/test_mmo_vendors.py",
+        "tests/test_raid_loot_split.py",
+        "tests/test_spec_sheets.py",
+        "tests/test_sync_github_projects.py"
+      ],
+      "passed": 21,
+      "failed": 0,
+      "duration_sec": 8.46,
+      "env_requirement": "NO_PROXY=127.0.0.1,localhost"
+    },
+    "live_opengl_probe": {
+      "script": "tools/mmo_crafting_live_probe.py",
+      "passed_count": 10,
+      "total_checks": 10,
+      "passed": true,
+      "orphan_engine_count": 0,
+      "checks": [
+        "frontier_shard_veins_and_harvest_cooldown",
+        "hub_workbench_replicated_no_wild_veins",
+        "workbench_synthesis_modmenu_opened_and_rendered",
+        "live_synthesis_forged_real_item_on_host",
+        "corrupted_forged_weapon_equipped_stats_and_tooltip_rendered",
+        "disconnect_reconnect_preserves_crafted_item_metadata",
+        "wear_below_20_attenuates_boons_keeps_drawback_and_repair_restores",
+        "market1_trade_transfers_exact_craft_id_and_pays_seller",
+        "re_protects_forged_item_and_cpp_rejects_bad_forges",
+        "craft5_live_biochem_and_bop_work_order_escrow"
+      ],
+      "screenshots": {
+        "workbench_synthesis": {
+          "filename": "craft-workbench-synthesis.png",
+          "resolution": "1280x720",
+          "bytes": 404794,
+          "mean_rgb": [28.4, 30.8, 21.8],
+          "verified_visual_notes": "Shows 'SYNTH T1/8 // STABLE', 'Custom Lightsaber [Superior]', 'Quality: 797/1000', 'Stability: 69/100 (Healthy)', '[Specialist] (Start Q797, Stab 69).'"
+        },
+        "forged_item_tooltip": {
+          "filename": "craft5-forged-tooltip-pct.png",
+          "resolution": "1280x720",
+          "bytes": 450615,
+          "mean_rgb": [38.4, 47.4, 36.5],
+          "verified_visual_notes": "Shows 'Vex Corrupted Repeater (Equipped)', 'Crafted Gear: Forged by CrafterVex - Q950 / Tier: Corrupted Over-Tuned / Condition: 100/100', and 'Special / Properties: Damage Vulnerability: Energy 50%' (no raw row index)."
+        }
+      }
+    }
+  }
+}

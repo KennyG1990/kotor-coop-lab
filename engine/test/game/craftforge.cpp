@@ -104,7 +104,8 @@ protected:
             .WillRepeatedly(Return(makeCraftTable(
                 {"label"},
                 {{"Bludgeoning"}, {"Piercing"}, {"Slashing"}, {"Universal"},
-                 {"Acid"}, {"Cold"}, {"Light Side"}, {"Electrical"}, {"Fire"}})));
+                 {"Acid"}, {"Cold"}, {"Light Side"}, {"Electrical"}, {"Fire"},
+                 {"Dark Side"}, {"Sonic"}, {"Ion"}, {"Energy"}})));
 
         EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_damvulcost"))
             .Times(AnyNumber())
@@ -255,4 +256,30 @@ TEST_F(CraftForgeTest, soft_floor_durability_attenuates_bonuses_below_twenty_but
     wearer->refreshEquippedItems();
     EXPECT_FALSE(armour->isAttenuated());
     EXPECT_TRUE(wearer->hasEffectiveFeat(FeatType::Toughness)) << "repair to 100 restores positive craft feat";
+}
+
+TEST_F(CraftForgeTest, damage_vulnerability_tooltip_formats_percentage_instead_of_raw_row) {
+    auto blaster = makeBaseItem(kArmour, "cr_vul_plate");
+
+    std::vector<Item::PropertyEntry> props;
+    Item::PropertyEntry vul;
+    vul.chanceAppear = 100;
+    vul.propertyName = static_cast<uint16_t>(ItemProperty::DamageVulnerability);
+    vul.subtype = 12; // Energy
+    vul.costTable = 16; // iprp_damvulcost
+    vul.costValue = 1; // 50% in CraftForgeTest table
+    props.push_back(vul);
+
+    blaster->setCraftMetadata(
+        "cr_vul_1",
+        "Corrupted Repeater",
+        "Forged by Vex - Q950",
+        Item::kCraftFlagCorrupted,
+        100,
+        std::move(props));
+
+    auto lines = joinItemDescriptionLines(buildItemDescriptionLines(*blaster, _engine.services()));
+    EXPECT_NE(std::string::npos, lines.find("Damage Vulnerability: Energy 50%")) << lines;
+    EXPECT_EQ(std::string::npos, lines.find("Damage Vulnerability: Energy 4")) << lines;
+    EXPECT_EQ(std::string::npos, lines.find("Damage Vulnerability: Energy 1\n")) << lines;
 }
