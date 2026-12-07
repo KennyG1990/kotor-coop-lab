@@ -35,7 +35,7 @@ from urllib.parse import quote
 import urllib.error
 import urllib.request
 
-DEFAULT_GITHUB_REPO = 'KennyG1990/kotor-coop-lab'
+DEFAULT_GITHUB_REPO = 'KennyG1990/kotor-unscripted'
 REPO_SLUG_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 CORE_AND_VC_DLLS = (
     'SDL3.dll',

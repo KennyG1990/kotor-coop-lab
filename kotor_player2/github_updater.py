@@ -96,7 +96,7 @@ class GitHubUpdateManager:
         self,
         repo_dir,
         *,
-        github_repo='KennyG1990/kotor-coop-lab',
+        github_repo='KennyG1990/kotor-unscripted',
         branch='main',
         remote_url='',
         allow_dirty=False,
@@ -107,7 +107,7 @@ class GitHubUpdateManager:
         staging_dir=None,
     ):
         self.repo_dir = Path(repo_dir).resolve()
-        self.github_repo = str(github_repo or 'KennyG1990/kotor-coop-lab').strip()
+        self.github_repo = str(github_repo or 'KennyG1990/kotor-unscripted').strip()
         self.branch = str(branch or 'main').strip()
         self.remote_url = str(remote_url or '').strip()
         self.allow_dirty = bool(allow_dirty)
@@ -221,7 +221,7 @@ class GitHubUpdateManager:
                 url,
                 headers={
                     'Accept': 'application/vnd.github+json',
-                    'User-Agent': 'kotor-coop-lab-updater/1.0',
+                    'User-Agent': 'kotor-unscripted-updater/1.0',
                 },
             )
             try:
@@ -301,7 +301,7 @@ class GitHubUpdateManager:
             return None, 'invalid_release_api_url'
         headers = {
             'Accept': 'application/vnd.github+json',
-            'User-Agent': 'kotor-coop-lab-updater/1.0',
+            'User-Agent': 'kotor-unscripted-updater/1.0',
         }
         req = urllib.request.Request(api_url, headers=headers)
         try:
@@ -503,7 +503,7 @@ class GitHubUpdateManager:
             url,
             headers={
                 'Accept': 'application/octet-stream',
-                'User-Agent': 'kotor-coop-lab-updater/1.0',
+                'User-Agent': 'kotor-unscripted-updater/1.0',
             },
         )
         total = 0

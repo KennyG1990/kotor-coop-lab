@@ -15,3 +15,8 @@ __pycache__/
 *.tga
 /saves/
 /dist/
+/engine/build/
+/engine/build-linux-vps/
+/engine/out/
+/engine/.vs/
+/engine/CMakeUserPresets.json

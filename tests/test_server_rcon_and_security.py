@@ -385,7 +385,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                 lab_commit=v1_sha,
                 engine_commit='abc1234',
                 branch='main',
-                repo='KennyG1990/kotor-coop-lab',
+                repo='KennyG1990/kotor-unscripted',
             )), encoding='utf-8')
 
             mgr = github_updater.GitHubUpdateManager(packaged, remote_url=str(bare), branch='main')
@@ -423,7 +423,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                 lab_commit=v9_sha,
                 engine_commit='b' * 40,
                 branch='self-directed-build',
-                repo='KennyG1990/kotor-coop-lab',
+                repo='KennyG1990/kotor-unscripted',
             )), encoding='utf-8')
 
             # Build a valid synthetic Setup EXE with KOTORUNS trailer
@@ -454,7 +454,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                             ))
                         body = json.dumps(dict(
                             tag_name=srv_mode['tag'],
-                            html_url='https://github.com/KennyG1990/kotor-coop-lab/releases/latest',
+                            html_url='https://github.com/KennyG1990/kotor-unscripted/releases/latest',
                             assets=assets,
                         )).encode('utf-8')
                         self.send_response(200)
@@ -493,7 +493,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                 self.assertTrue(chk_bad_host['ok'])
                 self.assertEqual(chk_bad_host['blocked_reason'], 'packaged_install_download_release')
                 self.assertFalse(mgr._is_allowed_url('https://evil.example.com/Setup.exe'))
-                self.assertTrue(mgr._is_allowed_url('https://github.com/KennyG1990/kotor-coop-lab/releases'))
+                self.assertTrue(mgr._is_allowed_url('https://github.com/KennyG1990/kotor-unscripted/releases'))
 
                 # 2. Negative: corrupt non-EXE payload rejected without launching
                 srv_mode['bad_host'] = False
@@ -563,7 +563,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                 lab_commit='a' * 40,
                 engine_commit='b' * 40,
                 branch='main',
-                repo='KennyG1990/kotor-coop-lab',
+                repo='KennyG1990/kotor-unscripted',
             )), encoding='utf-8')
 
             buf = io.BytesIO()
@@ -604,7 +604,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                                     tag_name='v0.8.0-rc2',
                                     draft=False,
                                     prerelease=True,
-                                    html_url='https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.8.0-rc2',
+                                    html_url='https://github.com/KennyG1990/kotor-unscripted/releases/tag/v0.8.0-rc2',
                                     assets=[dict(
                                         name='KotOR-Unscripted-Setup-v0.8.0-rc2.exe',
                                         browser_download_url=f'http://{host_port}/assets/setup.exe',
@@ -667,7 +667,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                     lab_commit='a' * 40,
                     engine_commit='b' * 40,
                     branch='main',
-                    repo='KennyG1990/kotor-coop-lab',
+                    repo='KennyG1990/kotor-unscripted',
                 )), encoding='utf-8')
                 chk_ahead = mgr.check_for_update()
                 self.assertTrue(chk_ahead['ok'])

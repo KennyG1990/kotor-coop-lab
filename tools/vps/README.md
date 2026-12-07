@@ -13,14 +13,12 @@ Recommended sizing for Combined K1+K2 (`Xvfb` + Mesa `llvmpipe` software OpenGL)
 - **Comfortable group MMO:** `8 vCPU / 16 GB RAM` (`CX42` or `CPX41`).
 - **Firewall rules:** Open **only** `22/tcp` (SSH) and `27016/udp` (KotOR MMO mux) in Hetzner Cloud Firewall and `ufw`.
 
-### 1. Prepare Repos & Bootstrap Server (on Hetzner Ubuntu 24.04)
+### 1. Prepare Monorepo & Bootstrap Server (on Hetzner Ubuntu 24.04)
 ```bash
-git clone https://github.com/KennyG1990/kotor-coop-lab.git /opt/kotor/kotor-coop
-git clone https://github.com/KennyG1990/kotor-coop-player2.git /opt/kotor/kotor-coop-player2
+git clone https://github.com/KennyG1990/kotor-unscripted.git /opt/kotor/kotor-unscripted
 
-bash /opt/kotor/kotor-coop/tools/vps/setup_hetzner_ubuntu.sh \
-  --coop-dir /opt/kotor/kotor-coop \
-  --engine-dir /opt/kotor/kotor-coop-player2 \
+bash /opt/kotor/kotor-unscripted/tools/vps/setup_hetzner_ubuntu.sh \
+  --coop-dir /opt/kotor/kotor-unscripted \
   --k1-dir /srv/kotor-data/k1 \
   --k2-dir /srv/kotor-data/k2 \
   --public-host <YOUR_HETZNER_PUBLIC_IP> \

@@ -407,7 +407,7 @@ class SandboxServerConfig:
     enforce_raid_attunement: bool = True
     auto_update_enabled: bool = False
     auto_report_crashes: bool = False
-    github_repo: str = 'KennyG1990/kotor-coop-lab'
+    github_repo: str = 'KennyG1990/kotor-unscripted'
     github_branch: str = 'main'
     github_remote_url: str = ''
     update_check_interval_sec: float = 120.0
@@ -482,7 +482,7 @@ class SandboxServerConfig:
         self.enforce_raid_attunement = bool(self.enforce_raid_attunement)
         self.auto_update_enabled = bool(self.auto_update_enabled)
         self.auto_report_crashes = bool(self.auto_report_crashes)
-        self.github_repo = str(self.github_repo or 'KennyG1990/kotor-coop-lab').strip()[:120]
+        self.github_repo = str(self.github_repo or 'KennyG1990/kotor-unscripted').strip()[:120]
         self.github_branch = str(self.github_branch or 'main').strip()[:80]
         self.github_remote_url = str(self.github_remote_url or '').strip()[:260]
         self.update_check_interval_sec = round(max(10.0, min(86400.0, float(self.update_check_interval_sec))), 1)

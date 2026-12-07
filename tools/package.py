@@ -34,7 +34,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'KotOR-Unscripted'
-ENGINE_SOURCE = ROOT.parent / 'kotor-coop-player2'      # the engine fork's checkout: its licence and notices
+ENGINE_SOURCE = ROOT / 'engine'                      # integrated GPL-3.0 engine source tree: licences and notices
 # The Python bundled with the package: python.org's official embeddable build of the version the mod is tested on,
 # downloaded 2026-11-22 with Ken's approval; python.exe and python312.dll checked as signed by the Python Software
 # Foundation. Kept in the ignored packages/ folder; a file that does not match this hash is refused.
@@ -183,10 +183,23 @@ def vc_runtime_folder(given=None):
     return None
 
 
+def _engine_cmake_cache_text():
+    """Read CMakeCache.txt from the monorepo `engine/build/` tree, falling back to legacy sibling build."""
+    for cache_path in (
+        ENGINE_SOURCE / 'build' / 'CMakeCache.txt',
+        ROOT.parent / 'kotor-coop-player2' / 'build' / 'CMakeCache.txt',
+    ):
+        if cache_path.is_file():
+            return cache_path.read_text(encoding='utf-8', errors='replace')
+    return None
+
+
 def vcpkg_share():
     """Where vcpkg keeps each installed library's licence: read from the engine build's own CMake cache."""
     try:
-        cache = (ENGINE_SOURCE / 'build' / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace')
+        cache = _engine_cmake_cache_text()
+        if not cache:
+            return None
         installed = re.search(r'^VCPKG_INSTALLED_DIR:PATH=(.+)$', cache, re.M).group(1).strip()
         return Path(installed) / 'x64-windows' / 'share'
     except (OSError, AttributeError):
@@ -197,7 +210,9 @@ def vcpkg_downloads():
     """vcpkg's download cache, where the source archives the libraries were built from are kept: read from the
     engine build's CMake cache."""
     try:
-        cache = (ENGINE_SOURCE / 'build' / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace')
+        cache = _engine_cmake_cache_text()
+        if not cache:
+            return None
         return Path(re.search(r'([A-Za-z]:[^\s;"=]*?/downloads)/', cache).group(1))
     except (OSError, AttributeError):
         return None
@@ -235,7 +250,7 @@ def gather_licences(target, extra=(), python_bundled=False, vc_bundled=None, sou
             raise SystemExit(f'The engine fork\'s {name} is missing from {ENGINE_SOURCE}.')
         shutil.copy2(ENGINE_SOURCE / name, out / as_name)
     rows.append(('The engine: reone, KotOR Co-op and this fork', 'GPL-3.0', 'engine-GPL-3.0.txt, engine-NOTICE.md',
-                 'https://github.com/KennyG1990/kotor-coop-player2'))
+                 'https://github.com/KennyG1990/kotor-unscripted (engine/)'))
     for folder in sorted((ENGINE_SOURCE / 'extern').iterdir()):
         texts = [p for p in folder.iterdir() if p.is_file() and re.match(r'(licen[cs]e|copying)', p.name, re.I)]
         for text in texts:
@@ -366,7 +381,7 @@ def build(out_dir, python_zip=None, licences=(), version=None, *, game_id=None, 
             engine_commit=manifest.get('source_commit', ''),
             lab_commit=resolved_lab,
             branch='main',
-            repo='KennyG1990/kotor-coop-lab',
+            repo='KennyG1990/kotor-unscripted',
         ), indent=2) + '\n',
         encoding='utf-8',
     )
@@ -434,7 +449,7 @@ def main(argv=None):
     parser.add_argument('--game-client-id', help='the Player2 Game Client ID to ship (default: the lab\'s own)')
     parser.add_argument('--licence', action='append', default=[], help='another licence file to include (repeat)')
     parser.add_argument('--version')
-    parser.add_argument('--lab-commit', help='explicit 40-char commit sha of kotor-coop-lab to record in build-version.json')
+    parser.add_argument('--lab-commit', help='explicit 40-char commit sha of kotor-unscripted to record in build-version.json')
     parser.add_argument('--release-tag', default=None, help='release tag recorded in build-version.json (default: git describe tag)')
     args = parser.parse_args(argv)
     vc_folder = None if args.no_vc_runtime else vc_runtime_folder(args.vc_runtime)

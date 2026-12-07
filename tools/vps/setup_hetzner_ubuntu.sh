@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Bootstrap KotOR: Unscripted Dedicated MMO Cluster on Ubuntu 24.04 (Hetzner VPS or Linux test PC).
-# Builds only `engine` + `shaderpack`, bundles non-system shared libraries into kotor-coop/play/fork/host/,
-# records `linux_sha256` in kotor-coop/play/fork/engine.json, and optionally configures ufw + systemd.
+# Builds only `engine` + `shaderpack`, bundles non-system shared libraries into play/fork/host/,
+# records `linux_sha256` in play/fork/engine.json, and optionally configures ufw + systemd.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 COOP_DIR="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
-ENGINE_DIR="$(cd "$COOP_DIR/../kotor-coop-player2" 2>/dev/null && pwd -P || true)"
+if [ -f "$COOP_DIR/engine/CMakeLists.txt" ]; then
+    ENGINE_DIR="$COOP_DIR/engine"
+else
+    ENGINE_DIR="$(cd "$COOP_DIR/../kotor-coop-player2" 2>/dev/null && pwd -P || true)"
+fi
 K1_DIR="$COOP_DIR/test-install"
 K2_DIR="$COOP_DIR/games/k2"
 STATE_DIR="/var/lib/kotor-unscripted"
@@ -26,8 +30,8 @@ SKIP_SYSTEMD=0
 usage() {
     cat <<'EOF'
 Usage: setup_hetzner_ubuntu.sh [options]
-  --coop-dir DIR       Path to kotor-coop checkout (default: auto-detected)
-  --engine-dir DIR     Path to kotor-coop-player2 checkout (default: ../kotor-coop-player2)
+  --coop-dir DIR       Path to kotor-unscripted checkout (default: auto-detected)
+  --engine-dir DIR     Path to engine CMake tree (default: <coop-dir>/engine)
   --k1-dir DIR         Path to KotOR I retail data dir (default: <coop-dir>/test-install)
   --k2-dir DIR         Path to KotOR II retail data dir (default: <coop-dir>/games/k2)
   --state-dir DIR      Cluster runtime & shard state dir (default: /var/lib/kotor-unscripted)
@@ -90,7 +94,7 @@ case "$PRESET" in
 esac
 
 if [ -z "$ENGINE_DIR" ] || [ ! -f "$ENGINE_DIR/CMakeLists.txt" ]; then
-    echo "kotor-coop-player2 checkout not found (pass --engine-dir DIR)" >&2
+    echo "Engine CMakeLists.txt not found (expected <coop-dir>/engine or pass --engine-dir DIR)" >&2
     exit 1
 fi
 

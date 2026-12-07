@@ -1,6 +1,6 @@
-# Sync docs/wiki/*.md directly to KennyG1990/kotor-coop-lab.wiki.git
+# Sync docs/wiki/*.md directly to KennyG1990/kotor-unscripted.wiki.git
 param(
-    [string]$RepoUrl = 'https://github.com/KennyG1990/kotor-coop-lab.wiki.git',
+    [string]$RepoUrl = 'https://github.com/KennyG1990/kotor-unscripted.wiki.git',
     [string]$WikiSrc = (Join-Path (Split-Path -Parent $PSScriptRoot) 'docs\wiki')
 )
 

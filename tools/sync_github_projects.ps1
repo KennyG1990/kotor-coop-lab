@@ -3,12 +3,12 @@
     Idempotently syncs standalone atomic spec sheets (docs/specs/*.md) into GitHub Issues and GitHub Projects v2.
 .EXAMPLE
     .\tools\sync_github_projects.ps1 -DryRun
-    .\tools\sync_github_projects.ps1 -Owner KennyG1990 -Repo KennyG1990/kotor-coop-lab -ProjectNumber 1
+    .\tools\sync_github_projects.ps1 -Owner KennyG1990 -Repo KennyG1990/kotor-unscripted -ProjectNumber 1
 #>
 [CmdletBinding()]
 param(
     [string]$Owner = 'KennyG1990',
-    [string]$Repo = 'KennyG1990/kotor-coop-lab',
+    [string]$Repo = 'KennyG1990/kotor-unscripted',
     [int]$ProjectNumber = 0,
     [string]$ProjectTitle = 'KotOR: Unscripted',
     [string]$SpecsDir = '',

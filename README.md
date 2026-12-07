@@ -6,7 +6,7 @@
 
 ## *The Old Republic was never meant to be played alone.*
 
-[![Download](https://img.shields.io/badge/DOWNLOAD-v0.6.0--rc1-FFD34D?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.6.0-rc1)
+[![Download](https://img.shields.io/badge/DOWNLOAD-v0.7.0-FFD34D?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/KennyG1990/kotor-unscripted/releases/latest)
 [![Trailer](https://img.shields.io/badge/WATCH-TRAILER-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/Iu-p1OAJNIM)
 [![Players](https://img.shields.io/badge/UP_TO-16_PLAYERS-2EA043?style=for-the-badge)](#-the-living-galaxy)
 [![Price](https://img.shields.io/badge/PRICE-FREE-8957E5?style=for-the-badge)](#-get-in-the-game)
@@ -26,9 +26,9 @@ This isn't a remaster. It's a resurrection.
 
 <div align="center">
 
-### [**▶ DOWNLOAD NOW: FREE FOR WINDOWS**](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-Setup-f857a4d.exe)
+### [**▶ DOWNLOAD NOW: FREE FOR WINDOWS**](https://github.com/KennyG1990/kotor-unscripted/releases/download/v0.7.0/KotOR-Unscripted-Setup-v0.7.0.exe)
 
-<sub>One-click installer, 53 MB · [portable zip](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-f857a4d.zip) · bring your own copy of KotOR</sub>
+<sub>One-click installer, 53 MB · [portable zip](https://github.com/KennyG1990/kotor-unscripted/releases/download/v0.7.0/KotOR-Unscripted-v0.7.0.zip) · [all releases](https://github.com/KennyG1990/kotor-unscripted/releases/latest) · bring your own copy of KotOR</sub>
 
 </div>
 
@@ -106,7 +106,7 @@ Every tool the Old Republic ever gave you, in the adventure where it all began.
 
 ## 🚀 Get in the game
 
-1. **[Download the installer](https://github.com/KennyG1990/kotor-coop-lab/releases/download/v0.6.0-rc1/KotOR-Unscripted-Setup-f857a4d.exe)**
+1. **[Download the installer](https://github.com/KennyG1990/kotor-unscripted/releases/download/v0.7.0/KotOR-Unscripted-Setup-v0.7.0.exe)**
    and run it. Everything it needs is inside: no Python, no Visual Studio, no fuss.
 2. **Point it at your KotOR folder.** It plays from a verified copy and **never touches your original install or
    your saves**.
@@ -129,8 +129,7 @@ Republic** (Steam recommended). KotOR II is optional. AI companions run through 
 
 **Will it mess up my install or saves?** No. It works from its own verified copy and leaves the original untouched.
 
-**Is it finished?** v0.6.0-rc1 is the first public release candidate. It's big, it's ambitious, and it has rough
-edges. Jump in, break it, and tell us in [Issues](https://github.com/KennyG1990/kotor-coop-lab/issues).
+**Is it finished?** v0.7.0 ships the unified monorepo (`KotOR: Unscripted` + integrated C++ engine), one-click updater, 23 species + Dark Side progression, deep crafting, player vendors, factions, and raids. It's big, it's ambitious, and it still has rough edges. Jump in, break it, and tell us in [Issues](https://github.com/KennyG1990/kotor-unscripted/issues).
 
 ---
 
@@ -138,9 +137,9 @@ edges. Jump in, break it, and tell us in [Issues](https://github.com/KennyG1990/
 
 ## ⭐ The galaxy is waiting.
 
-**[Download](https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.6.0-rc1)** ·
+**[Download](https://github.com/KennyG1990/kotor-unscripted/releases/latest)** ·
 **[Watch the trailer](https://youtu.be/Iu-p1OAJNIM)** · **Star this repo** to follow the launch ·
-**[Engine source](https://github.com/KennyG1990/kotor-coop-player2)**
+**[Engine source (`engine/`)](engine/)**
 
 *May the Force be with you. Always.*
 

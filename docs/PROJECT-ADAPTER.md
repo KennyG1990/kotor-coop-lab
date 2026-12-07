@@ -1,12 +1,10 @@
 # Project Adapter & AAR Ledger (`KotOR: Unscripted`)
 
 ## 1. Authoritative References & Ledgers
-- **Repo & Branches:**
-  - Companion & Launcher Lab: `g:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop` (`self-directed-build`)
-  - Engine Fork (GPL-3.0): `g:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop-player2` (`self-directed-levelup`, staged in `play/fork/`)
-- **Project records:** GitHub issues on `KennyG1990/kotor-coop-lab`.
-- **Local Planning & Evidence Dir (git-ignored):** `local/player2-engine-runs/`
-- **GitHub-First Spec & Validation Storage (Owner Rule, 2026-11-29):** Store all feature/architecture specs in `docs/plans/YYYY-MM-DD-*.md` and sanitized validation/telemetry data in `validation/YYYY-MM-DD-*.json`, committed and pushed to `KennyG1990/kotor-coop-lab` (with zero machine paths, binaries, or secrets per `AGENTS.md`) so specs and data are never trapped inside a single local agent session.
+- **Unified Monorepo & Branch:**
+  - `KennyG1990/kotor-unscripted` (`g:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop`, branch `main`): companion, launcher, MMO cluster (`kotor_player2/`, `tools/`), and integrated GPL-3.0 C++ engine (`engine/`, staged in `play/fork/`). Legacy standalone `KennyG1990/kotor-coop-player2` is archived and superseded by `engine/`.
+- **Project records:** GitHub issues & Projects v2 on `KennyG1990/kotor-unscripted`.
+- **GitHub-First Spec & Validation Storage (Owner Rule, 2026-11-29):** Store atomic specs in `docs/specs/*.md` and sanitized validation/telemetry data in `validation/YYYY-MM-DD-*.json`, committed and pushed to `KennyG1990/kotor-unscripted` (with zero machine paths, binaries, or secrets per `AGENTS.md`) so specs and data are never trapped inside a single local agent session.
 
 ## 2. Validation & Packaging Gates
 - **Unit & Integration Suite:** `python -m pytest -q` (must pass 100% with 0 failures).

@@ -116,7 +116,7 @@ def test_diagnostic_bundle_collects_system_info_and_redacts_secrets(tmp_path):
     assert 'FATAL: OpenGL timeout' in md
     assert bundle['server_config']['password'] in ('<SET>', '<REDACTED>')
 
-    url = diag_mod.build_github_issue_url(bundle, repo='KennyG1990/kotor-coop-lab')
+    url = diag_mod.build_github_issue_url(bundle, repo='KennyG1990/kotor-unscripted')
     assert len(url) <= 7850
     qs = parse_qs(urlparse(url).query)
     assert 'body' in qs and 'title' in qs
@@ -139,11 +139,11 @@ def test_github_issue_url_truncation_and_api_deduplication(tmp_path):
 
     def fake_opener(req, timeout=10.0):
         calls.append((req.full_url, req.headers.get('Authorization'), json.loads(req.data.decode('utf-8'))))
-        return _FakeHttpResponse(json.dumps({'html_url': 'https://github.com/KennyG1990/kotor-coop-lab/issues/99', 'number': 99}).encode('utf-8'))
+        return _FakeHttpResponse(json.dumps({'html_url': 'https://github.com/KennyG1990/kotor-unscripted/issues/99', 'number': 99}).encode('utf-8'))
 
     res1 = diag_mod.upload_github_issue(
         giant_bundle,
-        repo='KennyG1990/kotor-coop-lab',
+        repo='KennyG1990/kotor-unscripted',
         token='github_pat_testtoken123456',
         state_dir=sdir,
         opener=fake_opener,
@@ -157,7 +157,7 @@ def test_github_issue_url_truncation_and_api_deduplication(tmp_path):
     # Immediate identical crash must deduplicate cleanly without spamming GitHub API
     res2 = diag_mod.upload_github_issue(
         giant_bundle,
-        repo='KennyG1990/kotor-coop-lab',
+        repo='KennyG1990/kotor-unscripted',
         token='github_pat_testtoken123456',
         state_dir=sdir,
         opener=fake_opener,
@@ -228,7 +228,7 @@ def test_launcher_state_diagnostics_endpoints_and_password_mask(tmp_path):
 
     class _DummyUpdater:
         branch = 'main'
-        github_repo = 'KennyG1990/kotor-coop-lab'
+        github_repo = 'KennyG1990/kotor-unscripted'
         remote_url = ''
 
         def current_head(self):
