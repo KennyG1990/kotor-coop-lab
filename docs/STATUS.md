@@ -31,8 +31,6 @@ Sanitized machine-readable results, per-check names and hashes of the correspond
 - [ ] **COOP-004:** Verify host save/load and both players' recovery after restarting the host.
 - [ ] **COOP-005:** Complete a natural co-op campaign before claiming campaign support is proven here.
 
-The same acceptance IDs are recorded in the [private Notion project home](https://app.notion.com/p/4154618ed15b81eaae44c7dc702d8520?pvs=204).
-
 Windows Firewall configuration is verified; external delivery is not. A read-only UPnP query returned no UDP 27015 entry, which does not rule out a manual forward. Router forwarding, WAN reachability and CGNAT are unknown. No router or tunnel configuration was changed.
 
 ## Preservation and provenance

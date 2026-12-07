@@ -4,10 +4,7 @@
 - **Repo & Branches:**
   - Companion & Launcher Lab: `g:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop` (`self-directed-build`)
   - Engine Fork (GPL-3.0): `g:\DEV_ENV\projects\SwToR_Co-Op_Player2\kotor-coop-player2` (`self-directed-levelup`, staged in `play/fork/`)
-- **Notion Sync Targets (via `notion-mcp-server`):**
-  - Gameplay Features Spec: `4214618ed15b81e18873d68493bca594`
-  - Roadmap & Shipping Checklist: `4164618ed15b81968a6dc8add6840d7d`
-  - Live Handoff Ledger: `4224618ed15b814d83cdcca773ac1975`
+- **Project records:** GitHub issues on `KennyG1990/kotor-coop-lab`.
 - **Local Planning & Evidence Dir (git-ignored):** `local/player2-engine-runs/`
 - **GitHub-First Spec & Validation Storage (Owner Rule, 2026-11-29):** Store all feature/architecture specs in `docs/plans/YYYY-MM-DD-*.md` and sanitized validation/telemetry data in `validation/YYYY-MM-DD-*.json`, committed and pushed to `KennyG1990/kotor-coop-lab` (with zero machine paths, binaries, or secrets per `AGENTS.md`) so specs and data are never trapped inside a single local agent session.
 
