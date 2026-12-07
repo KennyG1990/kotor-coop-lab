@@ -904,6 +904,9 @@
       <button class="side-btn" onclick="openModFolder()">
         <span>Open Mod Folder</span><span>📂</span>
       </button>
+      <button class="side-btn" id="sideCheckUpdateBtn" onclick="checkGithubUpdate(true)">
+        <span>Check for Updates</span><span id="sideUpdateTag">↻</span>
+      </button>
     </div>
   </aside>
 
@@ -943,6 +946,17 @@
           <button class="step-chip" data-step="4" onclick="goStep(4)"><span class="step-num">4</span>Ready to Launch</button>
         </div>
         <div id="liveAiBadge" class="ai-pill-live pill-setup">Checking AI Service...</div>
+      </div>
+
+      <div id="mainUpdateBanner" style="display:none;padding:8px 12px;border-radius:10px;background:rgba(11,22,38,0.92);border:1px solid rgba(235,184,86,0.52);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;flex-shrink:0;">
+        <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0;">
+          <span id="mainUpdateBadge" class="status-dot-pill pill-setup">⬆ Update Ready!</span>
+          <span id="mainUpdateDetail" style="font-size:12px;color:var(--text-main);font-family:Consolas,monospace;"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-gold" id="mainApplyUpdateBtn" style="padding:6px 12px;font-size:12px;" onclick="applyGithubUpdateFromMain()">⬇ Update &amp; Install Now</button>
+          <button class="btn btn-holo" id="mainOpenReleaseBtn" style="padding:6px 12px;font-size:12px;display:none;" onclick="openMainReleaseUrl()">🌐 Open Release</button>
+        </div>
       </div>
 
       <div id="stageContainer" style="flex:1;display:flex;flex-direction:column;"></div>
@@ -1199,16 +1213,16 @@
           </div>
         </div>
         <div>
-          <label for="sbxClientStartZone">Starting World (New Characters)</label>
+          <label for="sbxClientStartZone">Your Starting Planet (New Character)</label>
           <div style="display:flex;align-items:center;gap:10px;">
             <select id="sbxClientStartZone" class="holo-select">
+              <option value="choose" selected>Choose In-Game After Character Creation</option>
               <option value="manm26aa">Manaan — Ahto West Plaza (Republic / Neutral Hub)</option>
               <option value="korr_m33aa">Korriban — Dreshdae &amp; Sith Academy (Sith / Dark Side)</option>
               <option value="danm13">Dantooine — Jedi Enclave (Jedi / Republic)</option>
               <option value="tar_m02aa">Taris — Upper City Promenade (Mercenary / Swoop)</option>
               <option value="tat_m17aa">Tatooine — Anchorhead Spaceport (Bounty Guild / Czerka)</option>
               <option value="kas_m22aa">Kashyyyk — Czerka Landing Port (Wookiee / Shadowlands)</option>
-              <option value="choose">Choose In-Game Menu on Login</option>
             </select>
           </div>
         </div>
@@ -1302,13 +1316,22 @@
                 <option value="k2">KotOR II: TSL Only (3951 BBY)</option>
               </select>
             </div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
+              Each player picks their own starting planet when creating their character — the server spins up planet shards automatically on demand.
+            </div>
           </div>
 
           <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;">
             <div>
-              <label for="sbxSrvZone">Starting Planet / Zone</label>
+              <label for="sbxSrvPreset">Server Preset</label>
               <div style="display:flex;align-items:center;gap:10px;">
-                <select id="sbxSrvZone" class="holo-select" onchange="updateServerCliPreview()"></select>
+                <select id="sbxSrvPreset" class="holo-select" onchange="onServerPresetChange()">
+                  <option value="custom">Custom / Saved Rules</option>
+                  <option value="standard">Standard MMO</option>
+                  <option value="hardcore">Hardcore (PvP + 1.75x HP + 10% Death Fee)</option>
+                  <option value="fast-progression">Fast Progression (2.5x XP, 2x Loot)</option>
+                  <option value="raid-night">Raid Night (2.5x Loot, 8.5x Boss HP)</option>
+                </select>
               </div>
             </div>
             <div>
@@ -1319,6 +1342,7 @@
                   <option value="1" selected>1.0x Balanced</option>
                   <option value="1.5">1.5x Fast</option>
                   <option value="2">2.0x Double XP</option>
+                  <option value="2.5">2.5x Progression</option>
                   <option value="3">3.0x Accelerated</option>
                 </select>
               </div>
@@ -1333,6 +1357,49 @@
                 </select>
               </div>
             </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;">
+            <div>
+              <label for="sbxSrvPvp">PvP Mode</label>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <select id="sbxSrvPvp" class="holo-select" onchange="updateServerCliPreview()">
+                  <option value="0" selected>PvE Cooperative</option>
+                  <option value="1">Open PvP</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label for="sbxSrvEnemyHp">Enemy HP Mult</label>
+              <input id="sbxSrvEnemyHp" type="number" min="0.25" max="5" step="0.25" class="holo-select" value="1" />
+            </div>
+            <div>
+              <label for="sbxSrvBossHp">Boss HP Mult</label>
+              <input id="sbxSrvBossHp" type="number" min="0.5" max="15" step="0.5" class="holo-select" value="5" />
+            </div>
+            <div>
+              <label for="sbxSrvCreditMult">Credit Mult</label>
+              <input id="sbxSrvCreditMult" type="number" min="0.25" max="5" step="0.25" class="holo-select" value="1" />
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;align-items:end;">
+            <div>
+              <label for="sbxSrvLootMult">Loot Drop Mult</label>
+              <input id="sbxSrvLootMult" type="number" min="0.25" max="5" step="0.25" class="holo-select" value="1" />
+            </div>
+            <div>
+              <label for="sbxSrvDeathPenalty">Death Credit Fee %</label>
+              <input id="sbxSrvDeathPenalty" type="number" min="0" max="50" step="5" class="holo-select" value="0" />
+            </div>
+            <div>
+              <label for="sbxSrvStartCredits">Starting Credits</label>
+              <input id="sbxSrvStartCredits" type="number" min="0" max="50000" step="100" class="holo-select" value="500" />
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;margin:0;height:36px;cursor:pointer;font-size:11.5px;color:var(--text-main);">
+              <input type="checkbox" id="sbxSrvRaidAttunement" checked />
+              Raid Attunement Gate
+            </label>
           </div>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -1381,7 +1448,7 @@
           </div>
 
           <div style="padding:7px 10px;border-radius:8px;background:#040812;border:1px solid rgba(94,156,220,0.22);font-family:monospace;font-size:11px;color:#8cc4ff;overflow-x:auto;" id="sandboxVpsCmd">
-            python tools/sandbox_server.py --port 27016 --zone manm26aa --single-port-mux
+            python tools/sandbox_server.py --port 27016 --single-port-mux
           </div>
         </div>
       </details>
@@ -1946,10 +2013,13 @@ function renderStageContent() {
     </div>`;
 }
 
+let latestGithubUpdate = null;
+
 function renderAll() {
   renderSidebar();
   renderHeaderStatus();
   renderStageContent();
+  _renderMainUpdateBanner((appState && appState.sandbox_server) || {});
 }
 
 let inspectTimer = null;
@@ -2607,20 +2677,93 @@ function updateServerCliPreview() {
   const port = document.getElementById('sbxSrvPort').value || '27016';
   const maxP = document.getElementById('sbxSrvMaxPlayers').value || '8';
   const mode = (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || _defaultMmoGalaxyMode();
-  const zone = document.getElementById('sbxSrvZone').value || (mode === 'k2' ? '301nar' : 'manm26aa');
   const xp = document.getElementById('sbxSrvXpMult').value || '1';
   const jedi = document.getElementById('sbxSrvJediLevel').value || '8';
   const bots = document.getElementById('sbxSrvBots').value || '4';
   const pw = document.getElementById('sbxSrvPassword').value;
+  const pvp = document.getElementById('sbxSrvPvp') && document.getElementById('sbxSrvPvp').value === '1';
   const singleMux = document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked;
-  let cmd = `python tools/sandbox_server.py --port ${port} --zone ${zone} --max-players ${maxP} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
+  let cmd = `python tools/sandbox_server.py --port ${port} --max-players ${maxP} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
   if (mode !== 'k1') cmd += ` --galaxy-mode ${mode}`;
   if (singleMux) cmd += ' --single-port-mux';
+  if (pvp) cmd += ' --pvp';
   if (pw) cmd += ' --password ***';
   document.getElementById('sandboxVpsCmd').textContent = cmd;
 }
 
+function _renderMainUpdateBanner(srv, updOverride) {
+  const banner = document.getElementById('mainUpdateBanner');
+  const badge = document.getElementById('mainUpdateBadge');
+  const detail = document.getElementById('mainUpdateDetail');
+  const applyBtn = document.getElementById('mainApplyUpdateBtn');
+  const relBtn = document.getElementById('mainOpenReleaseBtn');
+  const sideTag = document.getElementById('sideUpdateTag');
+  if (srv && srv.github_update) latestGithubUpdate = srv.github_update;
+  const upd = updOverride || (srv && srv.github_update) || latestGithubUpdate || {};
+  const localShort = ((upd.local_sha || (srv && srv.local_sha) || '') + '').slice(0, 8) || '—';
+  const remoteShort = ((upd.remote_sha || '') + '').slice(0, 8) || '—';
+  const branch = upd.branch || (srv && srv.config && srv.config.github_branch) || 'main';
+  const running = Boolean(srv && srv.running);
+
+  if (sideTag) {
+    if (upd.ok && upd.update_available) {
+      sideTag.textContent = '⬆ Ready';
+      sideTag.style.color = 'var(--gold-bright)';
+    } else if (upd.ok) {
+      const ver = upd.latest_release_tag || upd.release_tag || '';
+      sideTag.textContent = ver ? `✓ ${ver}` : '✓ Current';
+      sideTag.style.color = 'var(--emerald)';
+    } else {
+      sideTag.textContent = '↻';
+      sideTag.style.color = '';
+    }
+  }
+
+  if (!banner || !badge || !detail || !applyBtn) return;
+  if (!(upd.ok && upd.update_available)) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  banner.style.display = 'flex';
+  if (upd.update_mode === 'release_installer' && !upd.blocked_reason) {
+    const curTag = upd.release_tag || localShort;
+    const newTag = upd.latest_release_tag || remoteShort;
+    badge.className = 'status-dot-pill pill-setup';
+    badge.textContent = `⬆ Release ${newTag} Ready!`;
+    detail.textContent = `Installed ${curTag} -> GitHub Release ${newTag} (${upd.asset_name || 'Setup .exe'})`;
+    applyBtn.textContent = running ? `⬇ Update & Restart (${newTag})` : `⬇ Update & Install (${newTag})`;
+    applyBtn.style.display = 'inline-flex';
+    if (relBtn) relBtn.style.display = 'none';
+  } else if (upd.blocked_reason) {
+    badge.className = 'status-dot-pill pill-setup';
+    badge.textContent = `Update Notice (${upd.blocked_reason})`;
+    detail.textContent = upd.summary || `Local ${localShort} -> ${upd.latest_release_tag || remoteShort}`;
+    applyBtn.style.display = 'none';
+    if (relBtn) relBtn.style.display = upd.release_url ? 'inline-flex' : 'none';
+  } else {
+    badge.className = 'status-dot-pill pill-setup';
+    badge.textContent = '⬆ Update Available!';
+    detail.textContent = `Local ${localShort} -> GitHub (${branch}) ${remoteShort}${upd.summary ? ' • ' + upd.summary : ''}`;
+    applyBtn.textContent = running ? '⬆ Update & Restart Server' : '⬆ Update & Install Now';
+    applyBtn.style.display = 'inline-flex';
+    if (relBtn) relBtn.style.display = 'none';
+  }
+}
+
+function applyGithubUpdateFromMain() {
+  const srv = (appState && appState.sandbox_server) || {};
+  return applyGithubUpdate(Boolean(srv.running));
+}
+
+function openMainReleaseUrl() {
+  const srv = (appState && appState.sandbox_server) || {};
+  const upd = (srv && srv.github_update) || latestGithubUpdate || {};
+  if (upd.release_url) openExternal(upd.release_url);
+}
+
 function _renderGithubBanner(srv, updOverride) {
+  _renderMainUpdateBanner(srv, updOverride);
   const badge = document.getElementById('sbxGithubBadge');
   const detail = document.getElementById('sbxGithubDetail');
   const applyBtn = document.getElementById('sbxApplyUpdateBtn');
@@ -2865,36 +3008,65 @@ function _renderClientStartZones(mode, preserveVal) {
   const k2W = Array.isArray(sbx.k2_starting_worlds) ? sbx.k2_starting_worlds : [];
   const pool = mode === 'combined' ? [...k1W, ...k2W] : (mode === 'k2' ? k2W : k1W);
   if (pool.length) {
-    const cur = preserveVal || sel.value;
-    sel.innerHTML = pool.map(w => {
+    const cur = preserveVal || sel.value || 'choose';
+    sel.innerHTML = '<option value="choose">Choose In-Game After Character Creation</option>' + pool.map(w => {
       const tag = String(w.game_id || (k2W.includes(w) ? 'k2' : 'k1')).toUpperCase();
       return `<option value="${escapeHtml(w.zone_id)}">[${tag}] ${escapeHtml(w.label)}</option>`;
-    }).join('') + '<option value="choose">Choose In-Game Menu on Login</option>';
-    if (Array.from(sel.options).some(o => o.value === cur)) {
+    }).join('');
+    if (cur && Array.from(sel.options).some(o => o.value === cur)) {
       sel.value = cur;
+    } else {
+      sel.value = 'choose';
     }
   }
 }
 
-function _renderServerZones(mode, preserveVal) {
-  const sbx = (appState && appState.sandbox) || {};
-  const srvZoneSel = document.getElementById('sbxSrvZone');
-  if (!srvZoneSel || !Array.isArray(sbx.zones)) return;
-  const filtered = sbx.zones.filter(z => {
-    if (z.id === 'random') return false;
-    if (mode === 'combined') return true;
-    return (z.game_id || 'k1') === mode;
-  });
-  const cur = preserveVal || srvZoneSel.value;
-  srvZoneSel.innerHTML = filtered.map(z => {
-    const tag = String(z.game_id || 'k1').toUpperCase();
-    return `<option value="${escapeHtml(z.id)}"${z.installed === false ? ' disabled' : ''}>[${tag}] ${escapeHtml(z.label)}</option>`;
-  }).join('');
-  if (Array.from(srvZoneSel.options).some(o => o.value === cur)) {
-    srvZoneSel.value = cur;
-  } else if (srvZoneSel.options.length) {
-    srvZoneSel.selectedIndex = 0;
+function _setSelectNumericValue(sel, val) {
+  if (!sel || val === undefined || val === null) return;
+  const target = Number(val);
+  for (const opt of Array.from(sel.options)) {
+    if (Number(opt.value) === target) {
+      sel.value = opt.value;
+      return;
+    }
   }
+  sel.value = String(val);
+}
+
+function _matchingPresetKey(cfg) {
+  const presets = (appState && appState.sandbox_server && appState.sandbox_server.presets) || {};
+  for (const [key, spec] of Object.entries(presets)) {
+    let match = true;
+    for (const [k, v] of Object.entries(spec || {})) {
+      if (typeof v === 'boolean') {
+        if (Boolean(cfg[k]) !== v) { match = false; break; }
+      } else if (Number(cfg[k]) !== Number(v)) {
+        match = false; break;
+      }
+    }
+    if (match) return key;
+  }
+  return 'custom';
+}
+
+function onServerPresetChange() {
+  const sel = document.getElementById('sbxSrvPreset');
+  const key = (sel && sel.value) || 'custom';
+  const presets = (appState && appState.sandbox_server && appState.sandbox_server.presets) || {};
+  const spec = presets[key];
+  if (!spec) {
+    updateServerCliPreview();
+    return;
+  }
+  if (spec.xp_multiplier !== undefined) _setSelectNumericValue(document.getElementById('sbxSrvXpMult'), spec.xp_multiplier);
+  if (spec.pvp_enabled !== undefined) document.getElementById('sbxSrvPvp').value = spec.pvp_enabled ? '1' : '0';
+  if (spec.enemy_hp_multiplier !== undefined) document.getElementById('sbxSrvEnemyHp').value = String(spec.enemy_hp_multiplier);
+  if (spec.boss_hp_multiplier !== undefined) document.getElementById('sbxSrvBossHp').value = String(spec.boss_hp_multiplier);
+  if (spec.credit_multiplier !== undefined) document.getElementById('sbxSrvCreditMult').value = String(spec.credit_multiplier);
+  if (spec.loot_drop_multiplier !== undefined) document.getElementById('sbxSrvLootMult').value = String(spec.loot_drop_multiplier);
+  if (spec.death_credit_penalty_pct !== undefined) document.getElementById('sbxSrvDeathPenalty').value = String(spec.death_credit_penalty_pct);
+  if (spec.enforce_raid_attunement !== undefined) document.getElementById('sbxSrvRaidAttunement').checked = Boolean(spec.enforce_raid_attunement);
+  updateServerCliPreview();
 }
 
 function onClientGalaxyModeChange() {
@@ -2923,7 +3095,6 @@ function onJoinAddressInput() {
 function onServerGalaxyModeChange() {
   const modeSel = document.getElementById('sbxSrvGalaxyMode');
   if (modeSel) modeSel.dataset.userTouched = '1';
-  _renderServerZones((modeSel && modeSel.value) || 'k1');
   updateServerCliPreview();
 }
 
@@ -2955,7 +3126,6 @@ function populateSandboxModal() {
     ).join('');
     zoneSel.value = (sbx.defaults && sbx.defaults.zone_id) || 'manm26aa';
   }
-  _renderServerZones((srvModeSel && srvModeSel.value) || srvMode, cfg.zone_id || 'manm26aa');
   _renderClientStartZones((cliModeSel && cliModeSel.value) || srvMode);
   if (!botsSel.options.length && Array.isArray(sbx.bot_presets)) {
     botsSel.innerHTML = sbx.bot_presets.map(p =>
@@ -2965,10 +3135,20 @@ function populateSandboxModal() {
   }
   if (cfg.port) document.getElementById('sbxSrvPort').value = String(cfg.port);
   if (cfg.max_players) document.getElementById('sbxSrvMaxPlayers').value = String(cfg.max_players);
-  if (cfg.xp_multiplier) document.getElementById('sbxSrvXpMult').value = String(cfg.xp_multiplier);
+  if (cfg.xp_multiplier) _setSelectNumericValue(document.getElementById('sbxSrvXpMult'), cfg.xp_multiplier);
   if (cfg.jedi_unlock_level) document.getElementById('sbxSrvJediLevel').value = String(cfg.jedi_unlock_level);
   if (cfg.bot_count !== undefined) document.getElementById('sbxSrvBots').value = String(cfg.bot_count);
   if (cfg.camp_respawn_sec) document.getElementById('sbxSrvRespawn').value = String(cfg.camp_respawn_sec);
+  if (cfg.pvp_enabled !== undefined) document.getElementById('sbxSrvPvp').value = cfg.pvp_enabled ? '1' : '0';
+  if (cfg.enemy_hp_multiplier !== undefined) document.getElementById('sbxSrvEnemyHp').value = String(cfg.enemy_hp_multiplier);
+  if (cfg.boss_hp_multiplier !== undefined) document.getElementById('sbxSrvBossHp').value = String(cfg.boss_hp_multiplier);
+  if (cfg.credit_multiplier !== undefined) document.getElementById('sbxSrvCreditMult').value = String(cfg.credit_multiplier);
+  if (cfg.loot_drop_multiplier !== undefined) document.getElementById('sbxSrvLootMult').value = String(cfg.loot_drop_multiplier);
+  if (cfg.death_credit_penalty_pct !== undefined) document.getElementById('sbxSrvDeathPenalty').value = String(cfg.death_credit_penalty_pct);
+  if (cfg.starting_credits !== undefined) document.getElementById('sbxSrvStartCredits').value = String(cfg.starting_credits);
+  if (cfg.enforce_raid_attunement !== undefined) document.getElementById('sbxSrvRaidAttunement').checked = Boolean(cfg.enforce_raid_attunement);
+  const presetSel = document.getElementById('sbxSrvPreset');
+  if (presetSel) presetSel.value = _matchingPresetKey(cfg);
   if (cfg.ai_provider) document.getElementById('sbxAiProvider').value = cfg.ai_provider;
   if (cfg.primary_model) document.getElementById('sbxAiPrimaryModel').value = cfg.primary_model;
   if (Array.isArray(cfg.fallback_models)) document.getElementById('sbxAiFallbacks').value = cfg.fallback_models.join(', ');
@@ -3221,23 +3401,37 @@ async function restartSandboxServer() {
 
 async function checkGithubUpdate(force = false) {
   const btn = document.getElementById('sbxCheckGithubBtn');
+  const sideBtn = document.getElementById('sideCheckUpdateBtn');
+  const sideTag = document.getElementById('sideUpdateTag');
   if (btn && force) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  if (sideBtn && force) { sideBtn.disabled = true; if (sideTag) sideTag.textContent = '…'; }
   try {
     const res = force ? await apiPost('/api/sandbox/check-update', {}) : await apiGet('/api/sandbox/github-status');
+    if (res) latestGithubUpdate = res;
     const srv = (appState && appState.sandbox_server) || {};
-    srv.github_update = res;
+    if (appState && appState.sandbox_server) appState.sandbox_server.github_update = res;
     _renderGithubBanner(srv, res);
     if (force && res.ok && res.update_available) {
-      showToast('GitHub update available — click Update & Restart Server to apply.');
+      showToast('GitHub update ready — click Update & Install Now to apply.');
+    } else if (force && res.ok) {
+      const ver = res.latest_release_tag || res.release_tag || '';
+      showToast(ver ? `Launcher is up to date (${ver}).` : 'Launcher is up to date with GitHub.');
+    } else if (force && res.error) {
+      showToast(`GitHub check failed: ${res.error}`, 5500);
     }
+    return res;
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '↻ Check GitHub'; }
+    if (sideBtn) { sideBtn.disabled = false; }
   }
 }
 
 async function applyGithubUpdate(restartServer = true) {
   const btn = document.getElementById(restartServer ? 'sbxUpdateRestartBtn' : 'sbxApplyUpdateBtn');
+  const mainBtn = document.getElementById('mainApplyUpdateBtn');
+  const prevMainText = mainBtn ? mainBtn.textContent : '';
   if (btn) btn.disabled = true;
+  if (mainBtn) { mainBtn.disabled = true; mainBtn.textContent = 'Downloading & Installing…'; }
   try {
     const res = await apiPost('/api/sandbox/apply-update', { restart_server: restartServer });
     if (!res.ok) {
@@ -3256,6 +3450,10 @@ async function applyGithubUpdate(restartServer = true) {
     showToast('Updating in-place — Launcher restarting cleanly...', 7000);
   } finally {
     if (btn) btn.disabled = false;
+    if (mainBtn) {
+      mainBtn.disabled = false;
+      if (prevMainText && mainBtn.textContent === 'Downloading & Installing…') mainBtn.textContent = prevMainText;
+    }
   }
 }
 
@@ -3329,16 +3527,25 @@ async function toggleNetworkAccess() {
 }
 
 function _readServerFormPayload() {
+  const presetVal = document.getElementById('sbxSrvPreset') ? document.getElementById('sbxSrvPreset').value : 'custom';
   return {
     port: Number(document.getElementById('sbxSrvPort').value || 27016),
     max_players: Number(document.getElementById('sbxSrvMaxPlayers').value || 16),
     password: document.getElementById('sbxSrvPassword').value || '',
     galaxy_mode: (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || _defaultMmoGalaxyMode(),
-    zone_id: document.getElementById('sbxSrvZone').value || 'manm26aa',
+    preset: presetVal || 'custom',
     xp_multiplier: Number(document.getElementById('sbxSrvXpMult').value || 1),
     jedi_unlock_level: Number(document.getElementById('sbxSrvJediLevel').value || 8),
     bot_count: Number(document.getElementById('sbxSrvBots').value || 4),
     camp_respawn_sec: Number(document.getElementById('sbxSrvRespawn').value || 90),
+    pvp_enabled: Boolean(document.getElementById('sbxSrvPvp') && document.getElementById('sbxSrvPvp').value === '1'),
+    enemy_hp_multiplier: Number(document.getElementById('sbxSrvEnemyHp').value || 1),
+    boss_hp_multiplier: Number(document.getElementById('sbxSrvBossHp').value || 5),
+    credit_multiplier: Number(document.getElementById('sbxSrvCreditMult').value || 1),
+    loot_drop_multiplier: Number(document.getElementById('sbxSrvLootMult').value || 1),
+    death_credit_penalty_pct: Number(document.getElementById('sbxSrvDeathPenalty').value || 0),
+    starting_credits: Number(document.getElementById('sbxSrvStartCredits').value || 500),
+    enforce_raid_attunement: Boolean(document.getElementById('sbxSrvRaidAttunement') && document.getElementById('sbxSrvRaidAttunement').checked),
     single_port_mux: Boolean(document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked),
     ai_provider: document.getElementById('sbxAiProvider').value || 'openrouter',
     primary_model: document.getElementById('sbxAiPrimaryModel').value.trim(),
@@ -3488,10 +3695,14 @@ async function pollState() {
     if (params.get('autodeep') === '1') {
       await runVerify(true);
     }
+    checkGithubUpdate(false).catch(() => {});
   }
 }
 
 pollState();
+setInterval(() => {
+  checkGithubUpdate(false).catch(() => {});
+}, 300000);
 setInterval(() => {
   if (!appState || !appState.copy_job || appState.copy_job.state !== 'running') {
     pollState();

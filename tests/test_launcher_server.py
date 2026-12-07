@@ -630,6 +630,83 @@ class SandboxLauncherConfigTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_start_server_auto_gateway_applies_cfg1_preset_and_omits_zone_in_cli_preview(self):
+        import shutil
+        from kotor_player2 import sandbox as sbx_mod, sandbox_server as sbx_srv
+
+        class FakeProc:
+            pid = 42425
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                return 0
+
+            def terminate(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            retail = _make_fake_kotor(Path(tmp) / 'retail-kotor')
+            shutil.copytree(retail, root / 'test-install', dirs_exist_ok=True)
+            k2 = root / 'games' / 'k2'
+            k2.mkdir(parents=True, exist_ok=True)
+            for d in ('data', 'lips', 'modules', 'override', 'streammusic', 'streamsounds', 'streamwaves', 'streamvoice', 'texturepacks'):
+                (k2 / d).mkdir(exist_ok=True)
+            (k2 / 'swkotor2.exe').write_bytes(b'MZ' + b'x' * 128)
+            (k2 / 'swkotor2.ini').write_text('[Game]\n', encoding='utf-8')
+            (k2 / 'chitin.key').write_bytes(b'KEY V1  ' + b'k' * 128)
+            (k2 / 'dialog.tlk').write_bytes(b'TLK V3.0' + b'k' * 128)
+            (k2 / 'data' / '2da.bif').write_bytes(b'BIF ' + b'd' * 128)
+            (k2 / 'modules' / '301nar.rim').write_bytes(b'RIM ' + b'm' * 128)
+
+            spawned = []
+            state = launcher_app.LauncherState(
+                root,
+                server_spawner=lambda cmd, cfg_path: spawned.append(cmd) or FakeProc(),
+            )
+            try:
+                # 1. Start without zone_id in combined mode + hardcore preset + explicit overrides
+                out = state.start_sandbox_server(dict(
+                    galaxy_mode='combined',
+                    preset='hardcore',
+                    boss_hp_multiplier=6.0,
+                    starting_credits=1200,
+                    enforce_raid_attunement=False,
+                ))
+                self.assertTrue(out['ok'])
+                saved = sbx_srv.load_server_config(root)
+                self.assertEqual(saved.zone_id, sbx_mod.DEFAULT_HUB_ZONE_ID)
+                self.assertTrue(saved.pvp_enabled)
+                self.assertAlmostEqual(saved.enemy_hp_multiplier, 1.75)
+                self.assertAlmostEqual(saved.boss_hp_multiplier, 6.0)
+                self.assertAlmostEqual(saved.credit_multiplier, 0.85)
+                self.assertEqual(saved.death_credit_penalty_pct, 10)
+                self.assertEqual(saved.starting_credits, 1200)
+                self.assertFalse(saved.enforce_raid_attunement)
+
+                snap = out['server']
+                self.assertIn('presets', snap)
+                self.assertIn('hardcore', snap['presets'])
+                self.assertNotIn('--zone', snap['cli_preview'])
+                self.assertIn('--pvp', snap['cli_preview'])
+                self.assertIn('--galaxy-mode combined', snap['cli_preview'])
+
+                state.stop_sandbox_server()
+
+                # 2. Switch to k2 without zone_id -> auto-routes gateway hub to 301nar
+                out_k2 = state.start_sandbox_server(dict(galaxy_mode='k2', preset='standard'))
+                self.assertTrue(out_k2['ok'])
+                self.assertEqual(sbx_srv.load_server_config(root).zone_id, '301nar')
+                state.stop_sandbox_server()
+
+                # 3. Negative: unknown preset must raise ValueError cleanly
+                with self.assertRaises(ValueError):
+                    state.start_sandbox_server(dict(galaxy_mode='k1', preset='nonexistent_preset_xyz'))
+            finally:
+                state.stop_sandbox_server()
+
 
 if __name__ == '__main__':
     unittest.main()

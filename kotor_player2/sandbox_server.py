@@ -5003,37 +5003,35 @@ class SandboxServerDaemon:
         if len(worlds) <= 5:
             rows = [f"{i + 1}. {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(worlds)]
             actions = [
-                lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=True)
+                lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=False)
                 for w in worlds
             ]
-        elif page == 0:
-            chunk = worlds[:4]
-            rows = [f"{i + 1}. [{w.get('game_id', 'k1').upper()}] {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(chunk)]
-            actions = [
-                lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=True)
-                for w in chunk
-            ]
-            rows.append('5. More Worlds (Next Page)')
-            actions.append(lambda c=cid, p=pname, g=guest_entry: self._open_starting_world_menu(c, p, g, page=1))
+            title = 'CHOOSE STARTING WORLD'
         else:
-            chunk = worlds[4:8]
-            rows = [f"{i + 1}. [{w.get('game_id', 'k1').upper()}] {w['planet']} ({w['zone_id']})"[:62] for i, w in enumerate(chunk)]
+            page_size = 4
+            total_pages = (len(worlds) + page_size - 1) // page_size
+            cur_page = int(page) % total_pages
+            chunk = worlds[cur_page * page_size:(cur_page + 1) * page_size]
+            rows = [
+                f"{i + 1}. [{w.get('game_id', 'k1').upper()}] {w['planet']} ({w['zone_id']})"[:62]
+                for i, w in enumerate(chunk)
+            ]
             actions = [
-                lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=True)
+                lambda p=pname, g=guest_entry, z=w['zone_id']: self._apply_starting_world(p, g, z, allow_already_chosen=False)
                 for w in chunk
             ]
-            if len(worlds) > 8:
-                rows.append('5. Page 1 / Previous')
-                actions.append(lambda c=cid, p=pname, g=guest_entry: self._open_starting_world_menu(c, p, g, page=0))
-            else:
-                rows.append(f'{len(chunk) + 1}. Back to Page 1')
-                actions.append(lambda c=cid, p=pname, g=guest_entry: self._open_starting_world_menu(c, p, g, page=0))
+            next_page = (cur_page + 1) % total_pages
+            rows.append(f"{len(chunk) + 1}. More Worlds (Page {next_page + 1}/{total_pages})"[:62])
+            actions.append(
+                lambda c=cid, p=pname, g=guest_entry, np=next_page: self._open_starting_world_menu(c, p, g, page=np)
+            )
+            title = f'CHOOSE STARTING WORLD ({cur_page + 1}/{total_pages})'[:40]
         spec = {
             'button': 'Origin World',
-            'title': 'CHOOSE STARTING WORLD',
+            'title': title,
             'text': 'Pick the planet where your character begins.\nEach world pairs a Safe Hub with an adjacent Hunting Ground:',
             'rows': rows,
-            'back': 'Keep Taris',
+            'back': f'Stay ({self.zone.planet})'[:16],
         }
         self.send_remote_menu(cid, spec, actions)
 
@@ -5243,7 +5241,7 @@ class SandboxServerDaemon:
                 continue
             elif vlow == '!origin':
                 prec = self._ensure_player(speaker)
-                if prec.get('origin_chosen') and arg:
+                if prec.get('origin_chosen'):
                     self._say(
                         f"[ORIGIN] {speaker}: starting world already locked ({prec.get('starting_zone') or self.zone.zone_id}) — fly the Ebon Hawk to travel!"
                     )

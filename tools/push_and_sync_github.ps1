@@ -41,14 +41,14 @@ if ($authText -notmatch 'project') {
 
 if (Test-Path -LiteralPath $engineRepoDir) {
     Write-Host "Pushing kotor-coop-player2 (self-directed-levelup)..."
-    & git -C $engineRepoDir push origin self-directed-levelup
+    & git -C $engineRepoDir -c http.sslBackend=openssl push origin self-directed-levelup
     if ($LASTEXITCODE -ne 0) {
         throw "git push failed for kotor-coop-player2."
     }
 }
 
 Write-Host "Pushing kotor-coop (self-directed-build)..."
-& git -C $kotorCoopDir push origin self-directed-build
+& git -C $kotorCoopDir -c http.sslBackend=openssl push origin self-directed-build
 if ($LASTEXITCODE -ne 0) {
     throw "git push failed for kotor-coop."
 }

@@ -536,6 +536,154 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                 httpd.shutdown()
                 httpd.server_close()
 
+    def test_prerelease_404_fallback_draft_filtering_and_semver_downgrade_guard(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import io
+        import struct
+        import threading
+        import zipfile
+        from kotor_player2 import github_updater
+
+        # 1. Semver ordering & downgrade guard
+        self.assertTrue(github_updater.is_release_newer('v0.6.0-rc1', 'v0.6.0-rc9'))
+        self.assertTrue(github_updater.is_release_newer('v0.6.0-rc9', 'v0.6.0-rc10'))
+        self.assertTrue(github_updater.is_release_newer('v0.6.0-rc10', 'v0.6.0'))
+        self.assertTrue(github_updater.is_release_newer('v0.6.0-rc1', 'v0.8.0'))
+        self.assertFalse(github_updater.is_release_newer('v0.7.0', 'v0.6.0-rc1'))
+        self.assertFalse(github_updater.is_release_newer('v0.8.0', 'v0.8.0-rc2'))
+        self.assertFalse(github_updater.is_release_newer('v0.8.0', 'v0.8.0'))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            packaged = tpath / 'packaged_install'
+            packaged.mkdir(parents=True, exist_ok=True)
+            stage = tpath / 'external_stage'
+            (packaged / 'build-version.json').write_text(json.dumps(dict(
+                release_tag='v0.6.0-rc1',
+                lab_commit='a' * 40,
+                engine_commit='b' * 40,
+                branch='main',
+                repo='KennyG1990/kotor-coop-lab',
+            )), encoding='utf-8')
+
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w') as zf:
+                zf.writestr('KotOR-Unscripted/hello.txt', 'ok')
+            zip_bytes = buf.getvalue()
+            stub = b'MZ' + (b'\x00' * 126)
+            valid_exe = stub + zip_bytes + struct.pack('<QQ8s', len(stub), len(zip_bytes), b'KOTORUNS')
+
+            state = {'mode': 'prerelease_only'}
+
+            class Handler(BaseHTTPRequestHandler):
+                def log_message(self, fmt, *args):
+                    pass
+
+                def do_GET(self):
+                    host_port = f'127.0.0.1:{self.server.server_port}'
+                    if self.path == '/releases/latest':
+                        # GitHub returns 404 when only pre-releases exist
+                        self.send_error(404)
+                        return
+                    if self.path.startswith('/releases'):
+                        if state['mode'] == 'drafts_only':
+                            items = [dict(tag_name='v0.9.0-rc1', draft=True, prerelease=True, assets=[])]
+                        else:
+                            items = [
+                                dict(
+                                    tag_name='v0.9.0-draft',
+                                    draft=True,
+                                    prerelease=False,
+                                    assets=[dict(
+                                        name='KotOR-Unscripted-Setup-v0.9.0-draft.exe',
+                                        browser_download_url=f'http://{host_port}/assets/setup.exe',
+                                        size=len(valid_exe),
+                                    )],
+                                ),
+                                dict(
+                                    tag_name='v0.8.0-rc2',
+                                    draft=False,
+                                    prerelease=True,
+                                    html_url='https://github.com/KennyG1990/kotor-coop-lab/releases/tag/v0.8.0-rc2',
+                                    assets=[dict(
+                                        name='KotOR-Unscripted-Setup-v0.8.0-rc2.exe',
+                                        browser_download_url=f'http://{host_port}/assets/setup.exe',
+                                        size=len(valid_exe),
+                                    )],
+                                ),
+                                dict(
+                                    tag_name='v0.6.0-rc1',
+                                    draft=False,
+                                    prerelease=True,
+                                    assets=[],
+                                ),
+                            ]
+                        body = json.dumps(items).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json')
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    if self.path == '/assets/setup.exe':
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/octet-stream')
+                        self.send_header('Content-Length', str(len(valid_exe)))
+                        self.end_headers()
+                        self.wfile.write(valid_exe)
+                        return
+                    self.send_error(404)
+
+            httpd = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            launched = []
+            try:
+                api_url = f'http://127.0.0.1:{httpd.server_port}/releases/latest'
+                mgr = github_updater.GitHubUpdateManager(
+                    packaged,
+                    release_api_url=api_url,
+                    allow_local_release_url=True,
+                    staging_dir=stage,
+                    installer_launcher=lambda exe, argv: launched.append((exe, list(argv))),
+                )
+
+                # 2. Pre-release fallback when /releases/latest returns 404 (skips draft, picks v0.8.0-rc2)
+                chk = mgr.check_for_update()
+                self.assertTrue(chk['ok'])
+                self.assertTrue(chk['update_available'])
+                self.assertTrue(chk['prerelease'])
+                self.assertEqual(chk['latest_release_tag'], 'v0.8.0-rc2')
+                self.assertEqual(chk['update_mode'], 'release_installer')
+
+                res = mgr.apply_update()
+                self.assertTrue(res['ok'])
+                self.assertTrue(res['installer_launched'])
+                self.assertEqual(len(launched), 1)
+
+                # 3. Local tag ahead of remote pre-release refuses downgrade cleanly
+                (packaged / 'build-version.json').write_text(json.dumps(dict(
+                    release_tag='v0.8.0',
+                    lab_commit='a' * 40,
+                    engine_commit='b' * 40,
+                    branch='main',
+                    repo='KennyG1990/kotor-coop-lab',
+                )), encoding='utf-8')
+                chk_ahead = mgr.check_for_update()
+                self.assertTrue(chk_ahead['ok'])
+                self.assertFalse(chk_ahead['update_available'])
+                self.assertIn('ahead_of_release', chk_ahead['summary'])
+
+                # 4. Drafts-only fallback with no published release fails safely without launching
+                state['mode'] = 'drafts_only'
+                chk_drafts = mgr.check_for_update()
+                self.assertFalse(chk_drafts['ok'])
+                self.assertEqual(chk_drafts['error'], 'no_published_releases')
+                self.assertEqual(len(launched), 1)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
 
 if __name__ == '__main__':
     unittest.main()

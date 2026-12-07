@@ -13,7 +13,7 @@ for _p in (ROOT, TESTS_DIR):
         sys.path.insert(0, str(_p))
 
 from kotor_player2 import dynamic_quests as dq_mod  # noqa: E402
-from kotor_player2 import launcher_app, sandbox  # noqa: E402
+from kotor_player2 import launcher_app, sandbox, settings_page  # noqa: E402
 from kotor_player2 import sandbox_server  # noqa: E402
 from test_launcher_server import _make_fake_kotor  # noqa: E402
 from test_sandbox_server import (  # noqa: E402
@@ -74,7 +74,7 @@ class _OfflineAiRouter:
         raise RuntimeError('offline test router')
 
 
-def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None):
+def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None, galaxy_mode='k1'):
     root = _make_fake_mod_root(Path(tmp) / 'mod')
     mod_dir = root / 'test-install' / 'modules'
     mod_dir.mkdir(parents=True, exist_ok=True)
@@ -84,10 +84,16 @@ def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None):
         'kas_m22aa', 'kas_m24aa', 'ebo_m12aa',
     ):
         (mod_dir / f'{zid}.rim').write_bytes(b'RIM ')
+    if galaxy_mode in ('k2', 'combined'):
+        k2_mod_dir = root / 'games' / 'k2' / 'modules'
+        k2_mod_dir.mkdir(parents=True, exist_ok=True)
+        for zid in ('301nar', '201tel', '401dxn'):
+            (k2_mod_dir / f'{zid}.rim').write_bytes(b'RIM ')
     host = ChatCapableHost(module=module)
     host.add_client(11, 'Kaelen', [10.0, 20.0, 0.0], credits=500, level=5)
     cfg = sandbox_server.SandboxServerConfig(
         zone_id=module,
+        galaxy_mode=galaxy_mode,
         bot_count=0,
     ).clean()
     daemon = sandbox_server.SandboxServerDaemon(
@@ -339,6 +345,68 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
                     'address': '127.0.0.1:27015',
                     'start_zone': 'bogus_zone_999',
                 })
+
+    def test_origin_picker_paginates_all_3_pages_in_combined_mode_and_blocks_post_lock_origin(self):
+        transfers = []
+
+        def fake_transfer(srv, guest_entry, target_zone):
+            transfers.append((guest_entry['name'], target_zone))
+            return True
+
+        def latest_menu_spec(host_obj):
+            cmd = next(c for c in reversed(host_obj.commands) if c.startswith('coopsandbox send_menu '))
+            spec = json.loads(base64.b64decode(cmd.split()[-1]).decode('utf-8'))
+            settings_page._validate_spec(spec)
+            return spec
+
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host = _make_daemon(
+                tmp,
+                module='manm26aa',
+                transfer_cb=fake_transfer,
+                galaxy_mode='combined',
+            )
+            # Page 1/3
+            host.say_from('Kaelen', '!origin')
+            daemon.step()
+            spec0 = latest_menu_spec(host)
+            self.assertEqual(spec0['title'], 'CHOOSE STARTING WORLD (1/3)')
+            self.assertEqual(spec0['back'], 'Stay (Manaan)')
+            self.assertEqual(len(spec0['rows']), 5)
+            self.assertIn('More Worlds (Page 2/3)', spec0['rows'][4])
+
+            # Page 2/3
+            host.say_from('Kaelen', '!_menu 4')
+            daemon.step()
+            spec1 = latest_menu_spec(host)
+            self.assertEqual(spec1['title'], 'CHOOSE STARTING WORLD (2/3)')
+            self.assertIn('More Worlds (Page 3/3)', spec1['rows'][4])
+
+            # Page 3/3 reaches 9th world: Dxun (401dxn)
+            host.say_from('Kaelen', '!_menu 4')
+            daemon.step()
+            spec2 = latest_menu_spec(host)
+            self.assertEqual(spec2['title'], 'CHOOSE STARTING WORLD (3/3)')
+            self.assertTrue(any('401dxn' in row for row in spec2['rows']))
+            self.assertIn('More Worlds (Page 1/3)', spec2['rows'][-1])
+
+            # Pick Dxun (401dxn) on Page 3 -> locks origin and transfers to 401dxn
+            host.say_from('Kaelen', '!_menu 0')
+            daemon.step()
+            self.assertEqual(transfers, [('Kaelen', '401dxn')])
+            prec = daemon._ensure_player('Kaelen')
+            self.assertTrue(prec['origin_chosen'])
+            self.assertEqual(prec['starting_zone'], '401dxn')
+
+            # Negative check: empty !origin after origin_chosen must refuse cleanly without reopening menu
+            transfers.clear()
+            menu_cnt_before = sum(1 for c in host.commands if c.startswith('coopsandbox send_menu '))
+            host.say_from('Kaelen', '!origin')
+            daemon.step()
+            menu_cnt_after = sum(1 for c in host.commands if c.startswith('coopsandbox send_menu '))
+            self.assertEqual(menu_cnt_after, menu_cnt_before)
+            self.assertEqual(transfers, [])
+            self.assertTrue(any('starting world already locked' in s for s in host.said))
 
 
 if __name__ == '__main__':

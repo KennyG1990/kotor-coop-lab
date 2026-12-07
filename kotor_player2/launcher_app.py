@@ -769,7 +769,7 @@ class LauncherState:
                 log_tail = []
         rcon_ready = bool(srv_running and ((self.sandbox_server_dir / 'rcon.json').is_file() or self._local_rcon_fn is not None))
         cli_parts = [
-            f'python tools/sandbox_server.py --port {cfg.port} --zone {cfg.zone_id}',
+            f'python tools/sandbox_server.py --port {cfg.port}',
             f'--max-players {cfg.max_players} --xp-mult {cfg.xp_multiplier}',
             f'--jedi-level {cfg.jedi_unlock_level} --bots {cfg.bot_count}',
         ]
@@ -777,6 +777,8 @@ class LauncherState:
             cli_parts.append(f'--galaxy-mode {cfg.galaxy_mode}')
         if cfg.single_port_mux:
             cli_parts.append('--single-port-mux')
+        if cfg.pvp_enabled:
+            cli_parts.append('--pvp')
         if cfg.password:
             cli_parts.append('--password <REDACTED>')
         if exit_code not in (None, 0):
@@ -831,6 +833,7 @@ class LauncherState:
             status=live_status,
             active_shards=list(live_status.get('active_shards') or []),
             cli_preview=' '.join(cli_parts),
+            presets=sandbox_srv.SERVER_PRESETS,
             models=[m[0] for m in openrouter_setup.MODELS],
             galaxy_validation=dict(
                 ok=bool(gal_ok),
@@ -870,16 +873,27 @@ class LauncherState:
         cfg = self._load_sandbox_cfg()
         next_mode = sandbox_mod.normalize_galaxy_mode((payload or {}).get('galaxy_mode', cfg.galaxy_mode) if isinstance(payload, dict) else cfg.galaxy_mode)
         self._require_core_install(galaxy_mode=next_mode)
+        if isinstance(payload, dict) and payload.get('preset'):
+            preset_val = str(payload.get('preset') or '').strip().lower()
+            if preset_val and preset_val != 'custom':
+                sandbox_srv.apply_server_preset(cfg, preset_val)
         for key in (
             'server_name', 'port', 'max_players', 'password', 'galaxy_mode', 'zone_id', 'bot_count',
             'xp_multiplier', 'jedi_unlock_level', 'camp_respawn_sec', 'chest_respawn_sec',
             'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec', 'boss_hp_multiplier',
+            'boss_damage_multiplier', 'enemy_hp_multiplier', 'enemy_damage_multiplier',
+            'enemy_scaling_per_player', 'credit_multiplier', 'loot_drop_multiplier',
+            'vendor_price_multiplier', 'starting_level', 'starting_credits',
+            'death_credit_penalty_pct', 'pvp_enabled', 'enforce_raid_attunement',
+            'enforce_raid_level_gate', 'motd',
             'public_host', 'idle_shard_ttl_sec', 'single_port_mux',
             'auto_update_enabled', 'github_repo', 'github_branch', 'github_remote_url',
             'ai_provider', 'primary_model', 'fallback_models', 'temperature', 'usd_hour_cap',
         ):
             if isinstance(payload, dict) and key in payload:
                 setattr(cfg, key, payload[key])
+        if not (isinstance(payload, dict) and 'zone_id' in payload and str(payload.get('zone_id') or '').strip()):
+            cfg.zone_id = '301nar' if next_mode == 'k2' else sandbox_mod.DEFAULT_HUB_ZONE_ID
         cfg, cfg_path = self._save_sandbox_cfg(cfg)
 
         stale_rcon = self.sandbox_server_dir / 'rcon.json'
@@ -921,7 +935,7 @@ class LauncherState:
             pid=getattr(proc, 'pid', 0),
             address=f'127.0.0.1:{cfg.port}',
             server=self.sandbox_server_snapshot(),
-            message=f'Dedicated Server booting on UDP {cfg.port} ({cfg.zone_id}, Lv {cfg.jedi_unlock_level} Jedi/Sith gate).',
+            message=f'Dedicated Server booting on UDP {cfg.port} ({cfg.galaxy_mode} galaxy, Lv {cfg.jedi_unlock_level} Jedi/Sith gate).',
         )
 
     def stop_sandbox_server(self):

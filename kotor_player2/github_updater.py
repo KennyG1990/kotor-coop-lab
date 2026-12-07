@@ -29,6 +29,42 @@ ALLOWED_DOWNLOAD_HOSTS = frozenset({
 MAX_INSTALLER_BYTES = 260 * 1024 * 1024
 INSTALLER_TRAILER_MAGIC = b'KOTORUNS'
 _SETUP_ASSET_RE = re.compile(r'^KotOR-Unscripted-Setup-.*\.exe$', re.IGNORECASE)
+_TAG_RE = re.compile(
+    r'^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-.]?(alpha|beta|pre|rc)[-.]?(\d*))?$',
+    re.IGNORECASE,
+)
+_PRE_RANK = {'alpha': 1, 'beta': 2, 'pre': 3, 'rc': 4}
+
+
+def parse_release_tag(tag: str) -> tuple | None:
+    """Parse a release tag like `v0.8.0` or `v0.6.0-rc10` for semver ordering."""
+    text = str(tag or '').strip()
+    m = _TAG_RE.fullmatch(text)
+    if not m:
+        return None
+    major = int(m.group(1))
+    minor = int(m.group(2) or 0)
+    patch = int(m.group(3) or 0)
+    pre_label = (m.group(4) or '').lower()
+    if not pre_label:
+        return (major, minor, patch, 1, 0, 0)
+    pre_num = int(m.group(5) or 0)
+    return (major, minor, patch, 0, _PRE_RANK.get(pre_label, 0), pre_num)
+
+
+def is_release_newer(local_tag: str, remote_tag: str) -> bool:
+    """Return True only when `remote_tag` is strictly newer than `local_tag`."""
+    local = str(local_tag or '').strip()
+    remote = str(remote_tag or '').strip()
+    if not remote or remote == local:
+        return False
+    if not local:
+        return True
+    p_local = parse_release_tag(local)
+    p_remote = parse_release_tag(remote)
+    if p_local is not None and p_remote is not None:
+        return p_remote > p_local
+    return True
 
 
 def verify_setup_exe_trailer(exe_path) -> tuple:
@@ -207,35 +243,12 @@ class GitHubUpdateManager:
                 return parts[0].lower(), ''
         return '', f"branch {self.branch} not found on origin"
 
-    def _fetch_latest_release(self) -> tuple:
-        if self.remote_url and not self.release_api_url:
-            return None, 'skipped_with_git_remote'
-        api_url = self.release_api_url or (
-            f'https://api.github.com/repos/{self.github_repo}/releases/latest'
-            if self.github_repo and '/' in self.github_repo
-            else ''
-        )
-        if not api_url or not self._is_allowed_url(api_url):
-            return None, 'invalid_release_api_url'
-        req = urllib.request.Request(
-            api_url,
-            headers={
-                'Accept': 'application/vnd.github+json',
-                'User-Agent': 'kotor-coop-lab-updater/1.0',
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                if not self._is_allowed_url(resp.geturl()):
-                    return None, 'disallowed_redirect_host'
-                payload = json.loads(resp.read(2 * 1024 * 1024).decode('utf-8'))
-        except (OSError, ValueError, urllib.error.URLError) as exc:
-            return None, f'release_api_error:{exc}'
-        if not isinstance(payload, dict):
-            return None, 'invalid_release_payload'
+    def _parse_release_payload(self, payload: dict) -> dict | None:
+        if not isinstance(payload, dict) or bool(payload.get('draft')):
+            return None
         tag = str(payload.get('tag_name') or '').strip()
         if not tag:
-            return None, 'missing_release_tag'
+            return None
         matched_asset = None
         for asset in (payload.get('assets') or ()):
             if not isinstance(asset, dict):
@@ -250,8 +263,85 @@ class GitHubUpdateManager:
             tag_name=tag,
             name=str(payload.get('name') or tag),
             html_url=str(payload.get('html_url') or f'https://github.com/{self.github_repo}/releases/latest'),
+            prerelease=bool(payload.get('prerelease')),
             asset=matched_asset,
-        ), ''
+        )
+
+    def _select_best_release(self, items: list) -> dict | None:
+        candidates = []
+        for idx, item in enumerate(items):
+            parsed = self._parse_release_payload(item)
+            if parsed is not None:
+                candidates.append((idx, parsed))
+        if not candidates:
+            return None
+        with_assets = [
+            pair for pair in candidates
+            if pair[1].get('asset') and self._is_allowed_url(pair[1]['asset'].get('url', ''))
+        ]
+        pool = with_assets or candidates
+
+        def _sort_key(pair):
+            idx, rel = pair
+            ver = parse_release_tag(rel['tag_name'])
+            return (1 if ver is not None else 0, ver or (), 0 if rel.get('prerelease') else 1, -idx)
+
+        pool.sort(key=_sort_key, reverse=True)
+        return pool[0][1]
+
+    def _fetch_latest_release(self) -> tuple:
+        if self.remote_url and not self.release_api_url:
+            return None, 'skipped_with_git_remote'
+        api_url = self.release_api_url or (
+            f'https://api.github.com/repos/{self.github_repo}/releases/latest'
+            if self.github_repo and '/' in self.github_repo
+            else ''
+        )
+        if not api_url or not self._is_allowed_url(api_url):
+            return None, 'invalid_release_api_url'
+        headers = {
+            'Accept': 'application/vnd.github+json',
+            'User-Agent': 'kotor-coop-lab-updater/1.0',
+        }
+        req = urllib.request.Request(api_url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                if not self._is_allowed_url(resp.geturl()):
+                    return None, 'disallowed_redirect_host'
+                payload = json.loads(resp.read(2 * 1024 * 1024).decode('utf-8'))
+            if isinstance(payload, list):
+                best = self._select_best_release(payload)
+                return (best, '') if best else (None, 'no_published_releases')
+            rel = self._parse_release_payload(payload)
+            if rel is None:
+                return None, 'invalid_release_payload'
+            return rel, ''
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                return None, f'release_api_error:{exc}'
+            stripped = api_url.rstrip('/')
+            if self.release_api_url:
+                if not stripped.endswith('/releases/latest'):
+                    return None, f'release_api_error:{exc}'
+                fallback_url = stripped[:-len('/releases/latest')] + '/releases?per_page=10'
+            else:
+                fallback_url = f'https://api.github.com/repos/{self.github_repo}/releases?per_page=10'
+            if not self._is_allowed_url(fallback_url):
+                return None, 'invalid_release_api_url'
+            req2 = urllib.request.Request(fallback_url, headers=headers)
+            try:
+                with urllib.request.urlopen(req2, timeout=self.timeout) as resp2:
+                    if not self._is_allowed_url(resp2.geturl()):
+                        return None, 'disallowed_redirect_host'
+                    items = json.loads(resp2.read(2 * 1024 * 1024).decode('utf-8'))
+            except (OSError, ValueError, urllib.error.URLError) as exc2:
+                return None, f'release_api_error:{exc2}'
+            if not isinstance(items, list):
+                return None, 'invalid_release_payload'
+            best = self._select_best_release(items)
+            return (best, '') if best else (None, 'no_published_releases')
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            return None, f'release_api_error:{exc}'
 
     def check_for_update(self) -> dict:
         info = self._build_version_info()
@@ -260,21 +350,39 @@ class GitHubUpdateManager:
         local_sha = self.current_head().lower()
 
         if packaged and (not self.remote_url or self.release_api_url):
-            rel, _rel_err = self._fetch_latest_release()
+            rel, rel_err = self._fetch_latest_release()
+            if not rel:
+                res = dict(
+                    ok=False,
+                    update_available=False,
+                    local_sha=local_sha,
+                    remote_sha='',
+                    packaged_install=True,
+                    release_tag=release_tag,
+                    error=rel_err or 'no_published_releases',
+                )
+                self.last_check = res
+                return res
             if rel:
                 latest_tag = rel['tag_name']
-                if release_tag and latest_tag == release_tag:
+                if release_tag and not is_release_newer(release_tag, latest_tag):
+                    summary = (
+                        f'up_to_date ({latest_tag})'
+                        if latest_tag == release_tag
+                        else f'ahead_of_release ({release_tag} > {latest_tag})'
+                    )
                     res = dict(
                         ok=True,
                         update_available=False,
                         packaged_install=True,
                         update_mode='release_installer',
+                        prerelease=bool(rel.get('prerelease')),
                         local_sha=local_sha,
                         remote_sha=local_sha or latest_tag,
                         release_tag=release_tag,
                         latest_release_tag=latest_tag,
                         release_url=rel['html_url'],
-                        summary=f'up_to_date ({latest_tag})',
+                        summary=summary,
                         blocked_reason='',
                     )
                     self.last_check = res
@@ -286,6 +394,7 @@ class GitHubUpdateManager:
                         update_available=True,
                         packaged_install=True,
                         update_mode='release_installer',
+                        prerelease=bool(rel.get('prerelease')),
                         local_sha=local_sha,
                         remote_sha=latest_tag,
                         release_tag=release_tag,
@@ -304,6 +413,7 @@ class GitHubUpdateManager:
                     update_available=True,
                     packaged_install=True,
                     update_mode='manual_release',
+                    prerelease=bool(rel.get('prerelease')),
                     local_sha=local_sha,
                     remote_sha=latest_tag,
                     release_tag=release_tag,
