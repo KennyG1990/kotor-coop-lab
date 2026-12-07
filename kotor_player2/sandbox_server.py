@@ -26,6 +26,7 @@ import os
 from pathlib import Path
 import random
 import re
+import secrets
 import threading
 import time
 
@@ -91,6 +92,38 @@ from .mmo_transit import TransitAndHudMixin
 
 
 MODEL_SLUG_RE = re.compile(r'^[A-Za-z0-9_.:-]+/[A-Za-z0-9_.:-]+$')
+_SANDBOX_OP_NAME_RE = re.compile(r'^[A-Za-z0-9_]+$')
+
+
+class _BoundMenuActions(list):
+    """Callable action list bound to a single player's cid, name, nonce, TTL, and spatial origin."""
+
+    def __init__(
+        self,
+        actions=(),
+        *,
+        cid=None,
+        player_name: str = '',
+        nonce: str = '',
+        created_at: float = 0.0,
+        ttl: float = 120.0,
+        origin_pos=None,
+        max_dist: float | None = 20.0,
+        menu_kind: str = '',
+        on_dismiss=None,
+        zone_id: str = '',
+    ):
+        super().__init__(actions or ())
+        self.cid = cid
+        self.player_name = str(player_name or '').strip()
+        self.nonce = str(nonce or secrets.token_hex(6))
+        self.created_at = float(created_at)
+        self.ttl = float(ttl)
+        self.origin_pos = tuple(origin_pos) if origin_pos is not None else None
+        self.max_dist = float(max_dist) if max_dist is not None else None
+        self.menu_kind = str(menu_kind or '').strip()
+        self.on_dismiss = on_dismiss
+        self.zone_id = str(zone_id or '').strip().lower()
 
 DEFAULT_PROJECT_GAME_ID = '00000000-0000-4000-8000-000000000001'
 
@@ -1102,8 +1135,11 @@ class SandboxServerDaemon(
         self.trials = {}          # client_name -> dict(side, champion_id, champion_name, spawned_at, missing_since)
         self.hidden_spawns = {}   # client_name -> dict(faction_id, champion_id, champion_name, spawned_at, missing_since)
         self.seen_chat_window = []
+        self.seen_chat_events_window = []
         self.players = self._load_players()
         self._active_guest_names = set()
+        self._active_client_cids = {}
+        self._latest_clients_cache = []
         self._dirty_players = set()
         self._recently_evicted = {}
         self._unstuck_cd = {}
@@ -1152,7 +1188,9 @@ class SandboxServerDaemon(
         self.guild_mgr = social_mod.GuildManager(
             self.server_dir, lock=self.shared_players_lock, cluster_store=self.cluster_store
         )
-        self.ops_mgr = raids_mod.OpsGroupManager(self.server_dir, lock=self.shared_players_lock)
+        self.ops_mgr = raids_mod.OpsGroupManager(
+            self.server_dir, lock=self.shared_players_lock, cluster_store=self.cluster_store
+        )
         self.shard_key = self.config.zone_id
         self.whisper_mgr = social_mod.WhisperManager()
         self.vendor_mgr = vendors_mod.VendorManager(
@@ -1195,7 +1233,16 @@ class SandboxServerDaemon(
         self.events = []
 
     def _sandbox_op(self, op, *args):
-        cmd_str = 'coopsandbox ' + ' '.join(str(a) for a in (op, *args))
+        op_s = str(op or '')
+        if not _SANDBOX_OP_NAME_RE.fullmatch(op_s):
+            raise RuntimeError(f'sandbox_op: invalid op {op!r}')
+        clean_args = []
+        for a in args:
+            s = str(a)
+            if '\r' in s or '\n' in s or '\x00' in s:
+                raise RuntimeError(f'sandbox_op {op_s}: control characters rejected')
+            clean_args.append(s)
+        cmd_str = 'coopsandbox ' + ' '.join((op_s, *clean_args))
         res = self.host.cmd(cmd_str)
         out_lines = (res or {}).get('output') or []
         if out_lines:
@@ -1226,9 +1273,66 @@ class SandboxServerDaemon(
                 except RuntimeError:
                     pass
 
-    def _evict_player(self, gname):
+    @staticmethod
+    def _invoke_menu_dismiss(entry) -> None:
+        cb = getattr(entry, 'on_dismiss', None)
+        if callable(cb):
+            try:
+                cb()
+            except Exception:
+                pass
+
+    def _clear_pending_menus_for(self, player_name: str = '', cid=None, *, invoke_dismiss: bool = True) -> int:
+        p_low = str(player_name or '').strip().lower()
+        cid_int = None
+        if cid is not None:
+            try:
+                cid_int = int(cid)
+            except (TypeError, ValueError):
+                cid_int = None
+        to_drop = []
+        for k, entry in list(self._pending_menus.items()):
+            matched = False
+            if cid_int is not None and k == cid_int:
+                matched = True
+            elif p_low and isinstance(k, str) and k.strip().lower() == p_low:
+                matched = True
+            elif isinstance(entry, _BoundMenuActions):
+                if p_low and entry.player_name.lower() == p_low:
+                    matched = True
+                elif cid_int is not None and entry.cid == cid_int:
+                    matched = True
+            if matched:
+                to_drop.append(k)
+        for k in to_drop:
+            removed = self._pending_menus.pop(k, None)
+            if invoke_dismiss and removed is not None:
+                self._invoke_menu_dismiss(removed)
+        return len(to_drop)
+
+    def _prune_expired_menus(self, now: float) -> None:
+        expired_keys = [
+            k
+            for k, entry in list(self._pending_menus.items())
+            if isinstance(entry, _BoundMenuActions)
+            and entry.ttl > 0.0
+            and (now - entry.created_at) > entry.ttl
+        ]
+        for k in expired_keys:
+            removed = self._pending_menus.pop(k, None)
+            if removed is not None:
+                self._invoke_menu_dismiss(removed)
+
+    def _evict_player(self, gname, *, transferring: bool = False):
         if not gname:
             return
+        prev_cid = self._active_client_cids.pop(gname, None)
+        self._clear_pending_menus_for(gname, cid=prev_cid, invoke_dismiss=True)
+        if hasattr(self, 'craft_mgr') and hasattr(self.craft_mgr, 'abort_synthesis_session'):
+            try:
+                self.craft_mgr.abort_synthesis_session(gname)
+            except Exception:
+                pass
         partner = self.trade_mgr.clear_player(gname)
         if partner:
             self._say(f"[TRADE] Trade between {gname} and {partner} cancelled (player left zone).")
@@ -1237,7 +1341,7 @@ class SandboxServerDaemon(
         self._last_combat_hit.pop(gname, None)
         self._despawn_personal_champion(gname)
         self._leave_party_by_name(gname, silent=True, evicting=True)
-        if hasattr(self, 'ops_mgr'):
+        if not transferring and hasattr(self, 'ops_mgr'):
             self.ops_mgr.prune_player(gname)
         self.party_invites.pop(gname, None)
         self._medbay_grace_until.pop(gname, None)
@@ -1331,7 +1435,19 @@ class SandboxServerDaemon(
         except Exception:
             return []
 
-    def send_remote_menu(self, client_ref, spec: dict, actions: list) -> bool:
+    def send_remote_menu(
+        self,
+        client_ref,
+        spec: dict,
+        actions: list,
+        *,
+        player_name: str = '',
+        origin_pos=None,
+        ttl: float = 120.0,
+        max_dist: float | None = 20.0,
+        menu_kind: str = '',
+        on_dismiss=None,
+    ) -> bool:
         """Validate `ModMenuSpec` invariants (`settings_page._validate_spec`) and push to guest HUD."""
         clean_spec = dict(spec)
         clean_spec['button'] = settings_page._clip_utf8(clean_spec.get('button') or 'Menu', 24).strip() or 'Menu'
@@ -1347,16 +1463,89 @@ class SandboxServerDaemon(
         b64 = base64.b64encode(payload).decode('ascii')
         try:
             key = int(client_ref)
+            int_cid = key
         except (TypeError, ValueError):
             key = str(client_ref)
-        self._pending_menus[key] = list(actions or ())
+            int_cid = None
+
+        resolved_name = str(player_name or '').strip()
+        resolved_pos = origin_pos
+        def _resolve_from_clients(pool) -> bool:
+            nonlocal resolved_name, resolved_pos, int_cid
+            for c in pool:
+                if not isinstance(c, dict):
+                    continue
+                cname = str((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
+                c_cid = c.get('id')
+                hit = (int_cid is not None and c_cid is not None and int(c_cid) == int_cid) or (
+                    resolved_name and cname.lower() == resolved_name.lower()
+                ) or (
+                    not resolved_name and isinstance(key, str) and cname.lower() == key.lower()
+                )
+                if hit:
+                    if not resolved_name:
+                        resolved_name = cname
+                    if resolved_pos is None:
+                        pos = (c.get('guest') or {}).get('position')
+                        if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                            resolved_pos = (
+                                float(pos[0]),
+                                float(pos[1]),
+                                float(pos[2]) if len(pos) >= 3 else 0.0,
+                            )
+                    if int_cid is None and c_cid is not None:
+                        try:
+                            int_cid = int(c_cid)
+                        except (TypeError, ValueError):
+                            pass
+                    return True
+            return False
+
+        if not resolved_name or resolved_pos is None:
+            found = bool(self._latest_clients_cache and _resolve_from_clients(self._latest_clients_cache))
+            if not found:
+                _resolve_from_clients(self._latest_clients())
+        if not resolved_name and int_cid is not None:
+            for pname, pcid in self._active_client_cids.items():
+                if pcid == int_cid:
+                    resolved_name = pname
+                    break
+        if not resolved_name and isinstance(key, str):
+            resolved_name = key
+
+        prev_entry = self._pending_menus.get(key)
+        if isinstance(prev_entry, _BoundMenuActions):
+            new_kind = str(menu_kind or '').strip()
+            same_owner = bool(
+                resolved_name
+                and prev_entry.player_name
+                and prev_entry.player_name.lower() == resolved_name.lower()
+            )
+            if not (same_owner and new_kind and prev_entry.menu_kind == new_kind):
+                self._invoke_menu_dismiss(prev_entry)
+
+        self._pending_menus[key] = _BoundMenuActions(
+            actions or (),
+            cid=int_cid,
+            player_name=resolved_name,
+            created_at=time.monotonic(),
+            ttl=float(ttl),
+            origin_pos=resolved_pos,
+            max_dist=max_dist,
+            menu_kind=menu_kind,
+            on_dismiss=on_dismiss,
+            zone_id=self.zone.zone_id,
+        )
         try:
             res = self._sandbox_op('send_menu', client_ref, b64)
             ok = bool((res or {}).get('ok', True))
             if ok:
                 self.menus_opened += 1
+            else:
+                self._pending_menus.pop(key, None)
             return ok
         except Exception as err:
+            self._pending_menus.pop(key, None)
             self.last_give_error = f'send_menu {client_ref}: {err}'
             return False
 
@@ -1389,7 +1578,7 @@ class SandboxServerDaemon(
             res = self._sandbox_op('redirect', client_or_name, target_addr)
             ok = bool(res.get('ok', True))
             if ok and gname:
-                self._evict_player(gname)
+                self._evict_player(gname, transferring=True)
             return ok
         except RuntimeError as err:
             self.last_give_error = str(err)
@@ -1813,6 +2002,8 @@ class SandboxServerDaemon(
 
     def _provision_new_guests(self, clients):
         now_prov = time.monotonic()
+        self._latest_clients_cache = list(clients or ())
+        prev_active = set(self._active_guest_names)
         raw_names = {
             str((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
             for c in (clients or ())
@@ -1835,6 +2026,23 @@ class SandboxServerDaemon(
             if now_prov < float(self._recently_evicted.get(gname, 0.0)):
                 continue
             connected_now.add(gname)
+            if cid is not None:
+                try:
+                    cid_int = int(cid)
+                except (TypeError, ValueError):
+                    cid_int = None
+                if cid_int is not None:
+                    prev_bound = self._pending_menus.get(cid_int)
+                    if (
+                        isinstance(prev_bound, _BoundMenuActions)
+                        and prev_bound.player_name
+                        and prev_bound.player_name.lower() != str(gname).lower()
+                    ):
+                        self._clear_pending_menus_for(cid=cid_int, invoke_dismiss=True)
+                    old_cid = self._active_client_cids.get(gname)
+                    if old_cid is not None and old_cid != cid_int:
+                        self._clear_pending_menus_for(gname, cid=old_cid, invoke_dismiss=True)
+                    self._active_client_cids[gname] = cid_int
             tref = str(int(cid)) if cid is not None else gname
             arriving = gname not in self._active_guest_names
             if arriving:
@@ -1871,6 +2079,9 @@ class SandboxServerDaemon(
                     if dname != 'hub_plaza':
                         self._move_guest(tref, self.districts[dname])
                 self._save_players()
+        for dname in sorted(prev_active - connected_now):
+            if now_prov >= float(self._recently_evicted.get(dname, 0.0)):
+                self._evict_player(dname, transferring=True)
         self._active_guest_names &= connected_now
         if arriving_names:
             self._sync_guest_party_and_pvp(clients, time.monotonic(), force_names=arriving_names)
@@ -1883,7 +2094,7 @@ class SandboxServerDaemon(
                     self._sync_player_dynamic_journals(aname, guest_entry=ag, notify=False)
                     motd = str(getattr(self.config, 'motd', '') or '').strip()
                     if motd:
-                        self._say_private(ag, aname, f"[MOTD] {motd}")
+                        self._say_private(aname, ag, f"[MOTD] {motd}")
 
     def consume_relay_messages(self) -> list:
         msgs = list(getattr(self, '_last_relay_messages', ()) or ())
@@ -1898,6 +2109,7 @@ class SandboxServerDaemon(
         dump = self.host.state('dumpstate 1000')
         net = self.host.state('netstatus')
         polled_chat = None
+        polled_chat_events = None
         polled_events = None
         self._last_relay_messages = []
         if getattr(self, '_supports_poll_events', None) is not False:
@@ -1911,6 +2123,8 @@ class SandboxServerDaemon(
                 if isinstance(pe, dict) and 'chat' in pe and 'events' in pe:
                     self._supports_poll_events = True
                     polled_chat = pe.get('chat') or ()
+                    if 'chat_events' in pe:
+                        polled_chat_events = pe.get('chat_events') or ()
                     polled_events = pe.get('events') or ()
                     self._last_relay_messages = list(pe.get('messages') or ())
                 elif getattr(self, '_supports_poll_events', None) is None:
@@ -1933,9 +2147,10 @@ class SandboxServerDaemon(
         self.containers_seeded += seeded
 
         self._provision_new_guests(net.get('clients') or [])
+        self._prune_expired_menus(now)
         by_id = {x.get('id'): x for x in (dump.get('nearby') or []) if isinstance(x, dict) and x.get('id')}
         self._update_combat_and_spawns(net, dump, now)
-        self._process_chat_and_clicks(net, by_id=by_id, chat_lines=polled_chat)
+        self._process_chat_and_clicks(net, by_id=by_id, chat_lines=polled_chat, chat_events=polled_chat_events)
         clients = net.get('clients') or []
         self._poll_interactions(clients, by_id, now, polled_events=polled_events)
         self._publish_mmo_hud(clients, by_id, now)

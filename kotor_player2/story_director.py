@@ -963,9 +963,10 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
     # Emit grounded chat + optional NPC overhead bark
     daemon._say(f"{prefix}{reply}")
     npc_id = int(npc_rec.get('id') or 0)
-    if bark and npc_id > 0 and hasattr(daemon, '_sandbox_op'):
+    clean_bark = ' '.join(str(bark or '').split())
+    if clean_bark and npc_id > 0 and hasattr(daemon, '_sandbox_op'):
         try:
-            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', bark)
+            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', clean_bark)
         except RuntimeError:
             pass
 
@@ -1210,9 +1211,10 @@ def emit_voiced_quest_beat(daemon, packet: dict, voice_result: dict | None, *, n
     wire_line = f"{prefix}{spoken}"
     if hasattr(daemon, '_say'):
         daemon._say(wire_line)
-    if bark and int(npc_id or 0) > 0 and hasattr(daemon, '_sandbox_op'):
+    clean_bark = ' '.join(str(bark or '').split())
+    if clean_bark and int(npc_id or 0) > 0 and hasattr(daemon, '_sandbox_op'):
         try:
-            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', bark)
+            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', clean_bark)
         except RuntimeError:
             pass
 

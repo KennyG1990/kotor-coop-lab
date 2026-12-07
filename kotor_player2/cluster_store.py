@@ -97,6 +97,25 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
         value_json TEXT NOT NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS ops_groups (
+        ops_id INTEGER PRIMARY KEY,
+        state_json TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ops_invites (
+        player_lower TEXT PRIMARY KEY,
+        ops_id INTEGER NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ops_meta (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL
+    )
+    """,
 )
 
 _COMPACT_SEPARATORS = (',', ':')
@@ -402,6 +421,32 @@ class ClusterStore:
                 elif not v_path.is_file():
                     self._set_meta_flag_unlocked(conn, 'legacy_vendors_migrated', '1')
 
+            # 6. ops_groups.json
+            if self._meta_flag_unlocked(conn, 'legacy_ops_groups_migrated') != '1':
+                count_o = int(conn.execute('SELECT COUNT(*) FROM ops_groups').fetchone()[0])
+                o_path = self.state_dir / 'ops_groups.json'
+                o_data = _read_json_file(o_path)
+                if count_o == 0 and isinstance(o_data, dict):
+                    groups: dict[int, dict] = {}
+                    for k, v in (o_data.get('groups') or {}).items():
+                        try:
+                            gid = int(k)
+                        except (TypeError, ValueError):
+                            continue
+                        if isinstance(v, dict):
+                            groups[gid] = v
+                    invites = {
+                        str(k).strip().lower(): int(v)
+                        for k, v in (o_data.get('invites') or {}).items()
+                        if str(k).strip()
+                    }
+                    next_oid = max(1, int(o_data.get('next_ops_id') or (max(groups.keys(), default=0) + 1)))
+                    self._write_ops_groups_conn(conn, groups, invites, next_oid, now_ts)
+                    self._set_meta_flag_unlocked(conn, 'legacy_ops_groups_migrated', '1')
+                    migrated_now.append('ops_groups')
+                elif not o_path.is_file():
+                    self._set_meta_flag_unlocked(conn, 'legacy_ops_groups_migrated', '1')
+
         if migrated_now:
             archive_map = {
                 'players': ('players.json', 'players.json.bak'),
@@ -409,6 +454,7 @@ class ClusterStore:
                 'guilds': ('guilds.json', 'guild_invites.json'),
                 'crafting': ('crafting.json',),
                 'vendors': ('vendors.json',),
+                'ops_groups': ('ops_groups.json',),
             }
             for dom in migrated_now:
                 self._archive_legacy_files(archive_map.get(dom, ()))
@@ -831,3 +877,93 @@ class ClusterStore:
     def save_vendors(self, state: dict) -> None:
         with self.lock:
             self.save_vendors_unlocked(state)
+
+    # ------------------------------------------------------------------
+    # Ops Raid Groups
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _write_ops_groups_conn(
+        conn: sqlite3.Connection,
+        groups: dict[int, dict],
+        invites: dict[str, int],
+        next_ops_id: int,
+        now_ts: float,
+    ) -> None:
+        conn.execute('DELETE FROM ops_groups')
+        for oid, orec in (groups or {}).items():
+            if not isinstance(orec, dict):
+                continue
+            try:
+                oid_int = int(oid)
+            except (TypeError, ValueError):
+                continue
+            conn.execute(
+                'INSERT INTO ops_groups (ops_id, state_json, updated_at) VALUES (?, ?, ?)',
+                (oid_int, _json_dumps_compact(orec), now_ts),
+            )
+        conn.execute('DELETE FROM ops_invites')
+        for pname, oid in (invites or {}).items():
+            clean_p = str(pname or '').strip().lower()
+            if not clean_p:
+                continue
+            try:
+                oid_int = int(oid)
+            except (TypeError, ValueError):
+                continue
+            conn.execute(
+                'INSERT OR REPLACE INTO ops_invites (player_lower, ops_id) VALUES (?, ?)',
+                (clean_p, oid_int),
+            )
+        conn.execute(
+            'INSERT OR REPLACE INTO ops_meta (key, value_json) VALUES (?, ?)',
+            ('next_ops_id', _json_dumps_compact(max(1, int(next_ops_id or 1)))),
+        )
+
+    def load_ops_groups_unlocked(self) -> tuple[dict[int, dict], dict[str, int], int]:
+        self._ensure_schema_unlocked()
+        groups: dict[int, dict] = {}
+        invites: dict[str, int] = {}
+        next_ops_id = 1
+        with self._use_conn_unlocked() as conn:
+            for oid, sjson in conn.execute('SELECT ops_id, state_json FROM ops_groups'):
+                try:
+                    orec = json.loads(sjson)
+                except ValueError:
+                    orec = None
+                if isinstance(orec, dict):
+                    groups[int(oid)] = orec
+            for plower, oid in conn.execute('SELECT player_lower, ops_id FROM ops_invites'):
+                invites[str(plower).lower()] = int(oid)
+            row = conn.execute("SELECT value_json FROM ops_meta WHERE key = 'next_ops_id'").fetchone()
+            if row:
+                try:
+                    next_ops_id = max(1, int(json.loads(row[0])))
+                except (ValueError, TypeError):
+                    next_ops_id = 1
+        next_ops_id = max(next_ops_id, max(groups.keys(), default=0) + 1)
+        return groups, invites, next_ops_id
+
+    def load_ops_groups(self) -> tuple[dict[int, dict], dict[str, int], int]:
+        with self.lock:
+            return self.load_ops_groups_unlocked()
+
+    def save_ops_groups_unlocked(
+        self,
+        groups: dict[int, dict],
+        invites: dict[str, int],
+        next_ops_id: int,
+    ) -> None:
+        now_ts = time.time()
+        with self.transaction_unlocked() as conn:
+            self._write_ops_groups_conn(conn, groups, invites, next_ops_id, now_ts)
+            self._set_meta_flag_unlocked(conn, 'legacy_ops_groups_migrated', '1')
+
+    def save_ops_groups(
+        self,
+        groups: dict[int, dict],
+        invites: dict[str, int],
+        next_ops_id: int,
+    ) -> None:
+        with self.lock:
+            self.save_ops_groups_unlocked(groups, invites, next_ops_id)

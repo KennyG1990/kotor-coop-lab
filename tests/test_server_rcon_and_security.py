@@ -1026,5 +1026,182 @@ class Sec2AdversarialHardeningTests(unittest.TestCase):
         self.assertIsNone(_re.search(r'(?:onclick|onchange)="[^"]*escapeHtml', ui_text))
 
 
+class Sec3SessionChatMenuAndClusterSecurityTests(unittest.TestCase):
+    def _make_daemon(self, root: Path, zone_id: str = 'tar_m02aa', *, motd: str = '', admins=(), transfer_cb=None):
+        cfg = sbx_srv.SandboxServerConfig(
+            zone_id=zone_id,
+            bot_count=0,
+            admin_players=list(admins),
+            motd=motd,
+            allow_player_chat_commands=True,
+        ).clean()
+        host = FakeDedicatedHost(module=zone_id)
+        d = sbx_srv.SandboxServerDaemon(
+            root, host, root / 'srv', cfg, seed=17, transfer_callback=transfer_cb,
+        )
+        d.initialize_world()
+        return d, host
+
+    def test_chat_attribution_blocks_spoofed_sender_and_colon_names_plus_motd_and_sandbox_op_guard(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_fake_mod_root(Path(td) / 'mod')
+            d, host = self._make_daemon(root, zone_id='tar_m02aa', motd='Welcome Spacer!', admins=['SysAdmin'])
+            host.clients = [
+                dict(id=7, name='Pilot', guest=dict(id=200, name='Pilot', level=5, xp=5000, credits=200, hp=60, position=[10.0, 10.0, 0.0])),
+                dict(id=8, name='Spoof:Admin', guest=dict(id=201, name='Spoof:Admin', level=5, xp=5000, credits=200, hp=60, position=[12.0, 10.0, 0.0])),
+            ]
+            d.step()
+
+            # MOTD _say_private arg order sends clean targeting ('7', '[MOTD] Welcome Spacer!'), not swapped dict string
+            motd_msgs = [m for m in host.direct_messages if '[MOTD] Welcome Spacer!' in m[1]]
+            self.assertEqual(len(motd_msgs), 2)
+            self.assertEqual({m[0] for m in motd_msgs}, {'7', '8'})
+
+            hour_before = float(d.world_hour)
+            # 1. Structured chat_events: server (0), cross-shard (0xFFFFFFFE), and cid mismatch name='SysAdmin' on cid=7 MUST NOT elevate to SysAdmin!
+            d._process_chat_and_clicks(
+                {'clients': host.clients},
+                chat_events=[
+                    {'sender': 0, 'name': 'SysAdmin', 'text': '!settime 22', 'time': 1.0},
+                    {'sender': 0xFFFFFFFE, 'name': 'SysAdmin', 'text': '!settime 22', 'time': 1.1},
+                    {'sender': 7, 'name': 'SysAdmin', 'text': '!settime 22', 'time': 1.2},
+                    {'sender': 7, 'name': 'Pilot', 'text': 'SysAdmin: !settime 22', 'time': 1.3},
+                ],
+            )
+            self.assertAlmostEqual(float(d.world_hour), hour_before, places=4)
+
+            # 2. Legacy string fallback rejects client names containing ':' and forged inner 'SysAdmin:' prefixes
+            d._process_chat_and_clicks(
+                {'clients': host.clients},
+                chat_lines=[
+                    'Spoof:Admin: !settime 22',
+                    'Pilot: SysAdmin: !settime 22',
+                ],
+            )
+            self.assertAlmostEqual(float(d.world_hour), hour_before, places=4)
+
+            # 3. _sandbox_op rejects invalid op & CR/LF/NUL control characters
+            for bad_args in (('say_to', '7', 'ok\nquit'), ('say_to', '7', 'bad\rcmd'), ('say_to', '7', 'bad\x00cmd')):
+                with self.assertRaises(RuntimeError):
+                    d._sandbox_op(*bad_args)
+            with self.assertRaises(RuntimeError):
+                d._sandbox_op('grant;quit', '7')
+
+    def test_bound_menus_block_cid_reuse_nonce_mismatch_ttl_proximity_and_fire_on_dismiss(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_fake_mod_root(Path(td) / 'mod')
+            d, host = self._make_daemon(root, zone_id='tar_m02aa')
+            pilot = dict(id=7, name='Pilot', guest=dict(id=200, name='Pilot', level=5, xp=5000, credits=200, hp=60, position=[10.0, 10.0, 0.0]))
+            hijacker = dict(id=7, name='Thief', guest=dict(id=209, name='Thief', level=5, xp=5000, credits=200, hp=60, position=[10.0, 10.0, 0.0]))
+            host.clients = [pilot]
+            d.step()
+
+            hits = []
+            dismissed = []
+            spec = {'button': 'Test', 'title': 'BOUND TEST', 'text': 'Choose row', 'rows': ['1. Trigger'], 'back': 'Close'}
+
+            # 1. Wrong nonce rejected without consuming menu; ! _menu -1 dismisses cleanly & fires on_dismiss
+            self.assertTrue(d.send_remote_menu(7, spec, [lambda: hits.append('ok')], on_dismiss=lambda: dismissed.append('d1')))
+            nonce = d._pending_menus[7].nonce
+            host.chat_lines.append('Pilot: !_menu 0 wrongnonce')
+            d.step()
+            self.assertEqual(hits, [])
+            self.assertIn(7, d._pending_menus)
+
+            host.chat_lines.append('Pilot: !_menu -1')
+            d.step()
+            self.assertEqual(dismissed, ['d1'])
+            self.assertNotIn(7, d._pending_menus)
+
+            # 2. Moving > 20m away closes menu & fires on_dismiss without invoking action
+            self.assertTrue(d.send_remote_menu(7, spec, [lambda: hits.append('far')], on_dismiss=lambda: dismissed.append('d_far')))
+            pilot['guest']['position'] = [60.0, 10.0, 0.0]
+            host.chat_lines.append(f'Pilot: !_menu 0 {d._pending_menus[7].nonce}')
+            d.step()
+            self.assertEqual(hits, [])
+            self.assertIn('d_far', dismissed)
+
+            # 3. TTL expiry (>120s) rejects & fires on_dismiss
+            pilot['guest']['position'] = [10.0, 10.0, 0.0]
+            self.assertTrue(d.send_remote_menu(7, spec, [lambda: hits.append('exp')], on_dismiss=lambda: dismissed.append('d_exp')))
+            d._pending_menus[7].created_at = time.monotonic() - 130.0
+            d._process_chat_and_clicks({'clients': [pilot]}, chat_lines=['Pilot: !_menu 0'])
+            self.assertEqual(hits, [])
+            self.assertIn('d_exp', dismissed)
+
+            # 4. cid=7 disconnect & reassignment to Thief clears Pilot's menu and rejects hijack
+            self.assertTrue(d.send_remote_menu(7, spec, [lambda: hits.append('hijack')], on_dismiss=lambda: dismissed.append('d_cid')))
+            host.clients = [hijacker]
+            d.step()
+            self.assertIn('d_cid', dismissed)
+            host.chat_lines.append('Thief: !_menu 0')
+            d.step()
+            self.assertEqual(hits, [])
+
+    def test_async_transfer_preserves_state_until_redirect_and_cross_shard_ops_syncs_and_relays(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_fake_mod_root(Path(td) / 'mod')
+            (root / 'test-install' / 'modules').mkdir(parents=True, exist_ok=True)
+            for modname in ('danm13', 'raid_star_forge', 'tar_m02aa', 'tar_m03aa'):
+                (root / 'test-install' / 'modules' / f'{modname}.rim').write_bytes(b'RIM ')
+
+            # 1. Async transfer callback returning True without immediate redirect_guest must NOT evict player yet
+            transfers = []
+            d, host = self._make_daemon(
+                root,
+                zone_id='tar_m02aa',
+                transfer_cb=lambda sd, ge, dst: (transfers.append(dst), True)[1],
+            )
+            host.clients = [dict(id=7, name='Pilot', guest=dict(id=200, name='Pilot', level=5, xp=5000, credits=200, hp=60, position=[10.0, 10.0, 0.0]))]
+            d.step()
+            ok_tr = d._travel_to_zone('Pilot', 'tar_m03aa', guest_entry=host.clients[0])
+            self.assertTrue(ok_tr)
+            self.assertEqual(transfers, ['tar_m03aa'])
+            self.assertIn('Pilot', d.players)
+            self.assertIn('Pilot', d._active_guest_names)
+
+            # 2. Cross-shard OpsGroupManager reloads ClusterStore state across shards & relays Ops chat by player name
+            hosts = {}
+
+            def spawner(shard_cfg, shard_dir):
+                h = FakeDedicatedHost(module=sbx_srv.sandbox_mod.ZONE_BY_ID[shard_cfg.zone_id].engine_module)
+                hosts[shard_dir.name] = h
+                return {'host': h, 'proc': None, 'log_handle': None}
+
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='danm13', port=29740, max_players=16, shard_port_span=4, bot_count=0,
+                enforce_raid_attunement=False, enforce_raid_level_gate=False,
+            ).clean()
+            cluster = sbx_clu.SandboxClusterCoordinator(root, Path(td) / 'cluster_srv', cfg, shard_spawner=spawner, loopback_only=True)
+            try:
+                s1 = cluster.ensure_shard('raid_star_forge')
+                s2 = cluster.ensure_shard('danm13')
+                h1, d1 = s1['host'], s1['daemon']
+                h2, d2 = s2['host'], s2['daemon']
+                h1.clients = [dict(id=11, name='LeadOps', guest=dict(id=301, name='LeadOps', level=50, xp=50000, credits=500, hp=300, position=[10.0, 10.0, 0.0]))]
+                h2.clients = [dict(id=12, name='Mira Sol', guest=dict(id=302, name='Mira Sol', level=50, xp=50000, credits=500, hp=300, position=[15.0, 10.0, 0.0]))]
+                d1.initialize_world()
+                d2.initialize_world()
+
+                self.assertTrue(d1.ops_mgr.create(d1, 'LeadOps')[0])
+                self.assertTrue(d1.ops_mgr.invite(d1, 'LeadOps', 'Mira Sol', h2.clients)[0])
+                # Fake raid-zone accept from d1 perspective -> shard d2 immediately sees membership via ClusterStore!
+                self.assertTrue(d1.ops_mgr.accept(d1, 'Mira Sol')[0])
+                self.assertIsNotNone(d2.ops_mgr.ops_of('Mira Sol'))
+                self.assertTrue(d2.ops_mgr.same_ops('LeadOps', 'Mira Sol'))
+
+                # Relay Ops chat across shards -> target MUST be exact name 'Mira Sol', never numeric cid!
+                s1['last_clients'] = list(h1.clients)
+                s2['last_clients'] = list(h2.clients)
+                h1.outbound_cluster_chat.append(dict(seq=1, sender=11, name='LeadOps', colour=1, channel='ops', text='Pull boss left', phase=0))
+                cluster._relay_cross_shard_chat()
+                self.assertEqual(
+                    h2.injected_chat,
+                    [dict(channel='party', colour=1, name='LeadOps', text='Pull boss left', target='Mira Sol')],
+                )
+            finally:
+                cluster.shutdown()
+
+
 if __name__ == '__main__':
     unittest.main()

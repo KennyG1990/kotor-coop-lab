@@ -1756,10 +1756,39 @@ class CraftingManager:
             self.sessions[pname.lower()] = sess
             return True, sess['last_log'], sess
 
+    def abort_synthesis_session(self, pname: str) -> tuple[bool, str]:
+        pkey = str(pname or '').strip().lower()
+        sess = self.sessions.pop(pkey, None)
+        if not isinstance(sess, dict):
+            return False, f'{pname}: no active Workbench Synthesis session to abort.'
+        wo_id = str(sess.get('work_order_id') or '').strip()
+        if wo_id:
+            with self.lock:
+                self._load_unlocked()
+                order = next((o for o in self.data.get('work_orders') or () if o.get('order_id') == wo_id), None)
+                if (
+                    isinstance(order, dict)
+                    and order.get('status') == 'claimed'
+                    and str(order.get('crafter') or '').lower() == pkey
+                ):
+                    order['status'] = 'open'
+                    order['crafter'] = None
+                    order['claimed_at'] = None
+                    order['expires_at'] = None
+                    self._save_unlocked()
+        return True, f'[WORKBENCH] {pname} aborted synthesis — all parts, catalysts & credits preserved.'
+
     def advance_synthesis_session(self, daemon, guest_entry: dict | None, pname: str, action: str) -> tuple[bool, str, dict | None]:
+        act_low = str(action or '').strip().lower()
+        if act_low in ('abort', 'cancel', 'quit'):
+            ok_a, msg_a = self.abort_synthesis_session(pname)
+            return ok_a, msg_a, None
         sess = self.sessions.get(pname.lower())
         if not isinstance(sess, dict):
             return False, f'{pname}: no active Workbench Synthesis session.', None
+        if sess.get('finished'):
+            self.sessions.pop(pname.lower(), None)
+            return False, f'{pname}: stale synthesis session cleared — start a new forge when ready.', None
         ok, step_msg = _step_session_action(sess, action)
         if not ok:
             return False, step_msg, sess
@@ -1856,6 +1885,18 @@ class CraftingManager:
             fee = int(frame['base_cost'])
             cat = sess.get('catalyst_id')
             ess = sess.get('essence_id')
+            def _release_wedged_session() -> None:
+                self.sessions.pop(pname.lower(), None)
+                if wo_id and order is not None and order.get('status') == 'claimed':
+                    order['status'] = 'open'
+                    order['crafter'] = None
+                    order['claimed_at'] = None
+                    order['expires_at'] = None
+                    try:
+                        self._save_unlocked()
+                    except Exception:
+                        pass
+
             if wo_id:
                 order = next((o for o in self.data.get('work_orders') or () if o.get('order_id') == wo_id), None)
                 if not isinstance(order, dict) or order.get('status') != 'claimed' or str(order.get('crafter') or '').lower() != pname.lower():
@@ -1865,22 +1906,25 @@ class CraftingManager:
                 fee = 0  # Customer already escrowed fee + BoP Catalyst + optional essence
             else:
                 if cat and int(rec['catalysts'].get(cat) or 0) < 1:
-                    self.sessions.pop(pname.lower(), None)
+                    _release_wedged_session()
                     return False, f'{pname}: Raid Catalyst no longer in stock.', None
                 if ess and int(rec['essences'].get(ess) or 0) < 1:
-                    self.sessions.pop(pname.lower(), None)
+                    _release_wedged_session()
                     return False, f'{pname}: Augment Essence no longer in stock.', None
 
                 if guest_entry is not None and daemon is not None:
                     try:
                         credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
                     except RuntimeError as err:
+                        _release_wedged_session()
                         return False, f'{pname}: cannot verify wallet ({err}).', None
                     if credits < fee:
+                        _release_wedged_session()
                         return False, f'{pname}: need {fee} cr assembly fee (have {credits} cr).', None
                     try:
                         daemon._sandbox_op('grant', tref, 0, -fee, '-')
                     except RuntimeError as err:
+                        _release_wedged_session()
                         return False, f'{pname}: fee deduction failed ({err}).', None
 
             craft_id = self._alloc_craft_id_unlocked()
@@ -1923,6 +1967,7 @@ class CraftingManager:
                             daemon._sandbox_op('grant', tref, 0, fee, '-')
                         except RuntimeError:
                             pass
+                    _release_wedged_session()
                     return False, f'{pname}: forging failed ({err}) — inputs & credits preserved.', None
 
             # Commit material consumption only AFTER engine delivery/escrow persistence
@@ -1943,7 +1988,7 @@ class CraftingManager:
                 'craft_id': craft_id,
                 'owner': recipient,
                 'maker': pname,
-                'bound_to': recipient if wo_id else '',
+                'bound_to': recipient if (wo_id or cat) else '',
                 'work_order_id': wo_id or '',
                 'resref': resref,
                 'name': custom_name,
@@ -2288,6 +2333,24 @@ class CraftingManager:
         with self.lock:
             self._load_unlocked()
             pending_items = list(self.data.get('pending_deliveries', {}).get(pkey) or [])
+            payout = int(self.data.get('pending_payouts', {}).get(pkey) or 0)
+            if not pending_items and payout <= 0:
+                return False, f"{pname}: no pending Work Order items or payouts to collect."
+
+            # Debit & persist BEFORE granting so concurrent calls or mid-grant crashes cannot double-payout.
+            if pending_items:
+                self.data['pending_deliveries'].pop(pkey, None)
+            if payout > 0:
+                self.data['pending_payouts'].pop(pkey, None)
+            try:
+                self._save_unlocked()
+            except Exception as err:
+                if pending_items:
+                    self.data['pending_deliveries'][pkey] = pending_items
+                if payout > 0:
+                    self.data['pending_payouts'][pkey] = payout
+                return False, f"{pname}: failed committing work-order state ({err})."
+
             remaining_items: list[dict] = []
             for idx, spec in enumerate(pending_items):
                 if daemon is not None:
@@ -2301,24 +2364,27 @@ class CraftingManager:
                         errors.append(str(err))
                 remaining_items = pending_items[idx:]
                 break
-            if remaining_items:
-                self.data['pending_deliveries'][pkey] = remaining_items
-            else:
-                self.data['pending_deliveries'].pop(pkey, None)
 
-            payout = int(self.data.get('pending_payouts', {}).get(pkey) or 0)
+            failed_payout = 0
             if payout > 0:
                 if guest_entry is not None and daemon is not None:
                     try:
                         daemon._sandbox_op('grant', tref, 0, payout, '-')
-                        self.data['pending_payouts'].pop(pkey, None)
                         paid_credits = payout
                     except RuntimeError as err:
                         errors.append(str(err))
-                elif daemon is None:
-                    self.data['pending_payouts'].pop(pkey, None)
+                        failed_payout = payout
+                else:
                     paid_credits = payout
-            self._save_unlocked()
+
+            if remaining_items or failed_payout > 0:
+                if remaining_items:
+                    cur_rem = list(self.data.get('pending_deliveries', {}).get(pkey) or [])
+                    self.data['pending_deliveries'][pkey] = remaining_items + cur_rem
+                if failed_payout > 0:
+                    cur_pay = int(self.data.get('pending_payouts', {}).get(pkey) or 0)
+                    self.data['pending_payouts'][pkey] = cur_pay + failed_payout
+                self._save_unlocked()
 
         if not delivered_names and paid_credits <= 0:
             if errors:
@@ -2381,6 +2447,7 @@ class CraftingManager:
             bonus_qty = 1 if ('biochem' in specs or avg_stab >= 780) else 0
             out_qty = min(int(spec['base_qty']) + 1, int(spec['base_qty']) + bonus_qty)
 
+            prev_materials = [dict(l) for l in rec['materials']]
             if guest_entry is not None and daemon is not None:
                 try:
                     credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
@@ -2393,30 +2460,46 @@ class CraftingManager:
                 except RuntimeError as err:
                     return False, f'{pname}: credit deduction failed ({err}).', None
 
-                try:
-                    gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * out_qty))
-                    granted = list((gres or {}).get('items') or ())
-                    if len(granted) < out_qty:
-                        raise RuntimeError(f'granted {len(granted)}/{out_qty} units')
-                except RuntimeError as err:
-                    try:
-                        daemon._sandbox_op('grant', tref, 0, fee, '-')
-                    except RuntimeError:
-                        pass
-                    return False, f'{pname}: consumable grant failed ({err}) — credits & materials preserved.', None
-
             for lot, take in chosen_deducts:
                 lot['qty'] = int(lot['qty']) - take
             rec['materials'] = [l for l in rec['materials'] if int(l.get('qty') or 0) > 0]
             try:
                 self._save_unlocked()
             except Exception as err:
+                rec['materials'] = prev_materials
                 if guest_entry is not None and daemon is not None:
                     try:
                         daemon._sandbox_op('grant', tref, 0, fee, '-')
                     except RuntimeError:
                         pass
                 return False, f'{pname}: failed saving consumable state ({err}).', None
+
+            if guest_entry is not None and daemon is not None:
+                granted: list = []
+                grant_err: str | None = None
+                try:
+                    gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * out_qty))
+                    granted = list((gres or {}).get('items') or ())
+                    if len(granted) < out_qty:
+                        grant_err = f'granted {len(granted)}/{out_qty} units'
+                except RuntimeError as err:
+                    grant_err = str(err)
+                if grant_err is not None:
+                    if granted:
+                        try:
+                            daemon._sandbox_op('take_item', tref, resref, len(granted))
+                        except RuntimeError:
+                            pass
+                    rec['materials'] = prev_materials
+                    try:
+                        self._save_unlocked()
+                    except Exception:
+                        pass
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, fee, '-')
+                    except RuntimeError:
+                        pass
+                    return False, f'{pname}: consumable grant failed ({grant_err}) — credits & materials preserved.', None
 
         return True, f"[BIOCHEM] {pname} synthesized {out_qty}x {spec['name']} ({resref}) for {fee} cr!", {
             'recipe': rkey,
@@ -2560,7 +2643,7 @@ def open_synthesis_screen(daemon, cid: int, pname: str, guest_entry: dict) -> bo
     def _act(name: str):
         ok, msg, _ = mgr.advance_synthesis_session(daemon, guest_entry, pname, name)
         daemon._say(msg)
-        if pname.lower() in mgr.sessions and ok:
+        if pname.lower() in mgr.sessions and not mgr.sessions[pname.lower()].get('finished'):
             open_synthesis_screen(daemon, cid, pname, guest_entry)
 
     last_line = str(sess.get('last_log') or '')[:96]
@@ -2584,17 +2667,23 @@ def open_synthesis_screen(daemon, cid: int, pname: str, guest_entry: dict) -> bo
         ],
         'back': 'Abort',
     })
-    return daemon.send_remote_menu(
-        int(cid),
-        spec,
-        [
-            lambda: _act('weld'),
-            lambda: _act('tune'),
-            lambda: _act('stabilize'),
-            lambda: _act('overcharge'),
-            lambda: _act('finalize' if prog >= 100 else 'finish'),
-        ],
-    )
+    actions = [
+        lambda: _act('weld'),
+        lambda: _act('tune'),
+        lambda: _act('stabilize'),
+        lambda: _act('overcharge'),
+        lambda: _act('finalize' if prog >= 100 else 'finish'),
+    ]
+    if hasattr(daemon, '_clear_pending_menus_for'):
+        return daemon.send_remote_menu(
+            int(cid),
+            spec,
+            actions,
+            player_name=pname,
+            menu_kind='craft_synth',
+            on_dismiss=lambda p=pname: mgr.abort_synthesis_session(p),
+        )
+    return daemon.send_remote_menu(int(cid), spec, actions)
 
 
 def open_specializations_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
@@ -3012,6 +3101,11 @@ def handle_craft_command(daemon, speaker: str, guest_entry: dict, arg: str, clie
 
     if sub in ('step', 'act') and len(parts) >= 2:
         ok, msg, _ = mgr.advance_synthesis_session(daemon, guest_entry, speaker, parts[1])
+        daemon._say(msg)
+        return
+
+    if sub in ('abort', 'cancel', 'quit'):
+        _, msg = mgr.abort_synthesis_session(speaker)
         daemon._say(msg)
         return
 

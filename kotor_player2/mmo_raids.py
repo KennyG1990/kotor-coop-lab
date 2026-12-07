@@ -7,7 +7,7 @@ from pathlib import Path
 import random
 import threading
 
-from . import factions as factions_mod, mmo_crafting as craft_mod, mmo_economy as econ
+from . import cluster_store as store_mod, factions as factions_mod, mmo_crafting as craft_mod, mmo_economy as econ
 
 
 RAID_ZONE_TO_KEY: dict[str, str] = {
@@ -532,9 +532,14 @@ OPS_CPP_PARTY_OFFSET = 10000
 class OpsGroupManager:
     """Manages 2-3 linked !party squads (up to 12 players) inside open raid arenas."""
 
-    def __init__(self, server_dir: Path, lock: threading.RLock | None = None):
+    def __init__(self, server_dir: Path, lock: threading.RLock | None = None, *, cluster_store=None):
         self.server_dir = Path(server_dir)
         self.lock = lock if lock is not None else threading.RLock()
+        self.cluster_store = (
+            cluster_store
+            if cluster_store is not None
+            else store_mod.ClusterStore(self.server_dir, lock=self.lock, keep_open=False)
+        )
         self.groups: dict[int, dict] = {}
         self.invites: dict[str, int] = {}
         self._next_ops_id = 1
@@ -543,45 +548,28 @@ class OpsGroupManager:
     def _path(self) -> Path:
         return self.server_dir / 'ops_groups.json'
 
-    def _load(self) -> None:
-        p = self._path()
-        if not p.is_file():
-            return
-        try:
-            raw = json.loads(p.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            return
-        if not isinstance(raw, dict):
-            return
-        groups = {}
-        for k, v in (raw.get('groups') or {}).items():
-            try:
-                gid = int(k)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(v, dict):
-                groups[gid] = v
+    def _load_unlocked(self) -> None:
+        if self.cluster_store.lock is self.lock:
+            groups, invites, next_id = self.cluster_store.load_ops_groups_unlocked()
+        else:
+            groups, invites, next_id = self.cluster_store.load_ops_groups()
         self.groups = groups
-        self.invites = {str(k): int(v) for k, v in (raw.get('invites') or {}).items() if str(k).strip()}
-        self._next_ops_id = max(1, int(raw.get('next_ops_id') or (max(groups.keys(), default=0) + 1)))
+        self.invites = invites
+        self._next_ops_id = max(1, int(next_id or 1))
+
+    def _load(self) -> None:
+        with self.lock:
+            self._load_unlocked()
+
+    def _save_unlocked(self) -> None:
+        if self.cluster_store.lock is self.lock:
+            self.cluster_store.save_ops_groups_unlocked(self.groups, self.invites, self._next_ops_id)
+        else:
+            self.cluster_store.save_ops_groups(self.groups, self.invites, self._next_ops_id)
 
     def _save(self) -> None:
-        p = self._path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(
-            {
-                'next_ops_id': self._next_ops_id,
-                'groups': {str(k): v for k, v in self.groups.items()},
-                'invites': self.invites,
-            },
-            indent=2,
-        )
-        tmp = p.with_name(f'ops_groups.{os.getpid()}.{threading.get_ident()}.tmp')
-        with tmp.open('w', encoding='utf-8') as f:
-            f.write(payload)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, p)
+        with self.lock:
+            self._save_unlocked()
 
     @staticmethod
     def is_raid_zone(daemon) -> bool:
@@ -610,10 +598,12 @@ class OpsGroupManager:
 
     def ops_of(self, pname: str) -> dict | None:
         with self.lock:
+            self._load_unlocked()
             return self._ops_of_unlocked(pname)
 
     def same_ops(self, p1: str, p2: str) -> bool:
         with self.lock:
+            self._load_unlocked()
             o1 = self._ops_of_unlocked(p1)
             o2 = self._ops_of_unlocked(p2)
             return bool(o1 and o2 and o1['id'] == o2['id'])
@@ -651,8 +641,10 @@ class OpsGroupManager:
             'squads': [squad1[:4]],
         }
         self.groups[oid] = ops
-        self.invites.pop(speaker, None)
-        self._save()
+        inv_drop = [k for k in self.invites if k.lower() == speaker.lower()]
+        for k in inv_drop:
+            self.invites.pop(k, None)
+        self._save_unlocked()
         return True, f"[OPS #{oid}] {speaker} formed Ops Raid Group ({len(squad1)}/{MAX_OPS_MEMBERS}, 1/{MAX_OPS_SQUADS} squads)."
 
     def create(self, daemon, speaker: str) -> tuple[bool, str]:
@@ -662,6 +654,7 @@ class OpsGroupManager:
                 f"{speaker}: Ops Raid Groups (!ops) can only be formed inside open raid arenas (!party stays 4/4 here).",
             )
         with self.lock:
+            self._load_unlocked()
             return self._create_unlocked(daemon, speaker)
 
     def invite(self, daemon, speaker: str, target_query: str, clients) -> tuple[bool, str]:
@@ -681,6 +674,7 @@ class OpsGroupManager:
             return False, f"{speaker}: cannot Ops-invite yourself."
 
         with self.lock:
+            self._load_unlocked()
             if self._ops_of_unlocked(tname) is not None:
                 return False, f"{speaker}: {tname} is already in an Ops Raid Group."
             ops = self._ops_of_unlocked(speaker)
@@ -706,14 +700,15 @@ class OpsGroupManager:
             if need_new_squad and len(ops['squads']) >= MAX_OPS_SQUADS:
                 return False, f"{speaker}: Ops #{ops['id']} already has all {MAX_OPS_SQUADS} squads full."
 
-            self.invites[tname] = ops['id']
-            self._save()
+            self.invites[tname.lower()] = ops['id']
+            self._save_unlocked()
             return True, f"[OPS #{ops['id']}] {speaker} invited {tname} to the Ops Raid Group ('!ops accept')."
 
     def accept(self, daemon, speaker: str) -> tuple[bool, str]:
         if not self.is_raid_zone(daemon):
             return False, f"{speaker}: step into an open raid arena before accepting an Ops Raid invite."
         with self.lock:
+            self._load_unlocked()
             if self._ops_of_unlocked(speaker) is not None:
                 return False, f"{speaker}: leave your current Ops Group first ('!ops leave')."
             inv_key = next((k for k in self.invites if k.lower() == speaker.lower()), None)
@@ -747,7 +742,7 @@ class OpsGroupManager:
                     return False, f"{speaker}: Ops #{oid} squads are full."
             if inv_key:
                 self.invites.pop(inv_key, None)
-            self._save()
+            self._save_unlocked()
             all_mems = self.members_of(ops)
             return True, f"[OPS #{oid}] {speaker} joined Ops Raid Group ({len(all_mems)}/{MAX_OPS_MEMBERS}, {len(ops['squads'])} squads)!"
 
@@ -767,19 +762,21 @@ class OpsGroupManager:
         if not rem:
             self.groups.pop(oid, None)
             self._prune_deleted_invites()
-            self._save()
+            self._save_unlocked()
             return True, f"[OPS #{oid}] Ops Raid Group disbanded.", None
         if ops['leader'].lower() == low:
             ops['leader'] = rem[0]
-        self._save()
+        self._save_unlocked()
         return True, f"[OPS #{oid}] {pname} left Ops Raid Group (Leader: {ops['leader']}, {len(rem)}/{MAX_OPS_MEMBERS}).", ops
 
     def leave(self, pname: str, *, silent: bool = False) -> tuple[bool, str, dict | None]:
         with self.lock:
+            self._load_unlocked()
             return self._leave_unlocked(pname)
 
     def kick(self, speaker: str, target_query: str) -> tuple[bool, str]:
         with self.lock:
+            self._load_unlocked()
             ops = self._ops_of_unlocked(speaker)
             if ops is None:
                 return False, f"{speaker}: you are not in an Ops Raid Group."
@@ -796,13 +793,14 @@ class OpsGroupManager:
         if not low:
             return
         with self.lock:
+            self._load_unlocked()
             had_inv = any(k.lower() == low for k in self.invites)
             if had_inv:
                 self.invites = {k: v for k, v in self.invites.items() if k.lower() != low}
             if self._ops_of_unlocked(pname) is not None:
                 self._leave_unlocked(pname)
             elif had_inv:
-                self._save()
+                self._save_unlocked()
 
     def status(self, pname: str) -> str:
         ops = self.ops_of(pname)

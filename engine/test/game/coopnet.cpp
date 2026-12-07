@@ -8377,12 +8377,34 @@ TEST_F(CoopDedicatedSessionTest, tune_npc_damage_multiplier_and_poll_events) {
     ASSERT_EQ("", _session->hostSandboxOp({"poll_events"}, pollOut));
     EXPECT_TRUE(pollOut.at("ok").as_bool());
     EXPECT_TRUE(pollOut.contains("chat"));
+    EXPECT_TRUE(pollOut.contains("chat_events"));
     EXPECT_TRUE(pollOut.contains("events"));
     EXPECT_TRUE(pollOut.contains("messages"));
     const auto &chatArr = pollOut.at("chat").as_array();
     EXPECT_TRUE(std::any_of(chatArr.begin(), chatArr.end(), [](const boost::json::value &v) {
         return v.as_string().find("Conquest beacon pulsed") != std::string::npos;
     }));
+    const auto &chatEventsArr = pollOut.at("chat_events").as_array();
+    EXPECT_TRUE(std::any_of(chatEventsArr.begin(), chatEventsArr.end(), [](const boost::json::value &v) {
+        if (!v.is_object()) return false;
+        const auto &o = v.as_object();
+        return o.contains("sender") && o.contains("name") && o.contains("text") && o.contains("time") &&
+               o.at("sender").to_number<uint64_t>() == 0xFFFFFFFEu &&
+               o.at("text").as_string().find("Conquest beacon pulsed") != std::string::npos;
+    }));
+    EXPECT_TRUE(std::any_of(chatEventsArr.begin(), chatEventsArr.end(), [](const boost::json::value &v) {
+        if (!v.is_object()) return false;
+        const auto &o = v.as_object();
+        return o.contains("sender") && o.contains("text") &&
+               o.at("sender").to_number<uint64_t>() > 0u &&
+               o.at("sender").to_number<uint64_t>() != 0xFFFFFFFEu &&
+               o.at("text").as_string().find("Fleet rally") != std::string::npos;
+    }));
+
+    // Multi-word target name in chat_inject resolves without truncation.
+    boost::json::object injectMultiOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"chat_inject", "party", "1", "U2VuZGVy", "SGVsbG8=", "Darth", "Revan"}, injectMultiOut));
+    EXPECT_TRUE(injectMultiOut.at("ok").as_bool());
     const auto &msgArr = pollOut.at("messages").as_array();
     EXPECT_TRUE(std::any_of(msgArr.begin(), msgArr.end(), [](const boost::json::value &v) {
         return v.is_object() && v.as_object().contains("text") &&

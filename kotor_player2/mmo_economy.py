@@ -1,7 +1,9 @@
 """Playable MMO economy: verified 5-tier K1/K2 vendor shops, persistent cross-epoch bank, atomic 2P trade, and credit-funded respec."""
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
+import json
 import math
 import threading
 
@@ -576,6 +578,70 @@ def _bank_lock(daemon):
     return lock
 
 
+def _find_deposit_or_trade_match(items: list[dict], query: str):
+    """Resolve unequipped backpack item by exact craftId, #slot, plain item, or unique forged name."""
+    unequipped = [it for it in items if isinstance(it, dict) and not it.get('equipped')]
+    q = str(query or '').strip()
+    qlow = q.lower()
+    if qlow:
+        by_cid = next(
+            (it for it in unequipped if str(it.get('craftId') or '').strip().lower() == qlow),
+            None,
+        )
+        if by_cid is not None:
+            return by_cid, ''
+    if _parse_int(q) is not None:
+        return find_backpack_match(items, q)
+    plain = [it for it in items if isinstance(it, dict) and not str(it.get('craftId') or '').strip()]
+    match, reason = find_backpack_match(plain, q)
+    if match is not None:
+        return match, reason
+    forged_only = [it for it in items if isinstance(it, dict) and str(it.get('craftId') or '').strip()]
+    f_match, f_reason = find_backpack_match(forged_only, q)
+    if f_match is not None:
+        return f_match, f_reason
+    return None, reason
+
+
+def _resolve_forged_item_metadata(daemon, match: dict, label: str) -> tuple[bool, str, dict]:
+    """Build portable forged-item metadata from CraftingManager ledger and enforce Bind-on-Pickup."""
+    craft_id = str(match.get('craftId') or '').strip()
+    resref = str(match.get('resref') or '').strip().lower()
+    meta = dict(match.get('metadata')) if isinstance(match.get('metadata'), dict) else {}
+    if not craft_id:
+        return True, '', meta
+    cmgr = getattr(daemon, 'craft_mgr', None)
+    spec = meta.get('forge_spec') if isinstance(meta.get('forge_spec'), dict) else None
+    if cmgr is not None:
+        with cmgr.lock:
+            cmgr._load_unlocked()
+            led = cmgr.data.get('crafted_ledger', {}).get(craft_id)
+            if isinstance(led, dict):
+                bound_to = str(led.get('bound_to') or '').strip()
+                if bound_to:
+                    return False, f"'{label}' is bound to {bound_to} and cannot be deposited or traded", {}
+                if isinstance(led.get('forge_spec'), dict):
+                    spec = led['forge_spec']
+                meta.setdefault('material_value', int(led.get('material_value') or 300))
+    if not isinstance(spec, dict):
+        spec = {
+            'resref': resref,
+            'craft_id': craft_id,
+            'name': str(match.get('name') or label)[:64],
+            'maker_mark': str(match.get('makerMark') or '')[:64],
+            'durability': int(match.get('durability') if match.get('durability') is not None else 100),
+            'flags': int(match.get('craftFlags') or 0),
+            'equip': False,
+            'props': [],
+        }
+        meta.setdefault('material_value', 300)
+    meta['craft_kind'] = 'forged'
+    meta['craft_id'] = craft_id
+    meta['makers_mark'] = str(match.get('makerMark') or spec.get('maker_mark') or '')
+    meta['forge_spec'] = dict(spec)
+    return True, '', meta
+
+
 def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: int = 1) -> tuple[bool, str]:
     with _bank_lock(daemon):
         prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
@@ -600,7 +666,7 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             daemon._save_players()
             return True, f"[BANK] {speaker} deposited {amt} cr (Vault balance: {prec['bank_credits']} cr)."
 
-        # Item deposit (use #idx if numeric with # prefix or string name/resref)
+        # Item deposit (use #idx if numeric with # prefix or string name/resref/craftId)
         if count < 1 or count > MAX_TRADE_QTY:
             return False, f"{speaker}: item deposit quantity must be 1..{MAX_TRADE_QTY}."
         q = target[1:] if target.startswith('#') else target
@@ -608,16 +674,50 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             _, items = inspect_inventory(daemon, guest_entry, speaker)
         except RuntimeError as err:
             return False, f"{speaker}: cannot read backpack ({err})."
-        match, reason = find_backpack_match(items, q)
+        match, reason = _find_deposit_or_trade_match(items, q)
         if match is None:
             return False, f"{speaker}: {reason}."
         resref = str(match.get('resref') or '').lower()
-        available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
-        if available < count:
-            return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} available."
+        label = display_name_for(match)
+        if is_raid_restricted(resref):
+            return False, f"{speaker}: '{label}' is Bind-on-Pickup and cannot be vaulted."
 
+        craft_id = str(match.get('craftId') or '').strip()
         bitems = _bank_items_list(prec)
-        existing = next((b for b in bitems if str(b.get('resref') or '').lower() == resref), None)
+        if craft_id:
+            if int(count) != 1:
+                return False, f"{speaker}: forged item '{label}' ({craft_id}) must be deposited one at a time."
+            ok_meta, ferr, meta = _resolve_forged_item_metadata(daemon, match, label)
+            if not ok_meta:
+                return False, f"{speaker}: {ferr}."
+            if len(bitems) >= MAX_BANK_SLOTS:
+                return False, f"{speaker}: Galactic Bank is full ({MAX_BANK_SLOTS} stacks max)."
+            try:
+                tres = daemon._sandbox_op('take_item', tref, resref, 1, craft_id)
+                removed = int((tres or {}).get('removed') or 0)
+                if removed != 1:
+                    return False, f"{speaker}: could not deposit forged '{label}' ({craft_id})."
+            except RuntimeError as err:
+                return False, f"{speaker}: item deposit failed ({err})."
+            bitems.append({'resref': resref, 'name': label, 'count': 1, 'metadata': meta})
+            daemon._dirty_players.add(speaker)
+            daemon._save_players()
+            return True, f"[BANK] {speaker} vaulted 1x {label} ({craft_id})."
+
+        available = sum(
+            int(it.get('stack') or 1)
+            for it in items
+            if not it.get('equipped')
+            and not str(it.get('craftId') or '').strip()
+            and str(it.get('resref') or '').lower() == resref
+        )
+        if available < count:
+            return False, f"{speaker}: only {available}x unequipped {label} available."
+
+        existing = next(
+            (b for b in bitems if str(b.get('resref') or '').lower() == resref and not b.get('metadata')),
+            None,
+        )
         if existing is None and len(bitems) >= MAX_BANK_SLOTS:
             return False, f"{speaker}: Galactic Bank is full ({MAX_BANK_SLOTS} stacks max)."
 
@@ -634,7 +734,6 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
         except RuntimeError as err:
             return False, f"{speaker}: item deposit failed ({err})."
 
-        label = display_name_for(match)
         if existing is not None:
             existing['count'] = int(existing.get('count') or 1) + int(count)
         else:
@@ -682,7 +781,8 @@ def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: i
         else:
             ql = q.strip().lower()
             for b_i, b in enumerate(bitems):
-                if str(b.get('resref') or '').lower() == ql or ql in str(b.get('name') or '').lower():
+                meta_cid = str(((b.get('metadata') or {}).get('craft_id')) or '').lower()
+                if (meta_cid and meta_cid == ql) or str(b.get('resref') or '').lower() == ql or ql in str(b.get('name') or '').lower():
                     entry_idx = b_i
                     entry = b
                     break
@@ -692,6 +792,10 @@ def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: i
         have = int(entry.get('count') or 1)
         if count > have:
             return False, f"{speaker}: Vault only holds {have}x {entry.get('name') or entry.get('resref')}."
+        meta = entry.get('metadata') if isinstance(entry.get('metadata'), dict) and entry.get('metadata') else None
+        if meta and int(count) != 1:
+            return False, f"{speaker}: special/forged vaulted items must be withdrawn one at a time."
+
         resref = str(entry.get('resref') or '').lower()
         item_label = entry.get('name') or resref
         removed_entry = count >= have
@@ -709,6 +813,14 @@ def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: i
                 entry['count'] = have
             daemon._dirty_players.add(speaker)
             daemon._save_players()
+
+        if meta:
+            from . import mmo_vendors as vendors_mod
+            ok_del, err_del = vendors_mod._deliver_listing_item(daemon, speaker, tref, resref, meta)
+            if not ok_del:
+                _restore_vault_item()
+                return False, f"{speaker}: withdrawal failed ({err_del}) — kept safely in your Vault."
+            return True, f"[BANK] {speaker} withdrew 1x {item_label} from Vault."
 
         try:
             gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * int(count)))
@@ -767,8 +879,8 @@ class TradeManager:
         self.sessions[key] = {
             'players': (p1, p2),
             'offers': {
-                p1_l: {'name': p1, 'credits': 0, 'items': {}, 'schematics': {}, 'confirmed': False},
-                p2_l: {'name': p2, 'credits': 0, 'items': {}, 'schematics': {}, 'confirmed': False},
+                p1_l: {'name': p1, 'credits': 0, 'items': {}, 'forged': {}, 'schematics': {}, 'confirmed': False},
+                p2_l: {'name': p2, 'credits': 0, 'items': {}, 'forged': {}, 'schematics': {}, 'confirmed': False},
             },
         }
         self.by_player[p1_l] = key
@@ -836,25 +948,54 @@ class TradeManager:
             _, items = inspect_inventory(daemon, guest_entry, speaker)
         except RuntimeError as err:
             return False, f"{speaker}: cannot read backpack ({err})."
-        match, reason = find_backpack_match(items, query)
+        match, reason = _find_deposit_or_trade_match(items, query)
         if match is None:
             return False, f"{speaker}: {reason}."
+        label = display_name_for(match)
         resref = str(match.get('resref') or '').lower()
         if is_raid_restricted(resref):
-            return False, f"{speaker}: '{display_name_for(match)}' is bound and cannot be traded."
+            return False, f"{speaker}: '{label}' is bound and cannot be traded."
         side = sess['offers'][speaker.lower()]
+        forged_map = side.setdefault('forged', {})
+        craft_id = str(match.get('craftId') or '').strip()
+        if craft_id:
+            if int(count) != 1:
+                return False, f"{speaker}: forged item '{label}' ({craft_id}) must be offered one at a time."
+            if craft_id in forged_map:
+                return False, f"{speaker}: '{label}' ({craft_id}) is already in your trade offer."
+            ok_meta, ferr, meta = _resolve_forged_item_metadata(daemon, match, label)
+            if not ok_meta:
+                return False, f"{speaker}: {ferr}."
+            total_offered = sum(int(v) for v in side['items'].values()) + len(forged_map) + 1
+            if total_offered > MAX_TRADE_QTY * 4:
+                return False, f"{speaker}: total offered items cannot exceed {MAX_TRADE_QTY * 4} per trade."
+            forged_map[craft_id] = {
+                'resref': resref,
+                'name': label,
+                'craft_id': craft_id,
+                'metadata': meta,
+            }
+            self._reset_confirms(sess)
+            return True, f"[TRADE] {speaker} added 1x {label} ({craft_id}; confirms reset)."
+
         new_qty = int(side['items'].get(resref) or 0) + int(count)
         if new_qty > MAX_TRADE_QTY:
             return False, f"{speaker}: cannot offer more than {MAX_TRADE_QTY}x of a single item in one trade."
-        total_offered = sum(int(v) for v in side['items'].values()) + int(count)
+        total_offered = sum(int(v) for v in side['items'].values()) + len(forged_map) + int(count)
         if total_offered > MAX_TRADE_QTY * 4:
             return False, f"{speaker}: total offered items cannot exceed {MAX_TRADE_QTY * 4} per trade."
-        available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
+        available = sum(
+            int(it.get('stack') or 1)
+            for it in items
+            if not it.get('equipped')
+            and not str(it.get('craftId') or '').strip()
+            and str(it.get('resref') or '').lower() == resref
+        )
         if available < new_qty:
-            return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} available."
+            return False, f"{speaker}: only {available}x unequipped {label} available."
         side['items'][resref] = new_qty
         self._reset_confirms(sess)
-        return True, f"[TRADE] {speaker} added {count}x {display_name_for(match)} (total {new_qty}; confirms reset)."
+        return True, f"[TRADE] {speaker} added {count}x {label} (total {new_qty}; confirms reset)."
 
     def confirm(self, daemon, speaker: str, online_by_name: dict[str, dict]) -> tuple[bool, str]:
         sess = self.get_session(speaker)
@@ -903,13 +1044,31 @@ class TradeManager:
                 self._reset_confirms(sess)
                 return False, f"[TRADE ABORTED] {pname} no longer has {offer['credits']} cr."
             for rr, qty in offer['items'].items():
-                have = sum(int(it.get('stack') or 1) for it in inv if not it.get('equipped') and str(it.get('resref') or '').lower() == rr)
+                have = sum(
+                    int(it.get('stack') or 1)
+                    for it in inv
+                    if not it.get('equipped')
+                    and not str(it.get('craftId') or '').strip()
+                    and str(it.get('resref') or '').lower() == rr
+                )
                 if have < int(qty):
                     self._reset_confirms(sess)
                     return False, f"[TRADE ABORTED] {pname} no longer has {qty}x unequipped {rr}."
+            for cid_f, frec in (offer.get('forged') or {}).items():
+                cur_it = next(
+                    (it for it in inv if not it.get('equipped') and str(it.get('craftId') or '').strip() == cid_f),
+                    None,
+                )
+                if cur_it is None:
+                    self._reset_confirms(sess)
+                    return False, f"[TRADE ABORTED] {pname} no longer has unequipped {frec.get('name') or cid_f}."
+                ok_meta, ferr, _ = _resolve_forged_item_metadata(daemon, cur_it, frec.get('name') or cid_f)
+                if not ok_meta:
+                    self._reset_confirms(sess)
+                    return False, f"[TRADE ABORTED] {ferr}."
 
         # Execute debits & item removals first, recording inverse ops for atomic rollback.
-        undo_ops: list[tuple[str, str, int, str]] = []
+        undo_ops: list[tuple] = []
         try:
             for pname, tref, offer in ((p1, t1, s1), (p2, t2, s2)):
                 cr_off = int(offer['credits'])
@@ -925,6 +1084,15 @@ class TradeManager:
                             undo_ops.append(('grant', tref, 0, ','.join([rr] * removed)))
                         if removed != q:
                             raise RuntimeError(f'take_item {pname} {rr} short ({removed}/{q})')
+                for cid_f, frec in (offer.get('forged') or {}).items():
+                    rr_f = str(frec.get('resref') or '').lower()
+                    fspec = dict((frec.get('metadata') or {}).get('forge_spec') or {'resref': rr_f, 'craft_id': cid_f})
+                    f_b64 = base64.b64encode(json.dumps(fspec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+                    tres = daemon._sandbox_op('take_item', tref, rr_f, 1, cid_f)
+                    removed = int((tres or {}).get('removed') or 0)
+                    if removed != 1:
+                        raise RuntimeError(f'take_item {pname} {cid_f} short ({removed}/1)')
+                    undo_ops.append(('forge_item', tref, f_b64, cid_f))
                 for bp_id, qty in (offer.get('schematics') or {}).items():
                     q = int(qty)
                     if q > 0:
@@ -947,6 +1115,23 @@ class TradeManager:
                             undo_ops.append(('take_item', recv_tref, len(added), rr))
                         if len(added) != q or (gres or {}).get('skipped'):
                             raise RuntimeError(f'grant {recv_name} {rr} failed')
+                for cid_f, frec in (give_offer.get('forged') or {}).items():
+                    rr_f = str(frec.get('resref') or '').lower()
+                    fspec = dict((frec.get('metadata') or {}).get('forge_spec') or {'resref': rr_f, 'craft_id': cid_f})
+                    f_b64 = base64.b64encode(json.dumps(fspec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+                    fres = daemon._sandbox_op('forge_item', recv_tref, f_b64)
+                    if not isinstance(fres, dict) or not fres.get('ok'):
+                        raise RuntimeError(f'forge_item {recv_name} {cid_f} failed')
+                    undo_ops.append(('take_forged', recv_tref, cid_f, rr_f))
+                    if cmgr is not None:
+                        with cmgr.lock:
+                            cmgr._load_unlocked()
+                            led = cmgr.data.get('crafted_ledger', {}).get(cid_f)
+                            if isinstance(led, dict):
+                                prev_owner = led.get('owner')
+                                led['owner'] = recv_name
+                                cmgr._save_unlocked()
+                                undo_ops.append(('ledger_owner', cid_f, prev_owner, ''))
                 for bp_id, qty in (give_offer.get('schematics') or {}).items():
                     q = int(qty)
                     if q > 0:
@@ -961,6 +1146,17 @@ class TradeManager:
                         daemon._sandbox_op('grant', u_tref, 0, u_n, u_arg)
                     elif kind == 'take_item':
                         daemon._sandbox_op('take_item', u_tref, u_arg, u_n)
+                    elif kind == 'forge_item':
+                        daemon._sandbox_op('forge_item', u_tref, u_n)
+                    elif kind == 'take_forged':
+                        daemon._sandbox_op('take_item', u_tref, u_arg, 1, u_n)
+                    elif kind == 'ledger_owner' and cmgr is not None:
+                        with cmgr.lock:
+                            cmgr._load_unlocked()
+                            led = cmgr.data.get('crafted_ledger', {}).get(u_tref)
+                            if isinstance(led, dict):
+                                led['owner'] = u_n
+                                cmgr._save_unlocked()
                     elif kind == 'grant_scroll' and cmgr is not None:
                         cmgr.grant_schematic_scroll(u_tref, u_arg, u_n)
                     elif kind == 'take_scroll' and cmgr is not None:

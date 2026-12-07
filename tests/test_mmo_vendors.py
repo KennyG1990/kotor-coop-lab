@@ -501,6 +501,39 @@ class MmoVendorsTests(unittest.TestCase):
             self.assertEqual(host.registered_interacts.get(9123), 'vc_tar_m02aa')
             self.assertEqual(host.legends, [])
 
+    def test_sec3_case_insensitive_collect_earnings_and_locked_display_reads(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td), zone_id='tar_m02aa')
+            revan, bastila = host.clients[0], host.clients[1]
+            t0 = 1_700_400_000.0
+            self.assertTrue(daemon.vendor_mgr.buy_vendor_deed(daemon, revan, 'Revan', style='merchant', shop_name='Revan Gear', now_ts=t0)[0])
+            self.assertTrue(daemon.vendor_mgr.deploy_vendor(daemon, revan, 'Revan', 'v0001', 'stall', pad_index=1, now_ts=t0)[0])
+            host.bags['Revan'].append({'resref': 'g_i_medeqpmnt01', 'name': 'Medpac', 'stack': 1, 'equipped': False})
+            self.assertTrue(daemon.vendor_mgr.stock_vendor_item(daemon, revan, 'Revan', 'v0001', 'g_i_medeqpmnt01', 200, now_ts=t0)[0])
+            self.assertTrue(daemon.vendor_mgr.buy_from_vendor(daemon, bastila, 'Bastila', 'L0001', now_ts=t0 + 2)[0])
+
+            # Case-insensitive player_vendor ID ('V0001' -> 'v0001') collects cleanly
+            w_before = host.wallets['Revan']
+            ok_col, msg_col = daemon.vendor_mgr.collect_earnings(daemon, revan, 'Revan', vendor_id='V0001', now_ts=t0 + 5)
+            self.assertTrue(ok_col, msg_col)
+            self.assertEqual(host.wallets['Revan'], w_before + 190)
+
+            # Concurrent display menu reads + sync_zone_vendors alongside mutations raise zero lock errors
+            errors = []
+
+            def _reader(i: int):
+                try:
+                    vendors_mod.open_player_vendor_menu(daemon, 1, 'Revan', revan, vendor_id='v0001')
+                    vendors_mod.open_consignment_vendor_menu(daemon, 1, 'Revan', revan, vendor_id='hub_tar_m02aa')
+                    vendors_mod.open_vendor_browse_menu(daemon, 2, 'Bastila', bastila, vendor_id='v0001', is_player_vendor=True)
+                    vendors_mod.sync_zone_vendors(daemon, base_pt=(10.0, 10.0, 0.0), nearby=[])
+                except Exception as exc:
+                    errors.append(exc)
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(_reader, range(16)))
+            self.assertEqual(errors, [])
+
 
 if __name__ == '__main__':
     unittest.main()

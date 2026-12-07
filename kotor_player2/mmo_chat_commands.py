@@ -346,9 +346,11 @@ class ChatAndInteractionsMixin:
             else:
                 p1, p2 = sess['players']
                 o1, o2 = sess['offers'][p1.lower()], sess['offers'][p2.lower()]
+                c1 = sum(o1['items'].values()) + len(o1.get('forged') or {}) + sum((o1.get('schematics') or {}).values())
+                c2 = sum(o2['items'].values()) + len(o2.get('forged') or {}) + sum((o2.get('schematics') or {}).values())
                 self._say(
-                    f"[TRADE] {p1} ({o1['credits']}cr, {sum(o1['items'].values())} items, ok={o1['confirmed']}) "
-                    f"<-> {p2} ({o2['credits']}cr, {sum(o2['items'].values())} items, ok={o2['confirmed']})"
+                    f"[TRADE] {p1} ({o1['credits']}cr, {c1} items, ok={o1['confirmed']}) "
+                    f"<-> {p2} ({o2['credits']}cr, {c2} items, ok={o2['confirmed']})"
                 )
             return
         if sub in ('cancel', 'reject', 'abort'):
@@ -852,9 +854,19 @@ class ChatAndInteractionsMixin:
         self._say(f"[PEACE] {speaker} stood down from active PvP hostility.")
         return True
 
-    def _process_chat_and_clicks(self, net, by_id=None, *, chat_lines=None):
+    def _process_chat_and_clicks(self, net, by_id=None, *, chat_lines=None, chat_events=None):
         by_id = by_id or {}
         clients = net.get('clients') or []
+        clients_by_cid = {}
+        for c in clients:
+            if not isinstance(c, dict):
+                continue
+            try:
+                if c.get('id') is not None:
+                    clients_by_cid[int(c['id'])] = c
+            except (TypeError, ValueError):
+                pass
+
         for leg in net.get('legends') or ():
             if not isinstance(leg, dict):
                 continue
@@ -867,34 +879,106 @@ class ChatAndInteractionsMixin:
                     continue
                 self._talk_to_hq_npc(guest, self.hub_legends[tag])
 
-        if chat_lines is None:
-            try:
-                chat_lines = self.host.cmd('coopchat 100').get('output', [])
-            except RuntimeError:
-                chat_lines = []
+        parsed_entries = []
+        if chat_events is not None:
+            ev_list = list(chat_events)
+            sig_list = [
+                (
+                    int(ev.get('sender') or 0),
+                    str(ev.get('name') or ''),
+                    str(ev.get('text') or ''),
+                    round(float(ev.get('time') or 0.0), 3),
+                )
+                for ev in ev_list
+                if isinstance(ev, dict)
+            ]
+            prev_ev = getattr(self, 'seen_chat_events_window', [])
+            overlap_ev = 0
+            for k in range(min(len(prev_ev), len(sig_list)), 0, -1):
+                if list(prev_ev[-k:]) == list(sig_list[:k]):
+                    overlap_ev = k
+                    break
+            new_ev = sig_list[overlap_ev:]
+            self.seen_chat_events_window = sig_list
+            if chat_lines is not None:
+                self.seen_chat_window = list(chat_lines)
+            for sender_id, _ev_name, ev_text, _ev_time in new_ev:
+                if sender_id <= 0 or sender_id == 0xFFFFFFFE:
+                    continue
+                guest = clients_by_cid.get(sender_id)
+                if not guest:
+                    continue
+                speaker = str((guest.get('guest') or {}).get('name') or guest.get('name') or '').strip()
+                msg = ev_text.strip()
+                if not speaker or ':' in speaker or not msg:
+                    continue
+                parsed_entries.append((speaker, guest, msg))
         else:
-            chat_lines = list(chat_lines)
-        prev = self.seen_chat_window
-        overlap = 0
-        for k in range(min(len(prev), len(chat_lines)), 0, -1):
-            if list(prev[-k:]) == list(chat_lines[:k]):
-                overlap = k
-                break
-        new_lines = list(chat_lines[overlap:])
-        self.seen_chat_window = list(chat_lines)
+            if chat_lines is None:
+                try:
+                    chat_lines = self.host.cmd('coopchat 100').get('output', [])
+                except RuntimeError:
+                    chat_lines = []
+            else:
+                chat_lines = list(chat_lines)
+            prev = self.seen_chat_window
+            overlap = 0
+            for k in range(min(len(prev), len(chat_lines)), 0, -1):
+                if list(prev[-k:]) == list(chat_lines[:k]):
+                    overlap = k
+                    break
+            new_lines = list(chat_lines[overlap:])
+            self.seen_chat_window = list(chat_lines)
+
+            # Reject any spoofed colon prefixes in registered names and attribute longest valid client name first.
+            valid_named_clients = []
+            for c in clients:
+                if not isinstance(c, dict):
+                    continue
+                cname = str((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
+                if not cname or ':' in cname or cname in ('Server', 'Combat'):
+                    continue
+                valid_named_clients.append((cname, c))
+            valid_named_clients.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+            for line in new_lines:
+                if isinstance(line, dict):
+                    try:
+                        sender_id = int(line.get('sender') or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if sender_id <= 0 or sender_id == 0xFFFFFFFE:
+                        continue
+                    guest = clients_by_cid.get(sender_id)
+                    if not guest:
+                        continue
+                    speaker = str((guest.get('guest') or {}).get('name') or guest.get('name') or '').strip()
+                    msg = str(line.get('text') or '').strip()
+                    if not speaker or ':' in speaker or not msg:
+                        continue
+                    parsed_entries.append((speaker, guest, msg))
+                    continue
+                if not isinstance(line, str) or ':' not in line:
+                    continue
+                matched_pair = None
+                body = ''
+                low_line = line.lower()
+                for cname, cobj in valid_named_clients:
+                    prefix = f'{cname.lower()}:'
+                    if low_line.startswith(prefix):
+                        matched_pair = (cname, cobj)
+                        body = line[len(cname) + 1:]
+                        break
+                if matched_pair is None:
+                    continue
+                speaker, guest = matched_pair
+                msg = body.strip()
+                if not msg:
+                    continue
+                parsed_entries.append((speaker, guest, msg))
 
         now = time.monotonic()
-        for line in new_lines:
-            if ':' not in line:
-                continue
-            speaker, _, body = line.partition(':')
-            speaker = speaker.strip()
-            msg = body.strip()
-            if speaker in ('Server', '') or not msg:
-                continue
-            guest = self._find_guest_by_name(clients, speaker)
-            if not guest:
-                continue
+        for speaker, guest, msg in parsed_entries:
             mlow = msg.lower()
             if mlow.startswith('/w '):
                 msg = '!w ' + msg[3:]
@@ -947,17 +1031,62 @@ class ChatAndInteractionsMixin:
             arg = arg_rest.strip()
 
             if vlow == '!_menu':
+                tokens = arg.split()
+                if not tokens:
+                    continue
+                tok0 = tokens[0].lower()
+                cid_num = guest.get('id')
+                menu_key = None
+                if cid_num is not None and int(cid_num) in self._pending_menus:
+                    menu_key = int(cid_num)
+                elif speaker in self._pending_menus:
+                    menu_key = speaker
+                if menu_key is None:
+                    continue
+                actions = self._pending_menus.get(menu_key)
+                if actions is None:
+                    continue
+                is_bound = hasattr(actions, 'player_name') and hasattr(actions, 'created_at')
+                if is_bound:
+                    if actions.player_name and actions.player_name.lower() != speaker.lower():
+                        # Bound to another player (e.g. stale reused cid) -> drop mismatching cid entry
+                        if isinstance(menu_key, int):
+                            removed = self._pending_menus.pop(menu_key, None)
+                            if removed is not None:
+                                self._invoke_menu_dismiss(removed)
+                        continue
+                    if actions.cid is not None and cid_num is not None and int(cid_num) != int(actions.cid):
+                        continue
+                    if actions.ttl > 0.0 and (now - actions.created_at) > actions.ttl:
+                        self._pending_menus.pop(menu_key, None)
+                        self._invoke_menu_dismiss(actions)
+                        self._say_private(speaker, guest, '[MENU] Menu expired — interact again.')
+                        continue
+                    if len(tokens) >= 2 and tokens[1] != actions.nonce:
+                        continue
+                    if tok0 in ('close', 'cancel', 'abort', '-1'):
+                        self._pending_menus.pop(menu_key, None)
+                        self._invoke_menu_dismiss(actions)
+                        continue
+                    if actions.origin_pos is not None and actions.max_dist and actions.max_dist > 0.0:
+                        gpos = (guest.get('guest') or {}).get('position')
+                        if isinstance(gpos, (list, tuple)) and len(gpos) >= 2:
+                            dist = math.dist(gpos[:2], actions.origin_pos[:2])
+                            if dist > actions.max_dist:
+                                self._pending_menus.pop(menu_key, None)
+                                self._invoke_menu_dismiss(actions)
+                                self._say_private(speaker, guest, '[MENU] Moved too far away — menu closed.')
+                                continue
+                elif tok0 in ('close', 'cancel', 'abort', '-1'):
+                    self._pending_menus.pop(menu_key, None)
+                    continue
+
                 try:
-                    pick_idx = int(arg.strip())
+                    pick_idx = int(tokens[0])
                 except ValueError:
                     continue
-                cid_num = guest.get('id')
-                actions = None
-                if cid_num is not None and int(cid_num) in self._pending_menus:
-                    actions = self._pending_menus.pop(int(cid_num), None)
-                elif speaker in self._pending_menus:
-                    actions = self._pending_menus.pop(speaker, None)
-                if actions and 0 <= pick_idx < len(actions):
+                self._pending_menus.pop(menu_key, None)
+                if 0 <= pick_idx < len(actions):
                     fn = actions[pick_idx]
                     if callable(fn):
                         fn()
@@ -997,22 +1126,6 @@ class ChatAndInteractionsMixin:
                         self._open_starting_world_menu(int(cid_num), speaker, guest, page=0)
                 else:
                     self._apply_starting_world(speaker, guest, arg, allow_already_chosen=False)
-                continue
-            elif vlow == '!_menu':
-                try:
-                    pick_idx = int(arg.strip())
-                except ValueError:
-                    continue
-                cid_num = guest.get('id')
-                actions = None
-                if cid_num is not None and int(cid_num) in self._pending_menus:
-                    actions = self._pending_menus.pop(int(cid_num), None)
-                elif speaker in self._pending_menus:
-                    actions = self._pending_menus.pop(speaker, None)
-                if actions and 0 <= pick_idx < len(actions):
-                    fn = actions[pick_idx]
-                    if callable(fn):
-                        fn()
                 continue
             elif vlow == '!flashpoint':
                 if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:

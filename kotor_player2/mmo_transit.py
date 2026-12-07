@@ -724,8 +724,6 @@ class TransitAndHudMixin:
             else:
                 self._say(f"[TRAVEL] {speaker} {action_msg}...")
             ok = bool(self.transfer_callback(self, guest_entry, zid))
-            if ok:
-                self._evict_player(speaker)
             return ok
         self._save_players()
         self._say(f"[TRAVEL] {speaker} departing to {sandbox_mod.ZONE_BY_ID[zid].label}...")

@@ -37,9 +37,10 @@ std::string cutUtf8(const std::string &text, size_t max) {
     return text.substr(0, end);
 }
 
-/** A display name the wire accepts: valid UTF-8, no controls, 1..32 bytes. */
+/** A display name the wire accepts: valid UTF-8, no controls or ':', 1..32 bytes. */
 std::string chatName(const std::string &name) {
     std::string out = validUtf8(name) ? cutUtf8(stripChatControls(name), 32) : std::string();
+    out.erase(std::remove(out.begin(), out.end(), ':'), out.end());
     return out.empty() ? "Player" : out;
 }
 

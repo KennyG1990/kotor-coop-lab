@@ -1691,7 +1691,7 @@ class SandboxClusterCoordinator:
                     elif ch == 'party':
                         for c in (dst_shard.get('last_clients') or ()):
                             cname = str((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
-                            if not cname:
+                            if not cname or any(ch_bad in cname for ch_bad in ('\r', '\n', '\x00')):
                                 continue
                             try:
                                 cp = dst_shard['daemon']._party_of(cname)
@@ -1703,13 +1703,13 @@ class SandboxClusterCoordinator:
                                 c_pid = 0
                             if c_pid == party_id:
                                 try:
-                                    dst_shard['host'].cmd(f"coopsandbox chat_inject party {colour} {name_b64} {text_b64} {c.get('id')}")
+                                    dst_shard['host'].cmd(f'coopsandbox chat_inject party {colour} {name_b64} {text_b64} {cname}')
                                 except Exception:
                                     pass
                     elif ch == 'ops':
                         for c in (dst_shard.get('last_clients') or ()):
                             cname = str((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
-                            if not cname:
+                            if not cname or any(ch_bad in cname for ch_bad in ('\r', '\n', '\x00')):
                                 continue
                             try:
                                 co = dst_shard['daemon'].ops_mgr.ops_of(cname)
@@ -1718,7 +1718,7 @@ class SandboxClusterCoordinator:
                                 c_oid = 0
                             if c_oid == ops_id:
                                 try:
-                                    dst_shard['host'].cmd(f"coopsandbox chat_inject party {colour} {name_b64} {text_b64} {c.get('id')}")
+                                    dst_shard['host'].cmd(f'coopsandbox chat_inject party {colour} {name_b64} {text_b64} {cname}')
                                 except Exception:
                                     pass
 

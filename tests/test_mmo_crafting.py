@@ -703,6 +703,171 @@ class MmoCraftingTests(unittest.TestCase):
                 self.assertTrue(fn(daemon, 1, 'Vex', vex))
                 settings_page._validate_spec(host.menus[-1][1])
 
+    def test_sec3_forged_bank_trade_self_catalyst_bop_session_unlock_and_clawback_guards(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td), zone_id='tar_m02aa')
+            vex, lyra = host.clients[0], host.clients[1]
+            cmgr: craft_mod.CraftingManager = daemon.craft_mgr
+            hi_stats = {'conductivity': 780, 'density': 760, 'resonance': 770, 'stability': 750}
+            for fam in ('ore', 'crystal', 'techparts', 'biopolymer'):
+                cmgr.add_material_lot('Vex', fam, 'Korriban', hi_stats, 16)
+                cmgr.add_material_lot('Lyra', fam, 'Korriban', hi_stats, 12)
+            self.assertTrue(cmgr.learn_specialization(daemon, vex, 'Vex', 'artifice')[0])
+            self.assertTrue(cmgr.grant_catalyst('Vex', 'star_forge_alloy', 1)[0])
+
+            # 1. Self-crafted raid-catalyst forge sets bound_to=Vex -> blocks Bazaar, Bank & Trade
+            for k in ('emitter_matrix', 'focusing_chamber', 'power_core'):
+                self.assertTrue(cmgr.craft_subcomponent(daemon, vex, 'Vex', k)[0])
+            self.assertTrue(cmgr.start_synthesis_session('Vex', 'lightsaber', catalyst_id='star_forge_alloy', custom_name='Vex Bound Blade', seed=7)[0])
+            bop_forge = None
+            for act in ('weld', 'tune', 'weld', 'finish', 'finish', 'finalize'):
+                if 'vex' not in cmgr.sessions:
+                    break
+                _, _, pl = cmgr.advance_synthesis_session(daemon, vex, 'Vex', act)
+                if isinstance(pl, dict) and pl.get('craft_id'):
+                    bop_forge = pl
+                    break
+            self.assertIsNotNone(bop_forge)
+            self.assertEqual(bop_forge['bound_to'], 'Vex')
+            self.assertFalse(econ_mod.bank_deposit(daemon, vex, 'Vex', bop_forge['craft_id'], 1)[0])
+            self.assertTrue(daemon.trade_mgr.open_trade('Vex', 'Lyra')[0])
+            self.assertFalse(daemon.trade_mgr.add_item(daemon, vex, 'Vex', bop_forge['craft_id'], 1)[0])
+            daemon.trade_mgr.clear_player('Vex')
+
+            # 2. Non-BoP forged item preserves full craftId + stats across Vault/Bank AND 2P Trade (+ rollback!)
+            for k in ('emitter_matrix', 'focusing_chamber', 'power_core'):
+                self.assertTrue(cmgr.craft_subcomponent(daemon, vex, 'Vex', k)[0])
+            self.assertTrue(cmgr.start_synthesis_session('Vex', 'lightsaber', custom_name='Tradeable Master Saber', seed=8)[0])
+            tradable_forge = None
+            for act in ('weld', 'tune', 'weld', 'finish', 'finish', 'finalize'):
+                if 'vex' not in cmgr.sessions:
+                    break
+                _, _, pl = cmgr.advance_synthesis_session(daemon, vex, 'Vex', act)
+                if isinstance(pl, dict) and pl.get('craft_id'):
+                    tradable_forge = pl
+                    break
+            self.assertIsNotNone(tradable_forge)
+            self.assertEqual(tradable_forge['bound_to'], '')
+            tr_cid = tradable_forge['craft_id']
+
+            ok_dep, msg_dep = econ_mod.bank_deposit(daemon, vex, 'Vex', tr_cid, 1)
+            self.assertTrue(ok_dep, msg_dep)
+            self.assertFalse(any(it.get('craftId') == tr_cid for it in host.bags['Vex']))
+            ok_wd, msg_wd = econ_mod.bank_withdraw(daemon, vex, 'Vex', tr_cid, 1)
+            self.assertTrue(ok_wd, msg_wd)
+            restored_bag_item = next((it for it in host.bags['Vex'] if it.get('craftId') == tr_cid), None)
+            self.assertIsNotNone(restored_bag_item)
+            self.assertEqual(restored_bag_item['name'], 'Tradeable Master Saber')
+
+            # Expired Bazaar forged listing stored in Vault withdraws cleanly via bank_withdraw -> forge_item!
+            ok_tk, rr_t, lbl_t, meta_t = vendors_mod._take_marketable_asset(daemon, vex, 'Vex', '1', tr_cid)
+            self.assertTrue(ok_tk, lbl_t)
+            self.assertTrue(daemon.vendor_mgr._store_item_in_player_vault_unlocked(daemon, 'Vex', rr_t, lbl_t, meta_t))
+            ok_vwd, msg_vwd = econ_mod.bank_withdraw(daemon, vex, 'Vex', tr_cid, 1)
+            self.assertTrue(ok_vwd, msg_vwd)
+            self.assertIsNotNone(next((it for it in host.bags['Vex'] if it.get('craftId') == tr_cid), None))
+
+            # TradeManager forged swap rollback on forge_item failure -> item returns to Vex + ledger owner preserved!
+            online = {'vex': vex, 'lyra': lyra}
+            self.assertTrue(daemon.trade_mgr.open_trade('Vex', 'Lyra')[0])
+            self.assertTrue(daemon.trade_mgr.add_item(daemon, vex, 'Vex', tr_cid, 1)[0])
+            self.assertTrue(daemon.trade_mgr.set_credits(daemon, lyra, 'Lyra', 100)[0])
+            host.fail_next_forge = True
+            self.assertTrue(daemon.trade_mgr.confirm(daemon, 'Vex', online)[0])
+            ok_rb, _ = daemon.trade_mgr.confirm(daemon, 'Lyra', online)
+            self.assertFalse(ok_rb)
+            self.assertIsNotNone(next((it for it in host.bags['Vex'] if it.get('craftId') == tr_cid), None))
+            self.assertEqual(cmgr.data['crafted_ledger'][tr_cid]['owner'], 'Vex')
+            # Retry trade succeeds -> Lyra owns tr_cid cleanly!
+            self.assertTrue(daemon.trade_mgr.confirm(daemon, 'Vex', online)[0])
+            self.assertTrue(daemon.trade_mgr.confirm(daemon, 'Lyra', online)[0])
+            self.assertIsNotNone(next((it for it in host.bags['Lyra'] if it.get('craftId') == tr_cid), None))
+            self.assertEqual(cmgr.data['crafted_ledger'][tr_cid]['owner'], 'Lyra')
+
+            # 3. Session wedge prevention: zero credits at finalize OR !craft abort / Work Order dismiss never wedges session
+            for k in ('emitter_matrix', 'focusing_chamber', 'power_core'):
+                self.assertTrue(cmgr.craft_subcomponent(daemon, vex, 'Vex', k)[0])
+            saved_w = host.wallets['Vex']
+            host.wallets['Vex'] = 0
+            self.assertTrue(cmgr.start_synthesis_session('Vex', 'lightsaber', seed=9)[0])
+            saw_fail_credits = False
+            for act in ('weld', 'tune', 'weld', 'finish', 'finish', 'finalize'):
+                if 'vex' not in cmgr.sessions:
+                    break
+                ok_step, msg_step, _ = cmgr.advance_synthesis_session(daemon, vex, 'Vex', act)
+                if not ok_step:
+                    saw_fail_credits = True
+                    self.assertIn('need', msg_step.lower())
+                    break
+            self.assertTrue(saw_fail_credits)
+            self.assertNotIn('vex', cmgr.sessions)
+            host.wallets['Vex'] = saved_w
+
+            # !craft abort / Work Order dismiss unlocks session & reopens claimed Work Order cleanly
+            self.assertTrue(cmgr.grant_catalyst('Lyra', 'star_forge_alloy', 1)[0])
+            ok_wo, _, ord_ab = cmgr.post_work_order(daemon, lyra, 'Lyra', 'lightsaber', 'star_forge_alloy', 350, now_ts=5000.0)
+            self.assertTrue(ok_wo)
+            self.assertTrue(cmgr.claim_work_order('Vex', ord_ab['order_id'], now_ts=5001.0)[0])
+            self.assertTrue(craft_mod.open_synthesis_screen(daemon, 1, 'Vex', vex))
+            craft_mod.handle_craft_command(daemon, 'Vex', vex, 'abort', host.clients)
+            self.assertNotIn('vex', cmgr.sessions)
+            self.assertTrue(any(o['order_id'] == ord_ab['order_id'] and o['status'] == 'open' for o in cmgr.list_work_orders(now_ts=5002.0)))
+
+            # 4. collect_work_order_rewards persists BEFORE granting (save failure blocks grant & restores remainder on grant error)
+            self.assertTrue(cmgr.claim_work_order('Vex', ord_ab['order_id'], seed=7, now_ts=5005.0)[0])
+            for act in ('weld', 'tune', 'weld', 'finish', 'finish', 'finalize'):
+                if 'vex' not in cmgr.sessions:
+                    break
+                cmgr.advance_synthesis_session(daemon, vex, 'Vex', act)
+            self.assertEqual(cmgr.data['pending_payouts'].get('vex'), 350)
+            orig_save = cmgr._save_unlocked
+            grant_calls_during_save_fail = []
+            orig_sandbox = daemon._sandbox_op
+            def _fail_save():
+                raise RuntimeError('simulated sqlite crash before grant')
+            def _spy_sandbox(op, *args):
+                if op == 'grant' and int(args[2]) > 0:
+                    grant_calls_during_save_fail.append(args)
+                return orig_sandbox(op, *args)
+            cmgr._save_unlocked = _fail_save
+            daemon._sandbox_op = _spy_sandbox
+            ok_sf, _ = cmgr.collect_work_order_rewards(daemon, vex, 'Vex')
+            cmgr._save_unlocked = orig_save
+            daemon._sandbox_op = orig_sandbox
+            self.assertFalse(ok_sf)
+            self.assertEqual(grant_calls_during_save_fail, [])
+            self.assertEqual(cmgr.data['pending_payouts'].get('vex'), 350)
+            def _fail_payout(op, *args):
+                if op == 'grant' and int(args[2]) > 0:
+                    raise RuntimeError('simulated payout crash')
+                return orig_sandbox(op, *args)
+            daemon._sandbox_op = _fail_payout
+            ok_col_f, _ = cmgr.collect_work_order_rewards(daemon, vex, 'Vex')
+            daemon._sandbox_op = orig_sandbox
+            self.assertFalse(ok_col_f)
+            self.assertEqual(cmgr.data['pending_payouts'].get('vex'), 350)
+            self.assertTrue(cmgr.collect_work_order_rewards(daemon, vex, 'Vex')[0])
+            self.assertNotIn('vex', cmgr.data['pending_payouts'])
+
+            # 5. craft_consumable partial-grant claws back partial granted units before refunding credits & materials
+            cr_before_pg = host.wallets['Lyra']
+            mats_before_pg = sum(int(l.get('qty') or 0) for l in cmgr.data['players']['lyra']['materials'])
+            bags_med_before = sum(1 for it in host.bags['Lyra'] if it.get('resref') == 'g_i_medeqpmnt01')
+            def _partial_grant(op, *args):
+                if op == 'grant' and len(args) >= 4 and ',' in str(args[3]):
+                    first_rr = str(args[3]).split(',')[0]
+                    orig_sandbox('grant', args[0], 0, 0, first_rr)
+                    return {'ok': True, 'items': [first_rr], 'skipped': ['short']}
+                return orig_sandbox(op, *args)
+            daemon._sandbox_op = _partial_grant
+            ok_pg, msg_pg, _ = cmgr.craft_consumable(daemon, lyra, 'Lyra', 'medpac')
+            daemon._sandbox_op = orig_sandbox
+            self.assertFalse(ok_pg)
+            self.assertIn('preserved', msg_pg.lower())
+            self.assertEqual(host.wallets['Lyra'], cr_before_pg)
+            self.assertEqual(sum(int(l.get('qty') or 0) for l in cmgr.data['players']['lyra']['materials']), mats_before_pg)
+            self.assertEqual(sum(1 for it in host.bags['Lyra'] if it.get('resref') == 'g_i_medeqpmnt01'), bags_med_before)
+
 
 if __name__ == '__main__':
     unittest.main()

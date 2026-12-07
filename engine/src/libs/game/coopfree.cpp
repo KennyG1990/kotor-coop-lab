@@ -4360,13 +4360,21 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "poll_events") {
         boost::json::array chatArr;
+        boost::json::array chatEventsArr;
         const auto &lines = _chatLog.lines();
         const size_t count = std::min<size_t>(lines.size(), 100);
         for (size_t i = lines.size() - count; i < lines.size(); ++i) {
             chatArr.push_back(boost::json::value(lines[i].name + ": " + lines[i].text));
+            boost::json::object evObj;
+            evObj["sender"] = lines[i].sender;
+            evObj["name"] = lines[i].name;
+            evObj["text"] = lines[i].text;
+            evObj["time"] = lines[i].time;
+            chatEventsArr.push_back(std::move(evObj));
         }
         out["ok"] = true;
         out["chat"] = std::move(chatArr);
+        out["chat_events"] = std::move(chatEventsArr);
         out["events"] = drainInteractionsJson();
         out["messages"] = drainClusterChatJson();
         return "";
@@ -5032,7 +5040,13 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         } catch (const std::exception &e) {
             return std::string("coopsandbox chat_inject: ") + e.what();
         }
-        std::string targetPlayer = args.size() > 5 ? args[5] : std::string();
+        std::string targetPlayer;
+        for (size_t idx = 5; idx < args.size(); ++idx) {
+            if (!targetPlayer.empty()) {
+                targetPlayer.push_back(' ');
+            }
+            targetPlayer += args[idx];
+        }
         if (!targetPlayer.empty()) {
             if (auto *targetClient = findClient(targetPlayer)) {
                 targetPlayer = targetClient->name;

@@ -3,11 +3,11 @@ id: SEC-3
 title: MMO Session, Chat Authentication, Menu Binding, Economy & Crafting Integrity Hardening
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: security, bug, economy, crafting, multiplayer, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/{sandbox_server.py,mmo_chat_commands.py,mmo_transit.py,sandbox_cluster.py,mmo_economy.py,mmo_crafting.py,mmo_vendors.py,mmo_raids.py}
-commits: Pending SEC-3 implementation
-validation: Pending economy/crafting/chat/transit security regression tests + live multi-shard E2E
+source_ref: kotor-coop/kotor_player2/{sandbox_server.py,mmo_chat_commands.py,mmo_transit.py,sandbox_cluster.py,cluster_store.py,mmo_economy.py,mmo_crafting.py,mmo_vendors.py,mmo_raids.py,story_director.py}, kotor-coop/engine/src/libs/game/{coopchatsession.cpp,coopfree.cpp}
+commits: SEC-3 hardening commit on main
+validation: C++ Coop tests 303/303 passed; Targeted SEC-3 pytest suites 85/85 passed; Full pytest 2,140 passed, 0 failed; Live multi-shard hidden-engine E2E 4/4 passed; ORPHAN_ENGINE_COUNT=0
 ---
 
 # [SEC-3] MMO Session, Chat Authentication, Menu Binding, Economy & Crafting Integrity Hardening

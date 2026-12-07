@@ -178,7 +178,7 @@ class FakeDedicatedHost:
                 col = int(parts[3])
                 sname = _b64.b64decode(parts[4]).decode('utf-8', 'replace')
                 tbody = _b64.b64decode(parts[5]).decode('utf-8', 'replace')
-                tgt = parts[6] if len(parts) >= 7 else ''
+                tgt = ' '.join(parts[6:]) if len(parts) >= 7 else ''
                 self.injected_chat.append(dict(channel=ch_id, colour=col, name=sname, text=tbody, target=tgt))
                 return dict(ok=True, output=[json.dumps(dict(ok=True, channel=ch_id, target=tgt))])
             if op == 'set_faction':
@@ -2204,12 +2204,12 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 for z in ('tar_m02aa', 'tar_m03aa', 'danm13'):
                     self.assertFalse(any(m['text'] == 'Private bridge chat' for m in hosts[z].injected_chat), z)
 
-                # 3. Party chat relays across shards ONLY to matching party member client ID (2=Kira, NOT 3=SoloVex)
+                # 3. Party chat relays across shards ONLY to matching party member name (Kira, NOT SoloVex)
                 for fh in hosts.values():
                     fh.injected_chat.clear()
                 tar_u_h.outbound_cluster_chat.append(dict(seq=3, sender=1, name='Aria', colour=1, channel='party', text='Meet at Dantooine ramp', phase=0))
                 cluster.step_all()
-                self.assertEqual(dan_h.injected_chat, [dict(channel='party', colour=1, name='Aria', text='Meet at Dantooine ramp', target='2')])
+                self.assertEqual(dan_h.injected_chat, [dict(channel='party', colour=1, name='Aria', text='Meet at Dantooine ramp', target='Kira')])
 
                 # 4. Combat helper emits [#C] wire prefix while keeping daemon.events clean
                 tar_u_d._say_combat('Aria hits Rakghoul (d20 18 -> 24 vs Def 16, 22 dmg)')

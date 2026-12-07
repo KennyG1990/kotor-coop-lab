@@ -180,6 +180,28 @@ class ClusterStoreTests(unittest.TestCase):
                 self.assertEqual(errors, [])
                 self.assertEqual(len(store.load_all_players(include_vaults=False)), 12)
 
+    def test_ops_groups_legacy_json_migration_and_cross_shard_reload(self):
+        from kotor_player2 import mmo_raids as raids_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'ops_groups.json').write_text(
+                json.dumps({
+                    'next_ops_id': 4,
+                    'groups': {'3': {'id': 3, 'leader': 'Hero1', 'zone_id': 'raid_star_forge', 'squads': [['Hero1', 'Hero2']]}},
+                    'invites': {'Hero3': 3},
+                }),
+                encoding='utf-8',
+            )
+            with store_mod.ClusterStore(root, keep_open=True) as store:
+                self.assertIn('ops_groups', store.migrated_domains)
+                self.assertTrue((root / 'legacy-json-backup' / 'ops_groups.json').is_file())
+                om1 = raids_mod.OpsGroupManager(root, lock=store.lock, cluster_store=store)
+                om2 = raids_mod.OpsGroupManager(root, lock=store.lock, cluster_store=store)
+                self.assertEqual(om2.ops_of('Hero2')['id'], 3)
+                om1.leave('Hero2')
+                self.assertIsNone(om2.ops_of('Hero2'))
+                self.assertTrue(om2.same_ops('Hero1', 'Hero1'))
+
 
 if __name__ == '__main__':
     unittest.main()

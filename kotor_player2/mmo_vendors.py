@@ -986,9 +986,14 @@ class VendorManager:
             holder: dict | None = None
             display_vendor = vid
 
-            if vid in self.data['player_vendors']:
+            pv_key = next(
+                (k for k in self.data['player_vendors'] if str(k).lower() == vid.lower()),
+                None,
+            )
+            if pv_key is not None:
                 target_kind = 'player_vendor'
-                pven = self.data['player_vendors'][vid]
+                vid = pv_key
+                pven = self.data['player_vendors'][pv_key]
                 if not isinstance(pven, dict) or str(pven.get('owner_lower') or '') != low:
                     return False, f'{speaker}: only {pven.get("owner", "the owner")} can collect from {vid}.'
                 holder = pven
@@ -1768,14 +1773,15 @@ def sync_zone_vendors(
 
     # 2. Reconcile deployed Bazaar Stall NPCs in this hub zone
     live_map: dict[str, dict] = dict(getattr(daemon, 'zone_player_vendors', None) or {})
-    mgr._load()
-    desired_stalls = {
-        vid: dict(vrec)
-        for vid, vrec in mgr.data.get('player_vendors', {}).items()
-        if isinstance(vrec, dict)
-        and vrec.get('deployment_type') == 'bazaar_stall'
-        and vrec.get('zone_id') == zid
-    }
+    with mgr.lock:
+        mgr._load_unlocked()
+        desired_stalls = {
+            vid: dict(vrec)
+            for vid, vrec in mgr.data.get('player_vendors', {}).items()
+            if isinstance(vrec, dict)
+            and vrec.get('deployment_type') == 'bazaar_stall'
+            and vrec.get('zone_id') == zid
+        }
 
     # Remove stalls that were packed or reaped
     for stale_vid in list(live_map.keys()):
@@ -1863,8 +1869,10 @@ def open_consignment_vendor_menu(
     stock = mgr.browse_vendor_stock(spec.vendor_id)
     ledger = mgr.get_owner_ledger(pname, vendor_id=spec.vendor_id)
     accrued = int(ledger['accrued_credits'])
-    mgr._load()
-    shelf = (mgr.data.get('shelves', {}).get(spec.vendor_id) or {}).get(pname.lower())
+    with mgr.lock:
+        mgr._load_unlocked()
+        raw_shelf = (mgr.data.get('shelves', {}).get(spec.vendor_id) or {}).get(pname.lower())
+        shelf = dict(raw_shelf) if isinstance(raw_shelf, dict) else None
     lease_ok = isinstance(shelf, dict) and float(shelf.get('expires_at') or 0.0) > time.time()
     shelf_txt = f"Shelf: Active ({shelf['slots']} slots)" if lease_ok else f'Shelf: Unrented ({SHELF_RENT_COST}cr/7d)'
     menu_spec = {
@@ -1914,11 +1922,12 @@ def open_vendor_browse_menu(
     if mgr is None:
         return False
     stock = mgr.browse_vendor_stock(vendor_id)
-    vname = (
-        (mgr.data.get('player_vendors', {}).get(vendor_id) or {}).get('name')
-        if is_player_vendor
-        else (VENDOR_ID_TO_SPEC.get(vendor_id) and VENDOR_ID_TO_SPEC[vendor_id].name)
-    ) or vendor_id
+    if is_player_vendor:
+        with mgr.lock:
+            mgr._load_unlocked()
+            vname = (mgr.data.get('player_vendors', {}).get(vendor_id) or {}).get('name') or vendor_id
+    else:
+        vname = (VENDOR_ID_TO_SPEC.get(vendor_id) and VENDOR_ID_TO_SPEC[vendor_id].name) or vendor_id
 
     if not stock:
         spec = {
@@ -2129,8 +2138,10 @@ def open_player_vendor_menu(daemon, cid: int, pname: str, guest_entry: dict, *, 
     mgr = getattr(daemon, 'vendor_mgr', None)
     if mgr is None:
         return False
-    mgr._load()
-    pven = mgr.data.get('player_vendors', {}).get(vendor_id)
+    with mgr.lock:
+        mgr._load_unlocked()
+        raw_pven = mgr.data.get('player_vendors', {}).get(vendor_id)
+        pven = dict(raw_pven) if isinstance(raw_pven, dict) else None
     if not isinstance(pven, dict):
         daemon._say_to_player(pname, guest_entry, f"{pname}: vendor '{vendor_id}' is no longer open.")
         return False

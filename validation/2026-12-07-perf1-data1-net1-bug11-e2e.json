@@ -10,12 +10,12 @@
       "p95_boot_tick_ms": 78.0,
       "max_boot_tick_ms": 94.0,
       "handoff_tick_ms": [
-        172.0
+        203.0
       ]
     },
     "bug11": {
-      "avg_1x": 15.33,
-      "avg_4x": 50.67
+      "avg_1x": 12.33,
+      "avg_4x": 49.33
     }
   },
   "checks": [
@@ -29,11 +29,11 @@
           "netstatus",
           "coopsandbox poll_events"
         ],
-        "boot_ticks_measured": 112,
+        "boot_ticks_measured": 111,
         "p95_boot_tick_ms": 78.0,
         "max_boot_tick_ms": 94.0,
         "handoff_tick_ms": [
-          172.0
+          203.0
         ],
         "mod1": "tar_m03aa"
       }
@@ -48,11 +48,11 @@
           "tune_mult": 1.0,
           "status_mult": 1.0,
           "hits": [
+            10,
             12,
-            16,
-            18
+            15
           ],
-          "avg_hit": 15.33
+          "avg_hit": 12.33
         },
         "scaled_4x": {
           "npc_id": 544,
@@ -60,10 +60,10 @@
           "status_mult": 4.0,
           "hits": [
             44,
-            48,
-            60
+            56,
+            48
           ],
-          "avg_hit": 50.67
+          "avg_hit": 49.33
         }
       }
     },
@@ -83,7 +83,7 @@
       "detail": {
         "journal_mode": "wal",
         "vault_excluded_from_profile": true,
-        "vault_len": 352,
+        "vault_len": 360,
         "reloaded_challenger": "hidden_beks"
       }
     }
