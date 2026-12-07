@@ -735,6 +735,28 @@ static void addBaseFacts(ServicesView &services, const Item &item, DerivedProper
     }
 
     sections.push_back(std::move(baseFacts));
+
+    if (item.hasCraftMetadata()) {
+        Section crafted {"Crafted Gear"};
+        if (!item.makerMark().empty()) {
+            crafted.lines.push_back(item.makerMark());
+        }
+        if ((item.craftFlags() & Item::kCraftFlagCorrupted) != 0) {
+            crafted.lines.push_back("Tier: Corrupted Over-Tuned");
+        } else if ((item.craftFlags() & Item::kCraftFlagMasterwork) != 0) {
+            crafted.lines.push_back("Tier: Masterwork");
+        }
+        if (item.durability() != Item::kNoDurability) {
+            std::string cond = "Condition: " + std::to_string(static_cast<int>(item.durability())) + "/100";
+            if (item.isAttenuated()) {
+                cond += " (Worn - Craft Bonuses Attenuated)";
+            }
+            crafted.lines.push_back(cond);
+        }
+        if (!crafted.lines.empty()) {
+            sections.push_back(std::move(crafted));
+        }
+    }
 }
 
 static void addPropertyLine(Section &section, const std::string &line) {

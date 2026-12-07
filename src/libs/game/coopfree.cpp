@@ -18,7 +18,9 @@
 
 #include "reone/game/character.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/coopprogress.h"
 #include "reone/game/coopstandin.h"
+#include "reone/game/onhit.h"
 #include "reone/game/d20/attributes.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
@@ -235,6 +237,12 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
     }
     if (guest.baseHp > 30 * level + 30 || guest.credits > kMaxGuestCredits) {
         return "hit points or credits out of range";
+    }
+    for (const auto &item : guest.items) {
+        if (item.craft.customProps.size() > net::kMaxItemCustomProps ||
+            (item.craft.durability > 100 && item.craft.durability != 255)) {
+            return "invalid item craft metadata";
+        }
     }
     return std::string();
 }
@@ -501,6 +509,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
             if (entry.modelVariation >= 0) {
                 item->setModelVariation(entry.modelVariation);
             }
+            applyItemCraftMeta(*item, entry.craft);
             if (entry.slot != kGuestInventory) {
                 if (!creature->equip(entry.slot, item)) {
                     creature->addItem(item);
@@ -509,6 +518,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
                 creature->addItem(item);
             }
         }
+        creature->refreshEquippedItems();
         // Outside the party table (K2's puppet mechanism): scripts that count
         // or check the party still see the host's party.
         creature->setPuppet(true);
@@ -570,14 +580,16 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
             auto resref = item ? itemResRef(*item) : std::string();
             if (!resref.empty() && slot >= 0 && slot <= 30 && guest.items.size() < kMaxGuestItems) {
                 guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), static_cast<uint8_t>(slot),
-                                       item->upgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
+                                       item->upgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000)),
+                                       itemCraftMetaFromItem(*item)});
             }
         }
         for (const auto &item : creature->items()) {
             auto resref = item ? itemResRef(*item) : std::string();
             if (!resref.empty() && guest.items.size() < kMaxGuestItems) {
                 guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), kGuestInventory,
-                                       item->upgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000))});
+                                       item->upgrades(), static_cast<int16_t>(std::clamp(item->modelVariation(), -1, 1000)),
+                                       itemCraftMetaFromItem(*item)});
             }
         }
         if (auto uit = _unloadedGuestItems.find(client.name); uit != _unloadedGuestItems.end()) {
@@ -670,6 +682,7 @@ void CoopSession::hostSendGuestInventory(HostClient &client) {
         entry.resref = resref;
         entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
         entry.flags = item->activateSpell() ? kInventoryUsable : 0;
+        entry.craft = itemCraftMetaFromItem(*item);
         inventory.items.push_back(std::move(entry));
     }
     auto bytes = encode(inventory);
@@ -1778,6 +1791,745 @@ std::string CoopSession::hostSettleWager(const std::string &who, int deltaToGues
     }
     return "no such player";
 }
+
+namespace {
+
+int parseOptionalIntStr(const std::string &s, int fallback) {
+    try {
+        size_t idx = 0;
+        int v = std::stoi(boost::trim_copy(s), &idx, 0);
+        if (idx == boost::trim_copy(s).size()) {
+            return v;
+        }
+    } catch (const std::exception &) {
+    }
+    return fallback;
+}
+
+uint8_t findCostTableIndex(resource::ITwoDAs &twoDas, const std::string &tableName, uint8_t fallbackIdx) {
+    if (auto ct = twoDas.get("iprp_costtable")) {
+        for (int row = 0; row < ct->getRowCount(); ++row) {
+            if (boost::iequals(boost::trim_copy(ct->getString(row, "name")), tableName)) {
+                return static_cast<uint8_t>(std::clamp(row, 0, 255));
+            }
+        }
+    }
+    return fallbackIdx;
+}
+
+bool findCostRowByInt(
+    resource::ITwoDAs &twoDas,
+    const std::string &tableName,
+    const std::vector<std::string> &cols,
+    int targetVal,
+    uint16_t &outRow) {
+
+    auto table = twoDas.get(tableName);
+    if (!table) {
+        return false;
+    }
+    for (int row = 0; row < table->getRowCount(); ++row) {
+        for (const auto &col : cols) {
+            if (auto opt = table->getIntOpt(row, col); opt && *opt == targetVal) {
+                outRow = static_cast<uint16_t>(row);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool findClosestRowByInt(
+    resource::ITwoDAs &twoDas,
+    const std::string &tableName,
+    const std::vector<std::string> &cols,
+    int targetVal,
+    int minAllowed,
+    int maxAllowed,
+    uint16_t &outRow) {
+
+    auto table = twoDas.get(tableName);
+    if (!table) {
+        return false;
+    }
+    int bestRow = -1;
+    int bestDiff = INT32_MAX;
+    for (int row = 0; row < table->getRowCount(); ++row) {
+        for (const auto &col : cols) {
+            if (auto opt = table->getIntOpt(row, col); opt && *opt >= minAllowed && *opt <= maxAllowed) {
+                int diff = std::abs(*opt - targetVal);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    bestRow = row;
+                }
+            }
+        }
+    }
+    if (bestRow < 0) {
+        return false;
+    }
+    outRow = static_cast<uint16_t>(bestRow);
+    return true;
+}
+
+bool findDamageCostRow(
+    resource::ITwoDAs &twoDas,
+    const boost::json::value &val,
+    uint16_t &outRow) {
+
+    auto table = twoDas.get("iprp_damagecost");
+    int wantDice = 0;
+    int wantDie = 0;
+    int wantFlat = 0;
+    if (val.is_int64() || val.is_uint64()) {
+        int flat = static_cast<int>(val.to_number<int64_t>());
+        if (flat < 1 || flat > 8) {
+            return false;
+        }
+        wantFlat = flat;
+    } else if (val.is_string()) {
+        std::string s = boost::to_lower_copy(boost::trim_copy(std::string(val.as_string())));
+        if (s == "1d4") {
+            wantDice = 1;
+            wantDie = 4;
+        } else if (s == "1d6") {
+            wantDice = 1;
+            wantDie = 6;
+        } else if (s == "1d8") {
+            wantDice = 1;
+            wantDie = 8;
+        } else if (s == "1d10") {
+            wantDice = 1;
+            wantDie = 10;
+        } else if (s == "2d4") {
+            wantDice = 2;
+            wantDie = 4;
+        } else if (s == "2d6") {
+            wantDice = 2;
+            wantDie = 6;
+        } else {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    if (!table) {
+        return false;
+    }
+    for (int row = 0; row < table->getRowCount(); ++row) {
+        auto nd = table->getIntOpt(row, "numdice");
+        auto die = table->getIntOpt(row, "die");
+        if (wantFlat > 0) {
+            if (!nd) {
+                if (row == wantFlat) {
+                    outRow = static_cast<uint16_t>(row);
+                    return true;
+                }
+                if (auto cv = table->getIntOpt(row, "value"); cv && *cv == wantFlat) {
+                    outRow = static_cast<uint16_t>(row);
+                    return true;
+                }
+            }
+        } else if (nd && die && *nd == wantDice && *die == wantDie) {
+            outRow = static_cast<uint16_t>(row);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool findDamageTypeSubtype(resource::ITwoDAs &twoDas, const std::string &raw, uint16_t &outSubtype) {
+    std::string low = boost::to_lower_copy(boost::trim_copy(raw));
+    if (low == "blaster") {
+        low = "energy";
+    } else if (low == "light") {
+        low = "lightside";
+    } else if (low == "dark") {
+        low = "darkside";
+    }
+    if (auto dt = twoDas.get("iprp_damagetype")) {
+        for (int row = 0; row < dt->getRowCount(); ++row) {
+            std::string lbl = boost::to_lower_copy(boost::trim_copy(dt->getString(row, "label")));
+            std::string normalized;
+            for (char c : lbl) {
+                if (std::isalnum(static_cast<unsigned char>(c))) {
+                    normalized += c;
+                }
+            }
+            if (normalized == low || (low == "energy" && normalized == "blaster")) {
+                outSubtype = static_cast<uint16_t>(row);
+                return true;
+            }
+        }
+    }
+    static const std::pair<const char *, uint16_t> kFallback[] = {
+        {"bludgeoning", 0}, {"piercing", 1}, {"slashing", 2}, {"universal", 3},
+        {"acid", 4}, {"cold", 5}, {"lightside", 6}, {"electrical", 7},
+        {"fire", 8}, {"darkside", 9}, {"sonic", 10}, {"ion", 11}, {"energy", 12},
+    };
+    for (const auto &[k, idx] : kFallback) {
+        if (low == k) {
+            outSubtype = idx;
+            return true;
+        }
+    }
+    return false;
+}
+
+int parseAbilityName(const std::string &raw) {
+    std::string low = boost::to_lower_copy(boost::trim_copy(raw));
+    if (low == "str" || low == "strength") return static_cast<int>(Ability::Strength);
+    if (low == "dex" || low == "dexterity") return static_cast<int>(Ability::Dexterity);
+    if (low == "con" || low == "constitution") return static_cast<int>(Ability::Constitution);
+    if (low == "int" || low == "intelligence") return static_cast<int>(Ability::Intelligence);
+    if (low == "wis" || low == "wisdom") return static_cast<int>(Ability::Wisdom);
+    if (low == "cha" || low == "charisma") return static_cast<int>(Ability::Charisma);
+    return -1;
+}
+
+int parseSkillName(const std::string &raw) {
+    std::string low = boost::to_lower_copy(boost::trim_copy(raw));
+    if (low == "computer_use" || low == "computer" || low == "computeruse") return static_cast<int>(SkillType::ComputerUse);
+    if (low == "demolitions" || low == "demo") return static_cast<int>(SkillType::Demolitions);
+    if (low == "stealth") return static_cast<int>(SkillType::Stealth);
+    if (low == "awareness") return static_cast<int>(SkillType::Awareness);
+    if (low == "persuade") return static_cast<int>(SkillType::Persuade);
+    if (low == "repair") return static_cast<int>(SkillType::Repair);
+    if (low == "security") return static_cast<int>(SkillType::Security);
+    if (low == "treat_injury" || low == "treatinjury" || low == "medicine") return static_cast<int>(SkillType::TreatInjury);
+    return -1;
+}
+
+int parseSaveSubtype(const std::string &raw) {
+    std::string low = boost::to_lower_copy(boost::trim_copy(raw));
+    if (low == "all") return 0;
+    if (low == "fort" || low == "fortitude") return 1;
+    if (low == "ref" || low == "reflex") return 2;
+    if (low == "will") return 3;
+    return -1;
+}
+
+bool allowlistedBonusFeat(const std::string &raw, FeatType &outFeat) {
+    std::string low = boost::to_lower_copy(boost::trim_copy(raw));
+    static const std::pair<const char *, FeatType> kFeats[] = {
+        {"toughness", FeatType::Toughness},
+        {"double_weapon_fighting", FeatType::DoubleWeaponFighting},
+        {"two_weapon_fighting", FeatType::DoubleWeaponFighting},
+        {"dueling", FeatType::Dueling},
+        {"armor_prof_light", FeatType::ArmourProfLight},
+        {"armor_prof_medium", FeatType::ArmourProfMedium},
+        {"armor_prof_heavy", FeatType::ArmourProfHeavy},
+        {"weapon_focus_lightsaber", FeatType::WeaponFocusLightsaber},
+        {"weapon_focus_melee", FeatType::WeaponFocusMeleeWeapons},
+        {"weapon_focus_blaster", FeatType::WeaponFocusBlaster},
+        {"weapon_focus_rifle", FeatType::WeaponFocusBlasterRifle},
+        {"iron_will", FeatType::IronWill},
+        {"great_fortitude", FeatType::GreatFortitude},
+        {"lightning_reflexes", FeatType::LightningReflexes},
+        {"gear_head", FeatType::GearHead},
+        {"empathy", FeatType::Empathy},
+        {"cautious", FeatType::Cautious},
+        {"flurry", FeatType::Flurry},
+        {"power_attack", FeatType::PowerAttack},
+        {"critical_strike", FeatType::CriticalStrike},
+        {"rapid_shot", FeatType::RapidShot},
+        {"power_blast", FeatType::PowerBlast},
+        {"sniper_shot", FeatType::SniperShot},
+        {"finesse_lightsabers", FeatType::FinesseLightsabers},
+        {"finesse_melee", FeatType::FinesseMeleeWeapons},
+    };
+    for (const auto &[k, f] : kFeats) {
+        if (low == k) {
+            outFeat = f;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool allowlistedImmunity(const std::string &raw, ImmunityType &outImm) {
+    std::string low = boost::to_lower_copy(boost::trim_copy(raw));
+    if (low == "mind_affecting" || low == "mind_spells") { outImm = ImmunityType::MindSpells; return true; }
+    if (low == "poison") { outImm = ImmunityType::Poison; return true; }
+    if (low == "fear") { outImm = ImmunityType::Fear; return true; }
+    if (low == "paralysis") { outImm = ImmunityType::Paralysis; return true; }
+    if (low == "slow") { outImm = ImmunityType::Slow; return true; }
+    if (low == "stun") { outImm = ImmunityType::Stun; return true; }
+    if (low == "critical_hit" || low == "crit") { outImm = ImmunityType::CriticalHit; return true; }
+    return false;
+}
+
+bool findOnHitDurRow(
+    resource::ITwoDAs &twoDas,
+    int maxChance,
+    int maxRounds,
+    uint8_t &outParamValue) {
+
+    auto dur = twoDas.get("iprp_onhitdur");
+    if (!dur) {
+        return false;
+    }
+    int bestRow = -1;
+    int bestChance = -1;
+    for (int row = 0; row < dur->getRowCount(); ++row) {
+        int ch = dur->getInt(row, "effectchance", 0);
+        int rnd = dur->getInt(row, "durationrounds", 0);
+        if (ch > 0 && ch <= maxChance && rnd > 0 && rnd <= maxRounds) {
+            if (ch > bestChance) {
+                bestChance = ch;
+                bestRow = row;
+            }
+        }
+    }
+    if (bestRow < 0) {
+        return false;
+    }
+    outParamValue = static_cast<uint8_t>(std::clamp(bestRow, 0, 255));
+    return true;
+}
+
+bool buildAllowlistedCraftProperty(
+    ServicesView &services,
+    const boost::json::object &obj,
+    Item::PropertyEntry &entry,
+    std::string &err) {
+
+    entry = Item::PropertyEntry();
+    entry.chanceAppear = 100;
+    entry.upgradeType = Item::kNoUpgradeType;
+    if (!obj.contains("kind") || !obj.at("kind").is_string()) {
+        err = "property missing kind";
+        return false;
+    }
+    std::string kind = boost::to_lower_copy(boost::trim_copy(std::string(obj.at("kind").as_string())));
+    std::string subtypeStr = (obj.contains("subtype") && obj.at("subtype").is_string())
+                                 ? boost::to_lower_copy(boost::trim_copy(std::string(obj.at("subtype").as_string())))
+                                 : std::string();
+    auto intVal = [&](int fallback) -> int {
+        if (obj.contains("value") && (obj.at("value").is_int64() || obj.at("value").is_uint64())) {
+            return static_cast<int>(obj.at("value").to_number<int64_t>());
+        }
+        return fallback;
+    };
+    auto &twoDas = services.resource.twoDas;
+
+    if (kind == "attack_bonus" || kind == "enhancement") {
+        int v = intVal(0);
+        if (v < 1 || v > 5) {
+            err = kind + " value must be 1..5";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(
+            kind == "enhancement" ? ItemProperty::EnhancementBonus : ItemProperty::AttackBonus);
+        entry.subtype = 0;
+        entry.costTable = findCostTableIndex(twoDas, "iprp_meleecost", 4);
+        if (!findCostRowByInt(twoDas, "iprp_meleecost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_meleecost missing row for " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "damage_bonus") {
+        if (!obj.contains("value")) {
+            err = "damage_bonus requires value";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DamageBonus);
+        if (!findDamageTypeSubtype(twoDas, subtypeStr, entry.subtype)) {
+            err = "invalid damage_bonus subtype '" + subtypeStr + "'";
+            return false;
+        }
+        entry.costTable = findCostTableIndex(twoDas, "iprp_damagecost", 4);
+        if (!findDamageCostRow(twoDas, obj.at("value"), entry.costValue)) {
+            err = "damage_bonus value out of allowlist";
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "massive_criticals") {
+        if (!obj.contains("value") || !obj.at("value").is_string()) {
+            err = "massive_criticals requires dice string";
+            return false;
+        }
+        std::string dv = boost::to_lower_copy(boost::trim_copy(std::string(obj.at("value").as_string())));
+        if (dv != "1d6" && dv != "1d8" && dv != "1d10" && dv != "2d6") {
+            err = "massive_criticals value must be 1d6|1d8|1d10|2d6";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::MassiveCriticals);
+        entry.subtype = 0;
+        entry.costTable = findCostTableIndex(twoDas, "iprp_damagecost", 4);
+        if (!findDamageCostRow(twoDas, obj.at("value"), entry.costValue)) {
+            err = "iprp_damagecost missing massive_criticals row " + dv;
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "keen") {
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::Keen);
+        entry.subtype = 0;
+        return true;
+    }
+
+    if (kind == "ac_bonus") {
+        int v = intVal(0);
+        if (v < 1 || v > 4) {
+            err = "ac_bonus value must be 1..4";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::AcBonus);
+        entry.subtype = 0;
+        entry.costTable = findCostTableIndex(twoDas, "iprp_bonuscost", 1);
+        if (!findCostRowByInt(twoDas, "iprp_bonuscost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_bonuscost missing row for " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "ability_bonus") {
+        int ab = parseAbilityName(subtypeStr);
+        int v = intVal(0);
+        if (ab < 0 || v < 1 || v > 4) {
+            err = "invalid ability_bonus subtype or value (1..4)";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::AbilityBonus);
+        entry.subtype = static_cast<uint16_t>(ab);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_bonuscost", 1);
+        if (!findCostRowByInt(twoDas, "iprp_bonuscost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_bonuscost missing row for " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "skill_bonus") {
+        int sk = parseSkillName(subtypeStr);
+        int v = intVal(0);
+        if (sk < 0 || v < 1 || v > 6) {
+            err = "invalid skill_bonus subtype or value (1..6)";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::SkillBonus);
+        entry.subtype = static_cast<uint16_t>(sk);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_bonuscost", 1);
+        if (!findCostRowByInt(twoDas, "iprp_bonuscost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_bonuscost missing row for skill " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "save_bonus") {
+        int sv = parseSaveSubtype(subtypeStr);
+        int v = intVal(0);
+        if (sv < 0 || v < 1 || v > 4) {
+            err = "invalid save_bonus subtype or value (1..4)";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::ImprovedSavingThrowSpecific);
+        entry.subtype = static_cast<uint16_t>(sv);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_bonuscost", 1);
+        if (!findCostRowByInt(twoDas, "iprp_bonuscost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_bonuscost missing row for save " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "damage_resistance") {
+        int v = intVal(0);
+        if (v != 5 && v != 10) {
+            err = "damage_resistance value must be 5 or 10";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DamageResistance);
+        if (!findDamageTypeSubtype(twoDas, subtypeStr, entry.subtype)) {
+            err = "invalid damage_resistance subtype '" + subtypeStr + "'";
+            return false;
+        }
+        entry.costTable = findCostTableIndex(twoDas, "iprp_resistcost", 7);
+        if (!findCostRowByInt(twoDas, "iprp_resistcost", {"amount", "value", "cost"}, v, entry.costValue)) {
+            err = "iprp_resistcost missing row for " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "damage_reduction") {
+        int v = intVal(0);
+        int pwr = 1;
+        if (obj.contains("param") && (obj.at("param").is_int64() || obj.at("param").is_uint64())) {
+            pwr = static_cast<int>(obj.at("param").to_number<int64_t>());
+        } else if (!subtypeStr.empty()) {
+            pwr = parseOptionalIntStr(subtypeStr, 1);
+        }
+        if ((v != 5 && v != 10) || pwr < 1 || pwr > 3) {
+            err = "damage_reduction value must be 5|10 and soak power 1..3";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DamageReduction);
+        entry.subtype = static_cast<uint16_t>(pwr - 1);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_soakcost", 8);
+        if (!findCostRowByInt(twoDas, "iprp_soakcost", {"amount", "value", "cost"}, v, entry.costValue)) {
+            err = "iprp_soakcost missing row for " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "regen_hp" || kind == "regen_fp") {
+        int v = intVal(0);
+        if (v < 1 || v > 3) {
+            err = kind + " value must be 1..3";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(
+            kind == "regen_fp" ? ItemProperty::RegenerationForcePoints : ItemProperty::Regeneration);
+        entry.subtype = 0;
+        entry.costTable = findCostTableIndex(twoDas, "iprp_bonuscost", 1);
+        if (!findCostRowByInt(twoDas, "iprp_bonuscost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_bonuscost missing row for regen " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "blaster_deflect") {
+        int v = intVal(0);
+        if (v < 1 || v > 4) {
+            err = "blaster_deflect value must be 1..4";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::BlasterBoltDeflectIncrease);
+        entry.subtype = 0;
+        entry.costTable = findCostTableIndex(twoDas, "iprp_bonuscost", 1);
+        if (!findCostRowByInt(twoDas, "iprp_bonuscost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_bonuscost missing row for deflect " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "force_resistance") {
+        int v = intVal(0);
+        if (v < 12 || v > 24) {
+            err = "force_resistance value must be 12..24";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::ImprovedForceResistance);
+        entry.subtype = 0;
+        std::string tbl = twoDas.get("iprp_srcost") ? "iprp_srcost" : "iprp_bonuscost";
+        entry.costTable = findCostTableIndex(twoDas, tbl, 1);
+        if (!findClosestRowByInt(twoDas, tbl, {"value", "cost"}, v, 1, 24, entry.costValue)) {
+            err = tbl + " missing row for force_resistance " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "immunity") {
+        ImmunityType imm = ImmunityType::None;
+        if (!allowlistedImmunity(subtypeStr, imm)) {
+            err = "immunity subtype '" + subtypeStr + "' not allowlisted";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::Immunity);
+        entry.subtype = static_cast<uint16_t>(imm);
+        return true;
+    }
+
+    if (kind == "bonus_feat") {
+        FeatType feat = FeatType::Invalid;
+        if (!allowlistedBonusFeat(subtypeStr, feat)) {
+            err = "bonus_feat '" + subtypeStr + "' not allowlisted";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::BonusFeat);
+        entry.subtype = static_cast<uint16_t>(feat);
+        return true;
+    }
+
+    if (kind == "on_hit") {
+        int rawDc = intVal(14);
+        OnHitKind ohKind = OnHitKind::Slow;
+        bool timed = true;
+        int maxChance = 25;
+        int maxRounds = 2;
+        if (subtypeStr == "slow") { ohKind = OnHitKind::Slow; maxChance = 50; }
+        else if (subtypeStr == "stun") { ohKind = OnHitKind::Stun; maxChance = 25; }
+        else if (subtypeStr == "paralyze") { ohKind = OnHitKind::Paralyze; maxChance = 25; }
+        else if (subtypeStr == "confusion") { ohKind = OnHitKind::Confusion; maxChance = 25; }
+        else if (subtypeStr == "fear") { ohKind = OnHitKind::Fear; maxChance = 25; }
+        else if (subtypeStr == "ability_drain") { ohKind = OnHitKind::AbilityDrain; timed = false; }
+        else if (subtypeStr == "poison") { ohKind = OnHitKind::ItemPoison; timed = false; }
+        else {
+            err = "on_hit subtype '" + subtypeStr + "' rejected by security policy";
+            return false;
+        }
+        bool isHardCc = (ohKind == OnHitKind::Stun || ohKind == OnHitKind::Paralyze ||
+                         ohKind == OnHitKind::Confusion || ohKind == OnHitKind::Fear);
+        int maxDc = isHardCc ? 14 : 18;
+        if (rawDc < 10 || rawDc > maxDc) {
+            err = isHardCc
+                      ? "on_hit hard-CC DC must be 10..14 (boss stunlock cap)"
+                      : "on_hit DC must be 10..18";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::OnHitProperties);
+        entry.subtype = static_cast<uint16_t>(ohKind);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_onhitdc", 25);
+        if (!findClosestRowByInt(twoDas, "iprp_onhitdc", {"value", "cost"}, rawDc, 10, maxDc, entry.costValue)) {
+            err = "iprp_onhitdc missing DC row";
+            return false;
+        }
+        if (timed) {
+            entry.paramTable = 1;
+            if (!findOnHitDurRow(twoDas, maxChance, maxRounds, entry.paramValue)) {
+                err = "iprp_onhitdur missing bounded duration row";
+                return false;
+            }
+        } else if (ohKind == OnHitKind::AbilityDrain) {
+            int ab = 1; // Dexterity default
+            if (obj.contains("param") && obj.at("param").is_string()) {
+                int parsedAb = parseAbilityName(std::string(obj.at("param").as_string()));
+                if (parsedAb >= 0) {
+                    ab = parsedAb;
+                }
+            }
+            entry.paramTable = 0;
+            entry.paramValue = static_cast<uint8_t>(std::clamp(ab, 0, 5));
+        } else {
+            int p = 0;
+            if (obj.contains("param") && (obj.at("param").is_int64() || obj.at("param").is_uint64())) {
+                p = static_cast<int>(obj.at("param").to_number<int64_t>());
+            }
+            entry.paramTable = 0;
+            entry.paramValue = static_cast<uint8_t>(std::clamp(p, 0, 5));
+        }
+        return true;
+    }
+
+    if (kind == "damage_vulnerability") {
+        int v = intVal(0);
+        if (v != 25 && v != 50) {
+            err = "damage_vulnerability value must be 25 or 50";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DamageVulnerability);
+        if (!findDamageTypeSubtype(twoDas, subtypeStr, entry.subtype)) {
+            err = "invalid damage_vulnerability subtype '" + subtypeStr + "'";
+            return false;
+        }
+        entry.costTable = findCostTableIndex(twoDas, "iprp_damvulcost", 16);
+        if (!findCostRowByInt(twoDas, "iprp_damvulcost", {"value", "cost", "amount"}, v, entry.costValue)) {
+            err = "iprp_damvulcost missing row for " + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "decreased_ac") {
+        int v = intVal(0);
+        if (v < 1 || v > 4) {
+            err = "decreased_ac value must be 1..4";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DecreasedAc);
+        entry.subtype = 0; // Dodge
+        entry.costTable = findCostTableIndex(twoDas, "iprp_neg5cost", 12);
+        if (!findCostRowByInt(twoDas, "iprp_neg5cost", {"value", "cost"}, -v, entry.costValue)) {
+            err = "iprp_neg5cost missing row for -" + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "decreased_save") {
+        int sv = parseSaveSubtype(subtypeStr);
+        int v = intVal(0);
+        if (sv < 0 || v < 1 || v > 4) {
+            err = "invalid decreased_save subtype or value (1..4)";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DecreasedSavingThrowsSpecific);
+        entry.subtype = static_cast<uint16_t>(sv);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_neg5cost", 12);
+        if (!findCostRowByInt(twoDas, "iprp_neg5cost", {"value", "cost"}, -v, entry.costValue)) {
+            err = "iprp_neg5cost missing row for -" + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "decreased_ability") {
+        int ab = parseAbilityName(subtypeStr);
+        int v = intVal(0);
+        if (ab < 0 || v < 1 || v > 4) {
+            err = "invalid decreased_ability subtype or value (1..4)";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DecreasedAbilityScore);
+        entry.subtype = static_cast<uint16_t>(ab);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_neg10cost", 21);
+        if (!findCostRowByInt(twoDas, "iprp_neg10cost", {"value", "cost"}, -v, entry.costValue) &&
+            !findCostRowByInt(twoDas, "iprp_neg10cost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_neg10cost missing row for -" + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    if (kind == "decreased_skill") {
+        int sk = parseSkillName(subtypeStr);
+        int v = intVal(0);
+        if (sk < 0 || v < 1 || v > 6) {
+            err = "invalid decreased_skill subtype or value (1..6)";
+            return false;
+        }
+        entry.propertyName = static_cast<uint16_t>(ItemProperty::DecreasedSkillModifier);
+        entry.subtype = static_cast<uint16_t>(sk);
+        entry.costTable = findCostTableIndex(twoDas, "iprp_neg10cost", 21);
+        if (!findCostRowByInt(twoDas, "iprp_neg10cost", {"value", "cost"}, -v, entry.costValue) &&
+            !findCostRowByInt(twoDas, "iprp_neg10cost", {"value", "cost"}, v, entry.costValue)) {
+            err = "iprp_neg10cost missing row for -" + std::to_string(v);
+            return false;
+        }
+        return true;
+    }
+
+    err = "unknown craft property kind '" + kind + "'";
+    return false;
+}
+
+void attachCraftFieldsToInventoryJson(boost::json::object &entry, const net::ItemCraftMeta &craft, bool attenuated) {
+    if (craft.empty()) {
+        return;
+    }
+    entry["craftId"] = craft.craftId;
+    entry["makerMark"] = craft.makerMark;
+    entry["durability"] = static_cast<int>(craft.durability);
+    entry["craftFlags"] = static_cast<int>(craft.flags);
+    entry["attenuated"] = attenuated;
+    boost::json::array parr;
+    for (const auto &p : craft.customProps) {
+        boost::json::object po;
+        po["propertyName"] = static_cast<int>(p.propertyName);
+        po["subtype"] = static_cast<int>(p.subtype);
+        po["costTable"] = static_cast<int>(p.costTable);
+        po["costValue"] = static_cast<int>(p.costValue);
+        po["paramTable"] = static_cast<int>(p.paramTable);
+        po["paramValue"] = static_cast<int>(p.paramValue);
+        parr.push_back(std::move(po));
+    }
+    entry["customProps"] = std::move(parr);
+}
+
+} // namespace
 
 std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boost::json::object &out) {
     if (args.empty()) {
@@ -4059,6 +4811,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 entry["stack"] = std::max(1, item->stackSize());
                 entry["equipped"] = true;
                 entry["slot"] = slot;
+                if (item->hasCraftMetadata()) {
+                    attachCraftFieldsToInventoryJson(entry, itemCraftMetaFromItem(*item), item->isAttenuated());
+                }
                 itemsOut.push_back(std::move(entry));
             }
             for (const auto &item : creature->items()) {
@@ -4073,6 +4828,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 entry["stack"] = std::max(1, item->stackSize());
                 entry["equipped"] = false;
                 entry["slot"] = static_cast<int>(kGuestInventory);
+                if (item->hasCraftMetadata()) {
+                    attachCraftFieldsToInventoryJson(entry, itemCraftMetaFromItem(*item), item->isAttenuated());
+                }
                 itemsOut.push_back(std::move(entry));
             }
         } else {
@@ -4083,11 +4841,16 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 }
                 boost::json::object entry;
                 entry["resref"] = resref;
-                entry["name"] = resref;
+                entry["name"] = !stored.craft.customName.empty() ? stored.craft.customName : resref;
                 entry["tag"] = resref;
                 entry["stack"] = std::max(1, static_cast<int>(stored.stack));
                 entry["equipped"] = (stored.slot != kGuestInventory);
                 entry["slot"] = static_cast<int>(stored.slot);
+                if (!stored.craft.empty()) {
+                    bool att = (stored.craft.durability != Item::kNoDurability && stored.craft.durability < 20) ||
+                               (stored.craft.flags & Item::kCraftFlagAttenuated) != 0;
+                    attachCraftFieldsToInventoryJson(entry, stored.craft, att);
+                }
                 itemsOut.push_back(std::move(entry));
             }
         }
@@ -4100,7 +4863,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "take_item") {
         if (args.size() < 3) {
-            return "Usage: coopsandbox take_item <who> <resref> [count]";
+            return "Usage: coopsandbox take_item <who> <resref> [count] [craft_id]";
         }
         auto *client = findClient(args[1]);
         if (!client) {
@@ -4118,19 +4881,43 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         if (args.size() >= 4 && (!parseInt(args[3], count) || count < 1 || count > 999)) {
             return "coopsandbox take_item: count must be 1..999";
         }
+        std::string targetCraftId = (args.size() >= 5 && args[4] != "-")
+                                        ? boost::trim_copy(args[4])
+                                        : std::string();
+        if (targetCraftId.size() > kMaxCraftIdBytes) {
+            return "coopsandbox take_item: invalid craft_id";
+        }
+        auto matchesLiveItem = [&](const Item &it) {
+            if (!boost::iequals(itemResRef(it), targetResref)) {
+                return false;
+            }
+            if (!targetCraftId.empty()) {
+                return boost::iequals(it.craftId(), targetCraftId);
+            }
+            return !it.hasCraftMetadata();
+        };
+        auto matchesStoredItem = [&](const GuestItem &gi) {
+            if (!boost::iequals(gi.resref, targetResref)) {
+                return false;
+            }
+            if (!targetCraftId.empty()) {
+                return boost::iequals(gi.craft.craftId, targetCraftId);
+            }
+            return gi.craft.empty();
+        };
         auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
         int removed = 0;
         if (creature && creature->isRuntimeLive()) {
             int backpackTotal = 0;
             for (const auto &it : creature->items()) {
-                if (it && boost::iequals(itemResRef(*it), targetResref)) {
+                if (it && matchesLiveItem(*it)) {
                     backpackTotal += std::max(1, it->stackSize());
                 }
             }
             if (backpackTotal < count) {
                 for (const auto &[slot, eq] : creature->equipment()) {
                     (void)slot;
-                    if (eq && boost::iequals(itemResRef(*eq), targetResref)) {
+                    if (eq && matchesLiveItem(*eq)) {
                         return "coopsandbox take_item: cannot remove equipped item '" + targetResref + "' (unequip first)";
                     }
                 }
@@ -4140,7 +4927,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             while (remaining > 0) {
                 std::shared_ptr<Item> found;
                 for (const auto &it : creature->items()) {
-                    if (it && boost::iequals(itemResRef(*it), targetResref)) {
+                    if (it && matchesLiveItem(*it)) {
                         found = it;
                         break;
                     }
@@ -4162,7 +4949,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             int backpackTotal = 0;
             bool isEquipped = false;
             for (const auto &stored : record->second.items) {
-                if (!boost::iequals(stored.resref, targetResref)) {
+                if (!matchesStoredItem(stored)) {
                     continue;
                 }
                 if (stored.slot == kGuestInventory) {
@@ -4179,7 +4966,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             }
             int remaining = count;
             for (auto it = record->second.items.begin(); it != record->second.items.end() && remaining > 0;) {
-                if (it->slot == kGuestInventory && boost::iequals(it->resref, targetResref)) {
+                if (it->slot == kGuestInventory && matchesStoredItem(*it)) {
                     int stack = std::max(1, static_cast<int>(it->stack));
                     int take = std::min(stack, remaining);
                     remaining -= take;
@@ -4202,7 +4989,286 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["ok"] = true;
         out["guest"] = client->name;
         out["resref"] = targetResref;
+        if (!targetCraftId.empty()) {
+            out["craftId"] = targetCraftId;
+        }
         out["removed"] = removed;
+        return "";
+    }
+
+    if (op == "forge_item") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox forge_item <who> <base64_json>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        if (args[2].size() > 8192) {
+            return "coopsandbox forge_item: payload too large";
+        }
+        boost::json::value parsed;
+        try {
+            parsed = boost::json::parse(decodeBase64(args[2]));
+        } catch (const std::exception &e) {
+            return std::string("coopsandbox forge_item: ") + e.what();
+        }
+        if (!parsed.is_object()) {
+            return "coopsandbox forge_item: expected json object";
+        }
+        const auto &spec = parsed.as_object();
+        auto reqStr = [&](const char *key) -> std::string {
+            return (spec.contains(key) && spec.at(key).is_string())
+                       ? std::string(spec.at(key).as_string())
+                       : std::string();
+        };
+        std::string resref = boost::to_lower_copy(boost::trim_copy(reqStr("resref")));
+        std::string craftId = boost::trim_copy(reqStr("craft_id"));
+        std::string customName = boost::trim_copy(reqStr("name"));
+        std::string makerMark = boost::trim_copy(reqStr("maker_mark"));
+        if (resref.empty() || resref.size() > 16 ||
+            !_game.services().resource.gffs.get(resref, resource::ResType::Uti)) {
+            return "coopsandbox forge_item: invalid or unknown item blueprint '" + resref + "'";
+        }
+        if (craftId.empty() || craftId.size() > kMaxCraftIdBytes ||
+            customName.size() > kMaxCraftNameBytes || makerMark.size() > kMaxMakerMarkBytes) {
+            return "coopsandbox forge_item: invalid craft_id, name, or maker_mark";
+        }
+        for (char c : craftId) {
+            if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) {
+                return "coopsandbox forge_item: invalid character in craft_id";
+            }
+        }
+        auto validSingleLine = [](const std::string &s) {
+            return std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= 0x20; });
+        };
+        if (!validSingleLine(customName) || !validSingleLine(makerMark)) {
+            return "coopsandbox forge_item: control characters forbidden in name/maker_mark";
+        }
+        int durability = 100;
+        if (spec.contains("durability") && (spec.at("durability").is_int64() || spec.at("durability").is_uint64())) {
+            durability = static_cast<int>(spec.at("durability").to_number<int64_t>());
+            if (durability != Item::kNoDurability && (durability < 0 || durability > 100)) {
+                return "coopsandbox forge_item: durability must be 0..100 or 255";
+            }
+        }
+        int flags = 0;
+        if (spec.contains("flags") && (spec.at("flags").is_int64() || spec.at("flags").is_uint64())) {
+            flags = static_cast<int>(spec.at("flags").to_number<int64_t>());
+        }
+        flags &= (Item::kCraftFlagCorrupted | Item::kCraftFlagMasterwork | Item::kCraftFlagAttenuated);
+        int modelVar = -1;
+        if (spec.contains("model_var") && (spec.at("model_var").is_int64() || spec.at("model_var").is_uint64())) {
+            modelVar = static_cast<int>(spec.at("model_var").to_number<int64_t>());
+            if (modelVar < -1 || modelVar > 1000) {
+                return "coopsandbox forge_item: model_var out of range";
+            }
+        }
+        bool wantEquip = spec.contains("equip") && spec.at("equip").is_bool() && spec.at("equip").as_bool();
+
+        std::vector<Item::PropertyEntry> customProps;
+        if (spec.contains("props")) {
+            if (!spec.at("props").is_array()) {
+                return "coopsandbox forge_item: props must be array";
+            }
+            const auto &parr = spec.at("props").as_array();
+            if (parr.size() > Item::kMaxCustomProperties) {
+                return "coopsandbox forge_item: props exceeds max " + std::to_string(Item::kMaxCustomProperties);
+            }
+            for (const auto &pv : parr) {
+                if (!pv.is_object()) {
+                    return "coopsandbox forge_item: each prop must be object";
+                }
+                Item::PropertyEntry entry;
+                std::string perr;
+                if (!buildAllowlistedCraftProperty(_game.services(), pv.as_object(), entry, perr)) {
+                    return "coopsandbox forge_item: " + perr;
+                }
+                customProps.push_back(entry);
+            }
+        }
+
+        net::ItemCraftMeta meta;
+        meta.craftId = craftId;
+        meta.customName = customName;
+        meta.makerMark = makerMark;
+        meta.flags = static_cast<uint8_t>(flags);
+        meta.durability = static_cast<uint8_t>(durability);
+        for (const auto &p : customProps) {
+            meta.customProps.push_back(net::ItemCustomProp {
+                p.propertyName,
+                p.subtype,
+                p.costTable,
+                p.costValue,
+                p.paramTable,
+                p.paramValue,
+                p.chanceAppear,
+            });
+        }
+
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        uint32_t itemId = 0;
+        bool equippedNow = false;
+        bool attenuatedNow = false;
+        std::string finalName = !customName.empty() ? customName : resref;
+        if (creature && creature->isRuntimeLive()) {
+            auto item = _game.newItemFromBlueprint(resref);
+            if (!item) {
+                return "coopsandbox forge_item: failed to instantiate blueprint '" + resref + "'";
+            }
+            if (modelVar >= 0) {
+                item->setModelVariation(modelVar);
+            }
+            applyItemCraftMeta(*item, meta);
+            itemId = item->id();
+            finalName = item->localizedName();
+            attenuatedNow = item->isAttenuated();
+            if (wantEquip) {
+                if (item->isEquippable(InventorySlots::body) &&
+                    !creature->getEquippedItem(InventorySlots::body)) {
+                    equippedNow = creature->equip(InventorySlots::body, item);
+                } else if (item->isEquippable(InventorySlots::rightWeapon) &&
+                           !creature->getEquippedItem(InventorySlots::rightWeapon)) {
+                    equippedNow = creature->equip(InventorySlots::rightWeapon, item);
+                }
+            }
+            if (!equippedNow) {
+                creature->addItem(item);
+            }
+            creature->refreshEquippedItems();
+        } else if (record->second.items.size() < kMaxGuestItems) {
+            record->second.items.push_back({
+                resref,
+                1,
+                kGuestInventory,
+                0,
+                static_cast<int16_t>(modelVar),
+                meta,
+            });
+        } else {
+            return "coopsandbox forge_item: guest inventory full";
+        }
+        client->sheetSent.clear();
+        client->inventorySent.clear();
+        client->guestSent.clear();
+        hostSyncGuest(*client, true);
+        hostSendGuestInventory(*client);
+        hostSendSheets();
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["id"] = itemId;
+        out["resref"] = resref;
+        out["craftId"] = craftId;
+        out["name"] = finalName;
+        out["propCount"] = static_cast<int>(customProps.size());
+        out["equipped"] = equippedNow;
+        out["durability"] = durability;
+        out["attenuated"] = attenuatedNow;
+        return "";
+    }
+
+    if (op == "item_durability") {
+        if (args.size() < 5) {
+            return "Usage: coopsandbox item_durability <who> <craft_id|all_equipped> <delta|set> <value>";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        auto record = _guests.find(client->name);
+        if (record == _guests.end()) {
+            return "guest record not found";
+        }
+        std::string targetSpec = boost::trim_copy(args[2]);
+        std::string mode = boost::to_lower_copy(boost::trim_copy(args[3]));
+        int val = 0;
+        if ((mode != "delta" && mode != "set") || !parseInt(args[4], val)) {
+            return "coopsandbox item_durability: expected <delta|set> <int>";
+        }
+        bool allEquipped = boost::iequals(targetSpec, "all_equipped");
+        auto applyNewDurability = [&](uint8_t cur) -> uint8_t {
+            if (cur == Item::kNoDurability) {
+                return Item::kNoDurability;
+            }
+            int next = (mode == "set") ? val : (static_cast<int>(cur) + val);
+            return static_cast<uint8_t>(std::clamp(next, 0, 100));
+        };
+        boost::json::array updated;
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        bool anyChanged = false;
+        if (creature && creature->isRuntimeLive()) {
+            auto touchItem = [&](const std::shared_ptr<Item> &it) {
+                if (!it || !it->hasCraftMetadata() || it->durability() == Item::kNoDurability) {
+                    return;
+                }
+                if (!allEquipped && !boost::iequals(it->craftId(), targetSpec)) {
+                    return;
+                }
+                uint8_t next = applyNewDurability(it->durability());
+                it->setCraftDurability(next);
+                anyChanged = true;
+                boost::json::object row;
+                row["craftId"] = it->craftId();
+                row["name"] = it->localizedName();
+                row["durability"] = static_cast<int>(it->durability());
+                row["attenuated"] = it->isAttenuated();
+                updated.push_back(std::move(row));
+            };
+            for (const auto &[slot, eq] : creature->equipment()) {
+                (void)slot;
+                touchItem(eq);
+            }
+            if (!allEquipped) {
+                for (const auto &it : creature->items()) {
+                    touchItem(it);
+                }
+            }
+            if (anyChanged) {
+                creature->refreshEquippedItems();
+            }
+        } else {
+            for (auto &stored : record->second.items) {
+                if (stored.craft.empty() || stored.craft.durability == Item::kNoDurability) {
+                    continue;
+                }
+                if (allEquipped) {
+                    if (stored.slot == kGuestInventory) {
+                        continue;
+                    }
+                } else if (!boost::iequals(stored.craft.craftId, targetSpec)) {
+                    continue;
+                }
+                uint8_t next = applyNewDurability(stored.craft.durability);
+                stored.craft.durability = next;
+                if (next < 20) {
+                    stored.craft.flags |= Item::kCraftFlagAttenuated;
+                } else {
+                    stored.craft.flags &= static_cast<uint8_t>(~Item::kCraftFlagAttenuated);
+                }
+                anyChanged = true;
+                boost::json::object row;
+                row["craftId"] = stored.craft.craftId;
+                row["name"] = !stored.craft.customName.empty() ? stored.craft.customName : stored.resref;
+                row["durability"] = static_cast<int>(next);
+                row["attenuated"] = next < 20;
+                updated.push_back(std::move(row));
+            }
+        }
+        if (anyChanged) {
+            client->sheetSent.clear();
+            client->inventorySent.clear();
+            client->guestSent.clear();
+            hostSyncGuest(*client, true);
+            hostSendGuestInventory(*client);
+            hostSendSheets();
+        }
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["updated"] = std::move(updated);
         return "";
     }
 

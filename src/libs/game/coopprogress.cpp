@@ -648,6 +648,60 @@ std::string coopOwnSheetJson(const IFeats &feats, const ISpells &spells, const C
     return json::serialize(root);
 }
 
+net::ItemCraftMeta itemCraftMetaFromItem(const Item &item) {
+    net::ItemCraftMeta meta;
+    if (!item.hasCraftMetadata()) {
+        return meta;
+    }
+    meta.craftId = item.craftId();
+    meta.customName = item.customName();
+    meta.makerMark = item.makerMark();
+    meta.flags = item.craftFlags();
+    meta.durability = item.durability();
+    for (const auto &p : item.customProperties()) {
+        if (meta.customProps.size() >= net::kMaxItemCustomProps) {
+            break;
+        }
+        meta.customProps.push_back(net::ItemCustomProp {
+            p.propertyName,
+            p.subtype,
+            p.costTable,
+            p.costValue,
+            p.paramTable,
+            p.paramValue,
+            p.chanceAppear,
+        });
+    }
+    return meta;
+}
+
+void applyItemCraftMeta(Item &item, const net::ItemCraftMeta &meta) {
+    std::vector<Item::PropertyEntry> entries;
+    entries.reserve(std::min(meta.customProps.size(), Item::kMaxCustomProperties));
+    for (const auto &p : meta.customProps) {
+        if (entries.size() >= Item::kMaxCustomProperties) {
+            break;
+        }
+        Item::PropertyEntry e;
+        e.propertyName = p.propertyName;
+        e.subtype = p.subtype;
+        e.costTable = p.costTable;
+        e.costValue = p.costValue;
+        e.paramTable = p.paramTable;
+        e.paramValue = p.paramValue;
+        e.chanceAppear = p.chanceAppear;
+        e.upgradeType = Item::kNoUpgradeType;
+        entries.push_back(e);
+    }
+    item.setCraftMetadata(
+        meta.craftId,
+        meta.customName,
+        meta.makerMark,
+        meta.flags,
+        meta.durability,
+        std::move(entries));
+}
+
 CharacterSheet coopCharacterSheet(const Creature &creature, bool levelUpAllowed) {
     CharacterSheet sheet;
     sheet.creature = creature.id();
@@ -685,7 +739,7 @@ CharacterSheet coopCharacterSheet(const Creature &creature, bool levelUpAllowed)
         if (resref.empty() || resref.size() > 16) {
             continue;
         }
-        sheet.equipment.push_back({static_cast<uint8_t>(slot), item->id(), resref});
+        sheet.equipment.push_back({static_cast<uint8_t>(slot), item->id(), resref, itemCraftMetaFromItem(*item)});
     }
     return sheet;
 }
@@ -721,10 +775,15 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
     creature.setXP(sheet.xp);
     // Every equipment slot, by the client's own copy of the host's item.
     std::set<int> slots;
+    bool refreshed = false;
     for (const auto &entry : sheet.equipment) {
         slots.insert(entry.slot);
         auto have = creature.getEquippedItem(entry.slot);
         if (have && boost::iequals(have->blueprintResRef(), entry.resref)) {
+            if (itemCraftMetaFromItem(*have) != entry.craft) {
+                applyItemCraftMeta(*have, entry.craft);
+                refreshed = true;
+            }
             continue;
         }
         if (have) {
@@ -733,8 +792,13 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
             }
         }
         auto item = game.newItemFromBlueprint(entry.resref);
-        if (item && !creature.equip(entry.slot, item)) {
-            game.destroyRuntimeObjectGraph(item);
+        if (item) {
+            applyItemCraftMeta(*item, entry.craft);
+            if (!creature.equip(entry.slot, item)) {
+                game.destroyRuntimeObjectGraph(item);
+            } else {
+                refreshed = true;
+            }
         }
     }
     std::vector<std::shared_ptr<Item>> stale;
@@ -746,7 +810,11 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
     for (auto &item : stale) {
         if (auto taken = creature.takeEquippedItem(item)) {
             game.destroyRuntimeObjectGraph(taken);
+            refreshed = true;
         }
+    }
+    if (refreshed) {
+        creature.refreshEquippedItems();
     }
 }
 

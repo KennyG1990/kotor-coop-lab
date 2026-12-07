@@ -18,6 +18,7 @@ class CreatureAttributes;
 class CreatureClass;
 class Creature;
 class Game;
+class Item;
 class IFeats;
 class ISpells;
 
@@ -151,6 +152,10 @@ net::CharacterSheet coopCharacterSheet(const Creature &creature, bool levelUpAll
 
 /** Client: bring the local copy's attributes, XP and gear to the host's sheet. */
 void applyCoopCharacterSheet(Game &game, Creature &creature, const net::CharacterSheet &sheet);
+
+/** Extract and apply bounded custom craft metadata between Item and wire/vault structs. */
+net::ItemCraftMeta itemCraftMetaFromItem(const Item &item);
+void applyItemCraftMeta(Item &item, const net::ItemCraftMeta &meta);
 
 } // namespace game
 

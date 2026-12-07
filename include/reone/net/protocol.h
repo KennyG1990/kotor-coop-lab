@@ -39,9 +39,13 @@ constexpr size_t kMaxInventoryItems = 1024;
 constexpr size_t kMaxSheetEntries = 1024; // feats or powers on a character sheet
 constexpr size_t kMaxSheetEquipment = 24;
 /** Free Mode: a guest's character travels whole, so it may be larger than a client's other messages. */
-constexpr size_t kMaxGuestCharacterBytes = 16384;
+constexpr size_t kMaxGuestCharacterBytes = 65536;
 constexpr size_t kMaxGuestItems = 400;
 constexpr size_t kMaxStoreItems = 400;
+constexpr size_t kMaxItemCustomProps = 6;
+constexpr size_t kMaxCraftIdBytes = 24;
+constexpr size_t kMaxCraftNameBytes = 64;
+constexpr size_t kMaxMakerMarkBytes = 64;
 
 enum class MessageType : uint8_t {
     Hello = 1,         // client -> host
@@ -649,11 +653,57 @@ struct ReadyCheck {
 /** InventoryItem::flags */
 constexpr uint8_t kInventoryUsable = 1 << 0; // has an Activate Item power (medpacs, grenades, shields)
 
+struct ItemCustomProp {
+    uint16_t propertyName {0};
+    uint16_t subtype {0};
+    uint8_t costTable {0};
+    uint16_t costValue {0};
+    uint8_t paramTable {0};
+    uint8_t paramValue {0};
+    uint8_t chanceAppear {100};
+
+    bool operator==(const ItemCustomProp &other) const {
+        return propertyName == other.propertyName &&
+               subtype == other.subtype &&
+               costTable == other.costTable &&
+               costValue == other.costValue &&
+               paramTable == other.paramTable &&
+               paramValue == other.paramValue &&
+               chanceAppear == other.chanceAppear;
+    }
+};
+
+struct ItemCraftMeta {
+    std::string craftId;
+    std::string customName;
+    std::string makerMark;
+    uint8_t flags {0};
+    uint8_t durability {255};
+    std::vector<ItemCustomProp> customProps;
+
+    bool empty() const {
+        return craftId.empty() && customName.empty() && makerMark.empty() &&
+               flags == 0 && durability == 255 && customProps.empty();
+    }
+
+    bool operator==(const ItemCraftMeta &other) const {
+        return craftId == other.craftId &&
+               customName == other.customName &&
+               makerMark == other.makerMark &&
+               flags == other.flags &&
+               durability == other.durability &&
+               customProps == other.customProps;
+    }
+
+    bool operator!=(const ItemCraftMeta &other) const { return !(*this == other); }
+};
+
 struct InventoryItem {
     uint32_t id {0}; // host item id
     std::string resref;
     uint16_t stack {1};
     uint8_t flags {0};
+    ItemCraftMeta craft;
 };
 
 /** The shared party inventory (design item 4), resent whenever it changes. */
@@ -672,6 +722,7 @@ struct SheetEquipment {
     uint8_t slot {0};
     uint32_t id {0}; // host item id
     std::string resref;
+    ItemCraftMeta craft;
 };
 
 /**
@@ -702,6 +753,7 @@ struct GuestItem {
     uint8_t slot {kGuestInventory};
     uint32_t upgrades {0};       // installed upgrade rows (upgrade.2da bits), set at a workbench
     int16_t modelVariation {-1}; // a lightsaber's blade colour from a colour crystal, or -1
+    ItemCraftMeta craft;
 };
 
 /**

@@ -531,6 +531,57 @@ TEST(NetRoundTrip, guest_character_at_its_limits) {
     (void)bytes;
 }
 
+TEST(NetRoundTrip, item_craft_metadata_roundtrips_in_inventory_sheet_and_guest) {
+    ItemCraftMeta meta;
+    meta.craftId = "cr_0001";
+    meta.customName = "Masterwork Viper Blade";
+    meta.makerMark = "Forged by Kael - Q940";
+    meta.flags = 0x02;
+    meta.durability = 85;
+    meta.customProps.push_back(ItemCustomProp {9, 84, 0, 0, 0, 0, 100});
+    meta.customProps.push_back(ItemCustomProp {36, 5, 1, 4, 0, 0, 100});
+
+    SharedInventory inv;
+    inv.owner = 77;
+    inv.credits = 500;
+    inv.items.push_back({10, "g_w_vbroswrd01", 1, 0, {}});
+    inv.items.push_back({11, "g_w_lghtsbr01", 1, 0, meta});
+    SharedInventory invBack;
+    ASSERT_TRUE(decode(encode(inv), invBack));
+    ASSERT_EQ(2u, invBack.items.size());
+    EXPECT_TRUE(invBack.items[0].craft.empty());
+    EXPECT_EQ(meta, invBack.items[1].craft);
+
+    CharacterSheet sheet;
+    sheet.creature = 99;
+    sheet.xp = 1200;
+    sheet.classes = {{1, 5}};
+    sheet.baseHp = 60;
+    sheet.baseFp = 40;
+    sheet.equipment.push_back({4, 11, "g_w_lghtsbr01", meta});
+    CharacterSheet sheetBack;
+    ASSERT_TRUE(decode(encode(sheet), sheetBack));
+    ASSERT_EQ(1u, sheetBack.equipment.size());
+    EXPECT_EQ(meta, sheetBack.equipment[0].craft);
+
+    GuestCharacter g;
+    g.name = "Crafter";
+    g.appearance = 90;
+    g.gender = 0;
+    g.portrait = 5;
+    g.classes = {{1, 5}};
+    g.baseHp = 55;
+    g.currentHp = 55;
+    g.baseFp = 20;
+    g.items.push_back({"g_w_lghtsbr01", 1, 4, 0, 3, meta});
+    g.items.push_back({"g_i_medeqpmnt01", 2, kGuestInventory, 0, -1, {}});
+    GuestCharacter gBack;
+    ASSERT_TRUE(decode(encode(g), gBack));
+    ASSERT_EQ(2u, gBack.items.size());
+    EXPECT_EQ(meta, gBack.items[0].craft);
+    EXPECT_TRUE(gBack.items[1].craft.empty());
+}
+
 TEST(NetRoundTrip, bench_view_at_its_limits_and_closed) {
     BenchView v;
     v.bench = UINT32_MAX;

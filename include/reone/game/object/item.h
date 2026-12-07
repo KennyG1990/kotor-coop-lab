@@ -54,6 +54,11 @@ public:
     static constexpr uint8_t kNoUpgradeType = 0xff;
     // upgrade.2da rows an item can remember (the Upgrades field is 32 bits).
     static constexpr int kMaxUpgradeRows = 32;
+    static constexpr size_t kMaxCustomProperties = 6;
+    static constexpr uint8_t kCraftFlagCorrupted = 1 << 0;
+    static constexpr uint8_t kCraftFlagMasterwork = 1 << 1;
+    static constexpr uint8_t kCraftFlagAttenuated = 1 << 2;
+    static constexpr uint8_t kNoDurability = 255;
 
     struct PropertyEntry {
         uint8_t chanceAppear {0};
@@ -116,7 +121,7 @@ public:
 
     const std::string &baseBodyVariation() const { return _baseBodyVariation; }
     const std::string &itemClass() const { return _itemClass; }
-    const std::string &localizedName() const { return _localizedName.str(); }
+    const std::string &localizedName() const { return !_customName.empty() ? _customName : _localizedName.str(); }
     float attackRange() const { return _attackRange; }
     /** baseitems.2da prefattackdist: the distance a wielder prefers to attack from. */
     float preferredAttackDistance() const { return _preferredAttackDistance; }
@@ -202,6 +207,30 @@ public:
     bool isNonEquippable() const { return _nonEquippable; }
     void setNonEquippable(bool value) { _nonEquippable = value; }
 
+    bool hasCraftMetadata() const {
+        return !_craftId.empty() || !_customName.empty() || !_makerMark.empty() ||
+               !_customProperties.empty() || _durability != kNoDurability ||
+               (_craftFlags & (kCraftFlagCorrupted | kCraftFlagMasterwork | kCraftFlagAttenuated)) != 0;
+    }
+    const std::string &craftId() const { return _craftId; }
+    const std::string &customName() const { return _customName; }
+    const std::string &makerMark() const { return _makerMark; }
+    uint8_t craftFlags() const { return _craftFlags; }
+    uint8_t durability() const { return _durability; }
+    bool isAttenuated() const {
+        return (_durability != kNoDurability && _durability < 20) ||
+               (_craftFlags & kCraftFlagAttenuated) != 0;
+    }
+    const std::vector<PropertyEntry> &customProperties() const { return _customProperties; }
+    void setCraftMetadata(
+        std::string craftId,
+        std::string customName,
+        std::string makerMark,
+        uint8_t craftFlags,
+        uint8_t durability,
+        std::vector<PropertyEntry> customProps);
+    void setCraftDurability(uint8_t durability);
+
 private:
     friend class ModuleSnapshotBuilder;
     // Serializable
@@ -271,6 +300,13 @@ private:
     int _activateSpellCost {0};
     int _disguiseAppearance {-1};
     std::vector<PropertyEntry> _properties;
+    size_t _basePropertyCount {0};
+    std::string _craftId;
+    std::string _customName;
+    std::string _makerMark;
+    uint8_t _craftFlags {0};
+    uint8_t _durability {kNoDurability};
+    std::vector<PropertyEntry> _customProperties;
     std::shared_ptr<audio::AudioSource> _audioSource;
 
     // Blueprint
@@ -280,6 +316,7 @@ private:
     void deserializeProperties(const resource::Gff &gff);
     void deserializeBase(const resource::Gff &gff);
     void loadAmmunitionType();
+    void rebuildActiveProperties();
     // END Blueprint
 };
 

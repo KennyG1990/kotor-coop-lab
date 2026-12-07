@@ -158,6 +158,7 @@ void CoopSession::hostSendInventories() {
             entry.resref = resref;
             entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
             entry.flags = item->activateSpell() ? kInventoryUsable : 0;
+            entry.craft = itemCraftMetaFromItem(*item);
             inventory.items.push_back(std::move(entry));
         }
     }
@@ -318,11 +319,17 @@ void CoopSession::clientHandleInventory(const SharedInventory &inventory) {
                 continue;
             }
             local->setStackSize(entry.stack);
+            applyItemCraftMeta(*local, entry.craft);
             player->addItem(local);
             _invHost[entry.id] = local->id();
             _invLocal[local->id()] = entry.id;
-        } else if (local->stackSize() != entry.stack) {
-            local->setStackSize(entry.stack);
+        } else {
+            if (local->stackSize() != entry.stack) {
+                local->setStackSize(entry.stack);
+            }
+            if (itemCraftMetaFromItem(*local) != entry.craft) {
+                applyItemCraftMeta(*local, entry.craft);
+            }
         }
     }
 }

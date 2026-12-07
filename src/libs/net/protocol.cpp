@@ -415,6 +415,71 @@ bool validResRef(const std::string &text) {
     return true;
 }
 
+bool validCraftId(const std::string &text) {
+    if (text.size() > kMaxCraftIdBytes) {
+        return false;
+    }
+    for (char c : text) {
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void writeCraftMeta(ByteWriter &w, const ItemCraftMeta &craft) {
+    w.str(craft.craftId);
+    w.str(craft.customName);
+    w.str(craft.makerMark);
+    w.u8(craft.flags);
+    w.u8(craft.durability);
+    uint8_t propCount = static_cast<uint8_t>(std::min(craft.customProps.size(), kMaxItemCustomProps));
+    w.u8(propCount);
+    for (uint8_t i = 0; i < propCount; ++i) {
+        const auto &p = craft.customProps[i];
+        w.u16(p.propertyName);
+        w.u16(p.subtype);
+        w.u8(p.costTable);
+        w.u16(p.costValue);
+        w.u8(p.paramTable);
+        w.u8(p.paramValue);
+        w.u8(p.chanceAppear);
+    }
+}
+
+bool readCraftMeta(ByteReader &r, ItemCraftMeta &craft) {
+    craft = ItemCraftMeta();
+    craft.craftId = r.str();
+    craft.customName = r.str();
+    craft.makerMark = r.str();
+    craft.flags = r.u8();
+    craft.durability = r.u8();
+    uint8_t propCount = r.u8();
+    if (!r.ok() || !validCraftId(craft.craftId) ||
+        craft.customName.size() > kMaxCraftNameBytes || !validText(craft.customName) ||
+        craft.makerMark.size() > kMaxMakerMarkBytes || !validText(craft.makerMark) ||
+        (craft.durability > 100 && craft.durability != 255) ||
+        propCount > kMaxItemCustomProps) {
+        return false;
+    }
+    craft.customProps.reserve(propCount);
+    for (uint8_t i = 0; i < propCount; ++i) {
+        ItemCustomProp p;
+        p.propertyName = r.u16();
+        p.subtype = r.u16();
+        p.costTable = r.u8();
+        p.costValue = r.u16();
+        p.paramTable = r.u8();
+        p.paramValue = r.u8();
+        p.chanceAppear = r.u8();
+        if (!r.ok()) {
+            return false;
+        }
+        craft.customProps.push_back(p);
+    }
+    return true;
+}
+
 } // namespace
 
 bool isClientMessage(MessageType type) {
@@ -1573,11 +1638,25 @@ std::vector<uint8_t> encode(const SharedInventory &m) {
     w.u32(m.owner);
     w.i32(m.credits);
     w.u16(static_cast<uint16_t>(m.items.size()));
+    uint16_t craftCount = 0;
     for (const auto &item : m.items) {
         w.u32(item.id);
         w.str(item.resref);
         w.u16(item.stack);
         w.u8(item.flags);
+        if (!item.craft.empty()) {
+            ++craftCount;
+        }
+    }
+    if (craftCount > 0) {
+        w.u8(1);
+        w.u16(craftCount);
+        for (size_t i = 0; i < m.items.size(); ++i) {
+            if (!m.items[i].craft.empty()) {
+                w.u16(static_cast<uint16_t>(i));
+                writeCraftMeta(w, m.items[i].craft);
+            }
+        }
     }
     return w.take();
 }
@@ -1604,6 +1683,24 @@ bool decode(const std::vector<uint8_t> &bytes, SharedInventory &out) {
             return false;
         }
         out.items.push_back(std::move(item));
+    }
+    if (r.ok() && r.remaining() > 0) {
+        if (r.u8() != 1) {
+            return false;
+        }
+        uint16_t craftCount = r.u16();
+        if (!r.ok() || craftCount == 0 || craftCount > out.items.size()) {
+            return false;
+        }
+        for (uint16_t i = 0; i < craftCount; ++i) {
+            uint16_t idx = r.u16();
+            if (!r.ok() || idx >= out.items.size() || !out.items[idx].craft.empty()) {
+                return false;
+            }
+            if (!readCraftMeta(r, out.items[idx].craft) || out.items[idx].craft.empty()) {
+                return false;
+            }
+        }
     }
     return finish(r);
 }
@@ -1635,10 +1732,24 @@ std::vector<uint8_t> encode(const CharacterSheet &m) {
     w.i16(m.baseHp);
     w.i16(m.baseFp);
     w.u8(static_cast<uint8_t>(m.equipment.size()));
+    uint8_t craftCount = 0;
     for (const auto &entry : m.equipment) {
         w.u8(entry.slot);
         w.u32(entry.id);
         w.str(entry.resref);
+        if (!entry.craft.empty()) {
+            ++craftCount;
+        }
+    }
+    if (craftCount > 0) {
+        w.u8(1);
+        w.u8(craftCount);
+        for (size_t i = 0; i < m.equipment.size(); ++i) {
+            if (!m.equipment[i].craft.empty()) {
+                w.u8(static_cast<uint8_t>(i));
+                writeCraftMeta(w, m.equipment[i].craft);
+            }
+        }
     }
     return w.take();
 }
@@ -1700,6 +1811,24 @@ bool decode(const std::vector<uint8_t> &bytes, CharacterSheet &out) {
             return false;
         }
         out.equipment.push_back(std::move(entry));
+    }
+    if (r.ok() && r.remaining() > 0) {
+        if (r.u8() != 1) {
+            return false;
+        }
+        uint8_t craftCount = r.u8();
+        if (!r.ok() || craftCount == 0 || craftCount > out.equipment.size()) {
+            return false;
+        }
+        for (uint8_t i = 0; i < craftCount; ++i) {
+            uint8_t idx = r.u8();
+            if (!r.ok() || idx >= out.equipment.size() || !out.equipment[idx].craft.empty()) {
+                return false;
+            }
+            if (!readCraftMeta(r, out.equipment[idx].craft) || out.equipment[idx].craft.empty()) {
+                return false;
+            }
+        }
     }
     return finish(r);
 }
@@ -1768,9 +1897,23 @@ std::vector<uint8_t> encode(const GuestCharacter &m) {
     w.u8(1);
     w.i32(m.components);
     w.i32(m.chemicals);
+    uint16_t craftCount = 0;
     for (const auto &item : m.items) {
         w.u32(item.upgrades);
         w.i16(item.modelVariation);
+        if (!item.craft.empty()) {
+            ++craftCount;
+        }
+    }
+    if (craftCount > 0) {
+        w.u8(2);
+        w.u16(craftCount);
+        for (size_t i = 0; i < m.items.size(); ++i) {
+            if (!m.items[i].craft.empty()) {
+                w.u16(static_cast<uint16_t>(i));
+                writeCraftMeta(w, m.items[i].craft);
+            }
+        }
     }
     return w.take();
 }
@@ -1858,6 +2001,24 @@ bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out) {
         }
         if (!r.ok() || out.components < 0 || out.chemicals < 0) {
             return false;
+        }
+        if (r.remaining() > 0) {
+            if (r.u8() != 2) {
+                return false;
+            }
+            uint16_t craftCount = r.u16();
+            if (!r.ok() || craftCount == 0 || craftCount > out.items.size()) {
+                return false;
+            }
+            for (uint16_t i = 0; i < craftCount; ++i) {
+                uint16_t idx = r.u16();
+                if (!r.ok() || idx >= out.items.size() || !out.items[idx].craft.empty()) {
+                    return false;
+                }
+                if (!readCraftMeta(r, out.items[idx].craft) || out.items[idx].craft.empty()) {
+                    return false;
+                }
+            }
         }
     }
     return finish(r);

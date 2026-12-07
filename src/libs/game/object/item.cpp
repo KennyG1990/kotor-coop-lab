@@ -109,6 +109,7 @@ void Item::deserializeAll(
     gff.readBool(_nonEquippable, "NonEquippable");
 
     deserializeProperties(gff);
+    _basePropertyCount = _properties.size();
     deserializeBase(gff);
 
     loadAmmunitionType();
@@ -335,6 +336,13 @@ void Item::clone(const Item &from) {
     _activateSpell = from._activateSpell;
     _disguiseAppearance = from._disguiseAppearance;
     _properties = from._properties;
+    _basePropertyCount = from._basePropertyCount;
+    _craftId = from._craftId;
+    _customName = from._customName;
+    _makerMark = from._makerMark;
+    _craftFlags = from._craftFlags;
+    _durability = from._durability;
+    _customProperties = from._customProperties;
 
     _audioSource = from._audioSource;
 }
@@ -435,6 +443,9 @@ bool Item::isEquippable(int slot) const {
 }
 
 bool Item::isStackCompatibleWith(const Item &other) const {
+    if (hasCraftMetadata() || other.hasCraftMetadata()) {
+        return false;
+    }
     auto sameProperty = [](const PropertyEntry &lhs, const PropertyEntry &rhs) {
         return lhs.chanceAppear == rhs.chanceAppear &&
                lhs.costTable == rhs.costTable &&
@@ -492,6 +503,80 @@ void Item::setIdentified(bool value) {
 
 void Item::setEquipped(bool equipped) {
     _equipped = equipped;
+}
+
+static bool isNegativeCraftProperty(const Item::PropertyEntry &entry) {
+    switch (static_cast<ItemProperty>(entry.propertyName)) {
+    case ItemProperty::DamageVulnerability:
+    case ItemProperty::DecreasedAc:
+    case ItemProperty::DecreasedSavingThrows:
+    case ItemProperty::DecreasedSavingThrowsSpecific:
+    case ItemProperty::DecreasedAbilityScore:
+    case ItemProperty::DecreasedSkillModifier:
+    case ItemProperty::AttackPenalty:
+    case ItemProperty::DecreasedAttackModifier:
+    case ItemProperty::DecreasedDamage:
+    case ItemProperty::BlasterBoltDeflectDecrease:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void Item::rebuildActiveProperties() {
+    if (_basePropertyCount > _properties.size()) {
+        _basePropertyCount = _properties.size();
+    }
+    _properties.resize(_basePropertyCount);
+    const bool attenuated = isAttenuated();
+    for (const auto &entry : _customProperties) {
+        if (!attenuated || isNegativeCraftProperty(entry)) {
+            _properties.push_back(entry);
+        }
+    }
+}
+
+void Item::setCraftMetadata(
+    std::string craftId,
+    std::string customName,
+    std::string makerMark,
+    uint8_t craftFlags,
+    uint8_t durability,
+    std::vector<PropertyEntry> customProps) {
+
+    _craftId = std::move(craftId);
+    _customName = std::move(customName);
+    _makerMark = std::move(makerMark);
+    if (customProps.size() > kMaxCustomProperties) {
+        customProps.resize(kMaxCustomProperties);
+    }
+    _customProperties = std::move(customProps);
+    if (durability != kNoDurability && durability > 100) {
+        durability = 100;
+    }
+    _durability = durability;
+    _craftFlags = craftFlags & (kCraftFlagCorrupted | kCraftFlagMasterwork | kCraftFlagAttenuated);
+    if (_durability != kNoDurability) {
+        if (_durability < 20) {
+            _craftFlags |= kCraftFlagAttenuated;
+        } else {
+            _craftFlags &= static_cast<uint8_t>(~kCraftFlagAttenuated);
+        }
+    }
+    rebuildActiveProperties();
+}
+
+void Item::setCraftDurability(uint8_t durability) {
+    if (durability != kNoDurability && durability > 100) {
+        durability = 100;
+    }
+    _durability = durability;
+    if (_durability != kNoDurability && _durability < 20) {
+        _craftFlags |= kCraftFlagAttenuated;
+    } else {
+        _craftFlags &= static_cast<uint8_t>(~kCraftFlagAttenuated);
+    }
+    rebuildActiveProperties();
 }
 
 } // namespace game

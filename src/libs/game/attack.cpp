@@ -309,7 +309,9 @@ static void applyBlasterDeflection(
         return;
     }
     int deflectRoll = randomInt(1, 20);
-    int deflectBonus = blasterDeflectionFeatBonus(*targetCreature) - rangedDeflectionPenalty(weapon, feat);
+    int deflectBonus = blasterDeflectionFeatBonus(*targetCreature) +
+                       targetCreature->getBlasterDeflectionModifier() -
+                       rangedDeflectionPenalty(weapon, feat);
     int attackTotal = resolution.roll + attackBonus;
     if (resolveBlasterDeflection(deflectRoll, deflectBonus, attackTotal)) {
         resolution.result = AttackResultType::Deflected;

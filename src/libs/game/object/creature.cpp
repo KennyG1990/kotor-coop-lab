@@ -3878,6 +3878,53 @@ void Creature::appendEquippedItemEffects(
             append(_game.newEffect<BonusFeatEffect>(
                 static_cast<FeatType>(property.subtype)));
             break;
+        case ItemProperty::SkillBonus: {
+            int amount = property.costTable > 0
+                             ? getItemPropertyValue(_services, property, "value", 0)
+                             : static_cast<int>(property.costValue);
+            if (amount > 0) {
+                append(_game.newEffect<SkillIncreaseEffect>(
+                    static_cast<SkillType>(property.subtype), amount));
+            }
+            break;
+        }
+        case ItemProperty::DecreasedSkillModifier: {
+            int amount = std::abs(property.costTable > 0
+                                      ? getItemPropertyValue(_services, property, "value", 0)
+                                      : static_cast<int>(property.costValue));
+            if (amount > 0) {
+                append(_game.newEffect<SkillDecreaseEffect>(
+                    static_cast<SkillType>(property.subtype), amount));
+            }
+            break;
+        }
+        case ItemProperty::BlasterBoltDeflectIncrease: {
+            int amount = property.costTable > 0
+                             ? getItemPropertyValue(_services, property, "value", 0)
+                             : static_cast<int>(property.costValue);
+            if (amount > 0) {
+                append(_game.newEffect<BlasterDeflectionIncreaseEffect>(amount));
+            }
+            break;
+        }
+        case ItemProperty::BlasterBoltDeflectDecrease: {
+            int amount = std::abs(property.costTable > 0
+                                      ? getItemPropertyValue(_services, property, "value", 0)
+                                      : static_cast<int>(property.costValue));
+            if (amount > 0) {
+                append(_game.newEffect<BlasterDeflectionDecreaseEffect>(amount));
+            }
+            break;
+        }
+        case ItemProperty::ImprovedForceResistance: {
+            int amount = property.costTable > 0
+                             ? getItemPropertyValue(_services, property, "value", 0)
+                             : static_cast<int>(property.costValue);
+            if (amount > 0) {
+                append(_game.newEffect<ForceResistanceIncreaseEffect>(amount));
+            }
+            break;
+        }
         case ItemProperty::Immunity:
             append(_game.newEffect<ImmunityEffect>(
                 static_cast<ImmunityType>(property.subtype)));

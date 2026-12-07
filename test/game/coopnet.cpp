@@ -7881,6 +7881,141 @@ TEST_F(CoopFreeWhisperIsolationTest, slash_whispers_never_leak_to_other_clients_
     EXPECT_TRUE(sawPublic);
 }
 
+TEST_F(CoopDedicatedSessionTest, host_sandbox_forge_item_allowlist_durability_and_take_item) {
+    auto twoDa = [](const std::vector<std::string> &cols, const std::vector<std::vector<std::string>> &rows) {
+        TwoDA::Builder b;
+        b.columns(cols);
+        for (const auto &r : rows) b.row(r);
+        return std::shared_ptr<TwoDA>(b.build());
+    };
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(twoDa(
+            {"equipableslots", "itemclass", "stacking", "weapontype", "rangedweapon", "modeltype",
+             "baseac", "dexbonus", "numdice", "dietoroll", "damageflags", "critthreat", "crithitmult"},
+            {{"0x00030", "w_lghtsbr", "1", "1", "0", "0", "", "", "2", "8", "128", "2", "2"}})));
+    std::vector<std::vector<std::string>> costTables(26, {"", "", "0"});
+    costTables[1] = {"iprp_bonuscost", "Bonus", "0"};
+    costTables[4] = {"iprp_meleecost", "Melee", "0"};
+    costTables[12] = {"iprp_neg5cost", "Neg5", "0"};
+    costTables[25] = {"iprp_onhitdc", "OnHitDC", "0"};
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_costtable"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(twoDa({"name", "label", "clientload"}, costTables)));
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_bonuscost"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(twoDa({"name", "label", "cost", "value"},
+                                     {{"0", "0", "0", "0"}, {"1", "+1", "1", "1"}, {"2", "+2", "2", "2"},
+                                      {"3", "+3", "3", "3"}, {"4", "+4", "4", "4"}})));
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_meleecost"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(twoDa({"name", "label", "cost", "value"},
+                                     {{"0", "0", "0", "0"}, {"1", "+1", "1", "1"}, {"2", "+2", "2", "2"}, {"3", "+3", "3", "3"}})));
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_neg5cost"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(twoDa({"name", "label", "cost", "value"},
+                                     {{"0", "0", "0", "0"}, {"1", "-1", "1", "-1"}, {"2", "-2", "2", "-2"}})));
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_onhitdc"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(twoDa({"name", "label", "value"},
+                                     {{"0", "10", "10"}, {"1", "14", "14"}, {"2", "16", "16"}, {"3", "18", "18"}})));
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_onhitdur"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(twoDa({"name", "label", "effectchance", "durationrounds"},
+                                     {{"0", "25%", "25", "2"}})));
+
+    auto uti = Gff::Builder()
+                   .field(Gff::Field::newCExoString("Tag", "mock_saber"))
+                   .field(Gff::Field::newResRef("TemplateResRef", "mock_saber"))
+                   .field(Gff::Field::newInt("BaseItem", 0))
+                   .field(Gff::Field::newWord("StackSize", 1))
+                   .build();
+    ON_CALL(_engine.resourceModule().gffs(), get("mock_saber", ResType::Uti))
+        .WillByDefault(Return(uti));
+
+    _password = "tableword";
+    boost::json::object vmOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"vault_mode", "1"}, vmOut));
+    join(sampleGuest());
+    tick();
+
+    const uint32_t aliceId = guestId();
+    auto alice = _game->getObjectById<Creature>(aliceId);
+    ASSERT_TRUE(alice);
+
+    // Negative security checks: InstantDeath OnHit, >6 props, over-cap attack, banned feat
+    boost::json::object out;
+    const std::string badDeath = encodeBase64(
+        R"({"resref":"mock_saber","craft_id":"cr_bad1","name":"Bad","props":[{"kind":"on_hit","subtype":"instant_death","value":16}]})");
+    EXPECT_NE("", _session->hostSandboxOp({"forge_item", "Alice", badDeath}, out));
+
+    out.clear();
+    const std::string badOverCap = encodeBase64(
+        R"({"resref":"mock_saber","craft_id":"cr_bad2","name":"Bad","props":[{"kind":"attack_bonus","value":9}]})");
+    EXPECT_NE("", _session->hostSandboxOp({"forge_item", "Alice", badOverCap}, out));
+
+    out.clear();
+    const std::string badFeat = encodeBase64(
+        R"({"resref":"mock_saber","craft_id":"cr_bad3","name":"Bad","props":[{"kind":"bonus_feat","subtype":"proficiency_all"}]})");
+    EXPECT_NE("", _session->hostSandboxOp({"forge_item", "Alice", badFeat}, out));
+
+    out.clear();
+    const std::string badStunDc18 = encodeBase64(
+        R"({"resref":"mock_saber","craft_id":"cr_bad4","name":"Bad","props":[{"kind":"on_hit","subtype":"stun","value":18}]})");
+    EXPECT_NE("", _session->hostSandboxOp({"forge_item", "Alice", badStunDc18}, out));
+
+    // Forge valid Corrupted Masterwork weapon with Toughness, Attack +3, Skill Repair +4, and -2 AC drawback
+    out.clear();
+    const std::string goodSpec = encodeBase64(
+        R"({"resref":"mock_saber","craft_id":"cr_alice_1","name":"Kael Corrupted Saber","maker_mark":"Forged by Alice - Q950","flags":3,"durability":100,"equip":true,"props":[{"kind":"attack_bonus","value":3},{"kind":"bonus_feat","subtype":"toughness"},{"kind":"skill_bonus","subtype":"repair","value":4},{"kind":"decreased_ac","value":2}]})");
+    ASSERT_EQ("", _session->hostSandboxOp({"forge_item", "Alice", goodSpec}, out));
+    EXPECT_TRUE(out.at("ok").as_bool());
+    EXPECT_EQ("cr_alice_1", std::string(out.at("craftId").as_string()));
+    EXPECT_TRUE(out.at("equipped").as_bool());
+    EXPECT_FALSE(out.at("attenuated").as_bool());
+    EXPECT_TRUE(alice->hasEffectiveFeat(FeatType::Toughness));
+
+    // Verify coopsandbox inventory exposes custom craft metadata
+    boost::json::object invOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"inventory", "Alice"}, invOut));
+    const auto &items = invOut.at("items").as_array();
+    ASSERT_FALSE(items.empty());
+    bool foundCrafted = false;
+    for (const auto &iv : items) {
+        const auto &io = iv.as_object();
+        if (io.contains("craftId") && std::string(io.at("craftId").as_string()) == "cr_alice_1") {
+            foundCrafted = true;
+            EXPECT_EQ("Kael Corrupted Saber", std::string(io.at("name").as_string()));
+            EXPECT_EQ("Forged by Alice - Q950", std::string(io.at("makerMark").as_string()));
+            EXPECT_EQ(100, io.at("durability").as_int64());
+            EXPECT_FALSE(io.at("attenuated").as_bool());
+        }
+    }
+    EXPECT_TRUE(foundCrafted);
+
+    // Drop durability below 20 -> positive props attenuate while equipped item remains intact
+    boost::json::object durOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"item_durability", "Alice", "all_equipped", "set", "12"}, durOut));
+    EXPECT_FALSE(alice->hasEffectiveFeat(FeatType::Toughness));
+    EXPECT_TRUE(alice->getEquippedItem(InventorySlots::rightWeapon) != nullptr);
+
+    // Repair back to 100 -> feat returns cleanly
+    durOut.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"item_durability", "Alice", "cr_alice_1", "set", "100"}, durOut));
+    EXPECT_TRUE(alice->hasEffectiveFeat(FeatType::Toughness));
+
+    // Forge a second unequipped copy with bounded OnHit Stun DC14 and ensure take_item can only remove it when targeted by craft_id
+    out.clear();
+    const std::string bagSpec = encodeBase64(
+        R"({"resref":"mock_saber","craft_id":"cr_bag_2","name":"Spare Saber","maker_mark":"Forged by Alice","flags":2,"durability":100,"equip":false,"props":[{"kind":"keen"},{"kind":"on_hit","subtype":"stun","value":14}]})");
+    ASSERT_EQ("", _session->hostSandboxOp({"forge_item", "Alice", bagSpec}, out));
+    boost::json::object tkOut;
+    EXPECT_NE("", _session->hostSandboxOp({"take_item", "Alice", "mock_saber", "1"}, tkOut))
+        << "plain take_item without craft_id must not eat forged gear";
+    ASSERT_EQ("", _session->hostSandboxOp({"take_item", "Alice", "mock_saber", "1", "cr_bag_2"}, tkOut));
+    EXPECT_EQ(1, tkOut.at("removed").as_int64());
+}
+
 
 
 
