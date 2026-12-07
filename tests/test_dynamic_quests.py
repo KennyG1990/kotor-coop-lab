@@ -40,6 +40,7 @@ def _make_zone_daemon(tmp: Path, zone_id: str, *, galaxy_mode: str = 'k1', level
         galaxy_mode=galaxy_mode,
         bot_count=0,
         jedi_unlock_level=8,
+        allow_player_chat_commands=True,
     ).clean()
     daemon = sbx_srv.SandboxServerDaemon(
         root, host, tmp / 'srv', cfg, ai_router=_OfflineAiRouter(), seed=17,

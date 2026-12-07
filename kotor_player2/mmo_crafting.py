@@ -26,6 +26,8 @@ import random
 import threading
 import time
 
+from . import conquest as conquest_mod
+from . import factions as factions_mod
 from . import mmo_economy as econ
 from . import settings_page
 
@@ -2502,14 +2504,27 @@ def handle_node_harvest(daemon, cid: int, pname: str, guest_entry: dict, role: s
     planet = getattr(daemon.zone, 'planet', 'Dantooine') or 'Dantooine'
     epoch = current_epoch_index()
     stats = roll_planet_survey(mgr.server_seed, planet, epoch)
-    qty = 2 if getattr(daemon.zone, 'kind', 'hub') in ('frontier', 'wilds') else 1
+    qty = 2 if getattr(daemon.zone, 'kind', 'hub') in ('frontier', 'wilds', 'contested') else 1
+    conquest_tag = ''
+    cmgr = getattr(daemon, 'conquest_mgr', None)
+    gmode = getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'k1') or 'k1'
+    if cmgr is not None and conquest_mod.is_contestable_zone(daemon.zone.zone_id, gmode)[0]:
+        snap = cmgr.get_territory(daemon.zone.zone_id) or {}
+        owner = str(snap.get('owner') or '').strip().lower()
+        prec = daemon._ensure_player(pname, refresh_from_disk=True) if hasattr(daemon, '_ensure_player') else {}
+        pfid = conquest_mod.player_primary_faction(prec)
+        if owner and pfid == owner:
+            cen = factions_mod.censure_record(prec, pfid)
+            if cen.get('status') not in ('probation', 'excommunicated'):
+                qty = max(qty + 1, int(math.ceil(qty * 1.15)))
+                conquest_tag = f" [CONQUEST +15% YIELD: {conquest_mod.faction_short_name(owner)}]"
     ok, summary, _ = mgr.add_material_lot(pname, rec['family'], planet, stats, qty=qty)
     if not ok:
         daemon._say(f'[SURVEY] {summary}')
         return False
     rec['harvested_until'] = ts + NODE_HARVEST_COOLDOWN_SEC
     daemon._say(
-        f"[HARVEST] {pname} mined {summary} | C:{stats['conductivity']} D:{stats['density']} "
+        f"[HARVEST] {pname} mined {summary}{conquest_tag} | C:{stats['conductivity']} D:{stats['density']} "
         f"R:{stats['resonance']} S:{stats['stability']}"
     )
     return True

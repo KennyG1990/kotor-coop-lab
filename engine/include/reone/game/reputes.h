@@ -19,6 +19,7 @@
 
 #include "types.h"
 
+#include <chrono>
 #include <map>
 #include <set>
 #include <utility>
@@ -40,7 +41,17 @@ class Creature;
 enum class PvpOrder : uint8_t {
     None = 0,
     Jedi = 1,
-    Sith = 2
+    Sith = 2,
+    HiddenBeks = 3,
+    BlackVulkars = 4,
+    TheExchange = 5,
+    HuntersLodge = 6,
+    CzerkaCorp = 7,
+    SandPeople = 8,
+    WookieeResistance = 9,
+    GenoHaradan = 10,
+    RepublicFleet = 11,
+    Mandalorians = 12,
 };
 
 class IReputes {
@@ -96,9 +107,20 @@ public:
     virtual bool isFfaPvp(uint32_t creatureId) const { return false; }
     virtual void setPvpOrder(uint32_t creatureId, PvpOrder order) {}
     virtual PvpOrder pvpOrderOf(uint32_t creatureId) const { return PvpOrder::None; }
+    virtual void setOrderRival(PvpOrder first, PvpOrder second, bool rival) {}
+    virtual bool areOrdersRival(PvpOrder first, PvpOrder second) const { return false; }
+    virtual void clearOrderRivals() {}
+    virtual void setBeaconContestant(uint32_t creatureId, bool on) {}
+    virtual bool isBeaconContestant(uint32_t creatureId) const { return false; }
+    virtual void setPvpGraceSeconds(uint32_t creatureId, double seconds) {}
+    virtual bool isPvpGraceProtected(uint32_t creatureId) const { return false; }
+    virtual void clearPvpGrace(uint32_t creatureId) {}
+    virtual void setGarrisonOrder(uint32_t npcId, PvpOrder order) {}
+    virtual PvpOrder garrisonOrderOf(uint32_t npcId) const { return PvpOrder::None; }
+    virtual bool isGarrisonFriendly(const Creature &source, const Creature &target) const { return false; }
     virtual void setAlignPvp(uint32_t creatureId, bool on) {}
     virtual bool isAlignPvp(uint32_t creatureId) const { return false; }
-    virtual bool canPvpEngage(const Creature &source, const Creature &target) const { return false; }
+    virtual bool canPvpEngage(const Creature &source, const Creature &target, bool allowBreakSourceGrace = false) const { return false; }
     virtual void triggerPartyPvp(uint32_t attackerId, uint32_t targetId) {}
     virtual bool inPvpHostile(uint32_t first, uint32_t second) const { return false; }
     virtual void clearPvpHostilityFor(uint32_t creatureId) {}
@@ -114,6 +136,7 @@ class Reputes : public IReputes, boost::noncopyable {
 public:
     Reputes(resource::ITwoDAs &twoDas) :
         _twoDas(twoDas) {
+        seedDefaultRivalOrders();
     }
 
     void init();
@@ -149,9 +172,20 @@ public:
     bool isFfaPvp(uint32_t creatureId) const override;
     void setPvpOrder(uint32_t creatureId, PvpOrder order) override;
     PvpOrder pvpOrderOf(uint32_t creatureId) const override;
+    void setOrderRival(PvpOrder first, PvpOrder second, bool rival) override;
+    bool areOrdersRival(PvpOrder first, PvpOrder second) const override;
+    void clearOrderRivals() override { _rivalOrders.clear(); }
+    void setBeaconContestant(uint32_t creatureId, bool on) override;
+    bool isBeaconContestant(uint32_t creatureId) const override;
+    void setPvpGraceSeconds(uint32_t creatureId, double seconds) override;
+    bool isPvpGraceProtected(uint32_t creatureId) const override;
+    void clearPvpGrace(uint32_t creatureId) override;
+    void setGarrisonOrder(uint32_t npcId, PvpOrder order) override;
+    PvpOrder garrisonOrderOf(uint32_t npcId) const override;
+    bool isGarrisonFriendly(const Creature &source, const Creature &target) const override;
     void setAlignPvp(uint32_t creatureId, bool on) override;
     bool isAlignPvp(uint32_t creatureId) const override;
-    bool canPvpEngage(const Creature &source, const Creature &target) const override;
+    bool canPvpEngage(const Creature &source, const Creature &target, bool allowBreakSourceGrace = false) const override;
     void triggerPartyPvp(uint32_t attackerId, uint32_t targetId) override;
     bool inPvpHostile(uint32_t first, uint32_t second) const override;
     void clearPvpHostilityFor(uint32_t creatureId) override;
@@ -172,9 +206,15 @@ private:
     std::set<uint32_t> _sanctuaryProtected;
     std::set<uint32_t> _ffaPvpFlagged;
     std::map<uint32_t, PvpOrder> _pvpOrder;
+    std::set<std::pair<PvpOrder, PvpOrder>> _rivalOrders;
+    std::set<uint32_t> _beaconContestants;
+    std::map<uint32_t, std::chrono::steady_clock::time_point> _pvpGraceUntil;
+    std::map<uint32_t, PvpOrder> _garrisonOrder;
     std::set<uint32_t> _alignPvpFlagged;
     std::set<std::pair<uint32_t, uint32_t>> _pvpHostilePairs; // smaller id first
     std::map<uint32_t, uint32_t> _instancePhase; // creature id -> instance phase (0 = shared)
+
+    void seedDefaultRivalOrders();
 
     void loadBase(
         const resource::TwoDA &repute,

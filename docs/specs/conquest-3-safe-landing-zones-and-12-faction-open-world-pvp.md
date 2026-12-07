@@ -3,11 +3,11 @@ id: CONQUEST-3
 title: Safe Landing Zones, 12-Faction C++ PvpOrder Expansion & Warfront vs Hardcore Open-World PvP
 repo: kotor-unscripted
 milestone: v0.10.0-conquest-and-ailive
-status: Todo
+status: Done
 labels: enhancement, pvp, conquest, cpp, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/engine/include/reone/game/reputes.h, kotor-coop/engine/src/libs/game/coopfree.cpp, kotor-coop/engine/src/libs/game/reputes.cpp, kotor-coop/kotor_player2/sandbox_server.py
-commits: Pending implementation
-validation: Pending C++ GTests (reputes/coopfree) and 2-client hidden-engine PvP sanctuary & grace shield harness
+commits: Implemented on main (DIEGETIC-1 + CONQUEST-2/3 + FACTION-3 wave)
+validation: engine tests.exe --gtest_filter=*CoopNet*:*Repute*:*NoStory* (56/56) + pytest tests (2105/2105) + tools/mmo_conquest_full_e2e_harness.py (7/7, validation/2026-12-07-conquest-2-3-faction-3-diegetic-e2e.json)
 ---
 
 # [CONQUEST-3] Safe Landing Zones, 12-Faction C++ PvpOrder Expansion & Warfront vs Hardcore Open-World PvP

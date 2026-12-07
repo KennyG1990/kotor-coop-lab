@@ -6,6 +6,7 @@ import math
 import time
 
 from . import (
+    mmo_comlink as comlink_mod,
     mmo_raids as raids_mod,
     sandbox as sandbox_mod,
 )
@@ -496,11 +497,13 @@ class TransitAndHudMixin:
                 ),
                 'rows': [
                     '1. Refresh Plotted Course',
+                    '2. Galactic War Map (>Conquest)',
                 ],
                 'back': 'Close',
             }
             callbacks = [
                 lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
+                lambda c=int(cid), p=pname, g=guest: comlink_mod.open_conquest_map_menu(self, c, p, g, page=0),
             ]
             self.send_remote_menu(int(cid), spec, callbacks)
             return
@@ -516,7 +519,7 @@ class TransitAndHudMixin:
                     '2. Raid: Trayus Core - Sion/Traya (50)',
                     '3. Raid: Secret Tomb - Revan (Lv 50)',
                     '4. << KotOR II Worlds',
-                    '5. << Classic Core Worlds',
+                    '5. Galactic War Map (>Conquest)',
                 ],
                 'back': 'Close',
             }
@@ -525,7 +528,7 @@ class TransitAndHudMixin:
                 lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_trayus', cl),
                 lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_revan', cl),
                 lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=4),
-                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
+                lambda c=int(cid), p=pname, g=guest: comlink_mod.open_conquest_map_menu(self, c, p, g, page=0),
             ]
         elif has_k2 and page == 4:
             spec = {
@@ -550,11 +553,11 @@ class TransitAndHudMixin:
             ]
         elif page == 3:
             sf_row = '3. Raid: The Star Forge (Lv 50 Malak)' if has_k2 else '3. Raid: The Star Forge (Lv 20 Endgame)'
-            nav_row4 = '4. K2 Worlds & Lv 50 Raids >>' if has_k2 else '4. << Outer Rim Worlds'
+            nav_row4 = '4. K2 Worlds & Lv 50 Raids >>' if has_k2 else '4. Galactic War Map (>Conquest)'
             nav_cb4 = (
                 (lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=4))
                 if has_k2
-                else (lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=2))
+                else (lambda c=int(cid), p=pname, g=guest: comlink_mod.open_conquest_map_menu(self, c, p, g, page=0))
             )
             spec = {
                 'button': 'Galaxy Map',
@@ -677,9 +680,9 @@ class TransitAndHudMixin:
             return False
         if self._raid_attunement_block(zid, speaker, guest_entry, [speaker]):
             return False
-        prec = self._ensure_player(speaker)
         if zid == sandbox_mod.EBON_HAWK_ZONE_ID:
             sinfo = self._ship_instance_for(speaker, refresh_owner=True)
+            prec = self._ensure_player(speaker, mark_dirty=True)
             if sinfo['is_captain']:
                 dock_z = self.zone.zone_id if self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values() else 'danm13'
                 prec['ship_planet'] = dock_z
@@ -702,10 +705,12 @@ class TransitAndHudMixin:
                 action_msg = f"walking onto {owner}'s Ebon Hawk"
             self._dirty_players.add(speaker)
         elif self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            prec = self._ensure_player(speaker, mark_dirty=True)
             prec['ship_planet'] = zid if zid in sandbox_mod.PLANET_SPACEPORT.values() else 'danm13'
             self._dirty_players.add(speaker)
             action_msg = f"disembarking at {sandbox_mod.ZONE_BY_ID[zid].label}"
         else:
+            prec = self._ensure_player(speaker)
             action_msg = f"taking local transit to {sandbox_mod.ZONE_BY_ID[zid].label}"
         if self.transfer_callback is not None and guest_entry is not None:
             self._despawn_personal_champion(speaker)

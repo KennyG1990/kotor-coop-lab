@@ -73,7 +73,12 @@ class SocialAndCombatDepthTests(unittest.TestCase):
         host.add_player('Carth', 1, gid=501, hp=80, pos=(10.0, 10.0, 0.0))
         host.add_player('Bastila', 2, gid=502, hp=90, pos=(12.0, 10.0, 0.0))
         host.add_player('Canderous', 3, gid=503, hp=95, pos=(14.0, 10.0, 0.0))
-        cfg = srv_mod.SandboxServerConfig(zone_id=zone_id, server_name='Wave3Test', galaxy_mode='combined')
+        cfg = srv_mod.SandboxServerConfig(
+            zone_id=zone_id,
+            server_name='Wave3Test',
+            galaxy_mode='combined',
+            allow_player_chat_commands=True,
+        )
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, tmpdir, cfg, seed=11)
         say_public = []
         daemon._say = lambda txt: say_public.append(txt)

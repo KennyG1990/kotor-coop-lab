@@ -8161,6 +8161,145 @@ TEST_F(CoopDedicatedSessionTest, guest_species_and_alignment_replicate_to_remote
     _game->setCoopSession(_session);
 }
 
+TEST_F(CoopNetTest, conquest_12_faction_pvp_grace_contestant_and_garrison_allegiance) {
+    Reputes realReputes(_engine.services().resource.twoDas);
+    auto &mockRep = _engine.gameModule().reputes();
+    mockRep.pvpDelegate = &realReputes;
+    ON_CALL(mockRep, getIsEnemy(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsEnemy(s, t); }));
+    ON_CALL(mockRep, getIsFriend(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsFriend(s, t); }));
+    ON_CALL(mockRep, getIsNeutral(Matcher<const Creature &>(_), Matcher<const Creature &>(_)))
+        .WillByDefault(Invoke([&](const Creature &s, const Creature &t) { return realReputes.getIsNeutral(s, t); }));
+
+    auto area = _game->module()->area();
+    ASSERT_TRUE(area);
+    auto makePvpHero = [&](const glm::vec3 &pos, int align) {
+        auto c = _game->newCreature();
+        c->setPosition(pos);
+        c->setMaxHitPoints(100);
+        c->setCurrentHitPoints(100);
+        c->setFaction(Faction::Player);
+        c->setPuppet(true);
+        c->setGoodEvil(align);
+        area->add(c);
+        _game->services().game.reputes.setPvpGuest(c->id(), true);
+        return c;
+    };
+    auto makeNpc = [&](const glm::vec3 &pos) {
+        auto c = _game->newCreature();
+        c->setPosition(pos);
+        c->setMaxHitPoints(100);
+        c->setCurrentHitPoints(100);
+        c->setFaction(Faction::Neutral);
+        area->add(c);
+        return c;
+    };
+
+    auto gCzerka = makePvpHero({10.0f, 10.0f, 0.0f}, 50);
+    auto gWookiee = makePvpHero({12.0f, 10.0f, 0.0f}, 50);
+    auto gHunter = makePvpHero({14.0f, 10.0f, 0.0f}, 50);
+    auto gBeks = makePvpHero({16.0f, 10.0f, 0.0f}, 50);
+    auto gVulkars = makePvpHero({18.0f, 10.0f, 0.0f}, 50);
+    auto gMando = makePvpHero({20.0f, 10.0f, 0.0f}, 50);
+    auto npcCzerkaGuard = makeNpc({11.0f, 12.0f, 0.0f});
+
+    auto &reputes = _game->services().game.reputes;
+    // 1. All 12 PvpOrder values round-trip cleanly and default rival pairs hold symmetrically.
+    const PvpOrder allOrders[] = {
+        PvpOrder::Jedi, PvpOrder::Sith, PvpOrder::HiddenBeks, PvpOrder::BlackVulkars,
+        PvpOrder::TheExchange, PvpOrder::HuntersLodge, PvpOrder::CzerkaCorp, PvpOrder::SandPeople,
+        PvpOrder::WookieeResistance, PvpOrder::GenoHaradan, PvpOrder::RepublicFleet, PvpOrder::Mandalorians,
+    };
+    for (PvpOrder ord : allOrders) {
+        reputes.setPvpOrder(gMando->id(), ord);
+        EXPECT_EQ(ord, reputes.pvpOrderOf(gMando->id()));
+    }
+    EXPECT_TRUE(reputes.areOrdersRival(PvpOrder::HiddenBeks, PvpOrder::BlackVulkars));
+    EXPECT_TRUE(reputes.areOrdersRival(PvpOrder::BlackVulkars, PvpOrder::HiddenBeks));
+    EXPECT_TRUE(reputes.areOrdersRival(PvpOrder::CzerkaCorp, PvpOrder::WookieeResistance));
+    EXPECT_TRUE(reputes.areOrdersRival(PvpOrder::Mandalorians, PvpOrder::Jedi));
+    EXPECT_FALSE(reputes.areOrdersRival(PvpOrder::HuntersLodge, PvpOrder::CzerkaCorp));
+
+    reputes.setPvpOrder(gCzerka->id(), PvpOrder::CzerkaCorp);
+    reputes.setPvpOrder(gWookiee->id(), PvpOrder::WookieeResistance);
+    reputes.setPvpOrder(gHunter->id(), PvpOrder::HuntersLodge);
+    reputes.setPvpOrder(gBeks->id(), PvpOrder::HiddenBeks);
+    reputes.setPvpOrder(gVulkars->id(), PvpOrder::BlackVulkars);
+
+    CoopCommandTargets targets;
+    net::Command atk;
+    atk.type = net::CommandType::Attack;
+
+    // Rival orders fight outside sanctuary; non-rivals (HuntersLodge vs CzerkaCorp) remain neutral.
+    atk.actor = gBeks->id();
+    atk.target = gVulkars->id();
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, atk, gBeks->id(), targets, /*standIn=*/true));
+    atk.actor = gHunter->id();
+    atk.target = gCzerka->id();
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, gHunter->id(), targets, /*standIn=*/true));
+
+    // 2. BeaconContestant engages non-rival factions fighting for territory and restores peace when cleared.
+    reputes.setBeaconContestant(gHunter->id(), true);
+    EXPECT_TRUE(reputes.canPvpEngage(*gCzerka, *gHunter));
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, atk, gHunter->id(), targets, /*standIn=*/true));
+    reputes.setBeaconContestant(gHunter->id(), false);
+    EXPECT_FALSE(reputes.canPvpEngage(*gCzerka, *gHunter));
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, gHunter->id(), targets, /*standIn=*/true));
+
+    // 3. 15s Zone-Entry Grace blocks incoming attacks while offensive action breaks source's own grace.
+    reputes.setPvpGraceSeconds(gWookiee->id(), 15.0);
+    EXPECT_TRUE(reputes.isPvpGraceProtected(gWookiee->id()));
+    atk.actor = gCzerka->id();
+    atk.target = gWookiee->id();
+    EXPECT_FALSE(reputes.canPvpEngage(*gCzerka, *gWookiee, true));
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, gCzerka->id(), targets, /*standIn=*/true));
+
+    // Wookiee initiating attack is allowed (allowBreakSourceGrace=true) and execute clears Wookiee grace.
+    atk.actor = gWookiee->id();
+    atk.target = gCzerka->id();
+    EXPECT_TRUE(reputes.canPvpEngage(*gWookiee, *gCzerka, true));
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, atk, gWookiee->id(), targets, /*standIn=*/true));
+    executeCoopCommand(*_game, atk, targets);
+    EXPECT_FALSE(reputes.isPvpGraceProtected(gWookiee->id()));
+    reputes.clearPvpHostilityFor(gWookiee->id());
+
+    // 4. Sanctuary overrides all rival / contestant / FFA states.
+    reputes.setBeaconContestant(gHunter->id(), true);
+    reputes.setFfaPvp(gHunter->id(), true);
+    reputes.setFfaPvp(gCzerka->id(), true);
+    reputes.setSanctuaryProtected(gCzerka->id(), true);
+    EXPECT_FALSE(reputes.canPvpEngage(*gHunter, *gCzerka, true));
+    reputes.setSanctuaryProtected(gCzerka->id(), false);
+    reputes.setBeaconContestant(gHunter->id(), false);
+    reputes.setFfaPvp(gHunter->id(), false);
+    reputes.setFfaPvp(gCzerka->id(), false);
+
+    // 5. Garrison NPC allegiance: Friend to owner, Enemy to rivals & beacon contestants, Neutral to peaceful passersby.
+    reputes.setGarrisonOrder(npcCzerkaGuard->id(), PvpOrder::CzerkaCorp);
+    EXPECT_TRUE(reputes.isGarrisonFriendly(*gCzerka, *npcCzerkaGuard));
+    EXPECT_TRUE(reputes.getIsFriend(*npcCzerkaGuard, *gCzerka));
+    EXPECT_FALSE(reputes.getIsEnemy(*gCzerka, *npcCzerkaGuard));
+    atk.actor = gCzerka->id();
+    atk.target = npcCzerkaGuard->id();
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, atk, gCzerka->id(), targets, /*standIn=*/true));
+
+    EXPECT_TRUE(reputes.getIsEnemy(*npcCzerkaGuard, *gWookiee));
+    EXPECT_TRUE(reputes.getIsEnemy(*gWookiee, *npcCzerkaGuard));
+    atk.actor = gWookiee->id();
+    atk.target = npcCzerkaGuard->id();
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, atk, gWookiee->id(), targets, /*standIn=*/true));
+
+    EXPECT_TRUE(reputes.getIsNeutral(*npcCzerkaGuard, *gHunter));
+    EXPECT_FALSE(reputes.getIsEnemy(*npcCzerkaGuard, *gHunter));
+    reputes.setBeaconContestant(gHunter->id(), true);
+    EXPECT_TRUE(reputes.getIsEnemy(*npcCzerkaGuard, *gHunter));
+    reputes.setBeaconContestant(gHunter->id(), false);
+
+    mockRep.pvpDelegate = nullptr;
+}
+
+
 
 
 

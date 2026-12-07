@@ -172,6 +172,8 @@ class SandboxServerConfig:
     starting_credits: int = 500
     death_credit_penalty_pct: int = 0
     pvp_enabled: bool = False
+    allow_player_chat_commands: bool = False
+    admin_players: list = field(default_factory=list)
     motd: str = ''
     rcon_port: int = 0
     save_slot: int = 1000
@@ -246,6 +248,16 @@ class SandboxServerConfig:
         self.starting_credits = max(0, min(100000, int(self.starting_credits)))
         self.death_credit_penalty_pct = max(0, min(50, int(self.death_credit_penalty_pct)))
         self.pvp_enabled = bool(self.pvp_enabled)
+        self.allow_player_chat_commands = bool(self.allow_player_chat_commands)
+        raw_admins = self.admin_players
+        if isinstance(raw_admins, str):
+            raw_admins = [x.strip() for x in raw_admins.split(',')]
+        cleaned_admins = []
+        for adm in raw_admins or ():
+            aname = str(adm or '').strip()
+            if aname and aname.lower() not in {x.lower() for x in cleaned_admins}:
+                cleaned_admins.append(aname[:48])
+        self.admin_players = cleaned_admins[:32]
         self.motd = ' '.join(str(self.motd or '').split())[:160]
         raw_rcon = int(self.rcon_port or 0)
         self.rcon_port = 0 if raw_rcon <= 0 else max(1024, min(65535, raw_rcon))
@@ -912,6 +924,9 @@ class SandboxServerDaemon(
         self._synced_order = {}
         self._synced_align_pvp = {}
         self._synced_phase = {}
+        self._synced_contestant = {}
+        self._beacon_contestant_until = {}
+        self._zone_entry_grace_sent = set()
         self._tech_cd = {}
         self.last_bot_move = 0.0
         self.last_patrol_move = 0.0
@@ -958,6 +973,7 @@ class SandboxServerDaemon(
         self.zone_craft_nodes = {}
         self.zone_workbench = None
         self.zone_conquest_beacon = None
+        self.zone_garrison = {'owner': '', 'patrol_ids': [], 'quartermaster': None}
         self._last_vendor_tick = 0.0
         self._last_conquest_upkeep_at = 0.0
         self._vendor_walkable_pts = []
@@ -1022,6 +1038,9 @@ class SandboxServerDaemon(
         self._synced_order.pop(gname, None)
         self._synced_align_pvp.pop(gname, None)
         self._synced_phase.pop(gname, None)
+        self._synced_contestant.pop(gname, None)
+        self._beacon_contestant_until.pop(gname, None)
+        self._zone_entry_grace_sent.discard(gname)
         self._tech_cd.pop(gname, None)
         self._active_guest_names.discard(gname)
         self._dirty_players.discard(gname)
@@ -1329,12 +1348,20 @@ class SandboxServerDaemon(
             self._say_to_player(speaker, guest_entry, clean)
 
     def _ensure_player(self, name, *, refresh_from_disk=False, mark_dirty=False):
-        rec = None if refresh_from_disk else self.players.get(name)
+        cur = self.players.get(name)
+        rec = None if refresh_from_disk else cur
         if rec is None:
             disk = self._load_players()
             if name in disk and isinstance(disk[name], dict):
-                rec = disk[name]
-                self.players[name] = rec
+                if isinstance(cur, dict):
+                    cur.clear()
+                    cur.update(disk[name])
+                    rec = cur
+                else:
+                    rec = disk[name]
+                    self.players[name] = rec
+            elif isinstance(cur, dict):
+                rec = cur
         if rec is None:
             rec = dict(
                 name=name,
@@ -1631,6 +1658,12 @@ class SandboxServerDaemon(
             for ev in self.conquest_mgr.tick_upkeep():
                 prev_n = conquest_mod.faction_short_name(ev.get('previous_owner') or '')
                 self._say(f"[CONQUEST UPKEEP] {prev_n} overextension collapsed at {ev.get('label') or ev.get('zone_id')}!")
+                if ev.get('zone_id') == self.zone.zone_id:
+                    conquest_mod.sync_zone_conquest_garrison(self, force_respawn=True)
+            if conquest_mod.is_contestable_zone(self.zone.zone_id, self.config.galaxy_mode)[0]:
+                t_now = self.conquest_mgr.get_territory(self.zone.zone_id) or {}
+                if str(t_now.get('owner') or '') != str((getattr(self, 'zone_garrison', None) or {}).get('owner') or ''):
+                    conquest_mod.sync_zone_conquest_garrison(self)
         if clients and (now - self._last_vault_sync) >= 5.0:
             self.sync_vault_snapshots(clients=clients)
 

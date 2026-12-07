@@ -95,6 +95,7 @@ def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None, galaxy_mode='k1')
         zone_id=module,
         galaxy_mode=galaxy_mode,
         bot_count=0,
+        allow_player_chat_commands=True,
     ).clean()
     daemon = sandbox_server.SandboxServerDaemon(
         root,

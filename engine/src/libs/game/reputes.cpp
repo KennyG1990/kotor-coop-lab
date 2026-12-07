@@ -18,6 +18,7 @@
 #include "reone/game/reputes.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
@@ -218,12 +219,49 @@ void Reputes::adjustReputation(Faction sourceFaction, Faction targetFaction, int
         std::clamp(adjusted, static_cast<int64_t>(kMinRepute), static_cast<int64_t>(kMaxRepute)));
 }
 
+void Reputes::seedDefaultRivalOrders() {
+    _rivalOrders.clear();
+    static constexpr std::pair<PvpOrder, PvpOrder> kDefaultRivals[] = {
+        {PvpOrder::Jedi, PvpOrder::Sith},
+        {PvpOrder::Jedi, PvpOrder::TheExchange},
+        {PvpOrder::Jedi, PvpOrder::GenoHaradan},
+        {PvpOrder::Jedi, PvpOrder::Mandalorians},
+        {PvpOrder::Sith, PvpOrder::RepublicFleet},
+        {PvpOrder::HiddenBeks, PvpOrder::BlackVulkars},
+        {PvpOrder::TheExchange, PvpOrder::RepublicFleet},
+        {PvpOrder::CzerkaCorp, PvpOrder::WookieeResistance},
+        {PvpOrder::CzerkaCorp, PvpOrder::SandPeople},
+        {PvpOrder::Sith, PvpOrder::Mandalorians},
+        {PvpOrder::Mandalorians, PvpOrder::RepublicFleet},
+    };
+    for (const auto &[a, b] : kDefaultRivals) {
+        setOrderRival(a, b, true);
+    }
+}
+
 bool Reputes::getIsEnemy(const Creature &source, const Creature &target) const {
     if (inDuel(source.id(), target.id())) {
         return true;
     }
     if (source.id() != target.id() && isPvpGuest(source.id()) && isPvpGuest(target.id())) {
         return canPvpEngage(source, target);
+    }
+    const auto gs = garrisonOrderOf(source.id());
+    const auto gt = garrisonOrderOf(target.id());
+    if (gs != PvpOrder::None || gt != PvpOrder::None) {
+        if (gs != PvpOrder::None && gt != PvpOrder::None) {
+            return gs != gt && areOrdersRival(gs, gt);
+        }
+        const uint32_t guestId = (gs != PvpOrder::None) ? target.id() : source.id();
+        const uint32_t npcId = (gs != PvpOrder::None) ? source.id() : target.id();
+        if (isPvpGuest(guestId)) {
+            const PvpOrder npcOrd = (gs != PvpOrder::None) ? gs : gt;
+            const PvpOrder guestOrd = pvpOrderOf(guestId);
+            if (isGarrisonFriendly(source, target) || isSanctuaryProtected(guestId) || isPvpGraceProtected(guestId)) {
+                return false;
+            }
+            return areOrdersRival(npcOrd, guestOrd) || isBeaconContestant(guestId) || inPvpHostile(npcId, guestId);
+        }
     }
     return getIsEnemy(source.reputationFaction(), target.reputationFaction());
 }
@@ -239,6 +277,19 @@ bool Reputes::getIsFriend(const Creature &source, const Creature &target) const 
     if (source.id() != target.id() && isPvpGuest(source.id()) && isPvpGuest(target.id())) {
         return sameCustomParty(source.id(), target.id());
     }
+    const auto gs = garrisonOrderOf(source.id());
+    const auto gt = garrisonOrderOf(target.id());
+    if (gs != PvpOrder::None || gt != PvpOrder::None) {
+        if (gs != PvpOrder::None && gt != PvpOrder::None) {
+            return gs == gt;
+        }
+        const uint32_t guestId = (gs != PvpOrder::None) ? target.id() : source.id();
+        if (isPvpGuest(guestId)) {
+            const PvpOrder npcOrd = (gs != PvpOrder::None) ? gs : gt;
+            const PvpOrder guestOrd = pvpOrderOf(guestId);
+            return guestOrd != PvpOrder::None && guestOrd == npcOrd;
+        }
+    }
     return getReputation(source.reputationFaction(), target.reputationFaction()) > 50;
 }
 
@@ -251,6 +302,17 @@ bool Reputes::getIsNeutral(const Creature &source, const Creature &target) const
             return false;
         }
         return !getIsEnemy(source, target);
+    }
+    const auto gs = garrisonOrderOf(source.id());
+    const auto gt = garrisonOrderOf(target.id());
+    if (gs != PvpOrder::None || gt != PvpOrder::None) {
+        if (gs != PvpOrder::None && gt != PvpOrder::None) {
+            return gs != gt && !areOrdersRival(gs, gt);
+        }
+        const uint32_t guestId = (gs != PvpOrder::None) ? target.id() : source.id();
+        if (isPvpGuest(guestId)) {
+            return !getIsFriend(source, target) && !getIsEnemy(source, target);
+        }
     }
     return getReputation(source.reputationFaction(), target.reputationFaction()) == 50;
 }
@@ -287,6 +349,9 @@ void Reputes::setPvpGuest(uint32_t creatureId, bool on) {
         _sanctuaryProtected.erase(creatureId);
         _ffaPvpFlagged.erase(creatureId);
         _pvpOrder.erase(creatureId);
+        _beaconContestants.erase(creatureId);
+        _pvpGraceUntil.erase(creatureId);
+        _garrisonOrder.erase(creatureId);
         _alignPvpFlagged.erase(creatureId);
         clearPvpHostilityFor(creatureId);
         _instancePhase.erase(creatureId);
@@ -377,6 +442,110 @@ PvpOrder Reputes::pvpOrderOf(uint32_t creatureId) const {
     return it == _pvpOrder.end() ? PvpOrder::None : it->second;
 }
 
+void Reputes::setOrderRival(PvpOrder first, PvpOrder second, bool rival) {
+    if (first == PvpOrder::None || second == PvpOrder::None || first == second) {
+        return;
+    }
+    auto pair = std::minmax(first, second);
+    if (rival) {
+        _rivalOrders.insert({pair.first, pair.second});
+    } else {
+        _rivalOrders.erase({pair.first, pair.second});
+    }
+}
+
+bool Reputes::areOrdersRival(PvpOrder first, PvpOrder second) const {
+    if (first == PvpOrder::None || second == PvpOrder::None || first == second) {
+        return false;
+    }
+    auto pair = std::minmax(first, second);
+    return _rivalOrders.count({pair.first, pair.second}) != 0;
+}
+
+void Reputes::setBeaconContestant(uint32_t creatureId, bool on) {
+    if (!creatureId) {
+        return;
+    }
+    if (on) {
+        _beaconContestants.insert(creatureId);
+    } else {
+        _beaconContestants.erase(creatureId);
+    }
+}
+
+bool Reputes::isBeaconContestant(uint32_t creatureId) const {
+    return creatureId != 0 && _beaconContestants.count(creatureId) != 0;
+}
+
+void Reputes::setPvpGraceSeconds(uint32_t creatureId, double seconds) {
+    if (!creatureId) {
+        return;
+    }
+    if (!std::isfinite(seconds) || seconds <= 0.0) {
+        _pvpGraceUntil.erase(creatureId);
+        return;
+    }
+    double clamped = std::min(seconds, 600.0);
+    auto dur = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(clamped));
+    _pvpGraceUntil[creatureId] = std::chrono::steady_clock::now() + dur;
+}
+
+bool Reputes::isPvpGraceProtected(uint32_t creatureId) const {
+    if (!creatureId) {
+        return false;
+    }
+    auto it = _pvpGraceUntil.find(creatureId);
+    if (it == _pvpGraceUntil.end()) {
+        return false;
+    }
+    return std::chrono::steady_clock::now() < it->second;
+}
+
+void Reputes::clearPvpGrace(uint32_t creatureId) {
+    if (creatureId) {
+        _pvpGraceUntil.erase(creatureId);
+    }
+}
+
+void Reputes::setGarrisonOrder(uint32_t npcId, PvpOrder order) {
+    if (!npcId) {
+        return;
+    }
+    if (order == PvpOrder::None) {
+        _garrisonOrder.erase(npcId);
+    } else {
+        _garrisonOrder[npcId] = order;
+    }
+}
+
+PvpOrder Reputes::garrisonOrderOf(uint32_t npcId) const {
+    if (!npcId) {
+        return PvpOrder::None;
+    }
+    auto it = _garrisonOrder.find(npcId);
+    return it == _garrisonOrder.end() ? PvpOrder::None : it->second;
+}
+
+bool Reputes::isGarrisonFriendly(const Creature &source, const Creature &target) const {
+    if (source.id() == target.id() || inDuel(source.id(), target.id())) {
+        return false;
+    }
+    auto gs = garrisonOrderOf(source.id());
+    auto gt = garrisonOrderOf(target.id());
+    if (gs != PvpOrder::None && gt != PvpOrder::None) {
+        return gs == gt;
+    }
+    if (gs != PvpOrder::None && isPvpGuest(target.id())) {
+        auto ot = pvpOrderOf(target.id());
+        return ot != PvpOrder::None && ot == gs;
+    }
+    if (gt != PvpOrder::None && isPvpGuest(source.id())) {
+        auto os = pvpOrderOf(source.id());
+        return os != PvpOrder::None && os == gt;
+    }
+    return false;
+}
+
 void Reputes::setAlignPvp(uint32_t creatureId, bool on) {
     if (!creatureId) {
         return;
@@ -392,7 +561,7 @@ bool Reputes::isAlignPvp(uint32_t creatureId) const {
     return creatureId != 0 && _alignPvpFlagged.count(creatureId) != 0;
 }
 
-bool Reputes::canPvpEngage(const Creature &source, const Creature &target) const {
+bool Reputes::canPvpEngage(const Creature &source, const Creature &target, bool allowBreakSourceGrace) const {
     if (source.id() == target.id()) {
         return false;
     }
@@ -408,11 +577,25 @@ bool Reputes::canPvpEngage(const Creature &source, const Creature &target) const
     if (isSanctuaryProtected(source.id()) || isSanctuaryProtected(target.id())) {
         return false;
     }
+    if (isPvpGraceProtected(target.id())) {
+        return false;
+    }
+    if (!allowBreakSourceGrace && isPvpGraceProtected(source.id())) {
+        return false;
+    }
     if (inPvpHostile(source.id(), target.id())) {
         return true;
     }
     auto oa = pvpOrderOf(source.id());
     auto ob = pvpOrderOf(target.id());
+    if (oa != PvpOrder::None && ob != PvpOrder::None) {
+        if (areOrdersRival(oa, ob)) {
+            return true;
+        }
+        if (oa != ob && (isBeaconContestant(source.id()) || isBeaconContestant(target.id()))) {
+            return true;
+        }
+    }
     bool sLight = (oa == PvpOrder::Jedi) || (isAlignPvp(source.id()) && source.goodEvil() >= 65);
     bool sDark = (oa == PvpOrder::Sith) || (isAlignPvp(source.id()) && source.goodEvil() <= 35);
     bool tLight = (ob == PvpOrder::Jedi) || (isAlignPvp(target.id()) && target.goodEvil() >= 65);
@@ -427,6 +610,9 @@ bool Reputes::canPvpEngage(const Creature &source, const Creature &target) const
 }
 
 void Reputes::triggerPartyPvp(uint32_t attackerId, uint32_t targetId) {
+    if (attackerId) {
+        clearPvpGrace(attackerId);
+    }
     if (!attackerId || !targetId || attackerId == targetId || sameCustomParty(attackerId, targetId)) {
         return;
     }

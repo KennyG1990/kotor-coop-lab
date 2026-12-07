@@ -391,11 +391,16 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     for fspec in factions_mod.FACTIONS:
         val = int(rep_map.get(fspec.faction_id, 0))
         if val > 0 or fspec.faction_id in affs:
-            _, rtitle = factions_mod.rank_for_reputation(fspec, val)
+            csnap = factions_mod.career_snapshot_for_player(prec, fspec.faction_id)
             conflicts = factions_mod.active_rival_conflicts(prec, fspec.faction_id)
             c_txt = ' !RivalLock' if conflicts else ''
+            cen_txt = f" !{csnap['censure_status'].capitalize()}" if csnap.get('censure_status') not in ('good_standing', None) else ''
+            ch_txt = f" Ch.{csnap['prestige_roman']}" if csnap.get('prestige_chapter', 0) >= 1 else ''
             mark = '*' if fspec.faction_id in affs else ''
-            lines.append(f'{mark}{fspec.short_label}: {rtitle} ({val}){c_txt}')
+            doc_short = f" [{csnap['doctrine_name']}]" if csnap.get('doctrine_name') else ''
+            lines.append(
+                f"{mark}{fspec.short_label}: Stg{csnap['stage_num']} {csnap['rank_title']}{ch_txt} ({val}){doc_short}{c_txt}{cen_txt}"
+            )
     for aq in (prec.get('active_dynamic_quests') or ()):
         if isinstance(aq, dict) and not aq.get('completed') and aq.get('faction_induction_id'):
             st = dq_mod.current_stage(aq) or {}
@@ -410,10 +415,10 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         'title': 'FACTIONS & RIVAL STANDINGS',
         'text': wrapped[:1990],
         'rows': [
-            '1. Print Full Standings (!rep)',
+            '1. Print Full Standings',
             '2. Faction HQ Leads & Lore Trials (>View)',
-            '3. Personal Story Chronicle (!story)',
-            '4. Check Faction Perks (!perks)',
+            '3. Personal Story Chronicle',
+            '4. Check Faction Perks',
             '5. < Back to Party & Social',
         ],
         'back': 'Close',
@@ -536,6 +541,10 @@ def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -
             lines.append('Unaligned: complete a Faction HQ Trial first.')
         if snap['overextension_mult'] > 1.0:
             lines.append(f"Holder Overextended: x{snap['overextension_mult']:.2f} speed")
+        if snap.get('rally_active'):
+            lines.append(
+                f"Rally Warrant: {conquest_mod.faction_short_name(snap.get('rally_faction') or '')} +20% ({conquest_mod._format_duration_short(snap.get('rally_remaining_sec', 0))})"
+            )
 
     wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     if not fid:
@@ -555,6 +564,14 @@ def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -
         act_row = f"1. Push Control ({banner})"[:62]
         act_cb = lambda c=int(cid), p=pname, g=guest_entry: conquest_mod.apply_daemon_beacon_push(daemon, c, p, g)
 
+    csnap = factions_mod.career_snapshot_for_player(prec, fid) if fid else {}
+    if csnap.get('can_use_officer_warrant'):
+        war_row = '4. Issue Officer Rally Warrant (+20%)'
+    elif csnap.get('censure_status') in ('probation', 'excommunicated'):
+        war_row = '4. Warrant Locked (HQ Atonement Req.)'
+    else:
+        war_row = '4. Officer Warrant (Stage 4 / 450+ Rep)'
+
     spec = {
         'button': 'Control Beacon',
         'title': settings_page._clip_utf8(f"CONQUEST // {str(daemon.zone.planet).upper()}".replace('—', '-'), 40),
@@ -563,7 +580,8 @@ def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -
             act_row,
             '2. Open Galaxy War Map (>Map)',
             '3. Faction HQ Leads & Trials (>HQ)',
-            '4. Refresh Beacon Telemetry',
+            war_row[:62],
+            '5. Refresh Beacon Telemetry',
         ],
         'back': 'Close',
     }
@@ -574,9 +592,95 @@ def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -
             act_cb,
             lambda c=int(cid), p=pname, g=guest_entry: open_conquest_map_menu(daemon, c, p, g, page=0),
             lambda c=int(cid), p=pname, g=guest_entry: open_faction_leads_menu(daemon, c, p, g, page=0),
+            lambda c=int(cid), p=pname, g=guest_entry: conquest_mod.apply_daemon_rally_warrant(daemon, c, p, g),
             lambda c=int(cid), p=pname, g=guest_entry: open_conquest_beacon_menu(daemon, c, p, g),
         ],
     )
+
+
+def open_field_quartermaster_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Open Warfront Field Quartermaster supply menu with Conquest tariffs & rival refusal."""
+    cmgr = getattr(daemon, 'conquest_mgr', None)
+    snap = cmgr.get_territory(daemon.zone.zone_id) if cmgr is not None else None
+    zone_owner = str((snap or {}).get('owner') or '').strip().lower()
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    pfid = conquest_mod.player_primary_faction(prec)
+    cen = factions_mod.censure_record(prec, pfid) if pfid else {'status': 'good_standing'}
+    on_prob = cen.get('status') in ('probation', 'excommunicated')
+    is_safe = bool(daemon._zone_is_safe()) if hasattr(daemon, '_zone_is_safe') else False
+    gid = econ._player_epoch(daemon)
+    v_mult = econ._daemon_price_multiplier(daemon)
+    try:
+        credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+    except RuntimeError:
+        credits = 0
+
+    owner_short = conquest_mod.faction_short_name(zone_owner) if zone_owner else 'Frontier'
+    if pfid and zone_owner and factions_mod.are_factions_rival(pfid, zone_owner):
+        refusal_txt = (
+            f"{owner_short} Field Quartermaster refuses service to rival "
+            f"{conquest_mod.faction_short_name(pfid)} forces!"
+        )
+        daemon._say_to_player(pname, guest_entry, f"[QUARTERMASTER] {pname}: {refusal_txt}")
+        spec = settings_page._validate_spec({
+            'button': 'Field Quartermaster',
+            'title': settings_page._clip_utf8(f"{owner_short.upper()} SUPPLY REFUSED", 40),
+            'text': settings_page._wrap_desc([refusal_txt, f"Your Banner: {conquest_mod.faction_short_name(pfid)}"], width=44)[:1990],
+            'rows': ['1. View Galaxy War Map (>Conquest)'],
+            'back': 'Close',
+        })
+        return daemon.send_remote_menu(
+            int(cid),
+            spec,
+            [lambda c=int(cid), p=pname, g=guest_entry: open_conquest_map_menu(daemon, c, p, g, page=0)],
+        )
+
+    pool = [it for it in (econ.tier_items(1, game_id=gid) + econ.tier_items(2, game_id=gid)) if not econ.is_raid_restricted(it.resref)]
+    chunk_size = 3
+    total_pages = max(1, (len(pool) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = pool[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+
+    sample_note = 'Standard Field Rates'
+    if chunk:
+        _, _, sample_note = econ.field_quartermaster_price(
+            chunk[0], zone_owner=zone_owner, player_faction=pfid,
+            on_probation=on_prob, is_safe_or_hq=is_safe, game_id=gid, price_multiplier=v_mult,
+        )
+    lines = [
+        f"Controller: {owner_short} | Credits: {credits} cr",
+        f"Tariff: {sample_note}",
+    ]
+    rows = []
+    actions = []
+    for idx, item in enumerate(chunk, 1):
+        price, _, _ = econ.field_quartermaster_price(
+            item, zone_owner=zone_owner, player_faction=pfid,
+            on_probation=on_prob, is_safe_or_hq=is_safe, game_id=gid, price_multiplier=v_mult,
+        )
+        p_val = int(price or 0)
+        lines.append(f"{idx}. {item.name} - {p_val} cr (Lv{item.min_level})")
+        rows.append(f"{idx}. {item.name[:32]} ({p_val}cr)"[:62])
+        actions.append(
+            lambda p=pname, g=guest_entry, code=item.code, c=int(cid), pg=cur_page: (
+                daemon._say_to_player(p, g, econ.buy_field_quartermaster_item(daemon, g, p, code, 1)[1]),
+                open_field_quartermaster_menu(daemon, c, p, g, page=pg),
+            )
+        )
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(chunk) + 1}. Next Supplies ({nxt + 1}/{total_pages})"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_field_quartermaster_menu(daemon, c, p, g, page=np))
+    rows.append(f"{len(chunk) + 2}. View Sector Warfront Map"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_conquest_map_menu(daemon, c, p, g, page=0))
+
+    spec = settings_page._validate_spec({
+        'button': 'Field Quartermaster',
+        'title': settings_page._clip_utf8(f"{owner_short.upper()} QUARTERMASTER", 40),
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
 
 
 def open_conquest_map_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:

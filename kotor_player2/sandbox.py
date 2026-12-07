@@ -579,14 +579,20 @@ SANDBOX_ZONES = (
 
 EBON_HAWK_ZONE_ID = 'ebo_m12aa'
 CONTESTABLE_ZONE_KINDS = ('frontier', 'contested', 'wilds')
+UNTAMED_WILDS_ZONES: frozenset[str] = frozenset(('tar_m05aa', 'unk_m41aa', 'korr_m36aa', '401dxn'))
+CONTESTABLE_WARFRONT_ZONES: frozenset[str] = frozenset((
+    'tar_m03aa', 'tat_m18aa', 'manm27aa', 'kas_m24aa', 'danm14aa', '303nar', '501ond',
+))
 
 
 def contestable_zone_specs(galaxy_mode: str = 'k1') -> tuple[SandboxZoneSpec, ...]:
-    """Return all non-HQ open-world conquest zones active for `galaxy_mode`."""
+    """Return all Strategic Warfront open-world conquest zones active for `galaxy_mode`."""
     mode = str(galaxy_mode or 'k1').strip().lower()
     out = []
     for z in SANDBOX_ZONES:
         if z.kind not in CONTESTABLE_ZONE_KINDS or z.is_safe_zone:
+            continue
+        if z.zone_id in UNTAMED_WILDS_ZONES or z.zone_id not in CONTESTABLE_WARFRONT_ZONES:
             continue
         if mode == 'k1' and z.game_id != 'k1':
             continue

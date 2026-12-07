@@ -1,0 +1,219 @@
+{
+  "date": "2026-12-07",
+  "suite": "DIEGETIC-1 + CONQUEST-2 + CONQUEST-3 + FACTION-3 Live Multi-Shard E2E",
+  "all_passed": true,
+  "passed_count": 7,
+  "total_count": 7,
+  "metrics": {
+    "held_counts": {
+      "jedi_order": 0,
+      "sith_academy": 0,
+      "hidden_beks": 0,
+      "black_vulkars": 0,
+      "the_exchange": 0,
+      "hunters_lodge": 0,
+      "czerka_corp": 1,
+      "sand_people": 0,
+      "wookiee_resistance": 0,
+      "genoharadan": 0,
+      "republic_fleet": 0,
+      "mandalorians": 0
+    }
+  },
+  "screenshots": {
+    "ebon_hawk_warmap": {
+      "file": "diegetic-ebon-hawk-warmap.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 716796,
+      "mean_rgb": [
+        29.4,
+        31.4,
+        22.3
+      ]
+    },
+    "qm_owner": {
+      "file": "conquest-field-qm-owner.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 725530,
+      "mean_rgb": [
+        29.4,
+        31.6,
+        22.5
+      ]
+    },
+    "qm_rival": {
+      "file": "conquest-field-qm-rival.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 694386,
+      "mean_rgb": [
+        28.6,
+        30.0,
+        21.1
+      ]
+    },
+    "beacon_warrant": {
+      "file": "conquest-beacon-officer-warrant.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 727093,
+      "mean_rgb": [
+        29.1,
+        31.5,
+        22.3
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "diegetic_player_commands_blocked_by_default",
+      "passed": true,
+      "detail": {
+        "hour": 10.331259999999892,
+        "screen": "in_game",
+        "shards": [
+          "tar_m02aa"
+        ]
+      }
+    },
+    {
+      "name": "physical_ebon_hawk_warmap_and_roundtrip",
+      "passed": true,
+      "detail": {
+        "sc_gmap": "in_game_menu",
+        "sc_warmap": "in_game_menu",
+        "shot": {
+          "file": "diegetic-ebon-hawk-warmap.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 716796,
+          "mean_rgb": [
+            29.4,
+            31.4,
+            22.3
+          ]
+        }
+      }
+    },
+    {
+      "name": "cpp_12_faction_order_grace_and_contestant_synced",
+      "passed": true,
+      "detail": {
+        "pre": {
+          "CzOfficer": {
+            "client_id": 1,
+            "id": 534,
+            "name": "CzOfficer",
+            "party_id": 0,
+            "good_evil": 50,
+            "sanctuary": false,
+            "ffa": false,
+            "align_pvp": false,
+            "order": "czerka_corp",
+            "contestant": false,
+            "grace": true
+          },
+          "WookChall": {
+            "client_id": 2,
+            "id": 542,
+            "name": "WookChall",
+            "party_id": 0,
+            "good_evil": 50,
+            "sanctuary": false,
+            "ffa": false,
+            "align_pvp": false,
+            "order": "wookiee_resistance",
+            "contestant": false,
+            "grace": true
+          }
+        },
+        "post": {
+          "CzOfficer": {
+            "client_id": 1,
+            "id": 534,
+            "name": "CzOfficer",
+            "party_id": 0,
+            "good_evil": 50,
+            "sanctuary": false,
+            "ffa": false,
+            "align_pvp": false,
+            "order": "czerka_corp",
+            "contestant": true,
+            "grace": false
+          },
+          "WookChall": {
+            "client_id": 2,
+            "id": 542,
+            "name": "WookChall",
+            "party_id": 0,
+            "good_evil": 50,
+            "sanctuary": false,
+            "ffa": false,
+            "align_pvp": false,
+            "order": "wookiee_resistance",
+            "contestant": false,
+            "grace": true
+          }
+        }
+      }
+    },
+    {
+      "name": "tar_m05aa_untamed_wilds_zero_beacons_and_local_transit_arrived",
+      "passed": true,
+      "detail": {
+        "tar05_beacons": 0,
+        "shards": [
+          "ebo_m12aa",
+          "tar_m02aa",
+          "tar_m03aa",
+          "tar_m05aa"
+        ]
+      }
+    },
+    {
+      "name": "conquest2_garrison_patrols_and_qm_spawned_and_replicated",
+      "passed": true,
+      "detail": {
+        "gar": {
+          "owner": "czerka_corp",
+          "patrol_ids": [
+            550,
+            551
+          ],
+          "quartermaster": {
+            "id": 555,
+            "tpl": "n_czerkaoff",
+            "faction_id": "czerka_corp",
+            "name": "Czerka Field Quartermaster",
+            "pos": [
+              359.64227294921875,
+              180.3377227783203,
+              8.246480941772461
+            ]
+          }
+        },
+        "cli1_qm_id": 220,
+        "cli2_qm_id": 220
+      }
+    },
+    {
+      "name": "field_qm_owner_discount_purchase_and_rival_refusal",
+      "passed": true,
+      "detail": {
+        "cr_before": 3016,
+        "cr_after": 2975
+      }
+    },
+    {
+      "name": "officer_rally_warrant_and_probation_lockout",
+      "passed": true,
+      "detail": {
+        "rally_active": true,
+        "blk_w": "censure_probation",
+        "blk_b": "censure_probation"
+      }
+    }
+  ]
+}

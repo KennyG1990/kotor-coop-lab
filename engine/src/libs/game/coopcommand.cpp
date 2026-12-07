@@ -275,10 +275,13 @@ net::CommandReject validateCoopCommand(
         }
         const auto &reputes = game.services().game.reputes;
         if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
-            if (!reputes.canPvpEngage(*actor, *creature)) {
+            if (!reputes.canPvpEngage(*actor, *creature, /*allowBreakSourceGrace=*/true)) {
                 return CommandReject::TargetInvalid;
             }
             return CommandReject::None;
+        }
+        if (reputes.isGarrisonFriendly(*actor, *creature)) {
+            return CommandReject::TargetInvalid;
         }
         if (game.party().isMember(*creature) || creature->isPuppet()) {
             return CommandReject::TargetInvalid;
@@ -327,7 +330,17 @@ net::CommandReject validateCoopCommand(
             }
             const auto &reputes = game.services().game.reputes;
             bool dueling = reputes.inDuel(actor->id(), creature->id()); // only ever set by coopduel
-            if ((dueling || !game.party().isMember(*creature)) && reputes.getIsEnemy(*actor, *creature)) {
+            if (!dueling && reputes.isGarrisonFriendly(*actor, *creature)) {
+                if (!creature->conversation().empty()) {
+                    return talk(*creature);
+                }
+                return CommandReject::TargetInvalid;
+            }
+            bool hostile = reputes.getIsEnemy(*actor, *creature);
+            if (!hostile && reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
+                hostile = reputes.canPvpEngage(*actor, *creature, /*allowBreakSourceGrace=*/true);
+            }
+            if ((dueling || !game.party().isMember(*creature)) && hostile) {
                 return CommandReject::None; // using a hostile is attacking it
             }
             if (!creature->conversation().empty()) {
@@ -395,9 +408,11 @@ net::CommandReject validateCoopCommand(
         }
         const auto &reputes = game.services().game.reputes;
         if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
-            if (actor == creature || !reputes.canPvpEngage(*actor, *creature)) {
+            if (actor == creature || !reputes.canPvpEngage(*actor, *creature, /*allowBreakSourceGrace=*/true)) {
                 return CommandReject::TargetInvalid;
             }
+        } else if (reputes.isGarrisonFriendly(*actor, *creature)) {
+            return CommandReject::TargetInvalid;
         }
         return CommandReject::None;
     }
@@ -415,9 +430,11 @@ net::CommandReject validateCoopCommand(
             if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
                 const auto &reputes = game.services().game.reputes;
                 if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
-                    if (actor == creature || !reputes.canPvpEngage(*actor, *creature)) {
+                    if (actor == creature || !reputes.canPvpEngage(*actor, *creature, /*allowBreakSourceGrace=*/true)) {
                         return CommandReject::TargetInvalid;
                     }
+                } else if (reputes.isGarrisonFriendly(*actor, *creature)) {
+                    return CommandReject::TargetInvalid;
                 }
             }
         }
@@ -516,6 +533,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
             auto &reputes = game.services().game.reputes;
             if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
                 reputes.triggerPartyPvp(actor->id(), creature->id());
+            } else if (reputes.isPvpGuest(actor->id()) && reputes.garrisonOrderOf(creature->id()) != PvpOrder::None &&
+                       !reputes.isGarrisonFriendly(*actor, *creature)) {
+                reputes.clearPvpGrace(actor->id());
+                reputes.setBeaconContestant(actor->id(), true);
             }
         }
         actor->clearAllActions();
@@ -541,6 +562,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
             auto &reputes = game.services().game.reputes;
             if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
                 reputes.triggerPartyPvp(actor->id(), creature->id());
+            } else if (reputes.isPvpGuest(actor->id()) && reputes.garrisonOrderOf(creature->id()) != PvpOrder::None &&
+                       !reputes.isGarrisonFriendly(*actor, *creature)) {
+                reputes.clearPvpGrace(actor->id());
+                reputes.setBeaconContestant(actor->id(), true);
             }
             bool alreadyAttackingTarget = false;
             if (!actor->actions().empty()) {
@@ -578,6 +603,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
             auto &reputes = game.services().game.reputes;
             if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
                 reputes.triggerPartyPvp(actor->id(), creature->id());
+            } else if (reputes.isPvpGuest(actor->id()) && reputes.garrisonOrderOf(creature->id()) != PvpOrder::None &&
+                       !reputes.isGarrisonFriendly(*actor, *creature)) {
+                reputes.clearPvpGrace(actor->id());
+                reputes.setBeaconContestant(actor->id(), true);
             }
         }
         auto action = game.newAction<UseFeatAction>(static_cast<FeatType>(command.param), targets.target);
@@ -597,6 +626,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
                 auto &reputes = game.services().game.reputes;
                 if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
                     reputes.triggerPartyPvp(actor->id(), creature->id());
+                } else if (reputes.isPvpGuest(actor->id()) && reputes.garrisonOrderOf(creature->id()) != PvpOrder::None &&
+                           !reputes.isGarrisonFriendly(*actor, *creature)) {
+                    reputes.clearPvpGrace(actor->id());
+                    reputes.setBeaconContestant(actor->id(), true);
                 }
             }
         }

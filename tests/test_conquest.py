@@ -3,6 +3,7 @@ import base64
 import json
 import math
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import threading
@@ -15,12 +16,16 @@ sys.path.insert(0, str(ROOT / 'tests'))
 
 from kotor_player2 import (  # noqa: E402
     conquest as conquest_mod,
+    dynamic_quests as dq_mod,
     factions as fac_mod,
     mmo_comlink as comlink_mod,
+    mmo_crafting as craft_mod,
+    mmo_economy as econ_mod,
     sandbox as sbx_mod,
     sandbox_cluster as cluster_mod,
     sandbox_server as sbx_srv,
     settings_page,
+    story_director as story_mod,
 )
 from test_launcher_server import _make_fake_mod_root  # noqa: E402
 from test_sandbox_server import FakeDedicatedHost  # noqa: E402
@@ -61,11 +66,16 @@ class ConquestCoreAndEdgeTests(unittest.TestCase):
             self.assertFalse(ok_z, inst_z)
             self.assertEqual(reason, 'instanced_zone')
 
-        # All 12 factions can contest and capture on any planet in K1 + K2 combined
+        for wild_z in ('tar_m05aa', 'unk_m41aa', 'korr_m36aa', '401dxn'):
+            ok_z, reason = conquest_mod.is_contestable_zone(wild_z, 'combined')
+            self.assertFalse(ok_z, wild_z)
+            self.assertEqual(reason, 'untamed_wilds')
+
+        # All 12 factions can contest and capture on Strategic Warfronts in K1 + K2 combined
         with tempfile.TemporaryDirectory() as tmp:
             mgr = conquest_mod.ConquestManager(tmp, galaxy_mode='combined', cooldown_sec=0.0, stabilization_lock_sec=0.0)
             targets = [z.zone_id for z in sbx_mod.contestable_zone_specs('combined')]
-            self.assertGreaterEqual(len(targets), 11)
+            self.assertEqual(len(targets), 7)
             for idx, fspec in enumerate(fac_mod.FACTIONS):
                 zid = targets[idx % len(targets)]
                 res = mgr.apply_beacon_action(zid, f'Hero{idx}', fspec.faction_id, delta=100.0, now=1000.0 + idx)
@@ -337,6 +347,173 @@ class ConquestDaemonAndUiIntegrationTests(unittest.TestCase):
             status_snap = coord.write_cluster_status()
             self.assertIn('conquest', status_snap)
             shard['daemon'].shutdown()
+
+
+def _chitin_utc_set(chitin_key: Path) -> set[str]:
+    data = chitin_key.read_bytes()
+    _, key_cnt, _, key_off = struct.unpack_from('<IIII', data, 8)
+    utcs = set()
+    for i in range(key_cnt):
+        base = key_off + i * 22
+        rtype = struct.unpack_from('<H', data, base + 16)[0]
+        if rtype == 2027:
+            utcs.add(data[base:base + 16].split(b'\x00', 1)[0].decode('ascii', 'ignore').lower())
+    return utcs
+
+
+class ConquestWorldEffectsTests(unittest.TestCase):
+    def _make_daemon(self, root: Path, zone_id: str, clients=None, galaxy_mode='k1'):
+        host = _FakeGuestHost(zone_id=zone_id, players=clients or [])
+        cfg = sbx_srv.SandboxServerConfig(zone_id=zone_id, bot_count=0, galaxy_mode=galaxy_mode)
+        d = sbx_srv.SandboxServerDaemon(root, host, root / 'server', cfg, seed=7)
+        d._synced_order = {}
+        return d, host
+
+    def test_all_12_garrison_rosters_and_field_qms_verified_in_retail_chitin_key(self):
+        self.assertEqual(set(conquest_mod.OCCUPYING_PATROL_ROSTERS.keys()), set(fac_mod.FACTION_BY_ID.keys()))
+        self.assertEqual(set(conquest_mod.FIELD_QUARTERMASTER_UTCS.keys()), set(fac_mod.FACTION_BY_ID.keys()))
+        k1_key = ROOT / 'test-install' / 'chitin.key'
+        k2_key = ROOT / 'games' / 'k2' / 'chitin.key'
+        if k1_key.is_file():
+            k1_utcs = _chitin_utc_set(k1_key)
+            for fid, by_ep in conquest_mod.OCCUPYING_PATROL_ROSTERS.items():
+                for tpl in by_ep['k1']:
+                    self.assertIn(tpl.lower(), k1_utcs, f'{fid} K1 patrol missing: {tpl}')
+                self.assertIn(conquest_mod.FIELD_QUARTERMASTER_UTCS[fid]['k1'].lower(), k1_utcs, fid)
+        if k2_key.is_file():
+            k2_utcs = _chitin_utc_set(k2_key)
+            for fid, by_ep in conquest_mod.OCCUPYING_PATROL_ROSTERS.items():
+                for tpl in by_ep['k2']:
+                    self.assertIn(tpl.lower(), k2_utcs, f'{fid} K2 patrol missing: {tpl}')
+                self.assertIn(conquest_mod.FIELD_QUARTERMASTER_UTCS[fid]['k2'].lower(), k2_utcs, fid)
+
+    def test_field_quartermaster_pricing_zero_arbitrage_and_rival_refusal(self):
+        mults = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.5, 5.0)
+        catalog = econ_mod.catalog_for_epoch('k1') + econ_mod.catalog_for_epoch('k2')
+        self.assertGreater(len(catalog), 10)
+        for mult in mults:
+            for item in catalog:
+                gid = 'k2' if item in econ_mod.catalog_for_epoch('k2') else 'k1'
+                sell_val = econ_mod.sell_value_for(item.resref, game_id=gid, price_multiplier=mult)
+                for owner_spec in fac_mod.FACTIONS:
+                    owner = owner_spec.faction_id
+                    p_own, st_own, _ = econ_mod.field_quartermaster_price(
+                        item, zone_owner=owner, player_faction=owner, game_id=gid, price_multiplier=mult,
+                    )
+                    self.assertEqual(st_own, 'owner_discount')
+                    self.assertGreater(p_own, sell_val, f'Arbitrage leak on {item.resref}@{mult}x for {owner}')
+                    p_prob, st_prob, _ = econ_mod.field_quartermaster_price(
+                        item, zone_owner=owner, player_faction=owner, on_probation=True, game_id=gid, price_multiplier=mult,
+                    )
+                    self.assertEqual(st_prob, 'neutral_tariff')
+                    self.assertGreaterEqual(p_prob, p_own)
+                    p_hub, st_hub, _ = econ_mod.field_quartermaster_price(
+                        item, zone_owner=owner, player_faction=owner, is_safe_or_hq=True, game_id=gid, price_multiplier=mult,
+                    )
+                    self.assertEqual(st_hub, 'standard')
+
+                # Rival refusal
+                p_riv, st_riv, msg_riv = econ_mod.field_quartermaster_price(
+                    item, zone_owner='czerka_corp', player_faction='wookiee_resistance', game_id=gid, price_multiplier=mult,
+                )
+                self.assertIsNone(p_riv)
+                self.assertEqual(st_riv, 'rival_refused')
+                self.assertIn('refuses trade', msg_riv)
+
+    def test_garrison_spawn_swap_harvest_yield_officer_warrant_and_occupation_resistance_quests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            clients = [
+                {'id': 1, 'name': 'CzOfficer', 'guest': {'id': 101, 'name': 'CzOfficer', 'level': 10, 'credits': 2000, 'position': [10.0, 10.0, 0.0], 'hp': 100, 'maxHp': 100}},
+                {'id': 2, 'name': 'WookChall', 'guest': {'id': 102, 'name': 'WookChall', 'level': 10, 'credits': 2000, 'position': [12.0, 10.0, 0.0], 'hp': 100, 'maxHp': 100}},
+            ]
+            d, host = self._make_daemon(root, 'tar_m03aa', clients=clients, galaxy_mode='k1')
+            p_cz = d._ensure_player('CzOfficer', mark_dirty=True)
+            p_cz['affiliations'] = ['czerka_corp']
+            p_cz['reputation'] = {'czerka_corp': 500}
+            p_wk = d._ensure_player('WookChall', mark_dirty=True)
+            p_wk['affiliations'] = ['wookiee_resistance']
+            p_wk['reputation'] = {'wookiee_resistance': 120}
+            d._save_players()
+
+            conquest_mod.sync_zone_conquest_beacon(d, base_pt=(10.0, 10.0, 0.0), walkable_pts=[(15.0, 10.0, 0.0)])
+            d.conquest_mgr.apply_beacon_action('tar_m03aa', 'CzOfficer', 'czerka_corp', delta=100.0, now=1000.0, bypass_cooldown=True)
+            gar = conquest_mod.sync_zone_conquest_garrison(d, force_respawn=True)
+            self.assertEqual(gar['owner'], 'czerka_corp')
+            self.assertEqual(len(gar['patrol_ids']), 2)
+            self.assertIsNotNone(gar['quartermaster'])
+            self.assertTrue(any('coopsandbox npc_order ' in c and 'czerka_corp' in c for c in host.commands))
+            self.assertTrue(any('coopsandbox interact_register ' in c and 'field_quartermaster' in c for c in host.commands))
+
+            # Quartermaster menu: owner gets discount, rival is refused cleanly
+            self.assertTrue(comlink_mod.open_field_quartermaster_menu(d, 1, 'CzOfficer', clients[0]))
+            self.assertTrue(any('Discount' in c or 'Field Supplies' in c or 'QUARTERMASTER' in c for c in h_cmds(host)))
+            self.assertTrue(comlink_mod.open_field_quartermaster_menu(d, 2, 'WookChall', clients[1]))
+            self.assertTrue(any('refuses service to rival' in e for e in d.events))
+
+            # +15% Warfront harvest bonus for owning faction vs blocked on Probation
+            d.zone_craft_nodes = {'node_ore': {'id': 901, 'role': 'node_ore', 'family': 'ore', 'pos': [10.0, 10.0, 0.0], 'harvested_until': 0.0}}
+            host.chats.clear()
+            self.assertTrue(craft_mod.handle_node_harvest(d, 1, 'CzOfficer', clients[0], 'node_ore', now_ts=1000.0))
+            self.assertTrue(any('[CONQUEST +15% YIELD' in ch for ch in host.chats), host.chats)
+            with d.craft_mgr.lock:
+                inv_cz = dict(d.craft_mgr._ensure_crafter_unlocked('CzOfficer'))
+            qty_owner = sum(int(m.get('qty') or 0) for m in inv_cz['materials'])
+            self.assertGreaterEqual(qty_owner, 3)
+
+            # Probation strips +15% harvest yield bonus too (yield drops back to base 2)
+            d.zone_craft_nodes['node_ore']['harvested_until'] = 0.0
+            p_cz = d._ensure_player('CzOfficer', mark_dirty=True)
+            fac_mod.record_censure_strike(p_cz, 'czerka_corp', 'prob_1')
+            fac_mod.record_censure_strike(p_cz, 'czerka_corp', 'prob_2')
+            d._dirty_players.add('CzOfficer')
+            d._save_players()
+            host.chats.clear()
+            self.assertTrue(craft_mod.handle_node_harvest(d, 1, 'CzOfficer', clients[0], 'node_ore', now_ts=1500.0))
+            self.assertFalse(any('[CONQUEST +15% YIELD' in ch for ch in host.chats), host.chats)
+            with d.craft_mgr.lock:
+                inv_cz_after = dict(d.craft_mgr._ensure_crafter_unlocked('CzOfficer'))
+            qty_after = sum(int(m.get('qty') or 0) for m in inv_cz_after['materials'])
+            self.assertEqual(qty_after - qty_owner, 2)
+            p_cz = d._ensure_player('CzOfficer', refresh_from_disk=True, mark_dirty=True)
+            fac_mod.complete_atonement_penance(p_cz, 'czerka_corp')
+            d._dirty_players.add('CzOfficer')
+            d._save_players()
+
+            # Occupation vs Resistance quest framing without mutating active stages on territory flip
+            zspec = sbx_mod.ZONE_BY_ID['tar_m03aa']
+            occ_offers = story_mod.StoryDirector.compose_offers_for_player(p_cz, zspec, player_name='CzOfficer', zone_owner='czerka_corp')
+            res_offers = story_mod.StoryDirector.compose_offers_for_player(p_wk, zspec, player_name='WookChall', zone_owner='czerka_corp')
+            self.assertTrue(all(o['conquest_stance'] == 'occupation' for o in occ_offers))
+            self.assertTrue(all(o['title'].startswith('[Occupation]') for o in occ_offers))
+            self.assertTrue(all(o['conquest_stance'] == 'resistance' for o in res_offers))
+            self.assertTrue(all(o['title'].startswith('[Resistance]') for o in res_offers))
+            saved_stages = json.loads(json.dumps(res_offers[0]['stages']))
+            # Flip zone to wookiee_resistance — already-accepted stage graphs remain completely intact
+            d.conquest_mgr.apply_beacon_action('tar_m03aa', 'WookChall', 'wookiee_resistance', delta=100.0, now=9500.0, bypass_cooldown=True)
+            self.assertEqual(res_offers[0]['stages'], saved_stages)
+
+            # Officer Rally Warrant grants +20% capture speed and is blocked under Probation
+            w_res = conquest_mod.apply_daemon_rally_warrant(d, 1, 'CzOfficer', clients[0], now_ts=17000.0)
+            self.assertTrue(w_res['ok'], w_res)
+            p_res = d.conquest_mgr.apply_beacon_action('tar_m03aa', 'CzOfficer', 'czerka_corp', delta=10.0, now=17050.0, bypass_cooldown=True)
+            self.assertAlmostEqual(p_res['rally_mult'], 1.2, places=2)
+            p_cz = d._ensure_player('CzOfficer', refresh_from_disk=True, mark_dirty=True)
+            fac_mod.record_censure_strike(p_cz, 'czerka_corp', 'friendly_fire')
+            fac_mod.record_censure_strike(p_cz, 'czerka_corp', 'friendly_fire_2')
+            d._dirty_players.add('CzOfficer')
+            d._save_players()
+            blk_w = conquest_mod.apply_daemon_rally_warrant(d, 1, 'CzOfficer', clients[0], now_ts=19000.0)
+            self.assertFalse(blk_w['ok'])
+            self.assertEqual(blk_w['reason'], 'censure_probation')
+
+
+def h_cmds(host):
+    out = []
+    for c in host.commands:
+        if c.startswith('coopsandbox send_menu '):
+            out.append(base64.b64decode(c.split()[-1]).decode('utf-8', 'ignore'))
+    return out
 
 
 if __name__ == '__main__':

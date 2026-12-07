@@ -9,6 +9,7 @@ Defines all 11 joinable orders, gangs, syndicates, tribes, and secret societies 
   GenoHaradan (`manm26ab`), Republic Fleet Command (`manm26ae`)
 """
 from dataclasses import dataclass
+import time
 
 
 @dataclass(frozen=True)
@@ -1089,9 +1090,268 @@ def immutable_hq_faction_id(zone_id: str, galaxy_mode: str = 'combined') -> str:
         if hq_zone_for_mode(spec.faction_id, mode) == zid:
             return spec.faction_id
     for spec in FACTIONS:
-        if spec.hq_zone == zid or spec.k2_hq_zone == zid:
+        if spec.hq_zone == zid or getattr(spec, 'k2_hq_zone', '') == zid:
             return spec.faction_id
     return ''
+
+
+PRESTIGE_BASE_REP = 1200
+PRESTIGE_CHAPTER_STEP = 500
+EXCOMMUNICATION_COOLDOWN_SEC = 1800.0
+
+
+@dataclass(frozen=True)
+class FactionCareerStage:
+    stage_num: int
+    name: str
+    min_rep: int
+    summary: str
+
+
+CAREER_STAGES: tuple[FactionCareerStage, ...] = (
+    FactionCareerStage(1, 'Aspirant', -1, 'Pre-induction probation under HQ Lead supervision via Lore Trial.'),
+    FactionCareerStage(2, 'Initiate', 0, 'Sworn member receiving Doctrine dispatches and HQ sanctuary.'),
+    FactionCareerStage(3, 'Operative', 250, 'Cross-planet Conquest beacon clearance and signature rank perks.'),
+    FactionCareerStage(4, 'Officer', 450, 'Authorized for Field Rally Warrants, Sponsorships, and Patrol Command.'),
+    FactionCareerStage(5, 'Exemplar', 700, 'Senior pillar unlocking endless Prestige Chapters without PvP stat creep.'),
+)
+
+
+@dataclass(frozen=True)
+class FactionDoctrineSpec:
+    doctrine_id: str
+    name: str
+    faction_ids: tuple[str, ...]
+    preferred_archetypes: tuple[str, ...]
+    favored_resolutions: tuple[str, ...]
+    tenet_summary: str
+
+
+FACTIONS_DOCTRINES: tuple[FactionDoctrineSpec, ...] = (
+    FactionDoctrineSpec(
+        doctrine_id='doctrine_order_stewardship',
+        name='Order Stewardship',
+        faction_ids=('jedi_order', 'republic_fleet'),
+        preferred_archetypes=('faction_diplomacy_mediation', 'hostage_rescue', 'vip_escort_extraction', 'dark_nexus_purification'),
+        favored_resolutions=('standard', 'diplomatic', 'merciful'),
+        tenet_summary='Preserve civilian lives, mediate conflicts cleanly, and defend Republic & Enclave wards.',
+    ),
+    FactionDoctrineSpec(
+        doctrine_id='doctrine_sith_supremacy',
+        name='Sith Supremacy',
+        faction_ids=('sith_academy',),
+        preferred_archetypes=('dark_nexus_purification', 'bounty_execution', 'sabotage_sweep', 'murder_investigation'),
+        favored_resolutions=('standard', 'ruthless', 'bribe'),
+        tenet_summary='Break rival willpower, seize ancient artifacts, and prove dominance in open conflict.',
+    ),
+    FactionDoctrineSpec(
+        doctrine_id='doctrine_underworld_racket',
+        name='Underworld Racket',
+        faction_ids=('the_exchange', 'black_vulkars', 'hidden_beks'),
+        preferred_archetypes=('smuggler_courier_run', 'stolen_heirloom_recovery', 'sabotage_sweep', 'bounty_execution'),
+        favored_resolutions=('standard', 'bribe', 'coerce'),
+        tenet_summary='Control swoop racks, move high-risk cargo, and squeeze or protect district ledgers.',
+    ),
+    FactionDoctrineSpec(
+        doctrine_id='doctrine_corporate_cartel',
+        name='Corporate Cartel',
+        faction_ids=('czerka_corp',),
+        preferred_archetypes=('salvage_recovery', 'droid_repair_fetch', 'vip_escort_extraction', 'sabotage_sweep'),
+        favored_resolutions=('standard', 'bribe'),
+        tenet_summary='Secure ore veins, audit rogue machinery, and safeguard high-margin off-world convoys.',
+    ),
+    FactionDoctrineSpec(
+        doctrine_id='doctrine_apex_hunt_clan',
+        name='Apex Hunt Clan',
+        faction_ids=('mandalorians', 'hunters_lodge'),
+        preferred_archetypes=('bounty_execution', 'cull_hunt', 'hostage_rescue', 'murder_investigation'),
+        favored_resolutions=('standard', 'duel', 'trophy'),
+        tenet_summary='Claim worthy trophies, honor clean single combat, and track high-value marks across worlds.',
+    ),
+    FactionDoctrineSpec(
+        doctrine_id='doctrine_homeland_mysticism',
+        name='Homeland Mysticism',
+        faction_ids=('sand_people', 'wookiee_resistance', 'genoharadan'),
+        preferred_archetypes=('cull_hunt', 'stolen_heirloom_recovery', 'murder_investigation', 'dark_nexus_purification'),
+        favored_resolutions=('standard', 'stealth', 'merciful'),
+        tenet_summary='Reclaim ancestral relics, drive trespassers from sacred ground, and guard hidden traditions.',
+    ),
+)
+
+DOCTRINE_BY_ID: dict[str, FactionDoctrineSpec] = {d.doctrine_id: d for d in FACTIONS_DOCTRINES}
+DOCTRINE_BY_FACTION: dict[str, FactionDoctrineSpec] = {
+    fid: d for d in FACTIONS_DOCTRINES for fid in d.faction_ids
+}
+
+
+def doctrine_for_faction(faction_id: str) -> FactionDoctrineSpec | None:
+    fid = str(faction_id or '').strip().lower()
+    return DOCTRINE_BY_FACTION.get(fid)
+
+
+def are_factions_rival(fid_a: str, fid_b: str) -> bool:
+    a = str(fid_a or '').strip().lower()
+    b = str(fid_b or '').strip().lower()
+    if not a or not b or a == b:
+        return False
+    return b in effective_rivals(a)
+
+
+def format_roman(num: int) -> str:
+    n = max(1, int(num or 1))
+    table = (
+        (1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'),
+        (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'),
+        (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I'),
+    )
+    parts = []
+    for val, sym in table:
+        while n >= val:
+            parts.append(sym)
+            n -= val
+    return ''.join(parts)
+
+
+def prestige_chapter_for_rep(rep: int) -> int:
+    r = int(rep or 0)
+    if r < PRESTIGE_BASE_REP:
+        return 0
+    return 1 + ((r - PRESTIGE_BASE_REP) // PRESTIGE_CHAPTER_STEP)
+
+
+def censure_record(prec: dict, fid: str, *, now: float | None = None) -> dict:
+    ts = float(time.time() if now is None else now)
+    norm_fid = str(fid or '').strip().lower()
+    cmap = (prec or {}).get('faction_censure') if isinstance(prec, dict) else None
+    raw = cmap.get(norm_fid) if isinstance(cmap, dict) else None
+    if not isinstance(raw, dict):
+        return {
+            'strikes': 0,
+            'status': 'good_standing',
+            'excommunicated_until': 0.0,
+            'remaining_sec': 0.0,
+            'reasons': [],
+        }
+    strikes = max(0, int(raw.get('strikes') or 0))
+    ex_until = float(raw.get('excommunicated_until') or 0.0)
+    rem = max(0.0, ex_until - ts)
+    affs = set((prec or {}).get('affiliations') or ())
+    if rem > 0.0 or (strikes >= 3 and norm_fid not in affs):
+        status = 'excommunicated'
+    elif strikes >= 2:
+        status = 'probation'
+    elif strikes == 1:
+        status = 'warning'
+    else:
+        status = 'good_standing'
+    return {
+        'strikes': strikes,
+        'status': status,
+        'excommunicated_until': ex_until,
+        'remaining_sec': round(rem, 2),
+        'reasons': list(raw.get('reasons') or ()),
+    }
+
+
+def career_snapshot_for_player(prec: dict, fid: str, *, now: float | None = None) -> dict:
+    norm_fid = str(fid or '').strip().lower()
+    spec = FACTION_BY_ID.get(norm_fid)
+    if spec is None:
+        return {}
+    affs = set((prec or {}).get('affiliations') or ())
+    rep = int(((prec or {}).get('reputation') or {}).get(norm_fid, 0))
+    doc = doctrine_for_faction(norm_fid)
+    cen = censure_record(prec, norm_fid, now=now)
+    is_member = norm_fid in affs
+    if not is_member:
+        stage = CAREER_STAGES[0]
+        rank_title = 'Aspirant'
+    else:
+        stage = CAREER_STAGES[1]
+        for st in CAREER_STAGES[1:]:
+            if rep >= st.min_rep:
+                stage = st
+        _, rank_title = rank_for_reputation(spec, rep)
+    chapter = prestige_chapter_for_rep(rep) if is_member else 0
+    roman = format_roman(chapter) if chapter >= 1 else ''
+    prestige_title = f"{rank_title} Chapter {roman}" if chapter >= 1 else rank_title
+    can_warrant = bool(is_member and stage.stage_num >= 4 and cen['status'] == 'good_standing')
+    return {
+        'faction_id': norm_fid,
+        'faction_name': spec.name,
+        'short_label': spec.short_label,
+        'affiliated': is_member,
+        'stage_num': stage.stage_num,
+        'stage_name': stage.name,
+        'rank_title': rank_title,
+        'rep': rep,
+        'prestige_chapter': chapter,
+        'prestige_roman': roman,
+        'prestige_title': prestige_title,
+        'doctrine_id': doc.doctrine_id if doc else '',
+        'doctrine_name': doc.name if doc else '',
+        'preferred_archetypes': tuple(doc.preferred_archetypes) if doc else (),
+        'favored_resolutions': tuple(doc.favored_resolutions) if doc else (),
+        'can_use_officer_warrant': can_warrant,
+        'censure_strikes': cen['strikes'],
+        'censure_status': cen['status'],
+        'excommunicated_remaining_sec': cen['remaining_sec'],
+    }
+
+
+def record_censure_strike(prec: dict, fid: str, reason: str, *, now: float | None = None) -> dict:
+    ts = float(time.time() if now is None else now)
+    norm_fid = str(fid or '').strip().lower()
+    if norm_fid not in FACTION_BY_ID or not isinstance(prec, dict):
+        return censure_record({}, '')
+    cmap = prec.setdefault('faction_censure', {})
+    rec = cmap.setdefault(norm_fid, {'strikes': 0, 'excommunicated_until': 0.0, 'reasons': []})
+    strikes = max(0, int(rec.get('strikes') or 0)) + 1
+    rec['strikes'] = strikes
+    reasons = [str(r) for r in (rec.get('reasons') or ()) if r]
+    if reason:
+        reasons.append(str(reason)[:64])
+    rec['reasons'] = reasons[-10:]
+    if strikes >= 3:
+        rec['excommunicated_until'] = ts + EXCOMMUNICATION_COOLDOWN_SEC
+        affs = [a for a in (prec.get('affiliations') or ()) if str(a).strip().lower() != norm_fid]
+        prec['affiliations'] = affs
+        if str(prec.get('active_conquest_faction') or '').strip().lower() == norm_fid:
+            prec['active_conquest_faction'] = affs[-1] if affs else ''
+        apply_reputation_delta(prec, norm_fid, -150)
+    return censure_record(prec, norm_fid, now=ts)
+
+
+def complete_atonement_penance(prec: dict, fid: str, *, now: float | None = None) -> tuple[bool, str]:
+    ts = float(time.time() if now is None else now)
+    norm_fid = str(fid or '').strip().lower()
+    spec = FACTION_BY_ID.get(norm_fid)
+    if spec is None or not isinstance(prec, dict):
+        return False, 'Unknown faction.'
+    cen = censure_record(prec, norm_fid, now=ts)
+    if cen['status'] == 'excommunicated':
+        return False, f"Excommunicated from {spec.name}. Must wait cooldown and pass re-induction."
+    if cen['strikes'] <= 0:
+        return False, f"Your standing with {spec.name} is already clear."
+    cmap = prec.setdefault('faction_censure', {})
+    cmap[norm_fid] = {'strikes': 0, 'excommunicated_until': 0.0, 'reasons': []}
+    return True, f"{spec.name} Probation & Censure cleared via HQ Atonement Penance."
+
+
+def can_reinduct_after_excommunication(prec: dict, fid: str, *, now: float | None = None) -> tuple[bool, str]:
+    ts = float(time.time() if now is None else now)
+    norm_fid = str(fid or '').strip().lower()
+    spec = FACTION_BY_ID.get(norm_fid)
+    if spec is None or not isinstance(prec, dict):
+        return True, ''
+    cen = censure_record(prec, norm_fid, now=ts)
+    if cen['status'] == 'excommunicated' and cen['remaining_sec'] > 0.0:
+        mins = max(1, int((cen['remaining_sec'] + 59) // 60))
+        return False, f"Excommunicated from {spec.name}: re-induction barred for {mins}m."
+    if cen['status'] == 'excommunicated' and cen['remaining_sec'] <= 0.0:
+        cmap = prec.setdefault('faction_censure', {})
+        cmap[norm_fid] = {'strikes': 0, 'excommunicated_until': 0.0, 'reasons': []}
+    return True, ''
 
 
 

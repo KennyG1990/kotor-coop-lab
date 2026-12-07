@@ -29,6 +29,8 @@ CONQUEST_SAVE_VERSION = 1
 CONTESTABLE_KINDS: frozenset[str] = frozenset(('frontier', 'contested', 'wilds'))
 NON_CONTESTABLE_SAFE_KINDS: frozenset[str] = frozenset(('hq', 'sanctuary', 'city', 'cantina', 'ship'))
 INSTANCED_KINDS: frozenset[str] = frozenset(('flashpoint', 'raid'))
+UNTAMED_WILDS_ZONES: frozenset[str] = sandbox_mod.UNTAMED_WILDS_ZONES
+CONTESTABLE_WARFRONT_ZONES: frozenset[str] = sandbox_mod.CONTESTABLE_WARFRONT_ZONES
 
 STABILIZATION_LOCK_SEC = 7200.0     # 2 hours post-capture stabilization lock
 BEACON_ACTION_COOLDOWN_SEC = 20.0   # per-player per-beacon throttle
@@ -38,9 +40,42 @@ OVEREXTENSION_THRESHOLD = 3         # >= 3 held territories scales vulnerability
 UPKEEP_GRACE_SEC = 1800.0           # 30m post-lock idle grace before overextended decay ticks
 UPKEEP_DECAY_PER_HOUR = 30.0        # % stability erosion per idle hour past threshold
 MAX_CAPTURE_HISTORY = 32
+RALLY_WARRANT_DURATION_SEC = 600.0
+RALLY_WARRANT_COOLDOWN_SEC = 900.0
+RALLY_WARRANT_BONUS_MULT = 1.20
 
 PLC_CONQUEST_BEACON = 53            # PLC_InfoTerm (K1+K2 slim upright pylon)
 BEACON_CLICK_RANGE_M = 20.0         # max chat-push distance from beacon
+
+OCCUPYING_PATROL_ROSTERS: dict[str, dict[str, tuple[str, ...]]] = {
+    'jedi_order': {'k1': ('n_jedimemm', 'n_jedimemf'), 'k2': ('n_jedimemm', 'n_jedimemf')},
+    'sith_academy': {'k1': ('g_sithtroop01', 'g_sithcomm01', 'g_darkjedi01'), 'k2': ('g_sithtroop01', 'g_sithcomm01', 'g_darkjedi01')},
+    'hidden_beks': {'k1': ('g_hidbekgang01', 'g_hidbekgang02'), 'k2': ('g_thug01', 'n_commm')},
+    'black_vulkars': {'k1': ('g_blkvulkgang01', 'g_blkvulkgang02'), 'k2': ('g_thug02', 'g_gammorean01')},
+    'the_exchange': {'k1': ('g_thug01', 'g_gammorean01', 'g_thug02'), 'k2': ('g_thug01', 'g_gammorean01', 'g_thug02')},
+    'hunters_lodge': {'k1': ('n_rodian', 'g_mandalor01', 'g_combatdroid01'), 'k2': ('n_rodian', 'g_mandalor01', 'g_combatdroid01')},
+    'czerka_corp': {'k1': ('n_czerkaoff', 'g_assaultdroid01', 'g_combatdroid01'), 'k2': ('n_czerkaoff', 'g_assaultdroid01', 'g_combatdroid01')},
+    'sand_people': {'k1': ('g_tuskenmale01', 'g_tuskenmale02', 'g_tuskenmale03'), 'k2': ('g_tuskenmale01', 'g_tuskenmale02', 'g_tuskenmale03')},
+    'wookiee_resistance': {'k1': ('g_wookiemale01', 'g_wookiefemale01', 'g_wookiemale02'), 'k2': ('g_wookiemale01', 'g_wookiefemale01', 'g_wookiemale02')},
+    'genoharadan': {'k1': ('g_darkjedi01', 'g_thug02', 'n_rodian'), 'k2': ('g_darkjedi01', 'g_thug02', 'n_rodian')},
+    'republic_fleet': {'k1': ('n_repsold', 'n_repoff'), 'k2': ('n_repsold', 'n_repoff')},
+    'mandalorians': {'k1': ('g_mandalor01', 'g_mandalor02', 'g_mandalor03'), 'k2': ('g_mandalor01', 'g_mandalor02', 'g_mandalor03')},
+}
+
+FIELD_QUARTERMASTER_UTCS: dict[str, dict[str, str]] = {
+    'jedi_order': {'k1': 'n_jedicounm', 'k2': 'n_jedicounm'},
+    'sith_academy': {'k1': 'n_sithcomm', 'k2': 'n_sithcomm'},
+    'hidden_beks': {'k1': 'n_commm', 'k2': 'n_commm'},
+    'black_vulkars': {'k1': 'g_thug03', 'k2': 'g_thug03'},
+    'the_exchange': {'k1': 'n_twilekm', 'k2': 'n_twilekm'},
+    'hunters_lodge': {'k1': 'n_rodian', 'k2': 'n_rodian'},
+    'czerka_corp': {'k1': 'n_czerkaoff', 'k2': 'n_czerkaoff'},
+    'sand_people': {'k1': 'n_tusken', 'k2': 'n_tusken'},
+    'wookiee_resistance': {'k1': 'n_wookiem', 'k2': 'n_wookiem'},
+    'genoharadan': {'k1': 'n_darkjedim', 'k2': 'n_darkjedim'},
+    'republic_fleet': {'k1': 'n_repoff', 'k2': 'n_repoff'},
+    'mandalorians': {'k1': 'n_mandalorian', 'k2': 'n_mandalorian'},
+}
 
 
 @dataclass(frozen=True)
@@ -115,11 +150,13 @@ def is_contestable_zone(zone_id: str, galaxy_mode: str = 'k1') -> tuple[bool, st
         return False, 'instanced_zone'
     if zspec.kind in NON_CONTESTABLE_SAFE_KINDS or bool(zspec.is_safe_zone):
         return False, 'safe_sanctuary'
+    if zid in UNTAMED_WILDS_ZONES:
+        return False, 'untamed_wilds'
     if mode == 'k1' and zspec.game_id != 'k1':
         return False, 'wrong_galaxy_mode'
     if mode == 'k2' and zspec.game_id != 'k2':
         return False, 'wrong_galaxy_mode'
-    if zspec.kind in CONTESTABLE_KINDS:
+    if zspec.kind in CONTESTABLE_KINDS and zid in CONTESTABLE_WARFRONT_ZONES:
         return True, 'ok'
     return False, 'not_contestable'
 
@@ -283,6 +320,9 @@ class ConquestManager:
             'last_activity_at': 0.0,
             'last_upkeep_at': 0.0,
             'capture_count': 0,
+            'rally_faction': '',
+            'rally_until': 0.0,
+            'rally_issued_by': '',
         }
 
     def _empty_state(self) -> dict:
@@ -296,6 +336,7 @@ class ConquestManager:
             'save_seq': 0,
             'territories': territories,
             'cooldowns': {},
+            'rally_cooldowns': {},
             'history': [],
         }
 
@@ -370,6 +411,10 @@ class ConquestManager:
             base['capture_count'] = max(0, int(raw.get('capture_count') or 0))
         except (TypeError, ValueError):
             base['capture_count'] = 0
+        rfid = str(raw.get('rally_faction') or '').strip().lower()
+        base['rally_faction'] = rfid if rfid in factions_mod.FACTION_BY_ID else ''
+        base['rally_until'] = _safe_float(raw.get('rally_until'), 0.0, lo=0.0)
+        base['rally_issued_by'] = str(raw.get('rally_issued_by') or '').strip()[:32]
         return base
 
     def _parse_file(self, path: Path) -> dict | None:
@@ -421,6 +466,16 @@ class ConquestManager:
                     if sk and fv >= 0.0:
                         cds[sk] = fv
                 state['cooldowns'] = cds
+
+            raw_rcds = raw.get('rally_cooldowns')
+            if isinstance(raw_rcds, dict):
+                rcds = {}
+                for k, v in raw_rcds.items():
+                    sk = str(k or '').strip().lower()
+                    fv = _safe_float(v, -1.0, lo=0.0)
+                    if sk and fv >= 0.0:
+                        rcds[sk] = fv
+                state['rally_cooldowns'] = rcds
 
             raw_hist = raw.get('history')
             if isinstance(raw_hist, list):
@@ -505,6 +560,11 @@ class ConquestManager:
         out['lock_remaining_sec'] = round(rem_lock, 2)
         out['overextension_mult'] = overextension_vulnerability(owner_held) if owner else 1.0
         out['progress_bar'] = progress_bar(out.get('progress') or 0.0)
+        r_until = float(t.get('rally_until') or 0.0)
+        r_rem = max(0.0, r_until - ts)
+        out['rally_active'] = r_rem > 0.0 and bool(t.get('rally_faction'))
+        out['rally_faction'] = str(t.get('rally_faction') or '') if r_rem > 0.0 else ''
+        out['rally_remaining_sec'] = round(r_rem, 2)
         return out
 
     def reload(self) -> dict:
@@ -675,6 +735,11 @@ class ConquestManager:
         t['last_activity_at'] = max(float(t.get('last_activity_at') or 0.0), ts)
         t['upkeep_strain'] = 0.0
         cp = dict(t.get('challenger_pressure') or {})
+        rally_mult = (
+            RALLY_WARRANT_BONUS_MULT
+            if (ts < float(t.get('rally_until') or 0.0) and str(t.get('rally_faction') or '') == fid)
+            else 1.0
+        )
 
         if fid == owner:
             # Defend / fortify held sector by driving back challenger pressure
@@ -694,6 +759,7 @@ class ConquestManager:
                     'locked_until': locked_until,
                     'underdog_mult': 1.0,
                     'overext_mult': overext_mult,
+                    'rally_mult': rally_mult,
                     'war_bonds': 15,
                     'xp_bonus': 60,
                     'message': (
@@ -702,7 +768,7 @@ class ConquestManager:
                     ),
                 }
 
-            def_push = step_base
+            def_push = round(step_base * rally_mult, 4)
             for cfid in list(cp):
                 nval = float(cp[cfid]) - def_push
                 if nval <= 0.0:
@@ -731,6 +797,7 @@ class ConquestManager:
                 'locked_until': float(t.get('locked_until') or 0.0),
                 'underdog_mult': 1.0,
                 'overext_mult': overext_mult,
+                'rally_mult': rally_mult,
                 'war_bonds': 35,
                 'xp_bonus': 110,
                 'message': (
@@ -740,7 +807,7 @@ class ConquestManager:
             }
 
         # Contest / claim as Challenger against current owner (or empty neutral zone)
-        eff_push = round(step_base * underdog_mult * overext_mult, 4)
+        eff_push = round(step_base * underdog_mult * overext_mult * rally_mult, 4)
         prev_val = float(cp.get(fid, 0.0))
         new_val = min(100.0, prev_val + eff_push)
         cp[fid] = round(new_val, 4)
@@ -822,10 +889,65 @@ class ConquestManager:
             'locked_until': float(t.get('locked_until') or 0.0),
             'underdog_mult': underdog_mult,
             'overext_mult': overext_mult,
+            'rally_mult': rally_mult,
             'war_bonds': wb,
             'xp_bonus': xp,
             'message': msg,
         }
+
+    def activate_rally_warrant(
+        self,
+        zone_id: str,
+        player_name: str,
+        faction_id: str,
+        *,
+        now: float | None = None,
+    ) -> dict:
+        """Issue an Officer Field Rally Warrant (+20% allied capture/defense speed for 10m)."""
+        zid = str(zone_id or '').strip().lower()
+        pname = str(player_name or '').strip() or 'Officer'
+        fid = str(faction_id or '').strip().lower()
+        ts = _safe_float(time.time() if now is None else now, time.time(), lo=0.0)
+        ok_zone, zone_reason = is_contestable_zone(zid, self.galaxy_mode)
+        if not ok_zone:
+            return {'ok': False, 'reason': zone_reason, 'message': f"[WARRANT] {zid} is not a contestable Warfront ({zone_reason})."}
+        if fid not in factions_mod.FACTION_BY_ID:
+            return {'ok': False, 'reason': 'unknown_faction', 'message': f"[WARRANT] {pname}: unknown faction '{fid}'."}
+        with self.lock:
+            self._refresh_if_external_unlocked()
+            rcds = self.data.setdefault('rally_cooldowns', {})
+            cd_key = f"{pname.lower()}:{fid}"
+            ready_at = float(rcds.get(cd_key, 0.0))
+            if ts < ready_at:
+                rem = ready_at - ts
+                return {
+                    'ok': False,
+                    'reason': 'rally_cooldown',
+                    'remaining_sec': round(rem, 2),
+                    'message': f"[WARRANT] {pname}: Officer Rally Warrant recharging ({_format_duration_short(rem)}).",
+                }
+            terrs = self.data.setdefault('territories', {})
+            t = terrs.get(zid)
+            if t is None:
+                t = self._empty_territory(sandbox_mod.ZONE_BY_ID[zid])
+                terrs[zid] = t
+            t['rally_faction'] = fid
+            t['rally_until'] = ts + RALLY_WARRANT_DURATION_SEC
+            t['rally_issued_by'] = pname[:32]
+            rcds[cd_key] = ts + RALLY_WARRANT_COOLDOWN_SEC
+            self._save_unlocked()
+            msg = (
+                f"[RALLY WARRANT] Officer {pname} rallied {faction_short_name(fid)} at {t['label']} "
+                f"(+20% beacon speed for 10m)!"
+            )
+            return {
+                'ok': True,
+                'zone_id': zid,
+                'faction_id': fid,
+                'rally_until': t['rally_until'],
+                'rally_mult': RALLY_WARRANT_BONUS_MULT,
+                'message': msg,
+            }
 
     def apply_beacon_action(
         self,
@@ -1010,6 +1132,109 @@ def sync_zone_conquest_beacon(
     return rec
 
 
+def _despawn_entity(daemon, obj_id: int) -> None:
+    if not obj_id:
+        return
+    try:
+        daemon._sandbox_op('remove_object', int(obj_id))
+        return
+    except RuntimeError:
+        pass
+    try:
+        daemon._sandbox_op('kill', int(obj_id))
+    except RuntimeError:
+        pass
+
+
+def sync_zone_conquest_garrison(daemon, *, force_respawn: bool = False) -> dict:
+    """Spawn/swap occupying Garrison Patrols (`npc_order`) + Field Quartermaster inside owned Warfronts."""
+    cur = getattr(daemon, 'zone_garrison', None)
+    if not isinstance(cur, dict):
+        cur = {'owner': '', 'patrol_ids': [], 'quartermaster': None}
+        daemon.zone_garrison = cur
+
+    gmode = getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'k1') or 'k1'
+    zid = getattr(getattr(daemon, 'zone', None), 'zone_id', '')
+    ok, _ = is_contestable_zone(zid, gmode)
+    cmgr = getattr(daemon, 'conquest_mgr', None)
+    owner = ''
+    if ok and cmgr is not None:
+        snap = cmgr.get_territory(zid)
+        owner = str((snap or {}).get('owner') or '').strip().lower()
+
+    if not force_respawn and cur.get('owner') == owner:
+        if not owner or cur.get('patrol_ids') or cur.get('quartermaster'):
+            return cur
+
+    for pid in list(cur.get('patrol_ids') or ()):
+        _despawn_entity(daemon, int(pid))
+    qm_cur = cur.get('quartermaster')
+    if isinstance(qm_cur, dict) and qm_cur.get('id'):
+        _despawn_entity(daemon, int(qm_cur['id']))
+
+    new_state = {'owner': owner, 'patrol_ids': [], 'quartermaster': None}
+    daemon.zone_garrison = new_state
+    if not ok or owner not in OCCUPYING_PATROL_ROSTERS:
+        return new_state
+
+    game_id = str(getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1').strip().lower()
+    epoch_key = 'k2' if game_id == 'k2' else 'k1'
+    patrol_tpls = OCCUPYING_PATROL_ROSTERS[owner][epoch_key]
+    qm_tpl = FIELD_QUARTERMASTER_UTCS.get(owner, {}).get(epoch_key, patrol_tpls[0])
+
+    beacon = getattr(daemon, 'zone_conquest_beacon', None)
+    bpos = (beacon.get('pos') if isinstance(beacon, dict) else None) or (getattr(daemon, 'districts', None) or {}).get('hub_plaza') or (0.0, 0.0, 0.0)
+    bx, by, bz = float(bpos[0]), float(bpos[1]), float(bpos[2])
+
+    offsets = ((2.6, 1.4), (-2.6, 1.4))
+    for idx in range(2):
+        tpl = patrol_tpls[idx % len(patrol_tpls)]
+        pt = (bx + offsets[idx][0], by + offsets[idx][1], bz)
+        if hasattr(daemon, '_safe_point'):
+            pt = daemon._safe_point(pt, clearance=0.8)
+        try:
+            sres = daemon._sandbox_op('spawn', tpl, f'{float(pt[0]):.2f}', f'{float(pt[1]):.2f}', f'{float(pt[2]):.2f}', 5, 160)
+            nid = int((sres or {}).get('id') or 0)
+            if nid > 0:
+                try:
+                    daemon._sandbox_op('npc_order', nid, owner)
+                except RuntimeError:
+                    pass
+                try:
+                    daemon._sandbox_op('tune_npc', nid, 160, '-', 'default', '-', '-')
+                except RuntimeError:
+                    pass
+                new_state['patrol_ids'].append(nid)
+        except RuntimeError:
+            pass
+
+    qm_pt = (bx + 1.8, by - 2.2, bz)
+    if hasattr(daemon, '_safe_point'):
+        qm_pt = daemon._safe_point(qm_pt, clearance=0.8)
+    try:
+        qres = daemon._sandbox_op('spawn', qm_tpl, f'{float(qm_pt[0]):.2f}', f'{float(qm_pt[1]):.2f}', f'{float(qm_pt[2]):.2f}', 5)
+        qid = int((qres or {}).get('id') or 0)
+        if qid > 0:
+            try:
+                daemon._sandbox_op('set_faction', qid, 5)
+            except RuntimeError:
+                pass
+            try:
+                daemon._sandbox_op('interact_register', qid, 'field_quartermaster')
+            except RuntimeError:
+                pass
+            new_state['quartermaster'] = {
+                'id': qid,
+                'tpl': qm_tpl,
+                'faction_id': owner,
+                'name': f"{faction_short_name(owner)} Field Quartermaster",
+                'pos': [float(qm_pt[0]), float(qm_pt[1]), float(qm_pt[2])],
+            }
+    except RuntimeError:
+        pass
+    return new_state
+
+
 def apply_daemon_beacon_push(
     daemon,
     cid: int,
@@ -1025,6 +1250,15 @@ def apply_daemon_beacon_push(
         return {'ok': False, 'reason': 'unavailable', 'message': 'Conquest system offline.'}
     prec = daemon._ensure_player(pname, refresh_from_disk=True)
     fid = player_primary_faction(prec, preferred_faction=preferred_faction)
+    if fid:
+        cen = factions_mod.censure_record(prec, fid, now=now_ts)
+        if cen['status'] in ('probation', 'excommunicated'):
+            msg = (
+                f"[CENSURED] {pname}: {cen['status'].upper()} with {faction_short_name(fid)} "
+                "- complete HQ Atonement Penance before operating Control Beacons."
+            )
+            daemon._say_to_player(pname, guest_entry, msg)
+            return {'ok': False, 'reason': f"censure_{cen['status']}", 'message': msg}
     res = cmgr.apply_beacon_action(daemon.zone.zone_id, pname, fid, now=now_ts)
     if res.get('ok'):
         xp = int(res.get('xp_bonus') or 0)
@@ -1032,8 +1266,11 @@ def apply_daemon_beacon_push(
         if guest_entry is not None and (xp > 0 or wb > 0):
             daemon._grant_xp_and_credits(guest_entry, xp, wb)
         prec['conquest_actions'] = int(prec.get('conquest_actions') or 0) + 1
+        if res.get('action') in ('contest', 'capture') and hasattr(daemon, '_set_beacon_contestant'):
+            daemon._set_beacon_contestant(pname, guest_entry, True)
         if res.get('flipped'):
             prec['conquest_captures'] = int(prec.get('conquest_captures') or 0) + 1
+            sync_zone_conquest_garrison(daemon, force_respawn=True)
         if hasattr(daemon, '_dirty_players'):
             daemon._dirty_players.add(pname)
         daemon._save_players()
@@ -1043,4 +1280,44 @@ def apply_daemon_beacon_push(
             daemon._say_to_player(pname, guest_entry, res['message'])
     else:
         daemon._say_to_player(pname, guest_entry, res.get('message') or f'{pname}: beacon action blocked.')
+    return res
+
+
+def apply_daemon_rally_warrant(
+    daemon,
+    cid: int,
+    pname: str,
+    guest_entry: dict,
+    *,
+    preferred_faction: str = '',
+    now_ts: float | None = None,
+) -> dict:
+    """Issue a Stage-4 Officer Field Rally Warrant (+20% capture/defend speed) if not censured."""
+    cmgr = getattr(daemon, 'conquest_mgr', None)
+    if cmgr is None:
+        return {'ok': False, 'reason': 'unavailable', 'message': 'Conquest system offline.'}
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    fid = player_primary_faction(prec, preferred_faction=preferred_faction)
+    if not fid:
+        msg = f"{pname}: earn faction induction at an HQ before issuing Field Warrants."
+        daemon._say_to_player(pname, guest_entry, msg)
+        return {'ok': False, 'reason': 'unaligned_player', 'message': msg}
+    snap = factions_mod.career_snapshot_for_player(prec, fid, now=now_ts)
+    if not snap.get('can_use_officer_warrant'):
+        if snap.get('censure_status') in ('probation', 'excommunicated'):
+            msg = f"[CENSURED] {pname}: {snap['censure_status'].upper()} strips Officer Warrants until HQ Atonement."
+            reason = f"censure_{snap['censure_status']}"
+        else:
+            msg = f"[WARRANT LOCKED] {pname}: requires Officer Stage 4 (450+ rep in {faction_short_name(fid)}; currently {snap.get('stage_name')})."
+            reason = 'insufficient_career_stage'
+        daemon._say_to_player(pname, guest_entry, msg)
+        return {'ok': False, 'reason': reason, 'message': msg}
+    res = cmgr.activate_rally_warrant(daemon.zone.zone_id, pname, fid, now=now_ts)
+    if res.get('ok'):
+        if hasattr(daemon, 'broadcast_world_event'):
+            daemon.broadcast_world_event(res['message'])
+        else:
+            daemon._say_to_player(pname, guest_entry, res['message'])
+    else:
+        daemon._say_to_player(pname, guest_entry, res.get('message') or f'{pname}: warrant failed.')
     return res

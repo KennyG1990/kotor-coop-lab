@@ -34,13 +34,73 @@ class ChatAndInteractionsMixin:
         return 'Neutral'
 
     @staticmethod
-    def _pvp_order_of(prec: dict) -> str:
-        affs = set((prec or {}).get('affiliations') or ())
-        if 'jedi_order' in affs:
+    def _diegetic_redirect_hint(vlow: str) -> str:
+        if vlow in ('!travel', '!zones', '!flashpoint', '!raid', '!board'):
+            return "Use the Ebon Hawk Docking Terminal at any Spaceport for off-world travel, or use Local Transit / exits on-planet."
+        if vlow in ('!conquest', '!warmap'):
+            return "Inspect Warfronts at a Control Beacon, the Ebon Hawk Galaxy Map / Ramp, or any Operations Board."
+        if vlow in ('!shop', '!buy', '!sell', '!bank', '!vendor', '!vendors', '!bazaar', '!trade'):
+            return "Trade at physical Quartermasters, Hub Bazaars, Galactic Vault terminals, or by clicking another player."
+        if vlow in ('!craft', '!re', '!repair', '!survey'):
+            return "Use a Master Crafting Workbench in hubs or click Resource Veins in the wilderness."
+        if vlow in ('!join', '!jedi', '!sith', '!factions', '!rep', '!perks', '!leave', '!quest', '!hidden', '!prestige'):
+            return "Speak with physical Faction HQ Leaders/Officers or open an Operations Board."
+        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar'):
+            return "Use world terminals (Kolto Station, Operations Board), click players directly, or press ESC -> Mod Menu."
+        return "Player !commands are disabled. Interact physically with Ebon Hawk, terminals, NPCs, or other players."
+
+    def _is_admin_player(self, speaker: str) -> bool:
+        who = str(speaker or '').strip().lower()
+        if not who:
+            return False
+        admins = {
+            str(a or '').strip().lower()
+            for a in (getattr(getattr(self, 'config', None), 'admin_players', None) or ())
+            if str(a or '').strip()
+        }
+        return who in admins
+
+    @staticmethod
+    def _pvp_order_for_faction_id(fid: str) -> str:
+        low = str(fid or '').strip().lower()
+        if low == 'jedi_order':
             return 'jedi'
-        if 'sith_academy' in affs:
+        if low == 'sith_academy':
             return 'sith'
+        if low in factions_mod.FACTION_BY_ID:
+            return low
         return 'none'
+
+    @classmethod
+    def _pvp_order_of(cls, prec: dict) -> str:
+        fid = conquest_mod.player_primary_faction(prec or {})
+        return cls._pvp_order_for_faction_id(fid)
+
+    def _is_beacon_contestant(self, gname: str, now: float | None = None) -> bool:
+        ts = time.monotonic() if now is None else float(now)
+        until = float((getattr(self, '_beacon_contestant_until', None) or {}).get(gname, 0.0))
+        return ts < until
+
+    def _set_beacon_contestant(self, pname: str, guest_entry: dict | None, on: bool, duration: float = 300.0) -> None:
+        if not pname:
+            return
+        now = time.monotonic()
+        store = getattr(self, '_beacon_contestant_until', None)
+        if not isinstance(store, dict):
+            store = {}
+            self._beacon_contestant_until = store
+        if on:
+            store[pname] = now + max(1.0, float(duration))
+        else:
+            store.pop(pname, None)
+        cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+        tref = str(int(cid)) if cid is not None else pname
+        try:
+            self._sandbox_op('pvp', 'contest', tref, 1 if on else 0)
+            if hasattr(self, '_synced_contestant'):
+                self._synced_contestant[pname] = bool(on)
+        except RuntimeError:
+            pass
 
     def _is_pvp_pair_hostile(
         self,
@@ -50,11 +110,21 @@ class ChatAndInteractionsMixin:
         same_party: bool = False,
         in_sanctuary: bool = False,
         server_pvp_enabled=None,
+        contestant_a: bool = False,
+        contestant_b: bool = False,
     ):
         if same_party or in_sanctuary:
             return (False, 'safe')
-        oa = self._pvp_order_of(prec_a)
-        ob = self._pvp_order_of(prec_b)
+        fid_a = conquest_mod.player_primary_faction(prec_a or {})
+        fid_b = conquest_mod.player_primary_faction(prec_b or {})
+        oa = self._pvp_order_for_faction_id(fid_a)
+        ob = self._pvp_order_for_faction_id(fid_b)
+        if fid_a and fid_b and fid_a != fid_b:
+            if factions_mod.are_factions_rival(fid_a, fid_b):
+                reason = 'order_war' if {fid_a, fid_b} == {'jedi_order', 'sith_academy'} else 'faction_war'
+                return (True, reason)
+            if contestant_a or contestant_b or bool((prec_a or {}).get('beacon_contestant')) or bool((prec_b or {}).get('beacon_contestant')):
+                return (True, 'beacon_war')
         align_a = int((prec_a or {}).get('alignment', 50))
         align_b = int((prec_b or {}).get('alignment', 50))
         opt_a = bool((prec_a or {}).get('pvp_align', False))
@@ -93,7 +163,14 @@ class ChatAndInteractionsMixin:
             return False
         if now < float(self._medbay_grace_until.get(gname, 0.0)):
             return True
-        return self._zone_is_safe()
+        if self._zone_is_safe():
+            return True
+        if str(getattr(self.zone, 'zone_id', '') or '').lower() == '501ond':
+            hub_pt = (getattr(self, 'districts', None) or {}).get('hub_plaza')
+            if isinstance(hub_pt, (list, tuple)) and len(hub_pt) >= 2 and isinstance(gpos, (list, tuple)) and len(gpos) >= 2:
+                if math.hypot(float(gpos[0]) - float(hub_pt[0]), float(gpos[1]) - float(hub_pt[1])) <= 14.0:
+                    return True
+        return False
 
     def _sync_guest_party_and_pvp(self, clients, now, *, force=False, force_names=()):
         force_set = set(force_names or ())
@@ -185,6 +262,23 @@ class ChatAndInteractionsMixin:
                 try:
                     self._sandbox_op('pvp', 'align', tref, 1 if align_pvp else 0)
                     self._synced_align_pvp[gname] = align_pvp
+                except RuntimeError:
+                    pass
+
+            grace_sent = getattr(self, '_zone_entry_grace_sent', None)
+            if isinstance(grace_sent, set) and gname not in grace_sent and not self._zone_is_safe():
+                grace_sent.add(gname)
+                try:
+                    self._sandbox_op('pvp', 'grace', tref, 15)
+                except RuntimeError:
+                    pass
+
+            contest_on = self._is_beacon_contestant(gname, now)
+            synced_cont = getattr(self, '_synced_contestant', None)
+            if isinstance(synced_cont, dict) and (do_force or synced_cont.get(gname) != contest_on):
+                try:
+                    self._sandbox_op('pvp', 'contest', tref, 1 if contest_on else 0)
+                    synced_cont[gname] = contest_on
                 except RuntimeError:
                     pass
 
@@ -849,6 +943,35 @@ class ChatAndInteractionsMixin:
             vlow = verb.lower()
             arg = arg_rest.strip()
 
+            if vlow == '!_menu':
+                try:
+                    pick_idx = int(arg.strip())
+                except ValueError:
+                    continue
+                cid_num = guest.get('id')
+                actions = None
+                if cid_num is not None and int(cid_num) in self._pending_menus:
+                    actions = self._pending_menus.pop(int(cid_num), None)
+                elif speaker in self._pending_menus:
+                    actions = self._pending_menus.pop(speaker, None)
+                if actions and 0 <= pick_idx < len(actions):
+                    fn = actions[pick_idx]
+                    if callable(fn):
+                        fn()
+                continue
+
+            if vlow in ('!settime', '!spawn') and not self._is_admin_player(speaker):
+                self._say_to_player(speaker, guest, f"{speaker}: {vlow} is restricted to Server Admins / RCON.")
+                continue
+
+            if (
+                vlow not in ('!_startzone', '!_menu', '!g', '!gchat', '!w', '!tell', '!whisper', '!r', '!o', '!opschat')
+                and not self._is_admin_player(speaker)
+                and not bool(getattr(getattr(self, 'config', None), 'allow_player_chat_commands', False))
+            ):
+                self._say_to_player(speaker, guest, f"[WORLD] {speaker}: {self._diegetic_redirect_hint(vlow)}")
+                continue
+
             if vlow == '!_startzone':
                 if arg.lower() == 'choose':
                     prec = self._ensure_player(speaker)
@@ -960,6 +1083,8 @@ class ChatAndInteractionsMixin:
                         self._say(f"[CASE] {speaker}: '{q0['title']}'{extra} -> {q0.get('briefing') or q0.get('objective') or ''}")
                     continue
                 if not self.board_offers and self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID:
+                    cmgr = getattr(self, 'conquest_mgr', None)
+                    t_snap = cmgr.get_territory(self.zone.zone_id) if cmgr is not None else None
                     self.board_offers = story_mod.StoryDirector.compose_offers_for_player(
                         prec,
                         self.zone,
@@ -967,6 +1092,7 @@ class ChatAndInteractionsMixin:
                         player_level=lvl,
                         planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
                         rng=self.rng,
+                        zone_owner=str((t_snap or {}).get('owner') or ''),
                     )
                 sub_parts = arg.lower().split()
                 sub = sub_parts[0] if sub_parts else ''
@@ -988,6 +1114,8 @@ class ChatAndInteractionsMixin:
                     else:
                         self._say(f"{speaker}: pick contract #1..#{max(1, len(self.board_offers))} from '!jobs'.")
                 elif sub == 'refresh':
+                    cmgr = getattr(self, 'conquest_mgr', None)
+                    t_snap = cmgr.get_territory(self.zone.zone_id) if cmgr is not None else None
                     self.board_offers = story_mod.StoryDirector.compose_offers_for_player(
                         prec,
                         self.zone,
@@ -995,6 +1123,7 @@ class ChatAndInteractionsMixin:
                         player_level=lvl,
                         planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
                         rng=self.rng,
+                        zone_owner=str((t_snap or {}).get('owner') or ''),
                     )
                     summary = ' | '.join(f"{i + 1}) {o['title']}" for i, o in enumerate(self.board_offers[:3]))
                     self._say(f"[JOB BOARD] {self.zone.planet}: {summary} (or '!jobs accept 1' / '!jobs murder')")
@@ -1721,6 +1850,7 @@ class ChatAndInteractionsMixin:
                     'rows': [
                         row1,
                         row2,
+                        '3. Galactic War Map (>Conquest)',
                     ],
                     'back': 'Close',
                 }
@@ -1732,6 +1862,7 @@ class ChatAndInteractionsMixin:
                             p, g, self._ship_instance_for(p, refresh_owner=True)['ship_planet'], cl
                         ),
                         lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
+                        lambda c=int(cid), p=pname, g=guest: comlink_mod.open_conquest_map_menu(self, c, p, g, page=0),
                     ],
                 )
             elif role == 'kolto_tank':
@@ -1957,6 +2088,8 @@ class ChatAndInteractionsMixin:
                             self._say(f"[SABOTAGE] {pname} disabled hostile relay ({q['progress']}/{tgt}).")
             elif role == 'conquest_beacon':
                 comlink_mod.open_conquest_beacon_menu(self, int(cid), pname, guest)
+            elif role == 'field_quartermaster':
+                comlink_mod.open_field_quartermaster_menu(self, int(cid), pname, guest)
             elif role == 'rift_holo':
                 self._handle_claim_command(pname, guest, now)
             elif role == 'player' and target_id > 0:

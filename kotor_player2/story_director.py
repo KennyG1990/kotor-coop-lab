@@ -460,7 +460,7 @@ def _matches_storylet_gates(spec: StoryletSpec, prec: dict, ch: dict) -> bool:
     return True
 
 
-def _score_storylet(spec: StoryletSpec, prec: dict, ch: dict) -> float:
+def _score_storylet(spec: StoryletSpec, prec: dict, ch: dict, *, preferred_archetypes=()) -> float:
     score = 1.0
     if spec.requires_nemesis and active_nemeses(prec):
         score += 4.0
@@ -472,6 +472,8 @@ def _score_storylet(spec: StoryletSpec, prec: dict, ch: dict) -> float:
         score += 2.0
     if spec.tier == 'personal_arc':
         score += 1.5
+    if preferred_archetypes and spec.archetype in preferred_archetypes:
+        score += 1.8
     recent_s = set(ch.get('recent_storylets') or ())
     recent_a = set(ch.get('recent_archetypes') or ())
     if spec.storylet_id in recent_s:
@@ -490,13 +492,23 @@ class StoryDirector:
 
     @staticmethod
     def compose_offers_for_player(prec: dict, zone_spec, *, player_name: str = 'Traveller',
-                                  player_level: int = 1, planet_hunting_zone=None, rng=None) -> list[dict]:
+                                  player_level: int = 1, planet_hunting_zone=None, rng=None,
+                                  zone_owner: str = '') -> list[dict]:
         r = rng or random.Random()
         ch = ensure_chronicle(prec)
+        affs = [str(f).strip().lower() for f in (prec.get('affiliations') or ()) if str(f).strip().lower() in factions_mod.FACTION_BY_ID]
+        pref_fid = str(prec.get('active_conquest_faction') or '').strip().lower()
+        fid = pref_fid if pref_fid in affs else (affs[-1] if affs else '')
+        csnap = factions_mod.career_snapshot_for_player(prec, fid) if fid else {}
+        pref_archs = tuple(csnap.get('preferred_archetypes') or ())
+
         eligible = [s for s in STORYLETS if _matches_storylet_gates(s, prec, ch)]
         if not eligible:
             eligible = [s for s in STORYLETS if not s.requires_nemesis and not s.requires_affiliation]
-        eligible.sort(key=lambda sp: (_score_storylet(sp, prec, ch), r.random()), reverse=True)
+        eligible.sort(
+            key=lambda sp: (_score_storylet(sp, prec, ch, preferred_archetypes=pref_archs), r.random()),
+            reverse=True,
+        )
         lead_spec = eligible[0]
 
         origin_zid = str(prec.get('starting_zone') or getattr(zone_spec, 'zone_id', 'tar_m02aa'))
@@ -539,13 +551,14 @@ class StoryDirector:
         ch['pacing_counter'] = int(ch.get('pacing_counter') or 0) + 1
         ch['recent_storylets'] = (list(ch.get('recent_storylets') or ()) + [lead_spec.storylet_id])[-6:]
 
-        # Fill remaining 2 board slots from unseen archetypes prioritizing variety & trivial pacing
+        # Fill remaining 2 board slots from unseen archetypes prioritizing variety, Doctrine & trivial pacing
         avoid = list(ch.get('recent_archetypes') or ())[-4:] + [lead_q['archetype']]
         extra_archs = dq_mod.select_next_archetypes(
             avoid,
             count=2,
             rng=r,
             prefer_tiers=('contract', 'trivial') if lead_spec.tier != 'trivial' else ('meaningful', 'contract'),
+            preferred_archetypes=pref_archs,
         )
         offers = [lead_q]
         for arch in extra_archs:
@@ -558,6 +571,10 @@ class StoryDirector:
                 rng=r,
                 planet_hunting_zone=planet_hunting_zone,
             ))
+        for off in offers:
+            dq_mod.decorate_quest_for_doctrine_and_conquest(
+                off, faction_id=fid, career_snapshot=csnap, zone_owner=zone_owner,
+            )
         return offers[:3]
 
 
@@ -654,10 +671,13 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
     ind_status = _induction_status_for_npc(daemon, npc_rec, pname, prec, lvl, has_item_map=has_item_map)
     offers = list(getattr(daemon, 'board_offers', ()) or ())
     if not offers and getattr(daemon.zone, 'zone_id', '') != sandbox_mod.EBON_HAWK_ZONE_ID:
+        cmgr = getattr(daemon, 'conquest_mgr', None)
+        t_snap = cmgr.get_territory(daemon.zone.zone_id) if cmgr is not None else None
         offers = StoryDirector.compose_offers_for_player(
             prec, daemon.zone, player_name=pname, player_level=lvl,
             planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(daemon.zone.planet),
             rng=daemon.rng,
+            zone_owner=str((t_snap or {}).get('owner') or ''),
         )
         daemon.board_offers = offers
 
@@ -1007,6 +1027,9 @@ def build_quest_beat_packet(daemon, quest: dict | None, speaker_name: str, speak
         speaker_role=str(speaker_role or 'npc'),
         beat_kind=str(beat_kind or 'quest_briefing'),
         resolution_method=str(q.get('resolution_method') or clean_extra.get('resolution_method') or ''),
+        doctrine_name=str(q.get('doctrine_name') or ''),
+        career_stage=str(q.get('career_stage') or ''),
+        conquest_stance=str(q.get('conquest_stance') or ''),
         player=dict(
             name=str(pname or 'Traveller'),
             level=int(lvl),

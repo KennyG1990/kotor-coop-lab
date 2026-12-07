@@ -3,11 +3,11 @@ id: CONQUEST-2
 title: Planetary Ownership Effects, Occupying Patrol Swaps, Clamped Tariffs, Harvester Yield & War Map
 repo: kotor-unscripted
 milestone: v0.10.0-conquest-and-ailive
-status: Todo
+status: Done
 labels: enhancement, conquest, economy, ui, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/mmo_director.py, kotor-coop/kotor_player2/mmo_economy.py, kotor-coop/kotor_player2/mmo_vendors.py, kotor-coop/kotor_player2/mmo_comlink.py, kotor-coop/kotor_player2/dynamic_quests.py
-commits: Pending implementation
-validation: Pending economy invariant sweep (0.25x-5.0x) and live War Map / patrol swap probe
+commits: Implemented on main (DIEGETIC-1 + CONQUEST-2/3 + FACTION-3 wave)
+validation: tests/test_conquest.py + pytest tests (2105/2105) + tools/mmo_conquest_full_e2e_harness.py (7/7, conquest-field-qm-{owner,rival}.png 1920x1080 verified, validation/2026-12-07-conquest-2-3-faction-3-diegetic-e2e.json)
 ---
 
 # [CONQUEST-2] Planetary Ownership Effects, Occupying Patrol Swaps, Clamped Tariffs, Harvester Yield & War Map

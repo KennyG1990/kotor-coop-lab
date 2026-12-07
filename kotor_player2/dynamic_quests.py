@@ -678,7 +678,14 @@ def quest_requires_item(quest: dict) -> tuple[str, str]:
     return '', ''
 
 
-def select_next_archetypes(recent_archetypes=None, count: int = 3, *, rng=None, prefer_tiers=None) -> list[str]:
+def select_next_archetypes(
+    recent_archetypes=None,
+    count: int = 3,
+    *,
+    rng=None,
+    prefer_tiers=None,
+    preferred_archetypes=None,
+) -> list[str]:
     """Select `count` distinct quest archetypes avoiding `recent_archetypes[-4:]` to eliminate repeat fatigue."""
     r = rng or random.Random()
     recent = [str(a) for a in (recent_archetypes or ())][-4:]
@@ -687,6 +694,10 @@ def select_next_archetypes(recent_archetypes=None, count: int = 3, *, rng=None, 
     stale = [a for a in QUEST_ARCHETYPES if a in recent_set and a != (recent[-1] if recent else '')]
     r.shuffle(fresh)
     r.shuffle(stale)
+    pref_set = {str(a) for a in (preferred_archetypes or ()) if a}
+    if pref_set:
+        fresh = [a for a in fresh if a in pref_set] + [a for a in fresh if a not in pref_set]
+        stale = [a for a in stale if a in pref_set] + [a for a in stale if a not in pref_set]
     picked = []
     if prefer_tiers:
         for tier in prefer_tiers:
@@ -702,6 +713,50 @@ def select_next_archetypes(recent_archetypes=None, count: int = 3, *, rng=None, 
         if len(picked) >= count:
             break
     return picked[:count]
+
+
+def conquest_stance_for_player(zone_owner: str, player_faction: str) -> str:
+    owner = str(zone_owner or '').strip().lower()
+    pfid = str(player_faction or '').strip().lower()
+    if owner and pfid and owner == pfid:
+        return 'occupation'
+    if owner and owner != pfid:
+        return 'resistance'
+    return 'frontier'
+
+
+def decorate_quest_for_doctrine_and_conquest(
+    quest: dict,
+    *,
+    faction_id: str = '',
+    career_snapshot: dict | None = None,
+    zone_owner: str = '',
+) -> dict:
+    """Attach canonical Doctrine + Occupation/Resistance conquest framing onto newly generated offers."""
+    if not isinstance(quest, dict):
+        return quest
+    fid = str(faction_id or '').strip().lower()
+    doc = factions_mod.doctrine_for_faction(fid) if fid else None
+    snap = dict(career_snapshot or {})
+    if fid and not snap:
+        snap = {'stage_name': 'Initiate'}
+    stance = conquest_stance_for_player(zone_owner, fid)
+    quest['faction_doctrine_id'] = doc.doctrine_id if doc else ''
+    quest['doctrine_name'] = doc.name if doc else ''
+    quest['career_stage'] = str(snap.get('stage_name') or '')
+    quest['conquest_stance'] = stance
+    quest['zone_owner'] = str(zone_owner or '').strip().lower()
+    if stance == 'occupation':
+        fshort = factions_mod.FACTION_BY_ID[fid].short_label if fid in factions_mod.FACTION_BY_ID else fid
+        if not str(quest.get('title') or '').startswith('[Occupation]'):
+            quest['title'] = _clip(f"[Occupation] {quest.get('title') or 'Sector Patrol'}", 64)
+        quest['briefing'] = _clip(f"[{fshort} Occupation Duty] {quest.get('briefing') or ''}", 240)
+    elif stance == 'resistance':
+        oshort = factions_mod.FACTION_BY_ID[zone_owner].short_label if zone_owner in factions_mod.FACTION_BY_ID else zone_owner
+        if not str(quest.get('title') or '').startswith('[Resistance]'):
+            quest['title'] = _clip(f"[Resistance] {quest.get('title') or 'Undermine Cell'}", 64)
+        quest['briefing'] = _clip(f"[Underground Resistance vs {oshort}] {quest.get('briefing') or ''}", 240)
+    return quest
 
 
 def build_faction_induction_quest(faction_spec: factions_mod.FactionSpec, zone_spec,

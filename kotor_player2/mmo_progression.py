@@ -6,6 +6,7 @@ import time
 import uuid
 
 from . import (
+    conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     mmo_crafting as craft_mod,
@@ -509,6 +510,11 @@ class ProgressionAndQuestsMixin:
             self._say(f"{gname}: already a {rtitle} of {spec.name} ({rep} rep).")
             return dict(started=False, already=True, reason='already_member', faction=fid)
 
+        ok_ex, ex_msg = factions_mod.can_reinduct_after_excommunication(prec, fid)
+        if not ok_ex:
+            self._say(f"[EXCOMMUNICATED] {gname}: {ex_msg}")
+            return dict(started=False, reason='excommunicated_cooldown', faction=fid, message=ex_msg)
+
         conflicts = factions_mod.check_join_conflicts(spec, affs)
         if conflicts:
             rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
@@ -602,6 +608,12 @@ class ProgressionAndQuestsMixin:
                 prec['alignment'] = min(30, int(prec.get('alignment', 50)))
             elif fid in ('republic_fleet', 'hidden_beks', 'wookiee_resistance'):
                 prec['alignment'] = max(70, int(prec.get('alignment', 50)))
+            try:
+                pvp_order = self._pvp_order_of(prec)
+                self._sandbox_op('pvp', 'order', tref, pvp_order)
+                self._synced_order[gname] = pvp_order
+            except RuntimeError:
+                pass
 
         try:
             self._sandbox_op('set_alignment', tref, int(prec['alignment']))
@@ -898,17 +910,21 @@ class ProgressionAndQuestsMixin:
     def _open_faction_leader_menu(self, cid: int, pname: str, guest_entry: dict, npc_rec: dict, spec: factions_mod.FactionSpec):
         prec = self._ensure_player(pname)
         fid = spec.faction_id
-        rep = int((prec.get('reputation') or {}).get(fid, 0))
-        _, rtitle = factions_mod.rank_for_reputation(spec, rep)
+        csnap = factions_mod.career_snapshot_for_player(prec, fid)
+        rep = int(csnap.get('rep', 0))
+        rtitle = str(csnap.get('prestige_title') or csnap.get('rank_title') or 'Aspirant')
         ind_spec = factions_mod.induction_for_faction(fid)
         active_ind = next(
             (q for q in (prec.get('active_dynamic_quests') or ()) if isinstance(q, dict) and not q.get('completed') and q.get('faction_induction_id') == fid),
             None,
         )
+        censure_st = csnap.get('censure_status', 'good_standing')
+        doc_lbl = f" | Doctrine: {csnap['doctrine_name']}" if csnap.get('doctrine_name') else ''
+        cen_lbl = f" | CENSURE: {censure_st.upper()}" if censure_st != 'good_standing' else ''
         if fid in (prec.get('affiliations') or ()):
-            row1 = f"1. Request {spec.short_label} Contract (!quest)"
+            row1 = f"1. Request {spec.short_label} Contract"
             act1 = lambda ge=guest_entry, f=fid: self._assign_or_turn_in_faction_quest(ge, f)
-            status_line = f"Rank: {rtitle} ({rep} rep)"
+            status_line = f"Stage {csnap['stage_num']} {csnap['stage_name']}: {rtitle} ({rep} rep){doc_lbl}{cen_lbl}"
         elif active_ind is not None and (dq_mod.current_stage(active_ind) or {}).get('kind') == 'return_turnin':
             row1 = f"1. Complete {spec.short_label} Oath (Turn In)"
             act1 = lambda ge=guest_entry, f=fid: self._start_faction_induction(ge, f)
@@ -921,21 +937,37 @@ class ProgressionAndQuestsMixin:
         else:
             row1 = f"1. Begin Induction: {ind_spec.title if ind_spec else spec.name}"[:62]
             act1 = lambda ge=guest_entry, f=fid: self._start_faction_induction(ge, f)
-            status_line = (ind_spec.lore_pitch if ind_spec else spec.join_blurb)
+            status_line = (ind_spec.lore_pitch if ind_spec else spec.join_blurb) + cen_lbl
+
+        if censure_st in ('warning', 'probation'):
+            def _do_penance(p=pname, g=guest_entry, f=fid, s=spec, c=int(cid), nr=npc_rec):
+                pr = self._ensure_player(p, mark_dirty=True)
+                ok_p, msg_p = factions_mod.complete_atonement_penance(pr, f)
+                self._save_players()
+                self._say_to_player(p, g, f"[ATONEMENT] {p}: {msg_p}")
+                if ok_p:
+                    self._open_faction_leader_menu(c, p, g, nr, s)
+            row2 = '2. Complete Atonement Penance (Clear Probation)'
+            act2 = _do_penance
+        else:
+            row2 = f"2. Ask {npc_rec.get('name')} About {spec.short_label}"[:62]
+            act2 = lambda ge=guest_entry, nr=npc_rec, sn=spec.name: self._dispatch_grounded_npc_dialogue(
+                ge, nr, f"Tell me what joining the {sn} demands."
+            )
 
         body = settings_page._wrap_desc(
-            [f"{npc_rec.get('name')} — {npc_rec.get('title', spec.name)}", status_line],
+            [f"{npc_rec.get('name')} - {npc_rec.get('title', spec.name)}", status_line],
             width=44,
-        )[:1990]
+        ).replace('—', '-')[:1990]
         menu_spec = {
             'button': spec.short_label[:24],
-            'title': settings_page._clip_utf8(f"{spec.name.upper()} INDUCTION", 40),
+            'title': settings_page._clip_utf8(f"{spec.name.upper()} HQ", 40),
             'text': body,
             'rows': [
                 row1[:62],
-                f"2. Ask {npc_rec.get('name')} About {spec.short_label}"[:62],
-                '3. Check Faction Standings (!rep)',
-                '4. Personal Chronicle (!story)',
+                row2[:62],
+                '3. Check Faction & Career Standings',
+                '4. Personal Chronicle',
             ],
             'back': 'Leave',
         }
@@ -944,9 +976,7 @@ class ProgressionAndQuestsMixin:
             menu_spec,
             [
                 act1,
-                lambda ge=guest_entry, nr=npc_rec, sn=spec.name: self._dispatch_grounded_npc_dialogue(
-                    ge, nr, f"Tell me what joining the {sn} demands."
-                ),
+                act2,
                 lambda p=pname: self._say(
                     f"[REP] {p}: " + (' | '.join(
                         f"{factions_mod.FACTION_BY_ID[k].short_label}:{v}"
@@ -1732,6 +1762,20 @@ class ProgressionAndQuestsMixin:
         else:
             quest['outcome'] = 'righteous_conviction' if quest.get('archetype') == 'murder_investigation' else 'completed'
 
+        pfid = conquest_mod.player_primary_faction(prec)
+        pdoc = factions_mod.doctrine_for_faction(pfid) if pfid else None
+        if (
+            pdoc is not None
+            and resolution != 'false_accuse'
+            and resolution in pdoc.favored_resolutions
+            and not quest.get('doctrine_bonus_applied')
+        ):
+            quest['doctrine_bonus_applied'] = True
+            if cr_amt > 0:
+                cr_amt = int(round(cr_amt * 1.20))
+            if rep_amt > 0:
+                rep_amt = int(round(rep_amt * 1.20))
+
         xp_got = 0
         if guest_entry is not None:
             xp_got = self._grant_xp_and_credits(guest_entry, xp_amt, cr_amt)
@@ -1824,6 +1868,8 @@ class ProgressionAndQuestsMixin:
         prec = self._ensure_player(pname)
         lvl = self._effective_level(guest_entry)
         if refresh or not self.board_offers:
+            cmgr = getattr(self, 'conquest_mgr', None)
+            t_snap = cmgr.get_territory(self.zone.zone_id) if cmgr is not None else None
             self.board_offers = story_mod.StoryDirector.compose_offers_for_player(
                 prec,
                 self.zone,
@@ -1831,6 +1877,7 @@ class ProgressionAndQuestsMixin:
                 player_level=lvl,
                 planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
                 rng=self.rng,
+                zone_owner=str((t_snap or {}).get('owner') or ''),
             )
         active = [q for q in (prec.get('active_dynamic_quests') or []) if not q.get('completed')]
         ready_ti = next(

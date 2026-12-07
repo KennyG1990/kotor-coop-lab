@@ -122,7 +122,7 @@ class FakeDedicatedHost:
                         except ValueError:
                             pass
                 return dict(ok=True, output=[json.dumps(dict(ok=True, id=(c['guest']['id'] if c else 0)))])
-            if op in ('set_alignment', 'party', 'pvp'):
+            if op in ('set_alignment', 'party', 'pvp', 'npc_order'):
                 return dict(ok=True, output=[json.dumps(dict(ok=True, op=op, args=parts[2:]))])
             if op == 'phase':
                 sub = parts[2].lower() if len(parts) >= 3 else 'status'
@@ -528,6 +528,7 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, xp_multiplier=1.0,
                 jedi_unlock_level=8, chest_respawn_sec=120, boss_force_ward=False,
+                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
             ).clean()
             host = FakeDedicatedHost()
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
@@ -644,6 +645,7 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, xp_multiplier=1.0,
                 jedi_unlock_level=8, chest_respawn_sec=120, boss_force_ward=False,
+                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
             ).clean()
             host = FakeDedicatedHost()
             host.clients = [
@@ -866,6 +868,7 @@ class MultiShardClusterAndMedbayTests(unittest.TestCase):
 
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm13', port=27016, max_players=16, bot_count=0, idle_shard_ttl_sec=30,
+                allow_player_chat_commands=True,
             ).clean()
             cluster = sbx_clu.SandboxClusterCoordinator(
                 root, root / 'cluster', cfg, shard_spawner=spawner, seed=11,
@@ -910,7 +913,10 @@ class MultiShardClusterAndMedbayTests(unittest.TestCase):
     def test_no_second_wind_and_individual_medbay_revive(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_fake_mod_root(Path(tmp) / 'mod')
-            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0).clean()
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='danm14aa', bot_count=0,
+                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
+            ).clean()
             host = FakeDedicatedHost()
             host.clients[0]['guest']['hp'] = 10  # below old 35 threshold
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
@@ -1081,6 +1087,7 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             zone_id=zone_id, bot_count=0, xp_multiplier=1.0,
             jedi_unlock_level=8, chest_respawn_sec=120,
             patrol_respawn_sec=35.0, npc_respawn_sec=20.0,
+            allow_player_chat_commands=True,
         ).clean()
         h = host or FakeDedicatedHost(module=zone_id)
         sdir = Path(srv_dir) if srv_dir is not None else (root / 'srv')
@@ -1292,7 +1299,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
         import time as _time
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0, xp_multiplier=1.0).clean()
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='danm14aa', bot_count=0, xp_multiplier=1.0,
+                allow_player_chat_commands=True,
+            ).clean()
             host = self._make_multi_host()
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
             daemon = sbx_srv.SandboxServerDaemon(root, host, root / 'srv', cfg, ai_router=router, seed=21)
@@ -1420,9 +1430,9 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertEqual(daemon.players['Aria']['pvp_deaths'], 1)
             self.assertTrue(any('[FORCE WAR PVP]' in e for e in daemon.events))
 
-            # After 3.2s, Aria evacuates to Medbay with 5s sanctuary grace & peace clear
+            # After 3.2s, Aria evacuates to Medbay with 15s sanctuary grace & peace clear
             daemon._update_combat_and_spawns(host.state('netstatus'), dump_now, t_war + 3.2)
-            self.assertTrue(any('5s sanctuary grace' in e for e in daemon.events))
+            self.assertTrue(any('15s sanctuary grace' in e for e in daemon.events))
             self.assertIn('coopsandbox pvp peace 7', host.commands)
 
             # 7. Unflagged Canderous cannot be FFA-ganked by Vex; mutual FFA awards Outlaw bounty, then Aria claims it
@@ -1462,6 +1472,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             root = Path(tmp)
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, xp_multiplier=1.0, rift_hold_sec=10,
+                allow_player_chat_commands=True,
             ).clean()
             host = self._make_multi_host()
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
@@ -1601,6 +1612,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             host.clients = [aria, vex, jax]
             cfg = sbx_srv.SandboxServerConfig(
                 zone_id='danm14aa', bot_count=0, jedi_unlock_level=8, boss_force_ward=True,
+                allow_player_chat_commands=True,
             ).clean()
             daemon = sbx_srv.SandboxServerDaemon(
                 root, host, root / 'srv', cfg,
@@ -1692,7 +1704,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 ),
             )
             host.clients = [aria]
-            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0).clean()
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='danm14aa', bot_count=0,
+                allow_player_chat_commands=True, admin_players=['Kael', 'Aria', 'Jax'],
+            ).clean()
             daemon = sbx_srv.SandboxServerDaemon(
                 root, host, root / 'srv', cfg,
                 ai_router=sbx_srv.SandboxAiRouter(root, cfg, explicit_key=''),
@@ -1992,7 +2007,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 hosts[shard_cfg.zone_id] = h
                 return dict(proc=None, host=h, log_handle=None, runtime_dir=shard_dir, control_port=0)
 
-            cfg = sbx_srv.SandboxServerConfig(zone_id='manm26aa', port=27060, shard_port_span=10, bot_count=0).clean()
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='manm26aa', port=27060, shard_port_span=10, bot_count=0,
+                allow_player_chat_commands=True,
+            ).clean()
             cluster = sbx_clu.SandboxClusterCoordinator(mod_root, mod_root / 'cluster', cfg, shard_spawner=spawner)
             try:
                 gw = cluster.boot_gateway()

@@ -932,6 +932,21 @@ class WorldDirectorMixin:
             self._sandbox_op('vault_mode', 1 if self.config.authoritative_vault else 0)
         except RuntimeError:
             pass
+        try:
+            self._sandbox_op('pvp', 'rival', 'clear')
+            seen_rival_pairs = set()
+            for fspec in factions_mod.FACTIONS:
+                a_fid = fspec.faction_id
+                a_ord = 'jedi' if a_fid == 'jedi_order' else ('sith' if a_fid == 'sith_academy' else a_fid)
+                for b_fid in factions_mod.effective_rivals(a_fid):
+                    pair = tuple(sorted((a_fid, b_fid)))
+                    if pair in seen_rival_pairs:
+                        continue
+                    seen_rival_pairs.add(pair)
+                    b_ord = 'jedi' if b_fid == 'jedi_order' else ('sith' if b_fid == 'sith_academy' else b_fid)
+                    self._sandbox_op('pvp', 'rival', a_ord, b_ord, 1)
+        except RuntimeError:
+            pass
         for pname in list(self.players.keys()):
             self.import_player_vault(pname)
 
@@ -1180,6 +1195,7 @@ class WorldDirectorMixin:
                 walkable_pts=self._vendor_walkable_pts,
                 avoid_pts=self._vendor_occupied_hub,
             )
+            conquest_mod.sync_zone_conquest_garrison(self)
 
         roster = sandbox_mod.generate_galaxy_roster(
             self.config.bot_count, self.zone.zone_id, local_count=self.config.bot_count, seed=19,
@@ -2044,6 +2060,11 @@ class WorldDirectorMixin:
                     managed_ids.add(int(pv['id']))
             if getattr(self, 'zone_conquest_beacon', None) and self.zone_conquest_beacon.get('id'):
                 managed_ids.add(int(self.zone_conquest_beacon['id']))
+            gar = getattr(self, 'zone_garrison', None) or {}
+            managed_ids.update(int(pid) for pid in (gar.get('patrol_ids') or ()) if pid)
+            gqm = gar.get('quartermaster')
+            if isinstance(gqm, dict) and gqm.get('id'):
+                managed_ids.add(int(gqm['id']))
             managed_ids.update(x for x in (self.leader_id, self.player_id) if x)
             pacify_radius = 65.0 if self.zone.kind in ('hq', 'sanctuary') else 24.0
             for cid_raw, obj in by_id.items():
@@ -2099,7 +2120,12 @@ class WorldDirectorMixin:
                         kobj = by_id.get(kg.get('id')) or {}
                         ktarget = (kobj.get('attackTarget') == gid or kobj.get('target') == gid)
                         pvp_hostile, reason = self._is_pvp_pair_hostile(
-                            prec, kprec, same_party=False, in_sanctuary=False,
+                            prec,
+                            kprec,
+                            same_party=False,
+                            in_sanctuary=False,
+                            contestant_a=(self._is_beacon_contestant(gname, now) if hasattr(self, '_is_beacon_contestant') else False),
+                            contestant_b=(self._is_beacon_contestant(kname, now) if hasattr(self, '_is_beacon_contestant') else False),
                         )
                         if pvp_hostile:
                             score = (0 if ktarget else 1, kd)
@@ -2127,11 +2153,19 @@ class WorldDirectorMixin:
                                 kprec['bounty_credits'] = int(kprec.get('bounty_credits') or 0) + 150
                                 self._say(f"[PVP KILL] {kname} struck down {gname}! Outlaw bounty on {kname}: {kprec['bounty_credits']} cr.")
                         self._save_players()
+                        kfid = conquest_mod.player_primary_faction(kprec)
+                        vfid = conquest_mod.player_primary_faction(prec)
+                        if kfid and kfid == vfid:
+                            cres_strike = factions_mod.record_censure_strike(kprec, kfid, 'allied_pvp_betrayal')
+                            self._dirty_players.add(kname)
+                            self._save_players()
+                            self._say(
+                                f"[CENSURE] {kname} attacked allied {conquest_mod.faction_short_name(kfid)} member {gname} "
+                                f"(Strike {cres_strike['strikes']}/3 - {cres_strike['status'].upper()})!"
+                            )
                         if hasattr(self, 'conquest_mgr') and conquest_mod.is_contestable_zone(
                             self.zone.zone_id, getattr(self.config, 'galaxy_mode', 'k1')
                         )[0]:
-                            kfid = conquest_mod.player_primary_faction(kprec)
-                            vfid = conquest_mod.player_primary_faction(prec)
                             if kfid and kfid != vfid:
                                 cres = self.conquest_mgr.award_war_kill_pressure(
                                     self.zone.zone_id,
@@ -2140,6 +2174,7 @@ class WorldDirectorMixin:
                                     base_pressure=conquest_mod.WAR_KILL_BASE_PRESSURE * 2.0,
                                 )
                                 if cres.get('flipped'):
+                                    conquest_mod.sync_zone_conquest_garrison(self, force_respawn=True)
                                     self.broadcast_world_event(cres['message'])
                         continue
                 hit = self._last_combat_hit.get(gname)
@@ -2170,7 +2205,7 @@ class WorldDirectorMixin:
                         'revive', tref,
                         f'{float(dpt[0]):.2f}', f'{float(dpt[1]):.2f}', f'{float(dpt[2]):.2f}', 100,
                     )
-                    self._medbay_grace_until[gname] = now + 5.0
+                    self._medbay_grace_until[gname] = now + 15.0
                     fee_note = ''
                     pen_pct = max(0, min(50, int(getattr(self.config, 'death_credit_penalty_pct', 0) or 0)))
                     if pen_pct > 0:
@@ -2185,11 +2220,12 @@ class WorldDirectorMixin:
                             pass
                     try:
                         self._sandbox_op('pvp', 'sanctuary', tref, 1)
+                        self._sandbox_op('pvp', 'grace', tref, 15)
                         self._sandbox_op('pvp', 'peace', tref)
                         self._synced_sanctuary[gname] = True
                     except RuntimeError:
                         pass
-                    self._say(f"[MEDBAY] {gname} evacuated and revived at {dname} (5s sanctuary grace){fee_note}.")
+                    self._say(f"[MEDBAY] {gname} evacuated and revived at {dname} (15s sanctuary grace){fee_note}.")
                 except RuntimeError:
                     pass
 

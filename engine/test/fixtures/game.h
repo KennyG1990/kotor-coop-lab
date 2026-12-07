@@ -164,9 +164,22 @@ public:
     bool isFfaPvp(uint32_t id) const override { return pvpDelegate && pvpDelegate->isFfaPvp(id); }
     void setPvpOrder(uint32_t id, PvpOrder order) override { if (pvpDelegate) pvpDelegate->setPvpOrder(id, order); }
     PvpOrder pvpOrderOf(uint32_t id) const override { return pvpDelegate ? pvpDelegate->pvpOrderOf(id) : PvpOrder::None; }
+    void setOrderRival(PvpOrder a, PvpOrder b, bool rival) override { if (pvpDelegate) pvpDelegate->setOrderRival(a, b, rival); }
+    bool areOrdersRival(PvpOrder a, PvpOrder b) const override { return pvpDelegate && pvpDelegate->areOrdersRival(a, b); }
+    void clearOrderRivals() override { if (pvpDelegate) pvpDelegate->clearOrderRivals(); }
+    void setBeaconContestant(uint32_t id, bool on) override { if (pvpDelegate) pvpDelegate->setBeaconContestant(id, on); }
+    bool isBeaconContestant(uint32_t id) const override { return pvpDelegate && pvpDelegate->isBeaconContestant(id); }
+    void setPvpGraceSeconds(uint32_t id, double sec) override { if (pvpDelegate) pvpDelegate->setPvpGraceSeconds(id, sec); }
+    bool isPvpGraceProtected(uint32_t id) const override { return pvpDelegate && pvpDelegate->isPvpGraceProtected(id); }
+    void clearPvpGrace(uint32_t id) override { if (pvpDelegate) pvpDelegate->clearPvpGrace(id); }
+    void setGarrisonOrder(uint32_t id, PvpOrder order) override { if (pvpDelegate) pvpDelegate->setGarrisonOrder(id, order); }
+    PvpOrder garrisonOrderOf(uint32_t id) const override { return pvpDelegate ? pvpDelegate->garrisonOrderOf(id) : PvpOrder::None; }
+    bool isGarrisonFriendly(const Creature &a, const Creature &b) const override { return pvpDelegate && pvpDelegate->isGarrisonFriendly(a, b); }
     void setAlignPvp(uint32_t id, bool on) override { if (pvpDelegate) pvpDelegate->setAlignPvp(id, on); }
     bool isAlignPvp(uint32_t id) const override { return pvpDelegate && pvpDelegate->isAlignPvp(id); }
-    bool canPvpEngage(const Creature &a, const Creature &b) const override { return pvpDelegate && pvpDelegate->canPvpEngage(a, b); }
+    bool canPvpEngage(const Creature &a, const Creature &b, bool allowBreakSourceGrace = false) const override {
+        return pvpDelegate && pvpDelegate->canPvpEngage(a, b, allowBreakSourceGrace);
+    }
     void triggerPartyPvp(uint32_t a, uint32_t b) override { if (pvpDelegate) pvpDelegate->triggerPartyPvp(a, b); }
     bool inPvpHostile(uint32_t a, uint32_t b) const override { return pvpDelegate && pvpDelegate->inPvpHostile(a, b); }
     void clearPvpHostilityFor(uint32_t id) override { if (pvpDelegate) pvpDelegate->clearPvpHostilityFor(id); }

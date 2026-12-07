@@ -2,17 +2,27 @@
 import base64
 import json
 from pathlib import Path
+import random
 import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from kotor_player2 import factions as fac_mod, mmo_comlink as comlink_mod, sandbox as sbx_mod, sandbox_server as sbx_srv, settings_page  # noqa: E402
+from kotor_player2 import (  # noqa: E402
+    dynamic_quests as dq_mod,
+    factions as fac_mod,
+    mmo_comlink as comlink_mod,
+    sandbox as sbx_mod,
+    sandbox_server as sbx_srv,
+    settings_page,
+    story_director as story_mod,
+)
 from test_launcher_server import _make_fake_mod_root  # noqa: E402
 from test_sandbox_server import FakeDedicatedHost  # noqa: E402
 
@@ -96,7 +106,7 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
     def test_gang_join_rival_conflict_leave_quests_perks_and_hidden_quest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_fake_mod_root(Path(tmp) / 'mod')
-            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m11aa', bot_count=0).clean()
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m11aa', bot_count=0, allow_player_chat_commands=True).clean()
             host = FakeDedicatedHost(module='tar_m11aa')
             router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
             daemon = sbx_srv.SandboxServerDaemon(root, host, root / 'srv', cfg, ai_router=router, seed=13)
@@ -283,7 +293,7 @@ class FactionAdversarialTests(unittest.TestCase):
     def test_jedi_and_sith_enforce_rival_conflicts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_fake_mod_root(Path(tmp) / 'mod')
-            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0, jedi_unlock_level=8).clean()
+            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0, jedi_unlock_level=8, allow_player_chat_commands=True).clean()
             host = FakeDedicatedHost(module='danm14aa')
             host.clients = [
                 dict(id=7, name='Aria', guest=dict(id=200, name='Aria', level=8, xp=30000, credits=200, hp=90, position=[12.0, 12.0, 0.0], classes=[{'clazz': 0, 'level': 8}])),
@@ -470,6 +480,98 @@ class FactionCouplingTest(unittest.TestCase):
             spec_raw = json.loads(base64.b64decode(menu_cmd.split()[-1]).decode('utf-8'))
             settings_page._validate_spec(spec_raw)
             self.assertIn('Jedi:', spec_raw['text'])
+
+
+class FactionCareerDoctrineAndCensureTests(unittest.TestCase):
+    """Tests for FACTION-3: 5 career stages, Prestige Chapters, 6 doctrines, and censure 1->2->3 + penance."""
+
+    def test_all_12_factions_map_to_6_doctrines_5_stages_and_endless_prestige_without_stat_creep(self):
+        self.assertEqual(len(fac_mod.FACTIONS_DOCTRINES), 6)
+        mapped = {fid for d in fac_mod.FACTIONS_DOCTRINES for fid in d.faction_ids}
+        self.assertEqual(mapped, set(fac_mod.FACTION_BY_ID.keys()))
+
+        for spec in fac_mod.FACTIONS:
+            fid = spec.faction_id
+            # Stage 1: Aspirant before induction
+            snap1 = fac_mod.career_snapshot_for_player({'affiliations': [], 'reputation': {fid: 0}}, fid)
+            self.assertEqual(snap1['stage_num'], 1)
+            self.assertEqual(snap1['stage_name'], 'Aspirant')
+            self.assertFalse(snap1['can_use_officer_warrant'])
+
+            # Stages 2..5
+            for min_rep, exp_stage in ((0, 2), (250, 3), (450, 4), (700, 5)):
+                sn = fac_mod.career_snapshot_for_player({'affiliations': [fid], 'reputation': {fid: min_rep}}, fid)
+                self.assertEqual(sn['stage_num'], exp_stage)
+                self.assertEqual(sn['can_use_officer_warrant'], exp_stage >= 4)
+
+            # Endless Prestige Chapters past 1200 (+500 steps) with zero combat/passive stat creep past Rank 5
+            base_bonus = fac_mod.passive_bonuses_for_player({'affiliations': [fid], 'reputation': {fid: 700}})
+            for rep_val, exp_ch, exp_rom in ((1200, 1, 'I'), (1700, 2, 'II'), (2200, 3, 'III')):
+                psn = fac_mod.career_snapshot_for_player({'affiliations': [fid], 'reputation': {fid: rep_val}}, fid)
+                self.assertEqual(psn['prestige_chapter'], exp_ch)
+                self.assertEqual(psn['prestige_roman'], exp_rom)
+                self.assertIn(f'Chapter {exp_rom}', psn['prestige_title'])
+                self.assertEqual(fac_mod.passive_bonuses_for_player({'affiliations': [fid], 'reputation': {fid: rep_val}}), base_bonus)
+
+    def test_doctrine_weighting_favored_resolution_bonus_and_censure_lifecycle(self):
+        # Verify doctrine weighting biases archetype selection without starving variety
+        jedi_doc = fac_mod.doctrine_for_faction('jedi_order')
+        chosen = dq_mod.select_next_archetypes([], count=3, rng=random.Random(42), preferred_archetypes=jedi_doc.preferred_archetypes)
+        self.assertTrue(any(a in jedi_doc.preferred_archetypes for a in chosen))
+
+        # Censure progression 1 -> Warning -> 2 -> Probation -> Penance clears; 3 -> Excommunicated + Cooldown
+        prec = {'affiliations': ['czerka_corp'], 'reputation': {'czerka_corp': 600}, 'active_conquest_faction': 'czerka_corp'}
+        t0 = 10000.0
+        s1 = fac_mod.record_censure_strike(prec, 'czerka_corp', 'warn_test', now=t0)
+        self.assertEqual(s1['status'], 'warning')
+        s2 = fac_mod.record_censure_strike(prec, 'czerka_corp', 'prob_test', now=t0 + 10)
+        self.assertEqual(s2['status'], 'probation')
+        self.assertFalse(fac_mod.career_snapshot_for_player(prec, 'czerka_corp', now=t0 + 20)['can_use_officer_warrant'])
+        ok_pen, _ = fac_mod.complete_atonement_penance(prec, 'czerka_corp', now=t0 + 30)
+        self.assertTrue(ok_pen)
+        self.assertTrue(fac_mod.career_snapshot_for_player(prec, 'czerka_corp', now=t0 + 40)['can_use_officer_warrant'])
+
+        for i in range(3):
+            s_out = fac_mod.record_censure_strike(prec, 'czerka_corp', f'betray_{i}', now=t0 + 100 + i)
+        self.assertEqual(s_out['status'], 'excommunicated')
+        self.assertNotIn('czerka_corp', prec['affiliations'])
+        ok_re, _ = fac_mod.can_reinduct_after_excommunication(prec, 'czerka_corp', now=t0 + 200)
+        self.assertFalse(ok_re)
+        ok_re_after, _ = fac_mod.can_reinduct_after_excommunication(prec, 'czerka_corp', now=t0 + 100 + fac_mod.EXCOMMUNICATION_COOLDOWN_SEC + 5)
+        self.assertTrue(ok_re_after)
+
+        # Doctrine resolution bonus granted ONCE in _complete_dynamic_quest + HQ Leader Penance UI
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = FakeDedicatedHost(module='danm13')
+            guest = dict(id=7, name='Kira', guest=dict(id=200, name='Kira', level=10, xp=45000, credits=500, hp=140, position=[10.0, 10.0, 0.0]))
+            host.clients = [guest]
+            cfg = sbx_srv.SandboxServerConfig(zone_id='danm13', bot_count=0).clean()
+            d = sbx_srv.SandboxServerDaemon(root, host, Path(tmp) / 'srv', cfg, seed=7)
+            d.initialize_world()
+            pr = d._ensure_player('Kira', mark_dirty=True)
+            pr['affiliations'] = ['jedi_order']
+            pr['reputation'] = {'jedi_order': 250}
+            q = dq_mod.build_deterministic_quest(sbx_mod.ZONE_BY_ID['danm13'], 'faction_diplomacy_mediation', player_level=10, rng=random.Random(1))
+            q['faction_id'] = 'jedi_order'
+            q['rep_reward'] = 100
+            q['credit_reward'] = 500
+            d._complete_dynamic_quest('Kira', guest, q, resolution='diplomatic')
+            # +20% doctrine mastery bonus -> +120 rep (instead of +100)
+            self.assertEqual(pr['reputation']['jedi_order'], 370)
+            self.assertTrue(q['doctrine_bonus_applied'])
+
+            # Probation shows Penance action cleanly on HQ Leader menu (no dead !tags)
+            fac_mod.record_censure_strike(pr, 'jedi_order', 'strike1')
+            fac_mod.record_censure_strike(pr, 'jedi_order', 'strike2')
+            d._save_players()
+            vandar = next(v for v in d.hub_legends.values() if v.get('role') == 'leader')
+            d._open_faction_leader_menu(7, 'Kira', guest, vandar, fac_mod.FACTION_BY_ID['jedi_order'])
+            menu_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox send_menu '))
+            spec_raw = json.loads(base64.b64decode(menu_cmd.split()[-1]).decode('utf-8'))
+            settings_page._validate_spec(spec_raw)
+            self.assertIn('Atonement Penance', spec_raw['rows'][1])
+            self.assertFalse(any('(!' in r for r in spec_raw['rows']))
 
 
 if __name__ == '__main__':

@@ -3437,14 +3437,43 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "pvp") {
         if (args.size() < 2) {
-            return "Usage: coopsandbox pvp <sanctuary|ffa|align|order|hostile|peace|status> ...";
+            return "Usage: coopsandbox pvp <sanctuary|ffa|align|order|rival|contest|grace|hostile|peace|status> ...";
         }
         std::string sub = boost::to_lower_copy(args[1]);
         auto &reputes = _game.services().game.reputes;
+        auto parsePvpOrder = [](const std::string &raw, PvpOrder &outOrd) -> bool {
+            std::string s = boost::to_lower_copy(boost::trim_copy(raw));
+            if (s == "none" || s == "0") { outOrd = PvpOrder::None; return true; }
+            if (s == "jedi" || s == "jedi_order") { outOrd = PvpOrder::Jedi; return true; }
+            if (s == "sith" || s == "sith_academy") { outOrd = PvpOrder::Sith; return true; }
+            if (s == "hidden_beks" || s == "beks") { outOrd = PvpOrder::HiddenBeks; return true; }
+            if (s == "black_vulkars" || s == "vulkars") { outOrd = PvpOrder::BlackVulkars; return true; }
+            if (s == "the_exchange" || s == "exchange") { outOrd = PvpOrder::TheExchange; return true; }
+            if (s == "hunters_lodge" || s == "hunters") { outOrd = PvpOrder::HuntersLodge; return true; }
+            if (s == "czerka_corp" || s == "czerka") { outOrd = PvpOrder::CzerkaCorp; return true; }
+            if (s == "sand_people" || s == "tuskens") { outOrd = PvpOrder::SandPeople; return true; }
+            if (s == "wookiee_resistance" || s == "wookiees") { outOrd = PvpOrder::WookieeResistance; return true; }
+            if (s == "genoharadan") { outOrd = PvpOrder::GenoHaradan; return true; }
+            if (s == "republic_fleet" || s == "republic") { outOrd = PvpOrder::RepublicFleet; return true; }
+            if (s == "mandalorians" || s == "mandalorian") { outOrd = PvpOrder::Mandalorians; return true; }
+            return false;
+        };
         auto orderStr = [](PvpOrder o) -> std::string {
-            if (o == PvpOrder::Jedi) return "jedi";
-            if (o == PvpOrder::Sith) return "sith";
-            return "none";
+            switch (o) {
+            case PvpOrder::Jedi: return "jedi";
+            case PvpOrder::Sith: return "sith";
+            case PvpOrder::HiddenBeks: return "hidden_beks";
+            case PvpOrder::BlackVulkars: return "black_vulkars";
+            case PvpOrder::TheExchange: return "the_exchange";
+            case PvpOrder::HuntersLodge: return "hunters_lodge";
+            case PvpOrder::CzerkaCorp: return "czerka_corp";
+            case PvpOrder::SandPeople: return "sand_people";
+            case PvpOrder::WookieeResistance: return "wookiee_resistance";
+            case PvpOrder::GenoHaradan: return "genoharadan";
+            case PvpOrder::RepublicFleet: return "republic_fleet";
+            case PvpOrder::Mandalorians: return "mandalorians";
+            default: return "none";
+            }
         };
         if (sub == "status") {
             boost::json::array arr;
@@ -3464,13 +3493,15 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 row["ffa"] = reputes.isFfaPvp(client.guestId);
                 row["align_pvp"] = reputes.isAlignPvp(client.guestId);
                 row["order"] = orderStr(reputes.pvpOrderOf(client.guestId));
+                row["contestant"] = reputes.isBeaconContestant(client.guestId);
+                row["grace"] = reputes.isPvpGraceProtected(client.guestId);
                 arr.push_back(std::move(row));
             }
             out["ok"] = true;
             out["guests"] = std::move(arr);
             return "";
         }
-        if (sub == "sanctuary" || sub == "ffa" || sub == "align") {
+        if (sub == "sanctuary" || sub == "ffa" || sub == "align" || sub == "contest") {
             if (args.size() < 4) {
                 return "Usage: coopsandbox pvp " + sub + " <who> <0|1>";
             }
@@ -3484,6 +3515,11 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 reputes.setSanctuaryProtected(client->guestId, on);
             } else if (sub == "align") {
                 reputes.setAlignPvp(client->guestId, on);
+            } else if (sub == "contest") {
+                reputes.setBeaconContestant(client->guestId, on);
+                if (on) {
+                    reputes.clearPvpGrace(client->guestId);
+                }
             } else {
                 reputes.setFfaPvp(client->guestId, on);
             }
@@ -3494,26 +3530,63 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         }
         if (sub == "order") {
             if (args.size() < 4) {
-                return "Usage: coopsandbox pvp order <who> <none|jedi|sith>";
+                return "Usage: coopsandbox pvp order <who> <faction_order>";
             }
             auto *client = findClient(args[2]);
             if (!client || !client->guestId) {
                 return "no such player";
             }
-            std::string ordRaw = boost::to_lower_copy(args[3]);
             PvpOrder ord = PvpOrder::None;
-            if (ordRaw == "jedi" || ordRaw == "jedi_order") {
-                ord = PvpOrder::Jedi;
-            } else if (ordRaw == "sith" || ordRaw == "sith_academy") {
-                ord = PvpOrder::Sith;
-            } else if (ordRaw != "none" && ordRaw != "0") {
-                return "Usage: coopsandbox pvp order <who> <none|jedi|sith>";
+            if (!parsePvpOrder(args[3], ord)) {
+                return "Usage: coopsandbox pvp order <who> <none|jedi|sith|faction_id>";
             }
             reputes.setPvpGuest(client->guestId, true);
             reputes.setPvpOrder(client->guestId, ord);
             out["ok"] = true;
             out["player"] = client->name;
             out["order"] = orderStr(ord);
+            return "";
+        }
+        if (sub == "rival") {
+            if (args.size() >= 3 && boost::iequals(args[2], "clear")) {
+                reputes.clearOrderRivals();
+                out["ok"] = true;
+                out["cleared"] = true;
+                return "";
+            }
+            if (args.size() < 5) {
+                return "Usage: coopsandbox pvp rival <orderA> <orderB> <0|1> | clear";
+            }
+            PvpOrder oa = PvpOrder::None;
+            PvpOrder ob = PvpOrder::None;
+            if (!parsePvpOrder(args[2], oa) || !parsePvpOrder(args[3], ob) || oa == PvpOrder::None || ob == PvpOrder::None) {
+                return "coopsandbox pvp rival: invalid faction order";
+            }
+            bool on = args[4] != "0";
+            reputes.setOrderRival(oa, ob, on);
+            out["ok"] = true;
+            out["order_a"] = orderStr(oa);
+            out["order_b"] = orderStr(ob);
+            out["rival"] = on;
+            return "";
+        }
+        if (sub == "grace") {
+            if (args.size() < 4) {
+                return "Usage: coopsandbox pvp grace <who> <seconds>";
+            }
+            auto *client = findClient(args[2]);
+            if (!client || !client->guestId) {
+                return "no such player";
+            }
+            float sec = 0.0f;
+            if (!parseFloat(args[3], sec) || !std::isfinite(sec) || sec < 0.0f) {
+                return "coopsandbox pvp grace: invalid seconds";
+            }
+            reputes.setPvpGuest(client->guestId, true);
+            reputes.setPvpGraceSeconds(client->guestId, static_cast<double>(sec));
+            out["ok"] = true;
+            out["player"] = client->name;
+            out["grace"] = reputes.isPvpGraceProtected(client->guestId);
             return "";
         }
         if (sub == "hostile") {
@@ -3545,7 +3618,44 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             out["cleared"] = client->name;
             return "";
         }
-        return "Usage: coopsandbox pvp <sanctuary|ffa|hostile|peace|status> ...";
+        return "Usage: coopsandbox pvp <sanctuary|ffa|align|order|rival|contest|grace|hostile|peace|status> ...";
+    }
+
+    if (op == "npc_order") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox npc_order <npc_id> <order>";
+        }
+        int objIdInt = 0;
+        if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
+            return "coopsandbox npc_order: invalid npc id";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objIdInt));
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        std::string s = boost::to_lower_copy(boost::trim_copy(args[2]));
+        PvpOrder ord = PvpOrder::None;
+        if (s == "none" || s == "0") ord = PvpOrder::None;
+        else if (s == "jedi" || s == "jedi_order") ord = PvpOrder::Jedi;
+        else if (s == "sith" || s == "sith_academy") ord = PvpOrder::Sith;
+        else if (s == "hidden_beks" || s == "beks") ord = PvpOrder::HiddenBeks;
+        else if (s == "black_vulkars" || s == "vulkars") ord = PvpOrder::BlackVulkars;
+        else if (s == "the_exchange" || s == "exchange") ord = PvpOrder::TheExchange;
+        else if (s == "hunters_lodge" || s == "hunters") ord = PvpOrder::HuntersLodge;
+        else if (s == "czerka_corp" || s == "czerka") ord = PvpOrder::CzerkaCorp;
+        else if (s == "sand_people" || s == "tuskens") ord = PvpOrder::SandPeople;
+        else if (s == "wookiee_resistance" || s == "wookiees") ord = PvpOrder::WookieeResistance;
+        else if (s == "genoharadan") ord = PvpOrder::GenoHaradan;
+        else if (s == "republic_fleet" || s == "republic") ord = PvpOrder::RepublicFleet;
+        else if (s == "mandalorians" || s == "mandalorian") ord = PvpOrder::Mandalorians;
+        else return "coopsandbox npc_order: invalid faction order";
+
+        creature->setFaction(Faction::Neutral);
+        _game.services().game.reputes.setGarrisonOrder(creature->id(), ord);
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["order"] = s;
+        return "";
     }
 
     if (op == "safe_point") {

@@ -5,6 +5,11 @@ from dataclasses import dataclass
 import math
 import threading
 
+from . import (
+    conquest as conquest_mod,
+    factions as factions_mod,
+)
+
 
 RAID_ONLY_UNIQUES = frozenset({
     'g_a_mstrrobe01', 'g_a_mstrrobe02', 'g_a_mstrrobe03',
@@ -369,6 +374,111 @@ def buy_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1
         return False, f"{speaker}: item delivery failed — refunded {total_cost} cr."
 
     return True, f"[SHOP] {speaker} bought {count}x {spec.name} for {total_cost} cr ({credits - total_cost} cr left)."
+
+
+def field_quartermaster_price(
+    spec: ShopItem,
+    *,
+    zone_owner: str,
+    player_faction: str,
+    on_probation: bool = False,
+    is_safe_or_hq: bool = False,
+    game_id: str = 'k1',
+    price_multiplier: float = 1.0,
+) -> tuple[int | None, str, str]:
+    """Compute arbitrage-safe Field Quartermaster buy price (-15% owner, +10% neutral, rival refusal)."""
+    base = buy_price_for(spec, price_multiplier=price_multiplier)
+    sell_floor = sell_value_for(spec.resref, game_id=game_id, price_multiplier=price_multiplier)
+    floor_p = max(1, int(sell_floor) * 2 + 1)
+    owner = str(zone_owner or '').strip().lower()
+    pfid = str(player_faction or '').strip().lower()
+    if is_safe_or_hq or not owner:
+        return max(floor_p, base), 'standard', 'Standard hub pricing (0% tariff)'
+    if pfid and factions_mod.are_factions_rival(pfid, owner):
+        msg = (
+            f"{conquest_mod.faction_short_name(owner)} Field Quartermaster refuses trade "
+            f"with rival {conquest_mod.faction_short_name(pfid)}."
+        )
+        return None, 'rival_refused', msg
+    if pfid == owner and not on_probation:
+        disc = int(round(base * 0.85))
+        return max(floor_p, disc), 'owner_discount', f"{conquest_mod.faction_short_name(owner)} Banner (-15% Discount)"
+    markup = int(round(base * 1.10))
+    reason = 'Probation Tariff (+10%)' if (pfid == owner and on_probation) else 'Neutral Field Tariff (+10%)'
+    return max(floor_p, markup), 'neutral_tariff', reason
+
+
+def buy_field_quartermaster_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1) -> tuple[bool, str]:
+    """Purchase `count` of `query` from a Warfront Field Quartermaster at Conquest tariff rates."""
+    if count < 1 or count > MAX_TRADE_QTY:
+        return False, f"{speaker}: quantity must be between 1 and {MAX_TRADE_QTY}."
+    gid = _player_epoch(daemon)
+    spec = resolve_shop_item(query, game_id=gid)
+    if spec is None or is_raid_restricted(spec.resref):
+        return False, f"{speaker}: item '{query}' unavailable at Field Quartermaster."
+    lvl = daemon._effective_level(guest_entry)
+    if lvl < spec.min_level:
+        return False, f"{speaker}: {spec.name} requires Level {spec.min_level} (you are Level {lvl})."
+
+    cmgr = getattr(daemon, 'conquest_mgr', None)
+    snap = cmgr.get_territory(daemon.zone.zone_id) if cmgr is not None else None
+    zone_owner = str((snap or {}).get('owner') or '').strip().lower()
+    prec = daemon._ensure_player(speaker, refresh_from_disk=True)
+    pfid = conquest_mod.player_primary_faction(prec)
+    cen = factions_mod.censure_record(prec, pfid) if pfid else {'status': 'good_standing'}
+    on_prob = cen.get('status') in ('probation', 'excommunicated')
+    is_safe = bool(daemon._zone_is_safe()) if hasattr(daemon, '_zone_is_safe') else False
+
+    unit_price, stance, note = field_quartermaster_price(
+        spec,
+        zone_owner=zone_owner,
+        player_faction=pfid,
+        on_probation=on_prob,
+        is_safe_or_hq=is_safe,
+        game_id=gid,
+        price_multiplier=_daemon_price_multiplier(daemon),
+    )
+    if unit_price is None:
+        return False, f"[QUARTERMASTER] {speaker}: {note}"
+
+    tref = _target_ref(guest_entry, speaker)
+    total_cost = int(unit_price) * int(count)
+    try:
+        credits, _ = inspect_inventory(daemon, guest_entry, speaker)
+    except RuntimeError as err:
+        return False, f"{speaker}: vendor link unavailable ({err})."
+    if credits < total_cost:
+        return False, f"{speaker}: need {total_cost} cr for {count}x {spec.name} ({note}; have {credits} cr)."
+
+    try:
+        daemon._sandbox_op('grant', tref, 0, -total_cost, '-')
+    except RuntimeError as err:
+        return False, f"{speaker}: payment failed ({err})."
+
+    csv_items = ','.join([spec.resref] * int(count))
+    try:
+        gres = daemon._sandbox_op('grant', tref, 0, 0, csv_items)
+        added = list((gres or {}).get('items') or ())
+        skipped = list((gres or {}).get('skipped') or ())
+        if len(added) != int(count) or skipped:
+            if added:
+                try:
+                    daemon._sandbox_op('take_item', tref, spec.resref, len(added))
+                except RuntimeError:
+                    pass
+            try:
+                daemon._sandbox_op('grant', tref, 0, total_cost, '-')
+            except RuntimeError:
+                pass
+            return False, f"{speaker}: delivery failed in this zone - refunded {total_cost} cr."
+    except RuntimeError:
+        try:
+            daemon._sandbox_op('grant', tref, 0, total_cost, '-')
+        except RuntimeError:
+            pass
+        return False, f"{speaker}: delivery error - refunded {total_cost} cr."
+
+    return True, f"[FIELD QM - {note}] {speaker} bought {count}x {spec.name} for {total_cost} cr ({credits - total_cost} cr left)."
 
 
 def sell_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1) -> tuple[bool, str]:

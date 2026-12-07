@@ -217,7 +217,7 @@ class EconomyAndComlinkTests(unittest.TestCase):
         host = _EconomyFakeHost()
         host.register_player('Revan', 1, credits=1500, level=6)
         host.register_player('Bastila', 2, credits=900, level=6)
-        cfg = srv_mod.SandboxServerConfig(zone_id=zone_id, server_name='EcoTest', galaxy_mode=galaxy_mode)
+        cfg = srv_mod.SandboxServerConfig(zone_id=zone_id, server_name='EcoTest', galaxy_mode=galaxy_mode, allow_player_chat_commands=True)
         daemon = srv_mod.SandboxServerDaemon(ROOT, host, tmpdir, cfg, seed=7)
         daemon._say = lambda txt: host.say_log.append(txt)
         return host, daemon
@@ -282,7 +282,7 @@ class EconomyAndComlinkTests(unittest.TestCase):
             host2 = _EconomyFakeHost()
             host2.register_player('Revan', 9, credits=1100, level=6)
             host2.skip_grant_resrefs.add('g_w_vbroswrd01')  # K1-only resref unavailable in K2
-            cfg2 = srv_mod.SandboxServerConfig(zone_id='201tel', server_name='EcoTestK2', galaxy_mode='combined')
+            cfg2 = srv_mod.SandboxServerConfig(zone_id='201tel', server_name='EcoTestK2', galaxy_mode='combined', allow_player_chat_commands=True)
             daemon2 = srv_mod.SandboxServerDaemon(ROOT, host2, tpath, cfg2, seed=9)
             g2 = host2.clients[0]
 
