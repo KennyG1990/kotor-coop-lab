@@ -1,0 +1,518 @@
+#version 460
+#extension GL_EXT_ray_query : enable
+#extension GL_EXT_buffer_reference : enable
+#extension GL_EXT_scalar_block_layout : enable
+#extension GL_EXT_nonuniform_qualifier : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : enable
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float PI = 3.14159265359;
+const uint MAX_TEXTURES = 2048u;
+
+struct RtLightGpu {
+    vec4 pos_isDir;      // xyz = world position, w = 1 if directional sun else 0
+    vec4 color_mult;     // rgb = linear color * multiplier, w = radius
+    vec4 params;         // x = areaRadius, y = ambientOnly (0/1), z = sourceType (0=scene, 1=saber, 2=emissive), w = fixtureClearance
+};
+
+struct RtVertex {
+    vec4 pos_u;          // xyz = object pos (or skinned pos), w = u
+    vec4 norm_v;         // xyz = object normal (or skinned normal), w = v
+};
+
+layout(buffer_reference, scalar) readonly buffer RtVertexRef {
+    RtVertex vertices[];
+};
+
+layout(buffer_reference, scalar) readonly buffer RtIndexRef {
+    uint indices[];
+};
+
+struct RtInstanceGpu {
+    uint64_t vertexAddr;
+    uint64_t indexAddr;
+    uint texIndex;
+    uint flags;
+    float roughness;
+    float metallic;
+    vec4 emissiveColor;  // rgb = linear emissive, w = uvScale
+    vec4 uvOffset;       // xy = uvOffset, zw = unused
+    mat4 normalMat;      // upper 3x3 normal transform (object -> world)
+};
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT uTLAS;
+layout(set = 0, binding = 1, rgba32f) uniform readonly image2D uGbufPosRough;
+layout(set = 0, binding = 2, rgba16f) uniform readonly image2D uGbufNormMetal;
+layout(set = 0, binding = 3, rgba16f) uniform readonly image2D uGbufAlbedoLm;
+layout(set = 0, binding = 4, rgba16f) uniform readonly image2D uGbufEmisGeom;
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D uRawOut;
+
+layout(set = 0, binding = 6, std140) uniform SceneUBO {
+    mat4 viewProj;
+    mat4 prevViewProj;
+    vec4 cameraPos_frame;       // xyz = camera world pos, w = frame index
+    vec4 ambientColor_numLights;// rgb = linear world ambient, w = num lights
+    vec4 fogColor_enabled;      // rgb = linear fog color, w = fogEnabled
+    vec4 fogParams_res;         // x = fogNear, y = fogFar, z = width, w = height
+    vec4 skyColor_flags;        // rgb = outdoor sky radiance hint, w = sky/env strength
+} uScene;
+
+layout(set = 0, binding = 7, scalar) readonly buffer LightsSSBO {
+    RtLightGpu lights[];
+} uLightsBuf;
+
+layout(set = 0, binding = 8, scalar) readonly buffer InstancesSSBO {
+    RtInstanceGpu instances[];
+} uInstancesBuf;
+
+layout(set = 0, binding = 9) uniform sampler2D uTextures[MAX_TEXTURES];
+
+uint pcgHash(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float rand01(inout uint seed) {
+    seed = pcgHash(seed);
+    return float(seed & 0x00ffffffu) / 16777216.0;
+}
+
+vec3 safeNormalize(vec3 v, vec3 fallback) {
+    float len2 = dot(v, v);
+    if (len2 <= 1e-10 || any(isnan(v)) || any(isinf(v))) {
+        return fallback;
+    }
+    return v * inversesqrt(len2);
+}
+
+vec3 sanitizeVec3(vec3 c) {
+    if (any(isnan(c)) || any(isinf(c))) {
+        return vec3(0.0);
+    }
+    return max(c, vec3(0.0));
+}
+
+void buildOrthonormalBasis(vec3 n, out vec3 tangent, out vec3 bitangent) {
+    vec3 safeN = safeNormalize(n, vec3(0.0, 0.0, 1.0));
+    vec3 up = abs(safeN.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    tangent = safeNormalize(cross(up, safeN), vec3(1.0, 0.0, 0.0));
+    bitangent = cross(safeN, tangent);
+}
+
+vec3 sampleCosineHemisphere(vec3 n, vec2 u) {
+    float r = sqrt(u.x);
+    float phi = 2.0 * PI * u.y;
+    float x = r * cos(phi);
+    float y = r * sin(phi);
+    float z = sqrt(max(0.0, 1.0 - u.x));
+    vec3 t, b;
+    buildOrthonormalBasis(n, t, b);
+    return safeNormalize(t * x + b * y + n * z, n);
+}
+
+vec3 sampleGGX(vec3 N, float roughness, vec2 u) {
+    float a = max(roughness * roughness, 0.004);
+    float phi = 2.0 * PI * u.x;
+    float cosTheta = sqrt((1.0 - u.y) / (1.0 + (a * a - 1.0) * u.y));
+    float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+    vec3 Hlocal = vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+    vec3 t, b;
+    buildOrthonormalBasis(N, t, b);
+    return safeNormalize(t * Hlocal.x + b * Hlocal.y + N * Hlocal.z, N);
+}
+
+float distributionGGX(float NdotH, float roughness) {
+    float a = max(roughness * roughness, 0.004);
+    float a2 = a * a;
+    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * denom * denom, 1e-5);
+}
+
+float geometrySchlickGGX(float NdotX, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) * 0.125;
+    return NdotX / max(NdotX * (1.0 - k) + k, 1e-5);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness) {
+    return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+float lightAttenuation(RtLightGpu light, float dist) {
+    float radius = max(light.color_mult.w, 0.25);
+    if (light.pos_isDir.w > 0.5) {
+        return 1.0;
+    }
+    if (dist >= radius) {
+        return 0.0;
+    }
+    float reach = 1.0 - smoothstep(0.60, 1.0, dist / radius);
+    float r2 = radius * radius;
+    return reach * r2 / pow(radius + dist, 2.0);
+}
+
+vec3 evaluateSky(vec3 dir) {
+    float up = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
+    vec3 horizon = mix(vec3(0.04, 0.05, 0.07), uScene.skyColor_flags.rgb, 0.65);
+    vec3 zenith = max(uScene.skyColor_flags.rgb * 1.15, vec3(0.03, 0.04, 0.06));
+    return mix(horizon, zenith, pow(up, 0.7)) * max(uScene.skyColor_flags.w, 0.2);
+}
+
+bool traceShadow(vec3 origin, vec3 dir, float tMin, float maxDist) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(
+        rq,
+        uTLAS,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
+        0xff,
+        origin,
+        tMin,
+        dir,
+        max(maxDist - tMin * 2.0, 0.04));
+    while (rayQueryProceedEXT(rq)) {}
+    return rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+vec3 evaluateDirectLightsSimple(vec3 P, vec3 N, vec3 albedo, int numLights, bool isReflection) {
+    const int MAX_BOUNCE_LIGHTS = 6;
+    int topIdx[MAX_BOUNCE_LIGHTS];
+    float topScore[MAX_BOUNCE_LIGHTS];
+    int count = 0;
+    vec3 ambientTerm = vec3(0.0);
+
+    int scanLimit = min(numLights, 48);
+    for (int i = 0; i < scanLimit; ++i) {
+        RtLightGpu l = uLightsBuf.lights[i];
+        vec3 toL = l.pos_isDir.xyz - P;
+        float dist = length(toL);
+        bool isDir = (l.pos_isDir.w > 0.5);
+        if (!isDir && dist > l.color_mult.w) {
+            continue;
+        }
+        float att = lightAttenuation(l, dist);
+        if (att <= 1e-4) {
+            continue;
+        }
+        if (l.params.y > 0.5) {
+            ambientTerm += albedo * l.color_mult.rgb * att * 0.08;
+            continue;
+        }
+        vec3 L = toL / max(dist, 1e-4);
+        float NdotL = dot(N, L);
+        if (NdotL <= 0.0) {
+            continue;
+        }
+        float lum = dot(sanitizeVec3(l.color_mult.rgb), vec3(0.2126, 0.7152, 0.0722));
+        float score = lum * att * NdotL * (isDir ? 2.5 : (l.params.z > 0.5 ? 1.8 : 1.0));
+        if (count < MAX_BOUNCE_LIGHTS) {
+            topIdx[count] = i;
+            topScore[count] = score;
+            ++count;
+        } else {
+            int minSlot = 0;
+            for (int k = 1; k < MAX_BOUNCE_LIGHTS; ++k) {
+                if (topScore[k] < topScore[minSlot]) {
+                    minSlot = k;
+                }
+            }
+            if (score > topScore[minSlot]) {
+                topIdx[minSlot] = i;
+                topScore[minSlot] = score;
+            }
+        }
+    }
+
+    vec3 sum = ambientTerm;
+    for (int k = 0; k < count; ++k) {
+        RtLightGpu l = uLightsBuf.lights[topIdx[k]];
+        vec3 toL = l.pos_isDir.xyz - P;
+        float dist = length(toL);
+        vec3 L = toL / max(dist, 1e-4);
+        float NdotL = max(0.0, dot(N, L));
+        float att = lightAttenuation(l, dist);
+        sum += (albedo / PI) * sanitizeVec3(l.color_mult.rgb) * att * NdotL * (isReflection ? 1.65 : 1.35);
+    }
+    return sanitizeVec3(sum);
+}
+
+vec3 shadeHitTriangle(rayQueryEXT rq, vec3 rayOrigin, vec3 rayDir, int numLights, bool isReflection) {
+    float tHit = rayQueryGetIntersectionTEXT(rq, true);
+    vec3 hitPos = rayOrigin + rayDir * tHit;
+    uint instIdx = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+    int primID = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
+    vec2 bary = rayQueryGetIntersectionBarycentricsEXT(rq, true);
+    vec3 w = vec3(1.0 - bary.x - bary.y, bary.x, bary.y);
+
+    RtInstanceGpu inst = uInstancesBuf.instances[instIdx];
+    RtVertexRef vbuf = RtVertexRef(inst.vertexAddr);
+    RtIndexRef ibuf = RtIndexRef(inst.indexAddr);
+
+    uint i0 = ibuf.indices[uint(primID) * 3u + 0u];
+    uint i1 = ibuf.indices[uint(primID) * 3u + 1u];
+    uint i2 = ibuf.indices[uint(primID) * 3u + 2u];
+
+    RtVertex v0 = vbuf.vertices[i0];
+    RtVertex v1 = vbuf.vertices[i1];
+    RtVertex v2 = vbuf.vertices[i2];
+
+    vec2 uv0 = vec2(v0.pos_u.w, v0.norm_v.w);
+    vec2 uv1 = vec2(v1.pos_u.w, v1.norm_v.w);
+    vec2 uv2 = vec2(v2.pos_u.w, v2.norm_v.w);
+    vec2 hitUV = (uv0 * w.x + uv1 * w.y + uv2 * w.z) + inst.uvOffset.xy;
+
+    vec3 objN = safeNormalize(v0.norm_v.xyz * w.x + v1.norm_v.xyz * w.y + v2.norm_v.xyz * w.z, vec3(0.0, 0.0, 1.0));
+    vec3 hitN = safeNormalize(mat3(inst.normalMat) * objN, vec3(0.0, 0.0, 1.0));
+    if (dot(hitN, rayDir) > 0.0) {
+        hitN = -hitN;
+    }
+
+    uint safeTex = min(inst.texIndex, MAX_TEXTURES - 1u);
+    vec4 texSample = textureLod(uTextures[nonuniformEXT(safeTex)], hitUV, isReflection ? 0.0 : 1.0);
+    vec3 albedo = pow(sanitizeVec3(texSample.rgb), vec3(2.2));
+
+    // Direct illumination + emissive self-glow at hit triangle
+    vec3 direct = evaluateDirectLightsSimple(hitPos, hitN, albedo, numLights, isReflection);
+    vec3 emissive = sanitizeVec3(inst.emissiveColor.rgb) * albedo * 2.4;
+    vec3 ambientFloor = albedo * (sanitizeVec3(uScene.ambientColor_numLights.rgb) * 0.08);
+
+    // Subtle specular sheen in reflections so reflective halls look multi-layered
+    vec3 color = direct + emissive + ambientFloor;
+    if (isReflection && inst.metallic > 0.15) {
+        vec3 bounceSky = evaluateSky(reflect(rayDir, hitN));
+        color += sanitizeVec3(bounceSky) * inst.metallic * albedo * 0.30;
+    }
+    return sanitizeVec3(color);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    int width = int(uScene.fogParams_res.z);
+    int height = int(uScene.fogParams_res.w);
+    if (px.x >= width || px.y >= height) {
+        return;
+    }
+
+    vec4 posRough = imageLoad(uGbufPosRough, px);
+    if (posRough.w < -1.5) {
+        vec3 skyEmis = sanitizeVec3(imageLoad(uGbufEmisGeom, px).rgb);
+        imageStore(uRawOut, px, vec4(skyEmis, 1.0));
+        return;
+    }
+    if (posRough.w < 0.0) {
+        imageStore(uRawOut, px, vec4(0.0));
+        return;
+    }
+
+    vec4 normMetal = imageLoad(uGbufNormMetal, px);
+    vec4 albedoLm = imageLoad(uGbufAlbedoLm, px);
+    vec4 emisGeom = imageLoad(uGbufEmisGeom, px);
+
+    vec3 P = posRough.xyz;
+    float roughness = clamp(posRough.w, 0.05, 0.99);
+    vec3 N = safeNormalize(normMetal.xyz, vec3(0.0, 0.0, 1.0));
+    float metallic = clamp(normMetal.w, 0.0, 1.0);
+    vec3 albedo = sanitizeVec3(albedoLm.rgb);
+    float lightmapLuma = clamp(albedoLm.a, 0.05, 1.5);
+    vec3 emissive = sanitizeVec3(emisGeom.rgb);
+    float isChar = clamp(emisGeom.a, 0.0, 1.0);
+
+    vec3 camPos = uScene.cameraPos_frame.xyz;
+    vec3 V = safeNormalize(camPos - P, vec3(0.0, -1.0, 0.0));
+    float NdotV = max(dot(N, V), 1e-4);
+    vec3 F0 = mix(vec3(0.025), albedo, metallic);
+
+    uint frameIdx = uint(uScene.cameraPos_frame.w);
+    uint seed = uint(px.x) * 1973u ^ uint(px.y) * 9277u ^ (frameIdx * 26699u + 131u);
+
+    float normalBias = mix(0.028, 0.022, isChar);
+    float shadowTMin = mix(0.015, 0.014, isChar);
+    vec3 rayOrigin = P + N * normalBias;
+    int numLights = int(uScene.ambientColor_numLights.w);
+
+    vec3 directSum = vec3(0.0);
+    vec3 ambientLights = vec3(0.0);
+
+    // 1. Select the top-8 strongest contributing direct lights at P, then shoot soft-penumbra RT shadow rays
+    const int MAX_DIRECT_RT = 8;
+    int topIdx[MAX_DIRECT_RT];
+    float topScore[MAX_DIRECT_RT];
+    int topCount = 0;
+
+    for (int i = 0; i < numLights; ++i) {
+        RtLightGpu l = uLightsBuf.lights[i];
+        vec3 toL = l.pos_isDir.xyz - P;
+        float dist = length(toL);
+        bool isDir = (l.pos_isDir.w > 0.5);
+        if (!isDir && dist > l.color_mult.w) {
+            continue;
+        }
+        float att = lightAttenuation(l, dist);
+        if (att <= 1e-4) {
+            continue;
+        }
+        if (l.params.y > 0.5) {
+            ambientLights += sanitizeVec3(l.color_mult.rgb) * att;
+            continue;
+        }
+        vec3 Lcenter = toL / max(dist, 1e-4);
+        float NdotL = dot(N, Lcenter);
+        bool softWrap = (isChar > 0.5 && metallic < 0.2);
+        if (NdotL <= (softWrap ? -0.15 : 0.0)) {
+            continue;
+        }
+        float scoreNdotL = softWrap ? max(NdotL + 0.18, 0.0) : NdotL;
+        float lum = dot(sanitizeVec3(l.color_mult.rgb), vec3(0.2126, 0.7152, 0.0722));
+        float prioBoost = isDir ? 3.0 : (l.params.z > 0.5 ? 2.0 : 1.0);
+        float score = lum * att * scoreNdotL * prioBoost;
+        if (topCount < MAX_DIRECT_RT) {
+            topIdx[topCount] = i;
+            topScore[topCount] = score;
+            ++topCount;
+        } else {
+            int minSlot = 0;
+            for (int k = 1; k < MAX_DIRECT_RT; ++k) {
+                if (topScore[k] < topScore[minSlot]) {
+                    minSlot = k;
+                }
+            }
+            if (score > topScore[minSlot]) {
+                topIdx[minSlot] = i;
+                topScore[minSlot] = score;
+            }
+        }
+    }
+
+    for (int k = 0; k < topCount; ++k) {
+        RtLightGpu l = uLightsBuf.lights[topIdx[k]];
+        vec3 toL = l.pos_isDir.xyz - P;
+        float dist = length(toL);
+        bool isDir = (l.pos_isDir.w > 0.5);
+        float att = lightAttenuation(l, dist);
+        vec3 Lcenter = toL / max(dist, 1e-4);
+        float NdotL_raw = dot(N, Lcenter);
+        float wrap = 0.22 * isChar * (1.0 - metallic);
+        float wrappedNdotL = clamp((NdotL_raw + wrap) / (1.0 + wrap), 0.0, 1.0);
+        float NdotL = max(NdotL_raw, 0.0);
+        if (wrappedNdotL <= 0.0 || att <= 1e-4) {
+            continue;
+        }
+
+        // Jitter shadow ray(s) inside tight area disk (2 samples on dominant key light for crisp contact shadows)
+        float vis = 0.0;
+        if (NdotL_raw > -0.02) {
+            int shadowSamples = (k == 0) ? 2 : 1;
+            float unoccluded = 0.0;
+            vec3 lt, lb;
+            buildOrthonormalBasis(Lcenter, lt, lb);
+            float diskMax = l.params.x * (isDir ? max(dist * 0.008, 0.06) : 1.0);
+            for (int ss = 0; ss < shadowSamples; ++ss) {
+                float u1 = rand01(seed);
+                float u2 = rand01(seed);
+                float diskR = sqrt(u1) * diskMax;
+                float diskPhi = 2.0 * PI * u2;
+                vec3 jitterTarget = l.pos_isDir.xyz + (lt * cos(diskPhi) + lb * sin(diskPhi)) * diskR;
+                vec3 toShadow = jitterTarget - rayOrigin;
+                float shadowDist = length(toShadow);
+                vec3 Lshadow = toShadow / max(shadowDist, 1e-4);
+                float maxDist = isDir ? min(shadowDist, 240.0) : (shadowDist - l.params.w);
+                if ((!isDir && maxDist <= shadowTMin + 0.04) || dot(N, Lshadow) <= 0.0 || !traceShadow(rayOrigin, Lshadow, shadowTMin, maxDist)) {
+                    unoccluded += 1.0;
+                }
+            }
+            vis = unoccluded / float(shadowSamples);
+        }
+        // Smooth low-poly shadow terminator rolloff on characters so jaw/cheek facets stay soft
+        if (isChar > 0.5) {
+            float terminator = smoothstep(-0.08, 0.14, NdotL_raw);
+            vis = mix(0.42, vis, terminator);
+        }
+        if (vis <= 0.0) {
+            continue;
+        }
+
+        // Cook-Torrance GGX PBR BRDF in full linear HDR
+        vec3 L = Lcenter;
+        vec3 H = safeNormalize(V + L, N);
+        float NdotH = max(dot(N, H), 0.0);
+        float VdotH = max(dot(V, H), 0.0);
+        float D = distributionGGX(NdotH, roughness);
+        float G = geometrySmith(NdotV, max(NdotL, 1e-4), roughness);
+        vec3 F = fresnelSchlick(VdotH, F0);
+
+        float directSpecScale = mix(mix(0.32, 0.10, isChar), 1.0, metallic);
+        vec3 spec = (NdotL > 0.0)
+            ? (((D * G * F) / max(4.0 * NdotV * NdotL, 1e-4)) * directSpecScale * NdotL)
+            : vec3(0.0);
+        vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+        float boost = isDir ? 2.15 : 1.90;
+        vec3 radiance = sanitizeVec3(l.color_mult.rgb) * att * boost;
+        directSum += (kD * (albedo / PI) * wrappedNdotL + spec) * radiance * vis;
+    }
+
+    // 2. Hardware ray-traced 1-bounce colored GI + RTAO (1 spp; accumulated temporally across frames)
+    vec3 giAccum = vec3(0.0);
+    float rtao = 1.0;
+    float rtaoDist = mix(2.6, 1.2, isChar);
+    {
+        vec2 u = vec2(rand01(seed), rand01(seed));
+        vec3 wi = sampleCosineHemisphere(N, u);
+        rayQueryEXT rq;
+        rayQueryInitializeEXT(rq, uTLAS, gl_RayFlagsOpaqueEXT, 0xff, rayOrigin, shadowTMin, wi, 24.0);
+        while (rayQueryProceedEXT(rq)) {}
+        if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+            float hitT = rayQueryGetIntersectionTEXT(rq, true);
+            rtao = smoothstep(0.02, rtaoDist, hitT);
+            vec3 bounce = shadeHitTriangle(rq, rayOrigin, wi, numLights, false);
+            giAccum = min(bounce, vec3(6.0));
+        } else {
+            giAccum = evaluateSky(wi);
+        }
+    }
+    vec3 indirectDiffuse = giAccum * albedo * (1.0 - metallic * 0.75) * mix(0.56, 0.82, isChar);
+
+    // 3. Hardware ray-traced glossy / mirror reflections (1 GGX importance-sampled ray)
+    vec3 reflAccum = vec3(0.0);
+    {
+        vec2 u = vec2(rand01(seed), rand01(seed));
+        vec3 H = sampleGGX(N, roughness, u);
+        vec3 R = reflect(-V, H);
+        if (dot(R, N) <= 0.0) {
+            R = reflect(-V, N);
+        }
+        R = safeNormalize(R, N);
+        rayQueryEXT rq;
+        rayQueryInitializeEXT(rq, uTLAS, gl_RayFlagsOpaqueEXT, 0xff, rayOrigin, shadowTMin, R, 80.0);
+        while (rayQueryProceedEXT(rq)) {}
+        if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+            vec3 hitRad = shadeHitTriangle(rq, rayOrigin, R, numLights, true);
+            reflAccum = min(hitRad, vec3(8.0));
+        } else {
+            reflAccum = evaluateSky(R);
+        }
+    }
+    vec3 F_ibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+    float specEnvWeight = mix(0.18 * (1.0 - roughness) * (1.0 - 0.6 * isChar), 1.35, metallic);
+    vec3 indirectSpecular = reflAccum * F_ibl * specEnvWeight;
+
+    // Preserve deep architectural crevices while giving characters soft corridor ambient & eye-socket fill
+    float rtaoFloor = mix(0.10, 0.45, isChar);
+    vec3 ambientBase = (sanitizeVec3(uScene.ambientColor_numLights.rgb) * mix(0.045, 0.12, isChar)
+                     +  sanitizeVec3(ambientLights) * mix(0.085, 0.22, isChar))
+                     * albedo * lightmapLuma * mix(rtaoFloor, 1.0, rtao);
+
+    // Demodulate albedo before SVGF denoising so fine textures remain razor-sharp; emissive adds cleanly in composite
+    vec3 lightingNoEmis = directSum + indirectDiffuse + indirectSpecular + ambientBase;
+    vec3 demod = max(albedo, vec3(0.06));
+    vec3 demodOut = clamp(sanitizeVec3(lightingNoEmis / demod), vec3(0.0), vec3(48.0));
+    imageStore(uRawOut, px, vec4(demodOut, 1.0));
+}

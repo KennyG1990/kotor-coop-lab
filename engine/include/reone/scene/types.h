@@ -1,0 +1,98 @@
+/*
+ * Copyright (c) 2020-2023 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+namespace reone {
+
+namespace scene {
+
+enum class SceneNodeType {
+    Dummy,
+    Camera,
+    Sound,
+    Model,
+    Mesh,
+    Light,
+    Emitter,
+    Particle,
+    Grass,
+    GrassCluster,
+    Walkmesh,
+    Trigger
+};
+
+enum class ModelUsage {
+    GUI,
+    Room,
+    Creature,
+    Placeable,
+    Door,
+    Equipment,
+    Projectile,
+    Camera
+};
+
+struct AnimationFlags {
+    static constexpr int loop = 1;
+    static constexpr int fireForget = 2;
+
+    static constexpr int blend = 4;   /**< blend previous animation into the next one */
+    static constexpr int overlay = 8; /**< overlay next animation on top of the previous one */
+
+    static constexpr int propagate = 0x10; /**< propagate animation to attached models */
+
+    /**
+     * Layer on top of whatever is already playing instead of replacing it.
+     * Layers stay above every later animation that is not a layer, so the
+     * animations underneath keep running, keep supplying the nodes a layer
+     * does not animate, and may be replaced while the layer goes on. A layer
+     * blends in over its transition time and, once finished, blends out over
+     * it again. The newest layer is the active animation.
+     */
+    static constexpr int layer = 0x20;
+
+    static constexpr int retargetRoot = 0x40; /**< map an external animation's proxy root onto the target model root */
+
+    /**
+     * Overlay only: this animation starts a new set of overlays. The base
+     * channels of the earlier set are dropped even when they were overlays
+     * too (otherwise overlays only ever pile up); the same clip, unsynced,
+     * goes on from where it was. A creature talking while it walks or runs
+     * plays its body clip with this, so the gait it stopped does not go on
+     * looping, footsteps and all, under the next line (alpha-0.4.5 Trask).
+     */
+    static constexpr int newOverlaySet = 0x80;
+
+    static constexpr int loopOverlay = loop | overlay;
+    static constexpr int loopBlend = loop | blend;
+};
+
+struct SceneNodeStateFlags {
+    static constexpr int transform = 1;
+    static constexpr int alpha = 2;
+    static constexpr int selfIllum = 4;
+    static constexpr int lightColor = 8;
+    static constexpr int lightMultiplier = 0x10;
+    static constexpr int lightRadius = 0x20;
+
+    static constexpr int all = transform | alpha | selfIllum | lightColor | lightMultiplier | lightRadius;
+};
+
+} // namespace scene
+
+} // namespace reone
