@@ -1669,8 +1669,12 @@ void CoopSession::hostRegisterLegend(uint32_t creatureId, std::string tag, std::
     if (!isHost() || creatureId == 0) {
         return;
     }
+    _standInSource[creatureId] = creatureId;
     for (auto &leg : _legends) {
         if (leg.creatureId == creatureId || (!tag.empty() && boost::iequals(leg.tag, tag) && leg.module == module)) {
+            if (leg.creatureId != 0 && leg.creatureId != creatureId) {
+                _standInSource.erase(leg.creatureId);
+            }
             leg.creatureId = creatureId;
             leg.tag = std::move(tag);
             leg.name = std::move(name);

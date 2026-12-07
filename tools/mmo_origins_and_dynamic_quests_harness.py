@@ -131,10 +131,26 @@ def main():
               dict(origin_chosen=prec.get('origin_chosen'), starting_zone=prec.get('starting_zone'), broker=kor_daemon.quest_broker))
 
         # 2. Natural-language grounded quest inquiry ("Is there anything I can do here?")
+        bpos = (kor_daemon.quest_broker or {}).get('pos') or [184.0, 174.0, 5.0]
+        kor_daemon._move_guest('DarthVex', (float(bpos[0]) - 1.5, float(bpos[1]) - 1.0, float(bpos[2])))
+        mmo_h._pump_cluster(cluster, 0.8)
         c1.cmd('coopsay Is there anything I can do here?')
-        mmo_h._pump_cluster(cluster, 1.4)
-        chat_out = '\n'.join(kor_host.cmd('coopchat 40').get('output') or ())
         npc_names = {kor_daemon.quest_broker['name']} | {r['name'] for r in kor_daemon.hub_legends.values()}
+
+        def _poll_inquiry():
+            cluster.step_all()
+            time.sleep(0.18)
+            return '\n'.join(kor_host.cmd('coopchat 40').get('output') or ())
+
+        try:
+            chat_out = eng_mod.wait_for(
+                _poll_inquiry,
+                lambda txt: any(n in txt for n in npc_names) and (any(off['title'] in txt for off in kor_daemon.board_offers) or '!jobs' in txt),
+                timeout=8.0,
+            )
+        except TimeoutError:
+            chat_out = '\n'.join(kor_host.cmd('coopchat 40').get('output') or ())
+
         check('npc_grounded_quest_inquiry_answered',
               any(n in chat_out for n in npc_names) and (any(off['title'] in chat_out for off in kor_daemon.board_offers) or '!jobs' in chat_out),
               dict(broker=kor_daemon.quest_broker['name'], tail=chat_out[-320:]))
@@ -150,14 +166,31 @@ def main():
               bool(mq) and sp.get('corpse_id', 0) > 0 and sp.get('clue_id', 0) > 0 and len(sp.get('suspect_ids') or ()) == 2,
               dict(title=(mq or {}).get('title'), spawns=sp))
 
-        # 4. Inspect Corpse & Evidence Case, open ACTIVE Journal (`openmenu journal`) BEFORE closing the case, capture PNG, then deliver righteous verdict!
+        # 4. Inspect Corpse & Evidence Case via REAL in-world clicks (zero Python dict cheats!), open ACTIVE Journal (`openmenu journal`), capture PNG, then deliver righteous verdict!
         kor_daemon._move_guest('DarthVex', kor_daemon.districts.get('hub_plaza') or (0.0, 0.0, 0.0))
-        dv_entry = kor_daemon._find_guest_by_name((kor_host.state('netstatus') or {}).get('clients'), 'DarthVex')
-        mq['corpse_examined'] = True
-        mq['evidence_examined'] = True
-        mq['clues_found'] = [mq.get('corpse_note', ''), mq.get('evidence_note', '')]
-        kor_daemon._sync_player_dynamic_journals('DarthVex', guest_entry=dv_entry, notify=True)
-        mmo_h._pump_cluster(cluster, 1.0)
+        corpse_obj = eng_mod.wait_for(lambda: mmo_h._find_client_object(c1, f'dq_corpse_{qid}'), lambda o: o is not None, timeout=12)
+        clue_obj = eng_mod.wait_for(lambda: mmo_h._find_client_object(c1, f'dq_clue_{qid}'), lambda o: o is not None, timeout=12)
+        if corpse_obj:
+            cpos = corpse_obj.get('pos') or [10.0, 10.0, 0.0]
+            kor_daemon._move_guest('DarthVex', (float(cpos[0]) + 1.0, float(cpos[1]), float(cpos[2])))
+            mmo_h._pump_cluster(cluster, 0.4)
+            c1.cmd(f"click {int(corpse_obj['id'])} now")
+            eng_mod.wait_for(
+                lambda: (cluster.step_all(), kor_daemon._ensure_player('DarthVex'))[1],
+                lambda p: next((x for x in (p.get('active_dynamic_quests') or ()) if x.get('qid') == qid), {}).get('corpse_examined'),
+                timeout=12,
+            )
+        if clue_obj:
+            kpos = clue_obj.get('pos') or [10.0, 10.0, 0.0]
+            kor_daemon._move_guest('DarthVex', (float(kpos[0]) + 1.0, float(kpos[1]), float(kpos[2])))
+            mmo_h._pump_cluster(cluster, 0.4)
+            c1.cmd(f"click {int(clue_obj['id'])} now")
+            eng_mod.wait_for(
+                lambda: (cluster.step_all(), kor_daemon._ensure_player('DarthVex'))[1],
+                lambda p: next((x for x in (p.get('active_dynamic_quests') or ()) if x.get('qid') == qid), {}).get('evidence_examined'),
+                timeout=12,
+            )
+        mmo_h._pump_cluster(cluster, 0.8)
 
         # Open native KotOR Active Journal while case & forensic clues are active, capture PNG
         c1.cmd('gfx preset enhanced')

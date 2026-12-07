@@ -49,6 +49,25 @@ class HiddenQuestSpec:
 
 
 @dataclass(frozen=True)
+class FactionInductionSpec:
+    faction_id: str
+    title: str
+    lore_pitch: str
+    challenger_name: str
+    challenger_tpl_k1: str
+    challenger_tpl_k2: str
+    proof_item_k1: str
+    proof_item_k2: str
+    proof_label: str
+    oath_complete_line: str
+    requires_code_trial: bool = False
+    code_prompt: str = ''
+    code_choices: tuple = ()     # tuple of (label, passes, response)
+    supports_confront: bool = False
+    confront_label: str = 'Intimidate / Negotiate Proof'
+
+
+@dataclass(frozen=True)
 class FactionSpec:
     faction_id: str
     name: str
@@ -833,4 +852,230 @@ def can_access_faction_feature(prec: dict, faction_id: str, min_rep: int = 100) 
         r_name = FACTION_BY_ID[rid].name if rid in FACTION_BY_ID else rid
         return False, f'Blocked by rival standing: {r_name} ({r_rep} >= {RIVAL_BLOCK_THRESHOLD}).'
     return True, ''
+
+
+FACTION_INDUCTIONS: dict[str, FactionInductionSpec] = {
+    'jedi_order': FactionInductionSpec(
+        faction_id='jedi_order',
+        title='Three Trials of the Jedi Enclave',
+        lore_pitch=(
+            'A Jedi does not rush into battle for glory. Attune at the Enclave Code Pillar, '
+            'best our Trial Arbiter Sentinel in disciplined combat, and return the attuned Adegan Shard.'
+        ),
+        challenger_name='Trial Arbiter Sentinel',
+        challenger_tpl_k1='g_assaultdroid01',
+        challenger_tpl_k2='g_assaultdroid01',
+        proof_item_k1='g_w_sbrcrstl01',
+        proof_item_k2='u_l_crys_01',
+        proof_label='Attuned Adegan Crystal',
+        oath_complete_line='Emotion, yet peace. Stand as a Padawan of the Jedi Order.',
+        requires_code_trial=True,
+        code_prompt='Jedi Code Meditations: How must a Padawan meet hatred and fear?',
+        code_choices=(
+            ('Through serenity, knowledge, and harmony in the Force.', True,
+             'Master Vandar nods: "Truth spoken in calm. Proceed to the combat arbiter."'),
+            ('Through domination so enemies never rise again.', False,
+             'Master Vandar frowns: "Passion clouds judgment. Reflect on the Code and meditate again."'),
+            ('By hoarding power until none dare challenge me.', False,
+             'Master Vandar warns: "That path leads to Korriban, not Dantooine. Try again."'),
+        ),
+    ),
+    'sith_academy': FactionInductionSpec(
+        faction_id='sith_academy',
+        title='Trials of Korriban Prestige',
+        lore_pitch=(
+            'At Korriban, titles are torn from the fallen, never typed in chat. Decipher the Sith Code Pillar, '
+            'cut down the Rival Korriban Acolyte, and bring back their crimson crystal to prove your chains are broken.'
+        ),
+        challenger_name='Rival Korriban Acolyte',
+        challenger_tpl_k1='g_darkjedi02',
+        challenger_tpl_k2='g_darkjedi01',
+        proof_item_k1='g_w_sbrcrstl01',
+        proof_item_k2='u_l_crys_01',
+        proof_label='Crimson Prestige Crystal',
+        oath_complete_line='Through victory, your chains are broken. Rise as a Sith Acolyte.',
+        requires_code_trial=True,
+        code_prompt='Korriban Obelisk Inscription: What grants a Sith true freedom?',
+        code_choices=(
+            ('Passion fuels strength, power breaks every chain.', True,
+             'Master Uthar smiles coldly: "You understand the Code. Now strike down your rival."'),
+            ('Submission to Republic laws and Jedi patience.', False,
+             'Master Uthar laughs in disgust: "Slave philosophy! Answer the Code again or perish."'),
+            ('Avoiding conflict to stay comfortable in the cantina.', False,
+             'Master Uthar snarls: "Weakness breeds rot. Recite the Code with conviction."'),
+        ),
+    ),
+    'mandalorians': FactionInductionSpec(
+        faction_id='mandalorians',
+        title="Rite of the Resol'nare",
+        lore_pitch=(
+            "You don't type a slogan to wear Neo-Crusader iron. Face Clan Challenger Vexor in single combat, "
+            "claim the Beskar Oath Belt from the proving ground, and present it to me in person."
+        ),
+        challenger_name='Clan Challenger Vexor',
+        challenger_tpl_k1='g_mandalor01',
+        challenger_tpl_k2='g_sithcomm01',
+        proof_item_k1='g_i_belt001',
+        proof_item_k2='a_belt_01',
+        proof_label='Beskar Oath Belt',
+        oath_complete_line="Ib'tuur jatne tuur ash'ad kyr'amur. Welcome to the Mandalorian Clans, Verd!",
+    ),
+    'hidden_beks': FactionInductionSpec(
+        faction_id='hidden_beks',
+        title='Swoop Garage Proof',
+        lore_pitch=(
+            'Anyone can shout Bek colors in a bar. A Black Vulkar saboteur slipped near our Lower City ramp; '
+            'drop him, grab the stolen Ion Swoop Stabilizer, and put it in my hands.'
+        ),
+        challenger_name='Vulkar Garage Saboteur',
+        challenger_tpl_k1='g_blkvulkgang01',
+        challenger_tpl_k2='g_sithass01',
+        proof_item_k1='g_w_iongren01',
+        proof_item_k2='g_w_iongren01',
+        proof_label='Swoop Ion Stabilizer',
+        oath_complete_line='Solid steel and steady nerve. Ride with the Hidden Beks!',
+    ),
+    'black_vulkars': FactionInductionSpec(
+        faction_id='black_vulkars',
+        title='Blooding on the Lower Track',
+        lore_pitch=(
+            'If you want Vulkar chrome, earn it the hard way. Break the Bek Enforcer scouting our turf, '
+            'lift his Frag Detonator Case, and bring the hardware back to Brejik.'
+        ),
+        challenger_name='Bek Turf Enforcer',
+        challenger_tpl_k1='g_blkvulkgang01',
+        challenger_tpl_k2='g_sithcomm01',
+        proof_item_k1='g_w_fraggren01',
+        proof_item_k2='g_w_fraggren01',
+        proof_label='Stolen Frag Ignition Case',
+        oath_complete_line='Brutal and loud. Welcome to the Black Vulkars!',
+    ),
+    'the_exchange': FactionInductionSpec(
+        faction_id='the_exchange',
+        title='First Ledger Collection',
+        lore_pitch=(
+            'The Exchange values results, quiet or loud. A defaulting spice broker hides near the estate perimeter; '
+            'coerce or neutralize him, seize the Stun-Sealed Credit Case, and bring it to Davik.'
+        ),
+        challenger_name='Defaulting Spice Broker',
+        challenger_tpl_k1='g_mandalor01',
+        challenger_tpl_k2='g_sithass01',
+        proof_item_k1='g_w_stungren01',
+        proof_item_k2='g_w_stungren01',
+        proof_label='Stun-Sealed Credit Ledger',
+        oath_complete_line='Your accounts balance nicely. The Exchange welcomes another operative.',
+        supports_confront=True,
+        confront_label='Intimidate Broker (Demand Ledger)',
+    ),
+    'hunters_lodge': FactionInductionSpec(
+        faction_id='hunters_lodge',
+        title='Licensed Hunter Mark',
+        lore_pitch=(
+            'Every Guild hunter earns their license over real prey. Track the Wanted Rim Poacher outside camp, '
+            'claim his Ion Bounty Beacon, and turn it in to the Huntmaster.'
+        ),
+        challenger_name='Wanted Rim Poacher',
+        challenger_tpl_k1='g_mandalor01',
+        challenger_tpl_k2='g_sithcomm01',
+        proof_item_k1='g_w_iongren01',
+        proof_item_k2='g_w_iongren01',
+        proof_label='Ion Bounty Beacon',
+        oath_complete_line='Clean mark, clean tag. Your Hunters Lodge license is active.',
+    ),
+    'czerka_corp': FactionInductionSpec(
+        faction_id='czerka_corp',
+        title='Corporate Asset Recovery',
+        lore_pitch=(
+            'Czerka onboarding requires proof of asset defense. Neutralize the Sandcrawler Rogue Guard, '
+            'recover the Proprietary Ion Relay, and deliver it to Regional Director Holda.'
+        ),
+        challenger_name='Rogue Salvage Mercenary',
+        challenger_tpl_k1='g_mandalor01',
+        challenger_tpl_k2='g_assaultdroid01',
+        proof_item_k1='g_w_iongren01',
+        proof_item_k2='g_w_iongren01',
+        proof_label='Proprietary Ion Relay',
+        oath_complete_line='Efficiency verified. Your Czerka security clearance is active.',
+    ),
+    'sand_people': FactionInductionSpec(
+        faction_id='sand_people',
+        title='Respect of the Shifting Dunes',
+        lore_pitch=(
+            'No off-worlder breathes free among our tents on words alone. Defeat the Czerka Dune Trespasser, '
+            'recover our Adrenal Oasis Vial, and lay it before the Chieftain.'
+        ),
+        challenger_name='Czerka Dune Trespasser',
+        challenger_tpl_k1='g_mandalor01',
+        challenger_tpl_k2='g_sithcomm01',
+        proof_item_k1='g_i_adrnaline001',
+        proof_item_k2='g_i_adrnaline001',
+        proof_label='Sacred Oasis Vial',
+        oath_complete_line='The sands remember courage. Walk among the Tribes as Dune Scout.',
+    ),
+    'wookiee_resistance': FactionInductionSpec(
+        faction_id='wookiee_resistance',
+        title='Stand Against the Slavers',
+        lore_pitch=(
+            'Honor under the Wroshyr canopy is bought by protecting our people. Crush the Czerka Slaver Overseer, '
+            'claim the Stun-Restraint Override, and bring it back to Freyyr.'
+        ),
+        challenger_name='Czerka Slaver Overseer',
+        challenger_tpl_k1='g_mandalor01',
+        challenger_tpl_k2='g_sithcomm01',
+        proof_item_k1='g_w_stungren01',
+        proof_item_k2='g_w_stungren01',
+        proof_label='Slaver Restraint Override',
+        oath_complete_line='Our debt to you begins today, ally. Rwookrrorro stands with you!',
+    ),
+    'genoharadan': FactionInductionSpec(
+        faction_id='genoharadan',
+        title='The Unseen Audition',
+        lore_pitch=(
+            'Whispered oaths mean nothing to the Five. Silence the Compromised Informant quietly, '
+            'retrieve the Ciphered Stun Seal, and return to Hulas without witnesses.'
+        ),
+        challenger_name='Compromised Informant',
+        challenger_tpl_k1='g_darkjedi01',
+        challenger_tpl_k2='g_sithass01',
+        proof_item_k1='g_w_stungren01',
+        proof_item_k2='g_w_stungren01',
+        proof_label='Ciphered Whisper Seal',
+        oath_complete_line='Clean work. The shadows of GenoHaradan now cloak your name.',
+        supports_confront=True,
+        confront_label='Extract Cipher Quietly',
+    ),
+    'republic_fleet': FactionInductionSpec(
+        faction_id='republic_fleet',
+        title='Ahto Kolto Security Sweep',
+        lore_pitch=(
+            'Republic Auxiliaries earn their commission on the line. Intercept the Sith Saboteur probing Ahto vents, '
+            'recover the Ion Cipher Charge, and report back to Ambassador Roland Wann.'
+        ),
+        challenger_name='Sith Embassy Saboteur',
+        challenger_tpl_k1='g_sithcomm01',
+        challenger_tpl_k2='g_sithcomm01',
+        proof_item_k1='g_w_iongren01',
+        proof_item_k2='g_w_iongren01',
+        proof_label='Sith Cipher Charge',
+        oath_complete_line='By authority of Republic Fleet Command, welcome aboard, Ensign.',
+    ),
+}
+
+
+def induction_for_faction(faction_id: str) -> FactionInductionSpec | None:
+    return FACTION_INDUCTIONS.get(str(faction_id or '').strip().lower())
+
+
+def format_faction_lore_lead(spec: FactionSpec, galaxy_mode: str = 'k1') -> str:
+    """Format an in-universe directive telling players how to earn induction at `spec`'s HQ."""
+    hq_zid = hq_zone_for_mode(spec.faction_id, galaxy_mode)
+    leader = next((n for n in spec.npcs if n.role == 'leader'), spec.npcs[0] if spec.npcs else None)
+    ind = induction_for_faction(spec.faction_id)
+    leader_txt = f"{leader.name}" if leader is not None else spec.name
+    trial_txt = f" '{ind.title}'" if ind is not None else ''
+    return (
+        f"[LORE GATE] {spec.name} never accepts chat instant-joins. "
+        f"Travel to {hq_zid} and speak with {leader_txt} to undertake{trial_txt}."
+    )
+
 

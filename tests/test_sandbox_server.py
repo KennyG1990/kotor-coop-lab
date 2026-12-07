@@ -66,6 +66,7 @@ class FakeDedicatedHost:
         self.doors_opened = 0
         self.outbound_cluster_chat = []
         self.injected_chat = []
+        self.barks = []
 
     def _find_client(self, who):
         low = str(who).lower()
@@ -299,7 +300,32 @@ class FakeDedicatedHost:
                 oid = int(parts[2])
                 self.placeables = [p for p in self.placeables if p['id'] != oid]
                 self.containers = [c for c in self.containers if c.get('id') != oid]
+                self.spawned = [s for s in self.spawned if int(s.get('id') or 0) != oid]
                 return dict(ok=True, output=[json.dumps(dict(ok=True, removed=True, id=oid))])
+            if op == 'inventory':
+                who = parts[2]
+                c = self._find_client(who)
+                cr = int((c.get('guest') or {}).get('credits') or 0) if c else 0
+                raw_items = list(self.granted_by_who.get(str(who), ()))
+                items = [dict(resref=rr, name=rr, stack=1) for rr in raw_items]
+                return dict(ok=True, output=[json.dumps(dict(ok=True, credits=cr, items=items))])
+            if op == 'take_item' and len(parts) >= 4:
+                who = parts[2]
+                tpl = str(parts[3]).strip().lower()
+                cnt = max(1, int(parts[4])) if len(parts) >= 5 else 1
+                bag = self.granted_by_who.setdefault(str(who), [])
+                removed = 0
+                kept = []
+                for rr in bag:
+                    if rr.lower() == tpl and removed < cnt:
+                        removed += 1
+                    else:
+                        kept.append(rr)
+                self.granted_by_who[str(who)] = kept
+                return dict(ok=True, output=[json.dumps(dict(ok=True, removed=removed))])
+            if op == 'npc_bark' and len(parts) >= 6:
+                self.barks.append((parts[2], ' '.join(parts[6:])))
+                return dict(ok=True, output=[json.dumps(dict(ok=True))])
             if op == 'interact_poll':
                 evs = list(self.interactions)
                 self.interactions.clear()
@@ -523,22 +549,44 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             after_cg = len([c for c in host.commands if c.startswith('containergive ')])
             self.assertEqual(before_cg, after_cg)
 
-            # 2. Level-8 negative check: Lv 1 Kael sends `!jedi` -> refused!
+            # 2. Level-8 & Lore Gate negative checks: Lv 1 Kael sends `!jedi` -> refused!
             host.chat_lines.append('Kael: !jedi')
             daemon.step()
             self.assertFalse(daemon.players['Kael']['awakened'])
-            self.assertTrue(any('Earn Level 8' in e for e in daemon.events))
+            self.assertTrue(any('Earn Level 8' in e or 'LORE GATE' in e for e in daemon.events))
 
-            # 3. Promote Kael to Lv 8 (28000 XP) -> `!jedi` spawns Trial Champion -> kill -> coopawaken + Saber!
+            # 3. Promote Kael to Lv 8 -> !jedi enforces [LORE GATE], while Jedi Enclave HQ (danm13) Lore Induction completes Awakening
             host.clients[0]['guest']['xp'] = 28000
             host.clients[0]['guest']['level'] = 8
             host.chat_lines.append('Kael: !jedi')
             daemon.step()
-            self.assertIn('Kael', daemon.trials)
-            champ_id = daemon.trials['Kael']['champion_id']
-            host.trial_champ_id = champ_id
-            host.trial_champ_dead = True
+            self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
+            self.assertFalse(daemon.players['Kael']['awakened'])
+
+            # Arrive at Jedi Enclave HQ (danm13) to undertake Master Vandar's Three Trials
+            daemon.zone = sbx_srv.sandbox_mod.ZONE_BY_ID['danm13']
+            ind_res = daemon._start_faction_induction(host.clients[0], 'jedi_order')
+            self.assertTrue(ind_res['started'])
+            qid = ind_res['qid']
+            # Stage 0: Code Trial Pillar -> answer Jedi Code right option (menu 0)
+            nid = daemon.dq_spawns[qid]['nexus_id']
+            host.interactions.append({'clientId': 7, 'player': 'Kael', 'role': f'dq_nexus_{qid}', 'targetId': nid})
             daemon.step()
+            host.chat_lines.append('Kael: !_menu 0')
+            daemon.step()
+            # Stage 1: Trial Arbiter Sentinel defeated
+            champ_id = daemon.dq_spawns[qid]['champion_id']
+            for sp in host.spawned:
+                if sp['id'] == champ_id:
+                    sp['dead'] = True
+            daemon.step()
+            # Stage 2: Loot Attuned Adegan Crystal -> Turn in to Master Vandar!
+            did = daemon.dq_spawns[qid]['drop_id']
+            host.interactions.append({'clientId': 7, 'player': 'Kael', 'role': f'dq_drop_{qid}', 'targetId': did})
+            daemon.step()
+            ok_ti, _ = daemon._handle_dynamic_quest_turnin('Kael', host.clients[0], daemon.players['Kael']['active_dynamic_quests'][0])
+            daemon.zone = sbx_srv.sandbox_mod.ZONE_BY_ID['danm14aa']
+            self.assertTrue(ok_ti)
             self.assertTrue(daemon.players['Kael']['awakened'])
             self.assertEqual(daemon.players['Kael']['rank'], 'Padawan')
             self.assertIn('jedi_order', daemon.players['Kael']['affiliations'])
@@ -1107,9 +1155,11 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             host_b.clients = [vex_guest]
             shard_b.step()
 
-            # On Shard B, Vex joins hidden_beks
+            # On Shard B, instant !join enforces Lore Gate; completing HQ Leader Lore Induction grants hidden_beks
             host_b.chat_lines.append('Vex: !join hidden beks')
             shard_b.step()
+            self.assertNotIn('hidden_beks', shard_b.players['Vex']['affiliations'])
+            shard_b._complete_faction_induction(vex_guest, shard_b._default_player_faction(shard_b.players['Vex'], 'hidden_beks'), shard_b.players['Vex'])
             self.assertIn('hidden_beks', shard_b.players['Vex']['affiliations'])
 
             # Concurrently on Shard A, Aria gets XP + saves -> must NOT clobber Vex's hidden_beks on disk
@@ -1191,9 +1241,12 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             self.assertTrue(any(c.startswith('coopsandbox move ') and '9999' in c for c in hub_host.commands))
             self.assertTrue(any('[REST]' in line for line in hub_daemon.events), f'events={hub_daemon.events[-5:]}')
 
-            # !jedi Trial champion spawned -> !abandon cleans it up
+            # !jedi instant chat command enforces Lore Gate; direct trial champion spawned -> !abandon cleans it up
             host.chat_lines.append('Aria: !jedi')
             daemon.step()
+            self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
+            tr1 = daemon._handle_trial_request(aria, 'jedi')
+            self.assertTrue(tr1.get('accepted'))
             self.assertIn('Aria', daemon.trials)
             champ_id = daemon.trials['Aria']['champion_id']
             host.chat_lines.append('Aria: !abandon')
@@ -1203,8 +1256,8 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
 
             # Orphaned trial champion cleanup after >15s disconnect in _update_combat_and_spawns
             import time as _time
-            host.chat_lines.append('Aria: !jedi')
-            daemon.step()
+            tr2 = daemon._handle_trial_request(aria, 'jedi')
+            self.assertTrue(tr2.get('accepted'))
             self.assertIn('Aria', daemon.trials)
             champ_id2 = daemon.trials['Aria']['champion_id']
             dump_alive = host.state('dumpstate 1000')

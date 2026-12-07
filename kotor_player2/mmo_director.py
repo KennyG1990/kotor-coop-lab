@@ -1080,6 +1080,10 @@ class WorldDirectorMixin:
                     self._sandbox_op('set_faction', nid, 5)
                 except RuntimeError:
                     pass
+                try:
+                    self._sandbox_op('interact_register', nid, f'hqnpc_{npc.tag[:24]}')
+                except RuntimeError:
+                    pass
                 self.hub_legends[npc.tag] = dict(
                     id=info['id'], tag=npc.tag, name=npc.name, role=npc.role,
                     class_key=npc.class_key, faction_id=hq_spec.faction_id, title=npc.title, greeting=npc.greeting,
@@ -1100,6 +1104,10 @@ class WorldDirectorMixin:
                     pass
                 try:
                     self._sandbox_op('set_faction', nid, 5)  # Faction::Neutral: clickable hub NPCs do not steal player camps
+                except RuntimeError:
+                    pass
+                try:
+                    self._sandbox_op('interact_register', nid, f"hqnpc_{npc['tag'][:24]}")
                 except RuntimeError:
                     pass
                 self.hub_legends[npc['tag']] = dict(
@@ -1943,13 +1951,18 @@ class WorldDirectorMixin:
                 if not isinstance(dq, dict) or dq.get('completed'):
                     continue
                 if dq.get('archetype') == 'cull_hunt' and str(dq.get('target_zone') or self.zone.zone_id).lower() == self.zone.zone_id:
-                    dq['progress'] = int(dq.get('progress') or 0) + 1
-                    tgt_c = max(1, int(dq.get('target_count') or 4))
-                    self._dirty_players.add(gname)
-                    if dq['progress'] >= tgt_c:
-                        self._complete_dynamic_quest(gname, c, dq, resolution='standard')
+                    st_dq = dq_mod.current_stage(dq)
+                    if isinstance(dq.get('stages'), list):
+                        if st_dq and st_dq.get('kind') == 'defeat_or_confront':
+                            self._advance_dynamic_quest_stage(gname, c, dq, detail='Culled hostile camp target.')
                     else:
-                        self._sync_player_dynamic_journals(gname, guest_entry=c, notify=False)
+                        dq['progress'] = int(dq.get('progress') or 0) + 1
+                        tgt_c = max(1, int(dq.get('target_count') or 4))
+                        self._dirty_players.add(gname)
+                        if dq['progress'] >= tgt_c:
+                            self._complete_dynamic_quest(gname, c, dq, resolution='standard')
+                        else:
+                            self._sync_player_dynamic_journals(gname, guest_entry=c, notify=False)
             first_drop = int(prec.get('drops_received') or 0) == 0
             loot_mult = max(0.25, float(getattr(self.config, 'loot_drop_multiplier', 1.0) or 1.0))
             eff_rate = (0.55 + float(bonuses['drop_bonus'])) * loot_mult
@@ -1996,8 +2009,13 @@ class WorldDirectorMixin:
                 if hs.get('champion_id'):
                     managed_ids.add(hs['champion_id'])
             for sp in self.dq_spawns.values():
-                if sp.get('champion_id'):
-                    managed_ids.add(int(sp['champion_id']))
+                for sk in ('champion_id', 'thief_id', 'vip_id', 'hostage_id', 'patron_id'):
+                    if sp.get(sk):
+                        managed_ids.add(int(sp[sk]))
+                for arr_sk in ('suspect_ids', 'disputant_ids'):
+                    for sid_v in (sp.get(arr_sk) or ()):
+                        if sid_v:
+                            managed_ids.add(int(sid_v))
             if self.zone_consignment_vendor and self.zone_consignment_vendor.get('id'):
                 managed_ids.add(int(self.zone_consignment_vendor['id']))
             for pv in (self.zone_player_vendors or {}).values():
@@ -2249,7 +2267,7 @@ class WorldDirectorMixin:
                         self._save_players()
 
         for qid, sp in list(self.dq_spawns.items()):
-            champ_id = int(sp.get('champion_id') or 0)
+            champ_id = int(sp.get('champion_id') or sp.get('thief_id') or 0)
             if not champ_id:
                 continue
             obj = by_id.get(champ_id)
@@ -2275,7 +2293,10 @@ class WorldDirectorMixin:
                     prec_dq = self._ensure_player(gn)
                     qm = next((x for x in (prec_dq.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
                     if qm is not None:
-                        self._complete_dynamic_quest(gn, c, qm, resolution='standard')
+                        if isinstance(qm.get('stages'), list):
+                            self._advance_dynamic_quest_stage(gn, c, qm, detail='Defeated target.')
+                        else:
+                            self._complete_dynamic_quest(gn, c, qm, resolution='standard')
                         break
 
         # 3. Monitor 4-phase Percentage Raid World Boss (multi-factor HP pool, zero 100%-reset cheese)

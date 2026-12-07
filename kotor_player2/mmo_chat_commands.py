@@ -11,6 +11,7 @@ from . import (
     mmo_raids as raids_mod,
     mmo_vendors as vendors_mod,
     sandbox as sandbox_mod,
+    story_director as story_mod,
 )
 from .mmo_director import (
     CHEST_LOOT_TABLE,
@@ -806,43 +807,41 @@ class ChatAndInteractionsMixin:
             elif mlow == '/r' or mlow.startswith('/r '):
                 msg = '!r' + msg[2:]
             if not msg.startswith('!'):
-                if dq_mod.looks_like_quest_inquiry(msg):
+                low_msg = msg.lower()
+                pool_npcs = list(self.hub_legends.values())
+                if isinstance(self.quest_broker, dict):
+                    pool_npcs.insert(0, self.quest_broker)
+                addressed_npc = next(
+                    (
+                        nrec for nrec in pool_npcs
+                        if str(nrec.get('name') or '').lower() in low_msg
+                        or str(nrec.get('role') or '').lower() in ('leader', 'officer', 'secret', 'quartermaster', 'arbiter')
+                        and f" {str(nrec.get('role') or '').lower()}" in f" {low_msg}"
+                    ),
+                    None,
+                )
+                is_dialogue_intent = (
+                    dq_mod.looks_like_quest_inquiry(msg)
+                    or addressed_npc is not None
+                    or any(tok in low_msg for tok in (
+                        'join ', 'induction', 'trial', 'mandalorian', 'jedi', 'sith', 'lore',
+                        'chronicle', 'turn in', 'turnin', 'recovered', 'hello', 'greetings',
+                        'who are you', 'tell me',
+                    ))
+                )
+                if is_dialogue_intent and pool_npcs:
                     gpos = (guest.get('guest') or {}).get('position') or self.districts.get('hub_plaza') or (0.0, 0.0, 0.0)
-                    cand = None
+                    cand = addressed_npc
                     best_d = 18.5
-                    pool_npcs = list(self.hub_legends.values())
-                    if isinstance(self.quest_broker, dict):
-                        pool_npcs.insert(0, self.quest_broker)
-                    for nrec in pool_npcs:
-                        npos = nrec.get('pos')
-                        d = math.dist(gpos[:2], npos[:2]) if (isinstance(npos, (list, tuple)) and len(npos) >= 2 and isinstance(gpos, (list, tuple)) and len(gpos) >= 2) else 5.0
-                        if d <= best_d:
-                            best_d = d
-                            cand = nrec
+                    if cand is None:
+                        for nrec in pool_npcs:
+                            npos = nrec.get('pos')
+                            d = math.dist(gpos[:2], npos[:2]) if (isinstance(npos, (list, tuple)) and len(npos) >= 2 and isinstance(gpos, (list, tuple)) and len(gpos) >= 2) else 5.0
+                            if d <= best_d:
+                                best_d = d
+                                cand = nrec
                     if cand is not None:
-                        prec = self._ensure_player(speaker)
-                        lvl = self._effective_level(guest)
-                        if not self.board_offers and self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID:
-                            self.board_offers = dq_mod.generate_board_offers(
-                                self.ai_router,
-                                self.zone,
-                                self.rng,
-                                planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
-                                player_level=lvl,
-                            )
-                        ans = dq_mod.answer_npc_with_quest_board(
-                            self.ai_router,
-                            str(cand.get('name') or 'Arbiter'),
-                            str(cand.get('role') or 'arbiter'),
-                            speaker,
-                            lvl,
-                            str(prec.get('rank') or 'Traveller'),
-                            msg,
-                            self.zone.label,
-                            self.board_offers,
-                            list(prec.get('active_dynamic_quests') or []),
-                        )
-                        self._say(f"[{cand['name']}] {ans['reply']}")
+                        self._dispatch_grounded_npc_dialogue(guest, cand, msg)
                 continue
             self._active_guest_names.add(speaker)
             verb, _, arg_rest = msg.partition(' ')
@@ -960,12 +959,13 @@ class ChatAndInteractionsMixin:
                         self._say(f"[CASE] {speaker}: '{q0['title']}'{extra} -> {q0.get('briefing') or q0.get('objective') or ''}")
                     continue
                 if not self.board_offers and self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID:
-                    self.board_offers = dq_mod.generate_board_offers(
-                        self.ai_router,
+                    self.board_offers = story_mod.StoryDirector.compose_offers_for_player(
+                        prec,
                         self.zone,
-                        self.rng,
-                        planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
+                        player_name=speaker,
                         player_level=lvl,
+                        planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
+                        rng=self.rng,
                     )
                 sub_parts = arg.lower().split()
                 sub = sub_parts[0] if sub_parts else ''
@@ -987,12 +987,13 @@ class ChatAndInteractionsMixin:
                     else:
                         self._say(f"{speaker}: pick contract #1..#{max(1, len(self.board_offers))} from '!jobs'.")
                 elif sub == 'refresh':
-                    self.board_offers = dq_mod.generate_board_offers(
-                        self.ai_router,
+                    self.board_offers = story_mod.StoryDirector.compose_offers_for_player(
+                        prec,
                         self.zone,
-                        self.rng,
-                        planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
+                        player_name=speaker,
                         player_level=lvl,
+                        planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
+                        rng=self.rng,
                     )
                     summary = ' | '.join(f"{i + 1}) {o['title']}" for i, o in enumerate(self.board_offers[:3]))
                     self._say(f"[JOB BOARD] {self.zone.planet}: {summary} (or '!jobs accept 1' / '!jobs murder')")
@@ -1003,7 +1004,7 @@ class ChatAndInteractionsMixin:
             elif vlow == '!help':
                 self._say(
                     'Commands: !menu | !shop | !buy | !sell | !bank | !trade | !vendor | !craft | !attune | !ops | !o | '
-                    '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !party | !rift | !travel <z> | !boss'
+                    '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !story | !turnin | !party | !rift | !travel <z> | !boss'
                 )
             elif vlow == '!guild':
                 self._handle_guild_command(speaker, guest, arg, clients)
@@ -1333,7 +1334,7 @@ class ChatAndInteractionsMixin:
                 affs = list(prec.get('affiliations') or ())
                 rep_map = prec.get('reputation') or {}
                 if not affs and not rep_map:
-                    self._say(f"{speaker}: no faction standings yet. Use '!factions' or '!join <faction>'.")
+                    self._say(f"{speaker}: no faction standings yet. Use '!factions' and visit an HQ recruiter for lore induction.")
                 else:
                     bits = []
                     for fid in sorted(set(affs) | set(rep_map.keys())):
@@ -1429,11 +1430,44 @@ class ChatAndInteractionsMixin:
                     f"{speaker}: {vlow} chat commands are retired — use quickbar Ion/Sonic/Thermal Grenades in combat "
                     "and Row 2 on any Operations Board for Level 8+ Class Promotion."
                 )
-            elif vlow == '!ask':
-                lvl = self._effective_level(guest)
+            elif vlow in ('!story', '!chronicle'):
+                prec = self._ensure_player(speaker, refresh_from_disk=True)
+                self._say(story_mod.format_story_chronicle(prec))
+            elif vlow == '!turnin':
                 prec = self._ensure_player(speaker)
-                res = self.ai_router.generate_npc_interaction('envoy', speaker, lvl, prec['rank'], arg, self.zone.label)
-                self._say(f"[ENVOY] {res['reply']}")
+                gpos = (guest.get('guest') or {}).get('position') or self.districts.get('hub_plaza') or (0.0, 0.0, 0.0)
+                npc_pool = list(self.hub_legends.values())
+                if isinstance(self.quest_broker, dict):
+                    npc_pool.append(self.quest_broker)
+                near_patron = any(
+                    math.dist(gpos[:2], (nr.get('pos') or gpos)[:2]) <= 16.0
+                    for nr in npc_pool
+                )
+                if not near_patron:
+                    self._say(f"{speaker}: approach your Quest Broker or Faction Leader NPC first before turning in.")
+                    continue
+                active_ti = next(
+                    (
+                        q for q in (prec.get('active_dynamic_quests') or ())
+                        if isinstance(q, dict) and not q.get('completed')
+                        and ((dq_mod.current_stage(q) or {}).get('kind') == 'return_turnin')
+                    ),
+                    None,
+                )
+                if active_ti is None:
+                    any_act = next((q for q in (prec.get('active_dynamic_quests') or ()) if isinstance(q, dict) and not q.get('completed')), None)
+                    if any_act is not None:
+                        self._handle_dynamic_quest_turnin(speaker, guest, any_act)
+                    else:
+                        self._say(f"{speaker}: no active dynamic contract waiting for turn-in.")
+                else:
+                    self._handle_dynamic_quest_turnin(speaker, guest, active_ti)
+            elif vlow == '!ask':
+                pool_npcs = list(self.hub_legends.values())
+                if isinstance(self.quest_broker, dict):
+                    pool_npcs.insert(0, self.quest_broker)
+                npc_target = pool_npcs[0] if pool_npcs else dict(name='Sector Envoy', role='envoy', faction_id='', title='Information Broker')
+                self._dispatch_grounded_npc_dialogue(guest, npc_target, arg or 'What news in this sector?')
             else:
                 self._say(f"{speaker}: unknown command '{verb}'. Type !help.")
 
@@ -1707,6 +1741,18 @@ class ChatAndInteractionsMixin:
                         )
             elif role == 'quest_broker':
                 self._open_job_board_menu(int(cid), pname, guest)
+            elif role.startswith('hqnpc_'):
+                key_prefix = role[len('hqnpc_'):]
+                tid_ev = int(ev.get('targetId') or 0)
+                lrec = self.hub_legends.get(key_prefix) or next(
+                    (
+                        rec for k, rec in self.hub_legends.items()
+                        if k[:24] == key_prefix or (tid_ev > 0 and int(rec.get('id') or 0) == tid_ev)
+                    ),
+                    None,
+                )
+                if lrec is not None:
+                    self._talk_to_hq_npc(guest, lrec)
             elif role.startswith('vc_'):
                 vendors_mod.open_consignment_vendor_menu(self, int(cid), pname, guest, vendor_id=f'hub_{role[3:]}')
             elif role.startswith('pv_'):
@@ -1719,12 +1765,15 @@ class ChatAndInteractionsMixin:
                 qid = role[len('dq_corpse_'):]
                 q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
+                    was_done = bool(q.get('corpse_examined'))
                     q['corpse_examined'] = True
                     note = q.get('corpse_note') or q.get('forensics_body') or 'Precision vibroblade wound noted.'
                     clues = list(q.get('clues_found') or [])
                     if note and note not in clues:
                         clues.append(note)
                     q['clues_found'] = clues
+                    if not was_done and isinstance(q.get('stages'), list):
+                        dq_mod.advance_stage(q)
                     self._dirty_players.add(q_owner)
                     self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
                     self._save_players()
@@ -1733,12 +1782,15 @@ class ChatAndInteractionsMixin:
                 qid = role[len('dq_clue_'):]
                 q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
+                    was_done = bool(q.get('evidence_examined'))
                     q['evidence_examined'] = True
                     note = q.get('evidence_note') or q.get('forensics_clue') or 'Encrypted dock log matched.'
                     clues = list(q.get('clues_found') or [])
                     if note and note not in clues:
                         clues.append(note)
                     q['clues_found'] = clues
+                    if not was_done and isinstance(q.get('stages'), list):
+                        dq_mod.advance_stage(q)
                     self._dirty_players.add(q_owner)
                     self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
                     self._save_players()
@@ -1749,12 +1801,84 @@ class ChatAndInteractionsMixin:
                 q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None and s_str.isdigit():
                     self._open_murder_suspect_menu(int(cid), q_owner, q_guest, q, int(s_str))
+            elif role.startswith('dq_thief_'):
+                qid = role[len('dq_thief_'):]
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    self._open_thief_confront_menu(int(cid), q_owner, q_guest, q, target_id)
+            elif role.startswith('dq_drop_'):
+                qid = role[len('dq_drop_'):]
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    st = dq_mod.current_stage(q) or {}
+                    meta = st.get('meta') or {}
+                    if st.get('kind') != 'loot_pickup' or meta.get('drop_claimed'):
+                        self._say(f"{pname}: container already emptied.")
+                        continue
+                    drop_tpl = str(meta.get('drop_tpl') or q.get('required_item_tpl') or '').strip().lower()
+                    drop_lbl = str(meta.get('drop_label') or q.get('required_item_label') or drop_tpl)
+                    tref_o = str(int((q_guest or {}).get('id'))) if (isinstance(q_guest, dict) and q_guest.get('id') is not None) else q_owner
+                    if drop_tpl and not is_unique_item(drop_tpl):
+                        if not self._give_item_to_guest(tref_o, drop_tpl):
+                            self._say(f"{q_owner}: inventory full — could not pick up {drop_lbl}.")
+                            continue
+                    meta['drop_claimed'] = True
+                    try:
+                        self._sandbox_op('remove_object', int(target_id))
+                    except RuntimeError:
+                        pass
+                    self._say(f"[LOOTED] {q_owner} picked up {drop_lbl} ({drop_tpl}) into inventory.")
+                    self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail=f"Picked up {drop_lbl}.")
+            elif role.startswith('dq_prop_'):
+                qid = role[len('dq_prop_'):]
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    st = dq_mod.current_stage(q) or {}
+                    if st.get('kind') == 'deliver_item':
+                        self._handle_dynamic_quest_turnin(q_owner, q_guest, q)
+                    else:
+                        self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail=f"Examined {st.get('label') or 'objective'}.")
+            elif role.startswith('dq_nexus_'):
+                qid = role[len('dq_nexus_'):]
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    self._open_nexus_choice_menu(int(cid), q_owner, q_guest, q)
+            elif role.startswith('dq_vip_') or role.startswith('dq_hostage_'):
+                qid = role.split('_', 2)[-1]
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    self._say(f"[{q.get('target_name') or 'Contact'}] Stay close — clear the way to extraction!")
+                    self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail=f"Rallied {q.get('target_name') or 'contact'}.")
+            elif role.startswith('dq_extract_'):
+                qid = role[len('dq_extract_'):]
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    self._say(f"[EXTRACTION] {q_owner} secured safe extraction at the shuttle beacon!")
+                    self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail='Reached extraction beacon.')
+            elif role.startswith('dq_courier_') or role.startswith('dq_patron_'):
+                qid = role.split('_', 2)[-1]
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    self._handle_dynamic_quest_turnin(q_owner, q_guest, q)
+            elif role.startswith('dq_disp_'):
+                rest = role[len('dq_disp_'):]
+                qid, _, d_str = rest.rpartition('_')
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
+                if q is not None:
+                    inter = list(q.get('interviewed') or ())
+                    d_idx = int(d_str) if d_str.isdigit() else 0
+                    if d_idx not in inter:
+                        inter.append(d_idx)
+                        q['interviewed'] = inter
+                        disps = q.get('disputants') or ('Delegate A', 'Delegate B')
+                        d_name = disps[d_idx] if d_idx < len(disps) else f'Delegate #{d_idx + 1}'
+                        self._say(f"[{d_name}] Our claim to this charter is legitimate — audit the console and judge fairly!")
+                        self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail=f"Heard statement from {d_name}.")
             elif role.startswith('dq_salvage_'):
                 qid = role[len('dq_salvage_'):]
                 q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
-                    q['progress'] = int(q.get('target_count') or 1)
-                    self._complete_dynamic_quest(q_owner, q_guest, q, resolution='standard')
+                    self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail='Inspected salvage container.')
             elif role.startswith('dq_node_'):
                 rest = role[len('dq_node_'):]
                 qid, _, _nidx = rest.rpartition('_')
@@ -1764,15 +1888,21 @@ class ChatAndInteractionsMixin:
                         self._sandbox_op('remove_object', int(target_id))
                     except RuntimeError:
                         pass
-                    q['progress'] = int(q.get('progress') or 0) + 1
-                    tgt = max(1, int(q.get('target_count') or 2))
-                    if q['progress'] >= tgt:
-                        self._complete_dynamic_quest(q_owner, q_guest, q, resolution='standard')
+                    if isinstance(q.get('stages'), list):
+                        changed, done_all = self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail='Disabled hostile security relay.')
+                        if not changed and not done_all:
+                            st_c = dq_mod.current_stage(q) or {}
+                            self._say(f"[SABOTAGE] {pname} disabled hostile relay ({st_c.get('progress', 0)}/{st_c.get('target_count', 2)}).")
                     else:
-                        self._dirty_players.add(q_owner)
-                        self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
-                        self._save_players()
-                        self._say(f"[SABOTAGE] {pname} disabled hostile relay ({q['progress']}/{tgt}).")
+                        q['progress'] = int(q.get('progress') or 0) + 1
+                        tgt = max(1, int(q.get('target_count') or 2))
+                        if q['progress'] >= tgt:
+                            self._complete_dynamic_quest(q_owner, q_guest, q, resolution='standard')
+                        else:
+                            self._dirty_players.add(q_owner)
+                            self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
+                            self._save_players()
+                            self._say(f"[SABOTAGE] {pname} disabled hostile relay ({q['progress']}/{tgt}).")
             elif role == 'rift_holo':
                 self._handle_claim_command(pname, guest, now)
             elif role == 'player' and target_id > 0:

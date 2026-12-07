@@ -1,13 +1,13 @@
 ---
 id: QUEST-1
 title: Multi-Step Quest Stage Graph & Physical Stolen-Item Spawn, Pickup & Turn-In Loop
-repo: kotor-coop-lab
+repo: kotor-unscripted
 milestone: v0.9.0-dynamic-quests
-status: Todo
-labels: enhancement, quests, gameplay, spec-sheet, repo:kotor-coop-lab
-source_ref: kotor-coop/kotor_player2/dynamic_quests.py & sandbox_server.py:4479-4714,5878-5943
-commits: Pending implementation
-validation: Pending unit tests in `tests/test_dynamic_quests.py` and zero-cheat E2E run in `QUEST-3`
+status: Done
+labels: enhancement, quests, gameplay, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/kotor_player2/dynamic_quests.py, kotor-coop/kotor_player2/mmo_progression.py, kotor-coop/kotor_player2/mmo_chat_commands.py, kotor-coop/kotor_player2/mmo_director.py
+commits: main (2026-12-07)
+validation: tests/test_dynamic_quests.py, validation/2026-12-07-dynamic-quests-story-lore-factions-e2e.json (20/20)
 ---
 
 # [QUEST-1] Multi-Step Quest Stage Graph & Physical Stolen-Item Spawn, Pickup & Turn-In Loop
@@ -18,30 +18,29 @@ validation: Pending unit tests in `tests/test_dynamic_quests.py` and zero-cheat 
 
 ## Scope & Target Functions
 
-- `kotor-coop/kotor_player2/dynamic_quests.py`: stage graph model (`stages`, `stage_index`, `required_item_tpl`, `quest_item_tag`, `format_dynamic_quest_journal`)
-- `kotor-coop/kotor_player2/sandbox_server.py`: `_materialize_player_quests_for_zone`, `_advance_dynamic_quest_stage`, `_handle_dynamic_quest_turnin`, `_handle_interact`, `_check_quest_inventory_item`, `_despawn_dynamic_quest_props`
-- `kotor-coop/tests/test_dynamic_quests.py`: new unit suite for stage transitions, item gating, and cleanup
+- `kotor-coop/kotor_player2/dynamic_quests.py`: stage graph model (`stages`, `stage_index`, `required_item_tpl`, `quest_item_tag`, `current_stage`, `advance_stage`, `quest_requires_item`, `format_dynamic_quest_journal`), `_reward_item_for(..., exclude=...)` collision guard
+- `kotor-coop/kotor_player2/mmo_progression.py`, `mmo_chat_commands.py`, `mmo_director.py`: `_materialize_player_quests_for_zone`, `_advance_dynamic_quest_stage`, `_handle_dynamic_quest_turnin`, `_check_quest_inventory_item` (excluding equipped items so `take_item` matches), `_consume_quest_inventory_item`, `_despawn_dynamic_quest_props`
+- `kotor-coop/tests/test_dynamic_quests.py`: unit & daemon stage-transition suite for item gating, collision exclusion, and zero-orphan cleanup
 
 ## Design & Contracts
 
-- Represent every dynamic contract as an ordered stage list (`stages[]`, `stage_index`, current `stage_kind` in `talk_npc | defeat_or_confront | loot_pickup | interact_prop | escort | deliver_item | return_turnin`).
+- Represent every dynamic contract as an ordered stage list (`stages[]`, `stage_index`, current `kind` in `talk_npc | defeat_or_confront | loot_pickup | interact_prop | escort | deliver_item | return_turnin`).
 - Implement **`stolen_heirloom_recovery`** end-to-end as the reference multi-step item contract:
-  - Stage 0 (`accept`): Patron NPC (e.g. robbed Jedi/noble/merchant) spawns in landing zone with clickable quest dialog naming the stolen item (e.g. `g_a_jedirobe01`, `g_a_clothes05`, heirloom blade, encrypted datapad).
-  - Stage 1 (`defeat_or_confront`): Named thief NPC (`dq_thief_<qid>`) spawns at verified walkable coordinates; player defeats thief in combat OR uses Persuade/Credits option via clickable `ModMenuScreen`.
-  - Stage 2 (`loot_pickup`): Resolving the thief spawns/drops the physical lootable container/bag (`dq_drop_<qid>`) containing the retail item template; clicking/looting grants the real item into the player's engine inventory (verified via engine inventory query, never a Python boolean flag).
-  - Stage 3 (`return_turnin`): Player returns and clicks the patron NPC; server verifies the exact item exists in the player's live inventory, atomically removes it with `take_item`, updates native KotOR `journal.gui` to `state=100, completed=True`, despawns temporary thief/container props, and awards XP/Credits/Gear/Reputation/Influence/Alignment.
+  - Stage 0 (`defeat_or_confront`): Named thief NPC (`dq_thief_<qid>`) spawns at verified walkable coordinates; player defeats thief in combat OR resolves via Persuade/Credits/Threaten `ModMenuScreen`.
+  - Stage 1 (`loot_pickup`): Resolving the thief drops a physical lootable container (`dq_drop_<qid>`) holding the verified non-unique item template (`g_a_clothes05`, etc.); clicking/looting grants the real item into engine inventory (verified via `inventory` query).
+  - Stage 2 (`return_turnin`): Player returns and clicks Patron/Broker NPC (or uses `!turnin`); server verifies unequipped possession via `_check_quest_inventory_item`, atomically consumes 1 stack unit via `take_item`, updates native KotOR `journal.gui` (`state=100, completed=True`), despawns temporary thief/container props, and grants XP/Credits/Gear/Reputation/Influence/Alignment. Also exclude `required_item_tpl` from `_reward_item_for` so completion never hands back an identical proof template.
 
 ## Acceptance Criteria
 
-- A player can play `"stolen_heirloom_recovery"` cleanly without chat commands or dev shortcuts: talk to NPC -> track & defeat thief -> pick up real robe/item into inventory -> return robe to NPC -> receive rewards and see completed native Journal `[J]`.
+- A player can complete `"stolen_heirloom_recovery"` cleanly end-to-end without dev shortcuts: click Quest Broker -> confront/defeat Thief -> pick up real stolen item into C++ inventory -> attempt & pass Patron turn-in -> view Completed Native KotOR Journal (`BTN_SWAPTEXT`) with all `[Done]` stages.
 
 ## Negative & Edge-Case Checks
 
-- Attempting turn-in with the Patron BEFORE looting the robe (or after banking/selling/dropping it) is rejected cleanly (`"You haven't recovered <item> yet."`) and keeps the quest in Stage 2/3.
-- If the thief dies while the player is incapacitated or across a shard reload, `_materialize_player_quests_for_zone` restores Stage 2's lootable container cleanly on re-entry.
-- Abandoning (`!abandon`) cleanly removes spawned thief + drop container via `remove_object` with zero orphan props left in the zone.
+- Attempting turn-in BEFORE looting the stolen item (or while unequipped item is missing) is rejected cleanly without consuming or completing the contract.
+- `_check_quest_inventory_item` filters out equipped gear (`not it.get('equipped')`) so `take_item` removal cannot fail on equipped armor/weapons.
+- Abandoning (`!abandon`) cleanly removes spawned thief + drop container via `remove_object`, leaving zero orphan objects in live `dumpstate`.
 
 ## Validation
 
-- Unit tests in `tests/test_dynamic_quests.py` covering stage state transitions, inventory verification, turn-in rejection, and cleanup.
-- Full live hidden-engine verification via `QUEST-3` (`tools/mmo_dynamic_quests_e2e_harness.py`).
+- Unit tests in `tests/test_dynamic_quests.py` covering stage state transitions, unequipped inventory checks, bonus-reward vs proof-item non-collision, and zero-orphan `!abandon`.
+- Full zero-cheat live hidden-engine verification in `QUEST-3` (`validation/2026-12-07-dynamic-quests-story-lore-factions-e2e.json`, 20/20 passed).

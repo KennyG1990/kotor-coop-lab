@@ -10,6 +10,8 @@ from . import (
     factions as factions_mod,
     mmo_crafting as craft_mod,
     sandbox as sandbox_mod,
+    settings_page,
+    story_director as story_mod,
 )
 from .mmo_director import is_unique_item
 
@@ -430,7 +432,7 @@ class ProgressionAndQuestsMixin:
                 return factions_mod.FACTION_BY_ID[fid]
         return None
 
-    def _join_faction(self, guest_entry, raw_faction: str):
+    def _join_faction(self, guest_entry, raw_faction: str, *, via_hq_leader: bool = False):
         g = guest_entry.get('guest') or {}
         gname = g.get('name') or guest_entry.get('name')
         prec = self._ensure_player(gname, mark_dirty=True)
@@ -443,44 +445,164 @@ class ProgressionAndQuestsMixin:
             return dict(joined=False, reason='unknown_faction')
 
         affs = list(prec.get('affiliations') or [])
-        conflicts = factions_mod.check_join_conflicts(spec, affs)
-        if conflicts:
-            rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
-            self._say(f"[RIVAL CONFLICT] {gname}: cannot join {spec.name} while allied with {rnames}. Use '!leave <faction>' first.")
-            return dict(joined=False, reason='rival_conflict', conflicts=[c.faction_id for c in conflicts])
-
         if spec.faction_id in affs:
             rep = int((prec.get('reputation') or {}).get(spec.faction_id, 0))
             _, rtitle = factions_mod.rank_for_reputation(spec, rep)
             self._say(f"{gname}: already a {rtitle} of {spec.name} ({rep} rep).")
             return dict(joined=True, already=True, faction=spec.faction_id, rank=rtitle, rep=rep)
 
-        if spec.trial_required:
-            side = 'jedi' if spec.faction_id == 'jedi_order' else 'sith'
-            res = self._handle_trial_request(guest_entry, side)
-            return dict(joined=False, trial=res)
+        conflicts = factions_mod.check_join_conflicts(spec, affs)
+        if conflicts:
+            rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
+            self._say(f"[RIVAL CONFLICT] {gname}: cannot join {spec.name} while allied with {rnames}. Use '!leave <faction>' first.")
+            return dict(joined=False, reason='rival_conflict', conflicts=[c.faction_id for c in conflicts])
+
         if spec.faction_id == 'mandalorians' and prec.get('awakened'):
             self._say(f"{gname}: Force-awakened characters cannot swear into the Mandalorian Clans.")
             return dict(joined=False, reason='force_locked_out')
 
-        affs.append(spec.faction_id)
+        if spec.trial_required:
+            if prec.get('nonforce_locked') or prec.get('advanced_class') in ('commando', 'bounty_hunter', 'tech_specialist'):
+                self._say(f"{gname}: committed non-Force {prec.get('rank') or prec.get('class_key')} builds cannot awaken to the Force.")
+                return dict(joined=False, reason='nonforce_locked')
+            lvl = self._effective_level(guest_entry)
+            req_lvl = int(self.config.jedi_unlock_level)
+            if lvl < req_lvl:
+                self._say(
+                    f"{gname}: you are Level {lvl}. Earn Level {req_lvl} before seeking {spec.name} induction at {factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)}."
+                )
+                return dict(joined=False, reason='level_too_low', level=lvl, required=req_lvl)
+
+        if not via_hq_leader:
+            active_ind = next(
+                (
+                    q for q in (prec.get('active_dynamic_quests') or ())
+                    if isinstance(q, dict) and not q.get('completed') and q.get('faction_induction_id') == spec.faction_id
+                ),
+                None,
+            )
+            hq_zid = factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)
+            if active_ind is not None:
+                st = dq_mod.current_stage(active_ind) or {}
+                self._say(
+                    f"[INDUCTION IN PROGRESS] {gname}: '{active_ind['title']}' — {st.get('label') or 'Active'} (HQ: {hq_zid})."
+                )
+                return dict(joined=False, reason='in_induction', faction=spec.faction_id, qid=active_ind.get('qid'), hq_zone=hq_zid)
+            self._say(factions_mod.format_faction_lore_lead(spec, galaxy_mode=self.config.galaxy_mode))
+            return dict(joined=False, reason='lore_gate_required', faction=spec.faction_id, hq_zone=hq_zid)
+
+        return self._start_faction_induction(guest_entry, spec.faction_id)
+
+    def _start_faction_induction(self, guest_entry, faction_id: str) -> dict:
+        g = guest_entry.get('guest') or {}
+        gname = g.get('name') or guest_entry.get('name')
+        prec = self._ensure_player(gname, mark_dirty=True)
+        fid = str(faction_id or '').strip().lower()
+        spec = factions_mod.FACTION_BY_ID.get(fid)
+        if spec is None:
+            return dict(started=False, reason='unknown_faction')
+
+        affs = list(prec.get('affiliations') or [])
+        if fid in affs:
+            rep = int((prec.get('reputation') or {}).get(fid, 0))
+            _, rtitle = factions_mod.rank_for_reputation(spec, rep)
+            self._say(f"{gname}: already a {rtitle} of {spec.name} ({rep} rep).")
+            return dict(started=False, already=True, reason='already_member', faction=fid)
+
+        conflicts = factions_mod.check_join_conflicts(spec, affs)
+        if conflicts:
+            rnames = ', '.join(f"{c.name} ({c.faction_id})" for c in conflicts)
+            self._say(f"[RIVAL CONFLICT] {gname}: cannot begin {spec.name} induction while allied with {rnames}. Use '!leave <faction>' first.")
+            return dict(started=False, reason='rival_conflict', conflicts=[c.faction_id for c in conflicts])
+
+        if fid == 'mandalorians' and prec.get('awakened'):
+            self._say(f"{gname}: Force-awakened characters cannot swear into the Mandalorian Clans.")
+            return dict(started=False, reason='force_locked_out')
+
+        lvl = self._effective_level(guest_entry)
+        if spec.trial_required:
+            if prec.get('nonforce_locked') or prec.get('advanced_class') in ('commando', 'bounty_hunter', 'tech_specialist'):
+                self._say(f"{gname}: committed non-Force {prec.get('rank') or prec.get('class_key')} builds cannot awaken to the Force.")
+                return dict(started=False, reason='nonforce_locked')
+            req_lvl = int(self.config.jedi_unlock_level)
+            if lvl < req_lvl:
+                self._say(
+                    f"{gname}: you are Level {lvl}. Earn Level {req_lvl} before challenging the {spec.name} Trials!"
+                )
+                return dict(started=False, reason='level_too_low', level=lvl, required=req_lvl)
+
+        active_ind = next(
+            (
+                q for q in (prec.get('active_dynamic_quests') or ())
+                if isinstance(q, dict) and not q.get('completed') and q.get('faction_induction_id') == fid
+            ),
+            None,
+        )
+        if active_ind is not None:
+            st = dq_mod.current_stage(active_ind) or {}
+            if st.get('kind') == 'return_turnin':
+                ok_ti, msg_ti = self._handle_dynamic_quest_turnin(gname, guest_entry, active_ind)
+                return dict(started=False, completed=ok_ti, reason=('completed' if ok_ti else 'missing_proof'), message=msg_ti, qid=active_ind.get('qid'))
+            self._materialize_player_quests_for_zone(gname, guest_entry=guest_entry)
+            self._say(f"[FACTION TRIAL] {gname}: '{active_ind['title']}' — current step: {st.get('label') or 'In progress'}.")
+            return dict(started=False, reason='already_active', qid=active_ind.get('qid'))
+
+        ind_q = dq_mod.build_faction_induction_quest(
+            spec, self.zone, player_level=lvl, galaxy_mode=self.config.galaxy_mode, rng=self.rng,
+        )
+        accepted = self._accept_dynamic_quest(gname, guest_entry, ind_q)
+        if not accepted:
+            return dict(started=False, reason='quest_log_full')
+        return dict(started=True, qid=ind_q['qid'], faction=fid, title=ind_q['title'])
+
+    def _complete_faction_induction(self, guest_entry, spec: factions_mod.FactionSpec, prec: dict, *, oath_line: str = ''):
+        g = (guest_entry or {}).get('guest') or {}
+        cid = (guest_entry or {}).get('id')
+        gname = g.get('name') or (guest_entry or {}).get('name')
+        tref = str(int(cid)) if cid is not None else gname
+        fid = spec.faction_id
+        affs = list(prec.get('affiliations') or [])
+        if fid not in affs:
+            affs.append(fid)
         prec['affiliations'] = affs
         rep_map = dict(prec.get('reputation') or {})
-        join_delta = max(0, 100 - int(rep_map.get(spec.faction_id, 0)))
-        if join_delta > 0:
-            factions_mod.apply_reputation_delta(prec, spec.faction_id, join_delta)
+        gain = max(0, 100 - int(rep_map.get(fid, 0)))
+        if gain > 0:
+            factions_mod.apply_reputation_delta(prec, fid, gain)
         else:
-            rep_map.setdefault(spec.faction_id, 100)
+            rep_map.setdefault(fid, 100)
             prec['reputation'] = rep_map
         rep_map = prec.get('reputation') or {}
-        if prec.get('faction') in ('', 'freelancer') or spec.faction_id == 'mandalorians':
-            prec['faction'] = spec.faction_id
-        if spec.faction_id in ('the_exchange', 'black_vulkars', 'genoharadan'):
-            prec['alignment'] = min(30, int(prec.get('alignment', 50)))
-        elif spec.faction_id in ('republic_fleet', 'hidden_beks', 'wookiee_resistance'):
-            prec['alignment'] = max(70, int(prec.get('alignment', 50)))
-        cid = guest_entry.get('id')
-        tref = str(int(cid)) if cid is not None else gname
+
+        is_force_order = fid in ('jedi_order', 'sith_academy')
+        if is_force_order:
+            side = 'jedi' if fid == 'jedi_order' else 'sith'
+            prec['faction'] = side
+            prec['awakened'] = True
+            prec['rank'] = 'Padawan' if side == 'jedi' else 'Sith Acolyte'
+            if side == 'jedi':
+                prec['alignment'] = max(85, int(prec.get('alignment', 50)))
+            else:
+                prec['alignment'] = min(15, int(prec.get('alignment', 50)))
+            epoch = self._current_epoch_tag() if hasattr(self, '_current_epoch_tag') else 'k1'
+            saber = 'g_w_lghtsbr01' if side == 'jedi' else 'g_w_lghtsbr02'
+            robe = ('a_robe_01' if side == 'jedi' else 'a_robe_05') if epoch == 'k2' else ('g_a_jedirobe01' if side == 'jedi' else 'g_a_clothes05')
+            self._give_item_to_guest(tref, saber)
+            self._give_item_to_guest(tref, robe)
+            try:
+                pvp_order = 'jedi' if side == 'jedi' else 'sith'
+                self._sandbox_op('pvp', 'order', tref, pvp_order)
+                self._synced_order[gname] = pvp_order
+            except RuntimeError:
+                pass
+        else:
+            if prec.get('faction') in ('', 'freelancer') or fid == 'mandalorians':
+                prec['faction'] = fid
+            if fid in ('the_exchange', 'black_vulkars', 'genoharadan'):
+                prec['alignment'] = min(30, int(prec.get('alignment', 50)))
+            elif fid in ('republic_fleet', 'hidden_beks', 'wookiee_resistance'):
+                prec['alignment'] = max(70, int(prec.get('alignment', 50)))
+
         try:
             self._sandbox_op('set_alignment', tref, int(prec['alignment']))
             self._synced_align[gname] = int(prec['alignment'])
@@ -492,10 +614,22 @@ class ProgressionAndQuestsMixin:
         cls_lbl = prec.get('class_label') or (cls_spec['label'] if isinstance(cls_spec, dict) else (cls_spec.label if cls_spec else 'Soldier'))
         composed_title = sandbox_mod.compose_player_title(prec.get('affiliations') or (), cls_lbl)
         prec['composed_title'] = composed_title
+        story_mod.record_deed(
+            prec,
+            'faction_inducted',
+            title=f"Inducted into {spec.name}",
+            planet=getattr(self.zone, 'planet', 'Galaxy'),
+            faction_id=fid,
+            outcome=fid,
+            summary=f"Passed lore induction and swore into {spec.name} as {rank_title}.",
+            rng=self.rng,
+        )
+        self._dirty_players.add(gname)
         self._save_players()
-        hq_lbl = factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)
-        self._say(f"[AFFILIATION] {gname} swore into {spec.name} as {rank_title} ({composed_title}, {rep_map[spec.faction_id]} rep, HQ: {hq_lbl})!")
-        return dict(joined=True, faction=spec.faction_id, rank=rank_title, title=composed_title, rep=rep_map[spec.faction_id])
+        hq_lbl = factions_mod.hq_zone_for_mode(fid, self.config.galaxy_mode)
+        tail = f' "{oath_line}"' if oath_line else ''
+        self._say(f"[AFFILIATION] {gname} completed Lore Induction and swore into {spec.name} as {rank_title} ({composed_title}, {rep_map.get(fid, 100)} rep, HQ: {hq_lbl})!{tail}")
+        return dict(joined=True, faction=fid, rank=rank_title, title=composed_title, rep=rep_map.get(fid, 100))
 
     def _leave_faction(self, guest_entry, raw_faction: str):
         g = guest_entry.get('guest') or {}
@@ -532,6 +666,17 @@ class ProgressionAndQuestsMixin:
         fq = prec.get('active_faction_quest')
         if isinstance(fq, dict) and fq.get('faction_id') == fid:
             prec['active_faction_quest'] = None
+        story_mod.record_deed(
+            prec,
+            'faction_defected',
+            title=f"Defected from {spec.name}",
+            planet=getattr(self.zone, 'planet', 'Galaxy'),
+            faction_id=fid,
+            outcome='defected',
+            summary=f"Walked away from {spec.name} and severed rank ties.",
+            rng=self.rng,
+        )
+        self._dirty_players.add(gname)
         self._save_players()
         self._say(f"[DEFECTED] {gname} left {spec.name} (standing reduced to {rep_map[fid]}).")
         return dict(left=True, faction=fid, rep=rep_map[fid])
@@ -564,10 +709,11 @@ class ProgressionAndQuestsMixin:
 
         spec = self._default_player_faction(prec, raw_faction)
         if spec is None:
-            self._say(f"{gname}: join a group first with '!join <faction>' (see '!factions') before taking a faction contract.")
+            self._say(f"{gname}: earn induction at a Faction HQ Recruiter (see '!factions') before taking faction contracts.")
             return dict(assigned=False, reason='no_faction')
         if spec.faction_id not in (prec.get('affiliations') or ()):
-            self._say(f"{gname}: swear in with '!join {spec.faction_id}' before taking {spec.name} contracts.")
+            hq_z = factions_mod.hq_zone_for_mode(spec.faction_id, self.config.galaxy_mode)
+            self._say(f"{gname}: complete {spec.name}'s lore induction at {hq_z} before taking {spec.name} faction contracts.")
             return dict(assigned=False, reason='not_affiliated', faction=spec.faction_id)
 
         lvl = self._effective_level(guest_entry)
@@ -599,7 +745,7 @@ class ProgressionAndQuestsMixin:
         prec = self._ensure_player(gname, mark_dirty=True)
         spec = self._default_player_faction(prec, raw_faction)
         if spec is None:
-            self._say(f"{gname}: join a faction first ('!join <faction>') to uncover secret missions.")
+            self._say(f"{gname}: earn faction induction at an HQ recruiter ('!factions') to uncover secret missions.")
             return dict(accepted=False, reason='no_faction')
         fid = spec.faction_id
         if fid not in (prec.get('affiliations') or ()):
@@ -678,6 +824,101 @@ class ProgressionAndQuestsMixin:
             f"[SECRET VICTORY] {gname} completed '{hq.title}' ({xp_got} XP, +200 {spec.name} rep -> {rank_title})! Earned {hq.perk_label or 'Relic Cache'}!"
         )
 
+    def _dispatch_grounded_npc_dialogue(self, guest_entry, npc_rec: dict, speech: str) -> dict:
+        """Run NPC speech through canonical dossier + async (or offline fast-path) PDVA sync."""
+        g = (guest_entry or {}).get('guest') or {}
+        gname = g.get('name') or (guest_entry or {}).get('name') or 'Traveller'
+        dossier = story_mod.build_npc_ground_truth_dossier(
+            self, npc_rec, gname, guest_entry, speech,
+            check_inventory_fn=self._check_quest_inventory_item,
+        )
+        fallback = story_mod.build_offline_npc_pdva(dossier, speech)
+        router = getattr(self, 'ai_router', None)
+        if (
+            router is not None
+            and hasattr(router, 'has_live_backend')
+            and router.has_live_backend()
+            and hasattr(router, 'submit_async')
+            and hasattr(router, 'run_grounded_npc_turn')
+        ):
+            queued, status = router.submit_async(
+                gname,
+                f"npc:{npc_rec.get('name') or 'npc'}",
+                lambda d=dossier, s=speech, fb=fallback: router.run_grounded_npc_turn(d, s, fallback=fb),
+                lambda res, nr=npc_rec, pn=gname, ge=guest_entry, d=dossier: story_mod.validate_and_apply_pdva(
+                    self, nr, pn, ge, res, d,
+                ),
+                fallback=fallback,
+                timeout_sec=10.0,
+            )
+            if not queued and status == 'cooldown':
+                return story_mod.validate_and_apply_pdva(self, npc_rec, gname, guest_entry, fallback, dossier)
+            return dict(ok=True, async_queued=queued, status=status, reply=fallback['reply'])
+        return story_mod.validate_and_apply_pdva(self, npc_rec, gname, guest_entry, fallback, dossier)
+
+    def _open_faction_leader_menu(self, cid: int, pname: str, guest_entry: dict, npc_rec: dict, spec: factions_mod.FactionSpec):
+        prec = self._ensure_player(pname)
+        fid = spec.faction_id
+        rep = int((prec.get('reputation') or {}).get(fid, 0))
+        _, rtitle = factions_mod.rank_for_reputation(spec, rep)
+        ind_spec = factions_mod.induction_for_faction(fid)
+        active_ind = next(
+            (q for q in (prec.get('active_dynamic_quests') or ()) if isinstance(q, dict) and not q.get('completed') and q.get('faction_induction_id') == fid),
+            None,
+        )
+        if fid in (prec.get('affiliations') or ()):
+            row1 = f"1. Request {spec.short_label} Contract (!quest)"
+            act1 = lambda ge=guest_entry, f=fid: self._assign_or_turn_in_faction_quest(ge, f)
+            status_line = f"Rank: {rtitle} ({rep} rep)"
+        elif active_ind is not None and (dq_mod.current_stage(active_ind) or {}).get('kind') == 'return_turnin':
+            row1 = f"1. Complete {spec.short_label} Oath (Turn In)"
+            act1 = lambda ge=guest_entry, f=fid: self._start_faction_induction(ge, f)
+            status_line = f"Induction ready for final oath."
+        elif active_ind is not None:
+            st_lbl = (dq_mod.current_stage(active_ind) or {}).get('label') or 'Trial active'
+            row1 = f"1. Check Trial ({active_ind.get('title')})"[:62]
+            act1 = lambda ge=guest_entry, f=fid: self._start_faction_induction(ge, f)
+            status_line = f"Current Step: {st_lbl}"
+        else:
+            row1 = f"1. Begin Induction: {ind_spec.title if ind_spec else spec.name}"[:62]
+            act1 = lambda ge=guest_entry, f=fid: self._start_faction_induction(ge, f)
+            status_line = (ind_spec.lore_pitch if ind_spec else spec.join_blurb)
+
+        body = settings_page._wrap_desc(
+            [f"{npc_rec.get('name')} — {npc_rec.get('title', spec.name)}", status_line],
+            width=44,
+        )[:1990]
+        menu_spec = {
+            'button': spec.short_label[:24],
+            'title': settings_page._clip_utf8(f"{spec.name.upper()} INDUCTION", 40),
+            'text': body,
+            'rows': [
+                row1[:62],
+                f"2. Ask {npc_rec.get('name')} About {spec.short_label}"[:62],
+                '3. Check Faction Standings (!rep)',
+                '4. Personal Chronicle (!story)',
+            ],
+            'back': 'Leave',
+        }
+        self.send_remote_menu(
+            int(cid),
+            menu_spec,
+            [
+                act1,
+                lambda ge=guest_entry, nr=npc_rec, sn=spec.name: self._dispatch_grounded_npc_dialogue(
+                    ge, nr, f"Tell me what joining the {sn} demands."
+                ),
+                lambda p=pname: self._say(
+                    f"[REP] {p}: " + (' | '.join(
+                        f"{factions_mod.FACTION_BY_ID[k].short_label}:{v}"
+                        for k, v in (self._ensure_player(p).get('reputation') or {}).items()
+                        if k in factions_mod.FACTION_BY_ID
+                    ) or 'none yet')
+                ),
+                lambda p=pname: self._say(story_mod.format_story_chronicle(self._ensure_player(p))),
+            ],
+        )
+
     def _talk_to_hq_npc(self, guest_entry, legend_rec, speech=''):
         g = guest_entry.get('guest') or {}
         gname = g.get('name') or guest_entry.get('name')
@@ -685,29 +926,9 @@ class ProgressionAndQuestsMixin:
         role = legend_rec.get('role')
         prec = self._ensure_player(gname)
         lvl = self._effective_level(guest_entry)
-        if speech and (role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(speech)):
-            if not self.board_offers and self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID:
-                self.board_offers = dq_mod.generate_board_offers(
-                    self.ai_router,
-                    self.zone,
-                    self.rng,
-                    planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
-                    player_level=lvl,
-                )
-            ans = dq_mod.answer_npc_with_quest_board(
-                self.ai_router,
-                str(legend_rec.get('name') or 'Arbiter'),
-                str(role or 'arbiter'),
-                gname,
-                lvl,
-                str(prec.get('rank') or 'Traveller'),
-                speech,
-                self.zone.label,
-                self.board_offers,
-                list(prec.get('active_dynamic_quests') or []),
-            )
-            self._say(f"[{legend_rec['name']}] {ans['reply']}")
-            return ans
+        if speech:
+            if role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(speech) or fid:
+                return self._dispatch_grounded_npc_dialogue(guest_entry, legend_rec, speech)
         if role == 'quest_broker':
             cid = guest_entry.get('id')
             if cid is not None:
@@ -717,21 +938,22 @@ class ProgressionAndQuestsMixin:
             if role == 'bounty':
                 return self._assign_or_turn_in_bounty(guest_entry)
             if role in ('jedi', 'sith'):
-                return self._join_faction(guest_entry, 'jedi_order' if role == 'jedi' else 'sith_academy')
+                target_f = 'jedi_order' if role == 'jedi' else 'sith_academy'
+                spec_o = factions_mod.FACTION_BY_ID[target_f]
+                self._say(factions_mod.format_faction_lore_lead(spec_o, galaxy_mode=self.config.galaxy_mode))
+                return dict(joined=False, reason='lore_gate_required', faction=target_f)
             return None
 
         spec = factions_mod.FACTION_BY_ID.get(fid)
         rep = int((prec.get('reputation') or {}).get(fid, 0))
         _, rtitle = factions_mod.rank_for_reputation(spec, rep)
-        if speech:
-            res = self.ai_router.generate_npc_interaction(
-                f"{spec.name} {role}", gname, lvl, rtitle, speech, self.zone.label
-            )
-            self._say(f"[{legend_rec['name']}] {res['reply']}")
-        else:
-            self._say(f"[{legend_rec['name']} — {legend_rec.get('title', role)}] {legend_rec.get('greeting', spec.join_blurb)}")
+        self._say(f"[{legend_rec['name']} — {legend_rec.get('title', role)}] {legend_rec.get('greeting', spec.join_blurb)}")
         if role == 'leader':
-            return self._join_faction(guest_entry, fid)
+            cid = guest_entry.get('id')
+            if cid is not None:
+                self._open_faction_leader_menu(int(cid), gname, guest_entry, legend_rec, spec)
+                return dict(leader_menu=True, faction=fid)
+            return self._start_faction_induction(guest_entry, fid)
         if role == 'officer':
             return self._assign_or_turn_in_faction_quest(guest_entry, fid)
         if role == 'secret':
@@ -770,15 +992,52 @@ class ProgressionAndQuestsMixin:
                 pass
         return pushed
 
+    def _check_quest_inventory_item(self, guest_entry, pname: str, resref: str) -> tuple[bool, int]:
+        """Verify `resref` exists in player's live C++ engine inventory (never trust flags alone)."""
+        tpl = str(resref or '').strip().lower()
+        if not tpl:
+            return True, 0
+        cid = (guest_entry or {}).get('id') if isinstance(guest_entry, dict) else None
+        tref = str(int(cid)) if cid is not None else str(pname)
+        try:
+            inv_res = self._sandbox_op('inventory', tref)
+        except RuntimeError:
+            return False, 0
+        total = 0
+        for it in (inv_res or {}).get('items') or ():
+            if isinstance(it, dict) and not it.get('equipped') and str(it.get('resref') or '').strip().lower() == tpl:
+                total += max(1, int(it.get('stack') or 1))
+        return total > 0, total
+
+    def _consume_quest_inventory_item(self, guest_entry, pname: str, resref: str, count: int = 1) -> bool:
+        """Atomically verify and remove `count` of `resref` via `coopsandbox take_item`."""
+        tpl = str(resref or '').strip().lower()
+        if not tpl:
+            return True
+        ok_has, avail = self._check_quest_inventory_item(guest_entry, pname, tpl)
+        if not ok_has or avail < int(count):
+            return False
+        cid = (guest_entry or {}).get('id') if isinstance(guest_entry, dict) else None
+        tref = str(int(cid)) if cid is not None else str(pname)
+        try:
+            tres = self._sandbox_op('take_item', tref, tpl, int(count))
+        except RuntimeError:
+            return False
+        return int((tres or {}).get('removed') or 0) >= int(count)
+
     def _despawn_dynamic_quest_props(self, qid: str):
         sp = self.dq_spawns.pop(str(qid), None)
         if not isinstance(sp, dict):
             return
         ids = []
-        for k in ('corpse_id', 'clue_id', 'salvage_id', 'champion_id'):
+        for k in (
+            'corpse_id', 'clue_id', 'salvage_id', 'champion_id', 'thief_id',
+            'drop_id', 'prop_id', 'nexus_id', 'vip_id', 'hostage_id',
+            'extract_id', 'courier_id', 'patron_id',
+        ):
             if sp.get(k):
                 ids.append(int(sp[k]))
-        for arr_k in ('suspect_ids', 'node_ids'):
+        for arr_k in ('suspect_ids', 'node_ids', 'disputant_ids'):
             for oid in (sp.get(arr_k) or ()):
                 if oid:
                     ids.append(int(oid))
@@ -801,6 +1060,27 @@ class ProgressionAndQuestsMixin:
         pt = pool[idx % len(pool)]
         return self._safe_point((float(pt[0]) + (idx % 3) * 0.9, float(pt[1]) - (idx % 2) * 0.9, float(pt[2])), clearance=0.75)
 
+    def _spawn_verified_quest_npc(self, tpl: str, spot, *, hostile: bool = False, hp_val: int = 120) -> int:
+        faction_arg = 1 if hostile else 5
+        candidates = (str(tpl or '').strip() or 'g_sithcomm01', 'g_sithcomm01', 'g_assaultdroid01', 'g_darkjedi01')
+        for cand_tpl in candidates:
+            try:
+                s_res = self._sandbox_op(
+                    'spawn', cand_tpl,
+                    f'{float(spot[0]):.2f}', f'{float(spot[1]):.2f}', f'{float(spot[2]):.2f}',
+                    faction_arg, str(max(40, int(hp_val))),
+                )
+            except RuntimeError:
+                continue
+            oid = int((s_res or {}).get('id') or 0)
+            if oid > 0:
+                try:
+                    self._sandbox_op('set_faction', oid, faction_arg)
+                except RuntimeError:
+                    pass
+                return oid
+        return 0
+
     def _materialize_player_quests_for_zone(self, pname: str, *, guest_entry=None):
         prec = self._ensure_player(pname)
         quests = list(prec.get('active_dynamic_quests') or [])
@@ -814,17 +1094,36 @@ class ProgressionAndQuestsMixin:
             if not isinstance(q, dict) or q.get('completed'):
                 continue
             qid = str(q.get('qid') or q.get('id') or '')
-            if not qid or qid in self.dq_spawns:
+            if not qid:
                 continue
             arch = str(q.get('archetype') or '')
-            target_z = str(q.get('target_zone') or q.get('origin_zone') or q.get('zone_id') or '').lower()
+            st = dq_mod.current_stage(q)
+            s_idx = int(q.get('stage_index') or 0)
+            existing = self.dq_spawns.get(qid)
+            if isinstance(existing, dict):
+                if (
+                    existing.get('zone_id') == self.zone.zone_id
+                    and int(existing.get('stage_index', -1)) == s_idx
+                ):
+                    continue
+                self._despawn_dynamic_quest_props(qid)
+
+            st_kind = str((st or {}).get('kind') or '')
+            if s_idx == 0 and st_kind == 'defeat_or_confront' and q.get('target_zone'):
+                target_z = str(q.get('target_zone')).lower()
+            else:
+                target_z = str((st or {}).get('zone_id') or q.get('target_zone') or q.get('origin_zone') or '').lower()
             origin_z = str(q.get('origin_zone') or q.get('zone_id') or '').lower()
+
             if arch == 'murder_investigation':
                 if self.zone.zone_id not in (origin_z, target_z):
                     continue
                 scene_spot = self._quest_spawn_spot(0)
                 clue_spot = self._safe_point((scene_spot[0] + 1.6, scene_spot[1] + 1.1, scene_spot[2]), clearance=0.7)
-                sp_rec = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, corpse_id=0, clue_id=0, suspect_ids=[])
+                sp_rec = dict(
+                    zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid,
+                    stage_index=s_idx, corpse_id=0, clue_id=0, suspect_ids=[],
+                )
                 victim = str(q.get('victim_name') or q.get('victim') or 'Murdered Courier')[:36]
                 try:
                     c_res = self._sandbox_op(
@@ -849,85 +1148,413 @@ class ProgressionAndQuestsMixin:
                 except RuntimeError:
                     pass
                 suspects = list(q.get('suspects') or ())
-                for s_idx, sus in enumerate(suspects[:2]):
-                    sname = str(sus.get('name') or f'Suspect {s_idx + 1}')
-                    sspot = self._safe_point((hub_pt[0] - 2.6 + s_idx * 5.0, hub_pt[1] + 2.4, hub_pt[2]), clearance=0.75)
-                    try:
-                        sinfo = sandbox_mod.spawn_and_equip_bot(
-                            self.host,
-                            dict(name=sname, tag=f'dq_sus_{qid}_{s_idx}', class_key='scoundrel', faction='suspect'),
-                        )
-                        sid = int(sinfo['id'])
+                for idx_s, sus in enumerate(suspects[:2]):
+                    stpl = str(sus.get('tpl') or 'g_sithcomm01')
+                    sspot = self._safe_point((hub_pt[0] - 2.6 + idx_s * 5.0, hub_pt[1] + 2.4, hub_pt[2]), clearance=0.75)
+                    sid = self._spawn_verified_quest_npc(stpl, sspot, hostile=False, hp_val=120)
+                    if sid:
                         try:
-                            self._sandbox_op('set_faction', sid, 5)
+                            self._sandbox_op('interact_register', sid, f'dq_suspect_{qid}_{idx_s}')
                         except RuntimeError:
                             pass
-                        try:
-                            self.host.cmd(f"moveto {float(sspot[0]):.2f} {float(sspot[1]):.2f} run=0 @dq_sus_{qid}_{s_idx}")
-                        except RuntimeError:
-                            pass
-                        self._sandbox_op('interact_register', sid, f'dq_suspect_{qid}_{s_idx}')
                         sp_rec['suspect_ids'].append(sid)
-                    except RuntimeError:
-                        pass
                 q['scene_pos'] = [round(scene_spot[0], 1), round(scene_spot[1], 1)]
                 self.dq_spawns[qid] = sp_rec
                 made += 1
-            elif arch == 'salvage_recovery' and self.zone.zone_id == target_z:
-                spot = self._quest_spawn_spot(1)
-                try:
-                    f_res = self._sandbox_op(
-                        'spawn_placeable', dq_mod.PLC_FOOTLOCKER, f'dq_salvage_{qid}', f'dq_salvage_{qid}',
-                        f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
-                        '0.0', 'Stranded Supply Cache'
-                    )
-                    if f_res.get('id'):
-                        oid = int(f_res['id'])
-                        self._sandbox_op('interact_register', oid, f'dq_salvage_{qid}')
-                        self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, salvage_id=oid)
-                        made += 1
-                except RuntimeError:
-                    pass
-            elif arch == 'sabotage_sweep' and self.zone.zone_id == target_z:
-                cnt = max(1, min(4, int(q.get('target_count') or 2)))
-                nids = []
-                for ni in range(cnt):
-                    spot = self._quest_spawn_spot(ni + 2)
-                    try:
-                        n_res = self._sandbox_op(
-                            'spawn_placeable', dq_mod.PLC_COMP_PANEL, f'dq_node_{qid}_{ni}', f'dq_node_{qid}_{ni}',
-                            f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
-                            '0.0', f'Hostile Relay #{ni + 1}'
-                        )
-                        if n_res.get('id'):
-                            oid = int(n_res['id'])
-                            self._sandbox_op('interact_register', oid, f'dq_node_{qid}_{ni}')
-                            nids.append(oid)
-                    except RuntimeError:
-                        pass
-                if nids:
-                    self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, node_ids=nids)
+                continue
+
+            if st is None:
+                continue
+            if target_z and self.zone.zone_id != target_z:
+                continue
+
+            kind = str(st.get('kind') or '')
+            meta = st.get('meta') or {}
+            sp_rec = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, stage_index=s_idx)
+            lvl = self._effective_level(guest_entry) if guest_entry else 4
+            hp_val = 180 + lvl * 30
+
+            if kind == 'defeat_or_confront':
+                if arch == 'cull_hunt':
+                    self.dq_spawns[qid] = sp_rec
                     made += 1
-            elif arch == 'bounty_execution' and self.zone.zone_id == target_z:
-                spot = self._quest_spawn_spot(3)
-                try:
-                    lvl = self._effective_level(guest_entry) if guest_entry else 4
-                    hp_val = 220 + lvl * 35
-                    s_res = self._sandbox_op(
-                        'spawn', 'g_darkjedi01', f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
-                        1, str(hp_val)
-                    )
-                    cid = int(s_res.get('id') or 0)
-                    if cid:
+                elif meta.get('supports_confront') and not meta.get('thief_attacked'):
+                    spot = self._safe_point((hub_pt[0] + 4.4, hub_pt[1] + 2.6, hub_pt[2]), clearance=0.75) if self._zone_is_safe() else self._quest_spawn_spot(1)
+                    ttpl = str(meta.get('target_tpl') or q.get('target_tpl') or 'g_blkvulkgang01')
+                    tid = self._spawn_verified_quest_npc(ttpl, spot, hostile=False, hp_val=max(110, hp_val // 2))
+                    if tid:
                         try:
-                            self._sandbox_op('set_faction', cid, 1)
+                            self._sandbox_op('interact_register', tid, f'dq_thief_{qid}')
                         except RuntimeError:
                             pass
-                        self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, champion_id=cid)
+                        sp_rec['thief_id'] = tid
+                        self.dq_spawns[qid] = sp_rec
+                        made += 1
+                else:
+                    if self._zone_is_safe():
+                        spot = self._safe_point((hub_pt[0] + 5.2, hub_pt[1] + 2.8, hub_pt[2]), clearance=0.75)
+                    else:
+                        spot = self._quest_spawn_spot(3)
+                    ctpl = str(meta.get('target_tpl') or q.get('target_tpl') or 'g_darkjedi01')
+                    cid = self._spawn_verified_quest_npc(ctpl, spot, hostile=True, hp_val=hp_val)
+                    if cid:
+                        sp_rec['champion_id'] = cid
+                        self.dq_spawns[qid] = sp_rec
+                        made += 1
+            elif kind == 'loot_pickup':
+                if not meta.get('drop_claimed'):
+                    spot = self._safe_point((hub_pt[0] + 3.4, hub_pt[1] + 1.8, hub_pt[2]), clearance=0.7) if self._zone_is_safe() else self._quest_spawn_spot(1)
+                    plc_id = dq_mod.PLC_FOOTLOCKER if arch == 'salvage_recovery' else dq_mod.PLC_METAL_CASE
+                    lbl = dq_mod._clip(str(meta.get('drop_label') or q.get('required_item_label') or 'Recovered Pack'), 36)
+                    try:
+                        d_res = self._sandbox_op(
+                            'spawn_placeable', plc_id, f'dq_drop_{qid}', f'dq_drop_{qid}',
+                            f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
+                            '0.0', lbl,
+                        )
+                        if d_res.get('id'):
+                            did = int(d_res['id'])
+                            self._sandbox_op('interact_register', did, f'dq_drop_{qid}')
+                            sp_rec['drop_id'] = did
+                            self.dq_spawns[qid] = sp_rec
+                            made += 1
+                    except RuntimeError:
+                        pass
+            elif kind == 'interact_prop':
+                if arch == 'sabotage_sweep':
+                    cnt = max(1, min(4, int(st.get('target_count') or 2)))
+                    nids = []
+                    for ni in range(cnt):
+                        spot = self._quest_spawn_spot(ni + 2)
+                        try:
+                            n_res = self._sandbox_op(
+                                'spawn_placeable', dq_mod.PLC_COMP_PANEL, f'dq_node_{qid}_{ni}', f'dq_node_{qid}_{ni}',
+                                f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
+                                '0.0', f'Hostile Relay #{ni + 1}',
+                            )
+                            if n_res.get('id'):
+                                oid = int(n_res['id'])
+                                self._sandbox_op('interact_register', oid, f'dq_node_{qid}_{ni}')
+                                nids.append(oid)
+                        except RuntimeError:
+                            pass
+                    if nids:
+                        sp_rec['node_ids'] = nids
+                        self.dq_spawns[qid] = sp_rec
+                        made += 1
+                else:
+                    spot = self._safe_point((hub_pt[0] + 2.8, hub_pt[1] + 2.4, hub_pt[2]), clearance=0.7) if self._zone_is_safe() else self._quest_spawn_spot(0)
+                    lbl = str(meta.get('droid_name') or 'Mission Terminal')[:36]
+                    try:
+                        p_res = self._sandbox_op(
+                            'spawn_placeable', dq_mod.PLC_COMP_PANEL, f'dq_prop_{qid}', f'dq_prop_{qid}',
+                            f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
+                            '0.0', lbl,
+                        )
+                        if p_res.get('id'):
+                            pid = int(p_res['id'])
+                            self._sandbox_op('interact_register', pid, f'dq_prop_{qid}')
+                            sp_rec['prop_id'] = pid
+                            self.dq_spawns[qid] = sp_rec
+                            made += 1
+                    except RuntimeError:
+                        pass
+            elif kind == 'moral_choice_nexus':
+                spot = self._safe_point((hub_pt[0] + 3.0, hub_pt[1] - 2.2, hub_pt[2]), clearance=0.7) if self._zone_is_safe() else self._quest_spawn_spot(2)
+                lbl = 'Code Pillar' if meta.get('role') == 'code_trial' else ('Dispute Arbitrator Console' if meta.get('role') == 'mediation_verdict' else 'Dark Force Nexus')
+                plc_row = dq_mod.PLC_CRYSTAL if meta.get('role') in ('code_trial', 'force_nexus') else dq_mod.PLC_COMP_PANEL
+                try:
+                    n_res = self._sandbox_op(
+                        'spawn_placeable', plc_row, f'dq_nexus_{qid}', f'dq_nexus_{qid}',
+                        f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
+                        '0.0', lbl,
+                    )
+                    if n_res.get('id'):
+                        nid = int(n_res['id'])
+                        self._sandbox_op('interact_register', nid, f'dq_nexus_{qid}')
+                        sp_rec['nexus_id'] = nid
+                        self.dq_spawns[qid] = sp_rec
                         made += 1
                 except RuntimeError:
                     pass
+            elif kind == 'talk_npc':
+                if arch == 'faction_diplomacy_mediation':
+                    dids = []
+                    for di in range(2):
+                        spot = self._safe_point((hub_pt[0] - 2.4 + di * 4.4, hub_pt[1] + 2.0, hub_pt[2]), clearance=0.75)
+                        did = self._spawn_verified_quest_npc('g_sithcomm01', spot, hostile=False, hp_val=120)
+                        if did:
+                            try:
+                                self._sandbox_op('interact_register', did, f'dq_disp_{qid}_{di}')
+                            except RuntimeError:
+                                pass
+                            dids.append(did)
+                    if dids:
+                        sp_rec['disputant_ids'] = dids
+                        self.dq_spawns[qid] = sp_rec
+                        made += 1
+                else:
+                    nrole = meta.get('npc_role') or 'vip'
+                    tag_role = f'dq_hostage_{qid}' if nrole == 'hostage' else f'dq_vip_{qid}'
+                    spot = self._quest_spawn_spot(1)
+                    vid = self._spawn_verified_quest_npc('g_sithcomm01', spot, hostile=False, hp_val=120)
+                    if vid:
+                        try:
+                            self._sandbox_op('interact_register', vid, tag_role)
+                        except RuntimeError:
+                            pass
+                        sp_rec['hostage_id' if nrole == 'hostage' else 'vip_id'] = vid
+                        self.dq_spawns[qid] = sp_rec
+                        made += 1
+            elif kind == 'escort_vip':
+                spot = self._safe_point((hub_pt[0] + 1.5, hub_pt[1] - 1.5, hub_pt[2]), clearance=0.7) if self._zone_is_safe() else self._quest_spawn_spot(0)
+                try:
+                    e_res = self._sandbox_op(
+                        'spawn_placeable', dq_mod.PLC_COMP_PANEL, f'dq_extract_{qid}', f'dq_extract_{qid}',
+                        f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
+                        '0.0', 'Extraction Beacon',
+                    )
+                    if e_res.get('id'):
+                        eid = int(e_res['id'])
+                        self._sandbox_op('interact_register', eid, f'dq_extract_{qid}')
+                        sp_rec['extract_id'] = eid
+                        self.dq_spawns[qid] = sp_rec
+                        made += 1
+                except RuntimeError:
+                    pass
+            elif kind == 'deliver_item':
+                spot = self._safe_point((hub_pt[0] + 2.8, hub_pt[1] + 2.4, hub_pt[2]), clearance=0.7)
+                role_tag = f'dq_prop_{qid}' if arch == 'droid_repair_fetch' else f'dq_courier_{qid}'
+                lbl = str(meta.get('droid_name') or 'Starport Courier Drop')[:36]
+                try:
+                    r_res = self._sandbox_op(
+                        'spawn_placeable', dq_mod.PLC_COMP_PANEL, role_tag, role_tag,
+                        f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
+                        '0.0', lbl,
+                    )
+                    if r_res.get('id'):
+                        rid = int(r_res['id'])
+                        self._sandbox_op('interact_register', rid, role_tag)
+                        sp_rec['prop_id' if arch == 'droid_repair_fetch' else 'courier_id'] = rid
+                        self.dq_spawns[qid] = sp_rec
+                        made += 1
+                except RuntimeError:
+                    pass
+            elif kind == 'return_turnin':
+                # In addition to Quest Broker / HQ Leader turn-in, expose an in-world Patron Turn-In Contact for non-induction contracts
+                if not q.get('faction_induction_id'):
+                    spot = self._safe_point((hub_pt[0] + 1.8, hub_pt[1] - 1.8, hub_pt[2]), clearance=0.7)
+                    lbl = dq_mod._clip(f"Turn In: {q.get('patron_name') or 'Patron'}", 36)
+                    try:
+                        pt_res = self._sandbox_op(
+                            'spawn_placeable', dq_mod.PLC_COMP_PANEL, f'dq_patron_{qid}', f'dq_patron_{qid}',
+                            f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
+                            '0.0', lbl,
+                        )
+                        if pt_res.get('id'):
+                            ptid = int(pt_res['id'])
+                            self._sandbox_op('interact_register', ptid, f'dq_patron_{qid}')
+                            sp_rec['patron_id'] = ptid
+                            self.dq_spawns[qid] = sp_rec
+                            made += 1
+                    except RuntimeError:
+                        pass
+                else:
+                    self.dq_spawns[qid] = sp_rec
         return made
+
+    def _advance_dynamic_quest_stage(self, pname: str, guest_entry: dict, quest: dict, *, detail: str = '', amount: int = 1):
+        changed, all_done = dq_mod.advance_stage(quest, detail=detail, amount=amount)
+        self._dirty_players.add(pname)
+        if all_done:
+            self._complete_dynamic_quest(pname, guest_entry, quest, resolution='standard')
+            return True, True
+        if changed:
+            qid = str(quest.get('qid') or '')
+            self._despawn_dynamic_quest_props(qid)
+            self._materialize_player_quests_for_zone(pname, guest_entry=guest_entry)
+            st_now = dq_mod.current_stage(quest) or {}
+            self._say(f"[QUEST STEP] {pname} — '{quest['title']}': {st_now.get('label') or 'Next stage'}")
+        self._sync_player_dynamic_journals(pname, guest_entry=guest_entry, notify=changed)
+        self._save_players()
+        return changed, False
+
+    def _handle_dynamic_quest_turnin(self, pname: str, guest_entry: dict, quest: dict, *, resolution: str = 'standard') -> tuple[bool, str]:
+        if not isinstance(quest, dict) or quest.get('completed'):
+            return False, f"{pname}: contract is already closed."
+        st = dq_mod.current_stage(quest)
+        if st is not None and st.get('kind') not in ('return_turnin', 'deliver_item', 'moral_choice_nexus'):
+            msg = f"[TURN-IN BLOCKED] {pname}: finish current objective first -> {st.get('label')}."
+            self._say(msg)
+            return False, msg
+        req_tpl, req_lbl = dq_mod.quest_requires_item(quest)
+        if req_tpl:
+            ok_has, _ = self._check_quest_inventory_item(guest_entry, pname, req_tpl)
+            if not ok_has:
+                msg = f"[MISSING ITEM] {pname}: you haven't recovered {req_lbl or req_tpl} ({req_tpl}) yet."
+                self._say(msg)
+                return False, msg
+            if not self._consume_quest_inventory_item(guest_entry, pname, req_tpl, 1):
+                msg = f"[TURN-IN ERROR] {pname}: unable to verify & remove {req_lbl or req_tpl} from your inventory."
+                self._say(msg)
+                return False, msg
+        if st is not None:
+            st['done'] = True
+        self._complete_dynamic_quest(pname, guest_entry, quest, resolution=resolution)
+        return True, f"Turned in '{quest.get('title')}'."
+
+    def _open_thief_confront_menu(self, cid: int, pname: str, guest_entry: dict, quest: dict, target_oid: int):
+        st = dq_mod.current_stage(quest) or {}
+        meta = st.get('meta') or {}
+        tname = str(meta.get('target_name') or quest.get('target_name') or 'Thief')
+        qid = str(quest.get('qid') or '')
+
+        def _attack():
+            meta['thief_attacked'] = True
+            sp = self.dq_spawns.get(qid)
+            if isinstance(sp, dict):
+                sp['champion_id'] = sp.pop('thief_id', target_oid)
+            if target_oid > 0:
+                try:
+                    self._sandbox_op('set_faction', int(target_oid), 1)
+                except RuntimeError:
+                    pass
+            self._dirty_players.add(pname)
+            self._save_players()
+            self._say(f"[{tname}] Try taking it from cold hands, {pname}!")
+
+        def _persuade():
+            prec = self._ensure_player(pname, mark_dirty=True)
+            prec['alignment'] = min(100, int(prec.get('alignment', 50)) + 4)
+            story_mod.record_deed(
+                prec, 'spared_thief', title=quest.get('title', ''),
+                planet=self.zone.planet, faction_id=quest.get('faction_id', ''),
+                summary=f"Persuaded {tname} to drop stolen gear without bloodshed.", rng=self.rng,
+            )
+            self._say(f"[{tname}] Fine! Keep your life debt — the pack is right there, don't follow me!")
+            self._advance_dynamic_quest_stage(pname, guest_entry, quest, detail=f"Persuaded {tname} to yield stolen gear.")
+
+        def _buyoff():
+            tref = str(int(cid))
+            prec = self._ensure_player(pname, mark_dirty=True)
+            try:
+                inv = self._sandbox_op('inventory', tref)
+                cr = int((inv or {}).get('credits') or 0)
+            except RuntimeError:
+                cr = int((guest_entry.get('guest') or {}).get('credits') or 0)
+            if cr < 100:
+                self._say(f"{pname}: {tname} demands 100 cr (you have {cr} cr).")
+                return
+            try:
+                self._sandbox_op('grant', tref, 0, -100, '-')
+            except RuntimeError:
+                self._say(f"{pname}: credit payment failed.")
+                return
+            story_mod.record_deed(
+                prec, 'buyoff_thief', title=quest.get('title', ''),
+                planet=self.zone.planet, faction_id=quest.get('faction_id', ''),
+                summary=f"Bought off {tname} for 100 cr.", rng=self.rng,
+            )
+            self._say(f"[{tname}] Pleasure doing business. Claim the pack.")
+            self._advance_dynamic_quest_stage(pname, guest_entry, quest, detail=f"Paid {tname} 100 cr for the pack.")
+
+        menu_spec = {
+            'button': 'Confront',
+            'title': settings_page._clip_utf8(f"CONFRONT: {tname}", 40),
+            'text': settings_page._wrap_desc(
+                [f"{tname} eyes you tensely over {quest.get('required_item_label') or 'stolen property'}."],
+                width=44,
+            )[:1990],
+            'rows': [
+                f"1. Attack {tname[:24]} (Combat)"[:62],
+                '2. Persuade Return Without Bloodshed',
+                '3. Pay 100 cr Quiet Buy-Back',
+            ],
+            'back': 'Back Off',
+        }
+        self.send_remote_menu(int(cid), menu_spec, [_attack, _persuade, _buyoff])
+
+    def _open_nexus_choice_menu(self, cid: int, pname: str, guest_entry: dict, quest: dict):
+        st = dq_mod.current_stage(quest) or {}
+        meta = st.get('meta') or {}
+        role = str(meta.get('role') or 'force_nexus')
+        if role == 'code_trial':
+            choices = list(meta.get('choices') or ())
+            rows = [f"{i + 1}. {c[0]}"[:62] for i, c in enumerate(choices[:4])]
+            actions = []
+            for label, passes, feedback in choices[:4]:
+                def _pick(ok_pass=passes, fb=feedback):
+                    self._say(fb)
+                    if ok_pass:
+                        self._advance_dynamic_quest_stage(pname, guest_entry, quest, detail=fb)
+                actions.append(_pick)
+            menu_spec = {
+                'button': 'Code Trial',
+                'title': settings_page._clip_utf8(quest.get('title') or 'CODE TRIAL', 40),
+                'text': settings_page._wrap_desc([str(meta.get('prompt') or 'Recite the Order Code:')], width=44)[:1990],
+                'rows': rows,
+                'back': 'Meditate Later',
+            }
+            self.send_remote_menu(int(cid), menu_spec, actions)
+            return
+
+        if role == 'mediation_verdict':
+            disps = list(quest.get('disputants') or ('Party A', 'Party B'))
+            def _rule(mode, align_d, deed_k):
+                prec = self._ensure_player(pname, mark_dirty=True)
+                prec['alignment'] = max(0, min(100, int(prec.get('alignment', 50)) + align_d))
+                quest['alignment_delta'] = align_d
+                story_mod.record_deed(
+                    prec, deed_k, title=quest.get('title', ''), planet=self.zone.planet,
+                    faction_id=quest.get('faction_id', ''), alignment_delta=align_d,
+                    summary=f"Ruled '{mode}' between {disps[0]} and {disps[1]}.", rng=self.rng,
+                )
+                self._handle_dynamic_quest_turnin(pname, guest_entry, quest, resolution=mode)
+            menu_spec = {
+                'button': 'Mediate',
+                'title': 'DISPUTE ARBITRATION RULING',
+                'text': settings_page._wrap_desc([str(meta.get('prompt') or 'Issue your binding charter ruling:')], width=44)[:1990],
+                'rows': [
+                    '1. Broker Mutual Truce (+Light)',
+                    f'2. Favor {disps[0][:24]} (+Rep)'[:62],
+                    '3. Demand Split Tribute (+Dark, +150cr)',
+                ],
+                'back': 'Defer',
+            }
+            self.send_remote_menu(int(cid), menu_spec, [
+                lambda: _rule('peace_brokered', 8, 'peace_brokered'),
+                lambda: _rule('partisan_ruling', 0, 'meaningful_quest'),
+                lambda: (setattr(quest, '__setitem__', ('credit_reward', int(quest.get('credit_reward', 200)) + 150)) if False else quest.__setitem__('credit_reward', int(quest.get('credit_reward', 200)) + 150), _rule('bribed', -10, 'bribed'))[1],
+            ])
+            return
+
+        # Default: Dark Force Nexus purification vs siphon
+        def _nexus_pick(cleanse: bool):
+            prec = self._ensure_player(pname, mark_dirty=True)
+            ad = 10 if cleanse else -10
+            dk = 'light_cleanse' if cleanse else 'dark_siphon'
+            prec['alignment'] = max(0, min(100, int(prec.get('alignment', 50)) + ad))
+            quest['alignment_delta'] = ad
+            if not cleanse:
+                quest['credit_reward'] = int(quest.get('credit_reward', 200)) + 180
+            story_mod.record_deed(
+                prec, dk, title=quest.get('title', ''), planet=self.zone.planet,
+                faction_id=quest.get('faction_id', ''), alignment_delta=ad,
+                summary=f"{'Cleansed' if cleanse else 'Siphoned'} Force Nexus on {self.zone.planet}.", rng=self.rng,
+            )
+            self._advance_dynamic_quest_stage(pname, guest_entry, quest, detail=f"Nexus {'cleansed' if cleanse else 'siphoned'}.")
+
+        menu_spec = {
+            'button': 'Force Nexus',
+            'title': 'FRACTURED FORCE NEXUS',
+            'text': settings_page._wrap_desc(['A volatile Force echo resonates here. Choose how to shape it:'], width=44)[:1990],
+            'rows': [
+                '1. Purify the Anomaly (Light +10)',
+                '2. Siphon Its Dark Resonance (Dark -10, +Credits)',
+            ],
+            'back': 'Step Back',
+        }
+        self.send_remote_menu(int(cid), menu_spec, [lambda: _nexus_pick(True), lambda: _nexus_pick(False)])
 
     def _accept_dynamic_quest(self, pname: str, guest_entry: dict, quest: dict):
         prec = self._ensure_player(pname, mark_dirty=True)
@@ -1051,6 +1678,26 @@ class ProgressionAndQuestsMixin:
         quest['completed'] = True
         prec['quests_completed'] = int(prec.get('quests_completed') or 0) + 1
         prec['dynamic_quests_completed'] = int(prec.get('dynamic_quests_completed') or 0) + 1
+        story_mod.record_archetype_seen(prec, str(quest.get('archetype') or ''))
+        ind_fid = str(quest.get('faction_induction_id') or '').strip()
+        if ind_fid and ind_fid in factions_mod.FACTION_BY_ID and guest_entry is not None:
+            self._complete_faction_induction(
+                guest_entry, factions_mod.FACTION_BY_ID[ind_fid], prec,
+                oath_line=str(quest.get('oath_complete_line') or ''),
+            )
+        else:
+            story_mod.record_deed(
+                prec,
+                str(quest.get('outcome') or quest.get('archetype') or 'quest_completed'),
+                title=str(quest.get('title') or 'Contract'),
+                planet=str(quest.get('planet') or self.zone.planet),
+                faction_id=str(fid or ''),
+                outcome=str(quest.get('outcome') or 'completed'),
+                alignment_delta=align_d,
+                summary=f"Completed '{quest.get('title')}' ({quest.get('outcome')}).",
+                nemesis_id=str(quest.get('nemesis_id') or ''),
+                rng=self.rng,
+            )
         self._dirty_players.add(pname)
         self._despawn_dynamic_quest_props(str(quest.get('qid') or quest.get('id') or ''))
         self._sync_player_dynamic_journals(pname, guest_entry=guest_entry, notify=True)
@@ -1064,55 +1711,58 @@ class ProgressionAndQuestsMixin:
         )
         return True
 
-    def _open_job_board_menu(self, cid: int, pname: str, guest_entry: dict):
+    def _open_job_board_menu(self, cid: int, pname: str, guest_entry: dict, *, refresh: bool = False):
         prec = self._ensure_player(pname)
         lvl = self._effective_level(guest_entry)
-        if not self.board_offers:
-            self.board_offers = dq_mod.generate_board_offers(
-                self.ai_router,
+        if refresh or not self.board_offers:
+            self.board_offers = story_mod.StoryDirector.compose_offers_for_player(
+                prec,
                 self.zone,
-                self.rng,
-                planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
+                player_name=pname,
                 player_level=lvl,
+                planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
+                rng=self.rng,
             )
         active = [q for q in (prec.get('active_dynamic_quests') or []) if not q.get('completed')]
+        ready_ti = next(
+            (q for q in active if (dq_mod.current_stage(q) or {}).get('kind') == 'return_turnin' and not q.get('faction_induction_id')),
+            None,
+        )
         rows = []
         actions = []
         for idx, off in enumerate(self.board_offers[:3]):
             rows.append(f"{idx + 1}. {off['title']} ({off.get('target_zone', '')})"[:62])
             actions.append(lambda p=pname, g=guest_entry, q=off: self._accept_dynamic_quest(p, g, q))
-        rows.append('4. New Murder Investigation (Arbiter)')
-        def _spawn_murder(p=pname, g=guest_entry, l=lvl):
-            m_q = dq_mod.generate_on_spot_quest(
-                self.ai_router,
-                self.zone,
-                'murder_investigation',
-                p,
-                l,
-                rng=self.rng,
-                planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
-            )
-            self._accept_dynamic_quest(p, g, m_q)
-        actions.append(_spawn_murder)
-        if active:
-            rows.append(f"5. Inspect Active ({active[0]['title']})"[:62])
-            actions.append(lambda q=active[0], p=pname: self._say(f"[ACTIVE CASE] {p}: {q['title']} | {q.get('briefing') or q.get('objective') or ''}"))
+        if ready_ti is not None:
+            rows.append(f"4. Turn In: {ready_ti['title']}"[:62])
+            actions.append(lambda q=ready_ti, p=pname, g=guest_entry: self._handle_dynamic_quest_turnin(p, g, q))
         else:
-            rows.append('5. Refresh Local Job Board')
-            def _refresh(c=cid, p=pname, g=guest_entry, l=lvl):
-                self.board_offers = dq_mod.generate_board_offers(
+            rows.append('4. New Murder Investigation (Arbiter)')
+            def _spawn_murder(p=pname, g=guest_entry, l=lvl):
+                m_q = dq_mod.generate_on_spot_quest(
                     self.ai_router,
                     self.zone,
-                    self.rng,
+                    'murder_investigation',
+                    p,
+                    l,
+                    rng=self.rng,
                     planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet),
-                    player_level=l,
                 )
-                self._open_job_board_menu(c, p, g)
+                self._accept_dynamic_quest(p, g, m_q)
+            actions.append(_spawn_murder)
+        if active:
+            st_lbl = (dq_mod.current_stage(active[0]) or {}).get('label') or active[0].get('briefing') or ''
+            rows.append(f"5. Inspect Active ({active[0]['title']})"[:62])
+            actions.append(lambda q=active[0], p=pname, sl=st_lbl: self._say(f"[ACTIVE CASE] {p}: {q['title']} | {sl}"))
+        else:
+            rows.append('5. Refresh Story & Job Board')
+            def _refresh(c=cid, p=pname, g=guest_entry):
+                self._open_job_board_menu(c, p, g, refresh=True)
             actions.append(_refresh)
         spec = {
             'button': 'Job Board',
             'title': f'{self.zone.planet.upper()} JOB BOARD'[:40],
-            'text': f'Active Dynamic Contracts: {len(active)}/3\nSelect a generated contract or Murder Arbitration (updates KotOR Journal [J]):',
+            'text': f'Active Dynamic Contracts: {len(active)}/3\nSelect a tailored storylet/contract or turn in completed gear (updates Journal [J]):',
             'rows': rows,
             'back': 'Close',
         }

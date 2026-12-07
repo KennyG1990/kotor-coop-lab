@@ -1,13 +1,13 @@
 ---
 id: QUEST-2
 title: Expand Dynamic Quests to 12 Mechanically Distinct Multi-Step Archetypes & All 16 Planets
-repo: kotor-coop-lab
+repo: kotor-unscripted
 milestone: v0.9.0-dynamic-quests
-status: Todo
-labels: enhancement, quests, content, spec-sheet, repo:kotor-coop-lab
-source_ref: kotor-coop/kotor_player2/dynamic_quests.py:23-190,592-605
-commits: Pending implementation
-validation: Pending 12x16 deterministic matrix test in `tests/test_dynamic_quests.py` and `QUEST-3` live run
+status: Done
+labels: enhancement, quests, content, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/kotor_player2/dynamic_quests.py, kotor-coop/kotor_player2/mmo_progression.py, kotor-coop/kotor_player2/mmo_chat_commands.py
+commits: main (2026-12-07)
+validation: tests/test_dynamic_quests.py (12x16=192 matrix + runtime progression across all 12 archetypes + anti-repeat rotation), validation/2026-12-07-dynamic-quests-story-lore-factions-e2e.json
 ---
 
 # [QUEST-2] Expand Dynamic Quests to 12 Mechanically Distinct Multi-Step Archetypes & All 16 Planets
@@ -54,5 +54,5 @@ validation: Pending 12x16 deterministic matrix test in `tests/test_dynamic_quest
 
 ## Validation
 
-- Add a `12 archetypes x 16 planets` matrix test + anti-repeat board rotation test in `tests/test_dynamic_quests.py`.
-- Execute core multi-step archetypes live in `QUEST-3`.
+- `tests/test_dynamic_quests.py`: verified all `12 archetypes x 16 K1+K2 planets = 192` contract combinations, retail item non-uniqueness (`is_unique_item == False`), `reward_item != required_item_tpl`, `select_next_archetypes` anti-repeat window (`window=4`), and full daemon runtime stage progression across all 12 archetypes.
+- Live E2E execution of `stolen_heirloom_recovery`, `murder_investigation`, and `faction_induction` verified in `QUEST-3`.

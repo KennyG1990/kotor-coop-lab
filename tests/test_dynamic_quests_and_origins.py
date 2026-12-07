@@ -264,9 +264,9 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             prec = daemon._ensure_player('Kaelen')
             guest = host.clients[0]
 
-            # 1. cull_hunt
+            # 1. cull_hunt (kills -> trophy drop pickup -> patron turn-in via inventory+take_item)
             q_cull = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'cull_hunt', 'Kaelen', 5, rng=daemon.rng)
-            q_cull['target_count'] = 2
+            q_cull['stages'][0]['target_count'] = 2
             daemon._accept_dynamic_quest('Kaelen', guest, q_cull)
             q_cull_live = prec['active_dynamic_quests'][-1]
             camp = dict(name='Tukata Pack')
@@ -274,23 +274,34 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             daemon._on_mob_killed(camp, mob, [guest], host.clients)
             self.assertFalse(q_cull_live['completed'])
             daemon._on_mob_killed(camp, mob, [guest], host.clients)
+            c_drop = daemon.dq_spawns[q_cull_live['qid']]['drop_id']
+            host.interactions.append({'clientId': 11, 'player': 'Kaelen', 'role': f"dq_drop_{q_cull_live['qid']}", 'targetId': c_drop})
+            daemon.step()
+            c_pat = daemon.dq_spawns[q_cull_live['qid']]['patron_id']
+            host.interactions.append({'clientId': 11, 'player': 'Kaelen', 'role': f"dq_patron_{q_cull_live['qid']}", 'targetId': c_pat})
+            daemon.step()
             self.assertTrue(q_cull_live['completed'])
 
-            # 2. salvage_recovery (Footlocker 39)
+            # 2. salvage_recovery (clear sentry -> loot drop into inventory -> turn-in)
             q_sal = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'salvage_recovery', 'Kaelen', 5, rng=daemon.rng)
             daemon._accept_dynamic_quest('Kaelen', guest, q_sal)
             q_sal_live = prec['active_dynamic_quests'][-1]
-            sp_sal = daemon.dq_spawns[q_sal_live['qid']]
-            host.interactions.append({
-                'clientId': 11, 'player': 'Kaelen', 'role': f"dq_salvage_{q_sal_live['qid']}",
-                'targetId': sp_sal['salvage_id'], 'tag': f"dq_salvage_{q_sal_live['qid']}",
-            })
+            sentry_id = daemon.dq_spawns[q_sal_live['qid']]['champion_id']
+            for s in host.spawned:
+                if s['id'] == sentry_id:
+                    s['hp'] = 0
+                    s['dead'] = True
+            daemon.step()
+            s_drop = daemon.dq_spawns[q_sal_live['qid']]['drop_id']
+            host.interactions.append({'clientId': 11, 'player': 'Kaelen', 'role': f"dq_drop_{q_sal_live['qid']}", 'targetId': s_drop})
+            daemon.step()
+            s_pat = daemon.dq_spawns[q_sal_live['qid']]['patron_id']
+            host.interactions.append({'clientId': 11, 'player': 'Kaelen', 'role': f"dq_patron_{q_sal_live['qid']}", 'targetId': s_pat})
             daemon.step()
             self.assertTrue(q_sal_live['completed'])
 
-            # 3. sabotage_sweep (CompPanel 23)
+            # 3. sabotage_sweep (CompPanel 23 x2 -> report completion to patron)
             q_sab = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'sabotage_sweep', 'Kaelen', 5, rng=daemon.rng)
-            q_sab['target_count'] = 2
             daemon._accept_dynamic_quest('Kaelen', guest, q_sab)
             q_sab_live = prec['active_dynamic_quests'][-1]
             nids = list(daemon.dq_spawns[q_sab_live['qid']]['node_ids'])
@@ -301,9 +312,12 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
                     'targetId': oid, 'tag': f"dq_node_{q_sab_live['qid']}_{idx}",
                 })
             daemon.step()
+            sab_pat = daemon.dq_spawns[q_sab_live['qid']]['patron_id']
+            host.interactions.append({'clientId': 11, 'player': 'Kaelen', 'role': f"dq_patron_{q_sab_live['qid']}", 'targetId': sab_pat})
+            daemon.step()
             self.assertTrue(q_sab_live['completed'])
 
-            # 4. bounty_execution (fugitive champion death)
+            # 4. bounty_execution (fugitive champion death -> proof drop -> turn-in)
             q_bnt = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'bounty_execution', 'Kaelen', 5, rng=daemon.rng)
             daemon._accept_dynamic_quest('Kaelen', guest, q_bnt)
             q_bnt_live = prec['active_dynamic_quests'][-1]
@@ -313,6 +327,12 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
                     s['hp'] = 0
                     s['dead'] = True
             daemon._update_combat_and_spawns(host.state('netstatus'), host.state('dumpstate'), time.monotonic())
+            b_drop = daemon.dq_spawns[q_bnt_live['qid']]['drop_id']
+            host.interactions.append({'clientId': 11, 'player': 'Kaelen', 'role': f"dq_drop_{q_bnt_live['qid']}", 'targetId': b_drop})
+            daemon.step()
+            b_pat = daemon.dq_spawns[q_bnt_live['qid']]['patron_id']
+            host.interactions.append({'clientId': 11, 'player': 'Kaelen', 'role': f"dq_patron_{q_bnt_live['qid']}", 'targetId': b_pat})
+            daemon.step()
             self.assertTrue(q_bnt_live['completed'])
             self.assertGreaterEqual(prec['dynamic_quests_completed'], 4)
 

@@ -4,7 +4,15 @@ from __future__ import annotations
 import math
 import time
 
-from . import factions as factions_mod, mmo_crafting as craft_mod, mmo_economy as econ, mmo_raids as raids_mod, settings_page
+from . import (
+    dynamic_quests as dq_mod,
+    factions as factions_mod,
+    mmo_crafting as craft_mod,
+    mmo_economy as econ,
+    mmo_raids as raids_mod,
+    settings_page,
+    story_director as story_mod,
+)
 
 
 def _tier_range_label(tier: int, game_id: str) -> str:
@@ -339,6 +347,41 @@ def open_raid_attunement_menu(daemon, cid: int, pname: str, guest_entry: dict) -
     )
 
 
+def open_faction_leads_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Paginated Comlink guide pointing players to each faction's HQ & Recruiter for Lore Induction (never !join)."""
+    gmode = getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'k1') or 'k1'
+    chunk_size = 4
+    total_pages = max(1, (len(factions_mod.FACTIONS) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = factions_mod.FACTIONS[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+    lines = []
+    rows = []
+    actions = []
+    for idx, fspec in enumerate(chunk, 1):
+        hq_z = factions_mod.hq_zone_for_mode(fspec.faction_id, gmode)
+        leader = next((n for n in fspec.npcs if n.role == 'leader'), fspec.npcs[0])
+        ind = factions_mod.induction_for_faction(fspec.faction_id)
+        lines.append(f"{fspec.short_label}: {hq_z} ({leader.name})")
+        rows.append(f"{idx}. Lead: {fspec.short_label} ({hq_z})"[:62])
+        actions.append(
+            lambda p=pname, g=guest_entry, s=fspec, gm=gmode: daemon._say_to_player(
+                p, g, factions_mod.format_faction_lore_lead(s, galaxy_mode=gm)
+            )
+        )
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(chunk) + 1}. Next Leads (Page {nxt + 1}/{total_pages})"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_faction_leads_menu(daemon, c, p, g, page=np))
+    wrapped = settings_page._wrap_desc(lines, width=44)
+    spec = {
+        'button': 'Faction Leads',
+        'title': f'FACTION HQ LEADS ({cur_page + 1}/{total_pages})'[:40],
+        'text': wrapped[:1990],
+        'rows': rows,
+        'back': 'Back',
+    }
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
 def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     prec = daemon._ensure_player(pname, refresh_from_disk=True)
     rep_map = prec.get('reputation') or {}
@@ -352,8 +395,13 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
             c_txt = ' !RivalLock' if conflicts else ''
             mark = '*' if fspec.faction_id in affs else ''
             lines.append(f'{mark}{fspec.short_label}: {rtitle} ({val}){c_txt}')
+    for aq in (prec.get('active_dynamic_quests') or ()):
+        if isinstance(aq, dict) and not aq.get('completed') and aq.get('faction_induction_id'):
+            st = dq_mod.current_stage(aq) or {}
+            lines.append(f"[Trial] {aq.get('title')}: {st.get('label') or 'Active'}")
     if not lines:
-        lines.append('No standings yet. !factions / !join')
+        lines.append('No standings yet. Visit HQ Recruiters!')
+    lines.append('Earn induction via HQ Lore Trials.')
     lines.append('Positive rep cuts rival standing 50%.')
     wrapped = settings_page._wrap_desc(lines, width=44)
     spec = {
@@ -362,8 +410,10 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         'text': wrapped[:1990],
         'rows': [
             '1. Print Full Standings (!rep)',
-            '2. Check Faction Perks (!perks)',
-            '3. < Back to Party & Social',
+            '2. Faction HQ Leads & Lore Trials (>View)',
+            '3. Personal Story Chronicle (!story)',
+            '4. Check Faction Perks (!perks)',
+            '5. < Back to Party & Social',
         ],
         'back': 'Close',
     }
@@ -372,6 +422,8 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         spec,
         [
             lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, f"[REP] {p}: " + (' | '.join(lines[:4]) or 'none')),
+            lambda c=int(cid), p=pname, g=guest_entry: open_faction_leads_menu(daemon, c, p, g, page=0),
+            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, story_mod.format_story_chronicle(daemon._ensure_player(p))),
             lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, f"[PERKS] {len(prec.get('unlocked_perks') or ())} unlocked"),
             lambda c=int(cid), p=pname, g=guest_entry: open_social_menu(daemon, c, p, g),
         ],

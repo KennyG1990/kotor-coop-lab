@@ -1,0 +1,929 @@
+"""Per-Character Emergent Story Director & Grounded LLM NPC Sync (`kotor_player2/story_director.py`).
+
+Implements `STORY-1`, synthesizing four verified industry narrative architectures:
+  1. Storylets / Quality-Based Narratives (QBN): quests unlock dynamically from live character
+     qualities (Act, alignment band, class group, affiliations, traits, origin, Nemeses) instead of
+     hardcoded linear chapter scripts.
+  2. Wildermyth Personal Arcs + Trivial Pacing: weaves meaningful character-defining arcs with
+     grounded local errands so galaxies feel alive without constant melodrama.
+  3. Skyrim Radiant Dynamic Casting: casts `{player}`, `{planet}`, `{origin}`, `{faction}`,
+     `{rival_faction}`, and `{nemesis}` into validated `QUEST-1`/`QUEST-2` stage graphs.
+  4. Shadow of Mordor Nemesis System + PDVA (Plan-Diff-Validate-Apply): defections, bribes, and
+     rival clashes forge persistent Nemeses; Player2/OpenRouter NPC dialogue outputs structured
+     intent JSON that MUST pass deterministic server validation (`inventory`, `HQ`, `stage_index`)
+     before mutating any engine state.
+"""
+from dataclasses import dataclass
+import random
+import time
+import uuid
+
+from . import dynamic_quests as dq_mod, factions as factions_mod, sandbox as sandbox_mod
+
+ACT_TITLES = {
+    1: 'Act I: Frontier Spark',
+    2: 'Act II: Crucible of Loyalties',
+    3: 'Act III: Shadow & Reckoning',
+    4: 'Act IV: Echoes of the Old Republic',
+}
+
+DEFAULT_TRAITS = {
+    'honorable': 0,
+    'ruthless': 0,
+    'merciful': 0,
+    'corrupt': 0,
+    'diplomat': 0,
+    'hunter': 0,
+    'scholar': 0,
+    'defector': 0,
+}
+
+_NEMESIS_FIRST = ('Krel', 'Vasha', 'Toren', 'Daxor', 'Nyla', 'Skir', 'Valik', 'Jora')
+_NEMESIS_EPITHET = {
+    'defection': 'the Oath-Scorned',
+    'corrupt': 'the Unbought Witness',
+    'false_verdict': 'the Wronged Avenging Blade',
+    'rivalry': 'the Rival Enforcer',
+    'mercy': 'the Unsettled Score',
+}
+
+
+@dataclass(frozen=True)
+class StoryletSpec:
+    storylet_id: str
+    tier: str                  # 'personal_arc' | 'meaningful' | 'trivial'
+    archetype: str             # must exist in dq_mod.QUEST_ARCHETYPES
+    min_act: int
+    max_act: int
+    alignment_band: str = 'any'          # 'any' | 'light' | 'gray' | 'dark'
+    requires_nemesis: bool = False
+    requires_affiliation: bool = False
+    requires_class_group: str = 'any'    # 'any' | 'force' | 'martial' | 'scoundrel' | 'tech'
+    requires_trait: str = ''
+    title_tpl: str = ''
+    briefing_tpl: str = ''
+    npc_hook_tpl: str = ''
+
+
+STORYLETS: tuple[StoryletSpec, ...] = (
+    StoryletSpec(
+        storylet_id='act1_origin_heirloom',
+        tier='trivial',
+        archetype='stolen_heirloom_recovery',
+        min_act=1, max_act=2,
+        title_tpl='Echoes of {origin}: Stolen Token',
+        briefing_tpl='A local thief lifted a keepsake tied to your {origin} past near {planet}. Track them down and recover it.',
+        npc_hook_tpl='Every spacer carries a piece of where they began, {player}.',
+    ),
+    StoryletSpec(
+        storylet_id='act1_quiet_droid_errand',
+        tier='trivial',
+        archetype='droid_repair_fetch',
+        min_act=1, max_act=4,
+        title_tpl="The Quiet Mechanic's Debt on {planet}",
+        briefing_tpl='A service droid froze near the {planet} docks. Diagnose it, fetch the spare regulator, and restore it.',
+        npc_hook_tpl='Not every turning point in the galaxy requires a blaster, {player}.',
+    ),
+    StoryletSpec(
+        storylet_id='act1_smuggler_errand',
+        tier='trivial',
+        archetype='smuggler_courier_run',
+        min_act=1, max_act=4,
+        title_tpl='Sealed Courier Parcel ({planet})',
+        briefing_tpl='Collect the dead-drop parcel before customs sweeps {planet} and deliver it intact.',
+        npc_hook_tpl='Keep your head down and your pouch closed, {player}.',
+    ),
+    StoryletSpec(
+        storylet_id='act1_cantina_murder',
+        tier='meaningful',
+        archetype='murder_investigation',
+        min_act=1, max_act=3,
+        title_tpl='Shadow Over {planet}: Dockside Slaying',
+        briefing_tpl='A witness with ties to {faction} died under suspicious fire on {planet}. Uncover the real killer.',
+        npc_hook_tpl='Blood spilled near neutral docks always leaves a trail.',
+    ),
+    StoryletSpec(
+        storylet_id='act2_light_guardian_rescue',
+        tier='personal_arc',
+        archetype='hostage_rescue',
+        min_act=2, max_act=4,
+        alignment_band='light',
+        title_tpl='Mercy Trial: Captive on {planet}',
+        briefing_tpl='Your merciful reputation reached desperate ears on {planet}. Clear the captors and free the hostage.',
+        npc_hook_tpl='Those you spared once whispered your name when trouble struck again.',
+    ),
+    StoryletSpec(
+        storylet_id='act2_dark_ruthless_hunt',
+        tier='personal_arc',
+        archetype='bounty_execution',
+        min_act=2, max_act=4,
+        alignment_band='dark',
+        title_tpl='Iron Price: Silence Rival of {faction}',
+        briefing_tpl='A marked dissident defies {faction} in {planet}. Hunt them down and bring back iron proof.',
+        npc_hook_tpl='Fear travels faster than hyperdrive, {player}. Collect your due.',
+    ),
+    StoryletSpec(
+        storylet_id='act2_gray_diplomacy_nexus',
+        tier='personal_arc',
+        archetype='faction_diplomacy_mediation',
+        min_act=2, max_act=4,
+        title_tpl='Price of Loyalty: {faction} vs {rival_faction}',
+        briefing_tpl='Two envoys on {planet} stand inches from gunfire. Arbitrate their charter—or exploit the split.',
+        npc_hook_tpl='On contested worlds, a signed word hits harder than thermal ordnance.',
+    ),
+    StoryletSpec(
+        storylet_id='act2_nemesis_ambush_contract',
+        tier='personal_arc',
+        archetype='bounty_execution',
+        min_act=2, max_act=4,
+        requires_nemesis=True,
+        title_tpl='Shadow From Your Past: {nemesis}',
+        briefing_tpl='{nemesis} has not forgotten: "{grudge}". Intercept their strike cell in {planet} before they ambush you.',
+        npc_hook_tpl='Old grudges always catch up at the spaceport, {player}.',
+    ),
+    StoryletSpec(
+        storylet_id='act2_affiliation_sabotage',
+        tier='meaningful',
+        archetype='sabotage_sweep',
+        min_act=2, max_act=4,
+        requires_affiliation=True,
+        title_tpl='{faction} Counter-Sweep on {planet}',
+        briefing_tpl='{rival_faction} scouts tapped relays around {planet}. Slice their receivers cleanly for {faction}.',
+        npc_hook_tpl='{faction} expects initiative from sworn ranks.',
+    ),
+    StoryletSpec(
+        storylet_id='act2_tech_relay_salvage',
+        tier='meaningful',
+        archetype='salvage_recovery',
+        min_act=1, max_act=4,
+        requires_class_group='tech',
+        title_tpl='Encrypted Salvage Sweep ({planet})',
+        briefing_tpl='A downed probe near {planet} still holds intact telemetry. Crack its sentry and secure the core.',
+        npc_hook_tpl='Your technical eye can read circuits others only scorch.',
+    ),
+    StoryletSpec(
+        storylet_id='act3_force_convergence_rift',
+        tier='personal_arc',
+        archetype='dark_nexus_purification',
+        min_act=2, max_act=4,
+        requires_class_group='force',
+        title_tpl='The Fractured Convergence ({planet})',
+        briefing_tpl='A Force scar pulses beneath {planet}. Defeat its guardian, then cleanse its echo or siphon its fury.',
+        npc_hook_tpl='The Force tests every conviction twice: once in combat, once in choice.',
+    ),
+    StoryletSpec(
+        storylet_id='act3_nemesis_vip_vendetta',
+        tier='personal_arc',
+        archetype='vip_escort_extraction',
+        min_act=3, max_act=4,
+        requires_nemesis=True,
+        title_tpl="{nemesis}'s Vendetta: Extract the Witness",
+        briefing_tpl='{nemesis} sent hunters to silence an ally on {planet} over your past deeds ({grudge}). Escort them clear.',
+        npc_hook_tpl='Someone is turning your own history into bait, {player}.',
+    ),
+    StoryletSpec(
+        storylet_id='act3_corrupt_ledger_reckoning',
+        tier='meaningful',
+        archetype='murder_investigation',
+        min_act=2, max_act=4,
+        requires_trait='corrupt',
+        title_tpl='Syndicate Blowback on {planet}',
+        briefing_tpl='Someone tied to earlier hush-money deals turned up dead on {planet}. Settle the trail before it names you.',
+        npc_hook_tpl='Credits buy silence for a cycle, never forever.',
+    ),
+    StoryletSpec(
+        storylet_id='act3_martial_apex_cull',
+        tier='meaningful',
+        archetype='cull_hunt',
+        min_act=1, max_act=4,
+        requires_class_group='martial',
+        title_tpl='Trial of Iron: Apex Pack on {planet}',
+        briefing_tpl='Cut down the surging predator pack outside {planet} and return an Apex Trophy as proof.',
+        npc_hook_tpl='True warriors measure standing in surviving prey.',
+    ),
+    StoryletSpec(
+        storylet_id='act4_old_republic_reckoning',
+        tier='personal_arc',
+        archetype='dark_nexus_purification',
+        min_act=4, max_act=4,
+        title_tpl='Legacy of the Old Republic ({planet})',
+        briefing_tpl='An ancient wound matching your deeds stirs across {planet}. Confront its Sentinel and seal your legacy.',
+        npc_hook_tpl='Everything you chose across these stars has led to moments like this.',
+    ),
+    StoryletSpec(
+        storylet_id='act4_nemesis_final_settlement',
+        tier='personal_arc',
+        archetype='bounty_execution',
+        min_act=3, max_act=4,
+        requires_nemesis=True,
+        title_tpl='Final Settlement With {nemesis}',
+        briefing_tpl='{nemesis} challenges you openly in {planet} ({grudge}). End this blood feud once and for all.',
+        npc_hook_tpl='One of you walks away from {planet} without looking back.',
+    ),
+)
+
+
+def alignment_band_of(alignment: int) -> str:
+    val = int(alignment if alignment is not None else 50)
+    if val >= 65:
+        return 'light'
+    if val <= 35:
+        return 'dark'
+    return 'gray'
+
+
+def class_group_of(prec: dict) -> str:
+    cls_key = str(prec.get('advanced_class') or prec.get('class_key') or 'soldier').strip().lower()
+    if prec.get('awakened') or cls_key in ('guardian', 'consular', 'sentinel', 'weapon_master', 'jedi_master', 'watchman', 'sith_marauder', 'sith_lord', 'sith_assassin'):
+        return 'force'
+    if cls_key in ('scoundrel', 'gunslinger'):
+        return 'scoundrel'
+    if cls_key in ('scout', 'tech_specialist'):
+        return 'tech'
+    return 'martial'
+
+
+def ensure_chronicle(prec: dict) -> dict:
+    """Ensure `prec['chronicle']` exists with all required Story Director keys."""
+    if not isinstance(prec, dict):
+        return {}
+    ch = prec.get('chronicle')
+    if not isinstance(ch, dict):
+        ch = {}
+        prec['chronicle'] = ch
+    ch.setdefault('act', 1)
+    ch.setdefault('act_title', ACT_TITLES[1])
+    traits = ch.get('traits')
+    if not isinstance(traits, dict):
+        traits = {}
+        ch['traits'] = traits
+    for k, dv in DEFAULT_TRAITS.items():
+        traits.setdefault(k, dv)
+    if not isinstance(ch.get('deeds'), list):
+        ch['deeds'] = []
+    if not isinstance(ch.get('nemeses'), list):
+        ch['nemeses'] = []
+    if not isinstance(ch.get('npc_memory'), dict):
+        ch['npc_memory'] = {}
+    if not isinstance(ch.get('recent_storylets'), list):
+        ch['recent_storylets'] = []
+    if not isinstance(ch.get('recent_archetypes'), list):
+        ch['recent_archetypes'] = list(prec.get('recent_archetypes') or ())[-4:]
+    ch.setdefault('pacing_counter', 0)
+    prec['recent_archetypes'] = list(ch['recent_archetypes'])[-4:]
+    recompute_act(prec)
+    return ch
+
+
+def recompute_act(prec: dict) -> int:
+    ch = prec.get('chronicle') if isinstance(prec, dict) else None
+    if not isinstance(ch, dict):
+        return 1
+    deeds = ch.get('deeds') or ()
+    meaningful_deeds = sum(
+        1 for d in deeds
+        if isinstance(d, dict) and d.get('kind') in (
+            'faction_inducted', 'faction_defected', 'righteous_conviction', 'bribed',
+            'false_verdict', 'light_cleanse', 'dark_siphon', 'spared_thief',
+            'executed_thief', 'peace_brokered', 'nemesis_defeated', 'meaningful_quest',
+        )
+    )
+    lvl = max(1, int(prec.get('last_level') or 1))
+    rep_max = max((int(v or 0) for v in (prec.get('reputation') or {}).values()), default=0)
+    if lvl >= 14 or meaningful_deeds >= 8 or rep_max >= 450:
+        act = 4
+    elif lvl >= 9 or meaningful_deeds >= 5 or bool(prec.get('awakened')) or rep_max >= 250:
+        act = 3
+    elif lvl >= 4 or meaningful_deeds >= 2 or bool(prec.get('affiliations')):
+        act = 2
+    else:
+        act = 1
+    ch['act'] = act
+    ch['act_title'] = ACT_TITLES[act]
+    return act
+
+
+def active_nemeses(prec: dict) -> list[dict]:
+    ch = ensure_chronicle(prec)
+    return [n for n in ch.get('nemeses', ()) if isinstance(n, dict) and n.get('status') in ('active', 'escaped')]
+
+
+def maybe_forge_nemesis(prec: dict, *, cause: str, planet: str = 'Taris', faction_id: str = '',
+                        grudge: str = '', rng=None) -> dict | None:
+    """Create a persistent Nemesis rival tied to a player choice (capped at 3 active)."""
+    ch = ensure_chronicle(prec)
+    current = active_nemeses(prec)
+    if len(current) >= 3:
+        return None
+    r = rng or random.Random()
+    used_names = {n.get('name', '').split(' ')[0] for n in ch.get('nemeses', ())}
+    pool = [fn for fn in _NEMESIS_FIRST if fn not in used_names] or list(_NEMESIS_FIRST)
+    first = r.choice(pool)
+    epithet = _NEMESIS_EPITHET.get(cause, 'the Unsettled Rival')
+    fspec = factions_mod.FACTION_BY_ID.get(faction_id)
+    title_str = f"{fspec.short_label} Nemesis" if fspec else 'Rim Nemesis'
+    nem = dict(
+        nemesis_id=uuid.uuid4().hex[:8],
+        name=f"{first} {epithet}",
+        title=title_str,
+        faction_id=str(faction_id or ''),
+        tpl_k1=('g_darkjedi01' if faction_id in ('jedi_order', 'sith_academy', 'genoharadan') else 'g_mandalor01'),
+        tpl_k2=('g_darkjedi01' if faction_id in ('jedi_order', 'sith_academy', 'genoharadan') else 'g_sithcomm01'),
+        grudge=grudge or f"Swore vengeance after '{cause}' on {planet}",
+        encounters=0,
+        status='active',
+        planet=planet or 'Taris',
+        created_ts=round(time.time(), 1),
+    )
+    ch['nemeses'].append(nem)
+    return nem
+
+
+def record_deed(prec: dict, kind: str, *, title: str = '', planet: str = '', faction_id: str = '',
+                outcome: str = '', alignment_delta: int = 0, summary: str = '',
+                nemesis_id: str = '', rng=None) -> dict:
+    """Record a canonical Chronicle deed, update traits/Act, and evolve or settle Nemeses."""
+    ch = ensure_chronicle(prec)
+    traits = ch['traits']
+    low_k = str(kind or outcome or '').lower()
+    if low_k in ('righteous_conviction', 'light_cleanse', 'peace_brokered', 'faction_inducted'):
+        traits['honorable'] = int(traits.get('honorable', 0)) + 1
+    if low_k in ('spared_thief', 'peace_brokered', 'light_cleanse', 'hostage_rescued'):
+        traits['merciful'] = int(traits.get('merciful', 0)) + 1
+    if low_k in ('bribed', 'false_verdict', 'buyoff_thief'):
+        traits['corrupt'] = int(traits.get('corrupt', 0)) + 1
+    if low_k in ('executed_thief', 'dark_siphon', 'bounty_execution'):
+        traits['ruthless'] = int(traits.get('ruthless', 0)) + 1
+    if low_k in ('peace_brokered', 'persuaded_thief', 'faction_diplomacy_mediation'):
+        traits['diplomat'] = int(traits.get('diplomat', 0)) + 1
+    if low_k in ('bounty_execution', 'cull_hunt', 'nemesis_defeated'):
+        traits['hunter'] = int(traits.get('hunter', 0)) + 1
+    if low_k in ('dark_nexus_purification', 'murder_investigation', 'droid_repair_fetch'):
+        traits['scholar'] = int(traits.get('scholar', 0)) + 1
+    if low_k == 'faction_defected':
+        traits['defector'] = int(traits.get('defector', 0)) + 1
+
+    entry = dict(
+        ts=round(time.time(), 1),
+        kind=low_k,
+        title=str(title or low_k)[:64],
+        planet=str(planet or 'Galaxy'),
+        faction_id=str(faction_id or ''),
+        outcome=str(outcome or low_k),
+        alignment_delta=int(alignment_delta or 0),
+        summary=str(summary or title or low_k)[:140],
+    )
+    ch['deeds'].append(entry)
+    ch['deeds'] = ch['deeds'][-25:]
+
+    # Settle active Nemesis if quest targeted one
+    if nemesis_id:
+        for nem in ch['nemeses']:
+            if isinstance(nem, dict) and nem.get('nemesis_id') == nemesis_id:
+                nem['encounters'] = int(nem.get('encounters') or 0) + 1
+                nem['status'] = 'defeated'
+                ch['deeds'].append(dict(
+                    ts=round(time.time(), 1),
+                    kind='nemesis_defeated',
+                    title=f"Vanquished {nem.get('name')}",
+                    planet=str(planet or nem.get('planet') or 'Galaxy'),
+                    faction_id=str(faction_id or nem.get('faction_id') or ''),
+                    outcome='defeated',
+                    alignment_delta=0,
+                    summary=f"Ended feud with {nem.get('name')} ({nem.get('grudge')})"[:140],
+                ))
+                ch['deeds'] = ch['deeds'][-25:]
+
+    forged = None
+    if low_k == 'faction_defected':
+        forged = maybe_forge_nemesis(
+            prec, cause='defection', planet=planet, faction_id=faction_id,
+            grudge=f"Betrayed {faction_id or 'former allies'} on {planet}", rng=rng,
+        )
+    elif low_k in ('bribed', 'false_verdict'):
+        forged = maybe_forge_nemesis(
+            prec, cause=low_k, planet=planet, faction_id=faction_id,
+            grudge=f"Exposed corruption over '{title or 'a case'}' on {planet}", rng=rng,
+        )
+    elif low_k == 'spared_thief':
+        forged = maybe_forge_nemesis(
+            prec, cause='mercy', planet=planet, faction_id=faction_id,
+            grudge=f"Humiliated & spared during '{title or 'a confrontation'}'", rng=rng,
+        )
+
+    act = recompute_act(prec)
+    return dict(act=act, deed=entry, forged_nemesis=forged)
+
+
+def record_archetype_seen(prec: dict, archetype: str) -> None:
+    if not isinstance(prec, dict) or not archetype or archetype == 'faction_induction':
+        return
+    ch = ensure_chronicle(prec)
+    hist = list(ch.get('recent_archetypes') or ())
+    if not hist or hist[-1] != archetype:
+        hist.append(str(archetype))
+    hist = hist[-4:]
+    ch['recent_archetypes'] = hist
+    prec['recent_archetypes'] = hist
+
+
+def _pick_rival_label(prec: dict, zone_spec) -> tuple[str, str]:
+    affs = list(prec.get('affiliations') or ())
+    if affs:
+        fid = affs[0]
+        fspec = factions_mod.FACTION_BY_ID.get(fid)
+        rivals = factions_mod.effective_rivals(fid)
+        r_name = factions_mod.FACTION_BY_ID[rivals[0]].name if rivals and rivals[0] in factions_mod.FACTION_BY_ID else 'Rival Syndicate'
+        return (fspec.name if fspec else fid), r_name
+    fid, flbl = dq_mod._default_faction_for_planet(getattr(zone_spec, 'planet', 'Taris'))
+    rivals = factions_mod.effective_rivals(fid)
+    r_name = factions_mod.FACTION_BY_ID[rivals[0]].name if rivals and rivals[0] in factions_mod.FACTION_BY_ID else 'Local Raiders'
+    return flbl, r_name
+
+
+def _matches_storylet_gates(spec: StoryletSpec, prec: dict, ch: dict) -> bool:
+    act = int(ch.get('act') or 1)
+    if not (spec.min_act <= act <= spec.max_act):
+        return False
+    band = alignment_band_of(prec.get('alignment', 50))
+    if spec.alignment_band != 'any' and spec.alignment_band != band:
+        return False
+    if spec.requires_nemesis and not active_nemeses(prec):
+        return False
+    if spec.requires_affiliation and not (prec.get('affiliations') or ()):
+        return False
+    if spec.requires_class_group != 'any' and spec.requires_class_group != class_group_of(prec):
+        return False
+    if spec.requires_trait and int((ch.get('traits') or {}).get(spec.requires_trait, 0)) <= 0:
+        return False
+    return True
+
+
+def _score_storylet(spec: StoryletSpec, prec: dict, ch: dict) -> float:
+    score = 1.0
+    if spec.requires_nemesis and active_nemeses(prec):
+        score += 4.0
+    if spec.alignment_band != 'any':
+        score += 2.2
+    if spec.requires_class_group != 'any':
+        score += 1.6
+    if spec.requires_trait:
+        score += 2.0
+    if spec.tier == 'personal_arc':
+        score += 1.5
+    recent_s = set(ch.get('recent_storylets') or ())
+    recent_a = set(ch.get('recent_archetypes') or ())
+    if spec.storylet_id in recent_s:
+        score -= 5.0
+    if spec.archetype in recent_a:
+        score -= 3.5
+    # Pacing balance: occasionally elevate a grounded trivial errand so world feels lived-in
+    pacing = int(ch.get('pacing_counter') or 0)
+    if pacing % 3 == 2 and spec.tier == 'trivial':
+        score += 2.5
+    return score
+
+
+class StoryDirector:
+    """Selects emergent, character-tailored storylets + trivial errands grounded to playable stage graphs."""
+
+    @staticmethod
+    def compose_offers_for_player(prec: dict, zone_spec, *, player_name: str = 'Traveller',
+                                  player_level: int = 1, planet_hunting_zone=None, rng=None) -> list[dict]:
+        r = rng or random.Random()
+        ch = ensure_chronicle(prec)
+        eligible = [s for s in STORYLETS if _matches_storylet_gates(s, prec, ch)]
+        if not eligible:
+            eligible = [s for s in STORYLETS if not s.requires_nemesis and not s.requires_affiliation]
+        eligible.sort(key=lambda sp: (_score_storylet(sp, prec, ch), r.random()), reverse=True)
+        lead_spec = eligible[0]
+
+        origin_zid = str(prec.get('starting_zone') or getattr(zone_spec, 'zone_id', 'tar_m02aa'))
+        origin_z = sandbox_mod.ZONE_BY_ID.get(origin_zid)
+        origin_name = origin_z.planet if origin_z is not None else getattr(zone_spec, 'planet', 'Taris')
+        faction_name, rival_name = _pick_rival_label(prec, zone_spec)
+        nems = active_nemeses(prec)
+        top_nem = nems[0] if nems else None
+        ctx_vars = dict(
+            player=player_name or 'Traveller',
+            planet=getattr(zone_spec, 'planet', 'Taris'),
+            origin=origin_name,
+            faction=faction_name,
+            rival_faction=rival_name,
+            nemesis=(top_nem['name'] if top_nem else 'Unknown Rival'),
+            grudge=(top_nem['grudge'] if top_nem else 'Unsettled score'),
+        )
+        lead_q = dq_mod.build_deterministic_quest(
+            zone_spec,
+            lead_spec.archetype,
+            player_level=player_level,
+            rng=r,
+            planet_hunting_zone=planet_hunting_zone,
+        )
+        lead_q['storylet_id'] = lead_spec.storylet_id
+        lead_q['quest_tier'] = lead_spec.tier
+        if lead_spec.title_tpl:
+            lead_q['title'] = dq_mod._clip(lead_spec.title_tpl.format(**ctx_vars), 64)
+        if lead_spec.briefing_tpl:
+            lead_q['briefing'] = dq_mod._clip(lead_spec.briefing_tpl.format(**ctx_vars), 240)
+        if lead_spec.requires_nemesis and top_nem is not None:
+            lead_q['nemesis_id'] = top_nem['nemesis_id']
+            lead_q['target_name'] = dq_mod._clip(top_nem['name'], 32)
+            lead_q['target_tpl'] = top_nem['tpl_k2'] if getattr(zone_spec, 'game_id', 'k1') == 'k2' else top_nem['tpl_k1']
+            st0 = dq_mod.current_stage(lead_q)
+            if isinstance(st0, dict) and st0.get('meta'):
+                st0['meta']['target_name'] = lead_q['target_name']
+                st0['meta']['target_tpl'] = lead_q['target_tpl']
+
+        ch['pacing_counter'] = int(ch.get('pacing_counter') or 0) + 1
+        ch['recent_storylets'] = (list(ch.get('recent_storylets') or ()) + [lead_spec.storylet_id])[-6:]
+
+        # Fill remaining 2 board slots from unseen archetypes prioritizing variety & trivial pacing
+        avoid = list(ch.get('recent_archetypes') or ())[-4:] + [lead_q['archetype']]
+        extra_archs = dq_mod.select_next_archetypes(
+            avoid,
+            count=2,
+            rng=r,
+            prefer_tiers=('contract', 'trivial') if lead_spec.tier != 'trivial' else ('meaningful', 'contract'),
+        )
+        offers = [lead_q]
+        for arch in extra_archs:
+            if arch == lead_q['archetype']:
+                continue
+            offers.append(dq_mod.build_deterministic_quest(
+                zone_spec,
+                arch,
+                player_level=player_level,
+                rng=r,
+                planet_hunting_zone=planet_hunting_zone,
+            ))
+        return offers[:3]
+
+
+def _induction_status_for_npc(daemon, npc_rec: dict, pname: str, prec: dict, lvl: int, *,
+                              has_item_map: dict[str, bool] | None = None) -> dict:
+    fid = str(npc_rec.get('faction_id') or '').strip().lower()
+    if not fid or npc_rec.get('role') != 'leader':
+        return dict(status='none', faction_id='', detail='Not a faction induction recruiter.')
+    fspec = factions_mod.FACTION_BY_ID.get(fid)
+    if fspec is None:
+        return dict(status='none', faction_id='', detail='Unknown faction.')
+    affs = list(prec.get('affiliations') or ())
+    if fid in affs:
+        rep = int((prec.get('reputation') or {}).get(fid, 0))
+        return dict(status='already_member', faction_id=fid, detail=f'Already sworn into {fspec.name} ({rep} rep).')
+    conflicts = factions_mod.check_join_conflicts(fspec, affs)
+    if conflicts:
+        rnames = ', '.join(c.name for c in conflicts)
+        return dict(status='rival_conflict', faction_id=fid, detail=f'Blocked by rival conflict with {rnames}.')
+    if fid == 'mandalorians' and prec.get('awakened'):
+        return dict(status='force_locked_out', faction_id=fid, detail='Force-awakened spacers cannot join the Mandalorian Clans.')
+    if fid in ('jedi_order', 'sith_academy'):
+        if prec.get('nonforce_locked') or prec.get('advanced_class') in ('commando', 'bounty_hunter', 'tech_specialist'):
+            return dict(status='nonforce_locked', faction_id=fid, detail='Committed non-Force specialists cannot awaken.')
+        req_lvl = int(getattr(getattr(daemon, 'config', None), 'jedi_unlock_level', 8) or 8)
+        if lvl < req_lvl:
+            return dict(status='level_locked', faction_id=fid, detail=f'Requires Level {req_lvl} (currently Lv {lvl}).')
+    active_ind = next(
+        (
+            q for q in (prec.get('active_dynamic_quests') or ())
+            if isinstance(q, dict) and not q.get('completed') and q.get('faction_induction_id') == fid
+        ),
+        None,
+    )
+    if active_ind is not None:
+        st = dq_mod.current_stage(active_ind) or {}
+        if st.get('kind') == 'return_turnin':
+            req_tpl, req_lbl = dq_mod.quest_requires_item(active_ind)
+            has_it = bool((has_item_map or {}).get(active_ind.get('qid', ''), False))
+            if has_it or not req_tpl:
+                return dict(status='ready_turnin', faction_id=fid, qid=active_ind.get('qid'),
+                            detail=f"Holding {req_lbl or 'proof'} — ready to swear oath to {fspec.name}.")
+            return dict(status='active_stage', faction_id=fid, qid=active_ind.get('qid'),
+                        detail=f"Missing {req_lbl} ({req_tpl}) in inventory for {fspec.name} turn-in.")
+        return dict(status='active_stage', faction_id=fid, qid=active_ind.get('qid'),
+                    detail=f"In progress: {st.get('label') or active_ind.get('title')}.")
+    ind = factions_mod.induction_for_faction(fid)
+    return dict(
+        status='eligible',
+        faction_id=fid,
+        detail=(f"Eligible to start '{ind.title}' for {fspec.name}." if ind else f'Eligible for {fspec.name}.'),
+    )
+
+
+def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entry: dict, speech: str,
+                                   *, check_inventory_fn=None) -> dict:
+    """Compile exact, canonical server ground truth for LLM + PDVA validation."""
+    prec = daemon._ensure_player(pname)
+    ch = ensure_chronicle(prec)
+    lvl = daemon._effective_level(guest_entry) if hasattr(daemon, '_effective_level') else max(1, int(prec.get('last_level') or 1))
+    npc_name = str(npc_rec.get('name') or 'Arbiter')
+    npc_role = str(npc_rec.get('role') or 'npc')
+    fid = str(npc_rec.get('faction_id') or '').strip().lower()
+    active_list = [q for q in (prec.get('active_dynamic_quests') or ()) if isinstance(q, dict) and not q.get('completed')]
+    inv_checker = check_inventory_fn or getattr(daemon, '_check_quest_inventory_item', None)
+
+    has_item_map = {}
+    active_summaries = []
+    for q in active_list:
+        qid = str(q.get('qid') or '')
+        st = dq_mod.current_stage(q) or {}
+        req_tpl, req_lbl = dq_mod.quest_requires_item(q)
+        has_item = False
+        if req_tpl and callable(inv_checker):
+            try:
+                has_item, _cnt = inv_checker(guest_entry, pname, req_tpl)
+            except Exception:
+                has_item = False
+        has_item_map[qid] = bool(has_item)
+        active_summaries.append(dict(
+            qid=qid,
+            archetype=q.get('archetype'),
+            title=q.get('title'),
+            faction_induction_id=q.get('faction_induction_id', ''),
+            stage_index=int(q.get('stage_index') or 0),
+            stage_kind=st.get('kind') or 'legacy',
+            stage_label=st.get('label') or f"{q.get('progress', 0)}/{q.get('target_count', 1)}",
+            requires_item=req_tpl,
+            requires_item_label=req_lbl,
+            has_required_item=bool(has_item),
+            patron_name=q.get('patron_name', ''),
+        ))
+
+    ind_status = _induction_status_for_npc(daemon, npc_rec, pname, prec, lvl, has_item_map=has_item_map)
+    offers = list(getattr(daemon, 'board_offers', ()) or ())
+    if not offers and getattr(daemon.zone, 'zone_id', '') != sandbox_mod.EBON_HAWK_ZONE_ID:
+        offers = StoryDirector.compose_offers_for_player(
+            prec, daemon.zone, player_name=pname, player_level=lvl,
+            planet_hunting_zone=sandbox_mod.PLANET_HUNTING_ZONE.get(daemon.zone.planet),
+            rng=daemon.rng,
+        )
+        daemon.board_offers = offers
+
+    rival_conflicts = []
+    for af in (prec.get('affiliations') or ()):
+        for rid, rval in factions_mod.active_rival_conflicts(prec, af):
+            rival_conflicts.append(f'{rid}({rval})')
+
+    return dict(
+        zone_id=getattr(daemon.zone, 'zone_id', ''),
+        zone_label=getattr(daemon.zone, 'label', ''),
+        planet=getattr(daemon.zone, 'planet', ''),
+        speech=str(speech or ''),
+        npc=dict(
+            id=int(npc_rec.get('id') or 0),
+            name=npc_name,
+            role=npc_role,
+            title=str(npc_rec.get('title') or npc_role),
+            faction_id=fid,
+            opinion=int((prec.get('npc_opinions') or {}).get(npc_name, 0)),
+            memory=list((ch.get('npc_memory') or {}).get(npc_name, ())[-3:]),
+        ),
+        player=dict(
+            name=pname,
+            level=lvl,
+            class_key=str(prec.get('class_key') or 'soldier'),
+            alignment=int(prec.get('alignment', 50)),
+            alignment_band=alignment_band_of(prec.get('alignment', 50)),
+            affiliations=list(prec.get('affiliations') or ()),
+            rival_conflicts=rival_conflicts,
+            awakened=bool(prec.get('awakened')),
+            act=int(ch.get('act') or 1),
+            act_title=str(ch.get('act_title') or ACT_TITLES[1]),
+            recent_deeds=[d.get('summary') or d.get('title', '') for d in (ch.get('deeds') or ())[-3:] if isinstance(d, dict)],
+            active_nemeses=[f"{n.get('name')} ({n.get('grudge')})" for n in active_nemeses(prec)],
+        ),
+        induction_status=ind_status,
+        active_quests=active_summaries,
+        available_offers=[
+            dict(idx=i, qid=o.get('qid'), archetype=o.get('archetype'),
+                 quest_tier=o.get('quest_tier', 'contract'), title=o.get('title'), briefing=o.get('briefing'))
+            for i, o in enumerate(offers[:3])
+        ],
+    )
+
+
+def build_offline_npc_pdva(dossier: dict, speech: str) -> dict:
+    """Build a 100% grounded deterministic PDVA turn when LLM is offline or times out."""
+    npc = dossier.get('npc') or {}
+    player = dossier.get('player') or {}
+    ind = dossier.get('induction_status') or {}
+    active = dossier.get('active_quests') or []
+    offers = dossier.get('available_offers') or []
+    npc_name = str(npc.get('name') or 'Arbiter')
+    role = str(npc.get('role') or '')
+    low = str(speech or '').lower()
+
+    # Priority 1: turn-in readiness for active induction or local quest
+    ready_q = next((q for q in active if q.get('stage_kind') == 'return_turnin' and (q.get('has_required_item') or not q.get('requires_item'))), None)
+    if ready_q and (npc_name == ready_q.get('patron_name') or role in ('leader', 'quest_broker')):
+        if ready_q.get('faction_induction_id'):
+            return dict(
+                reply=f"You brought the proof intact, {player.get('name')}. Step forward and claim your standing.",
+                npc_bark='Your trial is complete.',
+                proposed_action='complete_induction',
+                offer_index=-1,
+                mood='respectful',
+            )
+        return dict(
+            reply=f"Contract verified, {player.get('name')} — hand over the recovered gear and take your pay.",
+            npc_bark='Good work. Hand it over.',
+            proposed_action='check_turnin',
+            offer_index=-1,
+            mood='warm',
+        )
+
+    # Priority 2: HQ Leader lore induction inquiry or eligible start
+    ind_st = ind.get('status')
+    if role == 'leader' and ind.get('faction_id'):
+        if ind_st == 'eligible' and any(w in low for w in ('join', 'trial', 'initiate', 'induct', 'prove', 'pledge', 'ready', 'work', 'quest')):
+            return dict(
+                reply=str(ind.get('detail') or 'Your trial begins now. Prove your worth in the field.'),
+                npc_bark='Begin your trial.',
+                proposed_action='start_induction',
+                offer_index=-1,
+                mood='cautious',
+            )
+        if ind_st in ('level_locked', 'rival_conflict', 'force_locked_out', 'nonforce_locked', 'already_member', 'active_stage'):
+            return dict(
+                reply=str(ind.get('detail') or f"{npc_name} weighs your standing calmly."),
+                npc_bark='',
+                proposed_action='none',
+                offer_index=-1,
+                mood='cautious',
+            )
+
+    # Priority 3: Board / Storylet pitch if asking for work
+    if offers and (role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(low) or any(w in low for w in ('story', 'lead', 'errand', 'job', 'bounty'))):
+        top = offers[0]
+        return dict(
+            reply=f"Listen closely, {player.get('name')}: '{top['title']}' needs doing. Use '!jobs' to review live contracts.",
+            npc_bark='Check the board if you want work.',
+            proposed_action='offer_storylet',
+            offer_index=0,
+            mood='conspiratorial',
+        )
+
+    deeds = player.get('recent_deeds') or []
+    deed_ref = f" Word of '{deeds[-1]}' reached {dossier.get('planet')}." if deeds else ''
+    return dict(
+        reply=f"{dossier.get('planet')} keeps moving, {player.get('name')} ({player.get('act_title')}).{deed_ref}"[:220],
+        npc_bark='',
+        proposed_action='none',
+        offer_index=-1,
+        mood='respectful',
+    )
+
+
+CHAT_WIRE_MAX_CHARS = 176
+CHAT_WIRE_MAX_BYTES = 196
+
+
+def _clip_chat(text: str, max_chars: int, max_bytes: int = CHAT_WIRE_MAX_BYTES) -> str:
+    """Clip chat text to fit both `_say` char caps and C++ `kMaxChatBytes` UTF-8 byte caps."""
+    chars = max(0, int(max_chars))
+    bcap = max(0, int(max_bytes))
+    if chars == 0 or bcap == 0:
+        return ''
+    out = dq_mod._clip(str(text or ''), chars)
+    while out and len(out.encode('utf-8')) > bcap:
+        nxt = dq_mod._clip(out[:-1], max(0, len(out) - 1))
+        out = nxt if len(nxt) < len(out) else out[:-1]
+    return out
+
+
+def _append_chat_tag(reply: str, full_tag: str, short_tag: str,
+                     max_chars: int, max_bytes: int) -> str:
+    """Append a grounded contract/hint suffix while keeping `[npc] reply` within chat wire limits."""
+    tag = full_tag
+    if len(tag) > max_chars - 28 or len(tag.encode('utf-8')) > max_bytes - 28:
+        tag = short_tag
+    head = _clip_chat(
+        reply,
+        max(24, max_chars - len(tag)),
+        max(24, max_bytes - len(tag.encode('utf-8'))),
+    )
+    return f"{head}{tag}" if head else tag.strip()
+
+
+def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict,
+                            pdva_result: dict, dossier: dict) -> dict:
+    """Validate LLM-proposed NPC action strictly against server ground truth BEFORE mutating any state."""
+    res = dict(pdva_result or {})
+    action = str(res.get('proposed_action') or 'none').strip()
+    npc_name = str(npc_rec.get('name') or 'Arbiter')
+    prefix = f"[{npc_name}] "
+    max_body_chars = max(60, CHAT_WIRE_MAX_CHARS - len(prefix))
+    max_body_bytes = max(60, CHAT_WIRE_MAX_BYTES - len(prefix.encode('utf-8')))
+    reply = _clip_chat(str(res.get('reply') or '').strip(), max_body_chars, max_body_bytes) or f"{npc_name}: Keep your wits sharp."
+    bark = dq_mod._clip(str(res.get('npc_bark') or '').strip(), 84)
+    role = str(npc_rec.get('role') or '')
+    fid = str(npc_rec.get('faction_id') or '').strip().lower()
+    prec = daemon._ensure_player(pname, mark_dirty=True)
+    ch = ensure_chronicle(prec)
+
+    applied = 'none'
+    rejected_reason = ''
+    ind_state = (dossier.get('induction_status') or {}).get('status')
+
+    if action == 'start_induction':
+        if role == 'leader' and fid and ind_state == 'eligible' and hasattr(daemon, '_start_faction_induction'):
+            out_ind = daemon._start_faction_induction(guest_entry, fid)
+            if out_ind.get('started'):
+                applied = 'start_induction'
+            else:
+                rejected_reason = str(out_ind.get('reason') or 'induction_blocked')
+        else:
+            rejected_reason = str((dossier.get('induction_status') or {}).get('detail') or 'Not eligible for faction induction here.')
+    elif action in ('complete_induction', 'check_turnin'):
+        active_list = [q for q in (prec.get('active_dynamic_quests') or ()) if isinstance(q, dict) and not q.get('completed')]
+        turnin_q = next(
+            (
+                q for q in active_list
+                if (dq_mod.current_stage(q) or {}).get('kind') == 'return_turnin'
+                and (not q.get('faction_induction_id') or q.get('faction_induction_id') == fid)
+            ),
+            None,
+        )
+        if turnin_q is not None and hasattr(daemon, '_handle_dynamic_quest_turnin'):
+            ok_ti, ti_msg = daemon._handle_dynamic_quest_turnin(pname, guest_entry, turnin_q)
+            if ok_ti:
+                applied = action
+            else:
+                rejected_reason = ti_msg
+                reply = _clip_chat(ti_msg, max_body_chars, max_body_bytes)
+        else:
+            rejected_reason = 'No contract is ready for turn-in here yet.'
+    elif action == 'offer_storylet':
+        offers = list(getattr(daemon, 'board_offers', ()) or ())
+        idx = int(res.get('offer_index', -1))
+        if 0 <= idx < len(offers):
+            applied = 'offer_storylet'
+            if offers[idx]['title'] not in reply and '!jobs' not in reply:
+                reply = _append_chat_tag(
+                    reply,
+                    f" ({offers[idx]['title'][:42]} - !jobs accept {idx + 1})",
+                    f" (!jobs accept {idx + 1})",
+                    max_body_chars,
+                    max_body_bytes,
+                )
+        else:
+            rejected_reason = 'Invalid offer_index outside live board.'
+    elif action == 'open_board':
+        cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+        if cid is not None and hasattr(daemon, '_open_job_board_menu'):
+            daemon._open_job_board_menu(int(cid), pname, guest_entry)
+            applied = 'open_board'
+        else:
+            rejected_reason = 'Client GUI menu unavailable.'
+    elif action == 'none':
+        offers = list(getattr(daemon, 'board_offers', ()) or ())
+        speech_txt = str(dossier.get('speech') or '')
+        if (
+            offers
+            and (role == 'quest_broker' or dq_mod.looks_like_quest_inquiry(speech_txt))
+            and not any(str(o.get('title') or '') in reply for o in offers if o.get('title'))
+            and '!jobs' not in reply
+        ):
+            reply = _append_chat_tag(
+                reply,
+                f" ({str(offers[0].get('title') or '')[:42]} - !jobs)",
+                " (!jobs)",
+                max_body_chars,
+                max_body_bytes,
+            )
+
+    if action in ('start_induction', 'complete_induction', 'check_turnin') and rejected_reason:
+        reply = _clip_chat(rejected_reason, max_body_chars, max_body_bytes)
+        bark = ''
+
+    # Emit grounded chat + optional NPC overhead bark
+    daemon._say(f"{prefix}{reply}")
+    npc_id = int(npc_rec.get('id') or 0)
+    if bark and npc_id > 0 and hasattr(daemon, '_sandbox_op'):
+        try:
+            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', bark)
+        except RuntimeError:
+            pass
+
+    mem_bucket = list((ch.get('npc_memory') or {}).get(npc_name, ()))
+    mem_entry = dq_mod._clip(f"Said: '{str(dossier.get('speech') or '')[:50]}' -> {applied}", 110)
+    mem_bucket.append(mem_entry)
+    ch.setdefault('npc_memory', {})[npc_name] = mem_bucket[-3:]
+    daemon._dirty_players.add(pname)
+    daemon._save_players()
+    return dict(ok=True, reply=reply, applied_action=applied, rejected_reason=rejected_reason)
+
+
+def format_story_chronicle(prec: dict) -> str:
+    ch = ensure_chronicle(prec)
+    traits = ch.get('traits') or {}
+    top_traits = [f"{k}:{v}" for k, v in sorted(traits.items(), key=lambda kv: -int(kv[1])) if int(v) > 0][:3]
+    deeds = ch.get('deeds') or []
+    recent_d = '; '.join(str(d.get('title') or '') for d in deeds[-3:] if isinstance(d, dict)) or 'None recorded yet'
+    nems = active_nemeses(prec)
+    nem_txt = ', '.join(n['name'] for n in nems) if nems else 'None'
+    return (
+        f"[CHRONICLE] {ch['act_title']} | Traits: {', '.join(top_traits) or 'Unformed'} | "
+        f"Nemeses: {nem_txt} | Recent Deeds: {recent_d}"
+    )

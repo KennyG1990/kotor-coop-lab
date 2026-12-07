@@ -1,0 +1,266 @@
+{
+  "date": "2026-12-07",
+  "suite": "QUEST-3 / FACTION-2 / STORY-1 / MMO-BUG-10 Zero-Cheat Live E2E",
+  "all_passed": true,
+  "passed_count": 20,
+  "total_count": 20,
+  "metrics": {
+    "max_server_step_sec_during_ai": 0.25,
+    "hidden_beks_challenger_rounds": 0
+  },
+  "screenshots": {
+    "factions_comlink": {
+      "file": "factions_comlink.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 726447,
+      "mean_rgb": [
+        29.4,
+        31.5,
+        22.4
+      ]
+    },
+    "thief_drop": {
+      "file": "thief_drop.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 2449635,
+      "mean_rgb": [
+        57.8,
+        74.5,
+        67.0
+      ]
+    },
+    "journal_complete": {
+      "file": "journal_complete.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 819796,
+      "mean_rgb": [
+        32.1,
+        37.4,
+        27.2
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "client_joined_tar_m02aa_ready",
+      "passed": true,
+      "detail": {
+        "module": "tar_m02aa"
+      }
+    },
+    {
+      "name": "instant_join_retired_with_lore_gate",
+      "passed": true,
+      "detail": {
+        "lore_gate_count": 2,
+        "affiliations": []
+      }
+    },
+    {
+      "name": "factions_comlink_ui_lore_only_no_instant_join",
+      "passed": true,
+      "detail": {
+        "shot": {
+          "width": 1920,
+          "height": 1080,
+          "bytes": 726447,
+          "mean_rgb": [
+            29.4,
+            31.5,
+            22.4
+          ]
+        },
+        "factions_menu_rows": 5,
+        "leads_screen": "in_game_menu",
+        "leads_rows": 5,
+        "has_lore_lead_msg": true
+      }
+    },
+    {
+      "name": "job_board_surfaced_stolen_heirloom_zero_cheat",
+      "passed": true,
+      "detail": {
+        "slot": 2
+      }
+    },
+    {
+      "name": "broker_menu_opened",
+      "passed": true,
+      "detail": {
+        "screen": "in_game_menu",
+        "cli_id": 178,
+        "host_id": 505
+      }
+    },
+    {
+      "name": "accepted_heirloom_via_broker_terminal",
+      "passed": true,
+      "detail": {
+        "qid": "6a767f70"
+      }
+    },
+    {
+      "name": "thief_npc_clicked_opened_confront_menu",
+      "passed": true,
+      "detail": {
+        "screen": "in_game_menu",
+        "cli_id": 185,
+        "host_id": 522
+      }
+    },
+    {
+      "name": "heirloom_stage1_loot_drop_spawned_and_rendered",
+      "passed": true,
+      "detail": {
+        "stage": "loot_pickup",
+        "shot": {
+          "width": 1920,
+          "height": 1080,
+          "bytes": 2449635,
+          "mean_rgb": [
+            57.8,
+            74.5,
+            67.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "negative_turnin_blocked_before_pickup",
+      "passed": true,
+      "detail": {
+        "ok_early": false,
+        "msg_early": "[TURN-IN BLOCKED] AriaRelic: finish current objective first -> Loot Stolen Heirloom Robes (g_a_clothes05) from dropped pack."
+      }
+    },
+    {
+      "name": "live_engine_inventory_holds_recovered_heirloom",
+      "passed": true,
+      "detail": {
+        "stage": "return_turnin",
+        "resref": "g_a_clothes05",
+        "has_item": true,
+        "count": 1
+      }
+    },
+    {
+      "name": "patron_turnin_consumed_live_item_and_completed_quest",
+      "passed": true,
+      "detail": {
+        "completed": true,
+        "has_after": false,
+        "spawns_left": 0
+      }
+    },
+    {
+      "name": "journal_screen_rendered_1080p",
+      "passed": true,
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "bytes": 819796,
+        "mean_rgb": [
+          32.1,
+          37.4,
+          27.2
+        ]
+      }
+    },
+    {
+      "name": "broker_menu_opened_for_abandon_test",
+      "passed": true,
+      "detail": {
+        "screen": "in_game_menu",
+        "cli_id": 178
+      }
+    },
+    {
+      "name": "abandon_leaves_zero_orphan_entities_in_host_dumpstate",
+      "passed": true,
+      "detail": {
+        "before": [
+          528,
+          529,
+          530,
+          533
+        ],
+        "still_present": [],
+        "dq_spawns": 0
+      }
+    },
+    {
+      "name": "grounded_npc_dialogue_chronicle_and_nonblocking_step",
+      "passed": true,
+      "detail": {
+        "npc_name": "Inspector Garren",
+        "has_chronicle": true,
+        "has_npc_reply": true,
+        "max_step_sec": 0.25,
+        "events_tail": [
+          "[PERK UNLOCKED] AriaRelic (Hidden Beks \u2014 Street Runner): Bek Grit (Toughness, +5% XP)",
+          "[CONTRACT COMPLETE] AriaRelic resolved 'Stolen Relic: Vulkar Pickpocket Rix': +450 XP, +225 cr, Item=g_a_class5001, +105 Rep(hidden_beks), +10 Influence, Opinion(Inspector Garren)=",
+          "[CONTRACT ACCEPTED] AriaRelic: 'The Courier's Last Run' added to KotOR Journal [J] -> Sector tar_m02aa (Courier Selene was found dead in a rain-slick alley of Upper City South on T",
+          "[ABANDON] AriaRelic abandoned dynamic contracts.",
+          "[Inspector Garren] Work, always, for those who can keep their hands steady and their mouths shut, and you've already shown you can handle a delicate job without spilling blood. The",
+          "[CHRONICLE] Act I: Frontier Spark | Traits: merciful:1 | Nemeses: Krel the Unsettled Score | Recent Deeds: Stolen Relic: Vulkar Pickpocket Rix; Stolen Relic: Vulkar Pickpocket Rix"
+        ]
+      }
+    },
+    {
+      "name": "hidden_beks_hq_leader_menu_opened",
+      "passed": true,
+      "detail": {
+        "screen": "in_game_menu",
+        "leader": "Gadon Thek",
+        "cli_id": 172,
+        "host_id": 485
+      }
+    },
+    {
+      "name": "hidden_beks_lore_induction_started",
+      "passed": true,
+      "detail": {
+        "qid": "561f7d39"
+      }
+    },
+    {
+      "name": "hidden_beks_proof_item_in_live_inventory",
+      "passed": true,
+      "detail": {
+        "has_proof": true,
+        "cnt_init": 1,
+        "cnt_before": 2,
+        "tpl": "g_w_iongren01"
+      }
+    },
+    {
+      "name": "hidden_beks_hq_leader_turnin_menu_opened",
+      "passed": true,
+      "detail": {
+        "screen": "in_game_menu",
+        "cli_id": 172
+      }
+    },
+    {
+      "name": "hidden_beks_hq_lore_induction_complete_and_consumed_proof",
+      "passed": true,
+      "detail": {
+        "affiliations": [
+          "hidden_beks"
+        ],
+        "rep": 205,
+        "perks": [
+          "hidden_beks:1"
+        ],
+        "cnt_init": 1,
+        "cnt_before": 2,
+        "cnt_after": 1,
+        "proof_consumed": true,
+        "has_after": true
+      }
+    }
+  ]
+}

@@ -1798,6 +1798,14 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
     } else if (!_config.dedicated && _game.party().getLeader().get() == &creature) {
         look.playerName = (_config.playerName.empty() ? std::string("Host") : _config.playerName).substr(0, 32);
         look.colour = chatColourFor(0);
+    } else {
+        for (const auto &leg : _legends) {
+            if (leg.creatureId == creature.id() && !leg.name.empty()) {
+                look.playerName = leg.name.substr(0, 32);
+                look.colour = chatColourFor(0);
+                break;
+            }
+        }
     }
     const auto &sp = creature.speciesLook();
     if (!sp.empty()) {
@@ -1881,7 +1889,7 @@ std::vector<CoopSession::Presence> CoopSession::presences() const {
                 label = coopStandInLabel(static_cast<const Creature &>(*object).name(), label);
             }
             result.push_back({std::move(object), label, replica.state.look.colour, hostId == controlled,
-                              (replica.state.flags & kFlagPartyMember) == 0});
+                              (replica.state.flags & kFlagPlayer) != 0 && (replica.state.flags & kFlagPartyMember) == 0});
         }
     }
     return result;

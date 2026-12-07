@@ -466,7 +466,7 @@ class SandboxClusterCoordinator:
         self.config = config.clean()
         self.gateway_zone = self.config.zone_id
         self.seed = seed
-        self.ai_router = ai_router
+        self.ai_router = ai_router if ai_router is not None else sbx_srv.SandboxAiRouter(self.root, self.config)
         self.loopback_only = bool(loopback_only)
         self.isolated_runtime = bool(isolated_runtime)
         self.shard_spawner = shard_spawner
@@ -1853,6 +1853,8 @@ class SandboxClusterCoordinator:
                         pass
         for shard in active_shards:
             self._close_shard(shard, shutdown_sent=True)
+        if hasattr(self.ai_router, 'shutdown'):
+            self.ai_router.shutdown(wait=False)
         if self.isolated_runtime:
             eng_mod._discard_engine_copies(wait=15)
 

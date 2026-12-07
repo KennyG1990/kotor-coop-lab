@@ -316,7 +316,7 @@ class BugHuntWave13Tests(unittest.TestCase):
             b_qid = daemon._ensure_player('Aria')['active_dynamic_quests'][-1]['qid']
             self.assertIn(b_qid, daemon.dq_spawns)
             self.assertGreater(daemon.dq_spawns[b_qid]['champion_id'], 0)
-            self.assertTrue(any(c.startswith('coopsandbox spawn g_darkjedi01 ') and c.split()[6] == '1' for c in host.commands))
+            self.assertTrue(any(c.startswith(('coopsandbox spawn g_mandalor01 ', 'coopsandbox spawn g_darkjedi01 ')) and c.split()[6] == '1' for c in host.commands))
 
             # Safe-zone pacification check keeps Trial, Hidden, and DQ champions protected in managed_ids
             daemon._update_combat_and_spawns(host.state('netstatus'), {'nearby': list(host.spawned)}, time.monotonic())

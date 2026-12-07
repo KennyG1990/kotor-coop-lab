@@ -107,22 +107,48 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             host.chat_lines.append('Kael: !hidden hidden_beks')
             daemon.step()
             self.assertEqual(daemon.hidden_spawns, {})
-            self.assertTrue(any('join Hidden Beks' in e for e in daemon.events))
+            self.assertTrue(any('Hidden Beks' in e for e in daemon.events))
 
-            # Join Hidden Beks -> Rank 1 + Toughness (84) via atomic coopsandbox perk
+            # Negative Lore Gate check: instant `!join beks` refuses membership cleanly
             host.chat_lines.append('Kael: !join beks')
             daemon.step()
             prec = daemon.players['Kael']
+            self.assertNotIn('hidden_beks', prec['affiliations'])
+            self.assertTrue(any('[LORE GATE]' in e for e in daemon.events))
+
+            # Positive Lore Induction via HQ Leader Gadon Thek -> kill challenger -> loot proof -> turn in!
+            gadon = next(l for l in host.legends if 'Gadon' in l['name'])
+            gadon['talkRequests'] = 1
+            daemon.step()
+            self.assertTrue(host.menus_sent)
+            host.chat_lines.append('Kael: !_menu 0')
+            daemon.step()
+            ind_q = next(q for q in prec['active_dynamic_quests'] if q.get('faction_induction_id') == 'hidden_beks')
+            qid = ind_q['qid']
+            champ_id = daemon.dq_spawns[qid]['champion_id']
+            for sp in host.spawned:
+                if sp['id'] == champ_id:
+                    sp['dead'] = True
+            daemon.step()
+            did = daemon.dq_spawns[qid]['drop_id']
+            host.interactions.append({'clientId': 7, 'player': 'Kael', 'role': f'dq_drop_{qid}', 'targetId': did})
+            daemon.step()
+            gadon['talkRequests'] = 2
+            daemon.step()
+            host.chat_lines.append('Kael: !_menu 0')
+            daemon.step()
             self.assertIn('hidden_beks', prec['affiliations'])
             self.assertEqual(prec['reputation']['hidden_beks'], 100)
             self.assertIn('hidden_beks:1', prec['unlocked_perks'])
             self.assertTrue(any(84 in p['feats'] for p in host.perks))
 
-            # Negative check: Rival conflict prevents joining Black Vulkars while in Hidden Beks
+            # Negative check: Rival conflict prevents joining or starting Black Vulkars while in Hidden Beks
             host.chat_lines.append('Kael: !join vulkars')
             daemon.step()
             self.assertNotIn('black_vulkars', prec['affiliations'])
             self.assertTrue(any('RIVAL CONFLICT' in e for e in daemon.events))
+            blk_vulkar = daemon._start_faction_induction(host.clients[0], 'black_vulkars')
+            self.assertEqual(blk_vulkar.get('reason'), 'rival_conflict')
 
             # Negative check: Hidden Quest still blocked at 100 < 200 rep
             host.chat_lines.append('Kael: !hidden')
@@ -163,13 +189,26 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             self.assertTrue({'g_a_class5002', 'g_w_blstrpstl005', 'g_i_belt004'}.issubset(granted))
             self.assertTrue(any(113 in p['feats'] for p in host.perks))
 
-            # Leave Hidden Beks -> rep drops & Black Vulkars join now succeeds
+            # Leave Hidden Beks (forges Nemesis) -> rep drops & Black Vulkars Lore Induction at tar_m10aa now succeeds
             host.chat_lines.append('Kael: !leave hidden_beks')
             daemon.step()
             self.assertNotIn('hidden_beks', prec['affiliations'])
             self.assertEqual(prec['reputation']['hidden_beks'], 325)
-            host.chat_lines.append('Kael: !join black_vulkars')
+            self.assertTrue(prec['chronicle']['nemeses'])
+            daemon.zone = sbx_mod.ZONE_BY_ID['tar_m10aa']
+            bv_res = daemon._start_faction_induction(host.clients[0], 'black_vulkars')
+            self.assertTrue(bv_res['started'])
+            bv_qid = bv_res['qid']
+            bv_champ = daemon.dq_spawns[bv_qid]['champion_id']
+            for sp in host.spawned:
+                if sp['id'] == bv_champ:
+                    sp['dead'] = True
             daemon.step()
+            bv_drop = daemon.dq_spawns[bv_qid]['drop_id']
+            host.interactions.append({'clientId': 7, 'player': 'Kael', 'role': f'dq_drop_{bv_qid}', 'targetId': bv_drop})
+            daemon.step()
+            ok_bv, _ = daemon._handle_dynamic_quest_turnin('Kael', host.clients[0], next(q for q in prec['active_dynamic_quests'] if q['qid'] == bv_qid))
+            self.assertTrue(ok_bv)
             self.assertIn('black_vulkars', prec['affiliations'])
             self.assertTrue(any(28 in p['feats'] for p in host.perks))
 
@@ -184,21 +223,37 @@ class FactionDaemonWorkflowTests(unittest.TestCase):
             daemon.initialize_world()
             daemon.step()
 
-            # Negative check: Lv 1 rejected from !join jedi_order
+            # Negative check: Lv 1 rejected from !join jedi_order and from HQ induction
             host.chat_lines.append('Kael: !join jedi_order')
             daemon.step()
             self.assertNotIn('jedi_order', daemon.players['Kael']['affiliations'])
-            self.assertEqual(daemon.trials, {})
+            lv1_ind = daemon._start_faction_induction(host.clients[0], 'jedi_order')
+            self.assertEqual(lv1_ind.get('reason'), 'level_too_low')
 
-            # Grant Lv 8 XP & initiate Jedi Trial -> kill champion -> coopsandbox perk + Padawan
+            # Promote to Lv 8, talk to Master Vandar -> pass Code Pillar + defeat Trial Arbiter + return Crystal
             host.clients[0]['guest']['level'] = 8
-            host.chat_lines.append('Kael: !join jedi')
+            vandar = next(l for l in host.legends if 'Vandar' in l['name'])
+            vandar['talkRequests'] = 1
             daemon.step()
-            self.assertIn('Kael', daemon.trials)
-            champ_id = daemon.trials['Kael']['champion_id']
+            host.chat_lines.append('Kael: !_menu 0')
+            daemon.step()
+            qid = next(q['qid'] for q in daemon.players['Kael']['active_dynamic_quests'] if q.get('faction_induction_id') == 'jedi_order')
+            nid = daemon.dq_spawns[qid]['nexus_id']
+            host.interactions.append({'clientId': 7, 'player': 'Kael', 'role': f'dq_nexus_{qid}', 'targetId': nid})
+            daemon.step()
+            host.chat_lines.append('Kael: !_menu 0')
+            daemon.step()
+            champ_id = daemon.dq_spawns[qid]['champion_id']
             for sp in host.spawned:
                 if sp['id'] == champ_id:
                     sp['dead'] = True
+            daemon.step()
+            did = daemon.dq_spawns[qid]['drop_id']
+            host.interactions.append({'clientId': 7, 'player': 'Kael', 'role': f'dq_drop_{qid}', 'targetId': did})
+            daemon.step()
+            vandar['talkRequests'] = 2
+            daemon.step()
+            host.chat_lines.append('Kael: !_menu 0')
             daemon.step()
             prec = daemon.players['Kael']
             self.assertIn('jedi_order', prec['affiliations'])
@@ -240,17 +295,18 @@ class FactionAdversarialTests(unittest.TestCase):
             daemon.initialize_world()
             daemon.step()
 
-            # Swear into The Exchange first (rival of Jedi Order)
-            host.chat_lines.append('Aria: !join exchange')
-            daemon.step()
+            # Swear into The Exchange first via lore induction (rival of Jedi Order)
+            exch = daemon._complete_faction_induction(host.clients[0], fac_mod.FACTION_BY_ID['the_exchange'], daemon._ensure_player('Aria'))
+            self.assertTrue(exch['joined'])
             self.assertIn('the_exchange', daemon.players['Aria']['affiliations'])
 
-            # Attempting !jedi or direct trial request MUST be blocked cleanly
+            # Attempting !jedi, HQ Jedi induction, or direct trial request MUST be blocked cleanly
             host.chat_lines.append('Aria: !jedi')
             daemon.step()
             self.assertNotIn('Aria', daemon.trials)
             self.assertNotIn('jedi_order', daemon.players['Aria']['affiliations'])
             self.assertTrue(any('[RIVAL CONFLICT]' in line for line in daemon.events))
+            self.assertEqual(daemon._start_faction_induction(host.clients[0], 'jedi_order').get('reason'), 'rival_conflict')
 
             # Direct _handle_trial_request also refuses rival conflict
             res = daemon._handle_trial_request(host.clients[0], 'jedi')
@@ -273,18 +329,35 @@ class FactionAdversarialTests(unittest.TestCase):
             self.assertTrue(any('coopsandbox open_doors' in c for c in host.commands))
             self.assertTrue(any('Field Marshal Cassus' == r['name'] for r in daemon.hub_legends.values()))
 
-            joined = daemon._join_faction(host.clients[0], 'mandalorians')
-            self.assertTrue(joined['joined'])
-            self.assertEqual(joined['title'], 'Mandalorian Soldier')
+            # Negative Lore Gate check: instant chat !join mandalorians never works
+            host.chat_lines.append('Cander: !join mandalorians')
+            daemon.step()
+            self.assertNotIn('mandalorians', daemon.players['Cander']['affiliations'])
 
-            # Force-awakened player is blocked from joining Mandalorian Clans
+            # Complete Mandalorian Rite of the Resol'nare via HQ Leader
+            m_ind = daemon._start_faction_induction(host.clients[0], 'mandalorians')
+            self.assertTrue(m_ind['started'])
+            mqid = m_ind['qid']
+            mcid = daemon.dq_spawns[mqid]['champion_id']
+            for sp in host.spawned:
+                if sp['id'] == mcid:
+                    sp['dead'] = True
+            daemon.step()
+            mdrop = daemon.dq_spawns[mqid]['drop_id']
+            host.interactions.append({'clientId': 7, 'player': 'Cander', 'role': f'dq_drop_{mqid}', 'targetId': mdrop})
+            daemon.step()
+            ok_ti, _ = daemon._handle_dynamic_quest_turnin('Cander', host.clients[0], daemon.players['Cander']['active_dynamic_quests'][0])
+            self.assertTrue(ok_ti)
+            self.assertEqual(daemon.players['Cander']['composed_title'], 'Mandalorian Soldier')
+
+            # Force-awakened player is blocked from Mandalorian induction
             host.clients.append(
                 dict(id=8, name='Vrook', guest=dict(id=201, name='Vrook', level=8, xp=28000, credits=200, hp=90, position=[8.0, -2.0, 8.60], classes=[{'clazz': 3, 'level': 8}])),
             )
             daemon.players['Vrook'] = daemon._ensure_player('Vrook')
             daemon.players['Vrook']['awakened'] = True
-            blocked = daemon._join_faction(host.clients[1], 'mandalorians')
-            self.assertFalse(blocked['joined'])
+            blocked = daemon._start_faction_induction(host.clients[1], 'mandalorians')
+            self.assertFalse(blocked['started'])
             self.assertEqual(blocked['reason'], 'force_locked_out')
 
 
