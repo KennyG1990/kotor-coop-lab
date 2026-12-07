@@ -200,7 +200,12 @@ class ClipboardAndLauncherEndpointsTests(unittest.TestCase):
                     'save_key_from_clipboard',
                     return_value=dict(saved=True, hint='ending 4321', clipboard_cleared=True, check=dict(ok=True, text='OK')),
                 ), mock.patch.object(openrouter_setup, 'check_key', return_value='OpenRouter reachable, key accepted.'):
-                    req = Request(base + '/api/openrouter/key-clipboard', data=b'{}', headers={'Content-Type': 'application/json'}, method='POST')
+                    req = Request(
+                        base + '/api/openrouter/key-clipboard',
+                        data=b'{}',
+                        headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
+                        method='POST',
+                    )
                     clip_res = json.loads(urlopen(req).read())
                     self.assertTrue(clip_res['ok'])
                     self.assertEqual(clip_res['hint'], 'ending 4321')
@@ -215,7 +220,7 @@ class ClipboardAndLauncherEndpointsTests(unittest.TestCase):
                             efforts=dict(story='high'),
                             usd_hour_cap=1.0,
                         )).encode('utf-8'),
-                        headers={'Content-Type': 'application/json'},
+                        headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                         method='POST',
                     )
                     cfg_res = json.loads(urlopen(cfg_req).read())

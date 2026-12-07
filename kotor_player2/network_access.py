@@ -191,9 +191,19 @@ class UpnpPortMapper:
         return locations
 
     def _default_http(self, url: str, *, method: str = 'GET', body: bytes | None = None, headers: dict | None = None, timeout: float = 3.5) -> tuple[int, str]:
-        req = urllib.request.Request(url, data=body, headers=dict(headers or {}), method=method)
+        safe_url, initial_host = self._validated_router_url(url)
+        mapper = self
+
+        class _SafeRouterRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                target = urllib.parse.urljoin(req.full_url, str(newurl or ''))
+                mapper._validated_router_url(target, expected_host=initial_host)
+                return super().redirect_request(req, fp, code, msg, headers, target)
+
+        opener = urllib.request.build_opener(_SafeRouterRedirectHandler, urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(safe_url, data=body, headers=dict(headers or {}), method=method)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 raw = resp.read(MAX_UPNP_XML_BYTES + 1)
                 if len(raw) > MAX_UPNP_XML_BYTES:
                     raise ValueError('UPnP response exceeded 64 KB limit.')
@@ -203,7 +213,12 @@ class UpnpPortMapper:
             return int(err.code), raw.decode('utf-8', 'replace')
 
     def _validated_router_url(self, url: str, *, expected_host: str = '') -> tuple[str, str]:
-        parsed = urllib.parse.urlparse(str(url or '').strip())
+        raw = str(url or '').strip()
+        if not raw or any(ch.isspace() or ord(ch) < 32 for ch in raw):
+            raise ValueError(f'Rejected invalid UPnP URL: {url!r}')
+        parsed = urllib.parse.urlparse(raw)
+        if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or ''):
+            raise ValueError(f'Rejected UPnP URL containing userinfo credentials: {url!r}')
         if parsed.scheme.lower() != 'http' or not parsed.hostname:
             raise ValueError(f'Rejected non-HTTP or hostless UPnP URL: {url!r}')
         host = parsed.hostname

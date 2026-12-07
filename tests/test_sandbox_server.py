@@ -769,7 +769,7 @@ class LauncherDedicatedSandboxHttpTests(unittest.TestCase):
                 # Negative: cannot start dedicated server before KotOR retail data copied
                 with self.assertRaises(HTTPError) as err:
                     urlopen(Request(base + '/api/sandbox/start-server', data=b'{}',
-                                    headers={'Content-Type': 'application/json'}, method='POST'))
+                                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token}, method='POST'))
                 self.assertEqual(err.exception.code, 400)
 
                 # Copy fake retail game files
@@ -778,7 +778,7 @@ class LauncherDedicatedSandboxHttpTests(unittest.TestCase):
                 urlopen(Request(
                     base + '/api/start-copy',
                     data=json.dumps(dict(source=str(retail), game_id='k1')).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )).read()
                 for _ in range(40):
@@ -795,7 +795,7 @@ class LauncherDedicatedSandboxHttpTests(unittest.TestCase):
                         fallback_models=['google/gemini-2.5-flash'],
                         api_key='sk-or-test-key-987654321',
                     )).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )).read())
                 self.assertTrue(ping_res['ok'])
@@ -805,7 +805,7 @@ class LauncherDedicatedSandboxHttpTests(unittest.TestCase):
                 srv_res = json.loads(urlopen(Request(
                     base + '/api/sandbox/start-server',
                     data=json.dumps(dict(port=27019, zone_id='korr_m36aa', jedi_unlock_level=8, xp_multiplier=0.5)).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )).read())
                 self.assertTrue(srv_res['ok'])
@@ -816,7 +816,7 @@ class LauncherDedicatedSandboxHttpTests(unittest.TestCase):
                 cli_res = json.loads(urlopen(Request(
                     base + '/api/sandbox/connect-client',
                     data=json.dumps(dict(address='127.0.0.1:27019', player_name='Revanchist', base_class='soldier')).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )).read())
                 self.assertTrue(cli_res['ok'])
@@ -827,7 +827,7 @@ class LauncherDedicatedSandboxHttpTests(unittest.TestCase):
 
                 # 4. Stop server cleanly
                 stop_res = json.loads(urlopen(Request(base + '/api/sandbox/stop-server', data=b'{}',
-                                                      headers={'Content-Type': 'application/json'}, method='POST')).read())
+                                                      headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token}, method='POST')).read())
                 self.assertTrue(stop_res['ok'])
                 self.assertFalse(stop_res['server']['running'])
             finally:

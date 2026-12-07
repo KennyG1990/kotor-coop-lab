@@ -9,6 +9,7 @@ Serves `launcher_ui.html`, the 16-slide convention hype deck (`/slides/*`), and 
 """
 from dataclasses import asdict
 from datetime import date
+import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -87,29 +88,42 @@ def open_launcher_window(url):
     return None
 
 
+def _is_unc_or_device_path(raw: str) -> bool:
+    """Return True if `raw` is a UNC/SMB network path, Win32 device namespace, or contains NUL bytes."""
+    text = str(raw or '').strip().strip('"')
+    if not text or '\x00' in text:
+        return '\x00' in str(raw or '')
+    return text.startswith(('\\\\', '//'))
+
+
 def pick_folder_dialog(initial_dir='', title='Select your Star Wars: Knights of the Old Republic folder'):
     """Open a native Windows folder picker dialog via STA PowerShell (zero external dependencies)."""
     if os.name != 'nt':
         return None
-    safe_title = title.replace("'", "''")
-    safe_init = str(initial_dir or '').replace("'", "''")
+    title_str = str(title or 'Select Folder')
+    init_str = str(initial_dir or '')
+    if '\x00' in title_str or '\x00' in init_str or _is_unc_or_device_path(init_str):
+        return None
     script = (
         "Add-Type -AssemblyName System.Windows.Forms; "
         "[System.Windows.Forms.Application]::EnableVisualStyles(); "
         "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
-        f"$dlg.Description = '{safe_title}'; "
+        "$dlg.Description = [string]$env:KOTOR_DLG_TITLE; "
         "$dlg.ShowNewFolderButton = $false; "
         "$dlg.AutoUpgradeEnabled = $true; "
-        f"if ('{safe_init}' -and (Test-Path -LiteralPath '{safe_init}')) {{ $dlg.SelectedPath = '{safe_init}' }}; "
+        "if ($env:KOTOR_DLG_INIT -and (Test-Path -LiteralPath $env:KOTOR_DLG_INIT)) { $dlg.SelectedPath = $env:KOTOR_DLG_INIT }; "
         "$top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; "
         "if ($dlg.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { "
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Write-Output $dlg.SelectedPath }"
     )
+    env = dict(os.environ)
+    env['KOTOR_DLG_TITLE'] = title_str
+    env['KOTOR_DLG_INIT'] = init_str
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     try:
         completed = subprocess.run(
             ['powershell', '-NoProfile', '-Sta', '-Command', script],
-            capture_output=True, text=True, encoding='utf-8', timeout=180, creationflags=flags,
+            capture_output=True, text=True, encoding='utf-8', timeout=180, creationflags=flags, env=env,
         )
         chosen = (completed.stdout or '').strip()
         return chosen or None
@@ -157,18 +171,27 @@ def create_desktop_shortcut(root):
     lnk_path = desktop / 'KotOR Unscripted.lnk'
     ico_path = root / 'kotor_player2' / 'media' / 'unscripted.ico'
 
+    if any('\x00' in str(x) for x in (lnk_path, target, root, args, ico_path)):
+        return False, 'Could not create shortcut: invalid NUL byte in path.'
+
     ps = (
         "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut('{str(lnk_path).replace(chr(39), chr(39)*2)}'); "
-        f"$s.TargetPath = '{str(target).replace(chr(39), chr(39)*2)}'; "
-        f"$s.WorkingDirectory = '{str(root).replace(chr(39), chr(39)*2)}'; "
-        + (f"$s.Arguments = '{args.replace(chr(39), chr(39)*2)}'; " if args else '')
-        + (f"$s.IconLocation = '{str(ico_path).replace(chr(39), chr(39)*2)},0'; " if ico_path.is_file() else '')
-        + "$s.Description = 'Launch KotOR: Unscripted Setup & Companion'; $s.Save()"
+        "$s = $ws.CreateShortcut($env:KOTOR_LNK_PATH); "
+        "$s.TargetPath = $env:KOTOR_LNK_TARGET; "
+        "$s.WorkingDirectory = $env:KOTOR_LNK_WORKDIR; "
+        "if ($env:KOTOR_LNK_ARGS) { $s.Arguments = $env:KOTOR_LNK_ARGS }; "
+        "if ($env:KOTOR_LNK_ICON) { $s.IconLocation = ($env:KOTOR_LNK_ICON + ',0') }; "
+        "$s.Description = 'Launch KotOR: Unscripted Setup & Companion'; $s.Save()"
     )
+    env = dict(os.environ)
+    env['KOTOR_LNK_PATH'] = str(lnk_path)
+    env['KOTOR_LNK_TARGET'] = str(target)
+    env['KOTOR_LNK_WORKDIR'] = str(root)
+    env['KOTOR_LNK_ARGS'] = str(args or '')
+    env['KOTOR_LNK_ICON'] = str(ico_path) if ico_path.is_file() else ''
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     try:
-        subprocess.run(['powershell', '-NoProfile', '-Command', ps], check=True, timeout=15, creationflags=flags)
+        subprocess.run(['powershell', '-NoProfile', '-Command', ps], check=True, timeout=15, creationflags=flags, env=env)
         return True, f'Shortcut created on Desktop ({lnk_path.name}).'
     except (OSError, subprocess.SubprocessError) as error:
         return False, f'Could not create shortcut: {error}'
@@ -451,6 +474,8 @@ class LauncherState:
         raw = str(folder or '').strip().strip('"')
         if not raw:
             return dict(valid=False, path='', reason='Select or paste your KotOR installation folder.')
+        if _is_unc_or_device_path(raw):
+            return dict(valid=False, path='', reason='Network/UNC paths are not allowed; choose a local drive folder.')
         path = Path(raw)
         reason = games.check_game_source(game_id, path)
         free_bytes = shutil.disk_usage(self.root).free
@@ -467,7 +492,10 @@ class LauncherState:
         spec = games.profile_for(game_id)
         if not spec['enabled']:
             raise ValueError(f'{spec["short_title"]} support is Coming Soon.')
-        src = Path(str(source_folder or '').strip().strip('"'))
+        raw_src = str(source_folder or '').strip().strip('"')
+        if _is_unc_or_device_path(raw_src):
+            raise ValueError('Network/UNC paths are not allowed; choose a local drive folder.')
+        src = Path(raw_src)
         reason = games.check_game_source(game_id, src)
         if reason:
             raise ValueError(reason)
@@ -814,11 +842,16 @@ class LauncherState:
         except Exception:
             local_sha = ''
         gal_ok, gal_reason, gal_paths = games.validate_galaxy_installs(self.root, cfg.galaxy_mode)
+        public_cfg = asdict(cfg)
+        has_pw = bool(public_cfg.get('password'))
+        public_cfg.pop('password', None)
+        public_cfg['has_password'] = has_pw
         return dict(
             running=srv_running,
             pid=getattr(srv_proc, 'pid', 0) if srv_running else 0,
             exit_code=exit_code,
             rcon_ready=rcon_ready,
+            has_password=has_pw,
             lan_ip=net_snap['lan_ip'],
             network_access=net_snap,
             github_update=self._last_github_check,
@@ -836,7 +869,7 @@ class LauncherState:
                 auto_upload_enabled=bool(tok_cfg.get('auto_upload') or getattr(cfg, 'auto_report_crashes', False)),
                 from_env=bool(tok_cfg.get('from_env')),
             ),
-            config=asdict(cfg),
+            config=public_cfg,
             status=live_status,
             active_shards=list(live_status.get('active_shards') or []),
             cli_preview=' '.join(cli_parts),
@@ -1297,8 +1330,46 @@ class LauncherState:
     def get_public_directory(self, *, directory_url: str = '', galaxy_mode: str = '', search: str = '') -> dict:
         cfg = self._load_sandbox_cfg()
         raw_url = str(directory_url or '').strip() or str(getattr(cfg, 'directory_url', '') or '').strip() or dir_mod.DEFAULT_DIRECTORY_URL
-        clean_url = dir_mod.validate_directory_url(raw_url)
-        return dir_mod.fetch_directory(clean_url, galaxy_mode=galaxy_mode, search=search)
+        allow_lb = bool(self._sandbox_loopback_only)
+        clean_url = dir_mod.validate_directory_url(raw_url, allow_loopback=allow_lb, allow_private=False)
+        return dir_mod.fetch_directory(
+            clean_url,
+            galaxy_mode=galaxy_mode,
+            search=search,
+            allow_loopback=allow_lb,
+            allow_private=False,
+        )
+
+    def _is_allowed_external_url(self, url: str) -> bool:
+        raw = str(url or '').strip()
+        if not raw or len(raw) > 1024 or any(ch.isspace() or ord(ch) < 32 for ch in raw):
+            return False
+        parsed = urlparse(raw)
+        if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or ''):
+            return False
+        scheme = (parsed.scheme or '').lower()
+        if scheme not in ('http', 'https'):
+            return False
+        host = (parsed.hostname or '').lower()
+        if not host:
+            return False
+        if raw in (preflight.PLAYER2_URL, openrouter_setup.KEYS_PAGE):
+            return True
+        if scheme == 'https' and host == 'github.com':
+            cfg_repo = str(getattr(self._load_sandbox_cfg(), 'github_repo', '') or '').strip()
+            upd_repo = str(getattr(self.updater, 'github_repo', '') or '').strip()
+            for repo_slug in (cfg_repo, upd_repo):
+                if repo_slug and '/' in repo_slug and '..' not in repo_slug:
+                    if parsed.path == f'/{repo_slug}' or parsed.path.startswith(f'/{repo_slug}/'):
+                        return True
+            return False
+        if scheme == 'http' and host in ('127.0.0.1', 'localhost'):
+            try:
+                port = parsed.port
+            except ValueError:
+                return False
+            return port is not None and 1 <= int(port) <= 65535
+        return False
 
     def connect_sandbox_client(self, payload):
         with self._lock:
@@ -1371,14 +1442,43 @@ def make_launcher_server(state, port=0):
     """Create a localhost-only `ThreadingHTTPServer` serving the unified Setup & Launcher UI."""
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 5.0
+
+        def setup(self):
+            super().setup()
+            try:
+                self.request.settimeout(5.0)
+            except OSError:
+                pass
+
         def log_message(self, fmt, *args):
             return  # keep background launcher quiet
+
+        def _send_security_headers(self, *, is_html=False):
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            if is_html:
+                csp = (
+                    "default-src 'self'; "
+                    "script-src 'self' 'unsafe-inline'; "
+                    "style-src 'self' 'unsafe-inline'; "
+                    "img-src 'self' data:; "
+                    "connect-src 'self'; "
+                    "frame-ancestors 'none'; "
+                    "base-uri 'none'; "
+                    "form-action 'self'"
+                )
+            else:
+                csp = "default-src 'none'; frame-ancestors 'none'"
+            self.send_header('Content-Security-Policy', csp)
 
         def _send_json(self, payload, status=HTTPStatus.OK):
             body = json.dumps(payload).encode('utf-8')
             self.send_response(status)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Cache-Control', 'no-store')
+            self._send_security_headers(is_html=False)
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -1388,21 +1488,32 @@ def make_launcher_server(state, port=0):
             self.send_response(HTTPStatus.OK)
             self.send_header('Content-Type', content_type)
             self.send_header('Cache-Control', 'public, max-age=300')
+            self._send_security_headers(is_html=False)
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)
 
         def _check_host_header(self) -> bool:
             raw_host = str(self.headers.get('Host') or '').strip().lower()
-            if not raw_host:
-                return True
-            host_only = raw_host
-            if raw_host.startswith('['):
-                host_only = raw_host.split(']', 1)[0] + ']'
-            elif ':' in raw_host:
-                host_only = raw_host.rsplit(':', 1)[0]
-            if host_only not in ('127.0.0.1', 'localhost', '[::1]'):
-                self._send_json(dict(ok=False, error=f'Forbidden Host header ({raw_host}); DNS rebinding blocked.'), HTTPStatus.FORBIDDEN)
+            srv_port = int(self.server.server_port)
+            allowed_hosts = {f'127.0.0.1:{srv_port}', f'localhost:{srv_port}', f'[::1]:{srv_port}'}
+            if srv_port == 80:
+                allowed_hosts.update({'127.0.0.1', 'localhost', '[::1]'})
+            if raw_host not in allowed_hosts:
+                self._send_json(
+                    dict(ok=False, error=f'Forbidden Host header ({raw_host}); DNS rebinding blocked.'),
+                    HTTPStatus.FORBIDDEN,
+                )
+                return False
+            return True
+
+        def _check_launcher_token(self) -> bool:
+            tok = str(self.headers.get('X-Launcher-Token') or '')
+            if not tok or not hmac.compare_digest(tok, str(state.csrf_token)):
+                self._send_json(
+                    dict(ok=False, error='Missing or invalid X-Launcher-Token CSRF header.'),
+                    HTTPStatus.FORBIDDEN,
+                )
                 return False
             return True
 
@@ -1410,8 +1521,11 @@ def make_launcher_server(state, port=0):
             if not self._check_host_header():
                 return False
             ctype = str(self.headers.get('Content-Type') or '').strip().lower()
-            if ctype and not ctype.startswith('application/json'):
-                self._send_json(dict(ok=False, error='Forbidden Content-Type; expected application/json.'), HTTPStatus.FORBIDDEN)
+            if not ctype.startswith('application/json'):
+                self._send_json(
+                    dict(ok=False, error='Forbidden Content-Type; expected application/json.'),
+                    HTTPStatus.FORBIDDEN,
+                )
                 return False
             sfs = str(self.headers.get('Sec-Fetch-Site') or '').strip().lower()
             if sfs and sfs not in ('same-origin', 'none'):
@@ -1420,13 +1534,15 @@ def make_launcher_server(state, port=0):
             origin = str(self.headers.get('Origin') or '').strip().lower()
             if origin:
                 srv_port = int(self.server.server_port)
-                allowed_origins = (f'http://127.0.0.1:{srv_port}', f'http://localhost:{srv_port}')
+                allowed_origins = (f'http://127.0.0.1:{srv_port}', f'http://localhost:{srv_port}', f'http://[::1]:{srv_port}')
                 if origin not in allowed_origins:
-                    self._send_json(dict(ok=False, error=f'Forbidden cross-origin request ({origin}).'), HTTPStatus.FORBIDDEN)
+                    self._send_json(
+                        dict(ok=False, error=f'Forbidden cross-origin request ({origin}).'),
+                        HTTPStatus.FORBIDDEN,
+                    )
                     return False
-                if self.headers.get('X-Launcher-Token') != state.csrf_token:
-                    self._send_json(dict(ok=False, error='Missing or invalid X-Launcher-Token CSRF header.'), HTTPStatus.FORBIDDEN)
-                    return False
+            if not self._check_launcher_token():
+                return False
             return True
 
         def do_GET(self):
@@ -1443,6 +1559,7 @@ def make_launcher_server(state, port=0):
                 self.send_response(HTTPStatus.OK)
                 self.send_header('Content-Type', 'text/html; charset=utf-8')
                 self.send_header('Cache-Control', 'no-store')
+                self._send_security_headers(is_html=True)
                 self.send_header('Content-Length', str(len(html_bytes)))
                 self.end_headers()
                 self.wfile.write(html_bytes)
@@ -1473,6 +1590,10 @@ def make_launcher_server(state, port=0):
                 qs = parse_qs(parsed.query)
                 try:
                     idx = int((qs.get('index') or ['0'])[0])
+                except ValueError:
+                    self._send_json(dict(ok=False, error='Invalid chronicle index.'), HTTPStatus.BAD_REQUEST)
+                    return
+                try:
                     card_html, fname = state.render_chronicle_card(idx)
                 except ValueError as error:
                     self._send_json(dict(ok=False, error=str(error)), HTTPStatus.NOT_FOUND)
@@ -1483,13 +1604,28 @@ def make_launcher_server(state, port=0):
                 if (qs.get('download') or ['0'])[0] == '1':
                     self.send_header('Content-Disposition', f'attachment; filename="{fname}"')
                 self.send_header('Cache-Control', 'no-store')
+                self._send_security_headers(is_html=True)
                 self.send_header('Content-Length', str(len(body_bytes)))
                 self.end_headers()
                 self.wfile.write(body_bytes)
                 return
             if route == '/api/check-source':
+                if not self._check_launcher_token():
+                    return
                 qs = parse_qs(parsed.query)
                 folder = (qs.get('path') or [''])[0]
+                if _is_unc_or_device_path(folder):
+                    self._send_json(
+                        dict(
+                            ok=False,
+                            valid=False,
+                            path='',
+                            error='Network/UNC paths are not allowed.',
+                            reason='Network/UNC paths are not allowed.',
+                        ),
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
                 gid = (qs.get('game') or ['k1'])[0]
                 self._send_json(state.inspect_source_folder(folder, game_id=gid))
                 return
@@ -1500,9 +1636,13 @@ def make_launcher_server(state, port=0):
                 self._send_json(state.check_github_update(force=False))
                 return
             if route == '/api/sandbox/diagnostics':
+                if not self._check_launcher_token():
+                    return
                 self._send_json(state.get_sandbox_diagnostics())
                 return
             if route == '/api/sandbox/directory':
+                if not self._check_launcher_token():
+                    return
                 qs = parse_qs(parsed.query)
                 try:
                     res = state.get_public_directory(
@@ -1520,6 +1660,12 @@ def make_launcher_server(state, port=0):
             if route == '/api/openrouter/models':
                 qs = parse_qs(parsed.query)
                 force = (qs.get('refresh') or ['0'])[0] == '1'
+                try:
+                    page_num = int((qs.get('page') or ['1'])[0] or 1)
+                    per_num = int((qs.get('per') or ['12'])[0] or 12)
+                except ValueError:
+                    self._send_json(dict(ok=False, error='Invalid pagination parameter.'), HTTPStatus.BAD_REQUEST)
+                    return
                 models_list, fetch_state, err = (
                     openrouter_catalog.fetch_models(force=True)
                     if force
@@ -1532,8 +1678,8 @@ def make_launcher_server(state, port=0):
                     q=(qs.get('q') or [''])[0],
                     sort=(qs.get('sort') or ['tested'])[0],
                     layer=(qs.get('layer') or [''])[0],
-                    page=int((qs.get('page') or ['1'])[0] or 1),
-                    per=int((qs.get('per') or ['12'])[0] or 12),
+                    page=page_num,
+                    per=per_num,
                 )
                 self._send_json(dict(
                     ok=True,
@@ -1550,12 +1696,26 @@ def make_launcher_server(state, port=0):
                 return
             parsed = urlparse(self.path)
             route = parsed.path
-            length = int(self.headers.get('Content-Length') or 0)
-            raw = self.rfile.read(min(length, 64 * 1024)) if length > 0 else b'{}'
+            cl_hdr = self.headers.get('Content-Length')
+            try:
+                length = int(cl_hdr) if cl_hdr is not None else 0
+            except ValueError:
+                self._send_json(dict(ok=False, error='Invalid Content-Length header.'), HTTPStatus.BAD_REQUEST)
+                return
+            if length < 0:
+                self._send_json(dict(ok=False, error='Negative Content-Length header.'), HTTPStatus.BAD_REQUEST)
+                return
+            if length > 64 * 1024:
+                self._send_json(dict(ok=False, error='Request payload exceeds 64 KB limit.'), HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+                return
+            raw = self.rfile.read(length) if length > 0 else b'{}'
             try:
                 body = json.loads(raw.decode('utf-8')) if raw else {}
-            except ValueError:
+            except (UnicodeDecodeError, ValueError):
                 self._send_json(dict(ok=False, error='Invalid JSON request.'), HTTPStatus.BAD_REQUEST)
+                return
+            if not isinstance(body, dict):
+                self._send_json(dict(ok=False, error='JSON request body must be an object.'), HTTPStatus.BAD_REQUEST)
                 return
 
             try:
@@ -1635,12 +1795,8 @@ def make_launcher_server(state, port=0):
                     self._send_json(dict(ok=True))
                     return
                 if route == '/api/open-url':
-                    url = str(body.get('url') or '')
-                    allowed = (
-                        url in (preflight.PLAYER2_URL, openrouter_setup.KEYS_PAGE)
-                        or url.startswith('http://127.0.0.1:')
-                    )
-                    if not allowed:
+                    url = str(body.get('url') or '').strip()
+                    if not state._is_allowed_external_url(url):
                         raise ValueError('Refused external URL outside approved endpoints.')
                     webbrowser.open(url)
                     self._send_json(dict(ok=True))

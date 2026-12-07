@@ -10,6 +10,7 @@ import base64
 import concurrent.futures
 from dataclasses import asdict
 from datetime import datetime, timezone
+import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -688,7 +689,7 @@ class SandboxClusterCoordinator:
         self.rcon_history = []
         self._shard_tick_state = {}
         self._shard_cached_npcs = {}
-        self._rcon_queue = queue.Queue()
+        self._rcon_queue = queue.Queue(maxsize=64)
         self._wake_event = threading.Event()
         self._rcon_server = None
         self._rcon_thread = None
@@ -1896,6 +1897,8 @@ class SandboxClusterCoordinator:
         raw = str(command_line or '').strip()
         if not raw:
             return dict(ok=True, command='', output_text='', data={})
+        if '\r' in raw or '\n' in raw or '\x00' in raw:
+            raise ValueError('Multiline or NUL-byte RCON commands are not allowed.')
         parts = raw.split()
         verb = parts[0].lower()
         args = parts[1:]
@@ -2230,9 +2233,11 @@ class SandboxClusterCoordinator:
                 raise ValueError('Usage: raw <zone> <engine_command...>')
             zid, shard = self._find_shard_for_target(args[0])
             sub_cmd = ' '.join(args[1:])
+            if '\r' in sub_cmd or '\n' in sub_cmd:
+                raise ValueError('Multiline raw RCON commands are not allowed.')
             sub_verb = args[1].lower()
-            if sub_verb in ('quit', 'exit', 'shutdown'):
-                raise ValueError('Use `restart` or Stop Server instead of shutting down a single shard directly.')
+            if sub_verb in ('quit', 'exit', 'shutdown', 'stop', 'dedicated'):
+                raise ValueError('Use dedicated RCON verbs (`restart`, `status`, `save`, `kick`) instead of `raw` shutdown/dedicated commands.')
             res = shard['host'].cmd(sub_cmd)
             out_list = list(res.get('output') or ())
             output_lines = [f'[{zid}] > {sub_cmd}'] + ([f'  {ln}' for ln in out_list] if out_list else ['  (ok)'])
@@ -2287,6 +2292,15 @@ class SandboxClusterCoordinator:
         coord = self
 
         class RconHandler(BaseHTTPRequestHandler):
+            timeout = 5.0
+
+            def setup(self):
+                super().setup()
+                try:
+                    self.request.settimeout(5.0)
+                except OSError:
+                    pass
+
             def log_message(self, fmt, *args):
                 return
 
@@ -2295,27 +2309,54 @@ class SandboxClusterCoordinator:
                 self.send_response(code)
                 self.send_header('Content-Type', 'application/json; charset=utf-8')
                 self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('X-Frame-Options', 'DENY')
                 self.send_header('Content-Length', str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
 
             def do_POST(self):
-                if self.client_address[0] != '127.0.0.1' or self.headers.get('X-Rcon-Token') != token:
+                raw_host = str(self.headers.get('Host') or '').strip().lower()
+                srv_port = int(self.server.server_port)
+                allowed_hosts = {f'127.0.0.1:{srv_port}', f'localhost:{srv_port}', f'[::1]:{srv_port}'}
+                if raw_host not in allowed_hosts:
+                    self._send(HTTPStatus.FORBIDDEN, dict(ok=False, error='Forbidden RCON Host header.'))
+                    return
+                req_tok = str(self.headers.get('X-Rcon-Token') or '')
+                if self.client_address[0] != '127.0.0.1' or not req_tok or not hmac.compare_digest(req_tok, token):
                     self._send(HTTPStatus.FORBIDDEN, dict(ok=False, error='Forbidden RCON token or source address.'))
                     return
                 if self.path != '/rcon':
                     self._send(HTTPStatus.NOT_FOUND, dict(ok=False, error='Unknown RCON route.'))
                     return
-                length = int(self.headers.get('Content-Length') or 0)
-                body_raw = self.rfile.read(min(length, 16384)) if length > 0 else b'{}'
+                cl_hdr = self.headers.get('Content-Length')
+                try:
+                    length = int(cl_hdr) if cl_hdr is not None else 0
+                except ValueError:
+                    self._send(HTTPStatus.BAD_REQUEST, dict(ok=False, error='Invalid Content-Length header.'))
+                    return
+                if length < 0:
+                    self._send(HTTPStatus.BAD_REQUEST, dict(ok=False, error='Negative Content-Length header.'))
+                    return
+                if length > 16384:
+                    self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, dict(ok=False, error='RCON payload exceeds 16 KB limit.'))
+                    return
+                body_raw = self.rfile.read(length) if length > 0 else b'{}'
                 try:
                     body = json.loads(body_raw.decode('utf-8')) if body_raw else {}
-                except ValueError:
+                except (UnicodeDecodeError, ValueError):
                     self._send(HTTPStatus.BAD_REQUEST, dict(ok=False, error='Invalid JSON.'))
+                    return
+                if not isinstance(body, dict):
+                    self._send(HTTPStatus.BAD_REQUEST, dict(ok=False, error='Expected JSON object.'))
                     return
                 cmd_line = str(body.get('command') or '').strip()
                 fut = {'event': threading.Event(), 'result': None}
-                coord._rcon_queue.put((cmd_line, fut))
+                try:
+                    coord._rcon_queue.put_nowait((cmd_line, fut))
+                except queue.Full:
+                    self._send(HTTPStatus.SERVICE_UNAVAILABLE, dict(ok=False, error='RCON command queue full; retry shortly.'))
+                    return
                 coord._wake_event.set()
                 if not fut['event'].wait(timeout=25.0):
                     self._send(HTTPStatus.GATEWAY_TIMEOUT, dict(ok=False, error='RCON command timed out waiting for cluster step.'))
@@ -2331,7 +2372,14 @@ class SandboxClusterCoordinator:
         self._rcon_thread = threading.Thread(target=srv.serve_forever, kwargs=dict(poll_interval=0.1), name='ClusterRconServer', daemon=True)
         self._rcon_thread.start()
         info = dict(host='127.0.0.1', port=self._rcon_port, token=self._rcon_token, pid=os.getpid())
-        (self.state_dir / 'rcon.json').write_text(json.dumps(info, indent=2), encoding='utf-8')
+        rcon_path = self.state_dir / 'rcon.json'
+        rcon_tmp = rcon_path.with_suffix('.tmp')
+        rcon_tmp.write_text(json.dumps(info, indent=2), encoding='utf-8')
+        os.replace(rcon_tmp, rcon_path)
+        try:
+            os.chmod(rcon_path, 0o600)
+        except OSError:
+            pass
         return info
 
     def all_procs_alive(self) -> bool:

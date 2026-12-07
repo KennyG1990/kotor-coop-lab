@@ -217,7 +217,7 @@ class LauncherSandboxHttpTests(unittest.TestCase):
                 bad_req = Request(
                     base + '/api/launch-sandbox',
                     data=json.dumps(dict(player_name='Tester', class_key='guardian', zone_id='danm14aa')).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 with self.assertRaises(HTTPError) as err:
@@ -230,7 +230,7 @@ class LauncherSandboxHttpTests(unittest.TestCase):
                 copy_res = json.loads(urlopen(Request(
                     base + '/api/start-copy',
                     data=json.dumps(dict(source=str(retail), game_id='k1')).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )).read())
                 self.assertTrue(copy_res['ok'])
@@ -249,7 +249,7 @@ class LauncherSandboxHttpTests(unittest.TestCase):
                         zone_id='tat_m17aa',
                         bot_count=16,
                     )).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 res = json.loads(urlopen(good_req).read())

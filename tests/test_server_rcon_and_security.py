@@ -334,8 +334,9 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
             t.start()
             try:
                 # 1. Detect version mismatch against remote
+                tok_headers = {'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token}
                 chk = json.loads(urlopen(Request(base + '/api/sandbox/check-update', data=b'{}',
-                                                 headers={'Content-Type': 'application/json'}, method='POST')).read())
+                                                 headers=tok_headers, method='POST')).read())
                 self.assertTrue(chk['ok'])
                 self.assertTrue(chk['update_available'])
                 self.assertEqual(chk['blocked_reason'], '')
@@ -344,7 +345,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                 (work / 'version.txt').write_text('local-edit\n', encoding='utf-8')
                 blocked = json.loads(urlopen(Request(base + '/api/sandbox/apply-update',
                                                      data=json.dumps(dict(restart_server=False)).encode('utf-8'),
-                                                     headers={'Content-Type': 'application/json'}, method='POST')).read())
+                                                     headers=tok_headers, method='POST')).read())
                 self.assertFalse(blocked['ok'])
                 self.assertEqual(blocked['error'], 'dirty_worktree')
 
@@ -352,7 +353,7 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
                 subprocess.run(['git', '-C', str(work), 'checkout', '--', 'version.txt'], check=True, capture_output=True)
                 applied = json.loads(urlopen(Request(base + '/api/sandbox/apply-update',
                                                      data=json.dumps(dict(restart_server=True)).encode('utf-8'),
-                                                     headers={'Content-Type': 'application/json'}, method='POST')).read())
+                                                     headers=tok_headers, method='POST')).read())
                 self.assertTrue(applied['ok'])
                 self.assertTrue(applied['updated'])
                 self.assertTrue(applied['restart_triggered'])
@@ -683,6 +684,346 @@ class RconHealthAndGithubUpdateTests(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 httpd.server_close()
+
+
+class Sec2AdversarialHardeningTests(unittest.TestCase):
+    def test_launcher_csrf_without_origin_host_port_headers_open_url_unc_and_password_redaction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            state = launcher_app.LauncherState(root, local_rcon_fn=lambda cmd: dict(ok=True, output_text='ok'))
+            cfg = sbx_srv.SandboxServerConfig(password='UltraSecretPass99').clean()
+            sbx_srv.save_server_config(root, cfg)
+
+            srv = launcher_app.make_launcher_server(state, port=0)
+            port = srv.server_port
+            t = threading.Thread(target=srv.serve_forever, kwargs=dict(poll_interval=0.05), daemon=True)
+            t.start()
+            base = f'http://127.0.0.1:{port}'
+            tok_hdrs = {'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token}
+            try:
+                # 1. Security headers on HTML and JSON responses
+                with urlopen(base + '/') as resp_html:
+                    csp_html = resp_html.headers.get('Content-Security-Policy', '')
+                    self.assertIn("frame-ancestors 'none'", csp_html)
+                    self.assertEqual(resp_html.headers.get('X-Frame-Options'), 'DENY')
+                    self.assertEqual(resp_html.headers.get('X-Content-Type-Options'), 'nosniff')
+
+                with urlopen(base + '/api/state') as resp_st:
+                    self.assertEqual(resp_st.headers.get('X-Frame-Options'), 'DENY')
+                    self.assertIn("frame-ancestors 'none'", resp_st.headers.get('Content-Security-Policy', ''))
+                    st_data = json.loads(resp_st.read().decode('utf-8'))
+
+                # 2. Server password is NEVER exposed in cleartext over HTTP snapshots
+                self.assertNotIn('password', st_data['sandbox_server']['config'])
+                self.assertTrue(st_data['sandbox_server']['config']['has_password'])
+                self.assertTrue(st_data['sandbox_server']['has_password'])
+                srv_status = json.loads(urlopen(base + '/api/sandbox/server-status').read().decode('utf-8'))
+                self.assertNotIn('password', srv_status['config'])
+                self.assertTrue(srv_status['config']['has_password'])
+
+                # 3. Host header port mismatch blocked with 403
+                with self.assertRaises(HTTPError) as port_err:
+                    urlopen(Request(base + '/api/state', headers={'Host': '127.0.0.1:9999'}))
+                self.assertEqual(port_err.exception.code, 403)
+
+                # 4. POST without Origin AND without X-Launcher-Token blocked with 403 (unconditional CSRF gate)
+                with self.assertRaises(HTTPError) as no_org_err:
+                    urlopen(Request(
+                        base + '/api/sandbox/rcon',
+                        data=b'{"command":"status"}',
+                        headers={'Content-Type': 'application/json'},
+                        method='POST',
+                    ))
+                self.assertEqual(no_org_err.exception.code, 403)
+
+                # 5. Missing Content-Type or non-dict JSON rejected
+                with self.assertRaises(HTTPError) as no_ct_err:
+                    urlopen(Request(
+                        base + '/api/sandbox/rcon',
+                        data=b'{"command":"status"}',
+                        headers={'X-Launcher-Token': state.csrf_token},
+                        method='POST',
+                    ))
+                self.assertEqual(no_ct_err.exception.code, 403)
+
+                with self.assertRaises(HTTPError) as list_err:
+                    urlopen(Request(base + '/api/sandbox/rcon', data=b'[]', headers=tok_hdrs, method='POST'))
+                self.assertEqual(list_err.exception.code, 400)
+
+                # 6. Raw Content-Length malformed (400) & oversized (413)
+                for raw_cl, exp_code in (('abc', '400'), ('999999', '413')):
+                    s = socket.create_connection(('127.0.0.1', port), timeout=3.0)
+                    try:
+                        req_bytes = (
+                            f'POST /api/sandbox/rcon HTTP/1.1\r\n'
+                            f'Host: 127.0.0.1:{port}\r\n'
+                            f'Content-Type: application/json\r\n'
+                            f'X-Launcher-Token: {state.csrf_token}\r\n'
+                            f'Content-Length: {raw_cl}\r\n'
+                            f'Connection: close\r\n\r\n'
+                        ).encode('ascii')
+                        s.sendall(req_bytes)
+                        head = s.recv(512).decode('ascii', 'replace')
+                        self.assertIn(f' {exp_code} ', head)
+                    finally:
+                        s.close()
+
+                # 7. /api/open-url userinfo bypass attempts fail closed
+                for bad_url in (
+                    'http://127.0.0.1:@evil.example.com',
+                    'http://127.0.0.1.evil.example.com:8080/',
+                    'https://github.com/attacker/malicious-repo/releases',
+                ):
+                    with self.subTest(bad_url=bad_url):
+                        with self.assertRaises(HTTPError) as o_err:
+                            urlopen(Request(base + '/api/open-url', data=json.dumps({'url': bad_url}).encode('utf-8'), headers=tok_hdrs, method='POST'))
+                        self.assertEqual(o_err.exception.code, 400)
+
+                # 8. /api/check-source token gate & UNC/SMB NTLM leak prevention
+                with self.assertRaises(HTTPError) as cs_tok_err:
+                    urlopen(base + '/api/check-source?path=C%3A%5Ctest')
+                self.assertEqual(cs_tok_err.exception.code, 403)
+
+                for unc in (r'\\attacker.example\share', '//attacker.example/share', r'\\?\UNC\attacker\share'):
+                    from urllib.parse import quote
+                    with self.subTest(unc=unc):
+                        with self.assertRaises(HTTPError) as unc_err:
+                            urlopen(Request(base + f'/api/check-source?path={quote(unc)}', headers={'X-Launcher-Token': state.csrf_token}))
+                        self.assertEqual(unc_err.exception.code, 400)
+                        self.assertFalse(state.inspect_source_folder(unc)['valid'])
+                        with self.assertRaises(ValueError):
+                            state.start_copy(unc)
+
+                # 9. /api/sandbox/directory blocks loopback/private/metadata SSRF & cross-host 302 redirects
+                from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+                for ssrf_url in (
+                    'http://127.0.0.1:8080',
+                    'http://169.254.169.254/latest/meta-data/',
+                    'http://10.0.0.1:8780',
+                    'http://user:pass@directory.example.org',
+                ):
+                    from urllib.parse import quote
+                    with self.assertRaises(HTTPError) as ssrf_err:
+                        urlopen(Request(
+                            base + f'/api/sandbox/directory?url={quote(ssrf_url, safe="")}',
+                            headers={'X-Launcher-Token': state.csrf_token},
+                        ))
+                    self.assertEqual(ssrf_err.exception.code, 400)
+
+                class _RedirHandler(BaseHTTPRequestHandler):
+                    def log_message(self, *a): pass
+                    def do_GET(self):
+                        self.send_response(302)
+                        self.send_header('Location', 'http://169.254.169.254/latest/meta-data/')
+                        self.end_headers()
+
+                redir_srv = ThreadingHTTPServer(('127.0.0.1', 0), _RedirHandler)
+                threading.Thread(target=redir_srv.serve_forever, daemon=True).start()
+                try:
+                    # Even when sandbox_loopback_only=True in tests, 302 redirect to link-local metadata must fail closed
+                    lb_state = launcher_app.LauncherState(root, sandbox_loopback_only=True)
+                    from urllib.parse import quote
+                    res_redir = lb_state.get_public_directory(directory_url=f'http://127.0.0.1:{redir_srv.server_port}')
+                    self.assertFalse(res_redir['ok'])
+                    self.assertEqual(res_redir['servers'], [])
+                finally:
+                    redir_srv.shutdown()
+                    redir_srv.server_close()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_smart_quote_powershell_env_vars_git_injection_and_redirect_ssrf(self):
+        from unittest import mock
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        # 1. PowerShell smart-quote injection stays in env, never interpolated into -Command
+        captured_calls = []
+
+        def fake_ps_run(cmd, **kwargs):
+            captured_calls.append((cmd, kwargs.get('env', {})))
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout='', stderr='')
+
+        evil_str = "\u2019; Start-Process calc.exe; \u2018test"
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(launcher_app.subprocess, 'run', side_effect=fake_ps_run), \
+                 mock.patch.object(launcher_app.os, 'name', 'nt'):
+                launcher_app.pick_folder_dialog(initial_dir=evil_str, title=evil_str)
+                desk = Path(td) / 'Desktop'
+                desk.mkdir()
+                with mock.patch.dict(launcher_app.os.environ, {'USERPROFILE': td}):
+                    (Path(td) / 'tools').mkdir()
+                    launcher_app.create_desktop_shortcut(Path(td))
+        self.assertGreaterEqual(len(captured_calls), 2)
+        for cmd_argv, env_map in captured_calls:
+            joined = ' '.join(str(x) for x in cmd_argv)
+            self.assertNotIn('Start-Process calc.exe', joined)
+            self.assertNotIn('\u2019', joined)
+        self.assertEqual(captured_calls[0][1].get('KOTOR_DLG_TITLE'), evil_str)
+        self.assertEqual(captured_calls[0][1].get('KOTOR_DLG_INIT'), evil_str)
+
+        # 2. SandboxServerConfig cleans poisoned git fields; GitHubUpdateManager rejects option injection
+        dirty = sbx_srv.SandboxServerConfig(
+            github_remote_url='--upload-pack=calc.exe',
+            github_branch='--all',
+            github_repo='../../evil',
+        ).clean()
+        self.assertEqual(dirty.github_remote_url, '')
+        self.assertEqual(dirty.github_branch, 'main')
+        self.assertEqual(dirty.github_repo, 'KennyG1990/kotor-unscripted')
+
+        with tempfile.TemporaryDirectory() as td:
+            for kw in (
+                {'remote_url': '--upload-pack=calc.exe'},
+                {'remote_url': 'ext::sh -c calc'},
+                {'remote_url': 'file:///tmp/repo'},
+                {'branch': '-v'},
+                {'branch': 'feat..main'},
+                {'github_repo': '../bad'},
+            ):
+                with self.subTest(kw=kw):
+                    with self.assertRaises(ValueError):
+                        github_updater.GitHubUpdateManager(td, **kw)
+
+            # 3. GitHubUpdateManager blocks HTTP 302 redirect to disallowed download host
+            class _AssetRedirHandler(BaseHTTPRequestHandler):
+                def log_message(self, *a): pass
+                def do_GET(self):
+                    if self.path == '/releases/latest':
+                        body = json.dumps({
+                            'tag_name': 'v9.9.9',
+                            'assets': [{
+                                'name': 'KotOR-Unscripted-Setup-v9.9.9.exe',
+                                'browser_download_url': f'http://127.0.0.1:{self.server.server_port}/asset.exe',
+                                'size': 1024,
+                            }],
+                        }).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json')
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    self.send_response(302)
+                    self.send_header('Location', 'https://evil.example.com/payload.exe')
+                    self.end_headers()
+
+            srv = ThreadingHTTPServer(('127.0.0.1', 0), _AssetRedirHandler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                mgr = github_updater.GitHubUpdateManager(
+                    Path(td) / 'pkg',
+                    release_api_url=f'http://127.0.0.1:{srv.server_port}/releases/latest',
+                    allow_local_release_url=True,
+                    staging_dir=Path(td) / 'stage',
+                )
+                upd = mgr.apply_update()
+                self.assertFalse(upd['ok'])
+                self.assertIn('disallowed_redirect_host', upd['error'])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_upnp_redirect_ssrf_rcon_raw_dedicated_queue_bounds_and_launcher_ui_xss_free(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from unittest import mock
+
+        # 1. UPnP HTTP redirect to cloud metadata is blocked by _SafeRouterRedirectHandler
+        class _UpnpRedirHandler(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header('Location', 'http://169.254.169.254/latest/meta-data/')
+                self.end_headers()
+
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), _UpnpRedirHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            mapper = network_access.UpnpPortMapper()
+            orig_rfc1918 = network_access.is_rfc1918_private_ip
+            with mock.patch.object(
+                network_access,
+                'is_rfc1918_private_ip',
+                side_effect=lambda h: True if h == '127.0.0.1' else orig_rfc1918(h),
+            ):
+                with self.assertRaises(ValueError):
+                    mapper._default_http(f'http://127.0.0.1:{srv.server_port}/rootDesc.xml')
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        # 2. RCON hardening: raw dedicated / multiline, host mismatch, Content-Length, queue full -> 503
+        with tempfile.TemporaryDirectory() as td:
+            mod_root = _make_fake_mod_root(Path(td))
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', port=29685, bot_count=0).clean()
+            cluster = sbx_clu.SandboxClusterCoordinator(
+                mod_root, mod_root / 'cluster', cfg,
+                shard_spawner=lambda sc, sd: dict(proc=None, host=FakeDedicatedHost(), log_handle=None, runtime_dir=sd, control_port=0),
+                loopback_only=True,
+            )
+            try:
+                info = cluster.start_rcon_server()
+                cluster.boot_gateway()
+                url = f"http://127.0.0.1:{info['port']}/rcon"
+
+                with self.assertRaises(ValueError):
+                    cluster.execute_rcon('raw tar_m02aa dedicated shutdown')
+                with self.assertRaises(ValueError):
+                    cluster.execute_rcon('raw tar_m02aa status\nquit')
+
+                # Host port mismatch -> 403
+                with self.assertRaises(HTTPError) as h_err:
+                    urlopen(Request(
+                        url,
+                        data=b'{"command":"status"}',
+                        headers={'Host': '127.0.0.1:9999', 'Content-Type': 'application/json', 'X-Rcon-Token': info['token']},
+                        method='POST',
+                    ))
+                self.assertEqual(h_err.exception.code, 403)
+
+                # Non-dict JSON -> 400
+                with self.assertRaises(HTTPError) as arr_err:
+                    urlopen(Request(
+                        url,
+                        data=b'[]',
+                        headers={'Content-Type': 'application/json', 'X-Rcon-Token': info['token']},
+                        method='POST',
+                    ))
+                self.assertEqual(arr_err.exception.code, 400)
+
+                # Raw malformed (400) & oversized (413) Content-Length
+                for raw_cl, exp_code in (('bad', '400'), ('999999', '413')):
+                    s = socket.create_connection(('127.0.0.1', info['port']), timeout=3.0)
+                    try:
+                        s.sendall((
+                            f'POST /rcon HTTP/1.1\r\n'
+                            f'Host: 127.0.0.1:{info["port"]}\r\n'
+                            f'Content-Type: application/json\r\n'
+                            f'X-Rcon-Token: {info["token"]}\r\n'
+                            f'Content-Length: {raw_cl}\r\nConnection: close\r\n\r\n'
+                        ).encode('ascii'))
+                        self.assertIn(f' {exp_code} ', s.recv(512).decode('ascii', 'replace'))
+                    finally:
+                        s.close()
+
+                # Fill bounded queue (64 items) -> next RCON returns 503 Service Unavailable
+                for _ in range(64):
+                    cluster._rcon_queue.put_nowait(('status', {'event': threading.Event(), 'result': None}))
+                with self.assertRaises(HTTPError) as full_err:
+                    urlopen(Request(
+                        url,
+                        data=b'{"command":"status"}',
+                        headers={'Content-Type': 'application/json', 'X-Rcon-Token': info['token']},
+                        method='POST',
+                    ))
+                self.assertEqual(full_err.exception.code, 503)
+            finally:
+                cluster.shutdown()
+
+        # 3. Launcher UI contains zero inline onclick/onchange JS string interpolations
+        import re as _re
+        ui_text = (ROOT / 'kotor_player2' / 'launcher_ui.html').read_text(encoding='utf-8')
+        self.assertIsNone(_re.search(r'(?:onclick|onchange)="[^"]*escapeHtml', ui_text))
 
 
 if __name__ == '__main__':

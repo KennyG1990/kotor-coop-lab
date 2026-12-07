@@ -10,16 +10,20 @@ Privacy & security invariants:
 """
 from datetime import datetime, timezone
 import hashlib
+import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import math
 from pathlib import Path
+import re
 import secrets
+import socket
 import threading
 import time
 import urllib.error
-from urllib.parse import parse_qs, quote, urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlparse
 import urllib.request
 
 from . import sandbox as sandbox_mod
@@ -29,24 +33,109 @@ ALLOWED_DIRECTORY_SCHEMES = ('http', 'https')
 DEFAULT_DIRECTORY_TTL_SEC = 90
 MAX_DIRECTORY_BODY_BYTES = 16 * 1024
 MAX_DIRECTORY_RESPONSE_BYTES = 512 * 1024
+_DNS_HOST_RE = re.compile(r'^[A-Za-z0-9.-]{1,120}$')
 
 
-def validate_directory_url(url: str) -> str:
-    """Validate that `url` uses http/https with an explicit host and safe characters."""
+def _is_loopback_host(host: str) -> bool:
+    h = str(host or '').strip().lower()
+    if h.startswith('[') and h.endswith(']'):
+        h = h[1:-1]
+    if not h:
+        return False
+    if h in ('localhost', 'localhost.') or h.endswith('.localhost'):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_disallowed_ip_obj(ip_obj, *, allow_loopback: bool, allow_private: bool) -> bool:
+    if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_reserved:
+        return True
+    if ip_obj.is_loopback:
+        return not allow_loopback
+    if ip_obj.is_private:
+        return not allow_private
+    return False
+
+
+def _extract_host_from_address(address: str) -> str:
+    raw = str(address or '').strip()
+    if raw.startswith('[') and ']' in raw:
+        return raw[1:raw.index(']')]
+    if raw.count(':') == 1:
+        return raw.split(':', 1)[0]
+    return raw
+
+
+def validate_directory_url(
+    url: str,
+    *,
+    allow_loopback: bool = True,
+    allow_private: bool = False,
+) -> str:
+    """Validate that `url` uses http/https with an explicit host, zero userinfo, and safe IP policy."""
     raw = str(url or '').strip()
     if not raw:
         raise ValueError('Directory URL cannot be empty.')
     if len(raw) > 260 or any(ch.isspace() or ord(ch) < 32 for ch in raw):
         raise ValueError(f'Directory URL contains invalid whitespace or exceeds 260 chars: {raw!r}')
     parsed = urlparse(raw)
+    if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or ''):
+        raise ValueError(f'Directory URL must not contain userinfo credentials: {raw!r}')
     scheme = (parsed.scheme or '').lower()
     if scheme not in ALLOWED_DIRECTORY_SCHEMES:
         raise ValueError(
             f'Invalid directory URL scheme {scheme!r}; only http:// and https:// URLs are allowed.'
         )
-    if not parsed.netloc or not parsed.hostname:
+    host = (parsed.hostname or '').strip()
+    if not parsed.netloc or not host:
         raise ValueError(f'Directory URL must include a valid hostname: {raw!r}')
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+    if ip_obj is not None:
+        if _is_disallowed_ip_obj(ip_obj, allow_loopback=allow_loopback, allow_private=allow_private):
+            raise ValueError(f'Blocked directory host IP address: {host!r}')
+    else:
+        if _is_loopback_host(host) and not allow_loopback:
+            raise ValueError(f'Blocked loopback directory host: {host!r}')
+        if not _DNS_HOST_RE.fullmatch(host) or host.startswith(('-', '.')) or '..' in host:
+            raise ValueError(f'Invalid directory hostname: {host!r}')
     return raw.rstrip('/')
+
+
+def _validate_resolved_ips(
+    url: str,
+    *,
+    allow_loopback: bool = True,
+    allow_private: bool = False,
+) -> str:
+    """Resolve non-IP directory hostnames before connecting and reject forbidden target IPs."""
+    clean = validate_directory_url(url, allow_loopback=allow_loopback, allow_private=allow_private)
+    parsed = urlparse(clean)
+    host = (parsed.hostname or '').strip()
+    try:
+        ipaddress.ip_address(host)
+        return clean
+    except ValueError:
+        pass
+    port = parsed.port or (443 if (parsed.scheme or '').lower() == 'https' else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return clean
+    for info in infos:
+        ip_str = str(info[4][0]).split('%', 1)[0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError:
+            continue
+        if _is_disallowed_ip_obj(ip_obj, allow_loopback=allow_loopback, allow_private=allow_private):
+            raise ValueError(f'Blocked directory host {host!r} resolving to forbidden IP {ip_str!r}.')
+    return clean
 
 
 def _clean_single_line(text: object, limit: int, default: str = '') -> str:
@@ -65,7 +154,7 @@ def _format_host_port(host: str, port: int) -> str:
 
 def _parse_address_and_port(address: str, default_port: int) -> tuple[str, int]:
     raw = str(address or '').strip()
-    if not raw or len(raw) > 130 or any(ch.isspace() for ch in raw):
+    if not raw or len(raw) > 130 or any(ch.isspace() or ord(ch) < 32 for ch in raw) or '@' in raw or '/' in raw or '\\' in raw:
         raise ValueError(f'Invalid server address: {address!r}')
     port = int(default_port)
     host = raw
@@ -83,6 +172,16 @@ def _parse_address_and_port(address: str, default_port: int) -> tuple[str, int]:
             port = int(port_s)
     if not host or port < 1024 or port > 65535:
         raise ValueError(f'Server address host/port out of valid range (1024-65535): {address!r}')
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        ip_obj = None
+    if ip_obj is not None:
+        if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_reserved:
+            raise ValueError(f'Forbidden server address IP: {host!r}')
+    else:
+        if not _DNS_HOST_RE.fullmatch(host) or host.startswith(('-', '.')) or '..' in host:
+            raise ValueError(f'Invalid server hostname: {host!r}')
     return _format_host_port(host, port), port
 
 
@@ -214,15 +313,26 @@ class DirectoryStore:
         if not merged.get('ttl_sec'):
             merged['ttl_sec'] = self.default_ttl_sec
         entry = normalize_directory_entry(merged, remote_addr=remote_addr)
-        sid = entry['server_id']
+        if remote_addr and not _is_loopback_host(remote_addr):
+            reg_host = _extract_host_from_address(entry['address'])
+            try:
+                reg_ip = ipaddress.ip_address(reg_host)
+            except ValueError:
+                reg_ip = None
+            if _is_loopback_host(reg_host) or (
+                reg_ip is not None and _is_disallowed_ip_obj(reg_ip, allow_loopback=False, allow_private=False)
+            ):
+                raise ValueError('Public directory rejects loopback or private RFC1918 addresses from remote hosts.')
+        requested_sid = _clean_single_line(merged.get('server_id'), 48, '')
         supplied_token = str(token or merged.get('token') or '').strip()
 
         with self._lock:
             self._prune_locked(now_ts)
-            existing = self._records.get(sid)
+            existing = self._records.get(requested_sid) if requested_sid else None
             if existing is not None:
+                sid = requested_sid
                 expected_hash = str(existing.get('token_hash') or '')
-                if expected_hash and self._hash_token(supplied_token) != expected_hash:
+                if expected_hash and not hmac.compare_digest(self._hash_token(supplied_token), expected_hash):
                     raise PermissionError('Invalid server directory token for existing server_id.')
                 plain_token = supplied_token or secrets.token_urlsafe(24)
             else:
@@ -232,7 +342,11 @@ class DirectoryStore:
                     ip_count = sum(1 for r in self._records.values() if r.get('remote_addr') == remote_addr)
                     if ip_count >= self.max_per_ip:
                         raise RuntimeError('Per-IP server listing limit exceeded.')
+                sid = secrets.token_hex(8)
+                while sid in self._records:
+                    sid = secrets.token_hex(8)
                 plain_token = supplied_token or secrets.token_urlsafe(24)
+            entry['server_id'] = sid
 
             ttl = int(entry['ttl_sec'])
             expires_at = now_ts + ttl
@@ -267,7 +381,7 @@ class DirectoryStore:
             if rec is None:
                 return False
             expected_hash = str(rec.get('token_hash') or '')
-            if expected_hash and self._hash_token(token) != expected_hash:
+            if expected_hash and not hmac.compare_digest(self._hash_token(token), expected_hash):
                 raise PermissionError('Invalid server directory token.')
             self._records.pop(sid, None)
             self._save_locked()
@@ -317,6 +431,14 @@ class DirectoryHttpServer:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = 'HTTP/1.1'
+            timeout = 5.0
+
+            def setup(self):
+                super().setup()
+                try:
+                    self.request.settimeout(5.0)
+                except OSError:
+                    pass
 
             def log_message(self, format, *args):  # noqa: A002
                 return
@@ -350,6 +472,9 @@ class DirectoryHttpServer:
                 try:
                     length = int(self.headers.get('Content-Length') or 0)
                 except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'Invalid Content-Length'})
+                    return
+                if length < 0:
                     self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'Invalid Content-Length'})
                     return
                 if length > MAX_DIRECTORY_BODY_BYTES:
@@ -417,13 +542,33 @@ class DirectoryHttpServer:
             self.thread.join(timeout=2.0)
 
 
-def _opener_for_url(url: str, custom_opener=None):
+def _opener_for_url(
+    url: str,
+    custom_opener=None,
+    *,
+    allow_loopback: bool = True,
+    allow_private: bool = False,
+):
     if custom_opener is not None:
         return custom_opener
+
+    class _SafeDirectoryRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            hops = int(getattr(req, '_kotor_redirect_hops', 0)) + 1
+            if hops > 3:
+                raise urllib.error.URLError('Too many HTTP redirects from directory endpoint.')
+            target = urljoin(req.full_url, str(newurl or ''))
+            _validate_resolved_ips(target, allow_loopback=allow_loopback, allow_private=allow_private)
+            next_req = super().redirect_request(req, fp, code, msg, headers, target)
+            if next_req is not None:
+                setattr(next_req, '_kotor_redirect_hops', hops)
+            return next_req
+
+    handlers = [_SafeDirectoryRedirectHandler]
     host = (urlparse(url).hostname or '').lower()
     if host in ('127.0.0.1', 'localhost', '::1'):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener()
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers)
 
 
 def _http_json(
@@ -433,10 +578,12 @@ def _http_json(
     payload: dict | None = None,
     timeout: float = 3.0,
     opener=None,
+    allow_loopback: bool = True,
+    allow_private: bool = False,
 ) -> dict:
     parsed = urlparse(url)
     base = f'{parsed.scheme}://{parsed.netloc}'
-    validate_directory_url(base)
+    _validate_resolved_ips(base, allow_loopback=allow_loopback, allow_private=allow_private)
     headers = {
         'Accept': 'application/json',
         'User-Agent': 'KotOR-Unscripted/0.8.0',
@@ -446,7 +593,12 @@ def _http_json(
         data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
         headers['Content-Type'] = 'application/json; charset=utf-8'
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    use_opener = _opener_for_url(url, opener)
+    use_opener = _opener_for_url(
+        url,
+        opener,
+        allow_loopback=allow_loopback,
+        allow_private=allow_private,
+    )
     with use_opener.open(req, timeout=float(timeout)) as resp:
         raw = resp.read(MAX_DIRECTORY_RESPONSE_BYTES)
     parsed_json = json.loads(raw.decode('utf-8')) if raw else {}
@@ -462,12 +614,14 @@ def fetch_directory(
     search: str = '',
     timeout: float = 3.0,
     opener=None,
+    allow_loopback: bool = True,
+    allow_private: bool = False,
 ) -> dict:
     """Fetch public server entries from `directory_url`, degrading gracefully when offline.
 
-    Raises `ValueError` immediately if `directory_url` has a non-HTTP(S) scheme or missing host.
+    Raises `ValueError` immediately if `directory_url` has a non-HTTP(S) scheme, missing host, or forbidden IP.
     """
-    clean_url = validate_directory_url(directory_url)
+    clean_url = validate_directory_url(directory_url, allow_loopback=allow_loopback, allow_private=allow_private)
     params = {}
     if galaxy_mode and str(galaxy_mode).strip().lower() != 'all':
         params['galaxy_mode'] = str(galaxy_mode).strip().lower()
@@ -476,7 +630,14 @@ def fetch_directory(
     query_str = ('?' + urlencode(params, quote_via=quote)) if params else ''
     target = f'{clean_url}/servers{query_str}'
     try:
-        data = _http_json(target, method='GET', timeout=timeout, opener=opener)
+        data = _http_json(
+            target,
+            method='GET',
+            timeout=timeout,
+            opener=opener,
+            allow_loopback=allow_loopback,
+            allow_private=allow_private,
+        )
         raw_list = data.get('servers') if isinstance(data.get('servers'), list) else []
         cleaned = []
         for item in raw_list:

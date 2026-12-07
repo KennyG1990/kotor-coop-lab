@@ -14,10 +14,68 @@ import struct
 import subprocess
 import tempfile
 import urllib.error
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 import urllib.request
 
 SHA_RE = re.compile(r'^[0-9a-fA-F]{40}$')
+REPO_SLUG_RE = re.compile(r'^[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,64}$')
+GIT_BRANCH_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$')
+
+
+def validate_github_repo(repo: str) -> str:
+    """Validate `<owner>/<repo>` GitHub slug cleanly."""
+    clean = str(repo or '').strip()
+    if not clean or '..' in clean or not REPO_SLUG_RE.fullmatch(clean):
+        raise ValueError(f'Invalid GitHub repository slug: {repo!r}')
+    return clean
+
+
+def validate_git_branch(branch: str) -> str:
+    """Validate git branch name against option injection and illegal ref sequences."""
+    clean = str(branch or '').strip()
+    if (
+        not clean
+        or clean.startswith('-')
+        or '..' in clean
+        or '@{' in clean
+        or clean.endswith(('/', '.lock', '.'))
+        or '//' in clean
+        or any(ch.isspace() or ord(ch) < 32 for ch in clean)
+        or not GIT_BRANCH_RE.fullmatch(clean)
+    ):
+        raise ValueError(f'Invalid git branch name: {branch!r}')
+    return clean
+
+
+def is_local_git_dir(path_str: str) -> bool:
+    """Return True only for an existing local git working tree or bare repository directory."""
+    raw = str(path_str or '').strip()
+    if not raw or raw.startswith('-') or any(ch.isspace() or ord(ch) < 32 for ch in raw):
+        return False
+    p = Path(raw)
+    if not p.is_dir():
+        return False
+    return (p / 'HEAD').is_file() or (p / '.git').exists()
+
+
+def validate_git_remote_url(remote_url: str, *, allow_local_dir: bool = True) -> str:
+    """Validate git remote URL: only HTTPS URLs (without userinfo/whitespace) or verified local git dirs."""
+    clean = str(remote_url or '').strip()
+    if not clean:
+        return ''
+    if clean.startswith('-') or len(clean) > 260 or any(ch.isspace() or ord(ch) < 32 for ch in clean):
+        raise ValueError(f'Unsafe git remote URL: {remote_url!r}')
+    low = clean.lower()
+    if low.startswith(('ext::', 'ssh://', 'file://', 'http://', 'git://', 'ftp://')):
+        raise ValueError(f'Unsupported git remote scheme: {remote_url!r}')
+    parsed = urlparse(clean)
+    if parsed.scheme.lower() == 'https':
+        if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or '') or not parsed.hostname:
+            raise ValueError(f'Invalid HTTPS git remote URL: {remote_url!r}')
+        return clean
+    if allow_local_dir and is_local_git_dir(clean):
+        return clean
+    raise ValueError(f'Git remote must use https:// (or an existing local git directory): {remote_url!r}')
 
 ALLOWED_DOWNLOAD_HOSTS = frozenset({
     'github.com',
@@ -107,13 +165,15 @@ class GitHubUpdateManager:
         staging_dir=None,
     ):
         self.repo_dir = Path(repo_dir).resolve()
-        self.github_repo = str(github_repo or 'KennyG1990/kotor-unscripted').strip()
-        self.branch = str(branch or 'main').strip()
-        self.remote_url = str(remote_url or '').strip()
+        self.github_repo = validate_github_repo(str(github_repo or 'KennyG1990/kotor-unscripted'))
+        self.branch = validate_git_branch(str(branch or 'main'))
+        self.remote_url = validate_git_remote_url(str(remote_url or ''), allow_local_dir=True)
         self.allow_dirty = bool(allow_dirty)
         self.timeout = max(1.0, float(timeout))
         self.release_api_url = str(release_api_url or '').strip()
         self.allow_local_release_url = bool(allow_local_release_url)
+        if self.release_api_url and not self._is_allowed_url(self.release_api_url):
+            raise ValueError(f'Disallowed release_api_url: {self.release_api_url!r}')
         self.installer_launcher = installer_launcher
         self.staging_dir = Path(staging_dir).resolve() if staging_dir is not None else None
         self.last_check = None
@@ -144,7 +204,12 @@ class GitHubUpdateManager:
         )
 
     def _is_allowed_url(self, url: str) -> bool:
-        parsed = urlparse(str(url or '').strip())
+        raw = str(url or '').strip()
+        if not raw or any(ch.isspace() or ord(ch) < 32 for ch in raw):
+            return False
+        parsed = urlparse(raw)
+        if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or ''):
+            return False
         scheme = parsed.scheme.lower()
         host = (parsed.hostname or '').lower()
         if not host:
@@ -153,7 +218,25 @@ class GitHubUpdateManager:
             return True
         return scheme == 'https' and host in ALLOWED_DOWNLOAD_HOSTS
 
+    def _build_opener(self) -> urllib.request.OpenerDirector:
+        updater = self
+
+        class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                target = urljoin(req.full_url, str(newurl or ''))
+                if not updater._is_allowed_url(target):
+                    raise urllib.error.URLError(f'disallowed_redirect_host: {target}')
+                return super().redirect_request(req, fp, code, msg, headers, target)
+
+        handlers = [_SafeRedirectHandler]
+        if self.allow_local_release_url:
+            handlers.append(urllib.request.ProxyHandler({}))
+        return urllib.request.build_opener(*handlers)
+
     def _run_git(self, *args, check=False):
+        env = dict(os.environ)
+        env['GIT_TERMINAL_PROMPT'] = '0'
+        env['GIT_ALLOW_PROTOCOL'] = 'https:file' if (self.remote_url and is_local_git_dir(self.remote_url)) else 'https'
         try:
             return subprocess.run(
                 ['git', '-C', str(self.repo_dir), *args],
@@ -163,6 +246,7 @@ class GitHubUpdateManager:
                 errors='replace',
                 timeout=self.timeout,
                 check=check,
+                env=env,
             )
         except FileNotFoundError as exc:
             return subprocess.CompletedProcess(
@@ -206,7 +290,7 @@ class GitHubUpdateManager:
     def _fetch_remote_sha(self):
         ref = f'refs/heads/{self.branch}'
         if self.remote_url:
-            res = self._run_git('ls-remote', self.remote_url, ref)
+            res = self._run_git('ls-remote', '--', self.remote_url, ref)
             if res.returncode != 0:
                 return '', f"git ls-remote failed: {(res.stderr or res.stdout).strip()}"
             for line in res.stdout.splitlines():
@@ -217,6 +301,8 @@ class GitHubUpdateManager:
 
         if self.github_repo and '/' in self.github_repo:
             url = f'https://api.github.com/repos/{self.github_repo}/commits/{self.branch}'
+            if not self._is_allowed_url(url):
+                return '', 'invalid_github_api_url'
             req = urllib.request.Request(
                 url,
                 headers={
@@ -225,7 +311,9 @@ class GitHubUpdateManager:
                 },
             )
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                with self._build_opener().open(req, timeout=self.timeout) as resp:
+                    if not self._is_allowed_url(resp.geturl()):
+                        return '', 'disallowed_redirect_host'
                     payload = json.loads(resp.read().decode('utf-8'))
                     sha = str(payload.get('sha') or '').strip().lower()
                     if SHA_RE.fullmatch(sha):
@@ -304,8 +392,9 @@ class GitHubUpdateManager:
             'User-Agent': 'kotor-unscripted-updater/1.0',
         }
         req = urllib.request.Request(api_url, headers=headers)
+        opener = self._build_opener()
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with opener.open(req, timeout=self.timeout) as resp:
                 if not self._is_allowed_url(resp.geturl()):
                     return None, 'disallowed_redirect_host'
                 payload = json.loads(resp.read(2 * 1024 * 1024).decode('utf-8'))
@@ -330,7 +419,7 @@ class GitHubUpdateManager:
                 return None, 'invalid_release_api_url'
             req2 = urllib.request.Request(fallback_url, headers=headers)
             try:
-                with urllib.request.urlopen(req2, timeout=self.timeout) as resp2:
+                with opener.open(req2, timeout=self.timeout) as resp2:
                     if not self._is_allowed_url(resp2.geturl()):
                         return None, 'disallowed_redirect_host'
                     items = json.loads(resp2.read(2 * 1024 * 1024).decode('utf-8'))
@@ -507,8 +596,9 @@ class GitHubUpdateManager:
             },
         )
         total = 0
+        opener = self._build_opener()
         try:
-            with urllib.request.urlopen(req, timeout=max(30.0, self.timeout * 4.0)) as resp:
+            with opener.open(req, timeout=max(30.0, self.timeout * 4.0)) as resp:
                 if not self._is_allowed_url(resp.geturl()):
                     return None, 'disallowed_redirect_host'
                 with part.open('wb') as out:
@@ -636,7 +726,7 @@ class GitHubUpdateManager:
             )
 
         target = self.remote_url or 'origin'
-        fetch_res = self._run_git('fetch', target, self.branch)
+        fetch_res = self._run_git('fetch', '--', target, self.branch)
         if fetch_res.returncode != 0:
             return dict(
                 ok=False,

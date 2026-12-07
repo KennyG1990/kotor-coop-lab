@@ -1654,7 +1654,12 @@ function showToast(msg, ms = 4200) {
 }
 
 async function apiGet(path) {
-  const r = await fetch(path, { cache: 'no-store' });
+  const csrfMeta = document.querySelector('meta[name="launcher-csrf"]');
+  const headers = {};
+  if (csrfMeta && csrfMeta.content) {
+    headers['X-Launcher-Token'] = csrfMeta.content;
+  }
+  const r = await fetch(path, { headers, cache: 'no-store' });
   return await r.json();
 }
 
@@ -1789,7 +1794,7 @@ function renderSidebar() {
       ? '<div class="game-sub" style="color:var(--cyan);margin-top:4px;">✓ Retail KotOR II detected on this PC!</div>'
       : '';
     return `
-      <div class="game-card ${isSel ? 'active' : ''} ${g.enabled ? '' : 'coming-soon'}" onclick="selectGame('${g.id}')">
+      <div class="game-card ${isSel ? 'active' : ''} ${g.enabled ? '' : 'coming-soon'}" data-select-game="${escapeHtml(g.id)}">
         <div class="game-badge-row">
           <span class="era-pill">${g.era_badge.split('•')[0]}</span>
           <span class="status-dot-pill ${pillClass}">${pillText}</span>
@@ -2062,7 +2067,7 @@ function renderStageContent() {
             <button class="btn btn-gold" onclick="openAiModal()">Fix AI Setup</button>
           ` : ''}
           ${running && appState.companion_panel_url ? `
-            <button class="btn btn-holo" onclick="openExternal('${escapeHtml(appState.companion_panel_url)}')">Open Companion Panel</button>
+            <button class="btn btn-holo" type="button" data-open-external="${escapeHtml(appState.companion_panel_url)}">Open Companion Panel</button>
           ` : `
             <button class="btn btn-holo" onclick="runVerify(true)">Re-Verify</button>
           `}
@@ -2299,7 +2304,7 @@ async function loadOrCatalog(forceRefresh = false) {
               <b>${escapeHtml(m.price_text)}</b> • ${escapeHtml(ctxText)} ${tagsHtml} ${warnHtml}
             </div>
           </div>
-          <button class="btn ${activeForTarget ? 'btn-emerald' : 'btn-holo'}" type="button" onclick="assignOrModel('${escapeHtml(m.id)}')">
+          <button class="btn ${activeForTarget ? 'btn-emerald' : 'btn-holo'}" type="button" data-or-assign="${escapeHtml(m.id)}">
             ${activeForTarget ? '✓ Assigned' : 'Assign'}
           </button>
         </div>`;
@@ -2371,9 +2376,9 @@ function renderOrLayers() {
           ${escapeHtml(modelLabel)}
         </div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <button class="btn btn-holo" style="padding:5px 9px;font-size:11px;" type="button" onclick="openBrowseForLayer('${escapeHtml(layer.key)}')">Browse Model</button>
-          ${ownModel ? `<button class="btn btn-holo" style="padding:5px 9px;font-size:11px;" type="button" onclick="resetSingleLayer('${escapeHtml(layer.key)}')">Reset</button>` : ''}
-          <select class="holo-select" style="width:auto;padding:4px 8px;font-size:11px;margin-left:auto;" onchange="setLayerEffort('${escapeHtml(layer.key)}', this.value)">
+          <button class="btn btn-holo" style="padding:5px 9px;font-size:11px;" type="button" data-layer-browse="${escapeHtml(layer.key)}">Browse Model</button>
+          ${ownModel ? `<button class="btn btn-holo" style="padding:5px 9px;font-size:11px;" type="button" data-layer-reset="${escapeHtml(layer.key)}">Reset</button>` : ''}
+          <select class="holo-select" style="width:auto;padding:4px 8px;font-size:11px;margin-left:auto;" data-layer-effort="${escapeHtml(layer.key)}">
             <option value="auto" ${effort === 'auto' ? 'selected' : ''}>Think: Auto</option>
             <option value="low" ${effort === 'low' ? 'selected' : ''}>Think: Low</option>
             <option value="medium" ${effort === 'medium' ? 'selected' : ''}>Think: Medium</option>
@@ -2481,8 +2486,8 @@ async function openChroniclesModal() {
           <p style="margin-top:6px;">${escapeHtml(ep)}</p>
         </div>
         <div class="btn-row">
-          <a class="btn btn-gold" style="text-decoration:none;" href="/api/chronicle-card?index=${idx}&download=1" download>⬇ Export Shareable HTML Card</a>
-          <button class="btn btn-holo" onclick="openExternal(window.location.origin + '/api/chronicle-card?index=${idx}')">View Full Card ↗</button>
+          <a class="btn btn-gold" style="text-decoration:none;" href="/api/chronicle-card?index=${Number(idx)}&download=1" download>⬇ Export Shareable HTML Card</a>
+          <button class="btn btn-holo" type="button" data-open-chronicle="${Number(idx)}">View Full Card ↗</button>
         </div>
       </div>`;
   }).join('');
@@ -2788,7 +2793,9 @@ async function refreshPublicDirectory() {
   }
   try {
     const qs = dirUrl ? `?url=${encodeURIComponent(dirUrl)}` : '';
-    const resp = await fetch(`/api/sandbox/directory${qs}`);
+    const csrfMeta = document.querySelector('meta[name="launcher-csrf"]');
+    const headers = csrfMeta && csrfMeta.content ? { 'X-Launcher-Token': csrfMeta.content } : {};
+    const resp = await fetch(`/api/sandbox/directory${qs}`, { headers, cache: 'no-store' });
     const data = await resp.json();
     if (!resp.ok || data.offline || !data.ok) {
       sbxDirectoryEntries = [];
@@ -3175,8 +3182,8 @@ function _renderServerHealthAndNpcs(srv) {
         const posStr = (n.pos || [0, 0, 0]).slice(0, 3).map(v => Number(v || 0).toFixed(1)).join(',');
         npcRows.push(
           `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:1px 0;">` +
-          `<span>[${escapeHtml(s.zone)}] <b>#${n.id}</b> ${escapeHtml(n.name)} <span style="color:#8ea9cc;">(${escapeHtml(n.role)}) HP:${n.hp}/${n.maxhp} @ ${posStr}</span></span>` +
-          `<button class="btn btn-holo" style="padding:1px 6px;font-size:10px;" onclick="sendQuickRcon('dump ${Number(n.id)} ${escapeHtml(s.zone)}')">Inspect</button>` +
+          `<span>[${escapeHtml(s.zone)}] <b>#${Number(n.id)}</b> ${escapeHtml(n.name)} <span style="color:#8ea9cc;">(${escapeHtml(n.role)}) HP:${Number(n.hp)}/${Number(n.maxhp)} @ ${posStr}</span></span>` +
+          `<button class="btn btn-holo" type="button" style="padding:1px 6px;font-size:10px;" data-rcon-cmd="dump ${Number(n.id)} ${escapeHtml(s.zone)}">Inspect</button>` +
           `</div>`
         );
       }
@@ -3325,6 +3332,12 @@ function populateSandboxModal() {
   }
   if (cfg.port) document.getElementById('sbxSrvPort').value = String(cfg.port);
   if (cfg.max_players) document.getElementById('sbxSrvMaxPlayers').value = String(cfg.max_players);
+  const srvPwEl = document.getElementById('sbxSrvPassword');
+  if (srvPwEl) {
+    srvPwEl.placeholder = (cfg.has_password || srv.has_password)
+      ? 'Password configured (enter new to change)'
+      : 'None (Public)';
+  }
   if (cfg.xp_multiplier) _setSelectNumericValue(document.getElementById('sbxSrvXpMult'), cfg.xp_multiplier);
   if (cfg.jedi_unlock_level) document.getElementById('sbxSrvJediLevel').value = String(cfg.jedi_unlock_level);
   if (cfg.bot_count !== undefined) document.getElementById('sbxSrvBots').value = String(cfg.bot_count);
@@ -3917,6 +3930,37 @@ async function pollState() {
     checkGithubUpdate(false).catch(() => {});
   }
 }
+
+// Delegated handlers for dynamically rendered data-* controls (prevents inline JS attribute-context XSS)
+document.addEventListener('click', ev => {
+  const target = ev.target && ev.target.closest
+    ? ev.target.closest('[data-select-game],[data-open-external],[data-or-assign],[data-layer-browse],[data-layer-reset],[data-open-chronicle],[data-rcon-cmd]')
+    : null;
+  if (!target) return;
+  if (target.hasAttribute('data-select-game')) {
+    selectGame(target.getAttribute('data-select-game'));
+  } else if (target.hasAttribute('data-open-external')) {
+    openExternal(target.getAttribute('data-open-external'));
+  } else if (target.hasAttribute('data-or-assign')) {
+    assignOrModel(target.getAttribute('data-or-assign'));
+  } else if (target.hasAttribute('data-layer-browse')) {
+    openBrowseForLayer(target.getAttribute('data-layer-browse'));
+  } else if (target.hasAttribute('data-layer-reset')) {
+    resetSingleLayer(target.getAttribute('data-layer-reset'));
+  } else if (target.hasAttribute('data-open-chronicle')) {
+    const idx = Number(target.getAttribute('data-open-chronicle') || 0);
+    openExternal(window.location.origin + '/api/chronicle-card?index=' + encodeURIComponent(String(idx)));
+  } else if (target.hasAttribute('data-rcon-cmd')) {
+    sendQuickRcon(target.getAttribute('data-rcon-cmd'));
+  }
+});
+
+document.addEventListener('change', ev => {
+  const el = ev.target && ev.target.closest ? ev.target.closest('[data-layer-effort]') : null;
+  if (el) {
+    setLayerEffort(el.getAttribute('data-layer-effort'), el.value);
+  }
+});
 
 pollState();
 setInterval(() => {

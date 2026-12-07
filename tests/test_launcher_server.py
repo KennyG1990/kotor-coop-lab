@@ -106,7 +106,12 @@ class LauncherHttpServerTests(unittest.TestCase):
                 self.assertEqual(len(st0['slides']), 16)
 
                 # 3. Native folder picker hook returns valid retail folder
-                req = Request(base + '/api/browse-folder', data=b'{}', headers={'Content-Type': 'application/json'}, method='POST')
+                req = Request(
+                    base + '/api/browse-folder',
+                    data=b'{}',
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
+                    method='POST',
+                )
                 picked = json.loads(urlopen(req).read())
                 self.assertTrue(picked['valid'])
                 self.assertEqual(picked['path'], str(retail))
@@ -115,7 +120,7 @@ class LauncherHttpServerTests(unittest.TestCase):
                 copy_req = Request(
                     base + '/api/start-copy',
                     data=json.dumps(dict(source=str(retail), game_id='k1')).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 started = json.loads(urlopen(copy_req).read())
@@ -130,7 +135,12 @@ class LauncherHttpServerTests(unittest.TestCase):
                 self.assertTrue(st['preflight']['game_installed'])
 
                 # 5. Negative check: launching while AI is offline is blocked cleanly with 400 + reason
-                launch_req = Request(base + '/api/launch', data=b'{}', headers={'Content-Type': 'application/json'}, method='POST')
+                launch_req = Request(
+                    base + '/api/launch',
+                    data=b'{}',
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
+                    method='POST',
+                )
                 with self.assertRaises(HTTPError) as blocked:
                     urlopen(launch_req)
                 self.assertEqual(blocked.exception.code, 400)
@@ -142,7 +152,7 @@ class LauncherHttpServerTests(unittest.TestCase):
                 ver_req = Request(
                     base + '/api/verify',
                     data=json.dumps(dict(deep=True)).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 verified = json.loads(urlopen(ver_req).read())
@@ -152,7 +162,7 @@ class LauncherHttpServerTests(unittest.TestCase):
                 bad_url_req = Request(
                     base + '/api/open-url',
                     data=json.dumps(dict(url='https://evil.example.com')).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 with self.assertRaises(HTTPError) as url_blocked:
@@ -192,7 +202,7 @@ class LauncherHttpServerTests(unittest.TestCase):
                             ),
                         )
                     ).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 saved_ms = json.loads(urlopen(save_req).read())
@@ -211,7 +221,7 @@ class LauncherHttpServerTests(unittest.TestCase):
                             companion=dict(equipment='droid_brain'),
                         )
                     ).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 with self.assertRaises(HTTPError) as bad_ms:
@@ -223,7 +233,7 @@ class LauncherHttpServerTests(unittest.TestCase):
                 reset_req = Request(
                     base + '/api/mod-settings',
                     data=json.dumps(dict(reset=True)).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 reset_ms = json.loads(urlopen(reset_req).read())
@@ -589,7 +599,7 @@ class SandboxLauncherConfigTests(unittest.TestCase):
                 copy_req = Request(
                     base + '/api/start-copy',
                     data=json.dumps(dict(source=str(retail), game_id='k1')).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 urlopen(copy_req).read()
@@ -613,7 +623,7 @@ class SandboxLauncherConfigTests(unittest.TestCase):
                             public_host='play.example.net',
                         )
                     ).encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    headers={'Content-Type': 'application/json', 'X-Launcher-Token': state.csrf_token},
                     method='POST',
                 )
                 res = json.loads(urlopen(req).read())

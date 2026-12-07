@@ -37,6 +37,7 @@ from . import (
     diagnostics as diag_mod,
     engine as eng_mod,
     games as games_mod,
+    github_updater as updater_mod,
     jedi,
     locker as locker_mod,
     mmo_crafting as craft_mod,
@@ -283,9 +284,22 @@ class SandboxServerConfig:
         self.enforce_raid_attunement = bool(self.enforce_raid_attunement)
         self.auto_update_enabled = bool(self.auto_update_enabled)
         self.auto_report_crashes = bool(self.auto_report_crashes)
-        self.github_repo = str(self.github_repo or 'KennyG1990/kotor-unscripted').strip()[:120]
-        self.github_branch = str(self.github_branch or 'main').strip()[:80]
-        self.github_remote_url = str(self.github_remote_url or '').strip()[:260]
+        try:
+            self.github_repo = updater_mod.validate_github_repo(str(self.github_repo or 'KennyG1990/kotor-unscripted'))
+        except ValueError:
+            self.github_repo = 'KennyG1990/kotor-unscripted'
+        try:
+            self.github_branch = updater_mod.validate_git_branch(str(self.github_branch or 'main'))
+        except ValueError:
+            self.github_branch = 'main'
+        raw_remote = str(self.github_remote_url or '').strip()[:260]
+        if raw_remote:
+            try:
+                self.github_remote_url = updater_mod.validate_git_remote_url(raw_remote, allow_local_dir=False)
+            except ValueError:
+                self.github_remote_url = ''
+        else:
+            self.github_remote_url = ''
         self.update_check_interval_sec = round(max(10.0, min(86400.0, float(self.update_check_interval_sec))), 1)
         prov = str(self.ai_provider or 'openrouter').strip().lower()
         self.ai_provider = prov if prov in ('openrouter', 'player2') else 'openrouter'

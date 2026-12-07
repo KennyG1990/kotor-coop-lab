@@ -2,8 +2,10 @@
 import io
 import json
 from pathlib import Path
+import socket
 import sys
 import tempfile
+import time
 import unittest
 from urllib.error import HTTPError, URLError
 import urllib.request
@@ -222,16 +224,22 @@ class ClusterLauncherAndCliIntegrationTests(unittest.TestCase):
                 th.start()
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-                # Valid live query
+                # Valid live query (with X-Launcher-Token)
+                tok_headers = {'X-Launcher-Token': state.csrf_token}
                 url_ok = f'http://127.0.0.1:{lport}/api/sandbox/directory?url={dir_srv.base_url}'
-                data = json.loads(opener.open(url_ok, timeout=3.0).read().decode('utf-8'))
+                data = json.loads(opener.open(urllib.request.Request(url_ok, headers=tok_headers), timeout=3.0).read().decode('utf-8'))
                 self.assertTrue(data['ok'])
                 self.assertEqual(data['count'], 1)
                 self.assertEqual(data['servers'][0]['server_name'], 'Dantooine Praxeum')
 
+                # Negative: missing X-Launcher-Token returns 403
+                with self.assertRaises(HTTPError) as tok_ctx:
+                    opener.open(url_ok, timeout=3.0)
+                self.assertEqual(tok_ctx.exception.code, 403)
+
                 # Offline directory URL degrades cleanly
                 url_off = f'http://127.0.0.1:{lport}/api/sandbox/directory?url=http://127.0.0.1:59988'
-                off_data = json.loads(opener.open(url_off, timeout=3.0).read().decode('utf-8'))
+                off_data = json.loads(opener.open(urllib.request.Request(url_off, headers=tok_headers), timeout=3.0).read().decode('utf-8'))
                 self.assertFalse(off_data['ok'])
                 self.assertTrue(off_data['offline'])
                 self.assertEqual(off_data['servers'], [])
@@ -239,7 +247,7 @@ class ClusterLauncherAndCliIntegrationTests(unittest.TestCase):
                 # Invalid file:// scheme returns 400
                 url_bad = f'http://127.0.0.1:{lport}/api/sandbox/directory?url=file:///etc/passwd'
                 with self.assertRaises(HTTPError) as ctx:
-                    opener.open(url_bad, timeout=3.0)
+                    opener.open(urllib.request.Request(url_bad, headers=tok_headers), timeout=3.0)
                 self.assertEqual(ctx.exception.code, 400)
         finally:
             if httpd is not None:
@@ -251,3 +259,43 @@ class ClusterLauncherAndCliIntegrationTests(unittest.TestCase):
         rc = cli_mod.main(['--public', '--directory-url', 'file:///etc/passwd'])
         self.assertEqual(rc, 2)
         self.assertIn('tools/server_directory.py', pkg_mod.FILES)
+
+    def test_sec2_directory_anti_squatting_spoof_guards_and_slowloris_timeout(self):
+        # 1. Non-squattable random server_id (unknown caller-proposed server_id ignored; duplicate names get distinct IDs)
+        store = dir_mod.DirectoryStore(default_ttl_sec=60)
+        e1, _t1 = store.register({'server_id': 'squat-target', 'server_name': 'Same', 'address': '198.51.100.10:27016'}, now=100.0)
+        e2, _t2 = store.register({'server_id': 'squat-target', 'server_name': 'Same', 'address': '198.51.100.10:27016'}, now=100.0)
+        self.assertNotEqual(e1['server_id'], 'squat-target')
+        self.assertNotEqual(e1['server_id'], e2['server_id'])
+
+        # 2. Public remote_addr cannot register loopback or RFC1918 private addresses
+        for spoof_addr in ('127.0.0.1:27016', 'localhost:27016', '192.168.1.50:27016', '10.0.0.5:27016'):
+            with self.subTest(spoof_addr=spoof_addr):
+                with self.assertRaises(ValueError):
+                    store.register(
+                        {'server_name': 'Spoofed', 'address': spoof_addr},
+                        remote_addr='203.0.113.99',
+                        now=100.0,
+                    )
+
+        # 3. Userinfo in URL rejected immediately
+        with self.assertRaises(ValueError):
+            dir_mod.validate_directory_url('https://admin@directory.example.org')
+
+        # 4. DirectoryHttpServer Slowloris partial HTTP socket times out cleanly (~5s)
+        dir_srv = dir_mod.DirectoryHttpServer(host='127.0.0.1', port=0)
+        try:
+            sock = socket.create_connection(('127.0.0.1', dir_srv.port), timeout=2.0)
+            try:
+                sock.sendall(b'POST /servers/register HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\n{"incomplete":')
+                sock.settimeout(8.0)
+                t0 = time.monotonic()
+                chunk = sock.recv(1024)
+                elapsed = time.monotonic() - t0
+                # Server closes/times out stalled socket well before 8s rather than hanging indefinitely
+                self.assertTrue(chunk == b'' or b'408' in chunk or b'400' in chunk)
+                self.assertLess(elapsed, 7.5)
+            finally:
+                sock.close()
+        finally:
+            dir_srv.stop()

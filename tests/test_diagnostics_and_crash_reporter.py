@@ -365,3 +365,49 @@ def test_find_and_export_f12_bug_report_zip_scrubs_all_secrets_and_prunes(tmp_pa
     diag_mod.export_bug_report_zip(root, bug_report_dirs=[f12_dir], out_dir=out_dir, server_dir=srv_dir, keep=2)
     zips = list(out_dir.glob('bug-report-*.zip'))
     assert len(zips) == 2
+
+
+def test_sec2_diag_token_dpapi_at_rest_and_zip_scrubs_rcon_locker_and_diag_secrets(tmp_path):
+    import sys as _sys
+    import zipfile
+    from kotor_player2 import locker as locker_mod
+
+    root = tmp_path / 'root'
+    srv_dir = root / 'local' / 'sandbox-server'
+    f12_dir = root / 'bug-reports'
+    out_dir = root / 'local' / 'bug-reports'
+    srv_dir.mkdir(parents=True)
+    f12_dir.mkdir(parents=True)
+
+    diag_secret = 'ghp_DiagSecretTokenValue987654321'
+    rcon_secret = 'rcon_secret_hex_abcdef1234567890abcdef'
+    locker_secret = 'custom-locker-secret-xyz987654321'
+
+    saved = diag_mod.save_diag_token_settings(srv_dir, token=diag_secret, auto_upload=True)
+    assert saved['configured'] is True
+    assert saved['token'] == diag_secret
+
+    raw_token_file = (srv_dir / 'github-diag-token.json').read_text(encoding='utf-8')
+    if _sys.platform == 'win32':
+        assert diag_secret not in raw_token_file
+        assert 'token_dpapi' in raw_token_file
+
+    (srv_dir / 'rcon.json').write_text(json.dumps({'host': '127.0.0.1', 'port': 27019, 'token': rcon_secret}), encoding='utf-8')
+    if _sys.platform == 'win32':
+        locker_mod.Locker(root).put('openrouter', locker_secret, new_passphrase='')
+
+    (srv_dir / 'launcher-server.log').write_text(
+        f'rcon={rcon_secret} orkey={locker_secret} diag={diag_secret}\n',
+        encoding='utf-8',
+    )
+    rep = f12_dir / 'f12-20261207-120000-001-report.json'
+    rep.write_text(json.dumps({'stem': 'f12-20261207-120000-001', 'note': f'{rcon_secret} {locker_secret} {diag_secret}'}), encoding='utf-8')
+
+    exported = diag_mod.export_bug_report_zip(root, note=f'secret {rcon_secret}', bug_report_dirs=[f12_dir], out_dir=out_dir, server_dir=srv_dir)
+    with zipfile.ZipFile(out_dir / exported['filename'], 'r') as zf:
+        for member in zf.namelist():
+            if member.endswith(('.png', '.tga')):
+                continue
+            body = zf.read(member).decode('utf-8', errors='replace')
+            for sec in (diag_secret, rcon_secret, locker_secret):
+                assert sec not in body, f'Secret {sec} leaked into {member}'

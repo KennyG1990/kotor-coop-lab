@@ -15,6 +15,7 @@ Solves two problems discovered on real Mini PC deployments:
      `KOTOR_GITHUB_DIAG_TOKEN`, automatically uploads deduplicated, rate-limited
      crash issues to GitHub via the Issues REST API.
 """
+import base64
 from datetime import datetime, timezone
 import ctypes
 import hashlib
@@ -34,6 +35,10 @@ import time
 from urllib.parse import quote
 import urllib.error
 import urllib.request
+
+from . import locker as locker_mod
+
+_DIAG_TOKEN_ENTROPY = b'kotor-diag-token-v1'
 
 DEFAULT_GITHUB_REPO = 'KennyG1990/kotor-unscripted'
 REPO_SLUG_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
@@ -373,6 +378,63 @@ def _diagnose_hints(sys_info: dict, reason: str, logs_blob: str) -> list[str]:
     return hints
 
 
+def _collect_known_secrets(
+    root_path: Path,
+    sdir: Path,
+    *,
+    config_dict: dict | None = None,
+    extra_secrets=(),
+) -> tuple[str, ...]:
+    """Gather all local credential/secret values so diagnostic bundles and ZIPs scrub identically."""
+    found: list[str] = [str(s) for s in (extra_secrets or ()) if s and len(str(s)) >= 3]
+    seen = set(found)
+
+    def _add(val):
+        s = str(val or '').strip()
+        if len(s) >= 3 and s not in seen:
+            seen.add(s)
+            found.append(s)
+
+    for cfg_obj in (config_dict or {},):
+        if isinstance(cfg_obj, dict):
+            for key in ('password', 'rcon_password', 'token', 'api_key'):
+                _add(cfg_obj.get(key))
+
+    for cfg_cand in (sdir / 'server-config.json', root_path / 'local' / 'sandbox-server' / 'server-config.json'):
+        if cfg_cand.is_file():
+            try:
+                loaded = json.loads(cfg_cand.read_text(encoding='utf-8', errors='replace'))
+                if isinstance(loaded, dict):
+                    for key in ('password', 'rcon_password', 'token', 'api_key'):
+                        _add(loaded.get(key))
+            except (OSError, ValueError):
+                pass
+
+    tok_info = load_diag_token_settings(sdir)
+    _add(tok_info.get('token'))
+    _add(os.environ.get('KOTOR_GITHUB_DIAG_TOKEN'))
+
+    for rcon_cand in (sdir / 'rcon.json', root_path / 'local' / 'sandbox-server' / 'rcon.json'):
+        if rcon_cand.is_file():
+            try:
+                rcon_data = json.loads(rcon_cand.read_text(encoding='utf-8', errors='replace'))
+                if isinstance(rcon_data, dict):
+                    _add(rcon_data.get('token'))
+            except (OSError, ValueError):
+                pass
+
+    try:
+        lck = locker_mod.Locker(root_path)
+        if lck.exists() and not lck.locked():
+            opened = lck.open()
+            for name in opened.names():
+                _add(opened.get(name))
+    except Exception:
+        pass
+
+    return tuple(found)
+
+
 def collect_diagnostic_bundle(
     root,
     state_dir=None,
@@ -388,7 +450,6 @@ def collect_diagnostic_bundle(
     resolved_dir, _, _ = resolve_sandbox_server_dir(root_path)
     sdir = Path(state_dir).resolve() if state_dir is not None else resolved_dir
 
-    secrets = list(extra_secrets or ())
     cfg_raw = dict(config_dict or {})
     if not cfg_raw:
         for candidate in (sdir / 'server-config.json', root_path / 'local' / 'sandbox-server' / 'server-config.json'):
@@ -400,24 +461,9 @@ def collect_diagnostic_bundle(
                         break
                 except (OSError, ValueError):
                     pass
+    secret_tuple = _collect_known_secrets(root_path, sdir, config_dict=cfg_raw, extra_secrets=extra_secrets)
     if cfg_raw.get('password'):
-        secrets.append(str(cfg_raw['password']))
         cfg_raw['password'] = '<SET>'
-    token_info = load_diag_token_settings(sdir)
-    if token_info.get('token'):
-        secrets.append(str(token_info['token']))
-    if os.environ.get('KOTOR_GITHUB_DIAG_TOKEN'):
-        secrets.append(str(os.environ['KOTOR_GITHUB_DIAG_TOKEN']))
-    rcon_file = sdir / 'rcon.json'
-    if rcon_file.is_file():
-        try:
-            rcon_data = json.loads(rcon_file.read_text(encoding='utf-8'))
-            if isinstance(rcon_data, dict) and rcon_data.get('token'):
-                secrets.append(str(rcon_data['token']))
-        except (OSError, ValueError):
-            pass
-
-    secret_tuple = tuple(secrets)
     sys_info = collect_system_info(root_path, sdir, hw_probe_fn=hw_probe_fn)
 
     server_status = {}
@@ -627,7 +673,15 @@ def load_diag_token_settings(state_dir) -> dict:
         try:
             raw = json.loads(p.read_text(encoding='utf-8'))
             if isinstance(raw, dict):
-                tok = str(raw.get('token') or '').strip()
+                tok = ''
+                b64 = str(raw.get('token_dpapi') or '').strip()
+                if b64 and sys.platform == 'win32':
+                    try:
+                        tok = locker_mod._dpapi(base64.b64decode(b64), _DIAG_TOKEN_ENTROPY, False).decode('utf-8').strip()
+                    except (ValueError, UnicodeDecodeError, locker_mod.LockerError, OSError):
+                        tok = ''
+                if not tok:
+                    tok = str(raw.get('token') or '').strip()
                 out['token'] = tok
                 out['auto_upload'] = bool(raw.get('auto_upload', False))
         except (OSError, ValueError):
@@ -649,7 +703,20 @@ def save_diag_token_settings(state_dir, *, token=None, auto_upload=None, clear_t
     next_tok = '' if clear_token else (str(token).strip() if token is not None else ('' if current['from_env'] else current['token']))
     next_auto = current['auto_upload'] if auto_upload is None else bool(auto_upload)
     p = _token_file_path(sdir)
-    p.write_text(json.dumps(dict(token=next_tok, auto_upload=next_auto), indent=2) + '\n', encoding='utf-8')
+    if sys.platform == 'win32':
+        payload = dict(v=1, auto_upload=next_auto)
+        if next_tok:
+            enc = locker_mod._dpapi(next_tok.encode('utf-8'), _DIAG_TOKEN_ENTROPY, True)
+            payload['token_dpapi'] = base64.b64encode(enc).decode('ascii')
+    else:
+        payload = dict(v=1, token=next_tok, auto_upload=next_auto)
+    tmp = p.with_suffix('.tmp')
+    tmp.write_text(json.dumps(payload, indent=2) + '\n', encoding='utf-8')
+    os.replace(tmp, p)
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
     return load_diag_token_settings(sdir)
 
 
@@ -850,25 +917,8 @@ def export_bug_report_zip(
     """Package scrubbed diagnostics, logs, latest F12 breadcrumbs, and PNG screenshot into a `.zip`."""
     root_path = Path(root).resolve()
     sdir = Path(server_dir).resolve() if server_dir is not None else resolve_sandbox_server_dir(root_path)[0]
-    bundle = collect_diagnostic_bundle(root_path, sdir, reason=note)
-
-    secrets: list[str] = [str(s) for s in (extra_secrets or ()) if s and len(str(s)) >= 3]
-    cfg = bundle.get('server_config') or {}
-    # Also load raw password/tokens if present in config/token store so F12 strings get identical scrubbing.
-    cfg_path = sdir / 'server-config.json'
-    if cfg_path.is_file():
-        try:
-            raw_cfg = json.loads(cfg_path.read_text(encoding='utf-8', errors='replace'))
-            if isinstance(raw_cfg, dict):
-                for key in ('password', 'rcon_password', 'token', 'api_key'):
-                    val = raw_cfg.get(key)
-                    if isinstance(val, str) and len(val) >= 3:
-                        secrets.append(val)
-        except Exception:
-            pass
-    tok_info = load_diag_token_settings(sdir)
-    if tok_info.get('token'):
-        secrets.append(str(tok_info['token']))
+    bundle = collect_diagnostic_bundle(root_path, sdir, reason=note, extra_secrets=extra_secrets)
+    secrets = list(_collect_known_secrets(root_path, sdir, extra_secrets=extra_secrets))
 
     f12_hits = find_latest_f12_reports(root_path, limit=3, bug_report_dirs=bug_report_dirs)
     latest_f12 = f12_hits[0] if f12_hits else None

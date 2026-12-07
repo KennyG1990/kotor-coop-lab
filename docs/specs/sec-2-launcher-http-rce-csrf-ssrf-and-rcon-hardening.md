@@ -3,11 +3,11 @@ id: SEC-2
 title: Launcher, HTTP Security, Command/Git Injection, Directory DoS & RCON Hardening
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: security, launcher, networking, rcon, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/{launcher_app.py,launcher_ui.html,github_updater.py,sandbox_server.py,sandbox_cluster.py,mmo_directory.py,network_access.py,diagnostics.py}, kotor-coop/tools/server_directory.py
-commits: Pending SEC-2 implementation
-validation: Pending Launcher/Updater/Directory/RCON security regression tests
+commits: SEC-2 hardening commit on main
+validation: Targeted security/launcher suites 87/87 passed; Full pytest 2134 passed, 0 failed; Headless Chromium Playwright CSP & delegated UI check passed (0 page errors, 0 CSP violations, 0 non-favicon console errors); ORPHAN_ENGINE_COUNT=0
 ---
 
 # [SEC-2] Launcher, HTTP Security, Command/Git Injection, Directory DoS & RCON Hardening
