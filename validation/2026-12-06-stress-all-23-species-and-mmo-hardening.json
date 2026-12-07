@@ -1,0 +1,216 @@
+{
+  "ok": true,
+  "utc": "2026-12-06T18:31:35.478325+00:00",
+  "species_swept": 23,
+  "remaining_16_grid": 16,
+  "results": [
+    {
+      "id": "human",
+      "name": "Human",
+      "tier": 1,
+      "mean_luma": 101.79,
+      "std_luma": 56.56,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "twilek",
+      "name": "Twi'lek",
+      "tier": 1,
+      "mean_luma": 102.1,
+      "std_luma": 56.61,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "chiss",
+      "name": "Chiss",
+      "tier": 1,
+      "mean_luma": 102.87,
+      "std_luma": 57.33,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "mirialan",
+      "name": "Mirialan",
+      "tier": 1,
+      "mean_luma": 102.43,
+      "std_luma": 57.13,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "echani",
+      "name": "Echani",
+      "tier": 1,
+      "mean_luma": 101.97,
+      "std_luma": 56.5,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "rattataki",
+      "name": "Rattataki",
+      "tier": 1,
+      "mean_luma": 101.95,
+      "std_luma": 56.88,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "zabrak",
+      "name": "Zabrak",
+      "tier": 1,
+      "mean_luma": 103.09,
+      "std_luma": 57.51,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "cathar",
+      "name": "Cathar",
+      "tier": 1,
+      "mean_luma": 102.88,
+      "std_luma": 56.88,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "miraluka",
+      "name": "Miraluka",
+      "tier": 1,
+      "mean_luma": 103.66,
+      "std_luma": 58.77,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "devaronian",
+      "name": "Devaronian",
+      "tier": 1,
+      "mean_luma": 103.65,
+      "std_luma": 57.72,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "wookiee",
+      "name": "Wookiee",
+      "tier": 2,
+      "mean_luma": 102.43,
+      "std_luma": 61.83,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "rodian",
+      "name": "Rodian",
+      "tier": 2,
+      "mean_luma": 103.51,
+      "std_luma": 57.57,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "duros",
+      "name": "Duros",
+      "tier": 2,
+      "mean_luma": 99.52,
+      "std_luma": 53.74,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "trandoshan",
+      "name": "Trandoshan",
+      "tier": 2,
+      "mean_luma": 102.31,
+      "std_luma": 61.72,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "tusken",
+      "name": "Tusken Raider",
+      "tier": 2,
+      "mean_luma": 103.3,
+      "std_luma": 57.05,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "rakata",
+      "name": "Rakata",
+      "tier": 2,
+      "mean_luma": 101.79,
+      "std_luma": 56.57,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "aqualish",
+      "name": "Aqualish",
+      "tier": 2,
+      "mean_luma": 101.6,
+      "std_luma": 56.35,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "weequay",
+      "name": "Weequay",
+      "tier": 2,
+      "mean_luma": 104.04,
+      "std_luma": 60.19,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "bith",
+      "name": "Bith",
+      "tier": 2,
+      "mean_luma": 110.64,
+      "std_luma": 67.96,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "quarren",
+      "name": "Quarren",
+      "tier": 2,
+      "mean_luma": 105.7,
+      "std_luma": 60.01,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "gand",
+      "name": "Gand",
+      "tier": 2,
+      "mean_luma": 107.57,
+      "std_luma": 64.43,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "gran",
+      "name": "Gran",
+      "tier": 2,
+      "mean_luma": 109.93,
+      "std_luma": 71.46,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    },
+    {
+      "id": "sullustan",
+      "name": "Sullustan",
+      "tier": 2,
+      "mean_luma": 103.18,
+      "std_luma": 56.76,
+      "dark_side_stage": 0,
+      "good_evil": 50
+    }
+  ],
+  "screenshot": "<USER_HOME>\\.gemini\\antigravity\\brain\\c1eab47f-b606-4466-bfe0-00e2542f8193\\race1-remaining-16-species-darkside.png"
+}

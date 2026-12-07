@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-06",
+  "specs": [
+    "CRAFT-0",
+    "CRAFT-1",
+    "CRAFT-2",
+    "CRAFT-3",
+    "CRAFT-4"
+  ],
+  "status": "VERIFIED",
+  "summary": "Implemented, adversarially stress-tested, and balanced the 5-tier KotOR MMO deep crafting system (CRAFT-0 C++ binary vault serialization & allowlisted forge API, CRAFT-1 planetary resource veins & salvage, CRAFT-2 SWG-style 8-turn synthesis mini-game, CRAFT-3 Maker's Mark & wear attenuation + repair sink, CRAFT-4 3-part modular sub-components, Augment Essences, and pity-protected reverse engineering).",
+  "d20_balance_audit": {
+    "script": "tools/crafting_balance_audit.py",
+    "before_tuning": {
+      "std_vs_t3_dps": 0.933,
+      "fine_vs_t5_dps": 0.9,
+      "sup_vs_t5_dps": 0.866,
+      "mw_vs_t5_dps": 1.18,
+      "mw_cat_vs_t5_dps": 1.541,
+      "corrupted_vs_t5_dps": 1.487,
+      "corrupted_ehp_ratio": 0.814,
+      "corrupted_blaster_ehp_ratio": 0.81,
+      "tank_boss_hit_pct": 0.755,
+      "tank_mitigation_vs_t5": 0.307,
+      "worn_vs_corrupted_dps": 0.393,
+      "findings_count": 6,
+      "defects": [
+        "Superior melee inverted below Fine (0.866 < 0.900) because Fine granted +1d6 bonus dice while Superior only had flat +2 dmg (+2 atk)",
+        "Masterwork+Catalyst DPS exceeded +50% boss-burn ceiling (1.541x T5) due to ion_capacitor 1d6 stacking",
+        "Corrupted Over-Tuned EHP barely paid a glass-cannon penalty (0.814x / 0.810x > 0.80 ceiling)",
+        "Tank AC stack needed higher top-end mitigation vs boss (+34.6% with Q>=910 ac_bonus=4) without unhittable immunity",
+        "Stun Uptime vs Boss reached 0.219 (> 0.15 cap) at dc=18 before C++ hard-CC DC cap",
+        "tank_boss_hit_pct envelope had inverted polarity"
+      ]
+    },
+    "after_tuning": {
+      "std_vs_t3_dps": 0.933,
+      "fine_vs_t5_dps": 0.866,
+      "sup_vs_t5_dps": 1.0,
+      "mw_vs_t5_dps": 1.18,
+      "mw_cat_vs_t5_dps": 1.432,
+      "corrupted_vs_t5_dps": 1.487,
+      "corrupted_ehp_ratio": 0.683,
+      "corrupted_blaster_ehp_ratio": 0.683,
+      "tank_boss_hit_pct": 0.701,
+      "tank_mitigation_vs_t5": 0.346,
+      "worn_vs_corrupted_dps": 0.393,
+      "stun_dc_cap": 14,
+      "findings": [],
+      "all_envelopes_passed": true,
+      "vendor_price_multiplier_checked": "0.25x..5.0x"
+    }
+  },
+  "verification": {
+    "cpp_full_suite": {
+      "binary": "build/bin/tests.exe --gtest_brief=1",
+      "suites_ran": 609,
+      "total_cases": 4136,
+      "passed": 4123,
+      "skipped_preexisting": 13,
+      "failed": 0,
+      "duration_ms": 60786,
+      "focused_craft_and_net": "46/46 passed (CraftForgeTest.*:NetRoundTrip.*:CoopDedicatedSessionTest.*)"
+    },
+    "python_pytest_suite": {
+      "files_tested": 11,
+      "passed": 73,
+      "failed": 0,
+      "duration_sec": 43.14,
+      "env_requirement": "NO_PROXY=127.0.0.1,localhost (sandbox http_proxy otherwise intercepts localhost HTTP tests)"
+    },
+    "spec_sheet_sync_dry_run": {
+      "command": "tools/sync_github_projects.ps1 -DryRun",
+      "validated_specs": 86,
+      "exit_code": 0
+    },
+    "live_opengl_probe": {
+      "script": "tools/mmo_crafting_live_probe.py",
+      "passed_count": 9,
+      "total_checks": 9,
+      "passed": true,
+      "orphan_engine_count": 0,
+      "checks": [
+        "frontier_shard_veins_and_harvest_cooldown",
+        "hub_workbench_replicated_no_wild_veins",
+        "workbench_synthesis_modmenu_opened_and_rendered",
+        "live_synthesis_forged_real_item_on_host",
+        "corrupted_forged_weapon_equipped_stats_and_tooltip_rendered",
+        "disconnect_reconnect_preserves_crafted_item_metadata",
+        "wear_below_20_attenuates_boons_keeps_drawback_and_repair_restores",
+        "market1_trade_transfers_exact_craft_id_and_pays_seller",
+        "re_protects_forged_item_and_cpp_rejects_bad_forges"
+      ],
+      "screenshots": {
+        "workbench_synthesis": {
+          "filename": "craft-workbench-synthesis.png",
+          "resolution": "1280x720",
+          "bytes": 403515,
+          "mean_rgb": [28.4, 30.7, 21.8]
+        },
+        "forged_item_inspect": {
+          "filename": "craft-forged-item-inspect.png",
+          "resolution": "1280x720",
+          "bytes": 449495,
+          "mean_rgb": [38.4, 47.4, 36.5]
+        }
+      }
+    }
+  },
+  "bugs_discovered_and_fixed": [
+    "C++ coopsandbox forge_item hard-CC on_hit DC lacked upper bound (allowing stunlock bosses); enforced 10..14 cap in buildAllowlistedCraftProperty",
+    "mmo_crafting.repair_crafted_item treated durability=0 as falsy and clamped back to 100, permanently locking broken items against repair",
+    "mmo_crafting.reverse_engineer_item and mmo_vendors._take_marketable_asset could match custom crafted items on generic blueprint queries; restricted generic fallback to non-crafted stock first",
+    "mmo_crafting.start_synthesis_session and _step_session_action prevented reaching Corrupted (<0) and Blow-Out (<=-35) stability outcomes",
+    "mmo_crafting.sync_zone_crafting_objects unpacked 3-tuple avoid_pts as 2-tuple and needed strict hub-workbench vs frontier-vein separation",
+    "mmo_vendors._vendor_item_label sliced 'Forged by ' prefix cleanly only after stripping 'Forged by ' -> '[CrafterVex]'",
+    "mmo_crafting.open_workbench_menu resumed active synthesis sessions and shortened summary status text to avoid line-wrap overflow in ModMenuScreen",
+    "mmo_economy._clamp_price_multiplier and live_buy_price missing helper exports surfaced by crafting_balance_audit.py"
+  ]
+}

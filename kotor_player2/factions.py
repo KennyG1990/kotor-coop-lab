@@ -716,3 +716,121 @@ def hq_npcs_for_zone(zone_id: str, galaxy_mode: str = 'k1'):
         if hq_zone_for_mode(spec.faction_id, mode) == zid:
             return spec, spec.npcs
     return None, ()
+
+
+RIVAL_BLOCK_THRESHOLD = 100
+
+
+def effective_rivals(faction_id: str) -> tuple[str, ...]:
+    """Return symmetrically closed tuple of rival faction IDs for `faction_id`."""
+    fid = str(faction_id or '').strip().lower()
+    spec = FACTION_BY_ID.get(fid)
+    if spec is None:
+        return ()
+    rivals = {
+        other.faction_id
+        for other in FACTIONS
+        if other.faction_id != fid and (other.faction_id in spec.rivals or fid in other.rivals)
+    }
+    return tuple(sorted(rivals))
+
+
+def apply_reputation_delta(prec: dict, faction_id: str, delta: int, *, floor: int = 0) -> dict:
+    """Apply positive or negative reputation change, deducting 50% from rivals on positive gains."""
+    fid = str(faction_id or '').strip().lower()
+    spec = FACTION_BY_ID.get(fid)
+    if spec is None or not isinstance(prec, dict):
+        return {'ok': False, 'faction_id': '', 'old': 0, 'new': 0, 'rival_changes': {}, 'revoked_perks': []}
+
+    d = int(delta)
+    rep_map = dict(prec.get('reputation') or {})
+    old = int(rep_map.get(fid, 0))
+    if d == 0:
+        prec['reputation'] = rep_map
+        return {'ok': True, 'faction_id': fid, 'old': old, 'new': old, 'rival_changes': {}, 'revoked_perks': []}
+
+    rival_changes: dict[str, tuple[int, int]] = {}
+    revoked_perks: list[str] = []
+
+    def _prune_perks_for(target_fid: str, target_rep: int) -> None:
+        t_spec = FACTION_BY_ID.get(target_fid)
+        if t_spec is None:
+            return
+        r_idx, r_title = rank_for_reputation(t_spec, target_rep)
+        ranks_map = prec.setdefault('faction_ranks', {})
+        ranks_map[target_fid] = r_title
+        unlocked = list(prec.get('unlocked_perks') or ())
+        if not unlocked:
+            return
+        drop_keys = {
+            f'{target_fid}:{perk.rank_index}'
+            for perk in t_spec.rank_perks
+            if r_idx < perk.rank_index
+        }
+        if not drop_keys:
+            return
+        kept = []
+        for k in unlocked:
+            if k in drop_keys:
+                revoked_perks.append(k)
+            else:
+                kept.append(k)
+        if len(kept) != len(unlocked):
+            prec['unlocked_perks'] = kept
+
+    if d > 0:
+        new = old + d
+        rep_map[fid] = new
+        loss = max(1, int(round(d * 0.50)))
+        for rid in effective_rivals(fid):
+            r_old = int(rep_map.get(rid, 0))
+            if r_old > 0:
+                r_new = max(0, r_old - loss)
+                rep_map[rid] = r_new
+                rival_changes[rid] = (r_old, r_new)
+                _prune_perks_for(rid, r_new)
+    else:
+        new = max(int(floor), old + d)
+        rep_map[fid] = new
+        _prune_perks_for(fid, new)
+
+    prec['reputation'] = rep_map
+    prec.setdefault('faction_ranks', {})[fid] = rank_for_reputation(spec, new)[1]
+    return {
+        'ok': True,
+        'faction_id': fid,
+        'old': old,
+        'new': new,
+        'rival_changes': rival_changes,
+        'revoked_perks': revoked_perks,
+    }
+
+
+award_reputation = apply_reputation_delta
+
+
+def active_rival_conflicts(prec: dict, faction_id: str) -> list[tuple[str, int]]:
+    """Return list of `(rival_fid, standing)` pairs at or above `RIVAL_BLOCK_THRESHOLD`."""
+    rep_map = (prec or {}).get('reputation') or {}
+    out: list[tuple[str, int]] = []
+    for rid in effective_rivals(faction_id):
+        val = int(rep_map.get(rid, 0))
+        if val >= RIVAL_BLOCK_THRESHOLD:
+            out.append((rid, val))
+    return out
+
+
+def can_access_faction_feature(prec: dict, faction_id: str, min_rep: int = 100) -> tuple[bool, str]:
+    """Verify character holds `min_rep` in `faction_id` and has no rival at Rank 1+ (`>= 100`)."""
+    fid = str(faction_id or '').strip().lower()
+    spec = FACTION_BY_ID.get(fid)
+    if spec is None:
+        return False, 'Unknown faction.'
+    rep = int(((prec or {}).get('reputation') or {}).get(fid, 0))
+    if rep < int(min_rep):
+        return False, f'Requires {int(min_rep)} {spec.name} standing (current: {rep}).'
+    for rid, r_rep in active_rival_conflicts(prec or {}, fid):
+        r_name = FACTION_BY_ID[rid].name if rid in FACTION_BY_ID else rid
+        return False, f'Blocked by rival standing: {r_name} ({r_rep} >= {RIVAL_BLOCK_THRESHOLD}).'
+    return True, ''
+

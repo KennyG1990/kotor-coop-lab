@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import time
 
-from . import mmo_economy as econ, settings_page
+from . import factions as factions_mod, mmo_crafting as craft_mod, mmo_economy as econ, mmo_raids as raids_mod, settings_page
 
 
 def _tier_range_label(tier: int, game_id: str) -> str:
@@ -57,7 +57,7 @@ def open_shop_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     spec = {
         'button': 'Galactic Comlink',
         'title': f'VENDOR TIERS ({gid.upper()})'[:40],
-        'text': f'Wallet: {credits} cr\nChoose an equipment tier or sell backpack items.',
+        'text': f'Wallet: {credits} cr\nChoose an equipment tier or sell backpack items.\nHub Vendors & !vendor: player stalls',
         'rows': [
             '1. Tier 1-2 Supply & Field Armory',
             '2. Tier 3 Heavy Arsenal (Lv8+)',
@@ -93,7 +93,8 @@ def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: i
     except RuntimeError:
         credits = int((guest_entry.get('guest') or {}).get('credits') or 0)
 
-    rows = [f'{i + 1}. {it.name} ({it.price}cr Lv{it.min_level})'[:64] for i, it in enumerate(items)]
+    v_mult = econ._daemon_price_multiplier(daemon)
+    rows = [f'{i + 1}. {it.name} ({econ.buy_price_for(it, price_multiplier=v_mult)}cr Lv{it.min_level})'[:64] for i, it in enumerate(items)]
     actions = [
         (lambda code=it.code, t=tier, pno=pg, c=int(cid), p=pname, g=guest_entry: (
             daemon._say_to_player(p, g, econ.buy_item(daemon, g, p, code, 1)[1]),
@@ -147,9 +148,10 @@ def open_sell_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 
         )
     rows = []
     actions = []
+    v_mult = econ._daemon_price_multiplier(daemon)
     for idx, it in enumerate(chunk):
         rr = str(it.get('resref') or '').lower()
-        val = econ.sell_value_for(rr, game_id=gid)
+        val = econ.sell_value_for(rr, game_id=gid, price_multiplier=v_mult)
         label = econ.display_name_for(it)
         rows.append(f'{idx + 1}. Sell {label} (+{val}cr)'[:64])
         actions.append(
@@ -239,7 +241,7 @@ def open_character_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
             f'1. Respec Character ({cost} cr)'[:64],
             '2. Level 8+ Class / Prestige Promotion',
             '3. Kolto Supply Crate (200 cr)',
-            '4. Attune Light (+25 Alignment)',
+            '4. Workbench, Repair & Craft (>Synth)',
             '5. < Back to Comlink Hub',
         ],
         'back': 'Close',
@@ -254,7 +256,7 @@ def open_character_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
             ),
             lambda c=int(cid), p=pname, g=guest_entry: daemon._open_class_promotion_menu(c, p, g, page=1),
             lambda p=pname, g=guest_entry: daemon._buy_kolto_crystal(p, g),
-            lambda p=pname, g=guest_entry: daemon._handle_align_command(p, g, 'light'),
+            lambda c=int(cid), p=pname, g=guest_entry: craft_mod.open_workbench_menu(daemon, c, p, g),
             lambda c=int(cid), p=pname, g=guest_entry: open_main_comlink(daemon, c, p, g),
         ],
     )
@@ -269,9 +271,9 @@ def open_world_combat_menu(daemon, cid: int, pname: str, guest_entry: dict) -> b
         'rows': [
             '1. Board Ebon Hawk (Galaxy Map)',
             '2. Taunt Nearest Enemy / Boss',
-            '3. Track World Boss & Holocron Rift',
+            '3. Raid Attunements & Keys (>Check)',
             '4. Safe Unstuck to Hub Plaza',
-            '5. Save Authoritative Vault',
+            '5. Track Boss, Rift & Save Vault',
         ],
         'back': 'Close',
     }
@@ -281,14 +283,97 @@ def open_world_combat_menu(daemon, cid: int, pname: str, guest_entry: dict) -> b
         [
             lambda p=pname, g=guest_entry: daemon._travel_to_zone(p, daemon._ebon_hawk_zone_id(), guest_entry=g),
             lambda p=pname, g=guest_entry: taunt_nearest_hostile(daemon, g, p),
-            lambda p=pname, g=guest_entry: (
-                daemon._handle_rift_command(p, g, '', time.monotonic()),
-            ),
+            lambda c=int(cid), p=pname, g=guest_entry: open_raid_attunement_menu(daemon, c, p, g),
             lambda p=pname, g=guest_entry: daemon._unstuck_to_hub(p, g),
             lambda p=pname, g=guest_entry: (
+                daemon._handle_rift_command(p, g, '', time.monotonic()),
                 daemon.sync_vault_snapshots(),
-                daemon._say_to_player(p, g, f'[VAULT] Saved {p} character snapshot.'),
             ),
+        ],
+    )
+
+
+def open_raid_attunement_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    cmgr = getattr(daemon, 'craft_mgr', None)
+    held_keys = {}
+    if cmgr is not None:
+        with cmgr.lock:
+            cmgr._load_unlocked()
+            held_keys = dict(cmgr._ensure_crafter_unlocked(pname)['transponder_keys'])
+    lines = []
+    for rk, rspec in raids_mod.RAID_ATTUNEMENT_SPECS.items():
+        ev = raids_mod.ensure_attunement_persisted(daemon, pname, rk)
+        tag = '[OPEN]' if ev['unlocked'] else '[LOCK]'
+        kcnt = int(held_keys.get(rk) or 0)
+        kt = f' (Key x{kcnt})' if kcnt > 0 else ''
+        lines.append(f'{tag} {rspec["title"]}{kt}')
+    lines.append('Unlock via Faction R2+Hidden,')
+    lines.append('fp_enclave, or !craft key <raid>.')
+    wrapped = settings_page._wrap_desc(lines, width=44)
+    bind_target = next((rk for rk, cnt in held_keys.items() if int(cnt or 0) > 0), 'star_forge')
+    spec = {
+        'button': 'Galactic Comlink',
+        'title': 'RAID ATTUNEMENT TRACKER',
+        'text': wrapped[:1990],
+        'rows': [
+            f'1. Bind Key ({bind_target})'[:64],
+            '2. Check Revan Echoes (!echoes)',
+            '3. Track World Boss / Holocron Rift',
+            '4. < Back to World & Combat',
+        ],
+        'back': 'Close',
+    }
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda rk=bind_target, c=int(cid), p=pname, g=guest_entry: (
+                daemon._say_to_player(p, g, raids_mod.use_transponder_key(daemon, p, rk)[1]),
+                open_raid_attunement_menu(daemon, c, p, g),
+            ),
+            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, raids_mod.format_attunement_status(daemon, p)),
+            lambda p=pname, g=guest_entry: daemon._handle_rift_command(p, g, '', time.monotonic()),
+            lambda c=int(cid), p=pname, g=guest_entry: open_world_combat_menu(daemon, c, p, g),
+        ],
+    )
+
+
+def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    rep_map = prec.get('reputation') or {}
+    affs = set(prec.get('affiliations') or ())
+    lines = []
+    for fspec in factions_mod.FACTIONS:
+        val = int(rep_map.get(fspec.faction_id, 0))
+        if val > 0 or fspec.faction_id in affs:
+            _, rtitle = factions_mod.rank_for_reputation(fspec, val)
+            conflicts = factions_mod.active_rival_conflicts(prec, fspec.faction_id)
+            c_txt = ' !RivalLock' if conflicts else ''
+            mark = '*' if fspec.faction_id in affs else ''
+            lines.append(f'{mark}{fspec.short_label}: {rtitle} ({val}){c_txt}')
+    if not lines:
+        lines.append('No standings yet. !factions / !join')
+    lines.append('Positive rep cuts rival standing 50%.')
+    wrapped = settings_page._wrap_desc(lines, width=44)
+    spec = {
+        'button': 'Galactic Comlink',
+        'title': 'FACTIONS & RIVAL STANDINGS',
+        'text': wrapped[:1990],
+        'rows': [
+            '1. Print Full Standings (!rep)',
+            '2. Check Faction Perks (!perks)',
+            '3. < Back to Party & Social',
+        ],
+        'back': 'Close',
+    }
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, f"[REP] {p}: " + (' | '.join(lines[:4]) or 'none')),
+            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, f"[PERKS] {len(prec.get('unlocked_perks') or ())} unlocked"),
+            lambda c=int(cid), p=pname, g=guest_entry: open_social_menu(daemon, c, p, g),
         ],
     )
 
@@ -306,7 +391,7 @@ def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
             '1. Form / View Strike Party',
             '2. Open Bounty & Job Board',
             '3. Rally Party Members Here',
-            '4. Join / Check Faction Rank',
+            '4. Factions & Rival Standings (>View)',
             '5. < Back to Comlink Hub',
         ],
         'back': 'Close',
@@ -320,7 +405,7 @@ def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
             ),
             lambda c=int(cid), p=pname, g=guest_entry: daemon._open_job_board_menu(c, p, g),
             lambda p=pname, g=guest_entry: daemon._handle_rally_command(p, g, '', daemon._latest_clients(), {}, time.monotonic()),
-            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, '[FACTIONS] Use !factions / !join <faction> / !rep in chat.'),
+            lambda c=int(cid), p=pname, g=guest_entry: open_factions_menu(daemon, c, p, g),
             lambda c=int(cid), p=pname, g=guest_entry: open_main_comlink(daemon, c, p, g),
         ],
     )

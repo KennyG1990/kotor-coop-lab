@@ -130,15 +130,18 @@ class GuildManager:
                 return False, f"{inviter}: you are not in a guild."
             if str(g.get('leader') or '').lower() != inviter.lower():
                 return False, f"{inviter}: only Guild Leader {g.get('leader')} can invite members."
-            if str(target or '').strip().lower() == inviter.lower():
+            clean_target = ' '.join(str(target or '').split()).strip()
+            if not clean_target:
+                return False, f"{inviter}: specify a player name to invite."
+            if clean_target.lower() == inviter.lower():
                 return False, f"{inviter}: cannot invite yourself."
-            if self._guild_of_unlocked(target) is not None:
-                return False, f"{inviter}: {target} is already in a guild."
+            if self._guild_of_unlocked(clean_target) is not None:
+                return False, f"{inviter}: {clean_target} is already in a guild."
             if len(g.get('members') or ()) >= MAX_GUILD_MEMBERS:
                 return False, f"{inviter}: <{g['tag']}> is full ({MAX_GUILD_MEMBERS} members max)."
-            self.invites[target.lower()] = g['tag']
+            self.invites[clean_target.lower()] = g['tag']
             self._save_unlocked()
-            return True, f"[GUILD] {inviter} invited {target} to <{g['tag']}> {g['name']}. Type '!guild accept'."
+            return True, f"[GUILD] {inviter} invited {clean_target} to <{g['tag']}> {g['name']}. Type '!guild accept'."
 
     def accept(self, player: str) -> tuple[bool, str]:
         with self.lock:
@@ -173,6 +176,7 @@ class GuildManager:
             members = [m for m in (g.get('members') or ()) if str(m).lower() != low]
             if not members:
                 self.guilds.pop(tag, None)
+                self.invites = {k: v for k, v in self.invites.items() if v != tag}
                 self._save_unlocked()
                 return True, f"[GUILD] {player} left <{tag}> — guild disbanded."
             g['members'] = members

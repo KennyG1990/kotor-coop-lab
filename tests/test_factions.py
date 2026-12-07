@@ -1,18 +1,22 @@
 """Unit & integration tests for Galaxy Factions, Gangs, HQ NPCs, Reputation, Hidden Quests & Engine Perks."""
+import base64
 import json
 from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from kotor_player2 import factions as fac_mod, sandbox as sbx_mod, sandbox_server as sbx_srv  # noqa: E402
+from kotor_player2 import factions as fac_mod, mmo_comlink as comlink_mod, sandbox as sbx_mod, sandbox_server as sbx_srv, settings_page  # noqa: E402
 from test_launcher_server import _make_fake_mod_root  # noqa: E402
 from test_sandbox_server import FakeDedicatedHost  # noqa: E402
+
+factions_mod = fac_mod
 
 
 def _installed_uti_set(chitin_key: Path) -> set:
@@ -282,6 +286,117 @@ class FactionAdversarialTests(unittest.TestCase):
             blocked = daemon._join_faction(host.clients[1], 'mandalorians')
             self.assertFalse(blocked['joined'])
             self.assertEqual(blocked['reason'], 'force_locked_out')
+
+
+class FactionCouplingTest(unittest.TestCase):
+    """Tests for FACTION-1: symmetric antagonist reputation coupling & feature gating across all 12 factions."""
+
+    def test_all_factions_symmetrically_deduct_50pct_on_positive_gains(self):
+        self.assertEqual(len(factions_mod.FACTIONS), 12)
+        for spec in factions_mod.FACTIONS:
+            fid = spec.faction_id
+            rivals = factions_mod.effective_rivals(fid)
+            for rid in rivals:
+                self.assertIn(fid, factions_mod.effective_rivals(rid))
+            prec = {
+                'reputation': {r: 200 for r in rivals},
+                'unlocked_perks': [f'{r}:1' for r in rivals] + [f'{r}:2' for r in rivals],
+                'faction_ranks': {},
+            }
+            res = factions_mod.apply_reputation_delta(prec, fid, 120)
+            self.assertTrue(res['ok'])
+            self.assertEqual(prec['reputation'][fid], 120)
+            for rid in rivals:
+                self.assertEqual(prec['reputation'][rid], 140)
+
+    def test_rank_drop_revokes_gated_perks_and_allows_redemption_switch(self):
+        prec = {
+            'reputation': {'jedi_order': 260, 'sith_academy': 0},
+            'unlocked_perks': ['jedi_order:1', 'jedi_order:2'],
+            'faction_ranks': {'jedi_order': 'Jedi Knight'},
+        }
+        ok_j, _ = factions_mod.can_access_faction_feature(prec, 'jedi_order', min_rep=250)
+        self.assertTrue(ok_j)
+
+        # Gaining Sith standing drops Jedi below Rank 2 (250) -> revokes jedi_order:2
+        factions_mod.apply_reputation_delta(prec, 'sith_academy', 120)
+        self.assertEqual(prec['reputation']['sith_academy'], 120)
+        self.assertEqual(prec['reputation']['jedi_order'], 200)
+        self.assertNotIn('jedi_order:2', prec['unlocked_perks'])
+        self.assertIn('jedi_order:1', prec['unlocked_perks'])
+
+        # Rival conflict >= 100 locks BOTH factions' exclusive features until resolved
+        ok_j2, msg_j2 = factions_mod.can_access_faction_feature(prec, 'jedi_order', min_rep=100)
+        self.assertFalse(ok_j2)
+        self.assertIn('Sith Academy', msg_j2)
+
+        # Switching back cleanly reduces Sith below 100 and restores Jedi access
+        factions_mod.apply_reputation_delta(prec, 'jedi_order', 100)
+        self.assertEqual(prec['reputation']['jedi_order'], 300)
+        self.assertEqual(prec['reputation']['sith_academy'], 70)
+        ok_j3, _ = factions_mod.can_access_faction_feature(prec, 'jedi_order', min_rep=250)
+        self.assertTrue(ok_j3)
+
+    def test_negative_penalties_clamp_at_zero_never_buff_rivals_and_unknown_fails_closed(self):
+        prec = {'reputation': {'republic_fleet': 25, 'sith_academy': 40, 'the_exchange': 10}, 'unlocked_perks': []}
+        res = factions_mod.apply_reputation_delta(prec, 'republic_fleet', -40)
+        self.assertTrue(res['ok'])
+        self.assertEqual(prec['reputation']['republic_fleet'], 0)
+        self.assertEqual(prec['reputation']['sith_academy'], 40)
+        self.assertEqual(prec['reputation']['the_exchange'], 10)
+        self.assertEqual(res['rival_changes'], {})
+
+        bad = factions_mod.apply_reputation_delta(prec, 'nonexistent_order', 500)
+        self.assertFalse(bad['ok'])
+        self.assertNotIn('nonexistent_order', prec['reputation'])
+
+        bad_empty = factions_mod.apply_reputation_delta(prec, '', 100)
+        self.assertFalse(bad_empty['ok'])
+
+    def test_concurrent_reputation_writes_and_quartermaster_hidden_gating(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = FakeDedicatedHost(module='danm13')
+            host.clients = [dict(id=7, name='Vex', guest=dict(id=200, name='Vex', level=10, xp=45000, credits=500, hp=140, position=[10.0, 10.0, 0.0]))]
+            cfg = sbx_srv.SandboxServerConfig(zone_id='danm13', bot_count=0).clean()
+            shared_lock = threading.RLock()
+            d1 = sbx_srv.SandboxServerDaemon(root, host, Path(tmp) / 'srv', cfg, shared_players_lock=shared_lock, seed=3)
+            d1.initialize_world()
+
+            # Concurrent workers saving paired reputation deltas holding shared lock
+            def worker(idx):
+                with shared_lock:
+                    pr = d1._ensure_player('Vex', refresh_from_disk=True, mark_dirty=True)
+                    factions_mod.apply_reputation_delta(pr, 'jedi_order', 20)
+                    d1._save_players()
+
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(d1._ensure_player('Vex', refresh_from_disk=True)['reputation']['jedi_order'], 120)
+
+            # Rival conflict blocks Jedi hidden quest & quartermaster even with >=250 Jedi rep
+            pr = d1._ensure_player('Vex', mark_dirty=True)
+            pr['affiliations'] = ['jedi_order']
+            pr['reputation'] = {'jedi_order': 300, 'sith_academy': 120}
+            d1._save_players()
+            hq_res = d1._handle_hidden_quest(host.clients[0], 'jedi_order')
+            self.assertFalse(hq_res['accepted'])
+            self.assertEqual(hq_res['reason'], 'rival_conflict')
+
+            qm = {'faction_id': 'jedi_order', 'role': 'quartermaster', 'name': 'Talia', 'title': 'Keeper', 'greeting': 'Hi'}
+            qm_res = d1._talk_to_hq_npc(host.clients[0], qm)
+            self.assertFalse(qm_res['quartermaster'])
+            self.assertEqual(qm_res['reason'], 'rival_conflict')
+
+            # Comlink Factions UI validates strictly within ModMenuModel bounds & wraps cleanly
+            comlink_mod.open_factions_menu(d1, 7, 'Vex', host.clients[0])
+            menu_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox send_menu '))
+            spec_raw = json.loads(base64.b64decode(menu_cmd.split()[-1]).decode('utf-8'))
+            settings_page._validate_spec(spec_raw)
+            self.assertIn('Jedi:', spec_raw['text'])
 
 
 if __name__ == '__main__':

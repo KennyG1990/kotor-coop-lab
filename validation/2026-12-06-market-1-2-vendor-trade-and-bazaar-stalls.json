@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-06",
+  "specs": [
+    "MARKET-1",
+    "MARKET-2"
+  ],
+  "module": "manm26aa",
+  "passed": true,
+  "passed_count": 9,
+  "total_checks": 9,
+  "checks": [
+    {
+      "name": "consignment_vendor_live_in_manm26aa",
+      "passed": true,
+      "summary": "{\"role\": \"vc_manm26aa\", \"name\": \"Selkath Bartender\", \"tag\": \"man26_selbar\", \"vanilla_bound\": true}"
+    },
+    {
+      "name": "consignment_modmenu_opened_and_rendered",
+      "passed": true,
+      "summary": "{\"screen\": \"in_game_menu\", \"shot\": {\"width\": 1280, \"height\": 720, \"bytes\": 395209, \"mean_rgb\": [28.5, 30.8, 21.8]}}"
+    },
+    {
+      "name": "shelf_rent_and_consign_removes_engine_item",
+      "passed": true,
+      "summary": "{\"stock\": 1, \"vex_credits\": 2750}"
+    },
+    {
+      "name": "shopper_bought_via_live_modmenu_and_commission_queued",
+      "passed": true,
+      "summary": "{\"kira_delta\": 200, \"accrued\": 190}"
+    },
+    {
+      "name": "owner_collected_consignment_earnings_live",
+      "passed": true,
+      "summary": "{\"before\": 2750, \"after\": 2940}"
+    },
+    {
+      "name": "player_vendor_npc_spawned_and_visible_both_clients",
+      "passed": true,
+      "summary": "{\"server_rec\": {\"id\": 551, \"tag\": \"p2legend_pv_v0001\", \"tpl\": \"n_mandalorian\", \"name\": \"Vex Armor Depot\", \"role\": \"pv_v0001\", \"pos\": [34.0099983215332, 6.389999866485596, 58.59865951538086], \"vendor_id\": \"v0001\", \"pad_index\": 1, \"owner\": \"M"
+    },
+    {
+      "name": "shopper_interacted_and_bought_from_player_vendor_npc",
+      "passed": true,
+      "summary": "{\"screen\": \"in_game_menu\", \"shot\": {\"width\": 1280, \"height\": 720, \"bytes\": 387413, \"mean_rgb\": [28.8, 30.4, 21.6]}, \"kira_delta\": 25}"
+    },
+    {
+      "name": "npc_buyer_bought_fair_item_and_skipped_overpriced_item",
+      "passed": true,
+      "summary": "{\"npc_buys\": [{\"listing_id\": \"L0003\", \"vendor_id\": \"v0001\", \"owner\": \"MerchantVex\", \"name\": \"Medpac\", \"price\": 25, \"net_payout\": 24, \"buyer_label\": \"Selkath Envoy (NPC)\"}], \"remaining\": [{\"listing_id\": \"L0004\", \"store_kind\": \"player_vendor\""
+    },
+    {
+      "name": "expired_stall_reaped_despawned_and_vault_preserved",
+      "passed": true,
+      "summary": "{\"reaped\": [{\"vendor_id\": \"v0001\", \"vendor_name\": \"Vex Armor Depot\", \"owner\": \"MerchantVex\", \"zone_id\": \"manm26aa\", \"pad_index\": 1, \"items_returned\": 1, \"credits_returned\": 48}], \"vault_cr\": 48, \"vault_items\": [{\"resref\": \"g_w_vbroswrd01\", "
+    }
+  ],
+  "screenshots": {
+    "market1_menu": {
+      "width": 1280,
+      "height": 720,
+      "bytes": 395209,
+      "mean_rgb": [
+        28.5,
+        30.8,
+        21.8
+      ]
+    },
+    "market2_bazaar": {
+      "width": 1280,
+      "height": 720,
+      "bytes": 387413,
+      "mean_rgb": [
+        28.8,
+        30.4,
+        21.6
+      ]
+    }
+  }
+}

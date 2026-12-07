@@ -15,6 +15,8 @@ from pykotor.resource.formats.twoda import read_2da  # noqa: E402
 from pykotor.resource.generics.utc import read_utc  # noqa: E402
 
 from kotor_player2 import custom_character as cc_mod  # noqa: E402
+from kotor_player2 import mmo_economy as econ_mod  # noqa: E402
+from kotor_player2 import mmo_raids as raids_mod  # noqa: E402
 from kotor_player2 import sandbox_server as sbx_srv  # noqa: E402
 from test_launcher_server import _make_fake_mod_root  # noqa: E402
 from test_sandbox_server import FakeDedicatedHost  # noqa: E402
@@ -155,7 +157,11 @@ class CustomCharacterAndFlashpointTest(unittest.TestCase):
                     s['hp'] = 0
             daemon.step()
             self.assertEqual(daemon.flashpoint.stage, 4)
-            self.assertIn('g_w_lghtsbr06', host.granted_by_who['7'])
+            fp_granted = set(host.granted_by_who['7'])
+            self.assertTrue(bool(fp_granted & {'g_w_lghtsbr01', 'g_w_sbrcrstl02'}))
+            self.assertFalse(any(econ_mod.is_raid_restricted(it) for it in fp_granted))
+            self.assertTrue(daemon.players['Kael'].get('fp_enclave_mastery'))
+            self.assertIn('Archon Vaelor Holocron', daemon.players['Kael'].get('raid_trophies', ()))
             self.assertEqual(daemon.players['Kael']['flashpoint_clears'], 1)
             self.assertTrue(daemon.players['Kael']['vault_b64'])
 
@@ -212,8 +218,11 @@ class CustomCharacterAndFlashpointTest(unittest.TestCase):
                     s['hp'] = 0
             d_lev.step()
             self.assertEqual(d_lev.flashpoint.stage, 4)
-            self.assertIn('g_a_class9003', host_lev.granted_by_who['7'])
+            lev_granted = set(host_lev.granted_by_who['7'])
+            self.assertTrue(bool(lev_granted & {'g_w_vbroswrd03', 'g_w_dsrptpstl001'}))
+            self.assertFalse(any(econ_mod.is_raid_restricted(it) for it in lev_granted))
             self.assertEqual(d_lev.players['Kael']['raid_clears'], 1)
+            self.assertGreaterEqual(d_lev.craft_mgr.data['players']['kael']['catalysts'].get('star_forge_alloy', 0), 1)
 
             # 2. Star Forge Endgame Raid (`raid_star_forge` -> `sta_m45ad`): Lv-20 Malak + Stasis Tanks
             host_sf = FakeDedicatedHost(module='sta_m45ad')
@@ -268,9 +277,13 @@ class CustomCharacterAndFlashpointTest(unittest.TestCase):
             malak_ent['hp'] = 0
             d_sf.step()
             self.assertEqual(d_sf.flashpoint.stage, 4)
-            self.assertIn('g_a_mstrrobe07', host_sf.granted_by_who['7'])
-            self.assertIn('g_w_sbrcrstl19', host_sf.granted_by_who['7'])
-            self.assertIn('g_w_rptnblstr03', host_sf.granted_by_who['7'])
+            sf_granted = set(host_sf.granted_by_who['7'])
+            self.assertIn('g_a_kghtrobe01', sf_granted)
+            self.assertIn('g_w_rptnblstr01', sf_granted)
+            self.assertFalse(any(econ_mod.is_raid_restricted(it) for it in sf_granted))
+            self.assertGreaterEqual(d_sf.craft_mgr.data['players']['kael']['catalysts'].get('star_forge_alloy', 0), 1)
+            self.assertTrue(bool(d_sf.craft_mgr.data['players']['kael']['schematic_scrolls']))
+            self.assertIn('Malak Mask Pedestal', d_sf.players['Kael'].get('raid_trophies', ()))
 
 
 if __name__ == '__main__':

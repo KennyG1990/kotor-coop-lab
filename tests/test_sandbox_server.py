@@ -578,9 +578,11 @@ class DedicatedEconomyBossAndTrialTests(unittest.TestCase):
             daemon.step()
             self.assertEqual(daemon.boss_kills, 1)
             self.assertIsNone(daemon.boss['id'])
-            valid_uniques = {tpl for tpl, _ in sbx_srv.WORLD_BOSS_UNIQUE_LOOT}
+            from kotor_player2 import mmo_economy as _econ_mod, mmo_raids as _raids_mod
+            valid_non_bis = {tpl for tpl, _ in _raids_mod.WORLD_BOSS_NON_BIS_LOOT_K1}
             given_to_kael = set(host.granted_by_who.get('7', []))
-            self.assertTrue(bool(given_to_kael & valid_uniques))
+            self.assertTrue(bool(given_to_kael & valid_non_bis))
+            self.assertFalse(any(_econ_mod.is_raid_restricted(it) for it in given_to_kael))
 
     def test_starter_kits_districts_mob_drops_chest_loot_and_planetary_travel(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1801,7 +1803,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # All 3 City Hub Terminals spawned in safe Spaceport Hub (manm26aa) + HUD Safe Zone ON;
             # click ebon_board -> remote ModMenu -> !_menu 0 boards ebo_m12aa -> Galaxy Map -> Boarding Ramp -> fp_enclave!
             hub_host = hosts['manm26aa']
-            self.assertEqual({p['role'] for p in hub_host.placeables}, {'ebon_board', 'kolto_tank', 'ops_board'})
+            self.assertEqual({p['role'] for p in hub_host.placeables}, {'ebon_board', 'kolto_tank', 'ops_board', 'craft_bench'})
             board_term = next(p for p in hub_host.placeables if p['role'] == 'ebon_board')
             self.assertTrue(board_term['tag'].startswith('mmo_'))
             hub_host.interactions.append(
@@ -1867,7 +1869,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # Open-world danm14aa shard spawns ONLY Local Surface Transit (no kolto/ops, no cross-planet warp), HUD sn=False
             dan = cluster.ensure_shard('danm14aa')
             dan_host = hosts['danm14aa']
-            self.assertEqual([p['role'] for p in dan_host.placeables], ['local_transit'])
+            self.assertEqual({p['role'] for p in dan_host.placeables}, {'local_transit', 'craft_node_0', 'craft_node_1', 'craft_node_2'})
             self.assertFalse(dan['daemon']._is_in_sanctuary('Kael', [10.0, 10.0, 0.0], 100.0))
             self.assertFalse(fp['daemon']._is_in_sanctuary('Kael', [10.0, 10.0, 0.0], 100.0))
 
@@ -2185,10 +2187,10 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 cluster.ensure_shard('ebo_m12aa')
                 cluster.ensure_shard('danm14aa')
                 for zname, expected_roles in (
-                    ('tar_m02aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23}),
-                    ('manm26aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23}),
+                    ('tar_m02aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44}),
+                    ('manm26aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44}),
                     ('ebo_m12aa', {'galaxy_map': 23, 'ebon_ramp': 53, 'kolto_tank': 39}),
-                    ('danm14aa', {'local_transit': 53}),
+                    ('danm14aa', {'local_transit': 53, 'craft_node_0': 14, 'craft_node_1': 9, 'craft_node_2': 44}),
                 ):
                     by_role = {p['role']: p['appearance'] for p in hosts[zname].placeables}
                     self.assertEqual(by_role, expected_roles, zname)

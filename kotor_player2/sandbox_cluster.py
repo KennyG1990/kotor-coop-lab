@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -27,16 +28,36 @@ from . import diagnostics as diag_mod
 from . import engine as eng_mod
 from . import games as games_mod
 from . import github_updater as updater_mod
+from . import mmo_raids as raids_mod
 from . import network_access
 from . import sandbox as sandbox_mod
 from . import sandbox_server as sbx_srv
 
 
 def _module_for_zone(zone_id: str) -> str:
-    key = str(zone_id or '').strip().lower()
+    key, _ = parse_shard_key(zone_id)
     if key in sandbox_mod.ZONE_BY_ID:
         return sandbox_mod.ZONE_BY_ID[key].engine_module
     return key
+
+
+def parse_shard_key(shard_key: str) -> tuple[str, int]:
+    """Parse `<zone_id>[#<instance>]` into `(base_zone_id, instance_num >= 1)`."""
+    raw = str(shard_key or '').strip().lower()
+    if '#' in raw:
+        base, _, tail = raw.partition('#')
+        try:
+            inst = max(1, int(tail))
+        except ValueError:
+            inst = 1
+        return base.strip(), inst
+    return raw, 1
+
+
+def format_shard_key(base_zone_id: str, instance_num: int = 1) -> str:
+    base = str(base_zone_id or '').strip().lower()
+    inst = max(1, int(instance_num or 1))
+    return base if inst <= 1 else f'{base}#{inst}'
 
 
 class ClusterUdpMux:
@@ -52,11 +73,13 @@ class ClusterUdpMux:
         idle_timeout_sec: float = 90.0,
         max_pps_per_ip: int = 450,
         max_pps_per_session: int | None = None,
+        max_sessions_per_ip: int = 8,
     ):
         self.bind_host = bind_host
         self.front_port = int(front_port)
         self.default_backend_port = int(default_backend_port)
         self.max_sessions = max(4, int(max_sessions))
+        self.max_sessions_per_ip = max(2, int(max_sessions_per_ip))
         self.idle_timeout_sec = max(15.0, float(idle_timeout_sec))
         self.max_pps_per_ip = max(50, int(max_pps_per_ip))
         self.max_pps_per_session = max(
@@ -206,6 +229,9 @@ class ClusterUdpMux:
             if len(self._sessions) >= self.max_sessions:
                 return None
             ip = str(client_addr[0])
+            ip_sessions = sum(1 for c in self._sessions if str(c[0]) == ip)
+            if ip_sessions >= self.max_sessions_per_ip:
+                return None
             bport = self.default_backend_port
             queue = self._reserved.get(ip) or []
             while queue:
@@ -443,7 +469,7 @@ class SandboxClusterCoordinator:
         self.loopback_only = bool(loopback_only)
         self.isolated_runtime = bool(isolated_runtime)
         self.shard_spawner = shard_spawner
-        self.players_lock = threading.Lock()
+        self.players_lock = threading.RLock()
         self.shards = {}  # zone_id -> shard dict
         self._next_slot_offset = 1
         self.cluster_events = []
@@ -626,10 +652,11 @@ class SandboxClusterCoordinator:
         return dict(proc=proc, host=host, log_handle=out_log, runtime_dir=runtime_dir, control_port=control_port)
 
     def ensure_shard(self, zone_id: str):
-        zid = str(zone_id or self.gateway_zone).strip().lower()
+        base_zid, inst_idx = parse_shard_key(zone_id or self.gateway_zone)
+        zid = format_shard_key(base_zid, inst_idx)
         if zid in self.shards:
             return self.shards[zid]
-        is_gateway = (zid == self.gateway_zone and zid not in self.shards and len(self.shards) == 0)
+        is_gateway = (base_zid == self.gateway_zone and inst_idx == 1 and zid not in self.shards and len(self.shards) == 0)
         single_mux = bool(getattr(self.config, 'single_port_mux', False))
         if is_gateway and not single_mux:
             port = self.config.port
@@ -643,15 +670,15 @@ class SandboxClusterCoordinator:
             self._next_slot_offset += 1
 
         cfg_dict = asdict(self.config)
-        cfg_dict.update(zone_id=zid, port=port, save_slot=save_slot)
+        cfg_dict.update(zone_id=base_zid, port=port, save_slot=save_slot)
         shard_cfg = sbx_srv.SandboxServerConfig(**cfg_dict).clean()
-        shard_dir = self.state_dir / f'shard_{zid}'
+        shard_dir = self.state_dir / f"shard_{zid.replace('#', '_')}"
         shard_dir.mkdir(parents=True, exist_ok=True)
 
         spawner = self.shard_spawner or self._default_spawn_shard
         spawned = spawner(shard_cfg, shard_dir)
         host = spawned['host']
-        zspec = sandbox_mod.ZONE_BY_ID.get(zid)
+        zspec = sandbox_mod.ZONE_BY_ID.get(base_zid)
         shard_game_dir = self.k2_game_dir if (zspec is not None and zspec.game_id == 'k2') else self.game_dir
         daemon = sbx_srv.SandboxServerDaemon(
             self.root,
@@ -665,16 +692,19 @@ class SandboxClusterCoordinator:
             shared_players_lock=self.players_lock,
             game_dir=shard_game_dir,
         )
+        daemon.shard_key = zid
         boot = daemon.initialize_world()
         if is_gateway and single_mux and self._udp_mux is None:
             bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
             self._udp_mux = ClusterUdpMux(bind_host, self.config.port, shard_cfg.port)
         now = time.monotonic()
         rec = dict(
-            zone_id=zid,
+            shard_key=zid,
+            zone_id=base_zid,
+            instance_num=inst_idx,
             port=shard_cfg.port,
             save_slot=save_slot,
-            is_gateway=(zid == self.gateway_zone),
+            is_gateway=(base_zid == self.gateway_zone and inst_idx == 1),
             shard_dir=shard_dir,
             daemon=daemon,
             host=host,
@@ -707,9 +737,54 @@ class SandboxClusterCoordinator:
                 raise RuntimeError(gal_reason or 'Required game files are not installed.')
         return self.ensure_shard(self.gateway_zone)
 
+    def _select_destination_shard_key(self, source_daemon: sbx_srv.SandboxServerDaemon, gname: str, base_zid: str, dest_spec) -> tuple[str | None, str]:
+        """Select a non-full shard instance for `base_zid`, opening a horizontal `#N` overflow shard when needed."""
+        max_p = max(1, int(getattr(self.config, 'max_players', 16) or 16))
+        max_shards = max(1, int(getattr(self.config, 'shard_port_span', 16) or 16))
+        matching = sorted(
+            (
+                (parse_shard_key(k)[1], k, sh)
+                for k, sh in self.shards.items()
+                if parse_shard_key(k)[0] == base_zid and sh.get('daemon') is not source_daemon
+            ),
+            key=lambda row: row[0],
+        )
+        if not matching:
+            return base_zid, ''
+
+        if getattr(dest_spec, 'kind', '') == 'raid' and hasattr(source_daemon, 'ops_mgr'):
+            teammate_names = set()
+            ops = source_daemon.ops_mgr.ops_of(gname)
+            if ops:
+                teammate_names.update(m.lower() for m in source_daemon.ops_mgr.members_of(ops))
+            party = source_daemon._party_of(gname) if hasattr(source_daemon, '_party_of') else None
+            if party:
+                teammate_names.update(m.lower() for m in party.get('members', ()))
+            if teammate_names:
+                for _, skey, sh in matching:
+                    clients = sh.get('last_clients') or ()
+                    if len(clients) >= max_p:
+                        continue
+                    cnames = {
+                        str((c.get('guest') or {}).get('name') or c.get('name') or '').strip().lower()
+                        for c in clients
+                    }
+                    if cnames & teammate_names:
+                        return skey, ''
+
+        for _, skey, sh in matching:
+            if len(sh.get('last_clients') or ()) < max_p:
+                return skey, ''
+
+        if len(self.shards) >= max_shards:
+            return None, f"[SHARD FULL] {dest_spec.label} shards are at capacity ({max_p}/{max_p}) and shard_port_span is exhausted."
+        next_idx = max((inst for inst, _, _ in matching), default=1) + 1
+        return format_shard_key(base_zid, next_idx), ''
+
     def request_player_transfer(self, source_daemon: sbx_srv.SandboxServerDaemon, guest_entry: dict, target_zone: str) -> bool:
-        zid = str(target_zone or '').strip().lower()
-        if zid not in sandbox_mod.ZONE_BY_ID or zid == source_daemon.zone.zone_id:
+        zid, _ = parse_shard_key(target_zone)
+        src_base, _ = parse_shard_key(getattr(source_daemon.zone, 'zone_id', ''))
+        if zid not in sandbox_mod.ZONE_BY_ID or zid == src_base:
             return False
         dest_spec = sandbox_mod.ZONE_BY_ID[zid]
         mode = sandbox_mod.normalize_galaxy_mode(getattr(self.config, 'galaxy_mode', 'k1'))
@@ -717,11 +792,19 @@ class SandboxClusterCoordinator:
             return False
         if mode == 'k2' and dest_spec.game_id == 'k1':
             return False
-        dest = self.ensure_shard(zid)
+        gname = ((guest_entry.get('guest') or {}).get('name') or guest_entry.get('name') or 'Traveller')
+        att_blk, att_msg = raids_mod.check_raid_attunement_gate(source_daemon, zid, gname, guest_entry, [gname])
+        if att_blk:
+            source_daemon._say_to_player(gname, guest_entry, att_msg)
+            return False
+        dest_key, err_msg = self._select_destination_shard_key(source_daemon, gname, zid, dest_spec)
+        if not dest_key:
+            source_daemon._say_to_player(gname, guest_entry, err_msg)
+            return False
+        dest = self.ensure_shard(dest_key)
         now = time.monotonic()
         dest['last_occupied_at'] = now
         cid = guest_entry.get('id')
-        gname = ((guest_entry.get('guest') or {}).get('name') or guest_entry.get('name') or 'Traveller')
         # Sync & push authoritative character vault snapshot to destination BEFORE redirecting client
         try:
             source_daemon.sync_vault_snapshots()
@@ -756,7 +839,7 @@ class SandboxClusterCoordinator:
         if not ok and mux_reserved is not None and self._udp_mux is not None:
             self._udp_mux.cancel_transfer(*mux_reserved)
         if ok:
-            self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {zid} (UDP {dest['port']}).")
+            self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {dest_key} (UDP {dest['port']}).")
             self.write_cluster_status(now=now)
         return ok
 
@@ -1053,7 +1136,8 @@ class SandboxClusterCoordinator:
             msgs = list((polled or {}).get('messages') or ())
             if not msgs:
                 continue
-            src_zone = sandbox_mod.ZONE_BY_ID.get(src_zid)
+            src_base_zid, _ = parse_shard_key(src_zid)
+            src_zone = sandbox_mod.ZONE_BY_ID.get(src_base_zid)
             src_planet = str(getattr(src_zone, 'planet', '') or '').strip().lower()
             for m in msgs:
                 seq = int(m.get('seq') or 0)
@@ -1074,6 +1158,7 @@ class SandboxClusterCoordinator:
                 text_b64 = base64.b64encode(text.encode('utf-8', 'replace')).decode('ascii')
 
                 party_id = 0
+                ops_id = 0
                 if ch == 'party':
                     try:
                         pinfo = src_shard['daemon']._party_of(sender_name)
@@ -1085,19 +1170,28 @@ class SandboxClusterCoordinator:
                         party_id = 0
                     if party_id <= 0:
                         continue
+                elif ch == 'ops':
+                    try:
+                        oinfo = src_shard['daemon'].ops_mgr.ops_of(sender_name)
+                        ops_id = int(oinfo['id']) if oinfo and oinfo.get('id') else 0
+                    except Exception:
+                        ops_id = 0
+                    if ops_id <= 0:
+                        continue
 
                 for dst_zid, dst_shard in shards:
                     if dst_zid == src_zid:
                         continue
+                    dst_base_zid, _ = parse_shard_key(dst_zid)
                     if ch == 'global':
                         try:
                             dst_shard['host'].cmd(f'coopsandbox chat_inject global {colour} {name_b64} {text_b64}')
                         except Exception:
                             pass
                     elif ch == 'planet':
-                        if phase != 0 or src_zid == 'ebo_m12aa' or dst_zid == 'ebo_m12aa' or not src_planet:
+                        if phase != 0 or src_base_zid == 'ebo_m12aa' or dst_base_zid == 'ebo_m12aa' or not src_planet:
                             continue
-                        dst_zone = sandbox_mod.ZONE_BY_ID.get(dst_zid)
+                        dst_zone = sandbox_mod.ZONE_BY_ID.get(dst_base_zid)
                         dst_planet = str(getattr(dst_zone, 'planet', '') or '').strip().lower()
                         if dst_planet == src_planet:
                             try:
@@ -1118,6 +1212,21 @@ class SandboxClusterCoordinator:
                             except Exception:
                                 c_pid = 0
                             if c_pid == party_id:
+                                try:
+                                    dst_shard['host'].cmd(f"coopsandbox chat_inject party {colour} {name_b64} {text_b64} {c.get('id')}")
+                                except Exception:
+                                    pass
+                    elif ch == 'ops':
+                        for c in (dst_shard.get('last_clients') or ()):
+                            cname = str((c.get('guest') or {}).get('name') or c.get('name') or '').strip()
+                            if not cname:
+                                continue
+                            try:
+                                co = dst_shard['daemon'].ops_mgr.ops_of(cname)
+                                c_oid = int(co['id']) if co and co.get('id') else 0
+                            except Exception:
+                                c_oid = 0
+                            if c_oid == ops_id:
                                 try:
                                     dst_shard['host'].cmd(f"coopsandbox chat_inject party {colour} {name_b64} {text_b64} {c.get('id')}")
                                 except Exception:
@@ -1396,12 +1505,19 @@ class SandboxClusterCoordinator:
                 'bot_count', 'jedi_unlock_level', 'camp_respawn_sec', 'chest_respawn_sec',
                 'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec',
                 'idle_shard_ttl_sec', 'starting_level', 'starting_credits', 'death_credit_penalty_pct',
+                'vendor_commission_pct', 'vendor_npc_buyer_window_sec',
+                'vendor_npc_daily_cap_items', 'vendor_npc_daily_cap_credits',
             }
             bool_keys = {'boss_force_ward', 'npc_barks_enabled', 'enforce_raid_level_gate', 'pvp_enabled'}
             if key in float_keys:
                 parsed_val = float(val_raw)
+                if not math.isfinite(parsed_val):
+                    raise ValueError(f'Value {val_raw!r} for {key} must be finite.')
             elif key in int_keys:
-                parsed_val = int(float(val_raw))
+                fval = float(val_raw)
+                if not math.isfinite(fval):
+                    raise ValueError(f'Value {val_raw!r} for {key} must be finite.')
+                parsed_val = int(fval)
             elif key in bool_keys:
                 low = val_raw.lower()
                 if low not in ('1', 'true', 'yes', 'on', '0', 'false', 'no', 'off'):
@@ -1413,10 +1529,12 @@ class SandboxClusterCoordinator:
                 raise ValueError(f'Setting {key!r} is locked or unknown and cannot be modified via RCON `set`.')
             setattr(self.config, key, parsed_val)
             self.config.clean()
-            for sh in self.shards.values():
-                if sh.get('daemon') is not None:
-                    sh['daemon'].config = self.config
             new_val = getattr(self.config, key)
+            for sh in self.shards.values():
+                d = sh.get('daemon')
+                if d is not None and getattr(d, 'config', None) is not None:
+                    setattr(d.config, key, new_val)
+                    d.config.clean()
             output_lines = [f'Updated {key} = {new_val!r} across {len(self.shards)} active shard(s).']
             data = dict(key=key, value=new_val, config=self.safe_config_snapshot(self.config))
         elif verb == 'errors':

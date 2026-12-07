@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 import time
 
+from . import mmo_raids as raids_mod
+
 
 class RaidTelegraphEngine:
     """Schedules 3D ground telegraphs via `coopsandbox telegraph` and resolves via `aoe_resolve`."""
@@ -539,10 +541,11 @@ class FlashpointEncounterManager:
         *,
         xp: int,
         credits: int,
-        loot_items: tuple,
-        announcement: str,
+        loot_items: tuple = (),
+        announcement: str = '',
         is_raid: bool = False,
         revan_echo: str | None = None,
+        encounter_key: str = 'fp_enclave',
     ):
         if self.stage >= 4:
             return
@@ -556,23 +559,16 @@ class FlashpointEncounterManager:
             self.daemon.boss['dead_until'] = 1e12
         self.daemon.boss_kills += 1
         echo_names = []
+        last_reward = None
         for c in (clients or ()):
             g = c.get('guest') or {}
             gname = g.get('name') or c.get('name')
-            cid = c.get('id')
-            tref = str(int(cid)) if cid is not None else gname
             self.daemon._grant_xp_and_credits(c, xp, credits)
-            for item_tpl in loot_items:
-                self.daemon._give_item_to_guest(tref, item_tpl)
             prec = self.daemon._ensure_player(gname, mark_dirty=True)
             prec['flashpoint_clears'] = int(prec.get('flashpoint_clears') or 0) + 1
             if is_raid:
                 prec['raid_clears'] = int(prec.get('raid_clears') or 0) + 1
-            uniques = list(prec.get('uniques_earned') or [])
-            for item_tpl in loot_items:
-                if item_tpl not in uniques:
-                    uniques.append(item_tpl)
-            prec['uniques_earned'] = uniques
+            last_reward = raids_mod.award_raid_rewards(self.daemon, c, gname, encounter_key)
             if revan_echo and hasattr(self.daemon, 'grant_revan_echo'):
                 if self.daemon.grant_revan_echo(gname, revan_echo):
                     echo_names.append(gname)
@@ -587,16 +583,17 @@ class FlashpointEncounterManager:
                 'Extraction Shuttle Terminal',
             )
         extra = f" [REVAN ECHO '{revan_echo}' unlocked for {', '.join(echo_names)}!]" if echo_names else ''
-        self.daemon._say(announcement + extra)
+        loot_tag = f" [Title: {last_reward['title']} | Trophy: {last_reward['trophy']}]" if last_reward else ''
+        self.daemon._say(announcement + loot_tag + extra)
 
     def _finish_flashpoint(self, clients):
         self._finish_operation(
             clients,
             xp=1000,
             credits=750,
-            loot_items=('g_w_lghtsbr06', 'g_w_sbrcrstl18'),
-            announcement='[FLASHPOINT CLEARED!] Archon Vaelor defeated! Raid Unique Vaulted (+1000 XP, +750 cr, Mantle of the Force) - use the Extraction Shuttle!',
+            announcement='[FLASHPOINT CLEARED!] Archon Vaelor defeated! (+1000 XP, +750 cr, Chassis, Core & Schematic vaulted) - use the Extraction Shuttle!',
             is_raid=False,
+            encounter_key='fp_enclave',
         )
 
     def _reward_all_shard_players(self, xp: int, credits: int):
@@ -937,9 +934,9 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
             clients,
             xp=1800,
             credits=1200,
-            loot_items=('g_a_class9003', 'g_w_dsrptpstl002'),
-            announcement='[LEVIATHAN RAID CLEARED!] Darth Malak repelled (+1800 XP, +1200 cr, Heavy Exoskeleton & Ripper vaulted) — board the Extraction Shuttle!',
+            announcement='[LEVIATHAN RAID CLEARED!] Darth Malak repelled (+1800 XP, +1200 cr, Catalyst, Chassis & Schematic vaulted) — board the Extraction Shuttle!',
             is_raid=True,
+            encounter_key='raid_leviathan',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
@@ -1281,11 +1278,8 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         for c in (clients or ()):
             g = c.get('guest') or {}
             gname = g.get('name') or c.get('name')
-            cid = c.get('id')
-            tref = str(int(cid)) if cid is not None else gname
             self.daemon._grant_xp_and_credits(c, xp, cred)
-            for item_tpl in ('g_a_mstrrobe07', 'g_w_sbrcrstl19'):
-                self.daemon._give_item_to_guest(tref, item_tpl)
+            raids_mod.award_raid_rewards(self.daemon, c, gname, 'raid_star_forge')
             if hasattr(self.daemon, 'grant_revan_echo'):
                 self.daemon.grant_revan_echo(gname, 'star_forge')
         try:
@@ -1533,10 +1527,10 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
                 clients,
                 xp=xp,
                 credits=cred,
-                loot_items=('g_a_mstrrobe07', 'g_w_drkjdisbr001', 'g_w_sbrcrstl19'),
-                announcement=f'[SECRET CRUCIBLE CLEARED!] DARTH REVAN defeated (+{xp} XP, +{cred} cr, Darth Revan Saber & Star Forge Robe vaulted)!',
+                announcement=f'[SECRET CRUCIBLE CLEARED!] DARTH REVAN defeated (+{xp} XP, +{cred} cr, Twin Catalysts, Schematic & Trophy vaulted)!',
                 is_raid=True,
                 revan_echo='star_forge',
+                encounter_key='raid_star_forge_hm',
             )
             return
         xp = 6500 if lv50 else 3500
@@ -1546,10 +1540,10 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             clients,
             xp=xp,
             credits=cred,
-            loot_items=('g_a_mstrrobe07', 'g_w_sbrcrstl19', 'g_w_rptnblstr03'),
-            announcement=f'[STAR FORGE DESTROYED!] Darth Malak ({lvl_lbl}) defeated (+{xp} XP, +{cred} cr, Star Forge Master Robe & Heart of the Guardian vaulted)!',
+            announcement=f'[STAR FORGE DESTROYED!] Darth Malak ({lvl_lbl}) defeated (+{xp} XP, +{cred} cr, Star Forge Alloy Catalyst & Schematic vaulted)!',
             is_raid=True,
             revan_echo='star_forge',
+            encounter_key='raid_star_forge',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
@@ -1877,10 +1871,10 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             clients,
             xp=7500,
             credits=6000,
-            loot_items=('a_robe_15', 'g_w_lghtsbr06', 'u_l_crys_18'),
-            announcement='[RAVAGER DESTROYED!] Darth Nihilus consumed (+7500 XP, +6000 cr, Visas/Nihilus Endgame Robe & Void Crystal vaulted)!',
+            announcement='[RAVAGER DESTROYED!] Darth Nihilus consumed (+7500 XP, +6000 cr, Void Essence Catalyst, Schematic & Trophy vaulted)!',
             is_raid=True,
             revan_echo='ravager',
+            encounter_key='raid_ravager',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
@@ -2113,10 +2107,10 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             clients,
             xp=9000,
             credits=7500,
-            loot_items=('a_robe_16', 'g_w_drkjdisbr001', 'u_l_crys_19'),
-            announcement='[TRAYUS CORE CLEARED!] Darth Sion & Darth Traya vanquished (+9000 XP, +7500 cr, Traya Robes & Betrayal Saber vaulted)!',
+            announcement='[TRAYUS CORE CLEARED!] Darth Sion & Darth Traya vanquished (+9000 XP, +7500 cr, Malachor Conduit Catalyst & Schematic vaulted)!',
             is_raid=True,
             revan_echo='malachor',
+            encounter_key='raid_trayus',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:
@@ -2613,9 +2607,9 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
             clients,
             xp=15000,
             credits=12000,
-            loot_items=('g_a_mstrrobe06', 'g_a_mstrrobe07', 'g_w_lghtsbr06', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19'),
-            announcement='[APEX CRUCIBLE CLEARED!] Revan Reborn defeated (+15000 XP, +12000 cr, Twin Revan Master Robes, Mantle & Heart of the Guardian vaulted)!',
+            announcement='[APEX CRUCIBLE CLEARED!] Revan Reborn defeated (+15000 XP, +12000 cr, Tri-Catalyst Cache, Schematic & Mask Shrine vaulted)!',
             is_raid=True,
+            encounter_key='raid_revan',
         )
 
     def handle_interact(self, client_entry, cid: int, pname: str, role: str, target_id: int) -> bool:

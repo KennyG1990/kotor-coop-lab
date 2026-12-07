@@ -34,8 +34,11 @@ from . import (
     jedi,
     locker as locker_mod,
     mmo_comlink as comlink_mod,
+    mmo_crafting as craft_mod,
     mmo_economy as econ_mod,
+    mmo_raids as raids_mod,
     mmo_social as social_mod,
+    mmo_vendors as vendors_mod,
     openrouter_setup,
     sandbox as sandbox_mod,
     settings_page,
@@ -381,6 +384,10 @@ class SandboxServerConfig:
     credit_multiplier: float = 1.0
     loot_drop_multiplier: float = 1.0
     vendor_price_multiplier: float = 1.0
+    vendor_commission_pct: int = 5
+    vendor_npc_buyer_window_sec: int = 1800
+    vendor_npc_daily_cap_items: int = 6
+    vendor_npc_daily_cap_credits: int = 5000
     starting_level: int = 1
     starting_credits: int = 500
     death_credit_penalty_pct: int = 0
@@ -397,6 +404,7 @@ class SandboxServerConfig:
     shard_port_span: int = 16
     single_port_mux: bool = False
     enforce_raid_level_gate: bool = True
+    enforce_raid_attunement: bool = True
     auto_update_enabled: bool = False
     auto_report_crashes: bool = False
     github_repo: str = 'KennyG1990/kotor-coop-lab'
@@ -447,6 +455,10 @@ class SandboxServerConfig:
         self.credit_multiplier = round(max(0.25, min(10.0, float(self.credit_multiplier))), 2)
         self.loot_drop_multiplier = round(max(0.25, min(5.0, float(self.loot_drop_multiplier))), 2)
         self.vendor_price_multiplier = round(max(0.25, min(5.0, float(self.vendor_price_multiplier))), 2)
+        self.vendor_commission_pct = max(0, min(25, int(self.vendor_commission_pct)))
+        self.vendor_npc_buyer_window_sec = max(0, min(86400, int(self.vendor_npc_buyer_window_sec)))
+        self.vendor_npc_daily_cap_items = max(0, min(50, int(self.vendor_npc_daily_cap_items)))
+        self.vendor_npc_daily_cap_credits = max(0, min(100000, int(self.vendor_npc_daily_cap_credits)))
         max_lvl = 50 if self.galaxy_mode in ('k2', 'combined') else 20
         self.starting_level = max(1, min(max_lvl, int(self.starting_level)))
         self.starting_credits = max(0, min(100000, int(self.starting_credits)))
@@ -467,6 +479,7 @@ class SandboxServerConfig:
         self.shard_port_span = max(2, min(64, int(self.shard_port_span)))
         self.single_port_mux = bool(self.single_port_mux)
         self.enforce_raid_level_gate = bool(self.enforce_raid_level_gate)
+        self.enforce_raid_attunement = bool(self.enforce_raid_attunement)
         self.auto_update_enabled = bool(self.auto_update_enabled)
         self.auto_report_crashes = bool(self.auto_report_crashes)
         self.github_repo = str(self.github_repo or 'KennyG1990/kotor-coop-lab').strip()[:120]
@@ -504,6 +517,7 @@ SERVER_PRESETS: dict[str, dict] = {
         boss_damage_multiplier=1.0,
         death_credit_penalty_pct=0,
         pvp_enabled=False,
+        enforce_raid_attunement=True,
     ),
     'hardcore': dict(
         xp_multiplier=1.0,
@@ -517,6 +531,7 @@ SERVER_PRESETS: dict[str, dict] = {
         boss_damage_multiplier=1.5,
         death_credit_penalty_pct=10,
         pvp_enabled=True,
+        enforce_raid_attunement=True,
     ),
     'fast-progression': dict(
         xp_multiplier=2.5,
@@ -530,6 +545,7 @@ SERVER_PRESETS: dict[str, dict] = {
         boss_damage_multiplier=1.0,
         death_credit_penalty_pct=0,
         pvp_enabled=False,
+        enforce_raid_attunement=False,
     ),
     'raid-night': dict(
         xp_multiplier=1.5,
@@ -543,6 +559,7 @@ SERVER_PRESETS: dict[str, dict] = {
         boss_damage_multiplier=1.5,
         death_credit_penalty_pct=0,
         pvp_enabled=False,
+        enforce_raid_attunement=False,
     ),
 }
 
@@ -975,9 +992,22 @@ class SandboxServerDaemon:
         self.quest_broker = None
         self.board_offers = []
         self.dq_spawns = {}
+        self.zone_consignment_vendor = None
+        self.zone_player_vendors = {}
         self.trade_mgr = econ_mod.TradeManager()
         self.guild_mgr = social_mod.GuildManager(self.server_dir, lock=self.shared_players_lock)
+        self.ops_mgr = raids_mod.OpsGroupManager(self.server_dir, lock=self.shared_players_lock)
+        self.shard_key = self.config.zone_id
         self.whisper_mgr = social_mod.WhisperManager()
+        self.vendor_mgr = vendors_mod.VendorManager(self.server_dir, lock=self.shared_players_lock)
+        self.craft_mgr = craft_mod.CraftingManager(self.server_dir, lock=self.shared_players_lock)
+        self.zone_consignment_vendor = None
+        self.zone_player_vendors = {}
+        self.zone_craft_nodes = {}
+        self.zone_workbench = None
+        self._last_vendor_tick = 0.0
+        self._vendor_walkable_pts = []
+        self._vendor_occupied_hub = []
         self._prev_guest_hp = {}
         self._last_combat_hit = {}
         self.menus_opened = 0
@@ -1027,6 +1057,8 @@ class SandboxServerDaemon:
         self._last_combat_hit.pop(gname, None)
         self._despawn_personal_champion(gname)
         self._leave_party_by_name(gname, silent=True, evicting=True)
+        if hasattr(self, 'ops_mgr'):
+            self.ops_mgr.prune_player(gname)
         self.party_invites.pop(gname, None)
         self._medbay_grace_until.pop(gname, None)
         self._synced_party.pop(gname, None)
@@ -1459,11 +1491,21 @@ class SandboxServerDaemon:
                 bank_items=[],
                 guild_tag='',
                 last_death_recap='',
+                raid_attunements=[],
+                raid_trophies=[],
+                raid_titles=[],
+                fp_enclave_mastery=False,
+                raid_clears=0,
             )
             self.players[name] = rec
             self._dirty_players.add(name)
         else:
             rec.setdefault('granted_items', [])
+            rec.setdefault('raid_attunements', [])
+            rec.setdefault('raid_trophies', [])
+            rec.setdefault('raid_titles', [])
+            rec.setdefault('fp_enclave_mastery', False)
+            rec.setdefault('raid_clears', 0)
             rec.setdefault('affiliations', [])
             rec.setdefault('reputation', {})
             rec.setdefault('faction_ranks', {})
@@ -1580,6 +1622,8 @@ class SandboxServerDaemon:
 
             party = self._party_of(gname)
             pid = int(party['id']) if party else 0
+            if hasattr(self, 'ops_mgr'):
+                pid = self.ops_mgr.effective_cpp_party_id(self, gname, pid)
             if do_force or self._synced_party.get(gname) != pid:
                 try:
                     if pid > 0:
@@ -1784,7 +1828,19 @@ class SandboxServerDaemon:
             self._say(msg)
             return
         if sub == 'kick' and len(parts) >= 2:
-            _, msg = self.guild_mgr.kick(speaker, ' '.join(parts[1:]))
+            raw_target = ' '.join(parts[1:]).strip()
+            target = self._find_guest_by_name(clients, raw_target)
+            tname = ((target.get('guest') or {}).get('name') or target.get('name') or '').strip() if target else raw_target
+            if target is None:
+                canon = next((k for k in list(self.players.keys()) if str(k).lower() == raw_target.lower()), '')
+                if canon:
+                    tname = canon
+            ok, msg = self.guild_mgr.kick(speaker, tname)
+            if ok:
+                kprec = self._ensure_player(tname, refresh_from_disk=True, mark_dirty=True)
+                kprec['guild_tag'] = ''
+                self._dirty_players.add(tname)
+                self._save_players()
             self._say(msg)
             return
         self._say(f"{speaker}: usage '!guild <create <TAG> <Name> | invite <p> | accept | leave | kick <p> | roster>' or '!g <msg>'.")
@@ -2034,6 +2090,8 @@ class SandboxServerDaemon:
                 continue
             mc = self._find_guest_by_name(clients, mname)
             if not mc:
+                continue
+            if getattr(self.zone, 'kind', '') == 'raid' and self._raid_attunement_block(self.zone.zone_id, mname, mc, [mname]):
                 continue
             mg = mc.get('guest') or {}
             mgid = mg.get('id')
@@ -3100,6 +3158,21 @@ class SandboxServerDaemon:
                 )
             except RuntimeError:
                 self.quest_broker = None
+            self._vendor_walkable_pts = list(walkable_pts)
+            self._vendor_occupied_hub = list(occupied_hub)
+            vendors_mod.sync_zone_vendors(
+                self,
+                base_pt=base_pt,
+                walkable_pts=self._vendor_walkable_pts,
+                occupied_hub=self._vendor_occupied_hub,
+                nearby=nearby,
+            )
+            craft_mod.sync_zone_crafting_objects(
+                self,
+                base_pt=base_pt,
+                walkable_pts=self._vendor_walkable_pts,
+                avoid_pts=self._vendor_occupied_hub,
+            )
 
         roster = sandbox_mod.generate_galaxy_roster(
             self.config.bot_count, self.zone.zone_id, local_count=self.config.bot_count, seed=19,
@@ -3742,6 +3815,8 @@ class SandboxServerDaemon:
         pb = self._party_of(p2)
         if pa and pb and pa['id'] == pb['id']:
             return True
+        if hasattr(self, 'ops_mgr') and self.ops_mgr.same_ops(p1, p2):
+            return True
         b1 = self._alignment_band(int(self._ensure_player(p1).get('alignment', 50)))
         b2 = self._alignment_band(int(self._ensure_player(p2).get('alignment', 50)))
         if (b1 == 'Dark' and b2 == 'Light') or (b1 == 'Light' and b2 == 'Dark'):
@@ -4187,8 +4262,12 @@ class SandboxServerDaemon:
             affs.append(fid)
         prec['affiliations'] = affs
         rep_map = dict(prec.get('reputation') or {})
-        rep_map[fid] = max(100, int(rep_map.get(fid, 0)))
-        prec['reputation'] = rep_map
+        gain = max(0, 100 - int(rep_map.get(fid, 0)))
+        if gain > 0:
+            factions_mod.apply_reputation_delta(prec, fid, gain)
+        else:
+            rep_map.setdefault(fid, 100)
+            prec['reputation'] = rep_map
         prec['faction'] = side
         prec['awakened'] = True
         prec['rank'] = 'Padawan' if side == 'jedi' else 'Sith Acolyte'
@@ -4260,8 +4339,13 @@ class SandboxServerDaemon:
         affs.append(spec.faction_id)
         prec['affiliations'] = affs
         rep_map = dict(prec.get('reputation') or {})
-        rep_map[spec.faction_id] = max(100, int(rep_map.get(spec.faction_id, 0)))
-        prec['reputation'] = rep_map
+        join_delta = max(0, 100 - int(rep_map.get(spec.faction_id, 0)))
+        if join_delta > 0:
+            factions_mod.apply_reputation_delta(prec, spec.faction_id, join_delta)
+        else:
+            rep_map.setdefault(spec.faction_id, 100)
+            prec['reputation'] = rep_map
+        rep_map = prec.get('reputation') or {}
         if prec.get('faction') in ('', 'freelancer') or spec.faction_id == 'mandalorians':
             prec['faction'] = spec.faction_id
         if spec.faction_id in ('the_exchange', 'black_vulkars', 'genoharadan'):
@@ -4298,9 +4382,8 @@ class SandboxServerDaemon:
         fid = spec.faction_id
         affs.remove(fid)
         prec['affiliations'] = affs
+        factions_mod.apply_reputation_delta(prec, fid, -100, floor=0)
         rep_map = dict(prec.get('reputation') or {})
-        rep_map[fid] = max(-200, int(rep_map.get(fid, 0)) - 100)
-        prec['reputation'] = rep_map
         prec.get('faction_ranks', {}).pop(fid, None)
         if prec.get('faction') in (fid, 'jedi' if fid == 'jedi_order' else ('sith' if fid == 'sith_academy' else '')):
             prec['faction'] = affs[0] if affs else 'freelancer'
@@ -4336,14 +4419,18 @@ class SandboxServerDaemon:
             if spec and int(fq.get('progress', 0)) >= int(fq.get('target', 3)):
                 xp_got = self._grant_xp_and_credits(guest_entry, int(fq.get('xp_reward', 650)), int(fq.get('credit_reward', 350)))
                 rep_gain = int(fq.get('rep_reward', 125))
+                rep_res = factions_mod.apply_reputation_delta(prec, spec.faction_id, rep_gain)
                 rep_map = dict(prec.get('reputation') or {})
-                rep_map[spec.faction_id] = int(rep_map.get(spec.faction_id, 0)) + rep_gain
-                prec['reputation'] = rep_map
                 prec['quests_completed'] = int(prec.get('quests_completed') or 0) + 1
                 prec['active_faction_quest'] = None
                 rank_title, _ = self._sync_faction_rank_and_perks(guest_entry, spec, prec)
                 self._save_players()
-                self._say(f"[FACTION QUEST COMPLETE] {gname}: +{rep_gain} {spec.name} rep ({rep_map[spec.faction_id]}), {xp_got} XP, Rank {rank_title}!")
+                rc_txt = (
+                    ' | Rivals: ' + ', '.join(f'{k}->{nv}' for k, (_, nv) in rep_res['rival_changes'].items())
+                    if rep_res.get('rival_changes')
+                    else ''
+                )
+                self._say(f"[FACTION QUEST COMPLETE] {gname}: +{rep_gain} {spec.name} rep ({rep_map[spec.faction_id]}), {xp_got} XP, Rank {rank_title}{rc_txt}!")
                 return dict(completed=True, faction=spec.faction_id, rep=rep_map[spec.faction_id], rank=rank_title)
             self._say(f"{gname}, active faction contract ({(spec.name if spec else fq.get('faction_id'))}): {fq.get('title')} ({fq.get('progress', 0)}/{fq.get('target', 3)}).")
             return dict(assigned=False, quest=fq)
@@ -4393,9 +4480,11 @@ class SandboxServerDaemon:
             return dict(accepted=False, reason='not_affiliated', faction=fid)
         hq = spec.hidden_quest
         rep = int((prec.get('reputation') or {}).get(fid, 0))
-        if rep < hq.rep_required:
-            self._say(f"[HIDDEN LOCKED] {gname}: '{hq.title}' requires {hq.rep_required} {spec.name} rep (current: {rep}).")
-            return dict(accepted=False, reason='rep_too_low', rep=rep, required=hq.rep_required)
+        ok_feat, feat_msg = factions_mod.can_access_faction_feature(prec, fid, min_rep=hq.rep_required)
+        if not ok_feat:
+            self._say(f"[HIDDEN LOCKED] {gname}: '{hq.title}' — {feat_msg}")
+            reason_code = 'rival_conflict' if 'Blocked by rival' in feat_msg else 'rep_too_low'
+            return dict(accepted=False, reason=reason_code, rep=rep, required=hq.rep_required)
         if fid in (prec.get('hidden_completed') or ()):
             self._say(f"{gname}: you already completed {spec.name}'s secret operation '{hq.title}'.")
             return dict(accepted=False, reason='already_completed')
@@ -4439,9 +4528,8 @@ class SandboxServerDaemon:
         prec = self._ensure_player(gname, mark_dirty=True)
 
         xp_got = self._grant_xp_and_credits(guest_entry, 900, 500)
+        factions_mod.apply_reputation_delta(prec, fid, 200)
         rep_map = dict(prec.get('reputation') or {})
-        rep_map[fid] = int(rep_map.get(fid, 0)) + 200
-        prec['reputation'] = rep_map
         for tpl in hq.reward_items:
             self._give_item_to_guest(tref, tpl)
         self._apply_perk_op(tref, hq.bonus_feats, hq.bonus_spells, hq.bonus_fp)
@@ -4522,6 +4610,10 @@ class SandboxServerDaemon:
         if role == 'secret':
             return self._handle_hidden_quest(guest_entry, fid)
         if role == 'quartermaster':
+            ok_qm, qm_msg = factions_mod.can_access_faction_feature(prec, fid, min_rep=100)
+            if not ok_qm and 'Blocked by rival' in qm_msg:
+                self._say(f"[{legend_rec['name']}] {qm_msg}")
+                return dict(quartermaster=False, faction=fid, blocked=True, reason='rival_conflict')
             perks = factions_mod.unlocked_perks_for_rep(spec, rep)
             if fid in (prec.get('affiliations') or ()):
                 self._sync_faction_rank_and_perks(guest_entry, spec, prec)
@@ -4773,6 +4865,11 @@ class SandboxServerDaemon:
             xp_got = self._grant_xp_and_credits(guest_entry, xp_amt, cr_amt)
             if grant_item and item_tpl and not is_unique_item(item_tpl):
                 self._give_item_to_guest(tref, item_tpl)
+            if resolution != 'false_accuse' and getattr(self, 'craft_mgr', None) is not None:
+                self.craft_mgr.grant_salvage_core(pname, 'salvage_core_t1', 1)
+                planet = getattr(self.zone, 'planet', 'Dantooine') or 'Dantooine'
+                sv = craft_mod.roll_planet_survey(self.craft_mgr.server_seed, planet, craft_mod.current_epoch_index())
+                self.craft_mgr.add_material_lot(pname, 'ore', planet, sv, 1)
         else:
             prec['xp_granted'] = int(prec.get('xp_granted') or 0) + xp_amt
             prec['credits_granted'] = int(prec.get('credits_granted') or 0) + cr_amt
@@ -4781,9 +4878,7 @@ class SandboxServerDaemon:
         if not fid:
             fid = dq_mod._default_faction_for_planet(self.zone.planet)[0]
         if fid and fid in factions_mod.FACTION_BY_ID:
-            rep_map = dict(prec.get('reputation') or {})
-            rep_map[fid] = max(0, int(rep_map.get(fid, 0)) + rep_amt)
-            prec['reputation'] = rep_map
+            factions_mod.apply_reputation_delta(prec, fid, rep_amt)
             if guest_entry is not None:
                 self._sync_faction_rank_and_perks(guest_entry, factions_mod.FACTION_BY_ID[fid], prec)
 
@@ -5289,7 +5384,7 @@ class SandboxServerDaemon:
                 continue
             elif vlow == '!help':
                 self._say(
-                    'Commands: !menu | !shop | !buy | !sell | !bank | !trade | !respec | !taunt | '
+                    'Commands: !menu | !shop | !buy | !sell | !bank | !trade | !vendor | !craft | !attune | !ops | !o | '
                     '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !party | !rift | !travel <z> | !boss'
                 )
             elif vlow == '!guild':
@@ -5386,6 +5481,18 @@ class SandboxServerDaemon:
                     self._say(f"{speaker}: usage '!bank [deposit <amt|item> [qty] | withdraw <amt|item|#> [qty] | menu]'.")
             elif vlow == '!trade':
                 self._handle_trade_command(speaker, guest, arg, clients)
+            elif vlow in ('!vendor', '!vendors'):
+                vendors_mod.handle_vendor_command(self, speaker, guest, arg, clients)
+            elif vlow == '!bazaar':
+                vendors_mod.handle_bazaar_command(self, speaker, guest, arg, clients)
+            elif vlow == '!survey':
+                craft_mod.handle_survey_command(self, speaker, guest, arg)
+            elif vlow == '!craft':
+                craft_mod.handle_craft_command(self, speaker, guest, arg, clients)
+            elif vlow == '!re':
+                craft_mod.handle_re_command(self, speaker, guest, arg)
+            elif vlow == '!repair':
+                craft_mod.handle_repair_command(self, speaker, guest, arg)
             elif vlow == '!respec':
                 _, msg = econ_mod.respec_player(self, guest, speaker, confirm=(arg.strip().lower() == 'confirm'))
                 self._say(msg)
@@ -5413,6 +5520,19 @@ class SandboxServerDaemon:
                 )
             elif vlow in ('!party', '!group'):
                 self._handle_party_command(speaker, guest, arg, clients)
+            elif vlow == '!ops':
+                self._handle_ops_command(speaker, guest, arg, clients)
+            elif vlow in ('!o', '!opschat'):
+                ok_oc, msg_oc = self.ops_mgr.ops_chat(self, speaker, guest, arg, clients)
+                if not ok_oc:
+                    self._say_private(speaker, guest, msg_oc)
+            elif vlow == '!attune':
+                ap = arg.strip().split()
+                if ap and ap[0].lower() in ('use', 'bind') and len(ap) >= 2:
+                    _, msg_a = raids_mod.use_transponder_key(self, speaker, ap[1])
+                else:
+                    msg_a = raids_mod.format_attunement_status(self, speaker, arg)
+                self._say_to_player(speaker, guest, msg_a)
             elif vlow == '!rally':
                 self._handle_rally_command(speaker, guest, arg, clients, by_id, now)
             elif vlow == '!rift':
@@ -5603,7 +5723,9 @@ class SandboxServerDaemon:
                         val = int(rep_map.get(fid, 0))
                         _, rtitle = factions_mod.rank_for_reputation(sp, val) if sp else (0, 'Member')
                         mark = '*' if fid in affs else ''
-                        bits.append(f"{mark}{sp.short_label if sp else fid}: {rtitle} ({val})")
+                        conflicts = factions_mod.active_rival_conflicts(prec, fid)
+                        c_tag = '!RIVAL' if conflicts else ''
+                        bits.append(f"{mark}{sp.short_label if sp else fid}: {rtitle} ({val}{c_tag})")
                     self._say(f"[REP] {speaker}: {' | '.join(bits)}")
             elif vlow == '!perks':
                 prec = self._ensure_player(speaker)
@@ -5735,6 +5857,11 @@ class SandboxServerDaemon:
                 if ge is not None:
                     to_move.append((mname, ge))
             if to_move:
+                crew_names = [m for m, _ in to_move]
+                if dest_id in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(dest_id, speaker, guest_entry, crew_names):
+                    return False
+                if self._raid_attunement_block(dest_id, speaker, guest_entry, crew_names):
+                    return False
                 self._say_to_ship(
                     speaker,
                     f"[EBON HAWK] {speaker}'s crew ({len(to_move)}) disembarking together at {dest_lbl}!",
@@ -5983,6 +6110,14 @@ class SandboxServerDaemon:
                         )
             elif role == 'quest_broker':
                 self._open_job_board_menu(int(cid), pname, guest)
+            elif role.startswith('vc_'):
+                vendors_mod.open_consignment_vendor_menu(self, int(cid), pname, guest, vendor_id=f'hub_{role[3:]}')
+            elif role.startswith('pv_'):
+                vendors_mod.open_player_vendor_menu(self, int(cid), pname, guest, vendor_id=role[3:])
+            elif role.startswith('craft_node_'):
+                craft_mod.handle_node_harvest(self, int(cid), pname, guest, role)
+            elif role == 'craft_bench':
+                craft_mod.open_workbench_menu(self, int(cid), pname, guest)
             elif role.startswith('dq_corpse_'):
                 qid = role[len('dq_corpse_'):]
                 prec = self._ensure_player(pname, mark_dirty=True)
@@ -6355,6 +6490,50 @@ class SandboxServerDaemon:
     def _star_forge_level_block(self, speaker: str, actor_c, names=None) -> bool:
         return self._raid_level_block('raid_star_forge', speaker, actor_c, names)
 
+    def _raid_attunement_block(self, dest_id: str, speaker: str, actor_c, names=None) -> bool:
+        blk, msg = raids_mod.check_raid_attunement_gate(self, dest_id, speaker, actor_c, names)
+        if blk and msg:
+            self._say_to_player(speaker, actor_c, msg)
+        return blk
+
+    def _handle_ops_command(self, speaker, guest_entry, arg, clients):
+        parts = str(arg or '').strip().split()
+        sub = parts[0].lower() if parts else 'status'
+        rest = ' '.join(parts[1:]).strip()
+        if sub in ('status', 'info', 'roster'):
+            self._say(self.ops_mgr.status(speaker))
+            return self.ops_mgr.ops_of(speaker)
+        if sub == 'create':
+            ok, msg = self.ops_mgr.create(self, speaker)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return self.ops_mgr.ops_of(speaker)
+        if sub == 'invite':
+            _, msg = self.ops_mgr.invite(self, speaker, rest, clients)
+            self._say(msg)
+            return self.ops_mgr.ops_of(speaker)
+        if sub in ('accept', 'join'):
+            ok, msg = self.ops_mgr.accept(self, speaker)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return self.ops_mgr.ops_of(speaker)
+        if sub == 'leave':
+            ok, msg, _ = self.ops_mgr.leave(speaker)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return None
+        if sub == 'kick':
+            ok, msg = self.ops_mgr.kick(speaker, rest)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return self.ops_mgr.ops_of(speaker)
+        self._say(f"{speaker}: use '!ops [status|create|invite <p>|accept|leave|kick <p>]' or '!o <msg>'.")
+        return None
+
     def _chart_ebon_hawk_course(self, speaker, dest_zone_id: str, clients=None) -> bool:
         dest_id = str(dest_zone_id or '').strip().lower()
         spec = sandbox_mod.ZONE_BY_ID.get(dest_id)
@@ -6384,6 +6563,8 @@ class SandboxServerDaemon:
         if speaker not in names:
             names.append(speaker)
         if dest_id in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(dest_id, speaker, actor_c, names):
+            return False
+        if self._raid_attunement_block(dest_id, speaker, actor_c, names):
             return False
         for pname in names:
             prec = self._ensure_player(pname, mark_dirty=True)
@@ -6593,6 +6774,8 @@ class SandboxServerDaemon:
             return False
         if zid in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(zid, speaker, guest_entry, [speaker]):
             return False
+        if self._raid_attunement_block(zid, speaker, guest_entry, [speaker]):
+            return False
         prec = self._ensure_player(speaker)
         if zid == sandbox_mod.EBON_HAWK_ZONE_ID:
             sinfo = self._ship_instance_for(speaker, refresh_owner=True)
@@ -6672,6 +6855,8 @@ class SandboxServerDaemon:
         self.quest_broker = None
         self.board_offers = []
         self.dq_spawns = {}
+        self.zone_consignment_vendor = None
+        self.zone_player_vendors = {}
         for prec in self.players.values():
             prec['district'] = ''
         self.travels_completed += 1
@@ -6771,6 +6956,11 @@ class SandboxServerDaemon:
             for hs in self.hidden_spawns.values():
                 if hs.get('champion_id'):
                     managed_ids.add(hs['champion_id'])
+            if self.zone_consignment_vendor and self.zone_consignment_vendor.get('id'):
+                managed_ids.add(int(self.zone_consignment_vendor['id']))
+            for pv in (self.zone_player_vendors or {}).values():
+                if isinstance(pv, dict) and pv.get('id'):
+                    managed_ids.add(int(pv['id']))
             managed_ids.update(x for x in (self.leader_id, self.player_id) if x)
             pacify_radius = 65.0 if self.zone.kind in ('hq', 'sanctuary') else 24.0
             for cid_raw, obj in by_id.items():
@@ -6801,6 +6991,7 @@ class SandboxServerDaemon:
             if is_dead and drec is None:
                 drec = dict(at=now, gid=int(gid))
                 self._downed_players[gname] = drec
+                craft_mod.apply_death_wear(self, gname, cid, delta=-10)
                 vpos = g.get('position') or (obj.get('pos') if isinstance(obj, dict) else None) or [0.0, 0.0, 0.0]
                 if not self._is_in_sanctuary(gname, vpos, now):
                     vparty = self._party_of(gname)
@@ -7031,25 +7222,29 @@ class SandboxServerDaemon:
                     self.boss['id'] = None
                     self.boss['dead_until'] = now + float(self.config.boss_respawn_sec)
                     self.boss_kills += 1
-                    loot_tpl, loot_label = self.rng.choice(WORLD_BOSS_UNIQUE_LOOT)
                     raid_heroes = list(living_guests or clients)
                     raid_names = {((c.get('guest') or {}).get('name') or c.get('name')) for c in raid_heroes}
+                    last_wb = None
                     for c in raid_heroes:
                         cname = (c.get('guest') or {}).get('name') or c.get('name')
                         party = self._party_of(cname)
+                        ops = self.ops_mgr.ops_of(cname) if hasattr(self, 'ops_mgr') else None
                         synergy = 1.0
+                        present = 1
                         if party:
-                            present = sum(1 for m in party.get('members', ()) if m in raid_names)
-                            if present >= 2:
-                                synergy = min(1.36, 1.0 + 0.12 * (present - 1))
+                            present = max(present, sum(1 for m in party.get('members', ()) if m in raid_names))
+                        if ops:
+                            present = max(present, sum(1 for m in self.ops_mgr.members_of(ops) if m in raid_names))
+                        if present >= 2:
+                            synergy = min(1.36, 1.0 + 0.12 * (present - 1))
                         self._grant_xp_and_credits(
                             c, int(round(self.boss['xp'] * synergy)), int(round(self.boss['credits'] * synergy)),
                         )
-                        cid = c.get('id')
-                        tref = str(int(cid)) if cid is not None else cname
-                        self._give_item_to_guest(tref, loot_tpl)
+                        last_wb = raids_mod.award_world_boss_rewards(self, c, cname, rng=self.rng)
                     self._save_players()
-                    self._say(f"[WORLD BOSS SLAIN] {self.boss['name']} defeated! Every hero looted: {loot_label}!")
+                    lbl = last_wb['label'] if last_wb else 'Chassis & Schematic'
+                    tr_lbl = last_wb['trophy'] if last_wb else 'Trophy'
+                    self._say(f"[WORLD BOSS SLAIN] {self.boss['name']} defeated! Heroes looted: {lbl}, {tr_lbl} & Schematic!")
                 else:
                     hp = int(bobj.get('hp') or 0)
                     mhp = max(self.boss['maxhp'], int(bobj.get('maxhp') or 1))
@@ -7158,6 +7353,12 @@ class SandboxServerDaemon:
         protected_ids.update(
             int(b['id']) for b in self.roaming_bots.values() if isinstance(b, dict) and b.get('id')
         )
+        if self.zone_consignment_vendor and self.zone_consignment_vendor.get('id'):
+            protected_ids.add(int(self.zone_consignment_vendor['id']))
+        protected_ids.update(
+            int(pv['id']) for pv in (self.zone_player_vendors or {}).values()
+            if isinstance(pv, dict) and pv.get('id')
+        )
         for obj in nearby or ():
             if not isinstance(obj, dict) or obj.get('type') != 'creature':
                 continue
@@ -7204,6 +7405,9 @@ class SandboxServerDaemon:
         clients = net.get('clients') or []
         self._poll_interactions(clients, by_id, now)
         self._publish_mmo_hud(clients, by_id, now)
+        if (now - self._last_vendor_tick) >= 15.0:
+            self._last_vendor_tick = now
+            vendors_mod.step_vendors(self, now)
         if clients and (now - self._last_vault_sync) >= 5.0:
             self.sync_vault_snapshots(clients=clients)
 

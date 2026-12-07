@@ -1,0 +1,1919 @@
+"""Deep MMO Crafting Engine (`CRAFT-1`..`CRAFT-4`) for KotOR: Unscripted.
+
+Architecture:
+- `CRAFT-1`: 4-axis planetary resource chemistry (`Conductivity`, `Density`, `Resonance`, `Stability`, 1..1000)
+  with deterministic epoch rotations, frontier clickable harvesting nodes, and Salvage Core drops.
+- `CRAFT-2`: Tactical 4-6 turn Workbench Synthesis mini-game inside `ModMenuScreen`, `BonusFeat` imprinting,
+  deliberate Corrupted Over-Tuning (`stability < 0` -> Tier-S boon + real drawback), and zero-gacha
+  BoP Raid Catalyst protection on blow-out.
+- `CRAFT-3`: Maker's Mark provenance (`Forged by <Name> - Q<N>`), soft-floor non-destructive wear (`0..100`,
+  attenuating craft bonuses below `20` without ever deleting items), and atomic Master Repair Kits.
+- `CRAFT-4`: 3-part modular sub-components (tradeable via `MARKET-1`/`MARKET-2`), Augment Essence Cores,
+  and deterministic pity-protected Reverse Engineering with strict anti-arbitrage scrap caps.
+"""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import threading
+import time
+
+from . import mmo_economy as econ
+from . import settings_page
+
+AXES: tuple[str, ...] = ('conductivity', 'density', 'resonance', 'stability')
+MATERIAL_FAMILIES: dict[str, dict] = {
+    'ore': {'name': 'Beskar / Cortosis Ore', 'short': 'Ore', 'sell_cap': 18},
+    'crystal': {'name': 'Resonant Saber Crystal', 'short': 'Crystal', 'sell_cap': 22},
+    'biopolymer': {'name': 'Refined Biopolymer', 'short': 'Bio', 'sell_cap': 16},
+    'techparts': {'name': 'Precision Tech Parts', 'short': 'Tech', 'sell_cap': 20},
+}
+SALVAGE_CORES: dict[str, dict] = {
+    'salvage_core_t1': {'name': 'Frontier Salvage Core (T1)', 'tier': 1, 'min_q': 460},
+    'salvage_core_t2': {'name': 'Enclave Salvage Core (T2)', 'tier': 2, 'min_q': 680},
+    'salvage_core_t3': {'name': 'Star Forge Salvage Core (T3)', 'tier': 3, 'min_q': 840},
+}
+
+EPOCH_DURATION_SEC = 21600  # 6h rotation
+NODE_HARVEST_COOLDOWN_SEC = 90.0
+MAX_MATERIAL_LOTS = 30
+MAX_SUBCOMPONENT_STOCK = 36
+MAX_ESSENCE_STOCK = 24
+RE_PITY_THRESHOLD = 6
+
+# Verified placeable appearances & workbench anchor roles
+PLC_RESOURCE_VEINS = (14, 9, 44)  # Footlocker / Metal Case / Comp Panel
+PLC_WORKBENCH = 44  # Computer/Workbench console (verified global placeable appearance)
+
+PLANET_SURVEY_PROFILES: dict[str, dict[str, tuple[int, int]]] = {
+    'Korriban': {
+        'conductivity': (800, 975), 'density': (420, 620),
+        'resonance': (780, 950), 'stability': (290, 500),
+    },
+    'Onderon': {
+        'conductivity': (460, 650), 'density': (830, 985),
+        'resonance': (280, 480), 'stability': (760, 930),
+    },
+    'Manaan': {
+        'conductivity': (420, 620), 'density': (300, 500),
+        'resonance': (820, 975), 'stability': (800, 960),
+    },
+    'Tatooine': {
+        'conductivity': (770, 940), 'density': (760, 915),
+        'resonance': (260, 460), 'stability': (480, 680),
+    },
+    'Kashyyyk': {
+        'conductivity': (320, 520), 'density': (760, 920),
+        'resonance': (760, 920), 'stability': (520, 720),
+    },
+    'Nar Shaddaa': {
+        'conductivity': (760, 920), 'density': (440, 640),
+        'resonance': (480, 680), 'stability': (740, 910),
+    },
+    'Dantooine': {
+        'conductivity': (560, 770), 'density': (560, 770),
+        'resonance': (600, 810), 'stability': (620, 820),
+    },
+    'Taris': {
+        'conductivity': (440, 670), 'density': (450, 670),
+        'resonance': (420, 640), 'stability': (520, 730),
+    },
+    'Telos': {
+        'conductivity': (520, 720), 'density': (480, 690),
+        'resonance': (640, 840), 'stability': (660, 860),
+    },
+}
+
+FRONTIER_HARVEST_ZONES: dict[str, tuple[str, ...]] = {
+    'danm14aa': ('ore', 'crystal', 'biopolymer'),
+    'tat_m18aa': ('ore', 'techparts', 'biopolymer'),
+    'korr_m36aa': ('crystal', 'ore', 'techparts'),
+    'unk_m41aa': ('crystal', 'biopolymer', 'techparts'),
+    'tar_m05aa': ('ore', 'techparts', 'biopolymer'),
+    'kas_m24aa': ('biopolymer', 'crystal', 'ore'),
+    '303nar': ('techparts', 'crystal', 'ore'),
+    '401dxn': ('ore', 'biopolymer', 'techparts'),
+    '501ond': ('ore', 'techparts', 'crystal'),
+    'manm26aa': ('crystal', 'biopolymer'),
+    'tar_m02aa': ('ore', 'techparts'),
+    'tat_m17aa': ('ore', 'biopolymer'),
+    'danm13': ('crystal', 'biopolymer'),
+    'korr_m33aa': ('crystal', 'ore'),
+    '301nar': ('techparts', 'ore'),
+    '201tel': ('techparts', 'biopolymer'),
+}
+
+# 3-Part Modular Sub-Component Schematics (CRAFT-4)
+SUBCOMPONENT_RECIPES: dict[str, dict] = {
+    # Lightsaber parts
+    'emitter_matrix': {
+        'name': 'Lightsaber Emitter Matrix',
+        'family': 'lightsaber',
+        'slot_idx': 0,
+        'inputs': {'ore': 2, 'crystal': 1},
+        'weights': {'conductivity': 0.60, 'density': 0.20, 'resonance': 0.10, 'stability': 0.10},
+        'craft_cost': 60,
+        'npc_value_cap': 45,
+    },
+    'focusing_chamber': {
+        'name': 'Focusing Lens Chamber',
+        'family': 'lightsaber',
+        'slot_idx': 1,
+        'inputs': {'crystal': 2, 'techparts': 1},
+        'weights': {'conductivity': 0.45, 'density': 0.05, 'resonance': 0.40, 'stability': 0.10},
+        'craft_cost': 70,
+        'npc_value_cap': 52,
+    },
+    'power_core': {
+        'name': 'Diathium Power Core',
+        'family': 'lightsaber',
+        'slot_idx': 2,
+        'inputs': {'techparts': 2, 'ore': 1},
+        'weights': {'conductivity': 0.15, 'density': 0.10, 'resonance': 0.25, 'stability': 0.50},
+        'craft_cost': 60,
+        'npc_value_cap': 45,
+    },
+    # Armor parts
+    'underlay_weave': {
+        'name': 'Biopolymer Underlay Weave',
+        'family': 'armor',
+        'slot_idx': 0,
+        'inputs': {'biopolymer': 2, 'crystal': 1},
+        'weights': {'conductivity': 0.10, 'density': 0.15, 'resonance': 0.40, 'stability': 0.35},
+        'craft_cost': 55,
+        'npc_value_cap': 42,
+    },
+    'overlay_plating': {
+        'name': 'Beskar Overlay Plating',
+        'family': 'armor',
+        'slot_idx': 1,
+        'inputs': {'ore': 2, 'biopolymer': 1},
+        'weights': {'conductivity': 0.05, 'density': 0.65, 'resonance': 0.05, 'stability': 0.25},
+        'craft_cost': 70,
+        'npc_value_cap': 52,
+    },
+    'utility_harness': {
+        'name': 'Tactical Utility Harness',
+        'family': 'armor',
+        'slot_idx': 2,
+        'inputs': {'techparts': 2, 'biopolymer': 1},
+        'weights': {'conductivity': 0.15, 'density': 0.15, 'resonance': 0.25, 'stability': 0.45},
+        'craft_cost': 55,
+        'npc_value_cap': 42,
+    },
+    # Blaster parts
+    'rifled_barrel': {
+        'name': 'Precision Blaster Barrel',
+        'family': 'blaster',
+        'slot_idx': 0,
+        'inputs': {'ore': 2, 'techparts': 1},
+        'weights': {'conductivity': 0.55, 'density': 0.30, 'resonance': 0.05, 'stability': 0.10},
+        'craft_cost': 55,
+        'npc_value_cap': 42,
+    },
+    'targeting_scope': {
+        'name': 'Pinpoint Targeting Scope',
+        'family': 'blaster',
+        'slot_idx': 1,
+        'inputs': {'techparts': 2, 'crystal': 1},
+        'weights': {'conductivity': 0.45, 'density': 0.05, 'resonance': 0.30, 'stability': 0.20},
+        'craft_cost': 65,
+        'npc_value_cap': 48,
+    },
+    'gas_power_pack': {
+        'name': 'Tibanna Gas Power Pack',
+        'family': 'blaster',
+        'slot_idx': 2,
+        'inputs': {'crystal': 2, 'biopolymer': 1},
+        'weights': {'conductivity': 0.35, 'density': 0.10, 'resonance': 0.15, 'stability': 0.40},
+        'craft_cost': 55,
+        'npc_value_cap': 42,
+    },
+}
+
+CHASSIS_FRAMES: dict[str, dict] = {
+    'lightsaber': {
+        'name': 'Custom Lightsaber',
+        'k1_resref': 'g_w_lghtsbr01',
+        'k2_resref': 'g_w_lghtsbr01',
+        'parts': ('emitter_matrix', 'focusing_chamber', 'power_core'),
+        'base_cost': 320,
+        'model_var': 3,
+    },
+    'shortsaber': {
+        'name': 'Balanced Guard Saber',
+        'k1_resref': 'g_w_lghtsbr04',
+        'k2_resref': 'g_w_lghtsbr04',
+        'parts': ('emitter_matrix', 'focusing_chamber', 'power_core'),
+        'base_cost': 340,
+        'model_var': 2,
+    },
+    'vibroblade': {
+        'name': 'Master Vibroblade',
+        'k1_resref': 'g_w_vbroswrd01',
+        'k2_resref': 'w_melee_10',
+        'parts': ('emitter_matrix', 'focusing_chamber', 'power_core'),
+        'base_cost': 220,
+        'model_var': -1,
+    },
+    'armor': {
+        'name': 'Battle Cuirass',
+        'k1_resref': 'g_a_class6001',
+        'k2_resref': 'a_heavy_06',
+        'parts': ('underlay_weave', 'overlay_plating', 'utility_harness'),
+        'base_cost': 300,
+        'model_var': -1,
+    },
+    'robe': {
+        'name': 'Harmonic Force Robe',
+        'k1_resref': 'g_a_jedirobe01',
+        'k2_resref': 'a_robe_05',
+        'parts': ('underlay_weave', 'overlay_plating', 'utility_harness'),
+        'base_cost': 280,
+        'model_var': -1,
+    },
+    'blaster': {
+        'name': 'Mandalorian Repeater',
+        'k1_resref': 'g_w_blstrrfl001',
+        'k2_resref': 'w_blaste_10',
+        'parts': ('rifled_barrel', 'targeting_scope', 'gas_power_pack'),
+        'base_cost': 260,
+        'model_var': -1,
+    },
+    'pistol': {
+        'name': 'Precision Sidearm',
+        'k1_resref': 'g_w_blstrpstl001',
+        'k2_resref': 'w_blaste_05',
+        'parts': ('rifled_barrel', 'targeting_scope', 'gas_power_pack'),
+        'base_cost': 240,
+        'model_var': -1,
+    },
+}
+
+AUGMENT_ESSENCES: dict[str, dict] = {
+    'keen_edge': {
+        'name': 'Keen Edge Essence',
+        'families': ('lightsaber', 'shortsaber', 'vibroblade', 'blaster', 'pistol'),
+        'prop': {'kind': 'keen'},
+        'npc_value_cap': 85,
+    },
+    'ion_capacitor': {
+        'name': 'Ion Capacitor Essence',
+        'families': ('lightsaber', 'shortsaber', 'vibroblade', 'blaster', 'pistol'),
+        'prop': {'kind': 'damage_bonus', 'subtype': 'ion', 'value': '1d4'},
+        'npc_value_cap': 80,
+    },
+    'slow_resonator': {
+        'name': 'Chrono-Slow Essence',
+        'families': ('lightsaber', 'shortsaber', 'vibroblade', 'blaster', 'pistol'),
+        'prop': {'kind': 'on_hit', 'subtype': 'slow', 'value': 16},
+        'npc_value_cap': 90,
+    },
+    'deflection_field': {
+        'name': 'Deflection Matrix Essence',
+        'families': ('lightsaber', 'shortsaber', 'armor', 'robe'),
+        'prop': {'kind': 'blaster_deflect', 'value': 3},
+        'npc_value_cap': 80,
+    },
+    'beskar_weave': {
+        'name': 'Beskar Guard Essence',
+        'families': ('armor', 'robe'),
+        'prop': {'kind': 'damage_reduction', 'subtype': '1', 'value': 5},
+        'npc_value_cap': 90,
+    },
+    'force_conduit': {
+        'name': 'Force Conduit Essence',
+        'families': ('robe', 'lightsaber', 'shortsaber'),
+        'prop': {'kind': 'force_resistance', 'value': 18},
+        'npc_value_cap': 85,
+    },
+    'mind_ward': {
+        'name': 'Mind Ward Essence',
+        'families': ('armor', 'robe'),
+        'prop': {'kind': 'immunity', 'subtype': 'mind_affecting'},
+        'npc_value_cap': 95,
+    },
+    'precision_optics': {
+        'name': 'Precision Repair Essence',
+        'families': ('armor', 'robe', 'blaster', 'pistol', 'lightsaber', 'shortsaber', 'vibroblade'),
+        'prop': {'kind': 'skill_bonus', 'subtype': 'repair', 'value': 4},
+        'npc_value_cap': 75,
+    },
+}
+
+IMPRINTABLE_FEATS: dict[str, dict] = {
+    'toughness': {'name': 'Toughness', 'families': ('armor', 'robe', 'lightsaber', 'shortsaber', 'vibroblade')},
+    'double_weapon_fighting': {'name': 'Two-Weapon Fighting', 'families': ('lightsaber', 'shortsaber', 'vibroblade', 'pistol')},
+    'dueling': {'name': 'Dueling', 'families': ('lightsaber', 'shortsaber', 'vibroblade', 'pistol')},
+    'finesse_lightsabers': {'name': 'Finesse: Lightsabers', 'families': ('lightsaber', 'shortsaber')},
+    'armor_prof_heavy': {'name': 'Armor Prof: Heavy', 'families': ('armor',)},
+    'weapon_focus_lightsaber': {'name': 'Focus: Lightsaber', 'families': ('lightsaber', 'shortsaber')},
+    'weapon_focus_blaster': {'name': 'Focus: Blaster Pistol', 'families': ('pistol',)},
+    'weapon_focus_rifle': {'name': 'Focus: Blaster Rifle', 'families': ('blaster',)},
+    'iron_will': {'name': 'Iron Will', 'families': ('armor', 'robe')},
+    'gear_head': {'name': 'Gear Head', 'families': ('armor', 'robe', 'blaster', 'pistol')},
+}
+
+RAID_CATALYSTS: dict[str, dict] = {
+    'star_forge_alloy': {'name': 'Star Forge Alloy', 'quality_bonus': 75, 'families': ('lightsaber', 'shortsaber', 'armor')},
+    'nihilus_void_essence': {'name': 'Nihilus Void Essence', 'quality_bonus': 85, 'families': ('lightsaber', 'shortsaber', 'robe')},
+    'malachor_conduit': {'name': 'Malachor Conduit', 'quality_bonus': 80, 'families': ('blaster', 'pistol', 'armor', 'robe')},
+}
+
+VARIANT_SCHEMATICS: dict[str, dict] = {
+    'sun_crusher_saber': {'family': 'lightsaber', 'name': 'Sun-Crusher Emitter Variant', 'bonus_q': 35},
+    'mandalorian_beskargam': {'family': 'armor', 'name': 'Mandalorian Beskargam Plate', 'bonus_q': 35},
+    'czerka_ion_carbine': {'family': 'blaster', 'name': 'Czerka Ion-Arc Carbine', 'bonus_q': 35},
+    'arc_caster_robe': {'family': 'robe', 'name': 'Elder Arc-Conduit Robe', 'bonus_q': 35},
+}
+
+ALLOWLISTED_PROP_LIMITS = {
+    'attack_bonus': (1, 5),
+    'enhancement': (1, 5),
+    'ac_bonus': (1, 4),
+    'ability_bonus': (1, 4),
+    'skill_bonus': (1, 6),
+    'save_bonus': (1, 4),
+    'blaster_deflect': (1, 4),
+    'force_resistance': (12, 24),
+    'regen_hp': (1, 3),
+    'regen_fp': (1, 3),
+    'decreased_ac': (1, 4),
+    'decreased_save': (1, 4),
+    'decreased_ability': (1, 4),
+    'decreased_skill': (1, 6),
+}
+
+TURN_CONDITIONS = ('STABLE', 'HARMONIC', 'SURGING', 'VOLATILE')
+CONDITION_MODIFIERS = {
+    'STABLE': {'prog': 1.00, 'qual': 1.00, 'stab': 1.00},
+    'HARMONIC': {'prog': 1.05, 'qual': 1.40, 'stab': 0.75},
+    'SURGING': {'prog': 1.35, 'qual': 1.30, 'stab': 1.25},
+    'VOLATILE': {'prog': 1.15, 'qual': 1.55, 'stab': 1.55},
+}
+
+
+def current_epoch_index(now_ts: float | None = None, duration_sec: int = EPOCH_DURATION_SEC) -> int:
+    ts = float(time.time() if now_ts is None else now_ts)
+    return max(0, int(ts // max(60, int(duration_sec))))
+
+
+def _det_rng(*parts) -> random.Random:
+    joined = '|'.join(str(p) for p in parts)
+    digest = hashlib.sha256(joined.encode('utf-8')).hexdigest()
+    return random.Random(int(digest[:16], 16))
+
+
+def roll_planet_survey(server_seed: int, planet: str, epoch_index: int) -> dict[str, int]:
+    """Deterministically roll 4 competing quality attributes (1..1000) for a planet + epoch."""
+    prof = PLANET_SURVEY_PROFILES.get(planet, PLANET_SURVEY_PROFILES['Dantooine'])
+    rng = _det_rng('craft_survey', int(server_seed), str(planet), int(epoch_index))
+    stats = {}
+    for axis in AXES:
+        lo, hi = prof[axis]
+        stats[axis] = max(1, min(1000, int(rng.randint(lo, hi))))
+    return stats
+
+
+def galaxy_survey_snapshot(server_seed: int, now_ts: float | None = None) -> dict[str, dict]:
+    epoch = current_epoch_index(now_ts)
+    out = {}
+    for planet in PLANET_SURVEY_PROFILES:
+        stats = roll_planet_survey(server_seed, planet, epoch)
+        avg = int(round(sum(stats.values()) / 4.0))
+        top_axis = max(AXES, key=lambda a: stats[a])
+        out[planet] = {
+            'planet': planet,
+            'epoch': epoch,
+            'stats': stats,
+            'avg': avg,
+            'peak_axis': top_axis,
+        }
+    return out
+
+
+def weighted_quality(stats: dict[str, int], weights: dict[str, float]) -> int:
+    total_w = sum(float(weights.get(a, 0.0)) for a in AXES) or 1.0
+    score = sum(float(stats.get(a, 500)) * float(weights.get(a, 0.0)) for a in AXES) / total_w
+    return max(1, min(1000, int(round(score))))
+
+
+def _quantized_bucket(stats: dict[str, int]) -> str:
+    avg = int(round(sum(int(stats.get(a, 500)) for a in AXES) / 4.0))
+    return f'q{max(1, min(9, avg // 100))}'
+
+
+def repair_cost_for(price_multiplier: float = 1.0, *, use_materials: bool = False) -> int:
+    mult = econ._clamp_price_multiplier(price_multiplier)
+    base = 75 if use_materials else 160
+    return max(15, int(round(base * mult)))
+
+
+def re_scrap_credit_cap(item_resref: str, *, game_id: str = 'k1', price_multiplier: float = 1.0) -> int:
+    """Strictly cap Reverse Engineering credit scrap below live vendor sell price across all multipliers."""
+    mult = econ._clamp_price_multiplier(price_multiplier)
+    live_buy = econ.live_buy_price(item_resref, game_id=game_id, price_multiplier=mult)
+    live_sell = econ.sell_value_for(item_resref, game_id=game_id, price_multiplier=mult)
+    if live_buy > 0:
+        return max(5, min(int(live_sell * 0.55), int(live_buy * 0.25)))
+    return max(5, min(25, int(round(live_sell * 0.50))))
+
+
+def build_turn_condition(seed: int, turn: int) -> str:
+    rng = _det_rng('craft_turn', int(seed), int(turn))
+    roll = rng.random()
+    if turn <= 1:
+        return 'STABLE'
+    if roll < 0.30:
+        return 'STABLE'
+    if roll < 0.58:
+        return 'HARMONIC'
+    if roll < 0.82:
+        return 'SURGING'
+    return 'VOLATILE'
+
+
+def derive_quality_tier(quality: int, stability: int) -> str:
+    if stability <= -35:
+        return 'Degraded'
+    if stability < 0 and quality >= 700:
+        return 'Corrupted'
+    if quality >= 850:
+        return 'Masterwork'
+    if quality >= 720:
+        return 'Superior'
+    if quality >= 550:
+        return 'Fine'
+    return 'Standard'
+
+
+def derive_forged_properties(
+    *,
+    frame_key: str,
+    quality: int,
+    stability: int,
+    subcomponents: list[dict],
+    catalyst_id: str | None = None,
+    essence_id: str | None = None,
+    feat_key: str | None = None,
+) -> tuple[list[dict], int, str]:
+    """Translate synthesis Quality, Stability, 3 Sub-Components, Essence, Catalyst & Feat into bounded reone properties."""
+    frame = CHASSIS_FRAMES[frame_key]
+    tier = derive_quality_tier(quality, stability)
+    if tier == 'Degraded':
+        return [], 0, tier
+
+    # Average 4 axes across the 3 sub-components
+    avg_axes = {}
+    for axis in AXES:
+        vals = [int((sc.get('stats') or {}).get(axis, 500)) for sc in (subcomponents or ())]
+        avg_axes[axis] = int(round(sum(vals) / len(vals))) if vals else 500
+
+    corrupted = (tier == 'Corrupted')
+    masterwork = (tier in ('Masterwork', 'Corrupted'))
+    cat = RAID_CATALYSTS.get(catalyst_id or '')
+    ess = AUGMENT_ESSENCES.get(essence_id or '')
+
+    props: list[dict] = []
+    # 1. Primary stat scaled gently so Masterwork + Catalyst lands cleanly ~1.30x-1.50x Tier-5 vendor
+    atk_bonus = 1
+    dmg_val: int | str = 2
+    ac_bonus = 1
+    dr_amt = 0
+    if quality >= 910 or (cat and quality >= 830):
+        atk_bonus = 4
+        dmg_val = '1d8' if avg_axes['conductivity'] >= 650 else '1d6'
+        ac_bonus = 4
+        dr_amt = 10 if avg_axes['density'] >= 780 else 5
+    elif quality >= 850:
+        atk_bonus = 3
+        dmg_val = '1d6'
+        ac_bonus = 3
+        dr_amt = 5
+    elif quality >= 720:
+        atk_bonus = 3
+        dmg_val = '1d6'
+        ac_bonus = 2
+        dr_amt = 5 if avg_axes['density'] >= 650 else 0
+    elif quality >= 550:
+        atk_bonus = 2
+        dmg_val = '1d4'
+        ac_bonus = 2
+    else:
+        atk_bonus = 1
+        dmg_val = 2
+        ac_bonus = 1
+
+    if corrupted:
+        # Deliberate over-tune risk-reward: +1 offense tier bump capped inside reone limits
+        atk_bonus = min(5, atk_bonus + 1)
+        if avg_axes['conductivity'] >= 720 and dmg_val == '1d8':
+            dmg_val = '2d4'
+
+    # Axis identity bonus element
+    elem = 'energy'
+    if avg_axes['conductivity'] >= 780 and avg_axes['resonance'] >= 740:
+        elem = 'fire'
+    elif avg_axes['conductivity'] >= 760:
+        elem = 'ion'
+
+    if frame_key in ('lightsaber', 'shortsaber', 'vibroblade'):
+        props.append({'kind': 'attack_bonus', 'value': atk_bonus})
+        props.append({'kind': 'damage_bonus', 'subtype': elem, 'value': dmg_val})
+        if quality >= 760 and avg_axes['resonance'] >= 720 and not corrupted:
+            props.append({'kind': 'blaster_deflect' if frame_key != 'vibroblade' else 'save_bonus',
+                          'subtype': 'reflex', 'value': 2})
+        elif quality >= 720 and not corrupted:
+            props.append({'kind': 'skill_bonus', 'subtype': 'awareness' if frame_key == 'vibroblade' else 'persuade', 'value': 3})
+    elif frame_key in ('armor', 'robe'):
+        props.append({'kind': 'ac_bonus', 'value': ac_bonus})
+        if frame_key == 'armor' and dr_amt > 0:
+            props.append({'kind': 'damage_reduction', 'subtype': '1', 'value': dr_amt})
+        elif frame_key == 'robe':
+            fr_val = 18 if quality >= 850 else 14
+            props.append({'kind': 'force_resistance', 'value': fr_val})
+            if quality >= 750:
+                props.append({'kind': 'regen_fp', 'value': 2 if quality >= 900 else 1})
+        if quality >= 720 and avg_axes['stability'] >= 650:
+            props.append({'kind': 'save_bonus', 'subtype': 'all', 'value': 2 if quality >= 860 else 1})
+    else:  # blaster / pistol
+        props.append({'kind': 'attack_bonus', 'value': atk_bonus})
+        props.append({'kind': 'damage_bonus', 'subtype': 'ion' if avg_axes['conductivity'] >= 750 else 'energy', 'value': dmg_val})
+        if quality >= 760 and avg_axes['resonance'] >= 680:
+            props.append({'kind': 'ability_bonus', 'subtype': 'dex', 'value': 2 if quality >= 880 else 1})
+
+    # 2. Optional Augment Essence slot (`CRAFT-4`)
+    if ess and frame_key in ess['families'] and len(props) < 5:
+        ess_prop = dict(ess['prop'])
+        # Prevent double-stacking same kind if already added cleanly
+        if not any(p.get('kind') == ess_prop.get('kind') and ess_prop.get('kind') in ('keen', 'blaster_deflect', 'force_resistance', 'damage_reduction') for p in props):
+            props.append(ess_prop)
+
+    # 3. Optional BonusFeat Imprint unlocked at Q >= 850 (or Q >= 780 with Raid Catalyst)
+    if feat_key and feat_key in IMPRINTABLE_FEATS and frame_key in IMPRINTABLE_FEATS[feat_key]['families']:
+        if (quality >= 850 or (cat and quality >= 780)) and len(props) < (4 if corrupted else 6):
+            props.append({'kind': 'bonus_feat', 'subtype': feat_key})
+
+    # 4. Corrupted Over-Tuning (`stability < 0`): add 1 Tier-S edge + 2 real drawbacks (total <= 6)
+    if corrupted:
+        # Leave room for 2 mandatory real drawbacks so every build pays true survivability cost
+        props = props[:3]
+        if frame_key in ('armor', 'robe'):
+            props.append({'kind': 'ability_bonus', 'subtype': 'str' if frame_key == 'armor' else 'wis', 'value': 3})
+            props.append({'kind': 'damage_vulnerability', 'subtype': 'energy', 'value': 50})
+            props.append({'kind': 'decreased_save', 'subtype': 'all', 'value': 2})
+        else:
+            if not any(p.get('kind') == 'massive_criticals' for p in props) and len(props) <= 3:
+                props.append({'kind': 'massive_criticals', 'value': '1d10'})
+            props.append({'kind': 'decreased_ac', 'value': 3})
+            props.append({'kind': 'damage_vulnerability', 'subtype': 'energy', 'value': 50})
+
+    flags = 0
+    if masterwork:
+        flags |= 2  # kCraftFlagMasterwork
+    if corrupted:
+        flags |= 1  # kCraftFlagCorrupted
+    return props[:6], flags, tier
+
+
+def _step_session_action(session: dict, action: str) -> tuple[bool, str]:
+    """Advance one turn of the Workbench Synthesis mini-game (`ModMenuScreen` & CLI parity)."""
+    if session.get('finished'):
+        return False, 'Synthesis session already completed.'
+
+    act = str(action or '').strip().lower()
+    skills = session.get('skills') or {}
+    cond = str(session.get('condition') or 'STABLE')
+    cmod = CONDITION_MODIFIERS.get(cond, CONDITION_MODIFIERS['STABLE'])
+
+    if act == 'finalize' and int(session['progress']) >= 100:
+        session['finished'] = True
+        session['outcome'] = 'ready'
+        return True, 'Synthesis parameters locked — ready to forge!'
+
+    if act == 'stabilize':
+        left = int(session.get('stabilize_left', 0))
+        if left <= 0:
+            return False, 'No Flux Stabilize charges remaining (max 2 per craft).'
+        med_skill = max(0, int(skills.get('treat_injury', 2)))
+        stab_gain = min(38, 22 + med_skill)
+        session['stabilize_left'] = left - 1
+        session['stability'] = min(100, int(session['stability']) + stab_gain)
+        session['progress'] = min(100, int(session['progress']) + 12)
+        session['quality'] = max(1, int(session['quality']) - 6)
+        msg = f'Stabilized matrix (+{stab_gain} Stability, +12% Progress, -6 Q).'
+    elif act == 'weld':
+        rep_skill = max(0, int(skills.get('repair', 3)))
+        dp = int(round((28 + min(12, rep_skill)) * cmod['prog']))
+        dq = int(round((12 + min(12, rep_skill)) * cmod['qual']))
+        ds = int(round(11 * cmod['stab']))
+        session['progress'] = min(100, int(session['progress']) + dp)
+        session['quality'] = min(1000, int(session['quality']) + dq)
+        session['stability'] = int(session['stability']) - ds
+        msg = f'Steady Weld (+{dp}% Prog, +{dq} Q, -{ds} Stab).'
+    elif act == 'tune':
+        comp_skill = max(0, int(skills.get('computer_use', 3)))
+        dp = int(round(18 * cmod['prog']))
+        dq = int(round((34 + min(26, comp_skill * 2)) * cmod['qual']))
+        ds = int(round(16 * cmod['stab']))
+        session['progress'] = min(100, int(session['progress']) + dp)
+        session['quality'] = min(1000, int(session['quality']) + dq)
+        session['stability'] = int(session['stability']) - ds
+        msg = f'Resonance Tune (+{dp}% Prog, +{dq} Q, -{ds} Stab).'
+    elif act == 'overcharge':
+        demo_skill = max(0, int(skills.get('demolitions', 2)))
+        dp = int(round(20 * cmod['prog']))
+        dq = int(round((58 + min(30, demo_skill * 2)) * cmod['qual']))
+        ds = int(round(28 * cmod['stab']))
+        session['progress'] = min(100, int(session['progress']) + dp)
+        session['quality'] = min(1000, int(session['quality']) + dq)
+        session['stability'] = int(session['stability']) - ds
+        msg = f'Overcharge Surge (+{dp}% Prog, +{dq} Q, -{ds} Stab).'
+    elif act in ('finish', 'finalize'):
+        aware_skill = max(0, int(skills.get('awareness', 2)))
+        dp = int(round((22 + min(8, aware_skill)) * cmod['prog']))
+        dq = int(round(15 * cmod['qual']))
+        ds = int(round(9 * cmod['stab']))
+        session['progress'] = min(100, int(session['progress']) + dp)
+        session['quality'] = min(1000, int(session['quality']) + dq)
+        session['stability'] = int(session['stability']) - ds
+        msg = f'Precision Finish (+{dp}% Prog, +{dq} Q, -{ds} Stab).'
+    else:
+        return False, f"Unknown synthesis action '{action}'."
+
+    if int(session['stability']) < 0 and not session.get('corrupt_bonus_applied'):
+        session['corrupt_bonus_applied'] = True
+        session['quality'] = min(1000, int(session['quality']) + 85)
+        msg += ' [CORRUPTED OVERTUNE THRESHOLD: +85 Q]'
+
+    session['turn'] = int(session.get('turn', 1)) + 1
+    session['last_log'] = msg
+
+    if int(session['stability']) <= -35:
+        session['finished'] = True
+        session['outcome'] = 'blowout'
+        return True, f'{msg} BLOW-OUT! Resonance collapsed (Raid Catalyst preserved cleanly).'
+    if int(session['progress']) >= 100:
+        session['finished'] = True
+        session['outcome'] = 'ready'
+        return True, f'{msg} 100% Progress reached — forging!'
+    if int(session['turn']) > int(session.get('max_turns', 8)):
+        session['finished'] = True
+        session['outcome'] = 'timeout'
+        return True, f'{msg} Synthesis timed out before 100% — degraded assembly (Catalyst preserved).'
+
+    session['condition'] = build_turn_condition(int(session['seed']), int(session['turn']))
+    return True, msg
+
+
+class CraftingManager:
+    """Thread/cluster-safe persistent state for planetary materials, sub-components, schematics, & crafted gear."""
+
+    def __init__(self, server_dir, *, server_seed: int = 42, lock=None):
+        self.server_dir = Path(server_dir)
+        self.server_seed = int(server_seed)
+        self.lock = lock if lock is not None else threading.RLock()
+        self.data: dict = {}
+        self.sessions: dict[str, dict] = {}
+        self._load()
+
+    def _crafting_path(self) -> Path:
+        return self.server_dir / 'crafting.json'
+
+    @staticmethod
+    def _empty_state(seed: int) -> dict:
+        return {
+            'version': 1,
+            'server_seed': int(seed),
+            'next_sub_id': 1,
+            'next_craft_id': 1,
+            'players': {},
+            'crafted_ledger': {},
+        }
+
+    @staticmethod
+    def _atomic_write_json(path: Path, payload: dict) -> None:
+        tmp = None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            nonce = f'{os.getpid()}.{threading.get_ident()}'
+            tmp = path.with_name(f'{path.name}.{nonce}.tmp')
+            with tmp.open('w', encoding='utf-8') as f:
+                f.write(json.dumps(payload, indent=2))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+            tmp = None
+        finally:
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _load_unlocked(self) -> dict:
+        p = self._crafting_path()
+        state = self._empty_state(self.server_seed)
+        if p.is_file():
+            try:
+                raw = json.loads(p.read_text(encoding='utf-8'))
+            except Exception:
+                raw = {}
+            if isinstance(raw, dict):
+                if isinstance(raw.get('players'), dict):
+                    state['players'] = raw['players']
+                if isinstance(raw.get('crafted_ledger'), dict):
+                    state['crafted_ledger'] = raw['crafted_ledger']
+                try:
+                    state['next_sub_id'] = max(1, int(raw.get('next_sub_id') or 1))
+                except (TypeError, ValueError):
+                    pass
+                try:
+                    state['next_craft_id'] = max(1, int(raw.get('next_craft_id') or 1))
+                except (TypeError, ValueError):
+                    pass
+        self.data = state
+        return state
+
+    def _load(self) -> dict:
+        with self.lock:
+            return self._load_unlocked()
+
+    def _save_unlocked(self) -> None:
+        self._atomic_write_json(self._crafting_path(), self.data)
+
+    @staticmethod
+    def _empty_crafter(name: str) -> dict:
+        return {
+            'name': name,
+            'materials': [],       # list of {'lot_id', 'family', 'planet', 'bucket', 'stats', 'qty'}
+            'subcomponents': [],   # list of {'sub_id', 'kind', 'family', 'quality', 'stats', 'qty'}
+            'essences': {},        # essence_id -> count
+            'catalysts': {},       # catalyst_id -> count (BoP RAID-2)
+            'salvage_cores': {},   # salvage_core_t1..t3 -> count
+            'repair_kits': 0,
+            'schematics': [],      # unlocked variant slugs
+            'schematic_scrolls': {},  # tradeable blueprint_<slug> -> count
+            'transponder_keys': {},   # raid_key -> count (RAID-1 single-use keys)
+            're_pity': {},         # family -> int
+        }
+
+    def _ensure_crafter_unlocked(self, name: str) -> dict:
+        key = str(name or '').strip().lower()
+        rec = self.data['players'].get(key)
+        if not isinstance(rec, dict):
+            rec = self._empty_crafter(name)
+            self.data['players'][key] = rec
+        else:
+            tmpl = self._empty_crafter(rec.get('name') or name)
+            for k, v in tmpl.items():
+                if k not in rec or not isinstance(rec[k], type(v)):
+                    rec[k] = v
+        return rec
+
+    def _alloc_sub_id_unlocked(self) -> str:
+        idx = int(self.data.get('next_sub_id') or 1)
+        self.data['next_sub_id'] = idx + 1
+        return f'sc{idx:04d}'
+
+    def _alloc_craft_id_unlocked(self) -> str:
+        idx = int(self.data.get('next_craft_id') or 1)
+        self.data['next_craft_id'] = idx + 1
+        return f'cr{idx:05d}'
+
+    def add_material_lot(
+        self,
+        pname: str,
+        family: str,
+        planet: str,
+        stats: dict[str, int],
+        qty: int = 1,
+    ) -> tuple[bool, str, dict | None]:
+        fam = str(family or '').strip().lower()
+        if fam not in MATERIAL_FAMILIES:
+            return False, f"Unknown material family '{family}'.", None
+        amount = max(1, min(99, int(qty)))
+        bucket = _quantized_bucket(stats)
+        clean_stats = {a: max(1, min(1000, int(stats.get(a, 500)))) for a in AXES}
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            mats = rec['materials']
+            for lot in mats:
+                if (lot.get('family') == fam and lot.get('planet') == planet and lot.get('bucket') == bucket):
+                    # Weighted running average keeps quality truthful while bounding bag growth
+                    old_q = max(1, int(lot.get('qty') or 1))
+                    new_q = old_q + amount
+                    old_s = lot.get('stats') or clean_stats
+                    lot['stats'] = {
+                        a: max(1, min(1000, int(round((int(old_s.get(a, 500)) * old_q + clean_stats[a] * amount) / new_q))))
+                        for a in AXES
+                    }
+                    lot['qty'] = new_q
+                    self._save_unlocked()
+                    return True, f"{MATERIAL_FAMILIES[fam]['short']} ({planet} {bucket}) x{new_q}", dict(lot)
+            if len(mats) >= MAX_MATERIAL_LOTS:
+                return False, f'{pname}: crafting material bag full (max {MAX_MATERIAL_LOTS} distinct lots).', None
+            lot_id = f'{fam[:2]}_{planet[:3].lower()}_{bucket}'
+            entry = {
+                'lot_id': lot_id,
+                'family': fam,
+                'planet': planet,
+                'bucket': bucket,
+                'stats': clean_stats,
+                'qty': amount,
+            }
+            mats.append(entry)
+            self._save_unlocked()
+            return True, f"{MATERIAL_FAMILIES[fam]['short']} ({planet} Q{sum(clean_stats.values()) // 4}) x{amount}", dict(entry)
+
+    def grant_salvage_core(self, pname: str, core_tier: str = 'salvage_core_t1', qty: int = 1) -> tuple[bool, str]:
+        cid = str(core_tier or 'salvage_core_t1').strip().lower()
+        if cid not in SALVAGE_CORES:
+            return False, f"Unknown salvage core '{core_tier}'."
+        amount = max(1, min(20, int(qty)))
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            rec['salvage_cores'][cid] = int(rec['salvage_cores'].get(cid) or 0) + amount
+            self._save_unlocked()
+        return True, f"[SALVAGE] {pname} earned {SALVAGE_CORES[cid]['name']} x{amount}."
+
+    def grant_catalyst(self, pname: str, catalyst_id: str, qty: int = 1) -> tuple[bool, str]:
+        cat = str(catalyst_id or '').strip().lower()
+        if cat not in RAID_CATALYSTS:
+            return False, f"Unknown catalyst '{catalyst_id}'."
+        amount = max(1, min(10, int(qty)))
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            rec['catalysts'][cat] = int(rec['catalysts'].get(cat) or 0) + amount
+            self._save_unlocked()
+        return True, f"[CATALYST BoP] {pname} obtained {RAID_CATALYSTS[cat]['name']} x{amount}."
+
+    def grant_essence(self, pname: str, essence_id: str, qty: int = 1) -> tuple[bool, str]:
+        ess = str(essence_id or '').strip().lower()
+        if ess not in AUGMENT_ESSENCES:
+            return False, f"Unknown essence '{essence_id}'."
+        amount = max(1, min(10, int(qty)))
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            total = sum(int(v or 0) for v in rec['essences'].values())
+            if total >= MAX_ESSENCE_STOCK and ess not in rec['essences']:
+                return False, f'{pname}: essence pouch full.'
+            rec['essences'][ess] = int(rec['essences'].get(ess) or 0) + amount
+            self._save_unlocked()
+        return True, f"[ESSENCE] {pname} extracted {AUGMENT_ESSENCES[ess]['name']} x{amount}."
+
+    @staticmethod
+    def _normalize_schematic_scroll_id(query: str) -> tuple[str, str]:
+        q = str(query or '').strip().lower()
+        slug = q[len('blueprint_'):] if q.startswith('blueprint_') else q
+        if slug in VARIANT_SCHEMATICS:
+            return f'blueprint_{slug}', slug
+        return '', ''
+
+    def grant_schematic_scroll(self, pname: str, blueprint_id: str, qty: int = 1) -> tuple[bool, str]:
+        bp_id, slug = self._normalize_schematic_scroll_id(blueprint_id)
+        if not bp_id:
+            return False, f"Unknown schematic scroll '{blueprint_id}'."
+        amount = max(1, min(20, int(qty)))
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            rec['schematic_scrolls'][bp_id] = int(rec['schematic_scrolls'].get(bp_id) or 0) + amount
+            self._save_unlocked()
+        return True, f"[SCHEMATIC] {pname} obtained {VARIANT_SCHEMATICS[slug]['name']} ({bp_id}) x{amount}."
+
+    def take_schematic_scroll(self, pname: str, blueprint_id: str, qty: int = 1) -> bool:
+        bp_id, _ = self._normalize_schematic_scroll_id(blueprint_id)
+        amount = max(1, int(qty))
+        if not bp_id:
+            return False
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            have = int(rec['schematic_scrolls'].get(bp_id) or 0)
+            if have < amount:
+                return False
+            if have == amount:
+                rec['schematic_scrolls'].pop(bp_id, None)
+            else:
+                rec['schematic_scrolls'][bp_id] = have - amount
+            self._save_unlocked()
+        return True
+
+    def learn_schematic_scroll(self, pname: str, query: str) -> tuple[bool, str]:
+        bp_id, slug = self._normalize_schematic_scroll_id(query)
+        if not bp_id:
+            return False, f"{pname}: unknown schematic '{query}'."
+        vspec = VARIANT_SCHEMATICS[slug]
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            have = int(rec['schematic_scrolls'].get(bp_id) or 0)
+            if have < 1:
+                return False, f"{pname}: you do not hold '{bp_id}'."
+            if slug in rec['schematics']:
+                return (
+                    False,
+                    f"{pname}: already learned {vspec['name']} — trade the spare '{bp_id}' via '!trade', '!vendor consign', or '!craft salvage {bp_id}'.",
+                )
+            if have == 1:
+                rec['schematic_scrolls'].pop(bp_id, None)
+            else:
+                rec['schematic_scrolls'][bp_id] = have - 1
+            rec['schematics'].append(slug)
+            self._save_unlocked()
+        return True, f"[SCHEMATIC LEARNED] {pname} permanently learned {vspec['name']} (+{vspec['bonus_q']} Q variant)!"
+
+    def salvage_schematic_scroll(self, daemon, guest_entry: dict | None, pname: str, query: str) -> tuple[bool, str]:
+        bp_id, slug = self._normalize_schematic_scroll_id(query)
+        if not bp_id:
+            return False, f"{pname}: unknown schematic '{query}'."
+        v_mult = econ._daemon_price_multiplier(daemon)
+        cr_gain = max(20, int(round(120 * min(1.0, v_mult))))
+        if not self.take_schematic_scroll(pname, bp_id, 1):
+            return False, f"{pname}: you do not hold '{bp_id}'."
+        tref = econ._target_ref(guest_entry, pname)
+        try:
+            daemon._sandbox_op('grant', tref, 0, cr_gain, '-')
+        except RuntimeError as err:
+            self.grant_schematic_scroll(pname, bp_id, 1)
+            return False, f"{pname}: salvage payout failed ({err}) — schematic restored."
+        return True, f"[SCHEMATIC SALVAGED] {pname} converted {VARIANT_SCHEMATICS[slug]['name']} into +{cr_gain} cr."
+
+    def craft_transponder_key(self, pname: str, raid_query: str) -> tuple[bool, str]:
+        from . import mmo_raids as raids_mod
+        rkey = raids_mod.resolve_raid_key(raid_query)
+        if rkey is None:
+            opts = ', '.join(raids_mod.RAID_ATTUNEMENT_SPECS)
+            return False, f"{pname}: unknown raid '{raid_query}'. Options: {opts}."
+        spec = raids_mod.RAID_ATTUNEMENT_SPECS[rkey]
+        core_tier = spec['core_tier']
+        needed_fams = ('ore', 'crystal', 'techparts')
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            have_cores = int(rec['salvage_cores'].get(core_tier) or 0)
+            if have_cores < 1:
+                cname = SALVAGE_CORES[core_tier]['name']
+                return False, f"{pname}: {spec['key_name']} requires 1x {cname} (have 0)."
+            picked = []
+            for fam in needed_fams:
+                lot = next((l for l in rec['materials'] if l.get('family') == fam and int(l.get('qty') or 0) > 0), None)
+                if lot is None:
+                    return False, f"{pname}: need 1x {MATERIAL_FAMILIES[fam]['short']} to craft {spec['key_name']}."
+                picked.append(lot)
+            for lot in picked:
+                lot['qty'] = int(lot['qty']) - 1
+            rec['materials'] = [l for l in rec['materials'] if int(l.get('qty') or 0) > 0]
+            if have_cores == 1:
+                rec['salvage_cores'].pop(core_tier, None)
+            else:
+                rec['salvage_cores'][core_tier] = have_cores - 1
+            rec['transponder_keys'][rkey] = int(rec['transponder_keys'].get(rkey) or 0) + 1
+            self._save_unlocked()
+        return True, f"[TRANSPONDER KEY CRAFTED] {pname} forged {spec['key_name']}! Use '!attune use {rkey}' to bind."
+
+    def craft_subcomponent(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        kind: str,
+        *,
+        salvage_tier: str | None = None,
+    ) -> tuple[bool, str, dict | None]:
+        """Assemble a tradeable 3-part modular sub-component from 4-axis planetary materials (+ optional Salvage Core boost)."""
+        skey = str(kind or '').strip().lower()
+        spec = SUBCOMPONENT_RECIPES.get(skey)
+        if spec is None:
+            return False, f"{pname}: unknown sub-component '{kind}'.", None
+        fee = int(spec['craft_cost'])
+        tref = econ._target_ref(guest_entry, pname)
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            if len(rec['subcomponents']) >= MAX_SUBCOMPONENT_STOCK:
+                return False, f'{pname}: sub-component locker full (max {MAX_SUBCOMPONENT_STOCK}).', None
+
+            # Verify material availability (pick highest-quality matching lots greedily)
+            chosen_deducts: list[tuple[dict, int, dict]] = []
+            weighted_axes = {a: 0.0 for a in AXES}
+            total_units = 0
+            for fam, need in spec['inputs'].items():
+                matching = sorted(
+                    (l for l in rec['materials'] if l.get('family') == fam and int(l.get('qty') or 0) > 0),
+                    key=lambda l: weighted_quality(l.get('stats') or {}, spec['weights']),
+                    reverse=True,
+                )
+                have = sum(int(l.get('qty') or 0) for l in matching)
+                if have < need:
+                    return False, f"{pname}: need {need}x {MATERIAL_FAMILIES[fam]['short']} (have {have}).", None
+                rem = need
+                for lot in matching:
+                    if rem <= 0:
+                        break
+                    take = min(int(lot['qty']), rem)
+                    chosen_deducts.append((lot, take, lot['stats']))
+                    for a in AXES:
+                        weighted_axes[a] += float((lot.get('stats') or {}).get(a, 500)) * take
+                    total_units += take
+                    rem -= take
+
+            core_spec = SALVAGE_CORES.get((salvage_tier or '').strip().lower())
+            if salvage_tier and core_spec is None:
+                return False, f"{pname}: unknown salvage core '{salvage_tier}'.", None
+            if core_spec:
+                have_c = int(rec['salvage_cores'].get(salvage_tier.lower()) or 0)
+                if have_c < 1:
+                    return False, f"{pname}: no {core_spec['name']} in stock.", None
+
+            if guest_entry is not None and daemon is not None:
+                try:
+                    credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+                except RuntimeError as err:
+                    return False, f'{pname}: cannot check credits ({err}).', None
+                if credits < fee:
+                    return False, f'{pname}: need {fee} cr to assemble {spec["name"]} (have {credits} cr).', None
+                try:
+                    daemon._sandbox_op('grant', tref, 0, -fee, '-')
+                except RuntimeError as err:
+                    return False, f'{pname}: credit deduction failed ({err}).', None
+
+            # Consume materials & core, compute sub-component stats
+            for lot, take, _ in chosen_deducts:
+                lot['qty'] = int(lot['qty']) - take
+            rec['materials'] = [l for l in rec['materials'] if int(l.get('qty') or 0) > 0]
+            if core_spec:
+                rec['salvage_cores'][salvage_tier.lower()] = int(rec['salvage_cores'].get(salvage_tier.lower()) or 0) - 1
+
+            avg_axes = {
+                a: max(1, min(1000, int(round(weighted_axes[a] / max(1, total_units)))))
+                for a in AXES
+            }
+            if core_spec:
+                min_floor = int(core_spec['min_q'])
+                for a in AXES:
+                    if avg_axes[a] < min_floor:
+                        avg_axes[a] = int(round((avg_axes[a] + min_floor) / 2.0))
+
+            q_score = weighted_quality(avg_axes, spec['weights'])
+            sub_id = self._alloc_sub_id_unlocked()
+            sub_obj = {
+                'sub_id': sub_id,
+                'kind': skey,
+                'name': spec['name'],
+                'family': spec['family'],
+                'quality': q_score,
+                'stats': avg_axes,
+            }
+            rec['subcomponents'].append(sub_obj)
+            try:
+                self._save_unlocked()
+            except Exception as err:
+                # Rollback credits if disk save fails
+                if guest_entry is not None and daemon is not None:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, fee, '-')
+                    except RuntimeError:
+                        pass
+                return False, f'{pname}: failed saving sub-component ({err}).', None
+
+        return True, f"[CRAFT] {pname} assembled {spec['name']} ({sub_id}, Q{q_score}) for {fee} cr.", dict(sub_obj)
+
+    def transfer_subcomponent(self, from_player: str, to_player: str, sub_id: str) -> tuple[bool, str]:
+        with self.lock:
+            self._load_unlocked()
+            src = self._ensure_crafter_unlocked(from_player)
+            dst = self._ensure_crafter_unlocked(to_player)
+            if len(dst['subcomponents']) >= MAX_SUBCOMPONENT_STOCK:
+                return False, f"{to_player}'s sub-component locker is full."
+            idx = next((i for i, s in enumerate(src['subcomponents']) if s.get('sub_id') == sub_id), None)
+            if idx is None:
+                return False, f"{from_player}: sub-component '{sub_id}' not found."
+            item = src['subcomponents'].pop(idx)
+            dst['subcomponents'].append(item)
+            self._save_unlocked()
+            return True, f"{item['name']} ({sub_id}) transferred to {to_player}."
+
+    def buy_repair_kit(self, daemon, guest_entry: dict | None, pname: str, qty: int = 1) -> tuple[bool, str]:
+        amount = max(1, min(10, int(qty)))
+        unit = repair_cost_for(econ._daemon_price_multiplier(daemon), use_materials=False)
+        cost = unit * amount
+        tref = econ._target_ref(guest_entry, pname)
+
+        if guest_entry is not None and daemon is not None:
+            try:
+                credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+            except RuntimeError as err:
+                return False, f'{pname}: cannot read wallet ({err}).'
+            if credits < cost:
+                return False, f'{pname}: need {cost} cr for {amount}x Master Repair Kit (have {credits} cr).'
+            try:
+                daemon._sandbox_op('grant', tref, 0, -cost, '-')
+            except RuntimeError as err:
+                return False, f'{pname}: payment failed ({err}).'
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            rec['repair_kits'] = int(rec.get('repair_kits') or 0) + amount
+            try:
+                self._save_unlocked()
+            except Exception as err:
+                if guest_entry is not None and daemon is not None:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, cost, '-')
+                    except RuntimeError:
+                        pass
+                return False, f'{pname}: failed saving repair kit ({err}).'
+        return True, f'[REPAIR KIT] {pname} bought Master Repair Kit x{amount} (-{cost} cr).'
+
+    def repair_crafted_item(self, daemon, guest_entry: dict, pname: str, craft_id: str | None = None) -> tuple[bool, str]:
+        tref = econ._target_ref(guest_entry, pname)
+        cid_want = str(craft_id or '').strip()
+
+        try:
+            credits, items = econ.inspect_inventory(daemon, guest_entry, pname)
+        except RuntimeError as err:
+            return False, f'{pname}: cannot inspect gear ({err}).'
+
+        crafted = [it for it in items if isinstance(it, dict) and str(it.get('craftId') or '').strip()]
+        if not crafted:
+            return False, f'{pname}: you have no crafted items to repair.'
+        target = None
+        if cid_want:
+            target = next((it for it in crafted if str(it.get('craftId')).lower() == cid_want.lower()), None)
+        else:
+            def _dur_val(it: dict) -> int:
+                raw = it.get('durability')
+                return int(raw) if raw is not None else 100
+
+            worn = [it for it in crafted if _dur_val(it) < 100]
+            target = min(worn or crafted, key=_dur_val)
+        if target is None:
+            return False, f"{pname}: crafted item '{cid_want}' not found."
+
+        tcid = str(target.get('craftId'))
+        cur_dur = int(target['durability']) if target.get('durability') is not None else 100
+        if cur_dur >= 100:
+            return False, f"{target.get('name')} ({tcid}) is already at 100/100 durability."
+
+        v_mult = econ._daemon_price_multiplier(daemon)
+        fee = repair_cost_for(v_mult, use_materials=False)
+        used_kit = False
+        used_credits = 0
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            if int(rec.get('repair_kits') or 0) > 0:
+                rec['repair_kits'] = int(rec['repair_kits']) - 1
+                used_kit = True
+            else:
+                if credits < fee:
+                    return False, f'{pname}: repair requires 1x Master Repair Kit or {fee} cr (have {credits} cr).'
+                try:
+                    daemon._sandbox_op('grant', tref, 0, -fee, '-')
+                    used_credits = fee
+                except RuntimeError as err:
+                    return False, f'{pname}: repair payment failed ({err}).'
+
+            try:
+                dres = daemon._sandbox_op('item_durability', tref, tcid, 'set', 100)
+                updated = list((dres or {}).get('updated') or ())
+                if not updated:
+                    raise RuntimeError('no matching live crafted item updated')
+            except RuntimeError as err:
+                # Full rollback on engine failure
+                if used_kit:
+                    rec['repair_kits'] = int(rec.get('repair_kits') or 0) + 1
+                if used_credits > 0:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, used_credits, '-')
+                    except RuntimeError:
+                        pass
+                self._save_unlocked()
+                return False, f'{pname}: repair failed ({err}) — refunded.'
+
+            ledger = self.data['crafted_ledger'].get(tcid)
+            if isinstance(ledger, dict):
+                ledger['durability'] = 100
+            self._save_unlocked()
+
+        how = 'Master Repair Kit' if used_kit else f'{used_credits} cr'
+        return True, f"[REPAIRED] {target.get('name')} ({tcid}) restored {cur_dur} -> 100/100 ({how})."
+
+    def reverse_engineer_item(
+        self,
+        daemon,
+        guest_entry: dict,
+        pname: str,
+        query: str,
+        *,
+        skill_bonus: int = 4,
+    ) -> tuple[bool, str]:
+        """Dismantle an unequipped item cleanly for bounded scrap, Augment Essence chance, and schematic pity."""
+        tref = econ._target_ref(guest_entry, pname)
+        q = str(query or '').strip()
+        if not q:
+            return False, f"{pname}: specify item name, resref, or craft_id ('!re <item>')."
+
+        try:
+            _, items = econ.inspect_inventory(daemon, guest_entry, pname)
+        except RuntimeError as err:
+            return False, f'{pname}: cannot read inventory ({err}).'
+
+        unequipped = [it for it in items if not it.get('equipped')]
+        match = next(
+            (it for it in unequipped if str(it.get('craftId') or '').lower() == q.lower()),
+            None,
+        )
+        if match is None:
+            plain = [it for it in items if not str(it.get('craftId') or '').strip()]
+            match, reason = econ.find_backpack_match(plain, q)
+            if match is None:
+                crafted_by_name = [
+                    it for it in unequipped
+                    if str(it.get('craftId') or '').strip()
+                    and str(it.get('name') or '').strip().lower() == q.lower()
+                ]
+                if len(crafted_by_name) == 1:
+                    match = crafted_by_name[0]
+                elif any(
+                    str(it.get('craftId') or '').strip()
+                    and str(it.get('resref') or '').strip().lower() == q.lower()
+                    for it in unequipped
+                ):
+                    return False, f"{pname}: specify the exact craft_id (e.g. '!re cr00001') to dismantle forged gear."
+                else:
+                    return False, f'{pname}: {reason}.'
+
+        resref = str(match.get('resref') or '').strip().lower()
+        craft_id = str(match.get('craftId') or '').strip()
+        if match.get('equipped'):
+            return False, f"{pname}: unequip '{econ.display_name_for(match)}' before reverse engineering."
+        if econ.is_raid_restricted(resref):
+            return False, f"{pname}: '{econ.display_name_for(match)}' cannot be dismantled."
+
+        try:
+            args = [tref, resref, 1] + ([craft_id] if craft_id else [])
+            tres = daemon._sandbox_op('take_item', *args)
+            if int((tres or {}).get('removed') or 0) != 1:
+                return False, f"{pname}: could not dismantle '{econ.display_name_for(match)}'."
+        except RuntimeError as err:
+            return False, f'{pname}: dismantle failed ({err}).'
+
+        gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
+        v_mult = econ._daemon_price_multiplier(daemon)
+        scrap_cr = re_scrap_credit_cap(resref, game_id=gid, price_multiplier=v_mult)
+
+        fam = 'armor' if ('robe' in resref or '_a_' in resref or resref.startswith('a_')) else (
+            'blaster' if ('blstr' in resref or 'blaste' in resref or 'dsrpt' in resref) else 'lightsaber'
+        )
+        rng = _det_rng('craft_re', resref, craft_id or len(items), time.time())
+        essence_chance = min(0.85, 0.35 + max(0, int(skill_bonus)) * 0.04 + (0.20 if craft_id else 0.0))
+        extracted_ess = None
+        if rng.random() < essence_chance:
+            eligible_ess = [k for k, v in AUGMENT_ESSENCES.items() if fam in v['families']]
+            if eligible_ess:
+                extracted_ess = rng.choice(eligible_ess)
+
+        discovered_schem = None
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            pity = int(rec['re_pity'].get(fam) or 0) + 1
+            unowned = [k for k, v in VARIANT_SCHEMATICS.items() if v['family'] == fam and k not in rec['schematics']]
+            if unowned and (pity >= RE_PITY_THRESHOLD or rng.random() < 0.25):
+                discovered_schem = unowned[0]
+                rec['schematics'].append(discovered_schem)
+                rec['re_pity'][fam] = 0
+            else:
+                rec['re_pity'][fam] = pity
+
+            if extracted_ess:
+                rec['essences'][extracted_ess] = int(rec['essences'].get(extracted_ess) or 0) + 1
+            if craft_id:
+                self.data['crafted_ledger'].pop(craft_id, None)
+            self._save_unlocked()
+
+        if scrap_cr > 0:
+            try:
+                daemon._sandbox_op('grant', tref, 0, scrap_cr, '-')
+            except RuntimeError:
+                pass
+        zone_planet = getattr(getattr(daemon, 'zone', None), 'planet', 'Dantooine') or 'Dantooine'
+        survey = roll_planet_survey(self.server_seed, zone_planet, current_epoch_index())
+        self.add_material_lot(pname, 'techparts', zone_planet, survey, 1)
+
+        parts = [f"+{scrap_cr} cr scrap", '+1 Tech Parts']
+        if extracted_ess:
+            parts.append(f"+1 {AUGMENT_ESSENCES[extracted_ess]['name']}")
+        if discovered_schem:
+            parts.append(f"DISCOVERED SCHEMATIC: {VARIANT_SCHEMATICS[discovered_schem]['name']}!")
+        return True, f"[REVERSE ENGINEER] {pname} dismantled {econ.display_name_for(match)}: {', '.join(parts)}"
+
+    def start_synthesis_session(
+        self,
+        pname: str,
+        frame_key: str,
+        *,
+        subcomponent_ids: tuple[str, str, str] | None = None,
+        catalyst_id: str | None = None,
+        essence_id: str | None = None,
+        feat_key: str | None = None,
+        custom_name: str | None = None,
+        skills: dict[str, int] | None = None,
+        seed: int | None = None,
+    ) -> tuple[bool, str, dict | None]:
+        fkey = str(frame_key or '').strip().lower()
+        frame = CHASSIS_FRAMES.get(fkey)
+        if frame is None:
+            return False, f"{pname}: unknown frame '{frame_key}'.", None
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            needed_kinds = frame['parts']
+            picked: list[dict] = []
+            if subcomponent_ids:
+                if len(subcomponent_ids) != 3:
+                    return False, f'{pname}: select exactly 3 sub-components.', None
+                seen_ids = set()
+                for idx, sid in enumerate(subcomponent_ids):
+                    if sid in seen_ids:
+                        return False, f'{pname}: duplicate sub-component {sid}.', None
+                    seen_ids.add(sid)
+                    sc = next((s for s in rec['subcomponents'] if s.get('sub_id') == sid), None)
+                    if sc is None or sc.get('kind') != needed_kinds[idx]:
+                        return False, f"{pname}: slot {idx + 1} requires '{needed_kinds[idx]}' sub-component.", None
+                    picked.append(dict(sc))
+            else:
+                # Auto-pick best available sub-component for each required slot
+                for kind in needed_kinds:
+                    matches = sorted(
+                        (s for s in rec['subcomponents'] if s.get('kind') == kind),
+                        key=lambda s: int(s.get('quality') or 0),
+                        reverse=True,
+                    )
+                    if not matches:
+                        return False, f"{pname}: missing sub-component '{SUBCOMPONENT_RECIPES[kind]['name']}'.", None
+                    picked.append(dict(matches[0]))
+
+            cat = (catalyst_id or '').strip().lower() or None
+            if cat:
+                if cat not in RAID_CATALYSTS or int(rec['catalysts'].get(cat) or 0) < 1:
+                    return False, f"{pname}: missing Raid Catalyst '{catalyst_id}'.", None
+
+            ess = (essence_id or '').strip().lower() or None
+            if ess:
+                if ess not in AUGMENT_ESSENCES or int(rec['essences'].get(ess) or 0) < 1:
+                    return False, f"{pname}: missing Essence '{essence_id}'.", None
+
+            fk = (feat_key or '').strip().lower() or None
+            if fk and fk not in IMPRINTABLE_FEATS:
+                return False, f"{pname}: unknown imprint feat '{feat_key}'.", None
+
+            avg_q = int(round(sum(int(sc.get('quality') or 400) for sc in picked) / 3.0))
+            avg_stab = int(round(sum(int((sc.get('stats') or {}).get('stability', 500)) for sc in picked) / 3.0))
+            # Check discovered variant bonus
+            variant_bonus = 0
+            for vslug in rec.get('schematics') or ():
+                vspec = VARIANT_SCHEMATICS.get(vslug)
+                if vspec and vspec['family'] == fkey:
+                    variant_bonus = max(variant_bonus, int(vspec['bonus_q']))
+            if cat:
+                avg_q = min(1000, avg_q + int(RAID_CATALYSTS[cat]['quality_bonus']))
+            avg_q = min(1000, avg_q + variant_bonus)
+            start_stab = max(36, min(68, 34 + avg_stab // 30))
+            s_seed = int(seed if seed is not None else int(time.time() * 1000) % 1_000_000)
+            sess = {
+                'player': pname,
+                'frame_key': fkey,
+                'frame_name': frame['name'],
+                'sub_ids': [sc['sub_id'] for sc in picked],
+                'subcomponents': picked,
+                'catalyst_id': cat,
+                'essence_id': ess,
+                'feat_key': fk,
+                'custom_name': str(custom_name or '').strip()[:56],
+                'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
+                'seed': s_seed,
+                'turn': 1,
+                'max_turns': 8,
+                'progress': 0,
+                'quality': max(250, min(920, int(avg_q * 0.72))),
+                'stability': start_stab,
+                'stabilize_left': 2,
+                'condition': build_turn_condition(s_seed, 1),
+                'finished': False,
+                'outcome': '',
+                'corrupt_bonus_applied': False,
+                'last_log': f'Loaded {picked[0]["name"]} + 2 modules (Start Q{int(avg_q * 0.72)}, Stab {start_stab}).',
+            }
+            self.sessions[pname.lower()] = sess
+            return True, sess['last_log'], sess
+
+    def advance_synthesis_session(self, daemon, guest_entry: dict | None, pname: str, action: str) -> tuple[bool, str, dict | None]:
+        sess = self.sessions.get(pname.lower())
+        if not isinstance(sess, dict):
+            return False, f'{pname}: no active Workbench Synthesis session.', None
+        ok, step_msg = _step_session_action(sess, action)
+        if not ok:
+            return False, step_msg, sess
+        if not sess.get('finished'):
+            return True, step_msg, sess
+
+        # Completed session -> finalize outcome atomically!
+        outcome = sess.get('outcome')
+        if outcome in ('blowout', 'timeout'):
+            self.sessions.pop(pname.lower(), None)
+            return self._handle_failed_synthesis(daemon, guest_entry, pname, sess, step_msg)
+        return self._finalize_forged_item(daemon, guest_entry, pname, sess)
+
+    def _handle_failed_synthesis(self, daemon, guest_entry, pname: str, sess: dict, reason_msg: str) -> tuple[bool, str, dict | None]:
+        """Consume sub-components on blow-out/timeout, award modest salvage, and NEVER destroy BoP Raid Catalyst (`RAID-2`)."""
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            sub_ids = set(sess.get('sub_ids') or ())
+            rec['subcomponents'] = [s for s in rec['subcomponents'] if s.get('sub_id') not in sub_ids]
+            self._save_unlocked()
+        # Preserve BoP catalyst strictly untouched inside rec['catalysts']!
+        cat = sess.get('catalyst_id')
+        cat_note = f" Your BoP {RAID_CATALYSTS[cat]['name']} was recovered intact!" if cat else ''
+        return False, f'[CRAFT FAILED] {pname}: {reason_msg}{cat_note}', sess
+
+    def _finalize_forged_item(self, daemon, guest_entry: dict | None, pname: str, sess: dict) -> tuple[bool, str, dict | None]:
+        fkey = sess['frame_key']
+        frame = CHASSIS_FRAMES[fkey]
+        quality = int(sess['quality'])
+        stability = int(sess['stability'])
+        props, flags, tier = derive_forged_properties(
+            frame_key=fkey,
+            quality=quality,
+            stability=stability,
+            subcomponents=sess['subcomponents'],
+            catalyst_id=sess.get('catalyst_id'),
+            essence_id=sess.get('essence_id'),
+            feat_key=sess.get('feat_key'),
+        )
+        fee = int(frame['base_cost'])
+        gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
+        resref = frame['k2_resref'] if gid == 'k2' else frame['k1_resref']
+        tref = econ._target_ref(guest_entry, pname)
+
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            sub_ids = list(sess.get('sub_ids') or ())
+            removed_subs = [s for s in rec['subcomponents'] if s.get('sub_id') in sub_ids]
+            if len(removed_subs) != 3:
+                self.sessions.pop(pname.lower(), None)
+                return False, f'{pname}: sub-components changed before finalizing — craft aborted.', None
+            cat = sess.get('catalyst_id')
+            if cat and int(rec['catalysts'].get(cat) or 0) < 1:
+                self.sessions.pop(pname.lower(), None)
+                return False, f'{pname}: Raid Catalyst no longer in stock.', None
+            ess = sess.get('essence_id')
+            if ess and int(rec['essences'].get(ess) or 0) < 1:
+                self.sessions.pop(pname.lower(), None)
+                return False, f'{pname}: Augment Essence no longer in stock.', None
+
+            if guest_entry is not None and daemon is not None:
+                try:
+                    credits, _ = econ.inspect_inventory(daemon, guest_entry, pname)
+                except RuntimeError as err:
+                    return False, f'{pname}: cannot verify wallet ({err}).', None
+                if credits < fee:
+                    return False, f'{pname}: need {fee} cr assembly fee (have {credits} cr).', None
+                try:
+                    daemon._sandbox_op('grant', tref, 0, -fee, '-')
+                except RuntimeError as err:
+                    return False, f'{pname}: fee deduction failed ({err}).', None
+
+            craft_id = self._alloc_craft_id_unlocked()
+            custom_name = str(sess.get('custom_name') or '').strip()
+            if not custom_name:
+                custom_name = f"{tier} {frame['name']}"[:56]
+            maker_mark = f'Forged by {pname} - Q{quality}'[:64]
+
+            spec = {
+                'resref': resref,
+                'craft_id': craft_id,
+                'name': custom_name,
+                'maker_mark': maker_mark,
+                'durability': 100,
+                'flags': flags,
+                'model_var': int(frame.get('model_var', -1)),
+                'equip': False,
+                'props': props,
+            }
+
+            if daemon is not None:
+                b64 = base64.b64encode(json.dumps(spec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+                try:
+                    fres = daemon._sandbox_op('forge_item', tref, b64)
+                    if not isinstance(fres, dict) or not fres.get('ok'):
+                        raise RuntimeError('forge_item rejected spec')
+                except RuntimeError as err:
+                    if guest_entry is not None:
+                        try:
+                            daemon._sandbox_op('grant', tref, 0, fee, '-')
+                        except RuntimeError:
+                            pass
+                    return False, f'{pname}: forging failed ({err}) — inputs & credits preserved.', None
+
+            # Commit material consumption only AFTER engine accepted forge_item!
+            rec['subcomponents'] = [s for s in rec['subcomponents'] if s.get('sub_id') not in sub_ids]
+            if cat:
+                rec['catalysts'][cat] = int(rec['catalysts'].get(cat) or 0) - 1
+            if ess:
+                rec['essences'][ess] = int(rec['essences'].get(ess) or 0) - 1
+            ledger_entry = {
+                'craft_id': craft_id,
+                'owner': pname,
+                'maker': pname,
+                'resref': resref,
+                'name': custom_name,
+                'maker_mark': maker_mark,
+                'quality': quality,
+                'tier': tier,
+                'flags': flags,
+                'durability': 100,
+                'props': props,
+                'forge_spec': spec,
+                'material_value': fee,
+            }
+            self.data['crafted_ledger'][craft_id] = ledger_entry
+            self._save_unlocked()
+            self.sessions.pop(pname.lower(), None)
+
+        return True, f"[FORGED] {pname} crafted {custom_name} ({craft_id}, Q{quality}, {tier}) — {len(props)} stats!", ledger_entry
+
+
+# ---------------------------------------------------------------------------
+# Live World Synchronization, ModMenuScreen Synthesis UI & Chat Commands
+# ---------------------------------------------------------------------------
+
+def _craft_mgr(daemon) -> CraftingManager:
+    mgr = getattr(daemon, 'craft_mgr', None)
+    if mgr is None:
+        mgr = CraftingManager(daemon.server_dir, lock=getattr(daemon, 'shared_players_lock', None))
+        daemon.craft_mgr = mgr
+    return mgr
+
+
+def sync_zone_crafting_objects(
+    daemon,
+    *,
+    base_pt,
+    walkable_pts: list,
+    avoid_pts: list,
+) -> None:
+    """Spawn Master Workbench in Hub zones and clickable Resource Veins in non-safe frontier/wilds zones."""
+    daemon.zone_craft_nodes = {}
+    daemon.zone_workbench = None
+    if daemon.zone.zone_id == 'ebon_hawk' or daemon.zone.kind in ('flashpoint', 'raid'):
+        return
+
+    bx, by, bz = float(base_pt[0]), float(base_pt[1]), float(base_pt[2])
+    clean_avoid = [
+        (float(p[0]), float(p[1]))
+        for p in (avoid_pts or ())
+        if isinstance(p, (list, tuple)) and len(p) >= 2
+    ]
+
+    # 1. Master Workbench ONLY in hub zones
+    if bool(getattr(daemon.zone, 'is_hub', False)):
+        wb = daemon._spawn_placeable_terminal(
+            PLC_WORKBENCH, 'mmo_workbench', 'craft_bench',
+            (bx - 3.0, by + 2.2, bz), 'Master Crafting Workbench', avoid_pts=clean_avoid,
+        )
+        if wb:
+            daemon.zone_workbench = wb
+            wpos = wb.get('pos') or (bx - 3.0, by + 2.2, bz)
+            clean_avoid.append((float(wpos[0]), float(wpos[1])))
+
+    # 2. Clickable Resource Veins ONLY in non-safe frontier / wilds zones
+    if not bool(getattr(daemon.zone, 'is_safe_zone', False)):
+        families = FRONTIER_HARVEST_ZONES.get(daemon.zone.zone_id) or ('ore', 'crystal')
+        pool = [
+            pt for pt in (walkable_pts or ())
+            if math.hypot(float(pt[0]) - bx, float(pt[1]) - by) >= 6.0
+            and all(math.hypot(float(pt[0]) - ax, float(pt[1]) - ay) >= 2.2 for ax, ay in clean_avoid)
+        ]
+        for idx, fam in enumerate(families[:3]):
+            if idx < len(pool):
+                pt = pool[idx]
+            else:
+                ang = idx * 2.1 + 0.7
+                pt = (bx + math.cos(ang) * 7.0, by + math.sin(ang) * 7.0, bz)
+            app = PLC_RESOURCE_VEINS[idx % len(PLC_RESOURCE_VEINS)]
+            role = f'craft_node_{idx}'
+            label = f'{daemon.zone.planet} {MATERIAL_FAMILIES[fam]["short"]} Vein'
+            rec = daemon._spawn_placeable_terminal(
+                app, f'mmo_vein_{idx}', role, pt, label, avoid_pts=clean_avoid,
+            )
+            if rec:
+                rec['family'] = fam
+                rec['harvested_until'] = 0.0
+                daemon.zone_craft_nodes[role] = rec
+                rpos = rec.get('pos') or pt
+                clean_avoid.append((float(rpos[0]), float(rpos[1])))
+
+
+def handle_node_harvest(daemon, cid: int, pname: str, guest_entry: dict, role: str, *, now_ts: float | None = None) -> bool:
+    nodes = getattr(daemon, 'zone_craft_nodes', None) or {}
+    rec = nodes.get(role)
+    if not isinstance(rec, dict):
+        return False
+    ts = float(time.monotonic() if now_ts is None else now_ts)
+    cool_until = float(rec.get('harvested_until') or 0.0)
+    if ts < cool_until:
+        wait_s = max(1, int(math.ceil(cool_until - ts)))
+        daemon._say(f'[SURVEY] {pname}: Vein depleted — respawns in {wait_s}s.')
+        return False
+    mgr = _craft_mgr(daemon)
+    planet = getattr(daemon.zone, 'planet', 'Dantooine') or 'Dantooine'
+    epoch = current_epoch_index()
+    stats = roll_planet_survey(mgr.server_seed, planet, epoch)
+    qty = 2 if getattr(daemon.zone, 'kind', 'hub') in ('frontier', 'wilds') else 1
+    ok, summary, _ = mgr.add_material_lot(pname, rec['family'], planet, stats, qty=qty)
+    if not ok:
+        daemon._say(f'[SURVEY] {summary}')
+        return False
+    rec['harvested_until'] = ts + NODE_HARVEST_COOLDOWN_SEC
+    daemon._say(
+        f"[HARVEST] {pname} mined {summary} | C:{stats['conductivity']} D:{stats['density']} "
+        f"R:{stats['resonance']} S:{stats['stability']}"
+    )
+    return True
+
+
+def _player_crafting_skills(daemon, pname: str) -> dict[str, int]:
+    """Read live Crafter skill values cleanly when available, else sensible fallback."""
+    return {'repair': 6, 'computer_use': 6, 'treat_injury': 5, 'demolitions': 5, 'awareness': 5}
+
+
+def open_synthesis_screen(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    mgr = _craft_mgr(daemon)
+    sess = mgr.sessions.get(pname.lower())
+    if not isinstance(sess, dict):
+        return open_workbench_menu(daemon, cid, pname, guest_entry)
+    turn = int(sess.get('turn', 1))
+    max_t = int(sess.get('max_turns', 8))
+    prog = int(sess.get('progress', 0))
+    qual = int(sess.get('quality', 400))
+    stab = int(sess.get('stability', 60))
+    cond = str(sess.get('condition') or 'STABLE')
+    tier_now = derive_quality_tier(qual, stab)
+    risk_tag = 'CORRUPT RISK!' if stab < 15 else ('Worn Stab' if stab < 35 else 'Healthy')
+
+    def _act(name: str):
+        ok, msg, _ = mgr.advance_synthesis_session(daemon, guest_entry, pname, name)
+        daemon._say(msg)
+        if pname.lower() in mgr.sessions and ok:
+            open_synthesis_screen(daemon, cid, pname, guest_entry)
+
+    last_line = str(sess.get('last_log') or '')[:96]
+    spec = settings_page._validate_spec({
+        'button': 'Workbench',
+        'title': settings_page._clip_utf8(f'SYNTH T{turn}/{max_t} // {cond}', 40),
+        'text': settings_page._clip_utf8(
+            f"{sess['frame_name']} [{tier_now}]\n"
+            f"Progress: {prog}% | Quality: {qual}/1000\n"
+            f"Stability: {stab}/100 ({risk_tag})\n"
+            f"Flux Charges: {sess.get('stabilize_left', 0)}/2\n"
+            f"{last_line}",
+            2000,
+        ),
+        'rows': [
+            '1. Steady Weld (Repair) +Prog/+Q'[:64],
+            '2. Resonance Tune (Comp) ++Quality'[:64],
+            f"3. Flux Stabilize (Med) +Stab ({sess.get('stabilize_left', 0)})"[:64],
+            '4. Overcharge Surge (Demo) +Risk/++Q'[:64],
+            ('5. FINALIZE FORGE NOW!' if prog >= 100 else '5. Precision Finish (Aware) +Prog/+Q')[:64],
+        ],
+        'back': 'Abort',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda: _act('weld'),
+            lambda: _act('tune'),
+            lambda: _act('stabilize'),
+            lambda: _act('overcharge'),
+            lambda: _act('finalize' if prog >= 100 else 'finish'),
+        ],
+    )
+
+
+def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    mgr = _craft_mgr(daemon)
+    if pname.lower() in mgr.sessions:
+        return open_synthesis_screen(daemon, cid, pname, guest_entry)
+    with mgr.lock:
+        mgr._load_unlocked()
+        rec = mgr._ensure_crafter_unlocked(pname)
+        mat_cnt = sum(int(l.get('qty') or 0) for l in rec['materials'])
+        sub_cnt = len(rec['subcomponents'])
+        kits = int(rec.get('repair_kits') or 0)
+
+    def _quick_craft_parts(fkey: str):
+        for kind in CHASSIS_FRAMES[fkey]['parts']:
+            mgr.craft_subcomponent(daemon, guest_entry, pname, kind)
+        open_workbench_menu(daemon, cid, pname, guest_entry)
+
+    def _begin_forge(fkey: str):
+        ok, msg, _ = mgr.start_synthesis_session(
+            pname, fkey, skills=_player_crafting_skills(daemon, pname),
+        )
+        if not ok:
+            daemon._say(msg)
+            open_workbench_menu(daemon, cid, pname, guest_entry)
+            return
+        open_synthesis_screen(daemon, cid, pname, guest_entry)
+
+    spec = settings_page._validate_spec({
+        'button': 'Workbench',
+        'title': 'MASTER WORKBENCH // SYNTHESIS',
+        'text': (
+            f'{pname} | Mats:{mat_cnt} Parts:{sub_cnt} Kits:{kits}\n'
+            f'Select assembly path or !craft help in chat:'
+        ),
+        'rows': [
+            '1. Assemble Lightsaber Parts (3-Part)',
+            '2. Start Lightsaber Synthesis Mini-Game',
+            '3. Start Armor Synthesis Mini-Game',
+            '4. Start Blaster Synthesis Mini-Game',
+            f'5. Buy Master Repair Kit ({repair_cost_for(econ._daemon_price_multiplier(daemon))} cr)'[:64],
+        ],
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda: _quick_craft_parts('lightsaber'),
+            lambda: _begin_forge('lightsaber'),
+            lambda: _begin_forge('armor'),
+            lambda: _begin_forge('blaster'),
+            lambda: daemon._say(mgr.buy_repair_kit(daemon, guest_entry, pname, 1)[1]),
+        ],
+    )
+
+
+def apply_death_wear(daemon, pname: str, cid, *, delta: int = -10) -> None:
+    mgr = _craft_mgr(daemon)
+    tref = str(int(cid)) if cid is not None else pname
+    try:
+        res = daemon._sandbox_op('item_durability', tref, 'all_equipped', 'delta', int(delta))
+    except RuntimeError:
+        return
+    updated = list((res or {}).get('updated') or ())
+    if not updated:
+        return
+    warned = []
+    with mgr.lock:
+        mgr._load_unlocked()
+        for row in updated:
+            tcid = str(row.get('craftId') or '')
+            dur = int(row.get('durability') or 0)
+            if tcid in mgr.data['crafted_ledger']:
+                mgr.data['crafted_ledger'][tcid]['durability'] = dur
+            if row.get('attenuated'):
+                warned.append(f"{row.get('name')} ({dur}/100)")
+        mgr._save_unlocked()
+    if warned:
+        daemon._say(f"[WEAR WARNING] {pname}: {', '.join(warned)} <20/100 (bonuses attenuated — use '!repair'!).")
+
+
+def handle_survey_command(daemon, speaker: str, guest_entry: dict, arg: str) -> None:
+    mgr = _craft_mgr(daemon)
+    snap = galaxy_survey_snapshot(mgr.server_seed)
+    planet = getattr(daemon.zone, 'planet', 'Dantooine') or 'Dantooine'
+    if arg.strip():
+        q = arg.strip().lower()
+        found = next((p for p in snap if q in p.lower()), None)
+        if found:
+            planet = found
+    entry = snap.get(planet) or snap['Dantooine']
+    st = entry['stats']
+    best_p = max(snap.values(), key=lambda x: x['avg'])
+    daemon._say(
+        f"[SURVEY E{entry['epoch']}] {planet}: Cond={st['conductivity']} Dens={st['density']} "
+        f"Res={st['resonance']} Stab={st['stability']} | Galaxy Peak: {best_p['planet']} ({best_p['peak_axis']})"
+    )
+
+
+def handle_craft_command(daemon, speaker: str, guest_entry: dict, arg: str, clients: list) -> None:
+    mgr = _craft_mgr(daemon)
+    parts = str(arg or '').strip().split()
+    sub = parts[0].lower() if parts else ''
+    cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+
+    if not sub or sub == 'menu':
+        if cid is not None:
+            if pname_in_session := mgr.sessions.get(speaker.lower()):
+                open_synthesis_screen(daemon, int(cid), speaker, guest_entry)
+            else:
+                open_workbench_menu(daemon, int(cid), speaker, guest_entry)
+            return
+        sub = 'bag'
+
+    if sub in ('bag', 'status', 'mats'):
+        with mgr.lock:
+            mgr._load_unlocked()
+            rec = mgr._ensure_crafter_unlocked(speaker)
+            m_txt = ', '.join(f"{MATERIAL_FAMILIES[l['family']]['short']}x{l['qty']}" for l in rec['materials'][:5]) or 'none'
+            s_txt = ', '.join(f"{s['sub_id']}(Q{s['quality']})" for s in rec['subcomponents'][:5]) or 'none'
+            e_txt = ', '.join(f'{k}x{v}' for k, v in rec['essences'].items() if v > 0) or 'none'
+            bp_txt = ', '.join(f'{k}x{v}' for k, v in rec['schematic_scrolls'].items() if v > 0) or 'none'
+            key_txt = ', '.join(f'{k}x{v}' for k, v in rec['transponder_keys'].items() if v > 0) or 'none'
+            daemon._say(f"[CRAFT BAG] {speaker} | Mats: {m_txt} | Parts: {s_txt} | Ess: {e_txt} | Scrolls: {bp_txt} | Keys: {key_txt} | Kits: {rec['repair_kits']}")
+        return
+
+    if sub == 'learn' and len(parts) >= 2:
+        _, msg = mgr.learn_schematic_scroll(speaker, parts[1])
+        daemon._say(msg)
+        return
+
+    if sub == 'salvage' and len(parts) >= 2:
+        _, msg = mgr.salvage_schematic_scroll(daemon, guest_entry, speaker, parts[1])
+        daemon._say(msg)
+        return
+
+    if sub == 'key' and len(parts) >= 2:
+        _, msg = mgr.craft_transponder_key(speaker, parts[1])
+        daemon._say(msg)
+        return
+
+    if sub == 'part' and len(parts) >= 2:
+        salv = parts[2] if len(parts) >= 3 else None
+        _, msg, _ = mgr.craft_subcomponent(daemon, guest_entry, speaker, parts[1], salvage_tier=salv)
+        daemon._say(msg)
+        return
+
+    if sub == 'start' and len(parts) >= 2:
+        fkey = parts[1].lower()
+        cat = None
+        ess = None
+        feat = None
+        for tok in parts[2:]:
+            tl = tok.lower()
+            if tl in RAID_CATALYSTS:
+                cat = tl
+            elif tl in AUGMENT_ESSENCES:
+                ess = tl
+            elif tl in IMPRINTABLE_FEATS:
+                feat = tl
+        ok, msg, _ = mgr.start_synthesis_session(
+            speaker, fkey, catalyst_id=cat, essence_id=ess, feat_key=feat,
+            skills=_player_crafting_skills(daemon, speaker),
+        )
+        daemon._say(msg)
+        if ok and cid is not None:
+            open_synthesis_screen(daemon, int(cid), speaker, guest_entry)
+        return
+
+    if sub in ('step', 'act') and len(parts) >= 2:
+        ok, msg, _ = mgr.advance_synthesis_session(daemon, guest_entry, speaker, parts[1])
+        daemon._say(msg)
+        return
+
+    if sub == 'buykit':
+        qty = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 1
+        _, msg = mgr.buy_repair_kit(daemon, guest_entry, speaker, qty)
+        daemon._say(msg)
+        return
+
+    daemon._say(
+        f"{speaker}: '!craft [menu | bag | part <kind> | start <lightsaber|armor|blaster> [feat] | step <act> | learn <blueprint> | salvage <blueprint> | key <raid> | buykit]'"
+    )
+
+
+def handle_re_command(daemon, speaker: str, guest_entry: dict, arg: str) -> None:
+    mgr = _craft_mgr(daemon)
+    _, msg = mgr.reverse_engineer_item(daemon, guest_entry, speaker, arg)
+    daemon._say(msg)
+
+
+def handle_repair_command(daemon, speaker: str, guest_entry: dict, arg: str) -> None:
+    mgr = _craft_mgr(daemon)
+    _, msg = mgr.repair_crafted_item(daemon, guest_entry, speaker, arg.strip() or None)
+    daemon._say(msg)

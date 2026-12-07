@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import threading
 
 
 RAID_ONLY_UNIQUES = frozenset({
@@ -12,6 +13,8 @@ RAID_ONLY_UNIQUES = frozenset({
     'g_w_sbrcrstl14', 'g_w_sbrcrstl15', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19',
     'a_robe_15', 'a_robe_16', 'u_l_crys_18', 'u_l_crys_19',
 })
+KOLTO_STARTER_CRYSTALS = frozenset({'g_w_sbrcrstl01', 'u_l_crys_01'})
+BOP_CATALYST_IDS = frozenset({'star_forge_alloy', 'nihilus_void_essence', 'malachor_conduit'})
 BANNED_STATIC_PREFIXES = (
     'g_a_mstrrobe',
     'g_w_sbrcrstl14', 'g_w_sbrcrstl15', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19',
@@ -65,7 +68,7 @@ K1_CATALOG: tuple[ShopItem, ...] = (
     # Tier 4: Jedi Enclave (Lv 10+)
     ShopItem(4, TIER_NAMES[4], 'jedirobe', 'g_a_jedirobe01', 'Jedi Padawan Robe', 1400, 700, 10, 'armor'),
     ShopItem(4, TIER_NAMES[4], 'lightsaber', 'g_w_lghtsbr01', 'Lightsaber', 2400, 1200, 10, 'melee'),
-    ShopItem(4, TIER_NAMES[4], 'bluecrystal', 'g_w_sbrcrstl01', 'Rubat Saber Crystal', 1800, 900, 10, 'crystal'),
+    ShopItem(4, TIER_NAMES[4], 'bluecrystal', 'g_w_sbrcrstl02', 'Damind Saber Crystal', 1800, 900, 10, 'crystal'),
     ShopItem(4, TIER_NAMES[4], 'implant2', 'g_i_implant201', 'Memory Package', 1650, 825, 10, 'gear'),
     ShopItem(4, TIER_NAMES[4], 'wararmor', 'g_a_class7001', 'Heavy Combat Suit', 1900, 950, 10, 'armor'),
     # Tier 5: Master Quartermaster (Lv 15+)
@@ -99,7 +102,7 @@ K2_CATALOG: tuple[ShopItem, ...] = (
     # Tier 4: Jedi Enclave (Lv 10+)
     ShopItem(4, TIER_NAMES[4], 'jedirobe', 'a_robe_01', 'Padawan Robe', 1400, 700, 10, 'armor'),
     ShopItem(4, TIER_NAMES[4], 'lightsaber', 'g_w_lghtsbr01', 'Lightsaber', 2400, 1200, 10, 'melee'),
-    ShopItem(4, TIER_NAMES[4], 'crystal1', 'u_l_crys_01', 'Focusing Crystal', 1800, 900, 10, 'crystal'),
+    ShopItem(4, TIER_NAMES[4], 'crystal1', 'u_l_crys_02', 'Damind Focusing Crystal', 1800, 900, 10, 'crystal'),
     ShopItem(4, TIER_NAMES[4], 'implant2', 'e_imp2_01', 'Pheromone Package', 1650, 825, 10, 'gear'),
     ShopItem(4, TIER_NAMES[4], 'wararmor', 'a_heavy_06', 'Mandalorian Battle Armor', 1900, 950, 10, 'armor'),
     # Tier 5: Master Quartermaster (Lv 15+)
@@ -115,7 +118,9 @@ def is_raid_restricted(resref: str) -> bool:
     low = str(resref or '').strip().lower()
     if not low:
         return True
-    if low in RAID_ONLY_UNIQUES:
+    if low.startswith('blueprint_'):
+        return False
+    if low in RAID_ONLY_UNIQUES or low in BOP_CATALYST_IDS or low.startswith('catalyst_'):
         return True
     return any(low.startswith(pref) for pref in BANNED_STATIC_PREFIXES)
 
@@ -154,21 +159,63 @@ def tier_items(tier: int, *, game_id: str = 'k1') -> list[ShopItem]:
     return [it for it in catalog_for_epoch(game_id) if it.tier == int(tier)]
 
 
-def sell_value_for(resref: str, *, game_id: str = 'k1') -> int:
+def _clamp_price_multiplier(raw: float | int | str | None = 1.0) -> float:
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(val):
+        return 1.0
+    return max(0.25, min(5.0, val))
+
+
+def _daemon_price_multiplier(daemon) -> float:
+    return _clamp_price_multiplier(
+        getattr(getattr(daemon, 'config', None), 'vendor_price_multiplier', 1.0)
+    )
+
+
+def buy_price_for(spec: ShopItem, *, price_multiplier: float = 1.0) -> int:
+    m = _clamp_price_multiplier(price_multiplier)
+    return int(spec.price) if abs(m - 1.0) < 1e-6 else max(1, int(round(int(spec.price) * m)))
+
+
+def live_buy_price(resref: str, *, game_id: str = 'k1', price_multiplier: float = 1.0) -> int:
     low = str(resref or '').strip().lower()
-    for it in catalog_for_epoch(game_id):
-        if it.resref.lower() == low:
-            return max(10, int(it.sell_price))
+    cat_spec = next((it for it in catalog_for_epoch(game_id) if it.resref.lower() == low), None)
+    if cat_spec is not None:
+        return buy_price_for(cat_spec, price_multiplier=price_multiplier)
     spec = _ITEM_BY_RESREF.get(low)
-    if spec is not None:
-        return max(10, int(spec.sell_price))
-    if low.startswith(('g_w_lghtsbr', 'g_a_kghtrobe', 'g_a_class8', 'a_heavy_1', 'a_robe_')):
-        return 450
-    if low.startswith(('g_w_', 'g_a_', 'w_', 'a_')):
-        return 95
-    if low.startswith(('g_i_implant', 'e_imp')):
-        return 250
-    return DEFAULT_SELL_PRICE
+    if spec is not None and not is_raid_restricted(low):
+        return buy_price_for(spec, price_multiplier=price_multiplier)
+    return 0
+
+
+def sell_value_for(resref: str, *, game_id: str = 'k1', price_multiplier: float = 1.0) -> int:
+    low = str(resref or '').strip().lower()
+    m = max(0.05, min(1.0, float(price_multiplier)))
+    cat_spec = next((it for it in catalog_for_epoch(game_id) if it.resref.lower() == low), None)
+    if low in KOLTO_STARTER_CRYSTALS:
+        base = 90
+    elif cat_spec is not None:
+        base = max(10, int(cat_spec.sell_price))
+    else:
+        spec = _ITEM_BY_RESREF.get(low)
+        if spec is not None:
+            base = max(10, int(spec.sell_price))
+        elif low.startswith(('g_w_lghtsbr', 'g_a_kghtrobe', 'g_a_class8', 'a_heavy_1', 'a_robe_')):
+            base = 450
+        elif low.startswith(('g_w_', 'g_a_', 'w_', 'a_')):
+            base = 95
+        elif low.startswith(('g_i_implant', 'e_imp')):
+            base = 250
+        else:
+            base = DEFAULT_SELL_PRICE
+    scaled = int(base) if abs(m - 1.0) < 1e-6 else max(1, int(round(base * m)))
+    if cat_spec is not None:
+        live_buy = buy_price_for(cat_spec, price_multiplier=price_multiplier)
+        scaled = max(1, min(scaled, max(1, live_buy // 2)))
+    return scaled
 
 
 def display_name_for(item_dict: dict) -> str:
@@ -263,7 +310,8 @@ def format_shop_summary(daemon, tier: int | None = None, *, game_id: str | None 
     items = tier_items(tier, game_id=gid)
     if not items:
         return f"[SHOP] Tier {tier} has no items."
-    bits = [f"{it.code}:{it.name}({it.price}cr/Lv{it.min_level})" for it in items]
+    v_mult = _daemon_price_multiplier(daemon)
+    bits = [f"{it.code}:{it.name}({buy_price_for(it, price_multiplier=v_mult)}cr/Lv{it.min_level})" for it in items]
     return f"[SHOP T{tier} {TIER_NAMES.get(tier, '')}] {' | '.join(bits)}"
 
 
@@ -282,8 +330,8 @@ def buy_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1
         return False, f"{speaker}: {spec.name} requires Level {spec.min_level} (you are Level {lvl})."
 
     tref = _target_ref(guest_entry, speaker)
-    v_mult = float(getattr(getattr(daemon, 'config', None), 'vendor_price_multiplier', 1.0))
-    unit_price = int(spec.price) if abs(v_mult - 1.0) < 1e-6 else max(1, int(round(int(spec.price) * v_mult)))
+    v_mult = _daemon_price_multiplier(daemon)
+    unit_price = buy_price_for(spec, price_multiplier=v_mult)
     total_cost = unit_price * int(count)
     try:
         credits, _ = inspect_inventory(daemon, guest_entry, speaker)
@@ -337,11 +385,13 @@ def sell_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 
     if match is None:
         return False, f"{speaker}: {reason}."
     resref = str(match.get('resref') or '').lower()
+    if is_raid_restricted(resref):
+        return False, f"{speaker}: '{display_name_for(match)}' is Bind-on-Pickup and cannot be sold."
     available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
     if available < count:
         return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} in backpack."
 
-    unit_price = sell_value_for(resref, game_id=_player_epoch(daemon))
+    unit_price = sell_value_for(resref, game_id=_player_epoch(daemon), price_multiplier=_daemon_price_multiplier(daemon))
     payout = unit_price * int(count)
     try:
         tres = daemon._sandbox_op('take_item', tref, resref, int(count))
@@ -388,135 +438,171 @@ def bank_summary(daemon, guest_entry: dict, speaker: str) -> str:
     )
 
 
+def _bank_lock(daemon):
+    lock = getattr(daemon, 'shared_players_lock', None)
+    if lock is not None:
+        return lock
+    lock = getattr(daemon, '_bank_rlock', None)
+    if lock is None:
+        lock = threading.RLock()
+        try:
+            setattr(daemon, '_bank_rlock', lock)
+        except Exception:
+            pass
+    return lock
+
+
 def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: int = 1) -> tuple[bool, str]:
-    prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
-    tref = _target_ref(guest_entry, speaker)
-    amt = _parse_int(target)
-    if amt is not None and not target.startswith('#'):
-        # Numeric input without '#' deposits credits!
-        if amt <= 0:
-            return False, f"{speaker}: credit deposit must be positive."
+    with _bank_lock(daemon):
+        prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
+        tref = _target_ref(guest_entry, speaker)
+        amt = _parse_int(target)
+        if amt is not None and not target.startswith('#'):
+            # Numeric input without '#' deposits credits!
+            if amt <= 0:
+                return False, f"{speaker}: credit deposit must be positive."
+            try:
+                credits, _ = inspect_inventory(daemon, guest_entry, speaker)
+            except RuntimeError as err:
+                return False, f"{speaker}: cannot read wallet ({err})."
+            if credits < amt:
+                return False, f"{speaker}: wallet has only {credits} cr."
+            try:
+                daemon._sandbox_op('grant', tref, 0, -amt, '-')
+            except RuntimeError as err:
+                return False, f"{speaker}: deposit failed ({err})."
+            prec['bank_credits'] = int(prec.get('bank_credits') or 0) + amt
+            daemon._dirty_players.add(speaker)
+            daemon._save_players()
+            return True, f"[BANK] {speaker} deposited {amt} cr (Vault balance: {prec['bank_credits']} cr)."
+
+        # Item deposit (use #idx if numeric with # prefix or string name/resref)
+        if count < 1 or count > MAX_TRADE_QTY:
+            return False, f"{speaker}: item deposit quantity must be 1..{MAX_TRADE_QTY}."
+        q = target[1:] if target.startswith('#') else target
         try:
-            credits, _ = inspect_inventory(daemon, guest_entry, speaker)
+            _, items = inspect_inventory(daemon, guest_entry, speaker)
         except RuntimeError as err:
-            return False, f"{speaker}: cannot read wallet ({err})."
-        if credits < amt:
-            return False, f"{speaker}: wallet has only {credits} cr."
+            return False, f"{speaker}: cannot read backpack ({err})."
+        match, reason = find_backpack_match(items, q)
+        if match is None:
+            return False, f"{speaker}: {reason}."
+        resref = str(match.get('resref') or '').lower()
+        available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
+        if available < count:
+            return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} available."
+
+        bitems = _bank_items_list(prec)
+        existing = next((b for b in bitems if str(b.get('resref') or '').lower() == resref), None)
+        if existing is None and len(bitems) >= MAX_BANK_SLOTS:
+            return False, f"{speaker}: Galactic Bank is full ({MAX_BANK_SLOTS} stacks max)."
+
         try:
-            daemon._sandbox_op('grant', tref, 0, -amt, '-')
+            tres = daemon._sandbox_op('take_item', tref, resref, int(count))
+            removed = int((tres or {}).get('removed') or 0)
+            if removed != int(count):
+                if removed > 0:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * removed))
+                    except RuntimeError:
+                        pass
+                return False, f"{speaker}: item deposit failed (could only remove {removed}/{count}x {resref}; rolled back)."
         except RuntimeError as err:
-            return False, f"{speaker}: deposit failed ({err})."
-        prec['bank_credits'] = int(prec.get('bank_credits') or 0) + amt
+            return False, f"{speaker}: item deposit failed ({err})."
+
+        label = display_name_for(match)
+        if existing is not None:
+            existing['count'] = int(existing.get('count') or 1) + int(count)
+        else:
+            bitems.append({'resref': resref, 'name': label, 'count': int(count)})
         daemon._dirty_players.add(speaker)
         daemon._save_players()
-        return True, f"[BANK] {speaker} deposited {amt} cr (Vault balance: {prec['bank_credits']} cr)."
-
-    # Item deposit (use #idx if numeric with # prefix or string name/resref)
-    if count < 1 or count > MAX_TRADE_QTY:
-        return False, f"{speaker}: item deposit quantity must be 1..{MAX_TRADE_QTY}."
-    q = target[1:] if target.startswith('#') else target
-    try:
-        _, items = inspect_inventory(daemon, guest_entry, speaker)
-    except RuntimeError as err:
-        return False, f"{speaker}: cannot read backpack ({err})."
-    match, reason = find_backpack_match(items, q)
-    if match is None:
-        return False, f"{speaker}: {reason}."
-    resref = str(match.get('resref') or '').lower()
-    available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
-    if available < count:
-        return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} available."
-
-    bitems = _bank_items_list(prec)
-    existing = next((b for b in bitems if str(b.get('resref') or '').lower() == resref), None)
-    if existing is None and len(bitems) >= MAX_BANK_SLOTS:
-        return False, f"{speaker}: Galactic Bank is full ({MAX_BANK_SLOTS} stacks max)."
-
-    try:
-        tres = daemon._sandbox_op('take_item', tref, resref, int(count))
-        removed = int((tres or {}).get('removed') or 0)
-        if removed != int(count):
-            if removed > 0:
-                try:
-                    daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * removed))
-                except RuntimeError:
-                    pass
-            return False, f"{speaker}: item deposit failed (could only remove {removed}/{count}x {resref}; rolled back)."
-    except RuntimeError as err:
-        return False, f"{speaker}: item deposit failed ({err})."
-
-    label = display_name_for(match)
-    if existing is not None:
-        existing['count'] = int(existing.get('count') or 1) + int(count)
-    else:
-        bitems.append({'resref': resref, 'name': label, 'count': int(count)})
-    daemon._dirty_players.add(speaker)
-    daemon._save_players()
-    return True, f"[BANK] {speaker} vaulted {count}x {label}."
+        return True, f"[BANK] {speaker} vaulted {count}x {label}."
 
 
 def bank_withdraw(daemon, guest_entry: dict, speaker: str, target: str, count: int = 1) -> tuple[bool, str]:
-    prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
-    tref = _target_ref(guest_entry, speaker)
-    bitems = _bank_items_list(prec)
-    amt = _parse_int(target)
-    if amt is not None and not target.startswith('#'):
-        bank_cr = int(prec.get('bank_credits') or 0)
-        if amt <= 0:
-            return False, f"{speaker}: withdrawal amount must be positive."
-        if amt > bank_cr:
-            return False, f"{speaker}: Vault holds only {bank_cr} cr."
-        try:
-            daemon._sandbox_op('grant', tref, 0, amt, '-')
-        except RuntimeError as err:
-            return False, f"{speaker}: withdrawal failed ({err})."
-        prec['bank_credits'] = bank_cr - amt
+    with _bank_lock(daemon):
+        prec = daemon._ensure_player(speaker, refresh_from_disk=True, mark_dirty=True)
+        tref = _target_ref(guest_entry, speaker)
+        bitems = _bank_items_list(prec)
+        amt = _parse_int(target)
+        if amt is not None and not target.startswith('#'):
+            bank_cr = int(prec.get('bank_credits') or 0)
+            if amt <= 0:
+                return False, f"{speaker}: withdrawal amount must be positive."
+            if amt > bank_cr:
+                return False, f"{speaker}: Vault holds only {bank_cr} cr."
+            # Debit & save BEFORE issuing grant so concurrent threads/shards never double-spend.
+            prec['bank_credits'] = bank_cr - amt
+            daemon._dirty_players.add(speaker)
+            daemon._save_players()
+            try:
+                daemon._sandbox_op('grant', tref, 0, amt, '-')
+            except RuntimeError as err:
+                prec['bank_credits'] = bank_cr
+                daemon._dirty_players.add(speaker)
+                daemon._save_players()
+                return False, f"{speaker}: withdrawal failed ({err})."
+            return True, f"[BANK] {speaker} withdrew {amt} cr (Vault balance: {prec['bank_credits']} cr)."
+
+        if count < 1 or count > MAX_TRADE_QTY:
+            return False, f"{speaker}: withdrawal quantity must be 1..{MAX_TRADE_QTY}."
+        q = target[1:] if target.startswith('#') else target
+        entry = None
+        entry_idx = -1
+        idx = _parse_int(q)
+        if idx is not None:
+            if 1 <= idx <= len(bitems):
+                entry_idx = idx - 1
+                entry = bitems[entry_idx]
+        else:
+            ql = q.strip().lower()
+            for b_i, b in enumerate(bitems):
+                if str(b.get('resref') or '').lower() == ql or ql in str(b.get('name') or '').lower():
+                    entry_idx = b_i
+                    entry = b
+                    break
+        if entry is None:
+            return False, f"{speaker}: no vaulted item matching '{target}'."
+
+        have = int(entry.get('count') or 1)
+        if count > have:
+            return False, f"{speaker}: Vault only holds {have}x {entry.get('name') or entry.get('resref')}."
+        resref = str(entry.get('resref') or '').lower()
+        item_label = entry.get('name') or resref
+        removed_entry = count >= have
+        if removed_entry:
+            bitems.pop(entry_idx)
+        else:
+            entry['count'] = have - int(count)
         daemon._dirty_players.add(speaker)
         daemon._save_players()
-        return True, f"[BANK] {speaker} withdrew {amt} cr (Vault balance: {prec['bank_credits']} cr)."
 
-    if count < 1 or count > MAX_TRADE_QTY:
-        return False, f"{speaker}: withdrawal quantity must be 1..{MAX_TRADE_QTY}."
-    q = target[1:] if target.startswith('#') else target
-    entry = None
-    idx = _parse_int(q)
-    if idx is not None:
-        if 1 <= idx <= len(bitems):
-            entry = bitems[idx - 1]
-    else:
-        ql = q.strip().lower()
-        for b in bitems:
-            if str(b.get('resref') or '').lower() == ql or ql in str(b.get('name') or '').lower():
-                entry = b
-                break
-    if entry is None:
-        return False, f"{speaker}: no vaulted item matching '{target}'."
+        def _restore_vault_item():
+            if removed_entry:
+                bitems.insert(min(entry_idx, len(bitems)), entry)
+            else:
+                entry['count'] = have
+            daemon._dirty_players.add(speaker)
+            daemon._save_players()
 
-    have = int(entry.get('count') or 1)
-    if count > have:
-        return False, f"{speaker}: Vault only holds {have}x {entry.get('name') or entry.get('resref')}."
-    resref = str(entry.get('resref') or '').lower()
-    try:
-        gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * int(count)))
-        added = list((gres or {}).get('items') or ())
-        skipped = list((gres or {}).get('skipped') or ())
-        if len(added) != int(count) or skipped:
-            if added:
-                try:
-                    daemon._sandbox_op('take_item', tref, resref, len(added))
-                except RuntimeError:
-                    pass
-            return False, f"{speaker}: '{resref}' is unavailable in this game epoch — kept safely in your Vault."
-    except RuntimeError as err:
-        return False, f"{speaker}: withdrawal failed ({err})."
+        try:
+            gres = daemon._sandbox_op('grant', tref, 0, 0, ','.join([resref] * int(count)))
+            added = list((gres or {}).get('items') or ())
+            skipped = list((gres or {}).get('skipped') or ())
+            if len(added) != int(count) or skipped:
+                if added:
+                    try:
+                        daemon._sandbox_op('take_item', tref, resref, len(added))
+                    except RuntimeError:
+                        pass
+                _restore_vault_item()
+                return False, f"{speaker}: '{resref}' is unavailable in this game epoch — kept safely in your Vault."
+        except RuntimeError as err:
+            _restore_vault_item()
+            return False, f"{speaker}: withdrawal failed ({err})."
 
-    if count >= have:
-        bitems.remove(entry)
-    else:
-        entry['count'] = have - int(count)
-    daemon._dirty_players.add(speaker)
-    daemon._save_players()
-    return True, f"[BANK] {speaker} withdrew {count}x {entry.get('name') or resref} from Vault."
+        return True, f"[BANK] {speaker} withdrew {count}x {item_label} from Vault."
 
 
 class TradeManager:
@@ -557,8 +643,8 @@ class TradeManager:
         self.sessions[key] = {
             'players': (p1, p2),
             'offers': {
-                p1_l: {'name': p1, 'credits': 0, 'items': {}, 'confirmed': False},
-                p2_l: {'name': p2, 'credits': 0, 'items': {}, 'confirmed': False},
+                p1_l: {'name': p1, 'credits': 0, 'items': {}, 'schematics': {}, 'confirmed': False},
+                p2_l: {'name': p2, 'credits': 0, 'items': {}, 'schematics': {}, 'confirmed': False},
             },
         }
         self.by_player[p1_l] = key
@@ -601,6 +687,27 @@ class TradeManager:
             return False, f"{speaker}: no active trade. Use '!trade <player>'."
         if count < 1 or count > MAX_TRADE_QTY:
             return False, f"{speaker}: trade item quantity must be 1..{MAX_TRADE_QTY}."
+        qlow = str(query or '').strip().lower()
+        if qlow and is_raid_restricted(qlow):
+            return False, f"{speaker}: '{query}' is Bind-on-Pickup and cannot be traded."
+        cmgr = getattr(daemon, 'craft_mgr', None)
+        if cmgr is not None and qlow.startswith('blueprint_'):
+            bp_id, slug = cmgr._normalize_schematic_scroll_id(qlow)
+            if not bp_id:
+                return False, f"{speaker}: unknown schematic '{query}'."
+            side = sess['offers'][speaker.lower()]
+            sc_map = side.setdefault('schematics', {})
+            new_qty = int(sc_map.get(bp_id) or 0) + int(count)
+            if new_qty > MAX_TRADE_QTY:
+                return False, f"{speaker}: cannot offer more than {MAX_TRADE_QTY}x of '{bp_id}' in one trade."
+            with cmgr.lock:
+                cmgr._load_unlocked()
+                have = int(cmgr._ensure_crafter_unlocked(speaker)['schematic_scrolls'].get(bp_id) or 0)
+            if have < new_qty:
+                return False, f"{speaker}: only {have}x '{bp_id}' scroll available."
+            sc_map[bp_id] = new_qty
+            self._reset_confirms(sess)
+            return True, f"[TRADE] {speaker} added {count}x Schematic '{bp_id}' (total {new_qty}; confirms reset)."
         try:
             _, items = inspect_inventory(daemon, guest_entry, speaker)
         except RuntimeError as err:
@@ -613,6 +720,11 @@ class TradeManager:
             return False, f"{speaker}: '{display_name_for(match)}' is bound and cannot be traded."
         side = sess['offers'][speaker.lower()]
         new_qty = int(side['items'].get(resref) or 0) + int(count)
+        if new_qty > MAX_TRADE_QTY:
+            return False, f"{speaker}: cannot offer more than {MAX_TRADE_QTY}x of a single item in one trade."
+        total_offered = sum(int(v) for v in side['items'].values()) + int(count)
+        if total_offered > MAX_TRADE_QTY * 4:
+            return False, f"{speaker}: total offered items cannot exceed {MAX_TRADE_QTY * 4} per trade."
         available = sum(int(it.get('stack') or 1) for it in items if not it.get('equipped') and str(it.get('resref') or '').lower() == resref)
         if available < new_qty:
             return False, f"{speaker}: only {available}x unequipped {display_name_for(match)} available."
@@ -644,7 +756,20 @@ class TradeManager:
         t2 = _target_ref(g2, p2)
 
         # Pre-flight snapshot check before mutating either party.
+        cmgr = getattr(daemon, 'craft_mgr', None)
         for pname, g_entry, offer in ((p1, g1, s1), (p2, g2, s2)):
+            sc_offers = offer.get('schematics') or {}
+            if sc_offers:
+                if cmgr is None:
+                    self._reset_confirms(sess)
+                    return False, f"[TRADE ABORTED] Crafting vault unavailable for schematic transfer."
+                with cmgr.lock:
+                    cmgr._load_unlocked()
+                    scrolls = cmgr._ensure_crafter_unlocked(pname)['schematic_scrolls']
+                    for bp_id, qty in sc_offers.items():
+                        if int(scrolls.get(bp_id) or 0) < int(qty):
+                            self._reset_confirms(sess)
+                            return False, f"[TRADE ABORTED] {pname} no longer holds {qty}x {bp_id}."
             try:
                 cr, inv = inspect_inventory(daemon, g_entry, pname)
             except RuntimeError as err:
@@ -676,6 +801,12 @@ class TradeManager:
                             undo_ops.append(('grant', tref, 0, ','.join([rr] * removed)))
                         if removed != q:
                             raise RuntimeError(f'take_item {pname} {rr} short ({removed}/{q})')
+                for bp_id, qty in (offer.get('schematics') or {}).items():
+                    q = int(qty)
+                    if q > 0:
+                        if not cmgr.take_schematic_scroll(pname, bp_id, q):
+                            raise RuntimeError(f'take_schematic {pname} {bp_id} failed')
+                        undo_ops.append(('grant_scroll', pname, q, bp_id))
 
             # Deliver swapped credits & items to opposite sides.
             for recv_tref, recv_name, give_offer in ((t2, p2, s1), (t1, p1, s2)):
@@ -692,13 +823,24 @@ class TradeManager:
                             undo_ops.append(('take_item', recv_tref, len(added), rr))
                         if len(added) != q or (gres or {}).get('skipped'):
                             raise RuntimeError(f'grant {recv_name} {rr} failed')
+                for bp_id, qty in (give_offer.get('schematics') or {}).items():
+                    q = int(qty)
+                    if q > 0:
+                        ok_s, err_s = cmgr.grant_schematic_scroll(recv_name, bp_id, q)
+                        if not ok_s:
+                            raise RuntimeError(err_s)
+                        undo_ops.append(('take_scroll', recv_name, q, bp_id))
         except Exception as err:
             for kind, u_tref, u_n, u_arg in reversed(undo_ops):
                 try:
                     if kind == 'grant':
                         daemon._sandbox_op('grant', u_tref, 0, u_n, u_arg)
-                    else:
+                    elif kind == 'take_item':
                         daemon._sandbox_op('take_item', u_tref, u_arg, u_n)
+                    elif kind == 'grant_scroll' and cmgr is not None:
+                        cmgr.grant_schematic_scroll(u_tref, u_arg, u_n)
+                    elif kind == 'take_scroll' and cmgr is not None:
+                        cmgr.take_schematic_scroll(u_tref, u_arg, u_n)
                 except RuntimeError:
                     pass
             self._reset_confirms(sess)

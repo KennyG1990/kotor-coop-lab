@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-06",
+  "specs": [
+    "FACTION-1",
+    "RAID-1",
+    "RAID-2",
+    "GROUP-1"
+  ],
+  "status": "VERIFIED",
+  "summary": "Implemented and live-verified symmetric antagonist faction coupling (FACTION-1), account-wide multi-path raid attunement + Transponder Keys (RAID-1), non-BiS raid & world boss loot split with BoP Catalysts & tradeable Schematics (RAID-2), and 8-12 player Multi-Squad Ops Raid Groups + 16-player horizontal shard scaling (GROUP-1).",
+  "verification": {
+    "pytest_new_and_raid_suites": {
+      "files": [
+        "tests/test_factions.py",
+        "tests/test_raid_attunement.py",
+        "tests/test_raid_loot_split.py",
+        "tests/test_mmo_ops_groups.py",
+        "tests/test_custom_character_and_flashpoint.py",
+        "tests/test_revan_summon_events.py",
+        "tests/test_zero_pause_story_off_and_raids.py",
+        "tests/test_hardening_rc7.py"
+      ],
+      "passed": 23,
+      "failed": 0,
+      "duration_sec": 9.16
+    },
+    "pytest_existing_mmo_regression": {
+      "files_count": 11,
+      "passed": 73,
+      "failed": 0,
+      "duration_sec": 30.23,
+      "env_requirement": "NO_PROXY=127.0.0.1,localhost"
+    },
+    "crafting_balance_audit": {
+      "script": "tools/crafting_balance_audit.py",
+      "exit_code": 0,
+      "findings": [],
+      "all_envelopes_passed": true
+    },
+    "live_opengl_probe": {
+      "script": "tools/mmo_progression_live_probe.py",
+      "passed_count": 4,
+      "total_checks": 4,
+      "passed": true,
+      "orphan_engine_count": 0,
+      "checks": [
+        "faction1_rival_coupling_gate_and_comlink_rendered",
+        "raid1_attunement_gate_key_bind_and_comlink_rendered",
+        "raid2_non_bis_bop_lock_and_schematic_trade",
+        "group1_hub_reject_raid_ops_link_and_cpp_party_sync"
+      ],
+      "cpp_custom_party_sync": {
+        "shard": "raid_star_forge (sta_m45ad)",
+        "expected_party_id": 10001,
+        "observed_cpp_party_ids": {
+          "Vex": 10001,
+          "Lyra": 10001
+        }
+      },
+      "screenshots": {
+        "faction1_comlink_standings": {
+          "filename": "faction1-comlink-standings.png",
+          "resolution": "1280x720",
+          "bytes": 389021,
+          "mean_rgb": [28.3, 30.1, 21.3]
+        },
+        "raid1_comlink_attunement": {
+          "filename": "raid1-comlink-attunement.png",
+          "resolution": "1280x720",
+          "bytes": 399684,
+          "mean_rgb": [28.4, 30.6, 21.6]
+        }
+      }
+    }
+  },
+  "bugs_caught_and_fixed": [
+    "Non-reentrant threading.Lock() self-deadlock in OpsGroupManager (prune_player, invite, accept, kick) and grant_attunement surfaced by test_multishard_players_json_roundtrip_no_clobber; eliminated nested lock acquisitions with _unlocked helpers",
+    "Latent AttributeError in sandbox_server.py calling factions_mod.award_reputation() during Holocron Rift capture; aliased award_reputation = apply_reputation_delta",
+    "mmo_comlink.open_factions_menu / open_raid_attunement_menu passed str instead of list[str] into settings_page._wrap_desc (rendering 1 char per line); fixed to pass list[str]",
+    "mmo_vendors._take_marketable_asset referenced nonexistent craft_mod.CraftManager when normalizing blueprint_* IDs; switched to cmgr._normalize_schematic_scroll_id",
+    "Preserved _raid_level_block priority ahead of _raid_attunement_block so under-leveled heroes still receive clear level-gate feedback"
+  ]
+}
