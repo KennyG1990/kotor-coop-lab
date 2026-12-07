@@ -1,13 +1,13 @@
 ---
 id: RACE-2
 title: Multiplayer SpeciesLook Protocol Replication, In-Game CharGen Picker, and Zabrak/Devaronian Stage 4 Calibration
-repo: kotor-coop-player2
+repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: Done
 labels: enhancement, character, networking, ui
-source_ref: kotor-coop-player2/include/reone/net/protocol.h, kotor-coop-player2/src/libs/game/{coopreplication.cpp,coopsession.cpp,darksidecorrupt.cpp,gui/chargen/}, kotor-coop-player2/include/reone/game/{species.h,object/creature.h}
-commits: pending
-validation: pending (Todo spec sheet; implementation not started)
+source_ref: engine/include/reone/net/protocol.h, engine/src/libs/game/{coopreplication.cpp,coopsession.cpp,coopfree.cpp,darksidecorrupt.cpp,species.cpp,harnesscommands.cpp,object/creature.cpp,gui/chargen.cpp,gui/chargen/portraitselect.cpp}, kotor_player2/{engine.py,sandbox_server.py}, tools/race2_multiplayer_species_probe.py
+commits: 7316308 (main)
+validation: validation/2026-12-06-race-2-multiplayer-species-sync-and-chargen.json
 ---
 
 # [RACE-2] Multiplayer SpeciesLook Protocol Replication, In-Game CharGen Picker, and Zabrak/Devaronian Stage 4 Calibration
@@ -47,5 +47,10 @@ validation: pending (Todo spec sheet; implementation not started)
 
 ## Validation
 
-- Pending C++ unit tests in `test/game/coopnet.cpp` (`SpeciesLook` serialization & truncated decode bounds) and `test/game/species.cpp` (`zabrak`/`devaronian` pixel saturation assertions).
-- Pending multi-client OpenGL showcase & `tools/mmo_multi_client_sync_probe.py` proving distinct T1 + T2 guest species render accurately across observers with `ORPHAN_ENGINE_COUNT=0`.
+- C++ unit & session tests (`tests.exe --gtest_filter="Species*:NetRoundTrip*:NetCoverage*:CoopDedicatedSessionTest.*:CraftForgeTest.*"`): **69/69 passed** across 7 suites (`2885 ms`), covering `EntityLook` `SpeciesLook` + `goodEvil` wire encoding/bounds, `GuestCharacter` Tag-3 backward compatibility, Zabrak crimson & Devaronian Stage 4 pixel calibration, and multi-client session species/alignment replication.
+- Python suite (`pytest tests/test_sandbox_server.py tests/test_starting_build.py tests/test_alignment.py tests/test_spec_sheets.py tests/test_sync_github_projects.py`): **85/85 passed** (`20.53s`), including `create_guest` quick-creation priority protection and C++ alignment adoption across reconnects (`_sync_guest_party_and_pvp`).
+- Live multi-client OpenGL probes (`tools/species_darkside_showcase.py` + `tools/race2_multiplayer_species_probe.py` over `--single-port-mux`, `ORPHAN_ENGINE_COUNT=0`):
+  - CharGen UI navigation (`BTN_SPECIES`, `BTN_SKIN`, `BTN_DS_PREVIEW`) spawned Twi'lek (`skin=1`) replicated live to remote peer `Bravo`.
+  - Live `coopsandbox set_species` / `set_alignment` synced `zabrak` Crimson Stage 4, `wookiee` Hanharr Black (`skin=4`), and `devaronian` Stage 4 across clients and persisted Zabrak Stage 4 cleanly across client disconnect + reconnect.
+  - Visual PNG inspections confirmed vivid Darth-Maul crimson (`head_geo` fixed) in `race1-darkside-showcase.png`, aligned K2 CharGen picker controls in `race2-chargen-species-picker.png`, side-by-side multi-client species in `race2-multiplayer-species-sync.png`, and pale cracked ash Devaronian Stage 4 in `race2-devaronian-stage4.png`.
+  - Sanitized summary: `validation/2026-12-06-race-2-multiplayer-species-sync-and-chargen.json`.
