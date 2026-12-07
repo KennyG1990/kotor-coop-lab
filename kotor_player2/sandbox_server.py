@@ -681,6 +681,17 @@ class SandboxAiRouter:
                 pass
         return len(ready)
 
+    def prune_cooldowns(self, *, now: float | None = None) -> int:
+        """Remove expired per-player cooldown timestamps without disturbing active cooldowns."""
+        ts = time.monotonic() if now is None else float(now)
+        removed = 0
+        with self._async_lock:
+            expired = [k for k, v in self._player_cooldowns.items() if float(v or 0.0) <= ts]
+            for k in expired:
+                self._player_cooldowns.pop(k, None)
+                removed += 1
+        return removed
+
     def shutdown(self, wait: bool = False):
         with self._async_lock:
             if self._closed:
@@ -1224,6 +1235,7 @@ class SandboxServerDaemon(
         self.zone_garrison = {'owner': '', 'patrol_ids': [], 'quartermaster': None}
         self._last_vendor_tick = 0.0
         self._last_conquest_upkeep_at = 0.0
+        self._last_runtime_prune_at = 0.0
         self._vendor_walkable_pts = []
         self._vendor_occupied_hub = []
         self._prev_guest_hp = {}
@@ -2096,6 +2108,91 @@ class SandboxServerDaemon(
                     if motd:
                         self._say_private(aname, ag, f"[MOTD] {motd}")
 
+    def _prune_runtime_state(self, now: float, *, clients=None, wall_now: float | None = None) -> dict:
+        """Periodically remove expired monotonic cooldowns and stale transient sessions without harming active state."""
+        ts = float(now)
+        epoch_now = float(time.time() if wall_now is None else wall_now)
+        counts = {
+            'cooldowns': 0,
+            'hud': 0,
+            'negotiations': 0,
+            'crafting_sessions': 0,
+            'router_cooldowns': 0,
+        }
+
+        def _prune_deadline_map(store: dict) -> int:
+            if not isinstance(store, dict) or not store:
+                return 0
+            expired = [k for k, v in store.items() if float(v or 0.0) <= ts]
+            for k in expired:
+                store.pop(k, None)
+            return len(expired)
+
+        for dmap in (
+            self._unstuck_cd,
+            self._rest_cd,
+            self._rally_cd,
+            self._medbay_grace_until,
+            self._beacon_contestant_until,
+            self._npc_bark_cd,
+            self._recently_evicted,
+        ):
+            counts['cooldowns'] += _prune_deadline_map(dmap)
+
+        if isinstance(self._sealed_transit_cd, dict) and self._sealed_transit_cd:
+            stale_transit = [k for k, v in self._sealed_transit_cd.items() if (ts - float(v or 0.0)) >= 60.0]
+            for k in stale_transit:
+                self._sealed_transit_cd.pop(k, None)
+            counts['cooldowns'] += len(stale_transit)
+
+        if isinstance(self._tech_cd, dict) and self._tech_cd:
+            stale_tech = [k for k, v in self._tech_cd.items() if float(v or 0.0) <= (ts - 600.0)]
+            for k in stale_tech:
+                self._tech_cd.pop(k, None)
+            counts['cooldowns'] += len(stale_tech)
+
+        active_cids = {
+            int(c['id'])
+            for c in (clients or ())
+            if isinstance(c, dict) and c.get('id') is not None
+        }
+        if isinstance(self._last_hud_sent, dict) and self._last_hud_sent:
+            stale_hud = []
+            for k, val in self._last_hud_sent.items():
+                sent_at = float(val[1]) if isinstance(val, (tuple, list)) and len(val) >= 2 else 0.0
+                if clients is not None:
+                    if int(k) not in active_cids and (ts - sent_at) >= 60.0:
+                        stale_hud.append(k)
+                elif (ts - sent_at) >= 300.0:
+                    stale_hud.append(k)
+            for k in stale_hud:
+                self._last_hud_sent.pop(k, None)
+            counts['hud'] = len(stale_hud)
+
+        if isinstance(self._negotiations, dict) and self._negotiations:
+            stale_neg = []
+            for skey, sess in self._negotiations.items():
+                if not isinstance(sess, dict):
+                    stale_neg.append(skey)
+                    continue
+                if sess.get('status') != 'open':
+                    stale_neg.append(skey)
+                    continue
+                upd = float(sess.get('updated_at') or sess.get('opened_at') or 0.0)
+                if upd <= 0.0 or (epoch_now - upd) > 900.0:
+                    stale_neg.append(skey)
+            for skey in stale_neg:
+                self._negotiations.pop(skey, None)
+            counts['negotiations'] = len(stale_neg)
+
+        if hasattr(self, 'craft_mgr') and self.craft_mgr is not None and hasattr(self.craft_mgr, 'prune_stale_sessions'):
+            counts['crafting_sessions'] = len(
+                self.craft_mgr.prune_stale_sessions(now_ts=epoch_now, max_idle_sec=1800.0)
+            )
+        if hasattr(self.ai_router, 'prune_cooldowns'):
+            counts['router_cooldowns'] = int(self.ai_router.prune_cooldowns(now=ts))
+        return counts
+
     def consume_relay_messages(self) -> list:
         msgs = list(getattr(self, '_last_relay_messages', ()) or ())
         self._last_relay_messages = []
@@ -2181,6 +2278,10 @@ class SandboxServerDaemon(
                     except RuntimeError:
                         pass
                     bot['next_move_at'] = now + self.rng.uniform(4.0, 9.0)
+
+        if (now - self._last_runtime_prune_at) >= 30.0:
+            self._last_runtime_prune_at = now
+            self._prune_runtime_state(now, clients=clients)
 
         if now - self.last_status_write >= 2.0:
             self.last_status_write = now

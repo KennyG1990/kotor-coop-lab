@@ -160,6 +160,7 @@ class ClusterStore:
         self._vault_hashes: dict[str, str] = {}
         self.hot_player_writes: int = 0
         self.vault_blob_writes: int = 0
+        self.vendor_listing_row_writes: int = 0
         self.migrated_domains: list[str] = []
         with self.lock:
             self._ensure_schema_unlocked()
@@ -820,17 +821,30 @@ class ClusterStore:
     # Vendors
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _write_vendors_conn(conn: sqlite3.Connection, state: dict, now_ts: float) -> None:
+    def _write_vendors_conn(self, conn: sqlite3.Connection, state: dict, now_ts: float) -> int:
         listings = state.get('listings') or {}
-        conn.execute('DELETE FROM vendor_listings')
+        desired: dict[str, str] = {}
         for lid, lrec in listings.items():
             if not isinstance(lrec, dict):
                 continue
+            desired[str(lid)] = _json_dumps_compact(lrec)
+
+        existing = {
+            str(lid): sjson
+            for lid, sjson in conn.execute('SELECT listing_id, state_json FROM vendor_listings').fetchall()
+        }
+        to_delete = [lid for lid in existing if lid not in desired]
+        to_upsert = [(lid, payload) for lid, payload in desired.items() if existing.get(lid) != payload]
+
+        for lid in to_delete:
+            conn.execute('DELETE FROM vendor_listings WHERE listing_id = ?', (lid,))
+        for lid, payload in to_upsert:
             conn.execute(
-                'INSERT INTO vendor_listings (listing_id, state_json, updated_at) VALUES (?, ?, ?)',
-                (str(lid), _json_dumps_compact(lrec), now_ts),
+                'INSERT OR REPLACE INTO vendor_listings (listing_id, state_json, updated_at) VALUES (?, ?, ?)',
+                (lid, payload, now_ts),
             )
+        row_ops = len(to_delete) + len(to_upsert)
+        self.vendor_listing_row_writes += row_ops
         meta_keys = (
             'version', 'next_listing_id', 'next_vendor_id',
             'shelves', 'player_vendors', 'npc_quota', 'payout_history',
@@ -841,6 +855,7 @@ class ClusterStore:
                     'INSERT OR REPLACE INTO vendor_meta (key, value_json) VALUES (?, ?)',
                     (k, _json_dumps_compact(state[k])),
                 )
+        return row_ops
 
     def load_vendors_unlocked(self) -> dict | None:
         self._ensure_schema_unlocked()

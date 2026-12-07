@@ -534,6 +534,60 @@ class MmoVendorsTests(unittest.TestCase):
                 list(pool.map(_reader, range(16)))
             self.assertEqual(errors, [])
 
+    def test_arch1_prune_terminal_listings_preserves_active_listed(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td), zone_id='tar_m02aa')
+            vm = daemon.vendor_mgr
+            t0 = 1_700_500_000.0
+            with vm.lock:
+                vm._load_unlocked()
+                vm.data['listings']['L_ACTIVE'] = {
+                    'listing_id': 'L_ACTIVE',
+                    'vendor_id': 'hub_tar_m02aa',
+                    'owner': 'Revan',
+                    'owner_lower': 'revan',
+                    'resref': 'g_i_medeqpmnt01',
+                    'asking_price': 150,
+                    'listed_at': t0 - 30 * 86400.0,  # old active listing must NEVER be pruned
+                    'status': 'listed',
+                }
+                for idx in range(25):
+                    vm.data['listings'][f'L_OLD_{idx}'] = {
+                        'listing_id': f'L_OLD_{idx}',
+                        'vendor_id': 'hub_tar_m02aa',
+                        'owner': 'Revan',
+                        'owner_lower': 'revan',
+                        'resref': 'g_i_medeqpmnt01',
+                        'asking_price': 100,
+                        'listed_at': t0 - 25 * 86400.0,
+                        'sold_at': t0 - 20 * 86400.0,
+                        'status': 'sold_player',
+                    }
+                for idx in range(510):
+                    vm.data['listings'][f'L_NEW_{idx}'] = {
+                        'listing_id': f'L_NEW_{idx}',
+                        'vendor_id': 'hub_tar_m02aa',
+                        'owner': 'Revan',
+                        'owner_lower': 'revan',
+                        'resref': 'g_i_medeqpmnt01',
+                        'asking_price': 100,
+                        'listed_at': t0 - 1000.0 + idx,
+                        'reclaimed_at': t0 - 500.0 + idx,
+                        'status': 'reclaimed',
+                    }
+                vm._save_unlocked()
+
+            vm.reap_expired_stalls(daemon, now_ts=t0)
+            with vm.lock:
+                vm._load_unlocked()
+                listings = vm.data['listings']
+            self.assertIn('L_ACTIVE', listings)
+            self.assertFalse(any(k.startswith('L_OLD_') for k in listings))
+            terminal_left = [k for k, v in listings.items() if v.get('status') != 'listed']
+            self.assertEqual(len(terminal_left), vendors_mod.MAX_TERMINAL_LISTINGS)
+            self.assertIn('L_NEW_509', listings)
+            self.assertNotIn('L_NEW_0', listings)
+
 
 if __name__ == '__main__':
     unittest.main()

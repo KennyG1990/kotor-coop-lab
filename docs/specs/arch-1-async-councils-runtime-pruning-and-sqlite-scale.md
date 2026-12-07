@@ -3,11 +3,11 @@ id: ARCH-1
 title: Non-Blocking AI Councils, Bounded Runtime State Pruning, SQLite Scale & Test Hygiene
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: architecture, performance, bug, cleanup, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/{sandbox_cluster.py,sandbox_server.py,ailive_councils.py,ailive_cards.py,mmo_vendors.py,mmo_crafting.py,mmo_social.py,mmo_comlink.py,cluster_store.py}, kotor-coop/tests/test_loot.py
-commits: Pending ARCH-1 implementation
-validation: Pending long-soak bounding tests, async council timing checks, and warning-free full pytest
+source_ref: kotor-coop/kotor_player2/{sandbox_cluster.py,sandbox_server.py,ailive_councils.py,ailive_cards.py,mmo_vendors.py,mmo_crafting.py,mmo_social.py,mmo_comlink.py,cluster_store.py}, kotor-coop/tests/{test_ailive_councils.py,test_cluster_store.py,test_loot.py,test_mmo_crafting.py,test_mmo_vendors.py,test_perf_and_hardening.py}
+commits: arch(ARCH-1) pending push on main
+validation: Targeted 7 suites (67 passed, 0 warnings); full `python -m pytest tests -q --tb=short` (2144 passed, 0 failed, 0 warnings, ORPHAN_ENGINE_COUNT=0).
 ---
 
 # [ARCH-1] Non-Blocking AI Councils, Bounded Runtime State Pruning, SQLite Scale & Test Hygiene
@@ -45,4 +45,5 @@ validation: Pending long-soak bounding tests, async council timing checks, and w
 
 ## Validation
 
-- Unit & performance tests covering async council non-blocking ticks, memory/cache cap enforcement, SQLite row upsert integrity, Influence Book word-boundary wrapping, and clean warning-free full pytest run.
+- Targeted 7 suites (`test_ailive_councils.py`, `test_cluster_store.py`, `test_mmo_vendors.py`, `test_mmo_crafting.py`, `test_perf_and_hardening.py`, `test_loot.py`, `test_spec_sheets.py`): `67 passed in 20.28s`, `0` warnings.
+- Full regression `python -m pytest tests -q --tb=short`: `2144 passed in 237.16s`, `0` failed, `0` warnings, `ORPHAN_ENGINE_COUNT=0`.

@@ -202,6 +202,46 @@ class ClusterStoreTests(unittest.TestCase):
                 self.assertIsNone(om2.ops_of('Hero2'))
                 self.assertTrue(om2.same_ops('Hero1', 'Hero1'))
 
+    def test_arch1_targeted_vendor_listing_upsert_delta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with store_mod.ClusterStore(tmp, keep_open=True) as store:
+                listings = {
+                    f'L{i:04d}': {
+                        'listing_id': f'L{i:04d}',
+                        'vendor_id': 'hub_tar_m02aa',
+                        'owner': f'Player{i % 3}',
+                        'asking_price': 100 + i,
+                        'status': 'listed',
+                    }
+                    for i in range(1, 21)
+                }
+                state = {'version': 1, 'next_listing_id': 21, 'next_vendor_id': 1, 'listings': listings}
+                store.save_vendors(state)
+                self.assertEqual(store.vendor_listing_row_writes, 20)
+
+                # Mutate ONLY 1 listing -> exactly 1 row mutation executed in SQLite
+                b0 = store.vendor_listing_row_writes
+                state['listings']['L0005']['asking_price'] = 999
+                store.save_vendors(state)
+                self.assertEqual(store.vendor_listing_row_writes - b0, 1)
+
+                # Unchanged save executes 0 row writes
+                b1 = store.vendor_listing_row_writes
+                store.save_vendors(state)
+                self.assertEqual(store.vendor_listing_row_writes - b1, 0)
+
+                # Delete ONLY 1 listing -> exactly 1 row delete executed
+                b2 = store.vendor_listing_row_writes
+                state['listings'].pop('L0001')
+                store.save_vendors(state)
+                self.assertEqual(store.vendor_listing_row_writes - b2, 1)
+
+            with store_mod.ClusterStore(tmp, keep_open=False) as store2:
+                reloaded = store2.load_vendors()
+                self.assertEqual(len(reloaded['listings']), 19)
+                self.assertNotIn('L0001', reloaded['listings'])
+                self.assertEqual(reloaded['listings']['L0005']['asking_price'], 999)
+
 
 if __name__ == '__main__':
     unittest.main()

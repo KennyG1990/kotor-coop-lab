@@ -868,6 +868,66 @@ class MmoCraftingTests(unittest.TestCase):
             self.assertEqual(sum(int(l.get('qty') or 0) for l in cmgr.data['players']['lyra']['materials']), mats_before_pg)
             self.assertEqual(sum(1 for it in host.bags['Lyra'] if it.get('resref') == 'g_i_medeqpmnt01'), bags_med_before)
 
+    def test_arch1_prune_terminal_work_orders_preserves_open_and_claimed(self):
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td))
+            cmgr = daemon.craft_mgr
+            t0 = 1_700_600_000.0
+            with cmgr.lock:
+                cmgr._load_unlocked()
+                orders = [
+                    {
+                        'order_id': 'WO_OPEN',
+                        'customer': 'Lyra',
+                        'frame_key': 'lightsaber',
+                        'status': 'open',
+                        'created_at': t0 - 40 * 86400.0,
+                    },
+                    {
+                        'order_id': 'WO_CLAIMED',
+                        'customer': 'Lyra',
+                        'crafter': 'Vex',
+                        'frame_key': 'lightsaber',
+                        'status': 'claimed',
+                        'expires_at': t0 + 500.0,
+                        'created_at': t0 - 30 * 86400.0,
+                    },
+                ]
+                for idx in range(15):
+                    orders.append({
+                        'order_id': f'WO_AGED_{idx}',
+                        'customer': 'Lyra',
+                        'frame_key': 'lightsaber',
+                        'status': 'completed',
+                        'created_at': t0 - 25 * 86400.0,
+                        'completed_at': t0 - 20 * 86400.0,
+                    })
+                for idx in range(260):
+                    orders.append({
+                        'order_id': f'WO_REC_{idx}',
+                        'customer': 'Lyra',
+                        'frame_key': 'lightsaber',
+                        'status': 'cancelled',
+                        'created_at': t0 - 1000.0 + idx,
+                        'cancelled_at': t0 - 500.0 + idx,
+                    })
+                cmgr.data['work_orders'] = orders
+                cmgr._save_unlocked()
+
+            listed = cmgr.list_work_orders(include_claimed=True, now_ts=t0)
+            self.assertEqual({o['order_id'] for o in listed}, {'WO_OPEN', 'WO_CLAIMED'})
+            with cmgr.lock:
+                cmgr._load_unlocked()
+                all_wo = cmgr.data['work_orders']
+            all_ids = {o['order_id'] for o in all_wo}
+            self.assertIn('WO_OPEN', all_ids)
+            self.assertIn('WO_CLAIMED', all_ids)
+            self.assertFalse(any(oid.startswith('WO_AGED_') for oid in all_ids))
+            term_left = [o for o in all_wo if o.get('status') not in ('open', 'claimed')]
+            self.assertEqual(len(term_left), craft_mod.MAX_TERMINAL_WORK_ORDERS)
+            self.assertIn('WO_REC_259', all_ids)
+            self.assertNotIn('WO_REC_0', all_ids)
+
 
 if __name__ == '__main__':
     unittest.main()

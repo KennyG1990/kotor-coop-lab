@@ -16,6 +16,7 @@ Ported from `KennyG1990/x4_AiLive` (`SPEC-409`, `SPEC-588`, `SPEC-608`, `aic_str
 """
 from __future__ import annotations
 
+import collections
 import json
 import os
 from pathlib import Path
@@ -55,6 +56,7 @@ _ZONE_TARGET_MOVES: frozenset[str] = frozenset((
 
 MAX_BOOK_ENTRIES = 64
 MAX_ACTIVE_CONTRACTS = 12
+MAX_ACTIVE_TARIFFS = 32
 
 
 def _normalize_autonomy_mode(mode: str | None) -> str:
@@ -418,6 +420,8 @@ class CouncilManager:
         self.rng = rng if rng is not None else random.Random()
         self._book_path = self.state_dir / 'influence_book.json'
         self._pending_events: list[dict] = []
+        self._inflight_factions: set[str] = set()
+        self._completed_entries: collections.deque[dict] = collections.deque()
         self._state = self._load_unlocked()
 
     def _empty_state(self) -> dict:
@@ -444,10 +448,24 @@ class CouncilManager:
             pass
         return self._empty_state()
 
-    def _save_unlocked(self) -> None:
+    def _prune_expired_tariffs_unlocked(self, ts: float) -> list[dict]:
+        kept = [
+            tr for tr in (self._state.get('active_tariffs') or ())
+            if isinstance(tr, dict) and float(tr.get('expires_at') or 0.0) > ts
+        ][-MAX_ACTIVE_TARIFFS:]
+        self._state['active_tariffs'] = kept
+        return kept
+
+    def _save_unlocked(self, *, now: float | None = None) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self._state['entries'] = list(self._state.get('entries') or ())[-MAX_BOOK_ENTRIES:]
         self._state['active_contracts'] = list(self._state.get('active_contracts') or ())[-MAX_ACTIVE_CONTRACTS:]
+        if now is not None:
+            self._prune_expired_tariffs_unlocked(float(now))
+        else:
+            self._state['active_tariffs'] = [
+                tr for tr in (self._state.get('active_tariffs') or ()) if isinstance(tr, dict)
+            ][-MAX_ACTIVE_TARIFFS:]
         txt = json.dumps(self._state, separators=(',', ':'), ensure_ascii=True)
         tmp = self.state_dir / f'.influence_book.tmp-{os.getpid()}'
         tmp.write_text(txt, encoding='utf-8')
@@ -466,14 +484,9 @@ class CouncilManager:
         fid = str(faction_id or '').strip().lower()
         delta = 0.0
         with self.lock:
-            kept = []
-            for tr in self._state.get('active_tariffs') or ():
-                if float(tr.get('expires_at') or 0.0) <= ts:
-                    continue
-                kept.append(tr)
+            for tr in self._prune_expired_tariffs_unlocked(ts):
                 if tr.get('zone_id') == zid and tr.get('target_faction') == fid:
                     delta = max(delta, float(tr.get('delta') or 0.0))
-            self._state['active_tariffs'] = kept
         return min(0.25, delta)
 
     def recent_book_entries(self, limit: int = 12) -> list[dict]:
@@ -493,16 +506,78 @@ class CouncilManager:
                 'active_contracts': list(self._state.get('active_contracts') or ()),
             }
 
-    def maybe_tick_census(self, *, now: float | None = None, force: bool = False) -> list[dict]:
+    def _finalize_sitting_unlocked(
+        self,
+        fid: str,
+        pic: dict,
+        sitting: dict,
+        ts: float,
+        *,
+        autonomy_mode: str = 'directives_only',
+    ) -> dict:
+        prop = sitting.get('proposal') if isinstance(sitting.get('proposal'), dict) else {}
+        move = prop.get('chosen_move', '')
+        tz = prop.get('target_zone', '')
+        tf = prop.get('target_faction', '')
+        if sitting.get('valid'):
+            outcome = self._apply_legal_decree(fid, move, tz, tf, ts)
+            self._state.setdefault('pressure', {})[fid] = 0
+        else:
+            outcome = f"rejected: {sitting.get('reason') or 'invalid'}"
+
+        entry = {
+            'ts': round(ts, 2),
+            'faction_id': fid,
+            'faction_name': sitting.get('faction_name') or conquest_mod.faction_short_name(fid),
+            'short_name': sitting.get('short_name') or conquest_mod.faction_short_name(fid),
+            'autonomy_mode': str(sitting.get('autonomy_mode') or autonomy_mode or 'directives_only'),
+            'legal_candidates': list(sitting.get('legal_candidates') or ()),
+            'chosen_move': move,
+            'target_zone': tz,
+            'target_faction': tf,
+            'casus_belli': str(prop.get('casus_belli') or '')[:150],
+            'outcome': outcome,
+            'accepted': bool(sitting.get('valid')),
+            'source': sitting.get('source') or 'stage1_offline',
+        }
+        stats = self._state.setdefault('stats', {'censuses': 0, 'sittings': 0, 'rejected': 0, 'offline_fallbacks': 0})
+        stats['sittings'] = int(stats.get('sittings') or 0) + 1
+        if not entry['accepted']:
+            stats['rejected'] = int(stats.get('rejected') or 0) + 1
+        if entry['source'] == 'stage1_offline':
+            stats['offline_fallbacks'] = int(stats.get('offline_fallbacks') or 0) + 1
+        self._state.setdefault('entries', []).append(entry)
+        return entry
+
+    def drain_completed_sittings(self) -> list[dict]:
+        """Drain completed asynchronous council LLM sittings safely on the main loop."""
+        if self.ai_router is not None and hasattr(self.ai_router, 'drain_completed'):
+            try:
+                self.ai_router.drain_completed()
+            except Exception:
+                pass
+        with self.lock:
+            out = list(self._completed_entries)
+            self._completed_entries.clear()
+        return out
+
+    def maybe_tick_census(
+        self,
+        *,
+        now: float | None = None,
+        force: bool = False,
+        async_dispatch: bool = False,
+    ) -> list[dict]:
         """Run periodic zero-LLM census + Bannerlord roll; returns newly recorded Influence Book entries."""
         ts = float(time.time() if now is None else now)
+        drained = self.drain_completed_sittings() if async_dispatch else []
         if not bool(getattr(self.config, 'council_enabled', True)):
-            return []
+            return drained
         cadence_sec = max(60.0, float(getattr(self.config, 'council_cadence_minutes', 10) or 10) * 60.0)
         with self.lock:
             last_at = float(self._state.get('last_census_at') or 0.0)
             if not force and last_at > 0.0 and (ts - last_at) < cadence_sec:
-                return []
+                return drained
             events = list(self._pending_events)
             self._pending_events.clear()
             prev_pressure = dict(self._state.get('pressure') or {})
@@ -515,7 +590,79 @@ class CouncilManager:
         pressure_now = dict(census['pressure'])
         to_sit = probabilistic_council_roll(pressure_now, max_sittings=2, rng=self.rng)
 
-        new_entries: list[dict] = []
+        if async_dispatch and self.ai_router is not None and hasattr(self.ai_router, 'submit_async'):
+            dispatched_fids: list[str] = []
+            with self.lock:
+                self._state['last_census_at'] = round(ts, 2)
+                self._state['pressure'] = pressure_now
+                stats = self._state.setdefault('stats', {'censuses': 0, 'sittings': 0, 'rejected': 0, 'offline_fallbacks': 0})
+                stats['censuses'] = int(stats.get('censuses') or 0) + 1
+                for fid in to_sit:
+                    if fid not in self._inflight_factions:
+                        self._inflight_factions.add(fid)
+                        dispatched_fids.append(fid)
+                self._save_unlocked()
+
+            for fid in dispatched_fids:
+                pic = census['dossiers'][fid]
+
+                def _worker(p=pic, am=autonomy, gm=gmode):
+                    return convene_faction_council(
+                        p,
+                        conquest_mgr=self.conquest_mgr,
+                        ai_router=self.ai_router,
+                        autonomy_mode=am,
+                        galaxy_mode=gm,
+                    )
+
+                def _on_done(sitting_res, *, _fid=fid, _pic=pic, _ts=ts, _am=autonomy, _gm=gmode):
+                    res = sitting_res if isinstance(sitting_res, dict) else convene_faction_council(
+                        _pic,
+                        conquest_mgr=self.conquest_mgr,
+                        ai_router=None,
+                        autonomy_mode=_am,
+                        galaxy_mode=_gm,
+                    )
+                    with self.lock:
+                        try:
+                            entry = self._finalize_sitting_unlocked(
+                                _fid, _pic, res, _ts, autonomy_mode=_am,
+                            )
+                            self._save_unlocked(now=_ts)
+                            self._completed_entries.append(entry)
+                        finally:
+                            self._inflight_factions.discard(_fid)
+
+                ok_q, reason = self.ai_router.submit_async(
+                    f'council:{fid}',
+                    'council',
+                    _worker,
+                    _on_done,
+                    fallback=None,
+                    timeout_sec=22.0,
+                    bypass_cooldown=True,
+                )
+                if not ok_q:
+                    if reason != 'in_flight':
+                        offline_res = convene_faction_council(
+                            pic,
+                            conquest_mgr=self.conquest_mgr,
+                            ai_router=None,
+                            autonomy_mode=autonomy,
+                            galaxy_mode=gmode,
+                        )
+                        with self.lock:
+                            try:
+                                entry = self._finalize_sitting_unlocked(
+                                    fid, pic, offline_res, ts, autonomy_mode=autonomy,
+                                )
+                                self._save_unlocked(now=ts)
+                                drained.append(entry)
+                            finally:
+                                self._inflight_factions.discard(fid)
+            return drained
+
+        sittings: list[tuple[str, dict, dict]] = []
         for fid in to_sit:
             pic = census['dossiers'][fid]
             sitting = convene_faction_council(
@@ -525,47 +672,19 @@ class CouncilManager:
                 autonomy_mode=autonomy,
                 galaxy_mode=gmode,
             )
-            outcome = 'rejected'
-            prop = sitting['proposal']
-            move = prop.get('chosen_move', '')
-            tz = prop.get('target_zone', '')
-            tf = prop.get('target_faction', '')
-            if sitting['valid']:
-                outcome = self._apply_legal_decree(fid, move, tz, tf, ts)
-                pressure_now[fid] = 0
-            else:
-                outcome = f"rejected: {sitting['reason']}"
+            sittings.append((fid, pic, sitting))
 
-            entry = {
-                'ts': round(ts, 2),
-                'faction_id': fid,
-                'faction_name': sitting['faction_name'],
-                'short_name': sitting['short_name'],
-                'autonomy_mode': autonomy,
-                'legal_candidates': sitting['legal_candidates'],
-                'chosen_move': move,
-                'target_zone': tz,
-                'target_faction': tf,
-                'casus_belli': str(prop.get('casus_belli') or '')[:150],
-                'outcome': outcome,
-                'accepted': bool(sitting['valid']),
-                'source': sitting['source'],
-            }
-            new_entries.append(entry)
-
+        new_entries: list[dict] = list(drained)
         with self.lock:
             self._state['last_census_at'] = round(ts, 2)
             self._state['pressure'] = pressure_now
             stats = self._state.setdefault('stats', {'censuses': 0, 'sittings': 0, 'rejected': 0, 'offline_fallbacks': 0})
             stats['censuses'] = int(stats.get('censuses') or 0) + 1
-            stats['sittings'] = int(stats.get('sittings') or 0) + len(new_entries)
-            for e in new_entries:
-                if not e['accepted']:
-                    stats['rejected'] = int(stats.get('rejected') or 0) + 1
-                if e['source'] == 'stage1_offline':
-                    stats['offline_fallbacks'] = int(stats.get('offline_fallbacks') or 0) + 1
-                self._state.setdefault('entries', []).append(e)
-            self._save_unlocked()
+            for fid, pic, sitting in sittings:
+                new_entries.append(
+                    self._finalize_sitting_unlocked(fid, pic, sitting, ts, autonomy_mode=autonomy)
+                )
+            self._save_unlocked(now=ts)
         return new_entries
 
     def _apply_legal_decree(self, fid: str, move: str, tzone: str, tfac: str, ts: float) -> str:
@@ -582,6 +701,7 @@ class CouncilManager:
             if move == 'reinforce_frontier':
                 return f"frontier patrols reinforced at {tzone}"
             if move == 'raise_rival_tariff':
+                self._prune_expired_tariffs_unlocked(ts)
                 self._state.setdefault('active_tariffs', []).append({
                     'issuer': fid,
                     'zone_id': tzone,
@@ -589,6 +709,7 @@ class CouncilManager:
                     'delta': 0.10,
                     'expires_at': round(ts + 1800.0, 2),
                 })
+                self._state['active_tariffs'] = self._state['active_tariffs'][-MAX_ACTIVE_TARIFFS:]
                 return f"+10% tariff on {tfac or 'rivals'} in {tzone}"
             if move == 'dispatch_sabotage_op':
                 self._state.setdefault('active_contracts', []).append({

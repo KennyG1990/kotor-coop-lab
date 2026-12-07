@@ -222,14 +222,14 @@ class WhatTheyOpenGoesToTheirPartner(unittest.TestCase):
         self.assertIn('Dessa tried to use Footlocker. It could not be done: it was out of your reach.', self.remembered())
 
     def test_a_door_is_not_a_container(self):
-        self.bridge.door = dict(test_doing_door(), open=True)
+        self.bridge.door = dict(_doing_door(), open=True)
         self.bridge.last_attempt = attempt(kind='interact', skill=None, locked=False)
         self.run_for()
         self.assertEqual(self.bridge.asked, [])
         self.assertIn('Dessa tried to use Metal Door. It is open now.', self.remembered())
 
 
-def test_doing_door():
+def _doing_door():
     return dict(__import__('test_doing').DOOR, locked=False)
 
 

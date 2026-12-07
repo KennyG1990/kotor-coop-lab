@@ -39,6 +39,8 @@ MAX_PUBLIC_STALLS_PER_OWNER = 1
 
 MAX_ASKING_PRICE = 1_000_000
 NPC_QUOTA_WINDOW_SEC = 86400
+TERMINAL_LISTING_RETENTION_SEC = 14 * 86400.0
+MAX_TERMINAL_LISTINGS = 500
 
 NPC_BUYER_FLAVOR_NAMES: tuple[str, ...] = (
     'Rodian Spacer (NPC)',
@@ -931,7 +933,7 @@ class VendorManager:
         vendor_id: str | None = None,
         now_ts: float | None = None,
     ) -> tuple[bool, str]:
-        _ = now_ts
+        ts = _now_epoch(now_ts)
         lid = str(listing_id or '').strip()
         tref = econ._target_ref(guest_entry, speaker)
 
@@ -950,11 +952,13 @@ class VendorManager:
 
             resref = str(rec.get('resref') or '').strip().lower()
             rec['status'] = 'reclaimed'
+            rec['reclaimed_at'] = ts
             self._save_unlocked()
 
             ok_rec, rerr = _deliver_listing_item(daemon, speaker, tref, resref, rec.get('metadata'))
             if not ok_rec:
                 rec['status'] = prev_status
+                rec.pop('reclaimed_at', None)
                 self._save_unlocked()
                 return False, f'{speaker}: reclaim failed ({rerr}) — kept safely on vendor.'
 
@@ -1483,10 +1487,56 @@ class VendorManager:
                     'buyer_label': npc_label,
                 })
 
+            if self.prune_terminal_listings_unlocked(ts) > 0:
+                changed = True
+
             if changed:
                 self._save_unlocked()
 
         return purchases
+
+    def prune_terminal_listings_unlocked(
+        self,
+        now_ts: float | None = None,
+        *,
+        retention_sec: float = TERMINAL_LISTING_RETENTION_SEC,
+        max_terminal: int = MAX_TERMINAL_LISTINGS,
+    ) -> int:
+        """Remove aged/excess terminal vendor listings while keeping all active `'listed'` items intact."""
+        now = _now_epoch(now_ts)
+        listings = self.data.get('listings') or {}
+        if not isinstance(listings, dict) or not listings:
+            return 0
+        cutoff = max(0.0, float(retention_sec))
+        cap = max(0, int(max_terminal))
+        terminal_survivors: list[tuple[float, str]] = []
+        removed = 0
+        for lid, rec in list(listings.items()):
+            if not isinstance(rec, dict):
+                listings.pop(lid, None)
+                removed += 1
+                continue
+            if rec.get('status') == 'listed':
+                continue
+            ts_val = float(
+                rec.get('sold_at')
+                or rec.get('reclaimed_at')
+                or rec.get('cancelled_at')
+                or rec.get('listed_at')
+                or 0.0
+            )
+            if ts_val > 0.0 and (now - ts_val) >= cutoff:
+                listings.pop(lid, None)
+                removed += 1
+            else:
+                terminal_survivors.append((ts_val, str(lid)))
+        if len(terminal_survivors) > cap:
+            terminal_survivors.sort(key=lambda row: (row[0], row[1]))
+            excess = len(terminal_survivors) - cap
+            for _ts_val, lid in terminal_survivors[:excess]:
+                if listings.pop(lid, None) is not None:
+                    removed += 1
+        return removed
 
     def reap_expired_stalls(self, daemon, *, now_ts: float | None = None) -> list[dict]:
         """Reclaim unpaid City Bazaar Stall pads past grace period while preserving 100% of items & credits."""
@@ -1520,8 +1570,10 @@ class VendorManager:
                         )
                         if stored_vault:
                             rec['status'] = 'reclaimed_to_vault'
+                            rec['reclaimed_at'] = ts
                         else:
                             rec['status'] = 'reclaimed'
+                            rec['reclaimed_at'] = ts
                             pven.setdefault('claim_items', []).append({
                                 'listing_id': rec['listing_id'],
                                 'resref': rec.get('resref'),
@@ -1554,6 +1606,9 @@ class VendorManager:
                     'items_returned': returned_items,
                     'credits_returned': accrued,
                 })
+
+            if self.prune_terminal_listings_unlocked(ts) > 0:
+                changed = True
 
             if changed:
                 self._save_unlocked()

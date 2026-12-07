@@ -10,12 +10,12 @@
       "p95_boot_tick_ms": 78.0,
       "max_boot_tick_ms": 94.0,
       "handoff_tick_ms": [
-        203.0
+        140.0
       ]
     },
     "bug11": {
-      "avg_1x": 12.33,
-      "avg_4x": 49.33
+      "avg_1x": 17.33,
+      "avg_4x": 68.0
     }
   },
   "checks": [
@@ -29,11 +29,11 @@
           "netstatus",
           "coopsandbox poll_events"
         ],
-        "boot_ticks_measured": 111,
+        "boot_ticks_measured": 116,
         "p95_boot_tick_ms": 78.0,
         "max_boot_tick_ms": 94.0,
         "handoff_tick_ms": [
-          203.0
+          140.0
         ],
         "mod1": "tar_m03aa"
       }
@@ -48,22 +48,22 @@
           "tune_mult": 1.0,
           "status_mult": 1.0,
           "hits": [
-            10,
-            12,
-            15
+            9,
+            15,
+            28
           ],
-          "avg_hit": 12.33
+          "avg_hit": 17.33
         },
         "scaled_4x": {
           "npc_id": 544,
           "tune_mult": 4.0,
           "status_mult": 4.0,
           "hits": [
-            44,
-            56,
-            48
+            52,
+            48,
+            104
           ],
-          "avg_hit": 49.33
+          "avg_hit": 68.0
         }
       }
     },

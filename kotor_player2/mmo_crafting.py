@@ -58,6 +58,8 @@ WORK_ORDER_MIN_FEE = 100
 WORK_ORDER_MAX_FEE = 50000
 WORK_ORDER_CLAIM_TTL_SEC = 900.0
 MAX_OPEN_WORK_ORDERS_PER_PLAYER = 3
+TERMINAL_WORK_ORDER_RETENTION_SEC = 14 * 86400.0
+MAX_TERMINAL_WORK_ORDERS = 250
 
 CRAFT_SPECIALIZATIONS: dict[str, dict] = {
     'artifice': {
@@ -1728,6 +1730,7 @@ class CraftingManager:
                 start_q = min(940, start_q + 80)
             s_seed = int(seed if seed is not None else int(time.time() * 1000) % 1_000_000)
             spec_tag = ' [Specialist]' if is_spec else ''
+            sess_ts = round(time.time(), 2)
             sess = {
                 'player': pname,
                 'frame_key': fkey,
@@ -1751,10 +1754,32 @@ class CraftingManager:
                 'outcome': '',
                 'corrupt_bonus_applied': False,
                 'specialist': bool(is_spec),
+                'started_at': sess_ts,
+                'updated_at': sess_ts,
                 'last_log': f'Loaded {picked[0]["name"]} + 2 modules{spec_tag} (Start Q{start_q}, Stab {start_stab}).',
             }
             self.sessions[pname.lower()] = sess
             return True, sess['last_log'], sess
+
+    def prune_stale_sessions(self, *, now_ts: float | None = None, max_idle_sec: float = 1800.0) -> list[str]:
+        """Abort idle or already-finished synthesis sessions so abandoned work orders reopen cleanly."""
+        now = float(time.time() if now_ts is None else now_ts)
+        cutoff = max(60.0, float(max_idle_sec))
+        removed: list[str] = []
+        for pkey, sess in list(self.sessions.items()):
+            if not isinstance(sess, dict):
+                self.sessions.pop(pkey, None)
+                removed.append(pkey)
+                continue
+            if sess.get('finished'):
+                self.abort_synthesis_session(pkey)
+                removed.append(pkey)
+                continue
+            last_ts = float(sess.get('updated_at') or sess.get('started_at') or 0.0)
+            if last_ts > 0.0 and (now - last_ts) >= cutoff:
+                self.abort_synthesis_session(pkey)
+                removed.append(pkey)
+        return removed
 
     def abort_synthesis_session(self, pname: str) -> tuple[bool, str]:
         pkey = str(pname or '').strip().lower()
@@ -1792,6 +1817,7 @@ class CraftingManager:
         ok, step_msg = _step_session_action(sess, action)
         if not ok:
             return False, step_msg, sess
+        sess['updated_at'] = round(time.time(), 2)
         if not sess.get('finished'):
             return True, step_msg, sess
 
@@ -2017,6 +2043,41 @@ class CraftingManager:
     # CRAFT-5: BoP Raid Catalyst Work Orders & Bio-Chem Consumable Sinks
     # -----------------------------------------------------------------------
 
+    def prune_terminal_records_unlocked(
+        self,
+        now_ts: float | None = None,
+        *,
+        retention_sec: float = TERMINAL_WORK_ORDER_RETENTION_SEC,
+        max_terminal: int = MAX_TERMINAL_WORK_ORDERS,
+    ) -> int:
+        """Prune aged/excess terminal work orders while preserving all `'open'` and `'claimed'` orders."""
+        now = float(time.time() if now_ts is None else now_ts)
+        orders = list(self.data.get('work_orders') or ())
+        if not orders:
+            return 0
+        cutoff = max(0.0, float(retention_sec))
+        cap = max(0, int(max_terminal))
+        active_indices: set[int] = set()
+        terminal_survivors: list[tuple[float, int]] = []
+        for idx, order in enumerate(orders):
+            if not isinstance(order, dict):
+                continue
+            if order.get('status') in ('open', 'claimed'):
+                active_indices.add(idx)
+                continue
+            ts_val = float(order.get('completed_at') or order.get('cancelled_at') or order.get('created_at') or 0.0)
+            if ts_val > 0.0 and (now - ts_val) >= cutoff:
+                continue
+            terminal_survivors.append((ts_val, idx))
+        if len(terminal_survivors) > cap:
+            terminal_survivors.sort(key=lambda row: (row[0], row[1]))
+            terminal_survivors = terminal_survivors[-cap:] if cap > 0 else []
+        keep_indices = active_indices | {idx for _ts_val, idx in terminal_survivors}
+        removed = len(orders) - len(keep_indices)
+        if removed > 0:
+            self.data['work_orders'] = [orders[i] for i in range(len(orders)) if i in keep_indices]
+        return removed
+
     def _reap_expired_work_orders_unlocked(self, now_ts: float | None = None) -> bool:
         now = float(time.time() if now_ts is None else now_ts)
         changed = False
@@ -2032,6 +2093,8 @@ class CraftingManager:
                     order['claimed_at'] = None
                     order['expires_at'] = None
                     changed = True
+        if self.prune_terminal_records_unlocked(now) > 0:
+            changed = True
         return changed
 
     def post_work_order(
@@ -2174,6 +2237,7 @@ class CraftingManager:
             if ess:
                 rec['essences'][ess] = int(rec['essences'].get(ess) or 0) + 1
             order['status'] = 'cancelled'
+            order['cancelled_at'] = time.time()
 
             refunded_live = False
             if guest_entry is not None and daemon is not None:
@@ -2310,6 +2374,8 @@ class CraftingManager:
                 'outcome': '',
                 'corrupt_bonus_applied': False,
                 'specialist': True,
+                'started_at': round(ts, 2),
+                'updated_at': round(ts, 2),
                 'last_log': (
                     f"Claimed {order['order_id']} for {order['customer']} ({RAID_CATALYSTS[cat]['name']}, "
                     f"Start Q{start_q}, Stab {start_stab})."

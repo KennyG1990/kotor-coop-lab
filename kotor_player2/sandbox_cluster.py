@@ -7,6 +7,7 @@ meet automatically on the same live shard, and empty non-gateway shards
 hibernate cleanly after `idle_shard_ttl_sec`.
 """
 import base64
+import collections
 import concurrent.futures
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -677,13 +678,14 @@ class SandboxClusterCoordinator:
         self._booting_shards = {}  # shard_key -> dict(...)
         self._pending_transfers = []  # queued waiter/nat_wait transfer dispatches
         self._expected_shard_for_player = {}
+        self._expected_shard_expiry = {}
         self._closing = False
         self.last_step_ms = 0.0
         self.max_step_ms = 0.0
         self.cluster_events = []
         self._last_status_write = 0.0
         self._udp_mux = None
-        self._chat_seen_seqs = set()
+        self._chat_seen_seqs = collections.OrderedDict()
         self.started_at = time.time()
         self.recent_errors = []
         self.rcon_history = []
@@ -1137,15 +1139,18 @@ class SandboxClusterCoordinator:
             redirect_target = f'{redirect_target}|game={dest_spec.game_id}'
         tref = str(int(cid)) if cid is not None else gname
         self._expected_shard_for_player[gname.lower()] = dest_key
+        self._expected_shard_expiry[gname.lower()] = now + 120.0
         ok = source_daemon.redirect_guest(tref, redirect_target)
-        if not ok and mux_reserved is not None and self._udp_mux is not None:
-            self._udp_mux.cancel_transfer(
-                mux_reserved[0],
-                mux_reserved[1],
-                old_client_addr=mux_reserved[2],
-                transfer_nonce=mux_reserved[3],
-            )
+        if not ok:
+            if mux_reserved is not None and self._udp_mux is not None:
+                self._udp_mux.cancel_transfer(
+                    mux_reserved[0],
+                    mux_reserved[1],
+                    old_client_addr=mux_reserved[2],
+                    transfer_nonce=mux_reserved[3],
+                )
             self._expected_shard_for_player.pop(gname.lower(), None)
+            self._expected_shard_expiry.pop(gname.lower(), None)
         if ok:
             self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {dest_key} (UDP {dest['port']}).")
             self.write_cluster_status(now=now)
@@ -1153,6 +1158,11 @@ class SandboxClusterCoordinator:
 
     def _poll_pending_transfers(self, now: float | None = None) -> None:
         now = time.monotonic() if now is None else float(now)
+        if self._expected_shard_expiry:
+            expired_players = [k for k, exp in list(self._expected_shard_expiry.items()) if float(exp or 0.0) <= now]
+            for pk in expired_players:
+                self._expected_shard_expiry.pop(pk, None)
+                self._expected_shard_for_player.pop(pk, None)
         ready_items = []
         failed_items = []
         with self._boot_lock:
@@ -1573,7 +1583,7 @@ class SandboxClusterCoordinator:
         self._drain_rcon_queue()
         self._poll_pending_transfers(time.monotonic())
         if hasattr(self, 'council_mgr') and self.council_mgr is not None:
-            for c_entry in self.council_mgr.maybe_tick_census(now=time.time()):
+            for c_entry in self.council_mgr.maybe_tick_census(now=time.time(), async_dispatch=True):
                 tag_ok = 'DECREE' if c_entry.get('accepted') else 'BLOCKED'
                 self._log_event(
                     f"[COUNCIL {tag_ok}] {c_entry.get('short_name')}: "
@@ -1592,6 +1602,8 @@ class SandboxClusterCoordinator:
             if since_boot >= 30.0 and since_occ >= float(self.config.idle_shard_ttl_sec):
                 self._close_shard(shard)
                 del self.shards[zid]
+                self._shard_tick_state.pop(zid, None)
+                self._shard_cached_npcs.pop(zid, None)
                 self._log_event(f"[CLUSTER] Hibernated empty shard {zid}.")
 
         self.last_step_ms = round((time.monotonic() - t0) * 1000.0, 2)
@@ -1634,9 +1646,10 @@ class SandboxClusterCoordinator:
                 key = (src_zid, seq)
                 if key in self._chat_seen_seqs:
                     continue
-                self._chat_seen_seqs.add(key)
+                self._chat_seen_seqs[key] = None
                 if len(self._chat_seen_seqs) > 4096:
-                    self._chat_seen_seqs.clear()
+                    for _ in range(min(512, len(self._chat_seen_seqs))):
+                        self._chat_seen_seqs.popitem(last=False)
                 ch = str(m.get('channel') or 'local').strip().lower()
                 sender_name = str(m.get('name') or 'Player')
                 colour = int(m.get('colour') or 0)

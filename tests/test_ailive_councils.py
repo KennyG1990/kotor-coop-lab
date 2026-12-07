@@ -296,6 +296,121 @@ class AILiveCouncilsAndInfluenceBookTests(unittest.TestCase):
             self.assertGreater(tar_p, sell_v * 2)
             self.assertIn('+Council +10%', note1)
 
+    def test_arch1_async_council_nonblocking_dedup_tariff_cap_and_word_clip(self):
+        import time
+
+        class _SlowAsyncCouncilRouter(_MockCouncilAiRouter):
+            def __init__(self, root_p: Path, c_cfg: sbx_srv.SandboxServerConfig, sleep_sec: float = 2.0):
+                super().__init__(root_p, c_cfg)
+                self.sleep_sec = float(sleep_sec)
+
+            def run_council_sitting(self, picture: dict, legal_moves: list[dict], *, fallback: dict, **kwargs) -> dict:
+                if self.sleep_sec > 0.0:
+                    time.sleep(self.sleep_sec)
+                return super().run_council_sitting(picture, legal_moves, fallback=fallback, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = FakeDedicatedHost('tar_m02aa')
+            host.clients = [{'id': 7, 'name': 'Pilot', 'guest': {'id': 707, 'name': 'Pilot', 'level': 8, 'credits': 1000}}]
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='tar_m02aa',
+                port=27366,
+                bot_count=0,
+                galaxy_mode='k1',
+                council_enabled=True,
+                council_autonomy_mode='autonomous_skirmishes',
+                council_cadence_minutes=1,
+            ).clean()
+
+            def _spawner(scfg, sdir):
+                return dict(proc=None, host=host, log_handle=None, runtime_dir=sdir, control_port=0)
+
+            cluster = sbx_clu.SandboxClusterCoordinator(
+                root, root / 'cluster', cfg, shard_spawner=_spawner, async_shard_boot=False, keep_store_open=True,
+            )
+            slow_router = _SlowAsyncCouncilRouter(root, cfg, sleep_sec=2.0)
+            try:
+                old_router = cluster.ai_router
+                cluster.ai_router = slow_router
+                cluster.council_mgr.ai_router = slow_router
+                old_router.shutdown(wait=False)
+                cluster.boot_gateway()
+                cluster.conquest_mgr.apply_beacon_action('tar_m03aa', 'Scout', 'sith_academy', delta=100.0, bypass_cooldown=True)
+                cluster.council_mgr.record_world_event({
+                    'kind': 'beacon_loss',
+                    'faction_id': 'jedi_order',
+                    'aggressor_faction': 'sith_academy',
+                    'severity': 100,
+                })
+                cluster.council_mgr._state['last_census_at'] = 0.0
+
+                # step_all() must dispatch council LLM asynchronously and return in < 0.10s even while LLM sleeps 2.0s
+                t0 = time.monotonic()
+                cluster.step_all()
+                step_dt = time.monotonic() - t0
+                self.assertLess(step_dt, 0.10, f'step_all stalled on blocking council LLM: {step_dt:.3f}s')
+                self.assertTrue(cluster.council_mgr._inflight_factions)
+                calls_after_first = slow_router.sitting_calls
+
+                # Re-ticking while in-flight must NOT double-dispatch the same in-flight faction
+                cluster.council_mgr.record_world_event({
+                    'kind': 'beacon_loss',
+                    'faction_id': 'jedi_order',
+                    'aggressor_faction': 'sith_academy',
+                    'severity': 100,
+                })
+                dup_out = cluster.council_mgr.maybe_tick_census(now=time.time(), force=True, async_dispatch=True)
+                self.assertEqual(dup_out, [])
+
+                # Wait for 2.0s LLM worker to finish -> next step_all() drains decree + autonomy_mode cleanly
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline and not cluster.council_mgr.recent_book_entries():
+                    time.sleep(0.05)
+                    cluster.step_all()
+                entries = cluster.council_mgr.recent_book_entries()
+                self.assertTrue(len(entries) >= 1)
+                self.assertEqual(entries[0]['autonomy_mode'], 'autonomous_skirmishes')
+                self.assertEqual(calls_after_first, 0)  # first synchronous call wasn't started until background worker ran
+                self.assertEqual(slow_router.sitting_calls, len(cluster.council_mgr.recent_book_entries()))
+                self.assertFalse(cluster.council_mgr._inflight_factions)
+
+                # Tariff cap + expiry pruning bounds active_tariffs to MAX_ACTIVE_TARIFFS (32)
+                for idx in range(40):
+                    cluster.council_mgr._apply_legal_decree(
+                        'hidden_beks', 'raise_rival_tariff', 'tar_m03aa', f'fac_{idx}', 5000.0 + idx,
+                    )
+                self.assertLessEqual(len(cluster.council_mgr._state['active_tariffs']), coun_mod.MAX_ACTIVE_TARIFFS)
+                self.assertEqual(cluster.council_mgr.get_tariff_modifier('tar_m03aa', 'fac_39', now=5050.0), 0.10)
+                self.assertEqual(cluster.council_mgr.get_tariff_modifier('tar_m03aa', 'fac_39', now=9000.0), 0.0)
+                self.assertEqual(cluster.council_mgr._state['active_tariffs'], [])
+
+                # Influence Book menu clips casus_belli cleanly at a word boundary with '...' (no mid-word chop)
+                long_reason = ' '.join(['Sector', 'conquest', 'reinforcements', 'deployed', 'across', 'Tarisan', 'undercity', 'corridors', 'tonight'])
+                cluster.council_mgr._state['entries'].append({
+                    'ts': 6000.0,
+                    'faction_id': 'jedi_order',
+                    'short_name': 'Jedi',
+                    'chosen_move': 'post_war_contracts',
+                    'casus_belli': long_reason,
+                    'outcome': 'contract posted',
+                    'accepted': True,
+                })
+                host.commands.clear()
+                self.assertTrue(comlink_mod.open_influence_book_menu(cluster.shards['tar_m02aa']['daemon'], 7, 'Pilot', host.clients[0], page=0))
+                menu_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox send_menu '))
+                spec_raw = json.loads(base64.b64decode(menu_cmd.split()[-1]).decode('utf-8'))
+                desc_flat = spec_raw['text'].replace('\n', ' ')
+                self.assertIn('...', desc_flat)
+                self.assertNotIn('reinforce', desc_flat.split('...')[0][-9:] if 'corridors' not in desc_flat else '')
+                clipped = comlink_mod._clip_words('alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima', 64)
+                self.assertLessEqual(len(clipped), 64)
+                self.assertTrue(clipped.endswith('...'))
+                self.assertNotIn('jul', clipped)
+            finally:
+                slow_router.shutdown(wait=False)
+                cluster.shutdown()
+
 
 if __name__ == '__main__':
     unittest.main()

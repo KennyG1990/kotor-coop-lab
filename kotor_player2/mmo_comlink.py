@@ -16,6 +16,17 @@ from . import (
 )
 
 
+def _clip_words(text: str, limit: int = 64) -> str:
+    clean = ' '.join(str(text or '').split()).strip()
+    cap = max(8, int(limit or 64))
+    if len(clean) <= cap:
+        return clean
+    cut = clean[: max(1, cap - 3)].rstrip()
+    if ' ' in cut:
+        cut = cut.rsplit(' ', 1)[0].rstrip(' ,;:-')
+    return f'{cut}...' if cut else clean[:cap]
+
+
 def _tier_range_label(tier: int, game_id: str) -> str:
     items = econ.tier_items(tier, game_id=game_id)
     min_lv = min((it.min_level for it in items), default=1)
@@ -467,7 +478,7 @@ def open_influence_book_menu(daemon, cid: int, pname: str, guest_entry: dict, pa
         for idx, e in enumerate(chunk, 1):
             st_tag = 'OK' if e.get('accepted') else 'BLK'
             lines.append(
-                f"{idx}. {e.get('short_name')}: {e.get('chosen_move')} [{st_tag}] - {e.get('casus_belli', '')[:64]}"
+                f"{idx}. {e.get('short_name')}: {e.get('chosen_move')} [{st_tag}] - {_clip_words(e.get('casus_belli', ''), 64)}"
             )
             rows.append(f"{idx}. {e.get('short_name')}: {str(e.get('chosen_move') or '')[:26]} [{st_tag}]"[:62])
             actions.append(

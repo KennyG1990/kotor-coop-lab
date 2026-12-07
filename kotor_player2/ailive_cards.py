@@ -11,7 +11,7 @@ Ported from the `KennyG1990/x4_AiLive` architecture (`aic_uix.lua`, `aic_memory.
 """
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, OrderedDict
 import hashlib
 import json
 import math
@@ -30,6 +30,7 @@ MAX_RECEIPTS = 6
 MAX_DEEDS_PER_RELATION = 3
 
 CARD_VERSION = 1
+DEFAULT_MAX_CARD_CACHE = 256
 
 _WORD_RE = re.compile(r'[a-z0-9]{2,}')
 
@@ -317,13 +318,20 @@ def update_player_relation(
 class NpcCardStore:
     """Atomic, lazy on-demand NPC Card store under `<state_dir>/npc_cards/`."""
 
-    def __init__(self, state_dir, *, lock=None):
+    def __init__(self, state_dir, *, lock=None, max_cache_entries: int = DEFAULT_MAX_CARD_CACHE):
         self.state_dir = Path(state_dir)
         self.cards_dir = self.state_dir / 'npc_cards'
         self.lock = lock if lock is not None else threading.RLock()
-        self._cache: dict[str, dict] = {}
+        self._max_cache_entries = max(1, int(max_cache_entries or DEFAULT_MAX_CARD_CACHE))
+        self._cache: OrderedDict[str, dict] = OrderedDict()
         self.minted_count: int = 0
         self.corrupt_recovered: int = 0
+
+    def _cache_put_unlocked(self, skey: str, card: dict) -> None:
+        self._cache[skey] = card
+        self._cache.move_to_end(skey)
+        while len(self._cache) > self._max_cache_entries:
+            self._cache.popitem(last=False)
 
     def path_for(self, npc_key: str) -> Path:
         return self.cards_dir / f'{sanitize_npc_key(npc_key)}.json'
@@ -337,6 +345,7 @@ class NpcCardStore:
         skey = sanitize_npc_key(npc_key)
         with self.lock:
             if skey in self._cache:
+                self._cache.move_to_end(skey)
                 return json.loads(json.dumps(self._cache[skey]))
             path = self.path_for(skey)
             if not path.is_file():
@@ -344,7 +353,7 @@ class NpcCardStore:
             try:
                 raw = json.loads(path.read_text(encoding='utf-8'))
                 if isinstance(raw, dict) and raw.get('npc_key'):
-                    self._cache[skey] = raw
+                    self._cache_put_unlocked(skey, raw)
                     return json.loads(json.dumps(raw))
             except (OSError, ValueError, TypeError):
                 return None
@@ -388,7 +397,7 @@ class NpcCardStore:
                 self._write_unlocked(skey, loaded)
             else:
                 compact_card_to_limit(loaded)
-            self._cache[skey] = loaded
+            self._cache_put_unlocked(skey, loaded)
             return json.loads(json.dumps(loaded))
 
     def _write_unlocked(self, skey: str, card: dict) -> None:
@@ -406,7 +415,7 @@ class NpcCardStore:
         with self.lock:
             compact_card_to_limit(card, keep_player=keep_player)
             self._write_unlocked(skey, card)
-            self._cache[skey] = json.loads(json.dumps(card))
+            self._cache_put_unlocked(skey, json.loads(json.dumps(card)))
             return json.loads(json.dumps(card))
 
 

@@ -12,6 +12,7 @@ from . import cluster_store as store_mod
 
 GUILD_TAG_RE = re.compile(r'^[A-Za-z0-9]{2,6}$')
 MAX_GUILD_MEMBERS = 40
+MAX_GUILD_INVITES = 512
 
 
 class GuildManager:
@@ -66,6 +67,14 @@ class GuildManager:
             self._load_unlocked()
 
     def _save_unlocked(self) -> None:
+        self.invites = {
+            str(k).strip().lower(): str(v).strip().upper()
+            for k, v in (self.invites or {}).items()
+            if str(k).strip() and str(v).strip().upper() in self.guilds
+        }
+        while len(self.invites) > MAX_GUILD_INVITES:
+            oldest_k = next(iter(self.invites))
+            self.invites.pop(oldest_k, None)
         if self.cluster_store.lock is self.lock:
             self.cluster_store.save_guilds_unlocked(self.guilds, self.invites)
         else:
@@ -130,6 +139,7 @@ class GuildManager:
                 return False, f"{inviter}: {clean_target} is already in a guild."
             if len(g.get('members') or ()) >= MAX_GUILD_MEMBERS:
                 return False, f"{inviter}: <{g['tag']}> is full ({MAX_GUILD_MEMBERS} members max)."
+            self.invites.pop(clean_target.lower(), None)
             self.invites[clean_target.lower()] = g['tag']
             self._save_unlocked()
             return True, f"[GUILD] {inviter} invited {clean_target} to <{g['tag']}> {g['name']}. Type '!guild accept'."

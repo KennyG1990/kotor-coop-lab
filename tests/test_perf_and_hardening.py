@@ -352,6 +352,189 @@ class PerfAndHardeningTests(unittest.TestCase):
             srv.close()
             t.join(timeout=2.0)
 
+    def test_arch1_runtime_pruning_lru_cards_invites_and_cluster_cleanup(self):
+        import collections
+        from kotor_player2 import (
+            ailive_cards as cards_mod,
+            mmo_crafting as craft_mod,
+            mmo_social as social_mod,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._make_fake_root(Path(tmp) / 'mod')
+            hosts = {}
+
+            def _spawner(scfg, sdir):
+                h = _CountingFakeHost(scfg.zone_id)
+                hosts[scfg.zone_id] = h
+                return dict(proc=None, host=h, log_handle=None, runtime_dir=sdir, control_port=0)
+
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='tar_m02aa', port=27355, bot_count=0, idle_shard_ttl_sec=60,
+            ).clean()
+            cluster = sbx_clu.SandboxClusterCoordinator(
+                root, root / 'cluster', cfg, shard_spawner=_spawner, async_shard_boot=False, keep_store_open=True,
+            )
+            try:
+                cluster.boot_gateway()
+                d = cluster.shards['tar_m02aa']['daemon']
+                now_m = 5000.0
+                wall_now = 1_700_700_000.0
+
+                # 1. Server cooldown, HUD, negotiation, crafting session & router cooldown churn
+                for idx in range(120):
+                    p = f'OldPlayer{idx}'
+                    d._unstuck_cd[p] = now_m - 10.0 - idx
+                    d._rest_cd[p] = now_m - 5.0
+                    d._rally_cd[p] = now_m - 1.0
+                    d._medbay_grace_until[p] = now_m - 2.0
+                    d._beacon_contestant_until[p] = now_m - 2.0
+                    d._npc_bark_cd[9000 + idx] = now_m - 2.0
+                    d._recently_evicted[p] = now_m - 2.0
+                    d._sealed_transit_cd[f'{p}:tar_m03aa'] = now_m - 120.0
+                    d._tech_cd[p] = now_m - 900.0
+                    d._last_hud_sent[9000 + idx] = ('old', now_m - 120.0)
+                    d._negotiations[f'{p}::npc'] = {'status': 'open', 'updated_at': wall_now - 1200.0}
+                    d._negotiations[f'{p}::closed'] = {'status': 'agreed', 'updated_at': wall_now - 10.0}
+                    d.ai_router._player_cooldowns[p.lower()] = now_m - 5.0
+
+                # Active entries that MUST survive pruning
+                d._unstuck_cd['ActiveHero'] = now_m + 12.0
+                d._sealed_transit_cd['ActiveHero:tar_m03aa'] = now_m - 3.0
+                d._last_hud_sent[1] = ('live', now_m - 100.0)
+                d._last_hud_sent[99999] = ('recent_disc', now_m - 15.0)
+                d._negotiations['ActiveHero::npc'] = {'status': 'open', 'updated_at': wall_now - 20.0}
+                d.ai_router._player_cooldowns['activehero'] = now_m + 3.0
+
+                # Stale vs fresh crafting sessions + work-order reclaim on stale session
+                d.craft_mgr.sessions['stalecrafter'] = {
+                    'player': 'StaleCrafter',
+                    'started_at': wall_now - 3600.0,
+                    'updated_at': wall_now - 2400.0,
+                    'finished': False,
+                }
+                with d.craft_mgr.lock:
+                    d.craft_mgr._load_unlocked()
+                    d.craft_mgr.data['work_orders'].append({
+                        'order_id': 'WO_STALE_CLAIM',
+                        'customer': 'Patron',
+                        'crafter': 'OldClaimer',
+                        'frame_key': 'lightsaber',
+                        'status': 'claimed',
+                        'expires_at': wall_now + 600.0,
+                        'created_at': wall_now - 100.0,
+                    })
+                    d.craft_mgr._save_unlocked()
+                d.craft_mgr.sessions['oldclaimer'] = {
+                    'player': 'OldClaimer',
+                    'work_order_id': 'WO_STALE_CLAIM',
+                    'started_at': wall_now - 2400.0,
+                    'updated_at': wall_now - 2400.0,
+                    'finished': False,
+                }
+                d.craft_mgr.sessions['activecrafter'] = {
+                    'player': 'ActiveCrafter',
+                    'started_at': wall_now - 60.0,
+                    'updated_at': wall_now - 30.0,
+                    'finished': False,
+                }
+
+                prune_res = d._prune_runtime_state(
+                    now_m,
+                    clients=[{'id': 1, 'name': 'ActiveHero', 'guest': {'id': 201, 'name': 'ActiveHero'}}],
+                    wall_now=wall_now,
+                )
+                self.assertGreaterEqual(prune_res['cooldowns'], 1000)
+                self.assertEqual(list(d._unstuck_cd.keys()), ['ActiveHero'])
+                self.assertEqual(list(d._sealed_transit_cd.keys()), ['ActiveHero:tar_m03aa'])
+                self.assertEqual(d._rest_cd, {})
+                self.assertEqual(d._rally_cd, {})
+                self.assertEqual(d._medbay_grace_until, {})
+                self.assertEqual(d._beacon_contestant_until, {})
+                self.assertEqual(d._npc_bark_cd, {})
+                self.assertEqual(d._recently_evicted, {})
+                self.assertEqual(d._tech_cd, {})
+                self.assertEqual(set(d._last_hud_sent.keys()), {1, 99999})
+                self.assertEqual(list(d._negotiations.keys()), ['ActiveHero::npc'])
+                self.assertEqual(list(d.craft_mgr.sessions.keys()), ['activecrafter'])
+                reopened = next(o for o in d.craft_mgr.list_work_orders(include_claimed=True, now_ts=wall_now) if o['order_id'] == 'WO_STALE_CLAIM')
+                self.assertEqual(reopened['status'], 'open')
+                with d.ai_router._async_lock:
+                    self.assertEqual(list(d.ai_router._player_cooldowns.keys()), ['activehero'])
+
+                # 2. Cluster shard-hibernation cleanup + _expected_shard_for_player TTL + OrderedDict _chat_seen_seqs
+                s2 = cluster.ensure_shard('korr_m33aa')
+                s2['booted_at'] = 10.0
+                s2['last_occupied_at'] = 10.0
+                s2['last_clients'] = []
+                hosts['korr_m33aa'].clients = []
+                cluster._shard_tick_state['korr_m33aa'] = (5, 10.0)
+                cluster._shard_cached_npcs['korr_m33aa'] = [{'id': 99}]
+                cluster._expected_shard_for_player['ghost'] = 'korr_m33aa'
+                cluster._expected_shard_expiry['ghost'] = time.monotonic() - 10.0
+                cluster._expected_shard_for_player['active_t'] = 'tar_m02aa'
+                cluster._expected_shard_expiry['active_t'] = time.monotonic() + 120.0
+
+                cluster.step_all(now=120.0)
+                self.assertNotIn('korr_m33aa', cluster.shards)
+                self.assertNotIn('korr_m33aa', cluster._shard_tick_state)
+                self.assertNotIn('korr_m33aa', cluster._shard_cached_npcs)
+                self.assertNotIn('ghost', cluster._expected_shard_for_player)
+                self.assertEqual(cluster._expected_shard_for_player.get('active_t'), 'tar_m02aa')
+
+                # OrderedDict partial eviction keeps recent 3,585 chat seqs deduplicated
+                s3 = cluster.ensure_shard('danm14aa')
+                self.assertIsInstance(cluster._chat_seen_seqs, collections.OrderedDict)
+                for seq in range(1, 4092):
+                    cluster._chat_seen_seqs[('danm14aa', seq)] = None
+                hosts['danm14aa'].clients = [{'id': 2, 'name': 'Lyra'}]
+                d_dan = s3['daemon']
+                d_dan._supports_poll_events = True
+                d_dan._last_relay_messages = [
+                    {'seq': 4092 + i, 'channel': 'global', 'name': 'Lyra', 'text': f'hi {i}', 'colour': 0, 'phase': 0}
+                    for i in range(10)
+                ]
+                cluster._relay_cross_shard_chat()
+                self.assertLessEqual(len(cluster._chat_seen_seqs), 4096)
+                self.assertNotIn(('danm14aa', 1), cluster._chat_seen_seqs)
+                self.assertIn(('danm14aa', 4100), cluster._chat_seen_seqs)
+                before_replay_cmds = list(hosts['tar_m02aa'].all_cmds)
+                d_dan._last_relay_messages = [
+                    {'seq': 4100, 'channel': 'global', 'name': 'Lyra', 'text': 'hi 8', 'colour': 0, 'phase': 0}
+                ]
+                cluster._relay_cross_shard_chat()
+                self.assertEqual(hosts['tar_m02aa'].all_cmds, before_replay_cmds)
+
+                # 3. NpcCardStore bounded LRU cache preserves disk persistence
+                cstore = cards_mod.NpcCardStore(root / 'card_test', max_cache_entries=4)
+                for idx in range(6):
+                    cstore.load_or_mint(f'npc_{idx}', name=f'NPC {idx}', now=1000.0 + idx)
+                self.assertEqual(len(cstore._cache), 4)
+                self.assertEqual(len(cstore.existing_keys()), 6)
+                # Accessing npc_2 moves it to MRU so minting npc_6 evicts npc_3, not npc_2
+                self.assertIsNotNone(cstore.get_if_exists('npc_2'))
+                cstore.load_or_mint('npc_6', name='NPC 6', now=1010.0)
+                self.assertIn('npc_2', cstore._cache)
+                self.assertNotIn('npc_3', cstore._cache)
+
+                # 4. GuildManager.invites drops invalid guild tags and caps at MAX_GUILD_INVITES
+                gm = d.guild_mgr
+                self.assertTrue(gm.create('Leader', 'ORDO', 'Clan Ordo')[0])
+                with gm.lock:
+                    gm._load_unlocked()
+                    for idx in range(social_mod.MAX_GUILD_INVITES + 25):
+                        gm.invites[f'inv_{idx}'] = 'ORDO'
+                    gm.invites['stale_deleted_tag'] = 'GONE'
+                    gm._save_unlocked()
+                with gm.lock:
+                    gm._load_unlocked()
+                    self.assertNotIn('stale_deleted_tag', gm.invites)
+                    self.assertLessEqual(len(gm.invites), social_mod.MAX_GUILD_INVITES)
+                    self.assertIn(f'inv_{social_mod.MAX_GUILD_INVITES + 24}', gm.invites)
+                    self.assertNotIn('inv_0', gm.invites)
+            finally:
+                cluster.shutdown()
+
 
 if __name__ == '__main__':
     unittest.main()
