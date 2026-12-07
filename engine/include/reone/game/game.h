@@ -435,6 +435,8 @@ public:
     FloatingText &floatingText() { return _floatingText; }
     VisualEffectPresenter &visualEffectPresenter() { return _visualEffectPresenter; }
     ScriptRunner &scriptRunner() { return *_scriptRunner; }
+    const ScriptRunner &scriptRunner() const { return *_scriptRunner; }
+    bool hasScriptRunner() const { return _scriptRunner != nullptr; }
     ScriptEventQueue &scriptEvents() { return _scriptEvents; }
     const ScriptEventQueue &scriptEvents() const { return _scriptEvents; }
     Map &map() { return *_map; }

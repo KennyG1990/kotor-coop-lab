@@ -1182,6 +1182,7 @@ void CoopSession::clientHandleSessionFlags(const std::string &payload) {
     _clientNoPause = true;
     _clientNoStory = payload.find("noStory=1") != std::string::npos;
     _clientHostDedicated = payload.find("dedicated=1") != std::string::npos;
+    syncNoStoryState();
     if (_clientHostDedicated) {
         auto controlled = localObjectForHost(controlledHostId());
         if (auto dummy = _game.party().actualPlayer(); dummy && dummy != controlled) {

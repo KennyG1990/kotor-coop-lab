@@ -240,6 +240,7 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
     }
     _pauseCooldown.setSeconds(_config.pauseCooldown);
     _scale = coopEnemyScale(1, _config.enemyScaling);
+    syncNoStoryState();
     info(std::string("Co-op: ") + coopRoleName(_config.role) + " session, mode " + _config.mode + ", over " +
          (_transport ? _transport->describe() : std::string("no transport")));
 }
@@ -276,6 +277,9 @@ CoopSession::~CoopSession() {
         _game.scriptRunner().setSuppressed(false);
     } else if (isHost()) {
         _game.setPartyDefeatHandler(nullptr); // the single-player death screen again
+    }
+    if (_game.hasScriptRunner()) {
+        _game.scriptRunner().setNoStoryMode(false);
     }
     if (_joinQueue.prompted() && _game._confirmPopup && _game._confirmPopup->isVisible() &&
         _game._confirmPopup->serial() == _joinQueue.promptSerial()) {
@@ -4488,12 +4492,46 @@ json::object CoopSession::statusJson() const {
             root["lastResult"] = std::move(result);
         }
     }
+    appendNoStoryTelemetry(root);
     return root;
+}
+
+void CoopSession::syncNoStoryState() {
+    const bool noStory = sandboxNoStory();
+    if (_game.hasScriptRunner()) {
+        _game.scriptRunner().setNoStoryMode(noStory);
+    }
+    if (noStory) {
+        if (auto module = _game.module()) {
+            if (auto area = module->area()) {
+                area->purgeSandboxStoryObjects();
+            }
+        }
+    }
+}
+
+void CoopSession::appendNoStoryTelemetry(json::object &root) const {
+    root["noStoryMode"] = sandboxNoStory();
+    root["suppressedStoryEvents"] = _game.hasScriptRunner() ? _game.scriptRunner().suppressedStoryEvents() : 0u;
+    uint32_t filteredTriggers = 0;
+    uint32_t filteredEncounters = 0;
+    uint32_t unsealedDoors = 0;
+    if (auto module = _game.module()) {
+        if (auto area = module->area()) {
+            filteredTriggers = area->sandboxFilteredTriggers();
+            filteredEncounters = area->sandboxFilteredEncounters();
+            unsealedDoors = area->sandboxUnsealedDoors();
+        }
+    }
+    root["sandboxFilteredTriggers"] = filteredTriggers;
+    root["sandboxFilteredEncounters"] = filteredEncounters;
+    root["sandboxUnsealedDoors"] = unsealedDoors;
 }
 
 json::object CoopSession::dumpJson() const {
     json::object root;
     root["role"] = coopRoleName(_config.role);
+    appendNoStoryTelemetry(root);
     if (!isClient()) {
         return root;
     }

@@ -17,6 +17,10 @@
 
 #include "reone/game/script/runner.h"
 
+#include <cstring>
+
+#include <boost/algorithm/string/case_conv.hpp>
+
 #include "reone/game/script/savedsituation.h"
 #include "reone/game/game.h"
 #include "reone/resource/k2merge.h"
@@ -39,8 +43,39 @@ IRoutines *ScriptRunner::routinesFor(const ScriptProgram &program) {
     return &_routines;
 }
 
-int ScriptRunner::run(const std::string &resRef, const std::vector<Argument> &args) {
+bool ScriptRunner::isAllowedNestedMechanicsScript(const std::string &resRef) {
+    std::string lower = boost::to_lower_copy(resRef);
+    if (lower.rfind(resource::kK2ScriptPrefix, 0) == 0) {
+        lower.erase(0, std::strlen(resource::kK2ScriptPrefix));
+    }
+    if (lower.empty()) {
+        return false;
+    }
+    static constexpr const char *kAllowedPrefixes[] = {
+        "k_sp",
+        "k_sup_",
+        "k_inc_",
+        "k_ai_",
+        "k_def_",
+        "k_act_",
+    };
+    for (const char *prefix : kAllowedPrefixes) {
+        if (lower.rfind(prefix, 0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int ScriptRunner::run(
+    const std::string &resRef,
+    const std::vector<Argument> &args,
+    ScriptRunPolicy policy) {
     if (_suppressed) {
+        return -1;
+    }
+    if (_noStoryMode && policy != ScriptRunPolicy::Mechanics) {
+        recordSuppressedStoryEvent();
         return -1;
     }
     auto program = _scripts.get(resRef);
@@ -55,15 +90,19 @@ int ScriptRunner::run(const std::string &resRef, const std::vector<Argument> &ar
     ctx->routines = routines;
     ctx->args = args;
 
+    if (policy == ScriptRunPolicy::Mechanics) {
+        MechanicsScope scope(*this);
+        return VirtualMachine(program, std::move(ctx)).run();
+    }
     return VirtualMachine(program, std::move(ctx)).run();
 }
 
-int ScriptRunner::run(const std::string &resRef, uint32_t callerId) {
+int ScriptRunner::run(const std::string &resRef, uint32_t callerId, ScriptRunPolicy policy) {
     std::vector<Argument> args;
     if (callerId) {
         args.emplace_back(script::ArgKind::Caller, Variable::ofObject(callerId));
     }
-    return run(resRef, args);
+    return run(resRef, args, policy);
 }
 
 int ScriptRunner::run(
@@ -71,6 +110,10 @@ int ScriptRunner::run(
     const Game &game,
     const std::vector<Argument> &args) {
     if (_suppressed || !game.hasPlayableRuntimeSession() || !continuation.isCurrent(game)) {
+        return -1;
+    }
+    if (_noStoryMode && !continuation.isMechanicsOrigin()) {
+        recordSuppressedStoryEvent();
         return -1;
     }
 
@@ -86,6 +129,10 @@ int ScriptRunner::run(
     ctx->routines = routines;
     ctx->args = args;
     ctx->savedState = std::make_shared<ExecutionState>(*continuation._state);
+    if (continuation.isMechanicsOrigin()) {
+        MechanicsScope scope(*this);
+        return VirtualMachine(continuation._state->program, std::move(ctx)).run();
+    }
     return VirtualMachine(continuation._state->program, std::move(ctx)).run();
 }
 

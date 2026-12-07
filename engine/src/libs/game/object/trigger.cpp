@@ -231,6 +231,9 @@ void Trigger::update(float dt) {
             continue;
         }
         if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+            if (_game.hasScriptRunner()) {
+                _game.scriptRunner().recordSuppressedStoryEvent();
+            }
             continue;
         }
 
@@ -257,8 +260,13 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
     }
     // Kept before a trap goes off, so its script reads the victim.
     setLastEntered(entering);
+    const bool noStory = (_game.coop() && _game.coop()->sandboxNoStory());
     if (object && isTrap() && trapFiresOn(*object)) {
-        if (partyHoldsTrapKey()) {
+        if (noStory) {
+            if (_game.hasScriptRunner()) {
+                _game.scriptRunner().recordSuppressedStoryEvent();
+            }
+        } else if (partyHoldsTrapKey()) {
             // The trap's key, held by the party, disarms it instead.
             disarmTrap(object->id());
         } else {
@@ -268,7 +276,10 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
     if (_onEnter.empty() || held) {
         return;
     }
-    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+    if (noStory) {
+        if (_game.hasScriptRunner()) {
+            _game.scriptRunner().recordSuppressedStoryEvent();
+        }
         return;
     }
 
@@ -284,6 +295,9 @@ void Trigger::runClickScript(uint32_t clickerId) {
         return;
     }
     if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        if (_game.hasScriptRunner()) {
+            _game.scriptRunner().recordSuppressedStoryEvent();
+        }
         return;
     }
     if (auto *coop = _game.coop()) {
@@ -521,8 +535,27 @@ bool Trigger::partyHoldsTrapKey() const {
     return false;
 }
 
+void Trigger::stripStoryScriptsForSandbox() {
+    _onEnter.clear();
+    _onExit.clear();
+    _onClick.clear();
+    _onHeartbeat.clear();
+    _onUserDefined.clear();
+    _onDisarm.clear();
+    _onTrapTriggered.clear();
+    _trapFlag = 0;
+    _trapFlagged = false;
+    removeTrapMarker();
+}
+
 void Trigger::fireTrap(uint32_t victimId) {
     if (!isTrap()) {
+        return;
+    }
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        if (_game.hasScriptRunner()) {
+            _game.scriptRunner().recordSuppressedStoryEvent();
+        }
         return;
     }
     std::string script = _onTrapTriggered;
@@ -550,6 +583,12 @@ void Trigger::fireTrap(uint32_t victimId) {
 }
 
 void Trigger::disarmTrap(uint32_t disarmerId) {
+    if (auto *coop = _game.coop(); coop && coop->sandboxNoStory()) {
+        if (_game.hasScriptRunner()) {
+            _game.scriptRunner().recordSuppressedStoryEvent();
+        }
+        return;
+    }
     _lastDisarmedBy = disarmerId;
     _trapFlag = 0;
     removeTrapMarker();

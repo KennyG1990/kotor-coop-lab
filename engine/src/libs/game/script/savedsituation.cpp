@@ -201,11 +201,14 @@ std::shared_ptr<SavedScriptContinuation> SavedScriptContinuation::fromRuntime(
     std::shared_ptr<script::ExecutionState> state,
     std::string scriptName,
     const Game &game) {
+    bool mechanicsOrigin = game.hasScriptRunner() && game.scriptRunner().inMechanicsExecution();
     return std::shared_ptr<SavedScriptContinuation>(
         new SavedScriptContinuation(
             std::move(state),
             std::move(scriptName),
-            game._runtimeSessionGeneration));
+            game._runtimeSessionGeneration,
+            nullptr,
+            mechanicsOrigin));
 }
 
 SavedScriptSituationImportResult SavedScriptSituationImporter::import(

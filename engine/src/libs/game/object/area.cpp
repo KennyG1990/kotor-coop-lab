@@ -31,10 +31,14 @@
 #include "reone/game/game.h"
 #include "reone/game/location.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/encounter.h"
 #include "reone/game/object/store.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/object/waypoint.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
+
+#include <boost/algorithm/string/predicate.hpp>
 #include "reone/game/room.h"
 #include "reone/game/script/runner.h"
 #include "reone/game/surfaces.h"
@@ -358,7 +362,44 @@ void Area::loadAmbientColor(const resource::generated::ARE &are) {
     applySceneProperties();
 }
 
+static bool isSandboxNoStoryActive(Game &game) {
+    auto *coop = game.coop();
+    return coop && coop->sandboxNoStory();
+}
+
+static bool isPreservedSandboxTrigger(const resource::Gff &gff, resource::IGffs &gffs) {
+    std::string linkedModule;
+    std::string tag;
+    gff.readResRef(linkedModule, "LinkedToModule");
+    gff.readString(tag, "Tag");
+    if (linkedModule.empty() || tag.empty()) {
+        std::string tpl;
+        if (gff.readResRef(tpl, "TemplateResRef") && !tpl.empty()) {
+            if (auto utt = gffs.get(tpl, resource::ResType::Utt)) {
+                if (linkedModule.empty()) {
+                    utt->readResRef(linkedModule, "LinkedToModule");
+                }
+                if (tag.empty()) {
+                    utt->readString(tag, "Tag");
+                }
+            }
+        }
+    }
+    return !linkedModule.empty() || boost::iequals(tag, "ebn12_ebonexit");
+}
+
+static bool isPreservedSandboxTriggerObject(const Trigger &trigger) {
+    return !trigger.linkedToModule().empty() || boost::iequals(trigger.tag(), "ebn12_ebonexit");
+}
+
 void Area::loadScripts(const resource::generated::ARE &are) {
+    if (isSandboxNoStoryActive(_game)) {
+        _onEnter.clear();
+        _onExit.clear();
+        _onHeartbeat.clear();
+        _onUserDefined.clear();
+        return;
+    }
     _onEnter = are.OnEnter;
     _onExit = are.OnExit;
     _onHeartbeat = are.OnHeartbeat;
@@ -691,10 +732,16 @@ void Area::loadCreatures(const resource::Gff &gff, const SerializedIdentityConte
 }
 
 void Area::loadDoors(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
+    const bool noStory = isSandboxNoStoryActive(_game);
     for (auto &doorGff : gff.getList("Door List")) {
         auto door = _game.newDoor(*doorGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             door->captureSaveRecord(*doorGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
+        }
+        if (noStory && !door->isStatic() && door->linkedToModule().empty() &&
+            door->isLocked() && (door->plotFlag() || door->isKeyRequired())) {
+            door->unsealPlotLockForSandbox();
+            ++_sandboxUnsealedDoors;
         }
         add(door);
     }
@@ -721,10 +768,18 @@ void Area::loadWaypoints(const resource::Gff &gff, const SerializedIdentityConte
 }
 
 void Area::loadTriggers(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
+    const bool noStory = isSandboxNoStoryActive(_game);
     for (auto &triggerGff : gff.getList("TriggerList")) {
+        if (noStory && !isPreservedSandboxTrigger(*triggerGff, _services.resource.gffs)) {
+            ++_sandboxFilteredTriggers;
+            continue;
+        }
         auto trigger = _game.newTrigger(*triggerGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             trigger->captureSaveRecord(*triggerGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
+        }
+        if (noStory) {
+            trigger->stripStoryScriptsForSandbox();
         }
         add(trigger);
     }
@@ -759,12 +814,75 @@ void Area::loadCameras(const resource::Gff &gff, const SerializedIdentityContext
 }
 
 void Area::loadEncounters(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
-    for (auto &encounterGff : gff.getList("Encounter List")) {
+    const auto &encounters = gff.getList("Encounter List");
+    if (isSandboxNoStoryActive(_game)) {
+        _sandboxFilteredEncounters += static_cast<uint32_t>(encounters.size());
+        return;
+    }
+    for (auto &encounterGff : encounters) {
         auto encounter = _game.newEncounter(*encounterGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             encounter->captureSaveRecord(*encounterGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
         }
         add(encounter);
+    }
+}
+
+void Area::purgeSandboxStoryObjects() {
+    _onEnter.clear();
+    _onExit.clear();
+    _onHeartbeat.clear();
+    _onUserDefined.clear();
+
+    std::vector<uint32_t> triggerIdsToRemove;
+    if (auto it = _objectsByType.find(ObjectType::Trigger); it != _objectsByType.end()) {
+        for (const auto &obj : it->second) {
+            if (!obj) {
+                continue;
+            }
+            auto &trigger = static_cast<Trigger &>(*obj);
+            if (isPreservedSandboxTriggerObject(trigger)) {
+                trigger.stripStoryScriptsForSandbox();
+            } else {
+                triggerIdsToRemove.push_back(trigger.id());
+            }
+        }
+    }
+    for (uint32_t id : triggerIdsToRemove) {
+        doDestroyObject(id);
+        ++_sandboxFilteredTriggers;
+    }
+
+    std::vector<uint32_t> encounterIdsToRemove;
+    if (auto it = _objectsByType.find(ObjectType::Encounter); it != _objectsByType.end()) {
+        for (const auto &obj : it->second) {
+            if (obj) {
+                encounterIdsToRemove.push_back(obj->id());
+            }
+        }
+    }
+    for (uint32_t id : encounterIdsToRemove) {
+        doDestroyObject(id);
+        ++_sandboxFilteredEncounters;
+    }
+
+    bool unsealedAny = false;
+    if (auto it = _objectsByType.find(ObjectType::Door); it != _objectsByType.end()) {
+        for (const auto &obj : it->second) {
+            if (!obj) {
+                continue;
+            }
+            auto &door = static_cast<Door &>(*obj);
+            if (!door.isStatic() && door.linkedToModule().empty() &&
+                door.isLocked() && (door.plotFlag() || door.isKeyRequired())) {
+                door.unsealPlotLockForSandbox();
+                ++_sandboxUnsealedDoors;
+                unsealedAny = true;
+            }
+        }
+    }
+    if (unsealedAny) {
+        refreshPathBarriers();
     }
 }
 
@@ -2386,6 +2504,12 @@ bool Area::refuseTransitionWhilePartyIsDown(const Object &activator) {
     if (!anyDown) {
         return false;
     }
+    if (isSandboxNoStoryActive(_game)) {
+        if (_game.hasScriptRunner()) {
+            _game.scriptRunner().recordSuppressedStoryEvent();
+        }
+        return true;
+    }
     debug("trigger: transition refused, a party member is down");
     _game.scriptRunner().run(kTransitionFailScript, activator.id());
     return true;
@@ -2422,7 +2546,7 @@ void Area::updateHeartbeat(float dt) {
                 if (auto row = stateScriptRow(*creature)) {
                     std::string script(stateScriptName(_services.resource.twoDas, *row));
                     if (!script.empty()) {
-                        _game.scriptRunner().run(script, creature->id());
+                        _game.scriptRunner().run(script, creature->id(), ScriptRunPolicy::Mechanics);
                     }
                 }
             }

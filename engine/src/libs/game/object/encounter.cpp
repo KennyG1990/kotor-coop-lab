@@ -247,7 +247,18 @@ bool Encounter::qualifiesAsTrigger(const Creature &creature) const {
     return !_playerOnly || _game.party().isMember(creature);
 }
 
+static bool skipEncounterStoryScript(Game &game) {
+    auto *coop = game.coop();
+    return coop && coop->sandboxNoStory();
+}
+
 void Encounter::checkTrigger(uint32_t entering) {
+    if (skipEncounterStoryScript(_game)) {
+        if (_game.hasScriptRunner()) {
+            _game.scriptRunner().recordSuppressedStoryEvent();
+        }
+        return;
+    }
     if (!_active || _savedRuntimeState.started) {
         return;
     }
@@ -501,11 +512,6 @@ bool Encounter::findSpawnSpot(const Creature &creature, const glm::vec3 &origin,
         }
     }
     return false;
-}
-
-static bool skipEncounterStoryScript(Game &game) {
-    auto *coop = game.coop();
-    return coop && coop->sandboxNoStory();
 }
 
 void Encounter::runExhaustedScript() {

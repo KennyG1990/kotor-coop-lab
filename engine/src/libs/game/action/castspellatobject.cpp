@@ -72,7 +72,7 @@ static void runScript(Game &game, const Spell &spell, const Object &caster, cons
     if (castItem != script::kObjectInvalid) {
         args.push_back({script::ArgKind::SpellCastItem, script::Variable::ofObject(castItem)});
     }
-    game.scriptRunner().run(spell.impactScript, args);
+    game.scriptRunner().run(spell.impactScript, args, ScriptRunPolicy::Mechanics);
 }
 
 void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {

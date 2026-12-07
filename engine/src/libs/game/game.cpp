@@ -3212,6 +3212,12 @@ void Game::setCursorType(CursorType type) {
 }
 
 void Game::playVideo(const std::string &name) {
+    if (_coop && _coop->sandboxNoStory()) {
+        if (hasScriptRunner()) {
+            _scriptRunner->recordSuppressedStoryEvent();
+        }
+        return;
+    }
     _moduleTransitionMovies = std::queue<std::string>();
     startVideo(name);
 }
@@ -6463,6 +6469,9 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         return;
     }
     if (_coop && _coop->sandboxNoStory()) {
+        if (hasScriptRunner()) {
+            _scriptRunner->recordSuppressedStoryEvent();
+        }
         _globalFade.finishDialog(admission);
         return;
     }
@@ -7630,7 +7639,7 @@ void Game::consoleRunScript(const ConsoleArgs &args) {
         vars.push_back(script::Argument::fromString(std::string(args[i].value())));
     }
 
-    int result = scriptRunner().run(resRef, vars);
+    int result = scriptRunner().run(resRef, vars, ScriptRunPolicy::Mechanics);
     _console.printLine(str(boost::format("%s -> %d") % resRef % result));
 }
 

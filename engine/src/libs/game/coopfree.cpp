@@ -2605,6 +2605,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "init_host") {
         _sandboxHostActive = true;
+        syncNoStoryState();
         _game._globalFade.resetSession();
         _game._dialogFade.resetSession();
         {
@@ -3823,6 +3824,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         _authoritativeVault = (flag != 0);
         if (flag != 0) {
             _sandboxHostActive = true;
+            syncNoStoryState();
         }
         out["ok"] = true;
         out["strict"] = _authoritativeVault;

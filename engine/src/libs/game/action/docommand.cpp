@@ -22,8 +22,10 @@
 #include "reone/script/program.h"
 #include "reone/script/virtualmachine.h"
 
+#include "reone/game/game.h"
 #include "reone/game/modulesnapshot.h"
 #include "reone/game/object.h"
+#include "reone/game/script/runner.h"
 #include "reone/game/script/savedsituation.h"
 #include "reone/system/exception/validation.h"
 
@@ -65,7 +67,31 @@ void runCommandAsActor(const ExecutionContext &command, Object &actor) {
     VirtualMachine(program, std::move(executionCtx)).run();
 }
 
+DoCommandAction::DoCommandAction(Game &game, ServicesView &services, std::shared_ptr<script::ExecutionContext> actionToDo) :
+    Action(game, services, ActionType::DoCommand),
+    _actionToDo(std::move(actionToDo)),
+    _mechanicsOrigin(game.hasScriptRunner() && game.scriptRunner().inMechanicsExecution()) {
+}
+
 void DoCommandAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    if (_game.hasScriptRunner()) {
+        auto &runner = _game.scriptRunner();
+        if (runner.isSuppressed()) {
+            complete();
+            return;
+        }
+        if (runner.isNoStoryMode() && !_mechanicsOrigin) {
+            runner.recordSuppressedStoryEvent();
+            complete();
+            return;
+        }
+        if (_mechanicsOrigin) {
+            ScriptRunner::MechanicsScope scope(runner);
+            runCommandAsActor(*_actionToDo, actor);
+            complete();
+            return;
+        }
+    }
     runCommandAsActor(*_actionToDo, actor);
     complete();
 }

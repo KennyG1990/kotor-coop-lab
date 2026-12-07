@@ -264,7 +264,11 @@ static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineCo
         sScript = std::string(resource::kK2ScriptPrefix) + sScript;
     }
 
-    ctx.game.scriptRunner().run(sScript, scriptArgs);
+    auto policy = (ctx.game.scriptRunner().inMechanicsExecution() &&
+                   ScriptRunner::isAllowedNestedMechanicsScript(sScript))
+                      ? ScriptRunPolicy::Mechanics
+                      : ScriptRunPolicy::Story;
+    ctx.game.scriptRunner().run(sScript, scriptArgs, policy);
 
     return Variable::ofNull();
 }
@@ -7395,6 +7399,12 @@ static Variable GetIsDebilitated(const std::vector<Variable> &args, const Routin
 }
 
 static Variable PlayMovie(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    if (auto *coop = ctx.game.coop(); coop && coop->sandboxNoStory()) {
+        if (ctx.game.hasScriptRunner()) {
+            ctx.game.scriptRunner().recordSuppressedStoryEvent();
+        }
+        return Variable::ofNull();
+    }
     // Load
     auto sMovie = getString(args, 0);
     auto nStreamingMusic = getIntOrElse(args, 1, 0);

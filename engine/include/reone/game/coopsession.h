@@ -199,7 +199,10 @@ public:
     bool isHost() const { return _config.role == CoopRole::Host; }
     bool isSandboxHost() const { return isHost() && _sandboxHostActive; }
     constexpr bool pauseDisabled() const { return true; }
-    bool sandboxNoStory() const { return isHost() && (_config.noStory || _config.dedicated || _sandboxHostActive); }
+    bool sandboxNoStory() const {
+        return isHost() ? (_config.noStory || _config.dedicated || _sandboxHostActive)
+                        : (isClient() && (_config.noStory || _clientNoStory));
+    }
 
     /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */
     CoopLootLedger &lootLedger() { return _lootLedger; }
@@ -1243,6 +1246,8 @@ private:
     uint64_t _mmoHudUpdates {0};
     bool _isolateNewGuests {false};
     std::map<std::string, uint32_t> _expectedPhases; // lowercase player name -> instance phaseId
+    void syncNoStoryState();
+    void appendNoStoryTelemetry(boost::json::object &root) const;
 
     // Host
     void hostHandleConnected(const net::TransportEvent &event);

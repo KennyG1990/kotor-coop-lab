@@ -1,0 +1,120 @@
+{
+  "spec_id": "NOSTORY-1",
+  "date_utc": "2026-12-07",
+  "title": "In-Memory Load-Time Story Filtering, Central VM Choke Point, and Solo --coop-no-story Wiring",
+  "status": "VERIFIED",
+  "binary_artifact": {
+    "path": "play/fork/engine.exe",
+    "staged_copies": [
+      "play/fork/engine.exe",
+      "play/fork/host/engine.exe",
+      "play/fork/join/engine.exe"
+    ],
+    "bytes": 11224576,
+    "sha256": "5609c2afb50293fdf7df50978c5e99e827ee04f2d21e1152935ceac425a95188"
+  },
+  "checks": {
+    "cpp_gtest": {
+      "filter": "NoStoryTest.*:Area.*:CraftForgeTest.*:Dedicated.*:Coop*:Determinism*",
+      "total_run": 317,
+      "passed": 316,
+      "skipped": 1,
+      "skipped_note": "Pre-existing KOTOR_DETERMINISM_DUMP optional dump writer test in engine/test/game/determinism.cpp",
+      "failed": 0,
+      "duration_ms": 3082,
+      "nostory_test_suites": [
+        "NoStoryTest.script_runner_blocks_story_scripts_and_allows_mechanics_and_nested_combat_scripts",
+        "NoStoryTest.deferred_docommand_and_saved_continuation_honor_mechanics_origin",
+        "NoStoryTest.area_load_git_filters_story_triggers_encounters_and_unseals_plot_doors",
+        "NoStoryTest.runtime_seals_suppress_spell_cast_at_sync_client_flags_and_avoid_terminal_wedge"
+      ]
+    },
+    "python_unit": {
+      "files": [
+        "tests/test_zero_pause_story_off_and_raids.py",
+        "tests/test_local_host.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_qa_launcher_and_udp_mux.py"
+      ],
+      "passed": 38,
+      "failed": 0,
+      "duration_s": 34.46
+    },
+    "live_mmo_harness": {
+      "script": "tools/mmo_telegraph_nopause_nostory_harness.py",
+      "passed": true,
+      "passed_count": 6,
+      "total_count": 6,
+      "zones_verified": {
+        "tar_m02aa": {
+          "client_no_story": true,
+          "host_no_story": true,
+          "host_filtered_triggers": 6,
+          "client_paused": false,
+          "host_paused": false,
+          "conv": null,
+          "lv50_boss_hp": 30008,
+          "aoe_resolve_inside_hit": 1,
+          "aoe_resolve_outside_hit": 0,
+          "shot_bytes": 2576245
+        },
+        "501ond": {
+          "client_no_story": true,
+          "host_no_story": true,
+          "host_filtered_triggers": 6,
+          "client_conv": null,
+          "host_conv": null,
+          "client_movie": false,
+          "host_movie": false,
+          "paused": false
+        },
+        "711kor": {
+          "client_no_story": true,
+          "host_no_story": true,
+          "host_filtered_triggers": 13,
+          "conv": null,
+          "revan_level": 50,
+          "revan_hp": 30003,
+          "shot_bytes": 2882264
+        }
+      }
+    },
+    "live_solo_sandbox_probe": {
+      "passed": true,
+      "no_story_flag": true,
+      "orphan_engine_count": 0,
+      "zones": {
+        "tar_m02aa": {
+          "noStoryMode": true,
+          "coopDumpNoStoryMode": true,
+          "sandboxFilteredTriggers": 6,
+          "sandboxFilteredEncounters": 0,
+          "sandboxUnsealedDoors": 0,
+          "conversation": null,
+          "movie": false,
+          "paused": false
+        },
+        "danm14aa": {
+          "noStoryMode": true,
+          "coopDumpNoStoryMode": true,
+          "sandboxFilteredTriggers": 7,
+          "sandboxFilteredEncounters": 0,
+          "sandboxUnsealedDoors": 0,
+          "conversation": null,
+          "movie": false,
+          "paused": false
+        },
+        "tar_m03aa": {
+          "noStoryMode": true,
+          "coopDumpNoStoryMode": true,
+          "sandboxFilteredTriggers": 11,
+          "sandboxFilteredEncounters": 4,
+          "sandboxUnsealedDoors": 1,
+          "conversation": null,
+          "movie": false,
+          "paused": false
+        }
+      }
+    }
+  }
+}

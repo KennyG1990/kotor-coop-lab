@@ -48,12 +48,12 @@ def main(argv=None):
         profile = ProfileStore(run_dir / 'profile.json')
         bridge = GameBridge(ROOT, profile, host_port=host_port, visible=visible,
                             host_runtime=run_dir / 'host', guest_runtime=run_dir / 'guest',
-                            **overlay_kw)
+                            no_story=True, **overlay_kw)
     else:
         profile_path = ROOT / 'local' / 'player2' / 'sandbox-profile.json'
         profile_path.parent.mkdir(parents=True, exist_ok=True)
         profile = ProfileStore(profile_path)
-        bridge = GameBridge(ROOT, profile, host_port=27015, visible=visible, **overlay_kw)
+        bridge = GameBridge(ROOT, profile, host_port=27015, visible=visible, no_story=True, **overlay_kw)
 
     bridge.launch_host(for_companion=False)
     try:

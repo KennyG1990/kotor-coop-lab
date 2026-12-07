@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <cstdint>
+#include <string>
+#include <vector>
+
 #include "reone/script/types.h"
 #include "reone/script/variable.h"
 
@@ -40,8 +44,31 @@ namespace game {
 class Game;
 class SavedScriptContinuation;
 
+enum class ScriptRunPolicy {
+    Story,
+    Mechanics,
+};
+
 class ScriptRunner {
 public:
+    class MechanicsScope {
+    public:
+        explicit MechanicsScope(ScriptRunner &runner) :
+            _runner(runner) {
+            ++_runner._mechanicsDepth;
+        }
+        ~MechanicsScope() {
+            if (_runner._mechanicsDepth > 0) {
+                --_runner._mechanicsDepth;
+            }
+        }
+        MechanicsScope(const MechanicsScope &) = delete;
+        MechanicsScope &operator=(const MechanicsScope &) = delete;
+
+    private:
+        ScriptRunner &_runner;
+    };
+
     ScriptRunner(script::IRoutines &routines, resource::IScripts &scripts) :
         _routines(routines),
         _scripts(scripts) {
@@ -49,11 +76,15 @@ public:
 
     int run(
         const std::string &resRef,
-        const std::vector<script::Argument> &args);
+        const std::vector<script::Argument> &args,
+        ScriptRunPolicy policy = ScriptRunPolicy::Story);
 
     // Run a script with a single ArgKind::Caller argument. When callerId is 0,
     // run a script without arguments.
-    int run(const std::string &resRef, uint32_t callerId = 0);
+    int run(
+        const std::string &resRef,
+        uint32_t callerId = 0,
+        ScriptRunPolicy policy = ScriptRunPolicy::Story);
 
     int run(
         const SavedScriptContinuation &continuation,
@@ -73,6 +104,20 @@ public:
     bool isSuppressed() const { return _suppressed; }
 
     /**
+     * When sandbox no-story mode is enabled, only combat/status mechanics scripts
+     * run cleanly inside the VM; vanilla area/module/quest/dialogue scripts are
+     * blocked at the central choke point and counted in `suppressedStoryEvents`.
+     */
+    void setNoStoryMode(bool noStory) { _noStoryMode = noStory; }
+    bool isNoStoryMode() const { return _noStoryMode; }
+    bool inMechanicsExecution() const { return _mechanicsDepth > 0; }
+    uint32_t suppressedStoryEvents() const { return _suppressedStoryEvents; }
+    void recordSuppressedStoryEvent() { ++_suppressedStoryEvents; }
+    void resetSuppressedStoryEvents() { _suppressedStoryEvents = 0; }
+
+    static bool isAllowedNestedMechanicsScript(const std::string &resRef);
+
+    /**
      * K2's routine table, for K2 programs (names with the "k2:" prefix) that
      * the K2 systems merge runs in a K1 session. Null: K2 programs run
      * nothing.
@@ -87,6 +132,9 @@ private:
     resource::IScripts &_scripts;
     script::IRoutines *_k2Routines {nullptr};
     bool _suppressed {false};
+    bool _noStoryMode {false};
+    uint32_t _mechanicsDepth {0};
+    uint32_t _suppressedStoryEvents {0};
 };
 
 } // namespace game

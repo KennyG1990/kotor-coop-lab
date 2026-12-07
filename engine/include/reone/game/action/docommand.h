@@ -46,10 +46,7 @@ void runCommandAsActor(const script::ExecutionContext &command, Object &actor);
 
 class DoCommandAction : public Action {
 public:
-    DoCommandAction(Game &game, ServicesView &services, std::shared_ptr<script::ExecutionContext> actionToDo) :
-        Action(game, services, ActionType::DoCommand),
-        _actionToDo(std::move(actionToDo)) {
-    }
+    DoCommandAction(Game &game, ServicesView &services, std::shared_ptr<script::ExecutionContext> actionToDo);
 
     static bool classof(Action *from) {
         return from->type() == ActionType::DoCommand;
@@ -63,6 +60,7 @@ public:
 
 private:
     std::shared_ptr<script::ExecutionContext> _actionToDo;
+    bool _mechanicsOrigin {false};
 };
 
 } // namespace game

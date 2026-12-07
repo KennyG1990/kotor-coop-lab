@@ -164,6 +164,7 @@ public:
     void runLockScript(bool locked, uint32_t actor);
 
     void setLocked(bool locked);
+    void unsealPlotLockForSandbox();
     void setOnClosed(std::string script) { _onClosed = std::move(script); }
     void setOnClick(std::string script) { _onClick = std::move(script); }
     void setOnFailToOpen(std::string script) { _onFailToOpen = std::move(script); }

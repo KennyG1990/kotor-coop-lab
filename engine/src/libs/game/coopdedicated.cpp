@@ -12,6 +12,7 @@
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/script/runner.h"
 #include "reone/system/logutil.h"
 
 using namespace reone::net;
@@ -38,6 +39,12 @@ bool CoopSession::kick(uint32_t clientId) {
 net::CommandReject CoopSession::hostDriverConversation(HostClient &client, const std::shared_ptr<Object> &target) {
     if (_game.currentScreen() == Game::Screen::Conversation || client.terminalControl) {
         return CommandReject::Busy;
+    }
+    if (sandboxNoStory()) {
+        if (_game.hasScriptRunner()) {
+            _game.scriptRunner().recordSuppressedStoryEvent();
+        }
+        return CommandReject::None;
     }
     // As a handed-over terminal runs (hostGuestTerminal): the host's own
     // session of the conversation, shown to everyone, with this guest making

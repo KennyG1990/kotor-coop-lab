@@ -259,6 +259,11 @@ public:
 
     void setUnescapable(bool value);
 
+    uint32_t sandboxFilteredTriggers() const { return _sandboxFilteredTriggers; }
+    uint32_t sandboxFilteredEncounters() const { return _sandboxFilteredEncounters; }
+    uint32_t sandboxUnsealedDoors() const { return _sandboxUnsealedDoors; }
+    void purgeSandboxStoryObjects();
+
     // Objects
 
     /**
@@ -542,6 +547,10 @@ private:
     glm::vec3 _fogColor {0.0f};
 
     // END Fog
+
+    uint32_t _sandboxFilteredTriggers {0};
+    uint32_t _sandboxFilteredEncounters {0};
+    uint32_t _sandboxUnsealedDoors {0};
 
     void init();
 

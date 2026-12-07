@@ -272,3 +272,69 @@ def test_lv50_raid_encounter_managers_and_telegraph_soak_mechanics():
     assert d_sf.boss['maxhp'] == 30000
     assert any('(30000 HP,' in m for m in d_sf.messages)
     assert not any('(36000 HP,' in m for m in d_sf.messages)
+
+
+def test_quick_local_solo_no_story_wiring():
+    import hashlib
+    import tempfile
+    from pathlib import Path
+    from unittest import mock
+
+    from kotor_player2 import engine as eng_mod
+    from tools import sandbox_runner
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        game_dir = root / 'game'
+        game_dir.mkdir(parents=True)
+        (game_dir / 'chitin.key').write_bytes(b'key')
+        fake_exe = root / 'engine.exe'
+        fake_exe.write_bytes(b'eng')
+        fake_sha = hashlib.sha256(b'eng').hexdigest()
+
+        seen_cmds = []
+
+        class _FakeProc:
+            pid = 12345
+
+            def poll(self):
+                return None
+
+        def _fake_popen(cmd, **kw):
+            seen_cmds.append(list(cmd))
+            return _FakeProc()
+
+        with mock.patch.object(eng_mod.subprocess, 'Popen', side_effect=_fake_popen), \
+             mock.patch.object(eng_mod, 'Channel', return_value=object()):
+            eng_mod.start_engine(
+                fake_exe, game_dir, root, 'HostPlayer', 29100,
+                host_port=27099, sha256=fake_sha, visible=False, no_story=True,
+            )
+            eng_mod.start_engine(
+                fake_exe, game_dir, root, 'HostPlayer', 29101,
+                host_port=27099, sha256=fake_sha, visible=False, no_story=False,
+            )
+
+        assert '--coop-no-story' in seen_cmds[0]
+        assert '--coop-no-story' not in seen_cmds[1]
+
+        captured_calls = []
+
+        class _FakeBridge:
+            def __init__(self, *args, **kwargs):
+                captured_calls.append(kwargs)
+
+            def launch_host(self, **_kw):
+                raise RuntimeError('stop-before-launch')
+
+        with mock.patch.object(sandbox_runner, 'GameBridge', _FakeBridge), \
+             mock.patch.object(sandbox_runner, 'ProfileStore', lambda p: object()):
+            for argv in (['--state-dir', str(root / 'run1'), '--headless'], ['--headless']):
+                try:
+                    sandbox_runner.main(argv)
+                except RuntimeError as exc:
+                    assert 'stop-before-launch' in str(exc)
+
+        assert len(captured_calls) == 2
+        assert all(call.get('no_story') is True for call in captured_calls)
+

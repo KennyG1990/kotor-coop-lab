@@ -38,6 +38,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/store.h"
 #include "reone/game/party.h"
+#include "reone/game/script/runner.h"
 #include "reone/resource/provider/movies.h"
 #include "reone/system/logutil.h"
 
@@ -338,6 +339,9 @@ void Game::endCreditSequence() {
 
 void Game::queueMovie(const std::string &name, bool skippable) {
     if (_coop && _coop->sandboxNoStory()) {
+        if (hasScriptRunner()) {
+            _scriptRunner->recordSuppressedStoryEvent();
+        }
         return;
     }
     _scriptMovieQueue.push_back({name, skippable});

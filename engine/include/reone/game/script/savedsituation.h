@@ -59,6 +59,7 @@ public:
     }
     bool requiresRuntimeExport() const { return !originalSavedSituation(); }
     void markAdvanced() const { _originalReusable = false; }
+    bool isMechanicsOrigin() const { return _mechanicsOrigin; }
 
     static std::shared_ptr<SavedScriptContinuation> fromRuntime(
         std::shared_ptr<script::ExecutionState> state,
@@ -73,11 +74,13 @@ private:
         std::shared_ptr<script::ExecutionState> state,
         std::string scriptName,
         uint64_t runtimeSession,
-        std::shared_ptr<const SerializedScriptSituation> original = nullptr) :
+        std::shared_ptr<const SerializedScriptSituation> original = nullptr,
+        bool mechanicsOrigin = false) :
         _state(std::move(state)),
         _scriptName(std::move(scriptName)),
         _runtimeSession(runtimeSession),
-        _original(std::move(original)) {
+        _original(std::move(original)),
+        _mechanicsOrigin(mechanicsOrigin) {
     }
 
     std::shared_ptr<script::ExecutionState> _state;
@@ -85,6 +88,7 @@ private:
     uint64_t _runtimeSession {0};
     std::shared_ptr<const SerializedScriptSituation> _original;
     mutable bool _originalReusable {true};
+    bool _mechanicsOrigin {false};
 };
 
 struct SavedScriptSituationImportResult {

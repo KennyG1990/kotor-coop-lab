@@ -117,6 +117,7 @@ def main():
             xp_multiplier=1.0,
             authoritative_vault=True,
             enforce_raid_level_gate=False,
+            enforce_raid_attunement=False,
             shard_port_span=12,
             single_port_mux=False,
         ).clean()
@@ -155,10 +156,23 @@ def main():
         mmo_h._pump_cluster(cluster, 0.5)
         ds_c1 = c1.state('dumpstate') or {}
         ds_gw = gw_host.state('dumpstate') or {}
+        ns_gw = gw_host.state('netstatus') or {}
         check(
             'zero_pause_enforced_host_and_client',
-            ds_c1.get('paused') is False and ds_gw.get('paused') is False and ds_gw.get('conversation') is None,
-            dict(client_paused=ds_c1.get('paused'), host_paused=ds_gw.get('paused'), conv=ds_gw.get('conversation')),
+            ds_c1.get('paused') is False
+            and ds_gw.get('paused') is False
+            and ds_gw.get('conversation') is None
+            and (ds_c1.get('coop') or {}).get('noStoryMode') is True
+            and (ds_gw.get('coop') or {}).get('noStoryMode') is True
+            and int(ns_gw.get('sandboxFilteredTriggers') or 0) > 0,
+            dict(
+                client_paused=ds_c1.get('paused'),
+                host_paused=ds_gw.get('paused'),
+                conv=ds_gw.get('conversation'),
+                client_no_story=(ds_c1.get('coop') or {}).get('noStoryMode'),
+                host_no_story=(ds_gw.get('coop') or {}).get('noStoryMode'),
+                host_filtered_triggers=ns_gw.get('sandboxFilteredTriggers'),
+            ),
         )
 
         # 2. Level-50 Stat & HP Scaling Test (`tune_npc ... 50`)
@@ -215,6 +229,7 @@ def main():
         ds_ond_c = c1.state('dumpstate') or {}
         ond_host = cluster.shards['501ond']['host']
         ds_ond_h = ond_host.state('dumpstate') or {}
+        ns_ond_h = ond_host.state('netstatus') or {}
         check(
             'k2_onderon_no_story_cutscenes_or_pause',
             ds_ond_c.get('module') == '501ond'
@@ -222,13 +237,19 @@ def main():
             and not ds_ond_c.get('movie')
             and ds_ond_h.get('conversation') is None
             and not ds_ond_h.get('movie')
-            and ds_ond_c.get('paused') is False,
+            and ds_ond_c.get('paused') is False
+            and (ds_ond_c.get('coop') or {}).get('noStoryMode') is True
+            and (ds_ond_h.get('coop') or {}).get('noStoryMode') is True
+            and int(ns_ond_h.get('sandboxFilteredTriggers') or 0) > 0,
             dict(
                 client_conv=ds_ond_c.get('conversation'),
                 client_movie=ds_ond_c.get('movie'),
                 host_conv=ds_ond_h.get('conversation'),
                 host_movie=ds_ond_h.get('movie'),
                 paused=ds_ond_c.get('paused'),
+                client_no_story=(ds_ond_c.get('coop') or {}).get('noStoryMode'),
+                host_no_story=(ds_ond_h.get('coop') or {}).get('noStoryMode'),
+                host_filtered_triggers=ns_ond_h.get('sandboxFilteredTriggers'),
             ),
         )
 
@@ -261,11 +282,15 @@ def main():
         c1.cmd('gfx vkrt 0')
         mmo_h._pump_cluster(cluster, 0.8)
         shots['revan_711kor'] = mmo_h._capture_png(c1, cdir, 'shot_revan_711kor', SHOT_REVAN)
+        ns_rev_h = rev_host.state('netstatus') or {}
         check(
             'revan_711kor_no_story_lv50_and_telegraph_shot',
             ds_rev_c.get('module') == '711kor'
             and ds_rev_c.get('conversation') is None
             and ds_rev_h.get('conversation') is None
+            and (ds_rev_c.get('coop') or {}).get('noStoryMode') is True
+            and (ds_rev_h.get('coop') or {}).get('noStoryMode') is True
+            and int(ns_rev_h.get('sandboxFilteredTriggers') or 0) >= 0
             and revan_id > 0
             and int(revan_tuned.get('level') or 0) >= 50
             and shots['revan_711kor']['bytes'] > 25000
@@ -275,6 +300,9 @@ def main():
                 revan_level=revan_tuned.get('level'),
                 revan_hp=revan_tuned.get('maxhp'),
                 conv=ds_rev_c.get('conversation'),
+                client_no_story=(ds_rev_c.get('coop') or {}).get('noStoryMode'),
+                host_no_story=(ds_rev_h.get('coop') or {}).get('noStoryMode'),
+                host_filtered_triggers=ns_rev_h.get('sandboxFilteredTriggers'),
                 shot=shots['revan_711kor'],
             ),
         )

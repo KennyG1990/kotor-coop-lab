@@ -193,11 +193,14 @@ static void dispatchActivateItem(Game &game, Object &activator, const Event &eve
 
 void ScriptEventQueue::dispatch(Game &game, Object &target, uint32_t caller, const Event &event) {
     debug("Event run: " + target.tag() + " " + std::to_string(event.number()), LogChannel::Script);
-    if (event.kind() == EventKind::SpellCastAt) {
-        dispatchSpellCastAt(game, target, event);
+    if (auto *coop = game.coop(); coop && coop->sandboxNoStory()) {
+        if (game.hasScriptRunner()) {
+            game.scriptRunner().recordSuppressedStoryEvent();
+        }
         return;
     }
-    if (auto *coop = game.coop(); coop && coop->sandboxNoStory()) {
+    if (event.kind() == EventKind::SpellCastAt) {
+        dispatchSpellCastAt(game, target, event);
         return;
     }
     if (event.kind() == EventKind::Conversation) {
