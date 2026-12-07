@@ -3,11 +3,11 @@ id: V080-2B
 title: Public MMO Server Directory & Launcher Browser Tab
 repo: kotor-coop-lab
 milestone: v0.8.0
-status: Todo
+status: Done
 labels: enhancement, social, networking, launcher, spec-sheet, repo:kotor-coop-lab
 source_ref: Remaining v0.8.0 social discovery feature
-commits: Pending implementation
-validation: Pending implementation & browser UI verification
+commits: kotor-coop@0372fb1
+validation: validation/2026-12-06-v080-refactor-directory-and-release.json
 ---
 
 # [V080-2B] Public MMO Server Directory & Launcher Browser Tab
@@ -37,4 +37,4 @@ New players cannot browse active community MMO shards without out-of-band IP/por
 
 ## Validation
 
-- Planned: pytest API/mock directory tests + `browser` subagent Launcher Server Browser inspection.
+- Verified: `tests/test_server_directory.py` + `tests/test_launcher_server.py` (`17 passed`), full `pytest tests/` (`2073 passed` pre-UI-polish + `3/3` `test_qa_launcher_and_udp_mux.py` post-polish), and live Chromium `browser` verification of `#sandboxTabBrowserBtn` ("Server Browser"), `1-click Connect` prefill, default-unchecked `#sbxSrvPublic` opt-in toggle, and graceful offline directory degradation (`0` console/page errors).

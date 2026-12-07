@@ -3,11 +3,11 @@ id: V080-3
 title: Decompose tools/sandbox_server.py Monolith Into Focused Modules
 repo: kotor-coop-lab
 milestone: v0.8.0
-status: In Progress
+status: Done
 labels: tech-debt, refactor, spec-sheet, repo:kotor-coop-lab
 source_ref: Server maintainability audit
-commits: kotor-coop@9118442, kotor-coop@152d07b
-validation: validation/2026-12-04-v070-wave3-social-combat-and-package.json
+commits: kotor-coop@9118442, kotor-coop@152d07b, kotor-coop@0372fb1
+validation: validation/2026-12-06-v080-refactor-directory-and-release.json
 ---
 
 # [V080-3] Decompose tools/sandbox_server.py Monolith Into Focused Modules
@@ -35,4 +35,5 @@ validation: validation/2026-12-04-v070-wave3-social-combat-and-package.json
 
 ## Validation
 
-- Partial verified (`mmo_economy`, `mmo_comlink`, `mmo_social` green in full `pytest` suite); remaining extractions tracked here.
+- `kotor_player2/mmo_director.py` (2,404L), `kotor_player2/mmo_progression.py` (1,263L), `kotor_player2/mmo_transit.py` (766L), and `kotor_player2/mmo_chat_commands.py` (1,789L) extracted in cycle-free DAG mixin inheritance with `kotor_player2/sandbox_server.py` shrunk from 7,498 to 1,403 lines (`133/133` daemon method parity, backwards-compatible re-exports preserved).
+- Verified `2073 passed` in full `pytest tests/` suite and `77 passed` in focused server/MMO suite.
