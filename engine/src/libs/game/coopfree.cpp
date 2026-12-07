@@ -49,6 +49,7 @@
 #include "reone/game/object/store.h"
 #include "reone/game/party.h"
 #include "reone/game/partyseats.h"
+#include "reone/game/species.h"
 #include "reone/game/storesession.h"
 #include "reone/game/tacticalbrain.h"
 #include "reone/resource/dialog.h"
@@ -188,6 +189,12 @@ GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
     }
     guest.appearance = character.appearance;
     guest.gender = static_cast<uint8_t>(character.gender);
+    if (!character.species.empty()) {
+        guest.species.speciesId = character.species.speciesId;
+        guest.species.headResRef = character.species.headResRef;
+        guest.species.skinVariant = character.species.skinVariant;
+        guest.species.accentVariant = character.species.accentVariant;
+    }
     writeAttributes(character.attributes, guest);
     // As a new player character: hit and force points from the class dice.
     guest.baseHp = static_cast<int16_t>(std::clamp(character.attributes.getAggregateHitDie(), 1, 32767));
@@ -238,6 +245,11 @@ std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
     if (guest.baseHp > 30 * level + 30 || guest.credits > kMaxGuestCredits) {
         return "hit points or credits out of range";
     }
+    if (!guest.species.empty()) {
+        if (!findPlayableSpecies(guest.species.speciesId) || guest.species.headResRef.size() > 32) {
+            return "unknown species";
+        }
+    }
     for (const auto &item : guest.items) {
         if (item.craft.customProps.size() > net::kMaxItemCustomProps ||
             (item.craft.durability > 100 && item.craft.durability != 255)) {
@@ -256,6 +268,12 @@ GuestCharacter sanitizeNewDedicatedGuest(const GuestCharacter &raw) {
     clean.appearance = raw.appearance;
     clean.gender = raw.gender;
     clean.portrait = raw.portrait;
+    if (!raw.species.empty() && findPlayableSpecies(raw.species.speciesId) && raw.species.headResRef.size() <= 32) {
+        clean.species.speciesId = boost::to_lower_copy(raw.species.speciesId);
+        clean.species.headResRef = boost::to_lower_copy(raw.species.headResRef);
+        clean.species.skinVariant = raw.species.skinVariant;
+        clean.species.accentVariant = raw.species.accentVariant;
+    }
 
     int16_t pickedClass = static_cast<int16_t>(ClassType::Soldier);
     if (!raw.classes.empty()) {
@@ -475,6 +493,16 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         creature->setFaction(Faction::Player);
         creature->attributes() = guestAttributes(_game, guest);
         creature->setGoodEvil(guest.goodEvil);
+        if (!guest.species.empty()) {
+            if (const auto *spec = findPlayableSpecies(guest.species.speciesId)) {
+                SpeciesLook look;
+                look.speciesId = spec->id;
+                look.headResRef = boost::to_lower_copy(guest.species.headResRef);
+                look.skinVariant = guest.species.skinVariant;
+                look.accentVariant = guest.species.accentVariant;
+                creature->setSpeciesLook(look);
+            }
+        }
         creature->setMaxHitPoints(guest.baseHp);
         int maximum = creature->maxHitPoints();
         creature->setCurrentHitPoints(guest.currentHp > 0 ? std::min<int>(guest.currentHp, maximum) : maximum);
@@ -575,6 +603,15 @@ void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
         guest.currentHp = creature->isDead() ? 1 : static_cast<int16_t>(std::clamp(creature->currentHitPoints(), 1, 32767));
         guest.baseFp = static_cast<int16_t>(std::clamp(creature->forcePoints(), 0, 32767));
         guest.goodEvil = static_cast<uint8_t>(creature->goodEvil());
+        const auto &sp = creature->speciesLook();
+        if (!sp.empty()) {
+            guest.species.speciesId = sp.speciesId;
+            guest.species.headResRef = sp.headResRef;
+            guest.species.skinVariant = sp.skinVariant;
+            guest.species.accentVariant = sp.accentVariant;
+        } else {
+            guest.species = net::SpeciesLookData {};
+        }
         guest.items.clear();
         for (const auto &[slot, item] : creature->equipment()) {
             auto resref = item ? itemResRef(*item) : std::string();
@@ -3271,9 +3308,73 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         if (auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr) {
             creature->setGoodEvil(val);
         }
+        hostSyncGuest(*client, true);
         out["ok"] = true;
         out["player"] = client->name;
         out["good_evil"] = val;
+        return "";
+    }
+
+    if (op == "set_species") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox set_species <who> <speciesId|clear> [skinVariant] [accentVariant] [headResRef|-]";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        std::string sid = boost::to_lower_copy(args[2]);
+        auto creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        if (sid == "clear" || sid == "none") {
+            if (auto rec = _guests.find(client->name); rec != _guests.end()) {
+                rec->second.species = net::SpeciesLookData {};
+            }
+            if (creature) {
+                creature->clearSpeciesLook();
+            }
+            hostSyncGuest(*client, true);
+            out["ok"] = true;
+            out["player"] = client->name;
+            out["species"] = "";
+            return "";
+        }
+        const SpeciesSpec *spec = findPlayableSpecies(sid);
+        if (!spec) {
+            return "coopsandbox set_species: unknown species '" + sid + "'";
+        }
+        SpeciesLook look;
+        look.speciesId = spec->id;
+        if (args.size() >= 4) {
+            int sv = 0;
+            if (!parseInt(args[3], sv) || sv < 0 || sv > 255) {
+                return "coopsandbox set_species: skinVariant must be 0..255";
+            }
+            look.skinVariant = static_cast<uint8_t>(sv);
+        }
+        if (args.size() >= 5) {
+            int av = 0;
+            if (!parseInt(args[4], av) || av < 0 || av > 255) {
+                return "coopsandbox set_species: accentVariant must be 0..255";
+            }
+            look.accentVariant = static_cast<uint8_t>(av);
+        }
+        if (args.size() >= 6 && args[5] != "-" && args[5].size() <= 32) {
+            look.headResRef = boost::to_lower_copy(args[5]);
+        }
+        if (auto rec = _guests.find(client->name); rec != _guests.end()) {
+            rec->second.species.speciesId = look.speciesId;
+            rec->second.species.headResRef = look.headResRef;
+            rec->second.species.skinVariant = look.skinVariant;
+            rec->second.species.accentVariant = look.accentVariant;
+        }
+        if (creature) {
+            creature->setSpeciesLook(look);
+        }
+        hostSyncGuest(*client, true);
+        out["ok"] = true;
+        out["player"] = client->name;
+        out["species"] = look.speciesId;
+        out["skin_variant"] = static_cast<int>(look.skinVariant);
         return "";
     }
 

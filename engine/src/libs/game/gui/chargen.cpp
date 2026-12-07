@@ -269,6 +269,7 @@ void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member) 
     character.appearance = partyLeader->appearance();
     character.gender = partyLeader->gender();
     character.attributes = partyLeader->attributes();
+    character.species = partyLeader->speciesLook();
     setCharacter(std::move(character));
 
     int nextLevel = partyLeader->attributes().getAggregateLevel() + 1;
@@ -425,6 +426,8 @@ void CharacterGeneration::openLevelUp() {
 }
 
 void CharacterGeneration::cancel() {
+    _services.scene.graphs.get(kSceneCharGen).clear();
+    _previewCreature.reset();
     if (_type == Type::LevelUp) {
         _game.openInGame();
     } else {
@@ -433,6 +436,8 @@ void CharacterGeneration::cancel() {
 }
 
 void CharacterGeneration::finish() {
+    _services.scene.graphs.get(kSceneCharGen).clear();
+    _previewCreature.reset();
     if (_type == Type::LevelUp) {
         if (auto *coop = _game.coop(); coop && coop->isClient()) {
             // Co-op (design item 5): the host checks the choices and applies
@@ -505,6 +510,9 @@ void CharacterGeneration::finish() {
                 player->setIsPC(true);
                 // A new character starts neutral (retail K1 saves: GoodEvil 50).
                 player->setGoodEvil(50);
+                if (!_character.species.empty()) {
+                    player->setSpeciesLook(_character.species);
+                }
                 player->initializeGeneratedVitality();
 
                 player->setOnHeartbeat("k_hen_heartbt01");
@@ -559,7 +567,8 @@ void CharacterGeneration::finishQuickForAutomation(int classSlot, std::string na
 }
 
 void CharacterGeneration::setCharacter(Character character) {
-    bool appearanceChanged = character.appearance != _character.appearance;
+    bool appearanceChanged = character.appearance != _character.appearance ||
+                             character.species != _character.species;
 
     _character = std::move(character);
     _controls.LBL_NAME->setTextMessage(_character.name);
@@ -599,10 +608,15 @@ std::shared_ptr<ModelSceneNode> CharacterGeneration::getCharacterModel(ISceneGra
     std::shared_ptr<Creature> creature =
         _game.newPresentationCreature(sceneGraph.name());
     creature->setFacing(-glm::half_pi<float>());
+    creature->setGender(_character.gender);
     creature->setAppearance(_character.appearance);
     creature->equip("g_a_clothes01");
     creature->loadAppearance();
+    if (!_character.species.empty()) {
+        creature->setSpeciesLook(_character.species);
+    }
     creature->updateModelAnimation();
+    _previewCreature = creature;
 
     auto model = sceneGraph.newModel(*_services.resource.models.get("cgbody_light"), ModelUsage::GUI);
     model->attach("cgbody_light", *creature->sceneNode());

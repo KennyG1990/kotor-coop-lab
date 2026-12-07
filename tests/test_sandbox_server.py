@@ -2261,6 +2261,57 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             finally:
                 daemon._sandbox_op = orig_sandbox_op
 
+    def test_cpp_alignment_change_adopted_on_tick_and_preserved_across_reconnect(self):
+        import time as _time
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = FakeDedicatedHost(module='manm26aa')
+            aria = dict(
+                id=7, name='Aria',
+                guest=dict(id=200, name='Aria', alignment=50, level=5, xp=10000, credits=100, hp=80, position=[1.0, 2.0, 0.0]),
+            )
+            host.clients = [aria]
+            cfg = sbx_srv.SandboxServerConfig(zone_id='manm26aa', bot_count=0).clean()
+            daemon = sbx_srv.SandboxServerDaemon(
+                root, host, root / 'srv', cfg,
+                ai_router=sbx_srv.SandboxAiRouter(root, cfg, explicit_key=''),
+                seed=7,
+            )
+            daemon.initialize_world()
+
+            # Initial sync establishes _synced_align['Aria'] == 50
+            t0 = _time.monotonic()
+            daemon._sync_guest_party_and_pvp(host.clients, t0)
+            self.assertIn('coopsandbox set_alignment 7 50', host.commands)
+            self.assertEqual(daemon.players['Aria']['alignment'], 50)
+
+            # Positive: C++ mutates guest alignment (e.g. Dark Side dialog / RCON set_alignment 0);
+            # daemon adopts 0 cleanly into players['Aria']['alignment'] & persists before evict/reconnect.
+            host.commands.clear()
+            aria['guest']['alignment'] = 0
+            daemon._sync_guest_party_and_pvp(host.clients, t0 + 1.0)
+            self.assertEqual(daemon.players['Aria']['alignment'], 0)
+            self.assertNotIn('coopsandbox set_alignment 7 50', host.commands)
+
+            # Evict + reconnect on new client id=8 -> must push 0 (never clobber back to 50)
+            daemon._evict_player('Aria')
+            host.commands.clear()
+            aria_rejoin = dict(
+                id=8, name='Aria',
+                guest=dict(id=205, name='Aria', alignment=0, level=5, xp=10000, credits=100, hp=80, position=[1.0, 2.0, 0.0]),
+            )
+            host.clients = [aria_rejoin]
+            daemon._sync_guest_party_and_pvp(host.clients, t0 + 5.0)
+            self.assertIn('coopsandbox set_alignment 8 0', host.commands)
+            self.assertNotIn('coopsandbox set_alignment 8 50', host.commands)
+
+            # Negative: explicit Python alignment override (50/0 -> 85) pushes 85 instead of adopting stale 0
+            host.commands.clear()
+            daemon.players['Aria']['alignment'] = 85
+            daemon._sync_guest_party_and_pvp(host.clients, t0 + 6.0)
+            self.assertIn('coopsandbox set_alignment 8 85', host.commands)
+            self.assertEqual(daemon.players['Aria']['alignment'], 85)
+
 
 if __name__ == '__main__':
     unittest.main()

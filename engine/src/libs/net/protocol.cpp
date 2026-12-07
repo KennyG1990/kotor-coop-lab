@@ -139,16 +139,27 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
         w.u8(s.faction);
     }
     if (f & kFieldLook) {
+        constexpr uint8_t kLookHasSpeciesFlag = 0x80;
         const auto &look = s.look;
+        bool hasSpecies = !look.speciesId.empty() || !look.headResRef.empty() || look.skinVariant != 0 ||
+                          look.accentVariant != 0 || look.goodEvil != 50;
         w.str(look.playerName);
         w.u8(look.colour);
         w.i16(look.headRow);
         w.i16(look.bodyVariation);
         w.i16(look.textureVariation);
-        w.u8(static_cast<uint8_t>(std::min(look.slots.size(), kMaxLookSlots)));
+        uint8_t count = static_cast<uint8_t>(std::min(look.slots.size(), kMaxLookSlots));
+        w.u8(hasSpecies ? static_cast<uint8_t>(count | kLookHasSpeciesFlag) : count);
         for (size_t i = 0; i < look.slots.size() && i < kMaxLookSlots; ++i) {
             w.u8(look.slots[i].slot);
             w.str(look.slots[i].item);
+        }
+        if (hasSpecies) {
+            w.str(look.speciesId);
+            w.str(look.headResRef);
+            w.u8(look.skinVariant);
+            w.u8(look.accentVariant);
+            w.u8(look.goodEvil);
         }
     }
     if (f & kFieldProgress) {
@@ -234,6 +245,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         }
     }
     if (f & kFieldLook) {
+        constexpr uint8_t kLookHasSpeciesFlag = 0x80;
         auto &look = s.look;
         look = EntityLook();
         look.playerName = r.str();
@@ -241,7 +253,9 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         look.headRow = r.i16();
         look.bodyVariation = r.i16();
         look.textureVariation = r.i16();
-        uint8_t count = r.u8();
+        uint8_t rawCount = r.u8();
+        bool hasSpecies = (rawCount & kLookHasSpeciesFlag) != 0;
+        uint8_t count = rawCount & static_cast<uint8_t>(~kLookHasSpeciesFlag);
         if (count > kMaxLookSlots) {
             r.fail();
             return false;
@@ -251,6 +265,30 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
             slot.slot = r.u8();
             slot.item = r.str();
             look.slots.push_back(std::move(slot));
+        }
+        if (hasSpecies && r.ok()) {
+            look.speciesId = r.str();
+            look.headResRef = r.str();
+            look.skinVariant = r.u8();
+            look.accentVariant = r.u8();
+            look.goodEvil = r.u8();
+            auto validSpeciesToken = [](const std::string &token, bool allowEmpty) {
+                if (token.empty()) {
+                    return allowEmpty;
+                }
+                if (token.size() > 32) {
+                    return false;
+                }
+                for (char c : token) {
+                    if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            if (!validSpeciesToken(look.speciesId, true) || !validSpeciesToken(look.headResRef, true) || look.goodEvil > 100) {
+                r.fail();
+            }
         }
         if (look.headRow < -1 || look.bodyVariation < -1 || look.bodyVariation > 25 || look.textureVariation < -1 || look.textureVariation > 255) {
             r.fail();
@@ -1915,6 +1953,13 @@ std::vector<uint8_t> encode(const GuestCharacter &m) {
             }
         }
     }
+    if (!m.species.empty()) {
+        w.u8(3);
+        w.str(m.species.speciesId);
+        w.str(m.species.headResRef);
+        w.u8(m.species.skinVariant);
+        w.u8(m.species.accentVariant);
+    }
     return w.take();
 }
 
@@ -2002,22 +2047,51 @@ bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out) {
         if (!r.ok() || out.components < 0 || out.chemicals < 0) {
             return false;
         }
-        if (r.remaining() > 0) {
-            if (r.u8() != 2) {
-                return false;
-            }
-            uint16_t craftCount = r.u16();
-            if (!r.ok() || craftCount == 0 || craftCount > out.items.size()) {
-                return false;
-            }
-            for (uint16_t i = 0; i < craftCount; ++i) {
-                uint16_t idx = r.u16();
-                if (!r.ok() || idx >= out.items.size() || !out.items[idx].craft.empty()) {
+        bool sawCraft = false;
+        bool sawSpecies = false;
+        while (r.ok() && r.remaining() > 0) {
+            uint8_t tag = r.u8();
+            if (tag == 2 && !sawCraft) {
+                sawCraft = true;
+                uint16_t craftCount = r.u16();
+                if (!r.ok() || craftCount == 0 || craftCount > out.items.size()) {
                     return false;
                 }
-                if (!readCraftMeta(r, out.items[idx].craft) || out.items[idx].craft.empty()) {
+                for (uint16_t i = 0; i < craftCount; ++i) {
+                    uint16_t idx = r.u16();
+                    if (!r.ok() || idx >= out.items.size() || !out.items[idx].craft.empty()) {
+                        return false;
+                    }
+                    if (!readCraftMeta(r, out.items[idx].craft) || out.items[idx].craft.empty()) {
+                        return false;
+                    }
+                }
+            } else if (tag == 3 && !sawSpecies) {
+                sawSpecies = true;
+                out.species.speciesId = r.str();
+                out.species.headResRef = r.str();
+                out.species.skinVariant = r.u8();
+                out.species.accentVariant = r.u8();
+                auto validSpeciesToken = [](const std::string &token, bool allowEmpty) {
+                    if (token.empty()) {
+                        return allowEmpty;
+                    }
+                    if (token.size() > 32) {
+                        return false;
+                    }
+                    for (char c : token) {
+                        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                if (!r.ok() || !validSpeciesToken(out.species.speciesId, false) ||
+                    !validSpeciesToken(out.species.headResRef, true)) {
                     return false;
                 }
+            } else {
+                return false;
             }
         }
     }

@@ -21,6 +21,7 @@
 
 #include "d20/attributes.h"
 
+#include "species.h"
 #include "types.h"
 
 namespace reone {
@@ -32,6 +33,7 @@ struct Character {
     Gender gender {Gender::Male};
     int appearance {0};
     CreatureAttributes attributes;
+    SpeciesLook species;
 };
 
 } // namespace game

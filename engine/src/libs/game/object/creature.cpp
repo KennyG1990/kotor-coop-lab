@@ -2083,11 +2083,14 @@ void Creature::setSpeciesLook(const SpeciesLook &look) {
     }
     _speciesLook = look;
     _alignmentVisualsEnabled = true;
-    loadAppearanceProperties();
-    if (_sceneNode) {
-        updateModel();
+    try {
+        loadAppearanceProperties();
+        if (_sceneNode) {
+            updateModel();
+        }
+        refreshSpeciesAndDarkSideVisuals();
+    } catch (const std::exception &) {
     }
-    refreshSpeciesAndDarkSideVisuals();
 }
 
 void Creature::clearSpeciesLook() {
@@ -2095,11 +2098,14 @@ void Creature::clearSpeciesLook() {
         return;
     }
     _speciesLook = SpeciesLook {};
-    loadAppearanceProperties();
-    if (_sceneNode) {
-        updateModel();
+    try {
+        loadAppearanceProperties();
+        if (_sceneNode) {
+            updateModel();
+        }
+        refreshSpeciesAndDarkSideVisuals();
+    } catch (const std::exception &) {
     }
-    refreshSpeciesAndDarkSideVisuals();
 }
 
 void Creature::refreshSpeciesAndDarkSideVisuals() {
@@ -5948,7 +5954,7 @@ void Creature::applySpeciesAndDarkSideTextures() {
                        ? std::optional<CorruptionRegion>(CorruptionRegion::Eyeball)
                        : std::nullopt;
         }
-        if (n.find("_g") != std::string::npos ||
+        if ((n.size() >= 2 && n.compare(n.size() - 2, 2, "_g") == 0) ||
             (n.find("hair") != std::string::npos &&
              effectiveSpec->darkSideMode != DarkSideMode::FurredDarkPelt &&
              effectiveSpec->id != "twilek") ||

@@ -1613,6 +1613,21 @@ class SandboxServerDaemon:
             do_force = force or (gname in force_set)
 
             align = max(0, min(100, int(prec.get('alignment', 50))))
+            raw_live_align = g.get('alignment')
+            if (
+                gname in self._synced_align
+                and not do_force
+                and align == self._synced_align[gname]
+                and isinstance(raw_live_align, (int, float))
+                and not isinstance(raw_live_align, bool)
+            ):
+                live_align = max(0, min(100, int(raw_live_align)))
+                if live_align != self._synced_align[gname]:
+                    prec['alignment'] = live_align
+                    align = live_align
+                    self._synced_align[gname] = live_align
+                    self._dirty_players.add(gname)
+                    self._save_players(names=[gname])
             if do_force or self._synced_align.get(gname) != align:
                 try:
                     self._sandbox_op('set_alignment', tref, align)

@@ -189,3 +189,38 @@ TEST(SpeciesCreatureAlignment, uninitialized_creature_zero_goodevil_does_not_cor
     EXPECT_EQ(50, creature->goodEvil());
     EXPECT_EQ(0, creature->darkSideStage());
 }
+
+TEST(SpeciesDarkSide, zabrak_dathomirian_crimson_tints_low_chroma_skin_vivid_red_preserving_dark_tattoos) {
+    const SpeciesSpec *zabrak = findPlayableSpecies("zabrak");
+    ASSERT_NE(nullptr, zabrak);
+
+    // Low-chroma neutral Bao-Dur pixel (144, 134, 128) + dark tattoo pixel (30, 26, 24)
+    auto patch = solidPatch(8, 8, 144, 134, 128);
+    patch[0] = 30; patch[1] = 26; patch[2] = 24;
+    transformSpeciesAndDarkSideRgba(patch, 8, 8, *zabrak, 1, 0, 0, CorruptionRegion::Skin, false);
+
+    // Dark tattoo stays untouched
+    EXPECT_EQ(30, patch[0]);
+    EXPECT_EQ(26, patch[1]);
+    EXPECT_EQ(24, patch[2]);
+
+    // Lit skin shifts clearly into vivid crimson (R well above G & B)
+    size_t p = 10 * 4;
+    EXPECT_GT(patch[p + 0], patch[p + 1] + 45);
+    EXPECT_GT(patch[p + 0], patch[p + 2] + 45);
+}
+
+TEST(SpeciesDarkSide, devaronian_stage4_drains_high_saturation_orange_to_pale_ash) {
+    const SpeciesSpec *devaronian = findPlayableSpecies("devaronian");
+    ASSERT_NE(nullptr, devaronian);
+
+    auto neutral = solidPatch(8, 8, 220, 92, 22);
+    auto corrupted = neutral;
+    transformSpeciesAndDarkSideRgba(neutral, 8, 8, *devaronian, 0, 0, 0, CorruptionRegion::Skin, false);
+    transformSpeciesAndDarkSideRgba(corrupted, 8, 8, *devaronian, 0, 0, 4, CorruptionRegion::Skin, false);
+
+    float satNeutral = pixelSat(neutral[10 * 4 + 0], neutral[10 * 4 + 1], neutral[10 * 4 + 2]);
+    float satStage4 = pixelSat(corrupted[10 * 4 + 0], corrupted[10 * 4 + 1], corrupted[10 * 4 + 2]);
+    EXPECT_GT(satNeutral, 0.70f);
+    EXPECT_LT(satStage4, 0.25f);
+}

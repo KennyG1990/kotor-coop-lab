@@ -16,6 +16,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/room.h"
+#include "reone/game/species.h"
 #include "reone/graphics/animation.h"
 #include "reone/scene/node/model.h"
 
@@ -257,6 +258,30 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
                            !creature.isDead();
         bool transition = creature.areLightsabersPowered() != wantPowered;
         creature.setLightsabersPowered(wantPowered, transition);
+    }
+    if ((fields & kFieldLook) && object.type() == ObjectType::Creature) {
+        auto &creature = static_cast<Creature &>(object);
+        const auto &look = state.look;
+        if (!look.playerName.empty() || !look.speciesId.empty()) {
+            int wantStage = darkSideStageFromGoodEvil(look.goodEvil);
+            if (creature.goodEvil() != look.goodEvil || creature.darkSideStage() != wantStage) {
+                creature.setGoodEvil(look.goodEvil);
+            }
+        }
+        if (!look.speciesId.empty()) {
+            if (const auto *spec = findPlayableSpecies(look.speciesId)) {
+                SpeciesLook want;
+                want.speciesId = spec->id;
+                want.headResRef = look.headResRef;
+                want.skinVariant = look.skinVariant;
+                want.accentVariant = look.accentVariant;
+                if (creature.speciesLook() != want) {
+                    creature.setSpeciesLook(want);
+                }
+            }
+        } else if (!creature.speciesLook().empty()) {
+            creature.clearSpeciesLook();
+        }
     }
     if ((fields & (kFieldLook | kFieldWeapons)) && object.type() == ObjectType::Creature && state.look.bodyVariation >= 0) {
         // A stand-in: the whole look the host built (head, the other

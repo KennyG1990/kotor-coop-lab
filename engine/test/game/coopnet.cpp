@@ -8016,6 +8016,151 @@ TEST_F(CoopDedicatedSessionTest, host_sandbox_forge_item_allowlist_durability_an
     EXPECT_EQ(1, tkOut.at("removed").as_int64());
 }
 
+TEST_F(CoopDedicatedSessionTest, guest_species_and_alignment_replicate_to_remote_client_and_persist) {
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.askToJoin = false;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-race2";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+    _game->setCoopSession(hostSession);
+
+    // Negative check: unknown speciesId in GuestCharacter is rejected (RejectReason::Malformed) over real pollNetwork().
+    {
+        auto negHub = std::make_unique<MultiHubHostTransport>();
+        auto *negPtr = negHub.get();
+        CoopConfig negCfg;
+        negCfg.role = CoopRole::Host;
+        negCfg.mode = "free";
+        negCfg.dedicated = false;
+        negCfg.askToJoin = false;
+        negCfg.maxClients = 4;
+        negCfg.build = "build-negsp";
+        negCfg.k1 = {true, 1, 2, 3};
+        auto negHost = std::make_shared<CoopSession>(*_game, negCfg, std::move(negHub));
+
+        net::Hello h;
+        h.build = "build-negsp";
+        h.mode = "free";
+        h.playerName = "BadSpec";
+        h.k1 = {true, 1, 2, 3};
+        negPtr->connect(9);
+        negPtr->push(9, net::encode(h));
+        negHost->pollNetwork();
+
+        net::SlotRequest sr;
+        negPtr->push(9, net::encode(sr));
+        net::GuestCharacter invalid;
+        invalid.name = "BadSpec";
+        invalid.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 1});
+        for (int i = 0; i < 6; ++i) invalid.abilities[i] = 12;
+        invalid.baseHp = 12;
+        invalid.currentHp = 12;
+        invalid.items.push_back({"g_a_clothes01", 1, 1});
+        invalid.species = {"hutt_invalid", "", 0, 0};
+        negPtr->push(9, net::encode(invalid));
+        negHost->pollNetwork();
+
+        bool sawMalformed = false;
+        for (const auto &pkt : negPtr->outbound[9]) {
+            net::Reject rej;
+            if (net::decode(pkt, rej) && rej.reason == net::RejectReason::Malformed) {
+                sawMalformed = true;
+            }
+        }
+        EXPECT_TRUE(sawMalformed);
+    }
+
+    auto connectGuest = [&](uint32_t connId, const char *name, const char *speciesId, uint8_t skin, uint8_t goodEvil) {
+        net::Hello h;
+        h.build = "build-race2";
+        h.mode = "free";
+        h.playerName = name;
+        h.k1 = {true, 1, 2, 3};
+        hubPtr->connect(connId);
+        hubPtr->push(connId, net::encode(h));
+        hostSession->pollNetwork();
+
+        net::SlotRequest sr;
+        hubPtr->push(connId, net::encode(sr));
+        net::GuestCharacter g;
+        g.name = name;
+        g.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 1});
+        for (int i = 0; i < 6; ++i) g.abilities[i] = 12;
+        g.baseHp = 12;
+        g.currentHp = 12;
+        g.goodEvil = goodEvil;
+        g.species = {speciesId, "", skin, 0};
+        hubPtr->push(connId, net::encode(g));
+        hostSession->pollNetwork();
+    };
+
+    connectGuest(1, "Vex", "zabrak", 1, 0);
+    connectGuest(2, "Zaal", "wookiee", 4, 50);
+    for (int i = 0; i < 2; ++i) {
+        hostSession->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        hostSession->beforeTick();
+        hostSession->afterTick();
+    }
+
+    // Snapshots delivered to Vex (conn 1) must include Zaal's wookiee look, and vice versa.
+    bool vexSawWookiee = false;
+    for (const auto &pkt : hubPtr->outbound[1]) {
+        net::Snapshot snap;
+        if (net::decode(pkt, snap)) {
+            for (const auto &e : snap.entities) {
+                if ((e.fields & net::kFieldLook) && e.state.look.playerName == "Zaal") {
+                    EXPECT_EQ("wookiee", e.state.look.speciesId);
+                    EXPECT_EQ(4u, e.state.look.skinVariant);
+                    vexSawWookiee = true;
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(vexSawWookiee);
+
+    bool zaalSawZabrak = false;
+    for (const auto &pkt : hubPtr->outbound[2]) {
+        net::Snapshot snap;
+        if (net::decode(pkt, snap)) {
+            for (const auto &e : snap.entities) {
+                if ((e.fields & net::kFieldLook) && e.state.look.playerName == "Vex") {
+                    EXPECT_EQ("zabrak", e.state.look.speciesId);
+                    EXPECT_EQ(1u, e.state.look.skinVariant);
+                    zaalSawZabrak = true;
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(zaalSawZabrak);
+
+    // coopsandbox set_species updates live guest creature AND syncs updated GuestCharacter Tag-3 back to client.
+    hubPtr->outbound[2].clear();
+    boost::json::object opOut;
+    ASSERT_EQ("", hostSession->hostSandboxOp({"set_species", "Zaal", "twilek", "2", "0"}, opOut));
+    EXPECT_EQ("twilek", std::string(opOut.at("species").as_string()));
+    EXPECT_EQ(2, opOut.at("skin_variant").as_int64());
+
+    bool sawPersistedTwilek = false;
+    for (const auto &pkt : hubPtr->outbound[2]) {
+        net::GuestCharacter updated;
+        if (net::decode(pkt, updated) && updated.name == "Zaal") {
+            EXPECT_EQ("twilek", updated.species.speciesId);
+            EXPECT_EQ(2u, updated.species.skinVariant);
+            sawPersistedTwilek = true;
+        }
+    }
+    EXPECT_TRUE(sawPersistedTwilek);
+
+    _game->setCoopSession(_session);
+}
+
 
 
 

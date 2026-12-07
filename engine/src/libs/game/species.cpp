@@ -87,7 +87,7 @@ std::vector<SpeciesPalette> makeRattatakiPalettes() {
 std::vector<SpeciesPalette> makeZabrakPalettes() {
     return {
         {"iridonian_tan", "Iridonian Tan", 26.0f, 0.0f, 1.0f, 1.0f, {0.92f, 0.72f, 0.08f}, {0.16f, 0.13f, 0.19f}, false},
-        {"dathomirian_crimson", "Dathomirian Crimson", 4.0f, 0.88f, 1.12f, 0.88f, {0.94f, 0.24f, 0.10f}, {0.16f, 0.08f, 0.10f}, false},
+        {"dathomirian_crimson", "Dathomirian Crimson", 2.0f, 0.96f, 1.55f, 0.96f, {0.94f, 0.24f, 0.10f}, {0.16f, 0.08f, 0.10f}, false},
         {"ochre", "Iridonian Ochre", 34.0f, 0.65f, 1.05f, 0.98f, {0.92f, 0.72f, 0.08f}, {0.17f, 0.13f, 0.18f}, false},
         {"ash", "Zabrak Ash", 215.0f, 0.48f, 0.26f, 0.96f, {0.92f, 0.72f, 0.08f}, {0.15f, 0.14f, 0.20f}, false},
         {"bronze", "Bronze", 22.0f, 0.68f, 1.04f, 0.86f, {0.92f, 0.72f, 0.08f}, {0.16f, 0.12f, 0.16f}, false},

@@ -1312,3 +1312,127 @@ TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_
     EXPECT_EQ(map.cells, mapBack.cells);
     EXPECT_EQ(map.notes, mapBack.notes);
 }
+
+TEST(NetRoundTrip, entity_look_species_and_good_evil_roundtrip_and_bounds) {
+    // Default EntityLook (empty species, neutral 50 goodEvil) keeps slot count without 0x80 bit.
+    Snapshot base;
+    base.tick = 1;
+    EntityRecord rBase;
+    rBase.fields = kFieldLook;
+    rBase.state.id = 100;
+    rBase.state.look.playerName = "Vanilla";
+    rBase.state.look.colour = 1;
+    base.entities.push_back(rBase);
+    expectRoundTrip(base, "default entity look without species flag");
+
+    // Non-default species + Dark Side Stage 4 goodEvil=0 sets 0x80 trailer and diffs cleanly.
+    EntityState prev = rBase.state;
+    EntityState next = prev;
+    next.look.speciesId = "zabrak";
+    next.look.headResRef = "p_baodurh";
+    next.look.skinVariant = 1;
+    next.look.accentVariant = 2;
+    next.look.goodEvil = 0;
+    EXPECT_EQ(kFieldLook, diffEntity(prev, next));
+    EXPECT_EQ(kFieldLook, exactDiffEntity(prev, next));
+
+    Snapshot s;
+    s.tick = 2;
+    EntityRecord r;
+    r.fields = kFieldLook;
+    r.state = next;
+    s.entities.push_back(r);
+    expectRoundTrip(s, "species entity look + goodEvil");
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(1u, back.entities.size());
+    EXPECT_EQ("zabrak", back.entities[0].state.look.speciesId);
+    EXPECT_EQ("p_baodurh", back.entities[0].state.look.headResRef);
+    EXPECT_EQ(1u, back.entities[0].state.look.skinVariant);
+    EXPECT_EQ(2u, back.entities[0].state.look.accentVariant);
+    EXPECT_EQ(0u, back.entities[0].state.look.goodEvil);
+
+    // Invalid species token or out-of-range goodEvil (>100) fails decode cleanly.
+    Snapshot badPath = s;
+    badPath.entities[0].state.look.speciesId = "../evil";
+    EXPECT_FALSE(decode(encode(badPath), back));
+
+    Snapshot badLong = s;
+    badLong.entities[0].state.look.speciesId = std::string(33, 'a');
+    EXPECT_FALSE(decode(encode(badLong), back));
+
+    Snapshot badAlign = s;
+    badAlign.entities[0].state.look.goodEvil = 101;
+    EXPECT_FALSE(decode(encode(badAlign), back));
+}
+
+TEST(NetRoundTrip, guest_character_species_tag3_roundtrip_and_backward_compat) {
+    auto makeBase = []() {
+        GuestCharacter g;
+        g.name = "Atris";
+        g.appearance = 92;
+        g.gender = 1;
+        g.portrait = 5;
+        g.classes.push_back({1, 2});
+        for (int i = 0; i < 6; ++i) g.abilities[i] = 12;
+        g.baseHp = 18;
+        g.currentHp = 18;
+        g.items.push_back({"g_a_clothes01", 1, 1});
+        return g;
+    };
+
+    // 1. Pre-RACE-2 Tag 1 only decodes cleanly with empty species
+    {
+        GuestCharacter plain = makeBase();
+        GuestCharacter back;
+        ASSERT_TRUE(decode(encode(plain), back));
+        EXPECT_TRUE(back.species.empty());
+    }
+
+    // 2. Tag 1 + Tag 3 (no crafted items, only species) roundtrips cleanly
+    {
+        GuestCharacter sp = makeBase();
+        sp.species = {"twilek", "twilek_f", 3, 1};
+        GuestCharacter back;
+        ASSERT_TRUE(decode(encode(sp), back));
+        EXPECT_EQ(sp.species, back.species);
+    }
+
+    // 3. Tag 1 + Tag 2 (crafted item) + Tag 3 (species) roundtrips together
+    {
+        GuestCharacter both = makeBase();
+        both.items[0].craft.craftId = "cr_1";
+        both.items[0].craft.makerMark = "Forged by Atris";
+        both.items[0].craft.durability = 95;
+        both.species = {"wookiee", "", 4, 0};
+        GuestCharacter back;
+        ASSERT_TRUE(decode(encode(both), back));
+        EXPECT_EQ("cr_1", back.items[0].craft.craftId);
+        EXPECT_EQ(both.species, back.species);
+    }
+
+    // 4. Reject unknown/duplicate/invalid/truncated Tag 3
+    {
+        GuestCharacter sp = makeBase();
+        sp.species = {"zabrak", "p_baodurh", 1, 0};
+        auto bytes = encode(sp);
+
+        // Truncated Tag 3
+        GuestCharacter back;
+        auto truncated = bytes;
+        truncated.pop_back();
+        EXPECT_FALSE(decode(truncated, back));
+
+        // Duplicate Tag 3 appended
+        auto dup = bytes;
+        dup.push_back(3);
+        dup.push_back(1);
+        dup.push_back(0);
+        EXPECT_FALSE(decode(dup, back));
+
+        // Invalid path token inside Tag 3
+        GuestCharacter bad = makeBase();
+        bad.species = {"../bad", "", 0, 0};
+        EXPECT_FALSE(decode(encode(bad), back));
+    }
+}

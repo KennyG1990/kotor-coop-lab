@@ -1741,6 +1741,10 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
         page = _inGame->activeTabPage()->inputPage();
         control = page->controlByTag(parsed.positional[0]);
     }
+    if (!control && _screen == Screen::CharacterGeneration && _charGen && _charGen->getSubGUI()) {
+        page = _charGen->getSubGUI()->inputPage();
+        control = page->controlByTag(parsed.positional[0]);
+    }
     if (!control) {
         throw std::runtime_error("guiclick: no control " + parsed.positional[0]);
     }
@@ -1795,7 +1799,9 @@ void Game::consoleGuiDump(const ConsoleArgs &args) {
         page = panels->active()->inputPage();
     }
     glm::ivec2 offset = page->guiControlOffset();
-    PresentationGUI *tabPage = _screen == Screen::InGameMenu && _inGame ? _inGame->activeTabPage() : nullptr;
+    PresentationGUI *tabPage = _screen == Screen::InGameMenu && _inGame
+                                   ? _inGame->activeTabPage()
+                                   : (_screen == Screen::CharacterGeneration && _charGen ? _charGen->getSubGUI() : nullptr);
     for (size_t i = 1; i < args.size(); ++i) {
         std::string tag(args[i].value());
         auto control = page->controlByTag(tag);

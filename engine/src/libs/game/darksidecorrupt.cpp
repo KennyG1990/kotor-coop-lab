@@ -145,6 +145,14 @@ float organicMaskWeight(const SpeciesSpec &spec, float hDeg, float s, float v) {
     if (spec.id == "duros" && (hDeg <= 22.0f || hDeg >= 338.0f) && s > 0.44f && v > 0.22f) {
         return 0.0f;
     }
+    if (spec.id == "zabrak") {
+        // Bao-Dur's neutral skin has low base chroma (s ~ 0.05..0.12); preserve dark facial tattoos (v < 0.14)
+        // while giving full mask weight across lit skin so crimson/ochre/obsidian palettes read vividly.
+        if (v < 0.14f) {
+            return 0.0f;
+        }
+        return smoothstepf(0.14f, 0.22f, v) * smoothstepf(0.02f, 0.06f, s);
+    }
     // For organic skin meshes, require subtle chroma OR authored skin range
     float satW = spec.authoredDarkBase ? smoothstepf(0.05f, 0.16f, s) : smoothstepf(0.08f, 0.20f, s);
     return satW * smoothstepf(0.14f, 0.24f, v);
@@ -325,7 +333,7 @@ void transformSpeciesAndDarkSideRgba(
                         nh = shortestHueBlendDeg(nh, pal.targetHueDeg, pal.hueBlend * mask);
                         float targetSat = clamp01(ns * pal.satScale);
                         if (pal.hueBlend > 0.35f && pal.satScale > 0.75f) {
-                            targetSat = std::max(targetSat, 0.46f * pal.satScale);
+                            targetSat = std::max(targetSat, std::min(0.84f, 0.50f * pal.satScale));
                         }
                         ns = clamp01(mixf(ns, targetSat, mask));
                         nv = clamp01(nv * mixf(1.0f, pal.valScale, mask));
@@ -345,7 +353,11 @@ void transformSpeciesAndDarkSideRgba(
                             nv *= (1.0f - 0.20f * s * mask);
                         } else {
                             // BioWare PFHA01-calibrated chroma drain + pale cold ash lift + fine capillary vein network
-                            ns *= (1.0f - 0.62f * s * mask);
+                            float drain = (spec.id == "devaronian") ? 0.82f : 0.62f;
+                            ns *= (1.0f - drain * s * mask);
+                            if (spec.id == "devaronian" && stage >= 3) {
+                                nh = shortestHueBlendDeg(nh, 220.0f, 0.25f * s * mask);
+                            }
                             float liftedV = std::min(nv + 0.15f, 0.80f);
                             nv = mixf(nv, liftedV, 0.55f * s * mask);
                         }

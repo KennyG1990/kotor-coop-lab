@@ -292,6 +292,21 @@ struct LookSlot {
     bool operator==(const LookSlot &o) const { return slot == o.slot && item == o.item; }
 };
 
+/** Network-safe playable species customization (RACE-2). */
+struct SpeciesLookData {
+    std::string speciesId;
+    std::string headResRef;
+    uint8_t skinVariant {0};
+    uint8_t accentVariant {0};
+
+    bool empty() const { return speciesId.empty(); }
+    bool operator==(const SpeciesLookData &o) const {
+        return speciesId == o.speciesId && headResRef == o.headResRef && skinVariant == o.skinVariant &&
+               accentVariant == o.accentVariant;
+    }
+    bool operator!=(const SpeciesLookData &o) const { return !(*this == o); }
+};
+
 /**
  * What identifies a creature as a player's, and how a stand-in looks. Empty
  * for every other creature. The name tags, the HUD portraits of guest
@@ -304,10 +319,17 @@ struct EntityLook {
     int16_t bodyVariation {-1};    // -1: from the body armour
     int16_t textureVariation {-1}; // -1: from the body armour
     std::vector<LookSlot> slots;
+    std::string speciesId;
+    std::string headResRef;
+    uint8_t skinVariant {0};
+    uint8_t accentVariant {0};
+    uint8_t goodEvil {50};
 
     bool operator==(const EntityLook &o) const {
         return playerName == o.playerName && colour == o.colour && headRow == o.headRow && bodyVariation == o.bodyVariation &&
-               textureVariation == o.textureVariation && slots == o.slots;
+               textureVariation == o.textureVariation && slots == o.slots && speciesId == o.speciesId &&
+               headResRef == o.headResRef && skinVariant == o.skinVariant && accentVariant == o.accentVariant &&
+               goodEvil == o.goodEvil;
     }
     bool operator!=(const EntityLook &o) const { return !(*this == o); }
 };
@@ -780,6 +802,7 @@ struct GuestCharacter {
     std::vector<GuestItem> items;
     int32_t components {0}; // crafting material this guest holds (Free Mode: not the party's)
     int32_t chemicals {0};
+    SpeciesLookData species;
 };
 
 struct StoreEntry {

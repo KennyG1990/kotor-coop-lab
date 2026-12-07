@@ -1,0 +1,146 @@
+{
+  "ok": true,
+  "spec": "RACE-2",
+  "utc": "2026-12-07T03:53:37Z",
+  "orphan_engine_count": 0,
+  "chargen_ui": {
+    "buttons": {
+      "BTN_SPECIES": {
+        "visible": true,
+        "text": "Species: Twi'lek (2/23)"
+      },
+      "BTN_SKIN": {
+        "visible": true,
+        "text": "Skin: Teal (2/8)"
+      },
+      "BTN_DS_PREVIEW": {
+        "visible": true,
+        "text": "Preview: Dark IV"
+      },
+      "SUB_TITLE_LBL": {
+        "visible": true,
+        "text": "Twi'lek - Teal [Dark IV Preview]"
+      }
+    },
+    "shot": {
+      "width": 1280,
+      "height": 720,
+      "bytes": 594668,
+      "mean_rgb": [
+        41.0,
+        42.3,
+        31.8
+      ]
+    }
+  },
+  "chargen_spawned_twilek": {
+    "id": 571,
+    "localSpecies": "twilek",
+    "skin": 1
+  },
+  "remote_saw_chargen_twilek": {
+    "id": 571,
+    "localSpecies": "twilek",
+    "skin": 1
+  },
+  "remote_saw_zabrak_stage4": {
+    "species": "zabrak",
+    "skin": 1,
+    "goodEvil": 0,
+    "stage": 4
+  },
+  "remote_saw_wookiee": {
+    "species": "wookiee",
+    "skin": 4
+  },
+  "remote_saw_devaronian_stage4": {
+    "species": "devaronian",
+    "stage": 4
+  },
+  "reconnect_preserved_zabrak_stage4": {
+    "rejoin_id": 587,
+    "species": "zabrak",
+    "skin": 1,
+    "goodEvil": 0,
+    "stage": 4
+  },
+  "screenshots": {
+    "chargen_picker": {
+      "filename": "race2-chargen-species-picker.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 594668,
+      "mean_rgb": [
+        41.0,
+        42.3,
+        31.8
+      ],
+      "visual_check": "BTN_SPECIES, BTN_SKIN, and BTN_DS_PREVIEW aligned cleanly inside K2 dark band (top=474) above Cancel/OK with Twi'lek 3D head and Dark IV preview portrait"
+    },
+    "multiplayer_sync": {
+      "filename": "race2-multiplayer-species-sync.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 1390382,
+      "mean_rgb": [
+        84.8,
+        109.4,
+        128.1
+      ],
+      "visual_check": "Remote observer renders Zabrak Crimson Stage 4 and Wookiee Hanharr dark pelt together in manm26aa"
+    },
+    "devaronian_stage4": {
+      "filename": "race2-devaronian-stage4.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 1383925,
+      "mean_rgb": [
+        82.9,
+        105.3,
+        121.3
+      ],
+      "visual_check": "Front-3/4 view confirms pale cracked icy-ash Devaronian Stage 4 corruption with dark charcoal horns, pointed ears, cranial veins, and glowing Sith eyes"
+    },
+    "showcase_grid": {
+      "filename": "race1-darkside-showcase.png",
+      "visual_check": "Zabrak Crimson (T1) Neutral 50 renders vivid crimson with dark facial tattoos preserved and Dark Side 0 shows cracked pale ash veins"
+    }
+  },
+  "unit_tests": {
+    "cpp_focused_gtest": {
+      "filter": "Species*:NetRoundTrip*:NetCoverage*:CoopDedicatedSessionTest.*:CraftForgeTest.*",
+      "suites": 7,
+      "passed": 69,
+      "failed": 0,
+      "elapsed_ms": 2885
+    },
+    "python_focused_pytest": {
+      "files": [
+        "tests/test_sandbox_server.py",
+        "tests/test_starting_build.py",
+        "tests/test_alignment.py",
+        "tests/test_spec_sheets.py",
+        "tests/test_sync_github_projects.py"
+      ],
+      "passed": 85,
+      "failed": 0,
+      "elapsed_s": 20.53
+    }
+  },
+  "baseline_audit_pre_race2": {
+    "cpp_full_gtest": {
+      "suites": 609,
+      "total": 4137,
+      "passed": 4124,
+      "skipped": 13,
+      "failed": 0,
+      "elapsed_s": 87.4
+    },
+    "python_full_pytest": {
+      "passed": 2062,
+      "failed": 0,
+      "elapsed_s": 290.5,
+      "notes": "Minor pytest return warning in tests/test_loot.py::test_doing_door returning dict instead of None"
+    }
+  }
+}

@@ -143,6 +143,7 @@ public:
     void goToNextStep();
 
     const Character &character() const { return _character; }
+    GameGUI *getSubGUI() const;
 
     void setCharacter(Character character);
     void setCharacterName(std::string name);
@@ -219,6 +220,7 @@ private:
     int _automationGoodEvil {-1}; // fork addition: a chosen starting alignment for finishQuickForAutomation, -1 for none
     Character _character;
     RuntimeObjectRef<Creature> _levelUpMember;
+    std::shared_ptr<Creature> _previewCreature;
 
     // Sub GUI
 
@@ -296,7 +298,6 @@ private:
     void updateAttributes();
     void changeScreen(CharGenScreen screen);
 
-    GameGUI *getSubGUI() const;
     std::shared_ptr<scene::ModelSceneNode> getCharacterModel(scene::ISceneGraph &sceneGraph);
 
     void setAttributesVisible(bool visible);

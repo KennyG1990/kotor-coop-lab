@@ -1795,6 +1795,16 @@ void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const
         look.playerName = (_config.playerName.empty() ? std::string("Host") : _config.playerName).substr(0, 32);
         look.colour = chatColourFor(0);
     }
+    const auto &sp = creature.speciesLook();
+    if (!sp.empty()) {
+        look.speciesId = sp.speciesId;
+        look.headResRef = sp.headResRef;
+        look.skinVariant = sp.skinVariant;
+        look.accentVariant = sp.accentVariant;
+    }
+    if (!look.playerName.empty() || !sp.empty()) {
+        look.goodEvil = static_cast<uint8_t>(std::clamp(creature.goodEvil(), 0, 100));
+    }
     if (!isStandIn(creature.id())) {
         return;
     }
@@ -4527,6 +4537,11 @@ json::object CoopSession::dumpJson() const {
         if (!s.headgear.empty()) {
             entry["headgear"] = s.headgear;
         }
+        if (!s.look.speciesId.empty()) {
+            entry["species"] = s.look.speciesId;
+            entry["skinVariant"] = s.look.skinVariant;
+            entry["goodEvil"] = s.look.goodEvil;
+        }
         if (replica.spawned) {
             entry["spawned"] = true;
         }
@@ -4544,6 +4559,12 @@ json::object CoopSession::dumpJson() const {
                 entry["localArmor"] = equipped(InventorySlots::body);
                 entry["localWeapon"] = equipped(InventorySlots::rightWeapon);
                 entry["localAppearance"] = creature->appearance();
+                if (!creature->speciesLook().empty()) {
+                    entry["localSpecies"] = creature->speciesLook().speciesId;
+                    entry["localSkinVariant"] = creature->speciesLook().skinVariant;
+                }
+                entry["localGoodEvil"] = creature->goodEvil();
+                entry["localDarkSideStage"] = creature->darkSideStage();
                 std::string clip;
                 float clipTime = 0.0f;
                 if (CoopReplication::playingAnimation(*creature, clip, clipTime)) {

@@ -399,55 +399,54 @@ def starting_choice(channel,slot,build,choose=None):
 
 def create_guest(channel,profile,choose=None):
     build=validate_build(profile['build'])
+    slot=CLASS_SLOTS[(build['class_name'],build['gender'])]
     channel.cmd('coopguestscreen')
-    if not gui_values(channel,['BTN_SEL1']).get('BTN_SEL1'):
-        # A hidden game has no creation screens to click through. The engine's quick creation
-        # makes the character; where the engine can say what a new character may choose, their
-        # skills and first feat are chosen and sent with it (the quick path alone gives none).
-        slot=CLASS_SLOTS[(build['class_name'],build['gender'])]
-        start=starting_choice(channel,slot,build,choose)
-        if start:
-            choice,summary,why=start
-            try:
-                # Their own stand between dark and light is carried on their character in the game from the start.
-                stand=(profile.get('alignment') or {}).get('value')
-                channel.cmd(f"coopnewguest {slot} {profile['name']} {choice}"+(f' {stand}' if type(stand) is int else ''))
-            except RuntimeError:
-                start=None  # refused: make them the plain way, below
-            else:
-                return dict(class_name=build['class_name'],gender=build['gender'],skills=summary['skills'],
-                            feats=summary['feats'],starting=level_line(summary),starting_why=why,
-                            skill_priorities_applied=not why,custom_skills_supported=False,
-                            source='quick creation with a chosen first level')
-        channel.cmd('coopnewguest '+str(slot)+' '+profile['name'])
-        return dict(class_name=build['class_name'],gender=build['gender'],skills=None,
-                    skill_priorities_applied=False,custom_skills_supported=False,
-                    source='pinned engine quick creation; engine-recommended skills')
-    click(channel,'BTN_SEL'+str(CLASS_SLOTS[(build['class_name'],build['gender'])]+1))
-    click(channel,'CUST_CHAR_BTN')
-    click(channel,'BTN_STEPNAME1')
-    click(channel,'BTN_ACCEPT')
-    click(channel,'BTN_STEPNAME2')
-    click(channel,'BTN_RECOMMENDED')
-    click(channel,'BTN_ACCEPT')
-    click(channel,'BTN_STEPNAME3')
-    ranks=allocate_skills(channel,build['skill_priority'])
-    click(channel,'BTN_STEPNAME4')
-    click(channel,'BTN_RECOMMENDED')
-    click(channel,'BTN_ACCEPT')
-    click(channel,'BTN_STEPNAME5')
-    channel.cmd('key end')
-    for _ in range(40):
-        channel.cmd('key backspace')
-    for char in profile['name'].lower():
-        # Identity validation permits underscores/digits, but name-entry key
-        # synthesis supports only letters/digits; a readable space for '_'.
-        channel.cmd('key '+('space' if char=='_' else char))
-    click(channel,'END_BTN')
-    click(channel,'BTN_STEPNAME6')
-    return dict(class_name=build['class_name'],gender=build['gender'],skills=ranks,skill_priorities_applied=True,
-                custom_skills_supported=True,
-                source='custom character-generation controls; awaiting admitted sheet')
+    # A hidden game or scripted quick path builds directly from coopguestoptions + coopnewguest,
+    # carrying alignment ('stand') and LLM/priority starting choices before falling back to clicking GUI controls.
+    start=starting_choice(channel,slot,build,choose)
+    if start:
+        choice,summary,why=start
+        try:
+            # Their own stand between dark and light is carried on their character in the game from the start.
+            stand=(profile.get('alignment') or {}).get('value')
+            channel.cmd(f"coopnewguest {slot} {profile['name']} {choice}"+(f' {stand}' if type(stand) is int else ''))
+        except RuntimeError:
+            start=None  # refused: fall back below
+        else:
+            return dict(class_name=build['class_name'],gender=build['gender'],skills=summary['skills'],
+                        feats=summary['feats'],starting=level_line(summary),starting_why=why,
+                        skill_priorities_applied=not why,custom_skills_supported=False,
+                        source='quick creation with a chosen first level')
+    if gui_values(channel,['BTN_SEL1']).get('BTN_SEL1'):
+        click(channel,'BTN_SEL'+str(slot+1))
+        click(channel,'CUST_CHAR_BTN')
+        click(channel,'BTN_STEPNAME1')
+        click(channel,'BTN_ACCEPT')
+        click(channel,'BTN_STEPNAME2')
+        click(channel,'BTN_RECOMMENDED')
+        click(channel,'BTN_ACCEPT')
+        click(channel,'BTN_STEPNAME3')
+        ranks=allocate_skills(channel,build['skill_priority'])
+        click(channel,'BTN_STEPNAME4')
+        click(channel,'BTN_RECOMMENDED')
+        click(channel,'BTN_ACCEPT')
+        click(channel,'BTN_STEPNAME5')
+        channel.cmd('key end')
+        for _ in range(40):
+            channel.cmd('key backspace')
+        for char in profile['name'].lower():
+            # Identity validation permits underscores/digits, but name-entry key
+            # synthesis supports only letters/digits; a readable space for '_'.
+            channel.cmd('key '+('space' if char=='_' else char))
+        click(channel,'END_BTN')
+        click(channel,'BTN_STEPNAME6')
+        return dict(class_name=build['class_name'],gender=build['gender'],skills=ranks,skill_priorities_applied=True,
+                    custom_skills_supported=True,
+                    source='custom character-generation controls; awaiting admitted sheet')
+    channel.cmd('coopnewguest '+str(slot)+' '+profile['name'])
+    return dict(class_name=build['class_name'],gender=build['gender'],skills=None,
+                skill_priorities_applied=False,custom_skills_supported=False,
+                source='pinned engine quick creation; engine-recommended skills')
 
 
 def custom_level_up(channel,priorities):

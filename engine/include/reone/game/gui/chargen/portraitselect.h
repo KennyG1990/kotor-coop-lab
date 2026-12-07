@@ -21,6 +21,7 @@
 
 #include "../../gui.h"
 #include "../../portrait.h"
+#include "../../species.h"
 
 namespace reone {
 
@@ -40,6 +41,7 @@ class Label;
 namespace game {
 
 class CharacterGeneration;
+class Creature;
 
 class PortraitSelection : public GameGUI {
 public:
@@ -87,7 +89,19 @@ private:
     std::vector<Portrait> _filteredPortraits;
     int _currentPortrait {0};
 
+    std::shared_ptr<gui::Button> _speciesButton;
+    std::shared_ptr<gui::Button> _skinButton;
+    std::shared_ptr<gui::Button> _darkSidePreviewButton;
+    size_t _speciesIndex {0};
+    size_t _skinVariant {0};
+    bool _previewDarkSide {false};
+    std::shared_ptr<graphics::Texture> _previewPortraitTex;
+    std::shared_ptr<Creature> _previewCreature;
+
     void onGUILoaded() override;
+    void addSpeciesPickerControls();
+    void refreshSpeciesControls();
+    SpeciesLook currentSpeciesLook() const;
 
     void bindControls() {
         _controls.BTN_ACCEPT = findControl<gui::Button>("BTN_ACCEPT");
