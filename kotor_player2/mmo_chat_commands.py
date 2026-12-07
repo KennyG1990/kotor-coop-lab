@@ -40,12 +40,19 @@ class ChatAndInteractionsMixin:
             return 'sith'
         return 'none'
 
-    @classmethod
-    def _is_pvp_pair_hostile(cls, prec_a: dict, prec_b: dict, *, same_party: bool = False, in_sanctuary: bool = False):
+    def _is_pvp_pair_hostile(
+        self,
+        prec_a: dict,
+        prec_b: dict,
+        *,
+        same_party: bool = False,
+        in_sanctuary: bool = False,
+        server_pvp_enabled=None,
+    ):
         if same_party or in_sanctuary:
             return (False, 'safe')
-        oa = cls._pvp_order_of(prec_a)
-        ob = cls._pvp_order_of(prec_b)
+        oa = self._pvp_order_of(prec_a)
+        ob = self._pvp_order_of(prec_b)
         align_a = int((prec_a or {}).get('alignment', 50))
         align_b = int((prec_b or {}).get('alignment', 50))
         opt_a = bool((prec_a or {}).get('pvp_align', False))
@@ -56,6 +63,12 @@ class ChatAndInteractionsMixin:
         b_dark = (ob == 'sith') or (opt_b and align_b <= 35)
         if (a_light and b_dark) or (a_dark and b_light):
             return (True, 'order_war' if (oa != 'none' and ob != 'none') else 'force_war')
+        if server_pvp_enabled is None:
+            server_pvp = bool(getattr(getattr(self, 'config', None), 'pvp_enabled', False))
+        else:
+            server_pvp = bool(server_pvp_enabled)
+        if server_pvp:
+            return (True, 'open_world_pvp')
         if bool((prec_a or {}).get('pvp_ffa', False)) and bool((prec_b or {}).get('pvp_ffa', False)):
             return (True, 'ffa')
         return (False, 'pve')
@@ -148,7 +161,8 @@ class ChatAndInteractionsMixin:
                 except RuntimeError:
                     pass
 
-            ffa = bool(prec.get('pvp_ffa', False))
+            server_pvp = bool(getattr(getattr(self, 'config', None), 'pvp_enabled', False))
+            ffa = bool(prec.get('pvp_ffa', False)) or server_pvp
             if do_force or self._synced_ffa.get(gname) != ffa:
                 try:
                     self._sandbox_op('pvp', 'ffa', tref, 1 if ffa else 0)
@@ -688,6 +702,7 @@ class ChatAndInteractionsMixin:
             state_txt = 'opted INTO' if new_flag else 'opted OUT of'
             self._say(f"[PVP] {speaker} {state_txt} alignment PvP (Light>=65 vs Dark<=35 & rival Orders outside sanctuary).")
             return new_flag
+        server_pvp = bool(getattr(getattr(self, 'config', None), 'pvp_enabled', False))
         if raw in ('on', '1', 'ffa', 'enable'):
             prec['pvp_ffa'] = True
             self._dirty_players.add(speaker)
@@ -702,26 +717,30 @@ class ChatAndInteractionsMixin:
         if raw in ('off', '0', 'disable'):
             prec['pvp_ffa'] = False
             self._dirty_players.add(speaker)
+            eff_ffa = server_pvp
             try:
-                self._sandbox_op('pvp', 'ffa', tref, 0)
-                self._synced_ffa[speaker] = False
+                self._sandbox_op('pvp', 'ffa', tref, 1 if eff_ffa else 0)
+                self._synced_ffa[speaker] = eff_ffa
             except RuntimeError:
                 pass
             self._save_players()
-            self._say(f"[PVP] {speaker} disabled FFA PvP flag (Sworn Jedi vs Sith still fight; unaffiliated PvE stays safe unless '!pvp align on').")
-            return False
+            if server_pvp:
+                self._say(f"[PVP] {speaker} cleared personal FFA flag, but Open-World Server PvP (--pvp) remains ON outside Sanctuaries.")
+            else:
+                self._say(f"[PVP] {speaker} disabled FFA PvP flag (Sworn Jedi vs Sith still fight; unaffiliated PvE stays safe unless '!pvp align on').")
+            return eff_ffa
         gpos = (guest_entry.get('guest') or {}).get('position') or [0.0, 0.0, 0.0]
         sanc = self._is_in_sanctuary(speaker, gpos, now)
         band = self._alignment_band(int(prec.get('alignment', 50)))
         order_now = self._pvp_order_of(prec)
         align_pvp = bool(prec.get('pvp_align', False))
         self._say(
-            f"[PVP STATUS] {speaker}: {'Sanctuary' if sanc else 'Field'} | Order={order_now} | Align {band}({int(prec.get('alignment', 50))}) "
+            f"[PVP STATUS] {speaker}: {'Sanctuary' if sanc else 'Field'} | ServerPvP={'OPEN' if server_pvp else 'OPT-IN'} | Order={order_now} | Align {band}({int(prec.get('alignment', 50))}) "
             f"| AlignPvP={'ON' if align_pvp else 'OFF'} | FFA={'ON' if prec.get('pvp_ffa') else 'OFF'} "
             f"| K/D={int(prec.get('pvp_kills') or 0)}/{int(prec.get('pvp_deaths') or 0)} "
             f"| Bounty={int(prec.get('bounty_credits') or 0)}cr"
         )
-        return bool(prec.get('pvp_ffa') or align_pvp or order_now != 'none')
+        return bool(server_pvp or prec.get('pvp_ffa') or align_pvp or order_now != 'none')
 
     def _handle_peace_command(self, speaker, guest_entry, now):
         gpos = (guest_entry.get('guest') or {}).get('position') or [0.0, 0.0, 0.0]
@@ -1452,6 +1471,39 @@ class ChatAndInteractionsMixin:
         self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & {crystal_name} (-200 cr, {new_cr} cr left)!')
         return True
 
+    def _resolve_dq_click_target(self, pname: str, guest, qid: str, clients):
+        prec_self = self._ensure_player(pname, mark_dirty=False)
+        q_self = next(
+            (x for x in (prec_self.get('active_dynamic_quests') or [])
+             if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')),
+            None,
+        )
+        sp = self.dq_spawns.get(qid)
+        if q_self is not None and (not isinstance(sp, dict) or not sp.get('owner') or sp.get('owner') == pname):
+            return pname, guest, q_self
+        if isinstance(sp, dict) and sp.get('owner'):
+            owner_name = str(sp.get('owner') or '').strip()
+            cparty = self._party_of(pname)
+            oparty = self._party_of(owner_name)
+            same_party = bool(
+                owner_name == pname
+                or (cparty and ((oparty and cparty['id'] == oparty['id']) or (sp.get('party_id') and cparty['id'] == sp.get('party_id'))))
+            )
+            if same_party:
+                oprec = self._ensure_player(owner_name, mark_dirty=True)
+                oq = next(
+                    (x for x in (oprec.get('active_dynamic_quests') or [])
+                     if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')),
+                    None,
+                )
+                if oq is not None:
+                    owner_guest = guest if owner_name == pname else (self._find_guest_by_name(clients, owner_name) or guest)
+                    return owner_name, owner_guest, oq
+            if q_self is None:
+                self._say_to_player(pname, guest, f"[CONTRACT] That objective belongs to {owner_name}.")
+                return None, None, None
+        return pname, guest, q_self
+
     def _poll_interactions(self, clients, by_id, now):
         try:
             res = self._sandbox_op('interact_poll')
@@ -1665,8 +1717,7 @@ class ChatAndInteractionsMixin:
                 craft_mod.open_workbench_menu(self, int(cid), pname, guest)
             elif role.startswith('dq_corpse_'):
                 qid = role[len('dq_corpse_'):]
-                prec = self._ensure_player(pname, mark_dirty=True)
-                q = next((x for x in (prec.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
                     q['corpse_examined'] = True
                     note = q.get('corpse_note') or q.get('forensics_body') or 'Precision vibroblade wound noted.'
@@ -1674,14 +1725,13 @@ class ChatAndInteractionsMixin:
                     if note and note not in clues:
                         clues.append(note)
                     q['clues_found'] = clues
-                    self._dirty_players.add(pname)
-                    self._sync_player_dynamic_journals(pname, guest_entry=guest, notify=True)
+                    self._dirty_players.add(q_owner)
+                    self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
                     self._save_players()
                     self._say(f"[FORENSICS] {pname} examined {q.get('victim_name') or q.get('victim') or 'the victim'}: {note}")
             elif role.startswith('dq_clue_'):
                 qid = role[len('dq_clue_'):]
-                prec = self._ensure_player(pname, mark_dirty=True)
-                q = next((x for x in (prec.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
                     q['evidence_examined'] = True
                     note = q.get('evidence_note') or q.get('forensics_clue') or 'Encrypted dock log matched.'
@@ -1689,29 +1739,26 @@ class ChatAndInteractionsMixin:
                     if note and note not in clues:
                         clues.append(note)
                     q['clues_found'] = clues
-                    self._dirty_players.add(pname)
-                    self._sync_player_dynamic_journals(pname, guest_entry=guest, notify=True)
+                    self._dirty_players.add(q_owner)
+                    self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
                     self._save_players()
                     self._say(f"[EVIDENCE] {pname} decrypted datalog: {note}")
             elif role.startswith('dq_suspect_'):
                 rest = role[len('dq_suspect_'):]
                 qid, _, s_str = rest.rpartition('_')
-                prec = self._ensure_player(pname)
-                q = next((x for x in (prec.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None and s_str.isdigit():
-                    self._open_murder_suspect_menu(int(cid), pname, guest, q, int(s_str))
+                    self._open_murder_suspect_menu(int(cid), q_owner, q_guest, q, int(s_str))
             elif role.startswith('dq_salvage_'):
                 qid = role[len('dq_salvage_'):]
-                prec = self._ensure_player(pname, mark_dirty=True)
-                q = next((x for x in (prec.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
                     q['progress'] = int(q.get('target_count') or 1)
-                    self._complete_dynamic_quest(pname, guest, q, resolution='standard')
+                    self._complete_dynamic_quest(q_owner, q_guest, q, resolution='standard')
             elif role.startswith('dq_node_'):
                 rest = role[len('dq_node_'):]
                 qid, _, _nidx = rest.rpartition('_')
-                prec = self._ensure_player(pname, mark_dirty=True)
-                q = next((x for x in (prec.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
+                q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
                     try:
                         self._sandbox_op('remove_object', int(target_id))
@@ -1720,10 +1767,10 @@ class ChatAndInteractionsMixin:
                     q['progress'] = int(q.get('progress') or 0) + 1
                     tgt = max(1, int(q.get('target_count') or 2))
                     if q['progress'] >= tgt:
-                        self._complete_dynamic_quest(pname, guest, q, resolution='standard')
+                        self._complete_dynamic_quest(q_owner, q_guest, q, resolution='standard')
                     else:
-                        self._dirty_players.add(pname)
-                        self._sync_player_dynamic_journals(pname, guest_entry=guest, notify=True)
+                        self._dirty_players.add(q_owner)
+                        self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
                         self._save_players()
                         self._say(f"[SABOTAGE] {pname} disabled hostile relay ({q['progress']}/{tgt}).")
             elif role == 'rift_holo':
@@ -1752,7 +1799,7 @@ class ChatAndInteractionsMixin:
                         spec,
                         [
                             lambda p=pname, g=guest, tn=tname, cl=clients: self._handle_party_command(p, g, f'invite {tn}', cl),
-                            lambda p=pname, g=guest, n=now: self._handle_pvp_command(p, g, 'on', n),
+                            lambda p=pname, g=guest, n=now: self._handle_pvp_command(p, g, 'off' if self._ensure_player(p).get('pvp_ffa') else 'on', n),
                             lambda p=pname, g=guest, cl=clients: self._handle_party_command(p, g, 'accept', cl),
                             lambda p=pname, g=guest, n=now: self._handle_pvp_command(p, g, 'align', n),
                         ],

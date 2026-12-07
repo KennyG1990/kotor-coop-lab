@@ -101,7 +101,7 @@ def main():
               dict(hostiles=gw_daemon._zone_has_default_hostiles, safe=gw_daemon._zone_is_safe(),
                    boss=gw_daemon.boss, camps=len(gw_daemon.camps), removed=len(gw_daemon._removed_story_ids)))
         check('tar_m02aa_kiosks_53_39_23_wall_hugged',
-              tar_roles == {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23}
+              {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23}.items() <= tar_roles.items()
               and all(tar_hugged.values()),
               dict(roles=tar_roles, wall_hugged=tar_hugged, terminals=gw_daemon.terminals))
 

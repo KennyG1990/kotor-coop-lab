@@ -39,6 +39,7 @@
 #include "reone/resource/provider/layouts.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/scene/collision.h"
+#include "reone/scene/node/trigger.h"
 #include "reone/script/executionstate.h"
 #include "reone/script/program.h"
 
@@ -599,6 +600,216 @@ TEST_F(NoStoryTest, runtime_seals_suppress_spell_cast_at_sync_client_flags_and_a
         EXPECT_NE(net::NoticeKind::TerminalControl, nt.kind);
     }
     EXPECT_GE(_game->scriptRunner().suppressedStoryEvents(), 5u);
+
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(NoStoryTest, sandbox_host_exit_trigger_and_door_never_hijack_shard) {
+    ON_CALL(_sceneGraph, newTrigger(_)).WillByDefault(Invoke([this](std::vector<glm::vec3> geometry) {
+        return std::make_shared<scene::TriggerSceneNode>(
+            std::move(geometry),
+            _sceneGraph,
+            _engine.services().graphics,
+            _engine.services().audio,
+            _engine.services().resource);
+    }));
+    ON_CALL(_sceneGraph, walkableElevationsAt(_)).WillByDefault(Return(std::vector<float> {0.0f}));
+
+    auto [hostTr, rawTr] = net::createLoopbackPair();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.noPause = true;
+    hostCfg.noStory = true;
+    hostCfg.askToJoin = false;
+    hostCfg.maxClients = 4;
+    hostCfg.build = "build-ns-exit";
+    hostCfg.k1 = {true, 1, 2, 3};
+
+    auto dummy = addCreature("dummy_host");
+    _game->party().addMember(kNpcPlayer, dummy);
+    _game->party().setPlayer(dummy);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+
+    auto host = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hostTr));
+    _game->setCoopSession(host);
+    boost::json::object initOut;
+    ASSERT_EQ("", host->hostSandboxOp({"init_host"}, initOut));
+
+    LoopbackRawPeer peer;
+    peer.transport = std::move(rawTr);
+    host->pollNetwork();
+    peer.poll();
+
+    net::Hello hello;
+    hello.build = "build-ns-exit";
+    hello.mode = "free";
+    hello.playerName = "Traveler";
+    hello.k1 = {true, 1, 2, 3};
+    peer.send(hello);
+    host->pollNetwork();
+    peer.poll();
+
+    net::SlotRequest req;
+    peer.send(req);
+    net::GuestCharacter guest;
+    guest.name = "Traveler";
+    guest.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 1});
+    for (auto &ability : guest.abilities) {
+        ability = 12;
+    }
+    guest.baseHp = 12;
+    guest.currentHp = 12;
+    guest.items.push_back({"g_a_clothes01", 1, 1});
+    peer.send(guest);
+    host->pollNetwork();
+    TestGameModule::advanceTick(*_game);
+    host->beforeTick();
+    host->afterTick();
+    peer.poll();
+
+    std::shared_ptr<Creature> guestCreature;
+    for (const auto &obj : _area->getObjectsByType(ObjectType::Creature)) {
+        if (obj && obj->id() != dummy->id()) {
+            guestCreature = std::dynamic_pointer_cast<Creature>(obj);
+            break;
+        }
+    }
+    ASSERT_NE(nullptr, guestCreature);
+    guestCreature->setPosition(glm::vec3(2.0f, 2.0f, 0.0f));
+    peer.inbox.clear();
+
+    // 1. Transition trigger stripped of story OnClick (dan13_tom12aa -> ebo_m12aa) covering the guest:
+    // hostCheckClientExits() must queue module_transition and never start a ReadyCheck or schedule module load.
+    auto p1 = Gff::Builder().field(Gff::Field::newFloat("PointX", 0.0f)).field(Gff::Field::newFloat("PointY", 0.0f)).field(Gff::Field::newFloat("PointZ", 0.0f)).build();
+    auto p2 = Gff::Builder().field(Gff::Field::newFloat("PointX", 4.0f)).field(Gff::Field::newFloat("PointY", 0.0f)).field(Gff::Field::newFloat("PointZ", 0.0f)).build();
+    auto p3 = Gff::Builder().field(Gff::Field::newFloat("PointX", 4.0f)).field(Gff::Field::newFloat("PointY", 4.0f)).field(Gff::Field::newFloat("PointZ", 0.0f)).build();
+    auto p4 = Gff::Builder().field(Gff::Field::newFloat("PointX", 0.0f)).field(Gff::Field::newFloat("PointY", 4.0f)).field(Gff::Field::newFloat("PointZ", 0.0f)).build();
+    auto triggerGff = Gff::Builder()
+                          .type(1)
+                          .field(Gff::Field::newCExoString("Tag", "dan13_tom12aa"))
+                          .field(Gff::Field::newResRef("LinkedToModule", "ebo_m12aa"))
+                          .field(Gff::Field::newResRef("OnClick", "k_pdan_ebonhawk"))
+                          .field(Gff::Field::newInt("Type", 2))
+                          .field(Gff::Field::newFloat("XPosition", 0.0f))
+                          .field(Gff::Field::newFloat("YPosition", 0.0f))
+                          .field(Gff::Field::newFloat("ZPosition", 0.0f))
+                          .field(Gff::Field::newList("Geometry", {p1, p2, p3, p4}))
+                          .build();
+    auto ebonTrig = _game->newTrigger();
+    ebonTrig->deserialize(*triggerGff, SerializedIdentityContext {});
+    ebonTrig->stripStoryScriptsForSandbox();
+    _area->add(ebonTrig);
+    ASSERT_FALSE(ebonTrig->hasClickScript());
+    ASSERT_TRUE(ebonTrig->isIn(guestCreature->position()));
+
+    for (int i = 0; i < 3; ++i) {
+        host->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        host->beforeTick();
+        host->afterTick();
+        peer.poll();
+    }
+
+    EXPECT_TRUE(peer.take<net::ReadyCheck>(net::MessageType::ReadyCheck).empty());
+    EXPECT_TRUE(TestGameModule::scheduledTransition(*_game).first.empty());
+    EXPECT_TRUE(guestCreature->isRuntimeLive());
+    EXPECT_NE(nullptr, _game->getObjectById<Creature>(guestCreature->id()));
+
+    boost::json::object pollOut;
+    ASSERT_EQ("", host->hostSandboxOp({"interact_poll"}, pollOut));
+    const auto &trigEvents = pollOut.at("events").as_array();
+    ASSERT_EQ(1u, trigEvents.size());
+    EXPECT_EQ("Traveler", std::string(trigEvents[0].as_object().at("player").as_string()));
+    EXPECT_EQ("module_transition", std::string(trigEvents[0].as_object().at("role").as_string()));
+    EXPECT_EQ("ebo_m12aa", std::string(trigEvents[0].as_object().at("tag").as_string()));
+
+    _game->setCoopSession(nullptr);
+
+    // 2. Separate dedicated sandbox host session: guest opening a linked transition door
+    // (CommandType::OpenDoor -> CoopUse::Transition) must enqueue module_transition
+    // and never start a ReadyCheck or schedule module load.
+    auto [hostTr2, rawTr2] = net::createLoopbackPair();
+    auto host2 = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hostTr2));
+    _game->setCoopSession(host2);
+    boost::json::object initOut2;
+    ASSERT_EQ("", host2->hostSandboxOp({"init_host"}, initOut2));
+
+    LoopbackRawPeer peer2;
+    peer2.transport = std::move(rawTr2);
+    host2->pollNetwork();
+    peer2.poll();
+
+    net::Hello hello2;
+    hello2.build = "build-ns-exit";
+    hello2.mode = "free";
+    hello2.playerName = "DoorOpener";
+    hello2.k1 = {true, 1, 2, 3};
+    peer2.send(hello2);
+    host2->pollNetwork();
+    peer2.poll();
+
+    net::SlotRequest req2;
+    peer2.send(req2);
+    net::GuestCharacter guest2;
+    guest2.name = "DoorOpener";
+    guest2.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 1});
+    for (auto &ability : guest2.abilities) {
+        ability = 12;
+    }
+    guest2.baseHp = 12;
+    guest2.currentHp = 12;
+    guest2.items.push_back({"g_a_clothes01", 1, 1});
+    peer2.send(guest2);
+    host2->pollNetwork();
+    TestGameModule::advanceTick(*_game);
+    host2->beforeTick();
+    host2->afterTick();
+    peer2.poll();
+
+    std::shared_ptr<Creature> doorGuest;
+    for (const auto &obj : _area->getObjectsByType(ObjectType::Creature)) {
+        if (obj && obj->id() != dummy->id() && obj->id() != guestCreature->id()) {
+            doorGuest = std::dynamic_pointer_cast<Creature>(obj);
+            break;
+        }
+    }
+    ASSERT_NE(nullptr, doorGuest);
+    doorGuest->setPosition(glm::vec3(-4.0f, -4.0f, 0.0f));
+    peer2.inbox.clear();
+
+    auto door = _game->newDoor();
+    door->setPosition(doorGuest->position());
+    TestGameModule::setDoorLink(*door, "tar_m03aa", "from_dock");
+    _area->add(door);
+    _game->setInstantDoorTransitions(true);
+
+    net::Command openDoor;
+    openDoor.seq = 1;
+    openDoor.type = net::CommandType::OpenDoor;
+    openDoor.actor = doorGuest->id();
+    openDoor.target = door->id();
+    peer2.send(openDoor);
+
+    host2->pollNetwork();
+    TestGameModule::advanceTick(*_game);
+    host2->beforeTick();
+    host2->afterTick();
+    peer2.poll();
+
+    EXPECT_TRUE(peer2.take<net::ReadyCheck>(net::MessageType::ReadyCheck).empty());
+    EXPECT_TRUE(TestGameModule::scheduledTransition(*_game).first.empty());
+    EXPECT_TRUE(doorGuest->isRuntimeLive());
+
+    boost::json::object pollOut2;
+    ASSERT_EQ("", host2->hostSandboxOp({"interact_poll"}, pollOut2));
+    const auto &doorEvents = pollOut2.at("events").as_array();
+    ASSERT_EQ(1u, doorEvents.size());
+    EXPECT_EQ("DoorOpener", std::string(doorEvents[0].as_object().at("player").as_string()));
+    EXPECT_EQ("module_transition", std::string(doorEvents[0].as_object().at("role").as_string()));
+    EXPECT_EQ("tar_m03aa", std::string(doorEvents[0].as_object().at("tag").as_string()));
+    EXPECT_EQ("from_dock", std::string(doorEvents[0].as_object().at("action").as_string()));
 
     _game->setCoopSession(nullptr);
 }

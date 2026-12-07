@@ -50,12 +50,12 @@ PLANET_PATRON_FACTION = {
     'Korriban': ('sith_academy', 'Sith Academy Oversight'),
     'Dantooine': ('jedi_order', 'Enclave Peacekeepers'),
     'Taris': ('hidden_beks', 'Upper City Directorate'),
-    'Tatooine': ('bounty_guild', 'Anchorhead Guild'),
+    'Tatooine': ('hunters_lodge', "Anchorhead Hunter's Lodge"),
     'Manaan': ('republic_fleet', 'Ahto High Court'),
     'Kashyyyk': ('wookiee_resistance', 'Czerka & Elder Arbiter'),
     'Lehon': ('jedi_order', 'Expedition Command'),
     'Mandalore Sector': ('mandalorians', 'Crusader Arbiters'),
-    'Nar Shaddaa': ('bounty_guild', 'Exchange Refugee Relief'),
+    'Nar Shaddaa': ('the_exchange', 'Exchange Refugee Relief'),
     'Telos': ('republic_fleet', 'Citadel Restoration Security'),
     'Dxun': ('mandalorians', 'Mandalorian Clan Arbiters'),
 }
@@ -222,6 +222,7 @@ _QUESTION_HINTS = (
     'any quest',
     'any jobs',
     'any contracts',
+    'any bounties',
     'what happened',
     'who was murdered',
     'murder',
@@ -229,9 +230,17 @@ _QUESTION_HINTS = (
     'need help',
     'got a job',
     'job for me',
+    'work for me',
+    'trouble here',
     'what can i do',
     'job board',
     'investigation',
+    'bounty',
+    'contract',
+    'tasks',
+    'assignments',
+    'missions',
+    'leads',
 )
 
 
@@ -240,8 +249,6 @@ def looks_like_quest_inquiry(text: str) -> bool:
     low = ' '.join(str(text or '').strip().lower().split())
     if not low or low.startswith('!'):
         return False
-    if '?' in low:
-        return True
     return any(hint in low for hint in _QUESTION_HINTS)
 
 
@@ -271,9 +278,9 @@ def _hunt_zone_for(zone_spec, planet_hunting_zone=None) -> str:
 
 
 def _default_faction_for_planet(planet: str) -> tuple[str, str]:
-    fid, name = PLANET_PATRON_FACTION.get(planet, ('bounty_guild', 'Galactic Arbiters'))
+    fid, name = PLANET_PATRON_FACTION.get(planet, ('hunters_lodge', 'Galactic Arbiters'))
     if fid not in factions_mod.FACTION_BY_ID:
-        return ('bounty_guild', name)
+        return ('hunters_lodge', name)
     return (fid, name)
 
 

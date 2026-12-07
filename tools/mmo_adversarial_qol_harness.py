@@ -118,6 +118,7 @@ def _capture_1080p_combat(ch, cli_dir: Path, png_out: Path, boss_pos, hero_pos):
     time.sleep(0.4)
     eng_mod.wait_for(lambda: tga.is_file() and tga.stat().st_size > 10000, lambda ok: ok, timeout=15)
     with Image.open(tga) as im:
+        Path(png_out).parent.mkdir(parents=True, exist_ok=True)
         im.convert('RGB').save(png_out, format='PNG')
     return png_out.is_file() and png_out.stat().st_size > 20000
 
@@ -185,6 +186,7 @@ def main():
             cmd = build_client_args(
                 cdir / 'engine.exe', game_dir, spec['name'], f'127.0.0.1:{udp_port}',
                 visible=False, control_port=cport,
+                galaxy_mode=cfg.galaxy_mode, k1_dir=game_dir, k2_dir=cluster.k2_game_dir,
             ) + ['--width', '1920', '--height', '1080']
             clog = (run / f"{spec['tag']}_{spec['name']}.log").open('ab')
             log_files.append(clog)
@@ -251,13 +253,32 @@ def main():
                  join_x_rejected=join_x_rejected),
         )
 
-        # Check 2: Multi-shard round-trip state integrity under concurrent Gateway saves
+        # Check 2: Multi-shard round-trip state integrity under concurrent writes (via Ebon Hawk cross-planet route)
+        vex_ch.cmd('coopsay !travel danm13')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), 'danm13' in cluster.shards and _client_replica_ready(vex_ch, 'danm13'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        vex_ch.cmd('coopsay !board')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), 'ebo_m12aa' in cluster.shards and _client_replica_ready(vex_ch, 'ebo_m12aa'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        vex_ch.cmd('coopsay !travel tar_m02aa')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), 'tar_m02aa' in cluster.shards and _client_replica_ready(vex_ch, 'tar_m02aa'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
         vex_ch.cmd('coopsay !travel hidden beks')
         eng_mod.wait_for(
             lambda: (cluster.step_all(), 'tar_m11aa' in cluster.shards and _client_replica_ready(vex_ch, 'tar_m11aa'))[1],
             lambda ok: ok,
             timeout=65,
         )
+        _pump(cluster, 5.2)  # clear 5s chat rate-limit before join & return flight
         tar_daemon = cluster.shards['tar_m11aa']['daemon']
         vex_ch.cmd('coopsay !join hidden beks')
         eng_mod.wait_for(
@@ -276,7 +297,25 @@ def main():
             0,
         )
 
+        vex_ch.cmd('coopsay !travel tar_m02aa')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), _client_replica_ready(vex_ch, 'tar_m02aa'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        vex_ch.cmd('coopsay !board')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), _client_replica_ready(vex_ch, 'ebo_m12aa'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
         vex_ch.cmd('coopsay !travel dantooine')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), _client_replica_ready(vex_ch, 'danm13'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        vex_ch.cmd('coopsay !travel danm14aa')
         eng_mod.wait_for(
             lambda: (cluster.step_all(), _client_replica_ready(vex_ch, 'danm14aa'))[1],
             lambda ok: ok,
@@ -388,30 +427,11 @@ def main():
         for qcmd in ('!zones hq', '!boss', '!where', '!rest'):
             aria_ch.cmd(f'coopsay {qcmd}')
         _pump(cluster, 5.3)  # let Burst 4A finish and reset 5s window before Burst 4B
+        # Negative !rest check in open-world hunting zone (danm14aa), then !unstuck
         qol_seen.extend(gw_daemon.events)
         aria_ch.cmd('coopsay !unstuck')
         _pump(cluster, 1.2)
         qol_seen.extend(gw_daemon.events)
-        # Clear any camp within 20m of hub_plaza so sanctuary !rest succeeds cleanly
-        for camp in gw_daemon.camps:
-            if camp.get('mobs') and ((camp['anchor'][0] - hub_pt[0]) ** 2 + (camp['anchor'][1] - hub_pt[1]) ** 2) ** 0.5 <= 20.0:
-                for mid in list(camp['mobs']):
-                    try:
-                        gw_daemon._sandbox_op('kill', int(mid))
-                    except RuntimeError:
-                        pass
-        _pump(cluster, 0.8)
-        aria_ch.cmd('coopsay !rest')
-        _pump(cluster, 1.2)
-        qol_seen.extend(gw_daemon.events)
-        qol_ok = (
-            any('[ZONES]' in e and 'tar_m11aa' in e for e in qol_seen)
-            and any('[BOSS]' in e for e in qol_seen)
-            and any('[RADAR]' in e for e in qol_seen)
-            and any('only available inside hub_plaza sanctuary' in e for e in qol_seen)
-            and any('[UNSTUCK]' in e for e in qol_seen)
-            and any('[REST]' in e for e in qol_seen)
-        )
 
         # Engage Exiled Dark Master with Aria + Vex clustered tightly (<= 1.5m apart), guaranteed revived at 100% HP
         boss_id = int(gw_daemon.boss['id'])
@@ -482,6 +502,30 @@ def main():
 
         if not shots_ok:
             shots_ok = _capture_1080p_combat(aria_ch, cli_map['AriaVanguard']['dir'], SHOT_QOL, banchor, banchor)
+
+        # Positive !rest check in Safe City Hub (danm13): travel back from hostile danm14aa and verify [REST] heals cleanly
+        gw_daemon._downed_players.clear()
+        gw_daemon._sandbox_op('revive', aria_cid, f'{float(hub_pt[0]):.2f}', f'{float(hub_pt[1]):.2f}', f'{float(hub_pt[2]):.2f}', 100)
+        _pump(cluster, 5.2)  # clear 5s chat rate-limit before !travel danm13 + !rest
+        aria_ch.cmd('coopsay !travel danm13')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), 'danm13' in cluster.shards and _client_replica_ready(aria_ch, 'danm13'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        dan13_daemon = cluster.shards['danm13']['daemon']
+        _pump(cluster, 1.0)
+        aria_ch.cmd('coopsay !rest')
+        _pump(cluster, 1.2)
+        qol_seen.extend(dan13_daemon.events)
+        qol_ok = (
+            any('[ZONES]' in e and 'tar_m11aa' in e for e in qol_seen)
+            and any('[BOSS]' in e for e in qol_seen)
+            and any('[RADAR]' in e for e in qol_seen)
+            and any('not in hostile open-world zones' in e for e in qol_seen)
+            and any('[UNSTUCK]' in e for e in qol_seen)
+            and any('[REST]' in e for e in qol_seen)
+        )
 
         no_speed_mastery = 37 not in observed_spells
         check(

@@ -1,0 +1,136 @@
+{
+  "report_id": "2026-12-07-headless-client-server-bug-hunt",
+  "date_utc": "2026-12-07",
+  "title": "Wave 13 Headless Client -> Server MMO Bug Hunt & Hardening Validation",
+  "status": "VERIFIED",
+  "orphan_engine_count": 0,
+  "binary_artifact": {
+    "path": "play/fork/engine.exe",
+    "staged_copies": [
+      "play/fork/engine.exe",
+      "play/fork/host/engine.exe",
+      "play/fork/join/engine.exe"
+    ],
+    "sha256": "06284157fbf96d2b6064aef2959f9027d05eb8ecaed45caa7422ba06e83a87d3"
+  },
+  "bugs_fixed": [
+    {
+      "id": "MMO-BUG-7",
+      "summary": "Wired 6 dead SandboxServerConfig knobs (pvp_enabled, starting_credits, starting_level, death_credit_penalty_pct, loot_drop_multiplier, enemy_scaling_per_player), fixed Player Social menu PvP FFA toggle, and restricted PvP bounty attribution to truly pvp_hostile attackers."
+    },
+    {
+      "id": "MMO-BUG-8",
+      "summary": "Fixed C++ set_align -> set_alignment typo, removed stray 0/1 placeable name prefixes, replaced bogus bounty_guild patron faction, added per-owner/party dq_spawns isolation + offer_id collision cloning, tightened casual '?' quest-inquiry classifier, and preserved composed_title on starter bounty turn-in."
+    },
+    {
+      "id": "MMO-BUG-9",
+      "summary": "Aligned live harnesses with K2 overlay defaults, ensured screenshot parent directories exist, updated endgame raid attunement flag, aligned cross-planet Ebon Hawk & Safe HQ hunting-zone routes, and aligned Safe City Hub !rest checks."
+    },
+    {
+      "id": "MMO-BUG-12",
+      "summary": "Critical C++ fix in CoopSession::hostCheckClientExits, CoopUse::Transition, and hostStartReadyCheck preventing dedicated sandbox shards from triggering ReadyCheck and hijacking modules when a guest crosses a transition trigger (e.g. dan13_tom12aa) or exit door."
+    },
+    {
+      "id": "MMO-BUG-13",
+      "summary": "Added allow_near_hub parameter to _spawn_hostile_creature so personal Trial Champions and Hidden Quest Champions can spawn near hub_plaza/frontier_camp while keeping <16m exclusion strict for ambient camps, patrols, and bosses."
+    },
+    {
+      "id": "MMO-BUG-14",
+      "summary": "Fixed _materialize_player_quests_for_zone bounty_execution spawn call passing string tag dq_fug_<qid> instead of integer faction 1 matching C++ coopsandbox spawn syntax, and protected active dq_spawns champions from safe-zone pacification."
+    }
+  ],
+  "bugs_filed_open": [
+    {
+      "id": "MMO-BUG-10",
+      "status": "Todo",
+      "summary": "Async ThreadPool worker queue + per-player cooldowns for SandboxAiRouter LLM calls to prevent cross-shard tick freeze."
+    },
+    {
+      "id": "MMO-BUG-11",
+      "status": "Todo",
+      "summary": "Wire enemy_damage_multiplier and boss_damage_multiplier into C++ coopsandbox tune_npc and combat roll scaling."
+    }
+  ],
+  "checks": {
+    "cpp_gtest": {
+      "filter": "NoStoryTest.*:CoopDedicatedSessionTest.*:CoopReadyCheck.*",
+      "passed": 21,
+      "failed": 0,
+      "includes": "NoStoryTest.sandbox_host_exit_trigger_and_door_never_hijack_shard"
+    },
+    "python_full_pytest": {
+      "command": "python -m pytest tests -q",
+      "passed": 2078,
+      "failed": 0,
+      "duration_s": 197.18
+    },
+    "live_headless_harnesses": [
+      {
+        "script": "tools/mmo_v070_wave3_social_combat_live_check.py",
+        "passed": true,
+        "checks_passed": 4,
+        "checks_total": 4,
+        "orphan_engine_count": 0
+      },
+      {
+        "script": "tools/mmo_v070_economy_live_check.py",
+        "passed": true,
+        "checks_passed": 6,
+        "checks_total": 6,
+        "orphan_engine_count": 0
+      },
+      {
+        "script": "tools/mmo_two_client_anim_sync_check.py",
+        "passed": true,
+        "pos_drift_m": 0.0,
+        "replicated_anim": "run",
+        "orphan_engine_count": 0
+      },
+      {
+        "script": "tools/mmo_origins_and_dynamic_quests_harness.py",
+        "passed": true,
+        "checks_passed": 6,
+        "checks_total": 6,
+        "orphan_engine_count": 0
+      },
+      {
+        "script": "tools/mmo_hub_kiosk_and_safezone_harness.py",
+        "passed": true,
+        "checks_passed": 6,
+        "checks_total": 6,
+        "orphan_engine_count": 0,
+        "notes": "Post-MMO-BUG-12 restage: dan13_tom12aa redirected cleanly to ebo_m12aa"
+      },
+      {
+        "script": "tools/mmo_endgame_raids_live_check.py",
+        "passed": true,
+        "checks_passed": 4,
+        "checks_total": 4,
+        "orphan_engine_count": 0
+      },
+      {
+        "script": "tools/mmo_factions_harness.py",
+        "passed": true,
+        "checks_passed": 5,
+        "checks_total": 5,
+        "orphan_engine_count": 0,
+        "notes": "Post-MMO-BUG-13 fix: danm13/danm14aa/tar_m11aa/tar_m03aa/korr_m35aa trials & hidden quests passed"
+      },
+      {
+        "script": "tools/mmo_adversarial_qol_harness.py",
+        "passed": true,
+        "checks_passed": 4,
+        "checks_total": 4,
+        "orphan_engine_count": 0
+      },
+      {
+        "script": "tools/mmo_bughunt_config_pvp_dq_live_check.py",
+        "passed": true,
+        "checks_passed": 9,
+        "checks_total": 9,
+        "orphan_engine_count": 0,
+        "notes": "Re-verified against final engine.exe and MMO-BUG-7..14 code"
+      }
+    ]
+  }
+}

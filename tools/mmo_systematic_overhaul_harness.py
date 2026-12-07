@@ -88,6 +88,9 @@ def _launch_client_with_retry(
             address,
             visible=False,
             control_port=cport,
+            galaxy_mode=getattr(getattr(cluster, 'config', None), 'galaxy_mode', 'k1'),
+            k1_dir=iso_game_dir,
+            k2_dir=(getattr(cluster, 'k2_game_dir', None) if cluster is not None else None),
         ) + list(resolution_args)
         clog = Path(f'{log_path_base}_a{attempt}.log').open('ab')
         log_files.append(clog)
@@ -191,6 +194,7 @@ def _capture_png(ch: eng_mod.Channel, tmp_dir: Path, name: str, out_png: Path) -
         mr = round(sum(p[0] for p in samples) / max(1, len(samples)), 1)
         mg = round(sum(p[1] for p in samples) / max(1, len(samples)), 1)
         mb = round(sum(p[2] for p in samples) / max(1, len(samples)), 1)
+        Path(out_png).parent.mkdir(parents=True, exist_ok=True)
         rgb.save(out_png, format='PNG')
     return dict(width=w, height=h, bytes=out_png.stat().st_size, mean_rgb=[mr, mg, mb])
 

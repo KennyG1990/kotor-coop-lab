@@ -1215,6 +1215,23 @@ class SandboxServerDaemon(
                 prec['feat_class_key'] = cls_key
             except RuntimeError:
                 pass
+        if not prec.get('starter_stipend_granted'):
+            start_cr = max(0, int(getattr(self.config, 'starting_credits', 0) or 0))
+            if start_cr > 0:
+                try:
+                    self._sandbox_op('grant', tref, 0, start_cr, '-')
+                    prec['credits_granted'] = int(prec.get('credits_granted') or 0) + start_cr
+                except RuntimeError as err:
+                    self.last_give_error = f'{tref} stipend: {err}'
+            max_lvl = 50 if self.config.galaxy_mode in ('k2', 'combined') else 20
+            start_lvl = max(1, min(max_lvl, int(getattr(self.config, 'starting_level', 1) or 1)))
+            if start_lvl > 1 and self._effective_level(guest_entry) < start_lvl:
+                try:
+                    self._sandbox_op('set_level', tref, start_lvl)
+                except RuntimeError as err:
+                    self.last_give_error = f'{tref} starting_level: {err}'
+            prec['starter_stipend_granted'] = True
+            self._dirty_players.add(gname)
         self._save_players()
         if announce and newly:
             self._say(f"[ARRIVAL] {gname} outfitted with {cls_key.title()} starter gear ({newly} items equipped/in bag).")

@@ -533,11 +533,16 @@ class WorldDirectorMixin:
         feats_csv = self._RANGED_FEATS if ranged_tpl else self._MELEE_FEATS
         eff_level = self._effective_zone_target_level(target_level)
         lv_hp_mult = 1.0 + max(0, (eff_level or 0) - 20) * 0.12
-        sc_players = int(player_count)
+        per_player = max(0.0, float(getattr(self.config, 'enemy_scaling_per_player', 0.0) or 0.0))
+        sc_players = max(1, int(player_count))
+        scale_mult = min(4.0, 1.0 + per_player * max(0, sc_players - 1))
         if tier == 'raid_boss' and eff_level is not None and eff_level >= 45:
             sc_players = max(4, sc_players)
         if tier == 'raid_boss':
-            extra_mult = min(2.5, 1.0 + 0.25 * max(0, sc_players - 2))
+            step_rate = max(0.25, per_player) if per_player > 0.0 else 0.25
+            extra_players = max(0, sc_players - (1 if per_player > 0.0 else 2))
+            cap_mult = 4.0 if per_player > 0.0 else 2.5
+            extra_mult = min(cap_mult, 1.0 + step_rate * extra_players)
             if hp_override is not None:
                 hp_spec = str(int(hp_override))
             else:
@@ -547,7 +552,7 @@ class WorldDirectorMixin:
             spells_csv = self._FORCE_BOSS_SPELLS if force_tpl else '-'
         elif tier == 'champion':
             ai_profile = 'force_boss' if force_tpl else 'skirmisher'
-            enemy_hp_mult = float(getattr(self.config, 'enemy_hp_multiplier', 1.0))
+            enemy_hp_mult = float(getattr(self.config, 'enemy_hp_multiplier', 1.0)) * scale_mult
             if hp_override is not None:
                 hp_spec = str(int(hp_override))
             elif eff_level is not None and eff_level >= 25:
@@ -558,7 +563,7 @@ class WorldDirectorMixin:
             spells_csv = self._FORCE_BOSS_SPELLS if force_tpl else '-'
         else:
             ai_profile = 'force_adept' if force_tpl else 'skirmisher'
-            enemy_hp_mult = float(getattr(self.config, 'enemy_hp_multiplier', 1.0))
+            enemy_hp_mult = float(getattr(self.config, 'enemy_hp_multiplier', 1.0)) * scale_mult
             if hp_override is not None:
                 hp_spec = str(int(hp_override))
             elif eff_level is not None and eff_level >= 25:
@@ -576,7 +581,7 @@ class WorldDirectorMixin:
         except RuntimeError:
             return 0
 
-    def _spawn_hostile_creature(self, templates, pos, *, boss_buff=False, tier='mob', player_count=1, target_level=None):
+    def _spawn_hostile_creature(self, templates, pos, *, boss_buff=False, tier='mob', player_count=1, target_level=None, allow_near_hub=False):
         tpl_list = (templates,) if isinstance(templates, str) else tuple(templates)
         actual_tier = 'raid_boss' if boss_buff else tier
         for tpl in tpl_list:
@@ -593,7 +598,7 @@ class WorldDirectorMixin:
             if cid:
                 hub_pt = self.districts.get('hub_plaza')
                 rx, ry = res.get('x'), res.get('y')
-                if self.zone.kind not in ('flashpoint', 'raid') and hub_pt and rx is not None and ry is not None:
+                if (not allow_near_hub) and self.zone.kind not in ('flashpoint', 'raid') and hub_pt and rx is not None and ry is not None:
                     if math.hypot(float(rx) - float(hub_pt[0]), float(ry) - float(hub_pt[1])) < 16.0:
                         try:
                             self._sandbox_op('remove_object', cid)
@@ -1946,7 +1951,14 @@ class WorldDirectorMixin:
                     else:
                         self._sync_player_dynamic_journals(gname, guest_entry=c, notify=False)
             first_drop = int(prec.get('drops_received') or 0) == 0
-            if first_drop or self.rng.random() < (0.55 + float(bonuses['drop_bonus'])):
+            loot_mult = max(0.25, float(getattr(self.config, 'loot_drop_multiplier', 1.0) or 1.0))
+            eff_rate = (0.55 + float(bonuses['drop_bonus'])) * loot_mult
+            whole_drops = int(eff_rate)
+            drop_count = whole_drops + (1 if self.rng.random() < (eff_rate - whole_drops) else 0)
+            if first_drop and drop_count < 1:
+                drop_count = 1
+            drop_count = min(3, drop_count)
+            for _ in range(drop_count):
                 tpl, label = self.rng.choice(MOB_LOOT_TABLE)
                 if not is_unique_item(tpl) and self._give_item_to_guest(tref, tpl):
                     prec['drops_received'] = int(prec.get('drops_received') or 0) + 1
@@ -1983,6 +1995,9 @@ class WorldDirectorMixin:
             for hs in self.hidden_spawns.values():
                 if hs.get('champion_id'):
                     managed_ids.add(hs['champion_id'])
+            for sp in self.dq_spawns.values():
+                if sp.get('champion_id'):
+                    managed_ids.add(int(sp['champion_id']))
             if self.zone_consignment_vendor and self.zone_consignment_vendor.get('id'):
                 managed_ids.add(int(self.zone_consignment_vendor['id']))
             for pv in (self.zone_player_vendors or {}).values():
@@ -2024,7 +2039,7 @@ class WorldDirectorMixin:
                     vparty = self._party_of(gname)
                     valign = int(prec.get('alignment', 50))
                     vband = self._alignment_band(valign)
-                    best_k, best_d, best_reason = None, 24.01, 'pve'
+                    best_k, best_score, best_reason = None, (99, 24.01), 'pve'
                     for kc in living_guests:
                         kg = kc.get('guest') or {}
                         kname = kg.get('name') or kc.get('name')
@@ -2041,14 +2056,15 @@ class WorldDirectorMixin:
                             continue
                         kprec = self._ensure_player(kname)
                         kobj = by_id.get(kg.get('id')) or {}
-                        ktarget = (kobj.get('target') == gid)
+                        ktarget = (kobj.get('attackTarget') == gid or kobj.get('target') == gid)
                         pvp_hostile, reason = self._is_pvp_pair_hostile(
                             prec, kprec, same_party=False, in_sanctuary=False,
                         )
-                        if pvp_hostile or ktarget:
-                            if kd < best_d:
-                                best_k, best_d = kc, kd
-                                best_reason = reason if pvp_hostile else 'ffa'
+                        if pvp_hostile:
+                            score = (0 if ktarget else 1, kd)
+                            if score < best_score:
+                                best_k, best_score = kc, score
+                                best_reason = reason
                     if best_k is not None:
                         kg = best_k.get('guest') or {}
                         kname = kg.get('name') or best_k.get('name')
@@ -2100,13 +2116,25 @@ class WorldDirectorMixin:
                         f'{float(dpt[0]):.2f}', f'{float(dpt[1]):.2f}', f'{float(dpt[2]):.2f}', 100,
                     )
                     self._medbay_grace_until[gname] = now + 5.0
+                    fee_note = ''
+                    pen_pct = max(0, min(50, int(getattr(self.config, 'death_credit_penalty_pct', 0) or 0)))
+                    if pen_pct > 0:
+                        try:
+                            inv_res = self._sandbox_op('inventory', tref)
+                            cur_cr = max(0, int((inv_res or {}).get('credits') or 0))
+                            fee = int(round(cur_cr * pen_pct / 100.0))
+                            if fee > 0:
+                                self._sandbox_op('grant', tref, 0, -fee, '-')
+                                fee_note = f' (-{fee} cr medical fee)'
+                        except RuntimeError:
+                            pass
                     try:
                         self._sandbox_op('pvp', 'sanctuary', tref, 1)
                         self._sandbox_op('pvp', 'peace', tref)
                         self._synced_sanctuary[gname] = True
                     except RuntimeError:
                         pass
-                    self._say(f"[MEDBAY] {gname} evacuated and revived at {dname} (5s sanctuary grace).")
+                    self._say(f"[MEDBAY] {gname} evacuated and revived at {dname} (5s sanctuary grace){fee_note}.")
                 except RuntimeError:
                     pass
 
@@ -2227,10 +2255,23 @@ class WorldDirectorMixin:
             obj = by_id.get(champ_id)
             if obj is None or obj.get('dead'):
                 self.dq_spawns.pop(qid, None)
-                for c in clients:
+                owner = str(sp.get('owner') or '').strip()
+                sp_pid = int(sp.get('party_id') or 0)
+                ordered_clients = list(clients)
+                if owner:
+                    ordered_clients.sort(
+                        key=lambda oc: 0 if ((oc.get('guest') or {}).get('name') or oc.get('name')) == owner else 1
+                    )
+                for c in ordered_clients:
                     gn = (c.get('guest') or {}).get('name') or c.get('name')
                     if not gn:
                         continue
+                    if owner and gn != owner:
+                        cparty = self._party_of(gn)
+                        oparty = self._party_of(owner)
+                        same_party = bool(cparty and ((oparty and cparty['id'] == oparty['id']) or (sp_pid and cparty['id'] == sp_pid)))
+                        if not same_party:
+                            continue
                     prec_dq = self._ensure_player(gn)
                     qm = next((x for x in (prec_dq.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
                     if qm is not None:

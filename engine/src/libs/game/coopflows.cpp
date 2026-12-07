@@ -313,6 +313,10 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
                 door->onFailToOpen(creature);
                 return;
             }
+            if (isSandboxHost()) {
+                interceptTransition(door->linkedToModule(), door->linkedTo(), 0, creature.id());
+                return;
+            }
             PendingExit exit;
             exit.module = door->linkedToModule();
             exit.entry = door->linkedTo();
@@ -679,6 +683,12 @@ bool CoopSession::interceptTransition(const std::string &module, const std::stri
 }
 
 void CoopSession::hostStartReadyCheck(uint32_t initiator, const PendingExit &exit) {
+    if (isSandboxHost()) {
+        if (exit.triggerer != 0 && !exit.module.empty()) {
+            interceptTransition(exit.module, exit.entry, exit.clickTrigger, exit.triggerer);
+        }
+        return;
+    }
     if (_ready.active()) {
         _ready.answer(initiator, true);
         return;
@@ -811,7 +821,13 @@ void CoopSession::hostCheckClientExits() {
             break;
         }
         if (inside && inside != client.insideExit && exitTrigger) {
-            if (_config.hostOnlyTransitions) {
+            if (isSandboxHost()) {
+                interceptTransition(
+                    exitTrigger->linkedToModule(),
+                    exitTrigger->linkedTo(),
+                    exitTrigger->hasClickScript() ? exitTrigger->id() : 0,
+                    actor->id());
+            } else if (_config.hostOnlyTransitions) {
                 hostNotice(client, NoticeKind::Refusal, "Only the host can use exits in this session");
             } else if (area.refuseTransitionWhilePartyIsDown(*actor)) {
                 // As on the host: nobody leaves while a party member is down.

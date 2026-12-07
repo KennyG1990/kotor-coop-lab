@@ -3,6 +3,7 @@ import base64
 import json
 import math
 import time
+import uuid
 
 from . import (
     dynamic_quests as dq_mod,
@@ -320,7 +321,7 @@ class ProgressionAndQuestsMixin:
         champ_pos = (float(gpos[0]) + 4.5, float(gpos[1]) + 2.0, float(gpos[2]))
         champ_tpls = ('g_assaultdroid01', 'g_darkjedi01') if side == 'jedi' else ('g_darkjedi02', 'g_darkjedi01')
         champ_name = 'Trial Arbiter Droid' if side == 'jedi' else 'Korriban Duelist Shade'
-        res = self._spawn_hostile_creature(champ_tpls, champ_pos, tier='champion')
+        res = self._spawn_hostile_creature(champ_tpls, champ_pos, tier='champion', allow_near_hub=True)
         if not res:
             self._say(f"{gname}, the Trial grounds are unsettled — wait a moment and try again.")
             return dict(accepted=False, reason='spawn_failed')
@@ -620,7 +621,7 @@ class ProgressionAndQuestsMixin:
 
         gpos = g.get('position') or [0.0, 0.0, 0.0]
         spawn_pt = (float(gpos[0]) + 4.2, float(gpos[1]) + 2.0, float(gpos[2]))
-        res = self._spawn_hostile_creature((hq.target_tpl, 'g_darkjedi01', 'g_mandalor01'), spawn_pt, tier='champion')
+        res = self._spawn_hostile_creature((hq.target_tpl, 'g_darkjedi01', 'g_mandalor01'), spawn_pt, tier='champion', allow_near_hub=True)
         if not res:
             self._say(f"{gname}: covert grounds unsettled — retry '!hidden {fid}' in a moment.")
             return dict(accepted=False, reason='spawn_failed')
@@ -806,6 +807,8 @@ class ProgressionAndQuestsMixin:
         if not quests:
             return 0
         hub_pt = self.districts.get('hub_plaza') or (0.0, 0.0, 0.0)
+        owner_party = self._party_of(pname)
+        owner_pid = int(owner_party['id']) if owner_party else 0
         made = 0
         for q in quests:
             if not isinstance(q, dict) or q.get('completed'):
@@ -821,13 +824,13 @@ class ProgressionAndQuestsMixin:
                     continue
                 scene_spot = self._quest_spawn_spot(0)
                 clue_spot = self._safe_point((scene_spot[0] + 1.6, scene_spot[1] + 1.1, scene_spot[2]), clearance=0.7)
-                sp_rec = dict(zone_id=self.zone.zone_id, corpse_id=0, clue_id=0, suspect_ids=[])
+                sp_rec = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, corpse_id=0, clue_id=0, suspect_ids=[])
                 victim = str(q.get('victim_name') or q.get('victim') or 'Murdered Courier')[:36]
                 try:
                     c_res = self._sandbox_op(
                         'spawn_placeable', dq_mod.PLC_CORPSE, f'dq_corpse_{qid}', f'dq_corpse_{qid}',
                         f'{scene_spot[0]:.2f}', f'{scene_spot[1]:.2f}', f'{scene_spot[2]:.2f}',
-                        '0.0', '0', f'{victim} (Corpse)'
+                        '0.0', f'{victim} (Corpse)'
                     )
                     if c_res.get('id'):
                         sp_rec['corpse_id'] = int(c_res['id'])
@@ -838,7 +841,7 @@ class ProgressionAndQuestsMixin:
                     k_res = self._sandbox_op(
                         'spawn_placeable', dq_mod.PLC_METAL_CASE, f'dq_clue_{qid}', f'dq_clue_{qid}',
                         f'{clue_spot[0]:.2f}', f'{clue_spot[1]:.2f}', f'{clue_spot[2]:.2f}',
-                        '0.0', '0', 'Encrypted Evidence Case'
+                        '0.0', 'Encrypted Evidence Case'
                     )
                     if k_res.get('id'):
                         sp_rec['clue_id'] = int(k_res['id'])
@@ -876,12 +879,12 @@ class ProgressionAndQuestsMixin:
                     f_res = self._sandbox_op(
                         'spawn_placeable', dq_mod.PLC_FOOTLOCKER, f'dq_salvage_{qid}', f'dq_salvage_{qid}',
                         f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
-                        '0.0', '0', 'Stranded Supply Cache'
+                        '0.0', 'Stranded Supply Cache'
                     )
                     if f_res.get('id'):
                         oid = int(f_res['id'])
                         self._sandbox_op('interact_register', oid, f'dq_salvage_{qid}')
-                        self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, salvage_id=oid)
+                        self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, salvage_id=oid)
                         made += 1
                 except RuntimeError:
                     pass
@@ -894,7 +897,7 @@ class ProgressionAndQuestsMixin:
                         n_res = self._sandbox_op(
                             'spawn_placeable', dq_mod.PLC_COMP_PANEL, f'dq_node_{qid}_{ni}', f'dq_node_{qid}_{ni}',
                             f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
-                            '0.0', '1', f'Hostile Relay #{ni + 1}'
+                            '0.0', f'Hostile Relay #{ni + 1}'
                         )
                         if n_res.get('id'):
                             oid = int(n_res['id'])
@@ -903,7 +906,7 @@ class ProgressionAndQuestsMixin:
                     except RuntimeError:
                         pass
                 if nids:
-                    self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, node_ids=nids)
+                    self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, node_ids=nids)
                     made += 1
             elif arch == 'bounty_execution' and self.zone.zone_id == target_z:
                 spot = self._quest_spawn_spot(3)
@@ -912,7 +915,7 @@ class ProgressionAndQuestsMixin:
                     hp_val = 220 + lvl * 35
                     s_res = self._sandbox_op(
                         'spawn', 'g_darkjedi01', f'{spot[0]:.2f}', f'{spot[1]:.2f}', f'{spot[2]:.2f}',
-                        f'dq_fug_{qid}', str(hp_val)
+                        1, str(hp_val)
                     )
                     cid = int(s_res.get('id') or 0)
                     if cid:
@@ -920,7 +923,7 @@ class ProgressionAndQuestsMixin:
                             self._sandbox_op('set_faction', cid, 1)
                         except RuntimeError:
                             pass
-                        self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, champion_id=cid)
+                        self.dq_spawns[qid] = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, champion_id=cid)
                         made += 1
                 except RuntimeError:
                     pass
@@ -929,15 +932,36 @@ class ProgressionAndQuestsMixin:
     def _accept_dynamic_quest(self, pname: str, guest_entry: dict, quest: dict):
         prec = self._ensure_player(pname, mark_dirty=True)
         quests = list(prec.get('active_dynamic_quests') or [])
-        qid = str(quest.get('qid') or quest.get('id') or '')
-        if any(str(q.get('qid') or q.get('id') or '') == qid for q in quests):
+        orig_qid = str(quest.get('qid') or quest.get('id') or '')
+        offer_id = str(quest.get('offer_id') or orig_qid)
+        if any(
+            (str(q.get('qid') or q.get('id') or '') == orig_qid)
+            or (offer_id and not q.get('completed') and str(q.get('offer_id') or q.get('qid') or '') == offer_id)
+            for q in quests
+        ):
             self._say(f"{pname}: contract '{quest.get('title')}' is already active in your Journal (J).")
             return False
         active_incomplete = [q for q in quests if not q.get('completed')]
         if len(active_incomplete) >= 3:
             self._say(f"{pname}: max 3 active dynamic contracts — finish or !abandon one first.")
             return False
+        in_use = bool(orig_qid and orig_qid in self.dq_spawns)
+        if not in_use and orig_qid:
+            for oname, oprec in (self.players or {}).items():
+                if oname == pname or not isinstance(oprec, dict):
+                    continue
+                if any(
+                    str(oq.get('qid') or oq.get('id') or '') == orig_qid
+                    for oq in (oprec.get('active_dynamic_quests') or ())
+                    if isinstance(oq, dict)
+                ):
+                    in_use = True
+                    break
         qcopy = json.loads(json.dumps(quest))
+        if offer_id:
+            qcopy['offer_id'] = offer_id
+        if in_use or not orig_qid:
+            qcopy['qid'] = uuid.uuid4().hex[:8]
         quests.append(qcopy)
         prec['active_dynamic_quests'] = quests
         self._dirty_players.add(pname)
@@ -1019,7 +1043,8 @@ class ProgressionAndQuestsMixin:
         prec['alignment'] = new_align
         if guest_entry is not None and align_d != 0:
             try:
-                self._sandbox_op('set_align', tref, new_align)
+                self._sandbox_op('set_alignment', tref, new_align)
+                self._synced_align[pname] = new_align
             except RuntimeError:
                 pass
 
@@ -1241,12 +1266,13 @@ class ProgressionAndQuestsMixin:
             xp_got = self._grant_xp_and_credits(guest_entry, 650, 300)
             prec['quests_completed'] += 1
             prec['active_quest'] = None
-            if not prec.get('awakened'):
-                prec['rank'] = f"Veteran Merc (T{min(5, prec['quests_completed'])})"
-            elif prec['faction'] == 'jedi' and prec['quests_completed'] >= 4:
-                prec['rank'] = 'Jedi Knight'
-            elif prec['faction'] == 'sith' and prec['quests_completed'] >= 4:
-                prec['rank'] = 'Sith Marauder'
+            if not prec.get('composed_title'):
+                if not prec.get('awakened'):
+                    prec['rank'] = f"Veteran Merc (T{min(5, prec['quests_completed'])})"
+                elif prec['faction'] == 'jedi' and prec['quests_completed'] >= 4:
+                    prec['rank'] = 'Jedi Knight'
+                elif prec['faction'] == 'sith' and prec['quests_completed'] >= 4:
+                    prec['rank'] = 'Sith Marauder'
             self._save_players()
             self._say(f"[BOUNTY COMPLETE] {gname} earned {xp_got} XP, 300 cr — Rank: {prec['rank']}!")
             return dict(completed=True, rank=prec['rank'])

@@ -89,6 +89,41 @@ def _client_replica_ready(ch, expected_mod: str) -> bool:
         return False
 
 
+def _fly_to_zone(cluster, ch, target_zone: str, *, alias: str = '', spaceport: str = ''):
+    """Cross-planet travel honoring the mandatory Ebon Hawk Spaceport -> Ship -> Dest Spaceport route."""
+    cur_mod = str((ch.state('dumpstate') or {}).get('module') or '').lower()
+    src_ports = {'danm14aa': 'danm13', 'tar_m11aa': 'tar_m02aa', 'korr_m35aa': 'korr_m33aa'}
+    src_sp = src_ports.get(cur_mod)
+    if src_sp:
+        ch.cmd(f'coopsay !travel {src_sp}')
+        eng_mod.wait_for(
+            lambda m=src_sp: (cluster.step_all(), _client_replica_ready(ch, m))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+    ch.cmd('coopsay !board')
+    eng_mod.wait_for(
+        lambda: (cluster.step_all(), _client_replica_ready(ch, 'ebo_m12aa'))[1],
+        lambda ok: ok,
+        timeout=65,
+    )
+    dest_ports = {'tar_m11aa': 'tar_m02aa', 'korr_m35aa': 'korr_m33aa'}
+    dest_sp = spaceport or dest_ports.get(target_zone, target_zone)
+    ch.cmd(f'coopsay !travel {dest_sp}')
+    eng_mod.wait_for(
+        lambda m=dest_sp: (cluster.step_all(), _client_replica_ready(ch, m))[1],
+        lambda ok: ok,
+        timeout=65,
+    )
+    if target_zone != dest_sp or alias:
+        ch.cmd(f'coopsay !travel {alias or target_zone}')
+        eng_mod.wait_for(
+            lambda m=target_zone: (cluster.step_all(), _client_replica_ready(ch, m))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+
+
 def _capture_1080p(ch, cli_dir: Path, png_out: Path, cluster, shard_host, guest_name: str):
     snet = shard_host['host'].state('netstatus')
     pos = None
@@ -112,6 +147,7 @@ def _capture_1080p(ch, cli_dir: Path, png_out: Path, cluster, shard_host, guest_
     time.sleep(0.4)
     eng_mod.wait_for(lambda: tga.is_file() and tga.stat().st_size > 10000, lambda ok: ok, timeout=15)
     with Image.open(tga) as im:
+        Path(png_out).parent.mkdir(parents=True, exist_ok=True)
         im.convert('RGB').save(png_out, format='PNG')
     return png_out.is_file() and png_out.stat().st_size > 20000
 
@@ -206,6 +242,7 @@ def main():
             cmd = build_client_args(
                 cdir / 'engine.exe', game_dir, spec['name'], f'127.0.0.1:{udp_port}',
                 visible=False, control_port=cport,
+                galaxy_mode=cfg.galaxy_mode, k1_dir=game_dir, k2_dir=cluster.k2_game_dir,
             ) + ['--width', '1920', '--height', '1080']
             clog = (run / f"{spec['tag']}_{spec['name']}.log").open('ab')
             log_files.append(clog)
@@ -286,9 +323,24 @@ def main():
                  has_saber=43 in aria_feats, has_jdef=55 in aria_feats, has_push=23 in aria_powers, maxForce=aria_max_fp),
         )
 
-        # Check 3: Aria earns reputation via dynamic Jedi quests -> Knight rank + Hidden Quest Star Forge + 1080p capture
-        q1_ok = _complete_camp_quest_for(cluster, gw, aria_ch, 'AriaVanguard')
-        q2_ok = _complete_camp_quest_for(cluster, gw, aria_ch, 'AriaVanguard')
+        # Check 3: Aria earns reputation via dynamic Jedi quests in danm14aa hunting zone -> Knight rank + Hidden Quest Star Forge + 1080p Enclave capture
+        aria_ch.cmd('coopsay !travel danm14aa')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), 'danm14aa' in cluster.shards and _client_replica_ready(aria_ch, 'danm14aa'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        _pump(cluster, 5.2)  # clear 5s chat rate-limit before camp quests + return travel
+        dan_wild = cluster.shards['danm14aa']
+        q1_ok = _complete_camp_quest_for(cluster, dan_wild, aria_ch, 'AriaVanguard')
+        q2_ok = _complete_camp_quest_for(cluster, dan_wild, aria_ch, 'AriaVanguard')
+        aria_ch.cmd('coopsay !travel danm13')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), _client_replica_ready(aria_ch, 'danm13'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        _pump(cluster, 5.2)  # clear 5s chat rate-limit before !hidden jedi_order
         aria_ch.cmd('coopsay !hidden jedi_order')
         eng_mod.wait_for(
             lambda: (cluster.step_all(), 'AriaVanguard' in gw_daemon.hidden_spawns)[1],
@@ -303,6 +355,7 @@ def main():
             timeout=10,
         )
         _pump(cluster, 1.2)
+        prec_a = gw_daemon._ensure_player('AriaVanguard')
         aria_bag = set(_gear_tpls(aria_ch.state('coopgear')))
         jedi_shot_ok = _capture_1080p(aria_ch, cli_map['AriaVanguard']['dir'], SHOT_JEDI, cluster, gw, 'AriaVanguard')
         check(
@@ -314,14 +367,10 @@ def main():
                  perks=prec_a.get('unlocked_perks'), has_hidden_gear=True, jedi_shot_ok=jedi_shot_ok),
         )
 
-        # Check 4: Vex travels to Taris Hidden Bek Base (tar_m11aa) -> Command NPCs, join Beks + Perk, rival conflict, Hidden Quest!
+        # Check 4: Vex travels to Taris Hidden Bek Base (tar_m11aa) via Ebon Hawk -> Command NPCs, join Beks + Perk, rival conflict, Hidden Quest!
         vex_ch = cli_map['VexPathfinder']['ch']
-        vex_ch.cmd('coopsay !travel tar_m11aa')
-        eng_mod.wait_for(
-            lambda: (cluster.step_all(), _client_replica_ready(vex_ch, 'tar_m11aa'))[1],
-            lambda ok: ok,
-            timeout=65,
-        )
+        _fly_to_zone(cluster, vex_ch, 'tar_m11aa', spaceport='tar_m02aa')
+        _pump(cluster, 5.2)  # clear 5s chat rate-limit before join + rival test + quest + hidden quest
         bek_shard = cluster.shards['tar_m11aa']
         bek_daemon = bek_shard['daemon']
         bek_net = bek_shard['host'].state('netstatus')
@@ -344,7 +393,22 @@ def main():
         prec_v = bek_daemon._ensure_player('VexPathfinder')
         vulkar_blocked = 'black_vulkars' not in prec_v.get('affiliations', [])
 
-        bek_q_ok = _complete_camp_quest_for(cluster, bek_shard, vex_ch, 'VexPathfinder')
+        # Hunt 1 camp quest in Taris Lower City (tar_m03aa) then return to Hidden Bek HQ for !hidden hidden_beks
+        vex_ch.cmd('coopsay !travel tar_m03aa')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), 'tar_m03aa' in cluster.shards and _client_replica_ready(vex_ch, 'tar_m03aa'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        _pump(cluster, 5.2)
+        bek_q_ok = _complete_camp_quest_for(cluster, cluster.shards['tar_m03aa'], vex_ch, 'VexPathfinder')
+        vex_ch.cmd('coopsay !travel tar_m11aa')
+        eng_mod.wait_for(
+            lambda: (cluster.step_all(), _client_replica_ready(vex_ch, 'tar_m11aa'))[1],
+            lambda ok: ok,
+            timeout=65,
+        )
+        _pump(cluster, 5.2)
         vex_ch.cmd('coopsay !hidden hidden_beks')
         eng_mod.wait_for(
             lambda: (cluster.step_all(), 'VexPathfinder' in bek_daemon.hidden_spawns)[1],
@@ -359,6 +423,7 @@ def main():
             timeout=10,
         )
         _pump(cluster, 1.0)
+        prec_v = bek_daemon._ensure_player('VexPathfinder')
         vex_bag_bek = set(_gear_tpls(vex_ch.state('coopgear')))
         check(
             'Hidden Bek Base (tar_m11aa): HQ NPCs, Bek join+Toughness perk, Vulkar rival block, dynamic+hidden quest passed',
@@ -368,13 +433,9 @@ def main():
                  bek_rep=prec_v['reputation'].get('hidden_beks')),
         )
 
-        # Check 5: Vex travels to Korriban Sith Academy (korr_m35aa) -> cross-shard Bek persistence, Sith Trial, 1080p capture
-        vex_ch.cmd('coopsay !travel korr_m35aa')
-        eng_mod.wait_for(
-            lambda: (cluster.step_all(), _client_replica_ready(vex_ch, 'korr_m35aa'))[1],
-            lambda ok: ok,
-            timeout=65,
-        )
+        # Check 5: Vex travels to Korriban Sith Academy (korr_m35aa) via Ebon Hawk -> cross-shard Bek persistence, Sith Trial, 1080p capture
+        _pump(cluster, 5.2)  # clear 5s chat rate-limit before multi-hop travel + join
+        _fly_to_zone(cluster, vex_ch, 'korr_m35aa', spaceport='korr_m33aa')
         sith_shard = cluster.shards['korr_m35aa']
         sith_daemon = sith_shard['daemon']
         sith_net = sith_shard['host'].state('netstatus')

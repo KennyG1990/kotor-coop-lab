@@ -116,6 +116,7 @@ def main():
             xp_multiplier=1.0,
             authoritative_vault=True,
             enforce_raid_level_gate=False,
+            enforce_raid_attunement=False,
             shard_port_span=14,
             single_port_mux=False,
         ).clean()
