@@ -6,7 +6,7 @@ milestone: v0.9.0-alpha-hardening
 status: Done
 labels: bug, ux, comlink, spec-sheet, repo:kotor-coop-lab
 source_ref: kotor-coop-player2/src/libs/game/modmenu.cpp:15-39,72 & kotor-coop/kotor_player2/settings_page.py, sandbox_server.py, mmo_comlink.py
-commits: Pending kotor-coop commit (verified locally)
+commits: 3ca8b7e (main)
 validation: validation/2026-12-06-mp1-pause-removed-and-sp-options-purged.json
 ---
 

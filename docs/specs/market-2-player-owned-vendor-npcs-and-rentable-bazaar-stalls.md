@@ -6,7 +6,7 @@ milestone: v0.9.0-mmo-pillars
 status: Done
 labels: enhancement, economy, strongholds, social
 source_ref: kotor-coop/kotor_player2/{mmo_vendors.py,sandbox.py,sandbox_cluster.py,sandbox_server.py,mmo_comlink.py}
-commits: pending
+commits: 78e16e7 (main)
 validation: validation/2026-12-06-market-1-2-vendor-trade-and-bazaar-stalls.json
 ---
 

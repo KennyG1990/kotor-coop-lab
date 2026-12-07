@@ -1,43 +1,42 @@
 ---
 id: CRAFT-2
-title: SWG-Style Experimental Workbench Assembly, +1..+5 Overclock Tiers, and Crystal Slotting
-repo: kotor-coop-player2
+title: 4-Axis Synthesis Mini-Game, Feat Imprinting, and Corrupted Over-Tuning
+repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
 status: Done
 labels: enhancement, crafting, economy
-source_ref: kotor-coop/kotor_player2/{mmo_crafting.py,mmo_comlink.py,settings_page.py}, kotor-coop-player2/src/libs/game/coopfree.cpp
-commits: pending
+source_ref: kotor_player2/mmo_crafting.py, engine/src/libs/game/coopfree.cpp
+commits: 78e16e7 (main)
 validation: validation/2026-12-06-craft-0-to-4-deep-crafting-and-balance-audit.json
 ---
 
-# [CRAFT-2] SWG-Style Experimental Workbench Assembly, +1..+5 Overclock Tiers, and Crystal Slotting
+# [CRAFT-2] 4-Axis Synthesis Mini-Game, Feat Imprinting, and Corrupted Over-Tuning
 
 ## Problem
 
-Vanilla KotOR 2's workbench recipes ([crafting.cpp](file:///g:/DEV_ENV/projects/SwToR_Co-Op_Player2/kotor-coop-player2/src/libs/game/crafting.cpp), [upgradebench.cpp](file:///g:/DEV_ENV/projects/SwToR_Co-Op_Player2/kotor-coop-player2/src/libs/game/upgradebench.cpp)) produce identical, flat items solved in 10 minutes, while Endgame progression hits a dead end after Tier 5 vendor items (`v070-1`) with no upgrade sink or blade/hilt customization.
+Vanilla KotOR 2's workbench recipes (`engine/src/libs/game/crafting.cpp`, `upgradebench.cpp`) produce identical, flat items solved in 10 minutes, while Endgame progression hits a dead end after Tier 5 vendor items (`v070-1`) with no build-defining craft customization.
 
 ## Scope & Target Functions
 
-- `kotor-coop-player2/src/libs/game/{coopbench.cpp,guestbench.cpp,upgradebench.cpp,crafting.cpp,guestbenchscreen.cpp}`: extend live multiplayer `BenchView` (message 27, [guest_workbench.md](file:///g:/DEV_ENV/projects/SwToR_Co-Op_Player2/kotor-coop-player2/docs/guest_workbench.md)) with host-authoritative overclock tier application (`+1..+5`) and deterministic experimentation stat bonuses stamped onto upgraded weapons, lightsabers, and armor.
-- `kotor-coop/kotor_player2/mmo_comlink.py` & `mmo_economy.py`: expose Experimental Assembly, `+1..+5` Overclocking, and Lightsaber Color/Focusing Crystal customization via `ModMenuScreen` at Workbenches / `!menu`, consuming `CRAFT-1` materials, Salvage Cores, `RAID-2` BoP Catalysts / Schematics, and credits.
-- `kotor-coop-player2/include/reone/net/protocol.h`: ensure custom enhancement tiers & saber color/crystal bits travel cleanly inside `GuestCharacter` and `BenchView` across K1/K2 epochs (`RC10-2`).
+- `kotor_player2/mmo_crafting.py`: `start_synthesis_session`, `advance_synthesis_session`, `_step_session_action`, `_handle_failed_synthesis`, `_finalize_forged_item`, `derive_forged_properties`, `build_turn_condition`, `open_synthesis_screen`, and `open_workbench_menu`.
+- `engine/src/libs/game/coopfree.cpp`: `buildAllowlistedCraftProperty` and `coopsandbox forge_item` validating `<= 6` allowlisted `PropertyEntry` items, Maker's Marks, and Corrupted drawbacks (`damage_vulnerability`, `decreased_ac`, `decreased_save`).
 
 ## Design & Contracts
 
-- **Two-Stage Skill-Driven Loop (Zero Gacha Catalyst Loss):**
-  1. *Experimental Assembly:* Crafter selects a known Schematic (`blueprint_<slug>` or base recipe), slots `CRAFT-1` planetary materials + optional `RAID-2` Exotic Catalyst, and allocates limited Experimentation Points across stats (e.g., `Keen / Threat Range`, `Pure Energy Damage`, `Force Focus`, `Blaster Penetration`, `Defense Overlay`). Weighted by `Security/Repair/Treat Injury` skill + material stats (`Purity`/`Conductivity`), outcomes roll `Critical Success -> Great -> Standard -> Moderate Fail`; **critical failures reduce bonus roll percentage cleanly and NEVER delete the player's BoP Raid Catalyst**.
-  2. *Overclocking (`+1..+5`):* Consumes **Salvage Cores + Credits** on non-unique or catalyst-forged gear inside safe atomic debit-before-apply flows (`mmo_economy.py`), plus cosmetic blade color/emitter visual swaps cleanly using verified retail UTI properties.
+- **Skill-Driven 4-to-6 Turn Workbench Synthesis Mini-Game (Zero Catalyst Destruction):**
+  1. Crafter loads 3 modular sub-components (`CRAFT-4`) plus optional `RAID-2` BoP Catalyst, `CRAFT-4` Augment Essence, and `IMPRINTABLE_FEATS` Bonus Feat slot inside `ModMenuScreen` (`open_synthesis_screen` / `!craft step`).
+  2. Live workbench conditions rotate (`STABLE`, `HARMONIC`, `SURGING`, `VOLATILE`) while the crafter balances `Progress (0..100)`, `Quality (250..1000)`, and `Stability` using non-combat skills (`weld`/Repair, `tune`/Computer Use, `overcharge`/Demolitions, `stabilize`/Treat Injury, `finish`/Seal). Pushing `stability < 0` on completion unlocks **Corrupted Over-Tuning** (`kCraftFlagCorrupted`, paired with real `>= 20%` EHP drawback penalties such as `DecreasedAc` + `DamageVulnerability`); controlled blow-outs (`stability <= -30` mid-craft or timeout) consume sub-components cleanly while recovering the customer's BoP Raid Catalyst intact.
 
 ## Acceptance Criteria
 
-- Workbenches and Comlink Workbench menus support assembling schematics with variable `CRAFT-1` material stats, allocating Experimentation Points, and applying `+1..+5` Overclock tiers cleanly across K1 and K2 modules.
-- Re-log, save, and `k1 <-> k2` epoch travel retain all forged enhancement stats, overclock level, and saber blade color cleanly.
-- Credits, materials, and Salvage Cores deduct atomically before item mutation with full rollback on `coopsandbox` grant/upgrade failure (`STRESS-1` standard).
+- Workbenches support assembling 3-part modular sub-components, playing the 4-to-6 turn synthesis mini-game inside `ModMenuScreen`, imprinting `BonusFeat` perks, and applying Corrupted Over-Tuning drawbacks cleanly across K1 and K2 shards.
+- Re-log and `k1 <-> k2` epoch travel retain all forged custom properties (`CRAFT-0`) and Maker's Marks cleanly.
+- Assembly credits and materials deduct atomically before `forge_item`, rolling back on failure (`STRESS-1` standard).
 
 ## Negative & Edge-Case Checks
 
-- Failed experimental rolls never destroy a BoP `RAID-2` Catalyst or leave negative Experimentation Points.
-- Attempting to overclock past `+5`, overclock another player's item remotely, or sell forged items back to vendors for `>= buy + craft cost` is strictly refused.
+- Synthesis blow-outs / timeouts never destroy a BoP `RAID-2` Catalyst.
+- Corrupted Over-Tuning must pair bonus offense with real `>= 20%` EHP survivability penalties (`tools/crafting_balance_audit.py`).
 - Over-limit `ModMenuSpec` strings stay within C++ `ModMenuModel` bounds (`button <= 24`, `title <= 40`, `rows 1..5 x <= 64` bytes).
 
 ## Validation

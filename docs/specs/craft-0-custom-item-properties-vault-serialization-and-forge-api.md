@@ -6,7 +6,7 @@ milestone: v0.9.0-mmo-pillars
 status: Done
 labels: enhancement, crafting, netcode, security, repo:kotor-coop-player2
 source_ref: kotor-coop-player2/include/reone/{game/object/item.h,net/protocol.h,game/coopprogress.h}, kotor-coop-player2/src/libs/{game/object/item.cpp,game/object/creature.cpp,game/attack.cpp,game/itemdescription.cpp,game/coopprogress.cpp,game/coopinventory.cpp,game/coopfree.cpp,net/protocol.cpp}
-commits: pending
+commits: 7073406 (engine/, merged in 26fac9d)
 validation: validation/2026-12-06-craft-0-to-4-deep-crafting-and-balance-audit.json
 ---
 

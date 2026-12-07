@@ -6,8 +6,8 @@ milestone: v0.8.0-release-readiness
 status: Done
 labels: enhancement, deployment, infrastructure
 source_ref: engine/, tools/publish_release.py, tools/package.py, tools/publish_release.ps1, .github/workflows/ci.yml
-commits: pending (staged on main)
-validation: pending C++ GTests + pytest + installer unpack + live GitHub API Latest Release check
+commits: f538a0d (main, tag v0.7.0)
+validation: 880/880 C++ build, 46/46 GTests, 53/53 pytest, live v0.7.0 Latest Release HTTP 200 + Setup EXE unpack exit 0
 ---
 
 # [DEPLOY-2] Unified Monorepo Consolidation (`kotor-unscripted`) and Pure-Python GitHub Release Publisher

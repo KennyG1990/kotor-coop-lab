@@ -6,7 +6,7 @@ milestone: v0.9.0-mmo-pillars
 status: Done
 labels: enhancement, factions, progression
 source_ref: kotor-coop/kotor_player2/{factions.py,sandbox_server.py,mmo_comlink.py}
-commits: pending (staged on working branch)
+commits: 78e16e7 (main)
 validation: validation/2026-12-06-faction-raid-group-progression-wave.json (4/4 test_factions.py + 4/4 live OpenGL progression probe + faction1-comlink-standings.png)
 ---
 

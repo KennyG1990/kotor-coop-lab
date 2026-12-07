@@ -6,7 +6,7 @@ milestone: v0.9.0-mmo-pillars
 status: Done
 labels: enhancement, raid, economy
 source_ref: kotor-coop/kotor_player2/{mmo_raids.py,flashpoint.py,sandbox_server.py,mmo_economy.py,mmo_crafting.py,mmo_vendors.py}
-commits: pending (staged on working branch)
+commits: 78e16e7 (main)
 validation: validation/2026-12-06-faction-raid-group-progression-wave.json (test_raid_loot_split.py + test_custom_character_and_flashpoint.py + 4/4 live OpenGL progression probe)
 ---
 

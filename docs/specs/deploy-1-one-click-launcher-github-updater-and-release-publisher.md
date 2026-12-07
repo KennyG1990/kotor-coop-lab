@@ -6,8 +6,8 @@ milestone: v0.8.0-release-readiness
 status: Done
 labels: enhancement, launcher, deployment
 source_ref: kotor-coop/kotor_player2/{github_updater.py,launcher_app.py,launcher_ui.html}, kotor-coop/tools/{publish_release.ps1,push_and_sync_github.ps1}
-commits: pending (staged on working tree)
-validation: pending pytest + PowerShell dry-run + live browser UI verification
+commits: 857d335 (main)
+validation: 19 passed (test_server_rcon_and_security + test_launcher_server), browser live click (final_step_4.png)
 ---
 
 # [DEPLOY-1] One-Click Main-Screen GitHub Auto-Updater, Pre-Release Fallback, and Single-Command Release Publisher

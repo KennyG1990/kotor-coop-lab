@@ -5,8 +5,8 @@ repo: kotor-coop
 milestone: v0.9.0-mmo-pillars
 status: Done
 labels: enhancement, crafting, economy
-source_ref: kotor-coop/kotor_player2/{mmo_crafting.py,sandbox_server.py,mmo_comlink.py}, kotor-coop-player2/src/libs/game/{coopfree.cpp,itemdescription.cpp,object/item.cpp}
-commits: pending
+source_ref: kotor_player2/{mmo_crafting.py,sandbox_server.py,mmo_comlink.py}, engine/src/libs/game/{coopfree.cpp,itemdescription.cpp,object/item.cpp}
+commits: 78e16e7 (main)
 validation: validation/2026-12-06-craft-0-to-4-deep-crafting-and-balance-audit.json
 ---
 
@@ -18,18 +18,18 @@ Without item provenance or gradual durability wear, a handful of early Master Cr
 
 ## Scope & Target Functions
 
-- `kotor-coop/kotor_player2/mmo_economy.py` & `sandbox_server.py`: store per-item craft metadata (`maker_name`, `purity_pct`, `durability`, `max_durability = 100`) on forged items inside `players.json` (`players_lock`), applying controlled durability loss on player death (`death_credit_penalty_pct` sibling hook) and extended raid boss combat.
-- `kotor-coop/kotor_player2/mmo_comlink.py` & `mmo_economy.py`: add **Master Repair Kit** (`!repair` / Comlink Character Services / crafter repair trade slot) consuming credits + modest `CRAFT-1` Tech Parts / Ore to restore items to `100/100`.
-- `kotor-coop-player2/src/libs/game/coopitem.cpp` / `item.cpp`: render Maker's Mark (`Forged by <PlayerName> — Purity <N>%`) and current condition tier in item inspect/inventory text when set.
+- `kotor_player2/mmo_crafting.py` & `sandbox_server.py`: persist forged item ledger (`craft_id`, `maker_mark`, `durability`, `forge_spec`, `material_value`) in `crafting.json` (`CraftingManager.lock`), applying `-10` wear (`apply_death_wear`) on player defeat via `coopsandbox item_durability`.
+- `kotor_player2/mmo_crafting.py` & `mmo_comlink.py`: add **Master Repair Kit** (`buy_repair_kit`, `repair_crafted_item`, `!repair`) restoring forged items to `100/100` cleanly.
+- `engine/src/libs/game/object/item.cpp` & `itemdescription.cpp`: render Maker's Mark (`Forged by <PlayerName> - Q<N>`) and condition state (`Condition: N/100` / `(Worn - Craft Bonuses Attenuated)`) in item tooltips while attenuating positive custom properties below `20/100`.
 
 ## Design & Contracts
 
 - **Soft-Floor Non-Destructive Decay:** Durability drops `-8..15` on death and `-1` per prolonged combat milestone, floored strictly at `0/100`. At `0..19` durability, items **never vanish or unequip**—only their `CRAFT-2` Overclock/Experimentation bonus scales down to baseline retail stats until repaired, keeping combat playable during a wipe while incentivizing repair preparation.
-- **Maker's Mark Identity:** Crafters achieving `>= 85%` Experimentation roll stamp their persistent handle cleanly on the item description across `!trade`, `MARKET-1`, and inspect logs, driving crafter reputation and repeat business.
+- **Maker's Mark Identity:** Finished items stamp `"Forged by <MakerName> - Q<N>"` cleanly on `craftId` instances across `!trade`, `MARKET-1`/`MARKET-2`, and inspect tooltips, driving crafter reputation and repeat repair business.
 
 ## Acceptance Criteria
 
-- Forged items show `"Forged by <MakerName> — Purity <N>%"` cleanly across restarts, `!trade`, and `MARKET-1` listings.
+- Forged items show `"Forged by <MakerName> - Q<N>"` cleanly across restarts, `!trade`, and `MARKET-1` listings.
 - Deaths and heavy raid fights decrement durability down to floor `0`, clearly warning players when condition falls below `20%`.
 - Applying a Master Repair Kit or crafter repair restores `100/100` durability atomically while deducting credits/materials.
 

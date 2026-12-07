@@ -6,7 +6,7 @@ milestone: v0.9.0-mmo-pillars
 status: Done
 labels: enhancement, crafting, economy, testing
 source_ref: kotor-coop/kotor_player2/{mmo_crafting.py,mmo_vendors.py,mmo_economy.py}, kotor-coop/tools/crafting_balance_audit.py
-commits: pending
+commits: 78e16e7 (main)
 validation: validation/2026-12-06-craft-0-to-4-deep-crafting-and-balance-audit.json
 ---
 

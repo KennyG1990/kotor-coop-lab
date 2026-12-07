@@ -6,8 +6,8 @@ milestone: v0.8.0-release-readiness
 status: Done
 labels: enhancement, launcher, config, ux
 source_ref: kotor-coop/kotor_player2/{launcher_app.py,launcher_ui.html,sandbox_server.py}
-commits: pending (staged on working tree)
-validation: pending pytest + live browser modal inspection
+commits: 857d335 (main)
+validation: 30 passed (test_launcher_server + test_sandbox + test_sandbox_server), browser live UI (final_step_8.png)
 ---
 
 # [CFG-2] Dedicated Server Gameplay Rules UI (CFG-1) and Per-Player Character Origin Planet Selection
