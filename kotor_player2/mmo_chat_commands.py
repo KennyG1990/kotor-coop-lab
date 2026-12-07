@@ -37,8 +37,8 @@ class ChatAndInteractionsMixin:
     def _diegetic_redirect_hint(vlow: str) -> str:
         if vlow in ('!travel', '!zones', '!flashpoint', '!raid', '!board'):
             return "Use the Ebon Hawk Docking Terminal at any Spaceport for off-world travel, or use Local Transit / exits on-planet."
-        if vlow in ('!conquest', '!warmap'):
-            return "Inspect Warfronts at a Control Beacon, the Ebon Hawk Galaxy Map / Ramp, or any Operations Board."
+        if vlow in ('!conquest', '!warmap', '!councils'):
+            return "Inspect Warfronts & Faction Councils at a Control Beacon, Ebon Hawk Ramp, or Comlink."
         if vlow in ('!shop', '!buy', '!sell', '!bank', '!vendor', '!vendors', '!bazaar', '!trade'):
             return "Trade at physical Quartermasters, Hub Bazaars, Galactic Vault terminals, or by clicking another player."
         if vlow in ('!craft', '!re', '!repair', '!survey'):
@@ -1597,6 +1597,9 @@ class ChatAndInteractionsMixin:
                     self._handle_dynamic_quest_turnin(speaker, guest, active_ti)
             elif vlow in ('!conquest', '!warmap'):
                 self._handle_conquest_command(speaker, guest, arg)
+            elif vlow == '!councils':
+                cid = int((guest or {}).get('id') or 0)
+                comlink_mod.open_influence_book_menu(self, cid, speaker, guest, page=0)
             elif vlow == '!ask':
                 pool_npcs = list(self.hub_legends.values())
                 if isinstance(self.quest_broker, dict):

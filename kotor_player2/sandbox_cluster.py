@@ -26,6 +26,8 @@ import threading
 import time
 
 from . import (
+    ailive_cards as ailive_cards_mod,
+    ailive_councils as ailive_councils_mod,
     cluster_store as store_mod,
     conquest as conquest_mod,
     diagnostics as diag_mod,
@@ -656,6 +658,14 @@ class SandboxClusterCoordinator:
             lock=self.players_lock,
             cluster_store=self.cluster_store,
         )
+        self.npc_cards = ailive_cards_mod.NpcCardStore(self.state_dir, lock=self.players_lock)
+        self.council_mgr = ailive_councils_mod.CouncilManager(
+            self.state_dir,
+            conquest_mgr=self.conquest_mgr,
+            config=self.config,
+            ai_router=self.ai_router,
+            lock=self.players_lock,
+        )
         self.shards = {}  # zone_id -> shard dict
         self._next_slot_offset = 1
         self._boot_lock = threading.RLock()
@@ -928,6 +938,8 @@ class SandboxClusterCoordinator:
                 game_dir=shard_game_dir,
                 conquest_mgr=self.conquest_mgr,
                 cluster_store=self.cluster_store,
+                npc_cards=self.npc_cards,
+                council_mgr=self.council_mgr,
             )
             daemon.shard_key = zid
             boot = daemon.initialize_world()
@@ -1559,6 +1571,13 @@ class SandboxClusterCoordinator:
         self._relay_cross_shard_chat()
         self._drain_rcon_queue()
         self._poll_pending_transfers(time.monotonic())
+        if hasattr(self, 'council_mgr') and self.council_mgr is not None:
+            for c_entry in self.council_mgr.maybe_tick_census(now=time.time()):
+                tag_ok = 'DECREE' if c_entry.get('accepted') else 'BLOCKED'
+                self._log_event(
+                    f"[COUNCIL {tag_ok}] {c_entry.get('short_name')}: "
+                    f"{c_entry.get('chosen_move')} -> {c_entry.get('outcome')}"
+                )
 
         # Reap idle non-gateway shards after grace window + idle_shard_ttl_sec
         for zid in list(self.shards.keys()):
@@ -1837,6 +1856,8 @@ class SandboxClusterCoordinator:
             rcon_history=list(self.rcon_history[-25:]),
             events=recent_events[-12:],
             conquest=self.conquest_mgr.held_counts(),
+            councils=self.council_mgr.summary_snapshot() if hasattr(self, 'council_mgr') and self.council_mgr is not None else {},
+            ailive=self.ai_router.ai_telemetry_snapshot() if hasattr(self.ai_router, 'ai_telemetry_snapshot') else {},
             updated_at=time.time() if now is None else now,
         )
         (self.state_dir / 'server-status.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
@@ -1902,6 +1923,7 @@ class SandboxClusterCoordinator:
                 '  kill <id> [zone]       - Defeat NPC by object ID',
                 '  reset_raid [zone]      - Reset a Flashpoint/Raid shard encounter to Stage 1',
                 '  conquest [zone]        - Inspect 12-faction Galaxy War Map & territory control',
+                '  councils               - Inspect 4X Faction Councils, autonomy & Influence Book',
                 '  restart [reason]       - Rolling server restart (warns & holds connected players)',
                 '  update_restart         - Pull clean GitHub fast-forward update + rolling restart',
                 '  diag                   - Save sanitized System Info + Engine logs & show GitHub Issue URL',
@@ -1990,8 +2012,12 @@ class SandboxClusterCoordinator:
                 'idle_shard_ttl_sec', 'starting_level', 'starting_credits', 'death_credit_penalty_pct',
                 'vendor_commission_pct', 'vendor_npc_buyer_window_sec',
                 'vendor_npc_daily_cap_items', 'vendor_npc_daily_cap_credits',
+                'max_llm_calls_per_hour', 'council_cadence_minutes', 'council_max_llm_calls_per_hour',
             }
-            bool_keys = {'boss_force_ward', 'npc_barks_enabled', 'enforce_raid_level_gate', 'pvp_enabled'}
+            bool_keys = {
+                'boss_force_ward', 'npc_barks_enabled', 'enforce_raid_level_gate',
+                'pvp_enabled', 'council_enabled',
+            }
             if key in float_keys:
                 parsed_val = float(val_raw)
                 if not math.isfinite(parsed_val):
@@ -2006,6 +2032,13 @@ class SandboxClusterCoordinator:
                 if low not in ('1', 'true', 'yes', 'on', '0', 'false', 'no', 'off'):
                     raise ValueError(f'Invalid boolean value {val_raw!r} for {key}.')
                 parsed_val = low in ('1', 'true', 'yes', 'on')
+            elif key == 'council_autonomy_mode':
+                low = val_raw.lower()
+                if low not in ('directives_only', 'autonomous_skirmishes', 'full_autonomous'):
+                    raise ValueError(
+                        "council_autonomy_mode must be 'directives_only', 'autonomous_skirmishes', or 'full_autonomous'."
+                    )
+                parsed_val = low
             elif key == 'motd':
                 parsed_val = '' if val_raw in ('-', '""', "''") else val_raw
             else:
@@ -2013,6 +2046,10 @@ class SandboxClusterCoordinator:
             setattr(self.config, key, parsed_val)
             self.config.clean()
             new_val = getattr(self.config, key)
+            if hasattr(self, 'council_mgr') and self.council_mgr is not None and getattr(self.council_mgr, 'config', None) is not None:
+                setattr(self.council_mgr.config, key, new_val)
+            if getattr(self.ai_router, 'config', None) is not None:
+                setattr(self.ai_router.config, key, new_val)
             for sh in self.shards.values():
                 d = sh.get('daemon')
                 if d is not None and getattr(d, 'config', None) is not None:
@@ -2204,6 +2241,19 @@ class SandboxClusterCoordinator:
             target_z = args[0].strip().lower() if args else ''
             output_lines = self.conquest_mgr.format_conquest_status(target_z)
             data = self.conquest_mgr.galaxy_overview()
+        elif verb == 'councils':
+            csnap = self.council_mgr.summary_snapshot() if hasattr(self, 'council_mgr') and self.council_mgr is not None else {}
+            recent = self.council_mgr.recent_book_entries(limit=6) if hasattr(self, 'council_mgr') and self.council_mgr is not None else []
+            output_lines = [
+                f"Councils enabled={csnap.get('enabled')} mode={csnap.get('autonomy_mode')} cadence={csnap.get('cadence_minutes')}m sittings={csnap.get('stats', {}).get('sittings', 0)}",
+            ]
+            for e in recent:
+                output_lines.append(
+                    f"  [{e.get('short_name')}] {e.get('chosen_move')} -> {e.get('outcome')} | Casus: {e.get('casus_belli')}"
+                )
+            if not recent:
+                output_lines.append('  (Influence Book empty; zero frontier pressure yet.)')
+            data = dict(summary=csnap, entries=recent)
         else:
             raise ValueError(f"Unknown RCON command {verb!r}. Type 'help' for available commands.")
 

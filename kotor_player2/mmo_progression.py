@@ -6,10 +6,14 @@ import time
 import uuid
 
 from . import (
+    ailive_cards as ailive_cards_mod,
+    ailive_decisions as ailive_dec_mod,
+    ailive_negotiate as ailive_neg_mod,
     conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     mmo_crafting as craft_mod,
+    mmo_economy as econ,
     sandbox as sandbox_mod,
     settings_page,
     story_director as story_mod,
@@ -856,7 +860,9 @@ class ProgressionAndQuestsMixin:
             queued, status = router.submit_async(
                 gname,
                 f"npc:{npc_rec.get('name') or 'npc'}",
-                lambda d=dossier, s=speech, fb=fallback: router.run_grounded_npc_turn(d, s, fallback=fb),
+                lambda d=dossier, s=speech, fb=fallback: router.run_grounded_npc_turn(
+                    d, s, fallback=fb, compiled_prompt=str(d.get('compiled_prompt') or ''),
+                ),
                 lambda res, nr=npc_rec, pn=gname, ge=guest_entry, d=dossier: story_mod.validate_and_apply_pdva(
                     self, nr, pn, ge, res, d,
                 ),
@@ -968,6 +974,7 @@ class ProgressionAndQuestsMixin:
                 row2[:62],
                 '3. Check Faction & Career Standings',
                 '4. Personal Chronicle',
+                '5. Negotiate Terms / Intel (>Table)',
             ],
             'back': 'Leave',
         }
@@ -985,6 +992,98 @@ class ProgressionAndQuestsMixin:
                     ) or 'none yet')
                 ),
                 lambda p=pname: self._say(story_mod.format_story_chronicle(self._ensure_player(p))),
+                lambda c=int(cid), p=pname, g=guest_entry, nr=npc_rec, s=spec: self._open_npc_negotiation_menu(c, p, g, nr, s),
+            ],
+        )
+
+    def _open_npc_negotiation_menu(self, cid: int, pname: str, guest_entry: dict, npc_rec: dict, spec: factions_mod.FactionSpec):
+        """Open interactive multi-round D&D negotiation table (`AILIVE-2`) in `ModMenuScreen`."""
+        fid = spec.faction_id
+        npc_name = str(npc_rec.get('name') or spec.short_label)
+        npc_key = ailive_cards_mod.sanitize_npc_key(npc_rec.get('tag') or f'{fid}_{npc_name}')
+        card = self.npc_cards.load_or_mint(
+            npc_key, name=npc_name, role=str(npc_rec.get('role') or 'leader'),
+            faction_id=fid, zone_id=getattr(self.zone, 'zone_id', ''),
+        )
+        sess_key = (pname.lower(), npc_key)
+        session = self._negotiations.get(sess_key)
+        if not isinstance(session, dict) or session.get('status') != 'open':
+            session = ailive_neg_mod.start_negotiation_session(
+                card, pname, topic=f"{spec.short_label} Sanction", ask_value=240, base_offer=0,
+            )
+            self._negotiations[sess_key] = session
+
+        ask_v = int(session.get('ask_value') or 240)
+        low_step = max(10, int(round(ask_v * 0.55)))
+        fair_step = max(int(session.get('min_tolerance') or ask_v), int(round(ask_v * 0.90)))
+        full_step = max(ask_v, int(session.get('fair_value') or ask_v))
+        tref = str(int(cid)) if cid is not None else pname
+
+        def _submit(amt: int, speech_txt: str = ''):
+            fresh = guest_entry
+            try:
+                net_res = self.host.state('netstatus') or {}
+                fresh = self._find_guest_by_name(net_res.get('clients'), pname) or guest_entry
+            except Exception:
+                pass
+            try:
+                credits_held, _ = econ.inspect_inventory(self, fresh, pname)
+            except RuntimeError:
+                credits_held = int(((fresh or {}).get('guest') or {}).get('credits') or 0)
+            res = ailive_neg_mod.step_negotiation_round(
+                session, card, offer_credits=amt, speech=speech_txt, player_credits=credits_held,
+            )
+            if res.get('status') == 'agreed':
+                try:
+                    self._sandbox_op('grant', tref, 0, -int(amt), '-')
+                except RuntimeError as err:
+                    session['status'] = 'open'
+                    session['last_note'] = f'Payment failed ({err}).'
+                    self._say_to_player(pname, fresh, f"[{npc_name}] Payment failed ({err}).")
+                    return
+                self.npc_cards.save(card, keep_player=pname)
+                prec = self._ensure_player(pname, mark_dirty=True)
+                factions_mod.apply_reputation_delta(prec, fid, 15)
+                self._save_players()
+                self._say_to_player(pname, fresh, f"[{npc_name}] Agreed: {amt} cr accepted (+15 {spec.short_label} rep).")
+                return
+            self.npc_cards.save(card, keep_player=pname)
+            self._say_to_player(pname, fresh, f"[{npc_name}] {session.get('last_note')}")
+            if session.get('status') == 'open':
+                self._open_npc_negotiation_menu(cid, pname, fresh, npc_rec, spec)
+
+        def _press():
+            tone = ailive_dec_mod.read_player_tone('With respect, show honor on these terms!')
+            band = ailive_dec_mod.compute_dnd_band(card, pname, tone, player_level=self._effective_level(guest_entry))
+            if band['outcome'] in ('favorable', 'pass'):
+                session['min_tolerance'] = max(20, int(round(session['min_tolerance'] * 0.90)))
+                session['ask_value'] = max(session['min_tolerance'], int(round(session['ask_value'] * 0.90)))
+                session['last_note'] = f"Persuasion succeeded ({band['total']} vs DC {band['dc']})! Ask lowered to {session['ask_value']} cr."
+            else:
+                session['patience'] = max(0, int(session['patience']) - 1)
+                session['last_note'] = f"Unmoved ({band['total']} vs DC {band['dc']}); patience {session['patience']}."
+                if session['patience'] <= 0:
+                    session['status'] = 'walked_away'
+                    ailive_cards_mod.update_player_relation(card, pname, trust_delta=-8)
+            self.npc_cards.save(card, keep_player=pname)
+            self._say_to_player(pname, guest_entry, f"[{npc_name}] {session['last_note']}")
+            if session.get('status') == 'open':
+                self._open_npc_negotiation_menu(cid, pname, guest_entry, npc_rec, spec)
+
+        def _walk():
+            session['status'] = 'closed'
+            self._say_to_player(pname, guest_entry, f"[{npc_name}] Talks adjourned.")
+
+        menu_spec = ailive_neg_mod.render_negotiation_modmenu(session, card)
+        self.send_remote_menu(
+            int(cid),
+            menu_spec,
+            [
+                lambda a=low_step: _submit(a, 'Take this offer.'),
+                lambda a=fair_step: _submit(a, 'Let us strike a fair deal.'),
+                lambda a=full_step: _submit(a, 'Agreed in full.'),
+                _press,
+                _walk,
             ],
         )
 

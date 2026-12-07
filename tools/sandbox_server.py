@@ -69,6 +69,12 @@ def main(argv=None):
     parser.add_argument('--single-port-mux', action='store_true', help='Expose only 1 external UDP port and bind backend shards to localhost.')
     parser.add_argument('--public', action='store_true', help='Opt-in: list this server in the Public Server Directory (default: unlisted/private).')
     parser.add_argument('--directory-url', default='', help='Custom Public Server Directory HTTP(S) base URL.')
+    parser.add_argument('--council-mode', choices=('directives_only', 'autonomous_skirmishes', 'full_autonomous'),
+                        default='', help='AILIVE-3 4X Faction Council reactivity mode.')
+    parser.add_argument('--no-councils', action='store_true', help='Disable periodic AILIVE-3 Faction Council sittings.')
+    parser.add_argument('--council-cadence', type=int, default=0, help='Minutes between zero-LLM 4X Council census ticks.')
+    parser.add_argument('--council-max-llm', type=int, default=-1, help='Hourly LLM cap for Council sittings (0 = deterministic offline fallback).')
+    parser.add_argument('--max-llm-calls', type=int, default=-1, help='Hourly server-wide LLM call cap for NPC dialogue.')
     parser.add_argument('--ping-ai', action='store_true', help='Ping configured OpenRouter/Player2 endpoint and exit.')
     parser.add_argument('--max-seconds', type=float, default=0.0, help='Optional clean stop duration for tests.')
     args = parser.parse_args(argv)
@@ -142,6 +148,16 @@ def main(argv=None):
         except ValueError as exc:
             print(f'[Directory] {exc}', file=sys.stderr, flush=True)
             return 2
+    if args.council_mode:
+        cfg.council_autonomy_mode = args.council_mode
+    if args.no_councils:
+        cfg.council_enabled = False
+    if args.council_cadence > 0:
+        cfg.council_cadence_minutes = args.council_cadence
+    if args.council_max_llm >= 0:
+        cfg.council_max_llm_calls_per_hour = args.council_max_llm
+    if args.max_llm_calls >= 0:
+        cfg.max_llm_calls_per_hour = args.max_llm_calls
     cfg.clean()
 
     if args.ping_ai:

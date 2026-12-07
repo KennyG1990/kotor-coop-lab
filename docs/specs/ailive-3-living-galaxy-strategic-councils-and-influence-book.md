@@ -3,11 +3,11 @@ id: AILIVE-3
 title: Living Galaxy 4X Strategic Councils, Probabilistic Roll & Comlink Influence Book (x4_AiLive Architecture)
 repo: kotor-unscripted
 milestone: v0.10.0-conquest-and-ailive
-status: Todo
+status: Done
 labels: enhancement, llm, conquest, ai, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/conquest.py, kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/mmo_comlink.py
-commits: Pending implementation
-validation: Pending deterministic census/roll/fallback tests in tests/test_ailive_councils.py and live Player2 council test
+source_ref: kotor-coop/kotor_player2/ailive_councils.py, kotor-coop/kotor_player2/conquest.py, kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/mmo_economy.py, kotor-coop/kotor_player2/mmo_comlink.py, kotor-coop/kotor_player2/launcher_app.py, kotor-coop/kotor_player2/launcher_ui.html, kotor-coop/tools/sandbox_server.py
+commits: main (AILIVE-1/2/3 wave)
+validation: tests/test_ailive_councils.py + pytest tests (2129 passed) + Launcher Chromium UI gate + tools/mmo_ailive_e2e_harness.py (5/5 passed, ailive-influence-book.png 1920x1080 inspected, validation/2026-12-07-ailive-1-2-3-e2e.json)
 ---
 
 # [AILIVE-3] Living Galaxy 4X Strategic Councils, Probabilistic Roll & Comlink Influence Book (x4_AiLive Architecture)

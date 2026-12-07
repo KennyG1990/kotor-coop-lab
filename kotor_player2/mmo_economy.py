@@ -376,6 +376,15 @@ def buy_item(daemon, guest_entry: dict, speaker: str, query: str, count: int = 1
     return True, f"[SHOP] {speaker} bought {count}x {spec.name} for {total_cost} cr ({credits - total_cost} cr left)."
 
 
+def council_tariff_for(daemon, zone_id: str, player_faction: str) -> float:
+    """Return active Council tariff surcharge (`0.0..0.25`) targeting `player_faction` in `zone_id`."""
+    cmgr_coun = getattr(daemon, 'council_mgr', None)
+    fn = getattr(cmgr_coun, 'get_tariff_modifier', None) if cmgr_coun is not None else None
+    if not callable(fn) or not player_faction:
+        return 0.0
+    return max(0.0, min(0.25, float(fn(zone_id, player_faction) or 0.0)))
+
+
 def field_quartermaster_price(
     spec: ShopItem,
     *,
@@ -385,8 +394,9 @@ def field_quartermaster_price(
     is_safe_or_hq: bool = False,
     game_id: str = 'k1',
     price_multiplier: float = 1.0,
+    council_tariff_delta: float = 0.0,
 ) -> tuple[int | None, str, str]:
-    """Compute arbitrage-safe Field Quartermaster buy price (-15% owner, +10% neutral, rival refusal)."""
+    """Compute arbitrage-safe Field Quartermaster buy price (-15% owner, +10% neutral + Council tariff, rival refusal)."""
     base = buy_price_for(spec, price_multiplier=price_multiplier)
     sell_floor = sell_value_for(spec.resref, game_id=game_id, price_multiplier=price_multiplier)
     floor_p = max(1, int(sell_floor) * 2 + 1)
@@ -403,8 +413,11 @@ def field_quartermaster_price(
     if pfid == owner and not on_probation:
         disc = int(round(base * 0.85))
         return max(floor_p, disc), 'owner_discount', f"{conquest_mod.faction_short_name(owner)} Banner (-15% Discount)"
-    markup = int(round(base * 1.10))
+    c_delta = max(0.0, min(0.25, float(council_tariff_delta or 0.0)))
+    markup = int(round(base * (1.10 + c_delta)))
     reason = 'Probation Tariff (+10%)' if (pfid == owner and on_probation) else 'Neutral Field Tariff (+10%)'
+    if c_delta > 0.0:
+        reason = f"{reason} +Council +{int(round(c_delta * 100))}%"
     return max(floor_p, markup), 'neutral_tariff', reason
 
 
@@ -437,6 +450,7 @@ def buy_field_quartermaster_item(daemon, guest_entry: dict, speaker: str, query:
         is_safe_or_hq=is_safe,
         game_id=gid,
         price_multiplier=_daemon_price_multiplier(daemon),
+        council_tariff_delta=council_tariff_for(daemon, daemon.zone.zone_id, pfid),
     )
     if unit_price is None:
         return False, f"[QUARTERMASTER] {speaker}: {note}"

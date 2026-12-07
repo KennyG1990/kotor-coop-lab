@@ -19,7 +19,15 @@ import re
 import time
 import uuid
 
-from . import dynamic_quests as dq_mod, factions as factions_mod, sandbox as sandbox_mod
+from . import (
+    ailive_cards as cards_mod,
+    ailive_compiler as compiler_mod,
+    ailive_decisions as dec_mod,
+    ailive_gossip as gossip_mod,
+    dynamic_quests as dq_mod,
+    factions as factions_mod,
+    sandbox as sandbox_mod,
+)
 
 ACT_TITLES = {
     1: 'Act I: Frontier Spark',
@@ -686,7 +694,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
         for rid, rval in factions_mod.active_rival_conflicts(prec, af):
             rival_conflicts.append(f'{rid}({rval})')
 
-    return dict(
+    dossier = dict(
         zone_id=getattr(daemon.zone, 'zone_id', ''),
         zone_label=getattr(daemon.zone, 'label', ''),
         planet=getattr(daemon.zone, 'planet', ''),
@@ -722,6 +730,40 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
             for i, o in enumerate(offers[:3])
         ],
     )
+    tone = dec_mod.read_player_tone(speech)
+    dossier['tone'] = tone
+    npc_cards = getattr(daemon, 'npc_cards', None)
+    if npc_cards is not None:
+        npc_key = cards_mod.sanitize_npc_key(npc_rec.get('tag') or f"{fid or 'ind'}_{npc_name}")
+        card = npc_cards.load_or_mint(
+            npc_key,
+            name=npc_name,
+            role=npc_role,
+            faction_id=fid,
+            zone_id=dossier['zone_id'],
+        )
+        recalled = cards_mod.NpcRoleRag().retrieve(card, speech, top_k=3)
+        dnd_band = dec_mod.compute_dnd_band(card, pname, tone, player_level=lvl)
+        cmgr = getattr(daemon, 'conquest_mgr', None)
+        terr_snap = cmgr.get_territory(dossier['zone_id']) if cmgr is not None else None
+        dossier['npc_key'] = npc_key
+        dossier['npc_card'] = card
+        dossier['recalled_memories'] = recalled
+        dossier['dnd_band'] = dnd_band
+        dossier['can_adjust_tariff'] = npc_role in ('quartermaster', 'leader', 'commander')
+        dossier['is_contestable_zone'] = bool(terr_snap)
+        dossier['zone_owner'] = str((terr_snap or {}).get('owner') or '')
+        dossier['zone_challenger'] = str((terr_snap or {}).get('challenger') or '')
+        dossier['capture_progress'] = float((terr_snap or {}).get('progress') or 0.0)
+        compiled = compiler_mod.compile_npc_prompt(dossier)
+        dossier['compiled_prompt'] = compiled['system_prompt']
+        dossier['prompt_telemetry'] = {
+            'included_blocks': compiled['included_blocks'],
+            'skipped_reasons': compiled['skipped_reasons'],
+            'char_count': compiled['char_count'],
+            'est_tokens': compiled['est_tokens'],
+        }
+    return dossier
 
 
 def build_offline_npc_pdva(dossier: dict, speech: str) -> dict:
@@ -931,6 +973,42 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
     mem_entry = dq_mod._clip(f"Said: '{str(dossier.get('speech') or '')[:50]}' -> {applied}", 110)
     mem_bucket.append(mem_entry)
     ch.setdefault('npc_memory', {})[npc_name] = mem_bucket[-3:]
+
+    npc_cards = getattr(daemon, 'npc_cards', None)
+    npc_key = str(dossier.get('npc_key') or '')
+    if npc_cards is not None and npc_key:
+        card = npc_cards.load_or_mint(npc_key, name=npc_name, role=role, faction_id=fid, zone_id=str(dossier.get('zone_id') or ''))
+        tone = dossier.get('tone') or dec_mod.read_player_tone(dossier.get('speech') or '')
+        if rejected_reason:
+            cards_mod.record_rejection_receipt(card, rejected_reason, action=action)
+        trust_delta = 3 if applied not in ('none', '') else (-10 if tone.get('hostility', 0) >= 35 else (2 if tone.get('respect') else 0))
+        fear_delta = 6 if tone.get('threat', 0) > 0 else 0
+        cards_mod.update_player_relation(card, pname, trust_delta=trust_delta, fear_delta=fear_delta)
+        cards_mod.append_prose_memory(card, f"{pname}: {str(dossier.get('speech') or '')[:60]} -> {applied}", importance=0.55)
+        npc_cards.save(card, keep_player=pname)
+        if (tone.get('threat') or tone.get('insult')) and fid:
+            peers, superiors = [], []
+            for hrec in (getattr(daemon, 'hub_legends', None) or {}).values():
+                if not isinstance(hrec, dict) or str(hrec.get('faction_id') or '').strip().lower() != fid:
+                    continue
+                hkey = cards_mod.sanitize_npc_key(hrec.get('tag') or f"{fid}_{hrec.get('name')}")
+                if hkey == npc_key:
+                    continue
+                if hrec.get('role') in ('leader', 'commander') and role != 'leader':
+                    superiors.append(hkey)
+                else:
+                    peers.append(hkey)
+            if peers or superiors:
+                gossip_mod.propagate_mess_talk(
+                    npc_cards,
+                    npc_key,
+                    player_name=pname,
+                    rumor_text=f"{pname} threatened or insulted {npc_name}",
+                    tone=tone,
+                    peer_keys=peers,
+                    superior_keys=superiors,
+                )
+
     daemon._dirty_players.add(pname)
     daemon._save_players()
     return dict(ok=True, reply=reply, applied_action=applied, rejected_reason=rejected_reason)

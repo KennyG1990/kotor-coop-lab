@@ -1479,6 +1479,30 @@
                 <input id="sbxAiKey" type="password" class="holo-select" placeholder="sk-or-... (leave blank if saved)" />
               </div>
             </div>
+            <div style="display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:10px;align-items:end;padding-top:4px;border-top:1px solid rgba(94,156,220,0.2);">
+              <div>
+                <label for="sbxCouncilMode">Living Galaxy Councils</label>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <input type="checkbox" id="sbxCouncilEnabled" checked onchange="updateServerCliPreview()" title="Enable periodic zero-LLM census &amp; 4X Council decrees" />
+                  <select id="sbxCouncilMode" class="holo-select" onchange="updateServerCliPreview()" style="flex:1;">
+                    <option value="directives_only">Directives Only (Contracts &amp; Alerts)</option>
+                    <option value="autonomous_skirmishes">Autonomous Skirmishes (+Tariffs/Raids)</option>
+                    <option value="full_autonomous">Full Autonomous (+Council Conquest)</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label for="sbxCouncilCadence">Council Cadence (min) / Cap/hr</label>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <input id="sbxCouncilCadence" type="number" min="1" max="120" class="holo-select" value="10" style="width:74px;" title="Minutes between zero-LLM 4X census ticks" />
+                  <input id="sbxCouncilMaxLlm" type="number" min="0" max="120" class="holo-select" value="12" style="width:74px;" title="Max Council LLM calls per hour (0 = offline scorer)" />
+                </div>
+              </div>
+              <div>
+                <label for="sbxNpcMaxLlm">NPC AI Calls Cap / Hour</label>
+                <input id="sbxNpcMaxLlm" type="number" min="0" max="1000" class="holo-select" value="60" title="Hourly NPC LLM call budget (0 = deterministic offline fallback)" />
+              </div>
+            </div>
             <div id="sandboxAiPingBadge" style="font-size:11.5px;color:var(--text-muted);">Click <b>⚡ Ping AI</b> to verify live OpenRouter fallback chain or Player2 connection.</div>
           </div>
 
@@ -2839,6 +2863,8 @@ function updateServerCliPreview() {
   const singleMux = document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked;
   const isPublic = document.getElementById('sbxSrvPublic') && document.getElementById('sbxSrvPublic').checked;
   const dirUrl = (document.getElementById('sbxSrvDirectoryUrl') && document.getElementById('sbxSrvDirectoryUrl').value || '').trim();
+  const councilOn = !(document.getElementById('sbxCouncilEnabled') && !document.getElementById('sbxCouncilEnabled').checked);
+  const councilMode = (document.getElementById('sbxCouncilMode') && document.getElementById('sbxCouncilMode').value) || 'directives_only';
   let cmd = `python tools/sandbox_server.py --port ${port} --max-players ${maxP} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
   if (mode !== 'k1') cmd += ` --galaxy-mode ${mode}`;
   if (singleMux) cmd += ' --single-port-mux';
@@ -2848,6 +2874,8 @@ function updateServerCliPreview() {
       cmd += ` --directory-url ${dirUrl}`;
     }
   }
+  if (!councilOn) cmd += ' --no-councils';
+  else if (councilMode !== 'directives_only') cmd += ` --council-mode ${councilMode}`;
   if (pvp) cmd += ' --pvp';
   if (pw) cmd += ' --password ***';
   document.getElementById('sandboxVpsCmd').textContent = cmd;
@@ -3314,6 +3342,16 @@ function populateSandboxModal() {
   if (cfg.ai_provider) document.getElementById('sbxAiProvider').value = cfg.ai_provider;
   if (cfg.primary_model) document.getElementById('sbxAiPrimaryModel').value = cfg.primary_model;
   if (Array.isArray(cfg.fallback_models)) document.getElementById('sbxAiFallbacks').value = cfg.fallback_models.join(', ');
+  const cEn = document.getElementById('sbxCouncilEnabled');
+  if (cEn && cfg.council_enabled !== undefined) cEn.checked = Boolean(cfg.council_enabled);
+  const cMode = document.getElementById('sbxCouncilMode');
+  if (cMode && cfg.council_autonomy_mode) cMode.value = cfg.council_autonomy_mode;
+  const cCad = document.getElementById('sbxCouncilCadence');
+  if (cCad && cfg.council_cadence_minutes !== undefined) cCad.value = String(cfg.council_cadence_minutes);
+  const cCap = document.getElementById('sbxCouncilMaxLlm');
+  if (cCap && cfg.council_max_llm_calls_per_hour !== undefined) cCap.value = String(cfg.council_max_llm_calls_per_hour);
+  const nCap = document.getElementById('sbxNpcMaxLlm');
+  if (nCap && cfg.max_llm_calls_per_hour !== undefined) nCap.value = String(cfg.max_llm_calls_per_hour);
   const muxChk = document.getElementById('sbxSrvSingleMux');
   if (muxChk && cfg.single_port_mux !== undefined && srv.running) {
     muxChk.checked = Boolean(cfg.single_port_mux);
@@ -3727,6 +3765,11 @@ function _readServerFormPayload() {
     primary_model: document.getElementById('sbxAiPrimaryModel').value.trim(),
     fallback_models: document.getElementById('sbxAiFallbacks').value.split(',').map(s => s.trim()).filter(Boolean),
     api_key: document.getElementById('sbxAiKey').value.trim(),
+    council_enabled: Boolean(document.getElementById('sbxCouncilEnabled') && document.getElementById('sbxCouncilEnabled').checked),
+    council_autonomy_mode: (document.getElementById('sbxCouncilMode') && document.getElementById('sbxCouncilMode').value) || 'directives_only',
+    council_cadence_minutes: (document.getElementById('sbxCouncilCadence') && document.getElementById('sbxCouncilCadence').value !== '') ? Number(document.getElementById('sbxCouncilCadence').value) : 10,
+    council_max_llm_calls_per_hour: (document.getElementById('sbxCouncilMaxLlm') && document.getElementById('sbxCouncilMaxLlm').value !== '') ? Number(document.getElementById('sbxCouncilMaxLlm').value) : 12,
+    max_llm_calls_per_hour: (document.getElementById('sbxNpcMaxLlm') && document.getElementById('sbxNpcMaxLlm').value !== '') ? Number(document.getElementById('sbxNpcMaxLlm').value) : 60,
   };
 }
 

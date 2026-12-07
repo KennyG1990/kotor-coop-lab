@@ -3,11 +3,11 @@ id: AILIVE-1
 title: Lazy Multi-Player NPC Cards, Role-Aware Precondition Prompt Compiler & Server Joule Caps (x4_AiLive Architecture)
 repo: kotor-unscripted
 milestone: v0.10.0-conquest-and-ailive
-status: Todo
+status: Done
 labels: enhancement, llm, ai, architecture, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/story_director.py, kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/mmo_progression.py
-commits: Pending implementation
-validation: Pending prompt-size & idle-call unit suite in tests/test_ailive_mmo.py
+source_ref: kotor-coop/kotor_player2/ailive_cards.py, kotor-coop/kotor_player2/ailive_compiler.py, kotor-coop/kotor_player2/story_director.py, kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/mmo_progression.py
+commits: main (AILIVE-1/2/3 wave)
+validation: tests/test_ailive_mmo.py + pytest tests (2129 passed) + tools/mmo_ailive_e2e_harness.py (5/5 passed, validation/2026-12-07-ailive-1-2-3-e2e.json)
 ---
 
 # [AILIVE-1] Lazy Multi-Player NPC Cards, Role-Aware Precondition Prompt Compiler & Server Joule Caps (x4_AiLive Architecture)

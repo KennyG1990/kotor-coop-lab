@@ -1,0 +1,144 @@
+{
+  "date": "2026-12-07",
+  "suite": "AILIVE-1 + AILIVE-2 + AILIVE-3 Live Hidden-Engine OpenGL E2E",
+  "all_passed": true,
+  "passed_count": 5,
+  "total_count": 5,
+  "metrics": {
+    "ailive1": {
+      "leader_chars": 1002,
+      "vendor_chars": 522,
+      "reduction_pct": 47.9,
+      "card_bytes": 624
+    },
+    "ailive2": {
+      "cr_before": 2000,
+      "cr_after": 1760,
+      "paid": 240
+    },
+    "ailive3": {
+      "sittings": 2,
+      "first_move": "dispatch_sabotage_op"
+    }
+  },
+  "screenshots": {
+    "negotiation_table": {
+      "file": "ailive-negotiation-table.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 724729,
+      "mean_rgb": [
+        29.3,
+        31.6,
+        22.5
+      ]
+    },
+    "influence_book": {
+      "file": "ailive-influence-book.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 765332,
+      "mean_rgb": [
+        29.5,
+        32.2,
+        22.9
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "ailive1_idle_zero_calls_and_lazy_cards_and_compiler",
+      "passed": true,
+      "detail": {
+        "idle_calls": 0,
+        "card_bytes": 624,
+        "recalled_count": 2,
+        "leader_chars": 1002,
+        "vendor_chars": 522,
+        "reduction_pct": 47.9,
+        "vendor_skips": [
+          "active_contracts",
+          "faction_induction",
+          "frontier_conquest",
+          "negotiation_band",
+          "recalled_memories",
+          "rejection_receipts",
+          "secret_ledger",
+          "tariff_authority"
+        ]
+      }
+    },
+    {
+      "name": "ailive2_live_negotiation_table_opengl_and_credit_deduction",
+      "passed": true,
+      "detail": {
+        "cr_before": 2000,
+        "cr_after": 1760,
+        "paid": 240,
+        "expected_paid": 240,
+        "ask_initial": 240,
+        "ask_after_r1": 210,
+        "bek_rep": 15,
+        "gadon_trust": 8,
+        "shot": {
+          "file": "ailive-negotiation-table.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 724729,
+          "mean_rgb": [
+            29.3,
+            31.6,
+            22.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "ailive2_validator_rejection_receipt_and_zero_cost_gossip_opsec",
+      "passed": true,
+      "detail": {
+        "rejection_reason": "Hallucinated reward item 'fake_star_forge_saber' not in server catalog.",
+        "receipts_count": 1,
+        "trust_before": 8,
+        "trust_after": 0,
+        "opsec_blocked": true,
+        "leaked_secrets": 0,
+        "llm_calls_delta": 0
+      }
+    },
+    {
+      "name": "ailive3_rcon_live_tuning_council_sitting_and_hq_rejection",
+      "passed": true,
+      "detail": {
+        "rcon_mode": "autonomous_skirmishes",
+        "rcon_bad_code": 400,
+        "entries_logged": 2,
+        "first_move": "dispatch_sabotage_op",
+        "bad_hq_reason": "Target 'korr_m35aa' is an immutable faction HQ sanctuary.",
+        "bad_dir_reason": "Move 'launch_conquest_push' disallowed in autonomy mode 'directives_only'.",
+        "qm_neutral_p": 144,
+        "sell_v": 60
+      }
+    },
+    {
+      "name": "ailive3_live_comlink_influence_book_opengl",
+      "passed": true,
+      "detail": {
+        "sc_com": "in_game_menu",
+        "sc_book": "in_game_menu",
+        "has_book_chat": true,
+        "shot": {
+          "file": "ailive-influence-book.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 765332,
+          "mean_rgb": [
+            29.5,
+            32.2,
+            22.9
+          ]
+        }
+      }
+    }
+  ]
+}

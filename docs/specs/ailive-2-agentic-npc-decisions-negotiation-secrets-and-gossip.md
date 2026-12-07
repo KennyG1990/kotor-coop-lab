@@ -3,11 +3,11 @@ id: AILIVE-2
 title: Agentic NPC Decisions, D&D Negotiation Tables, Need-to-Know Secrets & Hierarchical Gossip (x4_AiLive Architecture)
 repo: kotor-unscripted
 milestone: v0.10.0-conquest-and-ailive
-status: Todo
+status: Done
 labels: enhancement, llm, ai, gameplay, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/story_director.py, kotor-coop/kotor_player2/mmo_progression.py, kotor-coop/kotor_player2/dynamic_quests.py, kotor-coop/kotor_player2/mmo_comlink.py
-commits: Pending implementation
-validation: Pending negotiation, OPSEC, and gossip propagation tests in tests/test_ailive_decisions.py
+source_ref: kotor-coop/kotor_player2/ailive_decisions.py, kotor-coop/kotor_player2/ailive_negotiate.py, kotor-coop/kotor_player2/ailive_gossip.py, kotor-coop/kotor_player2/story_director.py, kotor-coop/kotor_player2/mmo_progression.py, kotor-coop/kotor_player2/mmo_comlink.py
+commits: main (AILIVE-1/2/3 wave)
+validation: tests/test_ailive_decisions.py + pytest tests (2129 passed) + tools/mmo_ailive_e2e_harness.py (5/5 passed, ailive-negotiation-table.png 1920x1080 inspected, validation/2026-12-07-ailive-1-2-3-e2e.json)
 ---
 
 # [AILIVE-2] Agentic NPC Decisions, D&D Negotiation Tables, Need-to-Know Secrets & Hierarchical Gossip (x4_AiLive Architecture)

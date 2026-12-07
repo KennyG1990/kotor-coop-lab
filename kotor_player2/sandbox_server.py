@@ -30,6 +30,7 @@ import threading
 import time
 
 from . import (
+    ailive_cards as ailive_cards_mod,
     backend,
     cluster_store as store_mod,
     conquest as conquest_mod,
@@ -202,6 +203,11 @@ class SandboxServerConfig:
     ])
     temperature: float = 0.7
     usd_hour_cap: float = 1.0
+    max_llm_calls_per_hour: int = 60
+    council_enabled: bool = True
+    council_autonomy_mode: str = 'directives_only'
+    council_cadence_minutes: int = 10
+    council_max_llm_calls_per_hour: int = 12
     public_listing: bool = False
     directory_url: str = dir_mod.DEFAULT_DIRECTORY_URL
 
@@ -296,6 +302,16 @@ class SandboxServerConfig:
         self.fallback_models = cleaned_fb[:5]
         self.temperature = round(max(0.0, min(1.5, float(self.temperature))), 2)
         self.usd_hour_cap = round(max(0.05, min(50.0, float(self.usd_hour_cap))), 2)
+        self.max_llm_calls_per_hour = max(0, min(1000, int(self.max_llm_calls_per_hour)))
+        self.council_enabled = bool(self.council_enabled)
+        cmode = str(self.council_autonomy_mode or 'directives_only').strip().lower()
+        self.council_autonomy_mode = (
+            cmode
+            if cmode in ('directives_only', 'autonomous_skirmishes', 'full_autonomous')
+            else 'directives_only'
+        )
+        self.council_cadence_minutes = max(1, min(120, int(self.council_cadence_minutes)))
+        self.council_max_llm_calls_per_hour = max(0, min(120, int(self.council_max_llm_calls_per_hour)))
         self.public_listing = bool(self.public_listing)
         raw_dir_url = str(self.directory_url or '').strip()[:260]
         if raw_dir_url:
@@ -461,6 +477,78 @@ class SandboxAiRouter:
         self._completed = collections.deque()
         self._player_cooldowns = {} # player_lower -> monotonic_ready_at
         self._closed = False
+        self._call_timestamps = {
+            'npc': collections.deque(),
+            'council': collections.deque(),
+        }
+        self._npcCalls = {
+            'attempted': 0,
+            'executed': 0,
+            'fallback': 0,
+            'capped': 0,
+            'errors': 0,
+            'council_executed': 0,
+            'council_fallback': 0,
+            'skip_reasons': {},
+        }
+
+    def allow_llm_call(self, kind: str = 'npc', *, cap: int | None = None, now: float | None = None) -> tuple[bool, str]:
+        """Enforce server-wide hourly Joule/call limits (`SPEC-409 §1b`) using a 3600s sliding window."""
+        k = 'council' if str(kind).strip().lower() == 'council' else 'npc'
+        ts = time.monotonic() if now is None else float(now)
+        if cap is None:
+            limit = int(self.config.council_max_llm_calls_per_hour if k == 'council' else self.config.max_llm_calls_per_hour)
+        else:
+            limit = max(0, int(cap))
+        with self._async_lock:
+            self._npcCalls['attempted'] = int(self._npcCalls['attempted']) + 1
+            dq = self._call_timestamps.setdefault(k, collections.deque())
+            while dq and (ts - dq[0]) >= 3600.0:
+                dq.popleft()
+            if limit <= 0 or len(dq) >= limit:
+                self._npcCalls['capped'] = int(self._npcCalls['capped']) + 1
+                self._npcCalls['fallback'] = int(self._npcCalls['fallback']) + 1
+                reasons = self._npcCalls['skip_reasons']
+                rkey = f'{k}:capped'
+                reasons[rkey] = int(reasons.get(rkey, 0)) + 1
+                return False, 'hourly_cap_reached'
+            dq.append(ts)
+            if k == 'council':
+                self._npcCalls['council_executed'] = int(self._npcCalls['council_executed']) + 1
+            else:
+                self._npcCalls['executed'] = int(self._npcCalls['executed']) + 1
+            return True, 'ok'
+
+    def record_fallback(self, kind: str = 'npc', reason: str = 'offline') -> None:
+        k = 'council' if str(kind).strip().lower() == 'council' else 'npc'
+        with self._async_lock:
+            if k == 'council':
+                self._npcCalls['council_fallback'] = int(self._npcCalls['council_fallback']) + 1
+            self._npcCalls['fallback'] = int(self._npcCalls['fallback']) + 1
+            reasons = self._npcCalls['skip_reasons']
+            rkey = f'{k}:{str(reason or "offline")[:32]}'
+            reasons[rkey] = int(reasons.get(rkey, 0)) + 1
+
+    def ai_telemetry_snapshot(self, *, now: float | None = None) -> dict:
+        ts = time.monotonic() if now is None else float(now)
+        with self._async_lock:
+            for dq in self._call_timestamps.values():
+                while dq and (ts - dq[0]) >= 3600.0:
+                    dq.popleft()
+            return {
+                'attempted': int(self._npcCalls['attempted']),
+                'executed': int(self._npcCalls['executed']),
+                'fallback': int(self._npcCalls['fallback']),
+                'capped': int(self._npcCalls['capped']),
+                'errors': int(self._npcCalls['errors']),
+                'council_executed': int(self._npcCalls['council_executed']),
+                'council_fallback': int(self._npcCalls['council_fallback']),
+                'npc_calls_last_hour': len(self._call_timestamps.get('npc') or ()),
+                'council_calls_last_hour': len(self._call_timestamps.get('council') or ()),
+                'max_llm_calls_per_hour': int(self.config.max_llm_calls_per_hour),
+                'council_max_llm_calls_per_hour': int(self.config.council_max_llm_calls_per_hour),
+                'skip_reasons': dict(self._npcCalls['skip_reasons']),
+            }
 
     def has_live_backend(self) -> bool:
         """Return True when a live AI route (or test client factory) is active for async dispatch."""
@@ -690,7 +778,7 @@ class SandboxAiRouter:
             return fallback
 
     def run_grounded_npc_turn(self, dossier: dict, speech: str, *, fallback: dict,
-                              max_tokens: int = 240, wait: int = 25) -> dict:
+                              max_tokens: int = 240, wait: int = 25, compiled_prompt: str = '') -> dict:
         """Run a PDVA-grounded NPC dialogue turn against Player2 or OpenRouter using canonical state dossier."""
         offers = dossier.get('available_offers') or []
         max_offer_idx = max(0, len(offers) - 1)
@@ -710,6 +798,15 @@ class SandboxAiRouter:
                         'check_turnin',
                         'open_board',
                         'reveal_lore_lead',
+                        'accept_offer',
+                        'counter_offer',
+                        'refuse_offer',
+                        'dispatch_contract',
+                        'adjust_local_tariff',
+                        'share_intel',
+                        'guard_secret',
+                        'issue_local_bounty',
+                        'call_guards',
                     ],
                 ),
                 offer_index=dict(type='integer', minimum=-1, maximum=max_offer_idx),
@@ -731,7 +828,7 @@ class SandboxAiRouter:
         mem_lines = '; '.join(npc.get('memory') or ()) or 'First meeting.'
         deed_lines = '; '.join(player.get('recent_deeds') or ()) or 'No major deeds recorded yet.'
         nemesis_lines = ', '.join(player.get('active_nemeses') or ()) or 'None'
-        sys_prompt = (
+        sys_prompt = compiled_prompt.strip() if str(compiled_prompt or '').strip() else (
             f"You are {npc.get('name')} ({npc.get('title')}, role={npc.get('role')}, faction={npc.get('faction_id') or 'Independent'}) "
             f"in {dossier.get('zone_label')} ({dossier.get('planet')}).\n"
             f"PLAYER DOSSIER (CANONICAL SERVER TRUTH — NEVER CONTRADICT):\n"
@@ -746,6 +843,12 @@ class SandboxAiRouter:
             f"NEVER claim the player joined via '!join' or invent quests outside ACTIVE/AVAILABLE. "
             f"Pick `proposed_action` strictly from the enum; validator will reject impossible actions."
         )
+        allowed, cap_reason = self.allow_llm_call('npc')
+        if not allowed:
+            fb = dict(fallback)
+            fb['capped'] = True
+            fb['skip_reason'] = cap_reason
+            return fb
         try:
             out, _, _ = self._call_structured(
                 [
@@ -766,7 +869,75 @@ class SandboxAiRouter:
             )
             return out
         except Exception:
+            with self._async_lock:
+                self._npcCalls['errors'] = int(self._npcCalls['errors']) + 1
+            self.record_fallback('npc', 'call_error')
             return fallback
+
+    def run_council_sitting(self, picture: dict, legal_moves: list[dict], *, fallback: dict,
+                            max_tokens: int = 220, wait: int = 20) -> dict:
+        """Run one batched LLM Faction Council strategic sitting (`AILIVE-3`), bounded by council cap."""
+        if not legal_moves or not self.has_live_backend():
+            self.record_fallback('council', 'offline_or_empty')
+            return dict(fallback)
+        allowed, cap_reason = self.allow_llm_call('council', cap=self.config.council_max_llm_calls_per_hour)
+        if not allowed:
+            fb = dict(fallback)
+            fb['capped'] = True
+            fb['skip_reason'] = cap_reason
+            return fb
+
+        move_enums = sorted({str(m.get('move') or '') for m in legal_moves if m.get('move')})
+        if not move_enums:
+            self.record_fallback('council', 'no_moves')
+            return dict(fallback)
+        schema = dict(
+            type='object',
+            additionalProperties=False,
+            properties=dict(
+                chosen_move=dict(type='string', enum=move_enums),
+                target_zone=dict(type='string', maxLength=32),
+                target_faction=dict(type='string', maxLength=32),
+                casus_belli=dict(type='string', minLength=8, maxLength=150),
+            ),
+            required=['chosen_move', 'target_zone', 'target_faction', 'casus_belli'],
+        )
+        move_lines = '\n'.join(
+            f"- move={m.get('move')} | zone={m.get('target_zone', '')} | rival={m.get('target_faction', '')} | note={m.get('summary', '')}"
+            for m in legal_moves[:8]
+        )
+        sys_prompt = (
+            f"You convene the {picture.get('faction_name', 'Faction')} High Council in Star Wars KotOR.\n"
+            f"FACTUAL GALAXY CENSUS (IMMUTABLE STATE):\n"
+            f"{picture.get('strat_picture_text', '')}\n"
+            f"LEGAL MOVES:\n{move_lines}\n"
+            f"Pick one legal move and write a crisp in-character `casus_belli` reason (ASCII <= 120 chars)."
+        )
+        try:
+            out, model_used, _ = self._call_structured(
+                [
+                    dict(role='system', content=sys_prompt),
+                    dict(role='user', content='Issue the Council decree now.'),
+                ],
+                'sandbox_ailive_council_sitting',
+                schema,
+                lambda v: dict(
+                    chosen_move=str(v['chosen_move']).strip(),
+                    target_zone=str(v.get('target_zone') or '').strip().lower()[:32],
+                    target_faction=str(v.get('target_faction') or '').strip().lower()[:32],
+                    casus_belli=' '.join(str(v['casus_belli']).split())[:150],
+                ),
+                max_tokens=max_tokens,
+                wait=wait,
+            )
+            out['source'] = self.config.ai_provider
+            out['model'] = model_used
+            return out
+        except Exception:
+            with self._async_lock:
+                self._npcCalls['errors'] = int(self._npcCalls['errors']) + 1
+            self.record_fallback('council', 'call_error')
+            return dict(fallback)
 
     def voice_quest_beat(self, packet: dict, *, fallback: dict,
                          max_tokens: int = 160, wait: int = 25) -> dict:
@@ -867,7 +1038,8 @@ class SandboxServerDaemon(
 
     def __init__(self, root, host, server_dir, config: SandboxServerConfig, *,
                  ai_router=None, seed=None, transfer_callback=None, broadcast_callback=None,
-                 shared_players_lock=None, game_dir=None, conquest_mgr=None, cluster_store=None):
+                 shared_players_lock=None, game_dir=None, conquest_mgr=None, cluster_store=None,
+                 npc_cards=None, council_mgr=None):
         self.root = Path(root)
         self.game_dir = Path(game_dir) if game_dir is not None else (self.root / 'test-install')
         self.host = host
@@ -985,6 +1157,13 @@ class SandboxServerDaemon(
                 cluster_store=self.cluster_store,
             )
         )
+        self.npc_cards = (
+            npc_cards
+            if npc_cards is not None
+            else ailive_cards_mod.NpcCardStore(self.server_dir, lock=self.shared_players_lock)
+        )
+        self.council_mgr = council_mgr
+        self._negotiations = {}
         self.zone_consignment_vendor = None
         self.zone_player_vendors = {}
         self.zone_craft_nodes = {}

@@ -780,6 +780,10 @@ class LauncherState:
             cli_parts.append('--single-port-mux')
         if getattr(cfg, 'public_listing', False):
             cli_parts.append('--public')
+        if not getattr(cfg, 'council_enabled', True):
+            cli_parts.append('--no-councils')
+        elif getattr(cfg, 'council_autonomy_mode', 'directives_only') != 'directives_only':
+            cli_parts.append(f'--council-mode {cfg.council_autonomy_mode}')
         if cfg.pvp_enabled:
             cli_parts.append('--pvp')
         if cfg.password:
@@ -892,6 +896,8 @@ class LauncherState:
             'public_host', 'public_listing', 'directory_url', 'idle_shard_ttl_sec', 'single_port_mux',
             'auto_update_enabled', 'github_repo', 'github_branch', 'github_remote_url',
             'ai_provider', 'primary_model', 'fallback_models', 'temperature', 'usd_hour_cap',
+            'max_llm_calls_per_hour', 'council_enabled', 'council_autonomy_mode',
+            'council_cadence_minutes', 'council_max_llm_calls_per_hour',
         ):
             if isinstance(payload, dict) and key in payload:
                 setattr(cfg, key, payload[key])

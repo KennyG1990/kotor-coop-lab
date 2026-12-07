@@ -1,0 +1,283 @@
+"""Agentic NPC Decision Validator, ToneRead & D&D Trait Bands (`AILIVE-2`).
+
+Enforces `KennyG1990/x4_AiLive`'s core contract (`SPEC-416-v2`, `aic_temper.lua`):
+  **"LLM decides WHAT inside deterministic reality/dice bands;
+     validators enforce WHETHER with visible rejection receipts."**
+
+An invalid LLM proposal NEVER mutates state and is NEVER silently substituted with
+another valid action—instead it returns `ok=False`, appends a bounded receipt to
+`card['receipts']`, and surfaces an explicit reason for follow-up turns.
+"""
+from __future__ import annotations
+
+import hashlib
+import random
+import time
+
+from . import ailive_cards as cards_mod
+from . import ailive_gossip as gossip_mod
+
+VALID_NPC_ACTIONS: frozenset[str] = frozenset((
+    'none',
+    'accept_offer',
+    'counter_offer',
+    'refuse_offer',
+    'dispatch_contract',
+    'adjust_local_tariff',
+    'share_intel',
+    'guard_secret',
+    'issue_local_bounty',
+    'call_guards',
+    'start_induction',
+    'complete_induction',
+    'check_turnin',
+    'offer_storylet',
+    'open_board',
+    'reveal_lore_lead',
+))
+
+_THREAT_WORDS = ('kill', 'die', 'burn', 'destroy', 'crush', 'threat', 'blaster', 'saber', 'execute', 'regret')
+_INSULT_WORDS = ('coward', 'fool', 'idiot', 'scum', 'pathetic', 'worthless', 'corrupt', 'traitor', 'lapdog', 'liar')
+_RESPECT_WORDS = ('please', 'honor', 'honour', 'respect', 'master', 'commander', 'serve', 'alliance', 'thank', 'greetings')
+_BRIBE_WORDS = ('credit', 'credits', 'bribe', 'pay', 'credits', 'offer', 'deal', 'price', 'fee', 'buy')
+
+
+def read_player_tone(speech: str) -> dict:
+    """Deterministic lexical ToneRead classifier (`$0` LLM calls)."""
+    txt = str(speech or '').lower()
+    words = [w.strip('.,!?;:\'"()[]') for w in txt.split() if w.strip()]
+    threat = sum(1 for w in words if w in _THREAT_WORDS)
+    insult = sum(1 for w in words if w in _INSULT_WORDS)
+    respect = sum(1 for w in words if w in _RESPECT_WORDS)
+    bribe = sum(1 for w in words if w in _BRIBE_WORDS)
+    if '!' in txt and (threat + insult) > 0:
+        threat += 1
+
+    hostility = min(100, (threat * 28) + (insult * 20))
+    if threat > 0:
+        tone = 'threatening'
+    elif insult > 0:
+        tone = 'hostile'
+    elif bribe > 0 and respect == 0:
+        tone = 'transactional'
+    elif respect > 0:
+        tone = 'respectful'
+    else:
+        tone = 'neutral'
+
+    matched = [w for w in words if w in _THREAT_WORDS or w in _INSULT_WORDS or w in _RESPECT_WORDS or w in _BRIBE_WORDS][:6]
+    return {
+        'tone': tone,
+        'hostility': int(hostility),
+        'respect': int(min(5, respect)),
+        'threat': int(min(5, threat)),
+        'insult': int(min(5, insult)),
+        'bribe': int(min(5, bribe)),
+        'keywords': matched,
+    }
+
+
+def compute_dnd_band(
+    card: dict,
+    player_name: str,
+    tone: dict,
+    *,
+    player_persuade: int = 0,
+    player_level: int = 1,
+    rng=None,
+) -> dict:
+    """Compute a deterministic d20 D&D contest roll modified by NPC traits, trust, fear, and tone."""
+    traits = (card or {}).get('traits') or {'duty': 5, 'suspicion': 5, 'greed': 5, 'nerve': 5}
+    rel = cards_mod.get_player_relation(card, player_name)
+    suspicion = int(traits.get('suspicion', 5))
+    duty = int(traits.get('duty', 5))
+    nerve = int(traits.get('nerve', 5))
+    trust = int(rel.get('trust', 0))
+    fear = int(rel.get('fear', 0))
+
+    if rng is not None:
+        roll = int(rng.randint(1, 20))
+    else:
+        seed_raw = f"{card.get('npc_key', 'npc')}:{player_name}:{tone.get('tone', 'neutral')}:{len(card.get('mem_prose') or ())}"
+        digest = hashlib.sha256(seed_raw.encode('utf-8', 'replace')).digest()
+        roll = 1 + (digest[0] % 20)
+
+    dc = 10 + (suspicion // 2) + (duty // 3)
+    dc -= max(-4, min(4, trust // 20))
+    if tone.get('threat') and fear > 20 and nerve < 7:
+        dc -= 2
+    elif tone.get('hostility', 0) >= 35:
+        dc += 4
+    elif tone.get('respect', 0) > 0:
+        dc -= 2
+    dc = max(6, min(26, int(dc)))
+
+    persuade_bonus = max(0, min(12, int(player_persuade or 0))) + max(0, min(4, (int(player_level or 1) - 1) // 5))
+    mod = persuade_bonus + max(-3, min(4, trust // 25))
+    total = roll + mod
+    margin = total - dc
+    if margin >= 4:
+        outcome = 'favorable'
+    elif margin >= 0:
+        outcome = 'pass'
+    elif margin >= -4:
+        outcome = 'guarded'
+    else:
+        outcome = 'refused'
+    return {
+        'dc': dc,
+        'roll': roll,
+        'modifier': mod,
+        'total': total,
+        'margin': margin,
+        'outcome': outcome,
+    }
+
+
+def _reject(card: dict, action: str, reason: str, *, now: float | None = None) -> dict:
+    clean = ' '.join(str(reason or 'Action rejected by server validator.').split())[:140]
+    cards_mod.record_rejection_receipt(card, clean, action=action, now=now)
+    return {
+        'ok': False,
+        'accepted_action': 'none',
+        'proposed_action': action,
+        'reason': clean,
+        'receipt': {'action': action, 'reason': clean},
+        'state_mutated': False,
+    }
+
+
+def validate_npc_decision(
+    card: dict,
+    player_name: str,
+    proposed: dict,
+    ctx: dict,
+    *,
+    now: float | None = None,
+) -> dict:
+    """Validate an LLM NPC decision strictly against server truth, catalog, authority, and OPSEC.
+
+    Returns `{ok, accepted_action, reason, receipt, payload, state_mutated}`.
+    Never silently rewrites an invalid action into another valid action.
+    """
+    ts = float(time.time() if now is None else now)
+    prop = dict(proposed or {})
+    action = str(prop.get('action') or prop.get('proposed_action') or 'none').strip()
+    if action not in VALID_NPC_ACTIONS:
+        return _reject(card, action or 'unknown', f"Unknown NPC action '{action}'.", now=ts)
+
+    npc = ctx.get('npc') or {}
+    role = str(npc.get('role') or card.get('role') or 'npc').strip().lower()
+    fid = str(npc.get('faction_id') or card.get('faction_id') or '').strip().lower()
+
+    if action in ('none', 'refuse_offer', 'guard_secret'):
+        return {
+            'ok': True,
+            'accepted_action': action,
+            'proposed_action': action,
+            'reason': '',
+            'receipt': None,
+            'payload': prop,
+            'state_mutated': False,
+        }
+
+    # Catalog & credit validation whenever reward_item or credit_amount is proposed
+    valid_catalog = set(ctx.get('valid_catalog') or ())
+    reward_item = str(prop.get('reward_item') or '').strip()
+    if reward_item and valid_catalog and reward_item not in valid_catalog:
+        return _reject(card, action, f"Hallucinated reward item '{reward_item}' not in server catalog.", now=ts)
+
+    for cred_key in ('credit_amount', 'bounty_credits', 'offer_credits'):
+        if cred_key in prop and prop[cred_key] is not None:
+            try:
+                cval = int(prop[cred_key])
+            except (TypeError, ValueError):
+                return _reject(card, action, f"Invalid non-integer {cred_key}.", now=ts)
+            max_cap = int(ctx.get('max_credit_transfer', 25000) or 25000)
+            if cval < 0 or cval > max_cap:
+                return _reject(card, action, f"Out-of-bounds {cred_key}={cval} (must be 0..{max_cap}).", now=ts)
+
+    if action == 'accept_offer':
+        neg = ctx.get('negotiation')
+        if not isinstance(neg, dict):
+            return _reject(card, action, 'No active negotiation session.', now=ts)
+        min_tol = int(neg.get('min_tolerance') or 0)
+        offer_val = int(prop.get('offer_value', neg.get('offer_value', 0)) or 0)
+        if offer_val < min_tol:
+            return _reject(card, action, f"Offer {offer_val} cr is below NPC tolerance floor {min_tol} cr.", now=ts)
+
+    elif action == 'counter_offer':
+        neg = ctx.get('negotiation')
+        if not isinstance(neg, dict):
+            return _reject(card, action, 'No active negotiation session to counter.', now=ts)
+        counter_val = int(prop.get('counter_credits', neg.get('min_tolerance', 0)) or 0)
+        if counter_val < 0:
+            return _reject(card, action, 'Negative counter-offer rejected.', now=ts)
+
+    elif action == 'start_induction':
+        ind_st = str((ctx.get('induction_status') or {}).get('status') or '')
+        if role != 'leader' or not fid:
+            return _reject(card, action, f"Role '{role}' lacks faction induction authority.", now=ts)
+        if ind_st != 'eligible':
+            detail = str((ctx.get('induction_status') or {}).get('detail') or f'Induction ineligible ({ind_st}).')
+            return _reject(card, action, detail, now=ts)
+
+    elif action in ('complete_induction', 'check_turnin'):
+        active = ctx.get('active_quests') or ()
+        ready = any(
+            q.get('stage_kind') == 'return_turnin' and (q.get('has_required_item') or not q.get('requires_item'))
+            for q in active
+        )
+        if not ready:
+            return _reject(card, action, 'No completed quest or required proof ready for turn-in.', now=ts)
+
+    elif action in ('offer_storylet', 'dispatch_contract'):
+        offers = ctx.get('available_offers') or ()
+        if not offers and not ctx.get('allow_custom_dispatch'):
+            return _reject(card, action, 'No validated contract offers available in this zone.', now=ts)
+        if 'offer_index' in prop and prop['offer_index'] is not None:
+            idx = int(prop['offer_index'])
+            if idx < 0 or idx >= len(offers):
+                return _reject(card, action, f'offer_index {idx} outside available offers.', now=ts)
+        if role not in ('quest_broker', 'leader', 'officer', 'bounty', 'commander') and not offers:
+            return _reject(card, action, f"Role '{role}' cannot dispatch contracts.", now=ts)
+
+    elif action == 'open_board':
+        if ctx.get('can_open_board') is False:
+            return _reject(card, action, 'Job board UI unavailable in current zone.', now=ts)
+
+    elif action == 'adjust_local_tariff':
+        if not bool(ctx.get('can_adjust_tariff')) or role not in ('quartermaster', 'leader', 'commander'):
+            return _reject(card, action, f"Role '{role}' has no local tariff authority.", now=ts)
+        delta = float(prop.get('tariff_delta_pct', 0.0) or 0.0)
+        if delta < -15.0 or delta > 25.0:
+            return _reject(card, action, f'Tariff delta {delta}% outside -15%..+25% band.', now=ts)
+
+    elif action == 'share_intel':
+        secret_id = str(prop.get('secret_id') or '').strip()
+        ledger = card.get('ledger') or ()
+        target_secret = next((s for s in ledger if s.get('secret_id') == secret_id), None) if secret_id else (ledger[-1] if ledger else None)
+        if target_secret is None:
+            return _reject(card, action, 'NPC holds no secret matching requested secret_id.', now=ts)
+        tier_rank = gossip_mod.SECRET_TIERS.get(str(target_secret.get('tier') or 'operational'), 2)
+        duty = int((card.get('traits') or {}).get('duty', 5))
+        if tier_rank >= 2 and (duty >= 7 or role == 'secret') and not gossip_mod.is_loose_lips(card):
+            return _reject(card, action, 'OPSEC duty lock prevents sharing operational+ intel.', now=ts)
+
+    elif action == 'issue_local_bounty':
+        if role not in ('bounty', 'commander', 'leader', 'officer'):
+            return _reject(card, action, f"Role '{role}' cannot issue official local bounties.", now=ts)
+
+    elif action == 'call_guards':
+        if bool(ctx.get('is_safe_zone')):
+            pass  # Security guards in safe hubs can still be alerted on threats
+
+    return {
+        'ok': True,
+        'accepted_action': action,
+        'proposed_action': action,
+        'reason': '',
+        'receipt': None,
+        'payload': prop,
+        'state_mutated': action != 'none',
+    }

@@ -415,10 +415,10 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         'title': 'FACTIONS & RIVAL STANDINGS',
         'text': wrapped[:1990],
         'rows': [
-            '1. Print Full Standings',
+            '1. Print Full Standings & Perks',
             '2. Faction HQ Leads & Lore Trials (>View)',
             '3. Personal Story Chronicle',
-            '4. Check Faction Perks',
+            '4. Faction Councils & Influence Book (>View)',
             '5. < Back to Party & Social',
         ],
         'back': 'Close',
@@ -427,13 +427,71 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         int(cid),
         spec,
         [
-            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, f"[REP] {p}: " + (' | '.join(lines[:4]) or 'none')),
+            lambda p=pname, g=guest_entry: daemon._say_to_player(
+                p, g,
+                f"[REP] {p}: " + (' | '.join(lines[:4]) or 'none')
+                + f" | Perks: {len(prec.get('unlocked_perks') or ())}",
+            ),
             lambda c=int(cid), p=pname, g=guest_entry: open_faction_leads_menu(daemon, c, p, g, page=0),
             lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, story_mod.format_story_chronicle(daemon._ensure_player(p))),
-            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, f"[PERKS] {len(prec.get('unlocked_perks') or ())} unlocked"),
+            lambda c=int(cid), p=pname, g=guest_entry: open_influence_book_menu(daemon, c, p, g, page=0),
             lambda c=int(cid), p=pname, g=guest_entry: open_social_menu(daemon, c, p, g),
         ],
     )
+
+
+def open_influence_book_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Paginated Comlink Influence Book (`AILIVE-3`) inspecting Council decrees & casus belli."""
+    cmgr = getattr(daemon, 'council_mgr', None)
+    entries = cmgr.recent_book_entries(limit=24) if cmgr is not None else []
+    snap = cmgr.summary_snapshot() if cmgr is not None else {}
+    mode_lbl = str(snap.get('autonomy_mode') or getattr(getattr(daemon, 'config', None), 'council_autonomy_mode', 'directives_only'))
+    enabled = bool(snap.get('enabled', getattr(getattr(daemon, 'config', None), 'council_enabled', True)))
+
+    chunk_size = 3
+    total_pages = max(1, (len(entries) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = entries[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+
+    lines = [
+        f"Councils: {'ON' if enabled else 'OFF'} | Mode: {mode_lbl}",
+        f"Sittings: {int((snap.get('stats') or {}).get('sittings') or len(entries))} logged",
+    ]
+    rows = []
+    actions = []
+    if not chunk:
+        lines.append('No Council decrees yet. Active wars build pressure!')
+        rows.append('1. View Galaxy War Map (>Conquest)')
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_conquest_map_menu(daemon, c, p, g, page=0))
+    else:
+        for idx, e in enumerate(chunk, 1):
+            st_tag = 'OK' if e.get('accepted') else 'BLK'
+            lines.append(
+                f"{idx}. {e.get('short_name')}: {e.get('chosen_move')} [{st_tag}] - {e.get('casus_belli', '')[:64]}"
+            )
+            rows.append(f"{idx}. {e.get('short_name')}: {str(e.get('chosen_move') or '')[:26]} [{st_tag}]"[:62])
+            actions.append(
+                lambda p=pname, g=guest_entry, item=e: daemon._say_to_player(
+                    p, g,
+                    f"[INFLUENCE BOOK] {item.get('short_name')} ({item.get('chosen_move')} -> {item.get('outcome')}): "
+                    f"{item.get('casus_belli')}",
+                )
+            )
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(rows) + 1}. Next Decrees ({nxt + 1}/{total_pages})"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_influence_book_menu(daemon, c, p, g, page=np))
+    rows.append(f"{len(rows) + 1}. < Back to Factions"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_factions_menu(daemon, c, p, g))
+
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
+    spec = settings_page._validate_spec({
+        'button': 'Influence Book',
+        'title': f'INFLUENCE BOOK ({cur_page + 1}/{total_pages})'[:40],
+        'text': wrapped[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
 
 
 def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
@@ -641,11 +699,13 @@ def open_field_quartermaster_menu(daemon, cid: int, pname: str, guest_entry: dic
     cur_page = int(page) % total_pages
     chunk = pool[cur_page * chunk_size:(cur_page + 1) * chunk_size]
 
+    c_tariff = econ.council_tariff_for(daemon, daemon.zone.zone_id, pfid)
     sample_note = 'Standard Field Rates'
     if chunk:
         _, _, sample_note = econ.field_quartermaster_price(
             chunk[0], zone_owner=zone_owner, player_faction=pfid,
             on_probation=on_prob, is_safe_or_hq=is_safe, game_id=gid, price_multiplier=v_mult,
+            council_tariff_delta=c_tariff,
         )
     lines = [
         f"Controller: {owner_short} | Credits: {credits} cr",
@@ -657,6 +717,7 @@ def open_field_quartermaster_menu(daemon, cid: int, pname: str, guest_entry: dic
         price, _, _ = econ.field_quartermaster_price(
             item, zone_owner=zone_owner, player_faction=pfid,
             on_probation=on_prob, is_safe_or_hq=is_safe, game_id=gid, price_multiplier=v_mult,
+            council_tariff_delta=c_tariff,
         )
         p_val = int(price or 0)
         lines.append(f"{idx}. {item.name} - {p_val} cr (Lv{item.min_level})")
