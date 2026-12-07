@@ -68,7 +68,8 @@ LIBRARIES = (
 TREES = ('kotor_player2', 'tools/launcher_exe', 'play/fork/host', 'play/fork/join')
 FILES = ('tools/companion.py', 'tools/launcher.py', 'tools/setup_game.py', 'tools/setup_openrouter.py',
          'tools/key_locker.py', 'tools/sandbox_server.py', 'tools/sandbox_client.py',
-         'tools/sandbox_runner.py', 'tools/custom_character_pipeline.py', 'play/fork/engine.json')
+         'tools/sandbox_runner.py', 'tools/server_directory.py', 'tools/custom_character_pipeline.py',
+         'play/fork/engine.json')
 SKIP = ('__pycache__', '*.pyc', '*.log', 'saves', 'imgui.ini', 'companion-process.log', 'engine.log', '*.dmp', 'Temp',
         'currentgame', 'gameinprogress', 'logs', '*.obj', '*.res', 'crash-reports')
 # Anything matching these must never be in a package; the build stops if one turns up.

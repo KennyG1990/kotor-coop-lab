@@ -20,6 +20,7 @@ from kotor_player2.sandbox_cluster import (  # noqa: E402,F401
     build_dedicated_args,
     wait_for_dedicated_world,
 )
+from kotor_player2.mmo_directory import validate_directory_url  # noqa: E402
 from kotor_player2.sandbox_server import (  # noqa: E402
     SandboxServerConfig,
     apply_server_preset,
@@ -66,6 +67,8 @@ def main(argv=None):
     parser.add_argument('--state-dir', default='', help='Isolated cluster directory (for testing).')
     parser.add_argument('--loopback-only', action='store_true', help='Bind REONE_COOP_LOOPBACK=1 (local tests).')
     parser.add_argument('--single-port-mux', action='store_true', help='Expose only 1 external UDP port and bind backend shards to localhost.')
+    parser.add_argument('--public', action='store_true', help='Opt-in: list this server in the Public Server Directory (default: unlisted/private).')
+    parser.add_argument('--directory-url', default='', help='Custom Public Server Directory HTTP(S) base URL.')
     parser.add_argument('--ping-ai', action='store_true', help='Ping configured OpenRouter/Player2 endpoint and exit.')
     parser.add_argument('--max-seconds', type=float, default=0.0, help='Optional clean stop duration for tests.')
     args = parser.parse_args(argv)
@@ -131,6 +134,14 @@ def main(argv=None):
         cfg.update_check_interval_sec = args.update_interval
     if args.single_port_mux:
         cfg.single_port_mux = True
+    if args.public:
+        cfg.public_listing = True
+    if args.directory_url:
+        try:
+            cfg.directory_url = validate_directory_url(args.directory_url)
+        except ValueError as exc:
+            print(f'[Directory] {exc}', file=sys.stderr, flush=True)
+            return 2
     cfg.clean()
 
     if args.ping_ai:
@@ -171,6 +182,7 @@ def main(argv=None):
     try:
         rcon_info = cluster.start_rcon_server()
         gw = cluster.boot_gateway()
+        cluster.directory_publisher.maybe_publish(force=True)
         cluster.write_cluster_status()
         print(json.dumps(dict(ready=True, port=cfg.port, rcon_port=rcon_info['port'], zone=cfg.zone_id, max_players=cfg.max_players, boot=gw['boot']), ensure_ascii=False), flush=True)
         began = time.monotonic()

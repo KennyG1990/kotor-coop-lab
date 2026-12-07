@@ -1,0 +1,766 @@
+"""MMO Galaxy Transit, Phased Ebon Hawk, HUD Publishing, and Raid Gates (`V080-3`)."""
+import base64
+import hashlib
+import json
+import math
+import time
+
+from . import (
+    mmo_raids as raids_mod,
+    sandbox as sandbox_mod,
+)
+from .mmo_director import PRIMER_SPELL_LABELS
+from .mmo_progression import d20_level_from_xp
+
+
+class TransitAndHudMixin:
+    """Galaxy Map transit, per-player Ebon Hawk instances, HUD publishing, and Ops gate checks."""
+
+    def _ebon_hawk_zone_id(self):
+        return sandbox_mod.EBON_HAWK_ZONE_ID
+
+    def _unstuck_to_hub(self, speaker: str, guest_entry: dict) -> bool:
+        dpt = self._safe_point(self.districts.get('hub_plaza') or (0.0, 0.0, 0.0), clearance=0.75)
+        cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+        tref = str(int(cid)) if cid is not None else speaker
+        self._move_guest(tref, dpt)
+        prec = self._ensure_player(speaker, mark_dirty=True)
+        prec['district'] = 'hub_plaza'
+        self._dirty_players.add(speaker)
+        self._save_players()
+        self._say(f"[UNSTUCK] {speaker} returned cleanly to hub_plaza.")
+        return True
+
+    def _ship_instance_for(self, pname: str, *, refresh_owner: bool = False) -> dict:
+        party = self._party_of(pname)
+        if party:
+            pid = int(party['id'])
+            owner = str(party.get('leader') or pname).strip() or pname
+            if refresh_owner:
+                prec = self._ensure_player(pname, refresh_from_disk=True)
+                saved_leader = str(prec.get('party_leader') or '').strip()
+                if int(prec.get('party_id') or 0) == pid and saved_leader:
+                    owner = saved_leader
+                    party['leader'] = saved_leader
+        else:
+            prec = self._ensure_player(pname, refresh_from_disk=refresh_owner)
+            saved_pid = int(prec.get('party_id') or 0)
+            if saved_pid > 0:
+                pid = saved_pid
+                owner = str(prec.get('party_leader') or '').strip() or pname
+            else:
+                pid = 0
+                owner = pname
+        mode = 'party' if pid > 0 else 'solo'
+        is_captain = (mode == 'solo') or (owner.lower() == str(pname or '').strip().lower())
+        phase_id = sandbox_mod.ebon_hawk_phase_id(party_id=pid, player_name=owner)
+        owner_prec = self._ensure_player(owner, refresh_from_disk=refresh_owner)
+        ship_planet = str(owner_prec.get('ship_planet') or '').strip().lower()
+        sp_spec = sandbox_mod.ZONE_BY_ID.get(ship_planet)
+        if sp_spec is None or (
+            ship_planet not in sandbox_mod.PLANET_SPACEPORT.values()
+            and sp_spec.kind not in ('flashpoint', 'raid')
+        ):
+            ship_planet = 'manm26aa'
+        return dict(
+            mode=mode,
+            owner=owner,
+            party_id=pid,
+            phase_id=int(phase_id),
+            is_captain=is_captain,
+            ship_planet=ship_planet,
+        )
+
+    def expect_player_phase(self, player_name: str, phase_id: int) -> bool:
+        try:
+            self._sandbox_op('phase', 'expect', str(player_name), int(phase_id))
+            return True
+        except RuntimeError:
+            return False
+
+    def _move_guest(self, who_or_gid, pos):
+        if not who_or_gid or not pos:
+            return False
+        try:
+            res = self._sandbox_op(
+                'move', str(who_or_gid),
+                f'{float(pos[0]):.2f}', f'{float(pos[1]):.2f}', f'{float(pos[2]):.2f}',
+            )
+            return bool(res.get('ok', True))
+        except RuntimeError:
+            return False
+
+    def _transfer_player_or_party(self, speaker, guest_entry, target_zone, clients):
+        """Transfer `speaker` — or their entire local custom party — to `target_zone`."""
+        party = self._party_of(speaker)
+        if party and self.transfer_callback is not None and clients:
+            to_move = []
+            for mname in list(party.get('members') or ()):
+                ge = self._find_guest_by_name(clients, mname)
+                if ge is not None:
+                    to_move.append((mname, ge))
+            if to_move:
+                moved = False
+                for mname, ge in to_move:
+                    if self._travel_to_zone(mname, target_zone, guest_entry=ge):
+                        moved = True
+                return moved
+        return self._travel_to_zone(speaker, target_zone, guest_entry=guest_entry)
+
+    def _disembark_ebon_hawk_crew(self, speaker, guest_entry, dest_id: str, clients):
+        """Disembark from the Ebon Hawk: Party Leader moves all aboard party members together; others move solo."""
+        sinfo = self._ship_instance_for(speaker, refresh_owner=True)
+        dest_spec = sandbox_mod.ZONE_BY_ID.get(dest_id)
+        dest_lbl = dest_spec.label if dest_spec else dest_id
+        live_clients = clients
+        try:
+            net = self.host.state('netstatus')
+            if isinstance(net, dict) and net.get('clients') is not None:
+                live_clients = net.get('clients') or ()
+        except RuntimeError:
+            pass
+        if sinfo['mode'] == 'party' and sinfo['is_captain'] and self.transfer_callback is not None and live_clients:
+            party = self._party_of(speaker)
+            members = list(party.get('members') or ()) if party else [speaker]
+            to_move = []
+            for mname in members:
+                ge = self._find_guest_by_name(live_clients, mname)
+                if ge is not None:
+                    to_move.append((mname, ge))
+            if to_move:
+                crew_names = [m for m, _ in to_move]
+                if dest_id in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(dest_id, speaker, guest_entry, crew_names):
+                    return False
+                if self._raid_attunement_block(dest_id, speaker, guest_entry, crew_names):
+                    return False
+                self._say_to_ship(
+                    speaker,
+                    f"[EBON HAWK] {speaker}'s crew ({len(to_move)}) disembarking together at {dest_lbl}!",
+                )
+                moved = False
+                for mname, ge in to_move:
+                    if self._travel_to_zone(mname, dest_id, guest_entry=ge):
+                        moved = True
+                return moved
+        return self._travel_to_zone(speaker, dest_id, guest_entry=guest_entry)
+
+    def _publish_mmo_hud(self, clients, by_id, now):
+        if not clients:
+            return
+        hud_sanctuary = self._zone_is_safe()
+        # Objective header + detail (<= 38 ASCII chars so bitmap font stays inside 290*scale card)
+        if self.flashpoint is not None:
+            ot, od = self.flashpoint.current_objective()
+        elif self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            ot = 'Ebon Hawk - Starship Interior'
+            od = 'Plot Galaxy Map, exit via Ramp!'
+        elif self.relic_rift and self.relic_rift.get('active'):
+            carrier = self.relic_rift.get('carrier')
+            if carrier:
+                eta = max(0, int(round(float(self.relic_rift.get('capture_at') or 0.0) - now)))
+                ot = 'HOLOCRON RIFT CONTESTED'
+                od = f'Carrier: {str(carrier)[:12]} ({eta}s left)'
+            else:
+                ot = 'ANCIENT HOLOCRON RIFT'
+                od = 'Clear Sentinels & click Holocron!'
+        else:
+            ot = self.zone.label[:32]
+            od = (
+                'Use Terminals to deploy or !party'
+                if (self.zone.is_hub and hud_sanctuary)
+                else 'HOSTILE ZONE - PvP & Bosses active!'
+            )
+
+        boss_active = False
+        boss_name = ''
+        boss_phase = 1
+        boss_max_phase = 4
+        boss_hp = 0
+        boss_max_hp = 1
+        boss_ward = False
+        if self.boss and self.boss.get('id') is not None:
+            bid = int(self.boss['id'])
+            bobj = by_id.get(bid)
+            if bobj and not bobj.get('dead'):
+                bx = float(bobj.get('x', self.boss['anchor'][0]))
+                by = float(bobj.get('y', self.boss['anchor'][1]))
+                near_player = False
+                for c in clients:
+                    pos = ((c.get('guest') or {}).get('position') or [])
+                    if len(pos) >= 2 and math.hypot(float(pos[0]) - bx, float(pos[1]) - by) <= 48.0:
+                        near_player = True
+                        break
+                if self.zone.kind == 'flashpoint' or bool(self.boss.get('engaged')) or near_player:
+                    boss_active = True
+                    base_bname = str(self.boss.get('name') or 'World Boss')
+                    btgt = int(bobj.get('attackTarget') or bobj.get('target') or 0)
+                    tgt_name = ''
+                    if btgt > 0:
+                        for c in clients:
+                            cg = c.get('guest') or {}
+                            if int(cg.get('id') or 0) == btgt:
+                                tgt_name = str(cg.get('name') or c.get('name') or '').strip()
+                                break
+                    boss_name = f"{base_bname[:30]} -> {tgt_name[:14]}"[:48] if tgt_name else base_bname[:48]
+                    boss_phase, boss_max_phase = self._boss_human_phase()
+                    boss_hp = max(0, int(bobj.get('hp') or 0))
+                    boss_max_hp = max(1, int(bobj.get('maxhp') or self.boss.get('maxhp') or 1))
+                    boss_ward = bool(self.boss.get('ward_active'))
+
+        primers_arr = []
+        for tid, pr in list(self._force_primers.items()):
+            rem = float(pr.get('expires_at') or 0.0) - now
+            if rem <= 0.0:
+                continue
+            label = PRIMER_SPELL_LABELS.get(int(pr.get('spell_id') or 0), 'FORCE PRIMER')
+            primers_arr.append([int(tid), label[:24], round(rem, 1)])
+
+        carrier_hid = int((self.relic_rift or {}).get('carrier_id') or 0) if (self.relic_rift and self.relic_rift.get('active')) else 0
+        is_ship = (self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID)
+        ship_infos = {
+            (c.get('guest') or {}).get('name') or c.get('name'): self._ship_instance_for(
+                (c.get('guest') or {}).get('name') or c.get('name')
+            )
+            for c in clients
+            if (c.get('guest') or {}).get('name') or c.get('name')
+        } if is_ship else {}
+        fp_arr = []
+        for c in clients:
+            gid = int((c.get('guest') or {}).get('id') or 0)
+            if gid <= 0:
+                continue
+            obj = by_id.get(gid) or {}
+            cur_fp = int(obj.get('fp') if obj.get('fp') is not None else 0)
+            max_fp = int(obj.get('maxfp') if obj.get('maxfp') is not None else 0)
+            if max_fp > 0:
+                fp_arr.append([gid, cur_fp, max_fp])
+
+        for c in clients:
+            cid = c.get('id')
+            g = c.get('guest') or {}
+            gname = g.get('name') or c.get('name')
+            if cid is None or not gname:
+                continue
+            gpos = g.get('position') or self.districts.get('hub_plaza') or [0.0, 0.0, 0.0]
+            in_sanc = self._is_in_sanctuary(gname, gpos, now)
+            my_party = self._party_of(gname)
+            my_prec = self._ensure_player(gname)
+            my_ship = ship_infos.get(gname) if is_ship else None
+            pt_ids = []
+            pv_ids = []
+            for oc in clients:
+                og = oc.get('guest') or {}
+                ogid = int(og.get('id') or 0)
+                oname = og.get('name') or oc.get('name')
+                if ogid <= 0 or not oname:
+                    continue
+                if is_ship and my_ship is not None:
+                    oship = ship_infos.get(oname)
+                    if oship is None or int(oship['phase_id']) != int(my_ship['phase_id']):
+                        continue
+                oparty = self._party_of(oname)
+                if my_party and oparty and my_party['id'] == oparty['id']:
+                    pt_ids.append(ogid)
+                    continue
+                if oname == gname:
+                    continue
+                oprec = self._ensure_player(oname)
+                opos = og.get('position') or self.districts.get('hub_plaza') or [0.0, 0.0, 0.0]
+                oin_sanc = self._is_in_sanctuary(oname, opos, now)
+                pvp_hostile, _ = self._is_pvp_pair_hostile(
+                    my_prec, oprec, same_party=False, in_sanctuary=(in_sanc or oin_sanc),
+                )
+                if pvp_hostile:
+                    pv_ids.append(ogid)
+
+            ot_c = ot
+            od_c = od
+            fp_arr_c = fp_arr
+            if is_ship and my_ship is not None:
+                dest_id = my_ship['ship_planet']
+                dest_spec = sandbox_mod.ZONE_BY_ID.get(dest_id)
+                short_map = {
+                    'fp_enclave': 'Enclave Siege',
+                    'raid_leviathan': 'Leviathan',
+                    'raid_star_forge': 'Star Forge',
+                    'raid_ravager': 'The Ravager',
+                    'raid_trayus': 'Trayus Core',
+                    'raid_revan': 'Echo of Revan',
+                    'liv_m99aa': 'Mandalore HQ',
+                    '402dxn': 'Dxun Camp',
+                    '301nar': 'Nar Shaddaa',
+                    '501ond': 'Onderon Iziz',
+                    '201tel': 'Telos Station',
+                }
+                if dest_id in short_map:
+                    dest_short = short_map[dest_id]
+                elif dest_spec:
+                    dest_short = dest_spec.planet
+                else:
+                    dest_short = dest_id
+                if my_ship['mode'] == 'party':
+                    ot_c = f"{my_ship['owner'][:13]}'s Ebon Hawk (Party)"[:32]
+                else:
+                    ot_c = f"{gname[:14]}'s Ebon Hawk (Solo)"[:32]
+                od_c = f"Course: {dest_short[:15]} -> Ramp"[:32]
+                fp_arr_c = []
+                for oc in clients:
+                    og = oc.get('guest') or {}
+                    ogid = int(og.get('id') or 0)
+                    oname = og.get('name') or oc.get('name')
+                    if ogid <= 0 or not oname:
+                        continue
+                    oship = ship_infos.get(oname)
+                    if oship is None or int(oship['phase_id']) != int(my_ship['phase_id']):
+                        continue
+                    obj = by_id.get(ogid) or {}
+                    cur_fp = int(obj.get('fp') if obj.get('fp') is not None else 0)
+                    max_fp = int(obj.get('maxfp') if obj.get('maxfp') is not None else 0)
+                    if max_fp > 0:
+                        fp_arr_c.append([ogid, cur_fp, max_fp])
+
+            payload = {
+                'ba': boss_active,
+                'bn': boss_name,
+                'bp': int(boss_phase),
+                'bm': int(boss_max_phase),
+                'bh': int(boss_hp),
+                'bx': int(boss_max_hp),
+                'bw': boss_ward,
+                'ot': ot_c[:48],
+                'od': od_c[:96],
+                'sn': bool(hud_sanctuary),
+                'cr': carrier_hid,
+                'pt': pt_ids[:8],
+                'pv': pv_ids[:12],
+                'fp': fp_arr_c[:8],
+                'pr': primers_arr[:6],
+            }
+            raw_json = json.dumps(payload, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+            b64 = base64.b64encode(raw_json).decode('ascii')
+            digest = hashlib.sha1(raw_json).hexdigest()
+            prev = self._last_hud_sent.get(int(cid))
+            if prev is None or prev[0] != digest or (now - prev[1]) >= 1.5:
+                try:
+                    self._sandbox_op('mmo_hud_to', int(cid), b64)
+                    self._last_hud_sent[int(cid)] = (digest, now)
+                except RuntimeError:
+                    pass
+
+    def _raid_level_block(self, dest_id: str, speaker: str, actor_c, names=None) -> bool:
+        if not self.config.enforce_raid_level_gate:
+            return False
+        gmode = str(self.config.galaxy_mode or 'k1').lower()
+        endgame_lv50 = gmode in ('combined', 'k2')
+        raid_reqs = {
+            'raid_star_forge': (50 if endgame_lv50 else 20, 'The Star Forge'),
+            'raid_ravager': (50, 'The Ravager'),
+            'raid_trayus': (50, 'Malachor V - Trayus Core'),
+            'raid_revan': (50, 'Korriban Secret Tomb (Revan)'),
+        }
+        if dest_id not in raid_reqs:
+            return False
+        req_lvl, raid_title = raid_reqs[dest_id]
+        try:
+            net = self.host.state('netstatus')
+            live_clients = (net or {}).get('clients') or ()
+        except RuntimeError:
+            live_clients = ()
+        check_names = list(names or ()) or [speaker]
+        under = []
+        for pname in check_names:
+            ge = self._find_guest_by_name(live_clients, pname)
+            if ge is None and actor_c is not None and pname.lower() == str(speaker or '').lower():
+                ge = actor_c
+            if ge is not None:
+                lvl = self._effective_level(ge)
+            else:
+                pr = self._ensure_player(pname)
+                lvl = max(int(pr.get('last_level') or 1), d20_level_from_xp(int(pr.get('xp_granted') or 0)))
+            if lvl < req_lvl:
+                under.append(f'{pname} (Lv {lvl})')
+        if under:
+            self._say_to_player(
+                speaker,
+                actor_c,
+                f"[RAID GATE] {raid_title} is tuned for Level {req_lvl} heroes! Under-leveled: {', '.join(under)}.",
+            )
+            return True
+        return False
+
+    def _star_forge_level_block(self, speaker: str, actor_c, names=None) -> bool:
+        return self._raid_level_block('raid_star_forge', speaker, actor_c, names)
+
+    def _raid_attunement_block(self, dest_id: str, speaker: str, actor_c, names=None) -> bool:
+        blk, msg = raids_mod.check_raid_attunement_gate(self, dest_id, speaker, actor_c, names)
+        if blk and msg:
+            self._say_to_player(speaker, actor_c, msg)
+        return blk
+
+    def _handle_ops_command(self, speaker, guest_entry, arg, clients):
+        parts = str(arg or '').strip().split()
+        sub = parts[0].lower() if parts else 'status'
+        rest = ' '.join(parts[1:]).strip()
+        if sub in ('status', 'info', 'roster'):
+            self._say(self.ops_mgr.status(speaker))
+            return self.ops_mgr.ops_of(speaker)
+        if sub == 'create':
+            ok, msg = self.ops_mgr.create(self, speaker)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return self.ops_mgr.ops_of(speaker)
+        if sub == 'invite':
+            _, msg = self.ops_mgr.invite(self, speaker, rest, clients)
+            self._say(msg)
+            return self.ops_mgr.ops_of(speaker)
+        if sub in ('accept', 'join'):
+            ok, msg = self.ops_mgr.accept(self, speaker)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return self.ops_mgr.ops_of(speaker)
+        if sub == 'leave':
+            ok, msg, _ = self.ops_mgr.leave(speaker)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return None
+        if sub == 'kick':
+            ok, msg = self.ops_mgr.kick(speaker, rest)
+            self._say(msg)
+            if ok:
+                self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
+            return self.ops_mgr.ops_of(speaker)
+        self._say(f"{speaker}: use '!ops [status|create|invite <p>|accept|leave|kick <p>]' or '!o <msg>'.")
+        return None
+
+    def _chart_ebon_hawk_course(self, speaker, dest_zone_id: str, clients=None) -> bool:
+        dest_id = str(dest_zone_id or '').strip().lower()
+        spec = sandbox_mod.ZONE_BY_ID.get(dest_id)
+        actor_c = self._find_guest_by_name(clients, speaker) if clients else None
+        if spec is None or (dest_id not in sandbox_mod.PLANET_SPACEPORT.values() and spec.kind not in ('flashpoint', 'raid')):
+            self._say_to_player(speaker, actor_c, f"{speaker}: Ebon Hawk can only chart Spaceports, Flashpoints, or Raids (not '{dest_zone_id}').")
+            return False
+        if self.config.galaxy_mode == 'k1' and spec.game_id == 'k2':
+            self._say_to_player(speaker, actor_c, f"[GALAXY MODE] {speaker}: KotOR II worlds ({dest_id}) require a Combined or KotOR II server.")
+            return False
+        if self.config.galaxy_mode == 'k2' and spec.game_id == 'k1':
+            self._say_to_player(speaker, actor_c, f"[GALAXY MODE] {speaker}: KotOR I worlds ({dest_id}) require a Combined or KotOR I server.")
+            return False
+        if not (sandbox_mod.zone_installed(self.game_dir, dest_id) or sandbox_mod.zone_installed(self.root, dest_id)):
+            self._say_to_player(speaker, actor_c, f"{speaker}: '{spec.label}' is not installed on this server.")
+            return False
+        sinfo = self._ship_instance_for(speaker, refresh_owner=True)
+        if not sinfo['is_captain']:
+            self._say_to_player(
+                speaker,
+                actor_c,
+                f"[EBON HAWK] Only Party Leader {sinfo['owner']} can plot hyperspace jumps on {sinfo['owner']}'s Ebon Hawk.",
+            )
+            return False
+        party = self._party_of(speaker)
+        names = list(party.get('members') or ()) if party else [speaker]
+        if speaker not in names:
+            names.append(speaker)
+        if dest_id in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(dest_id, speaker, actor_c, names):
+            return False
+        if self._raid_attunement_block(dest_id, speaker, actor_c, names):
+            return False
+        for pname in names:
+            prec = self._ensure_player(pname, mark_dirty=True)
+            prec['ship_planet'] = dest_id
+        self._save_players()
+        actor_gid = int((actor_c or {}).get('guest', {}).get('id') or 0)
+        if actor_gid > 0:
+            try:
+                self._sandbox_op('vfx', 1011, actor_gid)
+            except RuntimeError:
+                pass
+        self._say_to_ship(speaker, f"[EBON HAWK] Course plotted to {spec.label}! Walk down the Boarding Ramp to disembark.")
+        return True
+
+    def _open_galaxy_map_menu(self, cid: int, pname: str, guest, clients, *, page: int = 1):
+        sinfo = self._ship_instance_for(pname, refresh_owner=True)
+        cur_dest = sinfo['ship_planet']
+        cur_spec = sandbox_mod.ZONE_BY_ID.get(cur_dest)
+        cur_lbl = (cur_spec.label if cur_spec else cur_dest)[:36]
+        if not sinfo['is_captain']:
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - NAV CONSOLE',
+                'text': (
+                    f"Ship: {sinfo['owner']}'s Ebon Hawk\n"
+                    f"Plotted Course: {cur_lbl}\n\n"
+                    f"Only Party Leader {sinfo['owner']} can chart hyperspace jumps."
+                ),
+                'rows': [
+                    '1. Refresh Plotted Course',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
+            ]
+            self.send_remote_menu(int(cid), spec, callbacks)
+            return
+        ship_hdr = "Your Ebon Hawk (Party)" if sinfo['mode'] == 'party' else "Your Ebon Hawk (Solo)"
+        has_k2 = str(self.config.galaxy_mode or 'k1').lower() in ('combined', 'k2')
+        if has_k2 and page == 5:
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - LV50 ENDGAME',
+                'text': f'{ship_hdr}\nPlotted Course: {cur_lbl}\n\nSith Triumvirate & Secret Tomb Lv 50 Raids:',
+                'rows': [
+                    '1. Raid: The Ravager - Nihilus (Lv50)',
+                    '2. Raid: Trayus Core - Sion/Traya (50)',
+                    '3. Raid: Secret Tomb - Revan (Lv 50)',
+                    '4. << KotOR II Worlds',
+                    '5. << Classic Core Worlds',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_ravager', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_trayus', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_revan', cl),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=4),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
+            ]
+        elif has_k2 and page == 4:
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - K2 & TRIUMVIRATE',
+                'text': f'{ship_hdr}\nPlotted Course: {cur_lbl}\n\nPlot KotOR II Frontier Worlds or advance to Lv 50 Triumvirate Raids:',
+                'rows': [
+                    '1. Fly to Nar Shaddaa (301nar)',
+                    '2. Fly to Dxun Camp (402dxn)',
+                    '3. Fly to Onderon Iziz (501ond)',
+                    '4. Sith Triumvirate & Revan (Lv50) >>',
+                    '5. << Co-Op Flashpoints & Raids',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, '301nar', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, '402dxn', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, '501ond', cl),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=5),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=3),
+            ]
+        elif page == 3:
+            sf_row = '3. Raid: The Star Forge (Lv 50 Malak)' if has_k2 else '3. Raid: The Star Forge (Lv 20 Endgame)'
+            nav_row4 = '4. K2 Worlds & Lv 50 Raids >>' if has_k2 else '4. << Outer Rim Worlds'
+            nav_cb4 = (
+                (lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=4))
+                if has_k2
+                else (lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=2))
+            )
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - CO-OP RAIDS',
+                'text': f'{ship_hdr}\nPlotted Course: {cur_lbl}\n\nSelect Co-Op Flashpoint or Raid Operation, then use the Boarding Ramp:',
+                'rows': [
+                    '1. Flashpoint: Enclave Siege',
+                    '2. Raid: Interdictor Leviathan (Malak)',
+                    sf_row,
+                    nav_row4,
+                    '5. << Core Worlds',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'fp_enclave', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_leviathan', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'raid_star_forge', cl),
+                nav_cb4,
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
+            ]
+        elif page == 2:
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - OUTER RIM',
+                'text': f'{ship_hdr}\nPlotted Course: {cur_lbl}\n\nSelect Outer Rim destination, or continue to Co-Op Raids:',
+                'rows': [
+                    '1. Fly to Korriban (Dreshdae)',
+                    '2. Fly to Kashyyyk (Czerka Port)',
+                    '3. Fly to Taris (Upper City)',
+                    '4. Fly to Lehon (Rakatan Beach)',
+                    '5. Co-Op Flashpoints & Raids >>',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'korr_m33aa', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'kas_m22aa', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'tar_m02aa', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'unk_m41aa', cl),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=3),
+            ]
+        else:
+            spec = {
+                'button': 'Galaxy Map',
+                'title': 'EBON HAWK - GALAXY MAP',
+                'text': f'{ship_hdr}\nPlotted Course: {cur_lbl}\n\nPlot hyperspace coordinates, then walk down the Boarding Ramp to land:',
+                'rows': [
+                    '1. Fly to Manaan (Ahto Spaceport)',
+                    '2. Fly to Tatooine (Anchorhead)',
+                    '3. Fly to Dantooine (Enclave Pad)',
+                    '4. Fly to Mandalore Sector (War-Station)',
+                    '5. Outer Rim & Raids >>',
+                ],
+                'back': 'Close',
+            }
+            callbacks = [
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'manm26aa', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'tat_m17aa', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'danm13', cl),
+                lambda p=pname, cl=clients: self._chart_ebon_hawk_course(p, 'liv_m99aa', cl),
+                lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=2),
+            ]
+        self.send_remote_menu(int(cid), spec, callbacks)
+
+    def _travel_to_zone(self, speaker, target_zone, *, guest_entry=None, bypass_cross_planet_check=False):
+        spec_z = sandbox_mod.resolve_zone(target_zone)
+        zid = spec_z.zone_id if spec_z is not None else str(target_zone or '').strip().lower()
+        if zid not in sandbox_mod.ZONE_BY_ID:
+            self._say(f"{speaker}: unknown zone '{target_zone}'. Use '!zones' to browse.")
+            return False
+        dest_spec = sandbox_mod.ZONE_BY_ID[zid]
+        if self.config.galaxy_mode == 'k1' and dest_spec.game_id == 'k2':
+            self._say(f"[GALAXY MODE] {speaker}: KotOR II worlds ({zid}) require a Combined or KotOR II server.")
+            return False
+        if self.config.galaxy_mode == 'k2' and dest_spec.game_id == 'k1':
+            self._say(f"[GALAXY MODE] {speaker}: KotOR I worlds ({zid}) require a Combined or KotOR I server.")
+            return False
+        if not (sandbox_mod.zone_installed(self.game_dir, zid) or sandbox_mod.zone_installed(self.root, zid)):
+            self._say(f"{speaker}: zone '{zid}' is not installed on this server.")
+            return False
+        if zid == self.zone.zone_id:
+            self._say(f"{speaker}: already stationed on {self.zone.label}.")
+            return False
+        spaceport_ids = set(sandbox_mod.PLANET_SPACEPORT.values())
+        inter_epoch_ferry = (
+            self.config.galaxy_mode == 'combined'
+            and dest_spec.game_id != self.zone.game_id
+            and self.zone.zone_id in spaceport_ids
+            and zid in spaceport_ids
+        )
+        ok_route, route_reason = (True, 'inter_epoch_ferry') if (bypass_cross_planet_check or inter_epoch_ferry) else sandbox_mod.validate_travel_route(self.zone.zone_id, zid)
+        if not ok_route:
+            if route_reason == 'need_spaceport':
+                sp_id = sandbox_mod.PLANET_SPACEPORT.get(self.zone.planet, 'manm26aa')
+                self._say(
+                    f"[EBON HAWK REQUIRED] {speaker}: return to your planet's Spaceport "
+                    f"('!travel {sp_id}' or Local Transit) before boarding the Ebon Hawk."
+                )
+            elif route_reason == 'ship_lands_at_spaceport':
+                self._say(
+                    f"[EBON HAWK REQUIRED] {speaker}: the Ebon Hawk can only dock at planetary Spaceports, "
+                    f"Flashpoints, or Raids — land at a Spaceport first."
+                )
+            else:
+                sp_id = sandbox_mod.PLANET_SPACEPORT.get(self.zone.planet, '')
+                if sp_id and sp_id == self.zone.zone_id:
+                    self._say(
+                        f"[EBON HAWK REQUIRED] {speaker}: cannot teleport across planets! "
+                        f"Board the Ebon Hawk ('!board' or Boarding Hatch) and use the Galaxy Map."
+                    )
+                else:
+                    hint = f"Return to {sp_id} and '!board' the Ebon Hawk" if sp_id else "Board the Ebon Hawk"
+                    self._say(
+                        f"[EBON HAWK REQUIRED] {speaker}: no cross-planet teleporting! "
+                        f"{hint}, plot a course at the Galaxy Map, then take the Boarding Ramp."
+                    )
+            return False
+        if zid in ('raid_star_forge', 'raid_ravager', 'raid_trayus', 'raid_revan') and self._raid_level_block(zid, speaker, guest_entry, [speaker]):
+            return False
+        if self._raid_attunement_block(zid, speaker, guest_entry, [speaker]):
+            return False
+        prec = self._ensure_player(speaker)
+        if zid == sandbox_mod.EBON_HAWK_ZONE_ID:
+            sinfo = self._ship_instance_for(speaker, refresh_owner=True)
+            if sinfo['is_captain']:
+                dock_z = self.zone.zone_id if self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values() else 'danm13'
+                prec['ship_planet'] = dock_z
+                action_msg = (
+                    f"boarding {speaker}'s Ebon Hawk ({sinfo['mode'].title()})"
+                    if sinfo['mode'] == 'party'
+                    else "boarding your solo Ebon Hawk"
+                )
+            else:
+                owner = sinfo['owner']
+                owner_prec = self._ensure_player(owner, refresh_from_disk=True)
+                existing_dest = str(owner_prec.get('ship_planet') or '').strip().lower()
+                if not existing_dest or existing_dest not in sandbox_mod.ZONE_BY_ID:
+                    dock_z = self.zone.zone_id if self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values() else 'danm13'
+                    owner_prec['ship_planet'] = dock_z
+                    self._dirty_players.add(owner)
+                    prec['ship_planet'] = dock_z
+                else:
+                    prec['ship_planet'] = sinfo['ship_planet']
+                action_msg = f"walking onto {owner}'s Ebon Hawk"
+            self._dirty_players.add(speaker)
+        elif self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            prec['ship_planet'] = zid if zid in sandbox_mod.PLANET_SPACEPORT.values() else 'danm13'
+            self._dirty_players.add(speaker)
+            action_msg = f"disembarking at {sandbox_mod.ZONE_BY_ID[zid].label}"
+        else:
+            action_msg = f"taking local transit to {sandbox_mod.ZONE_BY_ID[zid].label}"
+        if self.transfer_callback is not None and guest_entry is not None:
+            self._despawn_personal_champion(speaker)
+            fq = prec.get('active_faction_quest')
+            if isinstance(fq, dict) and fq.get('is_hidden'):
+                prec['active_faction_quest'] = None
+            self._dirty_players.add(speaker)
+            self._save_players()
+            if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+                self._say_to_player(speaker, guest_entry, f"[TRAVEL] {speaker} {action_msg}...")
+            else:
+                self._say(f"[TRAVEL] {speaker} {action_msg}...")
+            ok = bool(self.transfer_callback(self, guest_entry, zid))
+            if ok:
+                self._evict_player(speaker)
+            return ok
+        self._save_players()
+        self._say(f"[TRAVEL] {speaker} departing to {sandbox_mod.ZONE_BY_ID[zid].label}...")
+        try:
+            self.host.cmd(f'warp {zid}')
+        except RuntimeError as err:
+            self._say(f"[SHUTTLE] Warp failed: {err}")
+            return False
+        deadline = time.monotonic() + 45.0
+        while time.monotonic() < deadline:
+            st = self.host.state('dumpstate')
+            if st.get('paused'):
+                try:
+                    self.host.cmd('key Space')
+                except RuntimeError:
+                    pass
+            if str(st.get('module') or '').strip().lower() == zid and st.get('screen') == 'in_game':
+                break
+            time.sleep(0.25)
+        self.zone = sandbox_mod.ZONE_BY_ID[zid]
+        self.flashpoint = None
+        self.terminals = {}
+        self._pending_menus.clear()
+        self._last_hud_sent.clear()
+        self.camps = []
+        self.patrols = []
+        self.boss = None
+        self.hub_legends = {}
+        self.roaming_bots = {}
+        self.container_timers = {}
+        self.trials = {}
+        self.hidden_spawns = {}
+        self.quest_broker = None
+        self.board_offers = []
+        self.dq_spawns = {}
+        self.zone_consignment_vendor = None
+        self.zone_player_vendors = {}
+        for prec in self.players.values():
+            prec['district'] = ''
+        self.travels_completed += 1
+        self.initialize_world()
+        self._say(f"[SHUTTLE ARRIVED] Welcome to {self.zone.label}!")
+        return True

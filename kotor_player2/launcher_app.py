@@ -33,6 +33,7 @@ from . import games
 from . import github_updater
 from . import hype_deck
 from . import install
+from . import mmo_directory as dir_mod
 from . import network_access
 from . import openrouter_catalog
 from . import openrouter_setup
@@ -777,6 +778,8 @@ class LauncherState:
             cli_parts.append(f'--galaxy-mode {cfg.galaxy_mode}')
         if cfg.single_port_mux:
             cli_parts.append('--single-port-mux')
+        if getattr(cfg, 'public_listing', False):
+            cli_parts.append('--public')
         if cfg.pvp_enabled:
             cli_parts.append('--pvp')
         if cfg.password:
@@ -886,7 +889,7 @@ class LauncherState:
             'vendor_price_multiplier', 'starting_level', 'starting_credits',
             'death_credit_penalty_pct', 'pvp_enabled', 'enforce_raid_attunement',
             'enforce_raid_level_gate', 'motd',
-            'public_host', 'idle_shard_ttl_sec', 'single_port_mux',
+            'public_host', 'public_listing', 'directory_url', 'idle_shard_ttl_sec', 'single_port_mux',
             'auto_update_enabled', 'github_repo', 'github_branch', 'github_remote_url',
             'ai_provider', 'primary_model', 'fallback_models', 'temperature', 'usd_hour_cap',
         ):
@@ -1285,6 +1288,12 @@ class LauncherState:
 
         raise ValueError(f'Unknown report mode: {mode!r}')
 
+    def get_public_directory(self, *, directory_url: str = '', galaxy_mode: str = '', search: str = '') -> dict:
+        cfg = self._load_sandbox_cfg()
+        raw_url = str(directory_url or '').strip() or str(getattr(cfg, 'directory_url', '') or '').strip() or dir_mod.DEFAULT_DIRECTORY_URL
+        clean_url = dir_mod.validate_directory_url(raw_url)
+        return dir_mod.fetch_directory(clean_url, galaxy_mode=galaxy_mode, search=search)
+
     def connect_sandbox_client(self, payload):
         with self._lock:
             if self.game_proc is not None and self.game_proc.poll() is None:
@@ -1486,6 +1495,21 @@ def make_launcher_server(state, port=0):
                 return
             if route == '/api/sandbox/diagnostics':
                 self._send_json(state.get_sandbox_diagnostics())
+                return
+            if route == '/api/sandbox/directory':
+                qs = parse_qs(parsed.query)
+                try:
+                    res = state.get_public_directory(
+                        directory_url=(qs.get('url') or [''])[0],
+                        galaxy_mode=(qs.get('galaxy_mode') or [''])[0],
+                        search=(qs.get('q') or [''])[0],
+                    )
+                    self._send_json(res)
+                except ValueError as exc:
+                    self._send_json(
+                        dict(ok=False, offline=False, servers=[], count=0, error=str(exc)),
+                        HTTPStatus.BAD_REQUEST,
+                    )
                 return
             if route == '/api/openrouter/models':
                 qs = parse_qs(parsed.query)

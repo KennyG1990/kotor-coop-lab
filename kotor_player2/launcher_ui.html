@@ -1166,6 +1166,7 @@
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid rgba(94,156,220,0.28);padding-bottom:10px;">
       <button class="btn btn-gold" id="sandboxTabClientBtn" onclick="switchSandboxTab('client')">🎮 Connect Client</button>
+      <button class="btn btn-holo" id="sandboxTabBrowserBtn" onclick="switchSandboxTab('browser')">🌐 Server Browser</button>
       <button class="btn btn-holo" id="sandboxTabServerBtn" onclick="switchSandboxTab('server')">🖥 Dedicated Server (Host / VPS)</button>
       <button class="btn btn-holo" id="sandboxTabSoloBtn" onclick="switchSandboxTab('solo')">⚡ Quick Local Solo</button>
     </div>
@@ -1178,7 +1179,7 @@
       <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
         <div>
           <label for="sbxJoinAddress">Server IP:Port or Invite Code</label>
-          <input id="sbxJoinAddress" type="text" class="holo-select" value="127.0.0.1:27016" placeholder="127.0.0.1:27016|combined" oninput="onJoinAddressInput()" />
+          <input id="sbxJoinAddress" type="text" class="holo-select" value="127.0.0.1:27016" placeholder="127.0.0.1:27016|combined" oninput="sbxSelectedDirBanner='';onJoinAddressInput()" />
         </div>
         <div>
           <label for="sbxJoinPassword">Password (optional)</label>
@@ -1233,6 +1234,33 @@
       </div>
     </div>
 
+    <!-- TAB 2: PUBLIC SERVER BROWSER (V080-2B) -->
+    <div id="sandboxBrowserPane" style="display:none;flex-direction:column;gap:10px;">
+      <div style="display:grid;grid-template-columns:1.6fr 1fr auto;gap:8px;align-items:end;">
+        <div>
+          <label for="sbxDirUrl">Public Directory URL</label>
+          <input id="sbxDirUrl" type="text" class="holo-select" value="https://directory.kotor-unscripted.net" placeholder="https://directory.kotor-unscripted.net" oninput="this.dataset.userEdited='1'" onkeydown="if(event.key==='Enter'){refreshPublicDirectory();}" />
+        </div>
+        <div>
+          <label for="sbxDirSearch">Filter Servers</label>
+          <input id="sbxDirSearch" type="text" class="holo-select" placeholder="Name, planet, or MOTD..." oninput="_renderDirectoryList()" />
+        </div>
+        <button class="btn btn-holo" id="sbxDirRefreshBtn" style="height:36px;padding:6px 12px;font-size:12px;background:rgba(58,212,247,0.18);border:1px solid rgba(58,212,247,0.5);color:#bdf3ff;" onclick="refreshPublicDirectory()">🔄 Refresh</button>
+      </div>
+      <div id="sbxDirStatus" style="padding:7px 11px;border-radius:8px;background:rgba(11,22,38,0.88);border:1px solid rgba(94,156,220,0.34);font-size:12px;color:var(--text-muted);">
+        Browse opted-in community MMO galaxies. Click ▶ Connect to pre-fill your client and join.
+      </div>
+      <div id="sbxDirList" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto;padding-right:2px;">
+        <div style="padding:14px;border-radius:8px;background:rgba(8,14,26,0.85);border:1px dashed rgba(94,156,220,0.28);font-size:12px;color:var(--text-muted);text-align:center;">
+          Click 🔄 Refresh to load live public servers.
+        </div>
+      </div>
+      <div class="btn-row" style="justify-content:space-between;margin-top:4px;">
+        <button class="btn btn-holo" onclick="switchSandboxTab('client')">Manual IP / Invite</button>
+        <button class="btn btn-holo" onclick="closeSandboxModal()">Close</button>
+      </div>
+    </div>
+
     <!-- TAB 2: DEDICATED SERVER (ARMA 3 OPS / RCON / PORT SHIELD / GITHUB UPDATER) -->
     <div id="sandboxServerPane" style="display:none;flex-direction:column;gap:11px;">
       <!-- 1. GITHUB VERSION MISMATCH & UPDATE/RESTART BAR -->
@@ -1278,6 +1306,13 @@
             <input type="checkbox" id="sbxSrvSingleMux" checked onchange="updateServerCliPreview()" />
             Single-Port UDP Shield (1 external port; backend shards localhost-only)
           </label>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11.5px;color:var(--text-main);">
+            <input type="checkbox" id="sbxSrvPublic" onchange="updateServerCliPreview()" />
+            Publish in Public Server Browser (Opt-In; unlisted/private by default)
+          </label>
+          <input id="sbxSrvDirectoryUrl" type="text" class="holo-select" style="width:255px;font-size:11px;padding:3px 7px;" value="https://directory.kotor-unscripted.net" placeholder="https://directory.kotor-unscripted.net" oninput="this.dataset.userEdited='1';updateServerCliPreview()" />
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11px;color:var(--text-muted);">
@@ -2645,15 +2680,19 @@ let sbxGithubPollTimer = null;
 let sbxPublicIpRevealed = false;
 const sbxRconHistory = [];
 let sbxRconHistIdx = -1;
+let sbxDirectoryEntries = [];
+let sbxSelectedDirBanner = '';
 
 function switchSandboxTab(tab) {
   const panes = {
     client: document.getElementById('sandboxClientPane'),
+    browser: document.getElementById('sandboxBrowserPane'),
     server: document.getElementById('sandboxServerPane'),
     solo: document.getElementById('sandboxSoloPane'),
   };
   const btns = {
     client: document.getElementById('sandboxTabClientBtn'),
+    browser: document.getElementById('sandboxTabBrowserBtn'),
     server: document.getElementById('sandboxTabServerBtn'),
     solo: document.getElementById('sandboxTabSoloBtn'),
   };
@@ -2665,6 +2704,121 @@ function switchSandboxTab(tab) {
   }
   if (tab === 'server') {
     checkGithubUpdate(false);
+  }
+  if (tab === 'browser') {
+    refreshPublicDirectory();
+  }
+}
+
+function _renderDirectoryList() {
+  const listEl = document.getElementById('sbxDirList');
+  if (!listEl) return;
+  const searchEl = document.getElementById('sbxDirSearch');
+  const q = String((searchEl && searchEl.value) || '').trim().toLowerCase();
+  const filtered = (sbxDirectoryEntries || []).filter(srv => {
+    if (!q) return true;
+    const hay = `${srv.server_name || ''} ${srv.address || ''} ${srv.zone_id || ''} ${srv.motd || ''} ${srv.galaxy_mode || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+  if (!filtered.length) {
+    listEl.innerHTML = `<div style="padding:14px;border-radius:8px;background:rgba(8,14,26,0.85);border:1px dashed rgba(94,156,220,0.28);font-size:12px;color:var(--text-muted);text-align:center;">No active public servers match your filter right now.</div>`;
+    return;
+  }
+  listEl.innerHTML = filtered.map((srv, idx) => {
+    const modeLabel = String(srv.galaxy_mode || 'k1').toUpperCase();
+    const lockTag = srv.has_password ? '🔒 Password' : '🔓 Open';
+    const pvpTag = srv.pvp_enabled ? '⚔ PvP' : '🛡 PvE';
+    const playersStr = `${Number(srv.players || 0)}/${Number(srv.max_players || 16)}`;
+    const realIdx = sbxDirectoryEntries.indexOf(srv);
+    return `
+      <div class="sbx-dir-row" data-server-id="${escapeHtml(srv.server_id || String(idx))}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;background:rgba(11,22,38,0.92);border:1px solid rgba(94,156,220,0.34);">
+        <div style="display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <span style="font-size:13px;font-weight:700;color:var(--gold-bright);">${escapeHtml(srv.server_name || 'KotOR Server')}</span>
+            <span class="status-dot-pill pill-setup" style="font-size:10px;padding:1px 6px;">${escapeHtml(modeLabel)}</span>
+            <span style="font-size:11px;color:var(--cyan);font-family:Consolas,monospace;">${escapeHtml(srv.zone_id || 'manm26aa')}</span>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);display:flex;gap:10px;flex-wrap:wrap;">
+            <span>👥 <b>${escapeHtml(playersStr)}</b></span>
+            <span>${lockTag}</span>
+            <span>${pvpTag}</span>
+            <span>XP ${escapeHtml(String(srv.xp_multiplier || 1))}x</span>
+            <code style="color:#9fcaff;">${escapeHtml(srv.address || '')}</code>
+          </div>
+          ${srv.motd ? `<div style="font-size:11px;color:#b8d4f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(srv.motd)}</div>` : ''}
+        </div>
+        <button class="btn btn-emerald sbxDirConnectBtn" style="padding:6px 12px;font-size:11.5px;white-space:nowrap;" onclick="selectDirectoryServer(${realIdx >= 0 ? realIdx : idx})">▶ Connect</button>
+      </div>`;
+  }).join('');
+}
+
+async function refreshPublicDirectory() {
+  const statusEl = document.getElementById('sbxDirStatus');
+  const urlEl = document.getElementById('sbxDirUrl');
+  const btn = document.getElementById('sbxDirRefreshBtn');
+  const dirUrl = String((urlEl && urlEl.value) || '').trim();
+  if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+  if (statusEl) {
+    statusEl.style.color = 'var(--text-muted)';
+    statusEl.textContent = 'Querying public server directory…';
+  }
+  try {
+    const qs = dirUrl ? `?url=${encodeURIComponent(dirUrl)}` : '';
+    const resp = await fetch(`/api/sandbox/directory${qs}`);
+    const data = await resp.json();
+    if (!resp.ok || data.offline || !data.ok) {
+      sbxDirectoryEntries = [];
+      _renderDirectoryList();
+      if (statusEl) {
+        statusEl.style.color = '#fbbf24';
+        statusEl.textContent = `Directory offline or unavailable (${data.error || 'unreachable'}) — direct Connect Client by IP/Invite still works.`;
+      }
+      return;
+    }
+    sbxDirectoryEntries = Array.isArray(data.servers) ? data.servers : [];
+    _renderDirectoryList();
+    if (statusEl) {
+      statusEl.style.color = '#4ade80';
+      statusEl.textContent = `Loaded ${sbxDirectoryEntries.length} active public server(s) from ${data.directory_url || dirUrl}.`;
+    }
+  } catch (err) {
+    sbxDirectoryEntries = [];
+    _renderDirectoryList();
+    if (statusEl) {
+      statusEl.style.color = '#fbbf24';
+      statusEl.textContent = `Directory offline (${err && err.message ? err.message : 'network error'}) — direct Connect Client by IP/Invite still works.`;
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Refresh'; }
+  }
+}
+
+function selectDirectoryServer(index) {
+  const srv = (sbxDirectoryEntries || [])[index];
+  if (!srv) return;
+  const addrEl = document.getElementById('sbxJoinAddress');
+  const pwEl = document.getElementById('sbxJoinPassword');
+  const statusBanner = document.getElementById('sbxClientServerStatus');
+  const mode = String(srv.galaxy_mode || 'k1').toLowerCase();
+  if (addrEl) {
+    addrEl.value = `${srv.address || ''}|${mode}`;
+    onJoinAddressInput();
+  }
+  if (pwEl) {
+    pwEl.value = '';
+  }
+  const bannerHtml = `Selected public server <b>${escapeHtml(srv.server_name || 'KotOR Server')}</b> (<code>${escapeHtml(srv.address || '')}</code>, ${escapeHtml(mode.toUpperCase())}) — click <b>▶ CONNECT CLIENT TO SERVER</b> to join.`;
+  sbxSelectedDirBanner = bannerHtml;
+  switchSandboxTab('client');
+  if (statusBanner) {
+    statusBanner.innerHTML = bannerHtml;
+  }
+  showToast(`Selected ${srv.server_name || srv.address} — ready to connect!`);
+  if (srv.has_password && pwEl) {
+    pwEl.focus();
+  } else {
+    const connBtn = document.getElementById('connectSandboxClientBtn');
+    if (connBtn) connBtn.focus();
   }
 }
 
@@ -2683,9 +2837,17 @@ function updateServerCliPreview() {
   const pw = document.getElementById('sbxSrvPassword').value;
   const pvp = document.getElementById('sbxSrvPvp') && document.getElementById('sbxSrvPvp').value === '1';
   const singleMux = document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked;
+  const isPublic = document.getElementById('sbxSrvPublic') && document.getElementById('sbxSrvPublic').checked;
+  const dirUrl = (document.getElementById('sbxSrvDirectoryUrl') && document.getElementById('sbxSrvDirectoryUrl').value || '').trim();
   let cmd = `python tools/sandbox_server.py --port ${port} --max-players ${maxP} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
   if (mode !== 'k1') cmd += ` --galaxy-mode ${mode}`;
   if (singleMux) cmd += ' --single-port-mux';
+  if (isPublic) {
+    cmd += ' --public';
+    if (dirUrl && dirUrl !== 'https://directory.kotor-unscripted.net') {
+      cmd += ` --directory-url ${dirUrl}`;
+    }
+  }
   if (pvp) cmd += ' --pvp';
   if (pw) cmd += ' --password ***';
   document.getElementById('sandboxVpsCmd').textContent = cmd;
@@ -2907,7 +3069,7 @@ function _syncServerActionButtons(srv) {
     }
   } else {
     if (statusPill) {
-      statusPill.innerHTML = 'Enter any remote VPS / LAN host or start your own Dedicated Server in the next tab, then connect below (`--coop-no-pause` real-time MMO mode).';
+      statusPill.innerHTML = sbxSelectedDirBanner || 'Enter any remote VPS / LAN host or start your own Dedicated Server in the next tab, then connect below (`--coop-no-pause` real-time MMO mode).';
     }
     if (stopBtn) stopBtn.style.display = 'none';
     if (startBtn) {
@@ -3155,6 +3317,18 @@ function populateSandboxModal() {
   const muxChk = document.getElementById('sbxSrvSingleMux');
   if (muxChk && cfg.single_port_mux !== undefined && srv.running) {
     muxChk.checked = Boolean(cfg.single_port_mux);
+  }
+  const pubChk = document.getElementById('sbxSrvPublic');
+  if (pubChk && cfg.public_listing !== undefined) {
+    pubChk.checked = Boolean(cfg.public_listing);
+  }
+  const srvDirEl = document.getElementById('sbxSrvDirectoryUrl');
+  if (srvDirEl && !srvDirEl.dataset.userEdited && cfg.directory_url) {
+    srvDirEl.value = cfg.directory_url;
+  }
+  const brwDirEl = document.getElementById('sbxDirUrl');
+  if (brwDirEl && !brwDirEl.dataset.userEdited && cfg.directory_url) {
+    brwDirEl.value = cfg.directory_url;
   }
 
   _syncServerActionButtons(srv);
@@ -3547,6 +3721,8 @@ function _readServerFormPayload() {
     starting_credits: Number(document.getElementById('sbxSrvStartCredits').value || 500),
     enforce_raid_attunement: Boolean(document.getElementById('sbxSrvRaidAttunement') && document.getElementById('sbxSrvRaidAttunement').checked),
     single_port_mux: Boolean(document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked),
+    public_listing: Boolean(document.getElementById('sbxSrvPublic') && document.getElementById('sbxSrvPublic').checked),
+    directory_url: (document.getElementById('sbxSrvDirectoryUrl') && document.getElementById('sbxSrvDirectoryUrl').value || '').trim(),
     ai_provider: document.getElementById('sbxAiProvider').value || 'openrouter',
     primary_model: document.getElementById('sbxAiPrimaryModel').value.trim(),
     fallback_models: document.getElementById('sbxAiFallbacks').value.split(',').map(s => s.trim()).filter(Boolean),

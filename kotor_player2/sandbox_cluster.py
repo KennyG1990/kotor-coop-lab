@@ -28,6 +28,7 @@ from . import diagnostics as diag_mod
 from . import engine as eng_mod
 from . import games as games_mod
 from . import github_updater as updater_mod
+from . import mmo_directory as dir_mod
 from . import mmo_raids as raids_mod
 from . import network_access
 from . import sandbox as sandbox_mod
@@ -496,6 +497,10 @@ class SandboxClusterCoordinator:
         self._last_update_check = time.monotonic()
         self.last_update_check = None
         self.update_restarts = 0
+        self.directory_publisher = dir_mod.DirectoryPublisher(
+            lambda: self.config,
+            status_getter=self._directory_status_snapshot,
+        )
 
     def _allocate_shard_port(self) -> int:
         """Pick a contiguous UDP port from `[port + 1, port + shard_port_span - 1]` for firewall predictability."""
@@ -1059,6 +1064,10 @@ class SandboxClusterCoordinator:
         self.write_cluster_status()
         return dict(ok=True, gateway=gw, update_result=update_result, update_restarts=self.update_restarts)
 
+    def _directory_status_snapshot(self) -> dict:
+        players = sum(len(sh.get('last_clients') or ()) for sh in self.shards.values())
+        return {'players': int(players), 'zone_id': self.gateway_zone}
+
     def step_all(self, *, now=None):
         now = time.monotonic() if now is None else float(now)
         self._drain_rcon_queue()
@@ -1122,7 +1131,9 @@ class SandboxClusterCoordinator:
 
         if now - self._last_status_write >= 1.5:
             self._last_status_write = now
+            self.directory_publisher.maybe_publish(now=now)
             return self.write_cluster_status(now=now)
+        self.directory_publisher.maybe_publish(now=now)
         return None
 
     def _relay_cross_shard_chat(self):
@@ -1805,6 +1816,10 @@ class SandboxClusterCoordinator:
         return True
 
     def shutdown(self):
+        try:
+            self.directory_publisher.unregister()
+        except Exception:
+            pass
         if self._rcon_server is not None:
             try:
                 self._rcon_server.shutdown()
