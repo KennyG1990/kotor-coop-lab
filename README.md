@@ -70,6 +70,7 @@ meet the same person**.
 | 🪐 **Pick your origin** | Start your legend on **Taris, Korriban, Dantooine, Kashyyyk, Tatooine or Manaan**, then jump between worlds on the Ebon Hawk. |
 | 🏴 **Factions and gangs** | Jedi Order or Sith Academy, Black Vulkars or the Bounty Hunters' Guild: swear yourself to a side. Pass its trial, climb its ranks, and unlock hidden quests for rare relic gear, like *Blood of Ajunta Pall* in the tombs of Korriban. |
 | 🐉 **Raids** | Gather your party and bring down world bosses that **scale to your group size**, all the way up to **Darth Malak himself on the Star Forge**. |
+| ⚒️ **Deep crafting & vendors** | Harvest 4-axis planetary materials, master 2 of 4 professions (`Artifice`, `Armormech`, `Armstech`, `Biochem`), run the 8-turn synthesis workbench, take BoP Raid Work Orders, and sell gear on the Galactic Exchange or your own Bazaar Stall. |
 | ⚡ **Jedi vs Sith** | Open-world alignment PvP in the frontier zones. Every saber swing and every Force power synced across every player's screen. |
 | 📡 **Always something to do** | Dynamic quests on every world, plus a full multi-channel HoloCom chat for your party, your faction and the whole server. |
 
@@ -153,7 +154,12 @@ Republic** (Steam recommended). KotOR II is optional. AI companions run through 
 Arts, BioWare, Obsidian or Aspyr. Star Wars: Knights of the Old Republic and all related names belong to their
 owners. No game files are included or downloaded: you need your own copy. The engine is a GPL-3.0 fork of
 [McChaffeeFAF/kotor-coop](https://github.com/McChaffeeFAF/kotor-coop), itself based on
-[reone](https://github.com/seedhartha/reone); see [NOTICE.md](NOTICE.md). For developers:
-[how to reproduce a build](docs/REPRODUCING.md) and [status and acceptance checks](docs/STATUS.md).
+[reone](https://github.com/seedhartha/reone); see [NOTICE.md](NOTICE.md). Guides & developer docs:
+[Player & Server Wiki](docs/wiki/Home.md),
+[Crafting & Work Orders](docs/wiki/Crafting-Economy-and-Work-Orders.md),
+[building `engine/`](engine/docs/BUILDING.md),
+[how to reproduce a build](docs/REPRODUCING.md),
+[status and acceptance checks](docs/STATUS.md), and
+[GitHub Project #9 tracker](https://github.com/users/KennyG1990/projects/9).
 
 </sub>

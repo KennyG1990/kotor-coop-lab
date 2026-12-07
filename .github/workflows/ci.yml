@@ -36,7 +36,9 @@ jobs:
           tests/test_diagnostics_and_crash_reporter.py
           tests/test_mmo_crafting.py
           tests/test_mmo_vendors.py
+          tests/test_raid_loot_split.py
           tests/test_spec_sheets.py
+          tests/test_sync_github_projects.py
           -q
 
   engine-linux-tests:

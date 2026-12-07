@@ -27,6 +27,7 @@ Your server decides which worlds, level cap, HQs, and raids are active:
 
 1. **[Getting Started & Controls](Getting-Started-and-Controls)** — Starting worlds, Ebon Hawk travel, HoloChat (`Tab` / `Ctrl+H`), Party/PvP rules, and full `!command` list.
 2. **[Classes, Prestige & Factions](Classes-Prestige-and-Factions)** — Lv 8 Advanced Classes, Lv 15 K2 Prestige Classes, all 11 Factions (plus rivals & HQs), and Zone Level Bands.
-3. **[Raids & Telegraph Mechanics](Raids-and-Telegraph-Mechanics)** — Reading 3D Ground Telegraphs (`Red Circle`, `Red Cone`, `Red Outer Ring`, `Cyan Soak`), `80% DR` Force Wards, Shatterpoint, and full boss walkthroughs (Enclave Siege through Trayus Core).
-4. **[How to Summon Both Revans](How-to-Summon-Both-Revans)** — Complete step-by-step summon rituals for **Darth Revan** (*Star Forge Hard Mode Crucible*) and **Twin Revans -> Revan Reborn** (*Korriban Secret Tomb Shattered Mirror*).
-5. **[Server Hosting, RCON & Troubleshooting](Server-Hosting-RCON-and-Troubleshooting)** — Mini PC cluster setup, Single-Port UDP Shield, RCON console commands, and 1-Click GitHub Crash Diagnostics.
+3. **[Crafting, Economy & Work Orders](Crafting-Economy-and-Work-Orders)** — 4-axis planetary materials, 2-of-4 specializations, modular parts, 8-turn synthesis mini-game, BoP Work Orders, Bio-Chem consumables & Reverse Engineering.
+4. **[Raids & Telegraph Mechanics](Raids-and-Telegraph-Mechanics)** — Reading 3D Ground Telegraphs (`Red Circle`, `Red Cone`, `Red Outer Ring`, `Cyan Soak`), `80% DR` Force Wards, Shatterpoint, and full boss walkthroughs (Enclave Siege through Trayus Core).
+5. **[How to Summon Both Revans](How-to-Summon-Both-Revans)** — Complete step-by-step summon rituals for **Darth Revan** (*Star Forge Hard Mode Crucible*) and **Twin Revans -> Revan Reborn** (*Korriban Secret Tomb Shattered Mirror*).
+6. **[Server Hosting, RCON & Troubleshooting](Server-Hosting-RCON-and-Troubleshooting)** — Mini PC cluster setup, Single-Port UDP Shield, RCON console commands, and 1-Click GitHub Crash Diagnostics.

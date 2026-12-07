@@ -1,42 +1,31 @@
-# Status at 2026-11-11
+# Status at 2026-12-06 (`v0.7.0` Monorepo + `CRAFT-5`)
 
-**PARTIAL: local two-player Free Mode works; separate-PC internet play and a full campaign are unverified.**
+**PARTIAL: integrated monorepo (`KennyG1990/kotor-unscripted`), C++ engine unit suite, deep crafting (`CRAFT-0..5`), and local loopback multi-client MMO probes pass; real 2-PC WAN play (`OPS-1` / `COOP-001`..`COOP-005`) remains open.**
 
-The agreed setup is two players on separate PCs, owner hosting, friend using an independent character. The selected candidate is [McChaffeeFAF/kotor-coop v0.5.2](https://github.com/McChaffeeFAF/kotor-coop/releases/tag/v0.5.2), a reone replacement engine. Protocol 15; observed build `reone-coop/p15/12612a2c89d82e82`.
+The project consolidated the legacy engine fork (`KennyG1990/kotor-coop-player2`, archived) into `engine/` inside `KennyG1990/kotor-unscripted`, shipping the Launcher one-click updater, 16-player multi-shard sandbox server, Player2 AI companions, 23 playable species (`RACE-1`), deep crafting + BoP Work-Order escrow (`CRAFT-0..5`), player vendors (`MARKET-1..2`), and telegraph raids (`RAID-1..2`). Across **92** atomic specs tracked in [docs/specs/](specs/) and [GitHub Project #9](https://github.com/users/KennyG1990/projects/9), **56 are `Done`**, **1 is `In Progress`** (`V080-3`), **34 are `Todo`**, and **1 is `Deferred`** (`KJK-T2-7`).
 
-## Evidence
+## Latest Local Evidence
 
-| Result | Test | Observed scope |
+| Result | Check | Observed Scope |
 |---|---|---|
-| VERIFIED, 22 passed / 0 failed | Story Mode smoke | Two real clients on localhost; companion control, movement, shared credits and pause |
-| VERIFIED, 32 passed / 0 failed | Free Mode smoke | Two real clients on localhost; separate guest character and credits, movement agreement, pause, character file and rendered captures |
-| VERIFIED, 32 passed / 0 failed | Prepared-host connection simulation | Two real clients on one PC through that PC's LAN address, exact prepared host on UDP 27015, admission, own character, movement, bidirectional chat and guest-process restart/rejoin |
-| VERIFIED within the captured session | Visible simulated guest | Host-rendered view showed SimulatedFriend; persistent hidden real client moved through the network path while the user controlled the visible host |
-| VERIFIED configuration | Windows Firewall | One owner-approved enabled inbound Allow rule for the exact prepared host, UDP 27015, Private/Public, active policy status OK |
-| BLOCKED at startup | Native beta.8 alternative | Isolated installation passed; copied Steam executable reached `Application load error 5:0000065434` before the plugin ran |
+| VERIFIED, `47/47` passed | C++ focused GTests (`CraftForgeTest.*:NetRoundTrip.*:CoopDedicatedSessionTest.*`) | Custom forged item binary roundtrip, DC bounds, `DamageVulnerability` percentage formatting |
+| VERIFIED, `21/21` passed | Python crafting/vendor/spec suite (`NO_PROXY=127.0.0.1,localhost`) | Specializations, BoP work-order escrow, Bio-Chem consumables, vendor anti-arbitrage, spec validator, GitHub sync |
+| VERIFIED, `10/10` checks + `0` findings | `tools/mmo_crafting_live_probe.py` & `tools/crafting_balance_audit.py` | 2-client OpenGL host/guest synthesis, disconnect/reconnect persistence, wear attenuation/repair, `MARKET-1` trade, `craft5-forged-tooltip-pct.png` UI inspect (`ORPHAN_ENGINE_COUNT=0`) |
+| VERIFIED, `880/880` build / `46/46` GTests / `53` pytest | `v0.7.0` release verification (`DEPLOY-2`) | Integrated `engine/` build, `KotOR-Unscripted-Setup-v0.7.0.exe` `--unpack-to` check, GitHub `/releases/latest` HTTP `200` |
+| VERIFIED (historical 2026-11-11 baseline) | Story & Free Mode co-op smoke (`v0.5.2`) | Two localhost/LAN clients on upstream baseline (`play/host`, `play/join`), admission, movement, restart/rejoin (`22/22`, `32/32`, `32/32`) |
 
-The three check counts are separate bounded runs, not independent measures of overall reliability. Bots used the engine's local control interface and scripted tutorial steps. Guest creation was quick-generated. The visible demo's desktop screenshot approval timed out; its evidence was the game's own rendered capture plus process/window state.
+Sanitized machine-readable reports live in [validation/](../validation/) — see [2026-12-06-craft-5-work-orders-specializations-biochem-and-tooltip-fix.json](../validation/2026-12-06-craft-5-work-orders-specializations-biochem-and-tooltip-fix.json) and the original [2026-11-11-summary.json](../validation/2026-11-11-summary.json). Full raw engine captures and private runtime folders remain local (`local/`).
 
-The connection simulation observed 103 replicas, zero unmatched objects and zero violations at the checked point. A restarted guest recovered the same character with the same running host, without recreation or a second approval. This does not establish host restart, host save/load or crash recovery.
+## Remaining Acceptance Gaps (Honest Blockers to Full Claim)
 
-The last demo handoff left the visible host and hidden guest running. This is a dated observation, not a claim that those processes remain open. Demo saves are retained in the isolated host runtime. No game process is stopped by documenting or publishing this project.
+- [ ] **COOP-001 / `OPS-1`:** A real second PC connects over the internet (Mini PC / WAN), passes handshake/host admission, and plays cleanly on both machines.
+- [ ] **COOP-002:** Complete an ordinary manual guest character creator flow across matching game data (`RACE-2` remote `SpeciesLook` sync is still `Todo`).
+- [ ] **COOP-003:** Extended two-PC WAN combat, area transitions, and raid load streaming (`LOAD-1..2`, `NET-1..3`, `MMO-BUG-5` are still `Todo`).
+- [ ] **COOP-004:** Full host save/load and client recovery after restarting a real WAN host.
+- [ ] **COOP-005:** Complete a natural co-op campaign before claiming full campaign completion.
 
-Sanitized machine-readable results, per-check names and hashes of the corresponding private result files are in [validation/2026-11-11-summary.json](../validation/2026-11-11-summary.json). Full raw evidence and earlier failed iterations remain local.
+Windows Firewall rules are verified locally on the host development PC only; router port forwarding, external CGNAT, and real packet-loss WAN behavior remain unverified outside loopback emulation.
 
-## Remaining acceptance gaps
+## Preservation and Provenance
 
-- [ ] **COOP-001:** A real second PC connects through an internet route, receives host approval and observes movement on both computers.
-- [ ] **COOP-002:** Verify matching engine version and compatible game data; complete the ordinary guest character creator.
-- [ ] **COOP-003:** Observe both players through combat, later area transitions and extended play.
-- [ ] **COOP-004:** Verify host save/load and both players' recovery after restarting the host.
-- [ ] **COOP-005:** Complete a natural co-op campaign before claiming campaign support is proven here.
-
-Windows Firewall configuration is verified; external delivery is not. A read-only UPnP query returned no UDP 27015 entry, which does not rule out a manual forward. Router forwarding, WAN reachability and CGNAT are unknown. No router or tunnel configuration was changed.
-
-## Preservation and provenance
-
-Game data was physically copied and hash-checked: 15,363 files / 3,596,661,059 bytes. Original saves and graphics overrides/ReShade were omitted. This data came from an already modified installation and is not certified pristine vanilla. The original installation and saves were not modified.
-
-The selected Windows ZIP SHA-256 is `0e24548823c9e7c7e43816cc33ac2f0c7ce022339bd7fefa3a5e04fd96715e42`; the tested engine SHA-256 is `0b56b95879d5403404ebc9ddc57d9eded7f295cd44a540fe54f2d0d807cce4ba`.
-
-The native alternative is [ChristopherVR/kotor-coop v0.1.0-beta.8](https://github.com/ChristopherVR/kotor-coop/releases/tag/v0.1.0-beta.8). The project workflow began from [coop-anything's KotOR playbook](https://github.com/cranebeaker/coop-anything/tree/a71be2ca706c5d6e4edc02f957e0081fd2742e43/games/kotor). These are separate upstream projects, not code or releases owned by this lab.
+Game data for local testing was copied from an already modified owner install (`15,363 files / 3,596,661,059 bytes`, omitting saves/ReShade); players supply their own clean KotOR (and optional KotOR II) installation. `Play-KotOR-Coop.cmd` (`play/host` and `play/join`) keeps the upstream [McChaffeeFAF/kotor-coop v0.5.2](https://github.com/McChaffeeFAF/kotor-coop/releases/tag/v0.5.2) reference baseline (`0e24548823c9e7c7e43816cc33ac2f0c7ce022339bd7fefa3a5e04fd96715e42`), while custom MMO builds live in `engine/` -> `play/fork/`. See [NOTICE.md](../NOTICE.md) and [REPRODUCING.md](REPRODUCING.md).

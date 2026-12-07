@@ -10,12 +10,12 @@ Each `.md` spec sheet (except this `README.md`) MUST begin with single-line YAML
 ---
 id: KJK-T2-5
 title: Deterministic Peer-Synced Weather (FNV-1a Epoch & DisableWeather)
-repo: kotor-coop-player2
+repo: kotor-unscripted
 milestone: kjk-tier2
 status: Done
 labels: enhancement, spec-sheet, world, repo:kotor-coop-player2
-source_ref: kjk-engine/kjk docs/GRASS-WEATHER.md, crates/game/src/weather.rs (MIT)
-commits: kotor-coop-player2@29eaea7, kotor-coop@8867b3c
+source_ref: engine/kjk docs/GRASS-WEATHER.md, crates/game/src/weather.rs (MIT)
+commits: 8867b3c (main)
 validation: validation/2026-12-05-kjk-t2-4a-fog-vis-and-t2-5-weather.json
 ---
 ```
@@ -26,7 +26,7 @@ Required headings: `## Problem`, `## Scope & Target Functions`, `## Design & Con
 ## Sync to GitHub Issues & GitHub Projects
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools/push_and_sync_github.ps1
+python tools/sync_github_projects.py --owner KennyG1990 --repo KennyG1990/kotor-unscripted --project-number 9 --project-title "KotOR: Unscripted"
 ```
 
 ## Explicit Tier 3 Non-Goals (Excluded From Adoption)

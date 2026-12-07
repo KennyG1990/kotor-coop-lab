@@ -1,8 +1,26 @@
 # Preparing another checkout
 
-Windows and Python 3.12 were used for the recorded tests. This checkout contains orchestration and documentation, not game data or co-op binaries. Each player supplies their own game. Existing local runtime folders are not reconstructed by cloning GitHub.
+Windows and Python 3.12 were used for the recorded tests. This checkout contains the Python companion/launcher, automation harnesses, and integrated C++ `engine/` source, not game data or copyrighted assets. Each player supplies their own game. Existing local runtime folders are not reconstructed by cloning GitHub.
 
-## Prepare the pinned package and data copy
+## Building the integrated C++ engine (`engine/`) and running tests
+
+See [engine/docs/BUILDING.md](../engine/docs/BUILDING.md) for prerequisite CMake/vcpkg configuration on Windows or Linux. Once configured under `engine/build`:
+
+```powershell
+cmake --build engine/build --target engine tests --parallel 8
+.\engine\build\bin\tests.exe --gtest_brief=1
+$env:NO_PROXY='127.0.0.1,localhost'
+python -m pytest tests/ -q
+```
+
+To sync atomic spec sheets to GitHub Issues & Project `#9`, or publish a new packaged Windows release, use the pure-Python tools in `tools/`:
+
+```powershell
+python tools/sync_github_projects.py --dry-run
+python tools/publish_release.py --help
+```
+
+## Prepare the pinned v0.5.2 friend package and data copy
 
 From the repository root, these commands stage and inspect the pinned official archives, then copy the explicitly named game resources. They do not launch either engine or change network settings.
 

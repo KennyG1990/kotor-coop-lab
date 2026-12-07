@@ -46,7 +46,7 @@ Inside the Server Dashboard RCON panel (`127.0.0.1` localhost admin only):
 
 If a shard fails to boot (`EXITED (1)` / `TimeoutError: Dedicated shard control port did not open`):
 1. Click **Report Crash on GitHub** in the Server Dashboard (or type `diag` in RCON).
-2. A sanitized bundle (CPU, RAM, OS, KotOR I/II path checks, `engine.json` build SHA, and sanitized `dedicated-engine.log` tails — with local usernames/secrets scrubbed) opens directly as a pre-filled GitHub Issue URL for `KennyG1990/kotor-coop-lab`.
+2. A sanitized bundle (CPU, RAM, OS, KotOR I/II path checks, `engine.json` build SHA, and sanitized `dedicated-engine.log` tails — with local usernames/secrets scrubbed) opens directly as a pre-filled GitHub Issue URL for `KennyG1990/kotor-unscripted`.
 
 ---
 
