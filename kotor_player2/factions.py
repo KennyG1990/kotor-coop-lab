@@ -1079,3 +1079,19 @@ def format_faction_lore_lead(spec: FactionSpec, galaxy_mode: str = 'k1') -> str:
     )
 
 
+def immutable_hq_faction_id(zone_id: str, galaxy_mode: str = 'combined') -> str:
+    """Return canonical joinable `faction_id` if `zone_id` is any faction's immutable HQ, else `''`."""
+    zid = str(zone_id or '').strip().lower()
+    if not zid:
+        return ''
+    mode = str(galaxy_mode or 'k1').strip().lower()
+    for spec in FACTIONS:
+        if hq_zone_for_mode(spec.faction_id, mode) == zid:
+            return spec.faction_id
+    for spec in FACTIONS:
+        if spec.hq_zone == zid or spec.k2_hq_zone == zid:
+            return spec.faction_id
+    return ''
+
+
+

@@ -31,6 +31,7 @@ import time
 
 from . import (
     backend,
+    conquest as conquest_mod,
     diagnostics as diag_mod,
     engine as eng_mod,
     games as games_mod,
@@ -853,7 +854,7 @@ class SandboxServerDaemon(
 
     def __init__(self, root, host, server_dir, config: SandboxServerConfig, *,
                  ai_router=None, seed=None, transfer_callback=None, broadcast_callback=None,
-                 shared_players_lock=None, game_dir=None):
+                 shared_players_lock=None, game_dir=None, conquest_mgr=None):
         self.root = Path(root)
         self.game_dir = Path(game_dir) if game_dir is not None else (self.root / 'test-install')
         self.host = host
@@ -943,11 +944,22 @@ class SandboxServerDaemon(
         self.whisper_mgr = social_mod.WhisperManager()
         self.vendor_mgr = vendors_mod.VendorManager(self.server_dir, lock=self.shared_players_lock)
         self.craft_mgr = craft_mod.CraftingManager(self.server_dir, lock=self.shared_players_lock)
+        self.conquest_mgr = (
+            conquest_mgr
+            if conquest_mgr is not None
+            else conquest_mod.ConquestManager(
+                self.server_dir,
+                galaxy_mode=self.config.galaxy_mode,
+                lock=self.shared_players_lock,
+            )
+        )
         self.zone_consignment_vendor = None
         self.zone_player_vendors = {}
         self.zone_craft_nodes = {}
         self.zone_workbench = None
+        self.zone_conquest_beacon = None
         self._last_vendor_tick = 0.0
+        self._last_conquest_upkeep_at = 0.0
         self._vendor_walkable_pts = []
         self._vendor_occupied_hub = []
         self._prev_guest_hp = {}
@@ -1614,6 +1626,11 @@ class SandboxServerDaemon(
         if (now - self._last_vendor_tick) >= 15.0:
             self._last_vendor_tick = now
             vendors_mod.step_vendors(self, now)
+        if (now - self._last_conquest_upkeep_at) >= 15.0:
+            self._last_conquest_upkeep_at = now
+            for ev in self.conquest_mgr.tick_upkeep():
+                prev_n = conquest_mod.faction_short_name(ev.get('previous_owner') or '')
+                self._say(f"[CONQUEST UPKEEP] {prev_n} overextension collapsed at {ev.get('label') or ev.get('zone_id')}!")
         if clients and (now - self._last_vault_sync) >= 5.0:
             self.sync_vault_snapshots(clients=clients)
 

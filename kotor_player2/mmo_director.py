@@ -4,6 +4,7 @@ import random
 import time
 
 from . import (
+    conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     flashpoint as flashpoint_mod,
@@ -1173,6 +1174,12 @@ class WorldDirectorMixin:
                 walkable_pts=self._vendor_walkable_pts,
                 avoid_pts=self._vendor_occupied_hub,
             )
+            conquest_mod.sync_zone_conquest_beacon(
+                self,
+                base_pt=base_pt,
+                walkable_pts=self._vendor_walkable_pts,
+                avoid_pts=self._vendor_occupied_hub,
+            )
 
         roster = sandbox_mod.generate_galaxy_roster(
             self.config.bot_count, self.zone.zone_id, local_count=self.config.bot_count, seed=19,
@@ -1978,6 +1985,20 @@ class WorldDirectorMixin:
                     self.mob_drops_granted += 1
                     self._say(f"[LOOT] {gname} recovered {label} from {camp['name']}!")
         self._save_players()
+        if hasattr(self, 'conquest_mgr') and conquest_mod.is_contestable_zone(
+            self.zone.zone_id, getattr(self.config, 'galaxy_mode', 'k1')
+        )[0]:
+            for c in recipients:
+                cname = (c.get('guest') or {}).get('name') or c.get('name')
+                if not cname:
+                    continue
+                cprec = self._ensure_player(cname)
+                cfid = conquest_mod.player_primary_faction(cprec)
+                if cfid:
+                    cres = self.conquest_mgr.award_war_kill_pressure(self.zone.zone_id, cname, cfid)
+                    if cres.get('flipped'):
+                        self.broadcast_world_event(cres['message'])
+                    break
 
     def _update_combat_and_spawns(self, net, dump, now):
         by_id = {x.get('id'): x for x in (dump.get('nearby') or []) if isinstance(x, dict) and x.get('id')}
@@ -2021,6 +2042,8 @@ class WorldDirectorMixin:
             for pv in (self.zone_player_vendors or {}).values():
                 if isinstance(pv, dict) and pv.get('id'):
                     managed_ids.add(int(pv['id']))
+            if getattr(self, 'zone_conquest_beacon', None) and self.zone_conquest_beacon.get('id'):
+                managed_ids.add(int(self.zone_conquest_beacon['id']))
             managed_ids.update(x for x in (self.leader_id, self.player_id) if x)
             pacify_radius = 65.0 if self.zone.kind in ('hq', 'sanctuary') else 24.0
             for cid_raw, obj in by_id.items():
@@ -2104,6 +2127,20 @@ class WorldDirectorMixin:
                                 kprec['bounty_credits'] = int(kprec.get('bounty_credits') or 0) + 150
                                 self._say(f"[PVP KILL] {kname} struck down {gname}! Outlaw bounty on {kname}: {kprec['bounty_credits']} cr.")
                         self._save_players()
+                        if hasattr(self, 'conquest_mgr') and conquest_mod.is_contestable_zone(
+                            self.zone.zone_id, getattr(self.config, 'galaxy_mode', 'k1')
+                        )[0]:
+                            kfid = conquest_mod.player_primary_faction(kprec)
+                            vfid = conquest_mod.player_primary_faction(prec)
+                            if kfid and kfid != vfid:
+                                cres = self.conquest_mgr.award_war_kill_pressure(
+                                    self.zone.zone_id,
+                                    kname,
+                                    kfid,
+                                    base_pressure=conquest_mod.WAR_KILL_BASE_PRESSURE * 2.0,
+                                )
+                                if cres.get('flipped'):
+                                    self.broadcast_world_event(cres['message'])
                         continue
                 hit = self._last_combat_hit.get(gname)
                 if hit and (now - float(hit['at'])) <= 15.0:

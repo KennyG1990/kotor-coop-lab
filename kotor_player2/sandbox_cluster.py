@@ -24,6 +24,7 @@ import subprocess
 import threading
 import time
 
+from . import conquest as conquest_mod
 from . import diagnostics as diag_mod
 from . import engine as eng_mod
 from . import games as games_mod
@@ -471,6 +472,11 @@ class SandboxClusterCoordinator:
         self.isolated_runtime = bool(isolated_runtime)
         self.shard_spawner = shard_spawner
         self.players_lock = threading.RLock()
+        self.conquest_mgr = conquest_mod.ConquestManager(
+            self.state_dir,
+            galaxy_mode=self.config.galaxy_mode,
+            lock=self.players_lock,
+        )
         self.shards = {}  # zone_id -> shard dict
         self._next_slot_offset = 1
         self.cluster_events = []
@@ -696,6 +702,7 @@ class SandboxClusterCoordinator:
             broadcast_callback=self.broadcast_world_event,
             shared_players_lock=self.players_lock,
             game_dir=shard_game_dir,
+            conquest_mgr=self.conquest_mgr,
         )
         daemon.shard_key = zid
         boot = daemon.initialize_world()
@@ -1366,6 +1373,7 @@ class SandboxClusterCoordinator:
             ),
             rcon_history=list(self.rcon_history[-25:]),
             events=recent_events[-12:],
+            conquest=self.conquest_mgr.held_counts(),
             updated_at=time.time() if now is None else now,
         )
         (self.state_dir / 'server-status.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
@@ -1430,6 +1438,7 @@ class SandboxClusterCoordinator:
                 '  sethp <id> <hp> [zone] - Set NPC hit points cleanly',
                 '  kill <id> [zone]       - Defeat NPC by object ID',
                 '  reset_raid [zone]      - Reset a Flashpoint/Raid shard encounter to Stage 1',
+                '  conquest [zone]        - Inspect 12-faction Galaxy War Map & territory control',
                 '  restart [reason]       - Rolling server restart (warns & holds connected players)',
                 '  update_restart         - Pull clean GitHub fast-forward update + rolling restart',
                 '  diag                   - Save sanitized System Info + Engine logs & show GitHub Issue URL',
@@ -1728,6 +1737,10 @@ class SandboxClusterCoordinator:
             out_list = list(res.get('output') or ())
             output_lines = [f'[{zid}] > {sub_cmd}'] + ([f'  {ln}' for ln in out_list] if out_list else ['  (ok)'])
             data = res
+        elif verb == 'conquest':
+            target_z = args[0].strip().lower() if args else ''
+            output_lines = self.conquest_mgr.format_conquest_status(target_z)
+            data = self.conquest_mgr.galaxy_overview()
         else:
             raise ValueError(f"Unknown RCON command {verb!r}. Type 'help' for available commands.")
 

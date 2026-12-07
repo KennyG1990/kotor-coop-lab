@@ -1,0 +1,168 @@
+{
+  "date": "2026-12-07",
+  "suite": "CONQUEST-1 Live Multi-Shard Hidden-Engine E2E",
+  "all_passed": true,
+  "passed_count": 10,
+  "total_count": 10,
+  "metrics": {
+    "held_counts": {
+      "jedi_order": 0,
+      "sith_academy": 0,
+      "hidden_beks": 0,
+      "black_vulkars": 0,
+      "the_exchange": 0,
+      "hunters_lodge": 0,
+      "czerka_corp": 1,
+      "sand_people": 0,
+      "wookiee_resistance": 0,
+      "genoharadan": 0,
+      "republic_fleet": 0,
+      "mandalorians": 0
+    }
+  },
+  "screenshots": {
+    "beacon_unaligned": {
+      "file": "conquest-beacon-unaligned.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 714659,
+      "mean_rgb": [
+        28.8,
+        31.0,
+        22.0
+      ]
+    },
+    "warmap": {
+      "file": "conquest-galaxy-warmap.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 719538,
+      "mean_rgb": [
+        29.4,
+        31.5,
+        22.4
+      ]
+    },
+    "beacon_locked": {
+      "file": "conquest-beacon-captured.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 720502,
+      "mean_rgb": [
+        29.4,
+        31.4,
+        22.3
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "safe_hub_zero_beacon_and_push_rejected",
+      "passed": true,
+      "detail": {
+        "beacons": 0,
+        "events_tail": [
+          "[ARRIVAL] KaelaBek outfitted with Soldier starter gear (7 items equipped/in bag).",
+          "[ARRIVAL] VarekExec outfitted with Soldier starter gear (7 items equipped/in bag).",
+          "[CONQUEST] tar_m02aa is not a contestable territory (safe_sanctuary)."
+        ]
+      }
+    },
+    {
+      "name": "immutable_hq_tar_m11aa_zero_beacon_and_push_rejected",
+      "passed": true,
+      "detail": {
+        "beacons": 0,
+        "events_tail": [
+          "[CONQUEST] tar_m11aa is the immutable sanctuary HQ of Beks and can never be captured or eliminated."
+        ]
+      }
+    },
+    {
+      "name": "contested_tar_m03aa_beacon_spawned_and_replicated_both_clients",
+      "passed": true,
+      "detail": {
+        "host_id": 506,
+        "cli1_id": 183,
+        "cli2_id": 183,
+        "pos": [
+          360.598,
+          179.777,
+          8.246
+        ]
+      }
+    },
+    {
+      "name": "unaligned_beacon_click_rejected_without_freelancer_owner",
+      "passed": true,
+      "detail": {
+        "sc_un": "in_game_menu",
+        "sc_after_un": "in_game_menu",
+        "affiliations": []
+      }
+    },
+    {
+      "name": "distant_chat_push_blocked",
+      "passed": true,
+      "detail": {
+        "events_tail": [
+          "KaelaBek: you have no Faction affiliation yet. Use '!factions' and visit an HQ Recruiter to complete a Lore Induction Trial first.",
+          "VarekExec: move closer to the Control Beacon (39.6m > 20m)."
+        ]
+      }
+    },
+    {
+      "name": "aligned_beacon_push_and_cooldown_spam_blocked",
+      "passed": true,
+      "detail": {
+        "prog1": 20.0,
+        "prog_spam": 20.0,
+        "cd_ev": [
+          "KaelaBek: you have no Faction affiliation yet. Use '!factions' and visit an HQ Recruiter to complete a Lore Induction Trial first.",
+          "VarekExec: move closer to the Control Beacon (39.6m > 20m).",
+          "[CONQUEST] KaelaBek rallied Beks at Taris - Lower City Streets: Leader Beks [##........] 20% [Underdog x1.60]",
+          "[BEACON] KaelaBek: tactical channel recharging (17s)."
+        ]
+      }
+    },
+    {
+      "name": "live_camp_kill_war_pressure_attributed",
+      "passed": true,
+      "detail": {
+        "mob_prog_delta": 9.6
+      }
+    },
+    {
+      "name": "cross_planet_czerka_flipped_tar_m03aa_via_live_gui",
+      "passed": true,
+      "detail": {
+        "owner": "czerka_corp",
+        "is_locked": true,
+        "lock_rem": 7198.58,
+        "capture_count": 1
+      }
+    },
+    {
+      "name": "stabilization_lock_blocks_counter_push",
+      "passed": true,
+      "detail": {
+        "owner": "czerka_corp",
+        "events_tail": [
+          "[LOOT] KaelaBek recovered Energy Shield from Rakghoul Pack!",
+          "[CONQUEST] VarekExec rallied Czerka at Taris - Lower City Streets: Leader Beks [###.......] 30% [Underdog x1.60]",
+          "[WORLD EVENT] [TERRITORY CAPTURED!] Czerka claimed Taris - Lower City Streets (led by VarekExec; 2h stabilization lock active)!",
+          "[STABILIZED] Taris - Lower City Streets is under post-capture protection (Czerka) for 1h 59m."
+        ]
+      }
+    },
+    {
+      "name": "warmap_ui_rcon_and_restart_persistence",
+      "passed": true,
+      "detail": {
+        "rcon": "[WARFRONT] Taris - Lower City Streets: Czerka ([..........] 0%) [LOCK 1h 59m]",
+        "reloaded_owner": "czerka_corp",
+        "bak_valid": true
+      }
+    }
+  ]
+}

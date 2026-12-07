@@ -3,11 +3,11 @@ id: CONQUEST-1
 title: 12-Faction Open-Galaxy Territory Control, Control Beacons & Immutable Faction HQs
 repo: kotor-unscripted
 milestone: v0.10.0-conquest-and-ailive
-status: Todo
+status: Done
 labels: enhancement, conquest, factions, world, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/factions.py, kotor-coop/kotor_player2/sandbox.py, kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/sandbox_server.py
-commits: Pending implementation
-validation: Pending unit tests in tests/test_conquest.py and live hidden-engine beacon capture harness
+source_ref: kotor-coop/kotor_player2/conquest.py, kotor-coop/kotor_player2/factions.py, kotor-coop/kotor_player2/sandbox.py, kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/mmo_director.py, kotor-coop/kotor_player2/mmo_chat_commands.py, kotor-coop/kotor_player2/mmo_comlink.py
+commits: Implemented on main (CONQUEST-1 + FACTION-3 spec)
+validation: tests/test_conquest.py + tests/test_sandbox_server.py + tools/mmo_conquest_headless_harness.py (10/10 PASS, 1920x1080 UI PNGs verified, validation/2026-12-07-conquest-1-headless-e2e.json)
 ---
 
 # [CONQUEST-1] 12-Faction Open-Galaxy Territory Control, Control Beacons & Immutable Faction HQs
@@ -44,5 +44,5 @@ Planetary and zone sovereignty does not yet exist across KotOR Unscripted's shar
 
 ## Validation
 
-- Unit & property suite (`tests/test_conquest.py`) simulating all 12 factions competing across 8+ worlds, HQ immutability under both `k1` & `combined` modes, 12-way anti-deadlock pressure resolution, and crash-safe `conquest.json` reload.
-- Live headless cluster beacon capture probe verifying cross-planet flip persistence and stabilization lock.
+- Unit, concurrency, and integration suite (`tests/test_conquest.py`, `tests/test_factions.py`, `tests/test_sandbox_server.py`) verified all 12 factions contesting cross-planet zones across K1+K2, HQ immutability under `k1` and `combined` modes, 12-way Holder-vs-Leading-Challenger anti-deadlock pressure resolution, non-reentrant `threading.Lock()` / 12-thread stress safety, `ModMenuSpec` validation, and crash-safe `.bak` recovery.
+- Live multi-shard hidden-engine headless E2E harness (`tools/mmo_conquest_headless_harness.py`, `validation/2026-12-07-conquest-1-headless-e2e.json`) verified 10/10 checks across `tar_m02aa`, `tar_m11aa`, and `tar_m03aa` with two concurrent 1920x1080 clients (`ORPHAN_ENGINE_COUNT=0`) and visually inspected 1080p renders (`conquest-beacon-unaligned.png`, `conquest-galaxy-warmap.png`, `conquest-beacon-captured.png`).

@@ -5,6 +5,7 @@ import math
 import time
 
 from . import (
+    conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     mmo_crafting as craft_mod,
@@ -318,7 +319,7 @@ def open_raid_attunement_menu(daemon, cid: int, pname: str, guest_entry: dict) -
         lines.append(f'{tag} {rspec["title"]}{kt}')
     lines.append('Unlock via Faction R2+Hidden,')
     lines.append('fp_enclave, or !craft key <raid>.')
-    wrapped = settings_page._wrap_desc(lines, width=44)
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     bind_target = next((rk for rk, cnt in held_keys.items() if int(cnt or 0) > 0), 'star_forge')
     spec = {
         'button': 'Galactic Comlink',
@@ -371,7 +372,7 @@ def open_faction_leads_menu(daemon, cid: int, pname: str, guest_entry: dict, pag
     nxt = (cur_page + 1) % total_pages
     rows.append(f"{len(chunk) + 1}. Next Leads (Page {nxt + 1}/{total_pages})"[:62])
     actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_faction_leads_menu(daemon, c, p, g, page=np))
-    wrapped = settings_page._wrap_desc(lines, width=44)
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     spec = {
         'button': 'Faction Leads',
         'title': f'FACTION HQ LEADS ({cur_page + 1}/{total_pages})'[:40],
@@ -403,7 +404,7 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         lines.append('No standings yet. Visit HQ Recruiters!')
     lines.append('Earn induction via HQ Lore Trials.')
     lines.append('Positive rep cuts rival standing 50%.')
-    wrapped = settings_page._wrap_desc(lines, width=44)
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
     spec = {
         'button': 'Galactic Comlink',
         'title': 'FACTIONS & RIVAL STANDINGS',
@@ -496,3 +497,132 @@ def taunt_nearest_hostile(daemon, guest_entry: dict, speaker: str) -> tuple[bool
     msg = f"[TAUNT] {speaker} pulled threat from {label} (#{npc_cid})!"
     daemon._say_to_player(speaker, guest_entry, msg)
     return True, msg
+
+
+def open_conquest_beacon_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    """Open native `ModMenuScreen` Control Beacon interface for `daemon.zone.zone_id`."""
+    cmgr = getattr(daemon, 'conquest_mgr', None)
+    if cmgr is None:
+        return False
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    fid = conquest_mod.player_primary_faction(prec)
+    snap = cmgr.get_territory(daemon.zone.zone_id)
+    held = cmgr.held_counts()
+    actor_held = held.get(fid, 0) if fid else 0
+    underdog = conquest_mod.underdog_capture_multiplier(actor_held)
+    lines = []
+    if snap is None:
+        hq_own = conquest_mod.immutable_hq_owner(daemon.zone.zone_id, daemon.config.galaxy_mode)
+        if hq_own:
+            lines.append(f"Immutable HQ: {conquest_mod.faction_short_name(hq_own)}")
+        else:
+            lines.append('Safe / non-contestable sanctuary zone.')
+    else:
+        lines.append(f"Holder: {snap['owner_name']} (Held: {held.get(snap['owner'], 0)})")
+        if snap['challenger']:
+            lines.append(f"Challenger: {snap['challenger_name']} {snap['progress_bar']}")
+        else:
+            lines.append(f"Beacon: {snap['progress_bar']} (Uncontested)")
+        if snap['is_locked']:
+            lines.append(f"Stabilized: {conquest_mod._format_duration_short(snap['lock_remaining_sec'])} left")
+        if fid:
+            fshort = conquest_mod.faction_short_name(fid)
+            note = f"Your Banner: {fshort} ({actor_held} held"
+            if underdog > 1.0:
+                note += f", Underdog x{underdog:.2f}"
+            note += ')'
+            lines.append(note)
+        else:
+            lines.append('Unaligned: complete a Faction HQ Trial first.')
+        if snap['overextension_mult'] > 1.0:
+            lines.append(f"Holder Overextended: x{snap['overextension_mult']:.2f} speed")
+
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
+    if not fid:
+        act_row = '1. Join Faction First (>HQ Leads)'
+        act_cb = lambda c=int(cid), p=pname, g=guest_entry: (
+            conquest_mod.apply_daemon_beacon_push(daemon, c, p, g),
+            open_faction_leads_menu(daemon, c, p, g),
+        )
+    elif snap is not None and snap.get('is_locked'):
+        act_row = '1. Beacon Stabilized (Inspect Lock)'
+        act_cb = lambda c=int(cid), p=pname, g=guest_entry: conquest_mod.apply_daemon_beacon_push(daemon, c, p, g)
+    elif snap is not None and fid == snap.get('owner'):
+        act_row = f"1. Reinforce {conquest_mod.faction_short_name(fid)[:24]}"[:62]
+        act_cb = lambda c=int(cid), p=pname, g=guest_entry: conquest_mod.apply_daemon_beacon_push(daemon, c, p, g)
+    else:
+        banner = conquest_mod.faction_short_name(fid)[:24] if fid else 'Banner'
+        act_row = f"1. Push Control ({banner})"[:62]
+        act_cb = lambda c=int(cid), p=pname, g=guest_entry: conquest_mod.apply_daemon_beacon_push(daemon, c, p, g)
+
+    spec = {
+        'button': 'Control Beacon',
+        'title': settings_page._clip_utf8(f"CONQUEST // {str(daemon.zone.planet).upper()}".replace('—', '-'), 40),
+        'text': wrapped[:1990],
+        'rows': [
+            act_row,
+            '2. Open Galaxy War Map (>Map)',
+            '3. Faction HQ Leads & Trials (>HQ)',
+            '4. Refresh Beacon Telemetry',
+        ],
+        'back': 'Close',
+    }
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            act_cb,
+            lambda c=int(cid), p=pname, g=guest_entry: open_conquest_map_menu(daemon, c, p, g, page=0),
+            lambda c=int(cid), p=pname, g=guest_entry: open_faction_leads_menu(daemon, c, p, g, page=0),
+            lambda c=int(cid), p=pname, g=guest_entry: open_conquest_beacon_menu(daemon, c, p, g),
+        ],
+    )
+
+
+def open_conquest_map_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Paginated Galaxy War Map `ModMenuScreen` displaying live 12-faction territory ownership."""
+    cmgr = getattr(daemon, 'conquest_mgr', None)
+    if cmgr is None:
+        return False
+    snap = cmgr.galaxy_overview()
+    terrs = snap.get('territories') or []
+    chunk_size = 4
+    total_pages = max(1, (len(terrs) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = terrs[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+
+    held = snap.get('held_counts') or {}
+    leaders = sorted(
+        ((fid, cnt) for fid, cnt in held.items() if cnt > 0),
+        key=lambda kv: (-kv[1], kv[0]),
+    )
+    lead_summary = ', '.join(f"{conquest_mod.faction_short_name(f)}:{c}" for f, c in leaders[:3]) or 'None claimed'
+    lines = [f"Held: {lead_summary}"]
+    rows = []
+    actions = []
+    for idx, t in enumerate(chunk, 1):
+        chal_txt = f"->{t['challenger_name']} {int(round(t['progress']))}%" if t['challenger'] else ''
+        lock_txt = ' [LOCK]' if t['is_locked'] else ''
+        lines.append(f"{t['zone_id']}: {t['owner_name']}{chal_txt}{lock_txt}")
+        rows.append(f"{idx}. {t['zone_id']} ({t['owner_name'][:20]}){lock_txt}"[:62])
+        actions.append(
+            lambda p=pname, g=guest_entry, z=t['zone_id']: [
+                daemon._say_to_player(p, g, ln) for ln in cmgr.format_conquest_status(z)
+            ]
+        )
+
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(chunk) + 1}. Next War Sectors ({nxt + 1}/{total_pages})"[:62])
+    actions.append(
+        lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_conquest_map_menu(daemon, c, p, g, page=np)
+    )
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
+    spec = {
+        'button': 'Galaxy War Map',
+        'title': f'GALAXY WAR MAP ({cur_page + 1}/{total_pages})'.replace('—', '-')[:40],
+        'text': wrapped[:1990],
+        'rows': rows,
+        'back': 'Close',
+    }
+    return daemon.send_remote_menu(int(cid), spec, actions)
+

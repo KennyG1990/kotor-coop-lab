@@ -578,6 +578,22 @@ SANDBOX_ZONES = (
 )
 
 EBON_HAWK_ZONE_ID = 'ebo_m12aa'
+CONTESTABLE_ZONE_KINDS = ('frontier', 'contested', 'wilds')
+
+
+def contestable_zone_specs(galaxy_mode: str = 'k1') -> tuple[SandboxZoneSpec, ...]:
+    """Return all non-HQ open-world conquest zones active for `galaxy_mode`."""
+    mode = str(galaxy_mode or 'k1').strip().lower()
+    out = []
+    for z in SANDBOX_ZONES:
+        if z.kind not in CONTESTABLE_ZONE_KINDS or z.is_safe_zone:
+            continue
+        if mode == 'k1' and z.game_id != 'k1':
+            continue
+        if mode == 'k2' and z.game_id != 'k2':
+            continue
+        out.append(z)
+    return tuple(out)
 
 PLANET_SPACEPORT = {
     'Manaan': 'manm26aa',

@@ -3,6 +3,7 @@ import math
 import time
 
 from . import (
+    conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     mmo_comlink as comlink_mod,
@@ -1462,6 +1463,8 @@ class ChatAndInteractionsMixin:
                         self._say(f"{speaker}: no active dynamic contract waiting for turn-in.")
                 else:
                     self._handle_dynamic_quest_turnin(speaker, guest, active_ti)
+            elif vlow in ('!conquest', '!warmap'):
+                self._handle_conquest_command(speaker, guest, arg)
             elif vlow == '!ask':
                 pool_npcs = list(self.hub_legends.values())
                 if isinstance(self.quest_broker, dict):
@@ -1470,6 +1473,42 @@ class ChatAndInteractionsMixin:
                 self._dispatch_grounded_npc_dialogue(guest, npc_target, arg or 'What news in this sector?')
             else:
                 self._say(f"{speaker}: unknown command '{verb}'. Type !help.")
+
+    def _handle_conquest_command(self, speaker: str, guest_entry: dict, arg: str):
+        """Inspect War Map status, open War Map UI, or push a nearby Control Beacon."""
+        cmgr = getattr(self, 'conquest_mgr', None)
+        if cmgr is None:
+            self._say_to_player(speaker, guest_entry, f'{speaker}: Conquest system offline.')
+            return
+        cid = int((guest_entry or {}).get('id') or 0)
+        sub = str(arg or '').strip()
+        sub_low = sub.lower()
+        if sub_low in ('ui', 'map', 'menu'):
+            comlink_mod.open_conquest_map_menu(self, cid, speaker, guest_entry, page=0)
+            return
+        if sub_low in ('push', 'attack', 'defend', 'claim', 'capture'):
+            gmode = getattr(getattr(self, 'config', None), 'galaxy_mode', 'k1') or 'k1'
+            ok_zone, _ = conquest_mod.is_contestable_zone(self.zone.zone_id, gmode)
+            beacon = getattr(self, 'zone_conquest_beacon', None)
+            if ok_zone and isinstance(beacon, dict) and beacon.get('pos') and guest_entry:
+                gpos = (guest_entry.get('guest') or {}).get('position')
+                if isinstance(gpos, (list, tuple)) and len(gpos) >= 2:
+                    dist = math.hypot(float(gpos[0]) - float(beacon['pos'][0]), float(gpos[1]) - float(beacon['pos'][1]))
+                    if dist > conquest_mod.BEACON_CLICK_RANGE_M:
+                        self._say_to_player(
+                            speaker,
+                            guest_entry,
+                            f"{speaker}: move closer to the Control Beacon ({dist:.1f}m > {int(conquest_mod.BEACON_CLICK_RANGE_M)}m).",
+                        )
+                        return
+            conquest_mod.apply_daemon_beacon_push(self, cid, speaker, guest_entry)
+            return
+        target_z = sub_low if sub_low else self.zone.zone_id
+        for line in cmgr.format_conquest_status(target_z):
+            self._say_to_player(speaker, guest_entry, line)
+        if not sub_low:
+            for line in cmgr.format_conquest_status(''):
+                self._say_to_player(speaker, guest_entry, line)
 
     def _buy_kolto_crystal(self, speaker: str, guest_entry: dict):
         prec = self._ensure_player(speaker)
@@ -1916,6 +1955,8 @@ class ChatAndInteractionsMixin:
                             self._sync_player_dynamic_journals(q_owner, guest_entry=q_guest, notify=True)
                             self._save_players()
                             self._say(f"[SABOTAGE] {pname} disabled hostile relay ({q['progress']}/{tgt}).")
+            elif role == 'conquest_beacon':
+                comlink_mod.open_conquest_beacon_menu(self, int(cid), pname, guest)
             elif role == 'rift_holo':
                 self._handle_claim_command(pname, guest, now)
             elif role == 'player' and target_id > 0:
