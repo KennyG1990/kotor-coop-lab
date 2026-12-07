@@ -75,13 +75,17 @@ class Channel:
     def __init__(self,port,timeout=20):
         self.socket=socket.create_connection(('127.0.0.1',int(port)),timeout=2)
         self.socket.settimeout(timeout)
-        self.stream=self.socket.makefile('rwb',buffering=0)
+        try:
+            self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        self.stream=self.socket.makefile('rb',buffering=65536)
         self.transcript=None
 
     def cmd(self,command):
         if '\n' in command or '\r' in command:
             raise ValueError('A control command must be one line.')
-        self.stream.write((command+'\n').encode('utf-8'))
+        self.socket.sendall((command+'\n').encode('utf-8'))
         line=self.stream.readline(8*1024*1024)
         if not line:
             raise RuntimeError('The game control connection closed.')

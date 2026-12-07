@@ -852,7 +852,7 @@ class ChatAndInteractionsMixin:
         self._say(f"[PEACE] {speaker} stood down from active PvP hostility.")
         return True
 
-    def _process_chat_and_clicks(self, net, by_id=None):
+    def _process_chat_and_clicks(self, net, by_id=None, *, chat_lines=None):
         by_id = by_id or {}
         clients = net.get('clients') or []
         for leg in net.get('legends') or ():
@@ -867,10 +867,13 @@ class ChatAndInteractionsMixin:
                     continue
                 self._talk_to_hq_npc(guest, self.hub_legends[tag])
 
-        try:
-            chat_lines = self.host.cmd('coopchat 100').get('output', [])
-        except RuntimeError:
-            chat_lines = []
+        if chat_lines is None:
+            try:
+                chat_lines = self.host.cmd('coopchat 100').get('output', [])
+            except RuntimeError:
+                chat_lines = []
+        else:
+            chat_lines = list(chat_lines)
         prev = self.seen_chat_window
         overlap = 0
         for k in range(min(len(prev), len(chat_lines)), 0, -1):
@@ -1706,12 +1709,15 @@ class ChatAndInteractionsMixin:
                 return None, None, None
         return pname, guest, q_self
 
-    def _poll_interactions(self, clients, by_id, now):
-        try:
-            res = self._sandbox_op('interact_poll')
-        except RuntimeError:
-            return
-        events = (res or {}).get('events') or ()
+    def _poll_interactions(self, clients, by_id, now, *, polled_events=None):
+        if polled_events is None:
+            try:
+                res = self._sandbox_op('interact_poll')
+            except RuntimeError:
+                return
+            events = (res or {}).get('events') or ()
+        else:
+            events = polled_events or ()
         for ev in events:
             if not isinstance(ev, dict):
                 continue

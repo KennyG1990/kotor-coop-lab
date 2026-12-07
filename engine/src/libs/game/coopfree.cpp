@@ -2597,6 +2597,40 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             return false;
         }
     };
+    auto drainInteractionsJson = [this]() -> boost::json::array {
+        boost::json::array items;
+        for (const auto &ev : _sandboxInteractions) {
+            boost::json::object item;
+            item["clientId"] = ev.clientId;
+            item["player"] = ev.player;
+            item["actorId"] = ev.actorId;
+            item["targetId"] = ev.targetId;
+            item["tag"] = ev.tag;
+            item["role"] = ev.role;
+            item["action"] = ev.action;
+            item["skill"] = ev.skill;
+            item["distance"] = ev.distance;
+            items.push_back(std::move(item));
+        }
+        _sandboxInteractions.clear();
+        return items;
+    };
+    auto drainClusterChatJson = [this]() -> boost::json::array {
+        auto drained = takeOutboundClusterChat();
+        boost::json::array arr;
+        for (const auto &item : drained) {
+            boost::json::object obj;
+            obj["seq"] = static_cast<int64_t>(item.seq);
+            obj["sender"] = item.sender;
+            obj["name"] = item.name;
+            obj["colour"] = static_cast<int>(item.colour);
+            obj["channel"] = mmoChannelId(item.channel);
+            obj["text"] = item.text;
+            obj["phase"] = item.phaseId;
+            arr.push_back(std::move(obj));
+        }
+        return arr;
+    };
     auto parseInt = [](const std::string &s, int &val) -> bool {
         try {
             size_t idx = 0;
@@ -3086,7 +3120,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "tune_npc") {
         if (args.size() < 5) {
-            return "Usage: coopsandbox tune_npc <obj_id> <hp_or_xMult> <fp_pool> <ai_profile> [spells_csv|-] [feats_csv|-]";
+            return "Usage: coopsandbox tune_npc <obj_id> <hp_or_xMult> <fp_pool> <ai_profile> [spells_csv|-] [feats_csv|-] [target_level|-] [dmg_mult|-]";
         }
         int objIdInt = 0;
         if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
@@ -3249,6 +3283,13 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 }
             }
         }
+        if (args.size() >= 9 && !args[8].empty() && args[8] != "-") {
+            float dmgMult = 1.0f;
+            if (!parseFloat(args[8], dmgMult) || !std::isfinite(dmgMult) || dmgMult <= 0.0f) {
+                return "coopsandbox tune_npc: invalid dmg_mult";
+            }
+            creature->setMmoDamageMultiplier(dmgMult);
+        }
         out["ok"] = true;
         out["id"] = creature->id();
         out["hp"] = creature->currentHitPoints();
@@ -3257,6 +3298,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["maxfp"] = creature->maxForcePoints();
         out["level"] = creature->attributes().getAggregateLevel();
         out["defense"] = creature->attributes().getDefense();
+        out["damageMultiplier"] = creature->mmoDamageMultiplier();
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["spells_added"] = std::move(spellsAdded);
         out["feats_added"] = std::move(featsAdded);
@@ -3291,6 +3333,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["combos"] = st.combosExecuted;
         out["last_reason"] = st.lastReason;
         out["last_spell"] = st.lastSpellId;
+        out["damageMultiplier"] = creature->mmoDamageMultiplier();
         return "";
     }
 
@@ -4151,23 +4194,22 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
     }
 
     if (op == "interact_poll") {
-        boost::json::array items;
-        for (const auto &ev : _sandboxInteractions) {
-            boost::json::object item;
-            item["clientId"] = ev.clientId;
-            item["player"] = ev.player;
-            item["actorId"] = ev.actorId;
-            item["targetId"] = ev.targetId;
-            item["tag"] = ev.tag;
-            item["role"] = ev.role;
-            item["action"] = ev.action;
-            item["skill"] = ev.skill;
-            item["distance"] = ev.distance;
-            items.push_back(std::move(item));
-        }
-        _sandboxInteractions.clear();
         out["ok"] = true;
-        out["events"] = std::move(items);
+        out["events"] = drainInteractionsJson();
+        return "";
+    }
+
+    if (op == "poll_events") {
+        boost::json::array chatArr;
+        const auto &lines = _chatLog.lines();
+        const size_t count = std::min<size_t>(lines.size(), 100);
+        for (size_t i = lines.size() - count; i < lines.size(); ++i) {
+            chatArr.push_back(boost::json::value(lines[i].name + ": " + lines[i].text));
+        }
+        out["ok"] = true;
+        out["chat"] = std::move(chatArr);
+        out["events"] = drainInteractionsJson();
+        out["messages"] = drainClusterChatJson();
         return "";
     }
 
@@ -4807,21 +4849,8 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
     }
 
     if (op == "chat_poll") {
-        auto drained = takeOutboundClusterChat();
-        boost::json::array arr;
-        for (const auto &item : drained) {
-            boost::json::object obj;
-            obj["seq"] = static_cast<int64_t>(item.seq);
-            obj["sender"] = item.sender;
-            obj["name"] = item.name;
-            obj["colour"] = static_cast<int>(item.colour);
-            obj["channel"] = mmoChannelId(item.channel);
-            obj["text"] = item.text;
-            obj["phase"] = item.phaseId;
-            arr.push_back(std::move(obj));
-        }
         out["ok"] = true;
-        out["messages"] = std::move(arr);
+        out["messages"] = drainClusterChatJson();
         return "";
     }
 

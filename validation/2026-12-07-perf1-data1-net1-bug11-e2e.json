@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-07",
+  "suite": "PERF-1 + DATA-1 + NET-1 + MMO-BUG-11 Live Multi-Shard Foundation E2E",
+  "all_passed": true,
+  "passed_count": 4,
+  "total_count": 4,
+  "metrics": {
+    "perf1": {
+      "steady_ipc_count": 3,
+      "p95_boot_tick_ms": 78.0,
+      "max_boot_tick_ms": 94.0,
+      "handoff_tick_ms": [
+        172.0
+      ]
+    },
+    "bug11": {
+      "avg_1x": 15.33,
+      "avg_4x": 50.67
+    }
+  },
+  "checks": [
+    {
+      "name": "perf1_async_cold_boot_nonblocking_and_ipc_dedup",
+      "passed": true,
+      "detail": {
+        "steady_ipc_count": 3,
+        "steady_ipc": [
+          "dumpstate 1000",
+          "netstatus",
+          "coopsandbox poll_events"
+        ],
+        "boot_ticks_measured": 112,
+        "p95_boot_tick_ms": 78.0,
+        "max_boot_tick_ms": 94.0,
+        "handoff_tick_ms": [
+          172.0
+        ],
+        "mod1": "tar_m03aa"
+      }
+    },
+    {
+      "name": "bug11_live_cpp_npc_damage_multiplier_scaling",
+      "passed": true,
+      "detail": {
+        "neg_rejected": true,
+        "norm": {
+          "npc_id": 542,
+          "tune_mult": 1.0,
+          "status_mult": 1.0,
+          "hits": [
+            12,
+            16,
+            18
+          ],
+          "avg_hit": 15.33
+        },
+        "scaled_4x": {
+          "npc_id": 544,
+          "tune_mult": 4.0,
+          "status_mult": 4.0,
+          "hits": [
+            44,
+            48,
+            60
+          ],
+          "avg_hit": 50.67
+        }
+      }
+    },
+    {
+      "name": "net1_live_same_nat_concurrent_dual_shard_warp",
+      "passed": true,
+      "detail": {
+        "m_a": "tar_m03aa",
+        "m_b": "danm13",
+        "mux_matches": 4,
+        "mux_mismatches": 0
+      }
+    },
+    {
+      "name": "data1_sqlite_wal_cluster_persistence_and_restart",
+      "passed": true,
+      "detail": {
+        "journal_mode": "wal",
+        "vault_excluded_from_profile": true,
+        "vault_len": 352,
+        "reloaded_challenger": "hidden_beks"
+      }
+    }
+  ]
+}

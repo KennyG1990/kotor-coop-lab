@@ -3,23 +3,25 @@ id: PERF-1
 title: Async Non-Blocking Cold-Shard Boot & Per-Tick IPC Deduplication
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: bug, performance, cluster, networking, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/sandbox_server.py
-commits: Pending implementation
-validation: Pending multi-shard latency benchmark and concurrent cold-boot harness
+source_ref: kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/mmo_director.py, kotor-coop/kotor_player2/engine.py, kotor-coop/engine/src/libs/game/coopfree.cpp
+commits: main (Option A Foundation Hardening wave)
+validation: tests/test_perf_and_hardening.py (6/6 passed), C++ GTest 70/70 passed, validation/2026-12-07-perf1-data1-net1-bug11-e2e.json (4/4 live E2E passed; max_boot_tick_ms=94.0ms, steady_ipc_count=3), full pytest suite (2116 passed)
 ---
 
 # [PERF-1] Async Non-Blocking Cold-Shard Boot & Per-Tick IPC Deduplication
 
 ## Problem
 
-In `SandboxClusterCoordinator.request_player_transfer` (`sandbox_cluster.py:796-856`), booting a previously unspawned planet shard (`self.ensure_shard`) runs synchronously inside `step_all()`, stalling combat AI, medbay evacs, boss phases, and chat relays across every other active planet shard for 5-20+ seconds. Additionally, `step_all()` queries `netstatus` and `dumpstate` redundantly right after `daemon.step()` already fetched them, multiplying TCP IPC roundtrips per shard per tick.
+In `SandboxClusterCoordinator.request_player_transfer` (`sandbox_cluster.py:796-856`), booting a previously unspawned planet shard (`self.ensure_shard`) runs synchronously inside `step_all()`, stalling combat AI, medbay evacs, boss phases, and chat relays across every other active planet shard for 5-20+ seconds. Additionally, `step_all()` queries `netstatus` and `dumpstate` redundantly right after `daemon.step()` already fetched them, `_poll_force_combos` queries `dumpobject` for safe-zone guests, and `engine.Channel` used unbuffered `buffering=0` sockets (1-byte `recv` syscalls per byte of `dumpstate` JSON), multiplying TCP IPC roundtrips and latency per shard per tick.
 
 ## Scope & Target Functions
 
-- `kotor-coop/kotor_player2/sandbox_cluster.py`: asynchronous background `_booting_shards` worker queue in `request_player_transfer` / `_poll_pending_transfers` + bounded multi-shard step overlap
-- `kotor-coop/kotor_player2/sandbox_server.py`: return captured `(net, dump)` snapshot tuple from `SandboxServerDaemon.step()` so `step_all()` reuses fresh tick telemetry without duplicate TCP roundtrips
+- `kotor-coop/kotor_player2/sandbox_cluster.py`: asynchronous background `_booting_shards` worker queue in `request_player_transfer` / `_poll_pending_transfers` + bounded multi-shard step overlap + `_relay_cross_shard_chat` consuming `poll_events` messages
+- `kotor-coop/kotor_player2/sandbox_server.py` & `engine/src/libs/game/coopfree.cpp`: `coopsandbox poll_events` batching chat/interactions/relay messages and returning captured `(net, dump)` snapshot tuple from `SandboxServerDaemon.step()`
+- `kotor-coop/kotor_player2/mmo_director.py`: short-circuit `_poll_force_combos` `dumpobject` polling in safe hubs without active combat entities
+- `kotor-coop/kotor_player2/engine.py`: enable `TCP_NODELAY` and `makefile('rb', buffering=65536)` + `sendall` in `Channel`
 
 ## Design & Contracts
 

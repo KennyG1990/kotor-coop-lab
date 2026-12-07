@@ -1,0 +1,833 @@
+"""Transactional SQLite WAL Cluster Persistence & Vault Blob Separation (`DATA-1`).
+
+Replaces five independent full-file JSON rewrites (`players.json`, `conquest.json`,
+`guilds.json`, `crafting.json`, `vendors.json`) with one transactional SQLite WAL
+database at `<state_dir>/cluster.db`:
+- `players` stores lightweight profile JSON (`vault_b64` stripped) for O(1) indexed updates.
+- `player_vaults` isolates heavy binary `GuestCharacter` snapshots (`vault_b64`) and is only
+  written when vault snapshots actually change.
+- Normalized tables store `conquest_territories`, `guilds` / `guild_invites`,
+  `crafting_players`, and `vendor_listings` + domain metadata, supporting atomic multi-table
+  transactions and lossless one-time legacy JSON migration on first boot.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import threading
+import time
+
+
+_SCHEMA_STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS schema_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS players (
+        name TEXT PRIMARY KEY,
+        profile_json TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS player_vaults (
+        name TEXT PRIMARY KEY,
+        owner_token TEXT NOT NULL DEFAULT '',
+        vault_b64 TEXT NOT NULL DEFAULT '',
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS conquest_territories (
+        zone_id TEXT PRIMARY KEY,
+        state_json TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS conquest_meta (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS guilds (
+        tag TEXT PRIMARY KEY,
+        state_json TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS guild_invites (
+        player_lower TEXT PRIMARY KEY,
+        guild_tag TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS crafting_players (
+        player_lower TEXT PRIMARY KEY,
+        state_json TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS crafting_meta (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS vendor_listings (
+        listing_id TEXT PRIMARY KEY,
+        state_json TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS vendor_meta (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL
+    )
+    """,
+)
+
+_COMPACT_SEPARATORS = (',', ':')
+
+
+def _json_dumps_compact(obj) -> str:
+    return json.dumps(obj, separators=_COMPACT_SEPARATORS, ensure_ascii=True)
+
+
+def _vault_digest(owner_token: str, vault_b64: str) -> str:
+    h = hashlib.sha256()
+    h.update(str(owner_token or '').encode('utf-8'))
+    h.update(b'\x00')
+    h.update(str(vault_b64 or '').encode('utf-8'))
+    return h.hexdigest()
+
+
+def _read_json_file(path: Path):
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+class ClusterStore:
+    """Thread-safe transactional SQLite WAL store shared across MMO cluster shards and managers."""
+
+    def __init__(self, state_dir, *, lock=None, keep_open: bool = True):
+        self.state_dir = Path(state_dir)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.db_path = self.state_dir / 'cluster.db'
+        self.lock = lock if lock is not None else threading.RLock()
+        self.keep_open = bool(keep_open)
+        self._conn: sqlite3.Connection | None = None
+        self._tx_conn: sqlite3.Connection | None = None
+        self._tx_depth: int = 0
+        self._schema_ready: bool = False
+        self._wal_configured: bool = False
+        self._vault_hashes: dict[str, str] = {}
+        self.hot_player_writes: int = 0
+        self.vault_blob_writes: int = 0
+        self.migrated_domains: list[str] = []
+        with self.lock:
+            self._ensure_schema_unlocked()
+            self.migrate_legacy_json_if_needed_unlocked()
+
+    def _configure_connection(self, conn: sqlite3.Connection, *, init_wal: bool = False) -> None:
+        conn.execute('PRAGMA busy_timeout=5000')
+        if init_wal or not self._wal_configured:
+            conn.execute('PRAGMA journal_mode=WAL')
+            self._wal_configured = True
+        conn.execute('PRAGMA synchronous=NORMAL')
+        conn.execute('PRAGMA foreign_keys=ON')
+
+    def _open_new_connection(self, *, init_wal: bool = False) -> sqlite3.Connection:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(
+            str(self.db_path),
+            timeout=15.0,
+            isolation_level=None,
+            check_same_thread=False,
+        )
+        self._configure_connection(conn, init_wal=init_wal)
+        return conn
+
+    @contextlib.contextmanager
+    def _use_conn_unlocked(self):
+        if self._tx_conn is not None:
+            yield self._tx_conn
+            return
+        if self.keep_open:
+            if self._conn is None:
+                self._conn = self._open_new_connection(init_wal=not self._wal_configured)
+            yield self._conn
+            return
+        conn = self._open_new_connection(init_wal=not self._wal_configured)
+        try:
+            yield conn
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    @contextlib.contextmanager
+    def transaction_unlocked(self):
+        """Run atomic SQLite transaction (`BEGIN IMMEDIATE`) supporting nested savepoints under the same lock."""
+        self._ensure_schema_unlocked()
+        if self._tx_conn is not None:
+            self._tx_depth += 1
+            sp_name = f'sp_{self._tx_depth}'
+            self._tx_conn.execute(f'SAVEPOINT {sp_name}')
+            try:
+                yield self._tx_conn
+            except Exception:
+                try:
+                    self._tx_conn.execute(f'ROLLBACK TO SAVEPOINT {sp_name}')
+                    self._tx_conn.execute(f'RELEASE SAVEPOINT {sp_name}')
+                except Exception:
+                    pass
+                self._tx_depth -= 1
+                raise
+            else:
+                self._tx_conn.execute(f'RELEASE SAVEPOINT {sp_name}')
+                self._tx_depth -= 1
+            return
+
+        with self._use_conn_unlocked() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            self._tx_conn = conn
+            self._tx_depth = 0
+            try:
+                yield conn
+            except Exception:
+                try:
+                    conn.execute('ROLLBACK')
+                except Exception:
+                    pass
+                raise
+            else:
+                conn.execute('COMMIT')
+            finally:
+                self._tx_conn = None
+                self._tx_depth = 0
+
+    @contextlib.contextmanager
+    def transaction(self):
+        with self.lock:
+            with self.transaction_unlocked() as conn:
+                yield conn
+
+    def _ensure_schema_unlocked(self) -> None:
+        if self._schema_ready and self.db_path.is_file():
+            return
+        with self._use_conn_unlocked() as conn:
+            conn.execute('PRAGMA journal_mode=WAL')
+            self._wal_configured = True
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                for stmt in _SCHEMA_STATEMENTS:
+                    conn.execute(stmt)
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', '1')"
+                )
+                conn.execute('COMMIT')
+            except Exception:
+                try:
+                    conn.execute('ROLLBACK')
+                except Exception:
+                    pass
+                raise
+        self._schema_ready = True
+
+    def set_keep_open(self, keep_open: bool) -> None:
+        with self.lock:
+            self.keep_open = bool(keep_open)
+            if not self.keep_open and self._conn is not None and self._tx_conn is None:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                self._conn = None
+
+    def close(self) -> None:
+        with self.lock:
+            if self._conn is not None:
+                try:
+                    self._conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+                except Exception:
+                    pass
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                self._conn = None
+
+    def __enter__(self) -> ClusterStore:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    # ------------------------------------------------------------------
+    # Legacy JSON -> SQLite WAL one-time migration
+    # ------------------------------------------------------------------
+
+    def _meta_flag_unlocked(self, conn: sqlite3.Connection, key: str) -> str:
+        row = conn.execute('SELECT value FROM schema_meta WHERE key = ?', (key,)).fetchone()
+        return str(row[0]) if row else ''
+
+    def _set_meta_flag_unlocked(self, conn: sqlite3.Connection, key: str, value: str) -> None:
+        conn.execute(
+            'INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)',
+            (key, str(value)),
+        )
+
+    def _archive_legacy_files(self, names: tuple[str, ...]) -> None:
+        backup_dir = self.state_dir / 'legacy-json-backup'
+        for fname in names:
+            src = self.state_dir / fname
+            if src.is_file():
+                try:
+                    backup_dir.mkdir(parents=True, exist_ok=True)
+                    dst = backup_dir / fname
+                    if not dst.exists():
+                        shutil.copy2(src, dst)
+                except OSError:
+                    pass
+
+    def migrate_legacy_json_if_needed_unlocked(self) -> list[str]:
+        """Losslessly import any pre-existing legacy `*.json` files into `cluster.db` once per domain."""
+        migrated_now: list[str] = []
+        now_ts = time.time()
+
+        with self.transaction_unlocked() as conn:
+            # 1. players.json / players.json.bak
+            if self._meta_flag_unlocked(conn, 'legacy_players_migrated') != '1':
+                count_existing = int(conn.execute('SELECT COUNT(*) FROM players').fetchone()[0])
+                p_path = self.state_dir / 'players.json'
+                p_bak = self.state_dir / 'players.json.bak'
+                p_data = _read_json_file(p_path)
+                if p_data is None:
+                    p_data = _read_json_file(p_bak)
+                if count_existing == 0 and isinstance(p_data, dict):
+                    valid_items = [(str(k), v) for k, v in p_data.items() if str(k).strip() and isinstance(v, dict)]
+                    for pname, prec in valid_items:
+                        tok = str(prec.get('owner_token') or '').strip()
+                        b64 = str(prec.get('vault_b64') or '').strip()
+                        profile = {k: v for k, v in prec.items() if k != 'vault_b64'}
+                        conn.execute(
+                            'INSERT OR REPLACE INTO players (name, profile_json, updated_at) VALUES (?, ?, ?)',
+                            (pname, _json_dumps_compact(profile), now_ts),
+                        )
+                        if b64 or (tok and tok != '0'):
+                            conn.execute(
+                                'INSERT OR REPLACE INTO player_vaults (name, owner_token, vault_b64, updated_at) VALUES (?, ?, ?, ?)',
+                                (pname, tok, b64, now_ts),
+                            )
+                            self._vault_hashes[pname] = _vault_digest(tok, b64)
+                    self._set_meta_flag_unlocked(conn, 'legacy_players_migrated', '1')
+                    migrated_now.append('players')
+                elif not p_path.is_file() and not p_bak.is_file():
+                    self._set_meta_flag_unlocked(conn, 'legacy_players_migrated', '1')
+
+            # 2. conquest.json / conquest.json.bak
+            if self._meta_flag_unlocked(conn, 'legacy_conquest_migrated') != '1':
+                count_c = int(conn.execute('SELECT COUNT(*) FROM conquest_territories').fetchone()[0])
+                c_path = self.state_dir / 'conquest.json'
+                c_bak = self.state_dir / 'conquest.json.bak'
+                c_data = _read_json_file(c_path)
+                if c_data is None or not isinstance(c_data.get('territories'), dict):
+                    c_data = _read_json_file(c_bak)
+                if count_c == 0 and isinstance(c_data, dict) and isinstance(c_data.get('territories'), dict):
+                    self._write_conquest_conn(conn, c_data, now_ts)
+                    self._set_meta_flag_unlocked(conn, 'legacy_conquest_migrated', '1')
+                    migrated_now.append('conquest')
+                elif not c_path.is_file() and not c_bak.is_file():
+                    self._set_meta_flag_unlocked(conn, 'legacy_conquest_migrated', '1')
+
+            # 3. guilds.json + guild_invites.json
+            if self._meta_flag_unlocked(conn, 'legacy_guilds_migrated') != '1':
+                count_g = int(conn.execute('SELECT COUNT(*) FROM guilds').fetchone()[0])
+                g_path = self.state_dir / 'guilds.json'
+                i_path = self.state_dir / 'guild_invites.json'
+                g_data = _read_json_file(g_path)
+                i_data = _read_json_file(i_path)
+                if count_g == 0 and (isinstance(g_data, dict) or isinstance(i_data, dict)):
+                    self._write_guilds_conn(
+                        conn,
+                        {k: v for k, v in (g_data or {}).items() if isinstance(v, dict)},
+                        {str(k).lower(): str(v).upper() for k, v in (i_data or {}).items() if isinstance(v, str)},
+                        now_ts,
+                    )
+                    self._set_meta_flag_unlocked(conn, 'legacy_guilds_migrated', '1')
+                    migrated_now.append('guilds')
+                elif not g_path.is_file() and not i_path.is_file():
+                    self._set_meta_flag_unlocked(conn, 'legacy_guilds_migrated', '1')
+
+            # 4. crafting.json
+            if self._meta_flag_unlocked(conn, 'legacy_crafting_migrated') != '1':
+                count_cr = int(conn.execute('SELECT COUNT(*) FROM crafting_players').fetchone()[0])
+                cr_path = self.state_dir / 'crafting.json'
+                cr_data = _read_json_file(cr_path)
+                if count_cr == 0 and isinstance(cr_data, dict):
+                    self._write_crafting_conn(conn, cr_data, now_ts)
+                    self._set_meta_flag_unlocked(conn, 'legacy_crafting_migrated', '1')
+                    migrated_now.append('crafting')
+                elif not cr_path.is_file():
+                    self._set_meta_flag_unlocked(conn, 'legacy_crafting_migrated', '1')
+
+            # 5. vendors.json
+            if self._meta_flag_unlocked(conn, 'legacy_vendors_migrated') != '1':
+                count_v = int(conn.execute('SELECT COUNT(*) FROM vendor_listings').fetchone()[0])
+                v_path = self.state_dir / 'vendors.json'
+                v_data = _read_json_file(v_path)
+                if count_v == 0 and isinstance(v_data, dict):
+                    self._write_vendors_conn(conn, v_data, now_ts)
+                    self._set_meta_flag_unlocked(conn, 'legacy_vendors_migrated', '1')
+                    migrated_now.append('vendors')
+                elif not v_path.is_file():
+                    self._set_meta_flag_unlocked(conn, 'legacy_vendors_migrated', '1')
+
+        if migrated_now:
+            archive_map = {
+                'players': ('players.json', 'players.json.bak'),
+                'conquest': ('conquest.json', 'conquest.json.bak'),
+                'guilds': ('guilds.json', 'guild_invites.json'),
+                'crafting': ('crafting.json',),
+                'vendors': ('vendors.json',),
+            }
+            for dom in migrated_now:
+                self._archive_legacy_files(archive_map.get(dom, ()))
+                if dom not in self.migrated_domains:
+                    self.migrated_domains.append(dom)
+        return migrated_now
+
+    # ------------------------------------------------------------------
+    # Players & Vault Blob Separation
+    # ------------------------------------------------------------------
+
+    def load_all_players_unlocked(self, *, include_vaults: bool = True) -> dict[str, dict]:
+        self._ensure_schema_unlocked()
+        out: dict[str, dict] = {}
+        with self._use_conn_unlocked() as conn:
+            for name, pjson in conn.execute('SELECT name, profile_json FROM players'):
+                try:
+                    rec = json.loads(pjson)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                rec.setdefault('name', name)
+                rec.setdefault('vault_b64', '')
+                out[name] = rec
+            if include_vaults:
+                for name, tok, b64 in conn.execute('SELECT name, owner_token, vault_b64 FROM player_vaults'):
+                    digest = _vault_digest(tok, b64)
+                    self._vault_hashes[name] = digest
+                    rec = out.get(name)
+                    if isinstance(rec, dict):
+                        if tok and tok != '0':
+                            rec['owner_token'] = tok
+                        if b64:
+                            rec['vault_b64'] = b64
+        return out
+
+    def load_all_players(self, *, include_vaults: bool = True) -> dict[str, dict]:
+        with self.lock:
+            return self.load_all_players_unlocked(include_vaults=include_vaults)
+
+    def load_player_unlocked(self, name: str, *, include_vault: bool = False) -> dict | None:
+        self._ensure_schema_unlocked()
+        pname = str(name or '').strip()
+        if not pname:
+            return None
+        with self._use_conn_unlocked() as conn:
+            row = conn.execute('SELECT profile_json FROM players WHERE name = ?', (pname,)).fetchone()
+            if not row:
+                return None
+            try:
+                rec = json.loads(row[0])
+            except ValueError:
+                return None
+            if not isinstance(rec, dict):
+                return None
+            rec.setdefault('name', pname)
+            rec.setdefault('vault_b64', '')
+            if include_vault:
+                vrow = conn.execute(
+                    'SELECT owner_token, vault_b64 FROM player_vaults WHERE name = ?',
+                    (pname,),
+                ).fetchone()
+                if vrow:
+                    tok, b64 = str(vrow[0] or ''), str(vrow[1] or '')
+                    if tok and tok != '0':
+                        rec['owner_token'] = tok
+                    if b64:
+                        rec['vault_b64'] = b64
+                    self._vault_hashes[pname] = _vault_digest(tok, b64)
+            return rec
+
+    def load_player(self, name: str, *, include_vault: bool = False) -> dict | None:
+        with self.lock:
+            return self.load_player_unlocked(name, include_vault=include_vault)
+
+    def load_player_vault_unlocked(self, name: str) -> tuple[str, str]:
+        self._ensure_schema_unlocked()
+        pname = str(name or '').strip()
+        if not pname:
+            return '', ''
+        with self._use_conn_unlocked() as conn:
+            row = conn.execute(
+                'SELECT owner_token, vault_b64 FROM player_vaults WHERE name = ?',
+                (pname,),
+            ).fetchone()
+            if not row:
+                return '', ''
+            tok, b64 = str(row[0] or ''), str(row[1] or '')
+            self._vault_hashes[pname] = _vault_digest(tok, b64)
+            return tok, b64
+
+    def load_player_vault(self, name: str) -> tuple[str, str]:
+        with self.lock:
+            return self.load_player_vault_unlocked(name)
+
+    def save_players_unlocked(self, records: dict[str, dict], *, write_vaults: bool = False) -> int:
+        if not records:
+            return 0
+        now_ts = time.time()
+        written = 0
+        with self.transaction_unlocked() as conn:
+            for pname, prec in records.items():
+                if not pname or not isinstance(prec, dict):
+                    continue
+                profile = {k: v for k, v in prec.items() if k != 'vault_b64'}
+                conn.execute(
+                    """
+                    INSERT INTO players (name, profile_json, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(name) DO UPDATE SET
+                        profile_json = excluded.profile_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (pname, _json_dumps_compact(profile), now_ts),
+                )
+                self.hot_player_writes += 1
+                written += 1
+
+                tok = str(prec.get('owner_token') or '').strip()
+                b64 = str(prec.get('vault_b64') or '').strip()
+                if b64 or (write_vaults and tok and tok != '0'):
+                    digest = _vault_digest(tok, b64)
+                    if write_vaults or self._vault_hashes.get(pname) != digest:
+                        conn.execute(
+                            """
+                            INSERT INTO player_vaults (name, owner_token, vault_b64, updated_at)
+                            VALUES (?, ?, ?, ?)
+                            ON CONFLICT(name) DO UPDATE SET
+                                owner_token = excluded.owner_token,
+                                vault_b64 = excluded.vault_b64,
+                                updated_at = excluded.updated_at
+                            """,
+                            (pname, tok, b64, now_ts),
+                        )
+                        self._vault_hashes[pname] = digest
+                        self.vault_blob_writes += 1
+            self._set_meta_flag_unlocked(conn, 'legacy_players_migrated', '1')
+        return written
+
+    def save_players(self, records: dict[str, dict], *, write_vaults: bool = False) -> int:
+        with self.lock:
+            return self.save_players_unlocked(records, write_vaults=write_vaults)
+
+    def save_player_vault_unlocked(self, name: str, owner_token: str, vault_b64: str) -> None:
+        pname = str(name or '').strip()
+        if not pname:
+            return
+        tok = str(owner_token or '').strip()
+        b64 = str(vault_b64 or '').strip()
+        digest = _vault_digest(tok, b64)
+        now_ts = time.time()
+        with self.transaction_unlocked() as conn:
+            conn.execute(
+                """
+                INSERT INTO player_vaults (name, owner_token, vault_b64, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET
+                    owner_token = excluded.owner_token,
+                    vault_b64 = excluded.vault_b64,
+                    updated_at = excluded.updated_at
+                """,
+                (pname, tok, b64, now_ts),
+            )
+            self._vault_hashes[pname] = digest
+            self.vault_blob_writes += 1
+
+    def save_player_vault(self, name: str, owner_token: str, vault_b64: str) -> None:
+        with self.lock:
+            self.save_player_vault_unlocked(name, owner_token, vault_b64)
+
+    # ------------------------------------------------------------------
+    # Conquest
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _write_conquest_conn(conn: sqlite3.Connection, state: dict, now_ts: float) -> None:
+        terrs = state.get('territories') or {}
+        conn.execute('DELETE FROM conquest_territories')
+        for zid, trec in terrs.items():
+            if not isinstance(trec, dict):
+                continue
+            conn.execute(
+                'INSERT INTO conquest_territories (zone_id, state_json, updated_at) VALUES (?, ?, ?)',
+                (str(zid), _json_dumps_compact(trec), now_ts),
+            )
+        meta = {
+            'version': state.get('version', 1),
+            'galaxy_mode': state.get('galaxy_mode', 'k1'),
+            'save_seq': state.get('save_seq', 0),
+            'cooldowns': state.get('cooldowns') or {},
+            'rally_cooldowns': state.get('rally_cooldowns') or {},
+            'history': state.get('history') or [],
+        }
+        for k, v in meta.items():
+            conn.execute(
+                'INSERT OR REPLACE INTO conquest_meta (key, value_json) VALUES (?, ?)',
+                (k, _json_dumps_compact(v)),
+            )
+
+    def conquest_save_seq_unlocked(self) -> int:
+        self._ensure_schema_unlocked()
+        with self._use_conn_unlocked() as conn:
+            row = conn.execute("SELECT value_json FROM conquest_meta WHERE key = 'save_seq'").fetchone()
+            if not row:
+                return 0
+            try:
+                return int(json.loads(row[0]))
+            except (ValueError, TypeError):
+                return 0
+
+    def load_conquest_unlocked(self) -> dict | None:
+        self._ensure_schema_unlocked()
+        with self._use_conn_unlocked() as conn:
+            terr_rows = conn.execute('SELECT zone_id, state_json FROM conquest_territories').fetchall()
+            meta_rows = conn.execute('SELECT key, value_json FROM conquest_meta').fetchall()
+            if not terr_rows and not meta_rows:
+                return None
+            out: dict = {'territories': {}}
+            for zid, sjson in terr_rows:
+                try:
+                    trec = json.loads(sjson)
+                except ValueError:
+                    trec = None
+                if isinstance(trec, dict):
+                    out['territories'][zid] = trec
+            for k, vjson in meta_rows:
+                try:
+                    out[k] = json.loads(vjson)
+                except ValueError:
+                    pass
+            return out
+
+    def load_conquest(self) -> dict | None:
+        with self.lock:
+            return self.load_conquest_unlocked()
+
+    def save_conquest_unlocked(self, state: dict) -> None:
+        now_ts = time.time()
+        with self.transaction_unlocked() as conn:
+            self._write_conquest_conn(conn, state, now_ts)
+            self._set_meta_flag_unlocked(conn, 'legacy_conquest_migrated', '1')
+
+    def save_conquest(self, state: dict) -> None:
+        with self.lock:
+            self.save_conquest_unlocked(state)
+
+    # ------------------------------------------------------------------
+    # Guilds & Invites
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _write_guilds_conn(conn: sqlite3.Connection, guilds: dict, invites: dict, now_ts: float) -> None:
+        conn.execute('DELETE FROM guilds')
+        for tag, grec in (guilds or {}).items():
+            if not isinstance(grec, dict):
+                continue
+            conn.execute(
+                'INSERT INTO guilds (tag, state_json, updated_at) VALUES (?, ?, ?)',
+                (str(tag), _json_dumps_compact(grec), now_ts),
+            )
+        conn.execute('DELETE FROM guild_invites')
+        for plower, tag in (invites or {}).items():
+            if isinstance(tag, str) and tag:
+                conn.execute(
+                    'INSERT INTO guild_invites (player_lower, guild_tag) VALUES (?, ?)',
+                    (str(plower).lower(), str(tag).upper()),
+                )
+
+    def load_guilds_unlocked(self) -> tuple[dict[str, dict], dict[str, str]]:
+        self._ensure_schema_unlocked()
+        guilds: dict[str, dict] = {}
+        invites: dict[str, str] = {}
+        with self._use_conn_unlocked() as conn:
+            for tag, sjson in conn.execute('SELECT tag, state_json FROM guilds'):
+                try:
+                    grec = json.loads(sjson)
+                except ValueError:
+                    grec = None
+                if isinstance(grec, dict):
+                    guilds[tag] = grec
+            for plower, tag in conn.execute('SELECT player_lower, guild_tag FROM guild_invites'):
+                invites[str(plower).lower()] = str(tag).upper()
+        return guilds, invites
+
+    def load_guilds(self) -> tuple[dict[str, dict], dict[str, str]]:
+        with self.lock:
+            return self.load_guilds_unlocked()
+
+    def save_guilds_unlocked(self, guilds: dict[str, dict], invites: dict[str, str]) -> None:
+        now_ts = time.time()
+        with self.transaction_unlocked() as conn:
+            self._write_guilds_conn(conn, guilds, invites, now_ts)
+            self._set_meta_flag_unlocked(conn, 'legacy_guilds_migrated', '1')
+
+    def save_guilds(self, guilds: dict[str, dict], invites: dict[str, str]) -> None:
+        with self.lock:
+            self.save_guilds_unlocked(guilds, invites)
+
+    # ------------------------------------------------------------------
+    # Crafting
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _write_crafting_conn(conn: sqlite3.Connection, state: dict, now_ts: float) -> None:
+        players = state.get('players') or {}
+        conn.execute('DELETE FROM crafting_players')
+        for plower, rec in players.items():
+            if not isinstance(rec, dict):
+                continue
+            conn.execute(
+                'INSERT INTO crafting_players (player_lower, state_json, updated_at) VALUES (?, ?, ?)',
+                (str(plower).lower(), _json_dumps_compact(rec), now_ts),
+            )
+        meta_keys = (
+            'version', 'server_seed', 'next_sub_id', 'next_craft_id', 'next_order_id',
+            'crafted_ledger', 'work_orders', 'pending_deliveries', 'pending_payouts',
+        )
+        for k in meta_keys:
+            if k in state:
+                conn.execute(
+                    'INSERT OR REPLACE INTO crafting_meta (key, value_json) VALUES (?, ?)',
+                    (k, _json_dumps_compact(state[k])),
+                )
+
+    def load_crafting_unlocked(self) -> dict | None:
+        self._ensure_schema_unlocked()
+        with self._use_conn_unlocked() as conn:
+            prows = conn.execute('SELECT player_lower, state_json FROM crafting_players').fetchall()
+            mrows = conn.execute('SELECT key, value_json FROM crafting_meta').fetchall()
+            if not prows and not mrows:
+                return None
+            out: dict = {'players': {}}
+            for plower, sjson in prows:
+                try:
+                    rec = json.loads(sjson)
+                except ValueError:
+                    rec = None
+                if isinstance(rec, dict):
+                    out['players'][plower] = rec
+            for k, vjson in mrows:
+                try:
+                    out[k] = json.loads(vjson)
+                except ValueError:
+                    pass
+            return out
+
+    def load_crafting(self) -> dict | None:
+        with self.lock:
+            return self.load_crafting_unlocked()
+
+    def save_crafting_unlocked(self, state: dict) -> None:
+        now_ts = time.time()
+        with self.transaction_unlocked() as conn:
+            self._write_crafting_conn(conn, state, now_ts)
+            self._set_meta_flag_unlocked(conn, 'legacy_crafting_migrated', '1')
+
+    def save_crafting(self, state: dict) -> None:
+        with self.lock:
+            self.save_crafting_unlocked(state)
+
+    # ------------------------------------------------------------------
+    # Vendors
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _write_vendors_conn(conn: sqlite3.Connection, state: dict, now_ts: float) -> None:
+        listings = state.get('listings') or {}
+        conn.execute('DELETE FROM vendor_listings')
+        for lid, lrec in listings.items():
+            if not isinstance(lrec, dict):
+                continue
+            conn.execute(
+                'INSERT INTO vendor_listings (listing_id, state_json, updated_at) VALUES (?, ?, ?)',
+                (str(lid), _json_dumps_compact(lrec), now_ts),
+            )
+        meta_keys = (
+            'version', 'next_listing_id', 'next_vendor_id',
+            'shelves', 'player_vendors', 'npc_quota', 'payout_history',
+        )
+        for k in meta_keys:
+            if k in state:
+                conn.execute(
+                    'INSERT OR REPLACE INTO vendor_meta (key, value_json) VALUES (?, ?)',
+                    (k, _json_dumps_compact(state[k])),
+                )
+
+    def load_vendors_unlocked(self) -> dict | None:
+        self._ensure_schema_unlocked()
+        with self._use_conn_unlocked() as conn:
+            lrows = conn.execute('SELECT listing_id, state_json FROM vendor_listings').fetchall()
+            mrows = conn.execute('SELECT key, value_json FROM vendor_meta').fetchall()
+            if not lrows and not mrows:
+                return None
+            out: dict = {'listings': {}}
+            for lid, sjson in lrows:
+                try:
+                    rec = json.loads(sjson)
+                except ValueError:
+                    rec = None
+                if isinstance(rec, dict):
+                    out['listings'][lid] = rec
+            for k, vjson in mrows:
+                try:
+                    out[k] = json.loads(vjson)
+                except ValueError:
+                    pass
+            return out
+
+    def load_vendors(self) -> dict | None:
+        with self.lock:
+            return self.load_vendors_unlocked()
+
+    def save_vendors_unlocked(self, state: dict) -> None:
+        now_ts = time.time()
+        with self.transaction_unlocked() as conn:
+            self._write_vendors_conn(conn, state, now_ts)
+            self._set_meta_flag_unlocked(conn, 'legacy_vendors_migrated', '1')
+
+    def save_vendors(self, state: dict) -> None:
+        with self.lock:
+            self.save_vendors_unlocked(state)

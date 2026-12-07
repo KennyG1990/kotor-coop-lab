@@ -1,13 +1,13 @@
 ---
 id: NET-1
 title: Isolate Concurrent Same-NAT Shard Transfers in ClusterUdpMux
-repo: kotor-coop-lab
+repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
-labels: bug, networking, security, spec-sheet, repo:kotor-coop-lab
+status: Done
+labels: bug, networking, security, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/sandbox_cluster.py (`ClusterUdpMux`)
-commits: Pending implementation
-validation: Pending unit tests in `tests/test_qa_launcher_and_udp_mux.py` and 2-client same-IP warp test
+commits: main (Option A Foundation Hardening wave)
+validation: tests/test_qa_launcher_and_udp_mux.py, tests/test_mmo_adversarial_stress.py, validation/2026-12-07-perf1-data1-net1-bug11-e2e.json (4/4 live E2E passed; concurrent 127.0.0.1 tar_m03aa + danm13 warp, mux_matches=4, mux_mismatches=0), full pytest suite (2116 passed)
 ---
 
 # [NET-1] Isolate Concurrent Same-NAT Shard Transfers in ClusterUdpMux

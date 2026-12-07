@@ -1172,7 +1172,8 @@ class SandboxAdversarialQoLTests(unittest.TestCase):
             # Concurrently on Shard A, Aria gets XP + saves -> must NOT clobber Vex's hidden_beks on disk
             shard_a._grant_xp_and_credits(aria_guest, 500, 100)
             shard_a.step()
-            on_disk = json.loads((shared_dir / 'players.json').read_text(encoding='utf-8'))
+            self.assertTrue((shared_dir / 'cluster.db').is_file())
+            on_disk = shard_a.cluster_store.load_all_players()
             self.assertIn('hidden_beks', on_disk['Vex']['affiliations'])
 
             # Vex returns to Taris Spaceport (Shard A) -> Shard A reloads Vex's updated disk record

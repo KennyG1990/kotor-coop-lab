@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import threading
 
+from . import cluster_store as store_mod
+
 
 GUILD_TAG_RE = re.compile(r'^[A-Za-z0-9]{2,6}$')
 MAX_GUILD_MEMBERS = 40
@@ -15,9 +17,14 @@ MAX_GUILD_MEMBERS = 40
 class GuildManager:
     """Thread/process-locked persistent Guild registry stored in `<server_dir>/guilds.json`."""
 
-    def __init__(self, server_dir, *, lock=None):
+    def __init__(self, server_dir, *, lock=None, cluster_store=None):
         self.server_dir = Path(server_dir)
         self.lock = lock if lock is not None else threading.RLock()
+        self.cluster_store = (
+            cluster_store
+            if cluster_store is not None
+            else store_mod.ClusterStore(self.server_dir, lock=self.lock, keep_open=False)
+        )
         self.guilds: dict[str, dict] = {}
         self.invites: dict[str, str] = {}  # player_lower -> guild_tag
         self._load()
@@ -49,36 +56,20 @@ class GuildManager:
                     pass
 
     def _load_unlocked(self) -> None:
-        p = self._guilds_path()
-        if not p.is_file():
-            self.guilds = {}
+        if self.cluster_store.lock is self.lock:
+            self.guilds, self.invites = self.cluster_store.load_guilds_unlocked()
         else:
-            try:
-                raw = json.loads(p.read_text(encoding='utf-8'))
-            except Exception:
-                raw = {}
-            self.guilds = {k: v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
-
-        ip = self._invites_path()
-        if not ip.is_file():
-            self.invites = {}
-        else:
-            try:
-                raw_inv = json.loads(ip.read_text(encoding='utf-8'))
-            except Exception:
-                raw_inv = {}
-            self.invites = (
-                {str(k).lower(): str(v).upper() for k, v in raw_inv.items() if isinstance(v, str)}
-                if isinstance(raw_inv, dict) else {}
-            )
+            self.guilds, self.invites = self.cluster_store.load_guilds()
 
     def _load(self) -> None:
         with self.lock:
             self._load_unlocked()
 
     def _save_unlocked(self) -> None:
-        self._atomic_write_json(self._guilds_path(), self.guilds)
-        self._atomic_write_json(self._invites_path(), self.invites)
+        if self.cluster_store.lock is self.lock:
+            self.cluster_store.save_guilds_unlocked(self.guilds, self.invites)
+        else:
+            self.cluster_store.save_guilds(self.guilds, self.invites)
 
     def _save(self) -> None:
         with self.lock:

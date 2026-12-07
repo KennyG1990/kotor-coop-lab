@@ -7,6 +7,7 @@ meet automatically on the same live shard, and empty non-gateway shards
 hibernate cleanly after `idle_shard_ttl_sec`.
 """
 import base64
+import concurrent.futures
 from dataclasses import asdict
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -24,16 +25,22 @@ import subprocess
 import threading
 import time
 
-from . import conquest as conquest_mod
-from . import diagnostics as diag_mod
-from . import engine as eng_mod
-from . import games as games_mod
-from . import github_updater as updater_mod
-from . import mmo_directory as dir_mod
-from . import mmo_raids as raids_mod
-from . import network_access
-from . import sandbox as sandbox_mod
-from . import sandbox_server as sbx_srv
+from . import (
+    cluster_store as store_mod,
+    conquest as conquest_mod,
+    diagnostics as diag_mod,
+    engine as eng_mod,
+    games as games_mod,
+    github_updater as updater_mod,
+    mmo_directory as dir_mod,
+    mmo_raids as raids_mod,
+    network_access,
+    sandbox as sandbox_mod,
+    sandbox_server as sbx_srv,
+)
+
+
+MUX_ROUTE_MAGIC = b'KMUX'
 
 
 def _module_for_zone(zone_id: str) -> str:
@@ -76,12 +83,16 @@ class ClusterUdpMux:
         max_pps_per_ip: int = 450,
         max_pps_per_session: int | None = None,
         max_sessions_per_ip: int = 8,
+        max_reserved_per_ip: int = 16,
+        max_reserved_total: int = 256,
     ):
         self.bind_host = bind_host
         self.front_port = int(front_port)
         self.default_backend_port = int(default_backend_port)
         self.max_sessions = max(4, int(max_sessions))
         self.max_sessions_per_ip = max(2, int(max_sessions_per_ip))
+        self.max_reserved_per_ip = max(2, int(max_reserved_per_ip))
+        self.max_reserved_total = max(8, int(max_reserved_total))
         self.idle_timeout_sec = max(15.0, float(idle_timeout_sec))
         self.max_pps_per_ip = max(50, int(max_pps_per_ip))
         self.max_pps_per_session = max(
@@ -95,12 +106,17 @@ class ClusterUdpMux:
         self._sessions = {}  # client_addr -> [proxy_sock, backend_port, last_seen]
         self._sock_to_client = {}
         self._proxy_port_to_client = {}  # local proxy UDP port -> client_addr
-        self._reserved = {}  # client_ip -> list[(backend_port, expires_at)] for NEW incoming UDP flows
+        self._reserved = {}  # client_ip -> list[(backend_port, expires_at, nonce_bytes)]
+        self._nonce_routes = {}  # nonce_bytes(8) -> (client_ip, backend_port, expires_at)
+        self._active_ip_transfer = {}  # client_ip -> (nonce_hex, backend_port, expires_at)
+        self._claimed_nonces = {}  # nonce_hex -> expiry_monotonic
         self._draining = {}  # old_client_addr -> deadline_monotonic after redirect delivery
         self._ip_rate = {}   # client_ip -> [window_sec_int, count]
         self._session_rate = {}  # client_addr -> [window_sec_int, count]
         self.packets_forwarded = 0
         self.packets_dropped = 0
+        self.transfer_matches = 0
+        self.transfer_mismatches = 0
         self._last_gc = time.monotonic()
         self._stop_event = threading.Event()
         self._thread = threading.Thread(target=self._loop, name='ClusterUdpMux', daemon=True)
@@ -185,73 +201,224 @@ class ClusterUdpMux:
                 except OSError:
                     pass
 
-    def reserve_transfer(self, client_ip: str, backend_port: int, ttl_sec: float = 12.0, old_client_addr=None):
-        """Queue a target `backend_port` for the next NEW UDP flow from `client_ip` without disrupting active sockets."""
+    @staticmethod
+    def _parse_nonce(transfer_nonce) -> tuple[str, bytes]:
+        if transfer_nonce is None:
+            raw = secrets.token_bytes(8)
+            return raw.hex(), raw
+        if isinstance(transfer_nonce, (bytes, bytearray)) and len(transfer_nonce) == 8:
+            raw = bytes(transfer_nonce)
+            return raw.hex(), raw
+        s = str(transfer_nonce).strip().lower()
+        if len(s) == 16:
+            try:
+                raw = bytes.fromhex(s)
+                if len(raw) == 8:
+                    return s, raw
+            except ValueError:
+                pass
+        raise ValueError('transfer_nonce must be an 8-byte raw value or 16-hex-char token')
+
+    def _prune_reservations_unlocked(self, now: float) -> None:
+        expired_nonces = [nb for nb, (_ip, _bp, exp) in self._nonce_routes.items() if now > exp]
+        for nb in expired_nonces:
+            self._nonce_routes.pop(nb, None)
+        for ipk in list(self._reserved.keys()):
+            kept = [item for item in self._reserved[ipk] if now <= item[1]]
+            if kept:
+                self._reserved[ipk] = kept
+            else:
+                self._reserved.pop(ipk, None)
+        for ipk in list(self._active_ip_transfer.keys()):
+            if now > self._active_ip_transfer[ipk][2]:
+                self._active_ip_transfer.pop(ipk, None)
+        for nh in [k for k, exp in self._claimed_nonces.items() if now > exp]:
+            self._claimed_nonces.pop(nh, None)
+
+    def _consume_transfer_record_unlocked(self, ip_key: str, nonce_bytes: bytes, now: float) -> None:
+        self._nonce_routes.pop(nonce_bytes, None)
+        queue_list = list(self._reserved.get(ip_key) or ())
+        queue_list = [item for item in queue_list if item[2] != nonce_bytes and now <= item[1]]
+        if queue_list:
+            self._reserved[ip_key] = queue_list
+        else:
+            self._reserved.pop(ip_key, None)
+        nhex = nonce_bytes.hex()
+        act = self._active_ip_transfer.get(ip_key)
+        if act is not None and act[0] == nhex:
+            self._active_ip_transfer.pop(ip_key, None)
+        self._claimed_nonces[nhex] = now + 60.0
+
+    def is_ip_transfer_inflight(self, client_ip: str) -> bool:
         now = time.monotonic()
         ip_key = str(client_ip)
         with self._lock:
-            queue = [
-                (bp, exp)
-                for (bp, exp) in self._reserved.get(ip_key, ())
-                if exp > now
-            ]
-            queue.append((int(backend_port), now + float(ttl_sec)))
-            self._reserved[ip_key] = queue
+            self._prune_reservations_unlocked(now)
+            return bool(self._active_ip_transfer.get(ip_key) or self._reserved.get(ip_key))
+
+    def transfer_claimed(self, nonce: str) -> bool:
+        now = time.monotonic()
+        nh = str(nonce or '').strip().lower()
+        with self._lock:
+            self._prune_reservations_unlocked(now)
+            return nh in self._claimed_nonces
+
+    def reserve_transfer(
+        self,
+        client_ip: str,
+        backend_port: int,
+        ttl_sec: float = 12.0,
+        old_client_addr=None,
+        *,
+        transfer_nonce=None,
+    ) -> str:
+        """Reserve target `backend_port` isolated by cryptographically random nonce + `client_ip`."""
+        now = time.monotonic()
+        ip_key = str(client_ip)
+        bport = int(backend_port)
+        exp = now + max(1.0, float(ttl_sec))
+        nonce_hex, nonce_bytes = self._parse_nonce(transfer_nonce)
+        with self._lock:
+            self._prune_reservations_unlocked(now)
+            if len(self._nonce_routes) >= self.max_reserved_total:
+                oldest = min(self._nonce_routes.items(), key=lambda kv: kv[1][2])[0]
+                old_ip = self._nonce_routes[oldest][0]
+                self._consume_transfer_record_unlocked(old_ip, oldest, now)
+            res_queue = list(self._reserved.get(ip_key, ()))
+            while len(res_queue) >= self.max_reserved_per_ip:
+                _bp, _e, dropped_nb = res_queue.pop(0)
+                self._nonce_routes.pop(dropped_nb, None)
+            res_queue.append((bport, exp, nonce_bytes))
+            self._reserved[ip_key] = res_queue
+            self._nonce_routes[nonce_bytes] = (ip_key, bport, exp)
+            self._active_ip_transfer[ip_key] = (nonce_hex, bport, exp)
             if old_client_addr is not None:
                 caddr = (str(old_client_addr[0]), int(old_client_addr[1]))
                 if caddr in self._sessions:
                     # Keep the pre-redirect socket open briefly so NoticeKind::Redirect delivers cleanly;
                     # never touch other (ip, other_port) players sharing this IP/NAT.
                     self._draining[caddr] = now + 8.0
+        return nonce_hex
 
-    def cancel_transfer(self, client_ip: str, backend_port: int, old_client_addr=None):
+    def cancel_transfer(
+        self,
+        client_ip: str,
+        backend_port: int,
+        old_client_addr=None,
+        *,
+        transfer_nonce=None,
+    ):
         """Rollback a queued transfer reservation when source_daemon.redirect_guest fails."""
+        now = time.monotonic()
         ip_key = str(client_ip)
         bport = int(backend_port)
+        target_nb = None
+        if transfer_nonce is not None:
+            _, target_nb = self._parse_nonce(transfer_nonce)
         with self._lock:
-            queue = list(self._reserved.get(ip_key, ()))
-            for idx, (bp, _exp) in enumerate(queue):
-                if int(bp) == bport:
-                    queue.pop(idx)
+            self._prune_reservations_unlocked(now)
+            queue_list = list(self._reserved.get(ip_key, ()))
+            popped_nb = None
+            for idx, (bp, _exp, nb) in enumerate(queue_list):
+                if target_nb is not None:
+                    if nb == target_nb:
+                        popped_nb = queue_list.pop(idx)[2]
+                        break
+                elif int(bp) == bport:
+                    popped_nb = queue_list.pop(idx)[2]
                     break
-            if queue:
-                self._reserved[ip_key] = queue
+            if queue_list:
+                self._reserved[ip_key] = queue_list
             else:
                 self._reserved.pop(ip_key, None)
+            rem_nb = popped_nb or target_nb
+            if rem_nb is not None:
+                self._nonce_routes.pop(rem_nb, None)
+                act = self._active_ip_transfer.get(ip_key)
+                if act is not None and act[0] == rem_nb.hex():
+                    self._active_ip_transfer.pop(ip_key, None)
+            else:
+                act = self._active_ip_transfer.get(ip_key)
+                if act is not None and int(act[1]) == bport:
+                    self._active_ip_transfer.pop(ip_key, None)
             if old_client_addr is not None:
                 self._draining.pop((str(old_client_addr[0]), int(old_client_addr[1])), None)
 
-    def _route_for_client(self, client_addr) -> socket.socket | None:
+    def _bind_new_session_unlocked(self, client_addr, bport: int, now: float) -> socket.socket | None:
+        if len(self._sessions) >= self.max_sessions:
+            return None
+        ip = str(client_addr[0])
+        ip_sessions = sum(1 for c in self._sessions if str(c[0]) == ip)
+        if ip_sessions >= self.max_sessions_per_ip:
+            return None
+        psock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        psock.bind(('127.0.0.1', 0))
+        psock.setblocking(False)
+        self._sessions[client_addr] = [psock, int(bport), now]
+        self._sock_to_client[psock] = client_addr
+        self._proxy_port_to_client[int(psock.getsockname()[1])] = client_addr
+        return psock
+
+    def _route_packet_for_client(self, client_addr, data: bytes = b'') -> tuple[socket.socket | None, bytes]:
         now = time.monotonic()
         with self._lock:
+            self._prune_reservations_unlocked(now)
+            ip = str(client_addr[0])
+            if len(data) >= 12 and data[:4] == MUX_ROUTE_MAGIC:
+                nonce_bytes = data[4:12]
+                payload = data[12:]
+                nrec = self._nonce_routes.get(nonce_bytes)
+                if nrec is None or nrec[0] != ip or now > nrec[2]:
+                    self.transfer_mismatches += 1
+                    return None, b''
+                bport = int(nrec[1])
+                entry = self._sessions.get(client_addr)
+                if entry is not None:
+                    self._consume_transfer_record_unlocked(ip, nonce_bytes, now)
+                    entry[1] = bport
+                    entry[2] = now
+                    self.transfer_matches += 1
+                    return entry[0], payload
+                psock = self._bind_new_session_unlocked(client_addr, bport, now)
+                if psock is None:
+                    return None, b''
+                self._consume_transfer_record_unlocked(ip, nonce_bytes, now)
+                self.transfer_matches += 1
+                return psock, payload
+
             entry = self._sessions.get(client_addr)
             if entry is not None:
                 entry[2] = now
-                return entry[0]
-            if len(self._sessions) >= self.max_sessions:
-                return None
-            ip = str(client_addr[0])
-            ip_sessions = sum(1 for c in self._sessions if str(c[0]) == ip)
-            if ip_sessions >= self.max_sessions_per_ip:
-                return None
+                return entry[0], data
+
             bport = self.default_backend_port
-            queue = self._reserved.get(ip) or []
-            while queue:
-                res_port, exp = queue.pop(0)
+            matched_nonce = None
+            res_queue = self._reserved.get(ip) or []
+            while res_queue:
+                res_port, exp, nb = res_queue.pop(0)
                 if now <= exp:
                     bport = int(res_port)
+                    matched_nonce = nb
                     break
-            if queue:
-                self._reserved[ip] = queue
+            if res_queue:
+                self._reserved[ip] = res_queue
             else:
                 self._reserved.pop(ip, None)
-            psock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            psock.bind(('127.0.0.1', 0))
-            psock.setblocking(False)
-            self._sessions[client_addr] = [psock, bport, now]
-            self._sock_to_client[psock] = client_addr
-            self._proxy_port_to_client[int(psock.getsockname()[1])] = client_addr
-            return psock
+
+            psock = self._bind_new_session_unlocked(client_addr, bport, now)
+            if psock is None:
+                if matched_nonce is not None:
+                    # Restore reservation if session table rejected creation
+                    self._reserved.setdefault(ip, []).insert(0, (bport, now + 4.0, matched_nonce))
+                return None, b''
+            if matched_nonce is not None:
+                self._consume_transfer_record_unlocked(ip, matched_nonce, now)
+                self.transfer_matches += 1
+            return psock, data
+
+    def _route_for_client(self, client_addr, data: bytes = b'') -> socket.socket | None:
+        psock, _payload = self._route_packet_for_client(client_addr, data)
+        return psock
 
     def _loop(self):
         while not self._stop_event.is_set():
@@ -272,17 +439,18 @@ class ClusterUdpMux:
                     if not self._allow_packet(caddr, len(data), now):
                         self.packets_dropped += 1
                         continue
-                    psock = self._route_for_client(caddr)
+                    psock, fwd_data = self._route_packet_for_client(caddr, data)
                     if psock is None:
                         self.packets_dropped += 1
                         continue
                     with self._lock:
                         bport = (self._sessions.get(caddr) or [None, self.default_backend_port, 0.0])[1]
-                    try:
-                        psock.sendto(data, ('127.0.0.1', int(bport)))
-                        self.packets_forwarded += 1
-                    except OSError:
-                        pass
+                    if fwd_data:
+                        try:
+                            psock.sendto(fwd_data, ('127.0.0.1', int(bport)))
+                            self.packets_forwarded += 1
+                        except OSError:
+                            pass
                 else:
                     try:
                         data, _ = r.recvfrom(4096)
@@ -458,6 +626,8 @@ class SandboxClusterCoordinator:
         isolated_runtime: bool = False,
         game_dir: Path | None = None,
         k2_game_dir: Path | None = None,
+        async_shard_boot: bool | None = None,
+        keep_store_open: bool | None = None,
     ):
         self.root = Path(root)
         self.state_dir = Path(state_dir)
@@ -471,14 +641,34 @@ class SandboxClusterCoordinator:
         self.loopback_only = bool(loopback_only)
         self.isolated_runtime = bool(isolated_runtime)
         self.shard_spawner = shard_spawner
+        self.async_shard_boot = (shard_spawner is None) if async_shard_boot is None else bool(async_shard_boot)
+        self._keep_store_open_pref = keep_store_open
+        keep_open = bool(keep_store_open) if keep_store_open is not None else False
         self.players_lock = threading.RLock()
+        self.cluster_store = store_mod.ClusterStore(
+            self.state_dir,
+            lock=self.players_lock,
+            keep_open=keep_open,
+        )
         self.conquest_mgr = conquest_mod.ConquestManager(
             self.state_dir,
             galaxy_mode=self.config.galaxy_mode,
             lock=self.players_lock,
+            cluster_store=self.cluster_store,
         )
         self.shards = {}  # zone_id -> shard dict
         self._next_slot_offset = 1
+        self._boot_lock = threading.RLock()
+        self._boot_executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=3,
+            thread_name_prefix='shard_boot',
+        )
+        self._booting_shards = {}  # shard_key -> dict(...)
+        self._pending_transfers = []  # queued waiter/nat_wait transfer dispatches
+        self._expected_shard_for_player = {}
+        self._closing = False
+        self.last_step_ms = 0.0
+        self.max_step_ms = 0.0
         self.cluster_events = []
         self._last_status_write = 0.0
         self._udp_mux = None
@@ -510,26 +700,28 @@ class SandboxClusterCoordinator:
 
     def _allocate_shard_port(self) -> int:
         """Pick a contiguous UDP port from `[port + 1, port + shard_port_span - 1]` for firewall predictability."""
-        used = {int(s['port']) for s in self.shards.values()}
-        span = max(2, int(getattr(self.config, 'shard_port_span', 16)))
-        bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
-        for cand in range(self.config.port + 1, self.config.port + span):
-            if self.loopback_only and cand == 27015:
-                continue
-            if cand in used:
-                continue
-            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            try:
-                probe.bind((bind_host, cand))
-                return cand
-            except OSError:
-                continue
-            finally:
-                probe.close()
-        cand = eng_mod.available_port(socket.SOCK_DGRAM)
-        while cand == 27015 or cand in used:
+        with self._boot_lock:
+            used = {int(s['port']) for s in self.shards.values()}
+            used.update(int(b['port']) for b in self._booting_shards.values())
+            span = max(2, int(getattr(self.config, 'shard_port_span', 16)))
+            bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
+            for cand in range(self.config.port + 1, self.config.port + span):
+                if self.loopback_only and cand == 27015:
+                    continue
+                if cand in used:
+                    continue
+                probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    probe.bind((bind_host, cand))
+                    return cand
+                except OSError:
+                    continue
+                finally:
+                    probe.close()
             cand = eng_mod.available_port(socket.SOCK_DGRAM)
-        return cand
+            while cand == 27015 or cand in used:
+                cand = eng_mod.available_port(socket.SOCK_DGRAM)
+            return cand
 
     @staticmethod
     def _read_shard_log_tails(shard_dir: Path, runtime_dir: Path, max_lines: int = 12) -> str:
@@ -658,65 +850,101 @@ class SandboxClusterCoordinator:
         except Exception as err:
             tail = self._read_shard_log_tails(shard_dir, runtime_dir)
             detail = f'{err}\n{tail}' if tail else str(err)
+            self._close_shard(
+                dict(host=host, proc=proc, log_handle=out_log),
+                shutdown_sent=False,
+            )
             self._record_error(shard_cfg.zone_id, 'world_boot', detail)
             raise RuntimeError(detail) from err
         return dict(proc=proc, host=host, log_handle=out_log, runtime_dir=runtime_dir, control_port=control_port)
 
-    def ensure_shard(self, zone_id: str):
-        base_zid, inst_idx = parse_shard_key(zone_id or self.gateway_zone)
-        zid = format_shard_key(base_zid, inst_idx)
-        if zid in self.shards:
-            return self.shards[zid]
-        is_gateway = (base_zid == self.gateway_zone and inst_idx == 1 and zid not in self.shards and len(self.shards) == 0)
-        single_mux = bool(getattr(self.config, 'single_port_mux', False))
-        if is_gateway and not single_mux:
-            port = self.config.port
-            save_slot = self.config.save_slot
-        elif is_gateway and single_mux:
-            port = self._allocate_shard_port()
-            save_slot = self.config.save_slot
-        else:
-            port = self._allocate_shard_port()
-            save_slot = self.config.save_slot + self._next_slot_offset
-            self._next_slot_offset += 1
+    def _build_shard_plan(self, zone_id: str) -> dict:
+        with self._boot_lock:
+            base_zid, inst_idx = parse_shard_key(zone_id or self.gateway_zone)
+            zid = format_shard_key(base_zid, inst_idx)
+            is_gateway = (
+                base_zid == self.gateway_zone
+                and inst_idx == 1
+                and zid not in self.shards
+                and len(self.shards) == 0
+                and zid not in self._booting_shards
+            )
+            single_mux = bool(getattr(self.config, 'single_port_mux', False))
+            if is_gateway and not single_mux:
+                port = self.config.port
+                save_slot = self.config.save_slot
+            elif is_gateway and single_mux:
+                port = self._allocate_shard_port()
+                save_slot = self.config.save_slot
+            else:
+                port = self._allocate_shard_port()
+                save_slot = self.config.save_slot + self._next_slot_offset
+                self._next_slot_offset += 1
 
-        cfg_dict = asdict(self.config)
-        cfg_dict.update(zone_id=base_zid, port=port, save_slot=save_slot)
-        shard_cfg = sbx_srv.SandboxServerConfig(**cfg_dict).clean()
-        shard_dir = self.state_dir / f"shard_{zid.replace('#', '_')}"
-        shard_dir.mkdir(parents=True, exist_ok=True)
+            cfg_dict = asdict(self.config)
+            cfg_dict.update(zone_id=base_zid, port=port, save_slot=save_slot)
+            shard_cfg = sbx_srv.SandboxServerConfig(**cfg_dict).clean()
+            shard_dir = self.state_dir / f"shard_{zid.replace('#', '_')}"
+            shard_dir.mkdir(parents=True, exist_ok=True)
+            return dict(
+                shard_key=zid,
+                zone_id=base_zid,
+                instance_num=inst_idx,
+                is_gateway=is_gateway,
+                shard_cfg=shard_cfg,
+                shard_dir=shard_dir,
+                port=shard_cfg.port,
+                save_slot=save_slot,
+            )
 
+    def _spawn_and_init_shard(self, plan: dict) -> dict:
+        if self._closing:
+            raise RuntimeError(f"Cluster shutting down before shard {plan['shard_key']} booted.")
+        shard_cfg = plan['shard_cfg']
+        shard_dir = plan['shard_dir']
+        zid = plan['shard_key']
+        base_zid = plan['zone_id']
         spawner = self.shard_spawner or self._default_spawn_shard
         spawned = spawner(shard_cfg, shard_dir)
+        if self._closing:
+            self._close_shard(spawned, shutdown_sent=False)
+            raise RuntimeError(f"Cluster shutting down during shard {zid} spawn.")
         host = spawned['host']
-        zspec = sandbox_mod.ZONE_BY_ID.get(base_zid)
-        shard_game_dir = self.k2_game_dir if (zspec is not None and zspec.game_id == 'k2') else self.game_dir
-        daemon = sbx_srv.SandboxServerDaemon(
-            self.root,
-            host,
-            self.state_dir,
-            shard_cfg,
-            ai_router=self.ai_router,
-            seed=self.seed + len(self.shards),
-            transfer_callback=self.request_player_transfer,
-            broadcast_callback=self.broadcast_world_event,
-            shared_players_lock=self.players_lock,
-            game_dir=shard_game_dir,
-            conquest_mgr=self.conquest_mgr,
-        )
-        daemon.shard_key = zid
-        boot = daemon.initialize_world()
-        if is_gateway and single_mux and self._udp_mux is None:
-            bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
-            self._udp_mux = ClusterUdpMux(bind_host, self.config.port, shard_cfg.port)
+        try:
+            zspec = sandbox_mod.ZONE_BY_ID.get(base_zid)
+            shard_game_dir = self.k2_game_dir if (zspec is not None and zspec.game_id == 'k2') else self.game_dir
+            with self._boot_lock:
+                seed_offset = len(self.shards) + len(self._booting_shards)
+            daemon = sbx_srv.SandboxServerDaemon(
+                self.root,
+                host,
+                self.state_dir,
+                shard_cfg,
+                ai_router=self.ai_router,
+                seed=self.seed + seed_offset,
+                transfer_callback=self.request_player_transfer,
+                broadcast_callback=self.broadcast_world_event,
+                shared_players_lock=self.players_lock,
+                game_dir=shard_game_dir,
+                conquest_mgr=self.conquest_mgr,
+                cluster_store=self.cluster_store,
+            )
+            daemon.shard_key = zid
+            boot = daemon.initialize_world()
+        except Exception:
+            self._close_shard(spawned, shutdown_sent=False)
+            raise
+        if self._closing:
+            self._close_shard(spawned, shutdown_sent=False)
+            raise RuntimeError(f"Cluster shutting down during shard {zid} world init.")
         now = time.monotonic()
-        rec = dict(
+        return dict(
             shard_key=zid,
             zone_id=base_zid,
-            instance_num=inst_idx,
+            instance_num=plan['instance_num'],
             port=shard_cfg.port,
-            save_slot=save_slot,
-            is_gateway=(base_zid == self.gateway_zone and inst_idx == 1),
+            save_slot=plan['save_slot'],
+            is_gateway=(base_zid == self.gateway_zone and plan['instance_num'] == 1),
             shard_dir=shard_dir,
             daemon=daemon,
             host=host,
@@ -727,9 +955,40 @@ class SandboxClusterCoordinator:
             last_occupied_at=now,
             last_clients=[],
         )
-        self.shards[zid] = rec
-        self._log_event(f"[CLUSTER] Shard {zid} online on UDP {shard_cfg.port} (max {shard_cfg.max_players} players).")
+
+    def _register_ready_shard(self, rec: dict) -> dict:
+        zid = rec['shard_key']
+        single_mux = bool(getattr(self.config, 'single_port_mux', False))
+        with self._boot_lock:
+            existing = self.shards.get(zid)
+            if existing is not None:
+                self._close_shard(rec, shutdown_sent=False)
+                return existing
+            if rec.get('is_gateway') and single_mux and self._udp_mux is None:
+                bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
+                self._udp_mux = ClusterUdpMux(bind_host, self.config.port, int(rec['port']))
+            self.shards[zid] = rec
+        self._log_event(f"[CLUSTER] Shard {zid} online on UDP {rec['port']} (max {self.config.max_players} players).")
         return rec
+
+    def ensure_shard(self, zone_id: str):
+        base_zid, inst_idx = parse_shard_key(zone_id or self.gateway_zone)
+        zid = format_shard_key(base_zid, inst_idx)
+        in_flight_fut = None
+        with self._boot_lock:
+            if zid in self.shards:
+                return self.shards[zid]
+            b_rec = self._booting_shards.get(zid)
+            if b_rec is not None:
+                in_flight_fut = b_rec['future']
+        if in_flight_fut is not None:
+            rec = in_flight_fut.result()
+            with self._boot_lock:
+                self._booting_shards.pop(zid, None)
+            return self._register_ready_shard(rec)
+        plan = self._build_shard_plan(zid)
+        rec = self._spawn_and_init_shard(plan)
+        return self._register_ready_shard(rec)
 
     def broadcast_world_event(self, message: str):
         clean = str(message or '').strip()
@@ -743,6 +1002,8 @@ class SandboxClusterCoordinator:
         self._log_event(f'[WORLD EVENT] {clean}')
 
     def boot_gateway(self):
+        if self.shard_spawner is None and self._keep_store_open_pref is not False:
+            self.cluster_store.set_keep_open(True)
         if self.shard_spawner is None:
             gal_ok, gal_reason, _ = games_mod.validate_galaxy_installs(self.root, self.config.galaxy_mode)
             if not gal_ok:
@@ -788,10 +1049,180 @@ class SandboxClusterCoordinator:
             if len(sh.get('last_clients') or ()) < max_p:
                 return skey, ''
 
-        if len(self.shards) >= max_shards:
+        if len(self.shards) + len(self._booting_shards) >= max_shards:
             return None, f"[SHARD FULL] {dest_spec.label} shards are at capacity ({max_p}/{max_p}) and shard_port_span is exhausted."
         next_idx = max((inst for inst, _, _ in matching), default=1) + 1
         return format_shard_key(base_zid, next_idx), ''
+
+    def _complete_player_transfer(
+        self,
+        source_daemon: sbx_srv.SandboxServerDaemon,
+        guest_entry: dict,
+        dest_key: str,
+        *,
+        allow_nat_defer: bool = True,
+        now: float | None = None,
+    ) -> bool:
+        now = time.monotonic() if now is None else float(now)
+        dest = self.shards.get(dest_key)
+        if not dest:
+            return False
+        zid, _ = parse_shard_key(dest_key)
+        dest_spec = sandbox_mod.ZONE_BY_ID[zid]
+        mode = sandbox_mod.normalize_galaxy_mode(getattr(self.config, 'galaxy_mode', 'k1'))
+        gname = ((guest_entry.get('guest') or {}).get('name') or guest_entry.get('name') or 'Traveller')
+
+        dest_backend_port = int(dest['port'])
+        target_port = dest_backend_port
+        mux_reserved = None
+        if self._udp_mux is not None:
+            raw_addr = str(guest_entry.get('address') or '')
+            old_caddr = self._udp_mux.resolve_client_addr(raw_addr)
+            client_ip = old_caddr[0] if old_caddr else self._udp_mux.resolve_client_ip(raw_addr)
+            if allow_nat_defer and self._udp_mux.is_ip_transfer_inflight(client_ip):
+                with self._boot_lock:
+                    already = any(
+                        str(it.get('gname') or '').lower() == gname.lower() and it.get('dest_key') == dest_key
+                        for it in self._pending_transfers
+                    )
+                    if not already:
+                        self._pending_transfers.append(dict(
+                            kind='nat_wait',
+                            source_daemon=source_daemon,
+                            guest_entry=dict(guest_entry),
+                            gname=gname,
+                            dest_key=dest_key,
+                            client_ip=client_ip,
+                            nat_deadline=now + 12.0,
+                        ))
+                return True
+            nonce = self._udp_mux.reserve_transfer(client_ip, dest_backend_port, old_client_addr=old_caddr)
+            mux_reserved = (client_ip, dest_backend_port, old_caddr, nonce)
+            target_port = int(self.config.port)
+
+        dest['last_occupied_at'] = now
+        cid = guest_entry.get('id')
+        # Sync & push authoritative character vault snapshot to destination BEFORE redirecting client
+        try:
+            source_daemon.sync_vault_snapshots()
+            dest['daemon'].import_player_vault(gname)
+        except Exception:
+            pass
+        if zid == sandbox_mod.EBON_HAWK_ZONE_ID:
+            try:
+                sinfo = source_daemon._ship_instance_for(gname, refresh_owner=True)
+                dest['daemon'].expect_player_phase(gname, int(sinfo['phase_id']))
+            except Exception:
+                pass
+
+        redirect_target = (
+            f'{self.config.public_host}:{target_port}'
+            if self.config.public_host
+            else f':{target_port}'
+        )
+        if mode == 'combined' and dest_spec.game_id != source_daemon.zone.game_id:
+            redirect_target = f'{redirect_target}|game={dest_spec.game_id}'
+        tref = str(int(cid)) if cid is not None else gname
+        self._expected_shard_for_player[gname.lower()] = dest_key
+        ok = source_daemon.redirect_guest(tref, redirect_target)
+        if not ok and mux_reserved is not None and self._udp_mux is not None:
+            self._udp_mux.cancel_transfer(
+                mux_reserved[0],
+                mux_reserved[1],
+                old_client_addr=mux_reserved[2],
+                transfer_nonce=mux_reserved[3],
+            )
+            self._expected_shard_for_player.pop(gname.lower(), None)
+        if ok:
+            self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {dest_key} (UDP {dest['port']}).")
+            self.write_cluster_status(now=now)
+        return ok
+
+    def _poll_pending_transfers(self, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else float(now)
+        ready_items = []
+        failed_items = []
+        with self._boot_lock:
+            for dest_key in list(self._booting_shards.keys()):
+                b_rec = self._booting_shards[dest_key]
+                fut = b_rec['future']
+                if not fut.done():
+                    continue
+                self._booting_shards.pop(dest_key, None)
+                try:
+                    shard_rec = fut.result()
+                except Exception as err:
+                    failed_items.append((dest_key, err, list(b_rec.get('waiters') or ())))
+                else:
+                    ready_items.append((dest_key, shard_rec, list(b_rec.get('waiters') or ())))
+
+        for dest_key, shard_rec, waiters in ready_items:
+            if self._closing:
+                self._close_shard(shard_rec, shutdown_sent=False)
+                continue
+            self._register_ready_shard(shard_rec)
+            with self._boot_lock:
+                for src_d, g_ent, gname in waiters:
+                    self._pending_transfers.append(dict(
+                        kind='ready',
+                        source_daemon=src_d,
+                        guest_entry=g_ent,
+                        gname=gname,
+                        dest_key=dest_key,
+                    ))
+
+        for dest_key, err, waiters in failed_items:
+            self._record_error(dest_key, 'async_boot', err)
+            for src_d, g_ent, gname in waiters:
+                try:
+                    src_d._say_to_player(
+                        gname,
+                        g_ent,
+                        f"[TRANSIT] Hyperspace jump to {dest_key} aborted cleanly — shard failed to respond.",
+                    )
+                except Exception:
+                    pass
+
+        with self._boot_lock:
+            queued = list(self._pending_transfers)
+            self._pending_transfers.clear()
+        still_waiting = []
+        for item in queued:
+            kind = item.get('kind')
+            if kind == 'nat_wait':
+                if (
+                    self._udp_mux is not None
+                    and self._udp_mux.is_ip_transfer_inflight(item['client_ip'])
+                    and now < float(item.get('nat_deadline') or 0.0)
+                ):
+                    still_waiting.append(item)
+                    continue
+                allow_defer = False
+            else:
+                allow_defer = True
+            src_d = item['source_daemon']
+            g_ent = item['guest_entry']
+            gname = item['gname']
+            # Refresh guest entry if player moved/rebound id on source shard before shard boot finished
+            try:
+                live_g = src_d._find_guest_by_name(
+                    (self.shards.get(getattr(src_d, 'shard_key', ''), {}) or {}).get('last_clients') or (),
+                    gname,
+                )
+                if isinstance(live_g, dict):
+                    g_ent = live_g
+            except Exception:
+                pass
+            self._complete_player_transfer(
+                src_d,
+                g_ent,
+                item['dest_key'],
+                allow_nat_defer=allow_defer,
+                now=now,
+            )
+        if still_waiting:
+            with self._boot_lock:
+                self._pending_transfers.extend(still_waiting)
 
     def request_player_transfer(self, source_daemon: sbx_srv.SandboxServerDaemon, guest_entry: dict, target_zone: str) -> bool:
         zid, _ = parse_shard_key(target_zone)
@@ -813,47 +1244,46 @@ class SandboxClusterCoordinator:
         if not dest_key:
             source_daemon._say_to_player(gname, guest_entry, err_msg)
             return False
-        dest = self.ensure_shard(dest_key)
-        now = time.monotonic()
-        dest['last_occupied_at'] = now
-        cid = guest_entry.get('id')
-        # Sync & push authoritative character vault snapshot to destination BEFORE redirecting client
-        try:
-            source_daemon.sync_vault_snapshots()
-            dest['daemon'].import_player_vault(gname)
-        except Exception:
-            pass
-        if zid == sandbox_mod.EBON_HAWK_ZONE_ID:
+        if dest_key in self.shards:
+            return self._complete_player_transfer(source_daemon, guest_entry, dest_key)
+        if not self.async_shard_boot:
+            self.ensure_shard(dest_key)
+            return self._complete_player_transfer(source_daemon, guest_entry, dest_key)
+
+        notify_player = False
+        with self._boot_lock:
+            if dest_key in self.shards:
+                pass
+            elif dest_key in self._booting_shards:
+                waiters = self._booting_shards[dest_key]['waiters']
+                if not any(str(w[2]).lower() == gname.lower() for w in waiters):
+                    waiters.append((source_daemon, dict(guest_entry), gname))
+                    notify_player = True
+            else:
+                plan = self._build_shard_plan(dest_key)
+                fut = self._boot_executor.submit(self._spawn_and_init_shard, plan)
+                self._booting_shards[dest_key] = dict(
+                    shard_key=dest_key,
+                    zone_id=plan['zone_id'],
+                    port=plan['port'],
+                    save_slot=plan['save_slot'],
+                    future=fut,
+                    waiters=[(source_daemon, dict(guest_entry), gname)],
+                    started_at=time.monotonic(),
+                )
+                notify_player = True
+        if dest_key in self.shards:
+            return self._complete_player_transfer(source_daemon, guest_entry, dest_key)
+        if notify_player:
             try:
-                sinfo = source_daemon._ship_instance_for(gname, refresh_owner=True)
-                dest['daemon'].expect_player_phase(gname, int(sinfo['phase_id']))
+                source_daemon._say_to_player(
+                    gname,
+                    guest_entry,
+                    f"[TRANSIT] Charting hyperspace coordinates for {dest_spec.label}...",
+                )
             except Exception:
                 pass
-        dest_backend_port = int(dest['port'])
-        target_port = dest_backend_port
-        mux_reserved = None
-        if self._udp_mux is not None:
-            raw_addr = str(guest_entry.get('address') or '')
-            old_caddr = self._udp_mux.resolve_client_addr(raw_addr)
-            client_ip = old_caddr[0] if old_caddr else self._udp_mux.resolve_client_ip(raw_addr)
-            self._udp_mux.reserve_transfer(client_ip, dest_backend_port, old_client_addr=old_caddr)
-            mux_reserved = (client_ip, dest_backend_port, old_caddr)
-            target_port = int(self.config.port)
-        redirect_target = (
-            f'{self.config.public_host}:{target_port}'
-            if self.config.public_host
-            else f':{target_port}'
-        )
-        if mode == 'combined' and dest_spec.game_id != source_daemon.zone.game_id:
-            redirect_target = f'{redirect_target}|game={dest_spec.game_id}'
-        tref = str(int(cid)) if cid is not None else gname
-        ok = source_daemon.redirect_guest(tref, redirect_target)
-        if not ok and mux_reserved is not None and self._udp_mux is not None:
-            self._udp_mux.cancel_transfer(*mux_reserved)
-        if ok:
-            self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {dest_key} (UDP {dest['port']}).")
-            self.write_cluster_status(now=now)
-        return ok
+        return True
 
     def _close_shard(self, shard: dict, *, shutdown_sent: bool = False):
         host = shard.get('host')
@@ -1076,8 +1506,10 @@ class SandboxClusterCoordinator:
         return {'players': int(players), 'zone_id': self.gateway_zone}
 
     def step_all(self, *, now=None):
-        now = time.monotonic() if now is None else float(now)
+        t0 = time.monotonic()
+        now = t0 if now is None else float(now)
         self._drain_rcon_queue()
+        self._poll_pending_transfers(now)
         if self.config.auto_update_enabled and (now - self._last_update_check) >= float(self.config.update_check_interval_sec):
             self._last_update_check = now
             chk = self.updater.check_for_update()
@@ -1093,19 +1525,24 @@ class SandboxClusterCoordinator:
             proc = shard.get('proc')
             if proc is not None and proc.poll() is not None:
                 self._record_error(zid, 'process_exit', f'Shard process exited with code {proc.returncode}')
+            step_out = None
             try:
-                shard['daemon'].step()
+                step_out = shard['daemon'].step()
             except Exception as err:
                 self._record_error(zid, 'daemon.step', err)
-            try:
-                net = shard['host'].state('netstatus')
-            except Exception as err:
-                self._record_error(zid, 'host.netstatus', err)
-                net = {}
-            try:
-                dstate = shard['host'].state('dumpstate')
-            except Exception:
-                dstate = {}
+            if isinstance(step_out, tuple) and len(step_out) == 2:
+                net = step_out[0] if isinstance(step_out[0], dict) else {}
+                dstate = step_out[1] if isinstance(step_out[1], dict) else {}
+            else:
+                try:
+                    net = shard['host'].state('netstatus')
+                except Exception as err:
+                    self._record_error(zid, 'host.netstatus', err)
+                    net = {}
+                try:
+                    dstate = shard['host'].state('dumpstate')
+                except Exception:
+                    dstate = {}
             clients = list((net or {}).get('clients') or ())
             shard['last_clients'] = clients
             shard['last_netstatus'] = net or {}
@@ -1121,6 +1558,7 @@ class SandboxClusterCoordinator:
 
         self._relay_cross_shard_chat()
         self._drain_rcon_queue()
+        self._poll_pending_transfers(time.monotonic())
 
         # Reap idle non-gateway shards after grace window + idle_shard_ttl_sec
         for zid in list(self.shards.keys()):
@@ -1136,6 +1574,10 @@ class SandboxClusterCoordinator:
                 del self.shards[zid]
                 self._log_event(f"[CLUSTER] Hibernated empty shard {zid}.")
 
+        self.last_step_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        if self.last_step_ms > self.max_step_ms:
+            self.max_step_ms = self.last_step_ms
+
         if now - self._last_status_write >= 1.5:
             self._last_status_write = now
             self.directory_publisher.maybe_publish(now=now)
@@ -1146,12 +1588,22 @@ class SandboxClusterCoordinator:
     def _relay_cross_shard_chat(self):
         """Relay Global (galaxy-wide), Planet (same-planet), and Party (cross-shard party) MMO chat."""
         shards = list(self.shards.items())
+        if len(shards) < 2:
+            for _zid, sh in shards:
+                consume = getattr(sh.get('daemon'), 'consume_relay_messages', None)
+                if callable(consume):
+                    consume()
+            return
         for src_zid, src_shard in shards:
-            try:
-                polled = src_shard['daemon']._sandbox_op('chat_poll')
-            except Exception:
-                continue
-            msgs = list((polled or {}).get('messages') or ())
+            sdaemon = src_shard['daemon']
+            if getattr(sdaemon, '_supports_poll_events', None) is True:
+                msgs = list(sdaemon.consume_relay_messages() or ())
+            else:
+                try:
+                    polled = sdaemon._sandbox_op('chat_poll')
+                except Exception:
+                    continue
+                msgs = list((polled or {}).get('messages') or ())
             if not msgs:
                 continue
             src_base_zid, _ = parse_shard_key(src_zid)
@@ -1344,6 +1796,11 @@ class SandboxClusterCoordinator:
 
         mux_dropped = int(self._udp_mux.packets_dropped) if self._udp_mux is not None else 0
         mux_forwarded = int(self._udp_mux.packets_forwarded) if self._udp_mux is not None else 0
+        mux_matches = int(self._udp_mux.transfer_matches) if self._udp_mux is not None else 0
+        mux_mismatches = int(self._udp_mux.transfer_mismatches) if self._udp_mux is not None else 0
+        with self._boot_lock:
+            booting_list = sorted(self._booting_shards.keys())
+            pending_count = len(self._pending_transfers)
         port_span = max(2, int(getattr(self.config, 'shard_port_span', 16)))
         single_mux = bool(getattr(self.config, 'single_port_mux', False))
         summary = dict(
@@ -1362,6 +1819,10 @@ class SandboxClusterCoordinator:
             coordinator_rss_mb=round(coord_rss, 1),
             total_rss_mb=round(total_rss, 1),
             active_shards=active_shards,
+            booting_shards=booting_list,
+            pending_transfers_count=pending_count,
+            last_step_ms=round(float(self.last_step_ms), 2),
+            max_step_ms=round(float(self.max_step_ms), 2),
             online_players=online_players,
             players=online_players,
             health=dict(
@@ -1370,6 +1831,8 @@ class SandboxClusterCoordinator:
                 recent_errors=list(self.recent_errors[-10:]),
                 mux_dropped=mux_dropped,
                 mux_forwarded=mux_forwarded,
+                mux_transfer_matches=mux_matches,
+                mux_transfer_mismatches=mux_mismatches,
             ),
             rcon_history=list(self.rcon_history[-25:]),
             events=recent_events[-12:],
@@ -1829,6 +2292,26 @@ class SandboxClusterCoordinator:
         return True
 
     def shutdown(self):
+        self._closing = True
+        with self._boot_lock:
+            booting_items = list(self._booting_shards.values())
+            self._booting_shards.clear()
+            self._pending_transfers.clear()
+        for b_rec in booting_items:
+            fut = b_rec.get('future')
+            if fut is None:
+                continue
+            fut.cancel()
+            try:
+                rec = fut.result(timeout=5.0)
+            except Exception:
+                rec = None
+            if isinstance(rec, dict):
+                self._close_shard(rec, shutdown_sent=False)
+        try:
+            self._boot_executor.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
         try:
             self.directory_publisher.unregister()
         except Exception:
@@ -1868,6 +2351,11 @@ class SandboxClusterCoordinator:
             self._close_shard(shard, shutdown_sent=True)
         if hasattr(self.ai_router, 'shutdown'):
             self.ai_router.shutdown(wait=False)
+        if getattr(self, 'cluster_store', None) is not None:
+            try:
+                self.cluster_store.close()
+            except Exception:
+                pass
         if self.isolated_runtime:
             eng_mod._discard_engine_copies(wait=15)
 

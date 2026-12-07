@@ -19,7 +19,9 @@
 
 #include <optional>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <deque>
 #include <utility>
 #include <vector>
@@ -670,6 +672,10 @@ public:
 
     tactical::TacticalAIProfile tacticalAIProfile() const { return _tacticalAIProfile; }
     void setTacticalAIProfile(tactical::TacticalAIProfile profile) { _tacticalAIProfile = profile; }
+    float mmoDamageMultiplier() const { return _mmoDamageMultiplier; }
+    void setMmoDamageMultiplier(float mult) {
+        _mmoDamageMultiplier = std::isfinite(mult) ? std::clamp(mult, 0.25f, 5.0f) : 1.0f;
+    }
     tactical::TacticalCombatState &tacticalState() { return _tacticalState; }
     const tactical::TacticalCombatState &tacticalState() const { return _tacticalState; }
 
@@ -1207,6 +1213,7 @@ private:
     // Smarter companions: the brain moved this creature last round (C13).
     bool _brainRepositioned {false};
     tactical::TacticalAIProfile _tacticalAIProfile {tactical::TacticalAIProfile::Default};
+    float _mmoDamageMultiplier {1.0f};
     tactical::TacticalCombatState _tacticalState;
     float _autoCombatIdle {0.0f};
     // Cancel Combat's hold, see isCombatHeld.

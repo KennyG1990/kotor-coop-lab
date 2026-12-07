@@ -8299,6 +8299,84 @@ TEST_F(CoopNetTest, conquest_12_faction_pvp_grace_contestant_and_garrison_allegi
     mockRep.pvpDelegate = nullptr;
 }
 
+TEST_F(CoopDedicatedSessionTest, tune_npc_damage_multiplier_and_poll_events) {
+    _password = "tableword";
+    join(sampleGuest());
+    tick();
+
+    const uint32_t aliceId = guestId();
+    auto alice = _game->getObjectById<Creature>(aliceId);
+    ASSERT_TRUE(alice);
+    auto peer = _game->newCreature();
+    _area->add(peer);
+    auto npc = _game->newCreature();
+    _area->add(npc);
+
+    // 1. Default multiplier is 1.0 and 6..7-arg tune_npc calls keep backwards compatibility.
+    boost::json::object out;
+    ASSERT_EQ("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher"}, out));
+    EXPECT_NEAR(1.0, out.at("damageMultiplier").as_double(), 1e-4);
+    EXPECT_EQ(10, _session->scaleEnemyDamage(npc.get(), *alice, 10));
+
+    // 2. Hardcore / boss multiplier scales hostile NPC -> player damage and reports via npc_status.
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher", "-", "-", "-", "1.5"}, out));
+    EXPECT_NEAR(1.5, out.at("damageMultiplier").as_double(), 1e-4);
+    EXPECT_EQ(15, _session->scaleEnemyDamage(npc.get(), *alice, 10));
+
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"npc_status", std::to_string(npc->id())}, out));
+    EXPECT_NEAR(1.5, out.at("damageMultiplier").as_double(), 1e-4);
+
+    // 3. Clamping boundaries [0.25, 5.0] + negative rejections (NaN, inf, <= 0) + PvP immunity.
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher", "-", "-", "-", "9.0"}, out));
+    EXPECT_NEAR(5.0, out.at("damageMultiplier").as_double(), 1e-4);
+    EXPECT_EQ(50, _session->scaleEnemyDamage(npc.get(), *alice, 10));
+
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher", "-", "-", "-", "0.1"}, out));
+    EXPECT_NEAR(0.25, out.at("damageMultiplier").as_double(), 1e-4);
+    EXPECT_EQ(3, _session->scaleEnemyDamage(npc.get(), *alice, 10));
+
+    EXPECT_NE("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher", "-", "-", "-", "nan"}, out));
+    EXPECT_NE("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher", "-", "-", "-", "inf"}, out));
+    EXPECT_NE("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher", "-", "-", "-", "-1"}, out));
+    EXPECT_NE("", _session->hostSandboxOp({"tune_npc", std::to_string(npc->id()), "200", "0", "skirmisher", "-", "-", "-", "0"}, out));
+
+    // Player-to-player PvP damage remains unaffected even if a player has a non-1.0 multiplier.
+    peer->setMmoDamageMultiplier(3.0f);
+    _game->party().addAvailableMember(0, peer);
+    ASSERT_TRUE(_game->party().addMember(0, peer));
+    EXPECT_EQ(10, _session->scaleEnemyDamage(peer.get(), *alice, 10));
+    alice->setMmoDamageMultiplier(3.0f);
+    EXPECT_EQ(10, _session->scaleEnemyDamage(alice.get(), *peer, 10));
+
+    // 4. poll_events bundles recent chat lines, clears _sandboxInteractions, and clears outbound cluster chat.
+    _session->hostInjectMmoChat(MmoChatChannel::Local, "Server", 0, "Conquest beacon pulsed", "");
+    net::ChatSend globalChat;
+    globalChat.channel = net::ChatChannel::All;
+    globalChat.text = "[#G] Fleet rally";
+    _client.transport->send(_client.connection, net::encode(globalChat), net::SendMode::Reliable);
+    exchange();
+    boost::json::object pollOut;
+    ASSERT_EQ("", _session->hostSandboxOp({"poll_events"}, pollOut));
+    EXPECT_TRUE(pollOut.at("ok").as_bool());
+    EXPECT_TRUE(pollOut.contains("chat"));
+    EXPECT_TRUE(pollOut.contains("events"));
+    EXPECT_TRUE(pollOut.contains("messages"));
+    const auto &chatArr = pollOut.at("chat").as_array();
+    EXPECT_TRUE(std::any_of(chatArr.begin(), chatArr.end(), [](const boost::json::value &v) {
+        return v.as_string().find("Conquest beacon pulsed") != std::string::npos;
+    }));
+    const auto &msgArr = pollOut.at("messages").as_array();
+    EXPECT_TRUE(std::any_of(msgArr.begin(), msgArr.end(), [](const boost::json::value &v) {
+        return v.is_object() && v.as_object().contains("text") &&
+               v.as_object().at("text").as_string().find("Fleet rally") != std::string::npos;
+    }));
+}
+
+
 
 
 

@@ -931,14 +931,28 @@ void CoopSession::hostUpdateScaling() {
 }
 
 int CoopSession::scaleEnemyDamage(const Object *attacker, const Object &target, int amount) const {
-    if (!isHost() || amount <= 0 || !attacker || _scale.damage == 1.0f ||
+    if (!isHost() || amount <= 0 || !attacker ||
         !(_game.party().isMember(target) || isStandIn(target.id()))) {
         return amount;
     }
-    if (!_scaled.count(attacker->id())) {
+    // Player-to-player PvP damage and healing remain strictly unaffected by NPC damage scaling.
+    if (_game.party().isMember(*attacker) || isStandIn(attacker->id())) {
         return amount;
     }
-    return std::max(1, static_cast<int>(std::lround(amount * _scale.damage)));
+    float totalMult = 1.0f;
+    if (_scale.damage != 1.0f && _scaled.count(attacker->id())) {
+        totalMult *= _scale.damage;
+    }
+    if (auto *attackerCreature = dynamic_cast<const Creature *>(attacker)) {
+        float npcMult = attackerCreature->mmoDamageMultiplier();
+        if (std::isfinite(npcMult) && npcMult != 1.0f) {
+            totalMult *= std::clamp(npcMult, 0.25f, 5.0f);
+        }
+    }
+    if (std::abs(totalMult - 1.0f) < 1e-5f) {
+        return amount;
+    }
+    return std::max(1, static_cast<int>(std::lround(static_cast<double>(amount) * totalMult)));
 }
 
 // Client

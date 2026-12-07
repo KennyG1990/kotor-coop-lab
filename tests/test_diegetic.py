@@ -50,6 +50,7 @@ class DiegeticEnforcementAndAdminGateTests(unittest.TestCase):
             root = _make_fake_mod_root(Path(tmp) / 'mod')
             d, host, transfers = self._make_daemon(root, 'tar_m02aa', admins=['SysAdmin'])
             d.step()
+            hour_before = float(d.world_hour)
 
             blocked_cmds = (
                 '!travel korr_m33aa',
@@ -74,7 +75,7 @@ class DiegeticEnforcementAndAdminGateTests(unittest.TestCase):
 
             self.assertEqual(transfers, [])
             self.assertEqual(d.players['Pilot'].get('affiliations', []), [])
-            self.assertLess(abs(float(d.world_hour) - 10.0), 0.1)
+            self.assertAlmostEqual(float(d.world_hour), hour_before, places=4)
             self.assertTrue(any('Ebon Hawk' in ev for ev in d.events))
             self.assertTrue(any('Admins / RCON' in ev for ev in d.events))
 
@@ -92,10 +93,11 @@ class DiegeticEnforcementAndAdminGateTests(unittest.TestCase):
             root = _make_fake_mod_root(Path(tmp) / 'mod')
             d, host, _ = self._make_daemon(root, 'tar_m02aa', allow_chat=True, admins=['SysAdmin'])
             d.step()
+            hour_before = float(d.world_hour)
             host.chat_lines.append('Pilot: !settime 3')
             host.chat_lines.append('Pilot: !spawn hub_plaza')
             d.step()
-            self.assertAlmostEqual(float(d.world_hour), 10.0, places=1)
+            self.assertAlmostEqual(float(d.world_hour), hour_before, places=4)
             self.assertEqual(sum(1 for e in d.events if 'restricted to Server Admins / RCON' in e), 2)
 
     def test_ebon_hawk_galaxy_map_and_ramp_open_conquest_war_map(self):

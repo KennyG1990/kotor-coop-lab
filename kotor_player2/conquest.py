@@ -22,6 +22,7 @@ import shutil
 import threading
 import time
 
+from . import cluster_store as store_mod
 from . import factions as factions_mod
 from . import sandbox as sandbox_mod
 
@@ -275,6 +276,7 @@ class ConquestManager:
         *,
         galaxy_mode: str = 'k1',
         lock=None,
+        cluster_store=None,
         cooldown_sec: float = BEACON_ACTION_COOLDOWN_SEC,
         stabilization_lock_sec: float = STABILIZATION_LOCK_SEC,
         capture_step: float = DEFAULT_BEACON_STEP,
@@ -285,13 +287,18 @@ class ConquestManager:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.galaxy_mode = _normalize_mode(galaxy_mode)
         self.lock = lock if lock is not None else threading.RLock()
+        self.cluster_store = (
+            cluster_store
+            if cluster_store is not None
+            else store_mod.ClusterStore(self.state_dir, lock=self.lock, keep_open=False)
+        )
+        self._owns_cluster_store = cluster_store is None
         self.cooldown_sec = max(0.0, _safe_float(cooldown_sec, BEACON_ACTION_COOLDOWN_SEC))
         self.stabilization_lock_sec = max(0.0, _safe_float(stabilization_lock_sec, STABILIZATION_LOCK_SEC))
         self.capture_step = max(0.5, _safe_float(capture_step, DEFAULT_BEACON_STEP, lo=0.5, hi=100.0))
         self.upkeep_grace_sec = max(0.0, _safe_float(upkeep_grace_sec, UPKEEP_GRACE_SEC))
         self.upkeep_decay_per_hour = max(0.0, _safe_float(upkeep_decay_per_hour, UPKEEP_DECAY_PER_HOUR))
-        self._loaded_mtime_ns = -1
-        self._loaded_size = -1
+        self._loaded_save_seq = -1
         self.data = self._empty_state()
         with self.lock:
             self._load_unlocked()
@@ -429,14 +436,8 @@ class ConquestManager:
         return raw
 
     def _load_unlocked(self) -> dict:
-        p = self._conquest_path()
-        bak = self._backup_path()
         state = self._empty_state()
-        raw = self._parse_file(p)
-        recovered_from_bak = False
-        if raw is None:
-            raw = self._parse_file(bak)
-            recovered_from_bak = raw is not None
+        raw = self.cluster_store.load_conquest_unlocked() if (self.cluster_store.lock is self.lock) else self.cluster_store.load_conquest()
         if isinstance(raw, dict):
             try:
                 state['save_seq'] = max(0, int(raw.get('save_seq') or 0))
@@ -482,36 +483,19 @@ class ConquestManager:
                 state['history'] = [dict(h) for h in raw_hist[-MAX_CAPTURE_HISTORY:] if isinstance(h, dict)]
 
         self.data = state
-        if recovered_from_bak:
-            self._save_unlocked()
-        else:
-            self._record_stat_unlocked()
+        self._loaded_save_seq = int(state.get('save_seq') or 0)
         return state
 
-    def _record_stat_unlocked(self) -> None:
-        p = self._conquest_path()
-        try:
-            st = os.stat(p)
-            self._loaded_mtime_ns = int(st.st_mtime_ns)
-            self._loaded_size = int(st.st_size)
-        except OSError:
-            self._loaded_mtime_ns = -1
-            self._loaded_size = -1
-
     def _refresh_if_external_unlocked(self) -> None:
-        p = self._conquest_path()
-        try:
-            st = os.stat(p)
-            mtime_ns = int(st.st_mtime_ns)
-            size = int(st.st_size)
-        except OSError:
-            return
-        if mtime_ns != self._loaded_mtime_ns or size != self._loaded_size:
+        if self.cluster_store.lock is self.lock:
+            seq = self.cluster_store.conquest_save_seq_unlocked()
+        else:
+            with self.cluster_store.lock:
+                seq = self.cluster_store.conquest_save_seq_unlocked()
+        if seq != self._loaded_save_seq:
             self._load_unlocked()
 
     def _save_unlocked(self) -> None:
-        p = self._conquest_path()
-        bak = self._backup_path()
         self.data['save_seq'] = int(self.data.get('save_seq') or 0) + 1
         # Keep cooldowns compact
         cds = self.data.get('cooldowns') or {}
@@ -522,19 +506,11 @@ class ConquestManager:
         if len(self.data.get('history') or ()) > MAX_CAPTURE_HISTORY:
             self.data['history'] = list(self.data['history'])[-MAX_CAPTURE_HISTORY:]
 
-        payload = json.dumps(self.data, indent=2)
-        if p.is_file() and self._parse_file(p) is not None:
-            try:
-                self._atomic_write_text(bak, p.read_text(encoding='utf-8'))
-            except OSError:
-                try:
-                    shutil.copy2(p, bak)
-                except OSError:
-                    pass
-        self._atomic_write_text(p, payload)
-        if not bak.is_file():
-            self._atomic_write_text(bak, payload)
-        self._record_stat_unlocked()
+        if self.cluster_store.lock is self.lock:
+            self.cluster_store.save_conquest_unlocked(self.data)
+        else:
+            self.cluster_store.save_conquest(self.data)
+        self._loaded_save_seq = int(self.data['save_seq'])
 
     def _held_counts_unlocked(self) -> dict[str, int]:
         counts = {spec.faction_id: 0 for spec in factions_mod.FACTIONS}

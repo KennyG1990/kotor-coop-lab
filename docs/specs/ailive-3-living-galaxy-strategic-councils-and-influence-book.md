@@ -19,10 +19,16 @@ Without autonomous faction-level leadership reacting to territory flips, beacon 
 ## Scope & Target Functions
 
 - `kotor-coop/kotor_player2/ailive_councils.py` (new module, ported from `KennyG1990/x4_AiLive` `SPEC-409`, `SPEC-588`, `SPEC-608`, `aic_strategy.lua`, `aic_influence.lua`): `run_zero_llm_census`, `compute_faction_grievances`, `probabilistic_council_roll`, `convene_faction_council`, `stage1_deterministic_scorer` (offline fallback), `validate_council_move`
-- `kotor-coop/kotor_player2/sandbox_cluster.py`: cluster-wide `influence_book.json` ledger + periodic census tick (`zero` LLM calls during census)
+- `kotor-coop/kotor_player2/sandbox_cluster.py`: cluster-wide `influence_book.json` ledger + periodic census tick (`zero` LLM calls during census) + configurable `SandboxServerConfig` / Launcher / RCON settings (`council_enabled: bool = True`, `council_autonomy_mode: str = 'directives_only'`, `council_cadence_minutes: int = 10`, `council_max_llm_calls_per_hour: int = 12`)
 - `kotor-coop/kotor_player2/mmo_comlink.py` & `mmo_progression.py`: Comlink **Influence Book** UI showing each sitting's *casus belli*, candidate legal moves, chosen decree, and world outcome + spawning resulting Council decrees (beacon offensives, resistance contracts, tariffs, covert ops)
 
 ## Design & Contracts
+
+- **Server-Configurable World Autonomy (`council_autonomy_mode`):** Server admins pick world reactivity cleanly via Launcher UI / CLI / RCON `set` without code edits (`council_enabled`, `council_cadence_minutes`, `council_max_llm_calls_per_hour`):
+  - `'directives_only'` *(default)*: Faction Councils issue strategic directives, dynamic contracts/bounties, and timed defense alerts, while **only players** can shift permanent sector ownership—ensuring the galaxy never plays itself while everyone is offline.
+  - `'autonomous_skirmishes'`: Councils can also shift temporary local tariffs/rivalries and dispatch scheduled NPC warband waves without permanently flipping Warfront sovereignty.
+  - `'full_autonomous'`: Opt-in background NPC/Warfront conquest pressure pushes still strictly obeying stabilization locks, upkeep rules, and immutable HQ sanctuaries.
+  - Capping `council_max_llm_calls_per_hour` (or offline/disabled Player2) falls back deterministically to `SPEC-409` Stage 1 scoring.
 
 - **Stage 1 Zero-LLM 4X Census (`Explore / Expand / Exploit / Exterminate`):** On a periodic cluster cadence (e.g., every 10 minutes), deterministic code reads live `CONQUEST-1` / `CONQUEST-2` / `EVENT-1` telemetry (`held_zones`, `beacon_losses`, `contested_borders`, `harvester_shortages`, `exposed_agents`, `underdog_status`) into plain factual `StratPictureText` dossiers per faction (`0` LLM calls, `0` pre-scored advice).
 - **Probabilistic Bannerlord Roll (`RandomInt(100) < pressure`):** Events and player deeds accumulate response `pressure` per faction (`0..100`). Rather than deadlocking below a rigid threshold or spamming on fixed timers, each census tick rolls probabilistically against `pressure` (clearing pressure only when that faction speaks) and caps active sittings per cycle—guaranteeing an idle galaxy with zero conflict spends **`0` LLM calls/hour**.

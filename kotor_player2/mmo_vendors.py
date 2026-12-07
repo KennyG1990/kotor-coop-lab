@@ -18,6 +18,7 @@ import random
 import threading
 import time
 
+from . import cluster_store as store_mod
 from . import mmo_economy as econ
 from . import sandbox as sandbox_mod
 from . import settings_page
@@ -501,9 +502,14 @@ def _vendor_item_label(resref: str, name: str | None = None, metadata: dict | No
 class VendorManager:
     """Thread/cluster-safe persistent registry for consignment shelves, personal Vendor NPCs, ledgers & NPC buyers."""
 
-    def __init__(self, server_dir, *, lock=None):
+    def __init__(self, server_dir, *, lock=None, cluster_store=None):
         self.server_dir = Path(server_dir)
         self.lock = lock if lock is not None else threading.RLock()
+        self.cluster_store = (
+            cluster_store
+            if cluster_store is not None
+            else store_mod.ClusterStore(self.server_dir, lock=self.lock, keep_open=False)
+        )
         self.data: dict = {}
         self._load()
 
@@ -544,27 +550,26 @@ class VendorManager:
                     pass
 
     def _load_unlocked(self) -> dict:
-        p = self._vendors_path()
         state = self._empty_state()
-        if p.is_file():
+        raw = (
+            self.cluster_store.load_vendors_unlocked()
+            if (self.cluster_store.lock is self.lock)
+            else self.cluster_store.load_vendors()
+        )
+        if isinstance(raw, dict):
+            for key in ('shelves', 'player_vendors', 'listings', 'npc_quota'):
+                if isinstance(raw.get(key), dict):
+                    state[key] = raw[key]
+            if isinstance(raw.get('payout_history'), list):
+                state['payout_history'] = raw['payout_history'][-200:]
             try:
-                raw = json.loads(p.read_text(encoding='utf-8'))
-            except Exception:
-                raw = {}
-            if isinstance(raw, dict):
-                for key in ('shelves', 'player_vendors', 'listings', 'npc_quota'):
-                    if isinstance(raw.get(key), dict):
-                        state[key] = raw[key]
-                if isinstance(raw.get('payout_history'), list):
-                    state['payout_history'] = raw['payout_history'][-200:]
-                try:
-                    state['next_listing_id'] = max(1, int(raw.get('next_listing_id') or 1))
-                except (TypeError, ValueError):
-                    pass
-                try:
-                    state['next_vendor_id'] = max(1, int(raw.get('next_vendor_id') or 1))
-                except (TypeError, ValueError):
-                    pass
+                state['next_listing_id'] = max(1, int(raw.get('next_listing_id') or 1))
+            except (TypeError, ValueError):
+                pass
+            try:
+                state['next_vendor_id'] = max(1, int(raw.get('next_vendor_id') or 1))
+            except (TypeError, ValueError):
+                pass
         self.data = state
         return state
 
@@ -573,7 +578,10 @@ class VendorManager:
             return self._load_unlocked()
 
     def _save_unlocked(self) -> None:
-        self._atomic_write_json(self._vendors_path(), self.data)
+        if self.cluster_store.lock is self.lock:
+            self.cluster_store.save_vendors_unlocked(self.data)
+        else:
+            self.cluster_store.save_vendors(self.data)
 
     def _alloc_listing_id(self) -> str:
         idx = int(self.data.get('next_listing_id') or 1)

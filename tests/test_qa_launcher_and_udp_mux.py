@@ -159,6 +159,73 @@ class TestClusterUdpMuxAndLauncherQA(unittest.TestCase):
         self.assertIn('_syncServerActionButtons(curSrv)', fn_body)
         self.assertNotIn('finally {\n    btn.disabled = false;', fn_body)
 
+    def test_udp_mux_concurrent_same_ip_nonce_out_of_order_and_spoof_rejection(self):
+        shard_korr = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        shard_dant = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        shard_gw = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        for s in (shard_korr, shard_dant, shard_gw):
+            s.bind(('127.0.0.1', 0))
+            s.settimeout(2.0)
+        korr_port = int(shard_korr.getsockname()[1])
+        dant_port = int(shard_dant.getsockname()[1])
+        gw_port = int(shard_gw.getsockname()[1])
+        front_port = eng_mod.available_port(socket.SOCK_DGRAM)
+
+        mux = sandbox_cluster.ClusterUdpMux('127.0.0.1', front_port, gw_port, idle_timeout_sec=30.0)
+        c_korr = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        c_dant = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        c_spoof = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        for s in (c_korr, c_dant, c_spoof):
+            s.bind(('127.0.0.1', 0))
+            s.settimeout(2.0)
+
+        try:
+            # Player A & Player B share 127.0.0.1 and concurrently reserve transfers to korr_m33aa & danm13
+            nonce_korr = mux.reserve_transfer('127.0.0.1', korr_port, ttl_sec=10.0)
+            nonce_dant = mux.reserve_transfer('127.0.0.1', dant_port, ttl_sec=10.0)
+            self.assertEqual(len(nonce_korr), 16)
+            self.assertNotEqual(nonce_korr, nonce_dant)
+
+            # Negative spoof checks: wrong nonce + wrong IP + expired nonce MUST be dropped without opening sockets
+            bad_pkt = sandbox_cluster.MUX_ROUTE_MAGIC + b'\xde\xad\xbe\xef\xca\xfe\xba\xbe' + b'spoof'
+            c_spoof.sendto(bad_pkt, ('127.0.0.1', front_port))
+            nonce_wrong_ip = mux.reserve_transfer('10.20.30.40', dant_port, ttl_sec=10.0)
+            c_spoof.sendto(
+                sandbox_cluster.MUX_ROUTE_MAGIC + bytes.fromhex(nonce_wrong_ip) + b'wrong-ip',
+                ('127.0.0.1', front_port),
+            )
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline and mux.transfer_mismatches < 2:
+                time.sleep(0.02)
+            self.assertGreaterEqual(mux.transfer_mismatches, 2)
+            self.assertGreaterEqual(mux.packets_dropped, 2)
+
+            # Out-of-order arrival: Player B (danm13) arrives BEFORE Player A (korr_m33aa) -> 100% isolated!
+            c_dant.sendto(
+                sandbox_cluster.MUX_ROUTE_MAGIC + bytes.fromhex(nonce_dant) + b'hello-dantooine',
+                ('127.0.0.1', front_port),
+            )
+            pkt_d, _ = shard_dant.recvfrom(1024)
+            self.assertEqual(pkt_d, b'hello-dantooine')
+
+            c_korr.sendto(
+                sandbox_cluster.MUX_ROUTE_MAGIC + bytes.fromhex(nonce_korr) + b'hello-korriban',
+                ('127.0.0.1', front_port),
+            )
+            pkt_k, _ = shard_korr.recvfrom(1024)
+            self.assertEqual(pkt_k, b'hello-korriban')
+
+            self.assertEqual(mux.transfer_matches, 2)
+            self.assertTrue(mux.transfer_claimed(nonce_korr))
+            self.assertTrue(mux.transfer_claimed(nonce_dant))
+        finally:
+            mux.stop()
+            for s in (shard_korr, shard_dant, shard_gw, c_korr, c_dant, c_spoof):
+                try:
+                    s.close()
+                except OSError:
+                    pass
+
 
 if __name__ == '__main__':
     unittest.main()

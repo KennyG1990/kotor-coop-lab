@@ -26,6 +26,7 @@ import random
 import threading
 import time
 
+from . import cluster_store as store_mod
 from . import conquest as conquest_mod
 from . import factions as factions_mod
 from . import mmo_economy as econ
@@ -842,10 +843,15 @@ def _step_session_action(session: dict, action: str) -> tuple[bool, str]:
 class CraftingManager:
     """Thread/cluster-safe persistent state for planetary materials, sub-components, schematics, & crafted gear."""
 
-    def __init__(self, server_dir, *, server_seed: int = 42, lock=None):
+    def __init__(self, server_dir, *, server_seed: int = 42, lock=None, cluster_store=None):
         self.server_dir = Path(server_dir)
         self.server_seed = int(server_seed)
         self.lock = lock if lock is not None else threading.RLock()
+        self.cluster_store = (
+            cluster_store
+            if cluster_store is not None
+            else store_mod.ClusterStore(self.server_dir, lock=self.lock, keep_open=False)
+        )
         self.data: dict = {}
         self.sessions: dict[str, dict] = {}
         self._load()
@@ -889,36 +895,35 @@ class CraftingManager:
                     pass
 
     def _load_unlocked(self) -> dict:
-        p = self._crafting_path()
         state = self._empty_state(self.server_seed)
-        if p.is_file():
+        raw = (
+            self.cluster_store.load_crafting_unlocked()
+            if (self.cluster_store.lock is self.lock)
+            else self.cluster_store.load_crafting()
+        )
+        if isinstance(raw, dict):
+            if isinstance(raw.get('players'), dict):
+                state['players'] = raw['players']
+            if isinstance(raw.get('crafted_ledger'), dict):
+                state['crafted_ledger'] = raw['crafted_ledger']
+            if isinstance(raw.get('work_orders'), list):
+                state['work_orders'] = raw['work_orders']
+            if isinstance(raw.get('pending_deliveries'), dict):
+                state['pending_deliveries'] = raw['pending_deliveries']
+            if isinstance(raw.get('pending_payouts'), dict):
+                state['pending_payouts'] = raw['pending_payouts']
             try:
-                raw = json.loads(p.read_text(encoding='utf-8'))
-            except Exception:
-                raw = {}
-            if isinstance(raw, dict):
-                if isinstance(raw.get('players'), dict):
-                    state['players'] = raw['players']
-                if isinstance(raw.get('crafted_ledger'), dict):
-                    state['crafted_ledger'] = raw['crafted_ledger']
-                if isinstance(raw.get('work_orders'), list):
-                    state['work_orders'] = raw['work_orders']
-                if isinstance(raw.get('pending_deliveries'), dict):
-                    state['pending_deliveries'] = raw['pending_deliveries']
-                if isinstance(raw.get('pending_payouts'), dict):
-                    state['pending_payouts'] = raw['pending_payouts']
-                try:
-                    state['next_sub_id'] = max(1, int(raw.get('next_sub_id') or 1))
-                except (TypeError, ValueError):
-                    pass
-                try:
-                    state['next_craft_id'] = max(1, int(raw.get('next_craft_id') or 1))
-                except (TypeError, ValueError):
-                    pass
-                try:
-                    state['next_order_id'] = max(1, int(raw.get('next_order_id') or 1))
-                except (TypeError, ValueError):
-                    pass
+                state['next_sub_id'] = max(1, int(raw.get('next_sub_id') or 1))
+            except (TypeError, ValueError):
+                pass
+            try:
+                state['next_craft_id'] = max(1, int(raw.get('next_craft_id') or 1))
+            except (TypeError, ValueError):
+                pass
+            try:
+                state['next_order_id'] = max(1, int(raw.get('next_order_id') or 1))
+            except (TypeError, ValueError):
+                pass
         self.data = state
         return state
 
@@ -927,7 +932,10 @@ class CraftingManager:
             return self._load_unlocked()
 
     def _save_unlocked(self) -> None:
-        self._atomic_write_json(self._crafting_path(), self.data)
+        if self.cluster_store.lock is self.lock:
+            self.cluster_store.save_crafting_unlocked(self.data)
+        else:
+            self.cluster_store.save_crafting(self.data)
 
     @staticmethod
     def _empty_crafter(name: str) -> dict:

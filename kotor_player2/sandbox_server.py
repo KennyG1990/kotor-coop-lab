@@ -31,6 +31,7 @@ import time
 
 from . import (
     backend,
+    cluster_store as store_mod,
     conquest as conquest_mod,
     diagnostics as diag_mod,
     engine as eng_mod,
@@ -866,7 +867,7 @@ class SandboxServerDaemon(
 
     def __init__(self, root, host, server_dir, config: SandboxServerConfig, *,
                  ai_router=None, seed=None, transfer_callback=None, broadcast_callback=None,
-                 shared_players_lock=None, game_dir=None, conquest_mgr=None):
+                 shared_players_lock=None, game_dir=None, conquest_mgr=None, cluster_store=None):
         self.root = Path(root)
         self.game_dir = Path(game_dir) if game_dir is not None else (self.root / 'test-install')
         self.host = host
@@ -879,6 +880,15 @@ class SandboxServerDaemon(
         self.transfer_callback = transfer_callback
         self.broadcast_callback = broadcast_callback
         self.shared_players_lock = shared_players_lock
+        self._owns_cluster_store = cluster_store is None
+        self.cluster_store = (
+            cluster_store
+            if cluster_store is not None
+            else store_mod.ClusterStore(self.server_dir, lock=self.shared_players_lock, keep_open=False)
+        )
+        self._supports_poll_events = None
+        self._last_relay_messages = []
+        self._last_step_snapshot = None
 
         self.leader_id = None
         self.player_id = None
@@ -953,12 +963,18 @@ class SandboxServerDaemon(
         self.zone_consignment_vendor = None
         self.zone_player_vendors = {}
         self.trade_mgr = econ_mod.TradeManager()
-        self.guild_mgr = social_mod.GuildManager(self.server_dir, lock=self.shared_players_lock)
+        self.guild_mgr = social_mod.GuildManager(
+            self.server_dir, lock=self.shared_players_lock, cluster_store=self.cluster_store
+        )
         self.ops_mgr = raids_mod.OpsGroupManager(self.server_dir, lock=self.shared_players_lock)
         self.shard_key = self.config.zone_id
         self.whisper_mgr = social_mod.WhisperManager()
-        self.vendor_mgr = vendors_mod.VendorManager(self.server_dir, lock=self.shared_players_lock)
-        self.craft_mgr = craft_mod.CraftingManager(self.server_dir, lock=self.shared_players_lock)
+        self.vendor_mgr = vendors_mod.VendorManager(
+            self.server_dir, lock=self.shared_players_lock, cluster_store=self.cluster_store
+        )
+        self.craft_mgr = craft_mod.CraftingManager(
+            self.server_dir, lock=self.shared_players_lock, cluster_store=self.cluster_store
+        )
         self.conquest_mgr = (
             conquest_mgr
             if conquest_mgr is not None
@@ -966,6 +982,7 @@ class SandboxServerDaemon(
                 self.server_dir,
                 galaxy_mode=self.config.galaxy_mode,
                 lock=self.shared_players_lock,
+                cluster_store=self.cluster_store,
             )
         )
         self.zone_consignment_vendor = None
@@ -1091,12 +1108,19 @@ class SandboxServerDaemon(
             updated_names.append(pname)
         if updated_names:
             self._last_vault_sync = time.monotonic()
-            self._save_players(names=updated_names)
+            self._save_players(names=updated_names, write_vaults=True)
         return len(updated_names)
 
     def import_player_vault(self, name: str) -> bool:
         """Seed a player's persisted authoritative vault snapshot into C++ before they connect."""
         prec = self._ensure_player(name, refresh_from_disk=True)
+        store = getattr(self, 'cluster_store', None)
+        if store is not None:
+            vtok, vb64 = self._call_store(store.load_player_vault_unlocked, store.load_player_vault, name)
+            if vtok and vtok != '0':
+                prec['owner_token'] = vtok
+            if vb64:
+                prec['vault_b64'] = vb64
         tok = str(prec.get('owner_token') or '').strip()
         b64 = str(prec.get('vault_b64') or '').strip()
         if not tok or tok == '0' or not b64:
@@ -1105,9 +1129,6 @@ class SandboxServerDaemon(
             res = self._sandbox_op('vault_import', name, tok, b64)
             return bool((res or {}).get('ok', True))
         except Exception:
-            return False
-
-        else:
             return False
 
     def _latest_clients(self):
@@ -1197,7 +1218,27 @@ class SandboxServerDaemon(
         except (OSError, ValueError):
             return None
 
+    def _call_store(self, unlocked_fn, locked_fn, *args, **kwargs):
+        store = self.cluster_store
+        lock = self.shared_players_lock
+        if lock is not None:
+            lock.acquire()
+            try:
+                if store.lock is lock:
+                    return unlocked_fn(*args, **kwargs)
+                return locked_fn(*args, **kwargs)
+            finally:
+                lock.release()
+        return locked_fn(*args, **kwargs)
+
     def _load_players(self):
+        store = getattr(self, 'cluster_store', None)
+        if store is not None:
+            return self._call_store(
+                store.load_all_players_unlocked,
+                store.load_all_players,
+                include_vaults=True,
+            )
         p = self._players_path()
         bak = self._players_backup_path()
         lock = self.shared_players_lock
@@ -1220,7 +1261,21 @@ class SandboxServerDaemon(
             if lock is not None:
                 lock.release()
 
-    def _save_players(self, names=None):
+    def _save_players(self, names=None, *, write_vaults: bool = False):
+        store = getattr(self, 'cluster_store', None)
+        if store is not None:
+            target_names = set(names) if names is not None else (set(self._dirty_players) | set(self._active_guest_names))
+            subset = {pname: self.players[pname] for pname in target_names if pname in self.players}
+            if subset:
+                self._call_store(
+                    store.save_players_unlocked,
+                    store.save_players,
+                    subset,
+                    write_vaults=write_vaults,
+                )
+            if names is None:
+                self._dirty_players.clear()
+            return
         p = self._players_path()
         bak = self._players_backup_path()
         lock = self.shared_players_lock
@@ -1351,14 +1406,32 @@ class SandboxServerDaemon(
         cur = self.players.get(name)
         rec = None if refresh_from_disk else cur
         if rec is None:
-            disk = self._load_players()
-            if name in disk and isinstance(disk[name], dict):
+            store = getattr(self, 'cluster_store', None)
+            disk_row = None
+            if store is not None:
+                disk_row = self._call_store(
+                    store.load_player_unlocked,
+                    store.load_player,
+                    name,
+                    include_vault=False,
+                )
+            else:
+                disk = self._load_players()
+                if name in disk and isinstance(disk[name], dict):
+                    disk_row = disk[name]
+            if isinstance(disk_row, dict):
                 if isinstance(cur, dict):
+                    prev_vault = str(cur.get('vault_b64') or '')
+                    prev_tok = str(cur.get('owner_token') or '')
                     cur.clear()
-                    cur.update(disk[name])
+                    cur.update(disk_row)
+                    if prev_vault and not cur.get('vault_b64'):
+                        cur['vault_b64'] = prev_vault
+                    if prev_tok and not cur.get('owner_token'):
+                        cur['owner_token'] = prev_tok
                     rec = cur
                 else:
-                    rec = disk[name]
+                    rec = disk_row
                     self.players[name] = rec
             elif isinstance(cur, dict):
                 rec = cur
@@ -1619,6 +1692,11 @@ class SandboxServerDaemon(
                     if motd:
                         self._say_private(ag, aname, f"[MOTD] {motd}")
 
+    def consume_relay_messages(self) -> list:
+        msgs = list(getattr(self, '_last_relay_messages', ()) or ())
+        self._last_relay_messages = []
+        return msgs
+
     def step(self):
         """Advance server tick: real-time zero-pause enforcement, chests, spawns, boss, chat, GTA bots."""
         now = time.monotonic()
@@ -1626,6 +1704,24 @@ class SandboxServerDaemon(
             self.ai_router.drain_completed(now=now)
         dump = self.host.state('dumpstate 1000')
         net = self.host.state('netstatus')
+        polled_chat = None
+        polled_events = None
+        self._last_relay_messages = []
+        if getattr(self, '_supports_poll_events', None) is not False:
+            try:
+                pe = self._sandbox_op('poll_events')
+            except RuntimeError as err:
+                msg = str(err).lower()
+                if getattr(self, '_supports_poll_events', None) is None and ('unknown' in msg or 'usage:' in msg or 'unsupported' in msg):
+                    self._supports_poll_events = False
+            else:
+                if isinstance(pe, dict) and 'chat' in pe and 'events' in pe:
+                    self._supports_poll_events = True
+                    polled_chat = pe.get('chat') or ()
+                    polled_events = pe.get('events') or ()
+                    self._last_relay_messages = list(pe.get('messages') or ())
+                elif getattr(self, '_supports_poll_events', None) is None:
+                    self._supports_poll_events = False
         self._clear_story_blockers(dump)
         if self.zone.zone_id == 'liv_m99aa':
             self._cleanup_liv_m99aa_npcs(dump.get('nearby'))
@@ -1646,9 +1742,9 @@ class SandboxServerDaemon(
         self._provision_new_guests(net.get('clients') or [])
         by_id = {x.get('id'): x for x in (dump.get('nearby') or []) if isinstance(x, dict) and x.get('id')}
         self._update_combat_and_spawns(net, dump, now)
-        self._process_chat_and_clicks(net, by_id=by_id)
+        self._process_chat_and_clicks(net, by_id=by_id, chat_lines=polled_chat)
         clients = net.get('clients') or []
-        self._poll_interactions(clients, by_id, now)
+        self._poll_interactions(clients, by_id, now, polled_events=polled_events)
         self._publish_mmo_hud(clients, by_id, now)
         if (now - self._last_vendor_tick) >= 15.0:
             self._last_vendor_tick = now
@@ -1682,10 +1778,14 @@ class SandboxServerDaemon(
             self.last_status_write = now
             if self.transfer_callback is None:
                 self.write_status(net=net)
+        self._last_step_snapshot = (net, dump)
+        return (net, dump)
 
     def shutdown(self):
         if hasattr(self.ai_router, 'shutdown'):
             self.ai_router.shutdown(wait=False)
+        if getattr(self, '_owns_cluster_store', False) and getattr(self, 'cluster_store', None) is not None:
+            self.cluster_store.close()
 
     def write_status(self, *, net=None):
         clients = (net or {}).get('clients') or []

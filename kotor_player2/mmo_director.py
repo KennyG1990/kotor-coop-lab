@@ -577,6 +577,22 @@ class WorldDirectorMixin:
             args = [int(cid), hp_spec, fp_pool, ai_profile, spells_csv, feats_csv]
             if eff_level is not None:
                 args.append(int(eff_level))
+            raw_dmg_mult = getattr(
+                self.config,
+                'boss_damage_multiplier' if tier == 'raid_boss' else 'enemy_damage_multiplier',
+                1.0,
+            )
+            try:
+                dmg_mult = float(1.0 if raw_dmg_mult is None else raw_dmg_mult)
+            except (TypeError, ValueError):
+                dmg_mult = 1.0
+            if not math.isfinite(dmg_mult):
+                dmg_mult = 1.0
+            dmg_mult = max(0.25, min(5.0, dmg_mult))
+            if abs(dmg_mult - 1.0) >= 1e-4:
+                if eff_level is None:
+                    args.append('-')
+                args.append(f'{dmg_mult:.3f}')
             res = self._sandbox_op('tune_npc', *args)
             return int(res.get('maxhp') or 0) if isinstance(res, dict) else 0
         except RuntimeError:
@@ -1889,6 +1905,21 @@ class WorldDirectorMixin:
             del self._seen_cast_keys[k]
         for k in [tid for tid, pr in self._force_primers.items() if now > float(pr.get('expires_at') or 0.0)]:
             del self._force_primers[k]
+        has_combat_entities = bool(
+            (not self._zone_is_safe())
+            or self.boss
+            or self.camps
+            or self.patrols
+            or self.trials
+            or self.hidden_spawns
+            or self.relic_rift
+            or any(
+                isinstance(sp, dict) and sp.get('champion_id')
+                for sp in (self.dq_spawns or {}).values()
+            )
+        )
+        if not has_combat_entities:
+            return
         for c in living_guests or ():
             g = c.get('guest') or {}
             gid = g.get('id')

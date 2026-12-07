@@ -1,0 +1,185 @@
+"""SQLite WAL concurrency, atomic rollback, blob separation, and legacy migration tests (`DATA-1`)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from kotor_player2 import cluster_store as store_mod  # noqa: E402
+from kotor_player2 import conquest as conquest_mod  # noqa: E402
+from kotor_player2 import mmo_crafting as craft_mod  # noqa: E402
+from kotor_player2 import mmo_social as social_mod  # noqa: E402
+from kotor_player2 import mmo_vendors as vendors_mod  # noqa: E402
+
+
+class ClusterStoreTests(unittest.TestCase):
+    def test_vault_blob_separation_and_submillisecond_hot_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with store_mod.ClusterStore(tmp, keep_open=True) as store:
+                heavy_b64 = 'Q' * 32768
+                seed_players = {
+                    f'Hero{i}': {
+                        'name': f'Hero{i}',
+                        'credits': 500 + i,
+                        'xp_granted': 100 * i,
+                        'owner_token': f'tok_{i}',
+                        'vault_b64': heavy_b64,
+                    }
+                    for i in range(20)
+                }
+                self.assertEqual(store.save_players(seed_players, write_vaults=True), 20)
+                self.assertEqual(store.vault_blob_writes, 20)
+
+                # Confirm WAL mode + vault_b64 excluded from players.profile_json
+                conn = sqlite3.connect(store.db_path)
+                try:
+                    jmode = conn.execute('PRAGMA journal_mode').fetchone()[0]
+                    self.assertEqual(str(jmode).lower(), 'wal')
+                    pjson = conn.execute("SELECT profile_json FROM players WHERE name = 'Hero5'").fetchone()[0]
+                    self.assertNotIn('vault_b64', pjson)
+                    self.assertNotIn('QQQQ', pjson)
+                    v_ts_before = conn.execute(
+                        "SELECT updated_at FROM player_vaults WHERE name = 'Hero5'"
+                    ).fetchone()[0]
+                finally:
+                    conn.close()
+
+                # 200 hot-path profile updates on Hero5 MUST skip player_vaults & stay < 1.0ms avg
+                t0 = time.perf_counter()
+                for step in range(200):
+                    store.save_players(
+                        {'Hero5': {**seed_players['Hero5'], 'credits': 505 + step, 'xp_granted': 500 + step}},
+                        write_vaults=False,
+                    )
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                avg_ms = elapsed_ms / 200.0
+                self.assertEqual(store.vault_blob_writes, 20)
+                self.assertLess(avg_ms, 1.0, f'Expected <1.0ms per WAL row update, got {avg_ms:.3f}ms')
+
+                loaded_single = store.load_player('Hero5', include_vault=False)
+                self.assertEqual(loaded_single['credits'], 505 + 199)
+                tok, b64 = store.load_player_vault('Hero5')
+                self.assertEqual(tok, 'tok_5')
+                self.assertEqual(len(b64), 32768)
+
+                conn2 = sqlite3.connect(store.db_path)
+                try:
+                    v_ts_after = conn2.execute(
+                        "SELECT updated_at FROM player_vaults WHERE name = 'Hero5'"
+                    ).fetchone()[0]
+                    self.assertEqual(v_ts_before, v_ts_after)
+                finally:
+                    conn2.close()
+
+    def test_atomic_multi_system_transaction_rollback_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with store_mod.ClusterStore(tmp, keep_open=True) as store:
+                store.save_players({'Hero': {'name': 'Hero', 'credits': 500}})
+                cmgr = conquest_mod.ConquestManager(tmp, galaxy_mode='k1', cluster_store=store, lock=store.lock)
+                cmgr.apply_beacon_action('tar_m03aa', 'Scout', 'hidden_beks', delta=10.0, now=100.0)
+                initial_conquest = dict(cmgr.data)
+
+                with self.assertRaises(RuntimeError):
+                    with store.transaction():
+                        store.save_players_unlocked({'Hero': {'name': 'Hero', 'credits': 99999}})
+                        bad_state = json.loads(json.dumps(initial_conquest))
+                        bad_state['territories']['tar_m03aa']['owner'] = 'jedi_order'
+                        bad_state['save_seq'] = int(bad_state.get('save_seq') or 0) + 1
+                        store.save_conquest_unlocked(bad_state)
+                        raise RuntimeError('simulated crash mid-transaction')
+
+                self.assertEqual(store.load_player('Hero')['credits'], 500)
+                self.assertEqual(store.load_conquest()['territories']['tar_m03aa']['owner'], '')
+
+    def test_legacy_json_and_corrupt_backup_lossless_migration_all_5_domains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Corrupt primary players.json + valid players.json.bak
+            (root / 'players.json').write_text('{"Hero": {"credits":', encoding='utf-8')
+            (root / 'players.json.bak').write_text(json.dumps({
+                'Hero': {'name': 'Hero', 'credits': 1234, 'owner_token': 'tok9', 'vault_b64': 'QUJD'},
+                'Mira': {'name': 'Mira', 'credits': 777},
+            }), encoding='utf-8')
+
+            cmgr_seed = {'version': 1, 'galaxy_mode': 'k1', 'save_seq': 7, 'territories': {
+                'tar_m03aa': {'zone_id': 'tar_m03aa', 'owner': 'sith_academy', 'challenger': 'hidden_beks', 'progress': 40.0, 'challenger_pressure': {'hidden_beks': 40.0}},
+            }, 'cooldowns': {'h:tar_m03aa': 1234.0}, 'rally_cooldowns': {}, 'history': [{'winner': 'sith_academy'}]}
+            (root / 'conquest.json').write_text(json.dumps(cmgr_seed), encoding='utf-8')
+
+            (root / 'guilds.json').write_text(json.dumps({
+                'ORDO': {'tag': 'ORDO', 'name': 'Clan Ordo', 'leader': 'Hero', 'members': ['Hero', 'Mira']}
+            }), encoding='utf-8')
+            (root / 'guild_invites.json').write_text(json.dumps({'cando': 'ORDO'}), encoding='utf-8')
+
+            (root / 'crafting.json').write_text(json.dumps({
+                'version': 1, 'server_seed': 42, 'next_sub_id': 9, 'next_craft_id': 4, 'next_order_id': 2,
+                'players': {'hero': {'name': 'Hero', 'specializations': ['artifice']}},
+                'crafted_ledger': {'cr00001': {'name': 'Master Saber'}},
+                'work_orders': [], 'pending_deliveries': {}, 'pending_payouts': {},
+            }), encoding='utf-8')
+
+            (root / 'vendors.json').write_text(json.dumps({
+                'version': 1, 'next_listing_id': 3, 'next_vendor_id': 2,
+                'shelves': {}, 'player_vendors': {}, 'npc_quota': {}, 'payout_history': [],
+                'listings': {'L0001': {'listing_id': 'L0001', 'resref': 'g_w_vbroswrd01', 'price': 250, 'status': 'listed'}},
+            }), encoding='utf-8')
+
+            with store_mod.ClusterStore(root, keep_open=True) as store:
+                self.assertEqual(set(store.migrated_domains), {'players', 'conquest', 'guilds', 'crafting', 'vendors'})
+                self.assertEqual(store.load_player('Hero')['credits'], 1234)
+                self.assertEqual(store.load_player_vault('Hero'), ('tok9', 'QUJD'))
+                self.assertEqual(store.load_player('Mira')['credits'], 777)
+
+                cm = conquest_mod.ConquestManager(root, galaxy_mode='k1', cluster_store=store, lock=store.lock)
+                self.assertEqual(cm.get_territory('tar_m03aa')['owner'], 'sith_academy')
+                self.assertEqual(cm.data['save_seq'], 7)
+
+                gm = social_mod.GuildManager(root, cluster_store=store, lock=store.lock)
+                self.assertEqual(gm.guild_of('Mira')['tag'], 'ORDO')
+                self.assertEqual(gm.invites['cando'], 'ORDO')
+
+                crm = craft_mod.CraftingManager(root, cluster_store=store, lock=store.lock)
+                self.assertEqual(crm.get_specializations('Hero'), ['artifice'])
+                self.assertIn('cr00001', crm.data['crafted_ledger'])
+
+                vm = vendors_mod.VendorManager(root, cluster_store=store, lock=store.lock)
+                self.assertEqual(vm.data['listings']['L0001']['price'], 250)
+
+                for fname in ('players.json.bak', 'conquest.json', 'guilds.json', 'crafting.json', 'vendors.json'):
+                    self.assertTrue((root / 'legacy-json-backup' / fname).is_file())
+
+    def test_12_thread_concurrent_writes_under_wal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shared_lock = threading.RLock()
+            with store_mod.ClusterStore(tmp, lock=shared_lock, keep_open=True) as store:
+                cm = conquest_mod.ConquestManager(tmp, galaxy_mode='k1', lock=shared_lock, cluster_store=store, cooldown_sec=0.0)
+                errors = []
+
+                def _worker(tid: int):
+                    try:
+                        for step in range(15):
+                            pname = f'P{tid}'
+                            store.save_players({pname: {'name': pname, 'credits': 100 + step}})
+                            cm.apply_beacon_action('tar_m03aa', pname, 'jedi_order', delta=1.0, now=1000.0 + step)
+                    except Exception as exc:
+                        errors.append(exc)
+
+                threads = [threading.Thread(target=_worker, args=(i,)) for i in range(12)]
+                for th in threads:
+                    th.start()
+                for th in threads:
+                    th.join(timeout=15.0)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(store.load_all_players(include_vaults=False)), 12)
+
+
+if __name__ == '__main__':
+    unittest.main()

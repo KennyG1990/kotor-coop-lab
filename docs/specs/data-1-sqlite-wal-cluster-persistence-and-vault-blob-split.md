@@ -3,11 +3,11 @@ id: DATA-1
 title: Transactional SQLite WAL Cluster Persistence & Vault Blob Separation
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: architecture, performance, persistence, cluster, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/conquest.py, kotor-coop/kotor_player2/mmo_crafting.py, kotor-coop/kotor_player2/mmo_vendors.py, kotor-coop/kotor_player2/mmo_social.py
-commits: Pending implementation
-validation: Pending SQLite WAL concurrency/crash-recovery tests and hot-path write benchmark
+source_ref: kotor-coop/kotor_player2/cluster_store.py, kotor-coop/kotor_player2/sandbox_server.py, kotor-coop/kotor_player2/conquest.py, kotor-coop/kotor_player2/mmo_crafting.py, kotor-coop/kotor_player2/mmo_vendors.py, kotor-coop/kotor_player2/mmo_social.py
+commits: main (Option A Foundation Hardening wave)
+validation: tests/test_cluster_store.py, tests/test_conquest.py, tests/test_sandbox_server.py, validation/2026-12-07-perf1-data1-net1-bug11-e2e.json (4/4 live E2E passed; WAL + vault split + restart continuity), full pytest suite (2116 passed)
 ---
 
 # [DATA-1] Transactional SQLite WAL Cluster Persistence & Vault Blob Separation

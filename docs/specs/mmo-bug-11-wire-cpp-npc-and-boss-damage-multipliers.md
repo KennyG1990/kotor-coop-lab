@@ -3,11 +3,11 @@ id: MMO-BUG-11
 title: Wire C++ NPC & Boss Damage Multipliers into tune_npc & Combat Resolution
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: bug, combat, engine, config, spec-sheet, repo:kotor-unscripted
-source_ref: kotor_player2/sandbox_server.py:159-160, kotor_player2/mmo_director.py:530-577, engine/src/libs/game/coopfree.cpp:3083
-commits: Pending implementation
-validation: Pending C++ GTest and live Hardcore vs Standard combat damage telemetry
+source_ref: kotor-coop/engine/include/reone/game/object/creature.h, kotor-coop/engine/src/libs/game/coopflows.cpp, kotor-coop/engine/src/libs/game/coopfree.cpp, kotor-coop/kotor_player2/mmo_director.py
+commits: main (Option A Foundation Hardening wave)
+validation: C++ GTest 70/70 passed (CoopDedicatedSessionTest.tune_npc_damage_multiplier_and_poll_events), tests/test_perf_and_hardening.py (6/6 passed), validation/2026-12-07-perf1-data1-net1-bug11-e2e.json (4/4 live E2E passed; 1.0x avg 15.33 vs 4.0x avg 50.67, neg_rejected=true), full pytest suite (2116 passed)
 ---
 
 # [MMO-BUG-11] Wire C++ NPC & Boss Damage Multipliers into tune_npc & Combat Resolution

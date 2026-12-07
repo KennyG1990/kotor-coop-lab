@@ -181,21 +181,31 @@ class ConquestCoreAndEdgeTests(unittest.TestCase):
             self.assertFalse(r_uk['ok'])
             self.assertEqual(r_uk['reason'], 'unknown_faction')
 
-            # First valid click writes both conquest.json and conquest.json.bak
+            # First valid click writes state durably into cluster.db (WAL) across fresh reload
             ok1 = mgr.apply_beacon_action('tar_m03aa', 'BekOne', 'hidden_beks', delta=50.0, now=500.0)
             self.assertTrue(ok1['ok'])
+            self.assertTrue((Path(tmp) / 'cluster.db').is_file())
             cd_blk = mgr.apply_beacon_action('tar_m03aa', 'BekOne', 'hidden_beks', delta=50.0, now=510.0)
             self.assertFalse(cd_blk['ok'])
             self.assertEqual(cd_blk['reason'], 'beacon_cooldown')
 
-            # Corrupt conquest.json and verify automatic recovery from .bak
-            cpath = Path(tmp) / 'conquest.json'
-            self.assertTrue((Path(tmp) / 'conquest.json.bak').is_file())
-            cpath.write_text('{corrupt-json', encoding='utf-8')
-            recovered = conquest_mod.ConquestManager(tmp, galaxy_mode='k1', cooldown_sec=30.0)
+            reloaded = conquest_mod.ConquestManager(tmp, galaxy_mode='k1', cooldown_sec=30.0)
+            t_rel = reloaded.get_territory('tar_m03aa', now=600.0)
+            self.assertEqual(t_rel['challenger'], 'hidden_beks')
+            self.assertAlmostEqual(t_rel['progress'], 80.0, places=1)  # 50 * 1.6 underdog
+
+            # Corrupt legacy conquest.json + valid conquest.json.bak auto-recovers into cluster.db
+            legacy_dir = Path(tmp) / 'legacy'
+            legacy_dir.mkdir()
+            (legacy_dir / 'conquest.json').write_text('{corrupt-json', encoding='utf-8')
+            (legacy_dir / 'conquest.json.bak').write_text(
+                json.dumps(reloaded.data), encoding='utf-8'
+            )
+            recovered = conquest_mod.ConquestManager(legacy_dir, galaxy_mode='k1', cooldown_sec=30.0)
             t = recovered.get_territory('tar_m03aa', now=600.0)
             self.assertEqual(t['challenger'], 'hidden_beks')
-            self.assertAlmostEqual(t['progress'], 80.0, places=1)  # 50 * 1.6 underdog
+            self.assertAlmostEqual(t['progress'], 80.0, places=1)
+            self.assertTrue((legacy_dir / 'cluster.db').is_file())
 
     def test_non_reentrant_lock_and_12_thread_storm(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -234,7 +244,7 @@ class ConquestCoreAndEdgeTests(unittest.TestCase):
                 th.join(timeout=15.0)
             self.assertEqual(errors, [])
 
-            raw = json.loads((Path(tmp) / 'conquest.json').read_text(encoding='utf-8'))
+            raw = mgr.cluster_store.load_conquest()
             for zid, trec in raw['territories'].items():
                 self.assertTrue(0.0 <= float(trec['progress']) <= 100.0, zid)
                 if trec['owner']:
