@@ -17,6 +17,7 @@
 
 #include "reone/scene/node/particle.h"
 
+#include "reone/graphics/context.h"
 #include "reone/graphics/modelnode.h"
 
 #include "reone/scene/node/emitter.h"
@@ -69,6 +70,9 @@ void ParticleSceneNode::transformBy(const glm::mat4 &delta) {
 }
 
 void ParticleSceneNode::update(float dt) {
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
     // Lightning emitters are updated elsewhere
     auto &modelNode = _emitter.modelNode();
     auto &emitter = *modelNode.emitter();

@@ -93,6 +93,9 @@ void MeshSceneNode::refreshAdditionalTextures() {
 
 void MeshSceneNode::update(float dt) {
     SceneNode::update(dt);
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
 
     std::shared_ptr<ModelNode::TriangleMesh> mesh(_modelNode.mesh());
     if (mesh) {

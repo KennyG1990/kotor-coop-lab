@@ -34,6 +34,7 @@
 #include "reone/game/darksidecorrupt.h"
 #include "reone/game/stealth.h"
 #include "reone/game/visualeffects.h"
+#include "reone/graphics/context.h"
 #include "reone/scene/node/mesh.h"
 
 #include <algorithm>
@@ -1481,7 +1482,9 @@ void Creature::update(float dt) {
     updateCombat(dt);
     updateCombatHandover(dt);
     updateIdleFollow(dt);
-    updateLightsaberSoundPositions();
+    if (!graphics::isNoGpuMode()) {
+        updateLightsaberSoundPositions();
+    }
     updateDecay(dt);
     updateStealth();
 }

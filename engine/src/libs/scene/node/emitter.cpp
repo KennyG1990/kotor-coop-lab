@@ -198,6 +198,9 @@ void EmitterSceneNode::init() {
     captureRest();
     // Height follows its own ramp only when one is authored non-zero.
     _hasSizeY = _particleSizeY.start != 0.0f || _particleSizeY.mid != 0.0f || _particleSizeY.end != 0.0f;
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
 
     // Pre-allocate particles
     int numParticles;
@@ -337,6 +340,9 @@ void EmitterSceneNode::updateMotion(float dt) {
 }
 
 void EmitterSceneNode::update(float dt) {
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
     updateMotion(dt);
     removeExpiredParticles(dt);
     spawnParticles(dt);
@@ -505,6 +511,9 @@ int EmitterSceneNode::fountainSpawnCount(float elapsed) {
 }
 
 void EmitterSceneNode::prewarmContinuousParticles() {
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
     auto emitter = _modelNode.emitter();
     if (!emitter || emitter->updateMode != ModelNode::Emitter::UpdateMode::Fountain) {
         return;
@@ -605,6 +614,9 @@ void EmitterSceneNode::spawnLightningParticles() {
 }
 
 void EmitterSceneNode::detonate() {
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
     // Only explosion emitters answer the animation's detonate event: each one
     // bursts birthrate particles at once.
     if (_modelNode.emitter()->updateMode != ModelNode::Emitter::UpdateMode::Explosion) {

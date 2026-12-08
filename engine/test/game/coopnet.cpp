@@ -89,7 +89,10 @@
 #include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
+#include "reone/graphics/walkmesh.h"
+#include "reone/scene/animeventlistener.h"
 #include "reone/scene/graph.h"
+#include "reone/scene/node/emitter.h"
 #include "reone/scene/node/model.h"
 
 using namespace reone;
@@ -9110,6 +9113,118 @@ TEST(GraphicsNoGpuModeTest, arch3_true_null_rhi_inits_window_context_and_gl_obje
     ubo->deinit();
 }
 
+TEST(GraphicsNoGpuModeTest, perf4_null_rhi_skips_visual_particles_while_advancing_animation_events) {
+    reone::markMainThread();
+    struct Listener : scene::IAnimationEventListener {
+        std::vector<std::string> events;
+        void onEventSignalled(const std::string &name) override {
+            events.push_back(name);
+        }
+    };
+
+    TestEngine engine;
+    engine.init();
+    auto graph = std::make_unique<scene::SceneGraph>(
+        "perf4_test",
+        engine.sceneModule().renderPipelineFactory(),
+        engine.options().graphics,
+        engine.graphicsModule().services(),
+        engine.audioModule().services(),
+        engine.resourceModule().services());
+
+    auto root = std::make_shared<graphics::ModelNode>(
+        0, "root", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto emitterNode = std::make_shared<graphics::ModelNode>(
+        1, "fx_emit", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, root.get());
+    auto emitterSpec = std::make_shared<graphics::ModelNode::Emitter>();
+    emitterSpec->updateMode = graphics::ModelNode::Emitter::UpdateMode::Fountain;
+    emitterSpec->renderMode = graphics::ModelNode::Emitter::RenderMode::Normal;
+    emitterSpec->blendMode = graphics::ModelNode::Emitter::BlendMode::Normal;
+    emitterNode->setEmitter(emitterSpec);
+    emitterNode->floatTracks()[graphics::ControllerTypes::birthrate].add(0.0f, 60.0f);
+    emitterNode->floatTracks()[graphics::ControllerTypes::lifeExp].add(0.0f, 2.0f);
+    emitterNode->floatTracks()[graphics::ControllerTypes::alphaStart].add(0.0f, 1.0f);
+    emitterNode->floatTracks()[graphics::ControllerTypes::alphaMid].add(0.0f, 1.0f);
+    emitterNode->floatTracks()[graphics::ControllerTypes::alphaEnd].add(0.0f, 1.0f);
+    root->addChild(emitterNode);
+
+    auto animRoot = std::make_shared<graphics::ModelNode>(
+        0, "root", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    animRoot->vectorTracks()[graphics::ControllerTypes::position].add(0.0f, glm::vec3(1.0f, 0.0f, 0.0f));
+    animRoot->init();
+
+    auto anim = std::make_shared<graphics::Animation>(
+        "castout1",
+        0.5f,
+        0.0f,
+        "root",
+        animRoot,
+        std::vector<graphics::Animation::Event> {{0.10f, "cast"}});
+    auto model = std::make_shared<graphics::Model>(
+        "perf4_vfx",
+        graphics::MdlClassification::effect,
+        root,
+        std::vector<std::shared_ptr<graphics::Animation>> {anim},
+        "",
+        1.0f);
+    model->init();
+
+    // 1. Null-RHI mode skips emitter particle spawning and bone state sampling while firing animation events.
+    {
+        struct Guard {
+            bool prev {false};
+            Guard() : prev(graphics::isNoGpuMode()) {
+                graphics::setNoGpuMode(true);
+            }
+            ~Guard() {
+                graphics::setNoGpuMode(prev);
+            }
+        } noGpuGuard;
+
+        auto modelScene = graph->newModel(*model, scene::ModelUsage::Projectile);
+        Listener listener;
+        modelScene->setAnimationEventListener(listener);
+        modelScene->playAnimation("castout1");
+        modelScene->prewarmEmitters();
+
+        auto *emitScene = dynamic_cast<scene::EmitterSceneNode *>(modelScene->getNodeByName("fx_emit"));
+        ASSERT_NE(nullptr, emitScene);
+        for (int i = 0; i < 6; ++i) {
+            modelScene->update(0.05f);
+        }
+        EXPECT_TRUE(emitScene->children().empty()) << "Null-RHI must not allocate/spawn particles";
+        ASSERT_FALSE(modelScene->animationChannels().empty());
+        EXPECT_TRUE(modelScene->animationChannels().front().stateByNodeNumber.empty())
+            << "Null-RHI must skip computeAnimationStates";
+        ASSERT_EQ(1u, listener.events.size()) << "Animation events must still fire in Null-RHI";
+        EXPECT_EQ("cast", listener.events[0]);
+    }
+
+    // 2. Client mode (isNoGpuMode == false) computes bone animation states and spawns emitter particles.
+    {
+        struct Guard {
+            bool prev {false};
+            Guard() : prev(graphics::isNoGpuMode()) {
+                graphics::setNoGpuMode(false);
+            }
+            ~Guard() {
+                graphics::setNoGpuMode(prev);
+            }
+        } gpuGuard;
+
+        auto modelScene = graph->newModel(*model, scene::ModelUsage::Projectile);
+        modelScene->playAnimation("castout1");
+        auto *emitScene = dynamic_cast<scene::EmitterSceneNode *>(modelScene->getNodeByName("fx_emit"));
+        ASSERT_NE(nullptr, emitScene);
+        for (int i = 0; i < 6; ++i) {
+            modelScene->update(0.05f);
+        }
+        EXPECT_GT(emitScene->children().size(), 0u);
+        ASSERT_FALSE(modelScene->animationChannels().empty());
+        EXPECT_FALSE(modelScene->animationChannels().front().stateByNodeNumber.empty());
+    }
+}
+
 TEST_F(CoopNetTest, net5_spatial_aoi_culls_far_npcs_throttles_mid_range_and_preserves_exemptions) {
     NiceMock<MockStrings> pStrings;
     NiceMock<MockTwoDAs> pTwoDas;
@@ -9344,6 +9459,117 @@ TEST_F(CoopNetTest, bounty1_chat_title_prefixes_public_chat_and_not_commands) {
 
     ASSERT_EQ("", hostSession->hostSandboxOp({"title", "BountyHero", "clear"}, out));
     EXPECT_EQ("", std::string(out.at("title").as_string()));
+}
+
+TEST_F(CoopNetTest, perf4_refresh_path_barriers_caches_door_signature_and_invalidates_on_state_change) {
+    reone::markMainThread();
+    struct Guard {
+        bool prev {false};
+        Guard() : prev(graphics::isNoGpuMode()) {
+            graphics::setNoGpuMode(true);
+        }
+        ~Guard() {
+            graphics::setNoGpuMode(prev);
+        }
+    } noGpuGuard;
+
+    auto realGraph = std::make_unique<scene::SceneGraph>(
+        "perf4_door_barriers",
+        _engine.sceneModule().renderPipelineFactory(),
+        _engine.options().graphics,
+        _engine.graphicsModule().services(),
+        _engine.audioModule().services(),
+        _engine.resourceModule().services());
+    EXPECT_CALL(_engine.sceneModule().graphs(), get(_))
+        .Times(AnyNumber())
+        .WillRepeatedly(ReturnRef(*realGraph));
+
+    TwoDA::Builder tdBuilder;
+    tdBuilder.columns({"modelname"});
+    tdBuilder.row({"testdoor"});
+    auto genericDoors = std::shared_ptr<TwoDA>(tdBuilder.build());
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("genericdoors"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(genericDoors));
+
+    auto doorRoot = std::make_shared<graphics::ModelNode>(
+        0, "testdoor", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
+    auto doorModel = std::make_shared<graphics::Model>(
+        "testdoor",
+        graphics::MdlClassification::door,
+        doorRoot,
+        std::vector<std::shared_ptr<graphics::Animation>> {},
+        "",
+        1.0f);
+    doorModel->init();
+    EXPECT_CALL(_engine.resourceModule().models(), get("testdoor"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(doorModel));
+
+    auto dwk = std::make_shared<graphics::Walkmesh>();
+    dwk->vertices = {
+        glm::vec3(0.0f, -2.0f, 0.0f),
+        glm::vec3(0.0f, 2.0f, 0.0f),
+        glm::vec3(0.5f, 0.0f, 0.0f)};
+    dwk->faces = {{{0, 1, 2}}};
+    dwk->normals = {glm::vec3(0.0f, 0.0f, 1.0f)};
+    dwk->materials = {1};
+    EXPECT_CALL(_engine.resourceModule().walkmeshes(), get(_, _))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(std::shared_ptr<graphics::Walkmesh>()));
+    EXPECT_CALL(_engine.resourceModule().walkmeshes(), get("testdoor0", ResType::Dwk))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(dwk));
+
+    auto localArea = _game->newArea();
+    auto door = _game->newDoor();
+    auto doorGff = Gff::Builder()
+                       .field(Gff::Field::newCExoString("Tag", "locked_gate"))
+                       .field(Gff::Field::newByte("GenericType", 0))
+                       .field(Gff::Field::newByte("OpenState", 0))
+                       .field(Gff::Field::newByte("Locked", 1))
+                       .field(Gff::Field::newFloat("X", 5.0f))
+                       .field(Gff::Field::newFloat("Y", 0.0f))
+                       .field(Gff::Field::newFloat("Z", 0.0f))
+                       .build();
+    door->deserialize(*doorGff, SerializedIdentityContext {});
+    ASSERT_NE(nullptr, door->walkmeshClosed());
+    localArea->add(door);
+
+    localArea->refreshPathBarriers();
+    ASSERT_EQ(1u, localArea->pathfinder().barriers.size());
+    const uint32_t rev0 = localArea->pathfinder().barrierRevision;
+
+    // Positive cache-hit check: clear barriers externally, then verify refreshPathBarriers
+    // returns early when door signatures are unchanged.
+    setPathBarriers(localArea->pathfinder(), {});
+    const uint32_t revMut = rev0 + 1u;
+    EXPECT_EQ(revMut, localArea->pathfinder().barrierRevision);
+    localArea->refreshPathBarriers();
+    EXPECT_TRUE(localArea->pathfinder().barriers.empty());
+    EXPECT_EQ(revMut, localArea->pathfinder().barrierRevision);
+
+    // Negative/invalidation check: unlocking then re-locking invalidates the signature cache.
+    door->setLocked(false);
+    localArea->refreshPathBarriers();
+    door->setLocked(true);
+    localArea->refreshPathBarriers();
+    EXPECT_EQ(1u, localArea->pathfinder().barriers.size());
+    EXPECT_EQ(revMut + 1u, localArea->pathfinder().barrierRevision);
+
+    // Opening the door invalidates the signature cache and removes the closed barrier.
+    door->open();
+    localArea->refreshPathBarriers();
+    EXPECT_TRUE(door->isOpen());
+    EXPECT_TRUE(localArea->pathfinder().barriers.empty());
+    EXPECT_EQ(revMut + 2u, localArea->pathfinder().barrierRevision);
+
+    TestGameModule::removeObject(*_game, door->id());
+    door.reset();
+    localArea.reset();
+    testing::Mock::VerifyAndClearExpectations(&_engine.sceneModule().graphs());
+    ON_CALL(_engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(_sceneGraph));
+    realGraph.reset();
 }
 
 

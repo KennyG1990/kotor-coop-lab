@@ -65,7 +65,7 @@ void GrassSceneNode::init() {
 }
 
 void GrassSceneNode::update(float dt) {
-    if (!_enabled) {
+    if (!_enabled || graphics::isNoGpuMode()) {
         return;
     }
     auto camera = _sceneGraph.camera();

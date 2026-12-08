@@ -58,6 +58,9 @@ void LightSceneNode::init() {
 
 void LightSceneNode::update(float dt) {
     SceneNode::update(dt);
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
 
     _presence = glm::min(1.0f, _presence + dt / kPresenceFadeSeconds);
 

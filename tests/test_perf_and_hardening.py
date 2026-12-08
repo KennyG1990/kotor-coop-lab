@@ -783,6 +783,72 @@ class PerfAndHardeningTests(unittest.TestCase):
             mux.stop()
             backend_sock.close()
 
+    def test_perf4_coordinator_caches_npcs_and_daemon_throttles_unoccupied_container_scans(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._make_fake_root(Path(tmp) / 'mod')
+            host = _CountingFakeHost('tar_m02aa', support_step_bundle=True, support_hud_batch=True)
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', port=27368, bot_count=0).clean()
+            cluster = sbx_clu.SandboxClusterCoordinator(
+                root, root / 'clu_perf4', cfg,
+                shard_spawner=lambda scfg, sdir: dict(proc=None, host=host, log_handle=None, runtime_dir=sdir, control_port=0),
+                async_shard_boot=False,
+            )
+            scan_calls = []
+
+            def fake_strip(*args, **kwargs):
+                scan_calls.append(len(args))
+                return (0, 0)
+
+            try:
+                with patch.object(sbx_srv, 'strip_and_seed_containers', side_effect=fake_strip):
+                    cluster.boot_gateway()
+                    d = cluster.shards['tar_m02aa']['daemon']
+                    d.initialize_world()
+                    scan_calls.clear()
+
+                    collect_calls = 0
+
+                    def counting_collect(*args, **kwargs):
+                        nonlocal collect_calls
+                        collect_calls += 1
+                        return [{'id': 900, 'tag': 'mmo_guard', 'name': 'Guard'}]
+
+                    cluster._collect_shard_npcs = counting_collect
+
+                    # 1. Rapid unoccupied step_all calls cache shard NPC summaries (>= 1.0s)
+                    #    and run initial container scan once while skipping < 2.0s repeats.
+                    for _ in range(5):
+                        cluster.step_all()
+                    self.assertEqual(collect_calls, 1)
+                    self.assertEqual(len(scan_calls), 1)
+
+                    # write_cluster_status reads cached NPCs without re-collecting
+                    cluster.write_cluster_status()
+                    self.assertEqual(collect_calls, 1)
+
+                    # Advancing the cache timestamp forces refresh on the next step_all
+                    cluster.shards['tar_m02aa']['_npcs_collected_at'] -= 1.5
+                    cluster.step_all()
+                    self.assertEqual(collect_calls, 2)
+                    self.assertEqual(len(scan_calls), 1)
+
+                    # Negative/occupied check: a connected client forces immediate container scans,
+                    # and once empty again after >= 2.0s elapsed the periodic scan resumes once.
+                    host.clients = [{'id': 1, 'name': 'Hero', 'guest': {'id': 201, 'name': 'Hero'}}]
+                    cluster.step_all()
+                    self.assertEqual(len(scan_calls), 2)
+
+                    host.clients = []
+                    cluster.step_all()
+                    self.assertEqual(len(scan_calls), 2)
+                    d._last_container_scan_at -= 2.5
+                    cluster.step_all()
+                    self.assertEqual(len(scan_calls), 3)
+            finally:
+                cluster.shutdown()
+
 
 if __name__ == '__main__':
     unittest.main()

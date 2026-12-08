@@ -552,6 +552,21 @@ private:
     uint32_t _sandboxFilteredEncounters {0};
     uint32_t _sandboxUnsealedDoors {0};
 
+    struct DoorBarrierSig {
+        uint32_t id {0};
+        bool open {false};
+        bool locked {false};
+        bool isStatic {false};
+        const void *walkmesh {nullptr};
+
+        bool operator==(const DoorBarrierSig &other) const {
+            return id == other.id && open == other.open && locked == other.locked &&
+                   isStatic == other.isStatic && walkmesh == other.walkmesh;
+        }
+    };
+    std::vector<DoorBarrierSig> _lastPathBarrierSig;
+    bool _pathBarriersInited {false};
+
     void init();
 
     void loadLYT();

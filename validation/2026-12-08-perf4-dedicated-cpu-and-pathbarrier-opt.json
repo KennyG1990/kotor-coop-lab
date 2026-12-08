@@ -1,0 +1,268 @@
+{
+  "date": "2026-12-08",
+  "suite": "PERF-4: Zero-Loss Dedicated SimAnimation Bypass, PathBarrier Cache & Coordinator Hot-Path Throttling",
+  "spec_id": "PERF-4",
+  "all_passed": true,
+  "orphan_engine_count": 0,
+  "staged_engine_sha256": "8e5bf9a74c15af54b5548d8c0acee1884f9257dcc2de551e4deae8976c42bc4e",
+  "test_suites": {
+    "cpp_gtest_perf4": {
+      "filter": "*perf4*",
+      "ran": 2,
+      "passed": 2,
+      "failed": 0,
+      "elapsed_ms": 2
+    },
+    "cpp_gtest_full": {
+      "suites": 612,
+      "ran": 4167,
+      "passed": 4154,
+      "skipped_preexisting": 13,
+      "failed": 0,
+      "elapsed_ms": 52328
+    },
+    "python_pytest_full": {
+      "env": "NO_PROXY=127.0.0.1,localhost",
+      "passed": 2162,
+      "failed": 0,
+      "elapsed_sec": 264.0
+    }
+  },
+  "zero_gpu_negative_proofs": {
+    "all_passed": true,
+    "orphans_after": 0,
+    "proof_a_dedicated_boots_under_broken_sdl_video": {
+      "passed": true,
+      "boot_s": 8.078,
+      "module": "manm26aa",
+      "screen": "in_game",
+      "tick_1": 10,
+      "tick_2": 19,
+      "null_rhi_logged": true
+    },
+    "proof_b_zero_gpu_icd_and_zero_vram": {
+      "passed": true,
+      "vram_mb": 0.0,
+      "rss_mb": 218.02,
+      "gpu_icd_hits": [],
+      "opengl32_mapped_only_pe_import": false,
+      "mapped_dll_count": 66
+    },
+    "proof_c_capture_rejected_on_nullrhi": {
+      "passed": true,
+      "commands_rejected": [
+        "capture",
+        "capturebg",
+        "capturedepth"
+      ]
+    },
+    "proof_d_env_trap_positive_control": {
+      "passed": true,
+      "returncode": 3,
+      "matched_sdl_error": true
+    },
+    "proof_e_normal_headless_client_renders": {
+      "passed": true,
+      "size": [
+        1024,
+        768
+      ],
+      "mean_luma": 50.66
+    }
+  },
+  "live_e2e_harness": {
+    "script": "tools/mmo_wave2_replayability_and_perf_harness.py",
+    "all_passed": true,
+    "orphan_engine_count": 0,
+    "checks": {
+      "net5_aoi_live": {
+        "passed": true,
+        "aoiCulled": 144
+      },
+      "merc1_live": {
+        "passed": true,
+        "healed_ok": true,
+        "auto_evict_to_2_on_party_accept": true,
+        "clean_dismiss": true
+      },
+      "event1_live": {
+        "passed": true,
+        "non_participant_rejected": true,
+        "duplicate_claim_rejected": true,
+        "salvage_cores": 2
+      },
+      "bounty1_live": {
+        "passed": true,
+        "forged_title_rejected": true,
+        "equipped_darth": true,
+        "cpp_chat_prefix_seen": true
+      }
+    }
+  },
+  "server_scale_vs_arch3": {
+    "baseline_spec": "ARCH-3",
+    "waves": {
+      "server_wave1_1_shard": {
+        "shard_cpu_sum_pct": {
+          "arch3": 4.5,
+          "perf4": 2.9,
+          "delta_pct": -35.6
+        },
+        "rss_mb": {
+          "arch3": 301.3,
+          "perf4": 294.6
+        },
+        "uss_mb": {
+          "arch3": 280.6,
+          "perf4": 274.1
+        },
+        "vram_mb": 0.0
+      },
+      "server_wave2_4_shards": {
+        "shard_cpu_sum_pct": {
+          "arch3": 28.2,
+          "perf4": 9.0,
+          "delta_pct": -68.1
+        },
+        "step_p95_ms": {
+          "arch3": 12.0,
+          "perf4": 9.06
+        },
+        "rss_mb": {
+          "arch3": 1235.6,
+          "perf4": 1189.8
+        },
+        "uss_mb": {
+          "arch3": 1152.9,
+          "perf4": 1108.0
+        },
+        "vram_mb": 0.0
+      },
+      "server_wave3_6_shards": {
+        "shard_cpu_sum_pct": {
+          "arch3": 39.0,
+          "perf4": 14.9,
+          "delta_pct": -61.8
+        },
+        "step_p95_ms": {
+          "arch3": 16.61,
+          "perf4": 13.72
+        },
+        "rss_mb": {
+          "arch3": 1858.1,
+          "perf4": 1767.1
+        },
+        "uss_mb": {
+          "arch3": 1734.1,
+          "perf4": 1644.5
+        },
+        "vram_mb": 0.0
+      },
+      "server_wave4_8_shards": {
+        "shard_cpu_sum_pct": {
+          "arch3": 75.7,
+          "perf4": 31.0,
+          "delta_pct": -59.0
+        },
+        "avg_host_cpu_pct": {
+          "arch3": 18.9,
+          "perf4": 16.5
+        },
+        "peak_host_cpu_pct": {
+          "arch3": 32.0,
+          "perf4": 20.5
+        },
+        "step_avg_ms": {
+          "arch3": 16.71,
+          "perf4": 18.26
+        },
+        "step_p50_ms": {
+          "arch3": 14.74,
+          "perf4": 15.57
+        },
+        "step_p95_ms": {
+          "arch3": 29.63,
+          "perf4": 37.2
+        },
+        "rss_mb": {
+          "arch3": 2476.4,
+          "perf4": 2336.1,
+          "saved_mb": 140.3
+        },
+        "uss_mb": {
+          "arch3": 2311.6,
+          "perf4": 2172.8,
+          "saved_mb": 138.8
+        },
+        "vram_mb": 0.0,
+        "coordinator_cprofile_calls": {
+          "arch3": 2438277,
+          "perf4": 1759365,
+          "delta_pct": -27.8
+        }
+      }
+    },
+    "wave4_per_shard_frame_ms": {
+      "201tel": {
+        "avg_arch3": 10.48,
+        "avg_perf4": 0.9,
+        "p95_arch3": 15.83,
+        "p95_perf4": 6.21,
+        "speedup_x": 11.64
+      },
+      "301nar": {
+        "avg_arch3": 6.83,
+        "avg_perf4": 1.24,
+        "p95_arch3": 12.25,
+        "p95_perf4": 8.81,
+        "speedup_x": 5.51
+      },
+      "501ond": {
+        "avg_arch3": 6.27,
+        "avg_perf4": 1.25,
+        "p95_arch3": 12.31,
+        "p95_perf4": 9.83,
+        "speedup_x": 5.02
+      },
+      "danm13": {
+        "avg_arch3": 5.56,
+        "avg_perf4": 0.59,
+        "p95_arch3": 8.26,
+        "p95_perf4": 3.03,
+        "speedup_x": 9.42
+      },
+      "manm26aa": {
+        "avg_arch3": 13.65,
+        "avg_perf4": 1.97,
+        "p95_arch3": 24.39,
+        "p95_perf4": 16.14,
+        "over20_arch3": 16,
+        "over20_perf4": 3,
+        "speedup_x": 6.93
+      },
+      "raid_star_forge": {
+        "avg_arch3": 5.24,
+        "avg_perf4": 0.22,
+        "p95_arch3": 7.17,
+        "p95_perf4": 0.53,
+        "speedup_x": 23.82
+      },
+      "tar_m02aa": {
+        "avg_arch3": 3.98,
+        "avg_perf4": 0.61,
+        "p95_arch3": 7.21,
+        "p95_perf4": 3.99,
+        "speedup_x": 6.52
+      },
+      "tat_m17aa": {
+        "avg_arch3": 9.36,
+        "avg_perf4": 0.9,
+        "p95_arch3": 16.24,
+        "p95_perf4": 5.39,
+        "over20_arch3": 2,
+        "over20_perf4": 0,
+        "speedup_x": 10.4
+      }
+    }
+  }
+}

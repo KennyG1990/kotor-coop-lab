@@ -1642,13 +1642,17 @@ class SandboxClusterCoordinator:
             clients = list((net or {}).get('clients') or ())
             shard['last_clients'] = clients
             shard['last_netstatus'] = net or {}
+            shard['last_dstate'] = dstate or {}
             tick = int((dstate or {}).get('tick') or 0)
             prev_tick, prev_ts = self._shard_tick_state.get(zid, (-1, now))
             if tick != prev_tick or tick == 0:
                 self._shard_tick_state[zid] = (tick, now)
             shard['last_tick'] = tick
             shard['tick_stalled'] = bool(proc is not None and (now - self._shard_tick_state[zid][1]) > 8.0)
-            self._shard_cached_npcs[zid] = self._collect_shard_npcs(zid, shard, net=net, dstate=dstate)
+            last_collected = float(shard.get('_npcs_collected_at', 0.0) or 0.0)
+            if (zid not in self._shard_cached_npcs) or ((now - last_collected) >= 1.0):
+                self._shard_cached_npcs[zid] = self._collect_shard_npcs(zid, shard, net=net, dstate=dstate)
+                shard['_npcs_collected_at'] = now
             if clients:
                 shard['last_occupied_at'] = now
 
@@ -1825,7 +1829,13 @@ class SandboxClusterCoordinator:
             total_rss += rss_mb
             tick = int(shard.get('last_tick') or 0)
             tick_stalled = bool(shard.get('tick_stalled', False))
-            npcs = list(self._shard_cached_npcs.get(zid) or self._collect_shard_npcs(zid, shard, net=shard.get('last_netstatus')))
+            npcs = list(
+                self._shard_cached_npcs[zid]
+                if zid in self._shard_cached_npcs
+                else self._collect_shard_npcs(
+                    zid, shard, net=shard.get('last_netstatus'), dstate=shard.get('last_dstate')
+                )
+            )
             bphase, btotal = d._boss_human_phase() if hasattr(d, '_boss_human_phase') else (1, 4)
 
             clients_detail = []

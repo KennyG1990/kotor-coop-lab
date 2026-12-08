@@ -195,6 +195,8 @@ void Area::load(
     const Gff &git,
     const SerializedIdentityContext &identityContext) {
     _name = std::move(name);
+    _pathBarriersInited = false;
+    _lastPathBarrierSig.clear();
     if (identityContext.isSerializedState()) {
         _game.captureSaveResourceShadow(
             {SaveResourceKind::AreaAre, _name}, are);
@@ -672,6 +674,9 @@ void Area::exciteCombat(const Creature &creature, int excitedRow) {
 }
 
 void Area::updateCombatMusic(float dt) {
+    if (_game.coop() && _game.coop()->dedicated()) {
+        return;
+    }
     if (_combatExcitement <= 0.0f) {
         return;
     }
@@ -1920,8 +1925,26 @@ void Area::regroupWithLeader(const std::shared_ptr<Creature> &follower) {
 }
 
 void Area::refreshPathBarriers() {
+    const auto &doors = _objectsByType[ObjectType::Door];
+    std::vector<DoorBarrierSig> sig;
+    sig.reserve(doors.size());
+    for (const auto &object : doors) {
+        auto &door = static_cast<Door &>(*object);
+        sig.push_back(DoorBarrierSig {
+            door.id(),
+            door.isOpen(),
+            door.isLocked(),
+            door.isStatic(),
+            door.walkmeshClosed().get()});
+    }
+    if (_pathBarriersInited && sig == _lastPathBarrierSig) {
+        return;
+    }
+    _lastPathBarrierSig = std::move(sig);
+    _pathBarriersInited = true;
+
     std::vector<PathBarrier> barriers;
-    for (const auto &object : _objectsByType[ObjectType::Door]) {
+    for (const auto &object : doors) {
         auto &door = static_cast<Door &>(*object);
         if (door.isOpen() || !(door.isLocked() || door.isStatic())) {
             continue;
@@ -2676,6 +2699,9 @@ std::shared_ptr<Object> Area::createObject(ObjectType type, const std::string &b
 }
 
 void Area::updateObjectSelection() {
+    if (_game.coop() && _game.coop()->dedicated()) {
+        return;
+    }
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     auto camera = _game.getActiveCamera();
     if (!camera) {

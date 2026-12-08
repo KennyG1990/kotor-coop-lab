@@ -19,6 +19,7 @@
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
+#include "reone/graphics/context.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/audioclips.h"
 
@@ -30,7 +31,7 @@ namespace scene {
 
 void SoundSceneNode::update(float dt) {
     SceneNode::update(dt);
-    if (!_fading) {
+    if (graphics::isNoGpuMode() || !_fading) {
         return;
     }
     _fadeLeft -= dt;
@@ -43,6 +44,9 @@ void SoundSceneNode::update(float dt) {
 }
 
 void SoundSceneNode::playSound(const std::string &resRef, float gain, bool positional, bool loop, float pitch) {
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
     auto clip = _resourceSvc.audioClips.get(resRef);
     std::optional<glm::vec3> position;
     if (positional) {

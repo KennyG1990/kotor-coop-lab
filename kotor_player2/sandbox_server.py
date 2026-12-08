@@ -2305,16 +2305,20 @@ class SandboxServerDaemon(
         if dump.get('player') or self.leader_id:
             self.player_id = int(dump.get('player') or self.leader_id)
 
-        stripped, seeded = strip_and_seed_containers(
-            self.host, self.leader_id, dump.get('nearby'),
-            container_timers=self.container_timers, rng=self.rng,
-            chest_respawn_sec=self.config.chest_respawn_sec, now=now,
-            loot_table=(K2_CHEST_LOOT_TABLE if (self.zone.game_id == 'k2' or self.config.galaxy_mode == 'k2') else CHEST_LOOT_TABLE),
-        )
-        self.containers_stripped += stripped
-        self.containers_seeded += seeded
+        clients_pre = net.get('clients') or []
+        last_container_scan = float(getattr(self, '_last_container_scan_at', 0.0) or 0.0)
+        if clients_pre or last_container_scan <= 0.0 or ((now - last_container_scan) >= 2.0):
+            stripped, seeded = strip_and_seed_containers(
+                self.host, self.leader_id, dump.get('nearby'),
+                container_timers=self.container_timers, rng=self.rng,
+                chest_respawn_sec=self.config.chest_respawn_sec, now=now,
+                loot_table=(K2_CHEST_LOOT_TABLE if (self.zone.game_id == 'k2' or self.config.galaxy_mode == 'k2') else CHEST_LOOT_TABLE),
+            )
+            self.containers_stripped += stripped
+            self.containers_seeded += seeded
+            self._last_container_scan_at = now
 
-        self._provision_new_guests(net.get('clients') or [])
+        self._provision_new_guests(clients_pre)
         self._prune_expired_menus(now)
         by_id = {x.get('id'): x for x in (dump.get('nearby') or []) if isinstance(x, dict) and x.get('id')}
         self._update_combat_and_spawns(net, dump, now, guest_actions=bundled_guest_actions)

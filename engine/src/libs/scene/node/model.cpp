@@ -114,7 +114,7 @@ void ModelSceneNode::init() {
 }
 
 void ModelSceneNode::spawnEmissiveFittingLights() {
-    if (!_model || !_model->rootNode() || !_sceneGraph.emissiveFittingsEnabled()) {
+    if (graphics::isNoGpuMode() || !_model || !_model->rootNode() || !_sceneGraph.emissiveFittingsEnabled()) {
         return;
     }
     if (_usage != ModelUsage::Room && _usage != ModelUsage::Placeable) {
@@ -332,6 +332,17 @@ void ModelSceneNode::update(float dt) {
     if (!_enabled) {
         return;
     }
+    if (graphics::isNoGpuMode()) {
+        for (auto &attachment : _attachments) {
+            if (attachment.second && attachment.second->type() == SceneNodeType::Model) {
+                attachment.second->update(dt);
+            }
+        }
+        if (!_animChannels.empty()) {
+            updateAnimations(dt);
+        }
+        return;
+    }
     SceneNode::update(dt);
     updateAnimations(dt);
     // Animation sets the references back to their keyed places.
@@ -366,6 +377,9 @@ void ModelSceneNode::computeAABB() {
 
 void ModelSceneNode::signalEvent(const std::string &name) {
     if (name == "detonate") {
+        if (graphics::isNoGpuMode()) {
+            return;
+        }
         for (auto &node : _nodeByNumber) {
             if (node.second->type() == SceneNodeType::Emitter) {
                 static_cast<EmitterSceneNode *>(node.second)->detonate();
@@ -377,6 +391,9 @@ void ModelSceneNode::signalEvent(const std::string &name) {
 }
 
 void ModelSceneNode::prewarmEmitters() {
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
     // Collect first: prewarming gives an emitter particle children, and the
     // walk should not be reading a list it has just grown.
     std::vector<EmitterSceneNode *> emitters;
@@ -871,7 +888,8 @@ void ModelSceneNode::updateAnimations(float dt) {
     }
 
     // Apply states and compute bone transforms only when this model is not culled
-    if (!_culled) {
+    // and graphics rendering is active (Null-RHI keeps animation timing only).
+    if (!_culled && !graphics::isNoGpuMode()) {
         if (_culledLastTick) {
             // The pose last drawn is stale: do not blend from it.
             interp::snapBelow(*this);
@@ -1004,7 +1022,8 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
     }
 
     // Compute animation states only when this model is not culled
-    if (!_culled) {
+    // and graphics rendering is active.
+    if (!_culled && !graphics::isNoGpuMode()) {
         float transitionTime = backwards ? length - channel.anim->transitionTime() : channel.anim->transitionTime();
         float time = channel.transition ? transitionTime : channel.time;
         channel.stateByNodeNumber.clear();
@@ -1016,7 +1035,9 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
         bool loop = channel.properties.flags & AnimationFlags::loop;
         if (loop) {
             channel.time = backwards ? length : 0.0f;
-            rearmSingleEmitters(channel.anim->root());
+            if (!graphics::isNoGpuMode()) {
+                rearmSingleEmitters(channel.anim->root());
+            }
         } else {
             channel.finished = true;
         }
