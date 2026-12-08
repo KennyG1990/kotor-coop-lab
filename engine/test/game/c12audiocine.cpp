@@ -21,13 +21,28 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
+#include "../fixtures/resource.h"
+#include "../fixtures/scene.h"
 
 #include "reone/game/combatsounds.h"
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/object/camera/animated.h"
+#include "reone/game/object/camera/dialog.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/portraits.h"
+#include "reone/graphics/animation.h"
+#include "reone/graphics/camera/perspective.h"
+#include "reone/graphics/context.h"
+#include "reone/graphics/model.h"
+#include "reone/graphics/modelnode.h"
+#include "reone/graphics/options.h"
+#include "reone/graphics/texture.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/container/memory.h"
 #include "reone/resource/dialog.h"
@@ -35,9 +50,14 @@
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
 #include "reone/resource/provider/gffs.h"
+#include "reone/resource/provider/textures.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/node/camera.h"
+#include "reone/scene/node/model.h"
 #include "reone/system/stream/memoryoutput.h"
+#include "reone/system/threadutil.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -359,4 +379,334 @@ TEST_F(C12Test, a_conversation_ambient_track_plays_beside_the_area_music) {
     ASSERT_FALSE(_game->soundCues().empty());
     EXPECT_EQ("dialogambient", _game->soundCues().back().category);
     EXPECT_EQ("31b", _game->soundCues().back().resRef);
+}
+
+namespace {
+
+class TestQ0136Creature : public Creature {
+public:
+    using Creature::Creature;
+
+    void setSceneNode(std::shared_ptr<scene::SceneNode> node) {
+        _sceneNode = std::move(node);
+    }
+};
+
+struct ScopedNoGpuMode {
+    bool previous {false};
+
+    ScopedNoGpuMode() :
+        previous(graphics::isNoGpuMode()) {
+        markMainThread();
+        graphics::setNoGpuMode(true);
+    }
+
+    ~ScopedNoGpuMode() {
+        graphics::setNoGpuMode(previous);
+    }
+};
+
+ByteBuffer make1x1RgbaTga() {
+    return ByteBuffer {
+        0, 0, 2,
+        0, 0, 0, 0, 0,
+        0, 0, 0, 0,
+        1, 0, 1, 0,
+        32, 0,
+        static_cast<char>(0xff), 0, 0, static_cast<char>(0xff)};
+}
+
+std::shared_ptr<Dialog> loadNamedDlg(const std::string &resRef, const Gff &root) {
+    ByteBuffer bytes;
+    MemoryOutputStream stream(bytes);
+    GffWriter(ResType::Dlg, root).save(stream);
+
+    Resources resources;
+    Strings strings;
+    auto container = std::make_unique<MemoryResourceContainer>();
+    container->add(ResourceId(resRef, ResType::Dlg), std::move(bytes));
+    resources.add(std::move(container));
+
+    Gffs gffs(resources);
+    Dialogs dialogs(gffs, strings);
+    return dialogs.get(resRef);
+}
+
+std::shared_ptr<Gff> makeDan14CutsceneGff(
+    const std::string &successActive,
+    const std::string &silentToRahasiaActive) {
+    auto successLink = Gff::Builder()
+                           .field(Gff::Field::newDword("Index", 0))
+                           .field(Gff::Field::newResRef("Active", successActive))
+                           .build();
+    auto failureLink = Gff::Builder()
+                           .field(Gff::Field::newDword("Index", 1))
+                           .field(Gff::Field::newResRef("Active", ""))
+                           .build();
+    auto toSilentLink = Gff::Builder()
+                            .field(Gff::Field::newDword("Index", 1))
+                            .field(Gff::Field::newResRef("Active", ""))
+                            .build();
+    auto toRahasiaLink = Gff::Builder()
+                             .field(Gff::Field::newDword("Index", 2))
+                             .field(Gff::Field::newResRef("Active", silentToRahasiaActive))
+                             .build();
+
+    auto persuadeReply = Gff::Builder()
+                             .field(Gff::Field::newCExoLocString("Text", 8984, ""))
+                             .field(Gff::Field::newList("EntriesList", {successLink, failureLink}))
+                             .build();
+    auto silentReply = Gff::Builder()
+                           .field(Gff::Field::newCExoLocString("Text", -1, ""))
+                           .field(Gff::Field::newList("EntriesList", {toRahasiaLink}))
+                           .build();
+
+    auto nurikSuccessEntry = Gff::Builder()
+                                 .field(Gff::Field::newCExoLocString("Text", 8870, ""))
+                                 .field(Gff::Field::newDword("Delay", 4294967295u))
+                                 .field(Gff::Field::newList("RepliesList", {toSilentLink}))
+                                 .build();
+    auto nurikFailureEntry = Gff::Builder()
+                                 .field(Gff::Field::newCExoLocString("Text", 8868, ""))
+                                 .field(Gff::Field::newDword("Delay", 4294967295u))
+                                 .build();
+    auto rahasiaEntry = Gff::Builder()
+                            .field(Gff::Field::newCExoLocString("Text", 8871, ""))
+                            .field(Gff::Field::newDword("Delay", 4294967295u))
+                            .build();
+
+    return Gff::Builder()
+        .field(Gff::Field::newList("StartingList", {}))
+        .field(Gff::Field::newList("EntryList", {nurikSuccessEntry, nurikFailureEntry, rahasiaEntry}))
+        .field(Gff::Field::newList("ReplyList", {persuadeReply, silentReply}))
+        .build();
+}
+
+} // namespace
+
+TEST(KjkQuirksAudit, q0136_creature_model_falls_back_from_c_prefixed_to_shared_animation) {
+    TestEngine &engine = testEngine();
+    reone::game::StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto appearance = makeTable(
+        {"modeltype", "walkdist", "rundist", "footsteptype", "envmap", "race", "racetex"},
+        {{"S", "1", "1", "-1", "", "", ""}});
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(appearance));
+    EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
+    EXPECT_CALL(static_cast<MockPortraits &>(engine.services().game.portraits), getTextureByAppearance(_))
+        .Times(AnyNumber());
+
+    auto makeAnim = [](std::string animName) {
+        auto root = std::make_shared<graphics::ModelNode>(
+            0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), false, nullptr);
+        return std::make_shared<graphics::Animation>(
+            std::move(animName), 1.0f, 0.0f, "root_node", std::move(root),
+            std::vector<graphics::Animation::Event> {});
+    };
+    auto modelRoot = std::make_shared<graphics::ModelNode>(
+        0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    auto model = std::make_shared<graphics::Model>(
+        "creature_shared_anims",
+        graphics::MdlClassification::other,
+        std::move(modelRoot),
+        std::vector<std::shared_ptr<graphics::Animation>> {
+            makeAnim("pause1"), makeAnim("dead"), makeAnim("diveroll")},
+        "",
+        1.0f);
+
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "q0136_test",
+        engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        engine.services().graphics,
+        engine.services().audio,
+        engine.services().resource);
+    auto modelNode = graph.newModel(*model, scene::ModelUsage::Creature);
+
+    TestQ0136Creature creature(1, "q0136", game, engine.services());
+    auto gff = Gff::Builder()
+                   .field(Gff::Field::newDword("Appearance_Type", 0))
+                   .field(Gff::Field::newShort("HitPoints", 20))
+                   .field(Gff::Field::newShort("CurrentHitPoints", 20))
+                   .field(Gff::Field::newWord("SoundSetFile", 0xffff))
+                   .field(Gff::Field::newByte("BodyBag", 0xff))
+                   .field(Gff::Field::newByte("PerceptionRange", 0xff))
+                   .build();
+    creature.deserialize(*gff, SerializedIdentityContext::templateResource());
+    ASSERT_EQ(Creature::ModelType::Creature, creature.modelType());
+    ASSERT_FALSE(creature.isDead());
+
+    creature.setSceneNode(modelNode);
+    creature.resumeStateDrivenAnimation();
+    EXPECT_EQ("pause1", modelNode->activeAnimationName());
+
+    creature.playOverlayAnimation(AnimationType::FireForgetDiveRoll);
+    EXPECT_EQ("diveroll", modelNode->activeAnimationName());
+    modelNode->update(2.0f);
+    modelNode->update(0.05f);
+    EXPECT_EQ("pause1", modelNode->activeAnimationName());
+
+    scene::AnimationProperties deadProps;
+    deadProps.duration = -1.0f;
+    creature.playAnimation(AnimationType::LoopingDeadProne, deadProps);
+    EXPECT_EQ("dead", modelNode->activeAnimationName());
+
+    // Negative check: missing both c-prefixed and unprefixed clip leaves the active dead animation intact.
+    creature.playAnimation(
+        std::string("cmissing_clip"),
+        scene::AnimationProperties::fromFlags(scene::AnimationFlags::loop));
+    EXPECT_EQ("dead", modelNode->activeAnimationName());
+}
+
+TEST(KjkQuirksAudit, q0141_animated_camera_updates_projection_fov) {
+    TestEngine &engine = testEngine();
+    auto originalGraphics = engine.options().graphics;
+    engine.options().graphics.width = 1280;
+    engine.options().graphics.height = 720;
+
+    NiceMock<scene::MockSceneGraph> graph;
+    std::vector<std::shared_ptr<scene::SceneNode>> ownedNodes;
+    ON_CALL(graph, newCamera()).WillByDefault(Invoke([&]() {
+        auto node = std::make_shared<scene::CameraSceneNode>(
+            graph,
+            engine.services().graphics,
+            engine.services().audio,
+            engine.services().resource);
+        ownedNodes.push_back(node);
+        return node;
+    }));
+    EXPECT_CALL(engine.sceneModule().graphs(), get(_))
+        .Times(AnyNumber())
+        .WillRepeatedly(ReturnRef(graph));
+
+    reone::game::StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto cam = game.newAnimatedCamera();
+    cam->load();
+    cam->update(0.0f);
+    cam->setFieldOfView(34.5f);
+
+    auto projection = std::dynamic_pointer_cast<graphics::PerspectiveCamera>(cam->cameraSceneNode()->camera());
+    ASSERT_TRUE(projection);
+    EXPECT_NEAR(projection->fovy(), glm::radians(34.5f), 1e-4f);
+
+    cam.reset();
+    engine.options().graphics = originalGraphics;
+}
+
+TEST_F(C12Test, q0230_dialog_camera_and_conversation_camera_angles_resolve_distinct_shots) {
+    glm::vec3 speaker(0.0f, 0.0f, 1.7f);
+    glm::vec3 listener(2.0f, 0.0f, 1.7f);
+
+    DialogCamera::Shot closeUp;
+    closeUp.angle = DialogCamera::Angle::CloseUp;
+    closeUp.side = 1;
+    DialogCamera::Shot wide1;
+    wide1.angle = DialogCamera::Angle::Wide;
+    wide1.side = 1;
+    DialogCamera::Shot wide2;
+    wide2.angle = DialogCamera::Angle::Wide;
+    wide2.side = 2;
+    DialogCamera::Shot overShoulder;
+    overShoulder.angle = DialogCamera::Angle::OverShoulder;
+    overShoulder.side = 1;
+
+    auto closeFraming = DialogCamera::frame(closeUp, speaker, listener, glm::vec3(0.0f));
+    auto wide1Framing = DialogCamera::frame(wide1, speaker, listener, glm::vec3(0.0f));
+    auto wide2Framing = DialogCamera::frame(wide2, speaker, listener, glm::vec3(0.0f));
+    auto otsFraming = DialogCamera::frame(overShoulder, speaker, listener, glm::vec3(0.0f));
+
+    EXPECT_GT(glm::distance(closeFraming.eye, wide1Framing.eye), 0.5f);
+    EXPECT_NEAR(wide2Framing.eye.y, -wide1Framing.eye.y, 1e-4f);
+    EXPECT_GT(otsFraming.eye.x, listener.x);
+
+    auto staticDialog = makeTwoEntryDialog();
+    staticDialog->entries[0].cameraAngle = 6;
+    staticDialog->entries[0].cameraId = 20;
+    _conversation->start(staticDialog, nullptr);
+    int cameraId = 0;
+    ASSERT_EQ(CameraType::Static, _conversation->getCamera(cameraId));
+    EXPECT_EQ(20, cameraId);
+
+    auto dialogCam = makeTwoEntryDialog();
+    dialogCam->entries[0].cameraAngle = 1;
+    _conversation->start(dialogCam, nullptr);
+    int dialogCamId = 0;
+    EXPECT_EQ(CameraType::Dialog, _conversation->getCamera(dialogCamId));
+}
+
+TEST(KjkQuirksAudit, q0764_dan14_cutscene_moves_persuade_condition_only_for_vanilla_structure) {
+    auto vanillaGff = makeDan14CutsceneGff("", "k_con_perseasy");
+    auto patchedDan14 = loadNamedDlg("dan14_cutscene", *vanillaGff);
+    ASSERT_TRUE(patchedDan14);
+    ASSERT_EQ(2u, patchedDan14->replies.size());
+    ASSERT_EQ(2u, patchedDan14->replies[0].entries.size());
+    ASSERT_EQ(1u, patchedDan14->replies[1].entries.size());
+    EXPECT_EQ("k_con_perseasy", patchedDan14->replies[0].entries[0].active);
+    EXPECT_TRUE(patchedDan14->replies[0].entries[1].active.empty());
+    EXPECT_TRUE(patchedDan14->replies[1].entries[0].active.empty());
+
+    // Negative check 1: identical structure under any other ResRef is untouched.
+    auto untouchedOther = loadNamedDlg("other_cutscene", *vanillaGff);
+    ASSERT_TRUE(untouchedOther);
+    EXPECT_TRUE(untouchedOther->replies[0].entries[0].active.empty());
+    EXPECT_EQ("k_con_perseasy", untouchedOther->replies[1].entries[0].active);
+
+    // Negative check 2: an already community-patched dan14_cutscene stays unchanged.
+    auto prePatchedGff = makeDan14CutsceneGff("k_con_perseasy", "");
+    auto preserved = loadNamedDlg("dan14_cutscene", *prePatchedGff);
+    ASSERT_TRUE(preserved);
+    EXPECT_EQ("k_con_perseasy", preserved->replies[0].entries[0].active);
+    EXPECT_TRUE(preserved->replies[0].entries[1].active.empty());
+    EXPECT_TRUE(preserved->replies[1].entries[0].active.empty());
+}
+
+TEST(EpochPortraitFallback, missing_cross_epoch_portrait_falls_back_to_sex_matched_pc_portrait) {
+    ScopedNoGpuMode noGpu;
+    graphics::GraphicsOptions graphicsOpt;
+    graphicsOpt.dedicatedNoGpu = false;
+
+    Resources resources;
+    auto container = std::make_unique<MemoryResourceContainer>();
+    container->add(ResourceId("po_pfha01", ResType::Tga), make1x1RgbaTga());
+    container->add(ResourceId("po_pmha01", ResType::Tga), make1x1RgbaTga());
+    resources.add(std::move(container));
+
+    Textures textures(graphicsOpt, resources);
+    textures.init();
+
+    NiceMock<MockTwoDAs> twoDas;
+    auto portraitsTable = makeTable(
+        {"baseresref", "baseresrefe", "baseresrefve", "baseresrefvve", "baseresrefvvve",
+         "appearancenumber", "appearance_s", "appearance_l", "forpc", "sex"},
+        {{"po_no", "", "", "", "", "10", "10", "10", "0", "0"},
+         {"po_pmha01", "", "", "", "", "91", "91", "91", "1", "0"},
+         {"po_pfha01", "", "", "", "", "133", "133", "133", "1", "1"},
+         {"po_pfhc4", "", "", "", "", "131", "131", "131", "0", "1"}});
+    EXPECT_CALL(twoDas, get("portraits")).WillRepeatedly(Return(portraitsTable));
+
+    Portraits portraits(textures, twoDas);
+    portraits.init();
+
+    auto byAppearance = portraits.getTextureByAppearance(131);
+    ASSERT_TRUE(byAppearance);
+    EXPECT_EQ("po_pfha01", byAppearance->name());
+
+    auto byIndex = portraits.getTextureByIndex(3);
+    ASSERT_TRUE(byIndex);
+    EXPECT_EQ("po_pfha01", byIndex->name());
+
+    auto validMale = portraits.getTextureByAppearance(91);
+    ASSERT_TRUE(validMale);
+    EXPECT_EQ("po_pmha01", validMale->name());
+
+    // Negative checks: po_no, unmatched appearance, and out-of-range index must still return nullptr.
+    EXPECT_EQ(nullptr, portraits.getTextureByAppearance(10));
+    EXPECT_EQ(nullptr, portraits.getTextureByIndex(0));
+    EXPECT_EQ(nullptr, portraits.getTextureByAppearance(9999));
+    EXPECT_EQ(nullptr, portraits.getTextureByIndex(999));
 }

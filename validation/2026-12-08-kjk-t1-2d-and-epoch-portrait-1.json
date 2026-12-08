@@ -1,0 +1,108 @@
+{
+  "date": "2026-12-08",
+  "suite": "Wave 3 C++ Engine Fixes: KJK-T1-2D (Remaining QUIRKS.md Audit) + EPOCH-PORTRAIT-1 (Cross-Epoch Portrait Fallback)",
+  "spec_ids": [
+    "KJK-T1-2D",
+    "EPOCH-PORTRAIT-1"
+  ],
+  "timestamp_utc": "2026-12-08T15:38:03Z",
+  "all_passed": true,
+  "fork_engine": {
+    "binary_targets": [
+      "play/fork/engine.exe",
+      "play/fork/host/engine.exe",
+      "play/fork/join/engine.exe"
+    ],
+    "manifest": "play/fork/engine.json",
+    "sha256": "6d736e2f5f9f98ec7e780357497248255a81ed17ebac96d80f91a5b3f7915185"
+  },
+  "quirks_audit": {
+    "Q-0136": {
+      "status": "fixed_and_tested",
+      "root_cause": "Creature::updateModelAnimation, Creature::playAnimation(name), and Creature::playOverlayAnimation queried c-prefixed model animations without falling back to shared unprefixed animations when ModelType::Creature.",
+      "fix": "Added file-local resolveCreatureAnimation helper in engine/src/libs/game/object/creature.cpp (lines 154-170) falling back from 'c...'/'C...' to substr(1) for ModelType::Creature across lines 1677, 1685, 1692, 1722, 2382, and 2450.",
+      "test": "KjkQuirksAudit.q0136_creature_model_falls_back_from_c_prefixed_to_shared_animation"
+    },
+    "Q-0141": {
+      "status": "verified_existing_and_tested",
+      "locations": [
+        "engine/src/libs/game/object/camera/animated.cpp:40-41,88-94",
+        "engine/src/libs/game/gui/dialog.cpp:674"
+      ],
+      "test": "KjkQuirksAudit.q0141_animated_camera_updates_projection_fov"
+    },
+    "Q-0230": {
+      "status": "verified_existing_and_tested",
+      "locations": [
+        "engine/src/libs/game/gui/conversation.cpp:955-1035",
+        "engine/src/libs/game/gui/dialog.cpp:500,685-731",
+        "engine/src/libs/game/object/camera/dialog.cpp"
+      ],
+      "test": "C12Test.q0230_dialog_camera_and_conversation_camera_angles_resolve_distinct_shots"
+    },
+    "Q-0764": {
+      "status": "fixed_and_tested",
+      "root_cause": "Retail K1 dan14_cutscene.dlg places Active='k_con_perseasy' on silent ReplyList[102]->EntriesList[0] instead of ReplyList[99]->EntriesList[0] ('[Success] My little Rahasia...'), causing a persuade softlock.",
+      "fix": "Added strict vanilla signature patcher patchVanillaDan14Cutscene in engine/src/libs/resource/provider/dialogs.cpp (lines 38-99) invoked in Dialogs::doGet only when resRef=='dan14_cutscene' and all 5 vanilla StrRefs (8984, 8870, 8868, -1, 8871) and link script structure match.",
+      "test": "KjkQuirksAudit.q0764_dan14_cutscene_moves_persuade_condition_only_for_vanilla_structure"
+    }
+  },
+  "epoch_portrait_fallback": {
+    "status": "fixed_and_tested",
+    "root_cause": "K1 characters created on tar_m02aa with K1-only portraits such as po_pfhc4 transitioned via performEpochSwitch into KotOR II where portraits.2da referenced missing textures in K2 chitin.key, producing a solid teal HUD portrait placeholder.",
+    "fix": [
+      "engine/src/libs/game/portraits.cpp: added findFallbackPcPortrait (lines 38-65) preferring same-sex forPC portraits then any loadable forPC portrait in getTextureByIndex (lines 103-121) and getTextureByAppearance (lines 127-147), while preserving po_no, unmatched appearances, and out-of-range indices.",
+      "engine/src/libs/game/object/creature.cpp: added resolveCreaturePortrait (lines 172-198) guarded with dynamic_cast<const Portraits *> so real out-of-range portraitId values fall back to getTextureByAppearance without triggering MockPortraits::portraits() in unit tests (lines 1089, 2160)."
+    ],
+    "test": "EpochPortraitFallback.missing_cross_epoch_portrait_falls_back_to_sex_matched_pc_portrait"
+  },
+  "cpp_gtest_verification": {
+    "focused_run": {
+      "filter": "*PartySelectionRuntimeTSL*:*RosterBinding*:*KjkQuirksAudit*:*EpochPortraitFallback*:*C12*:*Conversation*:*CoopNet*",
+      "suites": 12,
+      "ran": 164,
+      "passed": 164,
+      "failed": 0,
+      "elapsed_ms": 122
+    },
+    "full_suite": {
+      "suites": 614,
+      "ran": 4172,
+      "passed": 4159,
+      "skipped": 13,
+      "failed": 0,
+      "skipped_note": "Pre-existing skips in entrylifecycle.cpp (1) and KotOR II routines in routines4.cpp (12).",
+      "elapsed_ms": 56021
+    }
+  },
+  "live_hidden_engine_sweep": {
+    "harness": "tools/mmo_all_starting_landing_zones_sweep.py --zones korr_m33aa,901mal",
+    "passed": 2,
+    "total": 2,
+    "failed": 0,
+    "orphan_engine_count": 0,
+    "visual_portrait_inspection": {
+      "korr_m33aa": {
+        "game_id": "k1",
+        "elapsed_s": 23.09,
+        "mean_rgb": [56.2, 41.5, 31.9],
+        "safe_point_dist": 0.0,
+        "hud_portrait_verified": true
+      },
+      "901mal": {
+        "game_id": "k2",
+        "elapsed_s": 25.7,
+        "mean_rgb": [21.6, 27.0, 20.8],
+        "safe_point_dist": 0.0,
+        "hud_portrait_verified": "Bottom-right HUD party portrait renders a clear female human face texture instead of a solid teal placeholder."
+      }
+    }
+  },
+  "python_pytest_verification": {
+    "command": "pytest tests/test_combined_k1_k2_galaxy.py tests/test_dynamic_quests_and_origins.py tests/test_spec_sheets.py -q",
+    "env": "NO_PROXY=127.0.0.1,localhost",
+    "passed": 19,
+    "failed": 0,
+    "elapsed_s": 8.51
+  }
+}

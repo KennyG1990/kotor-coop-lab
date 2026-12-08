@@ -17,6 +17,8 @@
 
 #include "reone/resource/provider/dialogs.h"
 
+#include <boost/algorithm/string/predicate.hpp>
+
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/strings.h"
 
@@ -24,12 +26,77 @@ namespace reone {
 
 namespace resource {
 
+namespace {
+
+bool isUnconditionalLink(const generated::DLG_EntryReplyList_EntriesRepliesList &link) {
+    return link.Active.empty() && link.Active2.empty() && link.Not == 0 && link.Not2 == 0;
+}
+
+// Q-0764: Retail K1 dan14_cutscene.dlg puts k_con_perseasy on the silent reply
+// after "[Success] My little Rahasia..." rather than on the persuade reply's
+// link to that success node, softlocking the Sandral/Matale resolution.
+void patchVanillaDan14Cutscene(generated::DLG &dlg) {
+    constexpr int kStrRefPersuadeGrowUp = 8984;
+    constexpr int kStrRefNurikSuccess = 8870;
+    constexpr int kStrRefNurikFailure = 8868;
+    constexpr int kStrRefRahasiaFather = 8871;
+
+    for (auto &reply : dlg.ReplyList) {
+        if (reply.Text.first != kStrRefPersuadeGrowUp || reply.EntriesList.size() != 2) {
+            continue;
+        }
+        auto &successLink = reply.EntriesList[0];
+        const auto &failureLink = reply.EntriesList[1];
+        if (!isUnconditionalLink(successLink) || !isUnconditionalLink(failureLink)) {
+            continue;
+        }
+        if (successLink.Index >= dlg.EntryList.size() || failureLink.Index >= dlg.EntryList.size()) {
+            continue;
+        }
+        const auto &successEntry = dlg.EntryList[successLink.Index];
+        const auto &failureEntry = dlg.EntryList[failureLink.Index];
+        if (successEntry.Text.first != kStrRefNurikSuccess || failureEntry.Text.first != kStrRefNurikFailure) {
+            continue;
+        }
+        if (successEntry.RepliesList.size() != 1) {
+            continue;
+        }
+        const auto &toSilentReply = successEntry.RepliesList[0];
+        if (!isUnconditionalLink(toSilentReply) || toSilentReply.Index >= dlg.ReplyList.size()) {
+            continue;
+        }
+        auto &silentReply = dlg.ReplyList[toSilentReply.Index];
+        if (silentReply.Text.first != -1 || silentReply.EntriesList.size() != 1) {
+            continue;
+        }
+        auto &rahasiaLink = silentReply.EntriesList[0];
+        if (!boost::iequals(rahasiaLink.Active, "k_con_perseasy") ||
+            !rahasiaLink.Active2.empty() ||
+            rahasiaLink.Not != 0 ||
+            rahasiaLink.Not2 != 0) {
+            continue;
+        }
+        if (rahasiaLink.Index >= dlg.EntryList.size() ||
+            dlg.EntryList[rahasiaLink.Index].Text.first != kStrRefRahasiaFather) {
+            continue;
+        }
+        successLink.Active = std::move(rahasiaLink.Active);
+        rahasiaLink.Active.clear();
+        return;
+    }
+}
+
+} // namespace
+
 std::shared_ptr<Dialog> Dialogs::doGet(std::string resRef) {
     auto dlg = _gffs.get(resRef, ResType::Dlg);
     if (!dlg) {
         return nullptr;
     }
     auto dlgParsed = resource::generated::parseDLG(*dlg);
+    if (boost::iequals(resRef, "dan14_cutscene")) {
+        patchVanillaDan14Cutscene(dlgParsed);
+    }
     auto dialog = loadDialog(dlgParsed);
     dialog->resRef = ResRef(std::move(resRef)).value();
     return dialog;

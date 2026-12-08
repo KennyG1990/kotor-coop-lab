@@ -151,6 +151,52 @@ static coopcontrol::CreatureFacts controlFacts(const Creature &creature) {
     return coopcontrol::observe(creature.game(), creature);
 }
 
+static std::shared_ptr<Animation> resolveCreatureAnimation(
+    Creature::ModelType modelType,
+    const Model &model,
+    const std::string &name) {
+    if (name.empty()) {
+        return nullptr;
+    }
+    if (auto anim = model.getAnimation(name)) {
+        return anim;
+    }
+    if (modelType == Creature::ModelType::Creature &&
+        name.size() > 1 &&
+        (name[0] == 'c' || name[0] == 'C')) {
+        return model.getAnimation(name.substr(1));
+    }
+    return nullptr;
+}
+
+static std::shared_ptr<Texture> resolveCreaturePortrait(
+    const IPortraits &portraits,
+    int portraitId,
+    int effectiveApp,
+    int dsStage) {
+    if (portraitId > 0) {
+        auto portrait = dsStage > 0
+                            ? portraits.getTextureByIndex(portraitId, dsStage)
+                            : portraits.getTextureByIndex(portraitId);
+        if (!portrait) {
+            if (const auto *realPortraits = dynamic_cast<const Portraits *>(&portraits)) {
+                const auto &allPortraits = realPortraits->portraits();
+                if (!allPortraits.empty() &&
+                    (portraitId >= static_cast<int>(allPortraits.size()) ||
+                     allPortraits[portraitId].resRef != "po_no")) {
+                    portrait = dsStage > 0
+                                   ? portraits.getTextureByAppearance(effectiveApp, dsStage)
+                                   : portraits.getTextureByAppearance(effectiveApp);
+                }
+            }
+        }
+        return portrait;
+    }
+    return dsStage > 0
+               ? portraits.getTextureByAppearance(effectiveApp, dsStage)
+               : portraits.getTextureByAppearance(effectiveApp);
+}
+
 // ClassList/KnownList0 SpellFlags: the power is ready for use.
 static constexpr uint8_t kKnownSpellReady = 0x1;
 
@@ -1040,19 +1086,7 @@ void Creature::loadAppearanceProperties() {
     }
 
     int dsStage = darkSideStage();
-    if (dsStage > 0) {
-        if (_portraitId > 0) {
-            _portrait = _services.game.portraits.getTextureByIndex(_portraitId, dsStage);
-        } else {
-            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp, dsStage);
-        }
-    } else {
-        if (_portraitId > 0) {
-            _portrait = _services.game.portraits.getTextureByIndex(_portraitId);
-        } else {
-            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp);
-        }
-    }
+    _portrait = resolveCreaturePortrait(_services.game.portraits, _portraitId, effectiveApp, dsStage);
     if (_portrait && speciesSpec) {
         bool heavyPalette = !speciesSpec->palettes.empty() &&
                             speciesSpec->palettes[_speciesLook.skinVariant % speciesSpec->palettes.size()].hueBlend > 0.35f;
@@ -1640,7 +1674,7 @@ void Creature::updateModelAnimation() {
 
     switch (_movementType) {
     case MovementType::Run:
-        anim = model->model().getAnimation(getRunAnimation());
+        anim = resolveCreatureAnimation(_modelType, model->model(), getRunAnimation());
         if (_talking && !_dead) {
             // The mouth moves while the speaker walks or runs (a soldier
             // delivering a line as he storms in).
@@ -1648,14 +1682,14 @@ void Creature::updateModelAnimation() {
         }
         break;
     case MovementType::Walk:
-        anim = model->model().getAnimation(getWalkAnimation());
+        anim = resolveCreatureAnimation(_modelType, model->model(), getWalkAnimation());
         if (_talking && !_dead) {
             talkAnim = model->model().getAnimation(getHeadTalkAnimation());
         }
         break;
     default:
         if (_dead) {
-            anim = model->model().getAnimation(getDeadAnimation());
+            anim = resolveCreatureAnimation(_modelType, model->model(), getDeadAnimation());
         } else if (isKnockedDown() && _knockdown.clipStarted) {
             // Other state changes (combat, equipment) must not restart the
             // fall or get-up clip part way through.
@@ -1685,7 +1719,7 @@ void Creature::updateModelAnimation() {
             anim = model->model().getAnimation(getTalkNormalAnimation());
             talkAnim = model->model().getAnimation(getHeadTalkAnimation());
         } else {
-            anim = model->model().getAnimation(getPauseAnimation());
+            anim = resolveCreatureAnimation(_modelType, model->model(), getPauseAnimation());
         }
         break;
     }
@@ -2123,19 +2157,7 @@ void Creature::refreshSpeciesAndDarkSideVisuals() {
             effectiveApp = app;
         }
     }
-    if (dsStage > 0) {
-        if (_portraitId > 0) {
-            _portrait = _services.game.portraits.getTextureByIndex(_portraitId, dsStage);
-        } else {
-            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp, dsStage);
-        }
-    } else {
-        if (_portraitId > 0) {
-            _portrait = _services.game.portraits.getTextureByIndex(_portraitId);
-        } else {
-            _portrait = _services.game.portraits.getTextureByAppearance(effectiveApp);
-        }
-    }
+    _portrait = resolveCreaturePortrait(_services.game.portraits, _portraitId, effectiveApp, dsStage);
     if (_portrait && speciesSpec) {
         bool heavyPalette = !speciesSpec->palettes.empty() &&
                             speciesSpec->palettes[_speciesLook.skinVariant % speciesSpec->palettes.size()].hueBlend > 0.35f;
@@ -2357,7 +2379,7 @@ void Creature::playAnimation(const std::string &name, AnimationProperties proper
         return;
     }
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-    auto animation = model ? model->model().getAnimation(name) : nullptr;
+    auto animation = model ? resolveCreatureAnimation(_modelType, model->model(), name) : nullptr;
     if (animation) {
         playAnimation(animation, std::move(properties));
     } else if (model) {
@@ -2424,6 +2446,9 @@ void Creature::playOverlayAnimation(AnimationType type) {
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
+    }
+    if (auto resolved = resolveCreatureAnimation(_modelType, model->model(), animName)) {
+        animName = resolved->name();
     }
     // Deliberately not routed through doPlayAnimation: that refuses to play
     // anything while the creature is moving, which is the one case an overlay

@@ -17,6 +17,9 @@
 
 #include "reone/game/portraits.h"
 
+#include <cstdlib>
+#include <functional>
+
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/textures.h"
@@ -29,6 +32,44 @@ using namespace reone::resource;
 namespace reone {
 
 namespace game {
+
+namespace {
+
+std::shared_ptr<Texture> findFallbackPcPortrait(
+    const std::vector<Portrait> &portraits,
+    const std::function<std::shared_ptr<Texture>(const Portrait &)> &loadTex,
+    int sex,
+    int seed) {
+    std::vector<const Portrait *> sameSex;
+    std::vector<const Portrait *> anyPc;
+    for (const auto &candidate : portraits) {
+        if (!candidate.forPC || candidate.resRef.empty() || candidate.resRef == "po_no") {
+            continue;
+        }
+        anyPc.push_back(&candidate);
+        if (sex >= 0 && candidate.sex == sex) {
+            sameSex.push_back(&candidate);
+        }
+    }
+    auto tryPool = [&loadTex, seed](const std::vector<const Portrait *> &pool) -> std::shared_ptr<Texture> {
+        if (pool.empty()) {
+            return nullptr;
+        }
+        const size_t start = static_cast<size_t>(std::abs(seed)) % pool.size();
+        for (size_t offset = 0; offset < pool.size(); ++offset) {
+            if (auto tex = loadTex(*pool[(start + offset) % pool.size()])) {
+                return tex;
+            }
+        }
+        return nullptr;
+    };
+    if (auto tex = tryPool(sameSex)) {
+        return tex;
+    }
+    return tryPool(anyPc);
+}
+
+} // namespace
 
 void Portraits::init() {
     std::shared_ptr<TwoDA> portraits(_twoDas.get("portraits"));
@@ -60,11 +101,23 @@ std::shared_ptr<Texture> Portraits::getTextureByIndex(int index) const {
 }
 
 std::shared_ptr<Texture> Portraits::getTextureByIndex(int index, int darkSideStage) const {
-    std::shared_ptr<Texture> result;
-    if (index >= 0 && index < static_cast<int>(_portraits.size())) {
-        result = getPortraitTexture(_portraits[index], darkSideStage);
+    if (index < 0 || index >= static_cast<int>(_portraits.size())) {
+        return nullptr;
     }
-    return result;
+    const Portrait &portrait = _portraits[index];
+    if (auto tex = getPortraitTexture(portrait, darkSideStage)) {
+        return tex;
+    }
+    if (portrait.resRef.empty() || portrait.resRef == "po_no") {
+        return nullptr;
+    }
+    return findFallbackPcPortrait(
+        _portraits,
+        [this, darkSideStage](const Portrait &candidate) {
+            return getPortraitTexture(candidate, darkSideStage);
+        },
+        portrait.sex,
+        index);
 }
 
 std::shared_ptr<Texture> Portraits::getTextureByAppearance(int appearance) const {
@@ -72,11 +125,27 @@ std::shared_ptr<Texture> Portraits::getTextureByAppearance(int appearance) const
 }
 
 std::shared_ptr<Texture> Portraits::getTextureByAppearance(int appearance, int darkSideStage) const {
-    for (auto &portrait : _portraits) {
+    const Portrait *matchedMissing = nullptr;
+    for (const auto &portrait : _portraits) {
         if (portrait.appearanceNumber == appearance ||
             portrait.appearanceS == appearance ||
-            portrait.appearanceL == appearance)
-            return getPortraitTexture(portrait, darkSideStage);
+            portrait.appearanceL == appearance) {
+            if (auto tex = getPortraitTexture(portrait, darkSideStage)) {
+                return tex;
+            }
+            if (!matchedMissing && !portrait.resRef.empty() && portrait.resRef != "po_no") {
+                matchedMissing = &portrait;
+            }
+        }
+    }
+    if (matchedMissing) {
+        return findFallbackPcPortrait(
+            _portraits,
+            [this, darkSideStage](const Portrait &candidate) {
+                return getPortraitTexture(candidate, darkSideStage);
+            },
+            matchedMissing->sex,
+            appearance);
     }
     return nullptr;
 }
