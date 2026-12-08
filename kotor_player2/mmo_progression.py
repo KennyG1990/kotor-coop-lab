@@ -2031,9 +2031,14 @@ class ProgressionAndQuestsMixin:
             return False
         mode = self.config.galaxy_mode
         default_zid = '301nar' if mode == 'k2' else 'tar_m02aa'
-        zid = sandbox_mod.resolve_starting_zone(raw_zone)
-        if not zid or zid == 'choose' or zid not in sandbox_mod.ZONE_BY_ID:
+        txt = ' '.join(str(raw_zone or '').strip().split())
+        if not txt or txt.lower() in ('choose', 'ask', 'menu'):
             zid = default_zid
+        else:
+            zid = sandbox_mod.resolve_starting_zone(txt)
+            if not zid or zid == 'choose' or zid not in sandbox_mod.ZONE_BY_ID:
+                self._say(f"[STARTING WORLD] {pname}: unknown starting world {txt!r}; keeping current hub.")
+                return False
         zspec = sandbox_mod.ZONE_BY_ID[zid]
         if mode == 'k1' and zspec.game_id != 'k1':
             self._say(f"{pname}: {zspec.label} requires Combined or KotOR II server mode; starting on {default_zid}.")

@@ -165,6 +165,22 @@ CAMP_BLUEPRINTS_BY_ZONE = {
         dict(name='Dxun Cannok Pack', xp=360, credits=130, templates=('c_cannok01', 'c_boma01')),
         dict(name='Sith Jungle Stalkers', xp=440, credits=190, templates=('g_sithass01', 'g_darkjedi01')),
     ),
+    'unk_m41aa': (
+        dict(name='Rakata Temple Guards', xp=380, credits=160, templates=('g_mandalor01', 'g_darkjedi01')),
+        dict(name='Lehon Assault Droids', xp=360, credits=150, templates=('g_wardroid01', 'g_assaultdroid01')),
+    ),
+    '501ond': (
+        dict(name='Vaklu Shock Patrol', xp=390, credits=165, templates=('g_sithtroop01', 'g_sithcomm01')),
+        dict(name='Iziz Sith Infiltrators', xp=450, credits=195, templates=('g_sithass01', 'g_darkjedi01')),
+    ),
+    '701kor': (
+        dict(name='Tomb Lurkers', xp=420, credits=175, templates=('g_sithass01', 'g_darkjedi01')),
+        dict(name='Valley Sentinel Droids', xp=390, credits=160, templates=('g_sithtroop01', 'g_assaultdroid01')),
+    ),
+    '901mal': (
+        dict(name='Malachor Core Beasts', xp=460, credits=200, templates=('c_boma01', 'c_cannok01')),
+        dict(name='Trayus Vanguard Patrol', xp=520, credits=230, templates=('g_sithass01', 'g_darkjedi01')),
+    ),
 }
 
 DEFAULT_CAMPS = (
@@ -185,9 +201,17 @@ BOSS_BY_ZONE = {
     '401dxn': ('Elder Dxun Zakkeg', 'c_boma01', 'c_cannok01', 2200, 1350),
     '402dxn': ('Mandalorian Arena Champion', 'c_boma01', 'c_cannok01', 2400, 1450),
     '501ond': ('Iziz Royal Sith Inquisitor', 'g_darkjedi005', 'g_sithtroop01', 2350, 1400),
+    '701kor': ('Tomb Lord of Ruined Dreshdae', 'g_darkjedi005', 'g_sithass01', 2350, 1400),
+    '901mal': ('Shattered Storm Sovereign', 'g_darkjedi005', 'g_sithass01', 2500, 1500),
 }
 
 DEFAULT_BOSS = ('Apex Rancor Titan', 'g_rancor01', 'g_assaultdroid01', 1600, 900)
+
+# Zones whose vanilla module .ifo entry point places players in an unlit cliff corner
+# or immediate hostile pit; anchor the shard hub and fresh arrivals on a verified lit overlook.
+ZONE_HUB_SPAWN_OVERRIDES: dict[str, tuple[float, float, float]] = {
+    '901mal': (21.38, -22.38, 81.16),
+}
 
 COMBAT_BARK_POOLS = {
     'boss_high': (
@@ -971,6 +995,11 @@ class WorldDirectorMixin:
         self.player_id = int(dump.get('player') or self.leader_id)
         removed_ids = self._clear_story_blockers(dump)
         lpos = dump.get('leaderPos') or [0.0, 0.0, 0.0]
+        self._vanilla_entry_pos = (
+            (float(lpos[0]), float(lpos[1]), float(lpos[2]))
+            if isinstance(lpos, (list, tuple)) and len(lpos) >= 3
+            else None
+        )
         nearby = [
             obj for obj in (dump.get('nearby') or [])
             if not (isinstance(obj, dict) and int(obj.get('id') or 0) in removed_ids)
@@ -995,7 +1024,16 @@ class WorldDirectorMixin:
             if isinstance(pos, (list, tuple)) and len(pos) >= 2 and math.hypot(float(pos[0]), float(pos[1])) > 5.0:
                 z_val = float(pos[2]) if len(pos) >= 3 else float(lpos[2] if len(lpos) >= 3 else 0.0)
                 walkable_pts.append((float(pos[0]), float(pos[1]), z_val))
-        if math.hypot(float(lpos[0]), float(lpos[1])) < 2.0 and walkable_pts:
+        override_pt = ZONE_HUB_SPAWN_OVERRIDES.get(self.zone.zone_id)
+        if override_pt is not None:
+            hub_pt = self._safe_point(override_pt, clearance=0.75)
+            lpos = [hub_pt[0], hub_pt[1], hub_pt[2]]
+            try:
+                self.host.cmd('selectleader')
+                self.host.cmd(f'setposition {float(hub_pt[0]):.2f} {float(hub_pt[1]):.2f} {float(hub_pt[2]):.2f}')
+            except RuntimeError:
+                pass
+        elif math.hypot(float(lpos[0]), float(lpos[1])) < 2.0 and walkable_pts:
             far_pts = [pt for pt in walkable_pts if math.hypot(pt[0], pt[1]) > 25.0]
             if far_pts:
                 xs = sorted(pt[0] for pt in far_pts)

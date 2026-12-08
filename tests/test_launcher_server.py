@@ -778,6 +778,94 @@ class SandboxLauncherConfigTests(unittest.TestCase):
             self.assertIn('KotOR II', cs['error_message'])
             self.assertNotIn('SecretOwner', cs['error_message'])
 
+    def test_start1_launcher_validates_k1_k2_starting_worlds_and_rejects_mismatched_mode_or_missing_k2(self):
+        from kotor_player2 import preflight, sandbox as sbx_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            retail = _make_fake_kotor(Path(tmp) / 'retail-kotor')
+            shutil.copytree(retail, root / 'test-install', dirs_exist_ok=True)
+            k2 = root / 'games' / 'k2'
+            k2.mkdir(parents=True, exist_ok=True)
+            for d in ('data', 'lips', 'modules', 'override', 'streammusic', 'streamsounds', 'streamwaves', 'streamvoice', 'texturepacks'):
+                (k2 / d).mkdir(exist_ok=True)
+            (k2 / 'swkotor2.exe').write_bytes(b'MZ' + b'x' * 128)
+            (k2 / 'swkotor2.ini').write_text('[Game]\n', encoding='utf-8')
+            (k2 / 'chitin.key').write_bytes(b'KEY V1  ' + b'k' * 128)
+            (k2 / 'dialog.tlk').write_bytes(b'TLK V3.0' + b'k' * 128)
+            (k2 / 'data' / '2da.bif').write_bytes(b'BIF ' + b'd' * 128)
+            (k2 / 'modules' / '301nar.rim').write_bytes(b'RIM ' + b'm' * 128)
+            eng_bytes = b'eng-start1'
+            eng_sha = __import__('hashlib').sha256(eng_bytes).hexdigest()
+            for d in (root / 'play' / 'fork', root / 'play' / 'fork' / 'host', root / 'play' / 'fork' / 'join'):
+                d.mkdir(parents=True, exist_ok=True)
+                (d / 'engine.exe').write_bytes(eng_bytes)
+                for dll in preflight.CORE_ENGINE_DLLS + preflight.VC_DLLS:
+                    (d / dll).write_bytes(b'dll')
+            (root / 'play' / 'fork' / 'engine.json').write_text(json.dumps({
+                'name': 'test', 'source_commit': 'start1', 'sha256': eng_sha,
+            }), encoding='utf-8')
+
+            spawned = []
+
+            class _OkProc:
+                pid = 51001
+
+                def poll(self):
+                    return None
+
+            state = launcher_app.LauncherState(
+                root,
+                client_spawner=lambda cmd, meta: spawned.append((cmd, meta)) or _OkProc(),
+                sandbox_server_dir=root / 'sbx',
+            )
+            snap = state.snapshot()
+            self.assertEqual(len(snap['sandbox']['k1_starting_worlds']), 8)
+            self.assertEqual(len(snap['sandbox']['k2_starting_worlds']), 8)
+            self.assertEqual(len(sbx_mod.ALL_STARTING_WORLDS), 16)
+
+            server = launcher_app.make_launcher_server(state, port=0)
+            threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.05), daemon=True).start()
+            try:
+                base = f'http://127.0.0.1:{server.server_port}'
+                html = urlopen(base + '/', timeout=5).read().decode('utf-8')
+                self.assertIn('<optgroup label="KotOR I (8 Worlds)">', html)
+                self.assertIn('<optgroup label="KotOR II: TSL (8 Worlds)">', html)
+                for w in sbx_mod.ALL_STARTING_WORLDS:
+                    self.assertIn(f'value="{w["zone_id"]}"', html)
+                self.assertIn('(Requires KotOR II install)', html)
+                api_state = json.loads(urlopen(base + '/api/state', timeout=5).read().decode('utf-8'))
+                self.assertEqual(len(api_state['sandbox']['k1_starting_worlds']), 8)
+                self.assertEqual(len(api_state['sandbox']['k2_starting_worlds']), 8)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            for zid in ('101per', '601dan', '901mal', 'unk_m41aa', 'liv_m99aa'):
+                spawned.clear()
+                state.game_proc = None
+                res = state.connect_sandbox_client({
+                    'address': '127.0.0.1:27016',
+                    'player_name': 'Tester',
+                    'galaxy_mode': 'combined',
+                    'start_zone': zid,
+                })
+                self.assertEqual(res['start_zone'], zid)
+                self.assertIn(zid, spawned[0][0])
+
+            # Negative checks: K2 world in K1 mode, K1 world in K2 mode, unknown zone, missing K2 install
+            state.game_proc = None
+            with self.assertRaisesRegex(ValueError, 'KotOR II|Combined'):
+                state.connect_sandbox_client({'address': '127.0.0.1:27016', 'galaxy_mode': 'k1', 'start_zone': '101per'})
+            with self.assertRaisesRegex(ValueError, 'KotOR II Only'):
+                state.connect_sandbox_client({'address': '127.0.0.1:27016', 'galaxy_mode': 'k2', 'start_zone': 'liv_m99aa'})
+            with self.assertRaisesRegex(ValueError, 'Unknown starting zone'):
+                state.connect_sandbox_client({'address': '127.0.0.1:27016', 'galaxy_mode': 'combined', 'start_zone': 'coruscant_fake'})
+
+            shutil.rmtree(k2)
+            with self.assertRaisesRegex(ValueError, 'KotOR II'):
+                state.connect_sandbox_client({'address': '127.0.0.1:27016', 'galaxy_mode': 'combined', 'start_zone': '601dan'})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1427,6 +1427,17 @@ class LauncherState:
         start_zone = sandbox_mod.resolve_starting_zone(raw_start) if raw_start else ''
         if raw_start and start_zone is None:
             raise ValueError(f'Unknown starting zone: {raw_start!r}')
+        if start_zone and start_zone != 'choose':
+            start_spec = sandbox_mod.ZONE_BY_ID.get(start_zone)
+            if start_spec is not None:
+                if start_spec.game_id == 'k2':
+                    if galaxy_mode == 'k1':
+                        raise ValueError(f'Starting world {start_spec.label} requires KotOR II or Combined Galaxy mode.')
+                    k2_ok, k2_reason, _ = games.validate_galaxy_installs(self.root, 'k2')
+                    if not k2_ok:
+                        raise ValueError(k2_reason or f'Starting world {start_spec.label} requires a valid KotOR II installation.')
+                elif start_spec.game_id == 'k1' and galaxy_mode == 'k2':
+                    raise ValueError(f'Starting world {start_spec.label} is not available in KotOR II Only mode.')
 
         bundled_py = self.root / 'python' / 'python.exe'
         py_exe = bundled_py if bundled_py.is_file() else Path(sys.executable)

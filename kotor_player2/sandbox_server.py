@@ -22,6 +22,7 @@ import base64
 import collections
 import concurrent.futures
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -79,6 +80,7 @@ from .mmo_director import (
     WARD_BREAKING_ORDNANCE_SPELLS,
     WORLD_BOSS_UNIQUE_LOOT,
     WorldDirectorMixin,
+    ZONE_HUB_SPAWN_OVERRIDES,
     _BEAST_TOKENS,
     _segment_clear_of_triggers,
     is_unique_item,
@@ -1141,6 +1143,7 @@ class SandboxServerDaemon(
         self.player_id = None
         self.last_give_error = ''
         self.anchors = []
+        self._vanilla_entry_pos = None
         self.districts = {}       # district_name -> (x, y, z)
         self.hub_legends = {}     # tag -> dict(id, role, name, tag, talkRequests)
         self.roaming_bots = {}    # tag -> dict(...)
@@ -2110,6 +2113,7 @@ class SandboxServerDaemon(
                     and not (self._current_epoch_tag() == 'k1' and wanted_cls in granted_kits)
                 )
             )
+            moved_district = False
             if needs_kit:
                 cls_key = self._guest_class_key(c, prec)
                 self._grant_starter_kit(c, cls_key, announce=True)
@@ -2117,8 +2121,28 @@ class SandboxServerDaemon(
                     dname = DISTRICT_ORDER[idx % len(DISTRICT_ORDER)]
                     prec['district'] = dname
                     if dname != 'hub_plaza':
-                        self._move_guest(tref, self.districts[dname])
+                        moved_district = self._move_guest(tref, self.districts[dname])
                 self._save_players()
+            if (
+                arriving
+                and not moved_district
+                and self.zone.zone_id in ZONE_HUB_SPAWN_OVERRIDES
+                and self.districts.get('hub_plaza')
+            ):
+                gpos = g.get('pos') or c.get('pos')
+                near_vanilla = (
+                    not isinstance(gpos, (list, tuple))
+                    or len(gpos) < 2
+                    or (
+                        self._vanilla_entry_pos is not None
+                        and math.hypot(
+                            float(gpos[0]) - self._vanilla_entry_pos[0],
+                            float(gpos[1]) - self._vanilla_entry_pos[1],
+                        ) <= 12.0
+                    )
+                )
+                if near_vanilla or needs_kit:
+                    self._move_guest(tref, self.districts['hub_plaza'])
         for dname in sorted(prev_active - connected_now):
             if now_prov >= float(self._recently_evicted.get(dname, 0.0)):
                 self._evict_player(dname, transferring=True)

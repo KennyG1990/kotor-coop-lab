@@ -530,6 +530,50 @@ SANDBOX_ZONES = (
         game_id='k2',
     ),
     SandboxZoneSpec(
+        '101per',
+        'Peragus',
+        'Peragus — Mining Facility Docks',
+        'city',
+        'Drift Cold',
+        'Isolated orbital astromech mining station hovering in the Peragus II asteroid drift.',
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        '601dan',
+        'Dantooine K2',
+        'Dantooine (K2) — Khoonda Landing Pad',
+        'city',
+        'Plains Wind',
+        'Rebuilt Khoonda administrator outpost and salvaged Jedi Enclave plateau.',
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        '701kor',
+        'Korriban K2',
+        'Korriban (K2) — Ruined Dreshdae & Valley',
+        'wilds',
+        'Dusk Ash',
+        'Shattered remnants of the Sith Academy beside ancient Valley tombs.',
+        is_hub=True,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
+        '901mal',
+        'Malachor V',
+        'Malachor V — Shattered Surface',
+        'wilds',
+        'Storm Core',
+        'Storm-riven fractured obsidian wastes orbiting the Trayus Core.',
+        is_hub=True,
+        is_safe_zone=False,
+        game_id='k2',
+    ),
+    SandboxZoneSpec(
         'raid_ravager',
         'Raid',
         'Raid: The Ravager — Darth Nihilus (Lv 50)',
@@ -610,10 +654,14 @@ PLANET_SPACEPORT = {
     'Kashyyyk': 'kas_m22aa',
     'Taris': 'tar_m02aa',
     'Lehon': 'unk_m41aa',
+    'Peragus': '101per',
     'Nar Shaddaa': '301nar',
     'Telos': '201tel',
     'Dxun': '401dxn',
     'Onderon': '501ond',
+    'Dantooine K2': '601dan',
+    'Korriban K2': '701kor',
+    'Malachor V': '901mal',
 }
 
 PLANET_HUNTING_ZONE = {
@@ -625,42 +673,67 @@ PLANET_HUNTING_ZONE = {
     'Kashyyyk': 'kas_m24aa',
     'Lehon': 'unk_m41aa',
     'Mandalore Sector': 'unk_m41aa',
+    'Peragus': '303nar',
     'Nar Shaddaa': '303nar',
     'Telos': '303nar',
     'Dxun': '401dxn',
     'Onderon': '501ond',
+    'Dantooine K2': '303nar',
+    'Korriban K2': '701kor',
+    'Malachor V': '901mal',
 }
 
 STARTING_WORLDS = (
     dict(zone_id='korr_m33aa', planet='Korriban', label='Korriban — Dreshdae & Sith Academy',
-         hunting_zone='korr_m36aa', faction_hint='Sith / Dark Side',
+         hunting_zone='korr_m36aa', faction_hint='Sith / Dark Side', game_id='k1',
          blurb='Start beside the Sith Colony docks and march straight into the Valley of Dark Lords.'),
     dict(zone_id='danm13', planet='Dantooine', label='Dantooine — Jedi Enclave',
-         hunting_zone='danm14aa', faction_hint='Jedi / Republic',
+         hunting_zone='danm14aa', faction_hint='Jedi / Republic', game_id='k1',
          blurb='Begin at the Jedi Enclave starport overlooking the Kath-hound plains.'),
     dict(zone_id='tar_m02aa', planet='Taris', label='Taris — Upper City Promenade',
-         hunting_zone='tar_m03aa', faction_hint='Mercenary / Swoop',
+         hunting_zone='tar_m03aa', faction_hint='Mercenary / Swoop', game_id='k1',
          blurb='Start in the Upper City metropolis above the Lower City gang streets and sewers.'),
     dict(zone_id='tat_m17aa', planet='Tatooine', label='Tatooine — Anchorhead Spaceport',
-         hunting_zone='tat_m18aa', faction_hint='Bounty Guild / Czerka',
+         hunting_zone='tat_m18aa', faction_hint='Bounty Guild / Czerka', game_id='k1',
          blurb='Open at the frontier spaceport next to the Bounty Guild Lodge and Dune Sea.'),
     dict(zone_id='manm26aa', planet='Manaan', label='Manaan — Ahto West Plaza',
-         hunting_zone='manm27aa', faction_hint='Republic / GenoHaradan',
+         hunting_zone='manm27aa', faction_hint='Republic / GenoHaradan', game_id='k1',
          blurb='Arrive at neutral Ahto City beside the Republic Embassy, Arbiters, and Sith Base.'),
     dict(zone_id='kas_m22aa', planet='Kashyyyk', label='Kashyyyk — Czerka Landing Port',
-         hunting_zone='kas_m24aa', faction_hint='Wookiee / Frontier',
+         hunting_zone='kas_m24aa', faction_hint='Wookiee / Frontier', game_id='k1',
          blurb='Start high in the wroshyr canopy with rapid transit down to the Shadowlands.'),
+    dict(zone_id='liv_m99aa', planet='Mandalore Sector', label='Mandalore Sector — Yavin Orbital Station',
+         hunting_zone='unk_m41aa', faction_hint='Mandalorian / Crusader', game_id='k1',
+         blurb='Begin aboard Suvam Tan and Canderous Ordo-aligned orbital war station with rapid drops to Rakata Prime.'),
+    dict(zone_id='unk_m41aa', planet='Lehon', label='Lehon — Rakata Prime Beach',
+         hunting_zone='unk_m41aa', faction_hint='Rakata Frontier / Star Forge', game_id='k1',
+         blurb='Land directly on the tropical Unknown World coast outside the Temple of the Ancients.'),
 )
 K2_STARTING_WORLDS = (
-    dict(zone_id='301nar', planet='Nar Shaddaa', label='Nar Shaddaa — Refugee Landing Pad',
-         hunting_zone='303nar', faction_hint='Smuggler / Exchange (K2)', game_id='k2',
-         blurb='Start on the smuggler-moon docks with rapid access to the Refugee Sector hunting lanes.'),
+    dict(zone_id='101per', planet='Peragus', label='Peragus — Mining Facility Docks',
+         hunting_zone='303nar', faction_hint='Republic Exile (K2)', game_id='k2',
+         blurb='Start aboard the Peragus II mining station overlooking the asteroid drift.'),
     dict(zone_id='201tel', planet='Telos', label='Telos — Citadel Station Promenade',
          hunting_zone='303nar', faction_hint='Republic Restoration (K2)', game_id='k2',
          blurb='Begin aboard Citadel Station above ruined Telos IV beside Czerka & TSF brokers.'),
+    dict(zone_id='301nar', planet='Nar Shaddaa', label='Nar Shaddaa — Refugee Landing Pad',
+         hunting_zone='303nar', faction_hint='Smuggler / Exchange (K2)', game_id='k2',
+         blurb='Start on the smuggler-moon docks with rapid access to the Refugee Sector hunting lanes.'),
     dict(zone_id='401dxn', planet='Dxun', label='Dxun — Jungle & Mandalorian Outpost',
          hunting_zone='401dxn', faction_hint='Mandalorian Clan / Wilds (K2)', game_id='k2',
          blurb='Drop straight into the monsoon jungle among Cannoks, Bomas, and Mandalorian clans.'),
+    dict(zone_id='501ond', planet='Onderon', label='Onderon — Iziz Western Square',
+         hunting_zone='501ond', faction_hint='Royalists / Mandalorian (K2)', game_id='k2',
+         blurb='Arrive at the fortified capital plaza of Iziz between Sith infiltrators and Vaklu patrols.'),
+    dict(zone_id='601dan', planet='Dantooine K2', label='Dantooine (K2) — Khoonda Landing Pad',
+         hunting_zone='303nar', faction_hint='Khoonda Militia (K2)', game_id='k2',
+         blurb='Touch down on Khoonda plains beside salvage brokers rebuilding the ruined Enclave.'),
+    dict(zone_id='701kor', planet='Korriban K2', label='Korriban (K2) — Ruined Dreshdae & Valley',
+         hunting_zone='701kor', faction_hint='Sith Ruins / Looter (K2)', game_id='k2',
+         blurb='Step into post-war Korriban amid abandoned Sith tombs and dark-side scavengers.'),
+    dict(zone_id='901mal', planet='Malachor V', label='Malachor V — Shattered Surface',
+         hunting_zone='901mal', faction_hint='Sith Triumvirate / Core (K2)', game_id='k2',
+         blurb='Begin on the lightning-scoured crags of Malachor V beneath Trayus Academy.'),
 )
 ALL_STARTING_WORLDS = STARTING_WORLDS + K2_STARTING_WORLDS
 STARTING_WORLD_BY_ID = {w['zone_id']: w for w in ALL_STARTING_WORLDS}
@@ -791,6 +864,16 @@ ZONE_ALIASES = {
     'onderon': '501ond',
     'iziz': '501ond',
     '501ond': '501ond',
+    'peragus': '101per',
+    '101per': '101per',
+    'khoonda': '601dan',
+    'dantooine k2': '601dan',
+    '601dan': '601dan',
+    'korriban k2': '701kor',
+    '701kor': '701kor',
+    'malachor surface': '901mal',
+    'malachor v': '901mal',
+    '901mal': '901mal',
     'ravager': 'raid_ravager',
     'nihilus': 'raid_ravager',
     'darth nihilus': 'raid_ravager',
@@ -821,9 +904,9 @@ ZONE_LEVEL_BANDS_K1 = {
     'fp_enclave': 10, 'raid_leviathan': 15, 'raid_star_forge': 20,
 }
 ZONE_LEVEL_BANDS_COMBINED = {
-    'tar_m03aa': 8, 'tar_m05aa': 11, 'danm14aa': 14, '201tel': 14, 'fp_enclave': 16,
-    'tat_m18aa': 20, 'kas_m24aa': 24, '303nar': 26, 'manm27aa': 28,
-    'korr_m36aa': 34, '501ond': 36, '401dxn': 38, 'unk_m41aa': 40,
+    'tar_m03aa': 8, 'tar_m05aa': 11, '101per': 12, 'danm14aa': 14, '201tel': 14, 'fp_enclave': 16,
+    'tat_m18aa': 20, '601dan': 22, 'kas_m24aa': 24, '303nar': 26, 'manm27aa': 28,
+    'korr_m36aa': 34, '501ond': 36, '701kor': 36, '401dxn': 38, 'unk_m41aa': 40, '901mal': 42,
     'raid_leviathan': 42, 'raid_star_forge': 50,
     'raid_ravager': 50, 'raid_trayus': 50, 'raid_revan': 50,
 }
@@ -847,9 +930,16 @@ def resolve_starting_zone(raw: str) -> str | None:
         return 'choose'
     if txt in STARTING_WORLD_BY_ID:
         return txt
+    alias_zid = ZONE_ALIASES.get(txt)
+    if alias_zid and alias_zid in STARTING_WORLD_BY_ID:
+        return alias_zid
     for w in ALL_STARTING_WORLDS:
-        if txt == w['planet'].lower() or txt in w['label'].lower():
+        if txt == w['planet'].lower():
             return w['zone_id']
+    if len(txt) >= 3:
+        for w in ALL_STARTING_WORLDS:
+            if txt in w['label'].lower():
+                return w['zone_id']
     z = resolve_zone(txt)
     if z and z.planet in PLANET_SPACEPORT:
         sp = PLANET_SPACEPORT[z.planet]

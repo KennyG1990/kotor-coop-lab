@@ -1219,12 +1219,26 @@
           <div style="display:flex;align-items:center;gap:10px;">
             <select id="sbxClientStartZone" class="holo-select">
               <option value="choose" selected>Choose In-Game After Character Creation</option>
-              <option value="manm26aa">Manaan — Ahto West Plaza (Republic / Neutral Hub)</option>
-              <option value="korr_m33aa">Korriban — Dreshdae &amp; Sith Academy (Sith / Dark Side)</option>
-              <option value="danm13">Dantooine — Jedi Enclave (Jedi / Republic)</option>
-              <option value="tar_m02aa">Taris — Upper City Promenade (Mercenary / Swoop)</option>
-              <option value="tat_m17aa">Tatooine — Anchorhead Spaceport (Bounty Guild / Czerka)</option>
-              <option value="kas_m22aa">Kashyyyk — Czerka Landing Port (Wookiee / Shadowlands)</option>
+              <optgroup label="KotOR I (8 Worlds)">
+                <option value="korr_m33aa">[K1] Korriban — Dreshdae &amp; Sith Academy</option>
+                <option value="danm13">[K1] Dantooine — Jedi Enclave</option>
+                <option value="tar_m02aa">[K1] Taris — Upper City Promenade</option>
+                <option value="tat_m17aa">[K1] Tatooine — Anchorhead Spaceport</option>
+                <option value="manm26aa">[K1] Manaan — Ahto West Plaza</option>
+                <option value="kas_m22aa">[K1] Kashyyyk — Czerka Landing Port</option>
+                <option value="liv_m99aa">[K1] Mandalore Sector — Yavin Orbital Station</option>
+                <option value="unk_m41aa">[K1] Lehon — Rakata Prime Beach</option>
+              </optgroup>
+              <optgroup label="KotOR II: TSL (8 Worlds)">
+                <option value="101per">[K2] Peragus — Mining Facility Docks</option>
+                <option value="201tel">[K2] Telos — Citadel Station Promenade</option>
+                <option value="301nar">[K2] Nar Shaddaa — Refugee Landing Pad</option>
+                <option value="401dxn">[K2] Dxun — Jungle &amp; Mandalorian Outpost</option>
+                <option value="501ond">[K2] Onderon — Iziz Western Square</option>
+                <option value="601dan">[K2] Dantooine (K2) — Khoonda Landing Pad</option>
+                <option value="701kor">[K2] Korriban (K2) — Ruined Dreshdae &amp; Valley</option>
+                <option value="901mal">[K2] Malachor V — Shattered Surface</option>
+              </optgroup>
             </select>
           </div>
         </div>
@@ -3222,22 +3236,30 @@ function _renderServerHealthAndNpcs(srv) {
 
 function _renderClientStartZones(mode, preserveVal) {
   const sbx = (appState && appState.sandbox) || {};
+  const srv = (appState && appState.sandbox_server) || {};
+  const gv = (srv && srv.galaxy_validation) || {};
+  const k2Ready = (gv.k2_ready === undefined) ? true : Boolean(gv.k2_ready);
   const sel = document.getElementById('sbxClientStartZone');
   if (!sel) return;
   const k1W = Array.isArray(sbx.k1_starting_worlds) ? sbx.k1_starting_worlds : [];
   const k2W = Array.isArray(sbx.k2_starting_worlds) ? sbx.k2_starting_worlds : [];
-  const pool = mode === 'combined' ? [...k1W, ...k2W] : (mode === 'k2' ? k2W : k1W);
-  if (pool.length) {
+  if (k1W.length || k2W.length) {
     const cur = preserveVal || sel.value || 'choose';
-    sel.innerHTML = '<option value="choose">Choose In-Game After Character Creation</option>' + pool.map(w => {
-      const tag = String(w.game_id || (k2W.includes(w) ? 'k2' : 'k1')).toUpperCase();
-      return `<option value="${escapeHtml(w.zone_id)}">[${tag}] ${escapeHtml(w.label)}</option>`;
+    const renderOpts = (list, tag, disabledSuffix) => list.map(w => {
+      const dis = disabledSuffix ? ' disabled' : '';
+      return `<option value="${escapeHtml(w.zone_id)}"${dis}>[${tag}] ${escapeHtml(w.label)}${disabledSuffix}</option>`;
     }).join('');
-    if (cur && Array.from(sel.options).some(o => o.value === cur)) {
-      sel.value = cur;
-    } else {
-      sel.value = 'choose';
+    let html = '<option value="choose">Choose In-Game After Character Creation</option>';
+    if ((mode === 'combined' || mode === 'k1' || !mode) && k1W.length) {
+      html += `<optgroup label="KotOR I (${k1W.length} Worlds)">${renderOpts(k1W, 'K1', '')}</optgroup>`;
     }
+    if ((mode === 'combined' || mode === 'k2') && k2W.length) {
+      const k2Suffix = k2Ready ? '' : ' (Requires KotOR II install)';
+      html += `<optgroup label="KotOR II: TSL (${k2W.length} Worlds)">${renderOpts(k2W, 'K2', k2Suffix)}</optgroup>`;
+    }
+    sel.innerHTML = html;
+    const matchOpt = cur ? Array.from(sel.options).find(o => o.value === cur && !o.disabled) : null;
+    sel.value = matchOpt ? cur : 'choose';
   }
 }
 

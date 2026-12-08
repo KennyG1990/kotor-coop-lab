@@ -34,11 +34,10 @@ def build_client_args(
     fake_jitter_ms=0,
 ):
     mode = sandbox_mod.normalize_galaxy_mode(galaxy_mode)
-    start_spec = sandbox_mod.ZONE_BY_ID.get(str(start_zone or '').strip().lower())
-    start_is_k2 = (start_spec is not None and start_spec.game_id == 'k2') or mode == 'k2'
+    boot_k2 = (mode == 'k2')
     k2_valid = games_mod.is_valid_k2_install(k2_dir)
     use_k2_overlay = (mode == 'combined' and bool(k2_dir)) or (mode == 'k1' and k2_valid)
-    hud_profile = 'k2' if (mode in ('k2', 'combined') or start_is_k2 or use_k2_overlay) else 'k1'
+    hud_profile = 'k2' if (mode in ('k2', 'combined') or use_k2_overlay) else 'k1'
     args = [
         str(exe_path),
         '--game', str(game_dir),
@@ -55,8 +54,8 @@ def build_client_args(
     ]
     if enhanced:
         args += ['--anisofilter', '4']
-    if start_is_k2:
-        if k1_dir and ((mode == 'combined') or (Path(k1_dir) / 'chitin.key').is_file()):
+    if boot_k2:
+        if k1_dir and (Path(k1_dir) / 'chitin.key').is_file():
             args += ['--k1game', str(k1_dir)]
     elif use_k2_overlay:
         # Full KotOR II spells, feats, classes, forms, crafting, Lv-50 table, and KotOR II UI inside KotOR I.
@@ -136,8 +135,7 @@ def main(argv=None):
     if not gal_ok:
         if not (mode == 'k2' and args.k2_dir and (k2_dir / 'chitin.key').is_file()):
             raise RuntimeError(gal_reason or 'Required game installation missing.')
-    start_spec = sandbox_mod.ZONE_BY_ID.get(str(args.start_zone or '').strip().lower())
-    boot_k2 = (mode == 'k2') or (mode == 'combined' and start_spec is not None and start_spec.game_id == 'k2')
+    boot_k2 = (mode == 'k2')
     game_dir = k2_dir if boot_k2 else k1_dir
     if not (game_dir / 'chitin.key').is_file():
         raise RuntimeError(f'Isolated game data missing in {game_dir}.')

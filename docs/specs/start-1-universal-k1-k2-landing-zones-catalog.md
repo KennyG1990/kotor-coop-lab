@@ -3,11 +3,11 @@ id: START-1
 title: Universal KotOR I + II Planet Landing Zone Catalog & Starting World Picker
 repo: kotor-coop-lab
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: In Progress
 labels: enhancement, world, ui, spec-sheet, repo:kotor-coop-lab
-source_ref: kotor-coop/kotor_player2/sandbox.py:612-645 & launcher_ui.html:1202-1214
-commits: Pending implementation
-validation: Pending `tests/test_sandbox.py`, `tests/test_launcher_server.py`, and `browser` subagent check
+source_ref: kotor-coop/kotor_player2/{sandbox.py,mmo_director.py,mmo_progression.py,launcher_app.py,launcher_ui.html}
+commits: Pending commit & Chrome remote-debugging UI signoff
+validation: Unit tests (24 passed) & HTTP GET / markup check; Chrome DevTools UI check PARTIAL/deferred (DevToolsActivePort missing / 403 while Chrome remote debugging disabled)
 ---
 
 # [START-1] Universal KotOR I + II Planet Landing Zone Catalog & Starting World Picker

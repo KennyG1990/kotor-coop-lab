@@ -157,13 +157,24 @@ class CombinedGalaxyUnitTests(unittest.TestCase):
         self.assertEqual('1', cli_comb[cli_comb.index('--k2merge') + 1])
         self.assertIn('--k2game', cli_comb)
 
-        cli_comb_k2 = sbx_cli.build_client_args(
-            exe, k2_dir, 'ExileTest', '127.0.0.1:27020',
-            galaxy_mode='combined', start_zone='301nar', k1_dir=k1_dir, k2_dir=k2_dir,
+        for k2_start in ('301nar', '101per'):
+            cli_comb_k2 = sbx_cli.build_client_args(
+                exe, k1_dir, 'ExileTest', '127.0.0.1:27020',
+                galaxy_mode='combined', start_zone=k2_start, k1_dir=k1_dir, k2_dir=k2_dir,
+            )
+            self.assertEqual('k2', cli_comb_k2[cli_comb_k2.index('--hud') + 1])
+            self.assertEqual('1', cli_comb_k2[cli_comb_k2.index('--k2merge') + 1])
+            self.assertIn('--k2game', cli_comb_k2)
+            self.assertEqual(k2_start, cli_comb_k2[cli_comb_k2.index('--coop-start-zone') + 1])
+            self.assertNotIn('--k1game', cli_comb_k2)
+
+        cli_pure_k2 = sbx_cli.build_client_args(
+            exe, k2_dir, 'ExileSoloK2', '127.0.0.1:27021',
+            galaxy_mode='k2', start_zone='301nar', k1_dir=k1_dir, k2_dir=k2_dir,
         )
-        self.assertEqual('k2', cli_comb_k2[cli_comb_k2.index('--hud') + 1])
-        self.assertIn('--k1game', cli_comb_k2)
-        self.assertNotIn('--k2merge', cli_comb_k2)
+        self.assertEqual('k2', cli_pure_k2[cli_pure_k2.index('--hud') + 1])
+        self.assertNotIn('--k2merge', cli_pure_k2)
+        self.assertEqual('301nar', cli_pure_k2[cli_pure_k2.index('--coop-start-zone') + 1])
 
     def test_cluster_transfer_appends_epoch_meta_and_enforces_mode_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:

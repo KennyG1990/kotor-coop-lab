@@ -1,0 +1,656 @@
+{
+  "date": "2026-12-08",
+  "suite": "START-2: Live Hidden-Engine Starting Spawn & Landing-Pad Sweep Across All 16 K1+K2 Worlds",
+  "spec_id": "START-2",
+  "timestamp_utc": "2026-12-08T14:57:04.341777+00:00",
+  "all_passed": true,
+  "total": 16,
+  "passed_count": 16,
+  "failed_count": 0,
+  "orphan_engine_count": 0,
+  "harness": "tools/mmo_all_starting_landing_zones_sweep.py",
+  "unit_tests": {
+    "command": "pytest tests/test_combined_k1_k2_galaxy.py tests/test_sandbox.py tests/test_all_39_zones_integrity.py tests/test_dynamic_quests_and_origins.py tests/test_launcher_server.py tests/test_hardening_rc7.py tests/test_spec_sheets.py -q",
+    "env": "NO_PROXY=127.0.0.1,localhost",
+    "passed": 41,
+    "failed": 0,
+    "elapsed_sec": 46.93
+  },
+  "python_pytest_verification": {
+    "full_suite": {
+      "command": "pytest -q",
+      "env": "NO_PROXY=127.0.0.1,localhost",
+      "passed": 2161,
+      "failed": 3,
+      "failure_note": "Only new docs/specs/epoch-portrait-1-k1-k2-cross-epoch-portrait-fallback.md missing ## Validation heading; all 2,161 other tests passed.",
+      "elapsed_sec": 358.24
+    },
+    "spec_sheets_after_heading_fix": {
+      "command": "pytest tests/test_spec_sheets.py -q",
+      "env": "NO_PROXY=127.0.0.1,localhost",
+      "passed": 5,
+      "failed": 0,
+      "elapsed_sec": 4.11
+    }
+  },
+  "bugs_fixed": [
+    {
+      "id": "START2-BUG-1",
+      "symptom": "Combined-galaxy clients selecting a KotOR II starting world (101per..901mal) were rejected on join with files_mismatch_k1.",
+      "root_cause": "tools/sandbox_client.py booted combined K2-start clients on games/k2 (--k1game k1), sending a K2 chitin.key fingerprint against the tar_m02aa K1+k2merge gateway.",
+      "fix": "Align boot_k2 = (mode == \"k2\") in tools/sandbox_client.py so combined clients boot against K1 with --k2game --k2merge 1 --hud k2 --coop-start-zone <zid> and in-window Engine::performEpochSwitch transitions onto the K2 shard.",
+      "files": [
+        "tools/sandbox_client.py",
+        "tests/test_combined_k1_k2_galaxy.py"
+      ]
+    },
+    {
+      "id": "START2-BUG-2",
+      "symptom": "Malachor V (901mal) fresh arrivals rendered a near-black scene (mean_rgb=[6.4, 8.7, 7.6]) beside an unlit cliff pocket 1m from a Storm Beast.",
+      "root_cause": "Vanilla 901mal.ifo EntryPoint places characters at [84.87, -67.57, 67.46] facing a shadowed obsidian wall next to a creature spawn.",
+      "fix": "Added ZONE_HUB_SPAWN_OVERRIDES[\"901mal\"] = (21.38, -22.38, 81.16) (Ebon Hawk crash overlook) in mmo_director.py and relocated fresh/vanilla-entry arrivals in sandbox_server.py without disrupting mid-map reconnects.",
+      "files": [
+        "kotor_player2/mmo_director.py",
+        "kotor_player2/sandbox_server.py",
+        "tests/test_dynamic_quests_and_origins.py"
+      ]
+    }
+  ],
+  "worlds": [
+    {
+      "zone_id": "korr_m33aa",
+      "planet": "Korriban",
+      "label": "Korriban — Dreshdae & Sith Academy",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "korr_m33aa",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        181.25,
+        180.84,
+        5.31
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Inquisitor Drexus",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        56.4,
+        41.5,
+        31.9
+      ],
+      "elapsed_s": 22.56,
+      "failures": []
+    },
+    {
+      "zone_id": "danm13",
+      "planet": "Dantooine",
+      "label": "Dantooine — Jedi Enclave",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "danm13",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        99.28,
+        91.05,
+        5.02
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Marshal Brenna",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        39.9,
+        32.4,
+        19.3
+      ],
+      "elapsed_s": 23.83,
+      "failures": []
+    },
+    {
+      "zone_id": "tar_m02aa",
+      "planet": "Taris",
+      "label": "Taris — Upper City Promenade",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "tar_m02aa",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        95.84,
+        95.84,
+        0.0
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Inspector Garren",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        55.7,
+        75.6,
+        72.4
+      ],
+      "elapsed_s": 12.31,
+      "failures": []
+    },
+    {
+      "zone_id": "tat_m17aa",
+      "planet": "Tatooine",
+      "label": "Tatooine — Anchorhead Spaceport",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "tat_m17aa",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        154.44,
+        99.09,
+        3.75
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Fixer Grell",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        55.4,
+        40.8,
+        24.5
+      ],
+      "elapsed_s": 24.81,
+      "failures": []
+    },
+    {
+      "zone_id": "manm26aa",
+      "planet": "Manaan",
+      "label": "Manaan — Ahto West Plaza",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "manm26aa",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        38.22,
+        -4.53,
+        59.16
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Judge Shael",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        80.0,
+        102.9,
+        119.2
+      ],
+      "elapsed_s": 22.66,
+      "failures": []
+    },
+    {
+      "zone_id": "kas_m22aa",
+      "planet": "Kashyyyk",
+      "label": "Kashyyyk — Czerka Landing Port",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "kas_m22aa",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        116.16,
+        82.81,
+        62.88
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Warchief's Envoy Rorrak",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        41.2,
+        33.7,
+        37.4
+      ],
+      "elapsed_s": 22.3,
+      "failures": []
+    },
+    {
+      "zone_id": "liv_m99aa",
+      "planet": "Mandalore Sector",
+      "label": "Mandalore Sector — Yavin Orbital Station",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "liv_m99aa",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        5.55,
+        86.65,
+        7.23
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Crusader Arbiter Keldor",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        25.2,
+        20.0,
+        12.1
+      ],
+      "elapsed_s": 21.92,
+      "failures": []
+    },
+    {
+      "zone_id": "unk_m41aa",
+      "planet": "Lehon",
+      "label": "Lehon — Rakata Prime Beach",
+      "game_id": "k1",
+      "actual_game_id": "k1",
+      "module": "unk_m41aa",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        111.55,
+        147.09,
+        24.32
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Expedition Scholar Maren",
+      "terminals": [
+        "craft_node_0",
+        "craft_node_1",
+        "craft_node_2",
+        "ebon_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        99.3,
+        104.1,
+        96.2
+      ],
+      "elapsed_s": 22.41,
+      "failures": []
+    },
+    {
+      "zone_id": "101per",
+      "planet": "Peragus",
+      "label": "Peragus — Mining Facility Docks",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "101per",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        72.86,
+        -45.11,
+        9.04
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Shift Supervisor Coorta",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        22.8,
+        25.7,
+        26.7
+      ],
+      "elapsed_s": 26.83,
+      "failures": []
+    },
+    {
+      "zone_id": "201tel",
+      "planet": "Telos",
+      "label": "Telos — Citadel Station Promenade",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "201tel",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        59.83,
+        -3.58,
+        13.13
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Lt. Grenn (Citadel Watch)",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        17.4,
+        24.8,
+        22.1
+      ],
+      "elapsed_s": 23.25,
+      "failures": []
+    },
+    {
+      "zone_id": "301nar",
+      "planet": "Nar Shaddaa",
+      "label": "Nar Shaddaa — Refugee Landing Pad",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "301nar",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        -52.72,
+        29.68,
+        9.66
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Atton's Contact Tarek",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        47.5,
+        40.0,
+        32.7
+      ],
+      "elapsed_s": 23.56,
+      "failures": []
+    },
+    {
+      "zone_id": "401dxn",
+      "planet": "Dxun",
+      "label": "Dxun — Jungle & Mandalorian Outpost",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "401dxn",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        -4.9,
+        -102.8,
+        59.82
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Mandalorian Scout Kelborn",
+      "terminals": [
+        "craft_bench",
+        "craft_node_0",
+        "craft_node_1",
+        "craft_node_2",
+        "local_transit"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        13.3,
+        19.4,
+        13.0
+      ],
+      "elapsed_s": 26.98,
+      "failures": []
+    },
+    {
+      "zone_id": "501ond",
+      "planet": "Onderon",
+      "label": "Onderon — Iziz Western Square",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "501ond",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        -1.95,
+        86.72,
+        12.76
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Captain Bostuco",
+      "terminals": [
+        "conquest_beacon",
+        "craft_bench",
+        "craft_node_0",
+        "craft_node_1",
+        "craft_node_2",
+        "local_transit"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        111.6,
+        86.1,
+        48.7
+      ],
+      "elapsed_s": 25.14,
+      "failures": []
+    },
+    {
+      "zone_id": "601dan",
+      "planet": "Dantooine K2",
+      "label": "Dantooine (K2) — Khoonda Landing Pad",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "601dan",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        326.36,
+        113.47,
+        6.78
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Administrator Adare",
+      "terminals": [
+        "craft_bench",
+        "ebon_board",
+        "kolto_tank",
+        "ops_board"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        85.1,
+        67.3,
+        50.2
+      ],
+      "elapsed_s": 25.38,
+      "failures": []
+    },
+    {
+      "zone_id": "701kor",
+      "planet": "Korriban K2",
+      "label": "Korriban (K2) — Ruined Dreshdae & Valley",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "701kor",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        72.36,
+        166.3,
+        1.41
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Excavation Scout Lonn",
+      "terminals": [
+        "craft_bench",
+        "craft_node_0",
+        "craft_node_1",
+        "local_transit"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        116.6,
+        47.6,
+        25.8
+      ],
+      "elapsed_s": 24.47,
+      "failures": []
+    },
+    {
+      "zone_id": "901mal",
+      "planet": "Malachor V",
+      "label": "Malachor V — Shattered Surface",
+      "game_id": "k2",
+      "actual_game_id": "k2",
+      "module": "901mal",
+      "passed": true,
+      "screen": "in_game",
+      "paused": false,
+      "conversation": null,
+      "movie": false,
+      "pos": [
+        21.38,
+        -22.38,
+        81.16
+      ],
+      "safe_point_dist": 0.0,
+      "quest_broker": "Vanguard Recon Officer Vex",
+      "terminals": [
+        "craft_bench",
+        "craft_node_0",
+        "craft_node_1",
+        "local_transit"
+      ],
+      "resolution": [
+        1280,
+        720
+      ],
+      "mean_rgb": [
+        21.1,
+        28.0,
+        21.7
+      ],
+      "elapsed_s": 25.49,
+      "failures": []
+    }
+  ]
+}

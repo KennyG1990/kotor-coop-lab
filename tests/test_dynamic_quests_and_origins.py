@@ -81,13 +81,13 @@ def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None, galaxy_mode='k1')
     for zid in (
         'tar_m02aa', 'tar_m03aa', 'danm13', 'danm14aa', 'korr_m33aa',
         'korr_m36aa', 'tat_m17aa', 'tat_m18aa', 'manm26aa', 'manm27aa',
-        'kas_m22aa', 'kas_m24aa', 'ebo_m12aa',
+        'kas_m22aa', 'kas_m24aa', 'liv_m99aa', 'unk_m41aa', 'ebo_m12aa',
     ):
         (mod_dir / f'{zid}.rim').write_bytes(b'RIM ')
     if galaxy_mode in ('k2', 'combined'):
         k2_mod_dir = root / 'games' / 'k2' / 'modules'
         k2_mod_dir.mkdir(parents=True, exist_ok=True)
-        for zid in ('301nar', '201tel', '401dxn'):
+        for zid in ('101per', '201tel', '301nar', '401dxn', '501ond', '601dan', '701kor', '901mal'):
             (k2_mod_dir / f'{zid}.rim').write_bytes(b'RIM ')
     host = ChatCapableHost(module=module)
     host.add_client(11, 'Kaelen', [10.0, 20.0, 0.0], credits=500, level=5)
@@ -113,12 +113,17 @@ def _make_daemon(tmp, *, module='tar_m02aa', transfer_cb=None, galaxy_mode='k1')
 
 class DynamicQuestsAndOriginsTests(unittest.TestCase):
     def test_six_starting_worlds_and_hunting_pairs_cover_all_planets(self):
-        self.assertEqual(len(sandbox.STARTING_WORLDS), 6)
-        for sw in sandbox.STARTING_WORLDS:
+        self.assertEqual(len(sandbox.STARTING_WORLDS), 8)
+        self.assertEqual(len(sandbox.K2_STARTING_WORLDS), 8)
+        self.assertEqual(len(sandbox.ALL_STARTING_WORLDS), 16)
+        for sw in sandbox.ALL_STARTING_WORLDS:
             planet = sw['planet']
             szid = sw['zone_id']
+            self.assertIn(szid, sandbox.ZONE_BY_ID)
+            self.assertIn(planet, sandbox.PLANET_SPACEPORT)
             self.assertIn(planet, sandbox.PLANET_HUNTING_ZONE)
             hz = sandbox.PLANET_HUNTING_ZONE[planet]
+            self.assertEqual(sw['hunting_zone'], hz)
             self.assertIn(hz, sandbox.ZONE_BY_ID)
             self.assertFalse(sandbox.ZONE_BY_ID[hz].is_safe_zone)
             self.assertIn(hz, sandbox_server.CAMP_BLUEPRINTS_BY_ZONE)
@@ -126,6 +131,7 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             self.assertEqual(sandbox.resolve_starting_zone(planet), szid)
             self.assertEqual(sandbox.resolve_starting_zone(szid), szid)
         self.assertIsNone(sandbox.resolve_starting_zone('unknown-planet'))
+        self.assertIsNone(sandbox.resolve_starting_zone('k2'))
         self.assertEqual(sandbox.resolve_starting_zone('choose'), 'choose')
 
     def test_startzone_redirects_fresh_character_and_refuses_returning_reset(self):
@@ -137,6 +143,12 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             daemon, host = _make_daemon(tmp, module='tar_m02aa', transfer_cb=fake_transfer)
+            # Negative check: unknown starting zone is rejected cleanly without locking origin
+            host.say_from('Kaelen', '!_startzone unknown-coruscant')
+            daemon.step()
+            self.assertEqual(transfers, [])
+            self.assertFalse(daemon._ensure_player('Kaelen').get('origin_chosen', False))
+
             host.say_from('Kaelen', '!_startzone korr_m33aa')
             daemon.step()
             self.assertEqual(transfers, [('Kaelen', 'korr_m33aa')])
@@ -387,37 +399,46 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
                 transfer_cb=fake_transfer,
                 galaxy_mode='combined',
             )
-            # Page 1/3
+            # Page 1/4
             host.say_from('Kaelen', '!origin')
             daemon.step()
             spec0 = latest_menu_spec(host)
-            self.assertEqual(spec0['title'], 'CHOOSE STARTING WORLD (1/3)')
+            self.assertEqual(spec0['title'], 'CHOOSE STARTING WORLD (1/4)')
             self.assertEqual(spec0['back'], 'Stay (Manaan)')
             self.assertEqual(len(spec0['rows']), 5)
-            self.assertIn('More Worlds (Page 2/3)', spec0['rows'][4])
+            self.assertIn('More Worlds (Page 2/4)', spec0['rows'][4])
 
-            # Page 2/3
+            # Page 2/4
             host.say_from('Kaelen', '!_menu 4')
             daemon.step()
             spec1 = latest_menu_spec(host)
-            self.assertEqual(spec1['title'], 'CHOOSE STARTING WORLD (2/3)')
-            self.assertIn('More Worlds (Page 3/3)', spec1['rows'][4])
+            self.assertEqual(spec1['title'], 'CHOOSE STARTING WORLD (2/4)')
+            self.assertTrue(any('unk_m41aa' in row for row in spec1['rows']))
+            self.assertIn('More Worlds (Page 3/4)', spec1['rows'][4])
 
-            # Page 3/3 reaches 9th world: Dxun (401dxn)
+            # Page 3/4 reaches K2 worlds 9..12 including 101per and 401dxn
             host.say_from('Kaelen', '!_menu 4')
             daemon.step()
             spec2 = latest_menu_spec(host)
-            self.assertEqual(spec2['title'], 'CHOOSE STARTING WORLD (3/3)')
+            self.assertEqual(spec2['title'], 'CHOOSE STARTING WORLD (3/4)')
             self.assertTrue(any('401dxn' in row for row in spec2['rows']))
-            self.assertIn('More Worlds (Page 1/3)', spec2['rows'][-1])
+            self.assertIn('More Worlds (Page 4/4)', spec2['rows'][4])
 
-            # Pick Dxun (401dxn) on Page 3 -> locks origin and transfers to 401dxn
-            host.say_from('Kaelen', '!_menu 0')
+            # Page 4/4 reaches K2 worlds 13..16 including 901mal and wraps back to 1/4
+            host.say_from('Kaelen', '!_menu 4')
             daemon.step()
-            self.assertEqual(transfers, [('Kaelen', '401dxn')])
+            spec3 = latest_menu_spec(host)
+            self.assertEqual(spec3['title'], 'CHOOSE STARTING WORLD (4/4)')
+            self.assertTrue(any('901mal' in row for row in spec3['rows']))
+            self.assertIn('More Worlds (Page 1/4)', spec3['rows'][-1])
+
+            # Pick Malachor V (901mal) on Page 4 -> locks origin and transfers to 901mal
+            host.say_from('Kaelen', '!_menu 3')
+            daemon.step()
+            self.assertEqual(transfers, [('Kaelen', '901mal')])
             prec = daemon._ensure_player('Kaelen')
             self.assertTrue(prec['origin_chosen'])
-            self.assertEqual(prec['starting_zone'], '401dxn')
+            self.assertEqual(prec['starting_zone'], '901mal')
 
             # Negative check: empty !origin after origin_chosen must refuse cleanly without reopening menu
             transfers.clear()
@@ -428,6 +449,88 @@ class DynamicQuestsAndOriginsTests(unittest.TestCase):
             self.assertEqual(menu_cnt_after, menu_cnt_before)
             self.assertEqual(transfers, [])
             self.assertTrue(any('starting world already locked' in s for s in host.said))
+
+    def test_901mal_hub_spawn_override_relocates_vanilla_entry_without_clobbering_midmap_reconnect(self):
+        from kotor_player2 import sandbox_server as sbx_srv
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            cfg = sbx_srv.SandboxServerConfig(galaxy_mode='combined', zone_id='901mal', bot_count=0).clean()
+
+            class _MalFakeHost:
+                def __init__(self):
+                    self.commands = []
+                    self.clients = []
+
+                def state(self, what=None):
+                    if what == 'dumpstate 1000':
+                        return {
+                            'module': '901mal',
+                            'leader': 1,
+                            'player': 1,
+                            'leaderPos': [84.87, -67.57, 67.46],
+                            'nearby': [
+                                {'id': 2, 'type': 'waypoint', 'tag': 'sp_baodur', 'pos': [26.93, -15.19, 79.67]},
+                                {'id': 3, 'type': 'waypoint', 'tag': 'wp_remote_start', 'pos': [41.97, -15.78, 78.83]},
+                            ],
+                        }
+                    if what == 'netstatus':
+                        return {'clients': list(self.clients)}
+                    if what == 'chat 0':
+                        return {'messages': []}
+                    if str(what or '').startswith('cooplegend '):
+                        self._next_leg = getattr(self, '_next_leg', 200) + 1
+                        return {'id': self._next_leg, 'ok': True}
+                    return {'ok': True}
+
+                def cmd(self, text):
+                    self.commands.append(text)
+                    parts = text.split()
+                    if parts[:2] == ['coopsandbox', 'safe_point'] and len(parts) >= 5:
+                        return {
+                            'ok': True,
+                            'output': [
+                                json.dumps({
+                                    'ok': True,
+                                    'x': float(parts[2]),
+                                    'y': float(parts[3]),
+                                    'z': float(parts[4]),
+                                })
+                            ],
+                        }
+                    if parts[:2] == ['coopsandbox', 'spawn'] or parts[:2] == ['coopsandbox', 'spawn_placeable']:
+                        return {'ok': True, 'output': [json.dumps({'ok': True, 'id': 100 + len(self.commands)})]}
+                    return {'ok': True, 'output': [json.dumps({'ok': True})]}
+
+            host = _MalFakeHost()
+            daemon = sbx_srv.SandboxServerDaemon(tpath, host, tpath / 'srv_901mal', cfg, seed=11)
+            daemon.initialize_world()
+            self.assertEqual(daemon._vanilla_entry_pos, (84.87, -67.57, 67.46))
+            self.assertEqual(daemon.districts['hub_plaza'], (21.38, -22.38, 81.16))
+            self.assertIn('setposition 21.38 -22.38 81.16', host.commands)
+
+            # Returning K2 player already outfitted who reconnects mid-map (>12m from vanilla entry) must NOT move
+            rec = daemon._ensure_player('MidMapExile', mark_dirty=True)
+            rec['class_key'] = 'soldier'
+            rec['starter_kit_granted'] = True
+            rec['granted_kits'] = ['k2:soldier']
+            rec['district'] = 'hub_plaza'
+            daemon._save_players()
+
+            host.commands.clear()
+            host.clients = [
+                {
+                    'id': 11,
+                    'guest': {'id': 201, 'name': 'FreshVanilla', 'pos': [84.90, -67.50, 67.46], 'classes': [{'clazz': 0, 'level': 1}]},
+                },
+                {
+                    'id': 12,
+                    'guest': {'id': 202, 'name': 'MidMapExile', 'pos': [10.0, -90.0, 30.0], 'classes': [{'clazz': 0, 'level': 5}]},
+                },
+            ]
+            daemon._provision_new_guests(host.clients)
+            moves = [c for c in host.commands if c.startswith('coopsandbox move ')]
+            self.assertIn('coopsandbox move 11 21.38 -22.38 81.16', moves)
+            self.assertFalse(any(m.startswith('coopsandbox move 12 ') for m in moves))
 
 
 if __name__ == '__main__':
