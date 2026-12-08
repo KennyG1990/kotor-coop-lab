@@ -3,11 +3,11 @@ id: NET-3
 title: Actionable Client Handshake Rejection Reasons, K2 Overlay Guard & Harness Parity
 repo: kotor-coop-player2
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: bug, networking, ux, spec-sheet, repo:kotor-coop-player2
 source_ref: kotor-coop-player2/src/libs/game/coopsession.cpp:808-809,1495-1503 & kotor-coop/tools/mmo_live_gameplay_showcase_harness.py:482
-commits: Pending implementation
-validation: Pending `test/game/coopnet.cpp`, launcher tests, and `tools/mmo_live_gameplay_showcase_harness.py`
+commits: kotor-unscripted@main
+validation: validation/2026-12-07-mmo-bug5-mp2-net3-e2e.json (8/8 PASS, K2 overlay & bad password reject <= 0.41s handshake); Chromium #sbxClientRejectBanner verified (0 console/CSP errors); C++ GTests 409 passed; pytest 2147 passed
 ---
 
 # [NET-3] Actionable Client Handshake Rejection Reasons, K2 Overlay Guard & Harness Parity

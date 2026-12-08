@@ -31,6 +31,56 @@ SKILL_CONTROLS = dict(zip(SKILLS, ('COM','DEM','STE','AWA','PER','REP','SEC','TR
 SKILL_POINTS = dict(zip(SKILLS, ('COMPUTER_USE','DEMOLITIONS','STEALTH','AWARENESS',
                                'PERSUADE','REPAIR','SECURITY','TREAT_INJURY')))
 
+_REJECT_LOG_RE = re.compile(r'Co-op:\s*rejected by host\s*\[([a-z0-9_]+)\]:\s*(.+)$', re.IGNORECASE)
+_REJECT_LEGACY_RE = re.compile(r'Co-op:\s*the host rejected the join:\s*([a-z0-9_]+)\s*(.*)$', re.IGNORECASE)
+_CLIENT_REJECT_BANNER_RE = re.compile(r'\[CLIENT REJECT\]\s*reason=([a-z0-9_]+)\s+message=(.+)$', re.IGNORECASE)
+_PATH_USER_WIN_RE = re.compile(r'([A-Za-z]:[\\/]+Users[\\/]+)([^\\/\s"\':;]+)', re.IGNORECASE)
+_PATH_USER_UNIX_RE = re.compile(r'(/(?:Users|home)/)([^/\s"\':;]+)')
+
+
+def _scrub_client_log_text(text: str) -> str:
+    clean = str(text or '').strip()
+    clean = _PATH_USER_WIN_RE.sub(r'\1<USER>', clean)
+    clean = _PATH_USER_UNIX_RE.sub(r'\1<USER>', clean)
+    return clean[:240]
+
+
+def parse_client_reject_from_log(log_paths) -> dict:
+    """Return latest structured handshake rejection / connection failure from engine or wrapper logs."""
+    if isinstance(log_paths, (str, Path)):
+        paths = [Path(log_paths)]
+    else:
+        paths = [Path(p) for p in (log_paths or ()) if p]
+    found = {'reason': '', 'message': ''}
+    for p in paths:
+        if not p.is_file():
+            continue
+        try:
+            lines = p.read_text(encoding='utf-8', errors='replace').splitlines()[-120:]
+        except OSError:
+            continue
+        for ln in reversed(lines):
+            m = _REJECT_LOG_RE.search(ln)
+            if m:
+                return {
+                    'reason': m.group(1).strip().lower(),
+                    'message': _scrub_client_log_text(m.group(2)),
+                }
+            m_b = _CLIENT_REJECT_BANNER_RE.search(ln)
+            if m_b:
+                return {
+                    'reason': m_b.group(1).strip().lower(),
+                    'message': _scrub_client_log_text(m_b.group(2)),
+                }
+            m_old = _REJECT_LEGACY_RE.search(ln)
+            if m_old:
+                reason = m_old.group(1).strip().lower()
+                detail = _scrub_client_log_text(m_old.group(2))
+                return {'reason': reason, 'message': detail or f'Host rejected join ({reason}).'}
+            if not found['message'] and ('Lost the connection to the host.' in ln or 'Could not connect to the host' in ln):
+                found = {'reason': 'disconnected', 'message': _scrub_client_log_text(ln)}
+    return found
+
 
 def available_port(kind=socket.SOCK_STREAM):
     with socket.socket(socket.AF_INET,kind) as sock:
@@ -306,13 +356,20 @@ def window_arguments(setting=None, desktop=None, *, refresh_rate=None, display_m
 
 def start_engine(executable,game,directory,name,control,*,host_port=None,visible=False,
                  sha256=ENGINE_SHA256,host_args=(),this_pc_only=False,hud='k1',
-                 k2_dir=None,k2_merge=False,no_story=False):
+                 k2_dir=None,k2_merge=False,no_story=False,
+                 fake_lag_ms=0,fake_loss_pct=0.0,fake_jitter_ms=0):
     verify_engine(executable,sha256)
     if not (Path(game)/'chitin.key').is_file():
         raise RuntimeError('Isolated game data is missing.')
     command=[str(executable),'--game',str(game),'--hud',str(hud or 'k1'),'--coop-mode','free',
              '--coop-name',name,'--control-port',str(control),'--run-unfocused','1',
-             '--headless','0' if visible else '1','--logsev','3']
+             '--headless','0' if visible else '1','--logsev','2']
+    if int(fake_lag_ms or 0) > 0:
+        command+=['--coop-fake-lag-ms',str(int(fake_lag_ms))]
+    if float(fake_loss_pct or 0.0) > 0.0:
+        command+=['--coop-fake-loss-pct',str(float(fake_loss_pct))]
+    if int(fake_jitter_ms or 0) > 0:
+        command+=['--coop-fake-jitter-ms',str(int(fake_jitter_ms))]
     if k2_dir:
         command+=['--k2game',str(k2_dir),'--k2merge','1' if k2_merge else '0']
     if visible:
@@ -664,7 +721,9 @@ class GameBridge:
         self.guest_proc,self.guest=start_engine(runtime/'engine.exe',self.root/'test-install',runtime,
                                                profile['name'],available_port(),sha256=engine['sha256'])
         self.guest.cmd(f'coopjoin 127.0.0.1:{self.host_port}')
-        net=wait_for(self.guest.state,lambda x:x.get('state')=='joined')
+        net=wait_for(self.guest.state,lambda x:x.get('state') in ('joined','rejected','disconnected') or x.get('progress')=='failed')
+        if net.get('state') in ('rejected','disconnected') or net.get('progress')=='failed':
+            raise RuntimeError(net.get('failure') or f"Client join failed ({net.get('state')})")
         actual=None
         if not net.get('guest',{}).get('sent'):
             actual=create_guest(self.guest,profile,getattr(self,'start_chooser',None))

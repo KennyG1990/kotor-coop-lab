@@ -3,11 +3,11 @@ id: MP-2
 title: Purge Remaining Single-Player Traps & Contention Risks in Shared MMO World
 repo: Both
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: bug, multiplayer, ux, security, spec-sheet, repo:Both
 source_ref: kotor-coop-player2/src/libs/game/gui/{hud.cpp,ingame/map.cpp,ingame.cpp} & kotor-coop/kotor_player2/sandbox_server.py
-commits: Pending implementation
-validation: Pending C++ GUI/defeat tests and 2-player concurrent contention harness
+commits: kotor-unscripted@main
+validation: validation/2026-12-07-mmo-bug5-mp2-net3-e2e.json (8/8 PASS, mp2-mmo-map-clean.png inspected, 2-client DQ contention & no death screen verified); C++ GTests 409 passed (57 suites); pytest 2147 passed (0 failed, 0 warnings)
 ---
 
 # [MP-2] Purge Remaining Single-Player Traps & Contention Risks in Shared MMO World

@@ -477,6 +477,8 @@ public:
     // Free Mode (coopfree.cpp)
 
     bool freeMode() const { return _config.mode == "free"; }
+    bool isMmoFreeMode() const { return freeMode() || sandboxNoStory() || _config.dedicated; }
+    bool hidePartySelection() const { return isClient() || (isMmoFreeMode() && _config.partySeats == 0); }
     /** Host: a container screen opened on the host (Free Mode keeps a copy of what it held for the guests). */
     void onContainerOpened(const Object &container);
     /** Host, Free Mode: the named guest (or, with no name, every guest now viewing this container) has its own

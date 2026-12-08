@@ -29,6 +29,7 @@ import webbrowser
 from . import backend
 from . import budget as mod_budget
 from . import diagnostics as diag_mod
+from . import engine as engine_mod
 from . import epilogue
 from . import games
 from . import github_updater
@@ -253,6 +254,9 @@ class LauncherState:
         )
         self.last_preflight = None
         self.game_proc = None
+        self.game_client_name = ''
+        self.game_client_profile_dir = None
+        self.game_client_last_exit = None
         self.companion_panel_url = ''
         self.ui_seen = False
         self.last_ui_heartbeat = time.monotonic()
@@ -463,6 +467,7 @@ class LauncherState:
                 player2_url=preflight.PLAYER2_URL,
             ),
             game_running=running,
+            client_status=self._client_status_snapshot(),
             companion_panel_url=panel_url,
             chronicles_count=len(self.gallery_entries()),
             mod_settings=self.get_mod_settings(),
@@ -690,6 +695,9 @@ class LauncherState:
             out_handle.close()
         with self._lock:
             self.game_proc = proc
+            self.game_client_name = player_name
+            safe_folder = ''.join(c if c.isalnum() or c in '-_' else '_' for c in player_name)
+            self.game_client_profile_dir = self.root / 'local' / 'sandbox-client' / safe_folder
         return dict(ok=True, pid=proc.pid, message='Launching KotOR: Unscripted! Stepping aboard...')
 
     def launch_sandbox(self, *, player_name='', class_key='guardian', zone_id=sandbox_mod.DEFAULT_HUB_ZONE_ID, bot_count=16):
@@ -741,6 +749,9 @@ class LauncherState:
                 out_handle.close()
         with self._lock:
             self.game_proc = proc
+            self.game_client_name = player_name
+            safe_folder = ''.join(c if c.isalnum() or c in '-_' else '_' for c in player_name)
+            self.game_client_profile_dir = self.root / 'local' / 'sandbox-client' / safe_folder
         return dict(
             ok=True,
             pid=getattr(proc, 'pid', 0),
@@ -1371,6 +1382,32 @@ class LauncherState:
             return port is not None and 1 <= int(port) <= 65535
         return False
 
+    def _client_status_snapshot(self):
+        with self._lock:
+            proc = self.game_proc
+            pname = self.game_client_name
+            pdir = self.game_client_profile_dir
+        running = proc is not None and proc.poll() is None
+        exit_code = proc.poll() if (proc is not None and not running) else None
+        logs = [self.root / 'local' / 'player2' / 'launcher-client.log']
+        if pdir is not None:
+            logs.append(Path(pdir) / 'engine.log')
+        elif pname:
+            safe_folder = ''.join(c if c.isalnum() or c in '-_' else '_' for c in pname)
+            logs.append(self.root / 'local' / 'sandbox-client' / safe_folder / 'engine.log')
+        rej = engine_mod.parse_client_reject_from_log(logs) if (proc is not None or any(Path(lp).is_file() for lp in logs)) else {'reason': '', 'message': ''}
+        err_msg = str(rej.get('message') or '')
+        if not running and exit_code not in (None, 0) and not err_msg:
+            err_msg = f'Client process exited with code {exit_code}.'
+        return {
+            'running': bool(running),
+            'pid': int(getattr(proc, 'pid', 0) or 0) if proc is not None else 0,
+            'player_name': pname,
+            'exit_code': exit_code,
+            'reject_reason': str(rej.get('reason') or ''),
+            'error_message': err_msg,
+        }
+
     def connect_sandbox_client(self, payload):
         with self._lock:
             if self.game_proc is not None and self.game_proc.poll() is None:
@@ -1428,6 +1465,9 @@ class LauncherState:
                 out_handle.close()
         with self._lock:
             self.game_proc = proc
+            self.game_client_name = player_name
+            safe_folder = ''.join(c if c.isalnum() or c in '-_' else '_' for c in player_name)
+            self.game_client_profile_dir = self.root / 'local' / 'sandbox-client' / safe_folder
         return dict(
             ok=True,
             pid=getattr(proc, 'pid', 0),

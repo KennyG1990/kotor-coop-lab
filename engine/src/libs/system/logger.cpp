@@ -105,7 +105,7 @@ void Logger::append(std::string message,
     }
     auto &buf = buffer->get();
     buf.write(&formatted[0], formatted.length());
-    if (buf.tellp() >= kBufferSize) {
+    if (static_cast<int>(severity) >= static_cast<int>(LogSeverity::Warn) || buf.tellp() >= kBufferSize) {
         flush(buf);
     }
 }

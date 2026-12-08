@@ -18,8 +18,10 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <set>
 #include <string>
+#include <string_view>
 
 #include "../coopchat.h"
 
@@ -55,6 +57,28 @@ namespace reone {
 namespace game {
 
 class Creature;
+
+struct BossHudLayout {
+    std::string bossLine;
+    std::string targetLine;
+    std::string rightLine;
+    float bossWidth {0.0f};
+    float targetWidth {0.0f};
+    float rightWidth {0.0f};
+    float gutter {0.0f};
+    float innerWidth {0.0f};
+};
+
+BossHudLayout computeBossHudLayout(
+    const std::string &rawBossName,
+    int phase,
+    int maxPhase,
+    int hp,
+    int maxHp,
+    float boxW,
+    float pad,
+    float scale,
+    const std::function<float(std::string_view, float)> &measureFn);
 
 class HUD : public GameGUI {
     friend class TestGameModule;

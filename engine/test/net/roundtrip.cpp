@@ -110,7 +110,7 @@ TEST(NetRoundTrip, welcome_at_its_limits) {
 }
 
 TEST(NetRoundTrip, reject_for_every_reason) {
-    for (int reason = static_cast<int>(RejectReason::ProtocolMismatch); reason <= static_cast<int>(RejectReason::Kicked); ++reason) {
+    for (int reason = static_cast<int>(RejectReason::ProtocolMismatch); reason <= static_cast<int>(RejectReason::RequiresK2Overlay); ++reason) {
         Reject r;
         r.reason = static_cast<RejectReason>(reason);
         r.detail = reason % 2 ? kLongest : "";
@@ -461,6 +461,7 @@ TEST(NetRoundTrip, character_sheet_at_its_limits) {
     s.spells.assign(kMaxSheetEntries, UINT16_MAX);
     s.baseHp = INT16_MAX;
     s.baseFp = INT16_MIN;
+    s.activeForm = 264;
     for (size_t i = 0; i < kMaxSheetEquipment; ++i) {
         s.equipment.push_back({static_cast<uint8_t>(i % 31), UINT32_MAX - static_cast<uint32_t>(i), kResRefMax});
     }

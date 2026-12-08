@@ -1792,6 +1792,17 @@ class ChatAndInteractionsMixin:
         self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & {crystal_name} (-200 cr, {new_cr} cr left)!')
         return True
 
+    def _same_dq_party(self, owner_name: str, actor_name: str) -> bool:
+        o_clean = str(owner_name or '').strip()
+        a_clean = str(actor_name or '').strip()
+        if not o_clean or not a_clean:
+            return False
+        if o_clean.lower() == a_clean.lower():
+            return True
+        oparty = self._party_of(o_clean)
+        cparty = self._party_of(a_clean)
+        return bool(oparty is not None and cparty is not None and oparty['id'] == cparty['id'])
+
     def _resolve_dq_click_target(self, pname: str, guest, qid: str, clients):
         prec_self = self._ensure_player(pname, mark_dirty=False)
         q_self = next(
@@ -1804,12 +1815,7 @@ class ChatAndInteractionsMixin:
             return pname, guest, q_self
         if isinstance(sp, dict) and sp.get('owner'):
             owner_name = str(sp.get('owner') or '').strip()
-            cparty = self._party_of(pname)
-            oparty = self._party_of(owner_name)
-            same_party = bool(
-                owner_name == pname
-                or (cparty and ((oparty and cparty['id'] == oparty['id']) or (sp.get('party_id') and cparty['id'] == sp.get('party_id'))))
-            )
+            same_party = self._same_dq_party(owner_name, pname)
             if same_party:
                 oprec = self._ensure_player(owner_name, mark_dirty=True)
                 oq = next(
@@ -1821,7 +1827,11 @@ class ChatAndInteractionsMixin:
                     owner_guest = guest if owner_name == pname else (self._find_guest_by_name(clients, owner_name) or guest)
                     return owner_name, owner_guest, oq
             if q_self is None:
-                self._say_to_player(pname, guest, f"[CONTRACT] That objective belongs to {owner_name}.")
+                self._say_to_player(
+                    pname,
+                    guest,
+                    f"[CONTRACT] Contract belongs to another spacer (belongs to {owner_name}).",
+                )
                 return None, None, None
         return pname, guest, q_self
 
@@ -2181,14 +2191,26 @@ class ChatAndInteractionsMixin:
                         self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail=f"Heard statement from {d_name}.")
             elif role.startswith('dq_salvage_'):
                 qid = role[len('dq_salvage_'):]
+                sp_dq = self.dq_spawns.get(qid)
                 q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
+                    if isinstance(sp_dq, dict) and 'salvage_id' in sp_dq:
+                        if not sp_dq.get('salvage_id') or (target_id and int(sp_dq.get('salvage_id') or 0) != int(target_id)):
+                            self._say_to_player(pname, guest, f"{pname}: salvage node already searched.")
+                            continue
+                        sp_dq['salvage_id'] = 0
                     self._advance_dynamic_quest_stage(q_owner, q_guest, q, detail='Inspected salvage container.')
             elif role.startswith('dq_node_'):
                 rest = role[len('dq_node_'):]
                 qid, _, _nidx = rest.rpartition('_')
+                sp_dq = self.dq_spawns.get(qid)
                 q_owner, q_guest, q = self._resolve_dq_click_target(pname, guest, qid, clients)
                 if q is not None:
+                    if isinstance(sp_dq, dict) and isinstance(sp_dq.get('node_ids'), list) and target_id > 0:
+                        if int(target_id) not in sp_dq['node_ids']:
+                            self._say_to_player(pname, guest, f"{pname}: relay node already disabled.")
+                            continue
+                        sp_dq['node_ids'].remove(int(target_id))
                     try:
                         self._sandbox_op('remove_object', int(target_id))
                     except RuntimeError:

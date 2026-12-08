@@ -274,8 +274,8 @@ void Game::cycleSelection(bool previous) {
 }
 
 void Game::toggleSoloModeAsKey() {
-    if (_coop && _coop->isClient()) {
-        return; // co-op: the party's follow mode is the host's
+    if (_coop && (_coop->isClient() || _coop->isMmoFreeMode())) {
+        return; // co-op: disabled for clients and MMO Free Mode hosts
     }
     auto leader = _party.getLeader();
     if (_party.isSoloMode() && leader && leader->isStealthed()) {

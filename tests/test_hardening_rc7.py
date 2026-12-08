@@ -344,6 +344,24 @@ class TestHardeningRC7(unittest.TestCase):
             self.assertEqual(spawned['cmd'][spawned['cmd'].index('--galaxy-mode') + 1], 'combined')
             self.assertEqual(spawned['cmd'][spawned['cmd'].index('--address') + 1], '192.168.1.99:27016')
 
+    def test_net2_client_impairment_flags_default_off_and_opt_in(self):
+        from tools import sandbox_client
+
+        base = sandbox_client.build_client_args(
+            Path('engine.exe'), Path('game'), 'CleanHero', '127.0.0.1:27016',
+        )
+        self.assertNotIn('--coop-fake-lag-ms', base)
+        self.assertNotIn('--coop-fake-loss-pct', base)
+        self.assertNotIn('--coop-fake-jitter-ms', base)
+
+        harsh = sandbox_client.build_client_args(
+            Path('engine.exe'), Path('game'), 'ImpairedHero', '127.0.0.1:27016',
+            fake_lag_ms=150, fake_loss_pct=8.0, fake_jitter_ms=40,
+        )
+        self.assertEqual(harsh[harsh.index('--coop-fake-lag-ms') + 1], '150')
+        self.assertEqual(harsh[harsh.index('--coop-fake-loss-pct') + 1], '8.0')
+        self.assertEqual(harsh[harsh.index('--coop-fake-jitter-ms') + 1], '40')
+
 
 if __name__ == '__main__':
     unittest.main()

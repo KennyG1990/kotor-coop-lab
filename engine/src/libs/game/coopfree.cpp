@@ -2719,7 +2719,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         return "Usage: coopsandbox <init_host|spawn|grant|perk|move|revive|redirect|set_faction|kill|inspect_barks> ...";
     }
     const std::string op = boost::to_lower_copy(args[0]);
-    if (op != "inspect_barks" && (!isHost() || !freeMode())) {
+    if (op != "inspect_barks" && op != "inspect_hud" && (!isHost() || !freeMode())) {
         return "coopsandbox: host, Free Mode only";
     }
     auto findClient = [&](const std::string &who) -> HostClient * {
@@ -4934,7 +4934,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "set_level") {
         if (args.size() < 3) {
-            return "Usage: coopsandbox set_level <who> <1..20>";
+            return "Usage: coopsandbox set_level <who> <1.." + std::to_string(kCoopGuestLevelCap) + ">";
         }
         auto *client = findClient(args[1]);
         if (!client) {
@@ -4946,7 +4946,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         }
         int targetLvl = 1;
         if (!parseInt(args[2], targetLvl) || targetLvl < 1 || targetLvl > kCoopGuestLevelCap) {
-            return "coopsandbox set_level: level must be 1..20";
+            return "coopsandbox set_level: level must be 1.." + std::to_string(kCoopGuestLevelCap);
         }
 
         auto &guest = record->second;

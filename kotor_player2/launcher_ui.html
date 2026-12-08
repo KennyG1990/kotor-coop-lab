@@ -1176,6 +1176,7 @@
       <div id="sbxClientServerStatus" style="padding:8px 12px;border-radius:8px;background:rgba(11,22,38,0.88);border:1px solid rgba(94,156,220,0.34);font-size:12px;color:var(--text-muted);">
         Connect to any local or VPS Dedicated Sandbox Server over UDP (`--coop-no-pause`, story scripts stripped, randomized chests &amp; 5-phase world bosses).
       </div>
+      <div id="sbxClientRejectBanner" role="alert" style="display:none;padding:9px 12px;border-radius:8px;background:rgba(127,29,29,0.34);border:1px solid rgba(248,113,113,0.65);font-size:12px;color:#fecaca;"></div>
       <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
         <div>
           <label for="sbxJoinAddress">Server IP:Port or Invite Code</label>
@@ -2084,6 +2085,27 @@ function renderAll() {
   renderHeaderStatus();
   renderStageContent();
   _renderMainUpdateBanner((appState && appState.sandbox_server) || {});
+  _renderClientStatusBanner(appState && appState.client_status);
+}
+
+let lastClientRejectToastKey = '';
+function _renderClientStatusBanner(cs) {
+  const banner = document.getElementById('sbxClientRejectBanner');
+  if (!banner) return;
+  if (cs && !cs.running && cs.error_message) {
+    const tag = cs.reject_reason ? `[${cs.reject_reason}] ` : '';
+    const text = `Client connection failed ${tag}— ${cs.error_message}`;
+    banner.textContent = text;
+    banner.style.display = 'block';
+    const toastKey = `${cs.player_name || ''}:${cs.exit_code || ''}:${cs.reject_reason || ''}:${cs.error_message}`;
+    if (toastKey !== lastClientRejectToastKey) {
+      lastClientRejectToastKey = toastKey;
+      showToast(text, 6500);
+    }
+  } else {
+    banner.style.display = 'none';
+    banner.textContent = '';
+  }
 }
 
 let inspectTimer = null;
@@ -3112,6 +3134,7 @@ function _syncServerActionButtons(srv) {
       startBtn.disabled = false;
     }
   }
+  _renderClientStatusBanner(appState && appState.client_status);
 }
 
 function _renderServerHealthAndNpcs(srv) {

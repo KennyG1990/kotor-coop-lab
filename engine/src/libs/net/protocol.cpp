@@ -65,7 +65,7 @@ Fingerprint readFingerprint(ByteReader &r) {
 
 bool validRejectReason(uint8_t value) {
     return value >= static_cast<uint8_t>(RejectReason::ProtocolMismatch) &&
-           value <= static_cast<uint8_t>(RejectReason::BadPassword);
+           value <= static_cast<uint8_t>(RejectReason::RequiresK2Overlay);
 }
 
 bool validSlotStatus(uint8_t value) {
@@ -678,6 +678,8 @@ const char *rejectReasonName(RejectReason reason) {
         return "kicked";
     case RejectReason::BadPassword:
         return "bad_password";
+    case RejectReason::RequiresK2Overlay:
+        return "requires_k2_overlay";
     }
     return "unknown";
 }
@@ -1772,6 +1774,7 @@ std::vector<uint8_t> encode(const CharacterSheet &m) {
     }
     w.i16(m.baseHp);
     w.i16(m.baseFp);
+    w.u16(m.activeForm);
     w.u8(static_cast<uint8_t>(m.equipment.size()));
     uint8_t craftCount = 0;
     for (const auto &entry : m.equipment) {
@@ -1839,6 +1842,7 @@ bool decode(const std::vector<uint8_t> &bytes, CharacterSheet &out) {
     }
     out.baseHp = r.i16();
     out.baseFp = r.i16();
+    out.activeForm = r.u16();
     uint8_t equipment = r.u8();
     if (!r.ok() || equipment > kMaxSheetEquipment) {
         return false;

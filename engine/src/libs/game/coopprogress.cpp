@@ -739,6 +739,7 @@ CharacterSheet coopCharacterSheet(const Creature &creature, bool levelUpAllowed)
     }
     sheet.baseHp = static_cast<int16_t>(std::clamp(creature.hitPoints(), 0, 32767));
     sheet.baseFp = static_cast<int16_t>(std::clamp(creature.forcePoints(), 0, 32767));
+    sheet.activeForm = static_cast<uint16_t>(forms::isForm(creature.activeForm()) ? creature.activeForm() : forms::kNoForm);
     for (const auto &[slot, item] : creature.equipment()) {
         if (!item || slot < 0 || slot > 255 || sheet.equipment.size() >= kMaxSheetEquipment) {
             continue;
@@ -781,6 +782,8 @@ void applyCoopCharacterSheet(Game &game, Creature &creature, const CharacterShee
         creature.recalculateForcePoints();
     }
     creature.setXP(sheet.xp);
+    int syncedForm = static_cast<int>(sheet.activeForm);
+    creature.setActiveForm(forms::isForm(syncedForm) ? syncedForm : forms::kNoForm);
     // Every equipment slot, by the client's own copy of the host's item.
     std::set<int> slots;
     bool refreshed = false;

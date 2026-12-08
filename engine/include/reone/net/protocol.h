@@ -167,7 +167,8 @@ enum class RejectReason : uint8_t {
     Declined = 7,
     Malformed = 8,
     Kicked = 9,
-    BadPassword = 10 // the host needs a password and this one is missing or wrong
+    BadPassword = 10, // the host needs a password and this one is missing or wrong
+    RequiresK2Overlay = 11
 };
 
 const char *rejectReasonName(RejectReason reason);
@@ -763,6 +764,7 @@ struct CharacterSheet {
     std::vector<uint16_t> spells;
     int16_t baseHp {0};
     int16_t baseFp {0};
+    uint16_t activeForm {0};
     std::vector<SheetEquipment> equipment;
 };
 

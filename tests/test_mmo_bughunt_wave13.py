@@ -323,6 +323,73 @@ class BugHuntWave13Tests(unittest.TestCase):
             self.assertFalse(any(f"set_faction {daemon.hidden_spawns['Aria']['champion_id']} 5" in c for c in host.commands))
             self.assertFalse(any(f"set_faction {daemon.dq_spawns[b_qid]['champion_id']} 5" in c for c in host.commands))
 
+    def test_mp2_dq_ownership_stale_party_double_click_disconnect_and_party_assist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            daemon, host = _make_daemon(Path(tmp), module='danm13')
+            host.clients = [
+                dict(id=1, name='Aria', guest=dict(id=201, name='Aria', level=6, xp=15000, credits=500, hp=60, position=[10.0, 20.0, 0.0])),
+                dict(id=2, name='Ally', guest=dict(id=202, name='Ally', level=6, xp=15000, credits=500, hp=60, position=[11.0, 20.0, 0.0])),
+            ]
+            daemon.step()
+
+            # 1. Aria & Ally start grouped in Party #4, accept sabotage_sweep -> Ally leaves party!
+            daemon.parties[4] = dict(id=4, leader='Aria', members=['Aria', 'Ally'])
+            s_q = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'sabotage_sweep', 'Aria', 6, rng=daemon.rng)
+            s_q['target_zone'] = 'danm13'
+            s_q['zone_id'] = 'danm13'
+            s_q['stages'] = [dict(kind='interact_prop', label='Disable Relays', zone_id='danm13', progress=0, target_count=2, done=False)]
+            self.assertTrue(daemon._accept_dynamic_quest('Aria', host.clients[0], s_q))
+            sqid = daemon._ensure_player('Aria')['active_dynamic_quests'][-1]['qid']
+            sp_s = daemon.dq_spawns[sqid]
+            self.assertEqual(sp_s['party_id'], 4)
+            node1 = sp_s['node_ids'][0]
+
+            # Ally leaves party -> stale party_id in sp_s MUST NOT grant access!
+            daemon.parties[4]['members'] = ['Aria']
+            host.said.clear()
+            host.interactions.append({'clientId': 2, 'player': 'Ally', 'role': f'dq_node_{sqid}_0', 'targetId': node1})
+            daemon.step()
+            self.assertTrue(any('Contract belongs to another spacer' in msg and 'Aria' in msg for msg in host.said))
+            self.assertIn(node1, sp_s['node_ids'])
+
+            # Rejoin party -> Ally clicks node1 twice rapidly -> second click is deduplicated (progress stays 1/2)!
+            daemon.parties[4]['members'] = ['Aria', 'Ally']
+            host.interactions.append({'clientId': 2, 'player': 'Ally', 'role': f'dq_node_{sqid}_0', 'targetId': node1})
+            host.interactions.append({'clientId': 2, 'player': 'Ally', 'role': f'dq_node_{sqid}_0', 'targetId': node1})
+            daemon.step()
+            aria_sq = next(x for x in daemon._ensure_player('Aria')['active_dynamic_quests'] if x['qid'] == sqid)
+            self.assertEqual(int(aria_sq['stages'][0]['progress']), 1)
+            self.assertFalse(aria_sq.get('completed'))
+
+            # 2. Party assist share when Ally defeats Aria's bounty_execution champion
+            b_q = dq_mod.generate_on_spot_quest(daemon.ai_router, daemon.zone, 'bounty_execution', 'Aria', 6, rng=daemon.rng)
+            b_q['target_zone'] = 'danm13'
+            b_q['zone_id'] = 'danm13'
+            b_q['stages'] = [dict(kind='defeat_or_confront', label='Defeat Target', zone_id='danm13', done=False)]
+            daemon._accept_dynamic_quest('Aria', host.clients[0], b_q)
+            bqid = daemon._ensure_player('Aria')['active_dynamic_quests'][-1]['qid']
+            champ_id = daemon.dq_spawns[bqid]['champion_id']
+            # Mark champion dead & simulate owner offline/away while Ally is present on shard!
+            for mob in host.spawned:
+                if mob['id'] == champ_id:
+                    mob['dead'] = True
+            ally_xp_before = int(host.clients[1]['guest']['xp'])
+            ally_cr_before = int(host.clients[1]['guest']['credits'])
+            daemon._update_combat_and_spawns(
+                {'clients': [host.clients[1]]},
+                {'nearby': list(host.spawned)},
+                time.monotonic(),
+            )
+            aria_bq = next(x for x in daemon._ensure_player('Aria')['active_dynamic_quests'] if x['qid'] == bqid)
+            self.assertTrue(aria_bq.get('completed'))
+            self.assertGreater(int(host.clients[1]['guest']['xp']), ally_xp_before)
+            self.assertGreater(int(host.clients[1]['guest']['credits']), ally_cr_before)
+
+            # 3. Disconnecting/evicting Aria despawns Aria's leftover dq_spawns props cleanly
+            self.assertIn(sqid, daemon.dq_spawns)
+            daemon._evict_player('Aria')
+            self.assertNotIn(sqid, daemon.dq_spawns)
+
 
 if __name__ == '__main__':
     unittest.main()

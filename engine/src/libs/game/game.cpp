@@ -5819,6 +5819,9 @@ void Game::openContainer(const std::shared_ptr<Object> &container) {
 }
 
 void Game::openPartySelection(const PartySelectionContext &ctx) {
+    if (_coop && _coop->hidePartySelection()) {
+        return;
+    }
     stopMovement();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
@@ -8337,6 +8340,11 @@ static std::string textOr(resource::IStrings &strings, int strRef, const char *f
 }
 
 void Game::showDeathScreen() {
+    if (_coop && _coop->isMmoFreeMode()) {
+        _messageLog.add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat,
+                        "Defeated - awaiting Kolto Medical Bay evacuation...");
+        return;
+    }
     if (!_confirmPopup) {
         _confirmPopup = tryLoadGUI<ConfirmPopup>();
     }

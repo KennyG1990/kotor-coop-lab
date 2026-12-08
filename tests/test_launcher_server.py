@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -716,6 +717,66 @@ class SandboxLauncherConfigTests(unittest.TestCase):
                     state.start_sandbox_server(dict(galaxy_mode='k1', preset='nonexistent_preset_xyz'))
             finally:
                 state.stop_sandbox_server()
+
+    def test_net3_launcher_client_status_surfaces_reject_and_scrubs_paths(self):
+        from kotor_player2 import games as games_mod, preflight
+
+        class _FailedClientProc:
+            pid = 45123
+
+            def poll(self):
+                return 3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            retail = _make_fake_kotor(Path(tmp) / 'retail-kotor')
+            shutil.copytree(retail, root / 'test-install', dirs_exist_ok=True)
+            k2 = root / 'games' / 'k2'
+            k2.mkdir(parents=True, exist_ok=True)
+            for d in ('data', 'lips', 'modules', 'override', 'streammusic', 'streamsounds', 'streamwaves', 'streamvoice', 'texturepacks'):
+                (k2 / d).mkdir(exist_ok=True)
+            (k2 / 'swkotor2.exe').write_bytes(b'MZ' + b'x' * 128)
+            (k2 / 'swkotor2.ini').write_text('[Game]\n', encoding='utf-8')
+            (k2 / 'chitin.key').write_bytes(b'KEY V1  ' + b'k' * 128)
+            (k2 / 'dialog.tlk').write_bytes(b'TLK V3.0' + b'k' * 128)
+            (k2 / 'data' / '2da.bif').write_bytes(b'BIF ' + b'd' * 128)
+            (k2 / 'modules' / '301nar.rim').write_bytes(b'RIM ' + b'm' * 128)
+            eng_bytes = b'eng-net3'
+            eng_sha = __import__('hashlib').sha256(eng_bytes).hexdigest()
+            for d in (root / 'play' / 'fork', root / 'play' / 'fork' / 'host', root / 'play' / 'fork' / 'join'):
+                d.mkdir(parents=True, exist_ok=True)
+                (d / 'engine.exe').write_bytes(eng_bytes)
+                for dll in preflight.CORE_ENGINE_DLLS + preflight.VC_DLLS:
+                    (d / dll).write_bytes(b'dll')
+            (root / 'play' / 'fork' / 'engine.json').write_text(json.dumps({
+                'name': 'test', 'source_commit': 'net3', 'sha256': eng_sha,
+            }), encoding='utf-8')
+
+            state = launcher_app.LauncherState(
+                root,
+                client_spawner=lambda cmd, meta: _FailedClientProc(),
+                sandbox_server_dir=root / 'sbx',
+            )
+            res = state.connect_sandbox_client({
+                'address': '127.0.0.1:27016',
+                'player_name': 'RejectTest',
+                'galaxy_mode': 'combined',
+            })
+            self.assertTrue(res['ok'])
+            log_dir = root / 'local' / 'sandbox-client' / 'RejectTest'
+            log_dir.mkdir(parents=True, exist_ok=True)
+            (log_dir / 'engine.log').write_text(
+                'Co-op: connecting to 127.0.0.1:27016\n'
+                'Co-op: rejected by host [requires_k2_overlay]: This Combined Galaxy server requires KotOR II: The Sith Lords (--k2game) under C:\\Users\\SecretOwner\\game.\n',
+                encoding='utf-8',
+            )
+            snap = state.snapshot()
+            cs = snap['client_status']
+            self.assertFalse(cs['running'])
+            self.assertEqual(cs['exit_code'], 3)
+            self.assertEqual(cs['reject_reason'], 'requires_k2_overlay')
+            self.assertIn('KotOR II', cs['error_message'])
+            self.assertNotIn('SecretOwner', cs['error_message'])
 
 
 if __name__ == '__main__':

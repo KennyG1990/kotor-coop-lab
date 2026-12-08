@@ -3,11 +3,11 @@ id: NET-2
 title: Automated WAN Lag, Packet-Loss, Jitter & Mid-Combat Reconnect Netcode Soak Suite
 repo: kotor-coop-player2
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: qa, networking, testing, spec-sheet, repo:kotor-coop-player2
 source_ref: kotor-coop-player2/src/libs/net/gnstransport.cpp (`FakePacketLag_Send`, `FakePacketLoss_Send`, `FakePacketJitter_Send_Avg`)
-commits: Pending implementation
-validation: Pending `tools/mmo_netcode_impairment_soak.py` report
+commits: kotor-unscripted@main
+validation: validation/2026-12-07-netcode-impairment-soak.json (15/15 PASS across clean, wan_normal 90ms/20ms/2%, wan_harsh 150ms/40ms/8%, 100% UDP blackhole disconnect 14.62s, rejoinToken vault parity, impostor guard, orphan_engine_count=0)
 ---
 
 # [NET-2] Automated WAN Lag, Packet-Loss, Jitter & Mid-Combat Reconnect Netcode Soak Suite

@@ -17,6 +17,7 @@
 
 #include "reone/game/gui/ingame/map.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/waypoint.h"
 #include "reone/gui/control/button.h"
@@ -73,6 +74,9 @@ void MapMenu::onGUILoaded() {
         _controls.BTN_PRTYSLCT->setTextAlignment(Control::TextAlign::CenterCenter);
         _controls.BTN_RETURN->setTextAlignment(Control::TextAlign::CenterCenter);
         _controls.BTN_PRTYSLCT->setOnClick([this]() {
+            if (_game.coop() && _game.coop()->hidePartySelection()) {
+                return;
+            }
             _game.openPartySelection(PartySelectionContext());
         });
     }
@@ -100,13 +104,21 @@ void MapMenu::refreshControls() {
     // unescapable area forbids leaving through the travel UI, so the button
     // stays disabled until both allow it.
     const auto &returnOption = _game.module()->returnOption();
-    _controls.BTN_RETURN->setVisible(returnOption.show);
-    if (returnOption.show && returnOption.strref > 0) {
-        _controls.BTN_RETURN->setTextMessage(_services.resource.strings.getText(returnOption.strref));
+    bool mmoFree = (_game.coop() && _game.coop()->isMmoFreeMode());
+    bool hideParty = (_game.coop() && _game.coop()->hidePartySelection());
+    if (!isTSL() && _controls.BTN_PRTYSLCT) {
+        _controls.BTN_PRTYSLCT->setVisible(!hideParty);
+        _controls.BTN_PRTYSLCT->setDisabled(hideParty);
     }
-    static constexpr bool kReturnTripImplemented = false;
-    bool canLeave = !_game.module()->area()->isUnescapable();
-    _controls.BTN_RETURN->setDisabled(!(kReturnTripImplemented && canLeave));
+    if (_controls.BTN_RETURN) {
+        _controls.BTN_RETURN->setVisible(returnOption.show && !mmoFree);
+        if (returnOption.show && !mmoFree && returnOption.strref > 0) {
+            _controls.BTN_RETURN->setTextMessage(_services.resource.strings.getText(returnOption.strref));
+        }
+        static constexpr bool kReturnTripImplemented = false;
+        bool canLeave = !_game.module()->area()->isUnescapable();
+        _controls.BTN_RETURN->setDisabled(mmoFree || !(kReturnTripImplemented && canLeave));
+    }
     _notes.clear();
 
     for (auto &object : _game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {

@@ -48,9 +48,11 @@
 #include "reone/game/messagelog.h"
 #include "reone/game/keymap.h"
 #include "reone/gui/control/togglebutton.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/hud.h"
 #include "reone/game/gui/k1hudcontrols.h"
+#include "reone/net/transport.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/party.h"
@@ -59,6 +61,7 @@
 #include "reone/gui/gui.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
+#include <algorithm>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -937,4 +940,65 @@ TEST_F(K1HUD, mmo_side_panel_top_y_clears_top_right_menu_strip) {
     float topY = K1HUDTestAccess::mmoTopY(hud, panelX, panelW, scale, 600.0f);
     EXPECT_GE(topY, maxBottom + 10.0f * scale);
     EXPECT_GT(topY, 14.0f * scale);
+}
+
+TEST_F(K1HUD, boss_hud_layout_zero_overlap_and_mmo_free_mode_hides_solo) {
+    auto measure = [](std::string_view text, float s) -> float {
+        return static_cast<float>(text.size()) * 9.0f * s;
+    };
+    for (int width : {1920, 1280}) {
+        int height = (width == 1920) ? 1080 : 720;
+        float scale = std::clamp(std::min(width / 800.0f, height / 600.0f), 0.85f, 3.2f);
+        float pad = 8.0f * scale;
+        float boxW = std::clamp(410.0f * scale, 280.0f, static_cast<float>(width) * 0.46f);
+        auto layout = computeBossHudLayout(
+            "DarthMalakSithLord24Char -> JediMasterBastila24Char",
+            2, 4, 30750, 30750, boxW, pad, scale, measure);
+        EXPECT_FALSE(layout.bossLine.empty());
+        EXPECT_FALSE(layout.targetLine.empty());
+        EXPECT_EQ("[P2/4] 30750 / 30750", layout.rightLine);
+        EXPECT_LE(layout.bossWidth + layout.gutter + layout.rightWidth, layout.innerWidth + 0.01f) << width;
+        EXPECT_LE(layout.targetWidth, layout.innerWidth + 0.01f) << width;
+    }
+
+    Session session(engine, false);
+    HUD hud(session.game, session.services);
+    hud.init();
+    auto gui = K1HUDTestAccess::gui(hud);
+    auto solo = std::dynamic_pointer_cast<ToggleButton>(gui->findControl("TB_SOLO"));
+    ASSERT_TRUE(solo);
+    auto pc = session.game.newCreature();
+    ASSERT_TRUE(session.game.party().addMember(kNpcPlayer, pc));
+    session.game.party().setPlayer(pc);
+
+    // 1. MMO Free Mode hides TB_SOLO and blocks toggleSoloModeAsKey()
+    {
+        auto [ht, ct] = net::createLoopbackPair();
+        CoopConfig fcfg;
+        fcfg.role = CoopRole::Host;
+        fcfg.mode = "free";
+        fcfg.partySeats = 0;
+        auto fsess = std::make_shared<CoopSession>(session.game, fcfg, std::move(ht));
+        session.game.setCoopSession(fsess);
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_FALSE(solo->isVisible());
+        session.game.toggleSoloModeAsKey();
+        EXPECT_FALSE(session.game.party().isSoloMode());
+        session.game.setCoopSession(nullptr);
+    }
+
+    // 2. Story Mode co-op host keeps TB_SOLO visible and functional
+    {
+        auto [ht, ct] = net::createLoopbackPair();
+        CoopConfig scfg;
+        scfg.role = CoopRole::Host;
+        scfg.mode = "story";
+        auto ssess = std::make_shared<CoopSession>(session.game, scfg, std::move(ht));
+        session.game.setCoopSession(ssess);
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_TRUE(solo->isVisible());
+        session.game.toggleSoloModeAsKey();
+        EXPECT_TRUE(session.game.party().isSoloMode());
+        session.game.setCoopSession(nullptr);
+    }
 }

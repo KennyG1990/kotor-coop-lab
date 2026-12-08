@@ -1,0 +1,263 @@
+{
+  "date": "2026-12-07",
+  "suite": "MMO-BUG-5 + MP-2 + NET-3 Live Hidden-Engine & Visual E2E",
+  "all_passed": true,
+  "passed_count": 8,
+  "total_count": 8,
+  "orphan_engine_count": 0,
+  "metrics": {},
+  "screenshots": {
+    "mp2_map": {
+      "file": "mp2-mmo-map-clean.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 826394,
+      "mean_rgb": [
+        32.3,
+        29.9,
+        21.8
+      ]
+    },
+    "actionbar_star": {
+      "file": "mmo-bug5-actionbar-form-star.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 2561557,
+      "mean_rgb": [
+        29.8,
+        34.3,
+        32.1
+      ]
+    },
+    "boss_1080": {
+      "file": "mmo-bug5-boss-hud-1080p.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 2853273,
+      "mean_rgb": [
+        36.6,
+        41.1,
+        39.3
+      ]
+    },
+    "boss_720": {
+      "file": "mmo-bug5-boss-hud-720p.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 1341436,
+      "mean_rgb": [
+        37.2,
+        40.7,
+        40.1
+      ]
+    },
+    "combat_tab": {
+      "file": "mmo-bug5-combat-log.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 831685,
+      "mean_rgb": [
+        33.7,
+        35.7,
+        25.5
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "bug5_set_level_rejects_out_of_range_with_1_50",
+      "passed": true,
+      "detail": {
+        "err_51": "Game refused coopsandbox: Command failed: coopsandbox set_level: level must be 1..50",
+        "err_0": "Game refused coopsandbox: Command failed: coopsandbox set_level: level must be 1..50"
+      }
+    },
+    {
+      "name": "mp2_mmo_free_mode_hides_solo_party_and_return",
+      "passed": true,
+      "detail": {
+        "tb_solo": {
+          "present": true,
+          "x": 1532,
+          "y": 1012,
+          "w": 64,
+          "h": 64,
+          "visible": false,
+          "text": ""
+        },
+        "prty": {
+          "present": false,
+          "visible": false,
+          "text": ""
+        },
+        "ret_btn": {
+          "present": true,
+          "x": 187,
+          "y": 846,
+          "w": 734,
+          "h": 50,
+          "visible": false,
+          "text": "Return to Spaceport"
+        },
+        "shot": {
+          "file": "mp2-mmo-map-clean.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 826394,
+          "mean_rgb": [
+            32.3,
+            29.9,
+            21.8
+          ]
+        }
+      }
+    },
+    {
+      "name": "mp2_live_2client_dq_ownership_and_party_share",
+      "passed": true,
+      "detail": {
+        "qid": "b6defc3e",
+        "host_node_id": 704,
+        "cli_node_id": 366,
+        "blocked_bystander": true,
+        "prog_before_party": 0,
+        "prog_after_party": 1
+      }
+    },
+    {
+      "name": "bug5_active_form_syncs_to_client_with_actionbar_star",
+      "passed": true,
+      "detail": {
+        "client_forms": {
+          "tag": "coop_guest_1",
+          "active": 264,
+          "inEffect": 0,
+          "known": [
+            264
+          ]
+        },
+        "action_desc": "Ferocity (Juyo Lightsaber Form) *",
+        "shot": {
+          "file": "mmo-bug5-actionbar-form-star.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 2561557,
+          "mean_rgb": [
+            29.8,
+            34.3,
+            32.1
+          ]
+        }
+      }
+    },
+    {
+      "name": "bug5_boss_hud_combat_tab_and_mp2_no_death_screen",
+      "passed": true,
+      "detail": {
+        "hud_boss_name": "Darth Malak (Lv 50) -> BastilaMasterOfLight",
+        "cli_hud_updates": 11,
+        "defeat_screen": "in_game",
+        "combat_seen": true,
+        "shots": {
+          "mp2_map": {
+            "file": "mp2-mmo-map-clean.png",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 826394,
+            "mean_rgb": [
+              32.3,
+              29.9,
+              21.8
+            ]
+          },
+          "actionbar_star": {
+            "file": "mmo-bug5-actionbar-form-star.png",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 2561557,
+            "mean_rgb": [
+              29.8,
+              34.3,
+              32.1
+            ]
+          },
+          "boss_1080": {
+            "file": "mmo-bug5-boss-hud-1080p.png",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 2853273,
+            "mean_rgb": [
+              36.6,
+              41.1,
+              39.3
+            ]
+          },
+          "boss_720": {
+            "file": "mmo-bug5-boss-hud-720p.png",
+            "width": 1280,
+            "height": 720,
+            "bytes": 1341436,
+            "mean_rgb": [
+              37.2,
+              40.7,
+              40.1
+            ]
+          },
+          "combat_tab": {
+            "file": "mmo-bug5-combat-log.png",
+            "width": 1920,
+            "height": 1080,
+            "bytes": 831685,
+            "mean_rgb": [
+              33.7,
+              35.7,
+              25.5
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "net3_missing_k2_overlay_rejects_fast_with_k2_reason",
+      "passed": true,
+      "detail": {
+        "showcase_parity_ok": true,
+        "elapsed_s": 6.3,
+        "boot_elapsed_s": 6.3,
+        "handshake_elapsed_s": 0.41,
+        "log_reason": "requires_k2_overlay",
+        "log_message": "This Combined Galaxy server requires KotOR II: The Sith Lords (--k2game). Configure your KotOR II path in the Launcher.",
+        "state": "rejected",
+        "failure": "This Combined Galaxy server requires KotOR II: The Sith Lords (--k2game). Configure your KotOR II path in the Launcher.",
+        "reject_obj": {
+          "reason": "requires_k2_overlay",
+          "detail": "Combined K1+K2 server requires KotOR II (--k2game)"
+        }
+      }
+    },
+    {
+      "name": "net3_bad_password_rejects_fast_and_distinct",
+      "passed": true,
+      "detail": {
+        "elapsed_s": 12.58,
+        "boot_elapsed_s": 12.58,
+        "handshake_elapsed_s": 0.19,
+        "log_reason": "bad_password",
+        "log_message": "That password is not right.",
+        "state": "rejected",
+        "failure": "That password is not right.",
+        "reject_obj": {
+          "reason": "bad_password",
+          "detail": "wrong password"
+        }
+      }
+    },
+    {
+      "name": "prealpha_wave_orphan_engine_count_zero",
+      "passed": true,
+      "detail": {
+        "orphan_engine_count": 0
+      }
+    }
+  ]
+}

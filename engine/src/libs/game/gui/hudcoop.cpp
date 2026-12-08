@@ -121,6 +121,64 @@ std::vector<std::string> wrapHudText(const Font &font, const std::string &text, 
 
 } // namespace
 
+BossHudLayout computeBossHudLayout(
+    const std::string &rawBossName,
+    int phase,
+    int maxPhase,
+    int hp,
+    int maxHp,
+    float boxW,
+    float pad,
+    float scale,
+    const std::function<float(std::string_view, float)> &measureFn) {
+    BossHudLayout out;
+    out.innerWidth = std::max(60.0f, boxW - 2.0f * pad);
+    out.gutter = std::max(12.0f, 12.0f * scale);
+
+    auto pos = rawBossName.find(" -> ");
+    std::string bossPart = pos == std::string::npos ? rawBossName : rawBossName.substr(0, pos);
+    std::string targetPart = pos == std::string::npos ? std::string() : rawBossName.substr(pos + 4);
+
+    out.rightLine = "[P" + std::to_string(phase) + "/" + std::to_string(maxPhase) + "] " +
+                    std::to_string(hp) + " / " + std::to_string(maxHp);
+
+    float bossScale = scale * 0.92f;
+    float rightScale = scale * 0.84f;
+    float targetScale = scale * 0.78f;
+
+    auto fitClip = [&](std::string s, float textScale, float maxWidth) {
+        if (s.empty() || measureFn(s, textScale) <= maxWidth) {
+            return s;
+        }
+        while (!s.empty() && measureFn(s + "...", textScale) > maxWidth) {
+            while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) {
+                s.pop_back();
+            }
+            if (!s.empty()) {
+                s.pop_back();
+            }
+        }
+        while (!s.empty() && s.back() == ' ') {
+            s.pop_back();
+        }
+        if (s.empty()) {
+            return measureFn("...", textScale) <= maxWidth ? std::string("...") : std::string();
+        }
+        return s + "...";
+    };
+
+    out.rightWidth = measureFn(out.rightLine, rightScale);
+    float maxBossW = std::max(24.0f, out.innerWidth - out.rightWidth - out.gutter);
+    out.bossLine = fitClip(std::move(bossPart), bossScale, maxBossW);
+    out.bossWidth = measureFn(out.bossLine, bossScale);
+
+    if (!targetPart.empty()) {
+        out.targetLine = fitClip("Target: " + targetPart, targetScale, out.innerWidth);
+        out.targetWidth = measureFn(out.targetLine, targetScale);
+    }
+    return out;
+}
+
 bool HUD::coopOverlaysShown() const {
     auto *coop = _game.coop();
     if (!coop || !_game.coopNameTags()) {
@@ -459,8 +517,20 @@ void HUD::renderMmoHudOverlays() {
                     _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
                         // 1. Top-Center Raid Boss & Force Ward Shield Frame
                         if (hudState.bossActive && !hudState.bossName.empty()) {
-                            float boxW = std::clamp(390.0f * scale, 260.0f, static_cast<float>(options.width) * 0.44f);
-                            float boxH = (hudState.bossWardActive ? 68.0f : 44.0f) * scale;
+                            float boxW = std::clamp(410.0f * scale, 280.0f, static_cast<float>(options.width) * 0.46f);
+                            auto layout = computeBossHudLayout(
+                                hudState.bossName,
+                                hudState.bossPhase,
+                                hudState.bossMaxPhase,
+                                hudState.bossHp,
+                                hudState.bossMaxHp,
+                                boxW,
+                                pad,
+                                scale,
+                                [&font](std::string_view text, float s) { return font.measure(text, s); });
+                            bool hasTarget = !layout.targetLine.empty();
+                            float baseH = (hudState.bossWardActive ? 68.0f : 44.0f) + (hasTarget ? 14.0f : 0.0f);
+                            float boxH = baseH * scale;
                             float boxX = (static_cast<float>(options.width) - boxW) * 0.5f;
                             float boxY = 12.0f * scale;
                             float borderPx = std::max(1.5f, 1.5f * scale);
@@ -470,17 +540,20 @@ void HUD::renderMmoHudOverlays() {
                             fillRect(_services, {boxX - borderPx, boxY - borderPx}, {boxW + 2.0f * borderPx, boxH + 2.0f * borderPx}, frameBorder);
                             fillRect(_services, {boxX, boxY}, {boxW, boxH}, glm::vec4(0.05f, 0.06f, 0.11f, 0.90f));
 
-                            std::string bossHdr = hudState.bossName + "  [P" + std::to_string(hudState.bossPhase) + "/" +
-                                                  std::to_string(hudState.bossMaxPhase) + "]";
-                            std::string hpTxt = std::to_string(hudState.bossHp) + " / " + std::to_string(hudState.bossMaxHp);
-                            font.render(bossHdr, glm::vec3(boxX + pad, boxY + 12.0f * scale, 0.0f),
-                                        glm::vec4(1.0f, 0.86f, 0.42f, 1.0f), TextGravity::RightCenter, scale * 0.95f);
-                            font.render(hpTxt, glm::vec3(boxX + boxW - pad, boxY + 12.0f * scale, 0.0f),
-                                        glm::vec4(0.95f, 0.96f, 1.0f, 1.0f), TextGravity::LeftCenter, scale * 0.85f);
+                            if (!layout.bossLine.empty()) {
+                                font.render(layout.bossLine, glm::vec3(boxX + pad, boxY + 12.0f * scale, 0.0f),
+                                            glm::vec4(1.0f, 0.86f, 0.42f, 1.0f), TextGravity::RightCenter, scale * 0.92f);
+                            }
+                            font.render(layout.rightLine, glm::vec3(boxX + boxW - pad, boxY + 12.0f * scale, 0.0f),
+                                        glm::vec4(0.95f, 0.96f, 1.0f, 1.0f), TextGravity::LeftCenter, scale * 0.84f);
+                            if (hasTarget) {
+                                font.render(layout.targetLine, glm::vec3(boxX + pad, boxY + 26.0f * scale, 0.0f),
+                                            glm::vec4(1.0f, 0.78f, 0.56f, 1.0f), TextGravity::RightCenter, scale * 0.78f);
+                            }
 
                             float hpShare = std::clamp(static_cast<float>(hudState.bossHp) / static_cast<float>(std::max(1, hudState.bossMaxHp)), 0.0f, 1.0f);
                             float barW = boxW - 2.0f * pad;
-                            float barY = boxY + 24.0f * scale;
+                            float barY = boxY + (hasTarget ? 37.0f : 24.0f) * scale;
                             float barH = 11.0f * scale;
                             fillRect(_services, {boxX + pad, barY}, {barW, barH}, glm::vec4(0.0f, 0.0f, 0.0f, 0.80f));
                             fillRect(_services, {boxX + pad, barY}, {barW * hpShare, barH}, glm::vec4(0.86f, 0.16f, 0.18f, 1.0f));

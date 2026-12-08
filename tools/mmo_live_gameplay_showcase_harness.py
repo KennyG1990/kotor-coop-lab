@@ -474,14 +474,22 @@ def main():
         gw_host = gw['host']
         gw_daemon = gw['daemon']
 
+        ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
         for spec in client_specs:
             cdir = run / spec['tag']
             spec['dir'] = cdir
             eng_mod.copy_runtime(eset['join'], cdir)
             cport = eng_mod.available_port(socket.SOCK_STREAM)
             cmd = build_client_args(
-                cdir / 'engine.exe', game_dir, spec['name'], f'127.0.0.1:{udp_port}',
-                visible=False, control_port=cport,
+                cdir / 'engine.exe',
+                game_dir,
+                spec['name'],
+                f'127.0.0.1:{udp_port}',
+                visible=False,
+                control_port=cport,
+                galaxy_mode=cfg.galaxy_mode,
+                k1_dir=game_dir,
+                k2_dir=cluster.k2_game_dir,
             ) + ['--width', '1280', '--height', '720']
             clog = (run / f"{spec['tag']}_{spec['name']}.log").open('ab')
             log_files.append(clog)

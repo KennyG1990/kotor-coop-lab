@@ -202,7 +202,7 @@ class TransitAndHudMixin:
                             if int(cg.get('id') or 0) == btgt:
                                 tgt_name = str(cg.get('name') or c.get('name') or '').strip()
                                 break
-                    boss_name = f"{base_bname[:30]} -> {tgt_name[:14]}"[:48] if tgt_name else base_bname[:48]
+                    boss_name = f"{base_bname[:28]} -> {tgt_name[:24]}"[:64] if tgt_name else base_bname[:64]
                     boss_phase, boss_max_phase = self._boss_human_phase()
                     boss_hp = max(0, int(bobj.get('hp') or 0))
                     boss_max_hp = max(1, int(bobj.get('maxhp') or self.boss.get('maxhp') or 1))

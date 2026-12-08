@@ -3,11 +3,11 @@ id: MMO-BUG-5
 title: Fix Boss HUD Target Overlap, Remote Combat Log Tab, Active Saber Form Sync & Lv-50 Help
 repo: kotor-coop-player2
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: bug, ui, replication, spec-sheet, repo:kotor-coop-player2
 source_ref: Live Lv-50 Star Forge Malak Raid Verification (`k2-in-k1-lv50-malak-demo.md`)
-commits: Pending implementation
-validation: Pending C++ unit tests and re-capture of Lv-50 Star Forge Malak Boss HUD, Combat tab, and Action Bar PNGs
+commits: kotor-unscripted@main
+validation: validation/2026-12-07-mmo-bug5-mp2-net3-e2e.json (8/8 PASS, 1920x1080 & 1280x720 Boss HUD + Combat tab + Form * PNGs inspected); C++ GTests 409 passed (57 suites); pytest 2147 passed (0 failed, 0 warnings)
 ---
 
 # [MMO-BUG-5] Fix Boss HUD Target Overlap, Remote Combat Log Tab, Active Saber Form Sync & Lv-50 Help

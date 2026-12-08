@@ -1,0 +1,339 @@
+{
+  "date": "2026-12-07",
+  "suite": "NET-2 GNS WAN Lag/Loss/Jitter & Mid-Combat Reconnect Soak",
+  "all_passed": true,
+  "passed_count": 15,
+  "total_count": 15,
+  "orphan_engine_count": 0,
+  "profiles": {
+    "clean": {
+      "profile": "clean",
+      "lag_ms": 0,
+      "loss_pct": 0.0,
+      "jitter_ms": 0,
+      "join_4_clients_sec": 46.56,
+      "mux_transfer_matches": 4,
+      "mux_transfer_mismatches": 0,
+      "max_step_ms": 609.0,
+      "combat_mob_hp_min": 479,
+      "snapshots_dropped": {
+        "SoakVanguard": 0,
+        "SoakSentinel": 0,
+        "SoakSage": 127,
+        "SoakShadow": 59
+      }
+    },
+    "wan_normal": {
+      "profile": "wan_normal",
+      "lag_ms": 90,
+      "loss_pct": 2.0,
+      "jitter_ms": 20,
+      "join_4_clients_sec": 41.86,
+      "mux_transfer_matches": 4,
+      "mux_transfer_mismatches": 0,
+      "max_step_ms": 938.0,
+      "combat_mob_hp_min": 493,
+      "snapshots_dropped": {
+        "SoakVanguard": 0,
+        "SoakSentinel": 0,
+        "SoakSage": 117,
+        "SoakShadow": 51
+      }
+    },
+    "wan_harsh": {
+      "profile": "wan_harsh",
+      "lag_ms": 150,
+      "loss_pct": 8.0,
+      "jitter_ms": 40,
+      "join_4_clients_sec": 41.2,
+      "mux_transfer_matches": 4,
+      "mux_transfer_mismatches": 0,
+      "max_step_ms": 890.0,
+      "combat_mob_hp_min": 494,
+      "snapshots_dropped": {
+        "SoakVanguard": 0,
+        "SoakSentinel": 0,
+        "SoakSage": 110,
+        "SoakShadow": 46
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "net2_clean_4_clients_join_mux",
+      "passed": true,
+      "detail": {
+        "join_sec": 46.56,
+        "mux_port": 63441
+      }
+    },
+    {
+      "name": "net2_clean_concurrent_k1_k2_transfers",
+      "passed": true,
+      "detail": {
+        "c3_mod": "tar_m02aa",
+        "c4_mod": "tar_m02aa",
+        "mux_matches": 4,
+        "mux_mismatches": 0
+      }
+    },
+    {
+      "name": "net2_clean_multi_client_combat_replication",
+      "passed": true,
+      "detail": {
+        "mob_hp_min": 479,
+        "net_drops": {
+          "SoakVanguard": 0,
+          "SoakSentinel": 0,
+          "SoakSage": 127,
+          "SoakShadow": 59
+        }
+      }
+    },
+    {
+      "name": "net2_clean_kill_impostor_reject_and_rejoin_reclaim",
+      "passed": true,
+      "detail": {
+        "imp_rejected": true,
+        "imp_detail": "The host declined your request to join (character name is already registered on this server).",
+        "before": {
+          "cid": 6,
+          "gid": 580,
+          "hp": 60,
+          "xp": 15000,
+          "credits": 950,
+          "items_count": 12,
+          "items": [
+            "a_light_01",
+            "g_a_class6001",
+            "g_a_clothes01",
+            "g_i_frarmbnds05",
+            "g_i_medeqpmnt01",
+            "g_w_fraggren01",
+            "g_w_iongren01",
+            "g_w_rptnblstr01",
+            "g_w_vbroswrd01",
+            "g_w_vbroswrd04",
+            "w_blaste_01",
+            "w_melee_01"
+          ]
+        },
+        "after": {
+          "cid": 8,
+          "gid": 597,
+          "hp": 60,
+          "xp": 15000,
+          "credits": 950,
+          "items_count": 12,
+          "items": [
+            "a_light_01",
+            "g_a_class6001",
+            "g_a_clothes01",
+            "g_i_frarmbnds05",
+            "g_i_medeqpmnt01",
+            "g_w_fraggren01",
+            "g_w_iongren01",
+            "g_w_rptnblstr01",
+            "g_w_vbroswrd01",
+            "g_w_vbroswrd04",
+            "w_blaste_01",
+            "w_melee_01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "net2_fake_loss_100pct_prevents_join",
+      "passed": true,
+      "detail": {
+        "never_joined": true,
+        "has_loss_log": true
+      }
+    },
+    {
+      "name": "net2_100pct_blackhole_clean_disconnect_within_budget",
+      "passed": true,
+      "detail": {
+        "dropped_elapsed_s": 14.62,
+        "state_at_drop": "reconnecting",
+        "max_ctrl_poll_ms": 16.0,
+        "has_lost_msg": true,
+        "packets_dropped": 2156,
+        "gw_alive": true
+      }
+    },
+    {
+      "name": "net2_wan_normal_4_clients_join_mux",
+      "passed": true,
+      "detail": {
+        "join_sec": 41.86,
+        "mux_port": 53371
+      }
+    },
+    {
+      "name": "net2_wan_normal_concurrent_k1_k2_transfers",
+      "passed": true,
+      "detail": {
+        "c3_mod": "tar_m02aa",
+        "c4_mod": "tar_m02aa",
+        "mux_matches": 4,
+        "mux_mismatches": 0
+      }
+    },
+    {
+      "name": "net2_wan_normal_multi_client_combat_replication",
+      "passed": true,
+      "detail": {
+        "mob_hp_min": 493,
+        "net_drops": {
+          "SoakVanguard": 0,
+          "SoakSentinel": 0,
+          "SoakSage": 117,
+          "SoakShadow": 51
+        }
+      }
+    },
+    {
+      "name": "net2_wan_normal_kill_impostor_reject_and_rejoin_reclaim",
+      "passed": true,
+      "detail": {
+        "imp_rejected": true,
+        "imp_detail": "The host declined your request to join (character name is already registered on this server).",
+        "before": {
+          "cid": 6,
+          "gid": 587,
+          "hp": 60,
+          "xp": 15000,
+          "credits": 950,
+          "items_count": 12,
+          "items": [
+            "a_light_01",
+            "g_a_class6001",
+            "g_a_clothes01",
+            "g_i_frarmbnds05",
+            "g_i_medeqpmnt01",
+            "g_w_fraggren01",
+            "g_w_iongren01",
+            "g_w_rptnblstr01",
+            "g_w_vbroswrd01",
+            "g_w_vbroswrd04",
+            "w_blaste_01",
+            "w_melee_01"
+          ]
+        },
+        "after": {
+          "cid": 8,
+          "gid": 604,
+          "hp": 60,
+          "xp": 15000,
+          "credits": 950,
+          "items_count": 12,
+          "items": [
+            "a_light_01",
+            "g_a_class6001",
+            "g_a_clothes01",
+            "g_i_frarmbnds05",
+            "g_i_medeqpmnt01",
+            "g_w_fraggren01",
+            "g_w_iongren01",
+            "g_w_rptnblstr01",
+            "g_w_vbroswrd01",
+            "g_w_vbroswrd04",
+            "w_blaste_01",
+            "w_melee_01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "net2_wan_harsh_4_clients_join_mux",
+      "passed": true,
+      "detail": {
+        "join_sec": 41.2,
+        "mux_port": 58628
+      }
+    },
+    {
+      "name": "net2_wan_harsh_concurrent_k1_k2_transfers",
+      "passed": true,
+      "detail": {
+        "c3_mod": "tar_m02aa",
+        "c4_mod": "tar_m02aa",
+        "mux_matches": 4,
+        "mux_mismatches": 0
+      }
+    },
+    {
+      "name": "net2_wan_harsh_multi_client_combat_replication",
+      "passed": true,
+      "detail": {
+        "mob_hp_min": 494,
+        "net_drops": {
+          "SoakVanguard": 0,
+          "SoakSentinel": 0,
+          "SoakSage": 110,
+          "SoakShadow": 46
+        }
+      }
+    },
+    {
+      "name": "net2_wan_harsh_kill_impostor_reject_and_rejoin_reclaim",
+      "passed": true,
+      "detail": {
+        "imp_rejected": true,
+        "imp_detail": "The host declined your request to join (character name is already registered on this server).",
+        "before": {
+          "cid": 6,
+          "gid": 586,
+          "hp": 60,
+          "xp": 15000,
+          "credits": 950,
+          "items_count": 12,
+          "items": [
+            "a_light_01",
+            "g_a_class6001",
+            "g_a_clothes01",
+            "g_i_frarmbnds05",
+            "g_i_medeqpmnt01",
+            "g_w_fraggren01",
+            "g_w_iongren01",
+            "g_w_rptnblstr01",
+            "g_w_vbroswrd01",
+            "g_w_vbroswrd04",
+            "w_blaste_01",
+            "w_melee_01"
+          ]
+        },
+        "after": {
+          "cid": 8,
+          "gid": 603,
+          "hp": 60,
+          "xp": 15000,
+          "credits": 950,
+          "items_count": 12,
+          "items": [
+            "a_light_01",
+            "g_a_class6001",
+            "g_a_clothes01",
+            "g_i_frarmbnds05",
+            "g_i_medeqpmnt01",
+            "g_w_fraggren01",
+            "g_w_iongren01",
+            "g_w_rptnblstr01",
+            "g_w_vbroswrd01",
+            "g_w_vbroswrd04",
+            "w_blaste_01",
+            "w_melee_01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "net2_orphan_engine_count_zero",
+      "passed": true,
+      "detail": {
+        "orphan_engine_count": 0
+      }
+    }
+  ]
+}

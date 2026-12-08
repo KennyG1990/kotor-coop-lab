@@ -55,6 +55,7 @@ void InGameMenu::init() {
     loadJournal();
     loadMap();
     loadOptions();
+    syncCoopTabs();
 }
 
 void InGameMenu::loadEquipment() {
@@ -142,54 +143,75 @@ void InGameMenu::loadOptions() {
     _host->registerScreen(InGameMenuTab::Options, _options);
 }
 
+void InGameMenu::syncCoopTabs() {
+    if (isTSL() && _host) {
+        bool hideParty = _game.coop() && _game.coop()->hidePartySelection();
+        _host->setEnabled(InGameMenuTab::Party, !hideParty);
+    }
+}
+
 void InGameMenu::openEquipment() {
+    syncCoopTabs();
     _equip->update();
     _host->changeTab(InGameMenuTab::Equipment);
 }
 
 void InGameMenu::openEquipmentItems() {
+    syncCoopTabs();
     _equip->openItems();
     _host->changeTab(InGameMenuTab::Equipment);
 }
 
 void InGameMenu::openInventory() {
+    syncCoopTabs();
     _inventory->refreshPortraits();
     _inventory->refreshItems();
     _host->changeTab(InGameMenuTab::Inventory);
 }
 
 void InGameMenu::openCharacter() {
+    syncCoopTabs();
     _character->refreshControls();
     _host->changeTab(InGameMenuTab::Character);
 }
 
 void InGameMenu::openAbilities() {
+    syncCoopTabs();
     _abilities->refreshControls();
     _host->changeTab(InGameMenuTab::Abilities);
 }
 
 void InGameMenu::openPartySelection() {
+    syncCoopTabs();
+    if (_game.coop() && _game.coop()->hidePartySelection()) {
+        openMessages();
+        return;
+    }
     _partySelect->prepare(PartySelectionContext());
     _host->changeTab(InGameMenuTab::Party);
 }
 
 void InGameMenu::openMessages() {
+    syncCoopTabs();
     _messages->refresh();
     _messages->resetFilter();
     _host->changeTab(InGameMenuTab::Messages);
 }
 
 void InGameMenu::openJournal() {
+    syncCoopTabs();
     _journal->refresh();
     _host->changeTab(InGameMenuTab::Journal);
 }
 
 void InGameMenu::openMap() {
+    syncCoopTabs();
     _map->refreshControls();
     _host->changeTab(InGameMenuTab::Map);
 }
 
 void InGameMenu::openOptions() {
+    syncCoopTabs();
     // The Options page opens on itself, not on a page left open last time.
     _options->panels().closeAll();
     _options->closeCoop();
@@ -225,6 +247,7 @@ std::shared_ptr<Button> InGameMenu::getBtnChange2() { return _host->getBtnChange
 std::shared_ptr<Button> InGameMenu::getBtnChange3() { return _host->getBtnChange3(); }
 
 void InGameMenu::navigate(InGameMenuTab tab) {
+    syncCoopTabs();
     switch (tab) {
     case InGameMenuTab::Equipment: openEquipment(); break;
     case InGameMenuTab::Inventory: openInventory(); break;

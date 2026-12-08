@@ -2378,7 +2378,6 @@ class WorldDirectorMixin:
             if obj is None or obj.get('dead'):
                 self.dq_spawns.pop(qid, None)
                 owner = str(sp.get('owner') or '').strip()
-                sp_pid = int(sp.get('party_id') or 0)
                 ordered_clients = list(clients)
                 if owner:
                     ordered_clients.sort(
@@ -2388,19 +2387,25 @@ class WorldDirectorMixin:
                     gn = (c.get('guest') or {}).get('name') or c.get('name')
                     if not gn:
                         continue
-                    if owner and gn != owner:
-                        cparty = self._party_of(gn)
-                        oparty = self._party_of(owner)
-                        same_party = bool(cparty and ((oparty and cparty['id'] == oparty['id']) or (sp_pid and cparty['id'] == sp_pid)))
-                        if not same_party:
-                            continue
-                    prec_dq = self._ensure_player(gn)
+                    if owner and not self._same_dq_party(owner, gn):
+                        continue
+                    target_owner = owner or gn
+                    prec_dq = self._ensure_player(target_owner)
                     qm = next((x for x in (prec_dq.get('active_dynamic_quests') or []) if str(x.get('qid') or x.get('id') or '') == qid and not x.get('completed')), None)
                     if qm is not None:
+                        owner_guest = self._find_guest_by_name(ordered_clients, target_owner) or c
+                        was_completed = False
                         if isinstance(qm.get('stages'), list):
-                            self._advance_dynamic_quest_stage(gn, c, qm, detail='Defeated target.')
+                            _, was_completed = self._advance_dynamic_quest_stage(target_owner, owner_guest, qm, detail='Defeated target.')
                         else:
-                            self._complete_dynamic_quest(gn, c, qm, resolution='standard')
+                            was_completed = bool(self._complete_dynamic_quest(target_owner, owner_guest, qm, resolution='standard'))
+                        if was_completed and owner:
+                            for ac in ordered_clients:
+                                aname = (ac.get('guest') or {}).get('name') or ac.get('name')
+                                if not aname or aname == target_owner or not self._same_dq_party(target_owner, aname):
+                                    continue
+                                self._grant_xp_and_credits(ac, 150, 75)
+                                self._say_to_player(aname, ac, f"[CONTRACT ASSIST] Helped {target_owner} finish '{qm.get('title')}': +150 XP, +75 cr!")
                         break
 
         # 3. Monitor 4-phase Percentage Raid World Boss (multi-factor HP pool, zero 100%-reset cheese)

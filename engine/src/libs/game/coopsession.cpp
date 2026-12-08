@@ -8,7 +8,10 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <random>
+#include <unordered_map>
+#include <utility>
 
 #include <boost/algorithm/string.hpp>
 #include <glm/geometric.hpp>
@@ -68,6 +71,13 @@ constexpr size_t kMaxRejoinTokens = 256;
 constexpr size_t kMaxAbsentGuests = 32;
 constexpr size_t kMaxPendingCommands = 32;
 constexpr size_t kMaxResults = 64;
+
+struct ClientKeepaliveState {
+    std::chrono::steady_clock::time_point lastRxAt;
+    std::chrono::steady_clock::time_point lastProbeAt;
+};
+std::mutex g_clientKeepaliveMutex;
+std::unordered_map<const CoopSession *, ClientKeepaliveState> g_clientKeepalive;
 
 std::string sanitizeName(const std::string &name) {
     std::string result;
@@ -256,6 +266,10 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
 }
 
 CoopSession::~CoopSession() {
+    {
+        std::lock_guard<std::mutex> lock(g_clientKeepaliveMutex);
+        g_clientKeepalive.erase(this);
+    }
     if (_transport) {
         Bye bye {_restartingServer ? _restartByePayload : std::string("session ended")};
         auto bytes = encode(bye);
@@ -367,6 +381,10 @@ void CoopSession::pollNetwork() {
             case TransportEventType::Connected: {
                 _hostConnection = event.connection;
                 _clientState = ClientState::Handshaking;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientKeepaliveMutex);
+                    g_clientKeepalive[this].lastRxAt = std::chrono::steady_clock::now();
+                }
                 clientSendHello();
                 info("Co-op: connected to host " + event.reason + "; handshaking");
                 break;
@@ -375,6 +393,10 @@ void CoopSession::pollNetwork() {
                 clientHandleDisconnect(event.reason);
                 break;
             case TransportEventType::Message:
+                {
+                    std::lock_guard<std::mutex> lock(g_clientKeepaliveMutex);
+                    g_clientKeepalive[this].lastRxAt = std::chrono::steady_clock::now();
+                }
                 _bytesReceived += event.data.size();
                 clientHandleMessage(event.data);
                 break;
@@ -382,6 +404,27 @@ void CoopSession::pollNetwork() {
             if (_clientState == ClientState::Reconnecting && !_transport) {
                 break; // the transport is gone; the rest of its events with it
             }
+        }
+    }
+    if (isClient() && _clientState == ClientState::Joined && _hostConnection && _transport &&
+        _transport->describe().rfind("client ", 0) == 0) {
+        bool sendKeepalive = false;
+        {
+            auto now = std::chrono::steady_clock::now();
+            std::lock_guard<std::mutex> lock(g_clientKeepaliveMutex);
+            auto &ka = g_clientKeepalive[this];
+            if (ka.lastRxAt == std::chrono::steady_clock::time_point {}) {
+                ka.lastRxAt = now;
+            }
+            if ((now - ka.lastRxAt) >= std::chrono::seconds(2) &&
+                (ka.lastProbeAt == std::chrono::steady_clock::time_point {} ||
+                 (now - ka.lastProbeAt) >= std::chrono::seconds(2))) {
+                ka.lastProbeAt = now;
+                sendKeepalive = true;
+            }
+        }
+        if (sendKeepalive) {
+            send(_hostConnection, encode(SnapshotAck {0, 0}));
         }
     }
     if (isHost()) {
@@ -458,7 +501,7 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
     if (!retry) {
         _clientState = ClientState::Disconnected;
         _reconnecting = false;
-        warn("Co-op: disconnected from host: " + reason);
+        error("Co-op: Lost the connection to the host: " + reason);
         return;
     }
     if (!_reconnecting) {
@@ -473,7 +516,7 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
         if (!_serverRestarting) {
             showNotice(NoticeKind::Info, "Connection to the host lost: reconnecting...");
         }
-        warn("Co-op: lost the host (" + reason + "); reconnecting");
+        warn("Co-op: Lost the connection to the host (" + reason + "); reconnecting");
     } else if (now >= _reconnectDeadline) {
         _clientState = ClientState::Disconnected;
         _reconnecting = false;
@@ -831,7 +874,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         warn("Co-op: " + hello.playerName + "'s K1 dialog.tlk differs (another language or a text mod); joining anyway");
     }
     if (_config.requireK2 && _game.gameId() == resource::GameID::KotOR && !hello.k2.present) {
-        hostReject(client, RejectReason::FilesMismatchK1, "Combined K1+K2 server requires KotOR II (--k2game)");
+        hostReject(client, RejectReason::RequiresK2Overlay, "Combined K1+K2 server requires KotOR II (--k2game)");
         return;
     }
     // K2 only supplies names, menus and the merged feat and power tables here;
@@ -1459,6 +1502,12 @@ void CoopSession::hostPromptJoin() {
 }
 
 void CoopSession::hostPartyDefeated() {
+    if (isMmoFreeMode()) {
+        info("Co-op: suppressing single-player defeat menu in MMO Free Mode");
+        _game.messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat,
+                               "Defeated - awaiting Kolto Medical Bay evacuation...");
+        return;
+    }
     _hostDefeated = true;
     info("Co-op: the party is defeated; the host is choosing");
     for (auto &[connection, client] : _clients) {
@@ -1525,8 +1574,13 @@ std::string CoopSession::failureMessage() const {
     if (_clientState == ClientState::Rejected) {
         switch (_reject.reason) {
         case RejectReason::ProtocolMismatch:
+            return "Version mismatch: you and the host need the same network protocol version.";
         case RejectReason::BuildMismatch:
-            return "Version mismatch: you and the host need the same build of the game.";
+            return _reject.detail.empty()
+                       ? "Version mismatch: you and the host need the same build of the game."
+                       : ("Version mismatch: host build differs (" + _reject.detail + ").");
+        case RejectReason::RequiresK2Overlay:
+            return "This Combined Galaxy server requires KotOR II: The Sith Lords (--k2game). Configure your KotOR II path in the Launcher.";
         case RejectReason::FilesMismatchK1:
         case RejectReason::FilesMismatchK2: {
             // The detail names what differs: chitin.key, dialog.tlk or the modules folder.
@@ -1541,7 +1595,9 @@ std::string CoopSession::failureMessage() const {
         case RejectReason::SessionFull:
             return "The host's game is full.";
         case RejectReason::Declined:
-            return "The host declined your request to join.";
+            return _reject.detail.empty()
+                       ? "The host declined your request to join."
+                       : ("The host declined your request to join (" + _reject.detail + ").");
         case RejectReason::Kicked:
             return "The host removed you from the game.";
         case RejectReason::BadPassword:
@@ -2482,7 +2538,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _clientState = ClientState::Rejected;
             _rejoinToken = 0;
             forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
-            warn(std::string("Co-op: the host rejected the join: ") + rejectReasonName(_reject.reason) + " " + _reject.detail);
+            error("Co-op: rejected by host [" + std::string(rejectReasonName(_reject.reason)) + "]: " + failureMessage());
         }
         break;
     case MessageType::SlotAssign: {
@@ -4586,6 +4642,22 @@ json::object CoopSession::dumpJson() const {
     appendNoStoryTelemetry(root);
     if (!isClient()) {
         return root;
+    }
+    static const char *kStates[] {"connecting", "handshaking", "joined", "rejected", "disconnected", "reconnecting"};
+    static const char *kProgress[] {"connecting", "waiting", "joined", "reconnecting", "failed"};
+    root["state"] = kStates[static_cast<int>(_clientState)];
+    root["progress"] = kProgress[static_cast<int>(joinProgress())];
+    if (joinProgress() == JoinProgress::Failed) {
+        root["failure"] = failureMessage();
+    }
+    if (_clientState == ClientState::Rejected) {
+        json::object reject;
+        reject["reason"] = rejectReasonName(_reject.reason);
+        reject["detail"] = _reject.detail;
+        root["reject"] = std::move(reject);
+    }
+    if (!_disconnectReason.empty()) {
+        root["disconnect"] = _disconnectReason;
     }
     root["tick"] = _appliedTick;
     root["generation"] = _loadedGeneration;

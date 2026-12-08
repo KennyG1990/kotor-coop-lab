@@ -29,6 +29,9 @@ def build_client_args(
     galaxy_mode='k1',
     k1_dir=None,
     k2_dir=None,
+    fake_lag_ms=0,
+    fake_loss_pct=0.0,
+    fake_jitter_ms=0,
 ):
     mode = sandbox_mod.normalize_galaxy_mode(galaxy_mode)
     start_spec = sandbox_mod.ZONE_BY_ID.get(str(start_zone or '').strip().lower())
@@ -48,7 +51,7 @@ def build_client_args(
         '--run-unfocused', '1',
         '--enhanced', '1' if enhanced else '0',
         '--headless', '0' if visible else '1',
-        '--logsev', '3',
+        '--logsev', '2',
     ]
     if enhanced:
         args += ['--anisofilter', '4']
@@ -74,6 +77,12 @@ def build_client_args(
         args += ['--coop-password', str(password)]
     if control_port:
         args += ['--control-port', str(control_port)]
+    if int(fake_lag_ms or 0) > 0:
+        args += ['--coop-fake-lag-ms', str(int(fake_lag_ms))]
+    if float(fake_loss_pct or 0.0) > 0.0:
+        args += ['--coop-fake-loss-pct', str(float(fake_loss_pct))]
+    if int(fake_jitter_ms or 0) > 0:
+        args += ['--coop-fake-jitter-ms', str(int(fake_jitter_ms))]
     return args
 
 
@@ -93,6 +102,10 @@ def main(argv=None):
     parser.add_argument('--display-mode', default='borderless', choices=('borderless', 'fullscreen', 'windowed'), help='Display presentation mode')
     parser.add_argument('--retail', action='store_true', help='Use classic retail visuals instead of Enhanced + Day/Night Atmosphere')
     parser.add_argument('--state-dir', default='', help='Isolated runtime folder')
+    parser.add_argument('--control-port', type=int, default=0, help='Optional localhost TCP control port for QA inspection')
+    parser.add_argument('--coop-fake-lag-ms', type=int, default=0, help='QA impairment: added send lag ms (default 0 = off)')
+    parser.add_argument('--coop-fake-loss-pct', type=float, default=0.0, help='QA impairment: send/drop loss %% (default 0 = off)')
+    parser.add_argument('--coop-fake-jitter-ms', type=int, default=0, help='QA impairment: jitter ms (default 0 = off)')
     args = parser.parse_args(argv)
 
     player_name = sandbox_mod.sanitize_player_name(args.name)
@@ -136,6 +149,7 @@ def main(argv=None):
         clean_addr,
         password=args.password,
         visible=not args.headless,
+        control_port=int(args.control_port or 0),
         resolution=args.resolution,
         refresh_rate=args.refresh_rate,
         display_mode=args.display_mode,
@@ -144,13 +158,20 @@ def main(argv=None):
         galaxy_mode=mode,
         k1_dir=k1_dir,
         k2_dir=k2_dir,
+        fake_lag_ms=int(args.coop_fake_lag_ms or 0),
+        fake_loss_pct=float(args.coop_fake_loss_pct or 0.0),
+        fake_jitter_ms=int(args.coop_fake_jitter_ms or 0),
     )
     proc = subprocess.Popen(
         cmd,
         cwd=str(cdir),
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if args.headless else 0,
     )
-    return int(proc.wait())
+    rc = int(proc.wait())
+    rej = eng_mod.parse_client_reject_from_log([cdir / 'engine.log'])
+    if rej.get('message'):
+        print(f"[CLIENT REJECT] reason={rej.get('reason') or 'unknown'} message={rej['message']}", file=sys.stderr)
+    return rc
 
 
 if __name__ == '__main__':

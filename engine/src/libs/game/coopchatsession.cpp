@@ -13,6 +13,7 @@
 
 #include "reone/game/game.h"
 #include "reone/game/gui/hud.h"
+#include "reone/game/messagelog.h"
 #include "reone/game/object.h"
 #include "reone/game/reputes.h"
 #include "reone/system/logutil.h"
@@ -581,6 +582,9 @@ void CoopSession::chatReceived(const ChatMessage &message) {
     line.colour = message.colour;
     line.channel = message.channel;
     line.mmoChannel = unpackMmoWireTag(message.sender, message.channel, message.text, line.text);
+    if (isClient() && line.mmoChannel == MmoChatChannel::Combat && !line.text.empty()) {
+        _game.messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat, line.text);
+    }
     _chatLog.add(std::move(line)); // the HUD's chat overlay draws it (hudchat.cpp)
 }
 

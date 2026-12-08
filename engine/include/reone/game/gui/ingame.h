@@ -89,6 +89,7 @@ private:
     std::shared_ptr<OptionsMenu> _options;
 
     InGameMenuFooter footer() const;
+    void syncCoopTabs();
     void navigate(InGameMenuTab tab);
 
     void loadCharacter();

@@ -374,7 +374,7 @@ void HUD::onGUILoaded() {
     setOnClick(_controls.BTN_MSG, [this]() {
         // K2's menu bar puts Party here; its screen lists K1's roster in a K1
         // session (design note p1_k2menus). K1's opens Messages.
-        if (isTSL()) {
+        if (isTSL() && !(_game.coop() && _game.coop()->hidePartySelection())) {
             _game.openInGameMenu(InGameMenuTab::Party);
         } else {
             _game.openInGameMenu(InGameMenuTab::Messages);
@@ -1020,9 +1020,9 @@ bool HUD::stealthToggleAvailable() const {
 }
 
 bool HUD::soloToggleAvailable() const {
-    // Co-op: the party's follow mode is the host's (as the V key).
+    // Co-op: the party's follow mode is the host's (as the V key); disabled in MMO Free Mode.
     auto *coop = _game.coop();
-    return !(coop && coop->isClient());
+    return !(coop && (coop->isClient() || coop->isMmoFreeMode()));
 }
 
 static void syncToggle(const std::shared_ptr<ToggleButton> &toggle, bool visible, bool on) {

@@ -41,9 +41,11 @@
 #include "reone/game/coopchat.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/gui/ingame/itembacking.h"
+#include "reone/game/messagelog.h"
 #include "reone/game/outsidedialog.h"
 #include "reone/game/savewidesnapshot.h"
 #include "reone/game/traps.h"
@@ -1450,6 +1452,14 @@ public:
 
     static glm::vec3 replicaVelocity(const CoopSession &session, uint32_t hostId) {
         return session._replicas.at(hostId).velocity;
+    }
+
+    static void hostPartyDefeated(CoopSession &session) {
+        session.hostPartyDefeated();
+    }
+
+    static void chatReceived(CoopSession &session, const net::ChatMessage &message) {
+        session.chatReceived(message);
     }
 };
 
@@ -6855,6 +6865,29 @@ TEST_F(CoopFreeSessionTest, character_sheet_base_fp_preserved_above_forty_floor)
     EXPECT_GE(actor->maxForcePoints(), 100);
 }
 
+TEST_F(CoopFreeSessionTest, character_sheet_active_form_roundtrips_and_clamps_invalid) {
+    auto actor = _game->newCreature();
+    ASSERT_TRUE(actor);
+    actor->setActiveForm(forms::kAtaru);
+
+    net::CharacterSheet sheet = coopCharacterSheet(*actor, /*levelUpAllowed=*/false);
+    EXPECT_EQ(static_cast<uint16_t>(forms::kAtaru), sheet.activeForm);
+
+    net::CharacterSheet decoded;
+    ASSERT_TRUE(net::decode(net::encode(sheet), decoded));
+    EXPECT_EQ(static_cast<uint16_t>(forms::kAtaru), decoded.activeForm);
+
+    auto remoteActor = _game->newCreature();
+    ASSERT_TRUE(remoteActor);
+    applyCoopCharacterSheet(*_game, *remoteActor, decoded);
+    EXPECT_EQ(forms::kAtaru, remoteActor->activeForm());
+
+    // Negative check: out-of-range/unknown activeForm clamps cleanly to forms::kNoForm (0)
+    decoded.activeForm = 999;
+    applyCoopCharacterSheet(*_game, *remoteActor, decoded);
+    EXPECT_EQ(forms::kNoForm, remoteActor->activeForm());
+}
+
 TEST_F(CoopFreeSessionTest, host_sandbox_grant_skips_invalid_and_missing_item_resrefs) {
     join(sampleGuest());
     tick();
@@ -7642,7 +7675,7 @@ TEST_F(CoopDedicatedSessionTest, combined_redirect_meta_and_require_k2_enforceme
     bool rejectedK2 = false;
     for (const auto &pkt : tptr->outbound[7]) {
         net::Reject rej;
-        if (net::decode(pkt, rej) && rej.reason == net::RejectReason::FilesMismatchK1) {
+        if (net::decode(pkt, rej) && rej.reason == net::RejectReason::RequiresK2Overlay) {
             rejectedK2 = true;
         }
     }
@@ -8825,6 +8858,95 @@ TEST(CoopSec1, chat_spoof_512b_wire_decode_base64_and_invalid_utf8_guards) {
 
     EXPECT_THROW(decodeBase64("YQ==trailing"), std::invalid_argument);
     EXPECT_EQ("Hello", decodeBase64("SGVsbG8="));
+}
+
+TEST_F(CoopDedicatedSessionTest, prealpha_wave_set_level_bounds_combat_log_defeat_and_net3_reject_ux) {
+    _password = "tableword";
+    boost::json::object out;
+    // 1. set_level help/bounds advertise 1..50 and reject 0 / 51 cleanly
+    std::string usageErr = _session->hostSandboxOp({"set_level", "Nobody"}, out);
+    EXPECT_NE(std::string::npos, usageErr.find("1..50")) << usageErr;
+
+    join(sampleGuest());
+    tick();
+    std::string lowErr = _session->hostSandboxOp({"set_level", "Alice", "0"}, out);
+    std::string highErr = _session->hostSandboxOp({"set_level", "Alice", "51"}, out);
+    EXPECT_NE(std::string::npos, lowErr.find("1..50")) << lowErr;
+    EXPECT_NE(std::string::npos, highErr.find("1..50")) << highErr;
+
+    // Host MMO Free Mode defeat suppresses single-player Load/Save death screen
+    size_t msgBefore = _game->messageLog().entries().size();
+    reone::game::TestCoopSession::hostPartyDefeated(*_session);
+    ASSERT_GT(_game->messageLog().entries().size(), msgBefore);
+    EXPECT_NE(std::string::npos, _game->messageLog().entries().back().text.find("Medical Bay"));
+
+    // Host receiving its own combat chat line must NOT duplicate into host MessageLog
+    size_t hostMsgCount = _game->messageLog().entries().size();
+    net::ChatMessage combatWire;
+    combatWire.sender = 0;
+    combatWire.name = "Combat";
+    combatWire.channel = net::ChatChannel::All;
+    combatWire.text = "[#C] Bastila hit Darth Malak (d20 18 -> 34 vs Def 25, 22 dmg)";
+    reone::game::TestCoopSession::chatReceived(*_session, combatWire);
+    EXPECT_EQ(hostMsgCount, _game->messageLog().entries().size());
+
+    // 2. Client combat chat routes to native Messages -> Combat AND NET-3 reject reasons stay distinct
+    auto runClientReject = [&](net::RejectReason reason, const std::string &detail) -> std::pair<std::string, boost::json::object> {
+        auto ct = std::make_unique<MultiHubHostTransport>();
+        auto *ctptr = ct.get();
+        CoopConfig cc;
+        cc.role = CoopRole::Client;
+        cc.mode = "free";
+        cc.password = "attempt";
+        cc.build = "build-net3";
+        cc.k1 = {true, 1, 2, 3};
+        auto cli = std::make_shared<CoopSession>(*_game, cc, std::move(ct));
+        _game->setCoopSession(cli);
+        ctptr->connect(1);
+        ctptr->push(1, net::encode(net::Reject {reason, detail}));
+        cli->pollNetwork();
+        std::string msg = cli->failureMessage();
+        boost::json::object dump = cli->dumpJson();
+        _game->setCoopSession(nullptr);
+        return {msg, dump};
+    };
+
+    auto [k2Msg, k2Dump] = runClientReject(net::RejectReason::RequiresK2Overlay, "Combined K1+K2 server requires KotOR II (--k2game)");
+    auto [pwMsg, pwDump] = runClientReject(net::RejectReason::BadPassword, "wrong password");
+    auto [bldMsg, bldDump] = runClientReject(net::RejectReason::BuildMismatch, "host build 999");
+    auto [k1Msg, k1Dump] = runClientReject(net::RejectReason::FilesMismatchK1, "K1 install differs: key");
+
+    EXPECT_NE(std::string::npos, k2Msg.find("KotOR II")) << k2Msg;
+    EXPECT_NE(k2Msg, pwMsg);
+    EXPECT_NE(k2Msg, k1Msg);
+    EXPECT_NE(pwMsg, bldMsg);
+    EXPECT_EQ("rejected", std::string(k2Dump.at("state").as_string()));
+    EXPECT_EQ("requires_k2_overlay", std::string(k2Dump.at("reject").as_object().at("reason").as_string()));
+    EXPECT_EQ(k2Msg, std::string(k2Dump.at("failure").as_string()));
+
+    // Client combat log routing check + MP-2 client death suppression check
+    {
+        auto ct = std::make_unique<MultiHubHostTransport>();
+        CoopConfig cc;
+        cc.role = CoopRole::Client;
+        cc.mode = "free";
+        cc.build = "build-cli";
+        cc.k1 = {true, 1, 2, 3};
+        auto cli = std::make_shared<CoopSession>(*_game, cc, std::move(ct));
+        _game->setCoopSession(cli);
+        size_t before = _game->messageLog().entries().size();
+        reone::game::TestCoopSession::chatReceived(*cli, combatWire);
+        ASSERT_EQ(before + 1, _game->messageLog().entries().size());
+        const auto &added = _game->messageLog().entries().back();
+        EXPECT_EQ(MessageLog::Style::Combat, added.style);
+        EXPECT_NE(std::string::npos, added.text.find("d20 18 -> 34"));
+        EXPECT_TRUE(cli->hidePartySelection());
+        EXPECT_TRUE(cli->isMmoFreeMode());
+        size_t logBeforeDeath = _game->messageLog().entries().size();
+        _game->showDeathScreen();
+        EXPECT_EQ(logBeforeDeath + 1, _game->messageLog().entries().size());
+        _game->setCoopSession(nullptr);
+    }
 }
 
 

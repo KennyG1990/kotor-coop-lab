@@ -62,11 +62,12 @@ void applySimulation() {
     const auto &s = g_simulation;
     utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketLag_Send, s.lagMs);
     utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Send, s.lossPercent);
+    utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Recv, s.lossPercent >= 99.9f ? 100.0f : 0.0f);
     utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketJitter_Send_Avg, s.jitterMs);
     utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketJitter_Send_Max, s.jitterMs * 3);
     utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketJitter_Send_Pct, s.jitterMs > 0 ? 100.0f : 0.0f);
     if (s.lagMs || s.lossPercent > 0.0f || s.jitterMs) {
-        info("Co-op: simulating " + std::to_string(s.lagMs) + " ms send lag, " + std::to_string(s.lossPercent) +
+        warn("Co-op: simulating " + std::to_string(s.lagMs) + " ms send lag, " + std::to_string(s.lossPercent) +
              "% send loss, " + std::to_string(s.jitterMs) + " ms jitter");
     }
 }
@@ -396,7 +397,33 @@ public:
         budget.maxMessages = kPollMessages;
         budget.maxBytes = _host ? kHostPollBytes : kClientPollBytes;
         budget.maxMessageBytes = _host ? kMaxGuestCharacterBytes : kMaxHostMessageBytes;
+        uint64_t msgsBefore = _stats.messagesReceived;
         drainInbound(budget, receive, handle, release);
+
+        if (!_host && _outgoing != k_HSteamNetConnection_Invalid && _connections.count(_outgoing)) {
+            auto now = std::chrono::steady_clock::now();
+            SteamNetConnectionRealTimeStatus_t rtStatus;
+            bool hasRt = _sockets->GetConnectionRealTimeStatus(_outgoing, &rtStatus, 0, nullptr) == k_EResultOK;
+            if (_stats.messagesReceived > msgsBefore || (hasRt && rtStatus.m_flInPacketsPerSec >= 0.5f)) {
+                _lastRecvAt = now;
+            } else if (_lastRecvAt != std::chrono::steady_clock::time_point {} &&
+                       (now - _lastRecvAt) >= std::chrono::milliseconds(kTimeoutConnectedMs) &&
+                       hasRt && rtStatus.m_flInPacketsPerSec < 0.1f &&
+                       (rtStatus.m_flOutPacketsPerSec > 0.0f || rtStatus.m_cbPendingReliable > 0)) {
+                auto deadConn = _outgoing;
+                _connections.erase(deadConn);
+                _outgoing = k_HSteamNetConnection_Invalid;
+                _lastRecvAt = {};
+                _sockets->CloseConnection(deadConn, 0, "connection timed out", false);
+                warn("Co-op: connection timed out after " + std::to_string(kTimeoutConnectedMs) +
+                     " ms with no packets received");
+                TransportEvent timedOut;
+                timedOut.type = TransportEventType::Disconnected;
+                timedOut.connection = deadConn;
+                timedOut.reason = "connection timed out";
+                events.push_back(std::move(timedOut));
+            }
+        }
     }
 
     bool send(ConnectionId connection, const std::vector<uint8_t> &data, SendMode mode) override {
@@ -473,6 +500,9 @@ public:
             if (!_connections.insert(connection).second) {
                 break; // announced already, when its first message came in
             }
+            if (!_host && connection == _outgoing) {
+                _lastRecvAt = std::chrono::steady_clock::now();
+            }
             TransportEvent event;
             event.type = TransportEventType::Connected;
             event.connection = connection;
@@ -545,6 +575,7 @@ private:
     std::string _joinCode;
     std::shared_ptr<SignalLink> _link;
     std::chrono::steady_clock::time_point _linkOpened;
+    std::chrono::steady_clock::time_point _lastRecvAt;
     std::map<int64_t, std::string> _peers; // host: peer number -> identity the service announced
     bool _haveIce {false};
     bool _locked {false};

@@ -132,6 +132,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-sim-lag", value<int>()->default_value(0), "co-op test: milliseconds of lag added to everything this engine sends") //
         ("coop-sim-loss", value<float>()->default_value(0.0f), "co-op test: percent of packets this engine drops when sending") //
         ("coop-sim-jitter", value<int>()->default_value(0), "co-op test: milliseconds of random extra delay on sends") //
+        ("coop-fake-lag-ms", value<int>()->default_value(-1), "co-op QA alias: milliseconds of lag added to sends (-1 = unset)") //
+        ("coop-fake-loss-pct", value<float>()->default_value(-1.0f), "co-op QA alias: percent packet loss for impairment testing (-1 = unset)") //
+        ("coop-fake-jitter-ms", value<int>()->default_value(-1), "co-op QA alias: milliseconds of jitter added to sends (-1 = unset)") //
         ("coop-record", value<std::string>()->default_value(""), "write the game and co-op state once a second to this JSON-lines file (bug reports)") //
         ("coop-password", value<std::string>()->default_value(""), "co-op: a host requires this password of every guest, a guest sends it (empty: none)") //
         ("coop-start-zone", value<std::string>()->default_value(""), "sandbox client: preferred starting zone for a new character") //
@@ -426,13 +429,22 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->coop.simLagMs = vars["coop-sim-lag"].as<int>();
     options->coop.simLossPercent = vars["coop-sim-loss"].as<float>();
     options->coop.simJitterMs = vars["coop-sim-jitter"].as<int>();
+    if (int fl = vars["coop-fake-lag-ms"].as<int>(); fl >= 0) {
+        options->coop.simLagMs = fl;
+    }
+    if (float flp = vars["coop-fake-loss-pct"].as<float>(); flp >= 0.0f) {
+        options->coop.simLossPercent = flp;
+    }
+    if (int fjit = vars["coop-fake-jitter-ms"].as<int>(); fjit >= 0) {
+        options->coop.simJitterMs = fjit;
+    }
     options->coop.recordPath = vars["coop-record"].as<std::string>();
     if (options->coop.askJoin < -1 || options->coop.askJoin > 1) {
         throw std::invalid_argument("coop-ask-join must be 0 or 1");
     }
     if (options->coop.simLagMs < 0 || options->coop.simLagMs > 5000 || options->coop.simJitterMs < 0 || options->coop.simJitterMs > 2000 ||
-        !(options->coop.simLossPercent >= 0.0f && options->coop.simLossPercent <= 90.0f)) {
-        throw std::invalid_argument("coop-sim-lag must be 0-5000 ms, coop-sim-jitter 0-2000 ms and coop-sim-loss 0-90 percent");
+        !(options->coop.simLossPercent >= 0.0f && options->coop.simLossPercent <= 100.0f)) {
+        throw std::invalid_argument("coop-sim-lag must be 0-5000 ms, coop-sim-jitter 0-2000 ms and coop-sim-loss 0-100 percent");
     }
     if (!options->coop.server.empty()) {
         std::string host;

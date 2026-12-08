@@ -1352,6 +1352,12 @@ class SandboxServerDaemon(
         self._prev_guest_hp.pop(gname, None)
         self._last_combat_hit.pop(gname, None)
         self._despawn_personal_champion(gname)
+        for qid, sp in list((getattr(self, 'dq_spawns', None) or {}).items()):
+            if isinstance(sp, dict) and str(sp.get('owner') or '').lower() == gname.lower():
+                if hasattr(self, '_despawn_dynamic_quest_props'):
+                    self._despawn_dynamic_quest_props(qid)
+                else:
+                    self.dq_spawns.pop(qid, None)
         self._leave_party_by_name(gname, silent=True, evicting=True)
         if not transferring and hasattr(self, 'ops_mgr'):
             self.ops_mgr.prune_player(gname)

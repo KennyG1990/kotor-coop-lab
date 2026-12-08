@@ -1510,7 +1510,7 @@ bool CoopSession::applyMmoHudJson(const std::string &jsonText) {
         return std::string();
     };
     next.bossActive = readBool("ba", false);
-    next.bossName = readStr("bn").substr(0, 48);
+    next.bossName = readStr("bn").substr(0, 64);
     next.bossPhase = std::clamp(readInt("bp", 1), 1, 10);
     next.bossMaxPhase = std::clamp(readInt("bm", 4), 1, 10);
     next.bossHp = std::max(0, readInt("bh", 0));
