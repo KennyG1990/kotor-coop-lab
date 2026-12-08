@@ -98,7 +98,7 @@ public:
      * scripted headless runs.
      */
     void finishQuickForAutomation(int classSlot, std::string name, const CreatureAttributes *attributes = nullptr,
-                                  int goodEvil = -1);
+                                  int goodEvil = -1, std::string startModule = {});
 
     /**
      * The character a class slot (0-5) would start with, or null (fork addition).
@@ -218,6 +218,7 @@ private:
     CharGenScreen _screen {CharGenScreen::ClassSelection};
     Type _type {Type::Quick};
     int _automationGoodEvil {-1}; // fork addition: a chosen starting alignment for finishQuickForAutomation, -1 for none
+    std::string _automationStartModule; // fork addition: direct target module override for dedicated boot
     Character _character;
     RuntimeObjectRef<Creature> _levelUpMember;
     std::shared_ptr<Creature> _previewCreature;

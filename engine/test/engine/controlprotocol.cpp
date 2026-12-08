@@ -17,6 +17,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <thread>
+
 #include <boost/json.hpp>
 
 #include "../../src/apps/engine/controlprotocol.h"
@@ -118,4 +121,44 @@ TEST(control_protocol, should_accept_pushes_from_another_thread) {
         ASSERT_TRUE(request);
         EXPECT_EQ("cmd " + std::to_string(i), request->command);
     }
+}
+
+TEST(control_protocol, should_wake_wait_immediately_on_push_timeout_and_stop) {
+    ControlQueue queue;
+
+    // 1. Timeout returns false cleanly when no command arrives
+    auto t0 = std::chrono::steady_clock::now();
+    bool gotTimeout = queue.waitForRequestUntil(t0 + std::chrono::milliseconds(15));
+    EXPECT_FALSE(gotTimeout);
+
+    // 2. Background push wakes waiter well before a 500ms deadline
+    std::thread pusher([&queue]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        queue.push("ping");
+    });
+    auto wakeStart = std::chrono::steady_clock::now();
+    bool woken = queue.waitForRequestUntil(wakeStart + std::chrono::milliseconds(500));
+    auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now() - wakeStart)
+                         .count();
+    pusher.join();
+    EXPECT_TRUE(woken);
+    EXPECT_LT(elapsedMs, 250);
+    auto popped = queue.pop();
+    ASSERT_TRUE(popped);
+    EXPECT_EQ("ping", popped->command);
+
+    // 3. notifyStop wakes waiter and waitForRequestUntil returns false cleanly
+    std::thread stopper([&queue]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        queue.notifyStop();
+    });
+    auto stopStart = std::chrono::steady_clock::now();
+    bool stoppedWoken = queue.waitForRequestUntil(stopStart + std::chrono::milliseconds(500));
+    auto stopElapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - stopStart)
+                             .count();
+    stopper.join();
+    EXPECT_FALSE(stoppedWoken);
+    EXPECT_LT(stopElapsedMs, 250);
 }

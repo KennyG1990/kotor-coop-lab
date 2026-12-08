@@ -610,7 +610,9 @@ void Game::init() {
     _moduleNames = _services.resource.director.moduleNames();
     _saveNames = _services.resource.director.saveNames();
 
-    playVideo("legal");
+    if (!_options.graphics.headless) {
+        playVideo("legal");
+    }
     openMainMenu();
 }
 
@@ -1211,7 +1213,8 @@ void Game::update(float frameTime) {
         }
         return;
     }
-    {
+    const bool dedicatedHost = (_coop && _coop->dedicated());
+    if (!dedicatedHost) {
         frameperf::Scope musicScope(frameperf::Phase::Present);
         updateMusic(frameTime);
     }
@@ -1264,6 +1267,10 @@ void Game::update(float frameTime) {
     }
 
     frameperf::addTicks(static_cast<int>(_tickCount - ticksBefore));
+
+    if (dedicatedHost && _screen == Screen::InGame && !_movie) {
+        return;
+    }
 
     // Per-frame presentation. Nothing below may change simulation state or
     // draw from the gameplay random stream.
@@ -8224,22 +8231,44 @@ void Game::consoleShowImGui(const ConsoleArgs &args) {
 }
 
 void Game::consoleNewGame(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 0, 1024, "[class slot 0-5] [name ...]");
+    consoleCheckUsage(args, 0, 1024, "[class slot 0-5] [name ...] [--module <resref>]");
     // Slot 2 is the male Soldier in KotOR and the male Jedi Guardian in TSL.
     int slot = 2;
     if (args.size() > 1) {
         auto parsed = args.get<int>(1);
         if (!parsed) {
-            throw std::runtime_error("Usage: newgame [class slot 0-5] [name ...]");
+            throw std::runtime_error("Usage: newgame [class slot 0-5] [name ...] [--module <resref>]");
         }
         slot = *parsed;
     }
-    std::string name = args.size() > 2 ? joinConsoleArgs(args, 2) : std::string();
+    std::string name;
+    std::string startModule;
+    for (size_t i = 2; i < args.size(); ++i) {
+        std::string tok(*args[i]);
+        if (tok == "--module") {
+            if (i + 1 >= args.size()) {
+                throw std::runtime_error("Usage: newgame [class slot 0-5] [name ...] [--module <resref>]");
+            }
+            startModule = std::string(*args[++i]);
+            bool valid = !startModule.empty() && startModule.size() <= 32 &&
+                         std::all_of(startModule.begin(), startModule.end(), [](unsigned char c) {
+                             return std::isalnum(c) || c == '_' || c == '-';
+                         });
+            if (!valid) {
+                throw std::runtime_error("newgame: invalid --module name");
+            }
+            continue;
+        }
+        if (!name.empty()) {
+            name += ' ';
+        }
+        name += tok;
+    }
     startCharacterGeneration();
     if (!_charGen) {
         throw std::runtime_error("Character generation GUI is unavailable");
     }
-    _charGen->finishQuickForAutomation(slot, std::move(name));
+    _charGen->finishQuickForAutomation(slot, std::move(name), nullptr, -1, std::move(startModule));
 }
 
 void Game::consoleShowPath(const ConsoleArgs &args) {

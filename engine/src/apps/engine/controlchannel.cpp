@@ -24,6 +24,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -99,6 +100,7 @@ void ControlChannel::stop() {
         return;
     }
     _running = false;
+    _queue.notifyStop();
     if (_thread.joinable()) {
         _thread.join();
     }
@@ -137,6 +139,8 @@ void ControlChannel::run() {
         if (client == static_cast<NativeSocket>(kNoSocket)) {
             continue;
         }
+        int nodelay = 1;
+        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&nodelay), sizeof(nodelay));
         {
             std::lock_guard<std::mutex> lock(_clientMutex);
             _clientSocket = static_cast<intptr_t>(client);

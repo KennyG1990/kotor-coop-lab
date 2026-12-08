@@ -1,6 +1,7 @@
 """Unit & concurrency tests for PERF-1 (async shard boot + IPC dedup) and MMO-BUG-11 (dmg_mult)."""
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 import json
 import socket
@@ -21,17 +22,29 @@ from kotor_player2 import sandbox_server as sbx_srv  # noqa: E402
 
 
 class _CountingFakeHost:
-    """Fake engine console host counting exact TCP IPC calls and supporting poll_events."""
+    """Fake engine console host counting exact TCP IPC calls and supporting poll_events / step_bundle."""
 
-    def __init__(self, zone_id: str, *, support_poll_events: bool = True):
+    def __init__(
+        self,
+        zone_id: str,
+        *,
+        support_poll_events: bool = True,
+        support_step_bundle: bool = False,
+        support_hud_batch: bool = False,
+    ):
         self.zone_id = zone_id
         self.support_poll_events = support_poll_events
+        self.support_step_bundle = support_step_bundle
+        self.support_hud_batch = support_hud_batch
         self.clients = []
         self.placeables = []
         self.ops = []
         self.all_cmds = []
         self.next_id = 500
         self.tick = 10
+        self.guest_actions = {}
+        self.hud_batches = []
+        self.step_delay_sec = 0.0
 
     def cmd(self, raw: str):
         self.all_cmds.append(raw)
@@ -40,6 +53,42 @@ class _CountingFakeHost:
             op = parts[1].lower() if len(parts) > 1 else ''
             args = parts[2:]
             self.ops.append((op, args))
+            if op == 'step_bundle':
+                if self.step_delay_sec > 0.0:
+                    time.sleep(self.step_delay_sec)
+                if not self.support_step_bundle:
+                    raise RuntimeError('unknown op: step_bundle')
+                self.tick += 1
+                include_actions = not args or len(args) < 2 or int(args[1]) != 0
+                payload = {
+                    'ok': True,
+                    'dump': {
+                        'tick': self.tick,
+                        'module': self.zone_id,
+                        'leader': 100,
+                        'player': 100,
+                        'paused': False,
+                        'nearby': [],
+                    },
+                    'net': {'clients': list(self.clients), 'legends': []},
+                    'chat': [],
+                    'chat_events': [],
+                    'events': [],
+                    'messages': [],
+                    'guest_actions': dict(self.guest_actions) if include_actions else {},
+                }
+                return {'ok': True, 'output': [json.dumps(payload)]}
+            if op == 'mmo_hud_batch':
+                if not self.support_hud_batch:
+                    raise RuntimeError('unknown op: mmo_hud_batch')
+                items = json.loads(base64.b64decode(args[0]).decode('utf-8'))
+                self.hud_batches.append(items)
+                return {
+                    'ok': True,
+                    'output': [json.dumps({'ok': True, 'sent': len(items), 'skipped': 0, 'updates': len(self.hud_batches)})],
+                }
+            if op == 'mmo_hud_to':
+                return {'ok': True, 'output': ['{"ok":true}']}
             if op == 'poll_events':
                 if not self.support_poll_events:
                     raise RuntimeError('unknown op: poll_events')
@@ -47,7 +96,7 @@ class _CountingFakeHost:
             if op in ('spawn', 'spawn_placeable', 'init_host'):
                 self.next_id += 1
                 return {'ok': True, 'output': [f'{{"ok":true,"id":{self.next_id},"maxhp":120}}']}
-            if op == 'safe_point':
+            if op in ('safe_point',):
                 return {'ok': True, 'output': [f'{{"ok":true,"x":{args[0]},"y":{args[1]},"z":{args[2]}}}']}
             if op == 'redirect':
                 return {'ok': True, 'output': ['{"ok":true}']}
@@ -534,6 +583,205 @@ class PerfAndHardeningTests(unittest.TestCase):
                     self.assertNotIn('inv_0', gm.invites)
             finally:
                 cluster.shutdown()
+
+    def test_perf2_step_bundle_collapses_combat_shard_ipc_and_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._make_fake_root(Path(tmp) / 'mod')
+            host = _CountingFakeHost('danm14aa', support_step_bundle=True, support_hud_batch=True)
+            host.clients = [
+                {'id': 1, 'name': 'Hero', 'guest': {'id': 201, 'name': 'Hero', 'level': 5, 'hp': 80}},
+                {'id': 2, 'name': 'Lyra', 'guest': {'id': 202, 'name': 'Lyra', 'level': 5, 'hp': 85}},
+            ]
+            # Spell 23 = Stasis (Force Primer), target 9001 = mob id
+            host.guest_actions = {
+                '201': [{'type': 'cast_spell_at_object', 'spell': 23, 'target': 9001}],
+            }
+            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', port=27360, bot_count=0).clean()
+            d = sbx_srv.SandboxServerDaemon(root, host, Path(tmp) / 'state', cfg)
+            try:
+                d.initialize_world()
+                d.step()
+                now_m = time.monotonic()
+                d._last_vendor_tick = now_m
+                d._last_conquest_upkeep_at = now_m
+                d._last_vault_sync = now_m
+                d.last_status_write = now_m
+                d._world_clock_synced_at = now_m
+                d._last_hud_sent = {k: (v[0], now_m) for k, v in d._last_hud_sent.items()}
+                host.all_cmds.clear()
+
+                d.step()
+                # Primer detection updates objective/primers -> batched in 1 mmo_hud_batch; zero dumpstate/netstatus/poll_events/dumpobject/mmo_hud_to
+                self.assertEqual(len(host.all_cmds), 2, f'Unexpected IPC calls on primer change: {host.all_cmds}')
+                self.assertTrue(host.all_cmds[0].startswith('coopsandbox step_bundle 1000 1'))
+                self.assertTrue(host.all_cmds[1].startswith('coopsandbox mmo_hud_batch '))
+                self.assertFalse(any(c.startswith('dumpobject ') for c in host.all_cmds), host.all_cmds)
+                self.assertTrue(d._supports_step_bundle)
+                self.assertIn(9001, d._force_primers)
+
+                # Steady combat tick with unchanged HUD executes literally 1 IPC call total
+                host.all_cmds.clear()
+                d.step()
+                self.assertEqual(host.all_cmds, ['coopsandbox step_bundle 1000 1'])
+
+                # Legacy host without step_bundle falls back seamlessly without failing step()
+                legacy = _CountingFakeHost('danm14aa', support_step_bundle=False)
+                legacy.clients = list(host.clients)
+                dl = sbx_srv.SandboxServerDaemon(root, legacy, Path(tmp) / 'state_legacy', cfg)
+                dl.initialize_world()
+                legacy.all_cmds.clear()
+                net_l, dump_l = dl.step()
+                self.assertFalse(dl._supports_step_bundle)
+                self.assertIsInstance(net_l, dict)
+                self.assertIsInstance(dump_l, dict)
+                self.assertTrue(any(c == 'dumpstate 1000' for c in legacy.all_cmds), legacy.all_cmds)
+            finally:
+                d.shutdown()
+
+    def test_perf2_mmo_hud_batch_coalesces_clients_chunks_and_falls_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._make_fake_root(Path(tmp) / 'mod')
+            host = _CountingFakeHost('tar_m02aa', support_step_bundle=True, support_hud_batch=True)
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', port=27362, bot_count=0).clean()
+            d = sbx_srv.SandboxServerDaemon(root, host, Path(tmp) / 'state_b', cfg)
+            try:
+                clients_4 = [
+                    {'id': i, 'name': f'P{i}', 'guest': {'id': 200 + i, 'name': f'P{i}', 'level': 5, 'hp': 80}}
+                    for i in range(1, 5)
+                ]
+                host.all_cmds.clear()
+                d._publish_mmo_hud(clients_4, {}, time.monotonic())
+                self.assertTrue(d._supports_hud_batch)
+                self.assertEqual(len(host.hud_batches), 1)
+                self.assertEqual(len(host.hud_batches[0]), 4)
+                self.assertFalse(any('mmo_hud_to' in c for c in host.all_cmds))
+
+                # 35 dirty clients split across 2 bounded chunks (32 + 3)
+                host.hud_batches.clear()
+                d._last_hud_sent.clear()
+                clients_35 = [
+                    {'id': i, 'name': f'Q{i}', 'guest': {'id': 300 + i, 'name': f'Q{i}', 'level': 5, 'hp': 80}}
+                    for i in range(1, 36)
+                ]
+                d._publish_mmo_hud(clients_35, {}, time.monotonic())
+                self.assertEqual([len(b) for b in host.hud_batches], [32, 3])
+
+                # Unsupported batch falls back transparently to individual mmo_hud_to calls
+                host_no = _CountingFakeHost('tar_m02aa', support_hud_batch=False)
+                d_no = sbx_srv.SandboxServerDaemon(root, host_no, Path(tmp) / 'state_nb', cfg)
+                host_no.all_cmds.clear()
+                d_no._publish_mmo_hud(clients_4, {}, time.monotonic())
+                self.assertFalse(d_no._supports_hud_batch)
+                to_calls = [c for c in host_no.all_cmds if ' mmo_hud_to ' in c]
+                self.assertEqual(len(to_calls), 4)
+            finally:
+                d.shutdown()
+
+    def test_perf2_parallel_step_all_overlaps_shard_io(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._make_fake_root(Path(tmp) / 'mod')
+            hosts = {}
+
+            def delayed_spawner(scfg, sdir):
+                h = _CountingFakeHost(scfg.zone_id, support_step_bundle=True, support_hud_batch=True)
+                h.step_delay_sec = 0.15
+                hosts[scfg.zone_id] = h
+                return dict(proc=None, host=h, log_handle=None, runtime_dir=sdir, control_port=0)
+
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', port=27366, bot_count=0).clean()
+            cluster = sbx_clu.SandboxClusterCoordinator(
+                root, root / 'clu_par', cfg, shard_spawner=delayed_spawner, async_shard_boot=False,
+            )
+            try:
+                cluster.boot_gateway()
+                cluster.ensure_shard('danm13')
+                cluster.ensure_shard('manm26aa')
+                before_ticks = {k: hosts[k].tick for k in hosts}
+                t0 = time.monotonic()
+                cluster.step_all()
+                elapsed = time.monotonic() - t0
+                # 3 * 0.15s = 0.45s serial; parallel step_all finishes well under 0.35s
+                self.assertLess(elapsed, 0.35, f'Parallel step_all took too long: {elapsed:.3f}s')
+                self.assertEqual(cluster.recent_errors, [])
+                for k, prev_t in before_ticks.items():
+                    self.assertGreater(hosts[k].tick, prev_t)
+            finally:
+                cluster.shutdown()
+
+    def test_net4_shared_nat_draining_transfers_batch_drain_and_forged_nonce_dos_guard(self):
+        front_port = eng_mod.available_port(socket.SOCK_DGRAM)
+        backend_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        backend_sock.bind(('127.0.0.1', 0))
+        backend_sock.setblocking(False)
+        bport = int(backend_sock.getsockname()[1])
+
+        mux = sbx_clu.ClusterUdpMux(
+            '127.0.0.1', front_port, bport,
+            max_sessions=12, max_sessions_per_ip=4, max_pps_per_ip=50, max_pps_per_session=400,
+        )
+        try:
+            nat_ip = '192.168.77.10'
+            # 1. Bind 4 active clients behind one NAT IP first, then reserve 4 concurrent transfers
+            old_addrs = [(nat_ip, 50000 + idx) for idx in range(4)]
+            for old_addr in old_addrs:
+                ps, _ = mux._route_packet_for_client(old_addr, b'HELLO')
+                self.assertIsNotNone(ps)
+            nonces = [
+                bytes.fromhex(mux.reserve_transfer(nat_ip, bport + 1 + idx, old_client_addr=old_addrs[idx]))
+                for idx in range(4)
+            ]
+
+            # All 4 old sockets are now draining; all 4 new transfer sockets MUST succeed concurrently
+            for idx, nb in enumerate(nonces):
+                pkt = sbx_clu.MUX_ROUTE_MAGIC + nb + b'GO'
+                ps_new, payload = mux._route_packet_for_client((nat_ip, 50100 + idx), pkt)
+                self.assertIsNotNone(ps_new)
+                self.assertEqual(payload, b'GO')
+            self.assertEqual(mux.transfer_matches, 4)
+
+            # 5th unbound non-draining session on same NAT still enforces active cap (4)
+            ps_extra, _ = mux._route_packet_for_client((nat_ip, 50199), b'FLOOD')
+            self.assertIsNone(ps_extra)
+
+            # 2. Verified nonce bypasses saturated unauth IP flood bucket; forged nonce is rejected
+            shared_nonce_hex = mux.reserve_transfer(nat_ip, bport + 1)
+            shared_nb = bytes.fromhex(shared_nonce_hex)
+            now = 1234.0
+            for _ in range(50):
+                self.assertTrue(mux._allow_packet((nat_ip, 59999), 64, now, data=b'X' * 64))
+            self.assertFalse(mux._allow_packet((nat_ip, 59999), 64, now, data=b'X' * 64))
+
+            good_pkt = sbx_clu.MUX_ROUTE_MAGIC + shared_nb + b'OK'
+            self.assertTrue(mux._allow_packet((nat_ip, 50201), len(good_pkt), now, data=good_pkt))
+
+            forged_pkt = sbx_clu.MUX_ROUTE_MAGIC + (b'\xaa' * 8) + b'EVIL'
+            self.assertFalse(mux._allow_packet((nat_ip, 50202), len(forged_pkt), now, data=forged_pkt))
+            res_forged, _ = mux._route_packet_for_client((nat_ip, 50202), forged_pkt)
+            self.assertIsNone(res_forged)
+            self.assertGreaterEqual(mux.transfer_mismatches, 1)
+
+            # 3. 64-datagram loopback burst drains cleanly via batch _loop with zero drops
+            client_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            client_sock.bind(('127.0.0.1', 0))
+            client_sock.setblocking(False)
+            try:
+                for seq in range(64):
+                    client_sock.sendto(f'BURST_{seq:03d}'.encode('ascii'), ('127.0.0.1', front_port))
+                got = set()
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline and len(got) < 64:
+                    try:
+                        dgram, _ = backend_sock.recvfrom(1024)
+                        got.add(dgram)
+                    except BlockingIOError:
+                        time.sleep(0.01)
+                self.assertEqual(len(got), 64)
+                self.assertEqual(mux.packets_dropped, 0)
+            finally:
+                client_sock.close()
+        finally:
+            mux.stop()
+            backend_sock.close()
 
 
 if __name__ == '__main__':

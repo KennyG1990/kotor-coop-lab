@@ -535,3 +535,17 @@ TEST_F(DedicatedAdminTest, commands_that_need_a_running_world_say_so_before_it_i
     second.update(0.1);
     EXPECT_FALSE(executeDedicatedAdmin(second, "save").ok);
 }
+
+TEST_F(DedicatedTest, start_module_validation_accepts_resrefs_and_rejects_unsafe_paths) {
+    auto good = settings();
+    good.startModule = "tar_m02aa";
+    EXPECT_TRUE(validateDedicatedSettings(good).empty());
+    good.startModule = "301nar";
+    EXPECT_TRUE(validateDedicatedSettings(good).empty());
+
+    for (const char *badMod : {"../end_m01aa", "tar m02aa", "mod;drop", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}) {
+        auto bad = settings();
+        bad.startModule = badMod;
+        EXPECT_FALSE(validateDedicatedSettings(bad).empty()) << badMod;
+    }
+}

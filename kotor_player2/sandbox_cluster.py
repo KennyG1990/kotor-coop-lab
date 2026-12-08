@@ -106,6 +106,7 @@ class ClusterUdpMux:
         self._front_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._front_sock.bind((self.bind_host, self.front_port))
         self._front_sock.setblocking(False)
+        self._tune_udp_socket(self._front_sock)
         self._lock = threading.Lock()
         self._sessions = {}  # client_addr -> [proxy_sock, backend_port, last_seen]
         self._sock_to_client = {}
@@ -117,6 +118,7 @@ class ClusterUdpMux:
         self._draining = {}  # old_client_addr -> deadline_monotonic after redirect delivery
         self._ip_rate = {}   # client_ip -> [window_sec_int, count]
         self._session_rate = {}  # client_addr -> [window_sec_int, count]
+        self._transfer_nonce_rate = {}  # nonce_bytes(8) -> [window_sec_int, count]
         self.packets_forwarded = 0
         self.packets_dropped = 0
         self.transfer_matches = 0
@@ -155,14 +157,28 @@ class ClusterUdpMux:
             return raw.rsplit(':', 1)[0].strip('[]') or '127.0.0.1'
         return raw or '127.0.0.1'
 
-    def _allow_packet(self, client_addr, data_len: int, now: float) -> bool:
+    @staticmethod
+    def _tune_udp_socket(sock: socket.socket) -> None:
+        for opt in (socket.SO_RCVBUF, socket.SO_SNDBUF):
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, opt, 512 * 1024)
+            except OSError:
+                pass
+
+    def _allow_packet(self, client_addr, data_len: int, now: float, data: bytes = b'') -> bool:
         if data_len < 2 or data_len > 2048:
             return False
         sec = int(now)
         is_tuple = isinstance(client_addr, tuple)
         ip = str(client_addr[0]) if is_tuple else str(client_addr)
+        verified_nonce = None
         with self._lock:
             is_known_session = is_tuple and (client_addr in self._sessions)
+            if not is_known_session and len(data) >= 12 and data[:4] == MUX_ROUTE_MAGIC:
+                nb = data[4:12]
+                nrec = self._nonce_routes.get(nb)
+                if nrec is not None and nrec[0] == ip and now <= nrec[2]:
+                    verified_nonce = nb
         if is_known_session:
             bucket = self._session_rate.get(client_addr)
             if bucket is None or bucket[0] != sec:
@@ -172,6 +188,15 @@ class ClusterUdpMux:
                 return True
             bucket[1] += 1
             return bucket[1] <= self.max_pps_per_session
+        if verified_nonce is not None:
+            bucket = self._transfer_nonce_rate.get(verified_nonce)
+            if bucket is None or bucket[0] != sec:
+                self._transfer_nonce_rate[verified_nonce] = [sec, 1]
+                if len(self._transfer_nonce_rate) > 512:
+                    self._transfer_nonce_rate = {k: v for k, v in self._transfer_nonce_rate.items() if v[0] >= sec - 1}
+                return True
+            bucket[1] += 1
+            return bucket[1] <= 16
         bucket = self._ip_rate.get(ip)
         if bucket is None or bucket[0] != sec:
             self._ip_rate[ip] = [sec, 1]
@@ -181,29 +206,32 @@ class ClusterUdpMux:
         bucket[1] += 1
         return bucket[1] <= self.max_pps_per_ip
 
+    def _evict_stale_unlocked(self, now: float, *, include_idle: bool = True) -> None:
+        stale = [
+            caddr
+            for caddr, (_ps, _bp, ts) in self._sessions.items()
+            if (caddr in self._draining and now >= self._draining[caddr])
+            or (include_idle and (now - ts) > self.idle_timeout_sec)
+        ]
+        for caddr in stale:
+            self._draining.pop(caddr, None)
+            psock, _bp, _ts = self._sessions.pop(caddr)
+            self._sock_to_client.pop(psock, None)
+            try:
+                self._proxy_port_to_client.pop(int(psock.getsockname()[1]), None)
+            except OSError:
+                pass
+            try:
+                psock.close()
+            except OSError:
+                pass
+
     def _evict_idle(self, now: float):
         if (now - self._last_gc) < 1.0:
             return
         self._last_gc = now
         with self._lock:
-            stale = [
-                caddr
-                for caddr, (_ps, _bp, ts) in self._sessions.items()
-                if (now - ts) > self.idle_timeout_sec
-                or (caddr in self._draining and now >= self._draining[caddr])
-            ]
-            for caddr in stale:
-                self._draining.pop(caddr, None)
-                psock, _bp, _ts = self._sessions.pop(caddr)
-                self._sock_to_client.pop(psock, None)
-                try:
-                    self._proxy_port_to_client.pop(int(psock.getsockname()[1]), None)
-                except OSError:
-                    pass
-                try:
-                    psock.close()
-                except OSError:
-                    pass
+            self._evict_stale_unlocked(now, include_idle=True)
 
     @staticmethod
     def _parse_nonce(transfer_nonce) -> tuple[str, bytes]:
@@ -350,14 +378,18 @@ class ClusterUdpMux:
 
     def _bind_new_session_unlocked(self, client_addr, bport: int, now: float) -> socket.socket | None:
         if len(self._sessions) >= self.max_sessions:
-            return None
+            self._evict_stale_unlocked(now, include_idle=False)
+            if len(self._sessions) >= self.max_sessions:
+                return None
         ip = str(client_addr[0])
-        ip_sessions = sum(1 for c in self._sessions if str(c[0]) == ip)
-        if ip_sessions >= self.max_sessions_per_ip:
+        ip_active = sum(1 for c in self._sessions if str(c[0]) == ip and c not in self._draining)
+        ip_total = sum(1 for c in self._sessions if str(c[0]) == ip)
+        if ip_active >= self.max_sessions_per_ip or ip_total >= self.max_sessions_per_ip * 2:
             return None
         psock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         psock.bind(('127.0.0.1', 0))
         psock.setblocking(False)
+        self._tune_udp_socket(psock)
         self._sessions[client_addr] = [psock, int(bport), now]
         self._sock_to_client[psock] = client_addr
         self._proxy_port_to_client[int(psock.getsockname()[1])] = client_addr
@@ -434,45 +466,48 @@ class ClusterUdpMux:
                 readable, _, _ = select.select(socks, [], [], 0.05)
             except (OSError, ValueError):
                 continue
+            now = time.monotonic()
             for r in readable:
                 if r is self._front_sock:
-                    try:
-                        data, caddr = self._front_sock.recvfrom(4096)
-                    except OSError:
-                        continue
-                    if not self._allow_packet(caddr, len(data), now):
-                        self.packets_dropped += 1
-                        continue
-                    psock, fwd_data = self._route_packet_for_client(caddr, data)
-                    if psock is None:
-                        self.packets_dropped += 1
-                        continue
-                    with self._lock:
-                        bport = (self._sessions.get(caddr) or [None, self.default_backend_port, 0.0])[1]
-                    if fwd_data:
+                    for _ in range(32):
                         try:
-                            psock.sendto(fwd_data, ('127.0.0.1', int(bport)))
-                            self.packets_forwarded += 1
-                        except OSError:
-                            pass
+                            data, caddr = self._front_sock.recvfrom(4096)
+                        except (BlockingIOError, OSError):
+                            break
+                        if not self._allow_packet(caddr, len(data), now, data=data):
+                            self.packets_dropped += 1
+                            continue
+                        psock, fwd_data = self._route_packet_for_client(caddr, data)
+                        if psock is None:
+                            self.packets_dropped += 1
+                            continue
+                        with self._lock:
+                            bport = (self._sessions.get(caddr) or [None, self.default_backend_port, 0.0])[1]
+                        if fwd_data:
+                            try:
+                                psock.sendto(fwd_data, ('127.0.0.1', int(bport)))
+                                self.packets_forwarded += 1
+                            except OSError:
+                                pass
                 else:
-                    try:
-                        data, _ = r.recvfrom(4096)
-                    except OSError:
-                        continue
-                    if len(data) < 2 or len(data) > 2048:
-                        self.packets_dropped += 1
-                        continue
-                    with self._lock:
-                        caddr = self._sock_to_client.get(r)
-                        if caddr and caddr in self._sessions:
-                            self._sessions[caddr][2] = time.monotonic()
-                    if caddr:
+                    for _ in range(32):
                         try:
-                            self._front_sock.sendto(data, caddr)
-                            self.packets_forwarded += 1
-                        except OSError:
-                            pass
+                            data, _ = r.recvfrom(4096)
+                        except (BlockingIOError, OSError):
+                            break
+                        if len(data) < 2 or len(data) > 2048:
+                            self.packets_dropped += 1
+                            continue
+                        with self._lock:
+                            caddr = self._sock_to_client.get(r)
+                            if caddr and caddr in self._sessions:
+                                self._sessions[caddr][2] = now
+                        if caddr:
+                            try:
+                                self._front_sock.sendto(data, caddr)
+                                self.packets_forwarded += 1
+                            except OSError:
+                                pass
 
     def stop(self):
         self._stop_event.set()
@@ -560,24 +595,33 @@ def build_shard_launch_plan(
 
 
 def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float = 90.0):
-    """Advance through initial Endar Spire load cleanly until dedicated host runs `zone_id`."""
+    """Advance through initial dedicated load cleanly until dedicated host runs `zone_id`."""
     target = _module_for_zone(zone_id)
     deadline = time.monotonic() + timeout
     stable = 0
     last_tick = -1
-    host.cmd('autoskipenable 1')
-    host.cmd('autoskipentries ' + ' '.join(['1'] * 256))
-    host.cmd('autoskipreplies ' + ' '.join(['1'] * 64))
+    autoskip_active = False
+
+    def _ensure_autoskip():
+        nonlocal autoskip_active
+        if not autoskip_active:
+            host.cmd('autoskipenable 1')
+            host.cmd('autoskipentries ' + ' '.join(['1'] * 256))
+            host.cmd('autoskipreplies ' + ' '.join(['1'] * 64))
+            autoskip_active = True
+
     while time.monotonic() < deadline:
         try:
             dstat = host.state('dedicated status')
         except RuntimeError:
             dstat = {}
         state = host.state('dumpstate')
-        if state.get('movie'):
-            host.cmd('skipmovie')
         mod = str(state.get('module') or '').strip().lower()
         conv = state.get('conversation')
+        if state.get('movie') or conv or (mod and mod != target):
+            _ensure_autoskip()
+        if state.get('movie'):
+            host.cmd('skipmovie')
         if conv:
             if mod == target:
                 try:
@@ -604,13 +648,15 @@ def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float
         stable = stable + 1 if ok and tick > last_tick else 0
         last_tick = tick
         if stable >= 2:
-            host.cmd('autoskipenable 0')
+            if autoskip_active:
+                host.cmd('autoskipenable 0')
             return state
-        time.sleep(0.35)
-    try:
-        host.cmd('autoskipenable 0')
-    except Exception:
-        pass
+        time.sleep(0.10)
+    if autoskip_active:
+        try:
+            host.cmd('autoskipenable 0')
+        except Exception:
+            pass
     raise TimeoutError(f'Dedicated server did not reach module {zone_id} within {timeout}s')
 
 
@@ -674,6 +720,10 @@ class SandboxClusterCoordinator:
         self._boot_executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=3,
             thread_name_prefix='shard_boot',
+        )
+        self._step_executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=8,
+            thread_name_prefix='shard_step',
         )
         self._booting_shards = {}  # shard_key -> dict(...)
         self._pending_transfers = []  # queued waiter/nat_wait transfer dispatches
@@ -756,8 +806,9 @@ class SandboxClusterCoordinator:
     def _log_event(self, text: str):
         clean = ' '.join(str(text or '').split())[:180]
         if clean:
-            self.cluster_events.append(clean)
-            self.cluster_events = self.cluster_events[-30:]
+            with self._boot_lock:
+                self.cluster_events.append(clean)
+                self.cluster_events = self.cluster_events[-30:]
 
     def _default_spawn_shard(self, shard_cfg: sbx_srv.SandboxServerConfig, shard_dir: Path):
         eset = eng_mod.engine_set(self.root)
@@ -1009,7 +1060,9 @@ class SandboxClusterCoordinator:
         clean = str(message or '').strip()
         if not clean:
             return
-        for zid, shard in list(self.shards.items()):
+        with self._boot_lock:
+            items = list(self.shards.items())
+        for zid, shard in items:
             try:
                 shard['daemon']._say(f'[WORLD EVENT] {clean}')
             except Exception as err:
@@ -1138,8 +1191,9 @@ class SandboxClusterCoordinator:
         if mode == 'combined' and dest_spec.game_id != source_daemon.zone.game_id:
             redirect_target = f'{redirect_target}|game={dest_spec.game_id}'
         tref = str(int(cid)) if cid is not None else gname
-        self._expected_shard_for_player[gname.lower()] = dest_key
-        self._expected_shard_expiry[gname.lower()] = now + 120.0
+        with self._boot_lock:
+            self._expected_shard_for_player[gname.lower()] = dest_key
+            self._expected_shard_expiry[gname.lower()] = now + 120.0
         ok = source_daemon.redirect_guest(tref, redirect_target)
         if not ok:
             if mux_reserved is not None and self._udp_mux is not None:
@@ -1149,8 +1203,9 @@ class SandboxClusterCoordinator:
                     old_client_addr=mux_reserved[2],
                     transfer_nonce=mux_reserved[3],
                 )
-            self._expected_shard_for_player.pop(gname.lower(), None)
-            self._expected_shard_expiry.pop(gname.lower(), None)
+            with self._boot_lock:
+                self._expected_shard_for_player.pop(gname.lower(), None)
+                self._expected_shard_expiry.pop(gname.lower(), None)
         if ok:
             self._log_event(f"[SHUTTLE] {gname}: {source_daemon.zone.zone_id} -> {dest_key} (UDP {dest['port']}).")
             self.write_cluster_status(now=now)
@@ -1349,17 +1404,18 @@ class SandboxClusterCoordinator:
             source=str(source or 'runtime'),
             message=msg,
         )
-        self.recent_errors.append(entry)
-        self.recent_errors = self.recent_errors[-50:]
         err_file = self.state_dir / 'errors.jsonl'
-        try:
-            if err_file.is_file() and err_file.stat().st_size > 1024 * 1024:
-                tail = err_file.read_text(encoding='utf-8', errors='replace').splitlines()[-200:]
-                err_file.write_text('\n'.join(tail) + '\n', encoding='utf-8')
-            with err_file.open('a', encoding='utf-8') as handle:
-                handle.write(json.dumps(entry, ensure_ascii=False) + '\n')
-        except OSError:
-            pass
+        with self._boot_lock:
+            self.recent_errors.append(entry)
+            self.recent_errors = self.recent_errors[-50:]
+            try:
+                if err_file.is_file() and err_file.stat().st_size > 1024 * 1024:
+                    tail = err_file.read_text(encoding='utf-8', errors='replace').splitlines()[-200:]
+                    err_file.write_text('\n'.join(tail) + '\n', encoding='utf-8')
+                with err_file.open('a', encoding='utf-8') as handle:
+                    handle.write(json.dumps(entry, ensure_ascii=False) + '\n')
+            except OSError:
+                pass
 
     @staticmethod
     def safe_config_snapshot(cfg: sbx_srv.SandboxServerConfig) -> dict:
@@ -1541,10 +1597,7 @@ class SandboxClusterCoordinator:
                 summary = chk.get('summary') or 'GitHub update detected'
                 self.perform_rolling_update_restart(reason=f"Updating server ({summary})...")
                 return self.write_cluster_status(now=now)
-        for zid in list(self.shards.keys()):
-            shard = self.shards.get(zid)
-            if not shard:
-                continue
+        def _step_one_shard(zid: str, shard: dict):
             proc = shard.get('proc')
             if proc is not None and proc.poll() is not None:
                 self._record_error(zid, 'process_exit', f'Shard process exited with code {proc.returncode}')
@@ -1566,6 +1619,17 @@ class SandboxClusterCoordinator:
                     dstate = shard['host'].state('dumpstate')
                 except Exception:
                     dstate = {}
+            return net, dstate, proc
+
+        with self._boot_lock:
+            active_shards = [(zid, sh) for zid, sh in list(self.shards.items()) if sh]
+        if len(active_shards) > 1:
+            futs = [self._step_executor.submit(_step_one_shard, zid, sh) for zid, sh in active_shards]
+            step_results = [(zid, sh, fut.result()) for (zid, sh), fut in zip(active_shards, futs)]
+        else:
+            step_results = [(zid, sh, _step_one_shard(zid, sh)) for zid, sh in active_shards]
+
+        for zid, shard, (net, dstate, proc) in step_results:
             clients = list((net or {}).get('clients') or ())
             shard['last_clients'] = clients
             shard['last_netstatus'] = net or {}
@@ -2421,6 +2485,10 @@ class SandboxClusterCoordinator:
                 self._close_shard(rec, shutdown_sent=False)
         try:
             self._boot_executor.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+        try:
+            self._step_executor.shutdown(wait=False, cancel_futures=True)
         except Exception:
             pass
         try:

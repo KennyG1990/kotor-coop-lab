@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <chrono>
+
 #include "controlprotocol.h"
 
 namespace reone {
@@ -38,6 +40,10 @@ public:
 
     std::optional<ControlRequest> poll() {
         return _queue.pop();
+    }
+
+    bool waitForCommandUntil(std::chrono::steady_clock::time_point deadline) {
+        return _queue.waitForRequestUntil(deadline);
     }
 
     /**

@@ -15,6 +15,7 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
 import time
 
 from .build import legal_level_choice, level_line
@@ -123,6 +124,7 @@ def process_running(pid):
 
 class Channel:
     def __init__(self,port,timeout=20):
+        self._io_lock = threading.RLock()
         self.socket=socket.create_connection(('127.0.0.1',int(port)),timeout=2)
         self.socket.settimeout(timeout)
         try:
@@ -135,17 +137,18 @@ class Channel:
     def cmd(self,command):
         if '\n' in command or '\r' in command:
             raise ValueError('A control command must be one line.')
-        self.socket.sendall((command+'\n').encode('utf-8'))
-        line=self.stream.readline(8*1024*1024)
-        if not line:
-            raise RuntimeError('The game control connection closed.')
-        result=json.loads(line)
-        if self.transcript:
-            self.transcript.write(json.dumps(dict(command=command,result=result))+'\n')
-            self.transcript.flush()
-        if not result.get('ok'):
-            raise RuntimeError('Game refused '+command.split()[0]+': '+' '.join(result.get('output',[])))
-        return result
+        with self._io_lock:
+            self.socket.sendall((command+'\n').encode('utf-8'))
+            line=self.stream.readline(8*1024*1024)
+            if not line:
+                raise RuntimeError('The game control connection closed.')
+            result=json.loads(line)
+            if self.transcript:
+                self.transcript.write(json.dumps(dict(command=command,result=result))+'\n')
+                self.transcript.flush()
+            if not result.get('ok'):
+                raise RuntimeError('Game refused '+command.split()[0]+': '+' '.join(result.get('output',[])))
+            return result
 
     def state(self,command='netstatus'):
         return json.loads(''.join(self.cmd(command).get('output',[])))

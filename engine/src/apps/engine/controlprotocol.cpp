@@ -67,9 +67,13 @@ std::optional<std::string> ControlLineSplitter::next() {
 }
 
 uint64_t ControlQueue::push(std::string command) {
-    std::lock_guard<std::mutex> lock(_mutex);
-    uint64_t id = _nextId++;
-    _requests.push_back(ControlRequest {id, std::move(command)});
+    uint64_t id = 0;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        id = _nextId++;
+        _requests.push_back(ControlRequest {id, std::move(command)});
+    }
+    _cv.notify_one();
     return id;
 }
 
@@ -86,6 +90,21 @@ std::optional<ControlRequest> ControlQueue::pop() {
 bool ControlQueue::empty() const {
     std::lock_guard<std::mutex> lock(_mutex);
     return _requests.empty();
+}
+
+bool ControlQueue::waitForRequestUntil(std::chrono::steady_clock::time_point deadline) {
+    std::unique_lock<std::mutex> lock(_mutex);
+    return _cv.wait_until(lock, deadline, [this]() {
+        return !_requests.empty() || _stopped;
+    }) && !_requests.empty();
+}
+
+void ControlQueue::notifyStop() {
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _stopped = true;
+    }
+    _cv.notify_all();
 }
 
 } // namespace reone

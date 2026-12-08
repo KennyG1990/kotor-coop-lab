@@ -2209,29 +2209,70 @@ class SandboxServerDaemon(
         now = time.monotonic()
         if hasattr(self.ai_router, 'drain_completed'):
             self.ai_router.drain_completed(now=now)
-        dump = self.host.state('dumpstate 1000')
-        net = self.host.state('netstatus')
+        dump = None
+        net = None
         polled_chat = None
         polled_chat_events = None
         polled_events = None
+        bundled_guest_actions = None
         self._last_relay_messages = []
-        if getattr(self, '_supports_poll_events', None) is not False:
+
+        if getattr(self, '_supports_step_bundle', None) is not False:
+            want_actions = 1 if (hasattr(self, '_has_combat_entities') and self._has_combat_entities()) else 0
             try:
-                pe = self._sandbox_op('poll_events')
+                sb = self._sandbox_op('step_bundle', 1000, want_actions)
             except RuntimeError as err:
                 msg = str(err).lower()
-                if getattr(self, '_supports_poll_events', None) is None and ('unknown' in msg or 'usage:' in msg or 'unsupported' in msg):
-                    self._supports_poll_events = False
+                if getattr(self, '_supports_step_bundle', None) is None and (
+                    'unknown' in msg or 'usage:' in msg or 'unsupported' in msg
+                ):
+                    self._supports_step_bundle = False
+                else:
+                    raise
             else:
-                if isinstance(pe, dict) and 'chat' in pe and 'events' in pe:
+                if (
+                    isinstance(sb, dict)
+                    and 'dump' in sb
+                    and 'net' in sb
+                    and 'chat' in sb
+                    and 'events' in sb
+                ):
+                    self._supports_step_bundle = True
                     self._supports_poll_events = True
-                    polled_chat = pe.get('chat') or ()
-                    if 'chat_events' in pe:
-                        polled_chat_events = pe.get('chat_events') or ()
-                    polled_events = pe.get('events') or ()
-                    self._last_relay_messages = list(pe.get('messages') or ())
-                elif getattr(self, '_supports_poll_events', None) is None:
-                    self._supports_poll_events = False
+                    dump = sb.get('dump') or {}
+                    net = sb.get('net') or {}
+                    polled_chat = sb.get('chat') or ()
+                    if 'chat_events' in sb:
+                        polled_chat_events = sb.get('chat_events') or ()
+                    polled_events = sb.get('events') or ()
+                    self._last_relay_messages = list(sb.get('messages') or ())
+                    raw_ga = sb.get('guest_actions')
+                    bundled_guest_actions = raw_ga if isinstance(raw_ga, dict) else {}
+                elif getattr(self, '_supports_step_bundle', None) is None:
+                    self._supports_step_bundle = False
+
+        if dump is None or net is None:
+            dump = self.host.state('dumpstate 1000')
+            net = self.host.state('netstatus')
+            if getattr(self, '_supports_poll_events', None) is not False:
+                try:
+                    pe = self._sandbox_op('poll_events')
+                except RuntimeError as err:
+                    msg = str(err).lower()
+                    if getattr(self, '_supports_poll_events', None) is None and (
+                        'unknown' in msg or 'usage:' in msg or 'unsupported' in msg
+                    ):
+                        self._supports_poll_events = False
+                else:
+                    if isinstance(pe, dict) and 'chat' in pe and 'events' in pe:
+                        self._supports_poll_events = True
+                        polled_chat = pe.get('chat') or ()
+                        if 'chat_events' in pe:
+                            polled_chat_events = pe.get('chat_events') or ()
+                        polled_events = pe.get('events') or ()
+                        self._last_relay_messages = list(pe.get('messages') or ())
+                    elif getattr(self, '_supports_poll_events', None) is None:
+                        self._supports_poll_events = False
         self._clear_story_blockers(dump)
         if self.zone.zone_id == 'liv_m99aa':
             self._cleanup_liv_m99aa_npcs(dump.get('nearby'))
@@ -2252,7 +2293,7 @@ class SandboxServerDaemon(
         self._provision_new_guests(net.get('clients') or [])
         self._prune_expired_menus(now)
         by_id = {x.get('id'): x for x in (dump.get('nearby') or []) if isinstance(x, dict) and x.get('id')}
-        self._update_combat_and_spawns(net, dump, now)
+        self._update_combat_and_spawns(net, dump, now, guest_actions=bundled_guest_actions)
         self._process_chat_and_clicks(net, by_id=by_id, chat_lines=polled_chat, chat_events=polled_chat_events)
         clients = net.get('clients') or []
         self._poll_interactions(clients, by_id, now, polled_events=polled_events)

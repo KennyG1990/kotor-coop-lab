@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <chrono>
+#include <condition_variable>
+
 namespace reone {
 
 /**
@@ -70,11 +73,15 @@ public:
     uint64_t push(std::string command);
     std::optional<ControlRequest> pop();
     bool empty() const;
+    bool waitForRequestUntil(std::chrono::steady_clock::time_point deadline);
+    void notifyStop();
 
 private:
     mutable std::mutex _mutex;
+    std::condition_variable _cv;
     std::deque<ControlRequest> _requests;
     uint64_t _nextId {1};
+    bool _stopped {false};
 };
 
 } // namespace reone

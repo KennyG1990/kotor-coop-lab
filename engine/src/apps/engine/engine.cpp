@@ -558,12 +558,39 @@ int Engine::run() {
             continue;
         }
         if (_options.dedicated.enabled) {
-            // No rendering and no audio: a dedicated host only simulates. Sleep off the rest of the frame.
+            // No rendering and no audio: a dedicated host only simulates.
+            // Sleep until the next scheduled tick, waking immediately on incoming
+            // ControlChannel TCP commands.
             frameperf::endFrame();
+            bool bootingOrBlocked = !_dedicated ||
+                                    _dedicated->state() != game::DedicatedState::Running ||
+                                    _game->currentScreen() != game::Game::Screen::InGame ||
+                                    _game->hasCommandBlocker();
+            bool occupied = _dedicatedBackend && !_dedicatedBackend->players().empty();
+            auto targetFrame = bootingOrBlocked
+                ? std::chrono::microseconds(1000000 / 60)
+                : (occupied ? std::chrono::microseconds(1000000 / 30) : std::chrono::microseconds(1000000 / 10));
             auto spent = std::chrono::microseconds(static_cast<int64_t>(clock.micros() - ticks));
-            constexpr auto kFrame = std::chrono::microseconds(1000000 / 60);
-            if (spent < kFrame) {
-                std::this_thread::sleep_for(kFrame - spent);
+            if (spent < targetFrame) {
+                auto remaining = targetFrame - spent;
+                if (_channel) {
+                    auto deadline = std::chrono::steady_clock::now() + remaining;
+                    while (!quit) {
+                        if (std::chrono::steady_clock::now() >= deadline) {
+                            break;
+                        }
+                        if (!_channel->waitForCommandUntil(deadline)) {
+                            break;
+                        }
+                        processScriptedCommands(quit);
+                        if (quit || _pendingReply || _captureRequest || _scriptPauseFrames > 0 ||
+                            _game->hasCommandBlocker() || (_dedicated && (_dedicated->finished() || _dedicated->shuttingDown()))) {
+                            break;
+                        }
+                    }
+                } else {
+                    std::this_thread::sleep_for(remaining);
+                }
             }
             continue;
         }

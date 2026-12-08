@@ -1,0 +1,5313 @@
+{
+  "date": "2026-12-08",
+  "suite": "PERF-2, PERF-3, NET-4 Live Hardware Before-vs-After Benchmark",
+  "all_passed": true,
+  "orphan_engine_count": 0,
+  "comparison": {
+    "baseline_commit": "6e376ab",
+    "baseline_artifact": "validation/2026-12-08-fullscale-load-profile.json",
+    "idle_gateway_tar_m02aa": {
+      "boot_sec": {
+        "before": 16.81,
+        "after": 10.58,
+        "speedup_x": 1.59
+      },
+      "step_all_p95_ms": {
+        "before": 53.92,
+        "after": 3.61,
+        "speedup_x": 14.94
+      },
+      "rss_mb": {
+        "before": 561.6,
+        "after": 458.7
+      },
+      "cpu_pct": {
+        "before": 5.8,
+        "after": 2.9
+      }
+    },
+    "server_4_shards_idle": {
+      "before_note": "4 shards stopped before 6/8 shards due to safety headroom earlier",
+      "step_all_p95_ms": {
+        "before": 320.74,
+        "after": 14.43,
+        "speedup_x": 22.23
+      },
+      "step_all_avg_ms": {
+        "before": 300.35,
+        "after": 7.15,
+        "speedup_x": 42.01
+      },
+      "shards_rss_mb": {
+        "before": 2287.8,
+        "after": 1878.8
+      },
+      "k1_extra_boots_sec": {
+        "before": {
+          "danm13": 21.56,
+          "manm26aa": 18.89,
+          "tat_m17aa": 20.58
+        },
+        "after": {
+          "danm13": 9.53,
+          "manm26aa": 8.41,
+          "tat_m17aa": 9.03
+        }
+      }
+    },
+    "server_8_shards_idle": {
+      "after_all_passed": true,
+      "after_6_shards_boots_sec": {
+        "301nar": 7.56,
+        "501ond": 7.45
+      },
+      "after_6_shards_step_all_p95_ms": 13.23,
+      "after_8_shards_boots_sec": {
+        "201tel": 7.77,
+        "raid_star_forge": 10.17
+      },
+      "after_8_shards_step_all_p95_ms": 29.8,
+      "after_8_shards_totals": {
+        "rss_mb": 3810.8,
+        "uss_mb": 3429.9,
+        "vram_mb": 1972.3,
+        "shard_cpu_sum_pct": 70.2
+      },
+      "after_8_shards_ipc": {
+        "total_calls": 706,
+        "total_ms": 3769.27,
+        "by_verb": {
+          "coopsandbox:step_bundle": {
+            "calls": 680,
+            "total_ms": 3746.81,
+            "avg_ms": 5.51,
+            "max_ms": 21.83
+          },
+          "moveto": {
+            "calls": 2,
+            "total_ms": 12.19,
+            "avg_ms": 6.093,
+            "max_ms": 7.43
+          },
+          "perf": {
+            "calls": 24,
+            "total_ms": 10.28,
+            "avg_ms": 0.428,
+            "max_ms": 6.28
+          }
+        }
+      }
+    },
+    "multizone_storm_k1_plus_k2_plus_raid": {
+      "k2_301nar_boot_sec": {
+        "before": 41.26,
+        "after": 7.03,
+        "speedup_x": 5.87
+      },
+      "k1_raid_star_forge_boot_sec": {
+        "before": 16.51,
+        "after": 8.58,
+        "speedup_x": 1.92
+      },
+      "step_all_p95_ms": {
+        "before": 205.34,
+        "after": 8.01,
+        "speedup_x": 25.64
+      },
+      "mmo_hud_batch_in_storm": {
+        "calls": 7,
+        "total_ms": 1.88,
+        "avg_ms": 0.268,
+        "max_ms": 0.34
+      }
+    },
+    "multizone_25s_combat_soak": {
+      "step_all_p50_ms": {
+        "before": 272.65,
+        "after": 8.09,
+        "speedup_x": 33.7
+      },
+      "step_all_p95_ms": {
+        "before": 351.1,
+        "after": 14.7,
+        "speedup_x": 23.88
+      },
+      "step_all_max_ms": {
+        "before": 438.1,
+        "after": 32.42,
+        "speedup_x": 13.51
+      },
+      "ipc_before": {
+        "total_calls": 705,
+        "total_ms": 16707.26,
+        "by_verb": {
+          "coopsandbox:poll_events": {
+            "calls": 177,
+            "total_ms": 4664.31,
+            "avg_ms": 26.352,
+            "max_ms": 32.44
+          },
+          "netstatus": {
+            "calls": 178,
+            "total_ms": 4299.02,
+            "avg_ms": 24.152,
+            "max_ms": 30.72
+          },
+          "dumpstate": {
+            "calls": 177,
+            "total_ms": 3123.78,
+            "avg_ms": 17.648,
+            "max_ms": 34.38
+          },
+          "dumpobject": {
+            "calls": 59,
+            "total_ms": 1790.61,
+            "avg_ms": 30.349,
+            "max_ms": 31.66
+          },
+          "coopsandbox:mmo_hud_to": {
+            "calls": 36,
+            "total_ms": 1084.1,
+            "avg_ms": 30.114,
+            "max_ms": 31.74
+          },
+          "coopsandbox:vault_export": {
+            "calls": 10,
+            "total_ms": 304.0,
+            "avg_ms": 30.4,
+            "max_ms": 31.86
+          },
+          "coopsay": {
+            "calls": 13,
+            "total_ms": 238.12,
+            "avg_ms": 18.317,
+            "max_ms": 32.32
+          },
+          "perf": {
+            "calls": 15,
+            "total_ms": 203.99,
+            "avg_ms": 13.599,
+            "max_ms": 31.63
+          },
+          "coopsandbox:aoe_resolve": {
+            "calls": 5,
+            "total_ms": 153.88,
+            "avg_ms": 30.777,
+            "max_ms": 31.09
+          },
+          "coopsandbox:spawn_placeable": {
+            "calls": 2,
+            "total_ms": 124.48,
+            "avg_ms": 62.242,
+            "max_ms": 73.2
+          },
+          "coopsandbox:telegraph_clear": {
+            "calls": 4,
+            "total_ms": 123.16,
+            "avg_ms": 30.789,
+            "max_ms": 31.58
+          },
+          "coopsandbox:sethp": {
+            "calls": 4,
+            "total_ms": 121.97,
+            "avg_ms": 30.492,
+            "max_ms": 30.96
+          },
+          "coopsandbox:npc_bark": {
+            "calls": 4,
+            "total_ms": 120.88,
+            "avg_ms": 30.219,
+            "max_ms": 30.84
+          },
+          "coopsandbox:telegraph": {
+            "calls": 4,
+            "total_ms": 110.98,
+            "avg_ms": 27.745,
+            "max_ms": 31.21
+          },
+          "coopsandbox:safe_point": {
+            "calls": 4,
+            "total_ms": 101.41,
+            "avg_ms": 25.353,
+            "max_ms": 43.27
+          },
+          "coopsandbox:tune_npc": {
+            "calls": 3,
+            "total_ms": 65.41,
+            "avg_ms": 21.802,
+            "max_ms": 31.87
+          },
+          "coopsandbox:spawn": {
+            "calls": 1,
+            "total_ms": 29.5,
+            "avg_ms": 29.495,
+            "max_ms": 29.5
+          },
+          "coopsandbox:vfx": {
+            "calls": 1,
+            "total_ms": 29.21,
+            "avg_ms": 29.211,
+            "max_ms": 29.21
+          },
+          "coopattack": {
+            "calls": 7,
+            "total_ms": 12.65,
+            "avg_ms": 1.808,
+            "max_ms": 4.71
+          },
+          "coopsandbox:move": {
+            "calls": 1,
+            "total_ms": 5.81,
+            "avg_ms": 5.806,
+            "max_ms": 5.81
+          }
+        }
+      },
+      "ipc_after": {
+        "total_calls": 661,
+        "total_ms": 1838.73,
+        "by_verb": {
+          "coopsandbox:step_bundle": {
+            "calls": 546,
+            "total_ms": 1572.03,
+            "avg_ms": 2.879,
+            "max_ms": 7.33
+          },
+          "coopsandbox:spawn_placeable": {
+            "calls": 2,
+            "total_ms": 63.44,
+            "avg_ms": 31.72,
+            "max_ms": 44.97
+          },
+          "coopsay": {
+            "calls": 14,
+            "total_ms": 49.91,
+            "avg_ms": 3.565,
+            "max_ms": 7.13
+          },
+          "coopattack": {
+            "calls": 8,
+            "total_ms": 39.84,
+            "avg_ms": 4.979,
+            "max_ms": 7.3
+          },
+          "coopsandbox:mmo_hud_to": {
+            "calls": 37,
+            "total_ms": 37.57,
+            "avg_ms": 1.016,
+            "max_ms": 5.84
+          },
+          "perf": {
+            "calls": 15,
+            "total_ms": 33.56,
+            "avg_ms": 2.237,
+            "max_ms": 7.32
+          },
+          "coopsandbox:safe_point": {
+            "calls": 4,
+            "total_ms": 23.11,
+            "avg_ms": 5.778,
+            "max_ms": 11.4
+          },
+          "coopsandbox:vault_export": {
+            "calls": 10,
+            "total_ms": 5.44,
+            "avg_ms": 0.544,
+            "max_ms": 2.51
+          },
+          "coopsandbox:npc_bark": {
+            "calls": 4,
+            "total_ms": 3.51,
+            "avg_ms": 0.877,
+            "max_ms": 2.51
+          },
+          "coopsandbox:telegraph_clear": {
+            "calls": 4,
+            "total_ms": 3.25,
+            "avg_ms": 0.811,
+            "max_ms": 2.45
+          },
+          "coopsandbox:move": {
+            "calls": 1,
+            "total_ms": 1.5,
+            "avg_ms": 1.499,
+            "max_ms": 1.5
+          },
+          "coopsandbox:telegraph": {
+            "calls": 4,
+            "total_ms": 1.41,
+            "avg_ms": 0.352,
+            "max_ms": 0.45
+          },
+          "coopsandbox:spawn": {
+            "calls": 1,
+            "total_ms": 1.34,
+            "avg_ms": 1.339,
+            "max_ms": 1.34
+          },
+          "coopsandbox:aoe_resolve": {
+            "calls": 5,
+            "total_ms": 1.02,
+            "avg_ms": 0.204,
+            "max_ms": 0.31
+          },
+          "coopsandbox:tune_npc": {
+            "calls": 3,
+            "total_ms": 0.75,
+            "avg_ms": 0.249,
+            "max_ms": 0.34
+          },
+          "netstatus": {
+            "calls": 1,
+            "total_ms": 0.7,
+            "avg_ms": 0.701,
+            "max_ms": 0.7
+          },
+          "coopsandbox:vfx": {
+            "calls": 1,
+            "total_ms": 0.2,
+            "avg_ms": 0.199,
+            "max_ms": 0.2
+          },
+          "coopsandbox:sethp": {
+            "calls": 1,
+            "total_ms": 0.16,
+            "avg_ms": 0.156,
+            "max_ms": 0.16
+          }
+        }
+      },
+      "mux_before": {
+        "sessions": 2,
+        "packets_forwarded": 12342,
+        "packets_dropped": 0,
+        "transfer_matches": 2,
+        "transfer_mismatches": 0
+      },
+      "mux_after": {
+        "sessions": 2,
+        "packets_forwarded": 7662,
+        "packets_dropped": 0,
+        "transfer_matches": 2,
+        "transfer_mismatches": 0
+      },
+      "cprofile_after_top_cum": [
+        "         1819537 function calls (1664982 primitive calls) in 1.476 seconds",
+        "",
+        "   Ordered by: cumulative time",
+        "   List reduced from 314 to 20 due to restriction <20>",
+        "",
+        "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+        "  501/167    0.004    0.000    1.190    0.007 thread.py:54(run)",
+        "  501/167    0.005    0.000    1.185    0.007 sandbox_cluster.py:1600(_step_one_shard)",
+        "  501/167    0.077    0.000    1.161    0.007 sandbox_server.py:2207(step)",
+        "  501/257    0.046    0.000    0.944    0.004 mmo_director.py:2056(_update_combat_and_spawns)",
+        "  559/214    0.004    0.000    0.928    0.004 sandbox_server.py:1247(_sandbox_op)",
+        "  501/260    0.007    0.000    0.878    0.003 mmo_chat_commands.py:175(_sync_guest_party_and_pvp)"
+      ]
+    }
+  },
+  "runs": {
+    "server_scale_8_shards": {
+      "date": "2026-12-08",
+      "mode": "server_scale",
+      "suite": "Dedicated Server-Only 1->4->6->8 Planet Shard Scaling (0 Local Clients)",
+      "config": {
+        "galaxy_mode": "combined",
+        "max_players": 16,
+        "shard_port_span": 16,
+        "single_port_mux": false,
+        "idle_shard_ttl_sec": 600
+      },
+      "phases": {
+        "server_wave1_1_shard": {
+          "shard_count": 1,
+          "shards_active": [
+            "tar_m02aa"
+          ],
+          "zone_boot_sec": {
+            "tar_m02aa": 12.41
+          },
+          "totals": {
+            "rss_mb": 457.7,
+            "uss_mb": 404.2,
+            "vram_mb": 247.5,
+            "shard_cpu_sum_pct": 4.4
+          },
+          "step_all": {
+            "count": 60,
+            "min_ms": 1.98,
+            "p50_ms": 2.26,
+            "p95_ms": 3.37,
+            "p99_ms": 3.83,
+            "max_ms": 5.8,
+            "avg_ms": 2.44
+          },
+          "summary": {
+            "sample_count": 8,
+            "avg_host_cpu_pct": 19.4,
+            "peak_host_cpu_pct": 21.8,
+            "peak_single_core_pct": 68.6,
+            "peak_ram_used_mb": 20947.3,
+            "min_free_ram_mb": 11745.4,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 6277,
+              "min_vram_free_mib": 5667,
+              "avg_gpu_util_pct": 9.8,
+              "peak_gpu_util_pct": 10,
+              "avg_mem_ctrl_pct": 0.9,
+              "peak_temp_c": 34
+            }
+          },
+          "snapshot": {
+            "ts": 186163.7,
+            "host": {
+              "cpu_pct": 17.5,
+              "max_core_pct": 57.4,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 20892.2,
+              "ram_free_mb": 11800.5
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 6272,
+              "vram_free_mib": 5672,
+              "gpu_util_pct": 10,
+              "mem_ctrl_util_pct": 1,
+              "temp_c": 34
+            },
+            "coordinator": {
+              "pid": 19428,
+              "cpu_pct": 2.9,
+              "rss_mb": 92.5,
+              "uss_mb": 67.3,
+              "threads": 54,
+              "handles": 338,
+              "io_read_mb": 115.73,
+              "io_write_mb": 87.04
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 22644,
+                "cpu_pct": 4.4,
+                "rss_mb": 457.7,
+                "uss_mb": 404.2,
+                "threads": 31,
+                "handles": 715,
+                "io_read_mb": 484.52,
+                "io_write_mb": 0.3,
+                "vram_mb": 247.48
+              }
+            },
+            "clients": {}
+          },
+          "shard_perf": {
+            "tar_m02aa": {
+              "window": {
+                "frames": 100,
+                "loadFrames": 0,
+                "min": 2.19,
+                "avg": 4.15,
+                "p95": 7.81,
+                "p99": 8.62,
+                "max": 10.32,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 131,
+                "loadFrames": 1,
+                "min": 0.32,
+                "avg": 5.03,
+                "p95": 7.9,
+                "p99": 83.1,
+                "max": 111.36,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 1042.0,
+                  "ticks": 0,
+                  "resourceLoads": 759,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "twilek_f03.mdl",
+                      "ms": 9.72
+                    },
+                    {
+                      "name": "c_ithorian.mdl",
+                      "ms": 8.61
+                    },
+                    {
+                      "name": "pfbbl01",
+                      "ms": 8.5
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.3,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 917.09,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "sim-catchup:save",
+                  "frame": 3,
+                  "ms": 111.36,
+                  "ticks": 3,
+                  "resourceLoads": 5,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "as_pl_tarwal2_01",
+                      "ms": 2.79
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 111.32,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 3.37,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 6.37,
+                    "combat": 0.02,
+                    "events": 0.1,
+                    "animation": 9.75,
+                    "save": 94.82
+                  }
+                },
+                {
+                  "type": "present",
+                  "frame": 6,
+                  "ms": 83.07,
+                  "ticks": 3,
+                  "resourceLoads": 0,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 3.15,
+                    "present": 79.89,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 0.0,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.29,
+                    "combat": 0.0,
+                    "events": 0.01,
+                    "animation": 2.79,
+                    "save": 0.0
+                  }
+                }
+              ]
+            }
+          },
+          "ipc": {
+            "total_calls": 63,
+            "total_ms": 98.5,
+            "by_verb": {
+              "coopsandbox:step_bundle": {
+                "calls": 60,
+                "total_ms": 97.77,
+                "avg_ms": 1.63,
+                "max_ms": 2.39
+              },
+              "perf": {
+                "calls": 3,
+                "total_ms": 0.73,
+                "avg_ms": 0.243,
+                "max_ms": 0.42
+              }
+            }
+          }
+        },
+        "server_wave2_4_shards": {
+          "shard_count": 4,
+          "shards_active": [
+            "danm13",
+            "manm26aa",
+            "tar_m02aa",
+            "tat_m17aa"
+          ],
+          "zone_boot_sec": {
+            "danm13": 9.53,
+            "manm26aa": 8.41,
+            "tat_m17aa": 9.03
+          },
+          "totals": {
+            "rss_mb": 1878.8,
+            "uss_mb": 1692.6,
+            "vram_mb": 999.9,
+            "shard_cpu_sum_pct": 32.4
+          },
+          "step_all": {
+            "count": 70,
+            "min_ms": 4.76,
+            "p50_ms": 5.65,
+            "p95_ms": 14.43,
+            "p99_ms": 14.83,
+            "max_ms": 30.52,
+            "avg_ms": 7.15
+          },
+          "summary": {
+            "sample_count": 10,
+            "avg_host_cpu_pct": 21.0,
+            "peak_host_cpu_pct": 23.1,
+            "peak_single_core_pct": 64.6,
+            "peak_ram_used_mb": 22658.2,
+            "min_free_ram_mb": 10034.5,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 7027,
+              "min_vram_free_mib": 4917,
+              "avg_gpu_util_pct": 10.0,
+              "peak_gpu_util_pct": 11,
+              "avg_mem_ctrl_pct": 0.7,
+              "peak_temp_c": 34
+            }
+          },
+          "snapshot": {
+            "ts": 186202.8,
+            "host": {
+              "cpu_pct": 22.2,
+              "max_core_pct": 64.6,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 22586.0,
+              "ram_free_mb": 10106.7
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 7019,
+              "vram_free_mib": 4925,
+              "gpu_util_pct": 10,
+              "mem_ctrl_util_pct": 1,
+              "temp_c": 34
+            },
+            "coordinator": {
+              "pid": 19428,
+              "cpu_pct": 10.8,
+              "rss_mb": 95.8,
+              "uss_mb": 70.6,
+              "threads": 55,
+              "handles": 375,
+              "io_read_mb": 303.28,
+              "io_write_mb": 242.65
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 22644,
+                "cpu_pct": 3.1,
+                "rss_mb": 459.7,
+                "uss_mb": 406.1,
+                "threads": 29,
+                "handles": 705,
+                "io_read_mb": 484.64,
+                "io_write_mb": 0.3,
+                "vram_mb": 247.48
+              },
+              "danm13": {
+                "pid": 53664,
+                "cpu_pct": 7.8,
+                "rss_mb": 486.5,
+                "uss_mb": 442.2,
+                "threads": 21,
+                "handles": 526,
+                "io_read_mb": 487.08,
+                "io_write_mb": 0.47,
+                "vram_mb": 251.05
+              },
+              "manm26aa": {
+                "pid": 62384,
+                "cpu_pct": 12.3,
+                "rss_mb": 448.9,
+                "uss_mb": 404.9,
+                "threads": 22,
+                "handles": 528,
+                "io_read_mb": 484.36,
+                "io_write_mb": 0.32,
+                "vram_mb": 251.86
+              },
+              "tat_m17aa": {
+                "pid": 4452,
+                "cpu_pct": 9.2,
+                "rss_mb": 483.7,
+                "uss_mb": 439.4,
+                "threads": 22,
+                "handles": 528,
+                "io_read_mb": 488.99,
+                "io_write_mb": 0.85,
+                "vram_mb": 249.48
+              }
+            },
+            "clients": {}
+          },
+          "shard_perf": {
+            "tar_m02aa": {
+              "window": {
+                "frames": 117,
+                "loadFrames": 0,
+                "min": 2.16,
+                "avg": 4.26,
+                "p95": 8.14,
+                "p99": 9.7,
+                "max": 10.96,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 518,
+                "loadFrames": 1,
+                "min": 0.32,
+                "avg": 4.5,
+                "p95": 8.1,
+                "p99": 10.0,
+                "max": 111.36,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": []
+            },
+            "danm13": {
+              "window": {
+                "frames": 117,
+                "loadFrames": 0,
+                "min": 3.68,
+                "avg": 5.27,
+                "p95": 7.48,
+                "p99": 8.08,
+                "max": 9.07,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 301,
+                "loadFrames": 1,
+                "min": 0.21,
+                "avg": 6.27,
+                "p95": 7.3,
+                "p99": 8.8,
+                "max": 170.46,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 743.82,
+                  "ticks": 0,
+                  "resourceLoads": 897,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "m13aa_04a.mdl",
+                      "ms": 33.32
+                    },
+                    {
+                      "name": "m13aa_01a.mdl",
+                      "ms": 30.15
+                    },
+                    {
+                      "name": "lda_ehawk01",
+                      "ms": 24.15
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.28,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 564.89,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "sim-catchup:save",
+                  "frame": 3,
+                  "ms": 119.04,
+                  "ticks": 3,
+                  "resourceLoads": 8,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "al_en_rmemptymed",
+                      "ms": 10.05
+                    },
+                    {
+                      "name": "pl_steamloop",
+                      "ms": 6.71
+                    },
+                    {
+                      "name": "as_me_driodp_08",
+                      "ms": 1.86
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 119.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 21.19,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 22.5,
+                    "combat": 0.01,
+                    "events": 0.12,
+                    "animation": 8.56,
+                    "save": 87.59
+                  }
+                },
+                {
+                  "type": "present",
+                  "frame": 6,
+                  "ms": 170.46,
+                  "ticks": 3,
+                  "resourceLoads": 0,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 7.06,
+                    "present": 163.37,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 0.0,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.45,
+                    "combat": 0.0,
+                    "events": 0.03,
+                    "animation": 6.49,
+                    "save": 0.0
+                  }
+                }
+              ]
+            },
+            "manm26aa": {
+              "window": {
+                "frames": 117,
+                "loadFrames": 0,
+                "min": 10.45,
+                "avg": 12.8,
+                "p95": 21.69,
+                "p99": 22.78,
+                "max": 24.01,
+                "over20": 11,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 212,
+                "loadFrames": 1,
+                "min": 0.22,
+                "avg": 13.12,
+                "p95": 21.7,
+                "p99": 23.4,
+                "max": 115.86,
+                "over20": 21,
+                "over33": 1,
+                "over50": 1
+              },
+              "hitchTypes": {
+                "load": 1,
+                "resource": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 531.69,
+                  "ticks": 0,
+                  "resourceLoads": 610,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "m26aa_10a.mdl",
+                      "ms": 19.95
+                    },
+                    {
+                      "name": "m26aa_11a.mdl",
+                      "ms": 16.71
+                    },
+                    {
+                      "name": "n_selkath.mdl",
+                      "ms": 13.8
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.36,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 420.77,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 3,
+                  "ms": 115.86,
+                  "ticks": 3,
+                  "resourceLoads": 12,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "al_el_consolebed",
+                      "ms": 15.6
+                    },
+                    {
+                      "name": "al_en_streambed1",
+                      "ms": 7.82
+                    },
+                    {
+                      "name": "as_nt_manwave_06",
+                      "ms": 3.25
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 115.81,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 32.78,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 41.75,
+                    "combat": 0.02,
+                    "events": 0.1,
+                    "animation": 10.66,
+                    "save": 63.02
+                  }
+                }
+              ]
+            },
+            "tat_m17aa": {
+              "window": {
+                "frames": 116,
+                "loadFrames": 0,
+                "min": 6.18,
+                "avg": 8.63,
+                "p95": 13.55,
+                "p99": 15.49,
+                "max": 19.17,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 125,
+                "loadFrames": 1,
+                "min": 0.19,
+                "avg": 11.2,
+                "p95": 14.4,
+                "p99": 124.1,
+                "max": 215.8,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 620.06,
+                  "ticks": 0,
+                  "resourceLoads": 999,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "m17aa_25.mdl",
+                      "ms": 8.04
+                    },
+                    {
+                      "name": "c_ronto_atk1",
+                      "ms": 7.29
+                    },
+                    {
+                      "name": "c_ronto.mdl",
+                      "ms": 7.14
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.27,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 493.23,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 3,
+                  "ms": 215.8,
+                  "ticks": 3,
+                  "resourceLoads": 9,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "al_en_rmmedium2",
+                      "ms": 13.88
+                    },
+                    {
+                      "name": "pl_swoopidlelp",
+                      "ms": 8.01
+                    },
+                    {
+                      "name": "as_nt_dunwind_01",
+                      "ms": 2.85
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 215.76,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 29.97,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 33.86,
+                    "combat": 0.01,
+                    "events": 0.12,
+                    "animation": 16.42,
+                    "save": 165.07
+                  }
+                },
+                {
+                  "type": "present",
+                  "frame": 6,
+                  "ms": 124.06,
+                  "ticks": 3,
+                  "resourceLoads": 0,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 10.42,
+                    "present": 113.61,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 0.0,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.47,
+                    "combat": 0.0,
+                    "events": 0.03,
+                    "animation": 9.81,
+                    "save": 0.0
+                  }
+                }
+              ]
+            }
+          },
+          "ipc": {
+            "total_calls": 292,
+            "total_ms": 924.96,
+            "by_verb": {
+              "coopsandbox:step_bundle": {
+                "calls": 280,
+                "total_ms": 922.67,
+                "avg_ms": 3.295,
+                "max_ms": 29.09
+              },
+              "perf": {
+                "calls": 12,
+                "total_ms": 2.29,
+                "avg_ms": 0.191,
+                "max_ms": 0.35
+              }
+            }
+          }
+        },
+        "server_wave3_6_shards": {
+          "shard_count": 6,
+          "shards_active": [
+            "301nar",
+            "501ond",
+            "danm13",
+            "manm26aa",
+            "tar_m02aa",
+            "tat_m17aa"
+          ],
+          "zone_boot_sec": {
+            "301nar": 7.56,
+            "501ond": 7.45
+          },
+          "totals": {
+            "rss_mb": 2812.9,
+            "uss_mb": 2535.7,
+            "vram_mb": 1497.0,
+            "shard_cpu_sum_pct": 66.2
+          },
+          "step_all": {
+            "count": 66,
+            "min_ms": 7.2,
+            "p50_ms": 8.1,
+            "p95_ms": 13.23,
+            "p99_ms": 23.83,
+            "max_ms": 31.44,
+            "avg_ms": 9.52
+          },
+          "summary": {
+            "sample_count": 10,
+            "avg_host_cpu_pct": 22.1,
+            "peak_host_cpu_pct": 26.8,
+            "peak_single_core_pct": 78.3,
+            "peak_ram_used_mb": 23663.4,
+            "min_free_ram_mb": 9029.3,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 7523,
+              "min_vram_free_mib": 4421,
+              "avg_gpu_util_pct": 10.1,
+              "peak_gpu_util_pct": 11,
+              "avg_mem_ctrl_pct": 0.8,
+              "peak_temp_c": 34
+            }
+          },
+          "snapshot": {
+            "ts": 186229.98,
+            "host": {
+              "cpu_pct": 26.0,
+              "max_core_pct": 78.3,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 23605.3,
+              "ram_free_mb": 9087.5
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 7517,
+              "vram_free_mib": 4427,
+              "gpu_util_pct": 11,
+              "mem_ctrl_util_pct": 1,
+              "temp_c": 34
+            },
+            "coordinator": {
+              "pid": 19428,
+              "cpu_pct": 17.9,
+              "rss_mb": 97.7,
+              "uss_mb": 72.4,
+              "threads": 57,
+              "handles": 399,
+              "io_read_mb": 428.32,
+              "io_write_mb": 346.67
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 22644,
+                "cpu_pct": 7.4,
+                "rss_mb": 461.6,
+                "uss_mb": 408.1,
+                "threads": 26,
+                "handles": 704,
+                "io_read_mb": 484.64,
+                "io_write_mb": 0.3,
+                "vram_mb": 247.48
+              },
+              "danm13": {
+                "pid": 53664,
+                "cpu_pct": 8.8,
+                "rss_mb": 489.3,
+                "uss_mb": 445.0,
+                "threads": 18,
+                "handles": 525,
+                "io_read_mb": 487.08,
+                "io_write_mb": 0.47,
+                "vram_mb": 251.05
+              },
+              "manm26aa": {
+                "pid": 62384,
+                "cpu_pct": 16.2,
+                "rss_mb": 451.5,
+                "uss_mb": 407.4,
+                "threads": 21,
+                "handles": 526,
+                "io_read_mb": 484.36,
+                "io_write_mb": 0.32,
+                "vram_mb": 251.86
+              },
+              "tat_m17aa": {
+                "pid": 4452,
+                "cpu_pct": 11.8,
+                "rss_mb": 487.4,
+                "uss_mb": 443.1,
+                "threads": 21,
+                "handles": 526,
+                "io_read_mb": 488.99,
+                "io_write_mb": 0.85,
+                "vram_mb": 249.48
+              },
+              "301nar": {
+                "pid": 21900,
+                "cpu_pct": 13.2,
+                "rss_mb": 468.7,
+                "uss_mb": 424.6,
+                "threads": 22,
+                "handles": 475,
+                "io_read_mb": 241.23,
+                "io_write_mb": 1.35,
+                "vram_mb": 248.43
+              },
+              "501ond": {
+                "pid": 8792,
+                "cpu_pct": 8.8,
+                "rss_mb": 454.4,
+                "uss_mb": 407.5,
+                "threads": 22,
+                "handles": 475,
+                "io_read_mb": 235.17,
+                "io_write_mb": 0.3,
+                "vram_mb": 248.67
+              }
+            },
+            "clients": {}
+          },
+          "shard_perf": {
+            "tar_m02aa": {
+              "window": {
+                "frames": 116,
+                "loadFrames": 0,
+                "min": 2.29,
+                "avg": 4.66,
+                "p95": 8.54,
+                "p99": 12.29,
+                "max": 12.3,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 784,
+                "loadFrames": 1,
+                "min": 0.32,
+                "avg": 4.48,
+                "p95": 8.1,
+                "p99": 10.0,
+                "max": 111.36,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": []
+            },
+            "danm13": {
+              "window": {
+                "frames": 116,
+                "loadFrames": 0,
+                "min": 4.13,
+                "avg": 5.8,
+                "p95": 8.41,
+                "p99": 12.88,
+                "max": 12.92,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 567,
+                "loadFrames": 1,
+                "min": 0.21,
+                "avg": 5.99,
+                "p95": 7.7,
+                "p99": 9.6,
+                "max": 170.46,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": []
+            },
+            "manm26aa": {
+              "window": {
+                "frames": 117,
+                "loadFrames": 0,
+                "min": 10.68,
+                "avg": 13.63,
+                "p95": 22.33,
+                "p99": 25.49,
+                "max": 25.9,
+                "over20": 14,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 479,
+                "loadFrames": 1,
+                "min": 0.22,
+                "avg": 13.28,
+                "p95": 21.9,
+                "p99": 24.1,
+                "max": 115.86,
+                "over20": 51,
+                "over33": 1,
+                "over50": 1
+              },
+              "hitchTypes": {
+                "load": 1,
+                "resource": 1
+              },
+              "hitches": []
+            },
+            "tat_m17aa": {
+              "window": {
+                "frames": 116,
+                "loadFrames": 0,
+                "min": 6.63,
+                "avg": 9.6,
+                "p95": 15.58,
+                "p99": 17.04,
+                "max": 19.53,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 392,
+                "loadFrames": 1,
+                "min": 0.19,
+                "avg": 9.98,
+                "p95": 14.7,
+                "p99": 21.2,
+                "max": 215.8,
+                "over20": 4,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1
+              },
+              "hitches": []
+            },
+            "301nar": {
+              "window": {
+                "frames": 117,
+                "loadFrames": 0,
+                "min": 4.5,
+                "avg": 7.07,
+                "p95": 11.76,
+                "p99": 13.8,
+                "max": 15.91,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 224,
+                "loadFrames": 1,
+                "min": 0.03,
+                "avg": 9.03,
+                "p95": 12.3,
+                "p99": 17.1,
+                "max": 343.45,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 1245.97,
+                  "ticks": 0,
+                  "resourceLoads": 803,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "n_commm.mdl",
+                      "ms": 164.09
+                    },
+                    {
+                      "name": "n_commf.mdl",
+                      "ms": 27.91
+                    },
+                    {
+                      "name": "n_sullustan",
+                      "ms": 24.93
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.27,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 1106.16,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 3,
+                  "ms": 343.45,
+                  "ticks": 3,
+                  "resourceLoads": 16,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "amb_ventmine_a",
+                      "ms": 8.85
+                    },
+                    {
+                      "name": "al_ffld_door1",
+                      "ms": 8.76
+                    },
+                    {
+                      "name": "as_el_buzz_10",
+                      "ms": 8.27
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 343.41,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 76.89,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 82.49,
+                    "combat": 0.01,
+                    "events": 0.11,
+                    "animation": 13.15,
+                    "save": 247.32
+                  }
+                },
+                {
+                  "type": "present",
+                  "frame": 6,
+                  "ms": 233.39,
+                  "ticks": 3,
+                  "resourceLoads": 0,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 10.85,
+                    "present": 222.5,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 0.0,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.42,
+                    "combat": 0.0,
+                    "events": 0.03,
+                    "animation": 10.26,
+                    "save": 0.0
+                  }
+                }
+              ]
+            },
+            "501ond": {
+              "window": {
+                "frames": 116,
+                "loadFrames": 0,
+                "min": 3.53,
+                "avg": 6.42,
+                "p95": 12.4,
+                "p99": 13.92,
+                "max": 14.81,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 130,
+                "loadFrames": 1,
+                "min": 0.22,
+                "avg": 13.85,
+                "p95": 12.9,
+                "p99": 127.8,
+                "max": 870.96,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 836.68,
+                  "ticks": 0,
+                  "resourceLoads": 535,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "n_commm.mdl",
+                      "ms": 109.6
+                    },
+                    {
+                      "name": "n_commf.mdl",
+                      "ms": 20.85
+                    },
+                    {
+                      "name": "501onda.mdl",
+                      "ms": 20.51
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.37,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 726.62,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 3,
+                  "ms": 127.79,
+                  "ticks": 3,
+                  "resourceLoads": 17,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "amb_venthuge_a",
+                      "ms": 9.12
+                    },
+                    {
+                      "name": "as_el_comprm_02",
+                      "ms": 8.01
+                    },
+                    {
+                      "name": "amb_swoopidle_a",
+                      "ms": 7.86
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 127.74,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 49.72,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 56.22,
+                    "combat": 0.04,
+                    "events": 0.18,
+                    "animation": 9.32,
+                    "save": 61.74
+                  }
+                },
+                {
+                  "type": "present",
+                  "frame": 6,
+                  "ms": 870.96,
+                  "ticks": 3,
+                  "resourceLoads": 0,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 5.03,
+                    "present": 865.9,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 0.0,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.23,
+                    "combat": 0.0,
+                    "events": 0.03,
+                    "animation": 4.7,
+                    "save": 0.0
+                  }
+                }
+              ]
+            }
+          },
+          "ipc": {
+            "total_calls": 415,
+            "total_ms": 1529.51,
+            "by_verb": {
+              "coopsandbox:step_bundle": {
+                "calls": 396,
+                "total_ms": 1523.65,
+                "avg_ms": 3.848,
+                "max_ms": 21.77
+              },
+              "moveto": {
+                "calls": 1,
+                "total_ms": 3.06,
+                "avg_ms": 3.058,
+                "max_ms": 3.06
+              },
+              "perf": {
+                "calls": 18,
+                "total_ms": 2.8,
+                "avg_ms": 0.156,
+                "max_ms": 0.31
+              }
+            }
+          }
+        },
+        "server_wave4_8_shards": {
+          "shard_count": 8,
+          "shards_active": [
+            "201tel",
+            "301nar",
+            "501ond",
+            "danm13",
+            "manm26aa",
+            "raid_star_forge",
+            "tar_m02aa",
+            "tat_m17aa"
+          ],
+          "zone_boot_sec": {
+            "201tel": 7.77,
+            "raid_star_forge": 10.17
+          },
+          "totals": {
+            "rss_mb": 3810.8,
+            "uss_mb": 3429.9,
+            "vram_mb": 1972.3,
+            "shard_cpu_sum_pct": 70.2
+          },
+          "step_all": {
+            "count": 85,
+            "min_ms": 12.97,
+            "p50_ms": 14.77,
+            "p95_ms": 29.8,
+            "p99_ms": 30.19,
+            "max_ms": 33.13,
+            "avg_ms": 16.79
+          },
+          "summary": {
+            "sample_count": 14,
+            "avg_host_cpu_pct": 20.8,
+            "peak_host_cpu_pct": 24.5,
+            "peak_single_core_pct": 70.4,
+            "peak_ram_used_mb": 24459.6,
+            "min_free_ram_mb": 8233.1,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 7998,
+              "min_vram_free_mib": 3946,
+              "avg_gpu_util_pct": 9.9,
+              "peak_gpu_util_pct": 11,
+              "avg_mem_ctrl_pct": 0.6,
+              "peak_temp_c": 34
+            }
+          },
+          "snapshot": {
+            "ts": 186264.05,
+            "host": {
+              "cpu_pct": 20.6,
+              "max_core_pct": 59.2,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 24186.3,
+              "ram_free_mb": 8506.4
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 7998,
+              "vram_free_mib": 3946,
+              "gpu_util_pct": 10,
+              "mem_ctrl_util_pct": 1,
+              "temp_c": 34
+            },
+            "coordinator": {
+              "pid": 19428,
+              "cpu_pct": 21.1,
+              "rss_mb": 98.6,
+              "uss_mb": 73.3,
+              "threads": 59,
+              "handles": 423,
+              "io_read_mb": 553.36,
+              "io_write_mb": 450.93
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 22644,
+                "cpu_pct": 4.2,
+                "rss_mb": 464.0,
+                "uss_mb": 410.4,
+                "threads": 26,
+                "handles": 704,
+                "io_read_mb": 484.64,
+                "io_write_mb": 0.3,
+                "vram_mb": 235.47
+              },
+              "danm13": {
+                "pid": 53664,
+                "cpu_pct": 7.0,
+                "rss_mb": 492.8,
+                "uss_mb": 448.5,
+                "threads": 18,
+                "handles": 525,
+                "io_read_mb": 487.08,
+                "io_write_mb": 0.47,
+                "vram_mb": 251.05
+              },
+              "manm26aa": {
+                "pid": 62384,
+                "cpu_pct": 15.5,
+                "rss_mb": 454.5,
+                "uss_mb": 410.5,
+                "threads": 18,
+                "handles": 525,
+                "io_read_mb": 484.36,
+                "io_write_mb": 0.32,
+                "vram_mb": 251.86
+              },
+              "tat_m17aa": {
+                "pid": 4452,
+                "cpu_pct": 12.5,
+                "rss_mb": 491.7,
+                "uss_mb": 447.4,
+                "threads": 18,
+                "handles": 525,
+                "io_read_mb": 488.99,
+                "io_write_mb": 0.85,
+                "vram_mb": 249.48
+              },
+              "301nar": {
+                "pid": 21900,
+                "cpu_pct": 12.7,
+                "rss_mb": 473.8,
+                "uss_mb": 429.7,
+                "threads": 21,
+                "handles": 473,
+                "io_read_mb": 241.23,
+                "io_write_mb": 1.35,
+                "vram_mb": 248.43
+              },
+              "501ond": {
+                "pid": 8792,
+                "cpu_pct": 2.8,
+                "rss_mb": 456.8,
+                "uss_mb": 410.0,
+                "threads": 21,
+                "handles": 473,
+                "io_read_mb": 235.17,
+                "io_write_mb": 0.3,
+                "vram_mb": 248.67
+              },
+              "201tel": {
+                "pid": 38040,
+                "cpu_pct": 11.3,
+                "rss_mb": 516.8,
+                "uss_mb": 465.1,
+                "threads": 21,
+                "handles": 473,
+                "io_read_mb": 237.91,
+                "io_write_mb": 0.85,
+                "vram_mb": 246.3
+              },
+              "raid_star_forge": {
+                "pid": 50592,
+                "cpu_pct": 4.2,
+                "rss_mb": 460.4,
+                "uss_mb": 408.3,
+                "threads": 22,
+                "handles": 528,
+                "io_read_mb": 469.85,
+                "io_write_mb": 0.23,
+                "vram_mb": 241.05
+              }
+            },
+            "clients": {}
+          },
+          "shard_perf": {
+            "tar_m02aa": {
+              "window": {
+                "frames": 157,
+                "loadFrames": 0,
+                "min": 2.2,
+                "avg": 4.23,
+                "p95": 7.67,
+                "p99": 8.91,
+                "max": 10.25,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 1121,
+                "loadFrames": 1,
+                "min": 0.32,
+                "avg": 4.41,
+                "p95": 8.1,
+                "p99": 10.0,
+                "max": 111.36,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": []
+            },
+            "danm13": {
+              "window": {
+                "frames": 157,
+                "loadFrames": 0,
+                "min": 3.66,
+                "avg": 5.94,
+                "p95": 8.35,
+                "p99": 9.55,
+                "max": 10.19,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 903,
+                "loadFrames": 1,
+                "min": 0.21,
+                "avg": 5.94,
+                "p95": 7.9,
+                "p99": 9.6,
+                "max": 170.46,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": []
+            },
+            "manm26aa": {
+              "window": {
+                "frames": 157,
+                "loadFrames": 0,
+                "min": 10.15,
+                "avg": 13.58,
+                "p95": 22.54,
+                "p99": 36.5,
+                "max": 37.3,
+                "over20": 16,
+                "over33": 2,
+                "over50": 0
+              },
+              "session": {
+                "frames": 815,
+                "loadFrames": 1,
+                "min": 0.22,
+                "avg": 13.34,
+                "p95": 22.0,
+                "p99": 25.5,
+                "max": 115.86,
+                "over20": 85,
+                "over33": 3,
+                "over50": 1
+              },
+              "hitchTypes": {
+                "load": 1,
+                "resource": 1
+              },
+              "hitches": []
+            },
+            "tat_m17aa": {
+              "window": {
+                "frames": 158,
+                "loadFrames": 0,
+                "min": 5.47,
+                "avg": 9.76,
+                "p95": 15.7,
+                "p99": 17.79,
+                "max": 19.66,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 729,
+                "loadFrames": 1,
+                "min": 0.19,
+                "avg": 9.84,
+                "p95": 15.0,
+                "p99": 19.2,
+                "max": 215.8,
+                "over20": 5,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1
+              },
+              "hitches": []
+            },
+            "301nar": {
+              "window": {
+                "frames": 157,
+                "loadFrames": 0,
+                "min": 3.76,
+                "avg": 6.71,
+                "p95": 11.66,
+                "p99": 13.5,
+                "max": 14.02,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 560,
+                "loadFrames": 1,
+                "min": 0.03,
+                "avg": 7.68,
+                "p95": 11.9,
+                "p99": 14.1,
+                "max": 343.45,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1
+              },
+              "hitches": []
+            },
+            "501ond": {
+              "window": {
+                "frames": 157,
+                "loadFrames": 0,
+                "min": 3.74,
+                "avg": 6.43,
+                "p95": 12.4,
+                "p99": 15.57,
+                "max": 16.97,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 467,
+                "loadFrames": 1,
+                "min": 0.22,
+                "avg": 8.45,
+                "p95": 12.4,
+                "p99": 15.6,
+                "max": 870.96,
+                "over20": 2,
+                "over33": 2,
+                "over50": 2
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1
+              },
+              "hitches": []
+            },
+            "201tel": {
+              "window": {
+                "frames": 158,
+                "loadFrames": 0,
+                "min": 7.16,
+                "avg": 10.31,
+                "p95": 14.45,
+                "p99": 17.12,
+                "max": 17.14,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 266,
+                "loadFrames": 1,
+                "min": 0.28,
+                "avg": 11.04,
+                "p95": 14.7,
+                "p99": 17.3,
+                "max": 235.44,
+                "over20": 1,
+                "over33": 1,
+                "over50": 1
+              },
+              "hitchTypes": {
+                "load": 1,
+                "resource": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 1092.27,
+                  "ticks": 0,
+                  "resourceLoads": 671,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "n_commm.mdl",
+                      "ms": 120.66
+                    },
+                    {
+                      "name": "201tel14.mdl",
+                      "ms": 21.09
+                    },
+                    {
+                      "name": "n_commf.mdl",
+                      "ms": 19.3
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.26,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 934.12,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 3,
+                  "ms": 235.44,
+                  "ticks": 3,
+                  "resourceLoads": 19,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "amb_comp_c",
+                      "ms": 10.78
+                    },
+                    {
+                      "name": "amb_shieldmag_a",
+                      "ms": 10.0
+                    },
+                    {
+                      "name": "amb_comp_a",
+                      "ms": 7.23
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 235.39,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 46.92,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 51.77,
+                    "combat": 0.01,
+                    "events": 0.11,
+                    "animation": 11.03,
+                    "save": 172.22
+                  }
+                }
+              ]
+            },
+            "raid_star_forge": {
+              "window": {
+                "frames": 158,
+                "loadFrames": 0,
+                "min": 3.29,
+                "avg": 5.11,
+                "p95": 6.7,
+                "p99": 7.09,
+                "max": 7.54,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 161,
+                "loadFrames": 1,
+                "min": 1.76,
+                "avg": 5.58,
+                "p95": 6.7,
+                "p99": 7.6,
+                "max": 85.71,
+                "over20": 1,
+                "over33": 1,
+                "over50": 1
+              },
+              "hitchTypes": {
+                "load": 1,
+                "resource": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 479.12,
+                  "ticks": 0,
+                  "resourceLoads": 405,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "m45ad_02a.mdl",
+                      "ms": 48.84
+                    },
+                    {
+                      "name": "n_darthmalak.mdl",
+                      "ms": 38.02
+                    },
+                    {
+                      "name": "m45ad_02a_lm0",
+                      "ms": 8.67
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.26,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 323.9,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 3,
+                  "ms": 85.71,
+                  "ticks": 3,
+                  "resourceLoads": 6,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "al_vx_forcfldrm",
+                      "ms": 16.59
+                    },
+                    {
+                      "name": "al_vx_forcfield2",
+                      "ms": 8.69
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 85.68,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 25.84,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 32.87,
+                    "combat": 0.01,
+                    "events": 0.08,
+                    "animation": 4.45,
+                    "save": 48.07
+                  }
+                }
+              ]
+            }
+          },
+          "ipc": {
+            "total_calls": 706,
+            "total_ms": 3769.27,
+            "by_verb": {
+              "coopsandbox:step_bundle": {
+                "calls": 680,
+                "total_ms": 3746.81,
+                "avg_ms": 5.51,
+                "max_ms": 21.83
+              },
+              "moveto": {
+                "calls": 2,
+                "total_ms": 12.19,
+                "avg_ms": 6.093,
+                "max_ms": 7.43
+              },
+              "perf": {
+                "calls": 24,
+                "total_ms": 10.28,
+                "avg_ms": 0.428,
+                "max_ms": 6.28
+              }
+            }
+          },
+          "cprofile_top_cum": [
+            "         2364171 function calls (2117412 primitive calls) in 1.417 seconds",
+            "",
+            "   Ordered by: cumulative time",
+            "   List reduced from 241 to 20 due to restriction <20>",
+            "",
+            "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+            "   682/85    0.005    0.000    0.917    0.011 mmo_fullscale_load_benchmark.py:160(wrapped)",
+            "   682/85    0.006    0.000    0.916    0.011 engine.py:137(cmd)",
+            "   681/85    0.003    0.000    0.848    0.010 thread.py:54(run)",
+            "   681/85    0.005    0.000    0.845    0.010 sandbox_cluster.py:1600(_step_one_shard)",
+            "   681/85    0.111    0.000    0.844    0.010 sandbox_server.py:2207(step)",
+            "   681/85    0.005    0.000    0.775    0.009 sandbox_server.py:1247(_sandbox_op)",
+            "  767/117    0.005    0.000    0.495    0.004 socket.py:706(readinto)",
+            "     1362    0.003    0.000    0.424    0.000 __init__.py:299(loads)",
+            "     1362    0.003    0.000    0.414    0.000 decoder.py:333(decode)",
+            "     1362    0.408    0.000    0.408    0.000 decoder.py:344(raw_decode)",
+            "   682/86    0.014    0.000    0.352    0.004 {method 'readline' of '_io.BufferedReader' objects}",
+            "      680    0.076    0.000    0.182    0.000 sandbox_cluster.py:1430(_collect_shard_npcs)",
+            "  1112676    0.136    0.000    0.136    0.000 {method 'get' of 'dict' objects}",
+            "  680/672    0.061    0.000    0.131    0.000 mmo_director.py:2056(_update_combat_and_spawns)",
+            "        8    0.001    0.000    0.125    0.016 sandbox_cluster.py:1802(write_cluster_status)",
+            "        8    0.000    0.000    0.109    0.014 __init__.py:183(dumps)",
+            "        8    0.008    0.001    0.109    0.014 encoder.py:183(encode)",
+            "    81368    0.012    0.000    0.100    0.000 encoder.py:414(_iterencode)",
+            "235944/81368    0.044    0.000    0.088    0.000 encoder.py:334(_iterencode_dict)",
+            "162648/78728    0.031    0.000    0.074    0.000 encoder.py:278(_iterencode_list)",
+            "",
+            ""
+          ],
+          "cprofile_top_self": [
+            "         2364171 function calls (2117412 primitive calls) in 1.417 seconds",
+            "",
+            "   Ordered by: internal time",
+            "   List reduced from 241 to 15 due to restriction <15>",
+            "",
+            "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+            "     1362    0.408    0.000    0.408    0.000 decoder.py:344(raw_decode)",
+            "  767/117    0.146    0.000    0.050    0.000 {method 'recv_into' of '_socket.socket' objects}",
+            "  1112676    0.136    0.000    0.136    0.000 {method 'get' of 'dict' objects}",
+            "   681/85    0.111    0.000    0.844    0.010 sandbox_server.py:2207(step)",
+            "      680    0.076    0.000    0.182    0.000 sandbox_cluster.py:1430(_collect_shard_npcs)",
+            "  680/672    0.061    0.000    0.131    0.000 mmo_director.py:2056(_update_combat_and_spawns)",
+            "235944/81368    0.044    0.000    0.088    0.000 encoder.py:334(_iterencode_dict)",
+            "      680    0.040    0.000    0.068    0.000 mmo_director.py:633(_clear_story_blockers)",
+            "    21250    0.040    0.000    0.046    0.000 sandbox_cluster.py:1436(upsert)",
+            "   439832    0.032    0.000    0.032    0.000 {built-in method builtins.isinstance}",
+            "162648/78728    0.031    0.000    0.074    0.000 encoder.py:278(_iterencode_list)",
+            "      680    0.024    0.000    0.042    0.000 mmo_director.py:287(strip_and_seed_containers)",
+            "     86/1    0.017    0.000    0.015    0.015 sandbox_cluster.py:1587(step_all)",
+            "   682/86    0.014    0.000    0.352    0.004 {method 'readline' of '_io.BufferedReader' objects}",
+            "   111426    0.014    0.000    0.014    0.000 {method 'lower' of 'str' objects}",
+            "",
+            ""
+          ]
+        }
+      },
+      "safety_stop_reason": "",
+      "orphan_engine_count": 0,
+      "all_passed": true
+    },
+    "multizone_3shard_2client_soak": {
+      "date": "2026-12-08",
+      "mode": "multizone",
+      "suite": "Full-Scale Multi-Client, Multi-Zone Cluster Load & Profiling Benchmark (multizone)",
+      "config": {
+        "galaxy_mode": "combined",
+        "max_players": 16,
+        "shard_port_span": 16,
+        "single_port_mux": true,
+        "loopback_max_sessions_per_ip_override": 32,
+        "client_resolution": "800x600",
+        "idle_shard_ttl_sec": 30,
+        "target_clients": 2
+      },
+      "phases": {
+        "phase0_idle": {
+          "summary": {
+            "sample_count": 4,
+            "avg_host_cpu_pct": 16.1,
+            "peak_host_cpu_pct": 18.4,
+            "peak_single_core_pct": 60.8,
+            "peak_ram_used_mb": 19324.8,
+            "min_free_ram_mb": 13367.9,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 6029,
+              "min_vram_free_mib": 5915,
+              "avg_gpu_util_pct": 8.0,
+              "peak_gpu_util_pct": 8,
+              "avg_mem_ctrl_pct": 0.0,
+              "peak_temp_c": 34
+            }
+          },
+          "snapshot": {
+            "ts": 186280.08,
+            "host": {
+              "cpu_pct": 15.0,
+              "max_core_pct": 56.6,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 19305.6,
+              "ram_free_mb": 13387.2
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 6029,
+              "vram_free_mib": 5915,
+              "gpu_util_pct": 8,
+              "mem_ctrl_util_pct": 0,
+              "temp_c": 34
+            },
+            "coordinator": {
+              "pid": 27048,
+              "cpu_pct": 0.0,
+              "rss_mb": 90.0,
+              "uss_mb": 66.0,
+              "threads": 53,
+              "handles": 298,
+              "io_read_mb": 17.94,
+              "io_write_mb": 0.0
+            },
+            "shards": {},
+            "clients": {}
+          }
+        },
+        "phase1_idle_gateway": {
+          "gw_boot_sec": 10.58,
+          "step_all": {
+            "count": 61,
+            "min_ms": 1.95,
+            "p50_ms": 2.29,
+            "p95_ms": 3.61,
+            "p99_ms": 4.93,
+            "max_ms": 5.69,
+            "avg_ms": 2.49
+          },
+          "summary": {
+            "sample_count": 8,
+            "avg_host_cpu_pct": 17.0,
+            "peak_host_cpu_pct": 19.6,
+            "peak_single_core_pct": 63.2,
+            "peak_ram_used_mb": 19774.3,
+            "min_free_ram_mb": 12918.4,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 6277,
+              "min_vram_free_mib": 5667,
+              "avg_gpu_util_pct": 8.9,
+              "peak_gpu_util_pct": 10,
+              "avg_mem_ctrl_pct": 0.4,
+              "peak_temp_c": 34
+            }
+          },
+          "snapshot": {
+            "ts": 186299.66,
+            "host": {
+              "cpu_pct": 18.7,
+              "max_core_pct": 48.6,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 19720.1,
+              "ram_free_mb": 12972.7
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 6267,
+              "vram_free_mib": 5677,
+              "gpu_util_pct": 10,
+              "mem_ctrl_util_pct": 1,
+              "temp_c": 34
+            },
+            "coordinator": {
+              "pid": 27048,
+              "cpu_pct": 3.0,
+              "rss_mb": 92.4,
+              "uss_mb": 67.1,
+              "threads": 55,
+              "handles": 345,
+              "io_read_mb": 115.73,
+              "io_write_mb": 87.04
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 12772,
+                "cpu_pct": 2.9,
+                "rss_mb": 458.7,
+                "uss_mb": 405.2,
+                "threads": 30,
+                "handles": 712,
+                "io_read_mb": 484.24,
+                "io_write_mb": 0.3,
+                "vram_mb": 247.48
+              }
+            },
+            "clients": {}
+          },
+          "gateway_perf": {
+            "window": {
+              "frames": 97,
+              "loadFrames": 0,
+              "min": 2.2,
+              "avg": 4.15,
+              "p95": 8.13,
+              "p99": 10.38,
+              "max": 10.38,
+              "over20": 0,
+              "over33": 0,
+              "over50": 0
+            },
+            "session": {
+              "frames": 134,
+              "loadFrames": 1,
+              "min": 0.03,
+              "avg": 4.61,
+              "p95": 8.2,
+              "p99": 79.5,
+              "max": 91.45,
+              "over20": 2,
+              "over33": 2,
+              "over50": 2
+            },
+            "hitchTypes": {
+              "load": 1,
+              "present": 1,
+              "sim-catchup:save": 1
+            },
+            "hitches": [
+              {
+                "type": "load",
+                "frame": 1,
+                "ms": 461.77,
+                "ticks": 0,
+                "resourceLoads": 757,
+                "scriptRuns": 0,
+                "shaderCompiles": 0,
+                "load": true,
+                "slowest": [
+                  {
+                    "name": "twilek_f03.mdl",
+                    "ms": 6.14
+                  },
+                  {
+                    "name": "c_ithorian.mdl",
+                    "ms": 5.73
+                  },
+                  {
+                    "name": "n_duros.mdl",
+                    "ms": 5.18
+                  }
+                ],
+                "phases": {
+                  "input": 0.39,
+                  "sim": 0.0,
+                  "present": 0.0,
+                  "render": 0.0,
+                  "swap": 0.0,
+                  "audio": 0.0,
+                  "resource": 357.87,
+                  "script": 0.0,
+                  "shader": 0.0,
+                  "module": 0.0,
+                  "combat": 0.0,
+                  "events": 0.0,
+                  "animation": 0.0,
+                  "save": 0.0
+                }
+              },
+              {
+                "type": "sim-catchup:save",
+                "frame": 3,
+                "ms": 91.45,
+                "ticks": 3,
+                "resourceLoads": 5,
+                "scriptRuns": 0,
+                "shaderCompiles": 0,
+                "load": false,
+                "slowest": [
+                  {
+                    "name": "as_pl_tarwal2_01",
+                    "ms": 0.41
+                  }
+                ],
+                "phases": {
+                  "input": 0.03,
+                  "sim": 91.4,
+                  "present": 0.0,
+                  "render": 0.0,
+                  "swap": 0.0,
+                  "audio": 0.0,
+                  "resource": 1.23,
+                  "script": 0.0,
+                  "shader": 0.0,
+                  "module": 3.04,
+                  "combat": 0.02,
+                  "events": 0.1,
+                  "animation": 8.77,
+                  "save": 79.17
+                }
+              },
+              {
+                "type": "present",
+                "frame": 4,
+                "ms": 79.43,
+                "ticks": 3,
+                "resourceLoads": 0,
+                "scriptRuns": 0,
+                "shaderCompiles": 0,
+                "load": false,
+                "slowest": [],
+                "phases": {
+                  "input": 0.02,
+                  "sim": 3.93,
+                  "present": 75.45,
+                  "render": 0.0,
+                  "swap": 0.0,
+                  "audio": 0.0,
+                  "resource": 0.0,
+                  "script": 0.0,
+                  "shader": 0.0,
+                  "module": 0.34,
+                  "combat": 0.0,
+                  "events": 0.02,
+                  "animation": 3.52,
+                  "save": 0.0
+                }
+              }
+            ]
+          },
+          "ipc": {
+            "total_calls": 246,
+            "total_ms": 752.26,
+            "by_verb": {
+              "coopsandbox:spawn_placeable": {
+                "calls": 6,
+                "total_ms": 558.93,
+                "avg_ms": 93.155,
+                "max_ms": 185.94
+              },
+              "coopsandbox:step_bundle": {
+                "calls": 61,
+                "total_ms": 101.36,
+                "avg_ms": 1.662,
+                "max_ms": 4.27
+              },
+              "equipslot": {
+                "calls": 10,
+                "total_ms": 27.07,
+                "avg_ms": 2.707,
+                "max_ms": 13.96
+              },
+              "cooplegend": {
+                "calls": 4,
+                "total_ms": 17.93,
+                "avg_ms": 4.482,
+                "max_ms": 15.33
+              },
+              "coopsandbox:move": {
+                "calls": 4,
+                "total_ms": 12.97,
+                "avg_ms": 3.242,
+                "max_ms": 4.25
+              },
+              "giveloot": {
+                "calls": 29,
+                "total_ms": 6.48,
+                "avg_ms": 0.223,
+                "max_ms": 0.97
+              },
+              "dedicated:status": {
+                "calls": 2,
+                "total_ms": 4.66,
+                "avg_ms": 2.331,
+                "max_ms": 4.32
+              },
+              "coopsandbox:set_time": {
+                "calls": 1,
+                "total_ms": 3.07,
+                "avg_ms": 3.072,
+                "max_ms": 3.07
+              },
+              "dumpstate": {
+                "calls": 3,
+                "total_ms": 2.26,
+                "avg_ms": 0.753,
+                "max_ms": 1.05
+              },
+              "addfeat": {
+                "calls": 20,
+                "total_ms": 1.91,
+                "avg_ms": 0.096,
+                "max_ms": 0.15
+              },
+              "addspell": {
+                "calls": 17,
+                "total_ms": 1.88,
+                "avg_ms": 0.111,
+                "max_ms": 0.21
+              },
+              "setposition": {
+                "calls": 6,
+                "total_ms": 1.61,
+                "avg_ms": 0.269,
+                "max_ms": 0.42
+              },
+              "coopsandbox:remove_object": {
+                "calls": 5,
+                "total_ms": 1.61,
+                "avg_ms": 0.321,
+                "max_ms": 1.16
+              },
+              "coopsandbox:pvp": {
+                "calls": 13,
+                "total_ms": 1.35,
+                "avg_ms": 0.104,
+                "max_ms": 0.16
+              },
+              "takeall": {
+                "calls": 4,
+                "total_ms": 1.29,
+                "avg_ms": 0.323,
+                "max_ms": 0.64
+              },
+              "selectleader": {
+                "calls": 10,
+                "total_ms": 1.01,
+                "avg_ms": 0.101,
+                "max_ms": 0.13
+              },
+              "setvitals": {
+                "calls": 8,
+                "total_ms": 0.93,
+                "avg_ms": 0.116,
+                "max_ms": 0.15
+              },
+              "containergive": {
+                "calls": 6,
+                "total_ms": 0.74,
+                "avg_ms": 0.123,
+                "max_ms": 0.15
+              },
+              "perf": {
+                "calls": 3,
+                "total_ms": 0.72,
+                "avg_ms": 0.239,
+                "max_ms": 0.37
+              },
+              "coopsandbox:set_faction": {
+                "calls": 5,
+                "total_ms": 0.67,
+                "avg_ms": 0.134,
+                "max_ms": 0.18
+              },
+              "coopsandbox:interact_register": {
+                "calls": 5,
+                "total_ms": 0.62,
+                "avg_ms": 0.123,
+                "max_ms": 0.15
+              },
+              "closescreen": {
+                "calls": 4,
+                "total_ms": 0.55,
+                "avg_ms": 0.137,
+                "max_ms": 0.18
+              },
+              "takefrom": {
+                "calls": 4,
+                "total_ms": 0.54,
+                "avg_ms": 0.134,
+                "max_ms": 0.17
+              },
+              "click": {
+                "calls": 4,
+                "total_ms": 0.51,
+                "avg_ms": 0.128,
+                "max_ms": 0.22
+              },
+              "setalign": {
+                "calls": 4,
+                "total_ms": 0.49,
+                "avg_ms": 0.122,
+                "max_ms": 0.18
+              },
+              "selectobjectbyid": {
+                "calls": 4,
+                "total_ms": 0.48,
+                "avg_ms": 0.12,
+                "max_ms": 0.21
+              },
+              "coopchatsize": {
+                "calls": 1,
+                "total_ms": 0.21,
+                "avg_ms": 0.21,
+                "max_ms": 0.21
+              },
+              "coopchattime": {
+                "calls": 1,
+                "total_ms": 0.16,
+                "avg_ms": 0.156,
+                "max_ms": 0.16
+              },
+              "coopsandbox:vault_mode": {
+                "calls": 1,
+                "total_ms": 0.15,
+                "avg_ms": 0.151,
+                "max_ms": 0.15
+              },
+              "coopsandbox:init_host": {
+                "calls": 1,
+                "total_ms": 0.11,
+                "avg_ms": 0.113,
+                "max_ms": 0.11
+              }
+            }
+          }
+        },
+        "phase2a_1_client": {
+          "client_count": 1,
+          "joins": {
+            "LoadHero01": {
+              "join_sec": 8.84
+            }
+          },
+          "join_step_all": {
+            "count": 15,
+            "min_ms": 2.01,
+            "p50_ms": 2.8,
+            "p95_ms": 5.95,
+            "p99_ms": 50.37,
+            "max_ms": 50.37,
+            "avg_ms": 6.29
+          },
+          "step_all": {
+            "count": 45,
+            "min_ms": 2.42,
+            "p50_ms": 2.76,
+            "p95_ms": 4.39,
+            "p99_ms": 5.64,
+            "max_ms": 5.64,
+            "avg_ms": 3.02
+          },
+          "summary": {
+            "sample_count": 6,
+            "avg_host_cpu_pct": 19.8,
+            "peak_host_cpu_pct": 21.0,
+            "peak_single_core_pct": 75.7,
+            "peak_ram_used_mb": 20232.2,
+            "min_free_ram_mb": 12460.5,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 7256,
+              "min_vram_free_mib": 4688,
+              "avg_gpu_util_pct": 29.0,
+              "peak_gpu_util_pct": 30,
+              "avg_mem_ctrl_pct": 1.8,
+              "peak_temp_c": 37
+            }
+          },
+          "snapshot": {
+            "ts": 186316.66,
+            "host": {
+              "cpu_pct": 20.9,
+              "max_core_pct": 73.3,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 20228.9,
+              "ram_free_mb": 12463.8
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 7256,
+              "vram_free_mib": 4688,
+              "gpu_util_pct": 29,
+              "mem_ctrl_util_pct": 2,
+              "temp_c": 37
+            },
+            "coordinator": {
+              "pid": 27048,
+              "cpu_pct": 5.8,
+              "rss_mb": 92.8,
+              "uss_mb": 67.5,
+              "threads": 55,
+              "handles": 353,
+              "io_read_mb": 219.26,
+              "io_write_mb": 190.7
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 12772,
+                "cpu_pct": 8.7,
+                "rss_mb": 467.9,
+                "uss_mb": 413.5,
+                "threads": 28,
+                "handles": 704,
+                "io_read_mb": 485.6,
+                "io_write_mb": 0.3,
+                "vram_mb": 247.48
+              }
+            },
+            "clients": {
+              "LoadHero01": {
+                "pid": 35464,
+                "cpu_pct": 66.1,
+                "rss_mb": 466.9,
+                "uss_mb": 420.8,
+                "threads": 23,
+                "handles": 578,
+                "io_read_mb": 483.95,
+                "io_write_mb": 0.01,
+                "vram_mb": 980.23
+              }
+            }
+          },
+          "gateway_perf": {
+            "window": {
+              "frames": 229,
+              "loadFrames": 0,
+              "min": 1.42,
+              "avg": 2.35,
+              "p95": 5.61,
+              "p99": 7.54,
+              "max": 9.82,
+              "over20": 0,
+              "over33": 0,
+              "over50": 0
+            },
+            "session": {
+              "frames": 480,
+              "loadFrames": 1,
+              "min": 0.03,
+              "avg": 3.58,
+              "p95": 6.8,
+              "p99": 9.9,
+              "max": 161.36,
+              "over20": 3,
+              "over33": 3,
+              "over50": 3
+            },
+            "hitchTypes": {
+              "load": 1,
+              "present": 1,
+              "resource": 1,
+              "sim-catchup:save": 1
+            },
+            "hitches": [
+              {
+                "type": "resource",
+                "frame": 234,
+                "ms": 161.36,
+                "ticks": 1,
+                "resourceLoads": 8,
+                "scriptRuns": 0,
+                "shaderCompiles": 0,
+                "load": false,
+                "slowest": [
+                  {
+                    "name": "pfbal.mdl",
+                    "ms": 80.68
+                  },
+                  {
+                    "name": "pfbal01",
+                    "ms": 40.56
+                  },
+                  {
+                    "name": "pfbalb01",
+                    "ms": 10.04
+                  }
+                ],
+                "phases": {
+                  "input": 0.02,
+                  "sim": 161.2,
+                  "present": 0.0,
+                  "render": 0.0,
+                  "swap": 0.0,
+                  "audio": 0.0,
+                  "resource": 133.73,
+                  "script": 0.0,
+                  "shader": 0.0,
+                  "module": 0.1,
+                  "combat": 0.0,
+                  "events": 0.01,
+                  "animation": 1.5,
+                  "save": 0.0
+                }
+              }
+            ]
+          },
+          "client1_perf": {
+            "window": {
+              "frames": 1126,
+              "loadFrames": 0,
+              "min": 4.31,
+              "avg": 6.94,
+              "p95": 7.01,
+              "p99": 7.02,
+              "max": 13.86,
+              "over20": 0,
+              "over33": 0,
+              "over50": 0
+            },
+            "session": {
+              "frames": 1294,
+              "loadFrames": 1,
+              "min": 2.19,
+              "avg": 7.08,
+              "p95": 7.1,
+              "p99": 7.1,
+              "max": 118.78,
+              "over20": 3,
+              "over33": 2,
+              "over50": 2
+            },
+            "hitchTypes": {
+              "load": 1,
+              "resource": 2
+            },
+            "hitches": [
+              {
+                "type": "resource",
+                "frame": 113,
+                "ms": 118.78,
+                "ticks": 0,
+                "resourceLoads": 95,
+                "scriptRuns": 0,
+                "shaderCompiles": 0,
+                "load": false,
+                "slowest": [
+                  {
+                    "name": "pmhb04",
+                    "ms": 7.54
+                  },
+                  {
+                    "name": "pfbbl01",
+                    "ms": 4.03
+                  },
+                  {
+                    "name": "pmbbl01",
+                    "ms": 3.9
+                  }
+                ],
+                "phases": {
+                  "input": 0.01,
+                  "sim": 0.0,
+                  "present": 1.07,
+                  "render": 47.25,
+                  "swap": 0.34,
+                  "audio": 0.0,
+                  "resource": 63.65,
+                  "script": 0.0,
+                  "shader": 0.0,
+                  "module": 0.0,
+                  "combat": 0.0,
+                  "events": 0.0,
+                  "animation": 0.0,
+                  "save": 0.0
+                }
+              },
+              {
+                "type": "load",
+                "frame": 115,
+                "ms": 402.39,
+                "ticks": 0,
+                "resourceLoads": 665,
+                "scriptRuns": 0,
+                "shaderCompiles": 0,
+                "load": true,
+                "slowest": [
+                  {
+                    "name": "fnt_d16x16a",
+                    "ms": 15.82
+                  },
+                  {
+                    "name": "c_ithorian.mdl",
+                    "ms": 5.26
+                  },
+                  {
+                    "name": "n_duros.mdl",
+                    "ms": 4.86
+                  }
+                ],
+                "phases": {
+                  "input": 0.01,
+                  "sim": 0.0,
+                  "present": 48.53,
+                  "render": 32.14,
+                  "swap": 0.59,
+                  "audio": 0.0,
+                  "resource": 284.04,
+                  "script": 0.0,
+                  "shader": 0.0,
+                  "module": 0.0,
+                  "combat": 0.0,
+                  "events": 0.0,
+                  "animation": 0.0,
+                  "save": 0.0
+                }
+              },
+              {
+                "type": "resource",
+                "frame": 116,
+                "ms": 59.3,
+                "ticks": 1,
+                "resourceLoads": 54,
+                "scriptRuns": 0,
+                "shaderCompiles": 0,
+                "load": false,
+                "slowest": [
+                  {
+                    "name": "pmbd02",
+                    "ms": 3.98
+                  },
+                  {
+                    "name": "pmbd01",
+                    "ms": 3.72
+                  },
+                  {
+                    "name": "pmbi01",
+                    "ms": 2.93
+                  }
+                ],
+                "phases": {
+                  "input": 0.01,
+                  "sim": 53.92,
+                  "present": 0.91,
+                  "render": 3.6,
+                  "swap": 0.28,
+                  "audio": 0.0,
+                  "resource": 44.93,
+                  "script": 0.0,
+                  "shader": 0.0,
+                  "module": 0.0,
+                  "combat": 0.0,
+                  "events": 0.0,
+                  "animation": 0.0,
+                  "save": 0.0
+                }
+              }
+            ]
+          },
+          "udp_mux": {
+            "sessions": 1,
+            "packets_forwarded": 614,
+            "packets_dropped": 0,
+            "transfer_matches": 0,
+            "transfer_mismatches": 0
+          },
+          "ipc": {
+            "total_calls": 96,
+            "total_ms": 716.67,
+            "by_verb": {
+              "dumpstate": {
+                "calls": 2,
+                "total_ms": 396.82,
+                "avg_ms": 198.41,
+                "max_ms": 388.68
+              },
+              "coopsandbox:step_bundle": {
+                "calls": 60,
+                "total_ms": 115.79,
+                "avg_ms": 1.93,
+                "max_ms": 5.31
+              },
+              "coopguestscreen": {
+                "calls": 1,
+                "total_ms": 74.2,
+                "avg_ms": 74.197,
+                "max_ms": 74.2
+              },
+              "coopguestoptions": {
+                "calls": 1,
+                "total_ms": 48.88,
+                "avg_ms": 48.879,
+                "max_ms": 48.88
+              },
+              "coopsandbox:grant": {
+                "calls": 2,
+                "total_ms": 24.34,
+                "avg_ms": 12.169,
+                "max_ms": 24.0
+              },
+              "coopnewguest": {
+                "calls": 1,
+                "total_ms": 19.59,
+                "avg_ms": 19.59,
+                "max_ms": 19.59
+              },
+              "perf": {
+                "calls": 6,
+                "total_ms": 15.98,
+                "avg_ms": 2.664,
+                "max_ms": 6.7
+              },
+              "netstatus": {
+                "calls": 2,
+                "total_ms": 10.65,
+                "avg_ms": 5.324,
+                "max_ms": 5.38
+              },
+              "coopsay": {
+                "calls": 3,
+                "total_ms": 5.53,
+                "avg_ms": 1.845,
+                "max_ms": 5.06
+              },
+              "coopsandbox:perk": {
+                "calls": 1,
+                "total_ms": 1.81,
+                "avg_ms": 1.812,
+                "max_ms": 1.81
+              },
+              "coopsandbox:mmo_hud_to": {
+                "calls": 5,
+                "total_ms": 1.28,
+                "avg_ms": 0.256,
+                "max_ms": 0.35
+              },
+              "coopsandbox:vault_export": {
+                "calls": 4,
+                "total_ms": 0.63,
+                "avg_ms": 0.158,
+                "max_ms": 0.17
+              },
+              "coopsandbox:pvp": {
+                "calls": 5,
+                "total_ms": 0.62,
+                "avg_ms": 0.125,
+                "max_ms": 0.25
+              },
+              "coopsandbox:set_time": {
+                "calls": 1,
+                "total_ms": 0.22,
+                "avg_ms": 0.223,
+                "max_ms": 0.22
+              },
+              "coopsandbox:set_alignment": {
+                "calls": 1,
+                "total_ms": 0.2,
+                "avg_ms": 0.204,
+                "max_ms": 0.2
+              },
+              "coopsandbox:party": {
+                "calls": 1,
+                "total_ms": 0.12,
+                "avg_ms": 0.118,
+                "max_ms": 0.12
+              }
+            }
+          }
+        },
+        "phase2b_2_clients": {
+          "client_count": 2,
+          "joins": {
+            "LoadHero02": {
+              "join_sec": 8.84
+            }
+          },
+          "join_step_all": {
+            "count": 15,
+            "min_ms": 2.62,
+            "p50_ms": 3.19,
+            "p95_ms": 8.33,
+            "p99_ms": 57.42,
+            "max_ms": 57.42,
+            "avg_ms": 7.39
+          },
+          "step_all": {
+            "count": 58,
+            "min_ms": 2.54,
+            "p50_ms": 3.06,
+            "p95_ms": 4.84,
+            "p99_ms": 5.22,
+            "max_ms": 5.55,
+            "avg_ms": 3.29
+          },
+          "summary": {
+            "sample_count": 8,
+            "avg_host_cpu_pct": 22.9,
+            "peak_host_cpu_pct": 23.6,
+            "peak_single_core_pct": 68.7,
+            "peak_ram_used_mb": 20679.2,
+            "min_free_ram_mb": 12013.6,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 8228,
+              "min_vram_free_mib": 3716,
+              "avg_gpu_util_pct": 47.6,
+              "peak_gpu_util_pct": 49,
+              "avg_mem_ctrl_pct": 2.6,
+              "peak_temp_c": 41
+            }
+          },
+          "snapshot": {
+            "ts": 186335.89,
+            "host": {
+              "cpu_pct": 23.1,
+              "max_core_pct": 62.5,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 20678.2,
+              "ram_free_mb": 12014.5
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 8219,
+              "vram_free_mib": 3725,
+              "gpu_util_pct": 49,
+              "mem_ctrl_util_pct": 3,
+              "temp_c": 41
+            },
+            "coordinator": {
+              "pid": 27048,
+              "cpu_pct": 4.3,
+              "rss_mb": 93.2,
+              "uss_mb": 67.9,
+              "threads": 55,
+              "handles": 362,
+              "io_read_mb": 219.27,
+              "io_write_mb": 190.87
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 12772,
+                "cpu_pct": 10.1,
+                "rss_mb": 478.9,
+                "uss_mb": 424.4,
+                "threads": 28,
+                "handles": 704,
+                "io_read_mb": 486.94,
+                "io_write_mb": 0.3,
+                "vram_mb": 235.47
+              }
+            },
+            "clients": {
+              "LoadHero01": {
+                "pid": 35464,
+                "cpu_pct": 66.7,
+                "rss_mb": 475.5,
+                "uss_mb": 429.1,
+                "threads": 22,
+                "handles": 578,
+                "io_read_mb": 485.29,
+                "io_write_mb": 0.01,
+                "vram_mb": 982.23
+              },
+              "LoadHero02": {
+                "pid": 32336,
+                "cpu_pct": 64.3,
+                "rss_mb": 473.6,
+                "uss_mb": 427.3,
+                "threads": 23,
+                "handles": 578,
+                "io_read_mb": 484.96,
+                "io_write_mb": 0.01,
+                "vram_mb": 982.22
+              }
+            }
+          },
+          "gateway_perf": {
+            "window": {
+              "frames": 288,
+              "loadFrames": 0,
+              "min": 1.62,
+              "avg": 2.59,
+              "p95": 5.7,
+              "p99": 6.9,
+              "max": 9.31,
+              "over20": 0,
+              "over33": 0,
+              "over50": 0
+            },
+            "session": {
+              "frames": 1034,
+              "loadFrames": 1,
+              "min": 0.03,
+              "avg": 3.04,
+              "p95": 6.4,
+              "p99": 9.4,
+              "max": 161.36,
+              "over20": 4,
+              "over33": 4,
+              "over50": 3
+            },
+            "hitchTypes": {
+              "load": 1,
+              "present": 1,
+              "resource": 1,
+              "sim-catchup:save": 1
+            },
+            "hitches": []
+          },
+          "client1_perf": {
+            "window": {
+              "frames": 1415,
+              "loadFrames": 0,
+              "min": 5.52,
+              "avg": 6.94,
+              "p95": 7.0,
+              "p99": 7.04,
+              "max": 8.43,
+              "over20": 0,
+              "over33": 0,
+              "over50": 0
+            },
+            "session": {
+              "frames": 4016,
+              "loadFrames": 1,
+              "min": 2.19,
+              "avg": 6.99,
+              "p95": 7.1,
+              "p99": 7.1,
+              "max": 118.78,
+              "over20": 3,
+              "over33": 2,
+              "over50": 2
+            },
+            "hitchTypes": {
+              "load": 1,
+              "resource": 2
+            },
+            "hitches": []
+          },
+          "udp_mux": {
+            "sessions": 2,
+            "packets_forwarded": 2517,
+            "packets_dropped": 0,
+            "transfer_matches": 0,
+            "transfer_mismatches": 0
+          },
+          "ipc": {
+            "total_calls": 114,
+            "total_ms": 779.79,
+            "by_verb": {
+              "dumpstate": {
+                "calls": 2,
+                "total_ms": 396.41,
+                "avg_ms": 198.205,
+                "max_ms": 388.04
+              },
+              "coopsandbox:step_bundle": {
+                "calls": 73,
+                "total_ms": 154.71,
+                "avg_ms": 2.119,
+                "max_ms": 7.25
+              },
+              "coopguestscreen": {
+                "calls": 1,
+                "total_ms": 79.31,
+                "avg_ms": 79.311,
+                "max_ms": 79.31
+              },
+              "coopguestoptions": {
+                "calls": 1,
+                "total_ms": 52.9,
+                "avg_ms": 52.901,
+                "max_ms": 52.9
+              },
+              "coopsandbox:grant": {
+                "calls": 2,
+                "total_ms": 43.16,
+                "avg_ms": 21.582,
+                "max_ms": 42.81
+              },
+              "perf": {
+                "calls": 7,
+                "total_ms": 22.3,
+                "avg_ms": 3.186,
+                "max_ms": 7.04
+              },
+              "coopnewguest": {
+                "calls": 1,
+                "total_ms": 8.37,
+                "avg_ms": 8.371,
+                "max_ms": 8.37
+              },
+              "coopsandbox:perk": {
+                "calls": 1,
+                "total_ms": 8.18,
+                "avg_ms": 8.181,
+                "max_ms": 8.18
+              },
+              "netstatus": {
+                "calls": 2,
+                "total_ms": 5.6,
+                "avg_ms": 2.8,
+                "max_ms": 3.52
+              },
+              "coopsay": {
+                "calls": 4,
+                "total_ms": 5.19,
+                "avg_ms": 1.297,
+                "max_ms": 4.29
+              },
+              "coopsandbox:mmo_hud_batch": {
+                "calls": 6,
+                "total_ms": 1.5,
+                "avg_ms": 0.25,
+                "max_ms": 0.37
+              },
+              "coopsandbox:mmo_hud_to": {
+                "calls": 3,
+                "total_ms": 0.59,
+                "avg_ms": 0.198,
+                "max_ms": 0.23
+              },
+              "coopsandbox:vault_export": {
+                "calls": 3,
+                "total_ms": 0.54,
+                "avg_ms": 0.181,
+                "max_ms": 0.24
+              },
+              "coopsandbox:pvp": {
+                "calls": 5,
+                "total_ms": 0.54,
+                "avg_ms": 0.108,
+                "max_ms": 0.14
+              },
+              "coopsandbox:set_time": {
+                "calls": 1,
+                "total_ms": 0.19,
+                "avg_ms": 0.186,
+                "max_ms": 0.19
+              },
+              "coopsandbox:set_alignment": {
+                "calls": 1,
+                "total_ms": 0.16,
+                "avg_ms": 0.158,
+                "max_ms": 0.16
+              },
+              "coopsandbox:party": {
+                "calls": 1,
+                "total_ms": 0.13,
+                "avg_ms": 0.126,
+                "max_ms": 0.13
+              }
+            }
+          }
+        },
+        "phase3_multizone_boot_storm": {
+          "shard_count": 3,
+          "shard_boot_wall_sec": {
+            "301nar": 7.03,
+            "raid_star_forge": 8.58
+          },
+          "client_arrivals_sec": {
+            "LoadHero02": 11.27,
+            "LoadHero01": 11.44
+          },
+          "step_all": {
+            "count": 37,
+            "min_ms": 2.72,
+            "p50_ms": 3.0,
+            "p95_ms": 8.01,
+            "p99_ms": 120.1,
+            "max_ms": 120.1,
+            "avg_ms": 6.97
+          },
+          "summary": {
+            "sample_count": 8,
+            "avg_host_cpu_pct": 27.7,
+            "peak_host_cpu_pct": 30.4,
+            "peak_single_core_pct": 100.0,
+            "peak_ram_used_mb": 21330.7,
+            "min_free_ram_mb": 11362.0,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 8481,
+              "min_vram_free_mib": 3463,
+              "avg_gpu_util_pct": 49.0,
+              "peak_gpu_util_pct": 54,
+              "avg_mem_ctrl_pct": 2.9,
+              "peak_temp_c": 42
+            }
+          },
+          "snapshot": {
+            "ts": 186348.62,
+            "host": {
+              "cpu_pct": 24.7,
+              "max_core_pct": 57.9,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 21330.7,
+              "ram_free_mb": 11362.0
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 7953,
+              "vram_free_mib": 3991,
+              "gpu_util_pct": 47,
+              "mem_ctrl_util_pct": 3,
+              "temp_c": 41
+            },
+            "coordinator": {
+              "pid": 27048,
+              "cpu_pct": 3.1,
+              "rss_mb": 95.1,
+              "uss_mb": 69.8,
+              "threads": 57,
+              "handles": 398,
+              "io_read_mb": 344.3,
+              "io_write_mb": 294.64
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 12772,
+                "cpu_pct": 7.0,
+                "rss_mb": 480.1,
+                "uss_mb": 425.6,
+                "threads": 25,
+                "handles": 703,
+                "io_read_mb": 486.94,
+                "io_write_mb": 0.3,
+                "vram_mb": 235.47
+              },
+              "301nar": {
+                "pid": 23676,
+                "cpu_pct": 0.0,
+                "rss_mb": 471.7,
+                "uss_mb": 426.6,
+                "threads": 22,
+                "handles": 476,
+                "io_read_mb": 242.77,
+                "io_write_mb": 1.35,
+                "vram_mb": 249.25
+              },
+              "raid_star_forge": {
+                "pid": 55232,
+                "cpu_pct": 0.0,
+                "rss_mb": 411.7,
+                "uss_mb": 367.1,
+                "threads": 22,
+                "handles": 529,
+                "io_read_mb": 473.31,
+                "io_write_mb": 0.23,
+                "vram_mb": 241.05
+              }
+            },
+            "clients": {
+              "LoadHero01": {
+                "pid": 35464,
+                "cpu_pct": 90.8,
+                "rss_mb": 313.2,
+                "uss_mb": 265.0,
+                "threads": 22,
+                "handles": 525,
+                "io_read_mb": 701.17,
+                "io_write_mb": 0.01,
+                "vram_mb": 426.36
+              },
+              "LoadHero02": {
+                "pid": 32336,
+                "cpu_pct": 62.3,
+                "rss_mb": 478.8,
+                "uss_mb": 432.3,
+                "threads": 23,
+                "handles": 577,
+                "io_read_mb": 502.25,
+                "io_write_mb": 0.01,
+                "vram_mb": 992.68
+              }
+            }
+          },
+          "udp_mux": {
+            "sessions": 4,
+            "packets_forwarded": 4051,
+            "packets_dropped": 0,
+            "transfer_matches": 2,
+            "transfer_mismatches": 0
+          },
+          "ipc": {
+            "total_calls": 560,
+            "total_ms": 6431.46,
+            "by_verb": {
+              "netstatus": {
+                "calls": 76,
+                "total_ms": 3992.22,
+                "avg_ms": 52.529,
+                "max_ms": 3225.91
+              },
+              "dedicated:status": {
+                "calls": 6,
+                "total_ms": 978.62,
+                "avg_ms": 163.103,
+                "max_ms": 388.84
+              },
+              "dumpstate": {
+                "calls": 79,
+                "total_ms": 722.24,
+                "avg_ms": 9.142,
+                "max_ms": 60.71
+              },
+              "coopsandbox:spawn_placeable": {
+                "calls": 7,
+                "total_ms": 258.51,
+                "avg_ms": 36.93,
+                "max_ms": 50.26
+              },
+              "coopsandbox:step_bundle": {
+                "calls": 44,
+                "total_ms": 151.5,
+                "avg_ms": 3.443,
+                "max_ms": 61.85
+              },
+              "takeall": {
+                "calls": 6,
+                "total_ms": 125.18,
+                "avg_ms": 20.863,
+                "max_ms": 123.17
+              },
+              "coopsandbox:grant": {
+                "calls": 1,
+                "total_ms": 42.34,
+                "avg_ms": 42.338,
+                "max_ms": 42.34
+              },
+              "giveloot": {
+                "calls": 69,
+                "total_ms": 26.17,
+                "avg_ms": 0.379,
+                "max_ms": 9.67
+              },
+              "coopsandbox:safe_point": {
+                "calls": 4,
+                "total_ms": 20.78,
+                "avg_ms": 5.196,
+                "max_ms": 10.96
+              },
+              "coopsandbox:move": {
+                "calls": 5,
+                "total_ms": 15.64,
+                "avg_ms": 3.127,
+                "max_ms": 8.44
+              },
+              "coopsandbox:spawn": {
+                "calls": 6,
+                "total_ms": 14.82,
+                "avg_ms": 2.469,
+                "max_ms": 11.27
+              },
+              "equipslot": {
+                "calls": 40,
+                "total_ms": 14.28,
+                "avg_ms": 0.357,
+                "max_ms": 3.75
+              },
+              "closescreen": {
+                "calls": 6,
+                "total_ms": 10.03,
+                "avg_ms": 1.672,
+                "max_ms": 9.14
+              },
+              "cooplegend": {
+                "calls": 5,
+                "total_ms": 9.6,
+                "avg_ms": 1.919,
+                "max_ms": 6.4
+              },
+              "perf": {
+                "calls": 3,
+                "total_ms": 9.4,
+                "avg_ms": 3.132,
+                "max_ms": 7.03
+              },
+              "coopsay": {
+                "calls": 4,
+                "total_ms": 5.17,
+                "avg_ms": 1.293,
+                "max_ms": 4.31
+              },
+              "coopsandbox:pvp": {
+                "calls": 37,
+                "total_ms": 5.06,
+                "avg_ms": 0.137,
+                "max_ms": 0.28
+              },
+              "setposition": {
+                "calls": 9,
+                "total_ms": 3.39,
+                "avg_ms": 0.377,
+                "max_ms": 0.85
+              },
+              "addfeat": {
+                "calls": 26,
+                "total_ms": 2.94,
+                "avg_ms": 0.113,
+                "max_ms": 0.15
+              },
+              "containergive": {
+                "calls": 10,
+                "total_ms": 2.28,
+                "avg_ms": 0.228,
+                "max_ms": 0.69
+              },
+              "takefrom": {
+                "calls": 8,
+                "total_ms": 2.03,
+                "avg_ms": 0.254,
+                "max_ms": 0.77
+              },
+              "coopsandbox:mmo_hud_batch": {
+                "calls": 7,
+                "total_ms": 1.88,
+                "avg_ms": 0.268,
+                "max_ms": 0.34
+              },
+              "coopsandbox:set_alignment": {
+                "calls": 2,
+                "total_ms": 1.75,
+                "avg_ms": 0.873,
+                "max_ms": 1.55
+              },
+              "selectleader": {
+                "calls": 14,
+                "total_ms": 1.72,
+                "avg_ms": 0.123,
+                "max_ms": 0.19
+              },
+              "setvitals": {
+                "calls": 10,
+                "total_ms": 1.48,
+                "avg_ms": 0.148,
+                "max_ms": 0.26
+              },
+              "coopsandbox:vault_export": {
+                "calls": 8,
+                "total_ms": 1.44,
+                "avg_ms": 0.181,
+                "max_ms": 0.27
+              },
+              "coopsandbox:vault_import": {
+                "calls": 6,
+                "total_ms": 1.43,
+                "avg_ms": 0.238,
+                "max_ms": 0.41
+              },
+              "coopsandbox:tune_npc": {
+                "calls": 6,
+                "total_ms": 0.95,
+                "avg_ms": 0.158,
+                "max_ms": 0.22
+              },
+              "click": {
+                "calls": 6,
+                "total_ms": 0.92,
+                "avg_ms": 0.153,
+                "max_ms": 0.18
+              },
+              "coopsandbox:set_faction": {
+                "calls": 6,
+                "total_ms": 0.79,
+                "avg_ms": 0.132,
+                "max_ms": 0.16
+              },
+              "coopsandbox:interact_register": {
+                "calls": 6,
+                "total_ms": 0.73,
+                "avg_ms": 0.122,
+                "max_ms": 0.16
+              },
+              "coopsandbox:set_time": {
+                "calls": 4,
+                "total_ms": 0.71,
+                "avg_ms": 0.176,
+                "max_ms": 0.22
+              },
+              "setalign": {
+                "calls": 5,
+                "total_ms": 0.67,
+                "avg_ms": 0.134,
+                "max_ms": 0.15
+              },
+              "selectobjectbyid": {
+                "calls": 5,
+                "total_ms": 0.67,
+                "avg_ms": 0.133,
+                "max_ms": 0.15
+              },
+              "addspell": {
+                "calls": 7,
+                "total_ms": 0.61,
+                "avg_ms": 0.087,
+                "max_ms": 0.1
+              },
+              "coopchattime": {
+                "calls": 2,
+                "total_ms": 0.48,
+                "avg_ms": 0.238,
+                "max_ms": 0.34
+              },
+              "coopsandbox:redirect": {
+                "calls": 2,
+                "total_ms": 0.46,
+                "avg_ms": 0.231,
+                "max_ms": 0.24
+              },
+              "coopsandbox:open_doors": {
+                "calls": 1,
+                "total_ms": 0.46,
+                "avg_ms": 0.456,
+                "max_ms": 0.46
+              },
+              "coopsandbox:remove_object": {
+                "calls": 2,
+                "total_ms": 0.41,
+                "avg_ms": 0.204,
+                "max_ms": 0.21
+              },
+              "coopsandbox:mmo_hud_to": {
+                "calls": 2,
+                "total_ms": 0.41,
+                "avg_ms": 0.203,
+                "max_ms": 0.2
+              },
+              "coopsandbox:vault_mode": {
+                "calls": 2,
+                "total_ms": 0.4,
+                "avg_ms": 0.2,
+                "max_ms": 0.24
+              },
+              "coopsandbox:init_host": {
+                "calls": 2,
+                "total_ms": 0.34,
+                "avg_ms": 0.171,
+                "max_ms": 0.2
+              },
+              "coopchatsize": {
+                "calls": 2,
+                "total_ms": 0.34,
+                "avg_ms": 0.168,
+                "max_ms": 0.2
+              },
+              "coopsandbox:party": {
+                "calls": 2,
+                "total_ms": 0.23,
+                "avg_ms": 0.116,
+                "max_ms": 0.12
+              }
+            }
+          }
+        },
+        "phase4_active_soak": {
+          "boss_id": 176,
+          "step_all": {
+            "count": 167,
+            "min_ms": 7.08,
+            "p50_ms": 8.09,
+            "p95_ms": 14.7,
+            "p99_ms": 15.49,
+            "max_ms": 32.42,
+            "avg_ms": 8.93
+          },
+          "summary": {
+            "sample_count": 24,
+            "avg_host_cpu_pct": 23.4,
+            "peak_host_cpu_pct": 27.6,
+            "peak_single_core_pct": 68.6,
+            "peak_ram_used_mb": 21666.2,
+            "min_free_ram_mb": 11026.5,
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "peak_vram_used_mib": 8172,
+              "min_vram_free_mib": 3772,
+              "avg_gpu_util_pct": 60.9,
+              "peak_gpu_util_pct": 64,
+              "avg_mem_ctrl_pct": 3.0,
+              "peak_temp_c": 45
+            }
+          },
+          "snapshot": {
+            "ts": 186377.83,
+            "host": {
+              "cpu_pct": 23.6,
+              "max_core_pct": 55.9,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 21666.2,
+              "ram_free_mb": 11026.5
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 8167,
+              "vram_free_mib": 3777,
+              "gpu_util_pct": 61,
+              "mem_ctrl_util_pct": 3,
+              "temp_c": 45
+            },
+            "coordinator": {
+              "pid": 27048,
+              "cpu_pct": 14.9,
+              "rss_mb": 96.8,
+              "uss_mb": 71.5,
+              "threads": 57,
+              "handles": 396,
+              "io_read_mb": 344.31,
+              "io_write_mb": 295.24
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 12772,
+                "cpu_pct": 9.0,
+                "rss_mb": 485.4,
+                "uss_mb": 430.8,
+                "threads": 25,
+                "handles": 703,
+                "io_read_mb": 486.94,
+                "io_write_mb": 0.3,
+                "vram_mb": 235.47
+              },
+              "301nar": {
+                "pid": 23676,
+                "cpu_pct": 13.4,
+                "rss_mb": 483.0,
+                "uss_mb": 437.9,
+                "threads": 21,
+                "handles": 474,
+                "io_read_mb": 242.77,
+                "io_write_mb": 1.35,
+                "vram_mb": 249.25
+              },
+              "raid_star_forge": {
+                "pid": 55232,
+                "cpu_pct": 10.4,
+                "rss_mb": 446.2,
+                "uss_mb": 400.5,
+                "threads": 21,
+                "handles": 527,
+                "io_read_mb": 475.1,
+                "io_write_mb": 0.23,
+                "vram_mb": 241.05
+              }
+            },
+            "clients": {
+              "LoadHero01": {
+                "pid": 35464,
+                "cpu_pct": 80.6,
+                "rss_mb": 441.4,
+                "uss_mb": 394.7,
+                "threads": 19,
+                "handles": 522,
+                "io_read_mb": 729.63,
+                "io_write_mb": 0.01,
+                "vram_mb": 426.36
+              },
+              "LoadHero02": {
+                "pid": 32336,
+                "cpu_pct": 67.2,
+                "rss_mb": 578.8,
+                "uss_mb": 531.9,
+                "threads": 22,
+                "handles": 578,
+                "io_read_mb": 519.33,
+                "io_write_mb": 0.01,
+                "vram_mb": 992.68
+              }
+            }
+          },
+          "shard_perf": {
+            "tar_m02aa": {
+              "window": {
+                "frames": 266,
+                "loadFrames": 0,
+                "min": 2.3,
+                "avg": 4.67,
+                "p95": 8.58,
+                "p99": 10.53,
+                "max": 11.88,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 1661,
+                "loadFrames": 1,
+                "min": 0.03,
+                "avg": 3.26,
+                "p95": 7.0,
+                "p99": 9.5,
+                "max": 161.36,
+                "over20": 4,
+                "over33": 4,
+                "over50": 3
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": []
+            },
+            "301nar": {
+              "window": {
+                "frames": 785,
+                "loadFrames": 0,
+                "min": 2.31,
+                "avg": 3.36,
+                "p95": 5.38,
+                "p99": 10.23,
+                "max": 12.26,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 1008,
+                "loadFrames": 1,
+                "min": 0.03,
+                "avg": 4.11,
+                "p95": 7.4,
+                "p99": 12.1,
+                "max": 314.9,
+                "over20": 4,
+                "over33": 3,
+                "over50": 3
+              },
+              "hitchTypes": {
+                "load": 1,
+                "present": 1,
+                "resource": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 700.9,
+                  "ticks": 0,
+                  "resourceLoads": 804,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "n_commm.mdl",
+                      "ms": 119.22
+                    },
+                    {
+                      "name": "n_commf.mdl",
+                      "ms": 19.64
+                    },
+                    {
+                      "name": "n_gran",
+                      "ms": 17.6
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.32,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 581.54,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "sim-catchup:save",
+                  "frame": 3,
+                  "ms": 314.9,
+                  "ticks": 3,
+                  "resourceLoads": 16,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "amb_ventmine_a",
+                      "ms": 0.68
+                    },
+                    {
+                      "name": "al_lr_air_01",
+                      "ms": 0.63
+                    },
+                    {
+                      "name": "as_el_buzz_10",
+                      "ms": 0.43
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 314.86,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 5.45,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 11.69,
+                    "combat": 0.01,
+                    "events": 0.11,
+                    "animation": 15.81,
+                    "save": 286.89
+                  }
+                },
+                {
+                  "type": "present",
+                  "frame": 6,
+                  "ms": 243.62,
+                  "ticks": 3,
+                  "resourceLoads": 0,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 11.83,
+                    "present": 231.74,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 0.0,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.45,
+                    "combat": 0.0,
+                    "events": 0.03,
+                    "animation": 11.2,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 80,
+                  "ms": 87.07,
+                  "ticks": 2,
+                  "resourceLoads": 8,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "pfbam.mdl",
+                      "ms": 16.26
+                    },
+                    {
+                      "name": "pfbama01",
+                      "ms": 15.86
+                    },
+                    {
+                      "name": "pfhb05",
+                      "ms": 11.53
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 86.79,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 56.66,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.32,
+                    "combat": 0.0,
+                    "events": 0.04,
+                    "animation": 4.59,
+                    "save": 0.0
+                  }
+                }
+              ]
+            },
+            "raid_star_forge": {
+              "window": {
+                "frames": 788,
+                "loadFrames": 0,
+                "min": 2.08,
+                "avg": 2.84,
+                "p95": 4.02,
+                "p99": 5.42,
+                "max": 13.07,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 950,
+                "loadFrames": 1,
+                "min": 0.23,
+                "avg": 2.93,
+                "p95": 4.4,
+                "p99": 6.1,
+                "max": 57.85,
+                "over20": 2,
+                "over33": 1,
+                "over50": 1
+              },
+              "hitchTypes": {
+                "load": 1,
+                "sim-catchup:save": 1
+              },
+              "hitches": [
+                {
+                  "type": "load",
+                  "frame": 1,
+                  "ms": 288.89,
+                  "ticks": 0,
+                  "resourceLoads": 405,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "n_darthmalak.mdl",
+                      "ms": 23.38
+                    },
+                    {
+                      "name": "m45ad_02a.mdl",
+                      "ms": 22.61
+                    },
+                    {
+                      "name": "pmhc01",
+                      "ms": 7.12
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.4,
+                    "sim": 0.0,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 203.9,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "sim-catchup:save",
+                  "frame": 3,
+                  "ms": 57.85,
+                  "ticks": 3,
+                  "resourceLoads": 6,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "al_vx_forcfldrm",
+                      "ms": 2.82
+                    },
+                    {
+                      "name": "al_vx_forcfield2",
+                      "ms": 0.55
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 57.82,
+                    "present": 0.0,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 3.93,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 7.74,
+                    "combat": 0.01,
+                    "events": 0.07,
+                    "animation": 3.57,
+                    "save": 46.22
+                  }
+                }
+              ]
+            }
+          },
+          "client_perf": {
+            "LoadHero01": {
+              "window": {
+                "frames": 3859,
+                "loadFrames": 0,
+                "min": 3.24,
+                "avg": 6.96,
+                "p95": 8.61,
+                "p99": 13.9,
+                "max": 13.95,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 9529,
+                "loadFrames": 2,
+                "min": 1.54,
+                "avg": 7.32,
+                "p95": 7.4,
+                "p99": 13.0,
+                "max": 3232.12,
+                "over20": 6,
+                "over33": 4,
+                "over50": 4
+              },
+              "hitchTypes": {
+                "load": 2,
+                "resource": 4
+              },
+              "hitches": [
+                {
+                  "type": "resource",
+                  "frame": 5048,
+                  "ms": 3232.12,
+                  "ticks": 1,
+                  "resourceLoads": 927,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 76,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "p_carthbb.mdl",
+                      "ms": 22.68
+                    },
+                    {
+                      "name": "p_carthbb01",
+                      "ms": 14.22
+                    },
+                    {
+                      "name": "p_carthh01",
+                      "ms": 7.07
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 0.02,
+                    "present": 0.4,
+                    "render": 0.0,
+                    "swap": 0.0,
+                    "audio": 0.0,
+                    "resource": 125.74,
+                    "script": 0.0,
+                    "shader": 27.58,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.01
+                  }
+                },
+                {
+                  "type": "load",
+                  "frame": 5068,
+                  "ms": 783.0,
+                  "ticks": 1,
+                  "resourceLoads": 753,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "pmbam.mdl",
+                      "ms": 112.5
+                    },
+                    {
+                      "name": "n_commf.mdl",
+                      "ms": 21.41
+                    },
+                    {
+                      "name": "n_sullustan",
+                      "ms": 17.03
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 3.3,
+                    "present": 226.19,
+                    "render": 24.01,
+                    "swap": 0.49,
+                    "audio": 0.0,
+                    "resource": 450.92,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 5070,
+                  "ms": 66.93,
+                  "ticks": 1,
+                  "resourceLoads": 61,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "pfbama01",
+                      "ms": 4.12
+                    },
+                    {
+                      "name": "pmha01",
+                      "ms": 3.96
+                    },
+                    {
+                      "name": "pfbamb01",
+                      "ms": 3.9
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 59.01,
+                    "present": 1.5,
+                    "render": 6.02,
+                    "swap": 0.24,
+                    "audio": 0.0,
+                    "resource": 48.34,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                }
+              ]
+            },
+            "LoadHero02": {
+              "window": {
+                "frames": 3866,
+                "loadFrames": 0,
+                "min": 3.85,
+                "avg": 6.95,
+                "p95": 6.99,
+                "p99": 7.06,
+                "max": 15.7,
+                "over20": 0,
+                "over33": 0,
+                "over50": 0
+              },
+              "session": {
+                "frames": 7636,
+                "loadFrames": 2,
+                "min": 2.28,
+                "avg": 6.98,
+                "p95": 7.0,
+                "p99": 7.2,
+                "max": 126.96,
+                "over20": 4,
+                "over33": 3,
+                "over50": 3
+              },
+              "hitchTypes": {
+                "load": 2,
+                "resource": 2,
+                "unaccounted": 1
+              },
+              "hitches": [
+                {
+                  "type": "resource",
+                  "frame": 107,
+                  "ms": 126.96,
+                  "ticks": 0,
+                  "resourceLoads": 95,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "pfhc01.mdl",
+                      "ms": 9.86
+                    },
+                    {
+                      "name": "pfbbl01",
+                      "ms": 4.56
+                    },
+                    {
+                      "name": "pmbbl01",
+                      "ms": 3.8
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 0.0,
+                    "present": 0.85,
+                    "render": 51.44,
+                    "swap": 0.26,
+                    "audio": 0.0,
+                    "resource": 67.84,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "load",
+                  "frame": 109,
+                  "ms": 391.36,
+                  "ticks": 0,
+                  "resourceLoads": 664,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "c_ithorian.mdl",
+                      "ms": 4.92
+                    },
+                    {
+                      "name": "c_drdwar01",
+                      "ms": 4.74
+                    },
+                    {
+                      "name": "n_duros.mdl",
+                      "ms": 4.73
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 0.0,
+                    "present": 49.83,
+                    "render": 19.69,
+                    "swap": 0.68,
+                    "audio": 0.0,
+                    "resource": 269.6,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "resource",
+                  "frame": 110,
+                  "ms": 77.58,
+                  "ticks": 1,
+                  "resourceLoads": 61,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "pmbd02",
+                      "ms": 5.2
+                    },
+                    {
+                      "name": "pmbd01",
+                      "ms": 4.15
+                    },
+                    {
+                      "name": "pmbam01",
+                      "ms": 3.4
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 71.21,
+                    "present": 1.19,
+                    "render": 4.47,
+                    "swap": 0.66,
+                    "audio": 0.0,
+                    "resource": 58.97,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "unaccounted",
+                  "frame": 3103,
+                  "ms": 99.86,
+                  "ticks": 0,
+                  "resourceLoads": 16,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": false,
+                  "slowest": [
+                    {
+                      "name": "p_carthbb01",
+                      "ms": 2.77
+                    },
+                    {
+                      "name": "p_carthbb.mdl",
+                      "ms": 2.6
+                    },
+                    {
+                      "name": "loadscreen3",
+                      "ms": 1.81
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.01,
+                    "sim": 0.0,
+                    "present": 0.4,
+                    "render": 26.77,
+                    "swap": 0.31,
+                    "audio": 0.0,
+                    "resource": 11.86,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                },
+                {
+                  "type": "load",
+                  "frame": 3126,
+                  "ms": 251.27,
+                  "ticks": 1,
+                  "resourceLoads": 183,
+                  "scriptRuns": 0,
+                  "shaderCompiles": 0,
+                  "load": true,
+                  "slowest": [
+                    {
+                      "name": "m45ad_02a.mdl",
+                      "ms": 22.82
+                    },
+                    {
+                      "name": "n_darthmalak.mdl",
+                      "ms": 22.26
+                    },
+                    {
+                      "name": "fx_lightning",
+                      "ms": 7.71
+                    }
+                  ],
+                  "phases": {
+                    "input": 0.02,
+                    "sim": 1.69,
+                    "present": 93.66,
+                    "render": 21.36,
+                    "swap": 0.62,
+                    "audio": 0.0,
+                    "resource": 113.21,
+                    "script": 0.0,
+                    "shader": 0.0,
+                    "module": 0.0,
+                    "combat": 0.0,
+                    "events": 0.0,
+                    "animation": 0.0,
+                    "save": 0.0
+                  }
+                }
+              ]
+            }
+          },
+          "udp_mux": {
+            "sessions": 2,
+            "packets_forwarded": 7662,
+            "packets_dropped": 0,
+            "transfer_matches": 2,
+            "transfer_mismatches": 0
+          },
+          "ipc": {
+            "total_calls": 661,
+            "total_ms": 1838.73,
+            "by_verb": {
+              "coopsandbox:step_bundle": {
+                "calls": 546,
+                "total_ms": 1572.03,
+                "avg_ms": 2.879,
+                "max_ms": 7.33
+              },
+              "coopsandbox:spawn_placeable": {
+                "calls": 2,
+                "total_ms": 63.44,
+                "avg_ms": 31.72,
+                "max_ms": 44.97
+              },
+              "coopsay": {
+                "calls": 14,
+                "total_ms": 49.91,
+                "avg_ms": 3.565,
+                "max_ms": 7.13
+              },
+              "coopattack": {
+                "calls": 8,
+                "total_ms": 39.84,
+                "avg_ms": 4.979,
+                "max_ms": 7.3
+              },
+              "coopsandbox:mmo_hud_to": {
+                "calls": 37,
+                "total_ms": 37.57,
+                "avg_ms": 1.016,
+                "max_ms": 5.84
+              },
+              "perf": {
+                "calls": 15,
+                "total_ms": 33.56,
+                "avg_ms": 2.237,
+                "max_ms": 7.32
+              },
+              "coopsandbox:safe_point": {
+                "calls": 4,
+                "total_ms": 23.11,
+                "avg_ms": 5.778,
+                "max_ms": 11.4
+              },
+              "coopsandbox:vault_export": {
+                "calls": 10,
+                "total_ms": 5.44,
+                "avg_ms": 0.544,
+                "max_ms": 2.51
+              },
+              "coopsandbox:npc_bark": {
+                "calls": 4,
+                "total_ms": 3.51,
+                "avg_ms": 0.877,
+                "max_ms": 2.51
+              },
+              "coopsandbox:telegraph_clear": {
+                "calls": 4,
+                "total_ms": 3.25,
+                "avg_ms": 0.811,
+                "max_ms": 2.45
+              },
+              "coopsandbox:move": {
+                "calls": 1,
+                "total_ms": 1.5,
+                "avg_ms": 1.499,
+                "max_ms": 1.5
+              },
+              "coopsandbox:telegraph": {
+                "calls": 4,
+                "total_ms": 1.41,
+                "avg_ms": 0.352,
+                "max_ms": 0.45
+              },
+              "coopsandbox:spawn": {
+                "calls": 1,
+                "total_ms": 1.34,
+                "avg_ms": 1.339,
+                "max_ms": 1.34
+              },
+              "coopsandbox:aoe_resolve": {
+                "calls": 5,
+                "total_ms": 1.02,
+                "avg_ms": 0.204,
+                "max_ms": 0.31
+              },
+              "coopsandbox:tune_npc": {
+                "calls": 3,
+                "total_ms": 0.75,
+                "avg_ms": 0.249,
+                "max_ms": 0.34
+              },
+              "netstatus": {
+                "calls": 1,
+                "total_ms": 0.7,
+                "avg_ms": 0.701,
+                "max_ms": 0.7
+              },
+              "coopsandbox:vfx": {
+                "calls": 1,
+                "total_ms": 0.2,
+                "avg_ms": 0.199,
+                "max_ms": 0.2
+              },
+              "coopsandbox:sethp": {
+                "calls": 1,
+                "total_ms": 0.16,
+                "avg_ms": 0.156,
+                "max_ms": 0.16
+              }
+            }
+          },
+          "sqlite_mb": {},
+          "cprofile_top_cum": [
+            "         1819537 function calls (1664982 primitive calls) in 1.476 seconds",
+            "",
+            "   Ordered by: cumulative time",
+            "   List reduced from 314 to 20 due to restriction <20>",
+            "",
+            "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+            "  501/167    0.004    0.000    1.190    0.007 thread.py:54(run)",
+            "  501/167    0.005    0.000    1.185    0.007 sandbox_cluster.py:1600(_step_one_shard)",
+            "  501/167    0.077    0.000    1.161    0.007 sandbox_server.py:2207(step)",
+            "  501/257    0.046    0.000    0.944    0.004 mmo_director.py:2056(_update_combat_and_spawns)",
+            "  559/214    0.004    0.000    0.928    0.004 sandbox_server.py:1247(_sandbox_op)",
+            "  501/260    0.007    0.000    0.878    0.003 mmo_chat_commands.py:175(_sync_guest_party_and_pvp)",
+            "  334/219    0.002    0.000    0.808    0.004 mmo_raids.py:611(effective_cpp_party_id)",
+            "      167    0.001    0.000    0.778    0.005 mmo_raids.py:599(ops_of)",
+            "  565/220    0.005    0.000    0.738    0.003 mmo_fullscale_load_benchmark.py:160(wrapped)",
+            "  565/220    0.006    0.000    0.679    0.003 engine.py:137(cmd)",
+            "      213    0.002    0.000    0.532    0.002 cluster_store.py:254(_ensure_schema_unlocked)",
+            "      213    0.009    0.000    0.498    0.002 pathlib.py:886(is_file)",
+            "     1124    0.003    0.000    0.420    0.000 __init__.py:299(loads)",
+            "     1124    0.003    0.000    0.407    0.000 decoder.py:333(decode)",
+            "     1124    0.371    0.000    0.371    0.000 decoder.py:344(raw_decode)",
+            "      167    0.002    0.000    0.261    0.002 mmo_raids.py:551(_load_unlocked)",
+            "  733/382    0.021    0.000    0.242    0.001 socket.py:706(readinto)",
+            "  565/226    0.012    0.000    0.233    0.001 {method 'readline' of '_io.BufferedReader' objects}",
+            "      167    0.028    0.000    0.224    0.001 cluster_store.py:938(load_ops_groups_unlocked)",
+            "      213    0.005    0.000    0.196    0.001 pathlib.py:835(stat)",
+            "",
+            ""
+          ],
+          "cprofile_top_self": [
+            "         1819537 function calls (1664982 primitive calls) in 1.476 seconds",
+            "",
+            "   Ordered by: internal time",
+            "   List reduced from 314 to 15 due to restriction <15>",
+            "",
+            "   ncalls  tottime  percall  cumtime  percall filename:lineno(function)",
+            "     1124    0.371    0.000    0.371    0.000 decoder.py:344(raw_decode)",
+            "  733/382    0.213    0.000    0.020    0.000 {method 'recv_into' of '_socket.socket' objects}",
+            "   831766    0.107    0.000    0.107    0.000 {method 'get' of 'dict' objects}",
+            "  501/167    0.077    0.000    1.161    0.007 sandbox_server.py:2207(step)",
+            "      501    0.050    0.000    0.114    0.000 sandbox_cluster.py:1430(_collect_shard_npcs)",
+            "  501/257    0.046    0.000    0.944    0.004 mmo_director.py:2056(_update_combat_and_spawns)",
+            "154176/55824    0.030    0.000    0.058    0.000 encoder.py:334(_iterencode_dict)",
+            "      167    0.028    0.000    0.224    0.001 cluster_store.py:938(load_ops_groups_unlocked)",
+            "      501    0.027    0.000    0.045    0.000 mmo_director.py:633(_clear_story_blockers)",
+            "   329494    0.025    0.000    0.025    0.000 {built-in method builtins.isinstance}",
+            "    11857    0.023    0.000    0.026    0.000 sandbox_cluster.py:1436(upsert)",
+            "  565/233    0.022    0.000    0.006    0.000 {method 'sendall' of '_socket.socket' objects}",
+            "  733/382    0.021    0.000    0.242    0.001 socket.py:706(readinto)",
+            "      501    0.020    0.000    0.036    0.000 mmo_director.py:287(strip_and_seed_containers)",
+            "99808/50544    0.019    0.000    0.047    0.000 encoder.py:278(_iterencode_list)",
+            "",
+            ""
+          ]
+        },
+        "phase5_return_and_hibernate": {
+          "return_arrivals_sec": {
+            "LoadHero02": 7.22,
+            "LoadHero01": 7.41
+          },
+          "return_step_all": {
+            "count": 4,
+            "min_ms": 5.52,
+            "p50_ms": 7.99,
+            "p95_ms": 56.57,
+            "p99_ms": 56.57,
+            "max_ms": 56.57,
+            "avg_ms": 18.91
+          },
+          "hibernated_in_sec": 35.58,
+          "remaining_shards": [
+            "tar_m02aa"
+          ],
+          "post_hibernation_step_all": {
+            "count": 29,
+            "min_ms": 2.7,
+            "p50_ms": 3.03,
+            "p95_ms": 4.71,
+            "p99_ms": 4.89,
+            "max_ms": 4.89,
+            "avg_ms": 3.35
+          },
+          "snapshot": {
+            "ts": 186421.16,
+            "host": {
+              "cpu_pct": 21.6,
+              "max_core_pct": 61.0,
+              "ram_total_mb": 32692.7,
+              "ram_used_mb": 20750.5,
+              "ram_free_mb": 11942.3
+            },
+            "gpu": {
+              "name": "NVIDIA GeForce RTX 5070",
+              "vram_total_mib": 12227,
+              "vram_used_mib": 7608,
+              "vram_free_mib": 4336,
+              "gpu_util_pct": 44,
+              "mem_ctrl_util_pct": 2,
+              "temp_c": 45
+            },
+            "coordinator": {
+              "pid": 27048,
+              "cpu_pct": 8.6,
+              "rss_mb": 98.3,
+              "uss_mb": 73.0,
+              "threads": 54,
+              "handles": 381,
+              "io_read_mb": 344.31,
+              "io_write_mb": 296.05
+            },
+            "shards": {
+              "tar_m02aa": {
+                "pid": 12772,
+                "cpu_pct": 8.7,
+                "rss_mb": 494.0,
+                "uss_mb": 439.4,
+                "threads": 18,
+                "handles": 691,
+                "io_read_mb": 487.51,
+                "io_write_mb": 0.3,
+                "vram_mb": 237.47
+              }
+            },
+            "clients": {
+              "LoadHero01": {
+                "pid": 35464,
+                "cpu_pct": 57.1,
+                "rss_mb": 449.1,
+                "uss_mb": 402.4,
+                "threads": 19,
+                "handles": 575,
+                "io_read_mb": 1208.99,
+                "io_write_mb": 0.02,
+                "vram_mb": 351.47
+              },
+              "LoadHero02": {
+                "pid": 32336,
+                "cpu_pct": 61.4,
+                "rss_mb": 616.7,
+                "uss_mb": 569.8,
+                "threads": 19,
+                "handles": 575,
+                "io_read_mb": 537.73,
+                "io_write_mb": 0.02,
+                "vram_mb": 991.49
+              }
+            }
+          },
+          "udp_mux": {
+            "sessions": 2,
+            "packets_forwarded": 12580,
+            "packets_dropped": 0,
+            "transfer_matches": 4,
+            "transfer_mismatches": 0
+          },
+          "ipc": {
+            "total_calls": 494,
+            "total_ms": 7937.05,
+            "by_verb": {
+              "netstatus": {
+                "calls": 12,
+                "total_ms": 6797.07,
+                "avg_ms": 566.422,
+                "max_ms": 6565.1
+              },
+              "coopsandbox:step_bundle": {
+                "calls": 361,
+                "total_ms": 921.08,
+                "avg_ms": 2.551,
+                "max_ms": 8.44
+              },
+              "dumpstate": {
+                "calls": 5,
+                "total_ms": 50.19,
+                "avg_ms": 10.037,
+                "max_ms": 21.18
+              },
+              "coopsandbox:mmo_hud_batch": {
+                "calls": 45,
+                "total_ms": 48.76,
+                "avg_ms": 1.083,
+                "max_ms": 4.76
+              },
+              "coopsandbox:vault_import": {
+                "calls": 2,
+                "total_ms": 38.42,
+                "avg_ms": 19.208,
+                "max_ms": 38.21
+              },
+              "coopsandbox:safe_point": {
+                "calls": 4,
+                "total_ms": 27.93,
+                "avg_ms": 6.984,
+                "max_ms": 12.77
+              },
+              "coopsandbox:spawn_placeable": {
+                "calls": 1,
+                "total_ms": 26.82,
+                "avg_ms": 26.816,
+                "max_ms": 26.82
+              },
+              "coopsandbox:vault_export": {
+                "calls": 14,
+                "total_ms": 7.23,
+                "avg_ms": 0.516,
+                "max_ms": 2.1
+              },
+              "coopsandbox:spawn": {
+                "calls": 6,
+                "total_ms": 4.47,
+                "avg_ms": 0.744,
+                "max_ms": 1.36
+              },
+              "coopsandbox:remove_object": {
+                "calls": 7,
+                "total_ms": 4.03,
+                "avg_ms": 0.575,
+                "max_ms": 2.15
+              },
+              "coopsandbox:mmo_hud_to": {
+                "calls": 4,
+                "total_ms": 3.33,
+                "avg_ms": 0.832,
+                "max_ms": 2.4
+              },
+              "coopsandbox:redirect": {
+                "calls": 2,
+                "total_ms": 2.91,
+                "avg_ms": 1.454,
+                "max_ms": 2.73
+              },
+              "coopsandbox:pvp": {
+                "calls": 10,
+                "total_ms": 1.16,
+                "avg_ms": 0.116,
+                "max_ms": 0.18
+              },
+              "coopsandbox:tune_npc": {
+                "calls": 7,
+                "total_ms": 1.11,
+                "avg_ms": 0.159,
+                "max_ms": 0.21
+              },
+              "coopsandbox:set_alignment": {
+                "calls": 2,
+                "total_ms": 0.47,
+                "avg_ms": 0.234,
+                "max_ms": 0.29
+              },
+              "coopsandbox:set_level": {
+                "calls": 1,
+                "total_ms": 0.4,
+                "avg_ms": 0.402,
+                "max_ms": 0.4
+              },
+              "coopsandbox:set_time": {
+                "calls": 2,
+                "total_ms": 0.33,
+                "avg_ms": 0.167,
+                "max_ms": 0.17
+              },
+              "dedicated:shutdown": {
+                "calls": 2,
+                "total_ms": 0.3,
+                "avg_ms": 0.149,
+                "max_ms": 0.17
+              },
+              "coopsay": {
+                "calls": 2,
+                "total_ms": 0.29,
+                "avg_ms": 0.146,
+                "max_ms": 0.15
+              },
+              "coopsandbox:party": {
+                "calls": 2,
+                "total_ms": 0.28,
+                "avg_ms": 0.141,
+                "max_ms": 0.17
+              },
+              "coopsandbox:npc_bark": {
+                "calls": 1,
+                "total_ms": 0.23,
+                "avg_ms": 0.233,
+                "max_ms": 0.23
+              },
+              "coopsandbox:sethp": {
+                "calls": 1,
+                "total_ms": 0.15,
+                "avg_ms": 0.147,
+                "max_ms": 0.15
+              },
+              "coopsandbox:telegraph_clear": {
+                "calls": 1,
+                "total_ms": 0.11,
+                "avg_ms": 0.106,
+                "max_ms": 0.11
+              }
+            }
+          }
+        }
+      },
+      "safety_stop_reason": "",
+      "orphan_engine_count": 0,
+      "all_passed": true
+    }
+  }
+}

@@ -535,7 +535,9 @@ void CharacterGeneration::finish() {
         // stand-in, or there is nothing to hand control back to.
         party.setActualPlayer(player);
 
-        std::string moduleName(!_game.isTSL() ? "end_m01aa" : "001ebo");
+        std::string moduleName = !_automationStartModule.empty()
+                                     ? _automationStartModule
+                                     : (!_game.isTSL() ? "end_m01aa" : "001ebo");
         _game.loadModule(moduleName);
     }
 }
@@ -545,7 +547,7 @@ const Character *CharacterGeneration::quickCharacterForAutomation(int classSlot)
 }
 
 void CharacterGeneration::finishQuickForAutomation(int classSlot, std::string name, const CreatureAttributes *attributes,
-                                                   int goodEvil) {
+                                                   int goodEvil, std::string startModule) {
     const Character *slot = _classSelection ? _classSelection->classButtonCharacter(classSlot) : nullptr;
     if (!slot) {
         throw std::out_of_range("Class slot is out of range: " + std::to_string(classSlot));
@@ -562,8 +564,16 @@ void CharacterGeneration::finishQuickForAutomation(int classSlot, std::string na
     }
     _type = Type::Quick;
     _automationGoodEvil = goodEvil;
-    finish();
+    _automationStartModule = std::move(startModule);
+    try {
+        finish();
+    } catch (...) {
+        _automationGoodEvil = -1;
+        _automationStartModule.clear();
+        throw;
+    }
     _automationGoodEvil = -1;
+    _automationStartModule.clear();
 }
 
 void CharacterGeneration::setCharacter(Character character) {

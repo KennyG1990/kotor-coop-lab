@@ -39,6 +39,15 @@ std::string validateDedicatedSettings(const DedicatedSettings &settings) {
     if (settings.saveSlot < 2) {
         return "dedicated-save-slot 0 and 1 are the quick and auto saves; use 2 or more";
     }
+    if (!settings.startModule.empty()) {
+        bool validModule = settings.startModule.size() <= 32 &&
+                           std::all_of(settings.startModule.begin(), settings.startModule.end(), [](unsigned char c) {
+                               return std::isalnum(c) || c == '_' || c == '-';
+                           });
+        if (!validModule) {
+            return "dedicated-start-module must be 1 to 32 alphanumeric, underscore, or hyphen characters";
+        }
+    }
     return std::string();
 }
 

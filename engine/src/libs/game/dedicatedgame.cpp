@@ -9,6 +9,10 @@
 #include "reone/game/savegame.h"
 #include "reone/system/logutil.h"
 
+#include <algorithm>
+#include <boost/algorithm/string.hpp>
+#include <cctype>
+
 namespace reone {
 
 namespace game {
@@ -57,9 +61,20 @@ bool DedicatedGameBackend::loadSave(uint32_t slot, std::string &error) {
 }
 
 bool DedicatedGameBackend::startNewGame(const std::string &module, std::string &error) {
+    if (!module.empty()) {
+        bool valid = module.size() <= 32 &&
+                     std::all_of(module.begin(), module.end(), [](unsigned char c) {
+                         return std::isalnum(c) || c == '_' || c == '-';
+                     });
+        if (!valid) {
+            error = "invalid dedicated start module: " + module;
+            return false;
+        }
+    }
     try {
         // The same quick start a harness uses: class slot 2, no character screens.
-        if (!_runCommand("newgame 2 Server")) {
+        std::string cmd = module.empty() ? std::string("newgame 2 Server") : ("newgame 2 Server --module " + module);
+        if (!_runCommand(cmd)) {
             error = "the newgame command failed (see the log)";
             return false;
         }
@@ -78,6 +93,9 @@ bool DedicatedGameBackend::worldReady() {
     if (!_pendingWarp.empty()) {
         auto module = _pendingWarp;
         _pendingWarp.clear();
+        if (boost::iequals(currentModule(), module)) {
+            return true;
+        }
         info("Dedicated host: warping to " + module);
         _runCommand("warp " + module);
         return false; // the warp loads over the next frames

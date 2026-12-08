@@ -2787,6 +2787,25 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             return false;
         }
     };
+    auto appendPollEventsFields = [&](boost::json::object &target) {
+        boost::json::array chatArr;
+        boost::json::array chatEventsArr;
+        const auto &lines = _chatLog.lines();
+        const size_t count = std::min<size_t>(lines.size(), 100);
+        for (size_t i = lines.size() - count; i < lines.size(); ++i) {
+            chatArr.push_back(boost::json::value(lines[i].name + ": " + lines[i].text));
+            boost::json::object evObj;
+            evObj["sender"] = lines[i].sender;
+            evObj["name"] = lines[i].name;
+            evObj["text"] = lines[i].text;
+            evObj["time"] = lines[i].time;
+            chatEventsArr.push_back(std::move(evObj));
+        }
+        target["chat"] = std::move(chatArr);
+        target["chat_events"] = std::move(chatEventsArr);
+        target["events"] = drainInteractionsJson();
+        target["messages"] = drainClusterChatJson();
+    };
 
     if (op == "init_host") {
         _sandboxHostActive = true;
@@ -4359,24 +4378,47 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
     }
 
     if (op == "poll_events") {
-        boost::json::array chatArr;
-        boost::json::array chatEventsArr;
-        const auto &lines = _chatLog.lines();
-        const size_t count = std::min<size_t>(lines.size(), 100);
-        for (size_t i = lines.size() - count; i < lines.size(); ++i) {
-            chatArr.push_back(boost::json::value(lines[i].name + ": " + lines[i].text));
-            boost::json::object evObj;
-            evObj["sender"] = lines[i].sender;
-            evObj["name"] = lines[i].name;
-            evObj["text"] = lines[i].text;
-            evObj["time"] = lines[i].time;
-            chatEventsArr.push_back(std::move(evObj));
+        out["ok"] = true;
+        appendPollEventsFields(out);
+        return "";
+    }
+
+    if (op == "step_bundle") {
+        float radius = 1000.0f;
+        if (args.size() >= 2) {
+            if (!parseFloat(args[1], radius) || radius < 0.0f || radius > 100000.0f) {
+                return "Usage: coopsandbox step_bundle [radius] [include_actions=1|0]";
+            }
+        }
+        int includeActions = 1;
+        if (args.size() >= 3) {
+            if (!parseInt(args[2], includeActions) || (includeActions != 0 && includeActions != 1)) {
+                return "Usage: coopsandbox step_bundle [radius] [include_actions=1|0]";
+            }
         }
         out["ok"] = true;
-        out["chat"] = std::move(chatArr);
-        out["chat_events"] = std::move(chatEventsArr);
-        out["events"] = drainInteractionsJson();
-        out["messages"] = drainClusterChatJson();
+        out["dump"] = boost::json::parse(_game.dumpStateJson(radius));
+        out["net"] = statusJson();
+        appendPollEventsFields(out);
+        boost::json::object guestActions;
+        if (includeActions != 0) {
+            for (const auto &[connection, client] : _clients) {
+                if (!client.welcomed || !client.guestId) {
+                    continue;
+                }
+                auto obj = _game.getObjectById(client.guestId);
+                if (!obj || !obj->isRuntimeLive() || obj->actions().empty()) {
+                    continue;
+                }
+                auto dumped = boost::json::parse(_game.dumpObjectJson(*obj, false));
+                if (dumped.is_object()) {
+                    if (auto it = dumped.as_object().find("actions"); it != dumped.as_object().end()) {
+                        guestActions[std::to_string(client.guestId)] = it->value();
+                    }
+                }
+            }
+        }
+        out["guest_actions"] = std::move(guestActions);
         return "";
     }
 
@@ -4485,6 +4527,84 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         hostNotice(*client, NoticeKind::MmoHudState, args[2]);
         out["ok"] = true;
         out["guest"] = client->name;
+        out["updates"] = _mmoHudUpdates;
+        return "";
+    }
+
+    if (op == "mmo_hud_batch") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox mmo_hud_batch <base64_json_array>";
+        }
+        constexpr size_t kMaxHudBatchInputBytes = 48 * 1024;
+        constexpr size_t kMaxHudBatchEntries = 32;
+        if (args[1].size() > kMaxHudBatchInputBytes) {
+            return "coopsandbox mmo_hud_batch: payload too large";
+        }
+        boost::json::value batchVal;
+        try {
+            batchVal = boost::json::parse(decodeBase64(args[1]));
+        } catch (const std::exception &e) {
+            return std::string("coopsandbox mmo_hud_batch: ") + e.what();
+        }
+        if (!batchVal.is_array()) {
+            return "coopsandbox mmo_hud_batch: expected json array";
+        }
+        const auto &batchArr = batchVal.as_array();
+        if (batchArr.size() > kMaxHudBatchEntries) {
+            return "coopsandbox mmo_hud_batch: too many entries";
+        }
+        struct HudBatchEntry {
+            std::string who;
+            std::string b64;
+            std::string jsonText;
+        };
+        std::vector<HudBatchEntry> entries;
+        entries.reserve(batchArr.size());
+        for (const auto &item : batchArr) {
+            if (!item.is_array() || item.as_array().size() != 2) {
+                return "coopsandbox mmo_hud_batch: each item must be [who, b64_json]";
+            }
+            const auto &pair = item.as_array();
+            if (!pair[0].is_string() || !pair[1].is_string()) {
+                return "coopsandbox mmo_hud_batch: invalid entry types";
+            }
+            std::string who(pair[0].as_string().c_str());
+            std::string b64(pair[1].as_string().c_str());
+            if (who.empty() || who.size() > 64) {
+                return "coopsandbox mmo_hud_batch: invalid player identifier";
+            }
+            if (b64.size() > kMaxStructuredNoticeBytes) {
+                return "coopsandbox mmo_hud_batch: entry payload too large";
+            }
+            std::string jsonText;
+            try {
+                jsonText = decodeBase64(b64);
+                auto parsedItem = boost::json::parse(jsonText);
+                if (!parsedItem.is_object()) {
+                    return "coopsandbox mmo_hud_batch: entry must decode to json object";
+                }
+            } catch (const std::exception &e) {
+                return std::string("coopsandbox mmo_hud_batch: ") + e.what();
+            }
+            entries.push_back(HudBatchEntry {std::move(who), std::move(b64), std::move(jsonText)});
+        }
+        int sent = 0;
+        int skipped = 0;
+        for (const auto &entry : entries) {
+            auto *client = findClient(entry.who);
+            if (!client || !client->welcomed) {
+                ++skipped;
+                continue;
+            }
+            if (!applyMmoHudJson(entry.jsonText)) {
+                return "coopsandbox mmo_hud_batch: invalid json";
+            }
+            hostNotice(*client, NoticeKind::MmoHudState, entry.b64);
+            ++sent;
+        }
+        out["ok"] = true;
+        out["sent"] = sent;
+        out["skipped"] = skipped;
         out["updates"] = _mmoHudUpdates;
         return "";
     }

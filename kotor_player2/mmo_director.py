@@ -1900,12 +1900,8 @@ class WorldDirectorMixin:
             self._say(f"[FORCE COMBO: {combo_label}] {primer_name} + {det_name} unleashed {burst} resonance damage!")
         return True
 
-    def _poll_force_combos(self, living_guests, by_id, now):
-        for k in [key for key, exp in self._seen_cast_keys.items() if now > exp]:
-            del self._seen_cast_keys[k]
-        for k in [tid for tid, pr in self._force_primers.items() if now > float(pr.get('expires_at') or 0.0)]:
-            del self._force_primers[k]
-        has_combat_entities = bool(
+    def _has_combat_entities(self) -> bool:
+        return bool(
             (not self._zone_is_safe())
             or self.boss
             or self.camps
@@ -1918,7 +1914,13 @@ class WorldDirectorMixin:
                 for sp in (self.dq_spawns or {}).values()
             )
         )
-        if not has_combat_entities:
+
+    def _poll_force_combos(self, living_guests, by_id, now, *, guest_actions=None):
+        for k in [key for key, exp in self._seen_cast_keys.items() if now > exp]:
+            del self._seen_cast_keys[k]
+        for k in [tid for tid, pr in self._force_primers.items() if now > float(pr.get('expires_at') or 0.0)]:
+            del self._force_primers[k]
+        if not self._has_combat_entities():
             return
         for c in living_guests or ():
             g = c.get('guest') or {}
@@ -1926,11 +1928,15 @@ class WorldDirectorMixin:
             gname = g.get('name') or c.get('name')
             if not gid or not gname:
                 continue
-            try:
-                odump = self.host.state(f'dumpobject {int(gid)}')
-            except Exception:
-                continue
-            for act in (odump or {}).get('actions') or ():
+            if guest_actions is not None:
+                actions = guest_actions.get(str(int(gid))) or guest_actions.get(int(gid)) or ()
+            else:
+                try:
+                    odump = self.host.state(f'dumpobject {int(gid)}')
+                except Exception:
+                    continue
+                actions = (odump or {}).get('actions') or ()
+            for act in actions:
                 if not isinstance(act, dict):
                     continue
                 atype = str(act.get('type') or '').strip().lower()
@@ -2047,7 +2053,7 @@ class WorldDirectorMixin:
                         self.broadcast_world_event(cres['message'])
                     break
 
-    def _update_combat_and_spawns(self, net, dump, now):
+    def _update_combat_and_spawns(self, net, dump, now, *, guest_actions=None):
         by_id = {x.get('id'): x for x in (dump.get('nearby') or []) if isinstance(x, dict) and x.get('id')}
         clients = net.get('clients') or []
         self._sync_guest_party_and_pvp(clients, now)
@@ -2311,7 +2317,7 @@ class WorldDirectorMixin:
         self._respawn_due_patrols(now, living_guests=living_guests)
         self._tick_patrols(now, by_id)
         self._maintain_ambient_and_hq_npcs(now, by_id)
-        self._poll_force_combos(living_guests, by_id, now)
+        self._poll_force_combos(living_guests, by_id, now, guest_actions=guest_actions)
         self._tick_relic_rift(now, clients, by_id)
         if self.flashpoint is not None:
             self.flashpoint.tick(by_id, clients, now)
