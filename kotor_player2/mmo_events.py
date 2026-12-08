@@ -1,0 +1,447 @@
+"""Timed Galaxy Invasion Alerts, Multi-Wave Defense Events & Shared Reward Chests (`EVENT-1`).
+
+Contracts:
+- Single active invasion per shard (`active_event` lock; never stacks overlapping waves).
+- Spawns strictly in non-sanctuary frontier sectors >= 25m away from hub_plaza.
+- Escalating 2 raider waves -> Event Commander (scaled by `enemy_hp_multiplier`).
+- Anti-kill-steal participation tracking unlocks the shared timed victory cache (`PLC_METAL_CASE`, 180s).
+- Clean 600s combat timeout and zero-orphan cleanup on expiration or shard shutdown.
+"""
+from __future__ import annotations
+
+import math
+import time
+
+from . import conquest as conquest_mod, dynamic_quests as dq_mod, factions as factions_mod
+
+
+DEFAULT_EVENT_INTERVAL_SEC = 2700
+EVENT_COMBAT_TIMEOUT_SEC = 600.0
+EVENT_CHEST_TIMEOUT_SEC = 180.0
+EVENT_HUB_CLEARANCE_M = 25.0
+EVENT_PARTICIPANT_RADIUS_M = 28.0
+
+PLC_METAL_CASE = dq_mod.PLC_METAL_CASE  # 138
+
+INVASION_PACKS: tuple[dict, ...] = (
+    dict(
+        id='sith_incursion',
+        name='Sith Raider Incursion',
+        wave1_tpls=('g_sithtroop01', 'g_sithcomm01', 'g_sithtroop01'),
+        wave2_tpls=('g_sithcomm01', 'g_darkjedi01', 'g_assaultdroid01', 'g_sithcomm01'),
+        commander_name='Invasion Commander Malrik',
+        commander_k1='g_darkjedi005',
+        commander_k2='g_darkjedi01',
+    ),
+    dict(
+        id='mandalorian_drop',
+        name='Mandalorian Drop-Pod Assault',
+        wave1_tpls=('g_mandalor01', 'g_sithtroop01', 'g_assaultdroid01'),
+        wave2_tpls=('g_mandalor01', 'g_assaultdroid01', 'g_sithcomm01', 'g_darkjedi01'),
+        commander_name='Mandalorian War-Chief Kex',
+        commander_k1='g_mandalor01',
+        commander_k2='g_sithass01',
+    ),
+    dict(
+        id='rogue_droid_uprising',
+        name='Rogue Security Droid Uprising',
+        wave1_tpls=('g_assaultdroid01', 'g_combatdroid01', 'g_assaultdroid01'),
+        wave2_tpls=('g_assaultdroid01', 'g_wardroid01', 'g_sithcomm01', 'g_assaultdroid01'),
+        commander_name='Prime Siege Automaton',
+        commander_k1='g_assaultdroid01',
+        commander_k2='g_assaultdroid01',
+    ),
+)
+
+
+class GalaxyEventManager:
+    """State machine managing timed frontier invasion events and shared victory chests."""
+
+    def __init__(self):
+        self.active_event: dict | None = None
+        self._last_event_at: float | None = None
+        self._event_seq = 0
+        self.events_completed = 0
+
+    def is_zone_eligible(self, daemon) -> tuple[bool, str]:
+        zone = getattr(daemon, 'zone', None)
+        if zone is None:
+            return False, 'No active zone loaded.'
+        kind = str(getattr(zone, 'kind', '') or '').lower()
+        if kind in ('ship', 'flashpoint', 'raid', 'hq', 'sanctuary', 'cantina'):
+            return False, f"{zone.label} ({kind}) is a safe sanctuary/instance — invasions spawn in frontier zones only."
+        if hasattr(daemon, '_zone_is_safe') and daemon._zone_is_safe():
+            return False, f"{zone.label} is a designated Safe Zone — invasions spawn in frontier zones only."
+        return True, ''
+
+    def _pick_frontier_anchor(self, daemon) -> tuple[float, float, float]:
+        districts = getattr(daemon, 'districts', None) or {}
+        hub = districts.get('hub_plaza') or (0.0, 0.0, 0.0)
+        candidates = []
+        for key in ('outpost_ridge', 'frontier_camp'):
+            pt = districts.get(key)
+            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                candidates.append(tuple(float(v) for v in (pt[0], pt[1], pt[2] if len(pt) >= 3 else hub[2])))
+        for camp in (getattr(daemon, 'camps', None) or ()):
+            pt = camp.get('anchor')
+            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                candidates.append(tuple(float(v) for v in (pt[0], pt[1], pt[2] if len(pt) >= 3 else 0.0)))
+        for pt in (getattr(daemon, 'anchors', None) or ()):
+            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                candidates.append(tuple(float(v) for v in (pt[0], pt[1], pt[2] if len(pt) >= 3 else 0.0)))
+
+        # Prefer verified coordinates >= 25m away from hub_plaza
+        far_pts = [pt for pt in candidates if math.dist(pt[:2], hub[:2]) >= EVENT_HUB_CLEARANCE_M]
+        if far_pts:
+            pt = far_pts[0]
+        elif candidates:
+            # Pick the farthest anchor from hub and offset safely if needed
+            pt = max(candidates, key=lambda p: math.dist(p[:2], hub[:2]))
+            d = math.dist(pt[:2], hub[:2])
+            if d < EVENT_HUB_CLEARANCE_M:
+                dx = (pt[0] - hub[0]) if d > 0.1 else 1.0
+                dy = (pt[1] - hub[1]) if d > 0.1 else 0.0
+                scale = EVENT_HUB_CLEARANCE_M / max(0.1, math.hypot(dx, dy))
+                pt = (hub[0] + dx * scale, hub[1] + dy * scale, float(hub[2] if len(hub) >= 3 else 0.0))
+        else:
+            pt = (float(hub[0]) + 30.0, float(hub[1]) + 18.0, float(hub[2] if len(hub) >= 3 else 0.0))
+
+        if hasattr(daemon, '_safe_point'):
+            try:
+                safe = daemon._safe_point(pt, clearance=1.0)
+                if math.dist(safe[:2], hub[:2]) >= EVENT_HUB_CLEARANCE_M - 1.0:
+                    return safe
+            except Exception:
+                pass
+        return pt
+
+    def _epoch_templates(self, daemon, raw_tpls: tuple[str, ...]) -> tuple[str, ...]:
+        is_k2 = (
+            getattr(getattr(daemon, 'zone', None), 'game_id', '') == 'k2'
+            or getattr(getattr(daemon, 'config', None), 'galaxy_mode', '') == 'k2'
+        )
+        if not is_k2:
+            return raw_tpls
+        mapped = []
+        for t in raw_tpls:
+            tl = str(t).lower()
+            if tl in ('g_mandalor01', 'g_combatdroid01', 'g_wardroid01'):
+                mapped.append('g_assaultdroid01' if 'droid' in tl else 'g_sithcomm01')
+            else:
+                mapped.append(tl)
+        return tuple(mapped)
+
+    def _spawn_wave(self, daemon, anchor: tuple[float, float, float], tpls: tuple[str, ...], *, tier: str = 'mob') -> list[int]:
+        ids: list[int] = []
+        cfg = getattr(daemon, 'config', None)
+        hp_mult = max(0.25, float(getattr(cfg, 'enemy_hp_multiplier', 1.0) or 1.0))
+        boss_mult = max(1.0, float(getattr(cfg, 'boss_hp_multiplier', 5.0) or 5.0))
+        is_k2 = (
+            getattr(getattr(daemon, 'zone', None), 'game_id', '') == 'k2'
+            or getattr(cfg, 'galaxy_mode', '') == 'k2'
+        )
+        safe_tpls = self._epoch_templates(daemon, tpls)
+        for idx, raw_tpl in enumerate(safe_tpls):
+            ang = idx * (2.0 * math.pi / max(1, len(safe_tpls)))
+            px = anchor[0] + math.cos(ang) * 2.8
+            py = anchor[1] + math.sin(ang) * 2.8
+            pz = anchor[2]
+            base_hp = 160 if tier == 'mob' else 480
+            if tier == 'commander':
+                hp_val = max(250, min(30000, int(round(base_hp * hp_mult * max(1.0, boss_mult * 0.45)))))
+            else:
+                hp_val = max(80, min(30000, int(round(base_hp * hp_mult))))
+            res = None
+            fallbacks = [raw_tpl, 'g_sithcomm01', 'g_sithtroop01']
+            for cand in fallbacks:
+                try:
+                    res = daemon._sandbox_op('spawn', cand, f'{px:.2f}', f'{py:.2f}', f'{pz:.2f}', 1, hp_val)
+                    if res and res.get('id'):
+                        break
+                except RuntimeError:
+                    res = None
+            if not res or not res.get('id'):
+                continue
+            mid = int(res['id'])
+            if tier == 'commander':
+                try:
+                    daemon._sandbox_op('tune_npc', mid, hp_val, 220, 'force_boss', '-', '-', 12 if is_k2 else 9, '-')
+                except RuntimeError:
+                    pass
+            ids.append(mid)
+        return ids
+
+    def _despawn_event_objects(self, daemon, ev: dict | None) -> None:
+        if not isinstance(ev, dict):
+            return
+        for mid in list(ev.get('mob_ids') or ()):
+            try:
+                daemon._sandbox_op('remove_object', int(mid))
+            except RuntimeError:
+                pass
+        ev['mob_ids'] = []
+        chid = int(ev.get('chest_id') or 0)
+        if chid > 0:
+            try:
+                daemon._sandbox_op('remove_object', chid)
+            except RuntimeError:
+                pass
+        ev['chest_id'] = 0
+
+    def cleanup(self, daemon) -> bool:
+        if self.active_event is None:
+            return False
+        self._despawn_event_objects(daemon, self.active_event)
+        self.active_event = None
+        return True
+
+    def start_event(
+        self,
+        daemon,
+        *,
+        reason: str = 'scheduled',
+        now: float | None = None,
+        force_zone: bool = False,
+        pack_idx: int | None = None,
+    ) -> tuple[bool, str]:
+        ts = float(time.monotonic() if now is None else now)
+        if self.active_event is not None:
+            return False, f"Invasion '{self.active_event['name']}' is already active in {daemon.zone.zone_id}."
+        if not force_zone:
+            ok_z, err_z = self.is_zone_eligible(daemon)
+            if not ok_z:
+                return False, err_z
+
+        if pack_idx is None:
+            pack = INVASION_PACKS[self._event_seq % len(INVASION_PACKS)]
+        else:
+            pack = INVASION_PACKS[int(pack_idx) % len(INVASION_PACKS)]
+        self._event_seq += 1
+        eid = f"{daemon.zone.zone_id}_{self._event_seq}"
+        anchor = self._pick_frontier_anchor(daemon)
+        mob_ids = self._spawn_wave(daemon, anchor, pack['wave1_tpls'], tier='mob')
+        if not mob_ids:
+            return False, f"Failed to spawn invasion wave in {daemon.zone.zone_id}."
+
+        self.active_event = dict(
+            event_id=eid,
+            name=pack['name'],
+            pack=pack,
+            zone_id=daemon.zone.zone_id,
+            anchor=list(anchor),
+            stage='wave1',
+            mob_ids=mob_ids,
+            chest_id=0,
+            chest_expires_at=0.0,
+            participants=set(),
+            claimed=set(),
+            started_at=ts,
+            expires_at=ts + EVENT_COMBAT_TIMEOUT_SEC,
+            reason=reason,
+        )
+        self._last_event_at = ts
+        msg = (
+            f"[EVENT ALERT] {pack['name']} landed at ({anchor[0]:.0f}, {anchor[1]:.0f}) in {daemon.zone.label}! "
+            f"Wave 1 ({len(mob_ids)} raiders) active — defeat the Commander for shared Salvage Cores!"
+        )
+        if hasattr(daemon, 'broadcast_world_event'):
+            daemon.broadcast_world_event(msg)
+        elif hasattr(daemon, '_say'):
+            daemon._say(msg)
+        return True, msg
+
+    def _record_nearby_participants(self, ev: dict, clients: list[dict], by_id: dict, *, radius: float = EVENT_PARTICIPANT_RADIUS_M) -> None:
+        anchor = ev.get('anchor') or [0.0, 0.0, 0.0]
+        live_positions = []
+        for mid in (ev.get('mob_ids') or ()):
+            mobj = (by_id or {}).get(mid)
+            if isinstance(mobj, dict) and not mobj.get('dead') and mobj.get('pos'):
+                live_positions.append(mobj['pos'])
+        if not live_positions:
+            live_positions.append(anchor)
+        for c in (clients or ()):
+            g = c.get('guest') or {}
+            cname = str(g.get('name') or c.get('name') or '').strip()
+            if not cname:
+                continue
+            pos = g.get('position')
+            if not (isinstance(pos, (list, tuple)) and len(pos) >= 2):
+                continue
+            if any(math.dist(pos[:2], lp[:2]) <= radius for lp in live_positions):
+                ev['participants'].add(cname)
+
+    def _spawn_victory_chest(self, daemon, ev: dict, now: float) -> None:
+        anchor = ev['anchor']
+        eid = ev['event_id']
+        role = f'event_chest_{eid}'
+        chest_id = 0
+        try:
+            res = daemon._sandbox_op(
+                'spawn_placeable',
+                PLC_METAL_CASE,
+                f'evt_{eid[:18]}',
+                role,
+                f'{float(anchor[0]):.2f}',
+                f'{float(anchor[1]):.2f}',
+                f'{float(anchor[2]):.2f}',
+                '0.0',
+                'Invasion Victory Cache',
+            )
+            chest_id = int((res or {}).get('id') or 0)
+            if chest_id > 0:
+                daemon._sandbox_op('interact_register', chest_id, role)
+        except RuntimeError:
+            chest_id = 0
+        ev['stage'] = 'chest'
+        ev['chest_id'] = chest_id
+        ev['chest_expires_at'] = now + EVENT_CHEST_TIMEOUT_SEC
+        ev['expires_at'] = ev['chest_expires_at']
+        self.events_completed += 1
+
+        # Award BOUNTY-1 completion & event unlock immediately to participants
+        for pname in list(ev.get('participants') or ()):
+            prec = daemon._ensure_player(pname, mark_dirty=True)
+            prec['events_completed'] = int(prec.get('events_completed') or 0) + 1
+            if hasattr(daemon, 'bounty_mgr') and daemon.bounty_mgr is not None:
+                daemon.bounty_mgr.record_progress(daemon, pname, 'contract', 1)
+                daemon.bounty_mgr.record_progress(daemon, pname, 'elite', 1)
+                daemon.bounty_mgr.evaluate_title_unlocks(prec)
+        if ev.get('participants'):
+            daemon._save_players(names=list(ev['participants']))
+
+        msg = (
+            f"[EVENT VICTORY] {ev['pack']['commander_name']} defeated in {daemon.zone.label}! "
+            f"Shared Invasion Victory Cache spawned ({int(EVENT_CHEST_TIMEOUT_SEC)}s) — click chest to claim Salvage Cores & Rep!"
+        )
+        if hasattr(daemon, 'broadcast_world_event'):
+            daemon.broadcast_world_event(msg)
+        elif hasattr(daemon, '_say'):
+            daemon._say(msg)
+
+    def handle_chest_interact(self, daemon, guest_entry: dict, pname: str, event_id: str, now: float) -> tuple[bool, str]:
+        ev = self.active_event
+        if ev is None or ev.get('event_id') != event_id or ev.get('stage') != 'chest' or not ev.get('chest_id'):
+            msg = f"[EVENT] {pname}: this invasion reward cache has already expired."
+            if hasattr(daemon, '_say_to_player'):
+                daemon._say_to_player(pname, guest_entry, msg)
+            return False, msg
+        if pname in ev['claimed']:
+            msg = f"[EVENT] {pname}: you have already claimed this invasion cache."
+            if hasattr(daemon, '_say_to_player'):
+                daemon._say_to_player(pname, guest_entry, msg)
+            return False, msg
+        if ev['participants'] and pname not in ev['participants']:
+            msg = f"[EVENT] {pname}: participation in defending the invasion zone is required to loot this cache."
+            if hasattr(daemon, '_say_to_player'):
+                daemon._say_to_player(pname, guest_entry, msg)
+            return False, msg
+
+        ev['claimed'].add(pname)
+        cores = 2 if ev.get('reason') == 'rcon' else 3
+        if getattr(daemon, 'craft_mgr', None) is not None:
+            daemon.craft_mgr.grant_salvage_core(pname, 'salvage_core_t1', cores)
+        xp_amt, cr_amt = 420, 275
+        if hasattr(daemon, '_grant_xp_and_credits'):
+            daemon._grant_xp_and_credits(guest_entry, xp_amt, cr_amt)
+        prec = daemon._ensure_player(pname, mark_dirty=True)
+        pfid = conquest_mod.player_primary_faction(prec)
+        rep_note = ''
+        if pfid and pfid in factions_mod.FACTION_BY_ID:
+            factions_mod.apply_reputation_delta(prec, pfid, 35)
+            rep_note = f", +35 {conquest_mod.faction_short_name(pfid)} rep"
+            if hasattr(daemon, 'conquest_mgr') and conquest_mod.is_contestable_zone(
+                daemon.zone.zone_id, getattr(daemon.config, 'galaxy_mode', 'k1')
+            )[0]:
+                daemon.conquest_mgr.award_war_kill_pressure(daemon.zone.zone_id, pname, pfid, base_pressure=12.0)
+        daemon._save_players(names=[pname])
+        msg = f"[EVENT CACHE] {pname} looted +{cores} Salvage Cores, +{xp_amt} XP, +{cr_amt} cr{rep_note}!"
+        if hasattr(daemon, '_say'):
+            daemon._say(msg)
+        return True, msg
+
+    def step(self, daemon, clients: list[dict], by_id: dict, now: float) -> None:
+        cfg = getattr(daemon, 'config', None)
+        interval = float(getattr(cfg, 'event_interval_sec', DEFAULT_EVENT_INTERVAL_SEC) or 0)
+        if self._last_event_at is None:
+            self._last_event_at = now
+
+        if self.active_event is None:
+            if interval > 0 and clients and (now - self._last_event_at) >= interval:
+                ok_z, _ = self.is_zone_eligible(daemon)
+                if ok_z:
+                    self.start_event(daemon, reason='scheduled', now=now)
+                else:
+                    self._last_event_at = now
+            return
+
+        ev = self.active_event
+        if ev['stage'] in ('wave1', 'wave2', 'commander'):
+            if now >= float(ev.get('expires_at') or 0.0):
+                self._despawn_event_objects(daemon, ev)
+                self.active_event = None
+                if hasattr(daemon, '_say'):
+                    daemon._say(f"[EVENT TIMEOUT] {ev['name']} withdrew from {daemon.zone.label} (no orphaned enemies left).")
+                return
+
+            self._record_nearby_participants(ev, clients, by_id)
+            alive_ids = [
+                mid for mid in ev['mob_ids']
+                if isinstance((by_id or {}).get(mid), dict) and not by_id[mid].get('dead')
+            ]
+            ev['mob_ids'] = alive_ids
+            if alive_ids:
+                return
+
+            anchor = tuple(ev['anchor'])
+            pack = ev['pack']
+            if ev['stage'] == 'wave1':
+                w2 = self._spawn_wave(daemon, anchor, pack['wave2_tpls'], tier='mob')
+                if w2:
+                    ev['stage'] = 'wave2'
+                    ev['mob_ids'] = w2
+                    if hasattr(daemon, '_say'):
+                        daemon._say(f"[EVENT WAVE 2] {pack['name']} elite reinforcements dropped ({len(w2)} hostiles)!")
+                    return
+            if ev['stage'] in ('wave1', 'wave2'):
+                is_k2 = (
+                    getattr(getattr(daemon, 'zone', None), 'game_id', '') == 'k2'
+                    or getattr(cfg, 'galaxy_mode', '') == 'k2'
+                )
+                cmd_tpl = pack['commander_k2'] if is_k2 else pack['commander_k1']
+                cmd_ids = self._spawn_wave(daemon, anchor, (cmd_tpl,), tier='commander')
+                if cmd_ids:
+                    ev['stage'] = 'commander'
+                    ev['mob_ids'] = cmd_ids
+                    try:
+                        daemon._sandbox_op('npc_bark', cmd_ids[0], 11, 2, '4.5', f"{pack['commander_name']} enters the field!")
+                    except RuntimeError:
+                        pass
+                    if hasattr(daemon, '_say'):
+                        daemon._say(f"[EVENT COMMANDER] {pack['commander_name']} arrived in {daemon.zone.label}!")
+                    return
+            self._spawn_victory_chest(daemon, ev, now)
+        elif ev['stage'] == 'chest':
+            if now >= float(ev.get('chest_expires_at') or 0.0):
+                self._despawn_event_objects(daemon, ev)
+                self.active_event = None
+                if hasattr(daemon, '_say'):
+                    daemon._say(f"[EVENT ENDED] {ev['name']} victory cache despawned.")
+
+    def status_summary(self, daemon, now: float | None = None) -> str:
+        ts = float(time.monotonic() if now is None else now)
+        ev = self.active_event
+        if ev is not None:
+            rem = max(0, int(round(float(ev.get('expires_at') or ts) - ts)))
+            anc = ev.get('anchor') or [0.0, 0.0, 0.0]
+            if ev['stage'] == 'chest':
+                return f"[EVENT] {ev['name']} VICTORY CACHE at ({anc[0]:.0f},{anc[1]:.0f}) — {len(ev['claimed'])} claimed, {rem}s left!"
+            return (
+                f"[EVENT] {ev['name']} ({ev['stage'].upper()}) at ({anc[0]:.0f},{anc[1]:.0f}) — "
+                f"{len(ev['mob_ids'])} hostiles left, {len(ev['participants'])} defenders, {rem}s left."
+            )
+        interval = float(getattr(getattr(daemon, 'config', None), 'event_interval_sec', DEFAULT_EVENT_INTERVAL_SEC) or 0)
+        if interval <= 0:
+            return "[EVENT] Scheduled Galaxy Invasions are paused on this shard (RCON event_interval_sec=0)."
+        last = float(self._last_event_at if self._last_event_at is not None else ts)
+        wait_rem = max(0, int(round(interval - (ts - last))))
+        return f"[EVENT] Sector clear. Next automated Galaxy Invasion alert window in ~{wait_rem}s (RCON: event start)."

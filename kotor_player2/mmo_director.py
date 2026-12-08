@@ -2102,6 +2102,11 @@ class WorldDirectorMixin:
             gqm = gar.get('quartermaster')
             if isinstance(gqm, dict) and gqm.get('id'):
                 managed_ids.add(int(gqm['id']))
+            if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                managed_ids.update(int(mid) for mid in self.merc_mgr.active_mercs.keys())
+            ev_active = getattr(getattr(self, 'event_mgr', None), 'active_event', None)
+            if isinstance(ev_active, dict):
+                managed_ids.update(int(mid) for mid in (ev_active.get('mob_ids') or ()) if mid)
             managed_ids.update(x for x in (self.leader_id, self.player_id) if x)
             pacify_radius = 65.0 if self.zone.kind in ('hq', 'sanctuary') else 24.0
             for cid_raw, obj in by_id.items():
@@ -2288,6 +2293,11 @@ class WorldDirectorMixin:
                     if math.dist(((c.get('guest') or {}).get('position') or slot_pos)[:2], slot_pos[:2]) <= 45.0
                 ]
                 self._on_mob_killed(camp, minfo, near, living_guests)
+                if hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None:
+                    for nc in (near or living_guests):
+                        nname = (nc.get('guest') or {}).get('name') or nc.get('name')
+                        if nname:
+                            self.bounty_mgr.record_progress(self, nname, 'cull', 1)
                 if not camp['mobs']:
                     camp['respawn_at'] = now + float(self.config.camp_respawn_sec)
         self._respawn_due_camps(now, living_guests=living_guests)
@@ -2445,6 +2455,8 @@ class WorldDirectorMixin:
                             c, int(round(self.boss['xp'] * synergy)), int(round(self.boss['credits'] * synergy)),
                         )
                         last_wb = raids_mod.award_world_boss_rewards(self, c, cname, rng=self.rng)
+                        if hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None and cname:
+                            self.bounty_mgr.record_progress(self, cname, 'elite', 1)
                     self._save_players()
                     lbl = last_wb['label'] if last_wb else 'Chassis & Schematic'
                     tr_lbl = last_wb['trophy'] if last_wb else 'Trophy'

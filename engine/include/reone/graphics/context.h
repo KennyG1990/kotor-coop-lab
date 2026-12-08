@@ -252,6 +252,10 @@ private:
     void setBlendMode(BlendMode mode);
 };
 
+/** Global dedicated no-GPU bypass flag (toggled by GraphicsModule or tests). */
+bool isNoGpuMode() noexcept;
+void setNoGpuMode(bool enabled) noexcept;
+
 } // namespace graphics
 
 } // namespace reone

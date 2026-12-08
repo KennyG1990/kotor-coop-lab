@@ -1521,6 +1521,9 @@ void Game::checkTickWait() {
 }
 
 void Game::render() {
+    if (_options.graphics.dedicatedNoGpu) {
+        return;
+    }
     GameplayRandomForbidden presentation;
     if (_movie) {
         _movie->render();

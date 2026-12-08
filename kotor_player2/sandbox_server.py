@@ -41,9 +41,12 @@ from . import (
     github_updater as updater_mod,
     jedi,
     locker as locker_mod,
+    mmo_bounties as bounties_mod,
     mmo_crafting as craft_mod,
     mmo_directory as dir_mod,
     mmo_economy as econ_mod,
+    mmo_events as events_mod,
+    mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
     mmo_social as social_mod,
     mmo_vendors as vendors_mod,
@@ -190,6 +193,7 @@ class SandboxServerConfig:
     boss_respawn_sec: int = 600
     patrol_respawn_sec: int = 120
     npc_respawn_sec: int = 60
+    event_interval_sec: int = 2700
     boss_hp_multiplier: float = 5.0
     boss_force_ward: bool = True
     rift_hold_sec: int = 45
@@ -270,6 +274,8 @@ class SandboxServerConfig:
         self.boss_respawn_sec = max(30, min(7200, int(self.boss_respawn_sec)))
         self.patrol_respawn_sec = max(15, min(3600, int(self.patrol_respawn_sec)))
         self.npc_respawn_sec = max(10, min(3600, int(self.npc_respawn_sec)))
+        raw_ev_iv = int(self.event_interval_sec or 0)
+        self.event_interval_sec = 0 if raw_ev_iv <= 0 else max(60, min(86400, raw_ev_iv))
         self.boss_hp_multiplier = round(max(2.0, min(12.0, float(self.boss_hp_multiplier))), 2)
         self.boss_force_ward = bool(self.boss_force_ward)
         self.rift_hold_sec = max(5, min(300, int(self.rift_hold_sec)))
@@ -1020,12 +1026,23 @@ class SandboxAiRouter:
                 continue
             extra_bits.append(f"{k}={v}")
         extra_str = ', '.join(extra_bits) or 'none'
-        beat_rule_4 = (
-            "4. Stay strictly consistent with your guilt flag, fixed alibi, and discovered clues "
-            "(if confronted with clues and guilty, react defensively or hint at silence). "
-            if bk in ('suspect_alibi', 'suspect_confront')
-            else "4. Ground every word in the exact planet, item, faction, or target above. "
-        )
+        if bk in ('suspect_alibi', 'suspect_confront'):
+            beat_rule_4 = (
+                "4. Stay strictly consistent with your guilt flag, fixed alibi, and discovered clues "
+                "(if confronted with clues and guilty, react defensively or hint at silence). "
+            )
+        elif bk == 'disputant_plea':
+            beat_rule_4 = (
+                "4. On beat=disputant_plea, argue ONLY your own side's grievance (`side_claim`) against "
+                "`opposing_disputant` without echoing any neutral patron briefing. "
+            )
+        elif bk in ('confront_persuade', 'confront_buyoff'):
+            beat_rule_4 = (
+                "4. On beat=confront_persuade or confront_buyoff, YOU (the speaker) currently hold the "
+                "item and are surrendering/selling it to the player—never ask the player to hand it to you. "
+            )
+        else:
+            beat_rule_4 = "4. Ground every word in the exact planet, item, faction, or target above. "
         sys_prompt = (
             f"ROLEPLAY: YOU are NPC {packet.get('speaker_name')} ({packet.get('speaker_role')}) on "
             f"{packet.get('zone_label')} ({packet.get('planet')}) in Star Wars KotOR.\n"
@@ -1210,6 +1227,9 @@ class SandboxServerDaemon(
         self.craft_mgr = craft_mod.CraftingManager(
             self.server_dir, lock=self.shared_players_lock, cluster_store=self.cluster_store
         )
+        self.merc_mgr = merc_mod.MercenaryManager()
+        self.event_mgr = events_mod.GalaxyEventManager()
+        self.bounty_mgr = bounties_mod.WeeklyBountyManager()
         self.conquest_mgr = (
             conquest_mgr
             if conquest_mgr is not None
@@ -1349,6 +1369,8 @@ class SandboxServerDaemon(
         if partner:
             self._say(f"[TRADE] Trade between {gname} and {partner} cancelled (player left zone).")
         self.whisper_mgr.clear_player(gname)
+        if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+            self.merc_mgr.dismiss_for_owner(self, gname, target='all')
         self._prev_guest_hp.pop(gname, None)
         self._last_combat_hit.pop(gname, None)
         self._despawn_personal_champion(gname)
@@ -2110,6 +2132,8 @@ class SandboxServerDaemon(
                 if ag is not None:
                     self._materialize_player_quests_for_zone(aname, guest_entry=ag)
                     self._sync_player_dynamic_journals(aname, guest_entry=ag, notify=False)
+                    if hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None:
+                        self.bounty_mgr.sync_engine_title(self, aname, guest_entry=ag)
                     motd = str(getattr(self.config, 'motd', '') or '').strip()
                     if motd:
                         self._say_private(aname, ag, f"[MOTD] {motd}")
@@ -2297,6 +2321,10 @@ class SandboxServerDaemon(
         self._process_chat_and_clicks(net, by_id=by_id, chat_lines=polled_chat, chat_events=polled_chat_events)
         clients = net.get('clients') or []
         self._poll_interactions(clients, by_id, now, polled_events=polled_events)
+        if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+            self.merc_mgr.step(self, clients, by_id, now)
+        if hasattr(self, 'event_mgr') and self.event_mgr is not None:
+            self.event_mgr.step(self, clients, by_id, now)
         self._publish_mmo_hud(clients, by_id, now)
         if (now - self._last_vendor_tick) >= 15.0:
             self._last_vendor_tick = now
@@ -2338,6 +2366,16 @@ class SandboxServerDaemon(
         return (net, dump)
 
     def shutdown(self):
+        if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+            try:
+                self.merc_mgr.despawn_all(self)
+            except Exception:
+                pass
+        if hasattr(self, 'event_mgr') and self.event_mgr is not None:
+            try:
+                self.event_mgr.cleanup(self)
+            except Exception:
+                pass
         if hasattr(self.ai_router, 'shutdown'):
             self.ai_router.shutdown(wait=False)
         if getattr(self, '_owns_cluster_store', False) and getattr(self, 'cluster_store', None) is not None:
@@ -2394,6 +2432,16 @@ class SandboxServerDaemon(
             rifts_captured=self.rifts_captured,
             force_combos_triggered=self.force_combos_triggered,
             wards_shattered=self.wards_shattered,
+            mercs_active=len(self.merc_mgr.active_mercs) if hasattr(self, 'merc_mgr') and self.merc_mgr is not None else 0,
+            active_event=(
+                dict(
+                    event_id=self.event_mgr.active_event.get('event_id'),
+                    name=self.event_mgr.active_event.get('name'),
+                    stage=self.event_mgr.active_event.get('stage'),
+                )
+                if hasattr(self, 'event_mgr') and self.event_mgr is not None and self.event_mgr.active_event
+                else None
+            ),
             events=self.events[-8:],
             updated_at=time.time(),
         )

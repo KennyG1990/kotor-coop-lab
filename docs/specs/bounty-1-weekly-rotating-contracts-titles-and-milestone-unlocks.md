@@ -1,13 +1,13 @@
 ---
 id: BOUNTY-1
 title: Weekly Rotating Galaxy Bounties, Streak Multipliers, and Alignment/Faction Titles
-repo: kotor-coop
+repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
-labels: enhancement, quests, progression
-source_ref: kotor-coop/kotor_player2/{dynamic_quests.py,sandbox_server.py,mmo_comlink.py}
-commits: pending
-validation: pending (Todo spec sheet; implementation not started)
+status: Done
+labels: enhancement, quests, progression, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/kotor_player2/{mmo_bounties.py,mmo_progression.py,mmo_chat_commands.py,mmo_comlink.py,sandbox_server.py}, kotor-coop/engine/include/reone/game/coopsession.h, kotor-coop/engine/src/libs/game/{coopfree.cpp,coopchatsession.cpp}, kotor-coop/tests/test_weekly_bounties_and_titles.py
+commits: main (Wave 2: ARCH-2, NET-5, MERC-1, EVENT-1, BOUNTY-1 & AAR Bug Sweep)
+validation: validation/2026-12-08-arch2-net5-merc1-event1-bounty1-e2e.json (all_passed=True, orphans=0; live E2E bounty1_live forged_title_rejected=True, equipped_darth=True, cpp_chat_prefix_seen=True), C++ GTest (474/474 passed, bounty1_chat_title_prefixes_public_chat_and_not_commands), full pytest (2161 passed, 0 warnings)
 ---
 
 # [BOUNTY-1] Weekly Rotating Galaxy Bounties, Streak Multipliers, and Alignment/Faction Titles
@@ -41,4 +41,5 @@ validation: pending (Todo spec sheet; implementation not started)
 
 ## Validation
 
-- Pending unit tests in `tests/test_weekly_bounties_and_titles.py` covering deterministic ISO-week generation, duplicate-claim rejection, spoofed-title rejection, and streak cap math.
+- **C++ & Python Unit Tests:** Covered in `CoopNetTest.bounty1_chat_title_prefixes_public_chat_and_not_commands` (`474/474` C++ GTests passed) and `tests/test_weekly_bounties_and_titles.py` (full suite `2161 passed, 0 failed, 0 warnings`).
+- **Live Hidden-Engine E2E (`validation/2026-12-08-arch2-net5-merc1-event1-bounty1-e2e.json`):** `bounty1_live` verified `!bounty`, rejected spoofed `!title set ADMIN_FAKE` against server whitelist, unlocked `Darth` at alignment `<= 10`, equipped `[Darth]` via `!title set Darth`, and observed `[Darth] WaveHero: ...` emitted verbatim through C++ `coopchat` while commands remained unprefixed (`orphan_engine_count = 0`).

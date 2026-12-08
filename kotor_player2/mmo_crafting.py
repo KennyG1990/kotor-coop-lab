@@ -1158,6 +1158,12 @@ class CraftingManager:
             self._save_unlocked()
         return True, f"[SALVAGE] {pname} earned {SALVAGE_CORES[cid]['name']} x{amount}."
 
+    def salvage_balance(self, pname: str) -> dict[str, int]:
+        with self.lock:
+            self._load_unlocked()
+            rec = self._ensure_crafter_unlocked(pname)
+            return {k: int(v or 0) for k, v in (rec.get('salvage_cores') or {}).items()}
+
     def grant_catalyst(self, pname: str, catalyst_id: str, qty: int = 1) -> tuple[bool, str]:
         cat = str(catalyst_id or '').strip().lower()
         if cat not in RAID_CATALYSTS:

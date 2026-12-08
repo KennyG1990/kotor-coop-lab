@@ -6,9 +6,12 @@ from . import (
     conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
+    mmo_bounties as bounties_mod,
     mmo_comlink as comlink_mod,
     mmo_crafting as craft_mod,
     mmo_economy as econ_mod,
+    mmo_events as events_mod,
+    mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
     mmo_vendors as vendors_mod,
     sandbox as sandbox_mod,
@@ -45,8 +48,8 @@ class ChatAndInteractionsMixin:
             return "Use a Master Crafting Workbench in hubs or click Resource Veins in the wilderness."
         if vlow in ('!join', '!jedi', '!sith', '!factions', '!rep', '!perks', '!leave', '!quest', '!hidden', '!prestige'):
             return "Speak with physical Faction HQ Leaders/Officers or open an Operations Board."
-        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar'):
-            return "Use world terminals (Kolto Station, Operations Board), click players directly, or press ESC -> Mod Menu."
+        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar', '!hire', '!dismiss', '!merc', '!mercs', '!squad', '!bounty', '!title', '!titles', '!event'):
+            return "Use world terminals (Kolto Station, Operations Board), click players/mercs directly, or press ESC -> Mod Menu."
         return "Player !commands are disabled. Interact physically with Ebon Hawk, terminals, NPCs, or other players."
 
     def _is_admin_player(self, speaker: str) -> bool:
@@ -620,6 +623,8 @@ class ChatAndInteractionsMixin:
                 pass
             if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
                 self._sync_guest_party_and_pvp(clients, time.monotonic(), force_names=tuple(party['members']))
+            if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                self.merc_mgr.enforce_party_cap(self, party['members'], reason=f'{speaker} joined party')
             self._say(f"[PARTY] {speaker} joined Party #{pid} ({', '.join(party['members'])})!")
             return party
 
@@ -760,6 +765,8 @@ class ChatAndInteractionsMixin:
                 return None
         prec['alignment'] = val
         self._dirty_players.add(speaker)
+        if hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None:
+            self.bounty_mgr.evaluate_title_unlocks(prec)
         try:
             self._sandbox_op('set_alignment', tref, val)
             self._synced_align[speaker] = val
@@ -1250,7 +1257,7 @@ class ChatAndInteractionsMixin:
             elif vlow == '!help':
                 self._say(
                     'Commands: !menu | !shop | !buy | !sell | !bank | !trade | !vendor | !craft | !attune | !ops | !o | '
-                    '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !story | !turnin | !party | !rift | !travel <z> | !boss'
+                    '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !story | !turnin | !party | !hire | !dismiss | !merc | !bounty | !title | !event | !rift | !travel <z> | !boss'
                 )
             elif vlow == '!guild':
                 self._handle_guild_command(speaker, guest, arg, clients)
@@ -1666,7 +1673,51 @@ class ChatAndInteractionsMixin:
                 else:
                     self._travel_to_zone(speaker, arg, guest_entry=guest)
             elif vlow == '!bounty':
-                self._assign_or_turn_in_bounty(guest)
+                alow_b = arg.strip().lower()
+                if alow_b in ('daily', 'local', 'camp'):
+                    self._assign_or_turn_in_bounty(guest)
+                elif alow_b == 'menu':
+                    cid_b = guest.get('id')
+                    if cid_b is not None:
+                        comlink_mod.open_bounties_and_titles_menu(self, int(cid_b), speaker, guest)
+                elif alow_b.startswith('claim') and hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None:
+                    _, msg_b = self.bounty_mgr.claim_completed(self, guest, speaker, alow_b[5:].strip())
+                    self._say(msg_b)
+                elif hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None:
+                    for ln in self.bounty_mgr.format_weekly_lines(self, speaker):
+                        self._say(ln)
+                else:
+                    self._assign_or_turn_in_bounty(guest)
+            elif vlow in ('!title', '!titles'):
+                if hasattr(self, 'bounty_mgr') and self.bounty_mgr is not None:
+                    tp = arg.strip().split()
+                    if tp and tp[0].lower() in ('set', 'equip') and len(tp) >= 2:
+                        _, msg_t = self.bounty_mgr.set_active_title(self, speaker, ' '.join(tp[1:]), guest_entry=guest)
+                        self._say(msg_t)
+                    elif tp and tp[0].lower() in ('clear', 'none', 'off'):
+                        _, msg_t = self.bounty_mgr.set_active_title(self, speaker, 'clear', guest_entry=guest)
+                        self._say(msg_t)
+                    elif tp and tp[0].lower() == 'menu' and guest.get('id') is not None:
+                        comlink_mod.open_titles_menu(self, int(guest['id']), speaker, guest, page=0)
+                    else:
+                        self._say(self.bounty_mgr.format_title_summary(self, speaker))
+            elif vlow == '!hire':
+                if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                    _, msg_h, _ = self.merc_mgr.hire_merc(self, guest, speaker, arg or 'tank')
+                    self._say(msg_h)
+            elif vlow == '!dismiss':
+                if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                    _, msg_d = self.merc_mgr.dismiss_for_owner(self, speaker, arg or 'all')
+                    self._say(msg_d)
+            elif vlow in ('!merc', '!mercs', '!squad'):
+                if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                    if arg.strip().lower() == 'menu' and guest.get('id') is not None:
+                        comlink_mod.open_mercenary_menu(self, int(guest['id']), speaker, guest, page=0)
+                    else:
+                        self._say(self.merc_mgr.format_roster(self, speaker))
+            elif vlow == '!event':
+                if hasattr(self, 'event_mgr') and self.event_mgr is not None:
+                    self._say(self.event_mgr.status_summary(self, now))
             elif vlow == '!jedi':
                 self._join_faction(guest, 'jedi_order')
             elif vlow == '!sith':
@@ -2236,6 +2287,10 @@ class ChatAndInteractionsMixin:
                 comlink_mod.open_field_quartermaster_menu(self, int(cid), pname, guest)
             elif role == 'rift_holo':
                 self._handle_claim_command(pname, guest, now)
+            elif role.startswith('event_chest_') and hasattr(self, 'event_mgr') and self.event_mgr is not None:
+                self.event_mgr.handle_chest_interact(self, guest, pname, role[len('event_chest_'):], now)
+            elif role.startswith('merc_') and hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                self.merc_mgr.handle_interact(self, int(cid), pname, role, target_id)
             elif role == 'player' and target_id > 0:
                 target_c = next(
                     (c for c in clients if int((c.get('guest') or {}).get('id') or 0) == target_id),

@@ -2004,6 +2004,7 @@ class SandboxClusterCoordinator:
                 '  reset_raid [zone]      - Reset a Flashpoint/Raid shard encounter to Stage 1',
                 '  conquest [zone]        - Inspect 12-faction Galaxy War Map & territory control',
                 '  councils               - Inspect 4X Faction Councils, autonomy & Influence Book',
+                '  event <start|status|stop> [zone] - Manage Galaxy Invasion wave events',
                 '  restart [reason]       - Rolling server restart (warns & holds connected players)',
                 '  update_restart         - Pull clean GitHub fast-forward update + rolling restart',
                 '  diag                   - Save sanitized System Info + Engine logs & show GitHub Issue URL',
@@ -2088,7 +2089,7 @@ class SandboxClusterCoordinator:
             }
             int_keys = {
                 'bot_count', 'jedi_unlock_level', 'camp_respawn_sec', 'chest_respawn_sec',
-                'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec',
+                'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec', 'event_interval_sec',
                 'idle_shard_ttl_sec', 'starting_level', 'starting_credits', 'death_credit_penalty_pct',
                 'vendor_commission_pct', 'vendor_npc_buyer_window_sec',
                 'vendor_npc_daily_cap_items', 'vendor_npc_daily_cap_credits',
@@ -2336,6 +2337,47 @@ class SandboxClusterCoordinator:
             if not recent:
                 output_lines.append('  (Influence Book empty; zero frontier pressure yet.)')
             data = dict(summary=csnap, entries=recent)
+        elif verb in ('event', 'trigger_event'):
+            sub_e = 'start' if verb == 'trigger_event' else (args[0].lower() if args else 'status')
+            z_arg = (args[0] if (verb == 'trigger_event' and args) else (args[1] if len(args) >= 2 else '')).strip().lower()
+            if sub_e == 'status':
+                output_lines = []
+                statuses = {}
+                for sz, sh in self.shards.items():
+                    if z_arg and sz != z_arg:
+                        continue
+                    em = getattr(sh.get('daemon'), 'event_mgr', None)
+                    if em is not None:
+                        line = f"[{sz}] {em.status_summary(sh['daemon'])}"
+                        output_lines.append(line)
+                        statuses[sz] = dict(active_event=em.active_event.get('event_id') if em.active_event else None)
+                if not output_lines:
+                    output_lines = ['No matching active shard(s) for event status.']
+                data = statuses
+            elif sub_e == 'start':
+                if not z_arg:
+                    for sz, sh in self.shards.items():
+                        em = getattr(sh.get('daemon'), 'event_mgr', None)
+                        if em is not None and em.is_zone_eligible(sh['daemon'])[0]:
+                            z_arg = sz
+                            break
+                zid_e, shard_e = self._find_shard_for_target(z_arg)
+                em = getattr(shard_e['daemon'], 'event_mgr', None)
+                if em is None:
+                    raise ValueError(f'Shard {zid_e} has no GalaxyEventManager.')
+                ok_ev, msg_ev = em.start_event(shard_e['daemon'], reason='rcon')
+                if not ok_ev:
+                    raise ValueError(msg_ev)
+                output_lines = [f'[{zid_e}] {msg_ev}']
+                data = dict(ok=True, zone=zid_e, event_id=em.active_event['event_id'] if em.active_event else '')
+            elif sub_e == 'stop':
+                zid_e, shard_e = self._find_shard_for_target(z_arg)
+                em = getattr(shard_e['daemon'], 'event_mgr', None)
+                cleared = em.cleanup(shard_e['daemon']) if em is not None else False
+                output_lines = [f'[{zid_e}] ' + ('Active invasion event stopped and cleaned up.' if cleared else 'No active invasion event.')]
+                data = dict(ok=True, zone=zid_e, cleared=cleared)
+            else:
+                raise ValueError('Usage: event <start|status|stop> [zone]')
         else:
             raise ValueError(f"Unknown RCON command {verb!r}. Type 'help' for available commands.")
 

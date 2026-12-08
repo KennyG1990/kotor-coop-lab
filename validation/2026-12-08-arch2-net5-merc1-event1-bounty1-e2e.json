@@ -1,0 +1,377 @@
+{
+  "date": "2026-12-08",
+  "suite": "Wave 2 Validation: ARCH-2, NET-5, MERC-1, EVENT-1, BOUNTY-1 & AAR Bug Sweep",
+  "all_passed": true,
+  "orphan_engine_count": 0,
+  "test_suites": {
+    "cpp_gtest": {
+      "filter": "*Coop*:*Dedicated*:*Control*:*control_protocol*:*Net*:*NoStory*:*GraphicsNoGpuMode*",
+      "suites": 70,
+      "passed": 474,
+      "failed": 0,
+      "elapsed_ms": 4419
+    },
+    "python_pytest": {
+      "passed": 2161,
+      "failed": 0,
+      "warnings": 0,
+      "elapsed_sec": 237.75
+    }
+  },
+  "live_e2e_harness": {
+    "generated_utc": "2026-12-08T10:54:15.844156+00:00",
+    "checks": {
+      "net5_aoi_live": {
+        "passed": true,
+        "aoiCulled": 109
+      },
+      "merc1_live": {
+        "passed": true,
+        "healed_ok": true,
+        "auto_evict_to_2_on_party_accept": true,
+        "clean_dismiss": true
+      },
+      "event1_live": {
+        "passed": true,
+        "non_participant_rejected": true,
+        "duplicate_claim_rejected": true,
+        "salvage_cores": 2
+      },
+      "bounty1_live": {
+        "passed": true,
+        "forged_title_rejected": true,
+        "equipped_darth": true,
+        "cpp_chat_prefix_seen": true
+      }
+    },
+    "all_passed": true,
+    "orphan_engine_count": 0
+  },
+  "arch2_server_scale_comparison": {
+    "baseline_commit": "542e8b8",
+    "baseline_artifact": "validation/2026-12-08-perf2-perf3-net4-benchmark.json",
+    "eight_shard_delta": {
+      "vram_mb": {
+        "before": 1972.3,
+        "after": 51.5,
+        "saved_mb": 1920.8,
+        "reduction_pct": 97.4
+      },
+      "rss_mb": {
+        "before": 3810.8,
+        "after": 3160.9,
+        "saved_mb": 649.9,
+        "reduction_pct": 17.1
+      },
+      "uss_mb": {
+        "before": 3429.9,
+        "after": 2780.3,
+        "saved_mb": 649.6,
+        "reduction_pct": 18.9
+      },
+      "shard_cpu_sum_pct": {
+        "before": 70.2,
+        "after": 69.5
+      },
+      "step_all_p95_ms": {
+        "before": 29.8,
+        "after": 30.3
+      }
+    },
+    "waves": {
+      "server_wave1_1_shard": {
+        "shard_count": 1,
+        "shards_active": [
+          "tar_m02aa"
+        ],
+        "zone_boot_sec": {
+          "tar_m02aa": 10.06
+        },
+        "totals": {
+          "rss_mb": 380.5,
+          "uss_mb": 328.0,
+          "vram_mb": 6.4,
+          "shard_cpu_sum_pct": 5.9
+        },
+        "step_all": {
+          "count": 61,
+          "min_ms": 1.94,
+          "p50_ms": 2.28,
+          "p95_ms": 3.6,
+          "p99_ms": 6.31,
+          "max_ms": 8.2,
+          "avg_ms": 2.59
+        },
+        "ipc": {
+          "total_calls": null,
+          "total_ms": null
+        },
+        "gpu_summary": {
+          "name": "NVIDIA GeForce RTX 5070",
+          "vram_total_mib": 12227,
+          "peak_vram_used_mib": 5555,
+          "min_vram_free_mib": 6388,
+          "avg_gpu_util_pct": 8.4,
+          "peak_gpu_util_pct": 9,
+          "avg_mem_ctrl_pct": 0.1,
+          "peak_temp_c": 34
+        },
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 380.5,
+            "uss_mb": 328.0,
+            "vram_mb": 6.44,
+            "cpu_pct": 5.9
+          }
+        }
+      },
+      "server_wave2_4_shards": {
+        "shard_count": 4,
+        "shards_active": [
+          "danm13",
+          "manm26aa",
+          "tar_m02aa",
+          "tat_m17aa"
+        ],
+        "zone_boot_sec": {
+          "danm13": 8.45,
+          "manm26aa": 7.8,
+          "tat_m17aa": 8.19
+        },
+        "totals": {
+          "rss_mb": 1514.3,
+          "uss_mb": 1332.3,
+          "vram_mb": 25.8,
+          "shard_cpu_sum_pct": 29.3
+        },
+        "step_all": {
+          "count": 70,
+          "min_ms": 4.74,
+          "p50_ms": 5.61,
+          "p95_ms": 10.92,
+          "p99_ms": 16.06,
+          "max_ms": 16.17,
+          "avg_ms": 6.41
+        },
+        "ipc": {
+          "total_calls": null,
+          "total_ms": null
+        },
+        "gpu_summary": {
+          "name": "NVIDIA GeForce RTX 5070",
+          "vram_total_mib": 12227,
+          "peak_vram_used_mib": 5575,
+          "min_vram_free_mib": 6369,
+          "avg_gpu_util_pct": 8.2,
+          "peak_gpu_util_pct": 10,
+          "avg_mem_ctrl_pct": 0.1,
+          "peak_temp_c": 34
+        },
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 382.5,
+            "uss_mb": 329.9,
+            "vram_mb": 6.44,
+            "cpu_pct": 6.2
+          },
+          "danm13": {
+            "rss_mb": 375.8,
+            "uss_mb": 332.6,
+            "vram_mb": 6.44,
+            "cpu_pct": 4.6
+          },
+          "manm26aa": {
+            "rss_mb": 374.0,
+            "uss_mb": 331.0,
+            "vram_mb": 6.44,
+            "cpu_pct": 15.4
+          },
+          "tat_m17aa": {
+            "rss_mb": 382.0,
+            "uss_mb": 338.8,
+            "vram_mb": 6.44,
+            "cpu_pct": 3.1
+          }
+        }
+      },
+      "server_wave3_6_shards": {
+        "shard_count": 6,
+        "shards_active": [
+          "301nar",
+          "501ond",
+          "danm13",
+          "manm26aa",
+          "tar_m02aa",
+          "tat_m17aa"
+        ],
+        "zone_boot_sec": {
+          "301nar": 5.83,
+          "501ond": 5.95
+        },
+        "totals": {
+          "rss_mb": 2313.8,
+          "uss_mb": 2037.1,
+          "vram_mb": 38.6,
+          "shard_cpu_sum_pct": 44.1
+        },
+        "step_all": {
+          "count": 67,
+          "min_ms": 6.96,
+          "p50_ms": 8.06,
+          "p95_ms": 13.67,
+          "p99_ms": 14.83,
+          "max_ms": 29.7,
+          "avg_ms": 9.29
+        },
+        "ipc": {
+          "total_calls": null,
+          "total_ms": null
+        },
+        "gpu_summary": {
+          "name": "NVIDIA GeForce RTX 5070",
+          "vram_total_mib": 12227,
+          "peak_vram_used_mib": 5586,
+          "min_vram_free_mib": 6358,
+          "avg_gpu_util_pct": 8.4,
+          "peak_gpu_util_pct": 10,
+          "avg_mem_ctrl_pct": 0.2,
+          "peak_temp_c": 34
+        },
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 384.3,
+            "uss_mb": 331.8,
+            "vram_mb": 6.44,
+            "cpu_pct": 5.9
+          },
+          "danm13": {
+            "rss_mb": 378.5,
+            "uss_mb": 335.3,
+            "vram_mb": 6.44,
+            "cpu_pct": 5.9
+          },
+          "manm26aa": {
+            "rss_mb": 376.5,
+            "uss_mb": 333.5,
+            "vram_mb": 6.44,
+            "cpu_pct": 13.2
+          },
+          "tat_m17aa": {
+            "rss_mb": 385.5,
+            "uss_mb": 342.3,
+            "vram_mb": 6.44,
+            "cpu_pct": 4.4
+          },
+          "301nar": {
+            "rss_mb": 382.7,
+            "uss_mb": 339.6,
+            "vram_mb": 6.44,
+            "cpu_pct": 8.8
+          },
+          "501ond": {
+            "rss_mb": 406.3,
+            "uss_mb": 354.6,
+            "vram_mb": 6.44,
+            "cpu_pct": 5.9
+          }
+        }
+      },
+      "server_wave4_8_shards": {
+        "shard_count": 8,
+        "shards_active": [
+          "201tel",
+          "301nar",
+          "501ond",
+          "danm13",
+          "manm26aa",
+          "raid_star_forge",
+          "tar_m02aa",
+          "tat_m17aa"
+        ],
+        "zone_boot_sec": {
+          "201tel": 8.19,
+          "raid_star_forge": 11.03
+        },
+        "totals": {
+          "rss_mb": 3160.9,
+          "uss_mb": 2780.3,
+          "vram_mb": 51.5,
+          "shard_cpu_sum_pct": 69.5
+        },
+        "step_all": {
+          "count": 87,
+          "min_ms": 13.46,
+          "p50_ms": 15.04,
+          "p95_ms": 30.3,
+          "p99_ms": 31.4,
+          "max_ms": 33.36,
+          "avg_ms": 16.95
+        },
+        "ipc": {
+          "total_calls": null,
+          "total_ms": null
+        },
+        "gpu_summary": {
+          "name": "NVIDIA GeForce RTX 5070",
+          "vram_total_mib": 12227,
+          "peak_vram_used_mib": 5598,
+          "min_vram_free_mib": 6346,
+          "avg_gpu_util_pct": 9.0,
+          "peak_gpu_util_pct": 11,
+          "avg_mem_ctrl_pct": 0.4,
+          "peak_temp_c": 34
+        },
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 386.7,
+            "uss_mb": 334.2,
+            "vram_mb": 6.44,
+            "cpu_pct": 6.9
+          },
+          "danm13": {
+            "rss_mb": 382.1,
+            "uss_mb": 338.9,
+            "vram_mb": 6.44,
+            "cpu_pct": 6.9
+          },
+          "manm26aa": {
+            "rss_mb": 379.6,
+            "uss_mb": 336.5,
+            "vram_mb": 6.44,
+            "cpu_pct": 14.1
+          },
+          "tat_m17aa": {
+            "rss_mb": 389.9,
+            "uss_mb": 346.8,
+            "vram_mb": 6.44,
+            "cpu_pct": 9.7
+          },
+          "301nar": {
+            "rss_mb": 388.0,
+            "uss_mb": 344.9,
+            "vram_mb": 6.44,
+            "cpu_pct": 8.3
+          },
+          "501ond": {
+            "rss_mb": 408.8,
+            "uss_mb": 357.1,
+            "vram_mb": 6.44,
+            "cpu_pct": 5.6
+          },
+          "201tel": {
+            "rss_mb": 423.8,
+            "uss_mb": 371.9,
+            "vram_mb": 6.44,
+            "cpu_pct": 11.1
+          },
+          "raid_star_forge": {
+            "rss_mb": 402.0,
+            "uss_mb": 350.0,
+            "vram_mb": 6.44,
+            "cpu_pct": 6.9
+          }
+        }
+      }
+    }
+  }
+}

@@ -385,8 +385,22 @@ class AILiveCouncilsAndInfluenceBookTests(unittest.TestCase):
                 self.assertEqual(cluster.council_mgr.get_tariff_modifier('tar_m03aa', 'fac_39', now=9000.0), 0.0)
                 self.assertEqual(cluster.council_mgr._state['active_tariffs'], [])
 
-                # Influence Book menu clips casus_belli cleanly at a word boundary with '...' (no mid-word chop)
-                long_reason = ' '.join(['Sector', 'conquest', 'reinforcements', 'deployed', 'across', 'Tarisan', 'undercity', 'corridors', 'tonight'])
+                # Influence Book menu shows >= 80 chars and clips > 140-char casus_belli at word boundary
+                mid_reason = 'Sector conquest reinforcements deployed across Tarisan undercity corridors now'
+                long_reason = ' '.join([
+                    'Sector', 'conquest', 'reinforcements', 'from', 'the', 'Outer', 'Rim', 'war', 'fleets',
+                    'are', 'now', 'rapidly', 'advancing', 'across', 'Tarisan', 'undercity', 'industrial',
+                    'corridors', 'under', 'emergency', 'warrant', 'orders', 'tonight',
+                ])
+                cluster.council_mgr._state['entries'].append({
+                    'ts': 5999.0,
+                    'faction_id': 'republic_fleet',
+                    'short_name': 'Republic',
+                    'chosen_move': 'reinforce_garrison',
+                    'casus_belli': mid_reason,
+                    'outcome': 'garrison reinforced',
+                    'accepted': True,
+                })
                 cluster.council_mgr._state['entries'].append({
                     'ts': 6000.0,
                     'faction_id': 'jedi_order',
@@ -401,8 +415,9 @@ class AILiveCouncilsAndInfluenceBookTests(unittest.TestCase):
                 menu_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox send_menu '))
                 spec_raw = json.loads(base64.b64decode(menu_cmd.split()[-1]).decode('utf-8'))
                 desc_flat = spec_raw['text'].replace('\n', ' ')
+                self.assertIn('corridors', desc_flat)
                 self.assertIn('...', desc_flat)
-                self.assertNotIn('reinforce', desc_flat.split('...')[0][-9:] if 'corridors' not in desc_flat else '')
+                self.assertNotIn('tonight', desc_flat)
                 clipped = comlink_mod._clip_words('alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima', 64)
                 self.assertLessEqual(len(clipped), 64)
                 self.assertTrue(clipped.endswith('...'))

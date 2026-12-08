@@ -438,10 +438,14 @@ void Control::renderBorder(const Border &border,
 }
 
 const glm::vec3 &Control::getBorderColor() const {
+    static const glm::vec3 kDefaultBorderColor {1.0f};
     if (_useBorderColorOverride) {
         return _borderColorOverride;
     }
-    return (_selected && _hilight) ? _hilight->color : _border->color;
+    if (_selected && _hilight) {
+        return _hilight->color;
+    }
+    return _border ? _border->color : kDefaultBorderColor;
 }
 
 void Control::renderText(const std::vector<std::string> &lines,
@@ -663,6 +667,9 @@ void Control::setBorderFillTransform(Border::FillTransform transform) {
 }
 
 void Control::setBorderColor(glm::vec3 color) {
+    if (!_border) {
+        _border = std::make_shared<Border>();
+    }
     _border->color = std::move(color);
 }
 

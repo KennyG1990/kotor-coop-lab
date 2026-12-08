@@ -4446,6 +4446,49 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         return "";
     }
 
+    if (op == "title") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox title <who> [title...]";
+        }
+        auto *client = findClient(args[1]);
+        if (!client) {
+            return "no such player";
+        }
+        std::string titleJoined;
+        for (size_t i = 2; i < args.size(); ++i) {
+            if (!titleJoined.empty()) {
+                titleJoined.push_back(' ');
+            }
+            titleJoined += args[i];
+        }
+        boost::trim(titleJoined);
+        std::string low = boost::to_lower_copy(titleJoined);
+        if (titleJoined.empty() || low == "clear" || low == "none" || low == "-") {
+            client->activeTitle.clear();
+        } else {
+            if (!net::validUtf8(titleJoined)) {
+                return "coopsandbox title: invalid utf-8";
+            }
+            std::string cleanTitle = stripChatControls(titleJoined);
+            cleanTitle.erase(std::remove(cleanTitle.begin(), cleanTitle.end(), ':'), cleanTitle.end());
+            cleanTitle.erase(std::remove(cleanTitle.begin(), cleanTitle.end(), '['), cleanTitle.end());
+            cleanTitle.erase(std::remove(cleanTitle.begin(), cleanTitle.end(), ']'), cleanTitle.end());
+            boost::trim(cleanTitle);
+            if (cleanTitle.size() > 18) {
+                size_t end = 18;
+                while (end > 0 && (static_cast<unsigned char>(cleanTitle[end]) & 0xC0) == 0x80) {
+                    --end;
+                }
+                cleanTitle.resize(end);
+            }
+            client->activeTitle = std::move(cleanTitle);
+        }
+        out["ok"] = true;
+        out["guest"] = client->name;
+        out["title"] = client->activeTitle;
+        return "";
+    }
+
     if (op == "journal_to") {
         if (args.size() < 3) {
             return "Usage: coopsandbox journal_to <who> <base64_json>";

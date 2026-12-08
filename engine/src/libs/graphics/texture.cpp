@@ -17,6 +17,7 @@
 
 #include "reone/graphics/texture.h"
 
+#include "reone/graphics/context.h"
 #include "reone/graphics/pixelutil.h"
 #include "reone/graphics/textureutil.h"
 #include "reone/system/exception/notimplemented.h"
@@ -120,6 +121,11 @@ void Texture::init() {
         return;
     }
     checkMainThread();
+    if (isNoGpuMode()) {
+        std::vector<Layer>().swap(_layers);
+        _inited = true;
+        return;
+    }
 
     glGenTextures(1, &_nameGL);
     glBindTexture(getTargetGL(), _nameGL);
@@ -134,11 +140,17 @@ void Texture::deinit() {
         return;
     }
     checkMainThread();
-    glDeleteTextures(1, &_nameGL);
+    if (_nameGL != 0) {
+        glDeleteTextures(1, &_nameGL);
+        _nameGL = 0;
+    }
     _inited = false;
 }
 
 void Texture::bind() {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     glBindTexture(getTargetGL(), _nameGL);
 }
 
@@ -232,7 +244,7 @@ void Texture::applyAnisotropy(float anisotropy) {
         return;
     }
     _properties.anisotropy = anisotropy;
-    if (!_inited || !isMipmapFilter(_properties.minFilter)) {
+    if (!_inited || isNoGpuMode() || _nameGL == 0 || !isMipmapFilter(_properties.minFilter)) {
         return;
     }
     bind();
@@ -240,6 +252,9 @@ void Texture::applyAnisotropy(float anisotropy) {
 }
 
 void Texture::refresh() {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     if (isCubeMapArray()) {
         refreshCubeMapArray();
     } else if (isCubeMap()) {

@@ -20,6 +20,7 @@
 #include <chrono>
 
 #include "reone/graphics/barycentricutil.h"
+#include "reone/graphics/context.h"
 #include "reone/graphics/statistic.h"
 #include "reone/graphics/surfacedetail.h"
 #include "reone/graphics/triangleutil.h"
@@ -35,6 +36,11 @@ void Mesh::init() {
         return;
     }
     checkMainThread();
+    if (isNoGpuMode()) {
+        std::vector<float>().swap(_vertexData);
+        _inited = true;
+        return;
+    }
 
     std::vector<uint16_t> indices;
     indices.reserve(3 * _faces.size());
@@ -114,6 +120,10 @@ void Mesh::update(const std::vector<Vertex> &vertices, const std::vector<Face> &
     computeVertexDataFromVertices();
     computeFaceData();
     computeAABB();
+    if (isNoGpuMode()) {
+        std::vector<float>().swap(_vertexData);
+        return;
+    }
 
     glBindVertexArray(_vaoId);
     glBindBuffer(GL_ARRAY_BUFFER, _vboId);
@@ -140,9 +150,18 @@ void Mesh::deinit() {
         return;
     }
     checkMainThread();
-    glDeleteVertexArrays(1, &_vaoId);
-    glDeleteBuffers(1, &_iboId);
-    glDeleteBuffers(1, &_vboId);
+    if (_vaoId != 0) {
+        glDeleteVertexArrays(1, &_vaoId);
+        _vaoId = 0;
+    }
+    if (_iboId != 0) {
+        glDeleteBuffers(1, &_iboId);
+        _iboId = 0;
+    }
+    if (_vboId != 0) {
+        glDeleteBuffers(1, &_vboId);
+        _vboId = 0;
+    }
     if (_tanVboId) {
         glDeleteBuffers(1, &_tanVboId);
         _tanVboId = 0;
@@ -154,7 +173,7 @@ bool Mesh::ensureTangentSpace() {
     if (hasTangentSpace()) {
         return true;
     }
-    if (_tanSpaceUnavailable || !_inited) {
+    if (isNoGpuMode() || _tanSpaceUnavailable || !_inited) {
         return false;
     }
     if (_vertexLayout.offNormals == -1 || _vertexLayout.offUV1 == -1 || _vertices.empty() || _faces.empty()) {
@@ -215,6 +234,9 @@ bool Mesh::ensureTangentSpace() {
 }
 
 void Mesh::draw(IStatistic &statistic) {
+    if (isNoGpuMode() || _vaoId == 0) {
+        return;
+    }
     glBindVertexArray(_vaoId);
     glDrawElements(
         GL_TRIANGLES,
@@ -225,6 +247,9 @@ void Mesh::draw(IStatistic &statistic) {
 }
 
 void Mesh::drawInstanced(int count, IStatistic &statistic) {
+    if (isNoGpuMode() || _vaoId == 0) {
+        return;
+    }
     glBindVertexArray(_vaoId);
     glDrawElementsInstanced(
         GL_TRIANGLES,

@@ -62,6 +62,10 @@ std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage u
     if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {
         return nullptr;
     }
+    // Dedicated no-GPU shards only decode Font .txi glyph metrics (skipping diffuse/lightmap/GUI textures).
+    if (_options.dedicatedNoGpu && usage != TextureUsage::Font) {
+        return nullptr;
+    }
     // The cache is keyed lower case, so look up lower case too: a mixed-case
     // name (environment maps named in material data, for one) used to miss
     // every time and reload and re-decode the texture on the main thread.

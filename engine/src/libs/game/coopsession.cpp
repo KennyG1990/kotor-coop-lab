@@ -1018,6 +1018,8 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
     // A new module visit starts from nothing: the first snapshot is full.
     client.history.clear();
     client.ackedTick = 0;
+    client.aoiVisibleIds.clear();
+    client.lastAoiCulled = 0;
     info("Co-op: client " + std::to_string(client.clientId) + " -> module " + message.module + " (generation " +
          std::to_string(_generation) + ")");
 }
@@ -1063,6 +1065,8 @@ void CoopSession::hostDetectModuleChange() {
         // The client loads the new module: resend what its screens show.
         client.inventorySent.clear();
         client.sheetSent.clear();
+        client.aoiVisibleIds.clear();
+        client.lastAoiCulled = 0;
     }
     _standInSource.clear();
     _standInTemplate.clear();
@@ -2318,6 +2322,22 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     bool fullNext = client.ackedTick == 0;
     const auto &reputes = _game.services().game.reputes;
     const uint32_t clientPhase = client.phaseId;
+    const bool applyAoi = freeMode() && _sandboxHostActive && client.guestId != 0;
+    glm::vec3 observerPos {0.0f};
+    if (applyAoi) {
+        if (auto itObs = entities.find(client.guestId); itObs != entities.end()) {
+            observerPos = glm::vec3(itObs->second.position.x, itObs->second.position.y, itObs->second.position.z);
+        } else if (auto obsObj = _game.getObjectById(client.guestId)) {
+            observerPos = obsObj->position();
+        }
+    }
+    constexpr float kAoiFullRadiusSq = 65.0f * 65.0f;
+    constexpr float kAoiEnterRadiusSq = 115.0f * 115.0f;
+    constexpr float kAoiLeaveRadiusSq = 125.0f * 125.0f;
+    constexpr uint32_t kAoiMidTickDivisor = 4u;
+    uint32_t aoiCulledNow = 0;
+    std::set<uint32_t> nextAoiVisible;
+
     for (const auto &[id, current] : entities) {
         if (clientPhase != 0 && id != client.guestId) {
             uint32_t entPhase = reputes.phaseOf(id);
@@ -2329,6 +2349,31 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         if (latest) {
             auto it = latest->entities.find(id);
             previous = it != latest->entities.end() ? &it->second : nullptr;
+        }
+        if (applyAoi) {
+            const auto entType = static_cast<ObjectType>(current.type);
+            const bool aoiExempt = (id == client.guestId) ||
+                                   isPlayerControlled(id) ||
+                                   entType == ObjectType::Door ||
+                                   entType == ObjectType::Placeable;
+            if (!aoiExempt) {
+                const float dx = current.position.x - observerPos.x;
+                const float dy = current.position.y - observerPos.y;
+                const float distSq = dx * dx + dy * dy;
+                const bool wasVisible = client.aoiVisibleIds.count(id) > 0;
+                const bool inRange = wasVisible ? (distSq <= kAoiLeaveRadiusSq) : (distSq <= kAoiEnterRadiusSq);
+                if (!inRange) {
+                    ++aoiCulledNow;
+                    continue;
+                }
+                nextAoiVisible.insert(id);
+                if (distSq > kAoiFullRadiusSq && previous && (tick % kAoiMidTickDivisor) != 0) {
+                    next.entities.emplace(id, *previous);
+                    continue;
+                }
+            } else {
+                nextAoiVisible.insert(id);
+            }
         }
         if (!previous) {
             EntityState state = current;
@@ -2350,6 +2395,11 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
             }
         }
         next.entities.emplace(id, std::move(state));
+    }
+    if (applyAoi) {
+        client.aoiVisibleIds = std::move(nextAoiVisible);
+        client.lastAoiCulled = aoiCulledNow;
+        client.aoiCulled += aoiCulledNow;
     }
     client.history.push_back(std::move(next));
     if (client.history.size() > kMaxHistory) {
@@ -4075,6 +4125,8 @@ json::object CoopSession::statusJson() const {
             entry["ackedTick"] = client.ackedTick;
             entry["acks"] = client.acks;
             entry["resends"] = client.resends;
+            entry["aoiCulled"] = client.aoiCulled;
+            entry["lastAoiCulled"] = client.lastAoiCulled;
             entry["pingMs"] = _transport ? _transport->pingMs(connection) : -1;
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];

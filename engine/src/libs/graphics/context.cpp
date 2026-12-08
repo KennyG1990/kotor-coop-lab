@@ -17,6 +17,8 @@
 
 #include "reone/graphics/context.h"
 
+#include <atomic>
+
 #include "SDL3/SDL_video.h"
 
 #include "reone/graphics/framebuffer.h"
@@ -678,6 +680,18 @@ void Context::setBlendMode(BlendMode mode) {
             break;
         }
     }
+}
+
+namespace {
+std::atomic<bool> g_noGpuMode {false};
+} // namespace
+
+bool isNoGpuMode() noexcept {
+    return g_noGpuMode.load(std::memory_order_relaxed);
+}
+
+void setNoGpuMode(bool enabled) noexcept {
+    g_noGpuMode.store(enabled, std::memory_order_relaxed);
 }
 
 } // namespace graphics

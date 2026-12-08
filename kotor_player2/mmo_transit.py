@@ -471,6 +471,10 @@ class TransitAndHudMixin:
             ok, msg = self.ops_mgr.accept(self, speaker)
             self._say(msg)
             if ok:
+                if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                    ops_grp = self.ops_mgr.ops_of(speaker)
+                    ops_members = list(self.ops_mgr.members_of(ops_grp)) if ops_grp else [speaker]
+                    self.merc_mgr.enforce_party_cap(self, ops_members, reason=f'{speaker} joined Ops')
                 self._sync_guest_party_and_pvp(clients, time.monotonic(), force=True)
             return self.ops_mgr.ops_of(speaker)
         if sub == 'leave':

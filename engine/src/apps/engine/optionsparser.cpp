@@ -504,8 +504,31 @@ std::unique_ptr<Options> OptionsParser::parse() {
         if (auto problem = game::validateDedicatedSettings(dedicated); !problem.empty()) {
             throw std::invalid_argument(problem);
         }
-        // No window, no sound, and a Free Mode session (the host starts it itself).
+        // No window, no sound, no GPU uploads, and a Free Mode session (the host starts it itself).
         options->graphics.headless = true;
+        options->graphics.dedicatedNoGpu = true;
+        options->graphics.width = 64;
+        options->graphics.height = 64;
+        options->graphics.shadows = false;
+        options->graphics.grass = false;
+        options->graphics.particles = false;
+        options->graphics.pbr = false;
+        options->graphics.ssao = false;
+        options->graphics.ssr = false;
+        options->graphics.bloom = false;
+        options->graphics.fxaa = false;
+        options->graphics.smaa = false;
+        options->graphics.taa = false;
+        options->graphics.softShadows = false;
+        options->graphics.gtao = false;
+        options->graphics.volumetrics = false;
+        options->graphics.softParticles = false;
+        options->graphics.ssgi = false;
+        options->graphics.reflections = false;
+        options->graphics.saberFx = false;
+        options->graphics.dof = false;
+        options->graphics.normalMaps = false;
+        options->graphics.anisotropicFiltering = 0;
         options->audio.muted = true;
         options->coop.mode = "free";
         options->coop.hostPort = 0;

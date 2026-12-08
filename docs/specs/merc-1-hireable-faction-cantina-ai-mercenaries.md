@@ -1,13 +1,13 @@
 ---
 id: MERC-1
 title: Hireable Faction & Cantina AI Mercenaries With Guild Wars 4-Slot Human-Priority Cap
-repo: kotor-coop
+repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
-labels: enhancement, companions, balance
-source_ref: kotor-coop/kotor_player2/{factions.py,sandbox_server.py,legends.py}, kotor-coop-player2/src/libs/game/coopgame.cpp
-commits: pending
-validation: pending (Todo spec sheet; implementation not started)
+status: Done
+labels: enhancement, companions, balance, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/kotor_player2/{mmo_mercenaries.py,mmo_chat_commands.py,mmo_comlink.py,mmo_director.py,mmo_transit.py,sandbox_server.py}, kotor-coop/tests/test_mercenary_squads.py
+commits: main (Wave 2: ARCH-2, NET-5, MERC-1, EVENT-1, BOUNTY-1 & AAR Bug Sweep)
+validation: validation/2026-12-08-arch2-net5-merc1-event1-bounty1-e2e.json (all_passed=True, orphans=0; live E2E merc1_live healed_ok=True, auto_evict_to_2_on_party_accept=True, clean_dismiss=True), pytest tests/test_mercenary_squads.py + full pytest (2161 passed, 0 warnings)
 ---
 
 # [MERC-1] Hireable Faction & Cantina AI Mercenaries With Guild Wars 4-Slot Human-Priority Cap
@@ -41,4 +41,5 @@ On low-population shards or off-hours, solo and duo players cannot clear 4-playe
 
 ## Validation
 
-- Pending Python unit tests (`tests/test_mercenary_squads.py`) covering 4-slot math, automatic eviction on human join, `FACTION-1` gating, and upkeep eviction + live hidden-game `fp_enclave` Tank+Healer AI clear.
+- **Unit & Regression Tests:** Covered in `tests/test_mercenary_squads.py` and full suite (`2161 passed, 0 failed, 0 warnings`).
+- **Live Hidden-Engine E2E (`validation/2026-12-08-arch2-net5-merc1-event1-bounty1-e2e.json`):** `merc1_live` hired 3 mercenaries (`tank`, `healer`, `ranged`) live, verified deterministic `sethp` healer triage pulse after wounding leader to `20 HP`, verified automatic human-priority eviction from `3` down to `2` mercs when a 2nd human (`WingMate`) accepted `!party`, and confirmed clean `!dismiss all` despawn (`orphan_engine_count = 0`).

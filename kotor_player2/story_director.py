@@ -1079,6 +1079,8 @@ def build_quest_beat_packet(daemon, quest: dict | None, speaker_name: str, speak
     for k, v in (extra or {}).items():
         if beat_kind == 'quest_briefing' and k in ('culprit_index', 'culprit_name', 'is_guilty'):
             continue
+        if beat_kind == 'disputant_plea' and k in ('briefing', 'patron_briefing'):
+            continue
         if isinstance(v, (list, tuple)):
             clean_extra[k] = [str(x)[:96] for x in v[:6]]
         elif isinstance(v, bool):
@@ -1087,6 +1089,26 @@ def build_quest_beat_packet(daemon, quest: dict | None, speaker_name: str, speak
             clean_extra[k] = v
         elif v is not None:
             clean_extra[k] = str(v)[:180]
+    bk_clean = str(beat_kind or 'quest_briefing')
+    if bk_clean == 'disputant_plea':
+        disps = list(q.get('disputants') or clean_extra.get('disputants') or ())
+        side_idx = int(clean_extra.get('side_index') or 0)
+        opp_idx = 1 if side_idx == 0 else 0
+        opp_name = str(disps[opp_idx]) if opp_idx < len(disps) else 'the opposing delegate'
+        claims = list(q.get('dispute_claims') or ())
+        default_claim = (
+            claims[side_idx]
+            if side_idx < len(claims) and str(claims[side_idx]).strip()
+            else f"{speaker_name}'s charter claim disputes {opp_name}'s tariff and dock priority"
+        )
+        clean_extra.setdefault('disputant_side_index', side_idx)
+        clean_extra.setdefault('disputant_name', str(speaker_name or 'Delegate'))
+        clean_extra.setdefault('opposing_disputant', opp_name)
+        clean_extra.setdefault('side_claim', str(default_claim)[:180])
+    elif bk_clean in ('confront_persuade', 'confront_buyoff'):
+        clean_extra['speaker_holds_item'] = True
+        clean_extra['item_transfer_direction'] = 'speaker_surrenders_item_to_player'
+    briefing_text = '' if bk_clean == 'disputant_plea' else str(q.get('briefing') or '')
     return dict(
         qid=str(q.get('qid') or ''),
         archetype=str(q.get('archetype') or ('faction_induction' if clean_extra.get('faction_name') else '')),
@@ -1095,7 +1117,7 @@ def build_quest_beat_packet(daemon, quest: dict | None, speaker_name: str, speak
         zone_id=str(getattr(zone_obj, 'zone_id', '') or q.get('target_zone') or ''),
         zone_label=str(getattr(zone_obj, 'label', '') or q.get('target_zone_label') or ''),
         title=str(q.get('title') or ''),
-        briefing=str(q.get('briefing') or ''),
+        briefing=briefing_text,
         patron_name=str(q.get('patron_name') or ''),
         target_name=str(q.get('target_name') or ''),
         required_item_label=str(req_lbl or q.get('required_item_label') or ''),
@@ -1146,8 +1168,10 @@ def build_offline_beat_voice(packet: dict) -> dict:
         spoken = f"Stay close, {pname} — keep hostiles off me until we reach extraction."
         bark, mood = "Keep moving!", 'desperate'
     elif bk == 'disputant_plea':
-        spoken = f"Hear us out, {pname}: check the arbitration terminal carefully before judging this charter."
-        bark, mood = "Judge the charter fairly!", 'cautious'
+        claim = str(ex.get('side_claim') or '').strip()
+        opp = str(ex.get('opposing_disputant') or 'the other party').strip()
+        spoken = claim or f"Hear my grievance directly, {pname}: {opp}'s breach of charter must not stand."
+        bark, mood = "Judge my claim fairly!", 'cautious'
     elif bk == 'suspect_confront':
         clues = list(ex.get('clues') or ())
         if ex.get('is_guilty') and clues:

@@ -146,12 +146,14 @@ void GrassSceneNode::update(float dt) {
 }
 
 void GrassSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) {
-    if (leafs.empty()) {
+    if (leafs.empty() || !_properties.texture) {
         return;
     }
     std::optional<std::reference_wrapper<Texture>> lightmap;
     if (_hasLightmapUV && !_aabbNode.mesh()->lightmap.empty()) {
-        lightmap = *_resourceSvc.textures.get(_aabbNode.mesh()->lightmap, TextureUsage::Lightmap);
+        if (auto lm = _resourceSvc.textures.get(_aabbNode.mesh()->lightmap, TextureUsage::Lightmap)) {
+            lightmap = *lm;
+        }
     }
     auto instances = std::vector<GrassInstance>(leafs.size());
     for (size_t i = 0; i < leafs.size(); ++i) {

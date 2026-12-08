@@ -858,6 +858,10 @@ private:
         std::string castTemplate;
         int castLevel {0};
         std::set<std::string> shepardPlanets; // planets the generic character has greeted this player on
+        uint64_t aoiCulled {0};
+        uint32_t lastAoiCulled {0};
+        std::set<uint32_t> aoiVisibleIds;
+        std::string activeTitle;
     };
 
     struct Replica {

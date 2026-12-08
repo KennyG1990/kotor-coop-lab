@@ -387,6 +387,14 @@ void CoopSession::hostRelayChat(uint32_t sender, const std::string &name, ChatCh
     std::string cleanBody;
     MmoChatChannel mmoCh = unpackMmoWireTag(sender, channel, message.text, cleanBody);
     bool isBangCmd = isSandboxCommandText(cleanBody);
+    if (!isBangCmd && sender != 0) {
+        for (const auto &[connection, client] : _clients) {
+            if (client.clientId == sender && !client.activeTitle.empty()) {
+                message.name = chatName("[" + client.activeTitle + "] " + name);
+                break;
+            }
+        }
+    }
     auto bytes = encode(message);
 
     if (freeMode()) {

@@ -1,13 +1,13 @@
 ---
 id: EVENT-1
 title: Timed Galaxy Invasion Alerts, Multi-Wave Defense Events, and Shared Reward Chests
-repo: kotor-coop
+repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
-labels: enhancement, world, multiplayer
-source_ref: kotor-coop/kotor_player2/{sandbox_cluster.py,sandbox_server.py,flashpoint.py}
-commits: pending
-validation: pending (Todo spec sheet; implementation not started)
+status: Done
+labels: enhancement, world, multiplayer, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/kotor_player2/{mmo_events.py,mmo_chat_commands.py,mmo_director.py,sandbox_server.py,sandbox_cluster.py,mmo_crafting.py}, kotor-coop/tests/test_galaxy_invasions.py
+commits: main (Wave 2: ARCH-2, NET-5, MERC-1, EVENT-1, BOUNTY-1 & AAR Bug Sweep)
+validation: validation/2026-12-08-arch2-net5-merc1-event1-bounty1-e2e.json (all_passed=True, orphans=0; live E2E event1_live non_participant_rejected=True, duplicate_claim_rejected=True, salvage_cores=2), pytest tests/test_galaxy_invasions.py + full pytest (2161 passed, 0 warnings)
 ---
 
 # [EVENT-1] Timed Galaxy Invasion Alerts, Multi-Wave Defense Events, and Shared Reward Chests
@@ -40,4 +40,5 @@ Wilds and frontier camps (`CAMP_BLUEPRINTS_BY_ZONE` in [sandbox_server.py](file:
 
 ## Validation
 
-- Pending unit + state-machine tests in `tests/test_galaxy_invasions.py` + live hidden-game RCON `event start` verification confirming wave spawn, Commander defeat, chest claim, and timeout cleanup with `ORPHAN_ENGINE_COUNT=0`.
+- **Unit & State-Machine Tests:** Covered in `tests/test_galaxy_invasions.py` and full suite (`2161 passed, 0 failed, 0 warnings`).
+- **Live Hidden-Engine E2E (`validation/2026-12-08-arch2-net5-merc1-event1-bounty1-e2e.json`):** `event1_live` executed RCON `event start tar_m03aa` (`>= 25m` frontier anchor clearance), cleared Wave 1 -> Wave 2 -> Commander -> shared `PLC_METAL_CASE` chest spawn, rejected non-participant claim (`WingMate`), granted `2` Salvage Cores on first participant claim (`WaveHero`), rejected duplicate claim, and verified clean RCON stop/teardown with `orphan_engine_count = 0`.

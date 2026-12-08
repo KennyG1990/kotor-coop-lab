@@ -8,8 +8,10 @@ from . import (
     conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
+    mmo_bounties as bounties_mod,
     mmo_crafting as craft_mod,
     mmo_economy as econ,
+    mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
     settings_page,
     story_director as story_mod,
@@ -478,7 +480,7 @@ def open_influence_book_menu(daemon, cid: int, pname: str, guest_entry: dict, pa
         for idx, e in enumerate(chunk, 1):
             st_tag = 'OK' if e.get('accepted') else 'BLK'
             lines.append(
-                f"{idx}. {e.get('short_name')}: {e.get('chosen_move')} [{st_tag}] - {_clip_words(e.get('casus_belli', ''), 64)}"
+                f"{idx}. {e.get('short_name')}: {e.get('chosen_move')} [{st_tag}] - {_clip_words(e.get('casus_belli', ''), 140)}"
             )
             rows.append(f"{idx}. {e.get('short_name')}: {str(e.get('chosen_move') or '')[:26]} [{st_tag}]"[:62])
             actions.append(
@@ -517,9 +519,9 @@ def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         'rows': [
             '1. Form / View Strike Party',
             '2. Open Bounty & Job Board',
-            '3. Rally Party Members Here',
-            '4. Factions & Rival Standings (>View)',
-            '5. < Back to Comlink Hub',
+            '3. Weekly Bounties & Titles (>View)',
+            '4. Hired Mercenary Squad (>Roster)',
+            '5. Factions & Rival Standings (>View)',
         ],
         'back': 'Close',
     }
@@ -531,11 +533,162 @@ def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
                 daemon._handle_party_command(p, g, 'create' if daemon._party_of(p) is None else 'status', daemon._latest_clients()),
             ),
             lambda c=int(cid), p=pname, g=guest_entry: daemon._open_job_board_menu(c, p, g),
-            lambda p=pname, g=guest_entry: daemon._handle_rally_command(p, g, '', daemon._latest_clients(), {}, time.monotonic()),
+            lambda c=int(cid), p=pname, g=guest_entry: open_bounties_and_titles_menu(daemon, c, p, g),
+            lambda c=int(cid), p=pname, g=guest_entry: open_mercenary_menu(daemon, c, p, g, page=0),
             lambda c=int(cid), p=pname, g=guest_entry: open_factions_menu(daemon, c, p, g),
-            lambda c=int(cid), p=pname, g=guest_entry: open_main_comlink(daemon, c, p, g),
         ],
     )
+
+
+def open_mercenary_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Paginated Mercenary Hiring & Guild Wars 4-Slot Squad Roster menu (`MERC-1`)."""
+    mgr = getattr(daemon, 'merc_mgr', None)
+    if mgr is None:
+        return False
+    members, is_ops = mgr.group_members_for(daemon, pname)
+    group_mercs = mgr.mercs_for_group(daemon, members)
+    pool = list(merc_mod.MERC_ARCHETYPES)
+    chunk_size = 3
+    total_pages = max(1, (len(pool) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = pool[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+
+    lines = [
+        f"Slots: {len(members)} Humans + {len(group_mercs)} Mercs / 4",
+        f"Mode: {'Ops >4 Locked' if (is_ops and len(members) > 4) else '0-Joule Tactical AI'}",
+    ]
+    rows = []
+    actions = []
+    for idx, spec in enumerate(chunk, 1):
+        lines.append(f"{idx}. {spec.name} ({spec.role.title()}) {spec.hire_cost}cr")
+        rows.append(f"{idx}. Hire {spec.name[:24]} ({spec.hire_cost}cr)"[:62])
+        actions.append(
+            lambda k=spec.key, c=int(cid), p=pname, g=guest_entry, pg=cur_page: (
+                daemon._say_to_player(p, g, mgr.hire_merc(daemon, g, p, k)[1]),
+                open_mercenary_menu(daemon, c, p, g, page=pg),
+            )
+        )
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(chunk) + 1}. Next Contracts ({nxt + 1}/{total_pages})"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_mercenary_menu(daemon, c, p, g, page=np))
+    rows.append(f"{len(chunk) + 2}. Dismiss All Mercs ({len(mgr.mercs_for_owner(pname))})"[:62])
+    actions.append(
+        lambda c=int(cid), p=pname, g=guest_entry, pg=cur_page: (
+            daemon._say_to_player(p, g, mgr.dismiss_for_owner(daemon, p, 'all')[1]),
+            open_mercenary_menu(daemon, c, p, g, page=pg),
+        )
+    )
+    menu_spec = settings_page._validate_spec({
+        'button': 'Mercenary Squad',
+        'title': f'MERCENARY SQUADS ({cur_page + 1}/{total_pages})'[:40],
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), menu_spec, actions)
+
+
+def open_bounties_and_titles_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    """Weekly Rotating Bounties & Streak Tracker (`BOUNTY-1`)."""
+    bmgr = getattr(daemon, 'bounty_mgr', None)
+    if bmgr is None:
+        return False
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    wb = bmgr.ensure_state(prec)
+    contracts = bmgr.contracts_for_daemon(daemon)
+    prog = wb.get('progress') or {}
+    claimed = set(wb.get('claimed') or ())
+    streak = int(wb.get('bounty_streak') or 0)
+    lines = [
+        f"Week: {wb['week_key']} | Streak: {streak}/3 (x{bmgr.streak_multiplier(streak):.2f})",
+        f"Active Title: {bmgr.active_title_label(prec) or 'None'}",
+    ]
+    for c in contracts:
+        cur = int(prog.get(c['slot'], 0))
+        tag = 'CLAIMED' if c['slot'] in claimed else ('READY' if cur >= c['target'] else f"{cur}/{c['target']}")
+        lines.append(f"[{tag}] {c['title']} ({c['credits']}cr)")
+    ev_active = bool(getattr(getattr(daemon, 'event_mgr', None), 'active_event', None))
+    spec = settings_page._validate_spec({
+        'button': 'Weekly Bounties',
+        'title': 'WEEKLY BOUNTIES & TITLES',
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': [
+            '1. Claim Ready Weekly Bounties',
+            '2. Equip Earned Titles (>Titles)',
+            f"3. Invasion Alert Status ({'ACTIVE' if ev_active else 'Clear'})"[:62],
+            '4. < Back to Party & Social',
+        ],
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda c=int(cid), p=pname, g=guest_entry: (
+                daemon._say_to_player(p, g, bmgr.claim_completed(daemon, g, p)[1]),
+                open_bounties_and_titles_menu(daemon, c, p, g),
+            ),
+            lambda c=int(cid), p=pname, g=guest_entry: open_titles_menu(daemon, c, p, g, page=0),
+            lambda p=pname, g=guest_entry: daemon._say_to_player(
+                p, g, daemon.event_mgr.status_summary(daemon) if hasattr(daemon, 'event_mgr') and daemon.event_mgr else 'Events offline.'
+            ),
+            lambda c=int(cid), p=pname, g=guest_entry: open_social_menu(daemon, c, p, g),
+        ],
+    )
+
+
+def open_titles_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Strict whitelisted player Title selector (`BOUNTY-1`)."""
+    bmgr = getattr(daemon, 'bounty_mgr', None)
+    if bmgr is None:
+        return False
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    bmgr.evaluate_title_unlocks(prec)
+    unlocked = list(prec.get('unlocked_titles') or ())
+    specs = [bounties_mod.TITLE_BY_ID[tid] for tid in unlocked if tid in bounties_mod.TITLE_BY_ID]
+    chunk_size = 3
+    total_pages = max(1, (len(specs) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = specs[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+    cur_lbl = bmgr.active_title_label(prec) or 'None'
+    lines = [f"Active Title: [{cur_lbl}]", f"Unlocked: {len(specs)}/{len(bounties_mod.TITLE_CATALOG)}"]
+    rows = []
+    actions = []
+    if not chunk:
+        lines.append('No titles unlocked yet.')
+        rows.append('1. Clear Active Title')
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry: (
+            daemon._say_to_player(p, g, bmgr.set_active_title(daemon, p, 'clear', guest_entry=g)[1]),
+            open_titles_menu(daemon, c, p, g, page=0),
+        ))
+    else:
+        for idx, tspec in enumerate(chunk, 1):
+            lines.append(f"{idx}. [{tspec.label}] - {tspec.unlock_rule}")
+            rows.append(f"{idx}. Equip [{tspec.label}]"[:62])
+            actions.append(
+                lambda tid=tspec.title_id, c=int(cid), p=pname, g=guest_entry, pg=cur_page: (
+                    daemon._say_to_player(p, g, bmgr.set_active_title(daemon, p, tid, guest_entry=g)[1]),
+                    open_titles_menu(daemon, c, p, g, page=pg),
+                )
+            )
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(rows) + 1}. Clear Title / Refresh ({nxt + 1}/{total_pages})"[:62])
+    actions.append(
+        lambda c=int(cid), p=pname, g=guest_entry, np=nxt: (
+            daemon._say_to_player(p, g, bmgr.set_active_title(daemon, p, 'clear', guest_entry=g)[1]),
+            open_titles_menu(daemon, c, p, g, page=np),
+        )
+    )
+    rows.append(f"{len(rows) + 1}. < Back to Weekly Bounties"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_bounties_and_titles_menu(daemon, c, p, g))
+    spec = settings_page._validate_spec({
+        'button': 'Earned Titles',
+        'title': f'PLAYER TITLES ({cur_page + 1}/{total_pages})'[:40],
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
 
 
 def taunt_nearest_hostile(daemon, guest_entry: dict, speaker: str) -> tuple[bool, str]:

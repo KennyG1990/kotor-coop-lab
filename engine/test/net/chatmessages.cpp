@@ -91,7 +91,14 @@ TEST(NetChat, chat_message_round_trips_and_refuses_bad_text) {
     refused("overlong utf-8", [](ChatMessage &c) { c.text = "\xC0\x80"; });
     refused("surrogate", [](ChatMessage &c) { c.text = "\xED\xA0\x80"; });
     refused("colour out of range", [](ChatMessage &c) { c.colour = kChatColours; });
-    refused("text too long", [](ChatMessage &c) { c.text = std::string(kMaxChatBytes + 1, 'x'); });
+    EXPECT_TRUE(decode(encode([&] {
+                           ChatMessage c = m;
+                           c.text = std::string(kMaxChatBytes + 1, 'x');
+                           return c;
+                       }()),
+                       out))
+        << "server system/wrapped wire lines allow up to kMaxChatWireBytes";
+    refused("text too long", [](ChatMessage &c) { c.text = std::string(kMaxChatWireBytes + 1, 'x'); });
 
     EXPECT_EQ(101, static_cast<int>(MessageType::ChatMessage));
     EXPECT_TRUE(isHostMessage(MessageType::ChatMessage));

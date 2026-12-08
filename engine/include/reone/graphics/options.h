@@ -37,6 +37,8 @@ struct GraphicsOptions {
     bool borderless {false};
     /** Hide the presentation window while retaining a renderable surface. */
     bool headless {false};
+    /** Dedicated-server zero-VRAM/no-GPU asset bypass (skips GL texture/mesh uploads). */
+    bool dedicatedNoGpu {false};
     /** Draw 3D scene content: the world and scene-backed GUI panels. */
     bool sceneRender {true};
     bool vsync {true};

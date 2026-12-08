@@ -380,7 +380,9 @@ void PresentationGUI::fillK2SectionStrip(const std::shared_ptr<Control> &topBar,
     auto fill = std::shared_ptr<Control>(_gui->newControl(ControlType::Label, topBar->tag() + "_SECTION_FILL"));
     fill->setExtent({upper.left, top, upper.width, height});
     fill->setBorderFill("uibit_fill_2wt");
-    fill->setBorderColor(topBar->border().color);
+    if (const auto *border = topBar->borderOrNull()) {
+        fill->setBorderColor(border->color);
+    }
     fill->setTintBorderFill(true);
     _gui->addControlToFront(std::move(fill), IGUI::ControlCoordinates::Authored);
 }

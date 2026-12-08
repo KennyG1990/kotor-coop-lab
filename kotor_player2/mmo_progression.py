@@ -1357,7 +1357,7 @@ class ProgressionAndQuestsMixin:
             meta = st.get('meta') or {}
             sp_rec = dict(zone_id=self.zone.zone_id, owner=pname, party_id=owner_pid, stage_index=s_idx)
             lvl = self._effective_level(guest_entry) if guest_entry else 4
-            hp_val = 180 + lvl * 30
+            hp_val = (75 + lvl * 25) if lvl <= 3 else (120 + lvl * 30)
 
             if kind == 'defeat_or_confront':
                 if arch == 'cull_hunt':
@@ -1896,6 +1896,8 @@ class ProgressionAndQuestsMixin:
             factions_mod.apply_reputation_delta(prec, fid, rep_amt)
             if guest_entry is not None:
                 self._sync_faction_rank_and_perks(guest_entry, factions_mod.FACTION_BY_ID[fid], prec)
+        if resolution != 'false_accuse' and getattr(self, 'bounty_mgr', None) is not None:
+            self.bounty_mgr.record_progress(self, pname, 'contract', 1)
 
         prec['influence'] = int(prec.get('influence') or 0) + inf_amt
         patron = str(quest.get('patron_name') or quest.get('patron') or self.zone.planet)

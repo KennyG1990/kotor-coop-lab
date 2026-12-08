@@ -22,6 +22,7 @@ namespace reone {
 namespace graphics {
 
 void GraphicsModule::init() {
+    setNoGpuMode(_options.dedicatedNoGpu);
     _context = std::make_unique<Context>(_options);
     _statistic = std::make_unique<Statistic>();
     _meshRegistry = std::make_unique<MeshRegistry>(*_statistic);
@@ -59,6 +60,7 @@ void GraphicsModule::deinit() {
     _textureRegistry.reset();
     _statistic.reset();
     _context.reset();
+    setNoGpuMode(false);
 }
 
 } // namespace graphics

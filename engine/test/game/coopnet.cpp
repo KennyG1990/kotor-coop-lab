@@ -41,6 +41,7 @@
 #include "reone/game/coopchat.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/system/threadutil.h"
 #include "reone/game/d20/forms.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/spell.h"
@@ -74,6 +75,10 @@
 #include "reone/resource/gff.h"
 #include "reone/net/transport.h"
 #include "reone/scene/collision.h"
+#include "reone/graphics/context.h"
+#include "reone/graphics/mesh.h"
+#include "reone/graphics/texture.h"
+#include "reone/graphics/textureutil.h"
 #include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
@@ -1435,6 +1440,14 @@ public:
             client.moduleGeneration = session._generation;
             client.history.clear();
             client.ackedTick = 0;
+            session.hostSendSnapshot(client, entities, world);
+        }
+    }
+
+    static void sendSnapshots(CoopSession &session,
+                              const std::map<uint32_t, net::EntityState> &entities,
+                              const net::WorldState &world) {
+        for (auto &[conn, client] : session._clients) {
             session.hostSendSnapshot(client, entities, world);
         }
     }
@@ -8947,6 +8960,285 @@ TEST_F(CoopDedicatedSessionTest, prealpha_wave_set_level_bounds_combat_log_defea
         EXPECT_EQ(logBeforeDeath + 1, _game->messageLog().entries().size());
         _game->setCoopSession(nullptr);
     }
+}
+
+TEST(GraphicsNoGpuModeTest, arch2_nogpu_mode_skips_gl_uploads_and_frees_vertex_data) {
+    reone::markMainThread();
+    struct Guard {
+        bool prev {false};
+        Guard() : prev(reone::graphics::isNoGpuMode()) {
+            reone::graphics::setNoGpuMode(true);
+        }
+        ~Guard() {
+            reone::graphics::setNoGpuMode(prev);
+        }
+    } guard;
+
+    EXPECT_TRUE(reone::graphics::isNoGpuMode());
+
+    std::vector<reone::graphics::Mesh::Vertex> verts;
+    for (int i = 0; i < 3; ++i) {
+        reone::graphics::Mesh::Vertex v;
+        v.position = glm::vec3(static_cast<float>(i), static_cast<float>(i) * 0.5f, static_cast<float>(i));
+        verts.push_back(v);
+    }
+    reone::graphics::Mesh::VertexLayout layout;
+    layout.stride = 3 * static_cast<int>(sizeof(float));
+    layout.offPosition = 0;
+    std::vector<reone::graphics::Mesh::Face> faces;
+    faces.push_back(reone::graphics::Mesh::Face {{0, 1, 2}});
+
+    reone::graphics::Mesh mesh(verts, layout, faces);
+    mesh.init();
+    EXPECT_EQ(3, mesh.vertexCount());
+    EXPECT_EQ(1u, mesh.faces().size());
+    EXPECT_FALSE(mesh.aabb().isDegenerate());
+    EXPECT_FALSE(mesh.ensureTangentSpace());
+    mesh.update(verts, faces);
+    mesh.deinit();
+
+    reone::graphics::Texture tex("test_nogpu_tex", reone::graphics::TextureType::TwoDim,
+                                   reone::graphics::getTextureProperties(reone::graphics::TextureUsage::MainTex));
+    tex.clear(4, 4, reone::graphics::PixelFormat::RGBA8);
+    tex.init();
+    EXPECT_TRUE(tex.layers().empty());
+    tex.deinit();
+}
+
+TEST_F(CoopNetTest, net5_spatial_aoi_culls_far_npcs_throttles_mid_range_and_preserves_exemptions) {
+    NiceMock<MockStrings> pStrings;
+    NiceMock<MockTwoDAs> pTwoDas;
+    Classes pClasses(pStrings, pTwoDas);
+    std::map<ClassType, std::shared_ptr<CreatureClass>> pMade;
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([&](ClassType type) {
+        auto &made = pMade[type];
+        if (!made) {
+            made = std::make_shared<CreatureClass>(type, pClasses, pStrings, pTwoDas);
+        }
+        return made;
+    }));
+    Reputes realReputes(_engine.services().resource.twoDas);
+    auto &mockRep = _engine.gameModule().reputes();
+    mockRep.pvpDelegate = &realReputes;
+
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-aoi";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+    boost::json::object out;
+    ASSERT_EQ("", hostSession->hostSandboxOp({"init_host"}, out));
+
+    auto connectGuest = [&](net::ConnectionId conn, const std::string &name) {
+        net::Hello h;
+        h.build = "build-aoi";
+        h.mode = "free";
+        h.playerName = name;
+        h.k1 = {true, 1, 2, 3};
+        hubPtr->connect(conn);
+        hubPtr->push(conn, net::encode(h));
+        hostSession->pollNetwork();
+
+        net::GuestCharacter g;
+        g.name = name;
+        g.classes.push_back({static_cast<int16_t>(ClassType::Soldier), 3});
+        for (int i = 0; i < 6; ++i) {
+            g.abilities[i] = 10;
+        }
+        g.baseHp = 40;
+        g.currentHp = 40;
+        hubPtr->push(conn, net::encode(g));
+        hostSession->pollNetwork();
+    };
+    connectGuest(1, "ObsPlayer");
+    connectGuest(2, "FarPlayer");
+
+    auto area = _game->module()->area();
+    ASSERT_TRUE(area);
+    auto cObs = addCreature("obs", {0.0f, 0.0f, 0.0f}, Faction::Player);
+    auto cOtherPlayer = addCreature("far_p", {200.0f, 0.0f, 0.0f}, Faction::Player);
+    auto cNearNpc = addCreature("near_npc", {30.0f, 0.0f, 0.0f}, Faction::Hostile1);
+    auto cMidNpc = addCreature("mid_npc", {85.0f, 0.0f, 0.0f}, Faction::Hostile1);
+    auto cHystNpc = addCreature("hyst_npc", {110.0f, 0.0f, 0.0f}, Faction::Hostile1);
+    auto cFarNpc = addCreature("far_npc", {140.0f, 0.0f, 0.0f}, Faction::Hostile1);
+    auto farDoor = _game->newDoor();
+    farDoor->setTag("far_door");
+    farDoor->setPosition({220.0f, 0.0f, 0.0f});
+    area->add(farDoor);
+
+    auto buildEnts = [&]() {
+        std::map<uint32_t, net::EntityState> ents;
+        for (const auto &c : {cObs, cOtherPlayer, cNearNpc, cMidNpc, cHystNpc, cFarNpc}) {
+            net::EntityState st;
+            st.id = c->id();
+            st.type = static_cast<uint8_t>(ObjectType::Creature);
+            st.position = {c->position().x, c->position().y, c->position().z};
+            st.hp = c->currentHitPoints();
+            st.maxHp = 40;
+            ents.emplace(c->id(), st);
+        }
+        net::EntityState dst;
+        dst.id = farDoor->id();
+        dst.type = static_cast<uint8_t>(ObjectType::Door);
+        dst.position = {farDoor->position().x, farDoor->position().y, farDoor->position().z};
+        ents.emplace(farDoor->id(), dst);
+        return ents;
+    };
+
+    net::WorldState world;
+    // Ensure tick is divisible by 4 first so mid-tier runs cleanly when entering, then advance non-div-4.
+    do {
+        TestGameModule::advanceTick(*_game);
+    } while ((_game->tickCount() % 4) != 0);
+    hubPtr->outbound[1].clear();
+    hubPtr->outbound[2].clear();
+    TestCoopSession::bindGuestAndSendSnapshots(
+        *hostSession,
+        {{"ObsPlayer", cObs->id()}, {"FarPlayer", cOtherPlayer->id()}},
+        buildEnts(),
+        world);
+
+    auto lastSnapFor = [&](net::ConnectionId conn) -> net::Snapshot {
+        net::Snapshot outSnap;
+        for (auto it = hubPtr->outbound[conn].rbegin(); it != hubPtr->outbound[conn].rend(); ++it) {
+            if (net::decode(*it, outSnap)) {
+                return outSnap;
+            }
+        }
+        return outSnap;
+    };
+    auto findEnt = [](const net::Snapshot &snap, uint32_t id) -> const net::EntityRecord * {
+        for (const auto &rec : snap.entities) {
+            if (rec.state.id == id) {
+                return &rec;
+            }
+        }
+        return nullptr;
+    };
+
+    net::Snapshot s0 = lastSnapFor(1);
+    EXPECT_NE(nullptr, findEnt(s0, cObs->id()));
+    EXPECT_NE(nullptr, findEnt(s0, cOtherPlayer->id())); // Remote players exempt at 200m
+    EXPECT_NE(nullptr, findEnt(s0, farDoor->id()));      // Doors exempt at 220m
+    EXPECT_NE(nullptr, findEnt(s0, cNearNpc->id()));
+    EXPECT_NE(nullptr, findEnt(s0, cMidNpc->id()));
+    EXPECT_NE(nullptr, findEnt(s0, cHystNpc->id()));
+    EXPECT_EQ(nullptr, findEnt(s0, cFarNpc->id()));      // 140m > 115m enter radius -> culled!
+
+    // Acknowledge tick 0 snapshot so subsequent diffs are delta-encoded!
+    net::SnapshotAck ack0;
+    ack0.generation = s0.generation;
+    ack0.tick = s0.tick;
+    hubPtr->push(1, net::encode(ack0));
+    hostSession->pollNetwork();
+
+    // Advance 1 tick (non-multiple of 4):
+    // - move nearNpc, midNpc, hystNpc (to 120m: inside 125m leave hysteresis!)
+    // - midNpc update is suppressed until tick % 4 == 0
+    // - hystNpc stays visible at 120m because it entered at 110m (< 115m)
+    TestGameModule::advanceTick(*_game);
+    cNearNpc->setPosition({31.0f, 0.0f, 0.0f});
+    cMidNpc->setPosition({86.0f, 0.0f, 0.0f});
+    cHystNpc->setPosition({120.0f, 0.0f, 0.0f});
+    hubPtr->outbound[1].clear();
+    TestCoopSession::sendSnapshots(*hostSession, buildEnts(), world);
+    net::Snapshot s1 = lastSnapFor(1);
+    EXPECT_NE(nullptr, findEnt(s1, cNearNpc->id()));
+    EXPECT_EQ(nullptr, findEnt(s1, cMidNpc->id())); // throttled on non-div-4 tick!
+    auto *hystRec1 = findEnt(s1, cHystNpc->id());
+    EXPECT_TRUE(hystRec1 == nullptr || !(hystRec1->fields & net::kFieldRemoved)); // hysteresis keeps visible (not removed!)
+
+    // Push hystNpc outside 125m leave threshold (130m) and walk farNpc inside 110m -> hystNpc emits kFieldRemoved and farNpc spawns!
+    while ((_game->tickCount() % 4) != 3) {
+        TestGameModule::advanceTick(*_game);
+    }
+    TestGameModule::advanceTick(*_game); // now divisible by 4!
+    cHystNpc->setPosition({130.0f, 0.0f, 0.0f});
+    cFarNpc->setPosition({105.0f, 0.0f, 0.0f});
+    hubPtr->outbound[1].clear();
+    TestCoopSession::sendSnapshots(*hostSession, buildEnts(), world);
+    net::Snapshot s4 = lastSnapFor(1);
+    EXPECT_NE(nullptr, findEnt(s4, cMidNpc->id())); // mid-range updates on tick % 4 == 0!
+    EXPECT_NE(nullptr, findEnt(s4, cFarNpc->id())); // entered AOI -> spawned!
+    auto *hystRemoved = findEnt(s4, cHystNpc->id());
+    ASSERT_NE(nullptr, hystRemoved);
+    EXPECT_TRUE((hystRemoved->fields & net::kFieldRemoved) != 0);
+
+    // Check statusJson exposes aoiCulled telemetry
+    auto stJson = hostSession->statusJson();
+    const auto &clientsJson = stJson.at("clients").as_array();
+    ASSERT_FALSE(clientsJson.empty());
+    EXPECT_GE(clientsJson[0].as_object().at("aoiCulled").as_uint64(), 1u);
+
+    mockRep.pvpDelegate = nullptr;
+}
+
+TEST_F(CoopNetTest, bounty1_chat_title_prefixes_public_chat_and_not_commands) {
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = 16;
+    hostCfg.build = "build-title";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    net::Hello h;
+    h.build = "build-title";
+    h.mode = "free";
+    h.playerName = "BountyHero";
+    h.k1 = {true, 1, 2, 3};
+    hubPtr->connect(1);
+    hubPtr->push(1, net::encode(h));
+    hostSession->pollNetwork();
+
+    boost::json::object out;
+    ASSERT_EQ("", hostSession->hostSandboxOp({"title", "BountyHero", "Darth"}, out));
+    EXPECT_EQ("Darth", std::string(out.at("title").as_string()));
+
+    // Public chat renders [<Title>] <Name>
+    hubPtr->outbound[1].clear();
+    net::ChatSend pub;
+    pub.channel = net::ChatChannel::All;
+    pub.text = "Meet at Dxun!";
+    hubPtr->push(1, net::encode(pub));
+    hostSession->pollNetwork();
+    bool sawPrefixed = false;
+    for (const auto &pkt : hubPtr->outbound[1]) {
+        net::ChatMessage msg;
+        if (net::decode(pkt, msg) && msg.text == "Meet at Dxun!") {
+            EXPECT_EQ("[Darth] BountyHero", msg.name);
+            sawPrefixed = true;
+        }
+    }
+    EXPECT_TRUE(sawPrefixed);
+
+    // Negative/isolation check: !commands never receive the title prefix
+    hubPtr->outbound[1].clear();
+    net::ChatSend cmd;
+    cmd.channel = net::ChatChannel::All;
+    cmd.text = "!bounty";
+    hubPtr->push(1, net::encode(cmd));
+    hostSession->pollNetwork();
+    bool sawRawCmdName = false;
+    for (const auto &pkt : hubPtr->outbound[1]) {
+        net::ChatMessage msg;
+        if (net::decode(pkt, msg) && msg.text == "!bounty") {
+            EXPECT_EQ("BountyHero", msg.name);
+            sawRawCmdName = true;
+        }
+    }
+    EXPECT_TRUE(sawRawCmdName);
+
+    ASSERT_EQ("", hostSession->hostSandboxOp({"title", "BountyHero", "clear"}, out));
+    EXPECT_EQ("", std::string(out.at("title").as_string()));
 }
 
 
