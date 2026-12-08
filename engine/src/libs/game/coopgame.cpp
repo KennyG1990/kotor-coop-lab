@@ -706,7 +706,7 @@ void Game::initCoopConsole() {
             _console.printLine(lines[i].name + ": " + lines[i].text);
         }
     });
-    _console.registerCommand("coopchatsay", "co-op: say on an MMO channel: coopchatsay <global|planet|local|party> <text...>", [=](const ConsoleArgs &args) {
+    _console.registerCommand("coopchatsay", "co-op: say on a Persistent Galaxy channel: coopchatsay <global|planet|local|party> <text...>", [=](const ConsoleArgs &args) {
         auto &session = anySession();
         auto ch = args.size() > 1 ? parseMmoChannelName(std::string(*args[1])) : std::nullopt;
         if (args.size() < 3 || !ch || !isSendableMmoChannel(*ch)) {
@@ -724,7 +724,7 @@ void Game::initCoopConsole() {
         }
         _console.printLine(std::string("coopchatsay ") + mmoChannelId(*ch));
     });
-    _console.registerCommand("coopchatui", "co-op: inspect or control MMO chat HUD", [=](const ConsoleArgs &args) {
+    _console.registerCommand("coopchatui", "co-op: inspect or control Persistent Galaxy chat HUD", [=](const ConsoleArgs &args) {
         namespace json = boost::json;
         auto &session = anySession();
         auto &log = session.chatLog();

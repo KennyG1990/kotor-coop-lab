@@ -2538,7 +2538,7 @@ bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out) {
     }
     out = GuestRoster();
     uint8_t count = r.u8();
-    if (!r.ok() || count > 16) {
+    if (!r.ok() || count > kMaxPartyEntries) {
         return false;
     }
     for (uint8_t i = 0; i < count; ++i) {

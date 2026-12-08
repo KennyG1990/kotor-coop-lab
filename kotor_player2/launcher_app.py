@@ -810,7 +810,7 @@ class LauncherState:
         rcon_ready = bool(srv_running and ((self.sandbox_server_dir / 'rcon.json').is_file() or self._local_rcon_fn is not None))
         cli_parts = [
             f'python tools/sandbox_server.py --port {cfg.port}',
-            f'--max-players {cfg.max_players} --xp-mult {cfg.xp_multiplier}',
+            f'--max-players {cfg.max_players} --max-galaxy-players {getattr(cfg, "max_galaxy_players", 64)} --xp-mult {cfg.xp_multiplier}',
             f'--jedi-level {cfg.jedi_unlock_level} --bots {cfg.bot_count}',
         ]
         if cfg.galaxy_mode != 'k1':
@@ -929,7 +929,7 @@ class LauncherState:
             if preset_val and preset_val != 'custom':
                 sandbox_srv.apply_server_preset(cfg, preset_val)
         for key in (
-            'server_name', 'port', 'max_players', 'password', 'galaxy_mode', 'zone_id', 'bot_count',
+            'server_name', 'port', 'max_players', 'max_galaxy_players', 'password', 'galaxy_mode', 'zone_id', 'bot_count',
             'xp_multiplier', 'jedi_unlock_level', 'camp_respawn_sec', 'chest_respawn_sec',
             'boss_respawn_sec', 'patrol_respawn_sec', 'npc_respawn_sec', 'boss_hp_multiplier',
             'boss_damage_multiplier', 'enemy_hp_multiplier', 'enemy_damage_multiplier',

@@ -638,6 +638,27 @@ int Engine::run() {
             _services->audio.mixer.render();
         });
         frameperf::endFrame();
+        if (_options.graphics.dedicatedNoGpu) {
+            auto targetFrame = std::chrono::microseconds(1000000 / 30);
+            auto spent = std::chrono::microseconds(static_cast<int64_t>(clock.micros() - ticks));
+            if (spent < targetFrame) {
+                auto remaining = targetFrame - spent;
+                if (_channel) {
+                    auto deadline = std::chrono::steady_clock::now() + remaining;
+                    while (!quit && std::chrono::steady_clock::now() < deadline) {
+                        if (!_channel->waitForCommandUntil(deadline)) {
+                            break;
+                        }
+                        processScriptedCommands(quit);
+                        if (quit || _pendingReply || _scriptPauseFrames > 0 || _game->hasCommandBlocker()) {
+                            break;
+                        }
+                    }
+                } else {
+                    std::this_thread::sleep_for(remaining);
+                }
+            }
+        }
     }
 
     if (_services) {

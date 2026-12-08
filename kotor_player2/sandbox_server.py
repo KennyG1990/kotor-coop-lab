@@ -179,11 +179,18 @@ CLASS_ID_TO_KEY = {
 
 DISTRICT_ORDER = ('hub_plaza', 'frontier_camp', 'outpost_ridge')
 
+MAX_PLAYERS_PER_ZONE = 32
+DEFAULT_PLAYERS_PER_ZONE = 16
+MAX_GALAXY_PLAYERS = 128
+DEFAULT_GALAXY_PLAYERS = 64
+
+
 @dataclass
 class SandboxServerConfig:
-    server_name: str = 'KotOR: Unscripted Galaxy Server'
+    server_name: str = 'KotOR: Unscripted Persistent Galaxy'
     port: int = 27016
-    max_players: int = 16
+    max_players: int = DEFAULT_PLAYERS_PER_ZONE
+    max_galaxy_players: int = DEFAULT_GALAXY_PLAYERS
     password: str = ''
     galaxy_mode: str = 'k1'
     zone_id: str = sandbox_mod.DEFAULT_HUB_ZONE_ID
@@ -252,9 +259,11 @@ class SandboxServerConfig:
     directory_url: str = dir_mod.DEFAULT_DIRECTORY_URL
 
     def clean(self):
-        self.server_name = ' '.join(str(self.server_name or 'KotOR Galaxy Server').split())[:48] or 'KotOR Galaxy Server'
+        self.server_name = ' '.join(str(self.server_name or 'KotOR Persistent Galaxy').split())[:48] or 'KotOR Persistent Galaxy'
         self.port = max(1024, min(65535, int(self.port)))
-        self.max_players = max(1, min(16, int(self.max_players)))
+        self.max_players = max(1, min(MAX_PLAYERS_PER_ZONE, int(self.max_players)))
+        raw_galaxy = getattr(self, 'max_galaxy_players', DEFAULT_GALAXY_PLAYERS)
+        self.max_galaxy_players = max(self.max_players, min(MAX_GALAXY_PLAYERS, int(raw_galaxy or DEFAULT_GALAXY_PLAYERS)))
         self.password = str(self.password or '').strip()[:32]
         self.galaxy_mode = sandbox_mod.normalize_galaxy_mode(self.galaxy_mode)
         zid = str(self.zone_id or sandbox_mod.DEFAULT_HUB_ZONE_ID).strip().lower()
@@ -820,7 +829,7 @@ class SandboxAiRouter:
             required=['reply', 'quest_kind', 'quest_title', 'target_count'],
         )
         sys_prompt = (
-            f"You are NPC ({npc_role}) on {zone_label} in Star Wars KotOR Real-Time MMO Server. "
+            f"You are NPC ({npc_role}) on {zone_label} in Star Wars KotOR Persistent Galaxy Server. "
             f"Addressing {player_name} (Rank: {player_rank}, Level {player_level}; Jedi/Sith Force Trial unlock is Lv {self.config.jedi_unlock_level}). "
             f"Never claim instant '!join' chat shortcuts; direct hopefuls to HQ faction recruiters for lore induction. "
             f"Reply in 1-2 crisp in-universe sentences. Only assign quest_kind 'hunt_camp' or 'slay_champion' if asked for work."

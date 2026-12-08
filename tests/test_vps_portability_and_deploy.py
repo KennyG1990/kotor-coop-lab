@@ -184,7 +184,7 @@ def test_diagnostics_linux_ram_and_firewall_hints(tmp_path: Path):
 
     mgr = net_mod.NetworkAccessManager()
     assert 'netsh advfirewall' in mgr.firewall_cli_hint(27016, os_name='nt')
-    assert mgr.firewall_cli_hint(27016, os_name='posix') == 'sudo ufw allow 27016/udp comment "KotOR Unscripted MMO"'
+    assert mgr.firewall_cli_hint(27016, os_name='posix') == 'sudo ufw allow 27016/udp comment "KotOR Unscripted Persistent Galaxy"'
 
 
 def test_sync_game_data_ps1_dry_run_and_missing_data_rejection(tmp_path: Path):

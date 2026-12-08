@@ -117,9 +117,9 @@ protected:
 TEST_F(DedicatedTest, settings_are_checked) {
     EXPECT_TRUE(validateDedicatedSettings(settings()).empty());
     auto bad = settings();
-    bad.maxPlayers = 16;
+    bad.maxPlayers = 32;
     EXPECT_TRUE(validateDedicatedSettings(bad).empty());
-    bad.maxPlayers = 17;
+    bad.maxPlayers = 33;
     EXPECT_FALSE(validateDedicatedSettings(bad).empty());
     bad = settings();
     bad.maxPlayers = 0;
@@ -279,7 +279,7 @@ TEST_F(DedicatedTest, a_port_in_use_or_a_bad_save_fails_with_a_reason) {
     {
         FakeBackend backend;
         auto config = settings();
-        config.maxPlayers = 17;
+        config.maxPlayers = 33;
         DedicatedHost host(config, backend);
         host.update(0.1);
         EXPECT_TRUE(host.failed());

@@ -8,7 +8,7 @@
 
 [![Download](https://img.shields.io/badge/DOWNLOAD-v0.8.0-FFD34D?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/KennyG1990/kotor-unscripted/releases/latest)
 [![Trailer](https://img.shields.io/badge/WATCH-TRAILER-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/Iu-p1OAJNIM)
-[![Players](https://img.shields.io/badge/UP_TO-16_PLAYERS-2EA043?style=for-the-badge)](#-the-living-galaxy)
+[![Players](https://img.shields.io/badge/UP_TO-64_PLAYERS-2EA043?style=for-the-badge)](#-the-persistent-galaxy)
 [![Price](https://img.shields.io/badge/PRICE-FREE-8957E5?style=for-the-badge)](#-get-in-the-game)
 
 </div>
@@ -57,17 +57,17 @@ meet the same person**.
 
 ---
 
-## 🌌 The Living Galaxy
+## 🌌 The Persistent Galaxy
 
 <img src="docs/art/still-rift.jpg" width="49%"> <img src="docs/art/still-quad.jpg" width="49%">
 
-**This is where it gets crazy.** Spin up a dedicated server and Knights of the Old Republic becomes a
-**16-player online galaxy**.
+**This is where it gets crazy.** Spin up a dedicated server (with optional zero-GPU `--nullrhi`) and Knights of the Old Republic becomes a
+**Persistent Galaxy RPG** — up to **32 players per planet** and **64–128 players across sharded worlds**.
 
 | | |
 |---|---|
-| 🖥️ **Your own server** | Host on a gaming rig or a little mini PC in the corner. Each world runs as its own shard. Password lock, one-click UPnP port forwarding, a live RCON console. |
-| 🪐 **Pick your origin** | Start your legend on **Taris, Korriban, Dantooine, Kashyyyk, Tatooine or Manaan**, then jump between worlds on the Ebon Hawk. |
+| 🖥️ **Your own Persistent World** | Host on a gaming rig or a headless mini PC / VPS. Each planet runs on demand as its own zero-GPU shard with automatic `#N` overflow instances. Password lock, single-port UDP muxing, and a live RCON console. |
+| 🪐 **Pick any origin across both games** | Start on **all 16 KotOR I & KotOR II worlds** (Taris, Dantooine, Korriban, Tatooine, Kashyyyk, Manaan, Peragus, Telos, Nar Shaddaa, Dxun, Onderon, Malachor V, and more), then jump between worlds aboard your Ebon Hawk. |
 | 🏴 **Factions and gangs** | Jedi Order or Sith Academy, Black Vulkars or the Bounty Hunters' Guild: swear yourself to a side. Pass its trial, climb its ranks, and unlock hidden quests for rare relic gear, like *Blood of Ajunta Pall* in the tombs of Korriban. |
 | 🐉 **Raids** | Gather your party and bring down world bosses that **scale to your group size**, all the way up to **Darth Malak himself on the Star Forge**. |
 | ⚒️ **Deep crafting & vendors** | Harvest 4-axis planetary materials, master 2 of 4 professions (`Artifice`, `Armormech`, `Armstech`, `Biochem`), run the 8-turn synthesis workbench, take BoP Raid Work Orders, and sell gear on the Galactic Exchange or your own Bazaar Stall. |
@@ -97,9 +97,9 @@ Every tool the Old Republic ever gave you, in the adventure where it all began.
 
 <div align="center">
 
-| 🧍 **Solo** | 👥 **Story Co-op** | 🧑‍🤝‍🧑 **Free Co-op** | 🌌 **Living Galaxy** |
+| 🧍 **Solo** | 👥 **Story Co-op** | 🧑‍🤝‍🧑 **Free Co-op** | 🌌 **Persistent Galaxy** |
 |:---:|:---:|:---:|:---:|
-| You + AI companions who think | Up to **3**: friends take over your party | Up to **8**: everyone brings a hero | Up to **16** on a dedicated server |
+| You + AI companions who think | Up to **3**: friends take over your party | Up to **8**: everyone brings a hero | Up to **64–128** across sharded worlds (**32/zone**) |
 
 </div>
 
@@ -130,7 +130,7 @@ Republic** (Steam recommended). KotOR II is optional. AI companions run through 
 
 **Will it mess up my install or saves?** No. It works from its own verified copy and leaves the original untouched.
 
-**Is it finished?** v0.8.0 ships the unified monorepo (`KotOR: Unscripted` + integrated C++ engine), one-click updater, opt-in Public Server Browser, modular MMO server mixins, 23-species CharGen + multiplayer Dark Side sync, deep crafting + BoP Work-Order escrow, player vendors, factions, and raids. It's big, it's ambitious, and it still has rough edges. Jump in, break it, and tell us in [Issues](https://github.com/KennyG1990/kotor-unscripted/issues).
+**Is it finished?** v0.8.0 ships the unified monorepo (`KotOR: Unscripted` + integrated C++ engine), one-click updater, opt-in Public Server Browser, modular Persistent Galaxy server architecture, 23-species CharGen + multiplayer Dark Side sync, deep crafting + BoP Work-Order escrow, player vendors, factions, and raids. It's big, it's ambitious, and it still has rough edges. Jump in, break it, and tell us in [Issues](https://github.com/KennyG1990/kotor-unscripted/issues).
 
 ---
 

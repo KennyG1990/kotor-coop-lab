@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-08",
+  "specs": [
+    "BRAND-1",
+    "SCALE-1"
+  ],
+  "overall_status": "PARTIAL",
+  "gates": {
+    "cpp_engine_and_gtests": {
+      "status": "VERIFIED",
+      "focused": {
+        "filter": "*Dedicated*:*Protocol*:*RoundTrip*:*CoopNet*:*GnsTransportScale*:*CoopLoot*",
+        "ran": 162,
+        "passed": 162,
+        "failed": 0,
+        "duration_ms": 2105
+      },
+      "full": {
+        "ran": 4174,
+        "passed": 4161,
+        "skipped": 13,
+        "failed": 0,
+        "duration_ms": 66348,
+        "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+      },
+      "key_fixes_and_tests": [
+        "Fixed hardcoded count > 16 decode rejection in engine/src/libs/net/protocol.cpp:2541 (GuestRoster) to use kMaxPartyEntries (32).",
+        "Added 30 Hz Null-RHI client frame pacing in engine/src/apps/engine/engine.cpp when graphics.dedicatedNoGpu is active.",
+        "Added CoopNetTest.dedicated_free_mode_admits_32_guests_and_rejects_33rd and GnsTransportScale.real_udp_loopback_32_clients_connect_exchange_and_reject_33rd in engine/test/game/coopnet.cpp."
+      ]
+    },
+    "fork_binary_staging": {
+      "status": "VERIFIED",
+      "sha256": "cb06d2036611e6135bf169bc75a53aec72ed7742ce2e6aea217469a4a66ed594",
+      "verify_engine_copies": 3
+    },
+    "live_20_client_nullrhi_soak": {
+      "status": "VERIFIED",
+      "command": "python tools/mmo_scale32_soak.py --target-clients 20 --min-free-ram-mb 1200",
+      "exit_code": 0,
+      "gw_boot_sec": 10.59,
+      "gw_cmdline_has_coop_max_players_32": true,
+      "mux_max_sessions": 80,
+      "connected_clients": 20,
+      "packets_dropped": 0,
+      "gw_rss_mb": 355.3,
+      "gw_cpu_pct": 18.8,
+      "clients_total_rss_mb": 6704.2,
+      "clients_avg_rss_mb": 335.2,
+      "clients_avg_cpu_pct": 5.9,
+      "host_free_ram_mb": 2379.7,
+      "soak_step_all_ms": {
+        "count": 61,
+        "min_ms": 7.54,
+        "p50_ms": 9.66,
+        "p95_ms": 22.97,
+        "max_ms": 44.13
+      },
+      "sample_client_perf_window": {
+        "client": "Pilot01",
+        "frames": 237,
+        "avg_ms": 1.68,
+        "p95_ms": 2.45,
+        "max_ms": 7.08,
+        "over20": 0
+      },
+      "gateway_perf_window": {
+        "frames": 234,
+        "avg_ms": 4.71,
+        "p95_ms": 5.6,
+        "max_ms": 56.02
+      },
+      "netstatus_summary": {
+        "role": "host",
+        "mode": "free",
+        "players": 21,
+        "client_count": 20,
+        "guest_records": 20
+      },
+      "server_status_caps": {
+        "max_players": 32,
+        "max_galaxy_players": 64,
+        "active_players": 20
+      },
+      "orphan_engine_count": 0
+    },
+    "python_unit_and_http_markup": {
+      "status": "VERIFIED",
+      "pytest_command": "python -m pytest tests/test_sandbox_server.py tests/test_server_directory.py tests/test_launcher_server.py tests/test_vps_portability_and_deploy.py tests/test_perf_and_hardening.py tests/test_mmo_ops_groups.py tests/test_mmo_adversarial_stress.py tests/test_spec_sheets.py -q",
+      "passed": 78,
+      "failed": 0,
+      "duration_sec": 66.25,
+      "static_copy_audit": "0 whole-word MMO matches in kotor_player2/launcher_ui.html and README.md; GET / and /api/state assertions verified in test_launcher_server.py."
+    },
+    "launcher_rendered_chrome_ui": {
+      "status": "UNAVAILABLE",
+      "reason": "chrome_devtools list_pages failed with DevToolsActivePort missing / HTTP 403 while Chrome remote debugging is disabled; temporary HTTP server cleanly stopped and rendered browser signoff deferred until chrome://inspect/#remote-debugging is enabled."
+    }
+  }
+}

@@ -1507,7 +1507,7 @@ void CoopSession::hostPromptJoin() {
 
 void CoopSession::hostPartyDefeated() {
     if (isMmoFreeMode()) {
-        info("Co-op: suppressing single-player defeat menu in MMO Free Mode");
+        info("Co-op: suppressing single-player defeat menu in Persistent Galaxy Free Mode");
         _game.messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat,
                                "Defeated - awaiting Kolto Medical Bay evacuation...");
         return;

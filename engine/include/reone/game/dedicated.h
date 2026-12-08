@@ -25,7 +25,7 @@ namespace game {
 
 constexpr int kDedicatedMinPlayers = 1;
 constexpr int kDedicatedDefaultPlayers = 8;
-constexpr int kDedicatedMaxPlayers = 16;
+constexpr int kDedicatedMaxPlayers = 32;
 constexpr uint16_t kDedicatedDefaultPort = 27015;
 constexpr uint32_t kDedicatedDefaultSaveSlot = 1000;
 constexpr double kDedicatedDefaultAutosaveSeconds = 300.0;

@@ -167,7 +167,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-password", value<std::string>()->default_value(""), "co-op: a host requires this password of every guest, a guest sends it (empty: none)") //
         ("coop-start-zone", value<std::string>()->default_value(""), "sandbox client: preferred starting zone for a new character") //
         ("coop-require-k2", value<bool>()->default_value(false)->implicit_value(true), "co-op host: require connecting clients to carry a valid KotOR II (--k2game) fingerprint") //
-        ("coop-max-players", value<int>()->default_value(game::kDedicatedDefaultPlayers), "dedicated host: how many guests it takes, 1 to 16") //
+        ("coop-max-players", value<int>()->default_value(game::kDedicatedDefaultPlayers), "dedicated host: how many guests it takes, 1 to 32") //
         ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "run a dedicated co-op host: Free Mode with no local player, no window or audio; the port is --host's (default 27015)") //
         ("dedicated-save-slot", value<int>()->default_value(static_cast<int>(game::kDedicatedDefaultSaveSlot)), "dedicated host: the save slot it resumes from and autosaves to") //
         ("dedicated-autosave", value<float>()->default_value(static_cast<float>(game::kDedicatedDefaultAutosaveSeconds)), "dedicated host: seconds between autosaves, 0 for none (it still saves on shutdown)") //

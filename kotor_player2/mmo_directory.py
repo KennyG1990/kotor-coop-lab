@@ -214,7 +214,12 @@ def normalize_directory_entry(payload: dict, *, remote_addr: str = '') -> dict:
     if zone_id not in sandbox_mod.ZONE_BY_ID:
         zone_id = '301nar' if galaxy_mode == 'k2' else sandbox_mod.DEFAULT_HUB_ZONE_ID
 
-    max_players = max(1, min(16, int(payload.get('max_players') or 16)))
+    max_players = max(1, min(128, int(payload.get('max_players') or 64)))
+    raw_zone_cap = payload.get('max_players_per_zone')
+    max_players_per_zone = max(
+        1,
+        min(32, int(raw_zone_cap if raw_zone_cap is not None else min(32, max_players))),
+    )
     players = max(0, min(max_players, int(payload.get('players') or 0)))
 
     try:
@@ -235,6 +240,7 @@ def normalize_directory_entry(payload: dict, *, remote_addr: str = '') -> dict:
         'zone_id': zone_id,
         'players': players,
         'max_players': max_players,
+        'max_players_per_zone': max_players_per_zone,
         'has_password': bool(payload.get('has_password', False)),
         'pvp_enabled': bool(payload.get('pvp_enabled', False)),
         'xp_multiplier': xp_multiplier,
@@ -719,7 +725,8 @@ class DirectoryPublisher:
             'galaxy_mode': str(getattr(cfg, 'galaxy_mode', 'k1') or 'k1'),
             'zone_id': zone_id,
             'players': max(0, players),
-            'max_players': int(getattr(cfg, 'max_players', 16) or 16),
+            'max_players': int(getattr(cfg, 'max_galaxy_players', 64) or 64),
+            'max_players_per_zone': int(getattr(cfg, 'max_players', 16) or 16),
             'has_password': bool(str(getattr(cfg, 'password', '') or '')),
             'pvp_enabled': bool(getattr(cfg, 'pvp_enabled', False)),
             'xp_multiplier': float(getattr(cfg, 'xp_multiplier', 1.0) or 1.0),

@@ -836,12 +836,16 @@ class LauncherDedicatedSandboxHttpTests(unittest.TestCase):
 
 
 class MultiShardClusterAndMedbayTests(unittest.TestCase):
-    def test_16_player_config_and_zero_enemy_scaling_args(self):
-        cfg = sbx_srv.SandboxServerConfig(max_players=16, zone_id='danm14aa', port=27020).clean()
-        self.assertEqual(cfg.max_players, 16)
-        self.assertEqual(sbx_srv.SandboxServerConfig(max_players=99).clean().max_players, 16)
+    def test_32_player_zone_and_128_galaxy_config_and_zero_enemy_scaling_args(self):
+        cfg = sbx_srv.SandboxServerConfig(max_players=32, max_galaxy_players=96, zone_id='danm14aa', port=27020).clean()
+        self.assertEqual(cfg.max_players, 32)
+        self.assertEqual(cfg.max_galaxy_players, 96)
+        self.assertEqual(sbx_srv.SandboxServerConfig(max_players=99, max_galaxy_players=250).clean().max_players, 32)
+        self.assertEqual(sbx_srv.SandboxServerConfig(max_players=99, max_galaxy_players=250).clean().max_galaxy_players, 128)
+        # Negative invariant: galaxy cap cannot drop below per-zone cap.
+        self.assertEqual(sbx_srv.SandboxServerConfig(max_players=24, max_galaxy_players=8).clean().max_galaxy_players, 24)
         cmd = sbx_clu.build_dedicated_args(Path('engine.exe'), Path('game'), cfg, 29000)
-        self.assertIn('16', cmd)
+        self.assertIn('32', cmd)
         idx_scale = cmd.index('--coop-enemy-scaling')
         self.assertEqual(cmd[idx_scale + 1], '0.0')
 

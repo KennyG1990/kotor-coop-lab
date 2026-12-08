@@ -77,7 +77,7 @@ constexpr int kFormatVersion = 1;
 constexpr size_t kMaxFileBytes = 8u * 1024 * 1024;
 constexpr size_t kMaxRecords = 20000;
 constexpr size_t kMaxEntries = 4096;
-constexpr size_t kMaxGuests = 16;
+constexpr size_t kMaxGuests = 32;
 constexpr size_t kMaxText = 256;
 
 } // namespace

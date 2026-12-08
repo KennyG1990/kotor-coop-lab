@@ -1362,7 +1362,7 @@ def generate_on_spot_quest(ai_router, zone_spec, archetype: str, player_name: st
             required=['title', 'briefing'],
         )
         sys_p = (
-            f"You are a KotOR MMO quest writer on {zone_spec.label}. Fixed mechanics: "
+            f"You are a KotOR Persistent Galaxy quest writer on {zone_spec.label}. Fixed mechanics: "
             f"archetype={quest['archetype']}, target_zone={quest['target_zone_label']}, "
             f"item={quest.get('required_item_label') or 'none'}. "
             f"Write an immersive, concise title & 1-sentence briefing matching ONLY those mechanics."
@@ -1456,7 +1456,7 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
         required=['reply', 'suggested_offer_index'],
     )
     sys_p = (
-        f"You are {npc_name} ({npc_role}) in {zone_label} (Star Wars KotOR Real-Time MMO). "
+        f"You are {npc_name} ({npc_role}) in {zone_label} (Star Wars KotOR Persistent Galaxy). "
         f"Speaking to {player_name} ({player_rank}, Lv {player_level}).\n"
         f"HARD GROUNDING RULE: NEVER invent quests, planets, or NPCs outside the real board below!\n"
         f"LIVE PLAYABLE CONTRACTS HERE:\n{board_summary}\n"

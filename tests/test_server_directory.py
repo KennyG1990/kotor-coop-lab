@@ -299,3 +299,41 @@ class ClusterLauncherAndCliIntegrationTests(unittest.TestCase):
                 sock.close()
         finally:
             dir_srv.stop()
+
+    def test_decoupled_galaxy_and_zone_player_caps(self):
+        norm = dir_mod.normalize_directory_entry(
+            {
+                'server_name': 'Persistent Sector',
+                'address': '198.51.100.77:27016',
+                'players': 40,
+                'max_players': 64,
+                'max_players_per_zone': 32,
+            }
+        )
+        self.assertEqual(norm['players'], 40)
+        self.assertEqual(norm['max_players'], 64)
+        self.assertEqual(norm['max_players_per_zone'], 32)
+
+        clamped = dir_mod.normalize_directory_entry(
+            {
+                'server_name': 'OverCap',
+                'address': '198.51.100.78:27016',
+                'players': 200,
+                'max_players': 999,
+                'max_players_per_zone': 99,
+            }
+        )
+        self.assertEqual(clamped['max_players'], 128)
+        self.assertEqual(clamped['players'], 128)
+        self.assertEqual(clamped['max_players_per_zone'], 32)
+
+        cfg = sbx_srv.SandboxServerConfig(
+            max_players=24,
+            max_galaxy_players=96,
+            public_host='198.51.100.77',
+            public_listing=True,
+        ).clean()
+        pub = dir_mod.DirectoryPublisher(lambda: cfg, lambda: {'players': 40, 'zone_id': 'tar_m02aa'})
+        payload = pub.build_payload()
+        self.assertEqual(payload['max_players'], 96)
+        self.assertEqual(payload['max_players_per_zone'], 24)

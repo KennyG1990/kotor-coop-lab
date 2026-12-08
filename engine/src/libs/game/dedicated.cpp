@@ -24,7 +24,7 @@ std::string validateDedicatedSettings(const DedicatedSettings &settings) {
         return "the dedicated host needs a UDP port (--host <port>, default 27015)";
     }
     if (settings.maxPlayers < kDedicatedMinPlayers || settings.maxPlayers > kDedicatedMaxPlayers) {
-        return "coop-max-players must be between 1 and 16";
+        return "coop-max-players must be between 1 and " + std::to_string(kDedicatedMaxPlayers);
     }
     if (settings.password.size() > 100) {
         return "coop-password must be at most 100 characters";

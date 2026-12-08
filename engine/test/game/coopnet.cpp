@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <fstream>
@@ -8,6 +9,8 @@
 #include <cstdlib>
 #include <set>
 #include <sstream>
+#include <thread>
+#include <unordered_set>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -9570,6 +9573,265 @@ TEST_F(CoopNetTest, perf4_refresh_path_barriers_caches_door_signature_and_invali
     testing::Mock::VerifyAndClearExpectations(&_engine.sceneModule().graphs());
     ON_CALL(_engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(_sceneGraph));
     realGraph.reset();
+}
+
+TEST_F(CoopNetTest, dedicated_free_mode_admits_32_guests_and_rejects_33rd) {
+    auto hub = std::make_unique<MultiHubHostTransport>();
+    auto *hubPtr = hub.get();
+
+    CoopConfig hostCfg;
+    hostCfg.role = CoopRole::Host;
+    hostCfg.mode = "free";
+    hostCfg.dedicated = true;
+    hostCfg.maxClients = game::kDedicatedMaxPlayers;
+    hostCfg.build = "build-32p";
+    hostCfg.k1 = {true, 1, 2, 3};
+    auto hostSession = std::make_shared<CoopSession>(*_game, hostCfg, std::move(hub));
+
+    for (uint32_t i = 1; i <= 32; ++i) {
+        hubPtr->connect(i);
+        net::Hello hello;
+        hello.build = "build-32p";
+        hello.mode = "free";
+        hello.playerName = "Pilot" + std::to_string(i);
+        hello.k1 = {true, 1, 2, 3};
+        hubPtr->push(i, net::encode(hello));
+    }
+    hostSession->pollNetwork();
+
+    int welcomed = 0;
+    for (uint32_t i = 1; i <= 32; ++i) {
+        for (const auto &pkt : hubPtr->outbound[i]) {
+            if (!pkt.empty() && pkt[0] == static_cast<uint8_t>(net::MessageType::Welcome)) {
+                ++welcomed;
+                break;
+            }
+        }
+    }
+    EXPECT_EQ(32, welcomed);
+    EXPECT_EQ(32u, hostSession->players().size());
+
+    // Negative check: 33rd concurrent client is rejected cleanly with SessionFull.
+    hubPtr->connect(33);
+    net::Hello extra;
+    extra.build = "build-32p";
+    extra.mode = "free";
+    extra.playerName = "Pilot33";
+    extra.k1 = {true, 1, 2, 3};
+    hubPtr->push(33, net::encode(extra));
+    hostSession->pollNetwork();
+
+    bool rejected33 = false;
+    for (const auto &pkt : hubPtr->outbound[33]) {
+        net::Reject rej;
+        if (net::decode(pkt, rej) && rej.reason == net::RejectReason::SessionFull) {
+            rejected33 = rej.detail.find("32 players") != std::string::npos;
+        }
+    }
+    EXPECT_TRUE(rejected33);
+
+    // 32-entry GuestRoster, WorldState party, and ReadyCheck round-trip cleanly; 33-entry decodes fail.
+    net::GuestRoster roster;
+    for (uint32_t i = 1; i <= 32; ++i) {
+        roster.entries.push_back({"Pilot" + std::to_string(i), 80, 80, 5, true});
+    }
+    net::GuestRoster decodedRoster;
+    ASSERT_TRUE(net::decode(net::encode(roster), decodedRoster));
+    EXPECT_EQ(32u, decodedRoster.entries.size());
+    net::GuestRoster overRoster = roster;
+    overRoster.entries.push_back({"Pilot33", 80, 80, 5, true});
+    EXPECT_FALSE(net::decode(net::encode(overRoster), decodedRoster));
+
+    net::Snapshot snap32;
+    snap32.tick = 1;
+    snap32.generation = 1;
+    snap32.worldFields = net::kWorldParty;
+    for (size_t i = 0; i < net::kMaxPartyEntries; ++i) {
+        snap32.world.party.push_back({static_cast<int8_t>(i), static_cast<uint32_t>(i + 1)});
+    }
+    net::Snapshot snapDecoded;
+    ASSERT_TRUE(net::decode(net::encode(snap32), snapDecoded));
+    EXPECT_EQ(net::kMaxPartyEntries, snapDecoded.world.party.size());
+
+    net::Snapshot snapOver = snap32;
+    snapOver.world.party.push_back({32, 33});
+    EXPECT_FALSE(net::decode(net::encode(snapOver), snapDecoded));
+
+    net::ReadyCheck ready32;
+    ready32.id = 1;
+    ready32.state = net::ReadyState::Active;
+    ready32.initiator = "Pilot1";
+    ready32.destination = "manm26aa";
+    ready32.secondsLeft = 20;
+    for (size_t i = 0; i < net::kMaxReadyPlayers; ++i) {
+        ready32.players.push_back({"Pilot" + std::to_string(i + 1), net::ReadyAnswer::Ready, false});
+    }
+    net::ReadyCheck readyDecoded;
+    ASSERT_TRUE(net::decode(net::encode(ready32), readyDecoded));
+    EXPECT_EQ(net::kMaxReadyPlayers, readyDecoded.players.size());
+
+    net::ReadyCheck readyOver = ready32;
+    readyOver.players.push_back({"Pilot33", net::ReadyAnswer::Ready, false});
+    EXPECT_FALSE(net::decode(net::encode(readyOver), readyDecoded));
+}
+
+namespace {
+
+struct ScopedLoopbackEnv {
+    std::string previous;
+    bool hadPrevious {false};
+
+    ScopedLoopbackEnv() {
+        if (const char *cur = std::getenv("REONE_COOP_LOOPBACK")) {
+            hadPrevious = true;
+            previous = cur;
+        }
+#ifdef _WIN32
+        _putenv_s("REONE_COOP_LOOPBACK", "1");
+#else
+        setenv("REONE_COOP_LOOPBACK", "1", 1);
+#endif
+    }
+
+    ~ScopedLoopbackEnv() {
+#ifdef _WIN32
+        _putenv_s("REONE_COOP_LOOPBACK", hadPrevious ? previous.c_str() : "");
+#else
+        if (hadPrevious) {
+            setenv("REONE_COOP_LOOPBACK", previous.c_str(), 1);
+        } else {
+            unsetenv("REONE_COOP_LOOPBACK");
+        }
+#endif
+    }
+};
+
+} // namespace
+
+TEST(GnsTransportScale, real_udp_loopback_32_clients_connect_exchange_and_reject_33rd) {
+    if (!net::socketTransportAvailable()) {
+        GTEST_SKIP() << "GameNetworkingSockets transport unavailable";
+    }
+    ScopedLoopbackEnv loopbackGuard;
+
+    std::unique_ptr<net::ITransport> host;
+    uint16_t boundPort = 0;
+    std::string err;
+    for (uint16_t p = 29410; p <= 29460; ++p) {
+        std::string bindErr;
+        host = net::createHostTransport(p, game::kDedicatedMaxPlayers, bindErr);
+        if (host) {
+            boundPort = p;
+            break;
+        }
+        err = bindErr;
+    }
+    ASSERT_NE(nullptr, host) << "Failed to bind test host UDP socket: " << err;
+
+    const std::string addr = "127.0.0.1:" + std::to_string(boundPort);
+    constexpr size_t kTarget = 32;
+    std::vector<std::unique_ptr<net::ITransport>> clients;
+    clients.reserve(kTarget);
+    for (size_t i = 0; i < kTarget; ++i) {
+        std::string cliErr;
+        auto cli = net::createClientTransport(addr, cliErr);
+        ASSERT_NE(nullptr, cli) << "Client " << i << " failed: " << cliErr;
+        clients.push_back(std::move(cli));
+    }
+
+    std::unordered_set<net::ConnectionId> hostConns;
+    std::vector<bool> clientConnected(kTarget, false);
+    std::vector<bool> clientSentHello(kTarget, false);
+    std::vector<bool> clientGotWelcome(kTarget, false);
+    size_t hostHellos = 0;
+
+    auto pump = [&](int maxMs, const std::function<bool()> &done) {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(maxMs);
+        std::vector<net::TransportEvent> evs;
+        while (!done() && std::chrono::steady_clock::now() < deadline) {
+            evs.clear();
+            host->poll(evs);
+            for (const auto &ev : evs) {
+                if (ev.type == net::TransportEventType::Connected) {
+                    hostConns.insert(ev.connection);
+                } else if (ev.type == net::TransportEventType::Disconnected) {
+                    hostConns.erase(ev.connection);
+                } else if (ev.type == net::TransportEventType::Message) {
+                    net::Hello h;
+                    if (net::decode(ev.data, h)) {
+                        ++hostHellos;
+                        net::Welcome w;
+                        w.clientId = ev.connection;
+                        w.mode = "free";
+                        host->send(ev.connection, net::encode(w), net::SendMode::Reliable);
+                    }
+                }
+            }
+            for (size_t i = 0; i < clients.size(); ++i) {
+                evs.clear();
+                clients[i]->poll(evs);
+                for (const auto &ev : evs) {
+                    if (ev.type == net::TransportEventType::Connected) {
+                        clientConnected[i] = true;
+                        if (!clientSentHello[i]) {
+                            net::Hello h;
+                            h.mode = "free";
+                            h.playerName = "Udp" + std::to_string(i + 1);
+                            h.k1 = {true, 1, 2, 3};
+                            EXPECT_TRUE(clients[i]->send(ev.connection, net::encode(h), net::SendMode::Reliable));
+                            clientSentHello[i] = true;
+                        }
+                    } else if (ev.type == net::TransportEventType::Message) {
+                        net::Welcome w;
+                        if (net::decode(ev.data, w)) {
+                            clientGotWelcome[i] = true;
+                        }
+                    }
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    };
+
+    pump(6000, [&]() {
+        return hostConns.size() == kTarget &&
+               hostHellos == kTarget &&
+               std::all_of(clientGotWelcome.begin(), clientGotWelcome.end(), [](bool ok) { return ok; });
+    });
+
+    EXPECT_EQ(kTarget, hostConns.size());
+    EXPECT_EQ(kTarget, hostHellos);
+    for (size_t i = 0; i < kTarget; ++i) {
+        EXPECT_TRUE(clientConnected[i]) << "client " << i << " did not connect";
+        EXPECT_TRUE(clientGotWelcome[i]) << "client " << i << " did not receive Welcome";
+    }
+
+    // Negative check: 33rd UDP client is rejected while existing 32 connections remain open.
+    std::string extraErr;
+    auto extraClient = net::createClientTransport(addr, extraErr);
+    ASSERT_NE(nullptr, extraClient) << extraErr;
+    bool extraRejected = false;
+    auto extraDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
+    std::vector<net::TransportEvent> evs;
+    while (!extraRejected && std::chrono::steady_clock::now() < extraDeadline) {
+        evs.clear();
+        host->poll(evs);
+        for (const auto &ev : evs) {
+            if (ev.type == net::TransportEventType::Connected) {
+                hostConns.insert(ev.connection);
+            }
+        }
+        evs.clear();
+        extraClient->poll(evs);
+        for (const auto &ev : evs) {
+            if (ev.type == net::TransportEventType::Disconnected) {
+                extraRejected = true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_TRUE(extraRejected);
+    EXPECT_EQ(kTarget, hostConns.size());
 }
 
 

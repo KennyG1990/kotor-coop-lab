@@ -82,13 +82,13 @@ class ClusterUdpMux:
         front_port: int,
         default_backend_port: int,
         *,
-        max_sessions: int = 64,
+        max_sessions: int = 128,
         idle_timeout_sec: float = 90.0,
         max_pps_per_ip: int = 450,
         max_pps_per_session: int | None = None,
         max_sessions_per_ip: int = 8,
         max_reserved_per_ip: int = 16,
-        max_reserved_total: int = 256,
+        max_reserved_total: int = 512,
     ):
         self.bind_host = bind_host
         self.front_port = int(front_port)
@@ -1041,9 +1041,13 @@ class SandboxClusterCoordinator:
                 return existing
             if rec.get('is_gateway') and single_mux and self._udp_mux is None:
                 bind_host = '127.0.0.1' if self.loopback_only else '0.0.0.0'
-                self._udp_mux = ClusterUdpMux(bind_host, self.config.port, int(rec['port']))
+                mux_cap = max(64, int(getattr(self.config, 'max_galaxy_players', 64) or 64) + 16)
+                self._udp_mux = ClusterUdpMux(bind_host, self.config.port, int(rec['port']), max_sessions=mux_cap)
             self.shards[zid] = rec
-        self._log_event(f"[CLUSTER] Shard {zid} online on UDP {rec['port']} (max {self.config.max_players} players).")
+        self._log_event(
+            f"[CLUSTER] Shard {zid} online on UDP {rec['port']} "
+            f"(max {self.config.max_players}/zone, {getattr(self.config, 'max_galaxy_players', 64)} galaxy)."
+        )
         return rec
 
     def ensure_shard(self, zone_id: str):
@@ -1930,6 +1934,7 @@ class SandboxClusterCoordinator:
             port_range=str(self.config.port) if single_mux else f'{self.config.port}-{self.config.port + port_span - 1}',
             lan_ip=network_access.detect_lan_ipv4(),
             max_players=self.config.max_players,
+            max_galaxy_players=int(getattr(self.config, 'max_galaxy_players', 64) or 64),
             zone=self.gateway_zone,
             gateway_zone=self.gateway_zone,
             coordinator_rss_mb=round(coord_rss, 1),

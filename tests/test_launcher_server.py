@@ -831,6 +831,12 @@ class SandboxLauncherConfigTests(unittest.TestCase):
                 html = urlopen(base + '/', timeout=5).read().decode('utf-8')
                 self.assertIn('<optgroup label="KotOR I (8 Worlds)">', html)
                 self.assertIn('<optgroup label="KotOR II: TSL (8 Worlds)">', html)
+                self.assertIn('Persistent Galaxy', html)
+                self.assertIn('id="sbxSrvMaxGalaxyPlayers"', html)
+                self.assertIn('max="32"', html)
+                self.assertIn('max="128"', html)
+                for legacy in ('Standard MMO', 'MMO Slow Burn', 'MMO galaxies', 'Max Players (1–16)'):
+                    self.assertNotIn(legacy, html)
                 for w in sbx_mod.ALL_STARTING_WORLDS:
                     self.assertIn(f'value="{w["zone_id"]}"', html)
                 self.assertIn('(Requires KotOR II install)', html)

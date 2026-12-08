@@ -1159,7 +1159,7 @@
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
       <div>
         <div class="brand-kicker">REAL-TIME COMBAT (NO PAUSE) • CLIENT / SERVER SEPARATION • LV 8 FORCE TRIALS</div>
-        <h3 style="color:var(--gold-bright);font-size:18px;">Galaxy Sandbox — Client &amp; Dedicated Server</h3>
+        <h3 style="color:var(--gold-bright);font-size:18px;">Persistent Galaxy — Client &amp; Dedicated Server</h3>
       </div>
       <button class="ctrl-icon-btn" onclick="closeSandboxModal()">✕</button>
     </div>
@@ -1174,7 +1174,7 @@
     <!-- TAB 1: CONNECT CLIENT -->
     <div id="sandboxClientPane" style="display:flex;flex-direction:column;gap:11px;">
       <div id="sbxClientServerStatus" style="padding:8px 12px;border-radius:8px;background:rgba(11,22,38,0.88);border:1px solid rgba(94,156,220,0.34);font-size:12px;color:var(--text-muted);">
-        Connect to any local or VPS Dedicated Sandbox Server over UDP (`--coop-no-pause`, story scripts stripped, randomized chests &amp; 5-phase world bosses).
+        Connect to any local or VPS Persistent Galaxy Server over UDP (`--coop-no-pause`, story scripts stripped, randomized chests &amp; 5-phase world bosses).
       </div>
       <div id="sbxClientRejectBanner" role="alert" style="display:none;padding:9px 12px;border-radius:8px;background:rgba(127,29,29,0.34);border:1px solid rgba(248,113,113,0.65);font-size:12px;color:#fecaca;"></div>
       <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
@@ -1263,7 +1263,7 @@
         <button class="btn btn-holo" id="sbxDirRefreshBtn" style="height:36px;padding:6px 12px;font-size:12px;background:rgba(58,212,247,0.18);border:1px solid rgba(58,212,247,0.5);color:#bdf3ff;" onclick="refreshPublicDirectory()">🔄 Refresh</button>
       </div>
       <div id="sbxDirStatus" style="padding:7px 11px;border-radius:8px;background:rgba(11,22,38,0.88);border:1px solid rgba(94,156,220,0.34);font-size:12px;color:var(--text-muted);">
-        Browse opted-in community MMO galaxies. Click ▶ Connect to pre-fill your client and join.
+        Browse opted-in community Persistent Galaxies. Click ▶ Connect to pre-fill your client and join.
       </div>
       <div id="sbxDirList" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto;padding-right:2px;">
         <div style="padding:14px;border-radius:8px;background:rgba(8,14,26,0.85);border:1px dashed rgba(94,156,220,0.28);font-size:12px;color:var(--text-muted);text-align:center;">
@@ -1342,14 +1342,18 @@
       <details id="sbxConfigDetails" open style="padding:9px 11px;border-radius:10px;background:rgba(12,19,34,0.75);border:1px solid var(--border-holo);">
         <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-main);user-select:none;">⚙ Server Launch Settings &amp; CLI Preview</summary>
         <div style="display:flex;flex-direction:column;gap:9px;margin-top:9px;">
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;">
             <div>
               <label for="sbxSrvPort">UDP Port</label>
               <input id="sbxSrvPort" type="number" min="1024" max="65535" class="holo-select" value="27016" oninput="updateServerCliPreview()" />
             </div>
             <div>
-              <label for="sbxSrvMaxPlayers">Max Players (1–16)</label>
-              <input id="sbxSrvMaxPlayers" type="number" min="1" max="16" class="holo-select" value="16" oninput="updateServerCliPreview()" />
+              <label for="sbxSrvMaxPlayers">Max / Planet (1–32)</label>
+              <input id="sbxSrvMaxPlayers" type="number" min="1" max="32" class="holo-select" value="16" oninput="updateServerCliPreview()" />
+            </div>
+            <div>
+              <label for="sbxSrvMaxGalaxyPlayers">Galaxy Cap (1–128)</label>
+              <input id="sbxSrvMaxGalaxyPlayers" type="number" min="1" max="128" class="holo-select" value="64" oninput="updateServerCliPreview()" />
             </div>
             <div>
               <label for="sbxSrvPassword">Server Password</label>
@@ -1377,7 +1381,7 @@
               <div style="display:flex;align-items:center;gap:10px;">
                 <select id="sbxSrvPreset" class="holo-select" onchange="onServerPresetChange()">
                   <option value="custom">Custom / Saved Rules</option>
-                  <option value="standard">Standard MMO</option>
+                  <option value="standard">Standard Persistent Galaxy</option>
                   <option value="hardcore">Hardcore (PvP + 1.75x HP + 10% Death Fee)</option>
                   <option value="fast-progression">Fast Progression (2.5x XP, 2x Loot)</option>
                   <option value="raid-night">Raid Night (2.5x Loot, 8.5x Boss HP)</option>
@@ -1388,7 +1392,7 @@
               <label for="sbxSrvXpMult">XP Multiplier</label>
               <div style="display:flex;align-items:center;gap:10px;">
                 <select id="sbxSrvXpMult" class="holo-select" onchange="updateServerCliPreview()">
-                  <option value="0.5">0.5x MMO Slow Burn</option>
+                  <option value="0.5">0.5x Persistent Slow Burn</option>
                   <option value="1" selected>1.0x Balanced</option>
                   <option value="1.5">1.5x Fast</option>
                   <option value="2">2.0x Double XP</option>
@@ -1401,7 +1405,7 @@
               <label for="sbxSrvJediLevel">Jedi / Sith Trial Unlock</label>
               <div style="display:flex;align-items:center;gap:10px;">
                 <select id="sbxSrvJediLevel" class="holo-select" onchange="updateServerCliPreview()">
-                  <option value="8" selected>Level 8 (Standard MMO)</option>
+                  <option value="8" selected>Level 8 (Standard Galaxy)</option>
                   <option value="4">Level 4 (Fast Trial)</option>
                   <option value="1">Level 1 (Instant Test)</option>
                 </select>
@@ -2793,7 +2797,11 @@ function _renderDirectoryList() {
     const modeLabel = String(srv.galaxy_mode || 'k1').toUpperCase();
     const lockTag = srv.has_password ? '🔒 Password' : '🔓 Open';
     const pvpTag = srv.pvp_enabled ? '⚔ PvP' : '🛡 PvE';
-    const playersStr = `${Number(srv.players || 0)}/${Number(srv.max_players || 16)}`;
+    const galCap = Number(srv.max_players || 64);
+    const zoneCap = Number(srv.max_players_per_zone || 0);
+    const playersStr = (zoneCap > 0 && zoneCap < galCap)
+      ? `${Number(srv.players || 0)}/${galCap} (${zoneCap}/zone)`
+      : `${Number(srv.players || 0)}/${galCap}`;
     const realIdx = sbxDirectoryEntries.indexOf(srv);
     return `
       <div class="sbx-dir-row" data-server-id="${escapeHtml(srv.server_id || String(idx))}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;background:rgba(11,22,38,0.92);border:1px solid rgba(94,156,220,0.34);">
@@ -2896,7 +2904,9 @@ function _defaultMmoGalaxyMode(srvObj) {
 
 function updateServerCliPreview() {
   const port = document.getElementById('sbxSrvPort').value || '27016';
-  const maxP = document.getElementById('sbxSrvMaxPlayers').value || '8';
+  const maxP = document.getElementById('sbxSrvMaxPlayers').value || '16';
+  const maxGalEl = document.getElementById('sbxSrvMaxGalaxyPlayers');
+  const maxGal = (maxGalEl && maxGalEl.value) || '64';
   const mode = (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || _defaultMmoGalaxyMode();
   const xp = document.getElementById('sbxSrvXpMult').value || '1';
   const jedi = document.getElementById('sbxSrvJediLevel').value || '8';
@@ -2908,7 +2918,7 @@ function updateServerCliPreview() {
   const dirUrl = (document.getElementById('sbxSrvDirectoryUrl') && document.getElementById('sbxSrvDirectoryUrl').value || '').trim();
   const councilOn = !(document.getElementById('sbxCouncilEnabled') && !document.getElementById('sbxCouncilEnabled').checked);
   const councilMode = (document.getElementById('sbxCouncilMode') && document.getElementById('sbxCouncilMode').value) || 'directives_only';
-  let cmd = `python tools/sandbox_server.py --port ${port} --max-players ${maxP} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
+  let cmd = `python tools/sandbox_server.py --port ${port} --max-players ${maxP} --max-galaxy-players ${maxGal} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
   if (mode !== 'k1') cmd += ` --galaxy-mode ${mode}`;
   if (singleMux) cmd += ' --single-port-mux';
   if (isPublic) {
@@ -3140,7 +3150,7 @@ function _syncServerActionButtons(srv) {
     }
   } else {
     if (statusPill) {
-      statusPill.innerHTML = sbxSelectedDirBanner || 'Enter any remote VPS / LAN host or start your own Dedicated Server in the next tab, then connect below (`--coop-no-pause` real-time MMO mode).';
+      statusPill.innerHTML = sbxSelectedDirBanner || 'Enter any remote VPS / LAN host or start your own Dedicated Server in the next tab, then connect below (`--coop-no-pause` real-time Persistent Galaxy mode).';
     }
     if (stopBtn) stopBtn.style.display = 'none';
     if (startBtn) {
@@ -3377,6 +3387,9 @@ function populateSandboxModal() {
   }
   if (cfg.port) document.getElementById('sbxSrvPort').value = String(cfg.port);
   if (cfg.max_players) document.getElementById('sbxSrvMaxPlayers').value = String(cfg.max_players);
+  if (cfg.max_galaxy_players && document.getElementById('sbxSrvMaxGalaxyPlayers')) {
+    document.getElementById('sbxSrvMaxGalaxyPlayers').value = String(cfg.max_galaxy_players);
+  }
   const srvPwEl = document.getElementById('sbxSrvPassword');
   if (srvPwEl) {
     srvPwEl.placeholder = (cfg.has_password || srv.has_password)
@@ -3801,6 +3814,7 @@ function _readServerFormPayload() {
   return {
     port: Number(document.getElementById('sbxSrvPort').value || 27016),
     max_players: Number(document.getElementById('sbxSrvMaxPlayers').value || 16),
+    max_galaxy_players: Number((document.getElementById('sbxSrvMaxGalaxyPlayers') && document.getElementById('sbxSrvMaxGalaxyPlayers').value) || 64),
     password: document.getElementById('sbxSrvPassword').value || '',
     galaxy_mode: (document.getElementById('sbxSrvGalaxyMode') && document.getElementById('sbxSrvGalaxyMode').value) || _defaultMmoGalaxyMode(),
     preset: presetVal || 'custom',

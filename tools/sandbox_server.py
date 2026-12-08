@@ -37,7 +37,8 @@ def main(argv=None):
     parser.add_argument('--galaxy-mode', choices=('k1', 'k2', 'combined'), default='',
                         help='Universe ruleset: k1 (default), combined (K1+K2 PokeMMO unified K2 rules), or k2 (TSL only).')
     parser.add_argument('--zone', default='', help='Override gateway starting module ID (default: manm26aa).')
-    parser.add_argument('--max-players', type=int, default=0, help='Override max players (1-16).')
+    parser.add_argument('--max-players', type=int, default=0, help='Override max players per planet shard (1-32).')
+    parser.add_argument('--max-galaxy-players', type=int, default=0, help='Override total Persistent Galaxy player cap (1-128).')
     parser.add_argument('--password', default=None, help='Override server password.')
     parser.add_argument('--public-host', default=None, help='Optional public IP/hostname advertised in cross-shard redirects.')
     parser.add_argument('--xp-mult', type=float, default=0.0, help='Override XP multiplier (0.25-5.0).')
@@ -94,6 +95,8 @@ def main(argv=None):
         cfg.zone_id = args.zone
     if args.max_players > 0:
         cfg.max_players = args.max_players
+    if args.max_galaxy_players > 0:
+        cfg.max_galaxy_players = args.max_galaxy_players
     if args.password is not None:
         cfg.password = args.password
     if args.public_host is not None:
@@ -200,7 +203,7 @@ def main(argv=None):
         gw = cluster.boot_gateway()
         cluster.directory_publisher.maybe_publish(force=True)
         cluster.write_cluster_status()
-        print(json.dumps(dict(ready=True, port=cfg.port, rcon_port=rcon_info['port'], zone=cfg.zone_id, max_players=cfg.max_players, boot=gw['boot']), ensure_ascii=False), flush=True)
+        print(json.dumps(dict(ready=True, port=cfg.port, rcon_port=rcon_info['port'], zone=cfg.zone_id, max_players=cfg.max_players, max_galaxy_players=cfg.max_galaxy_players, boot=gw['boot']), ensure_ascii=False), flush=True)
         began = time.monotonic()
         stop_file = server_dir / 'stop-server'
         if stop_file.exists():
