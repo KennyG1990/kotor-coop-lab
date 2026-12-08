@@ -100,22 +100,39 @@ def test_build_shard_launch_plan_posix_vs_windows(tmp_path: Path):
     assert win_cmd == cmd
     assert win_env == {'FOO': 'bar'}
 
-    # Headless POSIX without DISPLAY injects xvfb-run + Mesa llvmpipe + LD_LIBRARY_PATH
+    # True Null-RHI (--dedicated / --nullrhi) on headless POSIX runs natively without xvfb-run or Mesa GL
     lin_cmd, lin_env = cluster_mod.build_shard_launch_plan(
         cmd, rt, {'LD_LIBRARY_PATH': '/usr/local/lib'}, os_name='posix', which_fn=lambda tool: '/usr/bin/' + tool
     )
-    assert lin_cmd[0] == 'xvfb-run'
-    assert lin_cmd[-2:] == cmd
-    assert lin_env['LIBGL_ALWAYS_SOFTWARE'] == '1'
-    assert lin_env['MESA_GL_VERSION_OVERRIDE'] == '4.0'
-    assert lin_env['MESA_GLSL_VERSION_OVERRIDE'] == '400'
+    assert lin_cmd == cmd
+    assert lin_env['ALSOFT_DRIVERS'] == 'null'
+    assert 'LIBGL_ALWAYS_SOFTWARE' not in lin_env
+    assert 'MESA_GL_VERSION_OVERRIDE' not in lin_env
     assert lin_env['LD_LIBRARY_PATH'].startswith(str(rt) + ':')
 
-    # POSIX with an existing DISPLAY=:99 keeps software GL defaults (headless VPS) without wrapping xvfb-run twice
-    disp_cmd, disp_env = cluster_mod.build_shard_launch_plan(
-        cmd, rt, {'DISPLAY': ':99'}, os_name='posix', which_fn=lambda _tool: '/usr/bin/xvfb-run'
+    # Non-Null-RHI --headless visual runs (or explicit KOTOR_LEGACY_XVFB=1) still inject xvfb-run + Mesa llvmpipe
+    vis_cmd = ['/srv/runtime/engine', '--headless']
+    xvfb_cmd, xvfb_env = cluster_mod.build_shard_launch_plan(
+        vis_cmd, rt, {'LD_LIBRARY_PATH': '/usr/local/lib'}, os_name='posix', which_fn=lambda tool: '/usr/bin/' + tool
     )
-    assert disp_cmd == cmd
+    assert xvfb_cmd[0] == 'xvfb-run'
+    assert xvfb_cmd[-2:] == vis_cmd
+    assert xvfb_env['LIBGL_ALWAYS_SOFTWARE'] == '1'
+    assert xvfb_env['MESA_GL_VERSION_OVERRIDE'] == '4.0'
+    assert xvfb_env['MESA_GLSL_VERSION_OVERRIDE'] == '400'
+    assert xvfb_env['LD_LIBRARY_PATH'].startswith(str(rt) + ':')
+
+    legacy_cmd, legacy_env = cluster_mod.build_shard_launch_plan(
+        cmd, rt, {'KOTOR_LEGACY_XVFB': '1'}, os_name='posix', which_fn=lambda tool: '/usr/bin/' + tool
+    )
+    assert legacy_cmd[0] == 'xvfb-run'
+    assert legacy_env['LIBGL_ALWAYS_SOFTWARE'] == '1'
+
+    # POSIX visual run with an existing DISPLAY=:99 keeps software GL defaults without wrapping xvfb-run twice
+    disp_cmd, disp_env = cluster_mod.build_shard_launch_plan(
+        vis_cmd, rt, {'DISPLAY': ':99'}, os_name='posix', which_fn=lambda _tool: '/usr/bin/xvfb-run'
+    )
+    assert disp_cmd == vis_cmd
     assert disp_env['LD_LIBRARY_PATH'] == str(rt)
 
 
@@ -275,7 +292,8 @@ def test_hetzner_bash_and_systemd_templates_hygiene():
 
     svc_text = (vps_dir / 'kotor-unscripted-mmo.service.template').read_text(encoding='utf-8')
     assert '--single-port-mux' in svc_text
-    assert 'LIBGL_ALWAYS_SOFTWARE=1' in svc_text
-    assert 'MESA_GL_VERSION_OVERRIDE=4.0' in svc_text
+    assert 'ALSOFT_DRIVERS=null' in svc_text
+    assert 'Requires=xvfb-kotor.service' not in svc_text
+    assert 'LIBGL_ALWAYS_SOFTWARE=1' not in svc_text
     # Ensure zero hardcoded user paths or non-documentation public IPs
     assert not re.search(r'(?:C:\\\\Users|G:\\\\DEV_ENV|/home/[A-Za-z]+)', sh_text + svc_text)

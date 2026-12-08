@@ -46,6 +46,15 @@ SDL_DisplayID activeDisplayId(SDL_Window *window) {
 void Window::init() {
     checkThat(!_inited, "Must not be initialized");
     checkMainThread();
+    if (_options.dedicatedNoGpu) {
+        _window = nullptr;
+        _context = nullptr;
+        _windowID = 0;
+        _inFocus = true;
+        _activeRefreshRate = 60;
+        _inited = true;
+        return;
+    }
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
@@ -75,6 +84,9 @@ void Window::init() {
 }
 
 int Window::maxMonitorRefreshRate(int width, int height) const {
+    if (_options.dedicatedNoGpu) {
+        return 60;
+    }
     SDL_DisplayID display = activeDisplayId(_window);
     int maxHz = 60;
     if (display != 0) {
@@ -112,6 +124,9 @@ int Window::maxMonitorRefreshRate(int width, int height) const {
 }
 
 std::vector<DisplayModeInfo> Window::queryDisplayModes() const {
+    if (_options.dedicatedNoGpu) {
+        return {DisplayModeInfo {std::max(1, _options.width), std::max(1, _options.height), 60, false}};
+    }
     SDL_DisplayID display = activeDisplayId(_window);
     std::map<std::pair<int, int>, int> bestHz;
     int desktopW = 0;
@@ -256,12 +271,22 @@ void Window::deinit() {
     if (!_inited) {
         return;
     }
-    SDL_GL_DestroyContext(_context);
-    SDL_DestroyWindow(_window);
+    if (_context) {
+        SDL_GL_DestroyContext(_context);
+        _context = nullptr;
+    }
+    if (_window) {
+        SDL_DestroyWindow(_window);
+        _window = nullptr;
+    }
+    _windowID = 0;
     _inited = false;
 }
 
 bool Window::isAssociatedWith(const SDL_Event &event) const {
+    if (!_window) {
+        return false;
+    }
     if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) {
         return event.window.windowID == _windowID;
     }
@@ -321,10 +346,16 @@ bool Window::handleKeyDownEvent(const SDL_KeyboardEvent &event) {
 }
 
 void Window::swap() {
+    if (!_window) {
+        return;
+    }
     SDL_GL_SwapWindow(_window);
 }
 
 void Window::setRelativeMouseMode(bool isRelative) {
+    if (!_window) {
+        return;
+    }
     SDL_SetWindowRelativeMouseMode(_window, isRelative);
 }
 

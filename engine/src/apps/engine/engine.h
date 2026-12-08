@@ -127,6 +127,8 @@ private:
 
     bool _showCursor {true};
     bool _relativeMouseMode {false};
+    bool _sdlVideoInited {false};
+    bool _imguiInited {false};
     input::FocusTracker _focus;
 
     // Dedicated host (--dedicated, docs/dedicated_host.md)

@@ -80,6 +80,34 @@ static void applySteamDeckDefaults(Options &options) {
     options.graphics.guiTextScale *= 1.25f;
 }
 
+static void applyNullRhiGraphicsOptions(GraphicsOptions &graphics) {
+    graphics.headless = true;
+    graphics.dedicatedNoGpu = true;
+    graphics.vkrt = false;
+    graphics.width = 64;
+    graphics.height = 64;
+    graphics.shadows = false;
+    graphics.grass = false;
+    graphics.particles = false;
+    graphics.pbr = false;
+    graphics.ssao = false;
+    graphics.ssr = false;
+    graphics.bloom = false;
+    graphics.fxaa = false;
+    graphics.smaa = false;
+    graphics.taa = false;
+    graphics.softShadows = false;
+    graphics.gtao = false;
+    graphics.volumetrics = false;
+    graphics.softParticles = false;
+    graphics.ssgi = false;
+    graphics.reflections = false;
+    graphics.saberFx = false;
+    graphics.dof = false;
+    graphics.normalMaps = false;
+    graphics.anisotropicFiltering = 0;
+}
+
 /** The first KotOR install found in the usual Linux places, or empty. */
 static std::filesystem::path detectLinuxInstall() {
 #ifdef __linux__
@@ -168,6 +196,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("fullscreen", value<bool>()->default_value(options->graphics.fullscreen), "enable fullscreen")                         //
         ("borderless", value<bool>()->default_value(true), "fullscreen windowed: a borderless window over the desktop (overrides fullscreen; set width and height to the desktop resolution)") //
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
+        ("nullrhi", value<bool>()->default_value(false)->implicit_value(true), "run without GPU, OpenGL, or SDL video (Null-RHI; enabled automatically by --dedicated)") //
         ("run-unfocused", value<bool>()->default_value(false), "keep running while the window is not focused")                  //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
         ("grass", value<bool>()->default_value(options->graphics.grass), "enable grass")                                        //
@@ -486,6 +515,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->coop.startZone = vars["coop-start-zone"].as<std::string>();
     options->coop.requireK2 = vars["coop-require-k2"].as<bool>();
 
+    if (vars["nullrhi"].as<bool>()) {
+        applyNullRhiGraphicsOptions(options->graphics);
+        options->audio.muted = true;
+    }
+
     if (vars["dedicated"].as<bool>()) {
         auto &dedicated = options->dedicated;
         dedicated.enabled = true;
@@ -504,31 +538,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         if (auto problem = game::validateDedicatedSettings(dedicated); !problem.empty()) {
             throw std::invalid_argument(problem);
         }
-        // No window, no sound, no GPU uploads, and a Free Mode session (the host starts it itself).
-        options->graphics.headless = true;
-        options->graphics.dedicatedNoGpu = true;
-        options->graphics.width = 64;
-        options->graphics.height = 64;
-        options->graphics.shadows = false;
-        options->graphics.grass = false;
-        options->graphics.particles = false;
-        options->graphics.pbr = false;
-        options->graphics.ssao = false;
-        options->graphics.ssr = false;
-        options->graphics.bloom = false;
-        options->graphics.fxaa = false;
-        options->graphics.smaa = false;
-        options->graphics.taa = false;
-        options->graphics.softShadows = false;
-        options->graphics.gtao = false;
-        options->graphics.volumetrics = false;
-        options->graphics.softParticles = false;
-        options->graphics.ssgi = false;
-        options->graphics.reflections = false;
-        options->graphics.saberFx = false;
-        options->graphics.dof = false;
-        options->graphics.normalMaps = false;
-        options->graphics.anisotropicFiltering = 0;
+        // No window, no OpenGL, no sound, and a Free Mode session (the host starts it itself).
+        applyNullRhiGraphicsOptions(options->graphics);
         options->audio.muted = true;
         options->coop.mode = "free";
         options->coop.hostPort = 0;

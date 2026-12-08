@@ -1,7 +1,6 @@
 [Unit]
-Description=KotOR: Unscripted Dedicated MMO Cluster Server
-After=network-online.target xvfb-kotor.service
-Requires=xvfb-kotor.service
+Description=KotOR: Unscripted Dedicated MMO Cluster Server (Zero-GPU Null-RHI)
+After=network-online.target
 Wants=network-online.target
 
 [Service]
@@ -9,10 +8,6 @@ Type=simple
 User=__SERVICE_USER__
 Group=__SERVICE_USER__
 WorkingDirectory=__COOP_DIR__
-Environment=DISPLAY=:99
-Environment=LIBGL_ALWAYS_SOFTWARE=1
-Environment=MESA_GL_VERSION_OVERRIDE=4.0
-Environment=MESA_GLSL_VERSION_OVERRIDE=400
 Environment=ALSOFT_DRIVERS=null
 Environment=REONE_DEDICATED_NO_AUDIO=1
 ExecStart=/usr/bin/python3 __COOP_DIR__/tools/sandbox_server.py --galaxy-mode __GALAXY_MODE__ --port __PORT__ --zone __ZONE__ --max-players __MAX_PLAYERS__ --preset __PRESET__ --rcon-port __RCON_PORT__ --single-port-mux --public-host=__PUBLIC_HOST__ --k1-dir __K1_DIR__ --k2-dir __K2_DIR__ --state-dir __STATE_DIR__

@@ -1,0 +1,434 @@
+{
+  "date": "2026-12-08",
+  "suite": "ARCH-3: True Zero-GPU Null-RHI Dedicated Server Validation",
+  "spec_id": "ARCH-3",
+  "all_passed": true,
+  "orphan_engine_count": 0,
+  "test_suites": {
+    "cpp_gtest_full": {
+      "suites": 612,
+      "ran": 4165,
+      "passed": 4152,
+      "skipped": 13,
+      "failed": 0,
+      "elapsed_sec": 52.0
+    },
+    "cpp_gtest_coop_and_nogpu_filter": {
+      "filter": "*Coop*:*Dedicated*:*Control*:*control_protocol*:*Net*:*NoStory*:*GraphicsNoGpuMode*",
+      "suites": 70,
+      "passed": 475,
+      "failed": 0,
+      "elapsed_ms": 9866,
+      "includes": "GraphicsNoGpuModeTest.arch3_true_null_rhi_inits_window_context_and_gl_objects_without_opengl"
+    },
+    "python_pytest_full": {
+      "env": "NO_PROXY=127.0.0.1,localhost",
+      "passed": 2161,
+      "failed": 0,
+      "warnings": 0,
+      "elapsed_sec": 250.53
+    }
+  },
+  "zero_gpu_negative_proofs": {
+    "proof_d_env_trap_positive_control": {
+      "passed": true,
+      "command": "--headless 1 with SDL_VIDEODRIVER=nonexistent_driver_fail",
+      "returncode": 3,
+      "matched_sdl_error": true
+    },
+    "proof_a_dedicated_boots_under_broken_sdl_video": {
+      "passed": true,
+      "command": "--dedicated with SDL_VIDEODRIVER=nonexistent_driver_fail DISPLAY=\"\"",
+      "boot_s": 3.937,
+      "module": "manm26aa",
+      "screen": "in_game",
+      "tick_1": 6,
+      "tick_2": 15,
+      "null_rhi_logged": true
+    },
+    "proof_b_zero_gpu_icd_and_zero_vram": {
+      "passed": true,
+      "vram_mb": 0.0,
+      "rss_mb": 232.49,
+      "gpu_icd_hits": [],
+      "opengl32_mapped": false,
+      "mapped_dll_count": 66
+    },
+    "proof_c_capture_rejected_on_nullrhi": {
+      "passed": true,
+      "commands_rejected": [
+        "capture",
+        "capturebg",
+        "capturedepth"
+      ]
+    },
+    "proof_e_normal_headless_client_renders": {
+      "passed": true,
+      "size": [
+        1024,
+        768
+      ],
+      "mean_luma": 50.54
+    }
+  },
+  "live_e2e_harness": {
+    "script": "tools/mmo_wave2_replayability_and_perf_harness.py",
+    "all_passed": true,
+    "orphan_engine_count": 0,
+    "checks": {
+      "net5_aoi_live": {
+        "passed": true,
+        "aoiCulled": 109
+      },
+      "merc1_live": {
+        "passed": true,
+        "healed_ok": true,
+        "auto_evict_to_2_on_party_accept": true,
+        "clean_dismiss": true
+      },
+      "event1_live": {
+        "passed": true,
+        "non_participant_rejected": true,
+        "duplicate_claim_rejected": true,
+        "salvage_cores": 2
+      },
+      "bounty1_live": {
+        "passed": true,
+        "forged_title_rejected": true,
+        "equipped_darth": true,
+        "cpp_chat_prefix_seen": true
+      }
+    }
+  },
+  "eight_shard_comparisons": {
+    "vs_pre_arch2_542e8b8": {
+      "vram_mb": {
+        "before": 1972.3,
+        "after": 0.0,
+        "saved_mb": 1972.3,
+        "reduction_pct": 100.0
+      },
+      "rss_mb": {
+        "before": 3810.8,
+        "after": 2476.4,
+        "saved_mb": 1334.4,
+        "reduction_pct": 35.0
+      },
+      "uss_mb": {
+        "before": 3429.9,
+        "after": 2311.6,
+        "saved_mb": 1118.3,
+        "reduction_pct": 32.6
+      }
+    },
+    "vs_arch2_7eb6b4a": {
+      "vram_mb": {
+        "before": 51.5,
+        "after": 0.0,
+        "saved_mb": 51.5,
+        "reduction_pct": 100.0
+      },
+      "rss_mb": {
+        "before": 3160.9,
+        "after": 2476.4,
+        "saved_mb": 684.5,
+        "reduction_pct": 21.7
+      },
+      "uss_mb": {
+        "before": 2780.3,
+        "after": 2311.6,
+        "saved_mb": 468.7,
+        "reduction_pct": 16.9
+      },
+      "shard_cpu_sum_pct": {
+        "before": 69.5,
+        "after": 75.7
+      },
+      "step_all_p95_ms": {
+        "before": 30.3,
+        "after": 29.63
+      }
+    },
+    "waves": {
+      "server_wave1_1_shard": {
+        "shard_count": 1,
+        "shards_active": [
+          "tar_m02aa"
+        ],
+        "zone_boot_sec": {
+          "tar_m02aa": 8.69
+        },
+        "totals": {
+          "rss_mb": 301.3,
+          "uss_mb": 280.6,
+          "vram_mb": 0.0,
+          "shard_cpu_sum_pct": 4.5
+        },
+        "step_all": {
+          "count": 61,
+          "min_ms": 1.92,
+          "p50_ms": 2.17,
+          "p95_ms": 3.49,
+          "p99_ms": 6.37,
+          "max_ms": 7.32,
+          "avg_ms": 2.41
+        },
+        "ipc_total_calls": 64,
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 301.3,
+            "uss_mb": 280.6,
+            "vram_mb": 0.0,
+            "cpu_pct": 4.5,
+            "threads": 10,
+            "handles": 283
+          }
+        }
+      },
+      "server_wave2_4_shards": {
+        "shard_count": 4,
+        "shards_active": [
+          "danm13",
+          "manm26aa",
+          "tar_m02aa",
+          "tat_m17aa"
+        ],
+        "zone_boot_sec": {
+          "danm13": 7.94,
+          "manm26aa": 7.25,
+          "tat_m17aa": 7.74
+        },
+        "totals": {
+          "rss_mb": 1235.6,
+          "uss_mb": 1152.9,
+          "vram_mb": 0.0,
+          "shard_cpu_sum_pct": 28.2
+        },
+        "step_all": {
+          "count": 71,
+          "min_ms": 4.82,
+          "p50_ms": 5.59,
+          "p95_ms": 12.0,
+          "p99_ms": 20.31,
+          "max_ms": 26.44,
+          "avg_ms": 7.03
+        },
+        "ipc_total_calls": 296,
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 303.6,
+            "uss_mb": 282.9,
+            "vram_mb": 0.0,
+            "cpu_pct": 4.2,
+            "threads": 10,
+            "handles": 283
+          },
+          "danm13": {
+            "rss_mb": 307.9,
+            "uss_mb": 287.2,
+            "vram_mb": 0.0,
+            "cpu_pct": 4.3,
+            "threads": 10,
+            "handles": 283
+          },
+          "manm26aa": {
+            "rss_mb": 306.2,
+            "uss_mb": 285.6,
+            "vram_mb": 0.0,
+            "cpu_pct": 11.3,
+            "threads": 10,
+            "handles": 283
+          },
+          "tat_m17aa": {
+            "rss_mb": 317.9,
+            "uss_mb": 297.2,
+            "vram_mb": 0.0,
+            "cpu_pct": 8.4,
+            "threads": 10,
+            "handles": 283
+          }
+        }
+      },
+      "server_wave3_6_shards": {
+        "shard_count": 6,
+        "shards_active": [
+          "301nar",
+          "501ond",
+          "danm13",
+          "manm26aa",
+          "tar_m02aa",
+          "tat_m17aa"
+        ],
+        "zone_boot_sec": {
+          "301nar": 5.23,
+          "501ond": 4.94
+        },
+        "totals": {
+          "rss_mb": 1858.1,
+          "uss_mb": 1734.1,
+          "vram_mb": 0.0,
+          "shard_cpu_sum_pct": 39.0
+        },
+        "step_all": {
+          "count": 67,
+          "min_ms": 6.95,
+          "p50_ms": 7.88,
+          "p95_ms": 16.61,
+          "p99_ms": 18.19,
+          "max_ms": 28.47,
+          "avg_ms": 9.41
+        },
+        "ipc_total_calls": 421,
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 305.3,
+            "uss_mb": 284.6,
+            "vram_mb": 0.0,
+            "cpu_pct": 3.0,
+            "threads": 7,
+            "handles": 283
+          },
+          "danm13": {
+            "rss_mb": 310.7,
+            "uss_mb": 290.0,
+            "vram_mb": 0.0,
+            "cpu_pct": 4.5,
+            "threads": 10,
+            "handles": 283
+          },
+          "manm26aa": {
+            "rss_mb": 308.7,
+            "uss_mb": 288.1,
+            "vram_mb": 0.0,
+            "cpu_pct": 12.0,
+            "threads": 10,
+            "handles": 283
+          },
+          "tat_m17aa": {
+            "rss_mb": 321.3,
+            "uss_mb": 300.5,
+            "vram_mb": 0.0,
+            "cpu_pct": 4.5,
+            "threads": 10,
+            "handles": 283
+          },
+          "301nar": {
+            "rss_mb": 317.0,
+            "uss_mb": 296.4,
+            "vram_mb": 0.0,
+            "cpu_pct": 9.0,
+            "threads": 10,
+            "handles": 230
+          },
+          "501ond": {
+            "rss_mb": 295.1,
+            "uss_mb": 274.5,
+            "vram_mb": 0.0,
+            "cpu_pct": 6.0,
+            "threads": 10,
+            "handles": 230
+          }
+        }
+      },
+      "server_wave4_8_shards": {
+        "shard_count": 8,
+        "shards_active": [
+          "201tel",
+          "301nar",
+          "501ond",
+          "danm13",
+          "manm26aa",
+          "raid_star_forge",
+          "tar_m02aa",
+          "tat_m17aa"
+        ],
+        "zone_boot_sec": {
+          "201tel": 4.52,
+          "raid_star_forge": 7.11
+        },
+        "totals": {
+          "rss_mb": 2476.4,
+          "uss_mb": 2311.6,
+          "vram_mb": 0.0,
+          "shard_cpu_sum_pct": 75.7
+        },
+        "step_all": {
+          "count": 88,
+          "min_ms": 13.29,
+          "p50_ms": 14.74,
+          "p95_ms": 29.63,
+          "p99_ms": 32.45,
+          "max_ms": 33.29,
+          "avg_ms": 16.71
+        },
+        "ipc_total_calls": 730,
+        "per_shard": {
+          "tar_m02aa": {
+            "rss_mb": 307.7,
+            "uss_mb": 287.0,
+            "vram_mb": 0.0,
+            "cpu_pct": 5.6,
+            "threads": 7,
+            "handles": 283
+          },
+          "danm13": {
+            "rss_mb": 314.1,
+            "uss_mb": 293.4,
+            "vram_mb": 0.0,
+            "cpu_pct": 8.3,
+            "threads": 7,
+            "handles": 283
+          },
+          "manm26aa": {
+            "rss_mb": 311.6,
+            "uss_mb": 291.0,
+            "vram_mb": 0.0,
+            "cpu_pct": 14.1,
+            "threads": 7,
+            "handles": 283
+          },
+          "tat_m17aa": {
+            "rss_mb": 325.5,
+            "uss_mb": 304.8,
+            "vram_mb": 0.0,
+            "cpu_pct": 12.7,
+            "threads": 7,
+            "handles": 283
+          },
+          "301nar": {
+            "rss_mb": 322.2,
+            "uss_mb": 301.6,
+            "vram_mb": 0.0,
+            "cpu_pct": 8.4,
+            "threads": 10,
+            "handles": 230
+          },
+          "501ond": {
+            "rss_mb": 297.6,
+            "uss_mb": 277.0,
+            "vram_mb": 0.0,
+            "cpu_pct": 6.9,
+            "threads": 10,
+            "handles": 230
+          },
+          "201tel": {
+            "rss_mb": 311.3,
+            "uss_mb": 290.9,
+            "vram_mb": 0.0,
+            "cpu_pct": 12.7,
+            "threads": 10,
+            "handles": 230
+          },
+          "raid_star_forge": {
+            "rss_mb": 286.4,
+            "uss_mb": 265.9,
+            "vram_mb": 0.0,
+            "cpu_pct": 7.0,
+            "threads": 10,
+            "handles": 283
+          }
+        }
+      }
+    }
+  }
+}

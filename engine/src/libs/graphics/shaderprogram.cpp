@@ -17,6 +17,7 @@
 
 #include "reone/graphics/shaderprogram.h"
 
+#include "reone/graphics/context.h"
 #include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 
@@ -32,6 +33,11 @@ void ShaderProgram::init() {
         return;
     }
     checkMainThread();
+    if (isNoGpuMode()) {
+        _shaders.clear();
+        _inited = true;
+        return;
+    }
 
     _nameGL = glCreateProgram();
     for (auto &shader : _shaders) {
@@ -59,16 +65,25 @@ void ShaderProgram::deinit() {
         return;
     }
     checkMainThread();
-    glDeleteProgram(_nameGL);
+    if (_nameGL != 0) {
+        glDeleteProgram(_nameGL);
+        _nameGL = 0;
+    }
     _shaders.clear();
     _inited = false;
 }
 
 void ShaderProgram::use() {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     glUseProgram(_nameGL);
 }
 
 void ShaderProgram::bindUniformBlock(const std::string &name, int bindingPoint) {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     GLuint blockIdx = glGetUniformBlockIndex(_nameGL, name.c_str());
     if (blockIdx == GL_INVALID_INDEX) {
         return;
@@ -125,6 +140,9 @@ void ShaderProgram::setUniform(const std::string &name, const std::vector<glm::m
 }
 
 void ShaderProgram::setUniform(const std::string &name, const std::function<void(int)> &setter) {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     GLint location;
 
     auto maybeLocation = _uniformLocations.find(name);

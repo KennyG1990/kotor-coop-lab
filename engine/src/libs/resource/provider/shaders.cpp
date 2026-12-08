@@ -275,6 +275,11 @@ void Shaders::deinit() {
 }
 
 std::shared_ptr<Shader> Shaders::initShader(ShaderType type, std::string resRef) {
+    if (_graphicsOpt.dedicatedNoGpu) {
+        auto shader = std::make_shared<Shader>(type, std::list<std::string> {});
+        shader->init();
+        return shader;
+    }
     debug(
         str(boost::format("Initializing shader: type=%d resRef='%s'") % static_cast<int>(type) % resRef),
         LogChannel::Graphics);
@@ -325,8 +330,11 @@ std::shared_ptr<Shader> Shaders::initShader(ShaderType type, std::string resRef)
 }
 
 std::shared_ptr<ShaderProgram> Shaders::initShaderProgram(std::vector<std::shared_ptr<Shader>> shaders) {
-    auto program = std::make_unique<ShaderProgram>(std::move(shaders));
+    auto program = std::make_shared<ShaderProgram>(std::move(shaders));
     program->init();
+    if (_graphicsOpt.dedicatedNoGpu) {
+        return program;
+    }
     program->use();
 
     // Samplers

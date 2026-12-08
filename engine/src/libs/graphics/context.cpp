@@ -82,6 +82,9 @@ void GLAD_API_PTR onGlDebugMessage(GLenum source, GLenum type, GLuint id, GLenum
 } // namespace
 
 void Context::installDebugOutput() {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (!SDL_GL_ExtensionSupported("GL_KHR_debug")) {
         info("GL_KHR_debug not available: render diagnostics use glGetError only", LogChannel::Render);
         return;
@@ -102,6 +105,9 @@ void Context::installDebugOutput() {
 }
 
 void Context::checkErrors(const char *where) {
+    if (isNoGpuMode()) {
+        return;
+    }
     for (int i = 0; i < 8; ++i) {
         GLenum code = glGetError();
         if (code == GL_NO_ERROR) {
@@ -118,6 +124,17 @@ void Context::init() {
         return;
     }
     checkMainThread();
+    if (_options.dedicatedNoGpu || isNoGpuMode()) {
+        setNoGpuMode(true);
+        _viewports.push(glm::ivec4(0, 0, _options.width, _options.height));
+        _depthTestModes.push(DepthTestMode::LessOrEqual);
+        _depthMasks.push(true);
+        _polygonModes.push(PolygonMode::Fill);
+        _faceCullModes.push(FaceCullMode::None);
+        _blendModes.push(BlendMode::None);
+        _inited = true;
+        return;
+    }
     if (!gladLoadGL(SDL_GL_GetProcAddress)) {
         // Attempt to retrieve basic version information manually for diagnosis
         // Use manual glGetString which might work even if GLAD failed to load everything
@@ -167,15 +184,24 @@ void Context::init() {
 }
 
 void Context::clearColor(glm::vec4 color) {
+    if (isNoGpuMode()) {
+        return;
+    }
     glClearColor(color.r, color.g, color.b, color.a);
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
 void Context::clearDepth() {
+    if (isNoGpuMode()) {
+        return;
+    }
     glClear(GL_DEPTH_BUFFER_BIT);
 }
 
 void Context::clearColorDepth(glm::vec4 color) {
+    if (isNoGpuMode()) {
+        return;
+    }
     glClearColor(color.r, color.g, color.b, color.a);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
@@ -184,31 +210,38 @@ void Context::resetProgram() {
     if (!_program) {
         return;
     }
-    glUseProgram(0);
     _program.reset();
+    if (isNoGpuMode()) {
+        return;
+    }
+    glUseProgram(0);
 }
 
 void Context::useProgram(ShaderProgram &program) {
     if (_program && &_program->get() == &program) {
         return;
     }
-    program.use();
+    if (!isNoGpuMode()) {
+        program.use();
+    }
     _program = program;
 }
 
 void Context::deinitPresentTarget() {
-    if (_presentDepthRbo != 0) {
-        glDeleteRenderbuffers(1, &_presentDepthRbo);
-        _presentDepthRbo = 0;
+    if (!isNoGpuMode()) {
+        if (_presentDepthRbo != 0) {
+            glDeleteRenderbuffers(1, &_presentDepthRbo);
+        }
+        if (_presentColorTex != 0) {
+            glDeleteTextures(1, &_presentColorTex);
+        }
+        if (_presentFbo != 0) {
+            glDeleteFramebuffers(1, &_presentFbo);
+        }
     }
-    if (_presentColorTex != 0) {
-        glDeleteTextures(1, &_presentColorTex);
-        _presentColorTex = 0;
-    }
-    if (_presentFbo != 0) {
-        glDeleteFramebuffers(1, &_presentFbo);
-        _presentFbo = 0;
-    }
+    _presentDepthRbo = 0;
+    _presentColorTex = 0;
+    _presentFbo = 0;
     _presentSize = glm::ivec2(0);
     _usePresentTarget = false;
 }
@@ -227,6 +260,9 @@ void Context::setDefaultViewport(const glm::ivec4 &viewport, const glm::ivec2 &w
         }
     } else {
         _viewports.push(viewport);
+    }
+    if (isNoGpuMode()) {
+        return;
     }
 
     int rw = std::max(0, viewport[2]);
@@ -281,7 +317,7 @@ void Context::setDefaultViewport(const glm::ivec4 &viewport, const glm::ivec2 &w
 }
 
 void Context::presentToWindow() {
-    if (!_usePresentTarget || _presentFbo == 0 || _windowDrawableSize.x <= 0 || _windowDrawableSize.y <= 0) {
+    if (isNoGpuMode() || !_usePresentTarget || _presentFbo == 0 || _windowDrawableSize.x <= 0 || _windowDrawableSize.y <= 0) {
         return;
     }
     _drawFramebuffer.reset();
@@ -298,16 +334,26 @@ void Context::presentToWindow() {
 }
 
 void Context::resetDrawFramebuffer() {
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
     _drawFramebuffer.reset();
+    if (isNoGpuMode()) {
+        return;
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
 }
 
 void Context::resetReadFramebuffer() {
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
     _readFramebuffer.reset();
+    if (isNoGpuMode()) {
+        return;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
 }
 
 void Context::bindDrawFramebuffer(Framebuffer &buffer, std::vector<int> colorIndices) {
+    if (isNoGpuMode()) {
+        _drawFramebuffer = buffer;
+        return;
+    }
     if (!_drawFramebuffer || _drawFramebuffer->get().nameGL() != buffer.nameGL()) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, buffer.nameGL());
         _drawFramebuffer = buffer;
@@ -324,6 +370,10 @@ void Context::bindDrawFramebuffer(Framebuffer &buffer, std::vector<int> colorInd
 }
 
 void Context::bindReadFramebuffer(Framebuffer &buffer, std::optional<int> colorIdx) {
+    if (isNoGpuMode()) {
+        _readFramebuffer = buffer;
+        return;
+    }
     if (!_readFramebuffer || _readFramebuffer->get().nameGL() != buffer.nameGL()) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, buffer.nameGL());
         _readFramebuffer = buffer;
@@ -343,6 +393,9 @@ void Context::blitFramebuffer(Framebuffer &source,
                               int dstColorIdx,
                               int mask,
                               FramebufferBlitFilter filter) {
+    if (isNoGpuMode()) {
+        return;
+    }
     bindReadFramebuffer(source, srcColorIdx);
     bindDrawFramebuffer(destination, {dstColorIdx});
     GLenum glMask = 0;
@@ -387,20 +440,22 @@ void Context::blitFramebuffer(Framebuffer &source,
 
 std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
     auto pixels = std::make_shared<ByteBuffer>();
-    pixels->resize(static_cast<size_t>(3) * width * height);
+    pixels->resize(static_cast<size_t>(3) * width * height, '\0');
     // GUI scene controls render through child framebuffers and may leave one
     // bound for reading. Read the offscreen present target when rendering above
     // physical window dimensions, otherwise the window back buffer.
     _readFramebuffer.reset();
-    if (_usePresentTarget && _presentFbo != 0) {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, _presentFbo);
-        glReadBuffer(GL_COLOR_ATTACHMENT0);
-    } else {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-        glReadBuffer(GL_BACK);
+    if (!isNoGpuMode()) {
+        if (_usePresentTarget && _presentFbo != 0) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, _presentFbo);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+        } else {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            glReadBuffer(GL_BACK);
+        }
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels->data());
     }
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels->data());
 
     auto texture = std::make_shared<Texture>("screenshot", TextureType::TwoDim, Texture::Properties {});
     texture->setPixels(width, height, PixelFormat::RGB8, Texture::Layer {pixels});
@@ -408,6 +463,9 @@ std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
 }
 
 std::vector<float> Context::captureScreenDepth(int width, int height) {
+    if (isNoGpuMode()) {
+        return {};
+    }
     std::vector<float> depth(static_cast<size_t>(width) * height, 1.0f);
     _readFramebuffer.reset();
     glBindFramebuffer(GL_READ_FRAMEBUFFER, (_usePresentTarget && _presentFbo != 0) ? _presentFbo : 0);
@@ -422,18 +480,28 @@ std::vector<float> Context::captureScreenDepth(int width, int height) {
 }
 
 void Context::pushDebugGroup(const std::string &name) {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (glPushDebugGroupPtr) {
         glPushDebugGroupPtr(kGlDebugSourceApplication, 0, static_cast<GLsizei>(name.size()), name.c_str());
     }
 }
 
 void Context::popDebugGroup() {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (glPopDebugGroupPtr) {
         glPopDebugGroupPtr();
     }
 }
 
 void Context::withColorWrites(bool enabled, const std::function<void()> &block) {
+    if (isNoGpuMode()) {
+        block();
+        return;
+    }
     GLboolean previous[4];
     glGetBooleanv(GL_COLOR_WRITEMASK, previous);
     glColorMask(enabled, enabled, enabled, enabled);
@@ -446,6 +514,10 @@ void Context::bindUniformBuffer(UniformBuffer &buffer, int index) {
 }
 
 void Context::bindTexture(Texture &texture, int unit) {
+    if (isNoGpuMode()) {
+        _activeTexUnit = unit;
+        return;
+    }
     if (_activeTexUnit != unit) {
         glActiveTexture(GL_TEXTURE0 + unit);
         _activeTexUnit = unit;
@@ -524,6 +596,10 @@ void Context::withViewport(glm::ivec4 viewport, const std::function<void()> &blo
 }
 
 void Context::withScissorTest(const glm::ivec4 &bounds, const std::function<void()> &block) {
+    if (isNoGpuMode()) {
+        block();
+        return;
+    }
     glEnable(GL_SCISSOR_TEST);
     glScissor(bounds[0], bounds[1], bounds[2], bounds[3]);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -534,6 +610,10 @@ void Context::withScissorTest(const glm::ivec4 &bounds, const std::function<void
 }
 
 void Context::withScissorTestNoClear(const glm::ivec4 &bounds, const std::function<void()> &block) {
+    if (isNoGpuMode()) {
+        block();
+        return;
+    }
     glEnable(GL_SCISSOR_TEST);
     glScissor(bounds[0], bounds[1], bounds[2], bounds[3]);
     block();
@@ -599,10 +679,16 @@ void Context::withBlendMode(BlendMode mode, const std::function<void()> &block) 
 }
 
 void Context::setViewport(glm::ivec4 viewport) {
+    if (isNoGpuMode()) {
+        return;
+    }
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 }
 
 void Context::setDepthTestMode(DepthTestMode mode) {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (mode == DepthTestMode::None) {
         glDisable(GL_DEPTH_TEST);
     } else {
@@ -627,10 +713,16 @@ void Context::setDepthTestMode(DepthTestMode mode) {
 }
 
 void Context::setDepthMask(bool enabled) {
+    if (isNoGpuMode()) {
+        return;
+    }
     glDepthMask(enabled ? GL_TRUE : GL_FALSE);
 }
 
 void Context::setPolygonMode(PolygonMode mode) {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (mode == PolygonMode::Line) {
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
     } else {
@@ -639,6 +731,9 @@ void Context::setPolygonMode(PolygonMode mode) {
 }
 
 void Context::setFaceCullMode(FaceCullMode mode) {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (mode == FaceCullMode::None) {
         glDisable(GL_CULL_FACE);
     } else {
@@ -652,6 +747,9 @@ void Context::setFaceCullMode(FaceCullMode mode) {
 }
 
 void Context::setBlendMode(BlendMode mode) {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (mode == BlendMode::None) {
         glDisable(GL_BLEND);
     } else {

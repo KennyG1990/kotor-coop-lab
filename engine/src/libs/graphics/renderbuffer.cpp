@@ -17,6 +17,7 @@
 
 #include "reone/graphics/renderbuffer.h"
 
+#include "reone/graphics/context.h"
 #include "reone/graphics/pixelutil.h"
 #include "reone/system/threadutil.h"
 
@@ -29,6 +30,10 @@ void Renderbuffer::init() {
         return;
     }
     checkMainThread();
+    if (isNoGpuMode()) {
+        _inited = true;
+        return;
+    }
     glGenRenderbuffers(1, &_nameGL);
     bind();
     refresh();
@@ -40,15 +45,24 @@ void Renderbuffer::deinit() {
         return;
     }
     checkMainThread();
-    glDeleteRenderbuffers(1, &_nameGL);
+    if (_nameGL != 0) {
+        glDeleteRenderbuffers(1, &_nameGL);
+        _nameGL = 0;
+    }
     _inited = false;
 }
 
 void Renderbuffer::bind() {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     glBindRenderbuffer(GL_RENDERBUFFER, _nameGL);
 }
 
 void Renderbuffer::unbind() {
+    if (isNoGpuMode()) {
+        return;
+    }
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
 }
 
@@ -59,6 +73,9 @@ void Renderbuffer::configure(int width, int height, PixelFormat format) {
 }
 
 void Renderbuffer::refresh() {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     glRenderbufferStorage(GL_RENDERBUFFER, getInternalPixelFormatGL(_pixelFormat), _width, _height);
 }
 

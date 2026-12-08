@@ -17,6 +17,7 @@
 
 #include "reone/graphics/uniformbuffer.h"
 
+#include "reone/graphics/context.h"
 #include "reone/system/threadutil.h"
 
 namespace reone {
@@ -28,6 +29,10 @@ void UniformBuffer::init() {
         return;
     }
     checkMainThread();
+    if (isNoGpuMode()) {
+        _inited = true;
+        return;
+    }
     glGenBuffers(1, &_nameGL);
     glBindBuffer(GL_UNIFORM_BUFFER, _nameGL);
     glBufferData(GL_UNIFORM_BUFFER, _size, _data, GL_DYNAMIC_DRAW);
@@ -40,19 +45,31 @@ void UniformBuffer::deinit() {
         return;
     }
     checkMainThread();
-    glDeleteBuffers(1, &_nameGL);
+    if (_nameGL != 0) {
+        glDeleteBuffers(1, &_nameGL);
+        _nameGL = 0;
+    }
     _inited = false;
 }
 
 void UniformBuffer::bind(int index) {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     glBindBufferBase(GL_UNIFORM_BUFFER, index, _nameGL);
 }
 
 void UniformBuffer::unbind(int index) {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     glBindBufferBase(GL_UNIFORM_BUFFER, index, 0);
 }
 
 void UniformBuffer::refresh() {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     glBufferSubData(GL_UNIFORM_BUFFER, 0, _size, _data);
 }
 

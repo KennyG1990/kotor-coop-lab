@@ -17,6 +17,8 @@
 
 #include "reone/graphics/gputimer.h"
 
+#include "reone/graphics/context.h"
+
 #include <iomanip>
 #include <map>
 #include <sstream>
@@ -91,16 +93,16 @@ void collect(std::vector<Mark> &marks) {
 
 void setEnabled(bool enabled) {
     auto &s = state();
-    s.enabled = enabled;
+    s.enabled = enabled && !isNoGpuMode();
 }
 
 bool enabled() {
-    return state().enabled;
+    return !isNoGpuMode() && state().enabled;
 }
 
 void begin(const char *name) {
     auto &s = state();
-    if (!s.enabled) {
+    if (isNoGpuMode() || !s.enabled) {
         return;
     }
     Mark mark;
@@ -112,7 +114,7 @@ void begin(const char *name) {
 
 void end(const char *name) {
     auto &s = state();
-    if (!s.enabled) {
+    if (isNoGpuMode() || !s.enabled) {
         return;
     }
     for (auto it = s.open.rbegin(); it != s.open.rend(); ++it) {
@@ -125,6 +127,9 @@ void end(const char *name) {
 }
 
 void endFrame() {
+    if (isNoGpuMode()) {
+        return;
+    }
     auto &s = state();
     if (s.frames.empty()) {
         s.frames.resize(kLatency);

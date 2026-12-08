@@ -575,7 +575,12 @@ def build_shard_launch_plan(
     os_name: str | None = None,
     which_fn=shutil.which,
 ) -> tuple[list[str], dict[str, str]]:
-    """Build cross-platform command and env for a dedicated shard (adds Xvfb + Mesa llvmpipe on headless POSIX)."""
+    """Build cross-platform command and env for a dedicated shard.
+
+    True Null-RHI shards (`--dedicated` / `--nullrhi`) run natively on headless POSIX
+    hosts without `xvfb-run` or Mesa llvmpipe (`KOTOR_LEGACY_XVFB=1` restores Xvfb wrapping).
+    Non-Null-RHI `--headless` visual screenshot shards keep Xvfb + Mesa software GL.
+    """
     launch_cmd = [str(part) for part in cmd]
     env = dict(base_env)
     target_os = os.name if os_name is None else str(os_name).strip().lower()
@@ -584,6 +589,10 @@ def build_shard_launch_plan(
     rt_str = str(Path(runtime_dir))
     existing_ld = env.get('LD_LIBRARY_PATH', '').strip()
     env['LD_LIBRARY_PATH'] = f'{rt_str}:{existing_ld}' if existing_ld else rt_str
+    is_nullrhi = any(part in ('--dedicated', '--nullrhi') for part in launch_cmd) and env.get('KOTOR_LEGACY_XVFB') != '1'
+    if is_nullrhi:
+        env.setdefault('ALSOFT_DRIVERS', 'null')
+        return launch_cmd, env
     has_display = bool(env.get('DISPLAY', '').strip())
     if (not has_display or env.get('KOTOR_FORCE_SOFTWARE_GL') == '1') and env.get('KOTOR_NO_SOFTWARE_GL') != '1':
         env.setdefault('LIBGL_ALWAYS_SOFTWARE', '1')

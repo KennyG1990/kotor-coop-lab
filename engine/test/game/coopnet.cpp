@@ -76,9 +76,16 @@
 #include "reone/net/transport.h"
 #include "reone/scene/collision.h"
 #include "reone/graphics/context.h"
+#include "reone/graphics/framebuffer.h"
+#include "reone/graphics/gputimer.h"
 #include "reone/graphics/mesh.h"
+#include "reone/graphics/renderbuffer.h"
+#include "reone/graphics/shader.h"
+#include "reone/graphics/shaderprogram.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/textureutil.h"
+#include "reone/graphics/uniformbuffer.h"
+#include "reone/graphics/window.h"
 #include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/modelnode.h"
@@ -9003,6 +9010,104 @@ TEST(GraphicsNoGpuModeTest, arch2_nogpu_mode_skips_gl_uploads_and_frees_vertex_d
     tex.init();
     EXPECT_TRUE(tex.layers().empty());
     tex.deinit();
+}
+
+TEST(GraphicsNoGpuModeTest, arch3_true_null_rhi_inits_window_context_and_gl_objects_without_opengl) {
+    reone::markMainThread();
+    struct Guard {
+        bool prev {false};
+        Guard() : prev(reone::graphics::isNoGpuMode()) {
+            reone::graphics::setNoGpuMode(true);
+        }
+        ~Guard() {
+            reone::graphics::setNoGpuMode(prev);
+        }
+    } guard;
+
+    reone::graphics::GraphicsOptions gopt;
+    gopt.dedicatedNoGpu = true;
+    gopt.headless = true;
+    gopt.width = 64;
+    gopt.height = 64;
+
+    reone::graphics::Window window(gopt);
+    window.init();
+    EXPECT_EQ(nullptr, window.sdlWindow());
+    EXPECT_EQ(nullptr, window.sdlContext());
+    EXPECT_TRUE(window.isInFocus());
+    EXPECT_EQ(glm::ivec2(64, 64), window.drawableSize());
+    EXPECT_FALSE(window.queryDisplayModes().empty());
+    window.swap();
+    window.setRelativeMouseMode(true);
+    window.deinit();
+
+    reone::graphics::Context ctx(gopt);
+    ctx.init();
+    ctx.setDefaultViewport(glm::ivec4(0, 0, 64, 64), glm::ivec2(64, 64));
+    ctx.clearColorDepth();
+
+    auto ubo = std::make_shared<reone::graphics::UniformBuffer>();
+    uint32_t uboData[4] {1, 2, 3, 4};
+    ubo->setData(uboData, sizeof(uboData), false);
+    ubo->init();
+    EXPECT_EQ(0u, ubo->nameGL());
+    ctx.bindUniformBuffer(*ubo, 0);
+    ubo->refresh();
+    ubo->unbind(0);
+
+    auto vs = std::make_shared<reone::graphics::Shader>(
+        reone::graphics::ShaderType::Vertex,
+        std::list<std::string> {"void main() {}"});
+    vs->init();
+    EXPECT_EQ(0u, vs->nameGL());
+
+    auto prog = std::make_shared<reone::graphics::ShaderProgram>(
+        std::vector<std::shared_ptr<reone::graphics::Shader>> {vs});
+    prog->init();
+    ctx.useProgram(*prog);
+    prog->bindUniformBlock("Globals", 0);
+    prog->setUniform("uVal", 1);
+
+    auto rbo = std::make_shared<reone::graphics::Renderbuffer>();
+    rbo->configure(16, 16, reone::graphics::PixelFormat::Depth24);
+    rbo->init();
+    EXPECT_EQ(0u, rbo->nameGL());
+
+    auto fb = std::make_shared<reone::graphics::Framebuffer>();
+    fb->attachDepth(rbo);
+    fb->init();
+    EXPECT_EQ(0u, fb->nameGL());
+    ctx.bindDrawFramebuffer(*fb, {});
+    ctx.bindReadFramebuffer(*fb, std::nullopt);
+    fb->checkCompleteness();
+
+    auto shot = ctx.captureScreen(4, 4);
+    EXPECT_NE(nullptr, shot);
+    EXPECT_TRUE(ctx.captureScreenDepth(4, 4).empty());
+
+    bool blockRan = false;
+    ctx.withScissorTest(glm::ivec4(0, 0, 4, 4), [&]() {
+        ctx.withColorWrites(false, [&]() {
+            blockRan = true;
+        });
+    });
+    EXPECT_TRUE(blockRan);
+
+    reone::graphics::gputimer::setEnabled(true);
+    EXPECT_FALSE(reone::graphics::gputimer::enabled());
+    reone::graphics::gputimer::begin("frame");
+    reone::graphics::gputimer::end("frame");
+    reone::graphics::gputimer::endFrame();
+
+    ctx.resetDrawFramebuffer();
+    ctx.resetReadFramebuffer();
+    ctx.resetProgram();
+    ctx.deinitPresentTarget();
+    fb->deinit();
+    rbo->deinit();
+    prog->deinit();
+    vs->deinit();
+    ubo->deinit();
 }
 
 TEST_F(CoopNetTest, net5_spatial_aoi_culls_far_npcs_throttles_mid_range_and_preserves_exemptions) {

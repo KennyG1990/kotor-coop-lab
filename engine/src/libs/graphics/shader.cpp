@@ -17,6 +17,7 @@
 
 #include "reone/graphics/shader.h"
 
+#include "reone/graphics/context.h"
 #include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 #include "reone/system/threadutil.h"
@@ -43,6 +44,11 @@ void Shader::init() {
         return;
     }
     checkMainThread();
+    if (isNoGpuMode()) {
+        _sources.clear();
+        _inited = true;
+        return;
+    }
 
     std::vector<const char *> sourcePtrs;
     for (auto &src : _sources) {
@@ -73,7 +79,10 @@ void Shader::deinit() {
         return;
     }
     checkMainThread();
-    glDeleteShader(_nameGL);
+    if (_nameGL != 0) {
+        glDeleteShader(_nameGL);
+        _nameGL = 0;
+    }
     _inited = false;
 }
 

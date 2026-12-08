@@ -46,7 +46,7 @@ Usage: setup_hetzner_ubuntu.sh [options]
   --jobs N             Parallel compile jobs, capped at 8 (auto-capped at 1 on <= 4.5 GB RAM)
   --skip-deps          Skip apt / SDL3 / GameNetworkingSockets source install
   --skip-firewall      Skip ufw rule configuration
-  --skip-systemd       Skip installing xvfb-kotor and kotor-unscripted-mmo services
+  --skip-systemd       Skip installing the kotor-unscripted-mmo systemd service
   -h, --help           Show this help and exit
 EOF
 }
@@ -124,7 +124,7 @@ fi
 if [ "$SKIP_DEPS" -eq 0 ]; then
     export DEBIAN_FRONTEND=noninteractive
     $SUDO apt-get update -qq
-    $SUDO apt-get install -y -qq python3 rsync ufw xvfb libgl1-mesa-dri mesa-utils
+    $SUDO apt-get install -y -qq python3 rsync ufw
     # Reuse repo's vetted Ubuntu 24.04 dependency installer (SDL3 3.4.8 + GNS 1.6.0).
     # shellcheck source=/dev/null
     . "$ENGINE_DIR/tools/cloud/linux_deps.sh"
@@ -219,8 +219,6 @@ if [ "$SKIP_SYSTEMD" -eq 0 ] && [ -d /etc/systemd/system ]; then
     ESC_K2="${K2_DIR//&/\\&}"
     ESC_STATE="${STATE_DIR//&/\\&}"
     ESC_PUB="${PUBLIC_HOST//&/\\&}"
-    sed "s|__SERVICE_USER__|$ESC_USER|g" "$SCRIPT_DIR/xvfb-kotor.service.template" \
-        | $SUDO tee /etc/systemd/system/xvfb-kotor.service >/dev/null
     sed -e "s|__SERVICE_USER__|$ESC_USER|g" \
         -e "s|__COOP_DIR__|$ESC_COOP|g" \
         -e "s|__GALAXY_MODE__|$GALAXY_MODE|g" \
@@ -236,6 +234,6 @@ if [ "$SKIP_SYSTEMD" -eq 0 ] && [ -d /etc/systemd/system ]; then
         "$SCRIPT_DIR/kotor-unscripted-mmo.service.template" \
         | $SUDO tee /etc/systemd/system/kotor-unscripted-mmo.service >/dev/null
     $SUDO systemctl daemon-reload
-    echo "Installed systemd units: xvfb-kotor.service & kotor-unscripted-mmo.service"
-    echo "Start after syncing retail K1/K2 data: sudo systemctl enable --now xvfb-kotor kotor-unscripted-mmo"
+    echo "Installed systemd unit: kotor-unscripted-mmo.service (True Null-RHI; no Xvfb/GPU required)"
+    echo "Start after syncing retail K1/K2 data: sudo systemctl enable --now kotor-unscripted-mmo"
 fi

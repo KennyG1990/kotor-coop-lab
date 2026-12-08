@@ -155,6 +155,9 @@ void Texture::bind() {
 }
 
 void Texture::unbind() {
+    if (isNoGpuMode()) {
+        return;
+    }
     glBindTexture(getTargetGL(), 0);
 }
 

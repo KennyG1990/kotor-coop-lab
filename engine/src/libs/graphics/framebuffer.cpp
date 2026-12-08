@@ -17,6 +17,7 @@
 
 #include "reone/graphics/framebuffer.h"
 
+#include "reone/graphics/context.h"
 #include "reone/graphics/renderbuffer.h"
 #include "reone/graphics/texture.h"
 #include "reone/system/exception/notimplemented.h"
@@ -31,6 +32,10 @@ void Framebuffer::init() {
         return;
     }
     checkMainThread();
+    if (isNoGpuMode()) {
+        _inited = true;
+        return;
+    }
     glGenFramebuffers(1, &_nameGL);
     glBindFramebuffer(GL_FRAMEBUFFER, _nameGL);
     configure();
@@ -43,7 +48,10 @@ void Framebuffer::deinit() {
         return;
     }
     checkMainThread();
-    glDeleteFramebuffers(1, &_nameGL);
+    if (_nameGL != 0) {
+        glDeleteFramebuffers(1, &_nameGL);
+        _nameGL = 0;
+    }
     _inited = false;
 }
 
@@ -87,6 +95,9 @@ static GLenum getAttachmentGL(Framebuffer::Attachment attachment, int index = 0)
 }
 
 void Framebuffer::attachTexture(const Texture &texture, Attachment attachment, int index) const {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     auto attachmentGL = getAttachmentGL(attachment, index);
     if (texture.isCubeMap() || texture.is2DArray()) {
         glFramebufferTexture(GL_FRAMEBUFFER, attachmentGL, texture.nameGL(), 0);
@@ -98,6 +109,9 @@ void Framebuffer::attachTexture(const Texture &texture, Attachment attachment, i
 }
 
 void Framebuffer::attachTextureLayer(const Texture &texture, int layer, int mip, Attachment attachment, int index) const {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     auto attachmentGL = getAttachmentGL(attachment, index);
     glFramebufferTextureLayer(
         GL_FRAMEBUFFER,
@@ -108,11 +122,17 @@ void Framebuffer::attachTextureLayer(const Texture &texture, int layer, int mip,
 }
 
 void Framebuffer::attachRenderbuffer(const Renderbuffer &renderbuffer, Attachment attachment, int index) const {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     auto attachmentGL = getAttachmentGL(attachment, index);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, attachmentGL, GL_RENDERBUFFER, renderbuffer.nameGL());
 }
 
 void Framebuffer::checkCompleteness() {
+    if (isNoGpuMode() || _nameGL == 0) {
+        return;
+    }
     GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         throw std::runtime_error(str(boost::format("Framebuffer %1% is not complete: %2%") % _nameGL % status));

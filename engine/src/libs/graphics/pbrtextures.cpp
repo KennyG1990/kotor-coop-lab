@@ -45,6 +45,9 @@ namespace reone {
 namespace graphics {
 
 void PBRTextures::refresh() {
+    if (isNoGpuMode()) {
+        return;
+    }
     if (!_brdfLUT) {
         initBRDFLUT();
     }

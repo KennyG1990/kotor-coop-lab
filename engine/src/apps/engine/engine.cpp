@@ -110,20 +110,23 @@ static void imguiShutdown() {
 }
 
 void Engine::init() {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        throw std::runtime_error("SDL_Init failed: " + std::string(SDL_GetError()));
-    }
-    // Gamepads are optional: a machine without them (or without the means to look) plays on.
-    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-        warn("Gamepad support is unavailable: " + std::string(SDL_GetError()));
+    if (!_options.graphics.dedicatedNoGpu) {
+        if (!SDL_Init(SDL_INIT_VIDEO)) {
+            throw std::runtime_error("SDL_Init failed: " + std::string(SDL_GetError()));
+        }
+        _sdlVideoInited = true;
+        // Gamepads are optional: a machine without them (or without the means to look) plays on.
+        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+            warn("Gamepad support is unavailable: " + std::string(SDL_GetError()));
+        }
     }
 
     if (_options.graphics.headless) {
         _options.graphics.winScale = 100;
         _options.audio.muted = true;
     }
-    if (_options.dedicated.enabled) {
-        // Dedicated hosts never emit sound; select OpenAL Soft's null driver so headless
+    if (_options.dedicated.enabled || _options.graphics.dedicatedNoGpu) {
+        // Dedicated Null-RHI hosts never emit sound; select OpenAL Soft's null driver so headless
         // Mini PCs and VPSs without monitors/speakers never stall or fail in alcOpenDevice.
         const char *alDrivers = std::getenv("ALSOFT_DRIVERS");
         if (!alDrivers || !*alDrivers) {
@@ -133,14 +136,21 @@ void Engine::init() {
             setenv("ALSOFT_DRIVERS", "null", 0);
 #endif
         }
-        info("Engine::init: dedicated mode starting (window & modules)");
+        if (_options.graphics.dedicatedNoGpu) {
+            info("Engine::init: Null-RHI mode active (zero SDL video, zero OpenGL, zero GPU)");
+        } else {
+            info("Engine::init: dedicated mode starting (window & modules)");
+        }
         Logger::instance.flush();
     }
     _window = std::make_unique<Window>(_options.graphics);
     _window->init();
 
-    imguiInit();
-    imguiInitWindow(*_window);
+    if (!_options.graphics.dedicatedNoGpu) {
+        imguiInit();
+        imguiInitWindow(*_window);
+        _imguiInited = true;
+    }
 
     _optionsView = _options.toView();
 
@@ -437,7 +447,10 @@ void Engine::deinit() {
     _optionsView.reset();
     _window.reset();
 
-    SDL_Quit();
+    if (_sdlVideoInited) {
+        SDL_Quit();
+        _sdlVideoInited = false;
+    }
 }
 
 int Engine::run() {
@@ -451,14 +464,14 @@ int Engine::run() {
     bool quit = false;
     while (!quit) {
         frameperf::beginFrame(_frame + 1);
-        {
+        if (_sdlVideoInited) {
             frameperf::Scope inputScope(frameperf::Phase::Input);
             processEvents(quit);
         }
         if (quit) {
             break;
         }
-        bool focused = _window->isInFocus();
+        bool focused = _options.graphics.dedicatedNoGpu ? true : _window->isInFocus();
         bool serving = _options.dedicated.enabled || (_game->coop() && _game->coop()->isHost());
         if (input::FocusTracker::sleepsUnfocused(focused, _options.graphics.headless, _harnessFocusLost, _options.runUnfocused, serving)) {
             std::this_thread::sleep_for(std::chrono::milliseconds {100});
@@ -532,25 +545,27 @@ int Engine::run() {
             break;
         }
         _profiler->measure(kMainThreadName, kProfilerUpdateTimeIndex, [this, &frameTime]() {
-            if (!_options.dedicated.enabled) {
+            if (_imguiInited) {
                 imguiNewFrame();
             }
             _game->update(frameTime);
             if (auto capture = _game->takeBugReportCapture()) {
-                if (!_captureRequest) {
+                if (!_captureRequest && !_options.graphics.dedicatedNoGpu) {
                     _captureRequest = CaptureRequest {std::filesystem::path(*capture), 1, 0};
                 }
             }
             if (auto capture = _game->takeAuditCapture()) {
-                if (!_captureRequest) {
+                if (!_captureRequest && !_options.graphics.dedicatedNoGpu) {
                     _captureRequest = CaptureRequest {std::filesystem::path(*capture), 1, 0};
                 }
             }
-            syncPointer(false);
+            if (_sdlVideoInited) {
+                syncPointer(false);
+            }
             _profiler->update(frameTime);
         });
         if (auto epochSwitch = _game->takePendingEpochSwitch()) {
-            if (!_options.dedicated.enabled) {
+            if (_imguiInited) {
                 ImGui::EndFrame();
             }
             performEpochSwitch(*epochSwitch);
@@ -594,26 +609,30 @@ int Engine::run() {
             }
             continue;
         }
-        _profiler->measure(kMainThreadName, kProfilerRenderGraphicsTimeIndex, [this, &quit]() {
-            frameperf::Scope renderScope(frameperf::Phase::Render);
-            _services->graphics.statistic.resetDrawCalls();
-            if (_options.graphics.pbr) {
-                _services->graphics.pbrTextures.refresh();
-            }
-            _services->graphics.context.resetDrawFramebuffer();
-            _services->graphics.context.clearColorDepth();
-            graphics::gputimer::begin("frame");
-            _game->render();
-            _profiler->render();
-            _console->render();
-            imguiRender();
-            captureIfRequested(quit);
-            graphics::gputimer::end("frame");
-            graphics::gputimer::endFrame();
-            _services->graphics.context.presentToWindow();
-            frameperf::Scope swapScope(frameperf::Phase::Swap);
-            _window->swap();
-        });
+        if (!_options.graphics.dedicatedNoGpu) {
+            _profiler->measure(kMainThreadName, kProfilerRenderGraphicsTimeIndex, [this, &quit]() {
+                frameperf::Scope renderScope(frameperf::Phase::Render);
+                _services->graphics.statistic.resetDrawCalls();
+                if (_options.graphics.pbr) {
+                    _services->graphics.pbrTextures.refresh();
+                }
+                _services->graphics.context.resetDrawFramebuffer();
+                _services->graphics.context.clearColorDepth();
+                graphics::gputimer::begin("frame");
+                _game->render();
+                _profiler->render();
+                _console->render();
+                if (_imguiInited) {
+                    imguiRender();
+                }
+                captureIfRequested(quit);
+                graphics::gputimer::end("frame");
+                graphics::gputimer::endFrame();
+                _services->graphics.context.presentToWindow();
+                frameperf::Scope swapScope(frameperf::Phase::Swap);
+                _window->swap();
+            });
+        }
         _profiler->measure(kMainThreadName, kProfilerRenderAudioTimeIndex, [this]() {
             frameperf::Scope audioScope(frameperf::Phase::Audio);
             _services->audio.mixer.render();
@@ -621,8 +640,13 @@ int Engine::run() {
         frameperf::endFrame();
     }
 
-    _services->graphics.context.deinitPresentTarget();
-    imguiShutdown();
+    if (_services) {
+        _services->graphics.context.deinitPresentTarget();
+    }
+    if (_imguiInited) {
+        imguiShutdown();
+        _imguiInited = false;
+    }
     return _exitCode;
 }
 
@@ -705,10 +729,12 @@ void Engine::initAutomationCommands() {
         std::string m = mode ? std::string(*mode) : "state";
         if (m == "lost" || m == "gained") {
             _harnessFocusLost = m == "lost";
-            SDL_Event e {};
-            e.type = m == "lost" ? SDL_EVENT_WINDOW_FOCUS_LOST : SDL_EVENT_WINDOW_FOCUS_GAINED;
-            e.window.windowID = SDL_GetWindowID(_window->sdlWindow());
-            SDL_PushEvent(&e);
+            if (_sdlVideoInited && _window && _window->sdlWindow()) {
+                SDL_Event e {};
+                e.type = m == "lost" ? SDL_EVENT_WINDOW_FOCUS_LOST : SDL_EVENT_WINDOW_FOCUS_GAINED;
+                e.window.windowID = SDL_GetWindowID(_window->sdlWindow());
+                SDL_PushEvent(&e);
+            }
         } else if (m == "hold") {
             { auto injected = input::Event::newMouseButtonDown(input::MouseButtonEvent(input::MouseButton::Right, true, 1, 640, 360)); _focus.observe(injected); _events.push(injected); }
         } else if (m == "release") {
@@ -812,6 +838,9 @@ void Engine::initAutomationCommands() {
         _console->printLine(scene.weatherAudioStatsJson());
     });
     _console->registerCommand("capture", "capture one or more rendered frames", [this](const auto &args) {
+        if (_options.graphics.dedicatedNoGpu) {
+            throw std::runtime_error("capture unavailable in dedicated Null-RHI mode");
+        }
         auto path = args[1];
         auto count = args.template get<int>(2).value_or(1);
         if (!path || count < 1) {
@@ -820,6 +849,9 @@ void Engine::initAutomationCommands() {
         _captureRequest = CaptureRequest {std::filesystem::path(std::string(*path)), count, 0};
     });
     _console->registerCommand("capturebg", "non-blocking frame sequence capture: capturebg <path> <frames> [stride] | status | stop", [this](const auto &args) {
+        if (_options.graphics.dedicatedNoGpu) {
+            throw std::runtime_error("capturebg unavailable in dedicated Null-RHI mode");
+        }
         auto first = args[1];
         if (!first) {
             throw std::invalid_argument("usage: capturebg <path> <frames> [stride] | status | stop");
@@ -851,6 +883,9 @@ void Engine::initAutomationCommands() {
                             ",\"stride\":" + std::to_string(stride) + "}");
     });
     _console->registerCommand("capturedepth", "capture the window's depth buffer as a grey image, with its range as JSON: capturedepth <path>", [this](const auto &args) {
+        if (_options.graphics.dedicatedNoGpu) {
+            throw std::runtime_error("capturedepth unavailable in dedicated Null-RHI mode");
+        }
         auto path = args[1];
         if (!path) {
             throw std::invalid_argument("usage: capturedepth <path>");
@@ -1147,10 +1182,13 @@ void Engine::syncPointer(bool force) {
 }
 
 std::string Engine::focusReport() const {
+    SDL_Window *sdlWin = _window ? _window->sdlWindow() : nullptr;
+    bool cursorShown = _sdlVideoInited ? SDL_CursorVisible() : _showCursor;
+    bool osRelative = (_sdlVideoInited && sdlWin) ? SDL_GetWindowRelativeMouseMode(sdlWin) : _relativeMouseMode;
     std::ostringstream json;
     json << "{\"focused\":" << _focus.focused()
-         << ",\"osCursorShown\":" << SDL_CursorVisible()
-         << ",\"osRelative\":" << SDL_GetWindowRelativeMouseMode(_window->sdlWindow())
+         << ",\"osCursorShown\":" << cursorShown
+         << ",\"osRelative\":" << osRelative
          << ",\"cachedCursor\":" << _showCursor
          << ",\"cachedRelative\":" << _relativeMouseMode
          << ",\"gameRelative\":" << _game->relativeMouseMode()
@@ -1167,6 +1205,10 @@ void Engine::showCursor(bool show) {
     if (_showCursor == show) {
         return;
     }
+    if (!_sdlVideoInited) {
+        _showCursor = show;
+        return;
+    }
     if (show) {
         SDL_ShowCursor();
     } else {
@@ -1177,6 +1219,10 @@ void Engine::showCursor(bool show) {
 
 void Engine::setRelativeMouseMode(bool relative) {
     if (_relativeMouseMode == relative) {
+        return;
+    }
+    if (!_sdlVideoInited) {
+        _relativeMouseMode = relative;
         return;
     }
     _window->setRelativeMouseMode(relative);
