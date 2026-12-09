@@ -164,7 +164,7 @@ std::vector<SpeciesSpec> buildSpeciesCatalog() {
         "twilek", "Twi'lek", SpeciesTier::Tier1FullArmor, DarkSideMode::ProceduralSkin, true,
         48, 47, "", "", "", "", "twilek_m", "twilek_f", false,
         makeTwilekPalettes(),
-        "Full M/F armor & robes with procedural skin palette, pale ash drain, capillary veins & Sith eyes."
+        "Full M/F armor & robes with clean skin/lekku palettes & glowing Sith eyes."
     });
     list.push_back({
         "chiss", "Chiss", SpeciesTier::Tier1FullArmor, DarkSideMode::AuthoredBaseTint, true,
@@ -200,7 +200,7 @@ std::vector<SpeciesSpec> buildSpeciesCatalog() {
         "cathar", "Cathar", SpeciesTier::Tier1FullArmor, DarkSideMode::FurredDarkPelt, true,
         137, 92, "", "", "", "", "p_juhanih", "p_juhanih", false,
         makeCatharPalettes(),
-        "Cathar head over full armor & robes with furred dark-pelt matting & glowing Sith eyes."
+        "Cathar head over full armor & robes with pelt palettes & glowing Sith eyes."
     });
     list.push_back({
         "miraluka", "Miraluka", SpeciesTier::Tier1FullArmor, DarkSideMode::AuthoredBaseTint, true,
@@ -212,7 +212,7 @@ std::vector<SpeciesSpec> buildSpeciesCatalog() {
         "devaronian", "Devaronian", SpeciesTier::Tier1FullArmor, DarkSideMode::ProceduralSkin, false,
         137, 92, "", "", "", "", "n_devh", "n_devh", false,
         makeDevaronianPalettes(),
-        "Horned Male Devaronian over full armor & robes; procedural ash skin, dark horns & Sith eyes."
+        "Horned Male Devaronian over full armor & robes; clean skin palettes, dark horns & Sith eyes."
     });
 
     // Tier 2: Full-animation fixed-attire bipedal aliens (13 species; all chain into S_Male02/S_Female02)
@@ -220,91 +220,91 @@ std::vector<SpeciesSpec> buildSpeciesCatalog() {
         "wookiee", "Wookiee", SpeciesTier::Tier2FixedAttire, DarkSideMode::FurredDarkPelt, true,
         137, 92, "n_wookiem", "n_wookief", "", "", "", "", false,
         makeWookieePalettes(),
-        "Full saber/blaster/Force anims; Hanharr-style matted dark pelt & burning Sith eyes; fixed attire."
+        "Full saber/blaster/Force anims; Kashyyyk pelt palettes & glowing Sith eyes; fixed attire."
     });
     list.push_back({
         "rodian", "Rodian", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_rodian", "n_rodian", "", "", "", "", false,
         makeScalePalettes({{"emerald", "Emerald"}, {"teal", "Teal"}, {"turquoise", "Turquoise"}, {"olive", "Olive"}, {"ochre", "Ochre"}},
                           {126.0f, 170.0f, 186.0f, 82.0f, 38.0f}, {0.0f, 0.78f, 0.80f, 0.72f, 0.78f}),
-        "Full combat & Force anims; pale scale drain & veins on Rodian head; fixed attire."
+        "Full combat & Force anims; Rodian scale palettes & dark-side eyes; fixed attire."
     });
     list.push_back({
         "duros", "Duros", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_duros", "n_duros", "", "", "", "", false,
         makeScalePalettes({{"slate_blue", "Slate Blue"}, {"cyan_grey", "Cyan Grey"}, {"deep_blue", "Deep Blue"}, {"pale_ice", "Pale Ice"}, {"dusk", "Dusk Slate"}},
                           {212.0f, 195.0f, 224.0f, 200.0f, 250.0f}, {0.0f, 0.65f, 0.80f, 0.70f, 0.72f}),
-        "Full combat & Force anims; Duros skin corruption & Sith eyes; fixed attire."
+        "Full combat & Force anims; Duros skin palettes & fixed attire."
     });
     list.push_back({
         "trandoshan", "Trandoshan", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_trandoshan", "n_trandoshan", "", "", "", "", false,
         makeScalePalettes({{"moss", "Moss Scale"}, {"sandstone", "Sandstone"}, {"crimson_scale", "Crimson Scale"}, {"swamp", "Swamp Olive"}},
                           {92.0f, 36.0f, 8.0f, 74.0f}, {0.0f, 0.72f, 0.78f, 0.65f}),
-        "Full combat & Force anims; Trandoshan scale desaturation & veining; fixed attire."
+        "Full combat & Force anims; Trandoshan scale palettes & dark-side eyes; fixed attire."
     });
     list.push_back({
         "tusken", "Tusken Raider", SpeciesTier::Tier2FixedAttire, DarkSideMode::MaskedWeathering, true,
         137, 92, "n_tusken", "n_tuskenf", "", "", "", "", false,
         makeScalePalettes({{"desert", "Desert Tan"}, {"ash_wrap", "Ash Wraps"}, {"umber", "Dark Umber"}, {"crimson_sand", "Crimson Nomad"}},
                           {34.0f, 210.0f, 24.0f, 10.0f}, {0.0f, 0.55f, 0.45f, 0.65f}),
-        "Full combat & Force anims; dark-side wrap weathering; fixed attire."
+        "Full combat & Force anims; Tusken wrap palettes; fixed attire."
     });
     list.push_back({
         "rakata", "Rakata", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_rakata", "n_rakata", "", "", "", "", false,
         makeScalePalettes({{"sandstone", "Sandstone"}, {"amber", "Amber"}, {"slate", "Ancient Slate"}, {"ivory", "Pale Ivory"}},
                           {30.0f, 38.0f, 212.0f, 34.0f}, {0.0f, 0.65f, 0.72f, 0.60f}),
-        "Full combat & Force anims; Rakata skin pallor, capillary veins & Sith eyes; fixed attire."
+        "Full combat & Force anims; Rakata skin palettes & glowing Sith eyes; fixed attire."
     });
     list.push_back({
         "aqualish", "Aqualish", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_walrusman", "n_walrusman", "", "", "", "", false,
         makeScalePalettes({{"russet", "Russet"}, {"ochre", "Ochre"}, {"deep_teal", "Deep Teal"}, {"charcoal", "Charcoal"}},
                           {18.0f, 34.0f, 178.0f, 220.0f}, {0.0f, 0.65f, 0.72f, 0.58f}),
-        "Full combat & Force anims; Aqualish skin discoloration & dark-side veins; fixed attire."
+        "Full combat & Force anims; Aqualish skin palettes & dark-side eyes; fixed attire."
     });
     list.push_back({
         "weequay", "Weequay", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_weeq", "n_weeq", "", "", "", "", false,
         makeScalePalettes({{"bronze", "Weathered Bronze"}, {"sienna", "Sienna"}, {"ash_tan", "Ash Tan"}, {"leather", "Dark Hide"}},
                           {26.0f, 16.0f, 38.0f, 20.0f}, {0.0f, 0.62f, 0.52f, 0.48f}),
-        "Full combat & Force anims; Weequay skin pallor & dark-side veining; fixed attire."
+        "Full combat & Force anims; Weequay skin palettes & dark-side eyes; fixed attire."
     });
     list.push_back({
         "bith", "Bith", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_bith", "n_bith", "", "", "", "", false,
         makeScalePalettes({{"ivory", "Ivory"}, {"peach", "Peach Pale"}, {"mint", "Pale Mint"}, {"slate", "Slate Pale"}},
                           {30.0f, 22.0f, 146.0f, 212.0f}, {0.0f, 0.52f, 0.56f, 0.54f}),
-        "Full combat & Force anims; Bith cranial skin pallor & dark-side veins; fixed attire."
+        "Full combat & Force anims; Bith skin palettes & dark-side eyes; fixed attire."
     });
     list.push_back({
         "quarren", "Quarren", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_quarren", "n_quarren", "", "", "", "", false,
         makeScalePalettes({{"coral", "Coral"}, {"rust", "Deep Rust"}, {"ochre", "Tidal Ochre"}, {"slate", "Abyssal Slate"}},
                           {14.0f, 8.0f, 34.0f, 214.0f}, {0.0f, 0.68f, 0.65f, 0.72f}),
-        "Full combat & Force anims; Quarren head & tentacle skin corruption; fixed attire."
+        "Full combat & Force anims; Quarren head & tentacle palettes with dark-side eyes; fixed attire."
     });
     list.push_back({
         "gand", "Gand", SpeciesTier::Tier2FixedAttire, DarkSideMode::MaskedWeathering, true,
         137, 92, "n_gand", "n_gand", "", "", "", "", false,
         makeScalePalettes({{"chitin", "Bronze Chitin"}, {"obsidian", "Obsidian"}, {"emerald", "Moss Carapace"}, {"slate", "Ash Chitin"}},
                           {28.0f, 220.0f, 132.0f, 210.0f}, {0.0f, 0.55f, 0.60f, 0.50f}),
-        "Full combat & Force anims; dark-side carapace & breather weathering; fixed attire."
+        "Full combat & Force anims; Gand carapace palettes; fixed attire."
     });
     list.push_back({
         "gran", "Gran", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_gran", "n_gran", "", "", "", "", false,
         makeScalePalettes({{"tan", "Malastare Tan"}, {"terracotta", "Terracotta"}, {"sand", "Pale Sand"}, {"umber", "Dusk Umber"}},
                           {28.0f, 14.0f, 36.0f, 20.0f}, {0.0f, 0.66f, 0.52f, 0.58f}),
-        "Full combat & Force anims; Gran skin pallor, veins & ear corruption; fixed attire."
+        "Full combat & Force anims; Gran skin palettes & dark-side eyes; fixed attire."
     });
     list.push_back({
         "sullustan", "Sullustan", SpeciesTier::Tier2FixedAttire, DarkSideMode::ProceduralSkin, true,
         137, 92, "n_sullustan", "n_sullustan", "", "", "", "", false,
         makeScalePalettes({{"warm_tan", "Warm Tan"}, {"pale", "Ash Flesh"}, {"russet", "Russet"}, {"ochre", "Dusty Ochre"}},
                           {22.0f, 200.0f, 14.0f, 34.0f}, {0.0f, 0.52f, 0.62f, 0.58f}),
-        "Full combat & Force anims; Sullustan skin drain & dark-side veining; fixed attire."
+        "Full combat & Force anims; Sullustan skin palettes & dark-side eyes; fixed attire."
     });
 
     return list;

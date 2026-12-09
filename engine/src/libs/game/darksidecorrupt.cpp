@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "reone/graphics/texture.h"
+#include "reone/graphics/textureutil.h"
 #include "reone/graphics/types.h"
 
 namespace reone {
@@ -70,68 +71,50 @@ glm::vec3 hsvToRgb(float hDeg, float s, float v) {
     return r + glm::vec3(m);
 }
 
-float shortestHueBlendDeg(float h0, float h1, float t) {
-    float diff = std::fmod(h1 - h0 + 540.0f, 360.0f) - 180.0f;
-    float out = std::fmod(h0 + diff * clamp01(t) + 360.0f, 360.0f);
-    return out;
+float lumaOf(const glm::vec3 &c) {
+    return 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
 }
 
-float hash2d(int x, int y) {
-    uint32_t n = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u + 1442695041u;
-    n = (n ^ (n >> 13)) * 1274126177u;
-    n ^= (n >> 16);
-    return static_cast<float>(n & 0xFFFFu) / 65535.0f;
+glm::vec3 clipColor(glm::vec3 c) {
+    float l = lumaOf(c);
+    float mn = std::min({c.r, c.g, c.b});
+    float mx = std::max({c.r, c.g, c.b});
+    if (mn < 0.0f) {
+        float denom = std::max(l - mn, 1e-5f);
+        c = glm::vec3(l) + (c - glm::vec3(l)) * (l / denom);
+    }
+    if (mx > 1.0f) {
+        float denom = std::max(mx - l, 1e-5f);
+        c = glm::vec3(l) + (c - glm::vec3(l)) * ((1.0f - l) / denom);
+    }
+    return glm::vec3(clamp01(c.r), clamp01(c.g), clamp01(c.b));
 }
 
-float valueNoise(float x, float y) {
-    int xi = static_cast<int>(std::floor(x));
-    int yi = static_cast<int>(std::floor(y));
-    float xf = x - static_cast<float>(xi);
-    float yf = y - static_cast<float>(yi);
-    float u = xf * xf * (3.0f - 2.0f * xf);
-    float v = yf * yf * (3.0f - 2.0f * yf);
-    float a = hash2d(xi, yi);
-    float b = hash2d(xi + 1, yi);
-    float c = hash2d(xi, yi + 1);
-    float d = hash2d(xi + 1, yi + 1);
-    return mixf(mixf(a, b, u), mixf(c, d, u), v);
+glm::vec3 setLum(const glm::vec3 &c, float targetL) {
+    float d = targetL - lumaOf(c);
+    return clipColor(c + glm::vec3(d));
 }
 
-float ridgedCapillaryVeins(float u, float v, int stage, uint8_t accentVariant) {
-    if (stage < 2) {
+float organicMaskWeight(const SpeciesSpec &spec, float hDeg, float s, float v, float lum, bool baseAlreadyDarkAuthored) {
+    // Smooth fade out for pitch black hair roots / deep shadow crevices without a hard lip/stubble cutoff
+    float lumW = smoothstepf(0.06f, 0.16f, lum);
+    if (lumW <= 0.001f) {
         return 0.0f;
     }
-    float seedShift = static_cast<float>(accentVariant) * 3.17f;
-    float wx = u * 11.0f + valueNoise(u * 6.5f + seedShift, v * 6.5f) * 2.1f;
-    float wy = v * 11.0f + valueNoise(u * 6.5f + 4.3f, v * 6.5f + seedShift) * 2.1f;
-    float r1 = 1.0f - std::fabs(2.0f * valueNoise(wx * 1.4f, wy * 1.4f) - 1.0f);
-    float r2 = 1.0f - std::fabs(2.0f * valueNoise(wx * 2.9f + 7.1f, wy * 2.9f + 2.7f) - 1.0f);
-    float web = std::pow(clamp01(r1), 7.5f) * 0.72f + std::pow(clamp01(r2), 9.0f) * 0.52f;
-    float stageOpacity = (stage == 2) ? 0.22f : (stage == 3) ? 0.44f : 0.68f;
-    return clamp01(web) * stageOpacity;
-}
-
-float organicMaskWeight(const SpeciesSpec &spec, float hDeg, float s, float v) {
-    if (v < 0.14f) {
-        return 0.0f; // deep crevices, eyebrows, Bao-Dur tattoos, hair roots
-    }
-    // Bright near-achromatic highlights are typically teeth or metal buckles/headbands
-    if (v > 0.78f && s < 0.13f) {
-        return 0.0f;
-    }
+    // Protect teeth & bright near-achromatic ocular/metal specular highlights
+    float teethW = 1.0f - smoothstepf(0.76f, 0.88f, lum) * (1.0f - smoothstepf(0.06f, 0.14f, s));
     if (spec.darkSideMode == DarkSideMode::FurredDarkPelt) {
-        // Wookiee/Cathar fur retains tone across lower saturation browns/greys; guard bright chrome buckles
         if (s < 0.11f && v > 0.62f) {
             return 0.0f;
         }
-        return smoothstepf(0.14f, 0.24f, v);
+        return lumW * teethW;
     }
     if (spec.darkSideMode == DarkSideMode::MaskedWeathering) {
-        return smoothstepf(0.14f, 0.26f, v);
+        return smoothstepf(0.10f, 0.22f, lum) * teethW;
     }
-    // Twi'lek silver headband / metallic trinkets have very low saturation across medium luminance
-    if (spec.id == "twilek" && s < 0.16f && v > 0.28f) {
-        return 0.0f;
+    // Twi'lek silver headband / metallic trinkets have very low saturation across medium/high luminance
+    if (spec.id == "twilek" && lum > 0.24f) {
+        return lumW * teethW * smoothstepf(0.10f, 0.20f, s);
     }
     // Devaronian horns & eyebrows are dark charcoal
     if (spec.id == "devaronian" && v < 0.24f) {
@@ -146,16 +129,56 @@ float organicMaskWeight(const SpeciesSpec &spec, float hDeg, float s, float v) {
         return 0.0f;
     }
     if (spec.id == "zabrak") {
-        // Bao-Dur's neutral skin has low base chroma (s ~ 0.05..0.12); preserve dark facial tattoos (v < 0.14)
-        // while giving full mask weight across lit skin so crimson/ochre/obsidian palettes read vividly.
+        // Bao-Dur's dark facial tattoos stay protected below v=0.14 while lit skin tints vividly
         if (v < 0.14f) {
             return 0.0f;
         }
-        return smoothstepf(0.14f, 0.22f, v) * smoothstepf(0.02f, 0.06f, s);
+        return smoothstepf(0.14f, 0.22f, v) * smoothstepf(0.02f, 0.06f, s) * teethW;
     }
-    // For organic skin meshes, require subtle chroma OR authored skin range
-    float satW = spec.authoredDarkBase ? smoothstepf(0.05f, 0.16f, s) : smoothstepf(0.08f, 0.20f, s);
-    return satW * smoothstepf(0.14f, 0.24f, v);
+    // BioWare/Obsidian Dark Side textures drain pale cheeks and hand-painted veins to low chroma (0.02..0.22);
+    // give full mask weight across them so tinted Chiss/Mirialan Dark Side bases shift uniformly.
+    float satW = baseAlreadyDarkAuthored ? 1.0f : smoothstepf(0.02f, 0.10f, s);
+    return lumW * teethW * satW;
+}
+
+glm::vec3 recolorSkinPixel(
+    const glm::vec3 &rgb,
+    const SpeciesSpec &spec,
+    const SpeciesPalette &pal,
+    int stage,
+    bool baseAlreadyDarkAuthored,
+    float mask) {
+    if (mask <= 0.005f) {
+        return rgb;
+    }
+    if (pal.hueBlend <= 0.001f && std::fabs(pal.satScale - 1.0f) <= 0.001f && std::fabs(pal.valScale - 1.0f) <= 0.001f) {
+        return rgb;
+    }
+    float lum = lumaOf(rgb);
+    float hDeg = 0.0f, sat = 0.0f, val = 0.0f;
+    rgbToHsv(rgb, hDeg, sat, val);
+    float targetY = clamp01(lum * mixf(1.0f, pal.valScale, mask));
+
+    float sOut = 0.0f;
+    if (baseAlreadyDarkAuthored) {
+        float sf = static_cast<float>(stage) / 4.0f;
+        sOut = clamp01((sat * 0.90f + 0.18f * pal.hueBlend) * pal.satScale * (1.0f - 0.30f * sf));
+    } else if (spec.id == "zabrak") {
+        sOut = clamp01(mixf(sat * pal.satScale, std::min(0.82f, 0.52f * pal.satScale), pal.hueBlend * 0.85f));
+    } else {
+        sOut = clamp01(sat * pal.satScale);
+    }
+
+    // Rec.601 Photoshop Color-blend preserves the original sculpted facial shading luminance while
+    // cleanly locking onto pal.targetHueDeg without passing through magenta between warm skin & blue.
+    glm::vec3 targetRgb = setLum(hsvToRgb(pal.targetHueDeg, sOut, 1.0f), targetY);
+    if (pal.hueBlend >= 0.65f) {
+        float blend = clamp01(pal.hueBlend * 1.12f) * mask;
+        return mix3(rgb, targetRgb, blend);
+    }
+    glm::vec3 origAdjusted = setLum(hsvToRgb(hDeg, sOut, 1.0f), targetY);
+    glm::vec3 blended = mix3(origAdjusted, targetRgb, pal.hueBlend);
+    return mix3(rgb, blended, mask);
 }
 
 const SpeciesPalette &pickPalette(const SpeciesSpec &spec, uint8_t skinVariant) {
@@ -222,9 +245,6 @@ ByteBuffer decodeDxtRgba8(const ByteBuffer &blocks, int width, int height, bool 
                     col[3][k] = 0;
                 }
             }
-            if (!fourColors) {
-                col[3][3] = 0;
-            }
             uint32_t bits = b[4] | (b[5] << 8) | (b[6] << 16) | (static_cast<uint32_t>(b[7]) << 24);
             for (int py = 0; py < 4; ++py) {
                 for (int px = 0; px < 4; ++px) {
@@ -258,6 +278,7 @@ void transformSpeciesAndDarkSideRgba(
     int darkSideStage,
     CorruptionRegion region,
     bool baseAlreadyDarkAuthored) {
+    (void)accentVariant;
     if (width <= 0 || height <= 0 || rgba.size() < static_cast<size_t>(width) * height * 4) {
         return;
     }
@@ -280,12 +301,8 @@ void transformSpeciesAndDarkSideRgba(
                 static_cast<float>(rgba[idx + 1]) / 255.0f,
                 static_cast<float>(rgba[idx + 2]) / 255.0f);
 
-            if (region == CorruptionRegion::Eyelid) {
-                if (stage > 0) {
-                    rgb *= mix3(glm::vec3(1.0f), glm::vec3(0.46f, 0.40f, 0.50f), s);
-                }
-            } else if (region == CorruptionRegion::Eyeball) {
-                float lum = 0.299f * rgb.r + 0.587f * rgb.g + 0.114f * rgb.b;
+            if (region == CorruptionRegion::Eyeball) {
+                float lum = lumaOf(rgb);
                 float hDeg = 0.0f, sat = 0.0f, val = 0.0f;
                 rgbToHsv(rgb, hDeg, sat, val);
                 if (lum >= 0.10f) {
@@ -294,16 +311,16 @@ void transformSpeciesAndDarkSideRgba(
                             rgb *= mix3(glm::vec3(1.0f), glm::vec3(0.76f, 0.72f, 0.74f), s);
                         }
                     } else {
-                        // Iris pixels: preserve shading while applying Chiss neutral red or Sith sulfur-amber glow
+                        // Iris pixels: preserve shading while applying Chiss neutral red or Sith sulfur-amber/crimson glow
                         glm::vec3 targetIris = pal.eyeTint;
                         float eyeBlend = 0.0f;
-                        if (stage >= 2) {
+                        if (stage >= 1) {
                             if (stage >= 4 && !pal.forceNeutralEyeTint && spec.id != "zabrak") {
                                 targetIris = mix3(pal.eyeTint, glm::vec3(0.92f, 0.36f, 0.08f), 0.72f);
                             } else if (stage >= 4 && (pal.forceNeutralEyeTint || spec.id == "zabrak")) {
                                 targetIris = glm::vec3(0.86f, 0.14f, 0.10f);
                             }
-                            eyeBlend = (stage == 2) ? 0.55f : (stage == 3) ? 0.80f : 0.96f;
+                            eyeBlend = (stage == 1) ? 0.25f : (stage == 2) ? 0.55f : (stage == 3) ? 0.82f : 0.96f;
                         } else if (pal.forceNeutralEyeTint) {
                             eyeBlend = 0.88f;
                         }
@@ -314,66 +331,19 @@ void transformSpeciesAndDarkSideRgba(
                     }
                 }
             } else {
+                float lum = lumaOf(rgb);
                 float hDeg = 0.0f, sat = 0.0f, val = 0.0f;
                 rgbToHsv(rgb, hDeg, sat, val);
-                float mask = organicMaskWeight(spec, hDeg, sat, val);
+                float mask = organicMaskWeight(spec, hDeg, sat, val, lum, baseAlreadyDarkAuthored);
                 if (region == CorruptionRegion::Portrait) {
                     float dx = (fx - 0.5f) * 2.0f;
                     float dy = (fy - 0.48f) * 2.0f;
                     float vignette = 1.0f - smoothstepf(0.45f, 1.08f, std::sqrt(dx * dx + dy * dy));
                     mask *= vignette;
                 }
-                if (mask > 0.01f) {
-                    float nh = hDeg;
-                    float ns = sat;
-                    float nv = val;
-
-                    // 1. Apply species / skinVariant palette shift (unless neutral baseline hueBlend==0)
-                    if (pal.hueBlend > 0.001f || std::fabs(pal.satScale - 1.0f) > 0.001f || std::fabs(pal.valScale - 1.0f) > 0.001f) {
-                        nh = shortestHueBlendDeg(nh, pal.targetHueDeg, pal.hueBlend * mask);
-                        float targetSat = clamp01(ns * pal.satScale);
-                        if (pal.hueBlend > 0.35f && pal.satScale > 0.75f) {
-                            targetSat = std::max(targetSat, std::min(0.84f, 0.50f * pal.satScale));
-                        }
-                        ns = clamp01(mixf(ns, targetSat, mask));
-                        nv = clamp01(nv * mixf(1.0f, pal.valScale, mask));
-                    }
-
-                    // 2. Apply species-aware Dark Side corruption
-                    if (stage > 0) {
-                        if (baseAlreadyDarkAuthored) {
-                            // BioWare/Obsidian hand-painted veins are already baked in; apply subtle extra pallor on tinted near-humans
-                            ns *= (1.0f - 0.25f * s * mask);
-                        } else if (spec.darkSideMode == DarkSideMode::FurredDarkPelt) {
-                            // Hanharr/Dark Cathar matted fur: desaturate + darken instead of bleaching
-                            ns *= (1.0f - 0.58f * s * mask);
-                            nv *= (1.0f - 0.34f * s * mask);
-                        } else if (spec.darkSideMode == DarkSideMode::MaskedWeathering) {
-                            ns *= (1.0f - 0.35f * s * mask);
-                            nv *= (1.0f - 0.20f * s * mask);
-                        } else {
-                            // BioWare PFHA01-calibrated chroma drain + pale cold ash lift + fine capillary vein network
-                            float drain = (spec.id == "devaronian") ? 0.82f : 0.62f;
-                            ns *= (1.0f - drain * s * mask);
-                            if (spec.id == "devaronian" && stage >= 3) {
-                                nh = shortestHueBlendDeg(nh, 220.0f, 0.25f * s * mask);
-                            }
-                            float liftedV = std::min(nv + 0.15f, 0.80f);
-                            nv = mixf(nv, liftedV, 0.55f * s * mask);
-                        }
-                    }
-
-                    rgb = hsvToRgb(nh, ns, nv);
-
-                    if (stage >= 2 && !baseAlreadyDarkAuthored &&
-                        (spec.darkSideMode == DarkSideMode::ProceduralSkin || spec.darkSideMode == DarkSideMode::AuthoredBaseTint) &&
-                        region != CorruptionRegion::Portrait) {
-                        float vein = ridgedCapillaryVeins(fx, fy, stage, accentVariant) * mask;
-                        if (vein > 0.005f) {
-                            rgb = mix3(rgb, pal.veinColor * (0.65f + 0.55f * nv), vein);
-                        }
-                    }
-                }
+                // Skin, Eyelid, and Portrait all share clean species recoloring with zero procedural veins;
+                // Dark Side skin textures are used only when BioWare/Obsidian authored real D1..D artwork.
+                rgb = recolorSkinPixel(rgb, spec, pal, stage, baseAlreadyDarkAuthored, mask);
             }
 
             rgba[idx + 0] = static_cast<uint8_t>(std::lround(clamp01(rgb.r) * 255.0f));
@@ -457,10 +427,22 @@ std::shared_ptr<graphics::Texture> synthesizeSpeciesTexture(
         props.wrap = graphics::Texture::Wrapping::Repeat;
     }
 
-    auto outBuf = std::make_shared<ByteBuffer>(rgba.begin(), rgba.end());
+    const bool keepAlpha = graphics::hasAlphaChannel(fmt);
     auto outTex = std::make_shared<graphics::Texture>(syntheticName, source.type(), props);
     outTex->setFeatures(source.features());
-    outTex->setPixels(w, h, graphics::PixelFormat::RGBA8, graphics::Texture::Layer {std::move(outBuf)});
+    if (keepAlpha) {
+        auto outBuf = std::make_shared<ByteBuffer>(rgba.begin(), rgba.end());
+        outTex->setPixels(w, h, graphics::PixelFormat::RGBA8, graphics::Texture::Layer {std::move(outBuf)});
+    } else {
+        size_t pxCount = static_cast<size_t>(w) * h;
+        auto outBuf = std::make_shared<ByteBuffer>(pxCount * 3);
+        for (size_t i = 0; i < pxCount; ++i) {
+            (*outBuf)[i * 3 + 0] = static_cast<char>(rgba[i * 4 + 0]);
+            (*outBuf)[i * 3 + 1] = static_cast<char>(rgba[i * 4 + 1]);
+            (*outBuf)[i * 3 + 2] = static_cast<char>(rgba[i * 4 + 2]);
+        }
+        outTex->setPixels(w, h, graphics::PixelFormat::RGB8, graphics::Texture::Layer {std::move(outBuf)});
+    }
     if (source.nameGL() != 0) {
         outTex->init();
     }

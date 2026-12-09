@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-09",
+  "generated_utc": "2026-12-09T14:20:00Z",
+  "specs": [
+    "RACE-3"
+  ],
+  "status": "VERIFIED",
+  "fork_staging": {
+    "sha256": "012754d630e4885dd9d843cbf03af257516ddd9977851787e4e34c892b79f956",
+    "verified_copies": 3
+  },
+  "cpp_gtests": {
+    "focused": {
+      "filter": "*Species*",
+      "suites": 3,
+      "ran": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0,
+      "duration_ms": 2
+    },
+    "full": {
+      "suites": 626,
+      "ran": 4222,
+      "passed": 4209,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 61445,
+      "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+    }
+  },
+  "python_tests": {
+    "suites": [
+      "tests/test_spec_sheets.py"
+    ],
+    "ran": 5,
+    "passed": 5,
+    "failed": 0,
+    "duration_sec": 5.19
+  },
+  "live_opengl_visual_and_multiplayer_verification": {
+    "all_passed": true,
+    "baseline_engine_count": 0,
+    "orphan_engine_count": 0,
+    "chargen_recolor_checks": {
+      "ok": true,
+      "shots": {
+        "twilek_teal_neutral": {
+          "width": 1280,
+          "height": 720,
+          "bytes": 560353,
+          "png": "race2-fix-twilek-teal-neutral.png"
+        },
+        "twilek_teal_dark4": {
+          "width": 1280,
+          "height": 720,
+          "bytes": 556605,
+          "png": "race2-fix-twilek-teal-dark4.png"
+        },
+        "chiss_cobalt_neutral": {
+          "width": 1280,
+          "height": 720,
+          "bytes": 518800,
+          "png": "race2-fix-chiss-cobalt-neutral.png"
+        },
+        "chiss_cobalt_dark4": {
+          "width": 1280,
+          "height": 720,
+          "bytes": 525510,
+          "png": "race2-fix-chiss-cobalt-dark4.png"
+        }
+      }
+    },
+    "species_darkside_showcase": {
+      "ok": true,
+      "species_count_listed": 23,
+      "showcased_count": 7,
+      "screenshot_basename": "race2-fix-species-showcase.png",
+      "zoom_audit_basename": "mouth_zoom_after.png",
+      "verified_clean": [
+        "No opaque-head OIT bleed-through mouth bracket on pmha01, pfha01, or twilek_f",
+        "No ponytail bleed-through on Cathar p_juhanih right cheek",
+        "No OIT forehead/lip polygon seams on Zabrak p_baodurh",
+        "Seamless Teal coloring across Twi'lek face, lekku, ears, and eyelids; eyes-only Dark IV shift",
+        "True Ascendancy Cobalt Blue Chiss with matching eyelids and genuine BioWare Dark IV veins",
+        "Zero row-stride skew on RGB8 2D CharGen portraits"
+      ]
+    },
+    "multiplayer_species_probe": {
+      "ok": true,
+      "chargen_ui_buttons_verified": true,
+      "chargen_spawned_twilek": {
+        "id": 248,
+        "species": "twilek",
+        "skin": 1
+      },
+      "remote_saw_chargen_twilek": {
+        "id": 248,
+        "species": "twilek",
+        "skin": 1
+      },
+      "remote_saw_zabrak_stage4": {
+        "species": "zabrak",
+        "skin": 1,
+        "goodEvil": 0,
+        "stage": 4
+      },
+      "remote_saw_wookiee": {
+        "species": "wookiee",
+        "skin": 4
+      },
+      "remote_saw_devaronian_stage4": {
+        "species": "devaronian",
+        "stage": 4
+      },
+      "reconnect_preserved_zabrak_stage4": {
+        "rejoin_id": 264,
+        "species": "zabrak",
+        "skin": 1,
+        "goodEvil": 0,
+        "stage": 4
+      },
+      "screenshots": [
+        "race2-chargen-species-picker.png",
+        "race2-multiplayer-species-sync.png",
+        "race2-devaronian-stage4.png"
+      ]
+    }
+  }
+}

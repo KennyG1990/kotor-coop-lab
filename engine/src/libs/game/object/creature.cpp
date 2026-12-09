@@ -1123,7 +1123,7 @@ void Creature::loadAppearanceProperties() {
             if (auto synPort = synthesizeSpeciesTexture(
                     *_portrait, synName, *speciesSpec,
                     _speciesLook.skinVariant, _speciesLook.accentVariant,
-                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase && !heavyPalette)) {
+                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase)) {
                 _portrait = std::move(synPort);
             }
         }
@@ -2251,7 +2251,7 @@ void Creature::refreshSpeciesAndDarkSideVisuals() {
             if (auto synPort = synthesizeSpeciesTexture(
                     *_portrait, synName, *speciesSpec,
                     _speciesLook.skinVariant, _speciesLook.accentVariant,
-                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase && !heavyPalette)) {
+                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase)) {
                 _portrait = std::move(synPort);
             }
         }
@@ -6425,7 +6425,7 @@ void Creature::applySpeciesAndDarkSideTextures() {
     }
     int stage = darkSideStage();
     const SpeciesSpec *speciesSpec = !_speciesLook.empty() ? findPlayableSpecies(_speciesLook.speciesId) : nullptr;
-    if (stage == 0 && !speciesSpec) {
+    if (stage == 0 && (!speciesSpec || (speciesSpec->id == "human" && _speciesLook.skinVariant == 0))) {
         _speciesVisualTextures.clear();
         for (const auto &[meshNode, origTex] : _originalMeshTextures) {
             meshNode->setMainTexture(origTex);
@@ -6492,7 +6492,8 @@ void Creature::applySpeciesAndDarkSideTextures() {
         if ((n.size() >= 2 && n.compare(n.size() - 2, 2, "_g") == 0) ||
             (n.find("hair") != std::string::npos &&
              effectiveSpec->darkSideMode != DarkSideMode::FurredDarkPelt &&
-             effectiveSpec->id != "twilek") ||
+             effectiveSpec->id != "twilek" &&
+             effectiveSpec->id != "rodian") ||
             n.find("teeth") != std::string::npos ||
             n.find("tth") != std::string::npos ||
             n.find("tongue") != std::string::npos ||
@@ -6512,7 +6513,11 @@ void Creature::applySpeciesAndDarkSideTextures() {
                        : std::nullopt;
         }
         if (n.rfind("head", 0) == 0 || n.rfind("face", 0) == 0 ||
-            n.rfind("tent", 0) == 0 || n.find("_ear_") != std::string::npos) {
+            n.rfind("tent", 0) == 0 || n.find("_ear_") != std::string::npos ||
+            (n == "hair" &&
+             (effectiveSpec->id == "twilek" ||
+              effectiveSpec->id == "rodian" ||
+              effectiveSpec->darkSideMode == DarkSideMode::FurredDarkPelt))) {
             return CorruptionRegion::Skin;
         }
         if (effectiveSpec->tier == SpeciesTier::Tier2FixedAttire &&
@@ -6549,7 +6554,7 @@ void Creature::applySpeciesAndDarkSideTextures() {
             continue;
         }
 
-        bool useAuthoredBase = (isSubHeadModel && authoredDarkHeadTex && !heavyPalette);
+        bool useAuthoredBase = (isSubHeadModel && static_cast<bool>(authoredDarkHeadTex));
         Texture *sourceTex = useAuthoredBase ? authoredDarkHeadTex.get() : origTex;
         std::string key = sourceTex->name() + "|" + effectiveSpec->id + "|" +
                           std::to_string(skinVar) + "|" + std::to_string(accentVar) + "|" +

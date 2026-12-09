@@ -13,6 +13,8 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/species.h"
+#include "reone/graphics/texture.h"
+#include "reone/graphics/textureutil.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -87,56 +89,57 @@ TEST(SpeciesDarkSide, good_evil_thresholds_map_to_stages_0_through_4) {
     EXPECT_EQ("p_visashd01", resolveAuthoredHeadDarkTexture("p_visash", 2));
 }
 
-TEST(SpeciesDarkSide, twilek_procedural_skin_desaturates_while_protecting_hair_and_metal) {
+TEST(SpeciesDarkSide, twilek_skin_recolors_cleanly_without_veins_and_keeps_stage4_skin_identical) {
     const SpeciesSpec *twilek = findPlayableSpecies("twilek");
     ASSERT_NE(nullptr, twilek);
 
-    float prevSat = 1.0f;
-    for (int stage = 0; stage <= 4; ++stage) {
-        auto patch = solidPatch(8, 8, 95, 165, 95);
-        // Set two corner guard pixels: silver headband (140,140,140) and pitch black hair (12,12,12)
-        patch[0] = 140; patch[1] = 140; patch[2] = 140;
-        patch[4] = 12;  patch[5] = 12;  patch[6] = 12;
-        transformSpeciesAndDarkSideRgba(patch, 8, 8, *twilek, 0, 0, stage, CorruptionRegion::Skin, false);
+    auto neutralTeal = solidPatch(8, 8, 95, 165, 95);
+    // Set two corner guard pixels: silver headband (140,140,140) and pitch black hair root (12,12,12)
+    neutralTeal[0] = 140; neutralTeal[1] = 140; neutralTeal[2] = 140;
+    neutralTeal[4] = 12;  neutralTeal[5] = 12;  neutralTeal[6] = 12;
+    auto stage4Teal = neutralTeal;
+    transformSpeciesAndDarkSideRgba(neutralTeal, 8, 8, *twilek, 1, 0, 0, CorruptionRegion::Skin, false);
+    transformSpeciesAndDarkSideRgba(stage4Teal, 8, 8, *twilek, 1, 0, 4, CorruptionRegion::Skin, false);
 
-        EXPECT_EQ(140, patch[0]);
-        EXPECT_EQ(140, patch[1]);
-        EXPECT_EQ(140, patch[2]);
-        EXPECT_EQ(12, patch[4]);
-        EXPECT_EQ(12, patch[5]);
-        EXPECT_EQ(12, patch[6]);
+    // Non-skin guard pixels stay untouched
+    EXPECT_EQ(140, neutralTeal[0]);
+    EXPECT_EQ(140, neutralTeal[1]);
+    EXPECT_EQ(140, neutralTeal[2]);
+    EXPECT_EQ(12, neutralTeal[4]);
+    EXPECT_EQ(12, neutralTeal[5]);
+    EXPECT_EQ(12, neutralTeal[6]);
 
-        // Interior skin pixel (index 10)
-        size_t p = 10 * 4;
-        float sat = pixelSat(patch[p + 0], patch[p + 1], patch[p + 2]);
-        EXPECT_LT(sat, prevSat + 1e-4f) << "Stage " << stage;
-        prevSat = sat;
-    }
-    auto neutral = solidPatch(8, 8, 95, 165, 95);
-    auto corrupted = neutral;
-    transformSpeciesAndDarkSideRgba(neutral, 8, 8, *twilek, 0, 0, 0, CorruptionRegion::Skin, false);
-    transformSpeciesAndDarkSideRgba(corrupted, 8, 8, *twilek, 0, 0, 4, CorruptionRegion::Skin, false);
-    EXPECT_LT(pixelSat(corrupted[0], corrupted[1], corrupted[2]),
-              pixelSat(neutral[0], neutral[1], neutral[2]) * 0.55f);
+    // Teal shift stays teal (G & B clearly above R), and Stage 4 alien Skin has zero synthetic noise or veins
+    size_t p1 = 10 * 4;
+    size_t p2 = 22 * 4;
+    EXPECT_GT(neutralTeal[p1 + 1], neutralTeal[p1 + 0] + 40);
+    EXPECT_GT(neutralTeal[p1 + 2], neutralTeal[p1 + 0] + 35);
+    EXPECT_EQ(neutralTeal, stage4Teal);
+    EXPECT_EQ(stage4Teal[p1 + 0], stage4Teal[p2 + 0]);
+    EXPECT_EQ(stage4Teal[p1 + 1], stage4Teal[p2 + 1]);
+    EXPECT_EQ(stage4Teal[p1 + 2], stage4Teal[p2 + 2]);
 }
 
-TEST(SpeciesDarkSide, wookiee_fur_darkens_monotonically_instead_of_bleaching) {
+TEST(SpeciesDarkSide, alien_meshes_without_authored_dark_base_leave_skin_clean_across_stages) {
     const SpeciesSpec *wookiee = findPlayableSpecies("wookiee");
+    const SpeciesSpec *devaronian = findPlayableSpecies("devaronian");
     ASSERT_NE(nullptr, wookiee);
+    ASSERT_NE(nullptr, devaronian);
 
-    float prevLum = 1.0f;
-    for (int stage = 0; stage <= 4; ++stage) {
-        auto patch = solidPatch(8, 8, 138, 92, 58);
-        transformSpeciesAndDarkSideRgba(patch, 8, 8, *wookiee, 0, 0, stage, CorruptionRegion::Skin, false);
-        float lum = pixelLum(patch[0], patch[1], patch[2]);
-        if (stage > 0) {
-            EXPECT_LT(lum, prevLum);
-        }
-        prevLum = lum;
-    }
+    auto w0 = solidPatch(8, 8, 138, 92, 58);
+    auto w4 = w0;
+    transformSpeciesAndDarkSideRgba(w0, 8, 8, *wookiee, 0, 0, 0, CorruptionRegion::Skin, false);
+    transformSpeciesAndDarkSideRgba(w4, 8, 8, *wookiee, 0, 0, 4, CorruptionRegion::Skin, false);
+    EXPECT_EQ(w0, w4);
+
+    auto d0 = solidPatch(8, 8, 220, 92, 22);
+    auto d4 = d0;
+    transformSpeciesAndDarkSideRgba(d0, 8, 8, *devaronian, 0, 0, 0, CorruptionRegion::Skin, false);
+    transformSpeciesAndDarkSideRgba(d4, 8, 8, *devaronian, 0, 0, 4, CorruptionRegion::Skin, false);
+    EXPECT_EQ(d0, d4);
 }
 
-TEST(SpeciesDarkSide, eyeball_and_eyelid_preserve_pupil_and_shift_iris_to_chiss_red_or_sith_amber) {
+TEST(SpeciesDarkSide, eyeball_shifts_to_sith_glow_and_eyelid_matches_species_palette) {
     const SpeciesSpec *twilek = findPlayableSpecies("twilek");
     const SpeciesSpec *chiss = findPlayableSpecies("chiss");
     ASSERT_NE(nullptr, twilek);
@@ -153,22 +156,20 @@ TEST(SpeciesDarkSide, eyeball_and_eyelid_preserve_pupil_and_shift_iris_to_chiss_
     // Twi'lek Dark Side Stage 3 shifts brown iris to amber/sulfur yellow (R > B, G > B)
     auto twiEye = solidPatch(4, 1, 90, 70, 50);
     twiEye[0] = 10; twiEye[1] = 10; twiEye[2] = 10;
-    transformSpeciesAndDarkSideRgba(twiEye, 4, 1, *twilek, 0, 0, 3, CorruptionRegion::Eyeball, false);
+    transformSpeciesAndDarkSideRgba(twiEye, 4, 1, *twilek, 1, 0, 3, CorruptionRegion::Eyeball, false);
     EXPECT_EQ(10, twiEye[0]);
     EXPECT_GT(twiEye[4], twiEye[6] + 60);
     EXPECT_GT(twiEye[5], twiEye[6] + 40);
 
-    // Eyelid darkens monotonically across stages 0..4
-    float prevLum = 1.0f;
-    for (int stage = 0; stage <= 4; ++stage) {
-        auto lid = solidPatch(4, 4, 150, 120, 100);
-        transformSpeciesAndDarkSideRgba(lid, 4, 4, *twilek, 0, 0, stage, CorruptionRegion::Eyelid, false);
-        float lum = pixelLum(lid[0], lid[1], lid[2]);
-        if (stage > 0) {
-            EXPECT_LT(lum, prevLum);
-        }
-        prevLum = lum;
-    }
+    // Eyelids match the species palette instead of staying untinted human flesh or lime green
+    auto chissLid = solidPatch(4, 4, 185, 138, 110);
+    transformSpeciesAndDarkSideRgba(chissLid, 4, 4, *chiss, 0, 0, 0, CorruptionRegion::Eyelid, false);
+    EXPECT_GT(chissLid[2], chissLid[1] + 25); // Blue > Green
+    EXPECT_GT(chissLid[1], chissLid[0]);      // Cobalt (not violet)
+
+    auto twiLid = solidPatch(4, 4, 95, 165, 95);
+    transformSpeciesAndDarkSideRgba(twiLid, 4, 4, *twilek, 1, 0, 4, CorruptionRegion::Eyelid, false);
+    EXPECT_GT(twiLid[2], twiLid[0] + 30);     // Teal Blue > Red
 }
 
 TEST(SpeciesCreatureAlignment, uninitialized_creature_zero_goodevil_does_not_corrupt_until_set) {
@@ -210,17 +211,57 @@ TEST(SpeciesDarkSide, zabrak_dathomirian_crimson_tints_low_chroma_skin_vivid_red
     EXPECT_GT(patch[p + 0], patch[p + 2] + 45);
 }
 
-TEST(SpeciesDarkSide, devaronian_stage4_drains_high_saturation_orange_to_pale_ash) {
-    const SpeciesSpec *devaronian = findPlayableSpecies("devaronian");
-    ASSERT_NE(nullptr, devaronian);
+TEST(SpeciesDarkSide, chiss_cobalt_neutral_and_authored_dark4_stay_cobalt_blue_without_blotch_or_fake_veins) {
+    const SpeciesSpec *chiss = findPlayableSpecies("chiss");
+    ASSERT_NE(nullptr, chiss);
 
-    auto neutral = solidPatch(8, 8, 220, 92, 22);
-    auto corrupted = neutral;
-    transformSpeciesAndDarkSideRgba(neutral, 8, 8, *devaronian, 0, 0, 0, CorruptionRegion::Skin, false);
-    transformSpeciesAndDarkSideRgba(corrupted, 8, 8, *devaronian, 0, 0, 4, CorruptionRegion::Skin, false);
+    // Neutral human cheek + shaded lip/stubble pixel: smooth monotonic blue shift with no magenta cast
+    auto neutralCheek = solidPatch(4, 4, 194, 143, 112);
+    auto neutralShadow = solidPatch(4, 4, 76, 51, 41);
+    transformSpeciesAndDarkSideRgba(neutralCheek, 4, 4, *chiss, 0, 0, 0, CorruptionRegion::Skin, false);
+    transformSpeciesAndDarkSideRgba(neutralShadow, 4, 4, *chiss, 0, 0, 0, CorruptionRegion::Skin, false);
+    EXPECT_GT(neutralCheek[2], neutralCheek[1] + 40);
+    EXPECT_GE(neutralCheek[1], neutralCheek[0]);
+    EXPECT_GT(neutralShadow[2], neutralShadow[1] + 30);
+    EXPECT_LT(pixelLum(neutralShadow[0], neutralShadow[1], neutralShadow[2]),
+              pixelLum(neutralCheek[0], neutralCheek[1], neutralCheek[2]));
 
-    float satNeutral = pixelSat(neutral[10 * 4 + 0], neutral[10 * 4 + 1], neutral[10 * 4 + 2]);
-    float satStage4 = pixelSat(corrupted[10 * 4 + 0], corrupted[10 * 4 + 1], corrupted[10 * 4 + 2]);
-    EXPECT_GT(satNeutral, 0.70f);
-    EXPECT_LT(satStage4, 0.25f);
+    // Authored Dark IV BioWare base (pmha01d pale cheek + hand-painted vein): cold slate-blue without spatial noise
+    auto darkCheek = solidPatch(8, 8, 163, 155, 153);
+    auto darkVein = solidPatch(4, 4, 66, 61, 66);
+    transformSpeciesAndDarkSideRgba(darkCheek, 8, 8, *chiss, 0, 0, 4, CorruptionRegion::Skin, true);
+    transformSpeciesAndDarkSideRgba(darkVein, 4, 4, *chiss, 0, 0, 4, CorruptionRegion::Skin, true);
+    EXPECT_GT(darkCheek[2], darkCheek[0] + 15);
+    EXPECT_LT(pixelSat(darkCheek[0], darkCheek[1], darkCheek[2]),
+              pixelSat(neutralCheek[0], neutralCheek[1], neutralCheek[2]));
+    EXPECT_LT(pixelLum(darkVein[0], darkVein[1], darkVein[2]),
+              pixelLum(darkCheek[0], darkCheek[1], darkCheek[2]) * 0.65f);
+    // Flat input stays spatially uniform (no procedural UV vein overlay)
+    EXPECT_EQ(darkCheek[0], darkCheek[15 * 4 + 0]);
+    EXPECT_EQ(darkCheek[1], darkCheek[15 * 4 + 1]);
+    EXPECT_EQ(darkCheek[2], darkCheek[15 * 4 + 2]);
+}
+
+TEST(SpeciesDarkSide, synthesize_preserves_opaque_rgb8_for_dxt1_and_rgba8_for_dxt5) {
+    const SpeciesSpec *chiss = findPlayableSpecies("chiss");
+    ASSERT_NE(nullptr, chiss);
+
+    auto props = graphics::getTextureProperties(graphics::TextureUsage::MainTex);
+    auto checkCase = [&](const char *name, graphics::PixelFormat srcFmt, size_t srcBytesCount, graphics::PixelFormat expectedFmt, size_t expectedBytes) {
+        auto pixels = std::make_shared<ByteBuffer>(srcBytesCount, static_cast<char>(0x7f));
+        graphics::Texture src(name, graphics::TextureType::TwoDim, props);
+        src.setPixels(4, 4, srcFmt, graphics::Texture::Layer {pixels}, false);
+        auto out = synthesizeSpeciesTexture(src, std::string(name) + "_syn", *chiss, 0, 0, 0, CorruptionRegion::Skin, false);
+        ASSERT_NE(nullptr, out);
+        EXPECT_EQ(expectedFmt, out->pixelFormat()) << name;
+        EXPECT_EQ(graphics::hasAlphaChannel(srcFmt), graphics::hasAlphaChannel(out->pixelFormat())) << name;
+        ASSERT_FALSE(out->layers().empty());
+        ASSERT_NE(nullptr, out->layers()[0].pixels);
+        EXPECT_EQ(expectedBytes, out->layers()[0].pixels->size()) << name;
+    };
+
+    checkCase("dxt1_4x4", graphics::PixelFormat::DXT1, 8u, graphics::PixelFormat::RGB8, 4u * 4u * 3u);
+    checkCase("rgb8_4x4", graphics::PixelFormat::RGB8, 4u * 4u * 3u, graphics::PixelFormat::RGB8, 4u * 4u * 3u);
+    checkCase("dxt5_4x4", graphics::PixelFormat::DXT5, 16u, graphics::PixelFormat::RGBA8, 4u * 4u * 4u);
+    checkCase("rgba8_4x4", graphics::PixelFormat::RGBA8, 4u * 4u * 4u, graphics::PixelFormat::RGBA8, 4u * 4u * 4u);
 }

@@ -292,13 +292,11 @@ std::shared_ptr<ModelSceneNode> PortraitSelection::getCharacterModel(ISceneGraph
             basePort = _services.resource.textures.get(_filteredPortraits[_currentPortrait].resRef, TextureUsage::GUI);
         }
         if (basePort && spec) {
-            bool heavyPalette = !spec->palettes.empty() &&
-                                spec->palettes[look.skinVariant % spec->palettes.size()].hueBlend > 0.35f;
             std::string synName = "__species_cg_port:" + spec->id + ":" +
                                   std::to_string(look.skinVariant) + ":" + std::to_string(previewStage);
             if (auto syn = synthesizeSpeciesTexture(
                     *basePort, synName, *spec, look.skinVariant, look.accentVariant,
-                    previewStage, CorruptionRegion::Portrait, _previewDarkSide && spec->authoredDarkBase && !heavyPalette)) {
+                    previewStage, CorruptionRegion::Portrait, _previewDarkSide && spec->authoredDarkBase)) {
                 basePort = std::move(syn);
             }
         }
