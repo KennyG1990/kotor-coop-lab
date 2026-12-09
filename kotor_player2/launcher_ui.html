@@ -883,6 +883,9 @@
 
     <div class="quick-tools">
       <div class="section-label" style="padding-left:2px;margin-bottom:2px;">Command Deck</div>
+      <button class="side-btn" id="openCoopJoinSideBtn" onclick="openCoopJoinModal('join')">
+        <span>Friends Co-Op (Join Code)</span><span>🤝</span>
+      </button>
       <button class="side-btn" id="openModSettingsSideBtn" onclick="openModSettingsModal()">
         <span>Mod &amp; Companion Settings</span><span>🎛</span>
       </button>
@@ -1646,6 +1649,159 @@
   </div>
 </div>
 
+<!-- FRIENDS CO-OP (JOIN CODE OVER --coop-server & SEAT TOKENS) MODAL -->
+<div class="modal-backdrop" id="coopJoinModal">
+  <div class="modal-card" style="width:min(820px,95vw);max-height:92vh;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div>
+        <div class="brand-kicker">NAT TRAVERSAL &amp; TURN RELAY • NO PORT FORWARDING • UP TO 8 PLAYERS</div>
+        <h3 style="color:var(--gold-bright);font-size:18px;">Friends Co-Op — One-Click Join Code</h3>
+      </div>
+      <button class="ctrl-icon-btn" onclick="closeCoopJoinModal()">✕</button>
+    </div>
+
+    <div style="padding:9px 12px;border-radius:10px;background:rgba(11,22,38,0.9);border:1px solid rgba(58,212,247,0.34);font-size:12px;line-height:1.45;color:var(--text-muted);display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div>
+        <b style="color:var(--gold-bright);">🤝 Friends Co-Op (Join Code)</b><br/>
+        Up to <b>8 players</b> (Free Mode) or <b>3 players</b> (Story Mode) over <code>--coop-server</code> NAT traversal &amp; TURN relay — <b>zero router port forwarding</b>.
+      </div>
+      <div>
+        <b style="color:var(--cyan);">🌌 Persistent Galaxy (Dedicated)</b><br/>
+        Up to <b>32 players/planet</b> (64+ galaxy-wide) via Direct IP:Port &amp; Public Server Browser in <b>Galaxy Sandbox</b>.
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid rgba(94,156,220,0.28);padding-bottom:10px;">
+      <button class="btn btn-gold" id="coopTabHostBtn" onclick="switchCoopJoinTab('host')">🏠 Host &amp; Get Join Code</button>
+      <button class="btn btn-holo" id="coopTabJoinBtn" onclick="switchCoopJoinTab('join')">🔑 Join by Code</button>
+    </div>
+
+    <!-- HOST PANE -->
+    <div id="coopHostPane" style="display:flex;flex-direction:column;gap:11px;">
+      <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:10px;">
+        <div>
+          <label for="coopHostServerInput">Co-Op Relay Server (<code>--coop-server</code>)</label>
+          <input id="coopHostServerInput" type="text" class="holo-select" placeholder="coop.kotor-unscripted.net:27200 or 127.0.0.1:27200" />
+        </div>
+        <div>
+          <label for="coopHostModeSelect">Session Mode</label>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <select id="coopHostModeSelect" class="holo-select">
+              <option value="free" selected>Free Mode — Up to 8 Players</option>
+              <option value="story">Story Mode — Up to 3 Players</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label for="coopHostNameInput">Your Host Name</label>
+          <input id="coopHostNameInput" type="text" maxlength="24" class="holo-select" value="Host" placeholder="Host" oninput="this.dataset.edited='1'" />
+        </div>
+        <div>
+          <label for="coopHostPasswordInput">Room Password (optional)</label>
+          <input id="coopHostPasswordInput" type="password" class="holo-select" placeholder="Open to anyone with join code" />
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;color:var(--text-main);">
+          <input type="checkbox" id="coopUseLocalRelayChk" onchange="onCoopLocalRelayToggle()" />
+          Use Built-In Local Relay (LAN / Same-PC Test — spawns local <code>coopserver</code>)
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;color:var(--text-main);">
+          <input type="checkbox" id="coopHostRelayOnlyChk" />
+          Force TURN Relay Only (<code>--coop-relay-only</code>)
+        </label>
+      </div>
+
+      <div id="coopHostErrorBox" role="alert" style="display:none;padding:8px 11px;border-radius:8px;background:rgba(127,29,29,0.34);border:1px solid rgba(248,113,113,0.65);font-size:12px;color:#fecaca;"></div>
+
+      <div id="coopLiveCodeCard" style="padding:12px 14px;border-radius:10px;background:rgba(6,13,25,0.94);border:1px solid rgba(235,184,86,0.42);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);letter-spacing:0.06em;text-transform:uppercase;">Shareable Join Code</span>
+            <span id="coopLiveStateBadge" class="status-dot-pill pill-soon">Offline</span>
+          </div>
+          <div id="coopLiveCodeDisplay" style="font-family:Consolas,monospace;font-size:26px;font-weight:800;letter-spacing:0.14em;color:var(--gold-bright);user-select:text;">Not Hosting Yet</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-gold" id="coopCopyCodeBtn" type="button" onclick="copyCoopLiveCode()" disabled>📋 Copy Code</button>
+          <button class="btn btn-holo" id="coopReissueCodeBtn" type="button" onclick="reissueCoopCode()" disabled>↻ New Code</button>
+          <button class="btn btn-holo" id="coopStopHostBtn" type="button" onclick="stopCoopSession('all')" style="display:none;">■ Stop Host</button>
+        </div>
+      </div>
+
+      <div class="btn-row" style="justify-content:flex-end;margin-top:2px;">
+        <button class="btn btn-holo" type="button" onclick="closeCoopJoinModal()">Close</button>
+        <button class="btn btn-emerald" id="coopStartHostBtn" type="button" onclick="startCoopHost()">▶ One-Click Host &amp; Share Code</button>
+      </div>
+    </div>
+
+    <!-- JOIN PANE -->
+    <div id="coopJoinPane" style="display:none;flex-direction:column;gap:11px;">
+      <div style="display:grid;grid-template-columns:1fr 1.3fr;gap:10px;">
+        <div>
+          <label for="coopJoinCodeInput">Friend's Join Code (<code>XXXX-XXXX</code>)</label>
+          <input id="coopJoinCodeInput" type="text" maxlength="16" class="holo-select" style="font-family:Consolas,monospace;font-size:16px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;" placeholder="K7QM-4TXR" oninput="validateCoopJoinCodeInline(false)" onblur="validateCoopJoinCodeInline(true)" />
+          <div id="coopJoinCodeError" role="alert" style="display:none;margin-top:5px;padding:6px 9px;border-radius:7px;background:rgba(127,29,29,0.34);border:1px solid rgba(248,113,113,0.65);font-size:11.5px;color:#fecaca;"></div>
+        </div>
+        <div>
+          <label for="coopJoinServerInput">Co-Op Relay Server (<code>--coop-server</code>)</label>
+          <input id="coopJoinServerInput" type="text" class="holo-select" placeholder="coop.kotor-unscripted.net:27200 or 127.0.0.1:27200" />
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+        <div>
+          <label for="coopJoinNameInput">Character Name</label>
+          <input id="coopJoinNameInput" type="text" maxlength="24" class="holo-select" value="Wanderer" placeholder="Wanderer" oninput="this.dataset.edited='1'" />
+        </div>
+        <div>
+          <label for="coopJoinModeSelect">Session Mode</label>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <select id="coopJoinModeSelect" class="holo-select">
+              <option value="free" selected>Free Mode (Up to 8p)</option>
+              <option value="story">Story Mode (Up to 3p)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="coopJoinPasswordInput">Room Password (optional)</label>
+          <input id="coopJoinPasswordInput" type="password" class="holo-select" placeholder="If host set one" />
+        </div>
+      </div>
+
+      <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;color:var(--text-main);">
+        <input type="checkbox" id="coopJoinRelayOnlyChk" />
+        Force TURN Relay Only (<code>--coop-relay-only</code> — bypasses strict firewalls/NAT)
+      </label>
+
+      <div id="coopJoinErrorBox" role="alert" style="display:none;padding:8px 11px;border-radius:8px;background:rgba(127,29,29,0.34);border:1px solid rgba(248,113,113,0.65);font-size:12px;color:#fecaca;"></div>
+
+      <div class="btn-row" style="justify-content:space-between;margin-top:2px;">
+        <button class="btn btn-holo" id="coopStopJoinBtn" type="button" onclick="stopCoopSession('join')" style="display:none;">■ Stop Co-Op Client</button>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button class="btn btn-holo" type="button" onclick="closeCoopJoinModal()">Cancel</button>
+          <button class="btn btn-emerald" id="coopStartJoinBtn" type="button" onclick="startCoopJoin()">▶ Join Friends by Code</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- REDACTED RECONNECT SEAT CARD -->
+    <div id="coopRejoinCard" style="padding:10px 12px;border-radius:10px;background:rgba(8,14,26,0.92);border:1px solid rgba(94,156,220,0.3);display:flex;flex-direction:column;gap:5px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:12px;font-weight:700;color:var(--cyan);">Automatic Reconnect Seat (<code>coop_rejoin.json</code>)</span>
+        <span id="coopRejoinBadge" class="status-dot-pill pill-soon">No Saved Seat Yet</span>
+      </div>
+      <div id="coopRejoinSummary" style="font-size:11.5px;color:var(--text-muted);">No saved seat token yet — joining with a code automatically stores a local reconnect seat.</div>
+      <div id="coopRejoinList" style="display:none;font-size:11px;font-family:Consolas,monospace;color:#b8d4f4;line-height:1.45;"></div>
+      <div style="font-size:10.5px;color:var(--text-muted);">Security: Raw <code>rejoinToken</code> values remain only inside local <code>coop_rejoin.json</code> and are never exposed in logs, API responses, or UI.</div>
+    </div>
+  </div>
+</div>
+
 <div class="toast-banner" id="toastBanner"></div>
 
 <script>
@@ -2041,12 +2197,20 @@ function renderStageContent() {
       <button class="btn btn-holo" style="padding:4px 10px;font-size:11.5px;" onclick="openSandboxModal('server')">🖥 Open RCON Console</button>
     </div>` : '';
 
+  const cjHost = (appState.coop_join && appState.coop_join.host) || {};
+  const coopOnlineBanner = cjHost.running ? `
+    <div style="width:100%;padding:7px 10px;border-radius:8px;background:rgba(16,44,32,0.55);border:1px solid rgba(235,184,86,0.45);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
+      <span><b style="color:var(--gold-bright);">🤝 Friends Co-Op ONLINE</b> (${cjHost.code ? 'Code: <code>' + escapeHtml(cjHost.code) + '</code>' : escapeHtml(cjHost.state || 'Starting')})</span>
+      <button class="btn btn-holo" style="padding:4px 10px;font-size:11.5px;" onclick="openCoopJoinModal('host')">Manage Code</button>
+    </div>` : '';
+
   box.innerHTML = `
     <div class="stage-grid">
       <div class="checks-list">${checksHtml}</div>
 
       <div class="thumbs-card ${thumbsReady ? '' : 'not-ready'}">
         ${srvOnlineBanner}
+        ${coopOnlineBanner}
         ${thumbsReady ? `
           <div class="thumbs-badge" title="All 5 Pre-Launch Gates Verified!">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#34e09b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -2075,6 +2239,9 @@ function renderStageContent() {
           ${pf.game_installed ? `
             <button class="btn btn-emerald" onclick="launchGame()" ${running ? 'disabled' : ''}>
               ${running ? '● KotOR: Unscripted Running' : '▶ PLAY KOTOR: UNSCRIPTED'}
+            </button>
+            <button class="btn btn-gold" id="openCoopJoinDeckBtn" onclick="openCoopJoinModal('host')" ${running ? 'disabled' : ''}>
+              🤝 Friends Co-Op (Join Code)
             </button>
             <button class="btn btn-holo" id="openSandboxModalBtn" onclick="openSandboxModal()" ${running ? 'disabled' : ''}>
               🌌 Galaxy Sandbox
@@ -3462,6 +3629,371 @@ function updateSandboxPreview() {
   box.innerHTML = lines.join('<br/>') || 'Pick any class and starting world to drop directly into the sandbox.';
 }
 
+let coopPollTimer = null;
+const COOP_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const COOP_CODE_LOOKALIKES = new Set(['0', '1', 'O', 'I', 'L']);
+
+function _validateCoopJoinCodeClient(raw, requireFullLength = true) {
+  const val = String(raw || '');
+  const trimmed = val.trim().toUpperCase();
+  if (!trimmed) {
+    return {
+      ok: !requireFullLength,
+      error: requireFullLength ? 'Enter an 8-character join code (format XXXX-XXXX, e.g. K7QM-4TXR).' : '',
+      display: '',
+    };
+  }
+  if (val.length > 16) {
+    return { ok: false, error: 'Join code is too long (expected format XXXX-XXXX, 8 characters).', display: '' };
+  }
+  if ((trimmed.match(/-/g) || []).length > 1) {
+    return { ok: false, error: 'Join code can include at most one hyphen (format XXXX-XXXX).', display: '' };
+  }
+  const compact = trimmed.replace(/-/g, '');
+  const badLook = [];
+  for (const ch of compact) {
+    if (COOP_CODE_LOOKALIKES.has(ch) && !badLook.includes(ch)) badLook.push(ch);
+  }
+  if (badLook.length) {
+    return {
+      ok: false,
+      error: `Invalid character(s) ${badLook.join(', ')}: 0, O, 1, I, L are never used in join codes (look-alike protection).`,
+      display: '',
+    };
+  }
+  for (const ch of compact) {
+    if (!COOP_CODE_ALPHABET.includes(ch)) {
+      return {
+        ok: false,
+        error: 'Invalid join code. Use digits 2-9 and letters A-Z (excluding 0, 1, O, I, L).',
+        display: '',
+      };
+    }
+  }
+  if (requireFullLength && compact.length !== 8) {
+    return {
+      ok: false,
+      error: `Join code must be 8 characters (${compact.length}/8 entered, format XXXX-XXXX).`,
+      display: '',
+    };
+  }
+  if (!requireFullLength && compact.length > 8) {
+    return {
+      ok: false,
+      error: 'Join code cannot exceed 8 characters (format XXXX-XXXX).',
+      display: '',
+    };
+  }
+  const disp = compact.length === 8 ? `${compact.slice(0, 4)}-${compact.slice(4)}` : compact;
+  return { ok: true, error: '', display: disp };
+}
+
+function validateCoopJoinCodeInline(requireFullLength = false) {
+  const inp = document.getElementById('coopJoinCodeInput');
+  const errEl = document.getElementById('coopJoinCodeError');
+  if (!inp || !errEl) return true;
+  const check = _validateCoopJoinCodeClient(inp.value, requireFullLength);
+  if (!check.ok && check.error) {
+    errEl.textContent = check.error;
+    errEl.style.display = 'block';
+    inp.style.borderColor = 'rgba(248,113,113,0.85)';
+    return false;
+  }
+  errEl.style.display = 'none';
+  errEl.textContent = '';
+  inp.style.borderColor = '';
+  return true;
+}
+
+function switchCoopJoinTab(tab) {
+  const isHost = tab !== 'join';
+  const hostPane = document.getElementById('coopHostPane');
+  const joinPane = document.getElementById('coopJoinPane');
+  const hostBtn = document.getElementById('coopTabHostBtn');
+  const joinBtn = document.getElementById('coopTabJoinBtn');
+  if (hostPane) hostPane.style.display = isHost ? 'flex' : 'none';
+  if (joinPane) joinPane.style.display = isHost ? 'none' : 'flex';
+  if (hostBtn) hostBtn.className = 'btn ' + (isHost ? 'btn-gold' : 'btn-holo');
+  if (joinBtn) joinBtn.className = 'btn ' + (isHost ? 'btn-holo' : 'btn-gold');
+}
+
+function onCoopLocalRelayToggle() {
+  const chk = document.getElementById('coopUseLocalRelayChk');
+  const inp = document.getElementById('coopHostServerInput');
+  if (!chk || !inp) return;
+  if (chk.checked) {
+    inp.disabled = true;
+    inp.placeholder = 'Built-in Local Relay will auto-start on 127.0.0.1';
+  } else {
+    inp.disabled = false;
+    inp.placeholder = 'coop.kotor-unscripted.net:27200 or 127.0.0.1:27200';
+  }
+}
+
+function _renderCoopJoinState(cj) {
+  const data = cj || (appState && appState.coop_join) || {};
+  const cfg = data.config || {};
+  const host = data.host || {};
+  const join = data.join || {};
+  const relay = data.relay || {};
+  const rejoin = data.rejoin || {};
+
+  const hostSrvEl = document.getElementById('coopHostServerInput');
+  const joinSrvEl = document.getElementById('coopJoinServerInput');
+  if (hostSrvEl && !hostSrvEl.value && (host.coop_server || cfg.coop_server)) {
+    hostSrvEl.value = host.coop_server || cfg.coop_server || '';
+  }
+  if (joinSrvEl && !joinSrvEl.value && (join.coop_server || relay.address || cfg.coop_server)) {
+    joinSrvEl.value = join.coop_server || relay.address || cfg.coop_server || '';
+  }
+  const hostNameEl = document.getElementById('coopHostNameInput');
+  if (hostNameEl && !hostNameEl.dataset.edited && (host.player_name || cfg.player_name)) {
+    hostNameEl.value = host.player_name || cfg.player_name || 'Host';
+  }
+  const joinNameEl = document.getElementById('coopJoinNameInput');
+  if (joinNameEl && !joinNameEl.dataset.edited && (join.player_name || cfg.player_name)) {
+    joinNameEl.value = join.player_name || cfg.player_name || 'Wanderer';
+  }
+
+  const codeDisp = document.getElementById('coopLiveCodeDisplay');
+  const stateBadge = document.getElementById('coopLiveStateBadge');
+  const copyBtn = document.getElementById('coopCopyCodeBtn');
+  const reissueBtn = document.getElementById('coopReissueCodeBtn');
+  const stopHostBtn = document.getElementById('coopStopHostBtn');
+  const startHostBtn = document.getElementById('coopStartHostBtn');
+  const liveCode = String(host.code || '').trim();
+
+  if (host.running || relay.running) {
+    if (codeDisp) codeDisp.textContent = liveCode || 'Starting Relay…';
+    if (stateBadge) {
+      stateBadge.className = 'status-dot-pill ' + (liveCode ? 'pill-ready' : 'pill-setup');
+      stateBadge.textContent = liveCode
+        ? `● ONLINE (${host.coop_mode === 'story' ? 'Story 3p' : 'Free 8p'})`
+        : (host.state || 'Connecting…');
+    }
+    if (copyBtn) copyBtn.disabled = !liveCode;
+    if (reissueBtn) reissueBtn.disabled = !host.running;
+    if (stopHostBtn) stopHostBtn.style.display = 'inline-flex';
+    if (startHostBtn) startHostBtn.disabled = Boolean(host.running);
+  } else {
+    if (codeDisp) codeDisp.textContent = 'Not Hosting Yet';
+    if (stateBadge) {
+      stateBadge.className = 'status-dot-pill pill-soon';
+      stateBadge.textContent = 'Offline';
+    }
+    if (copyBtn) copyBtn.disabled = true;
+    if (reissueBtn) reissueBtn.disabled = true;
+    if (stopHostBtn) stopHostBtn.style.display = 'none';
+    if (startHostBtn) startHostBtn.disabled = false;
+  }
+
+  const stopJoinBtn = document.getElementById('coopStopJoinBtn');
+  const startJoinBtn = document.getElementById('coopStartJoinBtn');
+  if (stopJoinBtn) stopJoinBtn.style.display = join.running ? 'inline-flex' : 'none';
+  if (startJoinBtn) startJoinBtn.disabled = Boolean(join.running);
+
+  if (join.error_message && !join.running) {
+    const jErr = document.getElementById('coopJoinErrorBox');
+    if (jErr) {
+      jErr.textContent = join.error_message;
+      jErr.style.display = 'block';
+    }
+  }
+
+  const rBadge = document.getElementById('coopRejoinBadge');
+  const rSum = document.getElementById('coopRejoinSummary');
+  const rList = document.getElementById('coopRejoinList');
+  if (rBadge) {
+    rBadge.className = 'status-dot-pill ' + (rejoin.available ? 'pill-ready' : 'pill-soon');
+    rBadge.textContent = rejoin.available
+      ? `● Seat Token Ready (${rejoin.active_count} Redacted)`
+      : 'No Saved Seat Yet';
+  }
+  if (rSum) {
+    rSum.textContent = rejoin.summary || 'No saved seat token yet.';
+  }
+  if (rList) {
+    const entries = Array.isArray(rejoin.entries) ? rejoin.entries : [];
+    if (entries.length) {
+      rList.style.display = 'block';
+      rList.innerHTML = entries.map(e =>
+        `• <b>${escapeHtml(e.player_name)}</b> — ${escapeHtml(e.session_hint)} [token:${escapeHtml(e.token_redacted || 'REDACTED')}]`
+      ).join('<br/>');
+    } else {
+      rList.style.display = 'none';
+      rList.innerHTML = '';
+    }
+  }
+}
+
+async function refreshCoopJoinStatus() {
+  const modal = document.getElementById('coopJoinModal');
+  if (!modal || !modal.classList.contains('open')) return;
+  try {
+    const res = await apiGet('/api/coop/status');
+    if (res && res.ok) {
+      if (appState) appState.coop_join = res;
+      _renderCoopJoinState(res);
+    }
+  } catch (e) {}
+}
+
+function openCoopJoinModal(initialTab = 'host') {
+  const hostErr = document.getElementById('coopHostErrorBox');
+  const joinErr = document.getElementById('coopJoinErrorBox');
+  const codeErr = document.getElementById('coopJoinCodeError');
+  if (hostErr) { hostErr.style.display = 'none'; hostErr.textContent = ''; }
+  if (joinErr) { joinErr.style.display = 'none'; joinErr.textContent = ''; }
+  if (codeErr) { codeErr.style.display = 'none'; codeErr.textContent = ''; }
+  _renderCoopJoinState(appState && appState.coop_join);
+  onCoopLocalRelayToggle();
+  switchCoopJoinTab(initialTab);
+  document.getElementById('coopJoinModal').classList.add('open');
+  refreshCoopJoinStatus();
+  clearInterval(coopPollTimer);
+  coopPollTimer = setInterval(refreshCoopJoinStatus, 2500);
+}
+
+function closeCoopJoinModal() {
+  document.getElementById('coopJoinModal').classList.remove('open');
+  clearInterval(coopPollTimer);
+  coopPollTimer = null;
+}
+
+async function copyCoopLiveCode() {
+  const el = document.getElementById('coopLiveCodeDisplay');
+  const code = String((el && el.textContent) || '').trim();
+  if (!code || code === 'Not Hosting Yet' || code === 'Starting Relay…') {
+    showToast('Host a session first to get a join code.');
+    return;
+  }
+  await copyTextValue(code, 'Friends Join Code');
+}
+
+async function startCoopHost() {
+  const btn = document.getElementById('coopStartHostBtn');
+  const errBox = document.getElementById('coopHostErrorBox');
+  if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+  const useLocal = Boolean(document.getElementById('coopUseLocalRelayChk') && document.getElementById('coopUseLocalRelayChk').checked);
+  const srv = String((document.getElementById('coopHostServerInput') && document.getElementById('coopHostServerInput').value) || '').trim();
+  if (!useLocal && !srv) {
+    if (errBox) {
+      errBox.textContent = 'Enter a Co-Op Relay Server (host:port) or check "Use Built-In Local Relay" to host immediately.';
+      errBox.style.display = 'block';
+    }
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Starting Host…';
+  try {
+    const res = await apiPost('/api/coop/host', {
+      coop_server: srv,
+      use_local_relay: useLocal,
+      coop_mode: document.getElementById('coopHostModeSelect').value || 'free',
+      player_name: document.getElementById('coopHostNameInput').value.trim() || 'Host',
+      password: document.getElementById('coopHostPasswordInput').value || '',
+      relay_only: Boolean(document.getElementById('coopHostRelayOnlyChk') && document.getElementById('coopHostRelayOnlyChk').checked),
+    });
+    if (!res.ok) {
+      if (errBox) {
+        errBox.textContent = res.error || 'Could not start Co-Op host.';
+        errBox.style.display = 'block';
+      }
+      showToast(res.error || 'Could not start Co-Op host.', 5500);
+      return;
+    }
+    if (appState && res.status) {
+      appState.coop_join = res.status;
+      _renderCoopJoinState(res.status);
+    } else {
+      await refreshCoopJoinStatus();
+    }
+    if (res.coop_server) {
+      const joinSrvEl = document.getElementById('coopJoinServerInput');
+      if (joinSrvEl) joinSrvEl.value = res.coop_server;
+    }
+    showToast(res.message || 'Friends Co-Op host started!');
+  } finally {
+    const curHost = (appState && appState.coop_join && appState.coop_join.host) || {};
+    btn.disabled = Boolean(curHost.running);
+    btn.textContent = '▶ One-Click Host & Share Code';
+  }
+}
+
+async function reissueCoopCode() {
+  const btn = document.getElementById('coopReissueCodeBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiPost('/api/coop/reissue', {});
+    if (!res.ok) {
+      showToast(res.error || 'Could not reissue join code.', 5200);
+      return;
+    }
+    if (appState && res.status) {
+      appState.coop_join = res.status;
+      _renderCoopJoinState(res.status);
+    } else {
+      await refreshCoopJoinStatus();
+    }
+    showToast(res.message || 'Issued new join code!');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function startCoopJoin() {
+  const errBox = document.getElementById('coopJoinErrorBox');
+  if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+  if (!validateCoopJoinCodeInline(true)) {
+    return;
+  }
+  const btn = document.getElementById('coopStartJoinBtn');
+  btn.disabled = true;
+  btn.textContent = 'Joining…';
+  try {
+    const res = await apiPost('/api/coop/join', {
+      join_code: document.getElementById('coopJoinCodeInput').value.trim(),
+      coop_server: document.getElementById('coopJoinServerInput').value.trim(),
+      coop_mode: document.getElementById('coopJoinModeSelect').value || 'free',
+      player_name: document.getElementById('coopJoinNameInput').value.trim() || 'Wanderer',
+      password: document.getElementById('coopJoinPasswordInput').value || '',
+      relay_only: Boolean(document.getElementById('coopJoinRelayOnlyChk') && document.getElementById('coopJoinRelayOnlyChk').checked),
+    });
+    if (!res.ok) {
+      if (res.field === 'join_code') {
+        const codeErr = document.getElementById('coopJoinCodeError');
+        if (codeErr) {
+          codeErr.textContent = res.error || 'Invalid join code.';
+          codeErr.style.display = 'block';
+        }
+      } else if (errBox) {
+        errBox.textContent = res.error || 'Could not join Co-Op session.';
+        errBox.style.display = 'block';
+      }
+      showToast(res.error || 'Could not join Co-Op session.', 5500);
+      return;
+    }
+    if (appState && res.status) {
+      appState.coop_join = res.status;
+      _renderCoopJoinState(res.status);
+    }
+    showToast(res.message || 'Connecting to Friends Co-Op session!');
+  } finally {
+    const curJoin = (appState && appState.coop_join && appState.coop_join.join) || {};
+    btn.disabled = Boolean(curJoin.running);
+    btn.textContent = '▶ Join Friends by Code';
+  }
+}
+
+async function stopCoopSession(target = 'all') {
+  const res = await apiPost('/api/coop/stop', { target });
+  if (appState && res.status) {
+    appState.coop_join = res.status;
+    _renderCoopJoinState(res.status);
+  }
+  showToast(res.message || 'Stopped Co-Op session.');
+}
+
 function openSandboxModal(initialTab = 'client') {
   populateSandboxModal();
   switchSandboxTab(initialTab);
@@ -3982,6 +4514,8 @@ async function pollState() {
       openModSettingsModal();
     } else if (params.get('modal') === 'sandbox') {
       openSandboxModal(params.get('tab') || 'client');
+    } else if (params.get('modal') === 'coop') {
+      openCoopJoinModal(params.get('tab') || 'host');
     }
     if (params.get('autodeep') === '1') {
       await runVerify(true);

@@ -84,6 +84,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        state.stop_coop_session('all')
         server.server_close()
     return 0
 

@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -35,6 +36,7 @@ from . import games
 from . import github_updater
 from . import hype_deck
 from . import install
+from . import join_code as join_code_mod
 from . import mmo_directory as dir_mod
 from . import network_access
 from . import openrouter_catalog
@@ -204,6 +206,8 @@ class LauncherState:
     def __init__(self, root, *, client_factory=None, balance_fn=None, voice_client_factory=None,
                  folder_picker=pick_folder_dialog, sandbox_spawner=None,
                  server_spawner=None, client_spawner=None, sandbox_client_factory=None,
+                 coop_host_spawner=None, coop_join_spawner=None,
+                 coop_relay_spawner=None, coop_control_fn=None,
                  updater=None, network_manager=None, local_rcon_fn=None,
                  sandbox_server_dir=None, sandbox_loopback_only=False):
         self.root = Path(root).resolve()
@@ -216,6 +220,10 @@ class LauncherState:
         self._server_spawner = server_spawner
         self._client_spawner = client_spawner
         self._sandbox_client_factory = sandbox_client_factory
+        self._coop_host_spawner = coop_host_spawner
+        self._coop_join_spawner = coop_join_spawner
+        self._coop_relay_spawner = coop_relay_spawner
+        self._coop_control_fn = coop_control_fn
         self.updater = updater if updater is not None else github_updater.GitHubUpdateManager(self.root)
         self.network_manager = network_manager if network_manager is not None else network_access.NetworkAccessManager()
         self._local_rcon_fn = local_rcon_fn
@@ -257,6 +265,13 @@ class LauncherState:
         self.game_client_name = ''
         self.game_client_profile_dir = None
         self.game_client_last_exit = None
+        self.coop_host_proc = None
+        self.coop_host_control_port = 0
+        self.coop_host_meta = {}
+        self.coop_relay_proc = None
+        self.coop_relay_addr = ''
+        self.coop_join_proc = None
+        self.coop_join_meta = {}
         self.companion_panel_url = ''
         self.ui_seen = False
         self.last_ui_heartbeat = time.monotonic()
@@ -273,7 +288,10 @@ class LauncherState:
             copy_running = self.copy_job.get('state') == 'running'
             srv_alive = self.sandbox_server_proc is not None and self.sandbox_server_proc.poll() is None
             game_alive = self.game_proc is not None and self.game_proc.poll() is None
-        return bool(copy_running or srv_alive or game_alive)
+            coop_host_alive = self.coop_host_proc is not None and self.coop_host_proc.poll() is None
+            coop_join_alive = self.coop_join_proc is not None and self.coop_join_proc.poll() is None
+            coop_relay_alive = self.coop_relay_proc is not None and self.coop_relay_proc.poll() is None
+        return bool(copy_running or srv_alive or game_alive or coop_host_alive or coop_join_alive or coop_relay_alive)
 
     def _preflight_kwargs(self, *, deep_ai=False, game_id=None):
         kw = dict(game_id=game_id or self.selected_game, deep_ai=deep_ai)
@@ -471,6 +489,7 @@ class LauncherState:
             companion_panel_url=panel_url,
             chronicles_count=len(self.gallery_entries()),
             mod_settings=self.get_mod_settings(),
+            coop_join=self.coop_status_snapshot(),
             sandbox=sandbox_mod.launcher_catalog(self.root, galaxy_mode=self._load_sandbox_cfg().galaxy_mode),
             sandbox_server=self.sandbox_server_snapshot(),
         )
@@ -1488,6 +1507,616 @@ class LauncherState:
             message=f'Connecting {player_name} to {address} (real-time combat enabled)...',
         )
 
+    def _coop_join_cfg_path(self) -> Path:
+        return self.root / 'local' / 'player2' / 'coop-join-config.json'
+
+    def _load_coop_join_cfg(self) -> dict:
+        defaults = dict(
+            coop_server='',
+            coop_mode='free',
+            player_name='Wanderer',
+            relay_only=False,
+            use_local_relay=False,
+            host_port=join_code_mod.DEFAULT_COOP_UDP_PORT,
+        )
+        cfg_file = self._coop_join_cfg_path()
+        if not cfg_file.is_file() or cfg_file.is_symlink():
+            return defaults
+        try:
+            raw = json.loads(cfg_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return defaults
+        if not isinstance(raw, dict):
+            return defaults
+        if isinstance(raw.get('coop_server'), str) and raw['coop_server'].strip():
+            try:
+                defaults['coop_server'] = join_code_mod.validate_coop_server(raw['coop_server'])[0]
+            except ValueError:
+                pass
+        if isinstance(raw.get('coop_mode'), str):
+            try:
+                defaults['coop_mode'] = join_code_mod.validate_coop_mode(raw['coop_mode'])[0]
+            except ValueError:
+                pass
+        if isinstance(raw.get('player_name'), str) and raw['player_name'].strip():
+            defaults['player_name'] = sandbox_mod.sanitize_player_name(raw['player_name'])
+        if 'relay_only' in raw:
+            defaults['relay_only'] = bool(raw.get('relay_only'))
+        if 'use_local_relay' in raw:
+            defaults['use_local_relay'] = bool(raw.get('use_local_relay'))
+        if 'host_port' in raw:
+            try:
+                defaults['host_port'] = join_code_mod.validate_host_port(raw.get('host_port'))
+            except ValueError:
+                pass
+        return defaults
+
+    def _save_coop_join_cfg(self, updates: dict) -> dict:
+        cfg = self._load_coop_join_cfg()
+        for k in ('coop_server', 'coop_mode', 'player_name', 'relay_only', 'use_local_relay', 'host_port'):
+            if k in updates:
+                cfg[k] = updates[k]
+        cfg_file = self._coop_join_cfg_path()
+        cfg_file.parent.mkdir(parents=True, exist_ok=True)
+        cfg_file.write_text(json.dumps(cfg, indent=2) + '\n', encoding='utf-8')
+        return cfg
+
+    def _ensure_coop_runtime(self, src_dir: Path, dst_dir: Path, expected_sha: str) -> Path:
+        dst_dir = Path(dst_dir)
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for item in Path(src_dir).iterdir():
+            if item.is_symlink():
+                raise RuntimeError(f'Linked runtime file refused: {item.name}')
+            if item.is_file():
+                dst = dst_dir / item.name
+                if dst.is_symlink():
+                    raise RuntimeError(f'Linked runtime destination refused: {dst.name}')
+                if (
+                    not dst.exists()
+                    or dst.stat().st_size != item.stat().st_size
+                    or int(dst.stat().st_mtime) != int(item.stat().st_mtime)
+                ):
+                    shutil.copy2(item, dst)
+        exe_path = dst_dir / engine_mod.engine_binary_name()
+        engine_mod.verify_engine(exe_path, expected_sha)
+        return exe_path
+
+    def _query_coop_control(self, control_port: int, command: str) -> dict:
+        if int(control_port or 0) <= 0:
+            return {}
+        if self._coop_control_fn is not None:
+            raw = self._coop_control_fn(int(control_port), str(command))
+            if isinstance(raw, dict):
+                return dict(raw)
+            if isinstance(raw, str):
+                text = raw.strip()
+                if text.startswith('{'):
+                    try:
+                        parsed = json.loads(text)
+                        if isinstance(parsed, dict):
+                            return parsed
+                    except ValueError:
+                        pass
+                return {'text': text}
+            return {}
+        ch = engine_mod.Channel(int(control_port), timeout=2.0)
+        try:
+            res = ch.cmd(command)
+            text = ''.join(res.get('output', [])).strip()
+            if text.startswith('{'):
+                try:
+                    parsed = json.loads(text)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except ValueError:
+                    pass
+            return {'text': text}
+        finally:
+            ch.close()
+
+    def _terminate_proc(self, proc, *, wait_sec: float = 3.0) -> None:
+        if proc is None:
+            return
+        try:
+            if proc.poll() is not None:
+                return
+        except Exception:
+            return
+        try:
+            proc.terminate()
+            proc.wait(timeout=wait_sec)
+        except Exception:
+            try:
+                proc.kill()
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
+
+    def _start_local_coop_relay(self) -> tuple[str, int]:
+        with self._lock:
+            existing = self.coop_relay_proc
+            existing_addr = self.coop_relay_addr
+        if existing is not None and existing.poll() is None and existing_addr:
+            return existing_addr, int(getattr(existing, 'pid', 0) or 0)
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s_tcp:
+            s_tcp.bind(('127.0.0.1', 0))
+            tcp_port = int(s_tcp.getsockname()[1])
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s_udp:
+            s_udp.bind(('127.0.0.1', 0))
+            udp_port = int(s_udp.getsockname()[1])
+
+        script = self.root / 'engine' / 'tools' / 'coopserver' / 'coopserver.py'
+        bundled_py = self.root / 'python' / 'python.exe'
+        py_exe = bundled_py if bundled_py.is_file() else Path(sys.executable)
+        cmd = [
+            str(py_exe),
+            str(script),
+            '--listen', f'127.0.0.1:{tcp_port}',
+            '--builtin-turn', f'127.0.0.1:{udp_port}',
+            '--allow-private-peers',
+        ]
+        addr = f'127.0.0.1:{tcp_port}'
+        if self._coop_relay_spawner is not None:
+            proc = self._coop_relay_spawner(cmd, dict(address=addr, tcp_port=tcp_port, udp_port=udp_port))
+        else:
+            if not script.is_file():
+                raise RuntimeError(f'Local Co-Op relay script not found at {script}.')
+            log_path = self.root / 'local' / 'player2' / 'coop-relay.log'
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            out_handle = log_path.open('ab')
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(self.root),
+                    stdout=out_handle,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                )
+            finally:
+                out_handle.close()
+            deadline = time.monotonic() + 5.0
+            ready = False
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f'Built-in Co-Op relay exited early (code {proc.returncode}).')
+                if join_code_mod.probe_coopserver_ping('127.0.0.1', tcp_port, timeout=0.4):
+                    ready = True
+                    break
+                time.sleep(0.1)
+            if not ready:
+                self._terminate_proc(proc)
+                raise RuntimeError('Built-in Co-Op relay did not become ready in time.')
+
+        with self._lock:
+            self.coop_relay_proc = proc
+            self.coop_relay_addr = addr
+        return addr, int(getattr(proc, 'pid', 0) or 0)
+
+    def coop_status_snapshot(self) -> dict:
+        with self._lock:
+            host_proc = self.coop_host_proc
+            host_ctrl = int(self.coop_host_control_port or 0)
+            host_meta = dict(self.coop_host_meta or {})
+            join_proc = self.coop_join_proc
+            join_meta = dict(self.coop_join_meta or {})
+            relay_proc = self.coop_relay_proc
+            relay_addr = str(self.coop_relay_addr or '')
+
+        cfg = self._load_coop_join_cfg()
+        host_running = host_proc is not None and host_proc.poll() is None
+        host_exit = host_proc.poll() if (host_proc is not None and not host_running) else None
+        if host_running and host_ctrl > 0:
+            try:
+                live = self._query_coop_control(host_ctrl, 'coopcode')
+                if isinstance(live, dict) and ('code' in live or 'state' in live or 'online' in live):
+                    host_meta['online'] = bool(live.get('online', False))
+                    host_meta['state'] = str(live.get('state') or ('hosted' if live.get('code') else 'connecting'))
+                    if live.get('code'):
+                        host_meta['code'] = str(live.get('code') or '')
+                    host_meta['error'] = str(live.get('error') or '')
+                    with self._lock:
+                        self.coop_host_meta.update(host_meta)
+            except Exception as exc:  # noqa: BLE001
+                host_meta.setdefault('state', 'starting')
+                host_meta.setdefault('error', '')
+                _ = exc
+        elif not host_running and host_proc is not None:
+            host_meta['online'] = False
+            if host_exit not in (None, 0) and not host_meta.get('error'):
+                host_meta['error'] = f'Co-Op host exited with code {host_exit}.'
+
+        join_running = join_proc is not None and join_proc.poll() is None
+        join_exit = join_proc.poll() if (join_proc is not None and not join_running) else None
+        join_logs = [self.root / 'local' / 'player2' / 'coop-join.log']
+        if join_meta.get('runtime_dir'):
+            join_logs.append(Path(join_meta['runtime_dir']) / 'engine.log')
+        rej = (
+            engine_mod.parse_client_reject_from_log(join_logs)
+            if (join_proc is not None or any(Path(p).is_file() for p in join_logs))
+            else {'reason': '', 'message': ''}
+        )
+        join_err = str(rej.get('message') or '')
+        if not join_running and join_exit not in (None, 0) and not join_err:
+            join_err = f'Co-Op client exited with code {join_exit}.'
+
+        relay_running = relay_proc is not None and relay_proc.poll() is None
+        extra_rejoin_dirs = []
+        if join_meta.get('runtime_dir'):
+            extra_rejoin_dirs.append(Path(join_meta['runtime_dir']))
+        rejoin_info = join_code_mod.inspect_rejoin_stores(self.root, extra_dirs=extra_rejoin_dirs)
+
+        raw_join_code = str(join_meta.get('code') or '')
+        code_hint = join_code_mod.redact_session_key(f'code:{raw_join_code}')[1] if raw_join_code else ''
+        host_mode = host_meta.get('coop_mode') or cfg['coop_mode']
+        max_players = 8 if host_mode == 'free' else 3
+        return dict(
+            config=cfg,
+            host=dict(
+                running=host_running,
+                pid=int(getattr(host_proc, 'pid', 0) or 0) if host_running else 0,
+                exit_code=host_exit,
+                coop_server=str(host_meta.get('coop_server') or ''),
+                coop_mode=host_mode,
+                max_players=max_players,
+                relay_only=bool(host_meta.get('relay_only', cfg.get('relay_only', False))),
+                player_name=str(host_meta.get('player_name') or cfg.get('player_name') or 'Host'),
+                online=bool(host_meta.get('online', False)) if host_running else False,
+                state=str(host_meta.get('state') or ('starting' if host_running else 'stopped')),
+                code=str(host_meta.get('code') or '') if host_running else '',
+                error=str(host_meta.get('error') or ''),
+            ),
+            join=dict(
+                running=join_running,
+                pid=int(getattr(join_proc, 'pid', 0) or 0) if join_running else 0,
+                exit_code=join_exit,
+                coop_server=str(join_meta.get('coop_server') or ''),
+                coop_mode=str(join_meta.get('coop_mode') or cfg['coop_mode']),
+                relay_only=bool(join_meta.get('relay_only', False)),
+                player_name=str(join_meta.get('player_name') or cfg['player_name']),
+                code_hint=code_hint,
+                reject_reason=str(rej.get('reason') or ''),
+                error_message=join_err,
+            ),
+            relay=dict(
+                running=relay_running,
+                pid=int(getattr(relay_proc, 'pid', 0) or 0) if relay_running else 0,
+                address=relay_addr if relay_running else '',
+            ),
+            rejoin=rejoin_info,
+        )
+
+    def start_coop_host(self, payload: dict) -> dict:
+        body = payload if isinstance(payload, dict) else {}
+        cfg = self._load_coop_join_cfg()
+        coop_mode, _ = join_code_mod.validate_coop_mode(body.get('coop_mode') or cfg.get('coop_mode') or 'free')
+        host_port = join_code_mod.validate_host_port(body['host_port'] if 'host_port' in body else cfg.get('host_port'))
+        player_name = sandbox_mod.sanitize_player_name(body.get('player_name') or cfg.get('player_name') or 'Host')
+        relay_only = bool(body.get('relay_only', cfg.get('relay_only', False)))
+        use_local_relay = bool(body.get('use_local_relay', False))
+        password = join_code_mod._sanitize_password(body.get('password') or '')
+        ask_join = bool(body.get('ask_join', True))
+        raw_srv = body['coop_server'] if 'coop_server' in body else cfg.get('coop_server', '')
+        validated_srv = ''
+        if not use_local_relay:
+            validated_srv, _, _ = join_code_mod.validate_coop_server(str(raw_srv or ''))
+
+        with self._lock:
+            if self.coop_host_proc is not None and self.coop_host_proc.poll() is None:
+                snap = self.coop_status_snapshot()
+                return dict(
+                    ok=True,
+                    already_running=True,
+                    code=snap['host']['code'],
+                    coop_server=snap['host']['coop_server'],
+                    coop_mode=snap['host']['coop_mode'],
+                    max_players=snap['host']['max_players'],
+                    relay_only=snap['host']['relay_only'],
+                    online=snap['host']['online'],
+                    state=snap['host']['state'],
+                    status=snap,
+                    message='Friends Co-Op host is already running.',
+                )
+
+        self._require_core_install(galaxy_mode='k1')
+        if use_local_relay:
+            coop_server, _ = self._start_local_coop_relay()
+        else:
+            coop_server = validated_srv
+
+        eset = engine_mod.engine_set(self.root)
+        runtime_dir = self.root / 'local' / 'coop-host'
+        exe_path = self._ensure_coop_runtime(eset['host'], runtime_dir, eset['sha256'])
+        k1_dir, _ = games.copied_game_dir(self.root, 'k1')
+        k2_dir, k2_ok = games.copied_game_dir(self.root, 'k2')
+        ctrl_port = engine_mod.available_port(socket.SOCK_STREAM)
+        cmd = join_code_mod.build_coop_host_args(
+            exe_path,
+            k1_dir,
+            player_name,
+            coop_server,
+            host_port=host_port,
+            coop_mode=coop_mode,
+            relay_only=relay_only,
+            password=password,
+            control_port=ctrl_port,
+            ask_join=ask_join,
+            visible=bool(body.get('visible', True)),
+            k2_dir=(k2_dir if k2_ok else None),
+        )
+        meta = dict(
+            coop_server=coop_server,
+            coop_mode=coop_mode,
+            host_port=host_port,
+            player_name=player_name,
+            relay_only=relay_only,
+            use_local_relay=use_local_relay,
+            control_port=ctrl_port,
+            runtime_dir=str(runtime_dir),
+        )
+        if self._coop_host_spawner is not None:
+            proc = self._coop_host_spawner(cmd, meta)
+        else:
+            log_path = self.root / 'local' / 'player2' / 'coop-host.log'
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            out_handle = log_path.open('ab')
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(runtime_dir),
+                    stdout=out_handle,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                )
+            finally:
+                out_handle.close()
+
+        with self._lock:
+            self.coop_host_proc = proc
+            self.coop_host_control_port = ctrl_port
+            self.coop_host_meta = dict(meta, code='', online=False, state='starting', error='')
+
+        # Poll briefly for live join code from the engine's `coopcode` control command
+        if self._coop_control_fn is not None:
+            try:
+                live = self._query_coop_control(ctrl_port, 'coopcode')
+                if isinstance(live, dict):
+                    with self._lock:
+                        self.coop_host_meta.update(
+                            online=bool(live.get('online', False)),
+                            state=str(live.get('state') or ('hosted' if live.get('code') else 'starting')),
+                            code=str(live.get('code') or ''),
+                            error=str(live.get('error') or ''),
+                        )
+            except Exception:
+                pass
+        else:
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline and proc.poll() is None:
+                try:
+                    live = self._query_coop_control(ctrl_port, 'coopcode')
+                    if isinstance(live, dict) and (live.get('code') or live.get('error')):
+                        with self._lock:
+                            self.coop_host_meta.update(
+                                online=bool(live.get('online', False)),
+                                state=str(live.get('state') or ('hosted' if live.get('code') else 'starting')),
+                                code=str(live.get('code') or ''),
+                                error=str(live.get('error') or ''),
+                            )
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.12)
+
+        saved_updates = dict(
+            coop_mode=coop_mode,
+            player_name=player_name,
+            relay_only=relay_only,
+            use_local_relay=use_local_relay,
+            host_port=host_port,
+        )
+        if not use_local_relay:
+            saved_updates['coop_server'] = coop_server
+        self._save_coop_join_cfg(saved_updates)
+
+        snap = self.coop_status_snapshot()
+        live_code = snap['host']['code']
+        msg = (
+            f'Hosting Friends Co-Op ({coop_mode}, up to {snap["host"]["max_players"]}p) — Join Code: {live_code}'
+            if live_code
+            else f'Booting Friends Co-Op host ({coop_mode}) via {coop_server}...'
+        )
+        return dict(
+            ok=True,
+            pid=int(getattr(proc, 'pid', 0) or 0),
+            coop_server=coop_server,
+            coop_mode=coop_mode,
+            max_players=snap['host']['max_players'],
+            relay_only=relay_only,
+            use_local_relay=use_local_relay,
+            code=live_code,
+            online=snap['host']['online'],
+            state=snap['host']['state'],
+            status=snap,
+            message=msg,
+        )
+
+    def start_coop_join(self, payload: dict) -> dict:
+        body = payload if isinstance(payload, dict) else {}
+        cfg = self._load_coop_join_cfg()
+        canonical_code, display_code = join_code_mod.validate_join_code(
+            body.get('join_code') if 'join_code' in body else (body.get('code') or '')
+        )
+        coop_mode, _ = join_code_mod.validate_coop_mode(body.get('coop_mode') or cfg.get('coop_mode') or 'free')
+        raw_srv = str(body.get('coop_server') or '').strip()
+        if not raw_srv:
+            with self._lock:
+                relay_alive = self.coop_relay_proc is not None and self.coop_relay_proc.poll() is None
+                relay_addr = self.coop_relay_addr
+            if relay_alive and relay_addr:
+                coop_server = relay_addr
+            else:
+                raw_srv = str(cfg.get('coop_server') or '').strip()
+                coop_server, _, _ = join_code_mod.validate_coop_server(raw_srv)
+        else:
+            coop_server, _, _ = join_code_mod.validate_coop_server(raw_srv)
+        player_name = sandbox_mod.sanitize_player_name(body.get('player_name') or cfg.get('player_name') or 'Wanderer')
+        relay_only = bool(body.get('relay_only', cfg.get('relay_only', False)))
+        password = join_code_mod._sanitize_password(body.get('password') or '')
+
+        with self._lock:
+            if self.coop_join_proc is not None and self.coop_join_proc.poll() is None:
+                snap = self.coop_status_snapshot()
+                return dict(
+                    ok=True,
+                    already_running=True,
+                    code=display_code,
+                    coop_server=snap['join']['coop_server'],
+                    coop_mode=snap['join']['coop_mode'],
+                    player_name=snap['join']['player_name'],
+                    relay_only=snap['join']['relay_only'],
+                    status=snap,
+                    message='Friends Co-Op client is already running.',
+                )
+
+        self._require_core_install(galaxy_mode='k1')
+        eset = engine_mod.engine_set(self.root)
+        safe_folder = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in player_name) or 'Wanderer'
+        runtime_dir = self.root / 'local' / 'coop-join' / safe_folder
+        exe_path = self._ensure_coop_runtime(eset['join'], runtime_dir, eset['sha256'])
+        k1_dir, _ = games.copied_game_dir(self.root, 'k1')
+        k2_dir, k2_ok = games.copied_game_dir(self.root, 'k2')
+        cmd = join_code_mod.build_coop_join_args(
+            exe_path,
+            k1_dir,
+            player_name,
+            canonical_code,
+            coop_server,
+            coop_mode=coop_mode,
+            relay_only=relay_only,
+            password=password,
+            visible=bool(body.get('visible', True)),
+            k2_dir=(k2_dir if k2_ok else None),
+        )
+        meta = dict(
+            code=canonical_code,
+            display_code=display_code,
+            coop_server=coop_server,
+            coop_mode=coop_mode,
+            player_name=player_name,
+            relay_only=relay_only,
+            runtime_dir=str(runtime_dir),
+        )
+        if self._coop_join_spawner is not None:
+            proc = self._coop_join_spawner(cmd, meta)
+        else:
+            log_path = self.root / 'local' / 'player2' / 'coop-join.log'
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            out_handle = log_path.open('ab')
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(runtime_dir),
+                    stdout=out_handle,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                )
+            finally:
+                out_handle.close()
+
+        with self._lock:
+            self.coop_join_proc = proc
+            self.coop_join_meta = meta
+
+        saved_updates = dict(coop_mode=coop_mode, player_name=player_name, relay_only=relay_only)
+        with self._lock:
+            is_local_ephemeral = bool(self.coop_relay_addr and coop_server == self.coop_relay_addr)
+        if not is_local_ephemeral:
+            saved_updates['coop_server'] = coop_server
+        self._save_coop_join_cfg(saved_updates)
+
+        snap = self.coop_status_snapshot()
+        return dict(
+            ok=True,
+            pid=int(getattr(proc, 'pid', 0) or 0),
+            code=display_code,
+            coop_server=coop_server,
+            coop_mode=coop_mode,
+            player_name=player_name,
+            relay_only=relay_only,
+            status=snap,
+            message=f'Joining Friends Co-Op session {display_code} as {player_name}...',
+        )
+
+    def reissue_coop_code(self) -> dict:
+        with self._lock:
+            host_proc = self.coop_host_proc
+            ctrl_port = int(self.coop_host_control_port or 0)
+            old_code = str((self.coop_host_meta or {}).get('code') or '')
+        if host_proc is None or host_proc.poll() is not None or ctrl_port <= 0:
+            raise ValueError('Start hosting a Join-Code Co-Op session first before requesting a new code.')
+
+        self._query_coop_control(ctrl_port, 'coopreissue')
+        if self._coop_control_fn is not None:
+            live = self._query_coop_control(ctrl_port, 'coopcode')
+        else:
+            live = {}
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline and host_proc.poll() is None:
+                live = self._query_coop_control(ctrl_port, 'coopcode')
+                new_code = str(live.get('code') or '')
+                if (new_code and new_code != old_code) or live.get('error'):
+                    break
+                time.sleep(0.12)
+        if isinstance(live, dict):
+            with self._lock:
+                self.coop_host_meta.update(
+                    online=bool(live.get('online', False)),
+                    state=str(live.get('state') or ('hosted' if live.get('code') else 'starting')),
+                    code=str(live.get('code') or ''),
+                    error=str(live.get('error') or ''),
+                )
+        snap = self.coop_status_snapshot()
+        new_code = snap['host']['code']
+        return dict(
+            ok=True,
+            code=new_code,
+            status=snap,
+            message=(f'Issued new join code: {new_code} (previous code invalidated).' if new_code else 'Requested a new join code.'),
+        )
+
+    def stop_coop_session(self, target: str = 'all') -> dict:
+        which = str(target or 'all').strip().lower()
+        if which not in ('all', 'host', 'join', 'relay'):
+            raise ValueError(f'Unknown Co-Op stop target: {target!r}')
+        stopped = []
+        with self._lock:
+            host_proc = self.coop_host_proc if which in ('all', 'host') else None
+            join_proc = self.coop_join_proc if which in ('all', 'join') else None
+            relay_proc = self.coop_relay_proc if which in ('all', 'relay') else None
+            if which in ('all', 'host'):
+                self.coop_host_proc = None
+                self.coop_host_control_port = 0
+                self.coop_host_meta = {}
+            if which in ('all', 'join'):
+                self.coop_join_proc = None
+                self.coop_join_meta = {}
+            if which in ('all', 'relay'):
+                self.coop_relay_proc = None
+                self.coop_relay_addr = ''
+        if host_proc is not None:
+            self._terminate_proc(host_proc)
+            stopped.append('host')
+        if join_proc is not None:
+            self._terminate_proc(join_proc)
+            stopped.append('join')
+        if relay_proc is not None:
+            self._terminate_proc(relay_proc)
+            stopped.append('relay')
+        snap = self.coop_status_snapshot()
+        return dict(ok=True, stopped=stopped, status=snap, message='Stopped Co-Op session processes.')
+
 
 def make_launcher_server(state, port=0):
     """Create a localhost-only `ThreadingHTTPServer` serving the unified Setup & Launcher UI."""
@@ -1682,6 +2311,11 @@ def make_launcher_server(state, port=0):
                 return
             if route == '/api/sandbox/server-status':
                 self._send_json(dict(ok=True, **state.sandbox_server_snapshot()))
+                return
+            if route == '/api/coop/status':
+                if not self._check_launcher_token():
+                    return
+                self._send_json(dict(ok=True, **state.coop_status_snapshot()))
                 return
             if route == '/api/sandbox/github-status':
                 self._send_json(state.check_github_update(force=False))
@@ -1905,8 +2539,27 @@ def make_launcher_server(state, port=0):
                     res = state.report_sandbox_issue(body)
                     self._send_json(res)
                     return
+                if route == '/api/coop/host':
+                    res = state.start_coop_host(body)
+                    self._send_json(res)
+                    return
+                if route == '/api/coop/join':
+                    res = state.start_coop_join(body)
+                    self._send_json(res)
+                    return
+                if route == '/api/coop/reissue':
+                    res = state.reissue_coop_code()
+                    self._send_json(res)
+                    return
+                if route == '/api/coop/stop':
+                    res = state.stop_coop_session(target=str(body.get('target') or 'all'))
+                    self._send_json(res)
+                    return
                 self.send_error(HTTPStatus.NOT_FOUND)
             except Exception as error:  # noqa: BLE001
-                self._send_json(dict(ok=False, error=str(error)), HTTPStatus.BAD_REQUEST)
+                err_payload = dict(ok=False, error=str(error))
+                if isinstance(error, join_code_mod.JoinCodeValidationError):
+                    err_payload['field'] = error.field
+                self._send_json(err_payload, HTTPStatus.BAD_REQUEST)
 
     return ThreadingHTTPServer(('127.0.0.1', int(port)), Handler)

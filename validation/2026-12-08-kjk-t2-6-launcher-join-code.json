@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-08",
+  "specs": [
+    "KJK-T2-6"
+  ],
+  "overall_status": "PARTIAL",
+  "reason_partial": "Backend join-code validation, HTTP API lifecycle, token redaction, built-in local relay wire round-trip, and DOM markup passed; rendered browser UI visual inspection is BLOCKED until Chrome remote debugging (DevToolsActivePort via chrome://inspect/#remote-debugging) is enabled.",
+  "pytest": {
+    "command": "python -m pytest kotor-coop/tests/test_launcher_join_code.py kotor-coop/tests/test_launcher_server.py kotor-coop/tests/test_launcher_preflight.py kotor-coop/tests/test_spec_sheets.py -v",
+    "ran": 28,
+    "passed": 28,
+    "skipped": 0,
+    "failed": 0,
+    "duration_s": 37.57,
+    "suites": {
+      "test_launcher_join_code": {
+        "ran": 7,
+        "passed": 7,
+        "coverage": [
+          "31-char join-code alphabet parity with engine/tools/coopserver/joincode.py",
+          "Look-alike character rejection (0/1/O/I/L), length/hyphen bounds, CLI flag injection block",
+          "--coop-server validation (host, host:port, kc://, tcp://, [ipv6]:port, negative rejections)",
+          "coop_rejoin.json inspection redacts raw tokens and full join codes / IPs",
+          "HTTP /api/coop/{status,host,join,reissue,stop} lifecycle, 403 CSRF/Origin guard, 400 pre-spawn validation",
+          "Built-in local relay toggle (--builtin-turn --allow-private-peers) auto-targets join --coop-server",
+          "Live coopserver.py TCP + --builtin-turn round-trip: ping/pong, hosted/joined/peer, TURN ice, signal, reissue + bad_code invalidation"
+        ]
+      },
+      "test_launcher_server": {
+        "ran": 9,
+        "passed": 9
+      },
+      "test_launcher_preflight": {
+        "ran": 7,
+        "passed": 7
+      },
+      "test_spec_sheets": {
+        "ran": 5,
+        "passed": 5
+      }
+    }
+  },
+  "rendered_browser_gate": {
+    "status": "BLOCKED",
+    "error": "Could not find DevToolsActivePort for Chrome / Unexpected server response 403",
+    "next_action": "Enable Chrome remote debugging at chrome://inspect/#remote-debugging and run visual UI signoff across START-1, BRAND-1, SCALE-1, and KJK-T2-6."
+  }
+}
