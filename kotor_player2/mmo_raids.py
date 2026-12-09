@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import random
 import threading
+import time
 
 from . import cluster_store as store_mod, factions as factions_mod, mmo_crafting as craft_mod, mmo_economy as econ
 
@@ -435,8 +437,10 @@ def _record_trophy_and_title(prec: dict, trophy: str, title: str, *, grants_fp_m
         prec['raid_attunements'] = sorted(set(att))
 
 
-def award_raid_rewards(daemon, guest_entry: dict, gname: str, encounter_key: str, *, rng=None) -> dict:
+def award_raid_rewards(daemon, guest_entry: dict, gname: str, encounter_key: str, *, rng=None, practice: bool = False) -> dict:
     """Grant non-BiS chassis, BoP Catalysts, tradeable Schematic scroll, Trophy, and Title."""
+    if practice:
+        return {}
     tbl = RAID_REWARD_TABLES.get(str(encounter_key or '').strip().lower()) or RAID_REWARD_TABLES['fp_enclave']
     gid = str(getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1').lower()
     phys_items = tuple(tbl['physical_k2'] if gid == 'k2' else tbl['physical_k1'])
@@ -485,8 +489,10 @@ def award_raid_rewards(daemon, guest_entry: dict, gname: str, encounter_key: str
     }
 
 
-def award_world_boss_rewards(daemon, guest_entry: dict, gname: str, *, rng=None) -> dict:
+def award_world_boss_rewards(daemon, guest_entry: dict, gname: str, *, rng=None, practice: bool = False) -> dict:
     """Grant World Boss non-BiS chassis/crystal, tradeable Schematic scroll, Trophy, and materials."""
+    if practice:
+        return {}
     r_rng = rng or getattr(daemon, 'rng', None) or random.Random(11)
     gid = str(getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1').lower()
     table = WORLD_BOSS_NON_BIS_LOOT_K2 if gid == 'k2' else WORLD_BOSS_NON_BIS_LOOT_K1
@@ -827,3 +833,928 @@ class OpsGroupManager:
             daemon.events.append(line)
             daemon.events = daemon.events[-20:]
         return True, line
+
+
+# ---------------------------------------------------------------------------
+# ARENA-1: Solo & Squad Combat Practice / Boss Duel Holodeck Terminal
+# ---------------------------------------------------------------------------
+
+HOLODECK_PRESETS: tuple[dict, ...] = (
+    {
+        'id': 'dps_dummy',
+        'title': 'DPS Parse Droid',
+        'short': 'DPS Parse Droid',
+        'desc': 'High-HP combat droid for weapon & Saber Form DPS parsing.',
+        'waves': (
+            (
+                {
+                    'role': 'dummy',
+                    'name': 'Holodeck Parse Droid',
+                    'templates': ('g_assaultdroid01', 'g_wardroid01', 'g_darkjedi005'),
+                    'hp': 3000,
+                    'fp': 0,
+                    'ai_profile': 'droid',
+                    'dmg_mult': 0.05,
+                    'offset': (4.2, 0.0),
+                    'is_boss': False,
+                },
+            ),
+        ),
+    },
+    {
+        'id': 'sith_duelist',
+        'title': 'Sith Form Duelist',
+        'short': 'Sith Form Duelist',
+        'desc': 'Single Sith Blademaster cycling forms for 1v1 sparring.',
+        'waves': (
+            (
+                {
+                    'role': 'duelist',
+                    'name': 'Holodeck Sith Duelist',
+                    'templates': ('g_darkjedi005', 'g_darkjedi01'),
+                    'hp': 1200,
+                    'fp': 180,
+                    'ai_profile': 'sith',
+                    'dmg_mult': 0.80,
+                    'offset': (4.2, 0.5),
+                    'is_boss': False,
+                },
+            ),
+        ),
+    },
+    {
+        'id': 'mando_squad',
+        'title': 'Mandalorian Blaster Squad (x3)',
+        'short': 'Mando Squad (x3)',
+        'desc': '3 ranged sharpshooters to test Shien deflect & AoE.',
+        'waves': (
+            (
+                {
+                    'role': 'add',
+                    'name': 'Mandalorian Heavy',
+                    'templates': ('g_mandalor01', 'g_sithtroop01', 'g_darkjedi005'),
+                    'hp': 480,
+                    'fp': 0,
+                    'ai_profile': 'ranged',
+                    'dmg_mult': 0.70,
+                    'offset': (4.8, -1.6),
+                    'is_boss': False,
+                },
+                {
+                    'role': 'add',
+                    'name': 'Mandalorian Marksman',
+                    'templates': ('g_mandalor01', 'g_sithtroop01', 'g_darkjedi005'),
+                    'hp': 420,
+                    'fp': 0,
+                    'ai_profile': 'ranged',
+                    'dmg_mult': 0.70,
+                    'offset': (4.8, 1.6),
+                    'is_boss': False,
+                },
+                {
+                    'role': 'add',
+                    'name': 'Mandalorian Deadeye',
+                    'templates': ('g_sithtroop01', 'g_mandalor01', 'g_darkjedi005'),
+                    'hp': 420,
+                    'fp': 0,
+                    'ai_profile': 'ranged',
+                    'dmg_mult': 0.70,
+                    'offset': (5.8, 0.0),
+                    'is_boss': False,
+                },
+            ),
+        ),
+    },
+    {
+        'id': 'malak_proj',
+        'title': 'Darth Malak Projection (Raid)',
+        'short': 'Darth Malak (Raid)',
+        'desc': 'Raid boss projection with Dark Nova, Cleave, Soak & Force Ward.',
+        'waves': (
+            (
+                {
+                    'role': 'boss',
+                    'name': 'Darth Malak [Holodeck]',
+                    'templates': ('sta_45darthmalak', 'lev40_darthmalak', 'g_darkjedi005'),
+                    'hp': 2400,
+                    'fp': 400,
+                    'ai_profile': 'boss_malak',
+                    'dmg_mult': 0.90,
+                    'offset': (4.8, 0.0),
+                    'is_boss': True,
+                    'telegraph_kind': 'malak',
+                },
+            ),
+        ),
+    },
+    {
+        'id': 'revan_proj',
+        'title': 'Darth Revan Projection (Apex)',
+        'short': 'Darth Revan (Apex)',
+        'desc': 'Apex projection + 2 sentinels with Storm, Ring & Soak.',
+        'waves': (
+            (
+                {
+                    'role': 'boss',
+                    'name': 'Darth Revan [Holodeck]',
+                    'templates': ('n_darthrevan', 'n_darthrevan002', 'g_darkjedi005'),
+                    'hp': 2800,
+                    'fp': 500,
+                    'ai_profile': 'boss_revan',
+                    'dmg_mult': 0.95,
+                    'offset': (5.0, 0.0),
+                    'is_boss': True,
+                    'telegraph_kind': 'revan',
+                },
+                {
+                    'role': 'add',
+                    'name': 'Holodeck Sentinel I',
+                    'templates': ('g_assaultdroid01', 'g_sithtroop01', 'g_darkjedi005'),
+                    'hp': 450,
+                    'fp': 0,
+                    'ai_profile': 'ranged',
+                    'dmg_mult': 0.65,
+                    'offset': (4.2, -2.0),
+                    'is_boss': False,
+                },
+                {
+                    'role': 'add',
+                    'name': 'Holodeck Sentinel II',
+                    'templates': ('g_assaultdroid01', 'g_sithtroop01', 'g_darkjedi005'),
+                    'hp': 450,
+                    'fp': 0,
+                    'ai_profile': 'ranged',
+                    'dmg_mult': 0.65,
+                    'offset': (4.2, 2.0),
+                    'is_boss': False,
+                },
+            ),
+        ),
+    },
+    {
+        'id': 'gauntlet',
+        'title': '3-Wave Survival Gauntlet',
+        'short': '3-Wave Gauntlet',
+        'desc': '3 escalating holographic waves finishing with a Sith Champion.',
+        'waves': (
+            (
+                {
+                    'role': 'add',
+                    'name': 'Gauntlet Troopers I',
+                    'templates': ('g_sithtroop01', 'g_darkjedi005'),
+                    'hp': 380,
+                    'fp': 0,
+                    'ai_profile': 'ranged',
+                    'dmg_mult': 0.65,
+                    'offset': (4.5, -1.4),
+                    'is_boss': False,
+                },
+                {
+                    'role': 'add',
+                    'name': 'Gauntlet Troopers II',
+                    'templates': ('g_sithtroop01', 'g_darkjedi005'),
+                    'hp': 380,
+                    'fp': 0,
+                    'ai_profile': 'ranged',
+                    'dmg_mult': 0.65,
+                    'offset': (4.5, 1.4),
+                    'is_boss': False,
+                },
+            ),
+            (
+                {
+                    'role': 'add',
+                    'name': 'Gauntlet Acolyte I',
+                    'templates': ('g_darkjedi01', 'g_darkjedi005'),
+                    'hp': 520,
+                    'fp': 120,
+                    'ai_profile': 'sith',
+                    'dmg_mult': 0.75,
+                    'offset': (4.8, -1.6),
+                    'is_boss': False,
+                },
+                {
+                    'role': 'add',
+                    'name': 'Gauntlet Acolyte II',
+                    'templates': ('g_darkjedi01', 'g_darkjedi005'),
+                    'hp': 520,
+                    'fp': 120,
+                    'ai_profile': 'sith',
+                    'dmg_mult': 0.75,
+                    'offset': (4.8, 1.6),
+                    'is_boss': False,
+                },
+            ),
+            (
+                {
+                    'role': 'boss',
+                    'name': 'Holodeck Marauder Champion',
+                    'templates': ('g_darkjedi005', 'g_darkjedi01'),
+                    'hp': 1400,
+                    'fp': 240,
+                    'ai_profile': 'boss_malak',
+                    'dmg_mult': 0.85,
+                    'offset': (5.0, 0.0),
+                    'is_boss': True,
+                    'telegraph_kind': 'malak',
+                },
+            ),
+        ),
+    },
+)
+
+HOLODECK_PRESET_BY_ID: dict[str, dict] = {p['id']: p for p in HOLODECK_PRESETS}
+
+
+class HolodeckPracticeManager:
+    """Zero-reward, zero-loss Combat Practice & Boss Duel Holodeck Terminal (`ARENA-1`)."""
+
+    MAX_PRACTICE_MOBS = 8
+    BOUT_TIMEOUT_SEC = 300.0
+    LEASH_RADIUS_M = 38.0
+    SQUAD_JOIN_RADIUS_M = 25.0
+
+    def __init__(self):
+        self.session: dict | None = None
+        self.last_parse: dict[str, dict] = {}
+        self._tid_seq = 1
+
+    def has_active_session(self) -> bool:
+        return self.session is not None
+
+    def is_practice_mob(self, obj_id) -> bool:
+        if not self.session or obj_id is None:
+            return False
+        try:
+            return int(obj_id) in self.session['mobs']
+        except (TypeError, ValueError):
+            return False
+
+    def is_participant(self, pname: str) -> bool:
+        if not self.session or not pname:
+            return False
+        return str(pname).strip().lower() in {k.lower() for k in self.session['participants']}
+
+    def active_mob_ids(self) -> set[int]:
+        if not self.session:
+            return set()
+        return set(self.session['mobs'].keys())
+
+    def active_boss_hud(self, pname: str, by_id: dict | None = None) -> dict | None:
+        if not self.session or not self.is_participant(pname):
+            return None
+        for mid, mrec in self.session['mobs'].items():
+            if not mrec.get('is_boss'):
+                continue
+            obj = (by_id or {}).get(mid) or {}
+            hp = max(0, int(obj.get('hp') if obj.get('hp') is not None else mrec.get('hp') or 0))
+            max_hp = max(1, int(obj.get('maxhp') or mrec.get('max_hp') or 1))
+            return {
+                'id': int(mid),
+                'name': f"[PRACTICE] {mrec['name']}"[:64],
+                'hp': hp,
+                'max_hp': max_hp,
+                'ward_active': bool(mrec.get('ward_active')),
+                'wave': int(self.session['wave_idx']) + 1,
+                'total_waves': len(self.session['preset']['waves']),
+            }
+        return None
+
+    def _next_tid(self) -> str:
+        tid = f"holo_{self._tid_seq}"
+        self._tid_seq += 1
+        return tid
+
+    @staticmethod
+    def _terminal_anchor(daemon, fallback_pos) -> tuple[float, float, float]:
+        term = (getattr(daemon, 'terminals', None) or {}).get('holodeck_term') or {}
+        pos = term.get('pos') or getattr(daemon, 'districts', {}).get('hub_plaza') or fallback_pos or (0.0, 0.0, 0.0)
+        return (float(pos[0]), float(pos[1]), float(pos[2]))
+
+    def _safe_host_cmd(self, daemon, cmd: str):
+        host = getattr(daemon, 'host', None)
+        if host is None:
+            return None
+        try:
+            return host.cmd(cmd)
+        except Exception:
+            return None
+
+    def _reset_player_stats(self, daemon, gid: int) -> None:
+        try:
+            daemon._sandbox_op('combat_stats', int(gid), 'reset')
+        except Exception:
+            pass
+
+    def _read_player_stats(self, daemon, gid: int) -> dict:
+        try:
+            res = daemon._sandbox_op('combat_stats', int(gid))
+            if isinstance(res, dict) and res.get('ok'):
+                return res
+        except Exception:
+            pass
+        return {}
+
+    def _bind_duel_pair(self, daemon, a_id: int, b_id: int) -> None:
+        if not self.session:
+            return
+        pair = (min(int(a_id), int(b_id)), max(int(a_id), int(b_id)))
+        if pair in self.session['duel_pairs'] or pair[0] <= 0 or pair[1] <= 0 or pair[0] == pair[1]:
+            return
+        self._safe_host_cmd(daemon, f"coopduel start {pair[0]} {pair[1]}")
+        self.session['duel_pairs'].add(pair)
+
+    def _unbind_duel_pair(self, daemon, pair: tuple[int, int]) -> None:
+        if self.session and pair in self.session['duel_pairs']:
+            self.session['duel_pairs'].discard(pair)
+        self._safe_host_cmd(daemon, f"coopduel end {pair[0]} {pair[1]}")
+
+    def _unbind_for_id(self, daemon, obj_id: int) -> None:
+        if not self.session:
+            return
+        target = int(obj_id)
+        for pair in [p for p in self.session['duel_pairs'] if p[0] == target or p[1] == target]:
+            self._unbind_duel_pair(daemon, pair)
+
+    def _clear_telegraphs(self, daemon) -> None:
+        if not self.session:
+            return
+        for tg in list(self.session['telegraphs']):
+            try:
+                daemon._sandbox_op('telegraph_clear', tg['id'])
+            except Exception:
+                pass
+        self.session['telegraphs'].clear()
+
+    def _spawn_wave(self, daemon, wave_idx: int) -> bool:
+        if not self.session:
+            return False
+        waves = self.session['preset']['waves']
+        if wave_idx < 0 or wave_idx >= len(waves):
+            return False
+        tx, ty, tz = self.session['terminal_pos']
+        spawned_any = False
+        for spec in waves[wave_idx]:
+            if len(self.session['mobs']) >= self.MAX_PRACTICE_MOBS:
+                break
+            ox, oy = spec.get('offset') or (4.5, 0.0)
+            sx, sy, sz = tx + float(ox), ty + float(oy), tz
+            res = None
+            for tpl in spec['templates']:
+                try:
+                    # Faction 5 (Neutral): bystanders and mercs never aggro; coopduel makes participants hostile.
+                    res = daemon._sandbox_op('spawn', tpl, f'{sx:.2f}', f'{sy:.2f}', f'{sz:.2f}', 5, int(spec['hp']))
+                    if res and int(res.get('id') or 0) > 0:
+                        break
+                except Exception:
+                    res = None
+            mid = int((res or {}).get('id') or 0)
+            if mid <= 0:
+                continue
+            spawned_any = True
+            try:
+                daemon._sandbox_op('set_practice', mid, 1)
+            except Exception:
+                pass
+            if hasattr(daemon, '_tune_npc_combat_ai'):
+                try:
+                    daemon._tune_npc_combat_ai(
+                        mid,
+                        hp_val=int(spec['hp']),
+                        fp_pool=int(spec.get('fp') or 0),
+                        ai_profile=str(spec.get('ai_profile') or 'sith'),
+                        target_level=max(10, int(self.session.get('party_level') or 15)),
+                        dmg_mult=float(spec.get('dmg_mult') or 0.75),
+                    )
+                except Exception:
+                    pass
+            max_hp = max(1, int((res or {}).get('maxhp') or spec['hp']))
+            cur_hp = max(1, int((res or {}).get('hp') or max_hp))
+            mpos = (float((res or {}).get('x') or sx), float((res or {}).get('y') or sy), float((res or {}).get('z') or sz))
+            self.session['mobs'][mid] = {
+                'id': mid,
+                'name': str(spec['name']),
+                'role': str(spec.get('role') or 'add'),
+                'max_hp': max_hp,
+                'hp': cur_hp,
+                'pos': mpos,
+                'is_boss': bool(spec.get('is_boss')),
+                'telegraph_kind': str(spec.get('telegraph_kind') or ''),
+                'ward_active': False,
+                'ward_triggered': False,
+                'spawned_at': float(self.session['last_tick']),
+                'seen_in_by_id': False,
+                'next_telegraph_at': float(self.session['last_tick']) + 1.8,
+                'tg_step': 0,
+            }
+            for pname, prec in self.session['participants'].items():
+                if not prec.get('knocked_out') and int(prec.get('gid') or 0) > 0:
+                    self._bind_duel_pair(daemon, int(prec['gid']), mid)
+        return spawned_any
+
+    def _collect_initial_participants(self, daemon, initiator_name: str, guest_entry: dict, clients, now: float) -> dict[str, dict]:
+        term_pos = self._terminal_anchor(daemon, (guest_entry or {}).get('guest', {}).get('position'))
+        out: dict[str, dict] = {}
+        init_g = (guest_entry or {}).get('guest') or {}
+        init_gid = int(init_g.get('id') or 0)
+        init_cid = int((guest_entry or {}).get('id') or 0)
+        if init_gid > 0:
+            self._reset_player_stats(daemon, init_gid)
+            out[initiator_name] = {
+                'name': initiator_name,
+                'gid': init_gid,
+                'cid': init_cid,
+                'knocked_out': False,
+                'joined_at': now,
+                'max_hp': max(1, int(init_g.get('maxhp') or init_g.get('hp') or 100)),
+            }
+        # Auto-enroll living party/ops allies within SQUAD_JOIN_RADIUS_M of the terminal
+        party = daemon._party_of(initiator_name) if hasattr(daemon, '_party_of') else None
+        ops_mgr = getattr(daemon, 'ops_mgr', None)
+        for c in clients or ():
+            cg = c.get('guest') or {}
+            cname = str(cg.get('name') or c.get('name') or '').strip()
+            cgid = int(cg.get('id') or 0)
+            if not cname or cgid <= 0 or cname in out or int(cg.get('hp') or 0) <= 0:
+                continue
+            same_group = bool(party and cname in (party.get('members') or ()))
+            if not same_group and ops_mgr is not None and ops_mgr.same_ops(initiator_name, cname):
+                same_group = True
+            if not same_group:
+                continue
+            cpos = cg.get('position') or term_pos
+            if len(cpos) >= 2 and math.dist(cpos[:2], term_pos[:2]) <= self.SQUAD_JOIN_RADIUS_M:
+                self._reset_player_stats(daemon, cgid)
+                out[cname] = {
+                    'name': cname,
+                    'gid': cgid,
+                    'cid': int(c.get('id') or 0),
+                    'knocked_out': False,
+                    'joined_at': now,
+                    'max_hp': max(1, int(cg.get('maxhp') or cg.get('hp') or 100)),
+                }
+        return out
+
+    def start_bout(self, daemon, initiator_name: str, guest_entry: dict, preset_id: str, clients=None, now: float | None = None) -> tuple[bool, str]:
+        if now is None:
+            now = time.monotonic()
+        if self.session is not None:
+            active_name = self.session['preset']['title']
+            return False, f"[HOLODECK] Busy with active bout ({active_name}). Join or Reset at terminal."
+        preset = HOLODECK_PRESET_BY_ID.get(str(preset_id or '').strip().lower())
+        if preset is None:
+            return False, f"[HOLODECK] Unknown encounter preset '{preset_id}'."
+        init_g = (guest_entry or {}).get('guest') or {}
+        if int(init_g.get('id') or 0) <= 0 or int(init_g.get('hp') or 0) <= 0:
+            return False, f"[HOLODECK] {initiator_name}: must be live in-zone to start practice."
+
+        term_pos = self._terminal_anchor(daemon, init_g.get('position'))
+        participants = self._collect_initial_participants(daemon, initiator_name, guest_entry, clients, now)
+        if not participants:
+            return False, f"[HOLODECK] No live participants found near terminal."
+
+        lvl = 15
+        if hasattr(daemon, '_effective_level'):
+            try:
+                lvl = max(10, int(daemon._effective_level(guest_entry)))
+            except Exception:
+                pass
+
+        self.session = {
+            'practice': True,
+            'preset': preset,
+            'preset_id': preset['id'],
+            'initiator': initiator_name,
+            'started_at': float(now),
+            'last_tick': float(now),
+            'terminal_pos': term_pos,
+            'party_level': lvl,
+            'participants': participants,
+            'mobs': {},
+            'duel_pairs': set(),
+            'telegraphs': [],
+            'telegraphs_dodged': 0,
+            'telegraphs_hit': 0,
+            'wave_idx': 0,
+            'total_mob_damage': 0,
+            'total_damage_taken_hp': 0,
+            'prev_participant_hp': {p: int((guest_entry.get('guest') or {}).get('hp') or 100) for p in participants},
+        }
+        if not self._spawn_wave(daemon, 0):
+            self.cleanup(daemon)
+            return False, f"[HOLODECK] Failed to materialize {preset['title']}."
+        msg = (
+            f"[HOLODECK] Initiated {preset['title']} (practice=True | 0 XP | 0 cr | 0 drops). "
+            f"Fight near terminal or '!holodeck stop' to reset."
+        )
+        if hasattr(daemon, '_say'):
+            daemon._say(msg)
+        return True, msg
+
+    def join_active(self, daemon, pname: str, guest_entry: dict, now: float | None = None) -> tuple[bool, str]:
+        if now is None:
+            now = time.monotonic()
+        if not self.session:
+            return False, f"{pname}: no active Holodeck practice session."
+        if self.is_participant(pname):
+            return True, f"{pname}: already registered in {self.session['preset']['title']}."
+        g = (guest_entry or {}).get('guest') or {}
+        gid = int(g.get('id') or 0)
+        if gid <= 0 or int(g.get('hp') or 0) <= 0:
+            return False, f"{pname}: must be alive in-zone to join practice."
+        if len(self.session['participants']) >= 8:
+            return False, f"{pname}: Holodeck squad cap (8) reached."
+        self._reset_player_stats(daemon, gid)
+        self.session['participants'][pname] = {
+            'name': pname,
+            'gid': gid,
+            'cid': int((guest_entry or {}).get('id') or 0),
+            'knocked_out': False,
+            'joined_at': now,
+            'max_hp': max(1, int(g.get('maxhp') or g.get('hp') or 100)),
+        }
+        for mid in list(self.session['mobs'].keys()):
+            self._bind_duel_pair(daemon, gid, mid)
+        msg = f"[HOLODECK] {pname} joined {self.session['preset']['title']} (practice=True)."
+        if hasattr(daemon, '_say'):
+            daemon._say(msg)
+        return True, msg
+
+    def on_ward_shattered(self, daemon, mob_id: int, burst: int, now: float) -> bool:
+        """Allow Force/Tech Combo or Ordnance Ward break against a practice boss with 0 XP/0 credits."""
+        if not self.session or int(mob_id) not in self.session['mobs']:
+            return False
+        mrec = self.session['mobs'][int(mob_id)]
+        if not mrec.get('ward_active'):
+            return False
+        mrec['ward_active'] = False
+        try:
+            daemon._sandbox_op('vfx', 4004, int(mob_id))
+            if hasattr(daemon, '_apply_npc_damage'):
+                daemon._apply_npc_damage(int(mob_id), int(burst))
+            else:
+                daemon._sandbox_op('damage', int(mob_id), int(burst))
+        except Exception:
+            pass
+        if hasattr(daemon, '_say'):
+            daemon._say(f"[HOLODECK] {mrec['name']}'s Force Ward shattered ({burst} practice dmg | 0 XP/cr)!")
+        return True
+
+    @staticmethod
+    def _point_in_telegraph(px: float, py: float, tg: dict) -> bool:
+        dx = float(px) - float(tg['x'])
+        dy = float(py) - float(tg['y'])
+        dist = math.hypot(dx, dy)
+        shape = str(tg['shape']).lower()
+        rad = float(tg['radius'])
+        if shape == 'ring':
+            return float(tg.get('inner_radius') or 0.0) <= dist <= rad
+        if shape == 'cone':
+            if dist > rad:
+                return False
+            if dist <= 0.35:
+                return True
+            facing_rad = math.radians(float(tg['facing_deg']))
+            half_arc = math.radians(max(10.0, min(360.0, float(tg['arc_deg'])))) * 0.5
+            ang = math.remainder(math.atan2(dy, dx) - facing_rad, 2.0 * math.pi)
+            return abs(ang) <= half_arc
+        return dist <= rad
+
+    def _emit_telegraph(self, daemon, shape: str, pos, radius: float, facing_deg: float, arc_deg: float, dur_ms: int, color_kind: str, amount: int, now: float, *, inner_radius: float = 0.0, label: str = '') -> str:
+        if not self.session:
+            return ''
+        tid = self._next_tid()
+        px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
+        rec = {
+            'id': tid,
+            'shape': shape,
+            'x': px,
+            'y': py,
+            'z': pz,
+            'radius': float(radius),
+            'inner_radius': float(inner_radius),
+            'facing_deg': float(facing_deg),
+            'arc_deg': float(arc_deg),
+            'color_kind': color_kind,
+            'amount': int(amount),
+            'label': str(label or shape),
+            'resolve_at': float(now) + max(250, int(dur_ms)) / 1000.0,
+        }
+        self.session['telegraphs'].append(rec)
+        try:
+            daemon._sandbox_op(
+                'telegraph',
+                tid,
+                shape,
+                f'{px:.2f}',
+                f'{py:.2f}',
+                f'{pz:.2f}',
+                f'{float(radius):.2f}',
+                f'{float(facing_deg):.1f}',
+                f'{float(arc_deg):.1f}',
+                int(dur_ms),
+                color_kind,
+                f'{float(inner_radius):.2f}',
+            )
+        except Exception:
+            pass
+        return tid
+
+    def _tick_telegraphs(self, daemon, clients_by_gid: dict[int, dict], now: float) -> None:
+        if not self.session:
+            return
+        # Resolve due telegraphs strictly against active practice participants (bystanders stay untouched!)
+        pending = []
+        for tg in self.session['telegraphs']:
+            if float(now) < float(tg['resolve_at']):
+                pending.append(tg)
+                continue
+            try:
+                daemon._sandbox_op('telegraph_clear', tg['id'])
+            except Exception:
+                pass
+            if tg['shape'] == 'soak':
+                inside = []
+                for pname, prec in self.session['participants'].items():
+                    if prec.get('knocked_out'):
+                        continue
+                    c = clients_by_gid.get(int(prec['gid']))
+                    g = (c or {}).get('guest') or {}
+                    gpos = g.get('position') or (0.0, 0.0, 0.0)
+                    if len(gpos) >= 2 and self._point_in_telegraph(gpos[0], gpos[1], tg):
+                        inside.append((pname, prec))
+                if inside:
+                    self.session['telegraphs_dodged'] += 1
+                    for _, prec in inside:
+                        try:
+                            daemon._sandbox_op('sethp', int(prec['gid']), int(prec['max_hp']))
+                        except Exception:
+                            pass
+                else:
+                    self.session['telegraphs_hit'] += 1
+                    for _, prec in self.session['participants'].items():
+                        if not prec.get('knocked_out'):
+                            try:
+                                daemon._sandbox_op('damage', int(prec['gid']), int(tg['amount']))
+                            except Exception:
+                                pass
+            else:
+                for pname, prec in self.session['participants'].items():
+                    if prec.get('knocked_out'):
+                        continue
+                    c = clients_by_gid.get(int(prec['gid']))
+                    g = (c or {}).get('guest') or {}
+                    gpos = g.get('position') or (0.0, 0.0, 0.0)
+                    if len(gpos) >= 2 and self._point_in_telegraph(gpos[0], gpos[1], tg):
+                        self.session['telegraphs_hit'] += 1
+                        try:
+                            daemon._sandbox_op('damage', int(prec['gid']), int(tg['amount']))
+                        except Exception:
+                            pass
+                    else:
+                        self.session['telegraphs_dodged'] += 1
+        self.session['telegraphs'] = pending
+
+        # Emit boss telegraphs on schedule
+        for mid, mrec in self.session['mobs'].items():
+            kind = mrec.get('telegraph_kind') or ''
+            if not kind or float(now) < float(mrec.get('next_telegraph_at') or 0.0):
+                continue
+            mrec['next_telegraph_at'] = float(now) + 4.5
+            step = int(mrec.get('tg_step') or 0)
+            mrec['tg_step'] = step + 1
+            mpos = mrec['pos']
+            if step % 3 == 0:
+                self._emit_telegraph(daemon, 'circle', mpos, 4.0, 0.0, 360.0, 2200, 'danger', 45, now, label='Dark Nova')
+            elif step % 3 == 1:
+                self._emit_telegraph(daemon, 'cone', mpos, 7.5, 0.0, 95.0, 2200, 'danger', 40, now, label='Saber Cleave')
+            else:
+                self._emit_telegraph(daemon, 'soak', (mpos[0] - 1.5, mpos[1] + 1.5, mpos[2]), 2.6, 0.0, 360.0, 2600, 'soak', 35, now, label='Holo Soak')
+
+    def handle_participant_ko(self, daemon, pname: str, guest_entry: dict, obj: dict | None, now: float) -> bool:
+        """Reset knocked-out participant to 100% HP at Holodeck terminal with 0 durability/credit/XP loss."""
+        if not self.session or not self.is_participant(pname):
+            return False
+        prec = next((v for k, v in self.session['participants'].items() if k.lower() == pname.lower()), None)
+        if prec is None:
+            return False
+        gid = int(prec['gid'])
+        self._unbind_for_id(daemon, gid)
+        prec['knocked_out'] = True
+        tx, ty, tz = self.session['terminal_pos']
+        cid = (guest_entry or {}).get('id') or prec.get('cid')
+        tref = str(int(cid)) if cid else pname
+        is_dead = bool((obj and obj.get('dead')) or int((guest_entry or {}).get('hp') or 0) <= 0)
+        if is_dead:
+            try:
+                daemon._sandbox_op('revive', tref, f'{tx:.2f}', f'{ty:.2f}', f'{tz:.2f}', 100)
+            except Exception:
+                pass
+        else:
+            try:
+                daemon._sandbox_op('move', tref, f'{tx:.2f}', f'{ty:.2f}', f'{tz:.2f}', int(prec['max_hp']))
+            except Exception:
+                try:
+                    daemon._sandbox_op('sethp', gid, int(prec['max_hp']))
+                except Exception:
+                    pass
+        if hasattr(daemon, '_say_to_player'):
+            daemon._say_to_player(
+                pname,
+                guest_entry or {},
+                f"[HOLODECK] {pname} fell in practice - restored to 100% HP at terminal (0 durability/credit loss).",
+            )
+        if all(bool(p.get('knocked_out')) for p in self.session['participants'].values()):
+            self.stop_session(daemon, reason='Defeat', now=now)
+        return True
+
+    def on_player_leave(self, daemon, pname: str) -> None:
+        if not self.session or not pname:
+            return
+        match_key = next((k for k in self.session['participants'] if k.lower() == pname.lower()), None)
+        if match_key is None:
+            return
+        prec = self.session['participants'].pop(match_key)
+        self._unbind_for_id(daemon, int(prec['gid']))
+        if not self.session['participants']:
+            self.stop_session(daemon, reason='Left Zone')
+
+    def stop_session(self, daemon, *, reason: str = 'Stopped', now: float | None = None) -> dict | None:
+        if not self.session:
+            return None
+        if now is None:
+            now = time.monotonic()
+        sess = self.session
+        elapsed = max(0.5, float(now) - float(sess['started_at']))
+
+        # Build combat parse from C++ per-creature CombatStats + tracked HP deltas
+        sum_dealt = 0
+        sum_taken = 0
+        hits = 0
+        crits = 0
+        deflects = 0
+        parries = 0
+        redirects = 0
+        for pname, prec in sess['participants'].items():
+            cs = self._read_player_stats(daemon, int(prec['gid']))
+            sum_dealt += int(cs.get('damage_dealt') or 0)
+            sum_taken += int(cs.get('damage_taken') or 0)
+            hits += int(cs.get('hits_landed') or 0)
+            crits += int(cs.get('crits_landed') or 0)
+            deflects += int(cs.get('shots_deflected') or 0)
+            parries += int(cs.get('attacks_parried') or 0)
+            redirects += int(cs.get('bolts_redirected') or 0)
+        total_dmg = max(sum_dealt, int(sess.get('total_mob_damage') or 0))
+        total_taken = max(sum_taken, int(sess.get('total_damage_taken_hp') or 0))
+        dps = round(float(total_dmg) / elapsed, 1)
+        avoided = deflects + parries + int(sess.get('telegraphs_dodged') or 0)
+        hits_taken = hits + int(sess.get('telegraphs_hit') or 0)
+        mitigation_pct = round(100.0 * avoided / max(1, avoided + max(1, hits_taken)), 1) if (avoided or total_taken) else 0.0
+
+        parse = {
+            'practice': True,
+            'outcome': reason,
+            'preset_id': sess['preset_id'],
+            'preset_title': sess['preset']['title'],
+            'elapsed_s': round(elapsed, 2),
+            'damage_dealt': total_dmg,
+            'dps': dps,
+            'damage_taken': total_taken,
+            'hits': hits,
+            'crits': crits,
+            'deflects': deflects,
+            'parries': parries,
+            'redirects': redirects,
+            'mitigation_pct': mitigation_pct,
+            'telegraphs_dodged': int(sess.get('telegraphs_dodged') or 0),
+            'telegraphs_hit': int(sess.get('telegraphs_hit') or 0),
+            'xp_awarded': 0,
+            'credits_awarded': 0,
+            'loot_awarded': 0,
+            'durability_lost': 0,
+        }
+        for pname, prec in list(sess['participants'].items()):
+            self.last_parse[pname] = dict(parse)
+            if reason == 'Defeat' or prec.get('knocked_out'):
+                try:
+                    daemon._sandbox_op('sethp', int(prec['gid']), int(prec['max_hp']))
+                except Exception:
+                    pass
+
+        for pair in list(sess['duel_pairs']):
+            self._safe_host_cmd(daemon, f"coopduel end {pair[0]} {pair[1]}")
+        sess['duel_pairs'].clear()
+        self._clear_telegraphs(daemon)
+        for mid in list(sess['mobs'].keys()):
+            try:
+                daemon._sandbox_op('remove_object', int(mid))
+            except Exception:
+                self._safe_host_cmd(daemon, f"coopsandbox kill {int(mid)}")
+        sess['mobs'].clear()
+        self.session = None
+
+        summary = (
+            f"[HOLODECK PARSE] {parse['preset_title']} ({reason}, {parse['elapsed_s']:.1f}s) | "
+            f"DMG {total_dmg} ({dps:.1f} DPS) | Crits {crits} | Deflect {deflects} | Parry {parries} | "
+            f"Redirect {redirects} | Mitigation {mitigation_pct:.0f}% | Rewards: 0 XP / 0 cr"
+        )
+        if hasattr(daemon, '_say'):
+            daemon._say(summary)
+        return parse
+
+    def cleanup(self, daemon) -> None:
+        if self.session is not None:
+            self.stop_session(daemon, reason='Cleanup')
+
+    def step(self, daemon, clients, by_id: dict, now: float, *, polled_events=None) -> None:
+        if not self.session:
+            return
+        self.session['last_tick'] = float(now)
+        if (float(now) - float(self.session['started_at'])) >= self.BOUT_TIMEOUT_SEC:
+            self.stop_session(daemon, reason='Timeout', now=now)
+            return
+
+        clients_by_gid: dict[int, dict] = {}
+        clients_by_name: dict[str, dict] = {}
+        for c in clients or ():
+            cg = c.get('guest') or {}
+            gid = int(cg.get('id') or 0)
+            cname = str(cg.get('name') or c.get('name') or '').strip()
+            if gid > 0:
+                clients_by_gid[gid] = c
+            if cname:
+                clients_by_name[cname] = c
+
+        # Leash check: if no live participants remain near terminal, cleanly despawn
+        tx, ty, _ = self.session['terminal_pos']
+        any_in_leash = False
+        for pname, prec in list(self.session['participants'].items()):
+            c = clients_by_gid.get(int(prec['gid'])) or clients_by_name.get(pname)
+            if c is None:
+                continue
+            g = c.get('guest') or {}
+            gpos = g.get('position') or (tx, ty, 0.0)
+            cur_hp = int(g.get('hp') or 0)
+            prev_hp = int(self.session['prev_participant_hp'].get(pname) or cur_hp)
+            if cur_hp < prev_hp:
+                self.session['total_damage_taken_hp'] += (prev_hp - cur_hp)
+            self.session['prev_participant_hp'][pname] = cur_hp
+            if len(gpos) < 2 or math.dist(gpos[:2], (tx, ty)) <= self.LEASH_RADIUS_M:
+                any_in_leash = True
+        if not any_in_leash:
+            self.stop_session(daemon, reason='Out of Range', now=now)
+            return
+
+        # Poll practice mobs for HP loss & defeat (hp <= 1 under coopduel minOneHP, or dead/gone)
+        defeated_mobs = []
+        for mid, mrec in list(self.session['mobs'].items()):
+            obj = (by_id or {}).get(mid)
+            if obj is None:
+                if mrec.get('seen_in_by_id') or (float(now) - float(mrec.get('spawned_at') or now)) > 1.5:
+                    dmg = max(0, int(mrec['hp']))
+                    self.session['total_mob_damage'] += dmg
+                    defeated_mobs.append(mid)
+                continue
+            mrec['seen_in_by_id'] = True
+            if obj.get('dead'):
+                dmg = max(0, int(mrec['hp']))
+                self.session['total_mob_damage'] += dmg
+                defeated_mobs.append(mid)
+                continue
+            cur_hp = int(obj.get('hp') if obj.get('hp') is not None else mrec['hp'])
+            if cur_hp < mrec['hp']:
+                self.session['total_mob_damage'] += (mrec['hp'] - cur_hp)
+                mrec['hp'] = cur_hp
+            opos = obj.get('pos')
+            if isinstance(opos, (list, tuple)) and len(opos) >= 3:
+                mrec['pos'] = (float(opos[0]), float(opos[1]), float(opos[2]))
+            if mrec.get('is_boss') and not mrec.get('ward_triggered') and cur_hp <= int(mrec['max_hp'] * 0.70) and cur_hp > 1:
+                mrec['ward_triggered'] = True
+                mrec['ward_active'] = True
+                try:
+                    daemon._sandbox_op('vfx', 4003, int(mid))
+                except Exception:
+                    pass
+                if hasattr(daemon, '_say'):
+                    daemon._say(f"[HOLODECK] {mrec['name']} raised a Practice Force Ward (shatter with 2P Combo / Ordnance)!")
+            if cur_hp <= 1:
+                defeated_mobs.append(mid)
+
+        for mid in defeated_mobs:
+            self._unbind_for_id(daemon, mid)
+            self.session['mobs'].pop(mid, None)
+            try:
+                daemon._sandbox_op('remove_object', int(mid))
+            except Exception:
+                self._safe_host_cmd(daemon, f"coopsandbox kill {int(mid)}")
+
+        if not self.session['mobs']:
+            next_wave = int(self.session['wave_idx']) + 1
+            if next_wave < len(self.session['preset']['waves']):
+                self.session['wave_idx'] = next_wave
+                self._spawn_wave(daemon, next_wave)
+            else:
+                self.stop_session(daemon, reason='Victory', now=now)
+                return
+
+        self._tick_telegraphs(daemon, clients_by_gid, now)

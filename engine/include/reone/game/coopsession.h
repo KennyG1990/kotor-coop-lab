@@ -635,6 +635,8 @@ public:
     net::CommandReject hostStartRevive(Creature &rescuer, Creature &target);
     bool hostCancelReviveByRescuer(uint32_t rescuerId);
     bool clientRequestRevive(uint32_t targetHostId, bool active);
+    bool sendToggleMount(int32_t mode = 0);
+    size_t clientMountVisualCount() const { return _clientMountNodes.size(); }
     void setAuthoritativeVault(bool enabled) { _authoritativeVault = enabled; }
     bool authoritativeVault() const { return _authoritativeVault; }
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -915,6 +917,11 @@ private:
         uint8_t count {0};
         float remaining {0.0f};
         float phase {0.0f};
+    };
+
+    struct ClientMountVisual {
+        std::shared_ptr<scene::ModelSceneNode> node;
+        float hoverPhase {0.0f};
     };
 
     Game &_game;
@@ -1206,6 +1213,7 @@ private:
     std::vector<ClientProjectile> _projectiles;
     std::vector<ClientFlyingSaber> _flyingSabers;
     std::map<uint32_t, ClientForceBlades> _clientForceBlades; // by host entity id
+    std::map<uint32_t, ClientMountVisual> _clientMountNodes;   // by host entity id (MOUNT-1)
     CoopReviveManager _reviveManager;
     std::vector<ClientReviveChannel> _clientRevives;
     void hostPushReviveEvents(const std::vector<ReviveEventOut> &events);
@@ -1489,6 +1497,8 @@ private:
     void clientUpdateProjectiles(float dt);
     void clientUpdateForceBlades(float dt);
     void clearClientForceBlades(uint32_t hostId = 0);
+    void clientSyncMountVisuals(float dt);
+    void clearClientMountVisual(uint32_t hostId = 0);
     void clientShowConversation(const net::ConversationState &conversation);
     void clientShowMovie();
     void clientShowPause();

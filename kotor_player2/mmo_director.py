@@ -923,6 +923,19 @@ class WorldDirectorMixin:
             )
             if rec:
                 occupied_terms.append(rec['pos'])
+            holo_pos = (
+                (49.8, 61.2, 1.8)
+                if math.hypot(bx - 52.8, by - 75.7) < 25.0
+                else (bx + 2.0, by + 2.6, bz)
+            )
+            rec_holo = self._spawn_placeable_terminal(
+                self.PLC_INFO_TERMINAL, 'mmo_holodeck', 'holodeck_term',
+                holo_pos,
+                'Combat Holodeck Terminal',
+                avoid_pts=avoid + occupied_terms,
+            )
+            if rec_holo:
+                occupied_terms.append(rec_holo['pos'])
         elif self.zone.is_hub and self.zone.is_safe_zone:
             is_spaceport = self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values()
             t_role = 'ebon_board' if is_spaceport else 'local_transit'
@@ -946,6 +959,12 @@ class WorldDirectorMixin:
             )
             if rec3:
                 occupied_terms.append(rec3['pos'])
+            rec4 = self._spawn_placeable_terminal(
+                self.PLC_INFO_TERMINAL, 'mmo_holodeck', 'holodeck_term',
+                (bx - 2.8, by - 2.8, bz), 'Combat Holodeck Terminal', avoid_pts=avoid + occupied_terms,
+            )
+            if rec4:
+                occupied_terms.append(rec4['pos'])
         else:
             if self.zone.zone_id == 'unk_m41aa' or self.zone.kind in ('flashpoint', 'raid'):
                 rec = self._spawn_placeable_terminal(
@@ -1817,6 +1836,13 @@ class WorldDirectorMixin:
             return False
         if (
             sid in WARD_BREAKING_ORDNANCE_SPELLS
+            and hasattr(self, 'holodeck_mgr')
+            and self.holodeck_mgr is not None
+            and self.holodeck_mgr.is_practice_mob(tid)
+        ):
+            return self.holodeck_mgr.on_ward_shattered(self, tid, 280, now)
+        if (
+            sid in WARD_BREAKING_ORDNANCE_SPELLS
             and self.boss
             and int(self.boss.get('id') or 0) == tid
             and self.boss.get('ward_active')
@@ -1901,6 +1927,11 @@ class WorldDirectorMixin:
         return True
 
     def _detonate_force_combo(self, primer_name, det_name, spell_id, target_id, now, *, clients=None, by_id=None, combo_label=None):
+        is_practice = bool(
+            hasattr(self, 'holodeck_mgr')
+            and self.holodeck_mgr is not None
+            and self.holodeck_mgr.is_practice_mob(target_id)
+        )
         if not combo_label:
             if spell_id in SABER_DETONATOR_SPELLS:
                 combo_label = 'SHATTERPOINT!'
@@ -1908,6 +1939,16 @@ class WorldDirectorMixin:
                 combo_label = 'TECH BREACH!'
             else:
                 combo_label = 'TEMPEST CHAIN!'
+        if is_practice:
+            try:
+                self._sandbox_op('vfx', 4004, int(target_id))
+            except RuntimeError:
+                pass
+            if self.holodeck_mgr.on_ward_shattered(self, int(target_id), 350, now):
+                return True
+            self._apply_npc_damage(target_id, 260)
+            self._say(f"[HOLODECK] [FORCE COMBO: {combo_label}] {primer_name} + {det_name} dealt 260 practice dmg (0 XP/cr)!")
+            return True
         self.force_combos_triggered += 1
         try:
             self._sandbox_op('vfx', 4004, int(target_id))
@@ -1947,6 +1988,7 @@ class WorldDirectorMixin:
             or self.trials
             or self.hidden_spawns
             or self.relic_rift
+            or (hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None and self.holodeck_mgr.has_active_session())
             or any(
                 isinstance(sp, dict) and sp.get('champion_id')
                 for sp in (self.dq_spawns or {}).values()
@@ -2145,6 +2187,8 @@ class WorldDirectorMixin:
             ev_active = getattr(getattr(self, 'event_mgr', None), 'active_event', None)
             if isinstance(ev_active, dict):
                 managed_ids.update(int(mid) for mid in (ev_active.get('mob_ids') or ()) if mid)
+            if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
+                managed_ids.update(self.holodeck_mgr.active_mob_ids())
             managed_ids.update(x for x in (self.leader_id, self.player_id) if x)
             pacify_radius = 65.0 if self.zone.kind in ('hq', 'sanctuary') else 24.0
             for cid_raw, obj in by_id.items():
@@ -2199,6 +2243,11 @@ class WorldDirectorMixin:
             prec = self._ensure_player(gname)
             prec.pop('downed_at', None)
             obj = by_id.get(gid)
+            if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None and self.holodeck_mgr.is_participant(gname):
+                g_dead = bool((obj and obj.get('dead')) or int(g.get('hp') or 0) <= 0)
+                if g_dead or int(g.get('hp') or 0) <= 1:
+                    self.holodeck_mgr.handle_participant_ko(self, gname, g, obj, now)
+                continue
             self._record_guest_damage(gname, gid, g, obj, by_id, clients, now)
             is_dead = bool((obj and obj.get('dead')) or int(g.get('hp') or 0) <= 0)
             vpos = g.get('position') or (obj.get('pos') if isinstance(obj, dict) else None) or [0.0, 0.0, 0.0]

@@ -103,6 +103,7 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
 
     const int spellId = static_cast<int>(_spell->type);
     if (tactical_abilities::isCustomAbility(spellId)) {
+        caster.dismount();
         if (!_inRange) {
             float range = _spell->range;
             if (!_instant && range > 0.0f && _target && _target.get() != &caster &&
@@ -128,6 +129,9 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
     if (_target->isDead()) {
         finish(caster);
         return;
+    }
+    if (_spell->hostile) {
+        caster.dismount();
     }
 
     if (!_affordabilityChecked) {

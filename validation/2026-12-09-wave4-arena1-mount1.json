@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-09",
+  "generated_utc": "2026-12-09T10:47:00Z",
+  "specs": [
+    "ARENA-1",
+    "MOUNT-1"
+  ],
+  "status": "VERIFIED",
+  "fork_staging": {
+    "sha256": "d0620384c2435da1287b4a63a7d965fccfb853cdc920ae300437de13c5ec770a",
+    "verified_copies": 3
+  },
+  "cpp_gtests": {
+    "focused": {
+      "filter": "*Wave4*:*NetCoverage*:*NetProtocol*",
+      "suites": 4,
+      "ran": 40,
+      "passed": 40,
+      "skipped": 0,
+      "failed": 0,
+      "duration_ms": 8
+    },
+    "full": {
+      "suites": 626,
+      "ran": 4221,
+      "passed": 4208,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 62926,
+      "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+    }
+  },
+  "python_tests": {
+    "suites": [
+      "tests/test_arena_holodeck.py",
+      "tests/test_sandbox_server.py",
+      "tests/test_hardening_rc7.py",
+      "tests/test_mmo_crafting.py",
+      "tests/test_raid_attunement.py",
+      "tests/test_all_39_zones_integrity.py",
+      "tests/test_spec_sheets.py"
+    ],
+    "ran": 51,
+    "passed": 51,
+    "failed": 0,
+    "duration_sec": 35.61
+  },
+  "live_2client_opengl_harness": {
+    "all_passed": true,
+    "baseline_engine_count": 0,
+    "orphan_engine_count": 0,
+    "checks": {
+      "mount_outdoor_traversal_sync_and_autodismount": {
+        "ok": true,
+        "base_run_speed": 5.4,
+        "mounted_run_speed": 9.72,
+        "c2_client_mount_nodes_while_mounted": 2,
+        "foot_dist_0_9s": 5.04,
+        "mount_dist_0_9s": 7.776,
+        "speed_ratio_observed": 1.54,
+        "mount_end_on_walkmesh": true,
+        "post_damage_c1_mounted": false,
+        "post_damage_c2_mount_nodes": 0,
+        "screenshot_basename": "wave4-mount-swoop-coop.png",
+        "screenshot_size": [1280, 720],
+        "mean_luma": 29.32
+      },
+      "arena_holodeck_live_duel_and_zero_rewards": {
+        "ok": true,
+        "term_id": 343,
+        "boss_id": 402,
+        "menu_opened": true,
+        "bystander_hp_before": 150,
+        "bystander_hp_after_telegraph": 150,
+        "xp_delta": 0,
+        "credits_delta": 0,
+        "inv_delta": 0,
+        "boss_kills_delta": 0,
+        "parse": {
+          "practice": true,
+          "outcome": "Victory",
+          "preset_id": "malak_proj",
+          "preset_title": "Darth Malak Projection (Raid)",
+          "elapsed_s": 3.52,
+          "damage_dealt": 2399,
+          "dps": 682.5,
+          "damage_taken": 30,
+          "hits": 3,
+          "crits": 0,
+          "deflects": 0,
+          "parries": 0,
+          "redirects": 0,
+          "mitigation_pct": 0.0,
+          "telegraphs_dodged": 0,
+          "telegraphs_hit": 1,
+          "xp_awarded": 0,
+          "credits_awarded": 0,
+          "loot_awarded": 0,
+          "durability_lost": 0
+        },
+        "screenshot_basename": "wave4-arena-holodeck-duel.png",
+        "screenshot_size": [1280, 720],
+        "mean_luma": 50.51
+      },
+      "mount_interior_ebon_hawk_rejection": {
+        "ok": true,
+        "is_interior": true,
+        "allows_mounts": false,
+        "reject_reason": "Cannot mount indoors.",
+        "host_set_ok": false,
+        "host_set_reason": "Cannot mount indoors.",
+        "ebon_holodeck_term_id": 139
+      }
+    }
+  }
+}

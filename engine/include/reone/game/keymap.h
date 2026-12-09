@@ -79,6 +79,7 @@ enum class KeyAction {
     FormPrev,
     FormNext,
     QuickWheel,
+    ToggleMount,
     Count
 };
 

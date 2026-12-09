@@ -876,6 +876,9 @@ void AttackBuffer::applyEffects(
             attacker.applyEffect(std::move(effect), DurationType::Instant);
         }
         incrementRedirectShotCount();
+        if (auto *defender = dyn_cast<Creature>(&target)) {
+            defender->mutableCombatStats().boltsRedirected += 1;
+        }
         game.floatingText().addMessage(target, "REDIRECTED!");
         if (!graphics::isNoGpuMode()) {
             if (auto atkModel = std::dynamic_pointer_cast<scene::ModelSceneNode>(attacker.sceneNode())) {
@@ -908,6 +911,20 @@ void AttackBuffer::signalAttack(
     bool deflected = attack.result == AttackResultType::Deflected;
     bool parried = attack.result == AttackResultType::Parried;
     bool crit = attack.result == AttackResultType::CriticalHit;
+    if (landed) {
+        attacker.mutableCombatStats().hitsLanded += 1;
+        if (crit) {
+            attacker.mutableCombatStats().critsLanded += 1;
+        }
+    }
+    if (auto *tcStats = dyn_cast<Creature>(&target)) {
+        if (deflected) {
+            tcStats->mutableCombatStats().shotsDeflected += 1;
+        }
+        if (parried) {
+            tcStats->mutableCombatStats().attacksParried += 1;
+        }
+    }
     if (attack.ranged) {
         if (auto *tc = dyn_cast<Creature>(&target)) {
             tc->markUnderRangedFire();

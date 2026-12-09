@@ -532,7 +532,8 @@ enum class CommandType : uint8_t {
     BenchClose = 31,
     MiniGameQuit = 32,   // the owner of the running minigame leaves it
     Stealth = 33,        // param: 1 enter Stealth Mode, 0 leave it (design note stealth)
-    Revive = 34          // target: downed ally host id; param: 1 start/hold channel, 0 cancel
+    Revive = 34,         // target: downed ally host id; param: 1 start/hold channel, 0 cancel
+    ToggleMount = 35     // param: 0 toggle, 1 mount, -1 dismount (MOUNT-1)
 };
 
 const char *commandTypeName(CommandType type);

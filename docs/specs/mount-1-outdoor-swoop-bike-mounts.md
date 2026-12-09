@@ -3,11 +3,11 @@ id: MOUNT-1
 title: Peer-Synced Rideable Swoop Bike Mounts in Open Outdoor Zones
 repo: kotor-unscripted
 milestone: v0.9.0-ux-traversal
-status: Todo
+status: Done
 labels: enhancement, traversal, replication, mounts, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/engine/{include/reone/net/protocol.h,src/libs/game/{coopreplication.cpp,object/creature.cpp}}
-commits: Pending implementation
-validation: Pending Wave 4 C++ GTests + live 2-client outdoor swoop traversal capture
+source_ref: kotor-coop/engine/{include/reone/net/protocol.h,src/libs/game/{coopreplication.cpp,coopsession.cpp,coopfree.cpp,coopgame.cpp,gui/hudcoop.cpp,object/{area,creature}.cpp}}
+commits: Verified in main (MOUNT-1 peer-synced swoop mounts, toggle T & calibrated plc_swpbike2)
+validation: validation/2026-12-09-wave4-arena1-mount1.json
 ---
 
 # [MOUNT-1] Peer-Synced Rideable Swoop Bike Mounts in Open Outdoor Zones

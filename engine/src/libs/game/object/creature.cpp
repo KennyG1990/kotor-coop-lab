@@ -667,6 +667,13 @@ Creature::Creature(
     _perception.hearingRange = 20.0f;
 }
 
+Creature::~Creature() {
+    try {
+        clearMountVisual();
+    } catch (...) {
+    }
+}
+
 void Creature::retireAreaRuntime(
     Pathfinder &pathfinder,
     const std::set<const Object *> &retainedObjects) {
@@ -686,6 +693,7 @@ void Creature::retireAreaRuntime(
     setMovementType(MovementType::None);
     clearFormAuraVisual();
     clearForceBlades();
+    dismount();
     _blockingDoorId = script::kObjectInvalid;
     _blockedEventDoorId = script::kObjectInvalid;
 
@@ -1003,11 +1011,17 @@ float gaitPlaybackRate(float groundSpeed, float clipLength, float clipDistance) 
 
 float Creature::walkSpeed() const {
     resolveMovementSpeeds();
+    if (isMountedOrReplica()) {
+        return _resolvedWalkSpeed * kMountSpeedMultiplier;
+    }
     return _resolvedWalkSpeed * getMovementSpeedFactor();
 }
 
 float Creature::runSpeed() const {
     resolveMovementSpeeds();
+    if (isMountedOrReplica()) {
+        return _resolvedRunSpeed * kMountSpeedMultiplier;
+    }
     return _resolvedRunSpeed * getMovementSpeedFactor();
 }
 
@@ -1348,6 +1362,7 @@ bool Creature::isHeldInPose() const {
 }
 
 void Creature::enterHeldPose() {
+    dismount();
     setMovementType(MovementType::None);
     if (!isKnockedDown()) {
         resumeStateDrivenAnimation();
@@ -1370,6 +1385,7 @@ void Creature::knockDown() {
     if (_dead || isKnockedDown()) {
         return;
     }
+    dismount();
     static constexpr float kDefaultFallLength = 1.0f;
     static constexpr float kDefaultGetUpLength = 1.5f;
 
@@ -1410,6 +1426,7 @@ void Creature::startKnockback(const glm::vec2 &direction, float distance, bool i
     if (_dead || distance <= 0.0f || glm::length(direction) < 1e-4f) {
         return;
     }
+    dismount();
     hitphysics::initKnockback(_knockback, direction, distance, ignoreObstacles);
     snapPresentation();
 }
@@ -1557,6 +1574,15 @@ void Creature::update(float dt) {
         _movementRestricted = false;
     }
     _recentRangedHitTimer = std::max(0.0f, _recentRangedHitTimer - std::max(0.0f, dt));
+    if (_mounted) {
+        auto module = _game.module();
+        auto area = module ? module->area() : nullptr;
+        if (_dead || isInCombat() || _stealthMode || (area && !area->allowsMounts())) {
+            dismount();
+        } else {
+            updateMountVisual(dt);
+        }
+    }
     updateKnockdown(dt);
     updateModelAnimation();
     updateCombat(dt);
@@ -1608,7 +1634,9 @@ void Creature::updateDecay(float dt) {
         return;
     }
     _decayed = true;
-    spawnBodyBag();
+    if (!_practiceActor) {
+        spawnBodyBag();
+    }
     module->area()->destroyObject(*this);
 }
 
@@ -1726,7 +1754,7 @@ void Creature::updateModelAnimation() {
 
     switch (_movementType) {
     case MovementType::Run:
-        anim = resolveCreatureAnimation(_modelType, model->model(), getRunAnimation());
+        anim = resolveCreatureAnimation(_modelType, model->model(), isMountedOrReplica() ? getPauseAnimation() : getRunAnimation());
         if (_talking && !_dead) {
             // The mouth moves while the speaker walks or runs (a soldier
             // delivering a line as he storms in).
@@ -1734,7 +1762,7 @@ void Creature::updateModelAnimation() {
         }
         break;
     case MovementType::Walk:
-        anim = resolveCreatureAnimation(_modelType, model->model(), getWalkAnimation());
+        anim = resolveCreatureAnimation(_modelType, model->model(), isMountedOrReplica() ? getPauseAnimation() : getWalkAnimation());
         if (_talking && !_dead) {
             talkAnim = model->model().getAnimation(getHeadTalkAnimation());
         }
@@ -1786,10 +1814,12 @@ void Creature::updateModelAnimation() {
         // (a run the speaker has since stopped, the last line's talk) go.
         AnimationProperties bodyProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::newOverlaySet | AnimationFlags::propagate);
         // The gait still matches the ground speed under the talking overlay.
-        if (_movementType == MovementType::Run) {
-            bodyProperties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
-        } else if (_movementType == MovementType::Walk) {
-            bodyProperties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
+        if (!isMountedOrReplica()) {
+            if (_movementType == MovementType::Run) {
+                bodyProperties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
+            } else if (_movementType == MovementType::Walk) {
+                bodyProperties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
+            }
         }
         model->playAnimation(*anim, nullptr, std::move(bodyProperties));
         auto talkProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::propagate);
@@ -1807,10 +1837,12 @@ void Creature::updateModelAnimation() {
             // One loop of the walk/run clip covers walkdist/rundist metres;
             // scale playback to the creature's actual speed so the feet match
             // the ground.
-            if (_movementType == MovementType::Run) {
-                properties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
-            } else if (_movementType == MovementType::Walk) {
-                properties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
+            if (!isMountedOrReplica()) {
+                if (_movementType == MovementType::Run) {
+                    properties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
+                } else if (_movementType == MovementType::Walk) {
+                    properties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
+                }
             }
             model->playAnimation(*anim, nullptr, properties);
         }
@@ -2287,17 +2319,29 @@ void Creature::damage(
         _game.floatingText().addMessage(*this, "REVIVE GRACE");
         return;
     }
+    if (!deathEffect && amount > 0) {
+        dismount();
+    }
     int previousHitPoints = _currentHitPoints;
     setLastDamager(damager);
     uint32_t damagerId = getLastDamager();
     _lastDamageTotal = deathEffect ? previousHitPoints : amount;
+    int recordedDamage = 0;
     if (deathEffect) {
         _currentHitPoints = 0; // special case for Death effect
+        recordedDamage = std::max(0, previousHitPoints);
     } else {
         int adjustedAmount = applyDamageToHitPoints(amount, _currentHitPoints);
+        recordedDamage = std::max(0, adjustedAmount);
         if (amount > 0) {
             _game.floatingText().addDamage(
                 *this, amount, adjustedAmount, damagerId);
+        }
+    }
+    if (recordedDamage > 0) {
+        _combatStats.damageTaken += recordedDamage;
+        if (auto *attacker = damager ? dyn_cast<Creature>(damager.get()) : nullptr; attacker && attacker != this) {
+            attacker->mutableCombatStats().damageDealt += recordedDamage;
         }
     }
 
@@ -2337,6 +2381,7 @@ void Creature::damage(
     }
 
     _dead = true;
+    dismount();
     // Blades retract on death, as in retail, whatever held them lit: combat
     // stays active until the round ends, and a script override no longer
     // applies to a corpse.
@@ -2349,8 +2394,10 @@ void Creature::damage(
     removeEffectsOnDeath(_services.resource.twoDas, *this);
     // GetLastKiller: recorded with the death, kept after the death script.
     _lastKiller = damager;
-    if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {
-        killer->addFuryKill();
+    if (!_practiceActor) {
+        if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {
+            killer->addFuryKill();
+        }
     }
     awardKillExperience();
     {
@@ -2372,7 +2419,7 @@ void Creature::damage(
     notifyEncounterGone(true);
 
     // A party member's death is also the module's player-death event.
-    if (_game.party().isMember(*this)) {
+    if (!_practiceActor && _game.party().isMember(*this)) {
         if (auto module = _game.module()) {
             module->raisePlayerDeath(*this);
         }
@@ -3636,6 +3683,9 @@ Faction Creature::reputationFaction() const {
 }
 
 void Creature::awardKillExperience() {
+    if (_practiceActor) {
+        return;
+    }
     // K2 behaviour (design note c11_data): a death outside the party that the player
     // faction is hostile to (reputation 10 or less) gives the party the
     // xptable award, read at the level of the party's experience.
@@ -3751,6 +3801,7 @@ void Creature::runOnNotice(const Object &object, bool heard, bool seen) {
 }
 
 void Creature::activateCombat() {
+    dismount();
     _lightsaberIdlePowerDownPending = false;
     if (_combatState.active) {
         _combatState.shouldDeactivate = false;
@@ -7251,6 +7302,9 @@ bool Creature::stealthWalkOnly() const {
 }
 
 void Creature::setStealthMode(bool on) {
+    if (on) {
+        dismount();
+    }
     if (_stealthMode == on) {
         return;
     }
@@ -7558,6 +7612,150 @@ void Creature::updateForceBlades(float dt) {
             break;
         }
     }
+}
+
+float Creature::mountRiderZOffset() const {
+    if (!isMountedOrReplica()) {
+        return 0.0f;
+    }
+    return kMountRiderZOffset + kMountHoverBaseZ + kMountHoverAmpZ * std::sin(_mountHoverPhase);
+}
+
+bool Creature::canMount(std::string *reasonOut) const {
+    if (_dead || _replicaDowned) {
+        if (reasonOut) {
+            *reasonOut = "Cannot mount while downed.";
+        }
+        return false;
+    }
+    if (isInCombat()) {
+        if (reasonOut) {
+            *reasonOut = "Cannot mount during combat.";
+        }
+        return false;
+    }
+    if (_stealthMode) {
+        if (reasonOut) {
+            *reasonOut = "Cannot mount while stealthed.";
+        }
+        return false;
+    }
+    if (auto *coop = _game.coop()) {
+        for (const auto &ch : coop->activeReviveChannels()) {
+            if (ch.rescuerHostId == _id) {
+                if (reasonOut) {
+                    *reasonOut = "Cannot mount while reviving.";
+                }
+                return false;
+            }
+        }
+    }
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area || !area->allowsMounts()) {
+        if (reasonOut) {
+            *reasonOut = "Cannot mount indoors.";
+        }
+        return false;
+    }
+    return true;
+}
+
+bool Creature::setMounted(bool mounted, std::string *reasonOut) {
+    if (mounted) {
+        if (!canMount(reasonOut)) {
+            return false;
+        }
+        if (!_mounted) {
+            _mounted = true;
+            _mountHoverPhase = 0.0f;
+            _animDirty = true;
+            setLightsabersPowered(false, true);
+        }
+        updateMountVisual(0.0f);
+        updateTransform();
+        return true;
+    }
+    dismount();
+    return true;
+}
+
+void Creature::dismount() {
+    bool was = _mounted;
+    _mounted = false;
+    clearMountVisual();
+    if (was) {
+        _animDirty = true;
+        updateTransform();
+    }
+}
+
+void Creature::setReplicaMounted(bool mounted) {
+    if (_replicaMounted == mounted) {
+        return;
+    }
+    _replicaMounted = mounted;
+    if (!mounted) {
+        _mountHoverPhase = 0.0f;
+    }
+    _animDirty = true;
+    updateTransform();
+}
+
+void Creature::updateTransform() {
+    Object::updateTransform();
+    if (isMountedOrReplica() && _sceneNode && !_stunt) {
+        glm::vec3 visualPos = _position + glm::vec3(0.0f, 0.0f, mountRiderZOffset());
+        glm::mat4 tr = glm::translate(glm::mat4(1.0f), visualPos) * glm::mat4_cast(_orientation);
+        _sceneNode->setLocalTransform(tr);
+    }
+}
+
+void Creature::updateMountVisual(float dt) {
+    if (!_mounted) {
+        clearMountVisual();
+        return;
+    }
+    constexpr float kTwoPi = 6.28318530718f;
+    _mountHoverPhase = std::fmod(_mountHoverPhase + std::max(0.0f, dt) * 3.2f, kTwoPi);
+    if (!graphics::isNoGpuMode() && !_sceneName.empty()) {
+        auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+        if (!_mountSceneNode) {
+            std::shared_ptr<graphics::Model> model;
+            for (const char *cand : {"plc_swpbike2", "plc_swpbike1", "plc_swpbike01"}) {
+                if (auto loaded = _services.resource.models.get(cand)) {
+                    model = std::move(loaded);
+                    break;
+                }
+            }
+            if (model) {
+                if (auto node = sceneGraph.newModel(*model, scene::ModelUsage::Placeable)) {
+                    node->setDrawDistance(_game.options().graphics.drawDistance);
+                    sceneGraph.addRoot(node);
+                    _mountSceneNode = std::move(node);
+                }
+            }
+        }
+        if (_mountSceneNode) {
+            float facing = getFacing();
+            glm::vec3 fwd(-std::sin(facing), std::cos(facing), 0.0f);
+            float hoverZ = kMountHoverBaseZ + kMountHoverAmpZ * std::sin(_mountHoverPhase);
+            glm::vec3 bikePos = _position + fwd * kMountForwardOffsetY + glm::vec3(0.0f, 0.0f, hoverZ);
+            glm::mat4 tr = glm::translate(glm::mat4(1.0f), bikePos);
+            tr = glm::rotate(tr, facing + kMountYawOffset, glm::vec3(0.0f, 0.0f, 1.0f));
+            tr = glm::scale(tr, glm::vec3(kMountModelScale));
+            _mountSceneNode->setLocalTransform(tr);
+        }
+    }
+    updateTransform();
+}
+
+void Creature::clearMountVisual() {
+    if (_mountSceneNode && !_sceneName.empty()) {
+        auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+        sceneGraph.removeRoot(*_mountSceneNode);
+    }
+    _mountSceneNode.reset();
 }
 
 } // namespace game

@@ -633,6 +633,9 @@ public:
     bool startHoldRevive();
     void cancelHoldRevive();
 
+    /** Peer-synced outdoor swoop bike mount toggle (`MOUNT-1`). */
+    bool requestToggleMount(Creature &actor, int mode = 0);
+
     StoreSession &storeSession() { return _storeSession; }
     const StoreSession &storeSession() const { return _storeSession; }
     StoreGUI *storeGUI() { return _store.get(); }

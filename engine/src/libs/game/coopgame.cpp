@@ -2101,9 +2101,28 @@ void Game::initCoopConsole() {
             }
             return std::minmax(*first, *second);
         };
+        auto isStillInAnyDuel = [&](uint32_t id) {
+            return std::any_of(_coopDuels.begin(), _coopDuels.end(), [id](const auto &kv) {
+                return kv.first.first == id || kv.first.second == id;
+            });
+        };
+        auto originalMinOneHP = [&](uint32_t id, bool currentVal) {
+            for (const auto &[p, b] : _coopDuels) {
+                if (p.first == id) {
+                    return b.first;
+                }
+                if (p.second == id) {
+                    return b.second;
+                }
+            }
+            return currentVal;
+        };
         auto finish = [&](std::pair<uint32_t, uint32_t> pair, std::pair<bool, bool> before) {
             reputes.setDuel(pair.first, pair.second, false);
             for (auto [id, minOne] : {std::make_pair(pair.first, before.first), std::make_pair(pair.second, before.second)}) {
+                if (isStillInAnyDuel(id)) {
+                    continue;
+                }
                 if (auto creature = getObjectById<Creature>(id)) {
                     creature->setMinOneHP(minOne);
                     creature->clearAllActions(true); // stop swinging at each other
@@ -2118,7 +2137,9 @@ void Game::initCoopConsole() {
                 throw std::runtime_error("coopduel: both must be living creatures");
             }
             if (!_coopDuels.count(pair)) {
-                _coopDuels[pair] = {first->isMinOneHP(), second->isMinOneHP()};
+                _coopDuels[pair] = {
+                    originalMinOneHP(pair.first, first->isMinOneHP()),
+                    originalMinOneHP(pair.second, second->isMinOneHP())};
             }
             first->setMinOneHP(true);
             second->setMinOneHP(true);
@@ -2131,14 +2152,16 @@ void Game::initCoopConsole() {
                 auto pair = pairOf(2);
                 auto found = _coopDuels.find(pair);
                 if (found != _coopDuels.end()) {
-                    finish(found->first, found->second);
+                    auto before = found->second;
                     _coopDuels.erase(found);
-                }
-            } else {
-                for (const auto &[pair, before] : _coopDuels) {
                     finish(pair, before);
                 }
+            } else {
+                auto saved = std::move(_coopDuels);
                 _coopDuels.clear();
+                for (const auto &[pair, before] : saved) {
+                    finish(pair, before);
+                }
                 reputes.clearDuels();
             }
             _console.printLine("{\"duel\":\"ended\",\"left\":" + std::to_string(_coopDuels.size()) + "}");
@@ -2476,6 +2499,58 @@ void Game::initCoopConsole() {
             }
         }
         out["active_revives"] = std::move(chans);
+        _console.printLine(boost::json::serialize(out));
+    });
+    _console.registerCommand("coopmount", "toggle or set outdoor swoop bike mount: coopmount [on|off|toggle]", [this](const ConsoleArgs &args) {
+        auto leader = _party.getLeader();
+        if (!leader) {
+            throw std::runtime_error("coopmount: no active party leader");
+        }
+        int mode = 0;
+        if (args[1]) {
+            std::string arg(*args[1]);
+            if (arg == "on" || arg == "1") {
+                mode = 1;
+            } else if (arg == "off" || arg == "0") {
+                mode = -1;
+            } else if (arg != "toggle") {
+                throw std::runtime_error("Usage: coopmount [on|off|toggle]");
+            }
+        }
+        bool ok = requestToggleMount(*leader, mode);
+        boost::json::object out;
+        out["ok"] = ok;
+        out["mounted"] = leader->isMountedOrReplica();
+        out["is_client"] = _coop && _coop->isClient();
+        out["run_speed"] = leader->runSpeed();
+        _console.printLine(boost::json::serialize(out));
+    });
+    _console.registerCommand("coopmountstat", "print Wave 4 swoop mount diagnostics JSON", [this](const ConsoleArgs &) {
+        auto leader = _party.getLeader();
+        auto area = _module ? _module->area() : nullptr;
+        boost::json::object out;
+        out["ok"] = true;
+        out["mounted"] = leader ? leader->isMounted() : false;
+        out["replica_mounted"] = leader ? leader->isReplicaMounted() : false;
+        out["is_mounted_or_replica"] = leader ? leader->isMountedOrReplica() : false;
+        std::string reason;
+        bool canMount = leader ? leader->canMount(&reason) : false;
+        out["can_mount"] = canMount;
+        out["reject_reason"] = reason;
+        out["is_interior"] = area ? area->isInterior() : true;
+        out["allows_mounts"] = area ? area->allowsMounts() : false;
+        out["in_combat"] = leader ? leader->isInCombat() : false;
+        out["stealthed"] = leader ? leader->isStealthed() : false;
+        out["run_speed"] = leader ? leader->runSpeed() : 0.0f;
+        out["walk_speed"] = leader ? leader->walkSpeed() : 0.0f;
+        out["has_visual_node"] = leader ? leader->hasMountVisualNode() : false;
+        out["client_mount_nodes"] = _coop ? static_cast<int64_t>(_coop->clientMountVisualCount()) : 0;
+        if (leader) {
+            const auto &p = leader->position();
+            out["pos"] = boost::json::array {p.x, p.y, p.z};
+        } else {
+            out["pos"] = boost::json::array {0.0, 0.0, 0.0};
+        }
         _console.printLine(boost::json::serialize(out));
     });
 }

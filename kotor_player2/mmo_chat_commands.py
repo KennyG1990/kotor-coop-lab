@@ -48,9 +48,37 @@ class ChatAndInteractionsMixin:
             return "Use a Master Crafting Workbench in hubs or click Resource Veins in the wilderness."
         if vlow in ('!join', '!jedi', '!sith', '!factions', '!rep', '!perks', '!leave', '!quest', '!hidden', '!prestige'):
             return "Speak with physical Faction HQ Leaders/Officers or open an Operations Board."
-        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar', '!hire', '!dismiss', '!merc', '!mercs', '!squad', '!bounty', '!title', '!titles', '!event'):
-            return "Use world terminals (Kolto Station, Operations Board), click players/mercs directly, or press ESC -> Mod Menu."
+        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar', '!hire', '!dismiss', '!merc', '!mercs', '!squad', '!bounty', '!title', '!titles', '!event', '!holodeck', '!practice'):
+            return "Use world terminals (Kolto Station, Operations Board, Combat Holodeck), click players/mercs directly, or press ESC -> Mod Menu."
         return "Player !commands are disabled. Interact physically with Ebon Hawk, terminals, NPCs, or other players."
+
+    def _handle_holodeck_command(self, speaker: str, guest_entry: dict, arg: str, clients, now: float):
+        hmgr = getattr(self, 'holodeck_mgr', None)
+        if hmgr is None:
+            return
+        cid = guest_entry.get('id')
+        parts = str(arg or '').strip().lower().split()
+        sub = parts[0] if parts else ''
+        if sub in ('stop', 'reset', 'end'):
+            if hmgr.has_active_session():
+                hmgr.stop_session(self, reason='Reset', now=now)
+            else:
+                self._say_to_player(speaker, guest_entry, f"{speaker}: no active Holodeck practice bout.")
+            return
+        if sub == 'parse':
+            if cid is not None:
+                comlink_mod.open_holodeck_parse_menu(self, int(cid), speaker, guest_entry)
+            return
+        if sub == 'join':
+            _, msg = hmgr.join_active(self, speaker, guest_entry, now=now)
+            self._say_to_player(speaker, guest_entry, msg)
+            return
+        if sub in raids_mod.HOLODECK_PRESET_BY_ID:
+            _, msg = hmgr.start_bout(self, speaker, guest_entry, sub, clients=clients, now=now)
+            self._say_to_player(speaker, guest_entry, msg)
+            return
+        if cid is not None:
+            comlink_mod.open_holodeck_menu(self, int(cid), speaker, guest_entry, page=0)
 
     def _is_admin_player(self, speaker: str) -> bool:
         who = str(speaker or '').strip().lower()
@@ -1370,6 +1398,8 @@ class ChatAndInteractionsMixin:
                 self._say(msg)
             elif vlow == '!taunt':
                 comlink_mod.taunt_nearest_hostile(self, guest, speaker)
+            elif vlow in ('!holodeck', '!practice'):
+                self._handle_holodeck_command(speaker, guest, arg, clients, now)
             elif vlow == '!status':
                 prec = self._ensure_player(speaker)
                 lvl = self._effective_level(guest)
@@ -2283,6 +2313,8 @@ class ChatAndInteractionsMixin:
                             self._say(f"[SABOTAGE] {pname} disabled hostile relay ({q['progress']}/{tgt}).")
             elif role == 'conquest_beacon':
                 comlink_mod.open_conquest_beacon_menu(self, int(cid), pname, guest)
+            elif role == 'holodeck_term':
+                comlink_mod.open_holodeck_menu(self, int(cid), pname, guest, page=0)
             elif role == 'field_quartermaster':
                 comlink_mod.open_field_quartermaster_menu(self, int(cid), pname, guest)
             elif role == 'rift_holo':

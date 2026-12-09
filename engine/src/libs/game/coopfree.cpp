@@ -3025,6 +3025,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         creature->clearAllActions();
         creature->setPosition(glm::vec3(x, y, z));
         area->snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f);
+        if (creature->isMounted() && !area->allowsMounts()) {
+            creature->dismount();
+        }
         if (args.size() >= 6) {
             int hpVal = 0;
             if (!parseInt(args[5], hpVal)) {
@@ -3080,6 +3083,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         creature->clearAllActions();
         creature->setPosition(glm::vec3(x, y, z));
         area->snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f);
+        if (creature->isMounted() && !area->allowsMounts()) {
+            creature->dismount();
+        }
         client->sheetSent.clear();
         client->guestSent.clear();
         hostSyncGuest(*client, true);
@@ -6032,6 +6038,90 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["guest"] = client->name;
         out["npc_cid"] = npcCid;
         out["target_cid"] = static_cast<int>(player->id());
+        return "";
+    }
+
+    if (op == "set_mount") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox set_mount <who> <0|1>";
+        }
+        auto *client = findClient(args[1]);
+        std::shared_ptr<Creature> creature;
+        if (client) {
+            creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        } else {
+            int objId = 0;
+            if (parseInt(args[1], objId) && objId > 0) {
+                creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objId));
+            }
+        }
+        if (!creature || !creature->isRuntimeLive()) {
+            return client ? "that player's character is not here" : "no such player or creature";
+        }
+        int wantInt = 0;
+        if (!parseInt(args[2], wantInt) || (wantInt != 0 && wantInt != 1)) {
+            return "coopsandbox set_mount: state must be 0 or 1";
+        }
+        std::string reason;
+        bool applied = creature->setMounted(wantInt == 1, &reason);
+        out["ok"] = applied;
+        out["id"] = creature->id();
+        out["mounted"] = creature->isMounted();
+        out["reason"] = reason;
+        return "";
+    }
+
+    if (op == "set_practice") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox set_practice <obj_id> <0|1>";
+        }
+        int objId = 0;
+        int flag = 0;
+        if (!parseInt(args[1], objId) || objId <= 0 || !parseInt(args[2], flag) || (flag != 0 && flag != 1)) {
+            return "coopsandbox set_practice: invalid argument";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objId));
+        if (!creature || !creature->isRuntimeLive()) {
+            return "no such creature";
+        }
+        creature->setPracticeActor(flag == 1);
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["practice"] = creature->isPracticeActor();
+        return "";
+    }
+
+    if (op == "combat_stats") {
+        if (args.size() < 2) {
+            return "Usage: coopsandbox combat_stats <who_or_id> [reset]";
+        }
+        auto *client = findClient(args[1]);
+        std::shared_ptr<Creature> creature;
+        if (client) {
+            creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
+        } else {
+            int objId = 0;
+            if (parseInt(args[1], objId) && objId > 0) {
+                creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objId));
+            }
+        }
+        if (!creature) {
+            return "no such creature";
+        }
+        const auto &cs = creature->combatStats();
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["damage_dealt"] = cs.damageDealt;
+        out["damage_taken"] = cs.damageTaken;
+        out["hits_landed"] = cs.hitsLanded;
+        out["crits_landed"] = cs.critsLanded;
+        out["shots_deflected"] = cs.shotsDeflected;
+        out["attacks_parried"] = cs.attacksParried;
+        out["bolts_redirected"] = cs.boltsRedirected;
+        if (args.size() >= 3 && args[2] == "reset") {
+            creature->resetCombatStats();
+            out["reset"] = true;
+        }
         return "";
     }
 

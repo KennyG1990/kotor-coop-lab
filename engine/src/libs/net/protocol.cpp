@@ -75,7 +75,7 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::Revive);
+           value <= static_cast<uint8_t>(CommandType::ToggleMount);
 }
 
 bool validCommandReject(uint8_t value) {
@@ -772,6 +772,8 @@ const char *commandTypeName(CommandType type) {
         return "stealth";
     case CommandType::Revive:
         return "revive";
+    case CommandType::ToggleMount:
+        return "toggle_mount";
     }
     return "unknown";
 }

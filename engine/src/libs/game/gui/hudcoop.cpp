@@ -716,7 +716,8 @@ void HUD::renderQuickWheelAndFormPill() {
     }
     int activeForm = leader->activeForm();
     bool wheelOpen = _game.quickWheel().isOpen();
-    if (!knowsAnyForm && activeForm == forms::kNoForm && !wheelOpen) {
+    bool mounted = leader->isMountedOrReplica();
+    if (!knowsAnyForm && activeForm == forms::kNoForm && !wheelOpen && !mounted) {
         return;
     }
 
@@ -730,33 +731,36 @@ void HUD::renderQuickWheelAndFormPill() {
             _services.graphics.context.withDepthMask(false, [&]() {
                 _services.graphics.context.withFaceCullMode(FaceCullMode::None, [&]() {
                     _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
+                        float baseCenterX = static_cast<float>(options.width) * 0.5f;
+                        float baseBottomY = static_cast<float>(options.height) - 122.0f * scale;
+                        if (_gui) {
+                            if (auto btn0 = findControl<gui::Button>("BTN_ACTION0")) {
+                                auto btn3 = findControl<gui::Button>("BTN_ACTION3");
+                                auto up0 = findControl<gui::Button>("BTN_ACTIONUP0");
+                                const auto &off = _gui->controlOffset();
+                                float left = static_cast<float>(off.x + btn0->extent().left);
+                                float right = btn3 ? static_cast<float>(off.x + btn3->extent().left + btn3->extent().width)
+                                                   : (left + static_cast<float>(btn0->extent().width) * 4.0f);
+                                baseCenterX = (left + right) * 0.5f;
+                                int topExt = up0 ? std::min(btn0->extent().top, up0->extent().top) : btn0->extent().top;
+                                if (auto descLbl = findControl<gui::Label>("LBL_ACTIONDESC"); descLbl && descLbl->isVisible()) {
+                                    topExt = std::min(topExt, descLbl->extent().top);
+                                }
+                                baseBottomY = static_cast<float>(off.y + topExt) - 8.0f * scale;
+                            }
+                        }
+
                         // 1. Dedicated Form Pill above the personal action bar
+                        float nextPillBottom = baseBottomY;
                         if (knowsAnyForm || activeForm != forms::kNoForm) {
                             std::string fName = activeForm != forms::kNoForm ? forms::shortFormName(activeForm) : "No Form";
                             std::string pillText = "[F2/F3] " + fName + (activeForm != forms::kNoForm ? " *" : "");
                             float textScale = scale * 0.82f;
                             float pillW = std::max(168.0f * scale, font.measure(pillText, textScale) + 20.0f * scale);
                             float pillH = 24.0f * scale;
-                            float centerX = static_cast<float>(options.width) * 0.5f;
-                            float pillBottom = static_cast<float>(options.height) - 122.0f * scale;
-                            if (_gui) {
-                                if (auto btn0 = findControl<gui::Button>("BTN_ACTION0")) {
-                                    auto btn3 = findControl<gui::Button>("BTN_ACTION3");
-                                    auto up0 = findControl<gui::Button>("BTN_ACTIONUP0");
-                                    const auto &off = _gui->controlOffset();
-                                    float left = static_cast<float>(off.x + btn0->extent().left);
-                                    float right = btn3 ? static_cast<float>(off.x + btn3->extent().left + btn3->extent().width)
-                                                       : (left + static_cast<float>(btn0->extent().width) * 4.0f);
-                                    centerX = (left + right) * 0.5f;
-                                    int topExt = up0 ? std::min(btn0->extent().top, up0->extent().top) : btn0->extent().top;
-                                    if (auto descLbl = findControl<gui::Label>("LBL_ACTIONDESC"); descLbl && descLbl->isVisible()) {
-                                        topExt = std::min(topExt, descLbl->extent().top);
-                                    }
-                                    pillBottom = static_cast<float>(off.y + topExt) - 8.0f * scale;
-                                }
-                            }
-                            float pillX = std::clamp(centerX - pillW * 0.5f, 8.0f, static_cast<float>(options.width) - pillW - 8.0f);
-                            float pillY = std::clamp(pillBottom - pillH, 6.0f, static_cast<float>(options.height) - pillH - 6.0f);
+                            float pillX = std::clamp(baseCenterX - pillW * 0.5f, 8.0f, static_cast<float>(options.width) - pillW - 8.0f);
+                            float pillY = std::clamp(nextPillBottom - pillH, 6.0f, static_cast<float>(options.height) - pillH - 6.0f);
+                            nextPillBottom = pillY - 4.0f * scale;
 
                             glm::vec3 specColor(0.62f, 0.72f, 0.84f);
                             if (activeForm != forms::kNoForm) {
@@ -767,6 +771,22 @@ void HUD::renderQuickWheelAndFormPill() {
                             fillRect(_services, {pillX - 1.5f, pillY - 1.5f}, {pillW + 3.0f, pillH + 3.0f}, borderCol);
                             fillRect(_services, {pillX, pillY}, {pillW, pillH}, glm::vec4(0.05f, 0.07f, 0.12f, 0.90f));
                             font.render(pillText, glm::vec3(pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0f),
+                                        textCol, TextGravity::CenterCenter, textScale);
+                        }
+
+                        // 1b. Active Swoop Mount Pill (`MOUNT-1`)
+                        if (mounted) {
+                            std::string mountText = "SWOOP MOUNTED  [T] DISMOUNT";
+                            float textScale = scale * 0.78f;
+                            float pillW = std::max(210.0f * scale, font.measure(mountText, textScale) + 22.0f * scale);
+                            float pillH = 22.0f * scale;
+                            float pillX = std::clamp(baseCenterX - pillW * 0.5f, 8.0f, static_cast<float>(options.width) - pillW - 8.0f);
+                            float pillY = std::clamp(nextPillBottom - pillH, 6.0f, static_cast<float>(options.height) - pillH - 6.0f);
+                            glm::vec4 borderCol(0.28f, 0.82f, 0.98f, 0.95f);
+                            glm::vec4 textCol(0.84f, 0.96f, 1.0f, 1.0f);
+                            fillRect(_services, {pillX - 1.5f, pillY - 1.5f}, {pillW + 3.0f, pillH + 3.0f}, borderCol);
+                            fillRect(_services, {pillX, pillY}, {pillW, pillH}, glm::vec4(0.04f, 0.08f, 0.14f, 0.92f));
+                            font.render(mountText, glm::vec3(pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0f),
                                         textCol, TextGravity::CenterCenter, textScale);
                         }
 

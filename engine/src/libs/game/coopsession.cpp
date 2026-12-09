@@ -297,8 +297,10 @@ CoopSession::~CoopSession() {
             }
         }
         clearClientForceBlades(0);
+        clearClientMountVisual(0);
     } catch (...) {
         _clientForceBlades.clear();
+        _clientMountNodes.clear();
     }
     _flyingSabers.clear();
     _reviveManager.clear();
@@ -1813,6 +1815,21 @@ void CoopSession::beforeTick() {
                             hostCancelReviveByRescuer(targets.actor->id());
                         }
                         session = true;
+                    } else if (reason == CommandReject::None && !session && command.type == CommandType::ToggleMount) {
+                        if (!targets.actor) {
+                            reason = CommandReject::ActorUnavailable;
+                        } else {
+                            bool want = command.param > 0 ? true : (command.param < 0 ? false : !targets.actor->isMounted());
+                            std::string why;
+                            if (!targets.actor->setMounted(want, &why)) {
+                                reason = CommandReject::Busy;
+                                hostNotice(client, NoticeKind::Refusal, why.empty() ? "Cannot mount here." : why);
+                            } else {
+                                hostNotice(client, NoticeKind::Info,
+                                           targets.actor->isMounted() ? "Swoop bike summoned." : "Swoop bike dismissed.");
+                            }
+                        }
+                        session = true;
                     } else if (reason == CommandReject::None && !session && targets.actor &&
                                (command.type == CommandType::MoveTo || command.type == CommandType::Attack ||
                                 command.type == CommandType::UsePower || command.type == CommandType::UseItem ||
@@ -2322,6 +2339,23 @@ bool CoopSession::clientRequestRevive(uint32_t targetHostId, bool active) {
     command.actor = controlled;
     command.target = active ? targetHostId : 0u;
     command.param = active ? 1 : 0;
+    submitCommand(command);
+    return true;
+}
+
+bool CoopSession::sendToggleMount(int32_t mode) {
+    if (!isClient()) {
+        return false;
+    }
+    uint32_t controlled = controlledHostId();
+    if (controlled == 0) {
+        return false;
+    }
+    Command command;
+    command.type = CommandType::ToggleMount;
+    command.actor = controlled;
+    command.target = 0u;
+    command.param = std::clamp(mode, -1, 1);
     submitCommand(command);
     return true;
 }
@@ -3107,8 +3141,10 @@ void CoopSession::clientEnterModule() {
             }
         }
         clearClientForceBlades(0);
+        clearClientMountVisual(0);
     } catch (...) {
         _clientForceBlades.clear();
+        _clientMountNodes.clear();
     }
     _flyingSabers.clear();
     _clientRevives.clear();
@@ -3414,6 +3450,7 @@ void CoopSession::clientTick(float dt) {
     }
     clientUpdateProjectiles(dt);
     clientUpdateForceBlades(dt);
+    clientSyncMountVisuals(dt);
     clientPromptReady();
 }
 
@@ -3613,6 +3650,7 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
             module->area()->destroyObject(*object);
         }
         _ids.unbindHost(id);
+        clearClientMountVisual(id);
         _replicas.erase(it);
         return;
     }
@@ -4227,6 +4265,88 @@ void CoopSession::clientUpdateForceBlades(float dt) {
     }
 }
 
+static void applySwoopMountTransform(scene::ModelSceneNode &node, const glm::vec3 &pos, float facing, float hoverPhase) {
+    glm::vec3 fwd(-std::sin(facing), std::cos(facing), 0.0f);
+    float hoverZ = Creature::kMountHoverBaseZ + Creature::kMountHoverAmpZ * std::sin(hoverPhase);
+    glm::vec3 bikePos = pos + fwd * Creature::kMountForwardOffsetY + glm::vec3(0.0f, 0.0f, hoverZ);
+    glm::mat4 tr = glm::translate(glm::mat4(1.0f), bikePos);
+    tr = glm::rotate(tr, facing + Creature::kMountYawOffset, glm::vec3(0.0f, 0.0f, 1.0f));
+    tr = glm::scale(tr, glm::vec3(Creature::kMountModelScale));
+    node.setLocalTransform(tr);
+}
+
+void CoopSession::clearClientMountVisual(uint32_t hostId) {
+    auto removeOne = [&](ClientMountVisual &entry) {
+        if (entry.node) {
+            auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+            sceneGraph.removeRoot(*entry.node);
+        }
+    };
+    if (hostId == 0) {
+        for (auto &[id, entry] : _clientMountNodes) {
+            removeOne(entry);
+        }
+        _clientMountNodes.clear();
+        return;
+    }
+    if (auto it = _clientMountNodes.find(hostId); it != _clientMountNodes.end()) {
+        removeOne(it->second);
+        _clientMountNodes.erase(it);
+    }
+}
+
+void CoopSession::clientSyncMountVisuals(float dt) {
+    constexpr float kTwoPi = 6.28318530718f;
+    float step = std::max(0.0f, dt);
+    std::set<uint32_t> activeIds;
+    for (const auto &[hostId, replica] : _replicas) {
+        if (!replica.localId || replica.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
+            continue;
+        }
+        auto creature = std::dynamic_pointer_cast<Creature>(_game.getObjectById(replica.localId));
+        if (!creature || creature->isDead() || !creature->visible() ||
+            creature->sceneNode() == nullptr || !creature->isReplicaMounted()) {
+            continue;
+        }
+        activeIds.insert(hostId);
+        auto &vis = _clientMountNodes[hostId];
+        vis.hoverPhase = std::fmod(vis.hoverPhase + step * 3.2f, kTwoPi);
+        creature->setMountHoverPhase(vis.hoverPhase);
+        creature->updateTransform();
+        if (!graphics::isNoGpuMode() && !vis.node) {
+            std::shared_ptr<graphics::Model> model;
+            for (const char *cand : {"plc_swpbike2", "plc_swpbike1", "plc_swpbike01"}) {
+                if (auto loaded = _game._services.resource.models.get(cand)) {
+                    model = std::move(loaded);
+                    break;
+                }
+            }
+            if (model) {
+                auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+                if (auto node = sceneGraph.newModel(*model, scene::ModelUsage::Placeable)) {
+                    node->setDrawDistance(_game.options().graphics.drawDistance);
+                    sceneGraph.addRoot(node);
+                    vis.node = std::move(node);
+                }
+            }
+        }
+        if (vis.node) {
+            applySwoopMountTransform(*vis.node, creature->position(), creature->getFacing(), vis.hoverPhase);
+        }
+    }
+    for (auto it = _clientMountNodes.begin(); it != _clientMountNodes.end();) {
+        if (!activeIds.count(it->first)) {
+            if (it->second.node) {
+                auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+                sceneGraph.removeRoot(*it->second.node);
+            }
+            it = _clientMountNodes.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void CoopSession::clientMirrorParty() {
     if (!isClient() || !_moduleLoaded) {
         return;
@@ -4367,6 +4487,10 @@ void CoopSession::present(float alpha) {
                     tr = glm::rotate(tr, glm::radians(65.0f), glm::vec3(1.0f, 0.0f, 0.0f));
                     bfIt->second.nodes[i]->setLocalTransform(tr);
                 }
+            }
+            if (auto mtIt = _clientMountNodes.find(id); mtIt != _clientMountNodes.end() && mtIt->second.node) {
+                applySwoopMountTransform(*mtIt->second.node, glm::vec3(position.x, position.y, position.z),
+                                         facing, mtIt->second.hoverPhase);
             }
         }
     }

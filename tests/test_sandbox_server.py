@@ -1876,7 +1876,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             # All 3 City Hub Terminals spawned in safe Spaceport Hub (manm26aa) + HUD Safe Zone ON;
             # click ebon_board -> remote ModMenu -> !_menu 0 boards ebo_m12aa -> Galaxy Map -> Boarding Ramp -> fp_enclave!
             hub_host = hosts['manm26aa']
-            self.assertEqual({p['role'] for p in hub_host.placeables}, {'ebon_board', 'kolto_tank', 'ops_board', 'craft_bench'})
+            self.assertEqual({p['role'] for p in hub_host.placeables}, {'ebon_board', 'kolto_tank', 'ops_board', 'craft_bench', 'holodeck_term'})
             board_term = next(p for p in hub_host.placeables if p['role'] == 'ebon_board')
             self.assertTrue(board_term['tag'].startswith('mmo_'))
             hub_host.interactions.append(
@@ -1903,7 +1903,7 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertIn(f':{ebo["port"]}', hub_host.redirects[0][1])
 
             # Inside Ebon Hawk: Galaxy Map + Boarding Ramp + Kolto Locker spawned; chart Flashpoint & disembark!
-            self.assertEqual({p['role'] for p in ebo_host.placeables}, {'galaxy_map', 'ebon_ramp', 'kolto_tank'})
+            self.assertEqual({p['role'] for p in ebo_host.placeables}, {'galaxy_map', 'ebon_ramp', 'kolto_tank', 'holodeck_term'})
             gmap = next(p for p in ebo_host.placeables if p['role'] == 'galaxy_map')
             ebo_host.interactions.append(
                 dict(clientId=7, player='Kael', actorId=200, targetId=gmap['id'], tag=gmap['tag'], role='galaxy_map')
@@ -2263,9 +2263,9 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
                 cluster.ensure_shard('ebo_m12aa')
                 cluster.ensure_shard('danm14aa')
                 for zname, expected_roles in (
-                    ('tar_m02aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44}),
-                    ('manm26aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44}),
-                    ('ebo_m12aa', {'galaxy_map': 23, 'ebon_ramp': 53, 'kolto_tank': 39}),
+                    ('tar_m02aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44, 'holodeck_term': 53}),
+                    ('manm26aa', {'ebon_board': 53, 'kolto_tank': 39, 'ops_board': 23, 'craft_bench': 44, 'holodeck_term': 53}),
+                    ('ebo_m12aa', {'galaxy_map': 23, 'ebon_ramp': 53, 'kolto_tank': 39, 'holodeck_term': 53}),
                     ('danm14aa', {'local_transit': 53, 'craft_node_0': 14, 'craft_node_1': 9, 'craft_node_2': 44, 'conquest_beacon': 53}),
                 ):
                     by_role = {p['role']: p['appearance'] for p in hosts[zname].placeables}

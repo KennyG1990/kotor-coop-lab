@@ -144,6 +144,7 @@ def open_shop_tier_menu(daemon, cid: int, pname: str, guest_entry: dict, tier: i
     return daemon.send_remote_menu(int(cid), spec, actions)
 
 
+
 def open_sell_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
     try:
         credits, items = econ.inspect_inventory(daemon, guest_entry, pname)
@@ -196,6 +197,7 @@ def open_sell_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 
         'back': 'Close',
     }
     return daemon.send_remote_menu(int(cid), spec, actions)
+
 
 
 def open_bank_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
@@ -396,6 +398,7 @@ def open_faction_leads_menu(daemon, cid: int, pname: str, guest_entry: dict, pag
     return daemon.send_remote_menu(int(cid), spec, actions)
 
 
+
 def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     prec = daemon._ensure_player(pname, refresh_from_disk=True)
     rep_map = prec.get('reputation') or {}
@@ -505,6 +508,7 @@ def open_influence_book_menu(daemon, cid: int, pname: str, guest_entry: dict, pa
         'back': 'Close',
     })
     return daemon.send_remote_menu(int(cid), spec, actions)
+
 
 
 def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
@@ -691,6 +695,7 @@ def open_titles_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int 
     return daemon.send_remote_menu(int(cid), spec, actions)
 
 
+
 def taunt_nearest_hostile(daemon, guest_entry: dict, speaker: str) -> tuple[bool, str]:
     """Pull nearest live boss or camp/patrol enemy onto `speaker` via `coopsandbox taunt`."""
     gpos = (guest_entry.get('guest') or {}).get('position') or daemon.districts.get('hub_plaza') or (0.0, 0.0, 0.0)
@@ -707,6 +712,11 @@ def taunt_nearest_hostile(daemon, guest_entry: dict, speaker: str) -> tuple[bool
             wps = pat.get('waypoints') or (gpos,)
             ppos = wps[int(pat.get('wp_idx') or 0) % len(wps)]
             candidates.append((math.dist(gpos[:2], ppos[:2]), int(pat['mob_id']), 'Patrol'))
+    hmgr = getattr(daemon, 'holodeck_mgr', None)
+    if hmgr is not None and hmgr.has_active_session():
+        for mid, mrec in (hmgr.session.get('mobs') or {}).items():
+            mpos = mrec.get('pos') or gpos
+            candidates.append((math.dist(gpos[:2], mpos[:2]), int(mid), str(mrec.get('name') or 'Holodeck')))
     if not candidates:
         msg = f"{speaker}: no active boss or hostile targets nearby to taunt."
         daemon._say_to_player(speaker, guest_entry, msg)
@@ -908,6 +918,7 @@ def open_field_quartermaster_menu(daemon, cid: int, pname: str, guest_entry: dic
     return daemon.send_remote_menu(int(cid), spec, actions)
 
 
+
 def open_conquest_map_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
     """Paginated Galaxy War Map `ModMenuScreen` displaying live 12-faction territory ownership."""
     cmgr = getattr(daemon, 'conquest_mgr', None)
@@ -954,4 +965,134 @@ def open_conquest_map_menu(daemon, cid: int, pname: str, guest_entry: dict, page
         'back': 'Close',
     }
     return daemon.send_remote_menu(int(cid), spec, actions)
+
+
+def open_holodeck_parse_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    """Open latest Combat Holodeck DPS/mitigation parse summary (`ARENA-1`)."""
+    hmgr = getattr(daemon, 'holodeck_mgr', None)
+    parse = hmgr.last_parse.get(pname) if hmgr is not None else None
+    if not parse:
+        lines = [
+            'No practice parses recorded yet.',
+            'Select any encounter from the Holodeck',
+            'menu to measure DPS, crits, and deflects.',
+        ]
+    else:
+        lines = [
+            f"Bout: {parse['preset_title']} ({parse['outcome']})",
+            f"Time: {parse['elapsed_s']:.1f}s | DPS: {parse['dps']:.1f}",
+            f"DMG Dealt: {parse['damage_dealt']} | Taken: {parse['damage_taken']}",
+            f"Hits: {parse['hits']} (Crits: {parse['crits']})",
+            f"Deflect: {parse['deflects']} | Parry: {parse['parries']} | Redir: {parse['redirects']}",
+            f"Mitigation: {parse['mitigation_pct']:.0f}% | Dodge/Hit: {parse['telegraphs_dodged']}/{parse['telegraphs_hit']}",
+            'Rewards: 0 XP, 0 cr, 0 drops (Practice)',
+        ]
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
+    spec = settings_page._validate_spec({
+        'button': 'Combat Holodeck',
+        'title': 'HOLODECK COMBAT PARSE',
+        'text': wrapped[:1990],
+        'rows': [
+            '1. Print Parse to Chat',
+            '2. < Back to Holodeck Menu',
+        ],
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda p=pname, g=guest_entry, pr=parse: daemon._say_to_player(
+                p, g,
+                f"[HOLODECK PARSE] {pr['preset_title']} ({pr['outcome']}): DMG {pr['damage_dealt']} ({pr['dps']:.1f} DPS), "
+                f"Crits {pr['crits']}, Deflect {pr['deflects']}, Mitigation {pr['mitigation_pct']:.0f}%, 0 XP/0 cr."
+                if pr else f"{p}: no practice parse yet.",
+            ),
+            lambda c=int(cid), p=pname, g=guest_entry: open_holodeck_menu(daemon, c, p, g, page=0),
+        ],
+    )
+
+
+def open_holodeck_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Open `ModMenuScreen` Combat Holodeck Terminal selector (`ARENA-1`)."""
+    hmgr = getattr(daemon, 'holodeck_mgr', None)
+    if hmgr is None:
+        return False
+    sess = hmgr.session
+    if sess is not None:
+        lines = [
+            f"Active Bout: {sess['preset']['title']}",
+            f"Live Projections: {len(sess['mobs'])} | Wave {sess['wave_idx'] + 1}/{len(sess['preset']['waves'])}",
+            f"Squad Size: {len(sess['participants'])}/8 | Practice: 0 XP / 0 cr",
+            'Deaths restore 100% HP at terminal.',
+        ]
+        wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
+        already_in = hmgr.is_participant(pname)
+        spec = settings_page._validate_spec({
+            'button': 'Combat Holodeck',
+            'title': 'COMBAT HOLODECK (ACTIVE)',
+            'text': wrapped[:1990],
+            'rows': [
+                '1. Join Active Practice' if not already_in else '1. Refresh Bout Status',
+                '2. Stop / Reset Holodeck',
+                '3. View Last Combat Parse',
+            ],
+            'back': 'Close',
+        })
+        return daemon.send_remote_menu(
+            int(cid),
+            spec,
+            [
+                (
+                    lambda c=int(cid), p=pname, g=guest_entry: (
+                        daemon._say_to_player(p, g, hmgr.join_active(daemon, p, g, time.monotonic())[1]),
+                        open_holodeck_menu(daemon, c, p, g, page=0),
+                    )
+                ) if not already_in else (
+                    lambda c=int(cid), p=pname, g=guest_entry: open_holodeck_menu(daemon, c, p, g, page=0)
+                ),
+                lambda c=int(cid), p=pname, g=guest_entry: (
+                    hmgr.stop_session(daemon, reason='Reset', now=time.monotonic()),
+                    open_holodeck_menu(daemon, c, p, g, page=0),
+                ),
+                lambda c=int(cid), p=pname, g=guest_entry: open_holodeck_parse_menu(daemon, c, p, g),
+            ],
+        )
+
+    presets = raids_mod.HOLODECK_PRESETS
+    chunk_size = 3
+    total_pages = max(1, (len(presets) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = presets[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+    lines = [
+        'Simulated Holo-Dueling (Zero Risk/Reward)',
+        '0 XP | 0 Credits | 0 Loot | 0 Durability Loss',
+    ]
+    rows = []
+    actions = []
+    for idx, pr in enumerate(chunk, 1):
+        lines.append(f"{idx}. {pr['title']}: {pr['desc']}")
+        rows.append(f"{idx}. {pr['short']}"[:62])
+        def _start(p=pname, g=guest_entry, pid=pr['id']):
+            snap = getattr(daemon, '_last_step_snapshot', None)
+            cur_clients = (snap[0] or {}).get('clients') if isinstance(snap, tuple) and snap else None
+            _, out_msg = hmgr.start_bout(daemon, p, g, pid, clients=cur_clients, now=time.monotonic())
+            daemon._say_to_player(p, g, out_msg)
+        actions.append(_start)
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(rows) + 1}. Next Opponents ({nxt + 1}/{total_pages})"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_holodeck_menu(daemon, c, p, g, page=np))
+    rows.append(f"{len(rows) + 1}. View Last Combat Parse"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_holodeck_parse_menu(daemon, c, p, g))
+
+    wrapped = settings_page._wrap_desc(lines, width=44).replace('—', '-')
+    spec = settings_page._validate_spec({
+        'button': 'Combat Holodeck',
+        'title': f'COMBAT HOLODECK ({cur_page + 1}/{total_pages})'[:40],
+        'text': wrapped[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
 

@@ -32,13 +32,16 @@
 #include "reone/game/action/interactobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/cooprevive.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/effect/death.h"
+#include "reone/game/effect/movementspeedincrease.h"
 #include "reone/game/effect/paralyze.h"
 #include "reone/game/effect/stunned.h"
+#include "reone/net/protocol.h"
 #include "reone/game/hitphysics.h"
 #include "reone/game/saberclash.h"
 #include "reone/game/object/placeable.h"
@@ -1457,4 +1460,177 @@ TEST(C10Wave3Revive, negative_rejects_and_interrupts_on_move_knockback_door_and_
     EXPECT_FALSE(mgr.isTargetBeingRevived(ally->id()));
     ASSERT_FALSE(events.empty());
     EXPECT_EQ(0, events.back().flags);
+}
+
+TEST(C10Wave4Mount, outdoor_speed_non_stacking_and_interior_combat_stealth_downed_rejections) {
+    MovementHarness harness;
+    harness.pc->setMaxHitPoints(200);
+    harness.pc->setCurrentHitPoints(200);
+    harness.area->setName("danm14aa");
+    harness.area->setFlags(Area::kFlagNatural);
+
+    ASSERT_TRUE(harness.area->allowsMounts());
+    std::string reason;
+    ASSERT_TRUE(harness.pc->setMounted(true, &reason));
+    EXPECT_TRUE(harness.pc->isMounted());
+    EXPECT_NEAR(5.40f * Creature::kMountSpeedMultiplier, harness.pc->runSpeed(), 0.01f);
+    EXPECT_NEAR(1.75f * Creature::kMountSpeedMultiplier, harness.pc->walkSpeed(), 0.01f);
+    EXPECT_GT(harness.pc->mountRiderZOffset(), 0.20f);
+    EXPECT_LT(harness.pc->mountRiderZOffset(), 0.35f);
+
+    // Force Speed / movement speed increase must not stack multiplicatively atop swoop speed.
+    harness.pc->applyEffect(std::make_shared<MovementSpeedIncreaseEffect>(50), DurationType::Temporary, 10.0f);
+    EXPECT_NEAR(5.40f * Creature::kMountSpeedMultiplier, harness.pc->runSpeed(), 0.01f);
+    harness.pc->dismount();
+    EXPECT_FALSE(harness.pc->isMounted());
+    EXPECT_NEAR(5.40f * 1.50f, harness.pc->runSpeed(), 0.01f);
+    EXPECT_FLOAT_EQ(0.0f, harness.pc->mountRiderZOffset());
+
+    // BioWare retail ARE flag overrides: korr_m36aa outdoor canyon allows despite FlagInterior,
+    // while tar_m02af indoor apartment disallows even with flags=0.
+    harness.area->setName("korr_m36aa");
+    harness.area->setFlags(Area::kFlagInterior);
+    EXPECT_TRUE(harness.area->allowsMounts());
+    EXPECT_TRUE(harness.pc->setMounted(true, &reason));
+    harness.pc->dismount();
+
+    harness.area->setName("tar_m02af");
+    harness.area->setFlags(0);
+    EXPECT_FALSE(harness.area->allowsMounts());
+    EXPECT_FALSE(harness.pc->setMounted(true, &reason));
+    EXPECT_EQ("Cannot mount indoors.", reason);
+
+    // Generic interior rejects mount cleanly.
+    harness.area->setName("end_m01aa");
+    harness.area->setFlags(Area::kFlagInterior);
+    EXPECT_FALSE(harness.area->allowsMounts());
+    EXPECT_FALSE(harness.pc->setMounted(true, &reason));
+    EXPECT_EQ("Cannot mount indoors.", reason);
+
+    // Restore outdoor area and test combat / stealth / downed rejections.
+    harness.area->setName("danm14aa");
+    harness.area->setFlags(Area::kFlagNatural);
+
+    harness.pc->activateCombat();
+    EXPECT_FALSE(harness.pc->setMounted(true, &reason));
+    EXPECT_EQ("Cannot mount during combat.", reason);
+    harness.pc->cancelCombatNow();
+
+    harness.pc->setReplicaStealthMode(true);
+    EXPECT_FALSE(harness.pc->setMounted(true, &reason));
+    EXPECT_EQ("Cannot mount while stealthed.", reason);
+    harness.pc->setReplicaStealthMode(false);
+
+    harness.pc->setReplicaDowned(true);
+    EXPECT_FALSE(harness.pc->setMounted(true, &reason));
+    EXPECT_EQ("Cannot mount while downed.", reason);
+}
+
+TEST(C10Wave4Mount, auto_dismounts_on_damage_combat_stealth_knockdown_and_area_retire) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    harness.area->setName("tat_m18aa");
+    harness.area->setFlags(Area::kFlagNatural);
+    harness.pc->setFaction(Faction::Player);
+    harness.pc->setMaxHitPoints(200);
+    harness.pc->setCurrentHitPoints(200);
+
+    auto attacker = harness.spawn(glm::vec3(2.0f, 0.0f, 0.0f));
+    attacker->setFaction(Faction::Hostile1);
+    attacker->setMaxHitPoints(100);
+    attacker->setCurrentHitPoints(100);
+
+    ASSERT_TRUE(harness.pc->setMounted(true));
+    harness.pc->damage(10, attacker);
+    EXPECT_FALSE(harness.pc->isMounted());
+
+    ASSERT_TRUE(harness.pc->setMounted(true));
+    harness.pc->activateCombat();
+    EXPECT_FALSE(harness.pc->isMounted());
+    harness.pc->cancelCombatNow();
+
+    ASSERT_TRUE(harness.pc->setMounted(true));
+    harness.pc->setStealthMode(true);
+    EXPECT_FALSE(harness.pc->isMounted());
+    harness.pc->setStealthMode(false);
+
+    ASSERT_TRUE(harness.pc->setMounted(true));
+    harness.pc->knockDown();
+    EXPECT_FALSE(harness.pc->isMounted());
+    for (int i = 0; i < 120; ++i) {
+        harness.pc->update(kTick);
+    }
+
+    ASSERT_TRUE(harness.pc->setMounted(true));
+    harness.pc->retireAreaRuntime(harness.area->pathfinder(), {});
+    EXPECT_FALSE(harness.pc->isMounted());
+}
+
+TEST(C10Wave4Mount, replication_progress_bit_syncs_replica_mount_state_and_speed) {
+    MovementHarness harness;
+    harness.area->setName("danm14aa");
+    harness.area->setFlags(Area::kFlagNatural);
+
+    auto replica = harness.spawn(glm::vec3(1.5f, 0.0f, 0.0f));
+    ASSERT_TRUE(harness.pc->setMounted(true));
+
+    net::EntityState mountedState = CoopReplication::capture(*harness.pc, "");
+    EXPECT_NE(0u, mountedState.progress & net::kProgressMounted);
+
+    CoopReplication::apply(*harness.game, *replica, mountedState, net::kFieldProgress, false);
+    EXPECT_TRUE(replica->isReplicaMounted());
+    EXPECT_TRUE(replica->isMountedOrReplica());
+    EXPECT_NEAR(5.40f * Creature::kMountSpeedMultiplier, replica->runSpeed(), 0.01f);
+    EXPECT_GT(replica->mountRiderZOffset(), 0.20f);
+    EXPECT_LT(replica->mountRiderZOffset(), 0.35f);
+
+    harness.pc->dismount();
+    net::EntityState dismountedState = CoopReplication::capture(*harness.pc, "");
+    EXPECT_EQ(0u, dismountedState.progress & net::kProgressMounted);
+
+    CoopReplication::apply(*harness.game, *replica, dismountedState, net::kFieldProgress, false);
+    EXPECT_FALSE(replica->isReplicaMounted());
+    EXPECT_FALSE(replica->isMountedOrReplica());
+    EXPECT_NEAR(5.40f, replica->runSpeed(), 0.01f);
+    EXPECT_FLOAT_EQ(0.0f, replica->mountRiderZOffset());
+}
+
+TEST(C10Wave4Arena, practice_actor_suppresses_xp_and_bodybag_and_tracks_combat_stats) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    harness.pc->setFaction(Faction::Player);
+    harness.pc->setMaxHitPoints(200);
+    harness.pc->setCurrentHitPoints(200);
+    harness.game->party().setXP(0);
+
+    auto foe = harness.spawn(glm::vec3(1.5f, 0.0f, 0.0f));
+    foe->setFaction(Faction::Hostile1);
+    foe->setChallengeRating(10.0f);
+    foe->setMaxHitPoints(100);
+    foe->setCurrentHitPoints(100);
+    foe->setPracticeActor(true);
+    EXPECT_TRUE(foe->isPracticeActor());
+
+    foe->damage(35, harness.pc);
+    EXPECT_GE(harness.pc->combatStats().damageDealt, 35);
+    EXPECT_GE(foe->combatStats().damageTaken, 35);
+
+    foe->damage(9999, harness.pc);
+    EXPECT_TRUE(foe->isDead());
+    EXPECT_EQ(0, harness.game->party().xp());
+
+    for (int i = 0; i < 6; ++i) {
+        foe->update(1.0f);
+    }
+    size_t bodyBags = 0;
+    for (const auto &plc : harness.area->getObjectsByType(ObjectType::Placeable)) {
+        if (plc && plc->tag() == "Body Bag") {
+            ++bodyBags;
+        }
+    }
+    EXPECT_EQ(0u, bodyBags);
+
+    harness.pc->resetCombatStats();
+    EXPECT_EQ(0, harness.pc->combatStats().damageDealt);
+    EXPECT_EQ(0, harness.pc->combatStats().damageTaken);
 }

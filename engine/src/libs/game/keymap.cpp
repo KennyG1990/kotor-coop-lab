@@ -74,6 +74,7 @@ const std::vector<KeyActionInfo> &keyActionInfos() {
         {KeyAction::FormPrev, "FormPrev", KeyCode::F2, KeyCode::Unknown, true},
         {KeyAction::FormNext, "FormNext", KeyCode::F3, KeyCode::Unknown, true},
         {KeyAction::QuickWheel, "QuickWheel", KeyCode::Backquote, KeyCode::Unknown, true},
+        {KeyAction::ToggleMount, "ToggleMount", KeyCode::T, KeyCode::Unknown, true},
     };
     return infos;
 }

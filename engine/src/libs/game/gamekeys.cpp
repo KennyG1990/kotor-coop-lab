@@ -361,6 +361,28 @@ bool Game::cycleActiveForm(int direction) {
     return false;
 }
 
+bool Game::requestToggleMount(Creature &actor, int mode) {
+    if (_coop && _coop->isClient()) {
+        return _coop->sendToggleMount(mode);
+    }
+    bool want = mode > 0 ? true : (mode < 0 ? false : !actor.isMounted());
+    std::string reason;
+    if (!actor.setMounted(want, &reason)) {
+        std::string msg = reason.empty() ? "Cannot mount here." : reason;
+        _messageLog.add(MessageLog::kFeedbackMessageType, MessageLog::Style::Normal, msg);
+        if (_hud) {
+            _hud->barkBubble().setBarkText(msg, 3.0f);
+        }
+        return false;
+    }
+    std::string msg = actor.isMounted() ? "Swoop bike summoned." : "Swoop bike dismissed.";
+    _messageLog.add(MessageLog::kFeedbackMessageType, MessageLog::Style::Normal, msg);
+    if (_hud) {
+        _hud->barkBubble().setBarkText(msg, 2.5f);
+    }
+    return true;
+}
+
 bool Game::activateQuickWheelSlot(int slot) {
     auto leader = _party.getLeader();
     if (!leader || leader->isDead() || slot < 0 || slot >= static_cast<int>(kQuickWheelSlots)) {
@@ -650,6 +672,8 @@ bool Game::dispatchKeyAction(KeyAction action) {
     case KeyAction::QuickWheel:
         openQuickWheel();
         return true;
+    case KeyAction::ToggleMount:
+        return leader ? requestToggleMount(*leader, 0) : false;
     default:
         // Bound but not acted on yet (Quickload): design note p1_ui.
         return false;

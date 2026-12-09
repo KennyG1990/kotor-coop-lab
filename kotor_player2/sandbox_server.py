@@ -1241,6 +1241,7 @@ class SandboxServerDaemon(
         )
         self.merc_mgr = merc_mod.MercenaryManager()
         self.event_mgr = events_mod.GalaxyEventManager()
+        self.holodeck_mgr = raids_mod.HolodeckPracticeManager()
         self.bounty_mgr = bounties_mod.WeeklyBountyManager()
         self.conquest_mgr = (
             conquest_mgr
@@ -1383,6 +1384,8 @@ class SandboxServerDaemon(
         self.whisper_mgr.clear_player(gname)
         if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
             self.merc_mgr.dismiss_for_owner(self, gname, target='all')
+        if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
+            self.holodeck_mgr.on_player_leave(self, gname)
         self._prev_guest_hp.pop(gname, None)
         self._last_combat_hit.pop(gname, None)
         self._despawn_personal_champion(gname)
@@ -2362,6 +2365,8 @@ class SandboxServerDaemon(
             self.merc_mgr.step(self, clients, by_id, now)
         if hasattr(self, 'event_mgr') and self.event_mgr is not None:
             self.event_mgr.step(self, clients, by_id, now)
+        if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
+            self.holodeck_mgr.step(self, clients, by_id, now, polled_events=polled_events)
         self._publish_mmo_hud(clients, by_id, now)
         if (now - self._last_vendor_tick) >= 15.0:
             self._last_vendor_tick = now
@@ -2411,6 +2416,11 @@ class SandboxServerDaemon(
         if hasattr(self, 'event_mgr') and self.event_mgr is not None:
             try:
                 self.event_mgr.cleanup(self)
+            except Exception:
+                pass
+        if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
+            try:
+                self.holodeck_mgr.cleanup(self)
             except Exception:
                 pass
         if hasattr(self.ai_router, 'shutdown'):

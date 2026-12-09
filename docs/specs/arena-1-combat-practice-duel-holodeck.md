@@ -3,11 +3,11 @@ id: ARENA-1
 title: Solo & Squad Combat Practice / Boss Duel Holodeck Terminal
 repo: kotor-unscripted
 milestone: v0.9.0-retention
-status: Todo
+status: Done
 labels: enhancement, pve, solo-friendly, retention, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/{mmo_comlink.py,mmo_raids.py,sandbox_server.py}
-commits: Pending implementation
-validation: Pending Wave 4 pytest + live OpenGL Holodeck terminal verification
+source_ref: kotor-coop/kotor_player2/{mmo_comlink.py,mmo_raids.py,mmo_director.py,mmo_chat_commands.py,mmo_transit.py,sandbox_server.py}
+commits: Verified in main (ARENA-1 Holodeck + C++ practice actor & combat parse stats)
+validation: validation/2026-12-09-wave4-arena1-mount1.json
 ---
 
 # [ARENA-1] Solo & Squad Combat Practice / Boss Duel Holodeck Terminal

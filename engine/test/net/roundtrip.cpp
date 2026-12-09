@@ -899,6 +899,18 @@ TEST(NetCoverage, a_command_type_decodes_exactly_when_the_protocol_names_it) {
         named += known ? 1 : 0;
     }
     EXPECT_GE(named, 28) << "the protocol names more command types than that";
+
+    // Explicit ToggleMount command round-trip check (MOUNT-1).
+    Command mountCmd;
+    mountCmd.seq = 42;
+    mountCmd.type = CommandType::ToggleMount;
+    mountCmd.actor = 101;
+    mountCmd.param = 1;
+    Command mountOut;
+    ASSERT_TRUE(decode(encode(mountCmd), mountOut));
+    EXPECT_EQ(CommandType::ToggleMount, mountOut.type);
+    EXPECT_EQ(101u, mountOut.actor);
+    EXPECT_EQ(1, mountOut.param);
 }
 
 TEST(NetCoverage, a_refusal_decodes_exactly_when_the_protocol_names_it) {

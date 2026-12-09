@@ -321,14 +321,32 @@ class TransitAndHudMixin:
                     if max_fp > 0:
                         fp_arr_c.append([ogid, cur_fp, max_fp])
 
+            ba_c = boss_active
+            bn_c = boss_name
+            bp_c = int(boss_phase)
+            bm_c = int(boss_max_phase)
+            bh_c = int(boss_hp)
+            bx_c = int(boss_max_hp)
+            bw_c = boss_ward
+            if not ba_c and hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
+                p_hud = self.holodeck_mgr.active_boss_hud(gname, by_id=by_id)
+                if p_hud is not None:
+                    ba_c = True
+                    bn_c = p_hud['name']
+                    bp_c = p_hud['wave']
+                    bm_c = p_hud['total_waves']
+                    bh_c = p_hud['hp']
+                    bx_c = p_hud['max_hp']
+                    bw_c = p_hud['ward_active']
+
             payload = {
-                'ba': boss_active,
-                'bn': boss_name,
-                'bp': int(boss_phase),
-                'bm': int(boss_max_phase),
-                'bh': int(boss_hp),
-                'bx': int(boss_max_hp),
-                'bw': boss_ward,
+                'ba': ba_c,
+                'bn': bn_c,
+                'bp': bp_c,
+                'bm': bm_c,
+                'bh': bh_c,
+                'bx': bx_c,
+                'bw': bw_c,
                 'ot': ot_c[:48],
                 'od': od_c[:96],
                 'sn': bool(in_sanc and not is_ship),
@@ -782,6 +800,8 @@ class TransitAndHudMixin:
             ok = bool(self.transfer_callback(self, guest_entry, zid))
             return ok
         self._save_players()
+        if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
+            self.holodeck_mgr.cleanup(self)
         self._say(f"[TRAVEL] {speaker} departing to {sandbox_mod.ZONE_BY_ID[zid].label}...")
         try:
             self.host.cmd(f'warp {zid}')
