@@ -32,16 +32,35 @@
     "resolution": "1920x1080",
     "fps": 24,
     "duration_sec": 47.667,
-    "bytes": 115038200,
+    "bytes": 113215284,
     "shots": 10,
+    "animation_speed_verification": {
+      "sync_baseline_frame_deltas": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "root_cause_note": "Blocking synchronous ControlChannel cmd() round-trips allowed unthrottled --headless 1 rendering to step extra 1/24s frames per TCP command; replaced with pre-paused pipelined socket bursts.",
+      "pipelined_shots_verified": 9,
+      "frame_delta_min": 1,
+      "frame_delta_max": 1,
+      "speed_ratio": 1.0,
+      "orphan_engine_count": 0
+    },
     "audio": {
       "music_provider": "suno_v6",
-      "voice_provider": "elevenlabs_multilingual_v2",
       "sfx_provider": "elevenlabs_text_to_sound_v2",
-      "voiced_shots": 7,
+      "voiced_shots": 0,
+      "narration_removed": true,
+      "music_volume": 0.68,
+      "sfx_volume": 0.86,
       "sfx_stems": 10,
-      "mean_db": -19.1,
-      "max_db": -1.4,
+      "mean_db": -18.4,
+      "max_db": -0.9,
       "clipping": false,
       "silent": false
     },
@@ -52,16 +71,16 @@
       "frozen_dialogue": 0,
       "black_spans": 0,
       "internal_seam_notes": [
-        "0.29s: opening cinema black fade-in (verified natural in cut_audit)",
-        "19.46s: gold lightsaber clash spark burst in s05 (verified genuine combat FX)",
-        "38.38s: steady crane pull-back crossing hero silhouette in s09 (verified smooth)"
+        "0.33s: opening cinema fade-in (verified natural in cut_audit)",
+        "39.83s: Korriban Twi'lek cyan saber flourish arc in s09 (verified smooth in cut_audit)"
       ]
     },
     "raw_visual_audit_frames": 50,
     "post_master_audit_frames": 44,
     "youtube_thumbnail": "1920x1080 PNG verified",
-    "export_zip_mb": 256,
+    "export_zip_mb": 252,
+    "export_zip_name": "kotor-unscripted-official-persistent-gal-20261208-233830.zip",
     "youtube_upload_executed": false,
-    "youtube_upload_note": "No YouTube plugin/API connected and Chrome remote debugging is disabled; deliverables and metadata prepared for user review and upload."
+    "youtube_upload_note": "YouTube Studio reauth stalled at Processing inside embedded Chromium; deliverables and metadata prepared for upload via Chrome DevTools MCP (--autoConnect), YouTube Data API v3, or desktop Chrome."
   }
 }
