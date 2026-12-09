@@ -18,6 +18,8 @@
 #include "reone/game/d20/forms.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 
 namespace reone {
 
@@ -150,6 +152,178 @@ float inCombatForceRegenBase(int activeForm, bool wieldsLightsaber, float inComb
 
 float forceRegenBonus(int activeForm) {
     return activeForm == kChannel ? 0.5f : 0.0f;
+}
+
+int blasterDeflectionModifier(int saberForm) {
+    switch (saberForm) {
+    case kSoresu:
+    case kShien:
+        return 2;
+    case kMakashi:
+    case kAtaru:
+    case kJuyo:
+        return -2;
+    default:
+        return 0;
+    }
+}
+
+bool redirectsBlasterBolts(int saberForm, int deflectMargin) {
+    if (saberForm == kShien) {
+        return true;
+    }
+    if (saberForm == kSoresu) {
+        return deflectMargin >= 3;
+    }
+    if (isSaberForm(saberForm)) {
+        return deflectMargin >= 6;
+    }
+    return false;
+}
+
+float forcePowerDamageMultiplier(int activeForm) {
+    return (activeForm == kPotency || activeForm == kMastery) ? 1.30f : 1.0f;
+}
+
+float forceBuffDurationMultiplier(int activeForm) {
+    return (activeForm == kMastery) ? 2.0f : 1.0f;
+}
+
+FormVisualSpec formVisualSpec(int form) {
+    static constexpr FormVisualSpec kNone {"None", "", glm::vec3(0.0f), false};
+    static constexpr std::array<FormVisualSpec, 11> kSpecs {{
+        {"Shii-Cho", "Determination", glm::vec3(0.28f, 0.88f, 0.65f), false},
+        {"Makashi", "Contention", glm::vec3(0.95f, 0.82f, 0.36f), false},
+        {"Soresu", "Resilience", glm::vec3(0.24f, 0.72f, 1.00f), false},
+        {"Ataru", "Aggression", glm::vec3(0.32f, 0.96f, 0.38f), false},
+        {"Shien", "Perseverance", glm::vec3(1.00f, 0.66f, 0.18f), false},
+        {"Niman", "Moderation", glm::vec3(0.45f, 0.56f, 1.00f), false},
+        {"Juyo", "Ferocity", glm::vec3(1.00f, 0.22f, 0.22f), false},
+        {"Force Channel", "Flow", glm::vec3(0.62f, 0.88f, 1.00f), true},
+        {"Force Potency", "Intensity", glm::vec3(0.92f, 0.32f, 0.96f), true},
+        {"Force Affinity", "Equilibrium", glm::vec3(0.26f, 0.96f, 0.88f), true},
+        {"Force Mastery", "Dominion", glm::vec3(0.76f, 0.38f, 1.00f), true},
+    }};
+    if (!isForm(form)) {
+        return kNone;
+    }
+    return kSpecs[static_cast<size_t>(form - kShiiCho)];
+}
+
+int formFromName(const std::string &name) {
+    std::string key;
+    key.reserve(name.size());
+    for (unsigned char ch : name) {
+        if (ch == ' ' || ch == '-') {
+            key.push_back('_');
+        } else {
+            key.push_back(static_cast<char>(std::tolower(ch)));
+        }
+    }
+    if (key.empty() || key == "none" || key == "clear" || key == "off" || key == "0") {
+        return kNoForm;
+    }
+    struct Entry {
+        const char *token;
+        int id;
+    };
+    static constexpr std::array<Entry, 15> kNames {{
+        {"shii_cho", kShiiCho},
+        {"shiicho", kShiiCho},
+        {"makashi", kMakashi},
+        {"soresu", kSoresu},
+        {"ataru", kAtaru},
+        {"shien", kShien},
+        {"niman", kNiman},
+        {"juyo", kJuyo},
+        {"channel", kChannel},
+        {"force_channel", kChannel},
+        {"potency", kPotency},
+        {"force_potency", kPotency},
+        {"affinity", kAffinity},
+        {"force_affinity", kAffinity},
+        {"mastery", kMastery},
+    }};
+    if (key == "force_mastery") {
+        return kMastery;
+    }
+    for (const auto &entry : kNames) {
+        if (key == entry.token) {
+            return entry.id;
+        }
+    }
+    try {
+        size_t used = 0;
+        int parsed = std::stoi(key, &used);
+        if (used == key.size() && isForm(parsed)) {
+            return parsed;
+        }
+    } catch (const std::exception &) {
+    }
+    return -1;
+}
+
+int encodeProgressForm(int form) {
+    return isForm(form) ? (form - kShiiCho + 1) : 0;
+}
+
+int decodeProgressForm(uint8_t nibble) {
+    if (nibble == 0 || nibble > 11) {
+        return kNoForm;
+    }
+    return kShiiCho + static_cast<int>(nibble) - 1;
+}
+
+int chooseEnemyForm(const EnemyFormContext &ctx) {
+    auto allowed = [&](int form) {
+        if (!isForm(form)) {
+            return false;
+        }
+        if (isSaberForm(form) && !ctx.wieldsLightsaber) {
+            return false;
+        }
+        if (ctx.knownMask == 0) {
+            return true;
+        }
+        return (ctx.knownMask & (1u << (form - kShiiCho))) != 0;
+    };
+    auto pickFirst = [&](std::initializer_list<int> order) {
+        for (int f : order) {
+            if (allowed(f)) {
+                return f;
+            }
+        }
+        return kNoForm;
+    };
+
+    if (ctx.castingOffensiveForce) {
+        if (int f = pickFirst({kMastery, kPotency, kChannel, kNiman}); f != kNoForm) {
+            return f;
+        }
+    }
+    if (ctx.underRangedFire && ctx.wieldsLightsaber) {
+        if (int f = pickFirst({kShien, kSoresu, kShiiCho}); f != kNoForm) {
+            return f;
+        }
+    }
+    if (ctx.hpFrac <= 0.45f && ctx.wieldsLightsaber) {
+        if (int f = pickFirst({kJuyo, kAtaru, kMakashi, kShiiCho}); f != kNoForm) {
+            return f;
+        }
+    }
+    if (ctx.targetWieldsLightsaber && ctx.nearbyEnemies <= 1 && ctx.wieldsLightsaber) {
+        if (int f = pickFirst({kMakashi, kAtaru, kJuyo, kShiiCho}); f != kNoForm) {
+            return f;
+        }
+    }
+    if (ctx.nearbyEnemies >= 2 && ctx.wieldsLightsaber) {
+        if (int f = pickFirst({kSoresu, kShien, kShiiCho}); f != kNoForm) {
+            return f;
+        }
+    }
+    return ctx.wieldsLightsaber
+               ? pickFirst({kShiiCho, kSoresu, kMakashi, kNiman})
+               : pickFirst({ctx.isDarkSide ? kPotency : kAffinity, kChannel, kMastery});
 }
 
 enum class FormLine {

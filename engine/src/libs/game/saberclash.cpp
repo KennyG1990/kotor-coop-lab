@@ -353,6 +353,8 @@ namespace {
 
 std::atomic<uint64_t> g_totalSaberClashes {0};
 std::atomic<uint64_t> g_totalBoltRicochets {0};
+std::atomic<uint64_t> g_totalRedirectShots {0};
+std::atomic<uint64_t> g_totalWallSlams {0};
 
 } // namespace
 
@@ -370,6 +372,22 @@ uint64_t totalBoltRicochetCount() {
 
 void incrementBoltRicochetCount() {
     g_totalBoltRicochets.fetch_add(1, std::memory_order_relaxed);
+}
+
+uint64_t totalRedirectShotCount() {
+    return g_totalRedirectShots.load(std::memory_order_relaxed);
+}
+
+void incrementRedirectShotCount() {
+    g_totalRedirectShots.fetch_add(1, std::memory_order_relaxed);
+}
+
+uint64_t totalWallSlamCount() {
+    return g_totalWallSlams.load(std::memory_order_relaxed);
+}
+
+void incrementWallSlamCount() {
+    g_totalWallSlams.fetch_add(1, std::memory_order_relaxed);
 }
 
 } // namespace game

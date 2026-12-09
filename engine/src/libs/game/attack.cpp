@@ -34,8 +34,10 @@
 #include "reone/game/di/services.h"
 #include "reone/game/difficultyoptions.h"
 #include "reone/game/effect/acdecrease.h"
+#include "reone/game/effect/damage.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/effect/stunned.h"
+#include "reone/game/floatingtext.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -45,8 +47,10 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/projectiles.h"
 #include "reone/graphics/animation.h"
+#include "reone/graphics/context.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
+#include "reone/scene/node/model.h"
 #include "reone/system/arrayref.h"
 #include "reone/system/randomutil.h"
 
@@ -216,6 +220,7 @@ struct AttackResolution {
     int roll {0};
     int defense {0};
     bool assuredHit {false};
+    bool redirected {false};
 };
 
 static bool asciiContainsLower(const std::string &haystack, const char *needle) {
@@ -316,8 +321,10 @@ static void applyBlasterDeflection(
     int attackTotal = resolution.roll + attackBonus;
     if (resolveBlasterDeflection(deflectRoll, deflectBonus, attackTotal)) {
         resolution.result = AttackResultType::Deflected;
-        debug(str(boost::format("computeAttack: deflected: roll(%d), bonus(%d), attackTotal(%d)") %
-                  deflectRoll % deflectBonus % attackTotal),
+        const int deflectMargin = (deflectRoll + deflectBonus) - attackTotal;
+        resolution.redirected = forms::redirectsBlasterBolts(targetCreature->saberFormInEffect(), deflectMargin);
+        debug(str(boost::format("computeAttack: deflected: roll(%d), bonus(%d), attackTotal(%d), redirected(%d)") %
+                  deflectRoll % deflectBonus % attackTotal % (resolution.redirected ? 1 : 0)),
               LogChannel::Combat);
     }
 }
@@ -763,6 +770,19 @@ void AttackBuffer::addPhysicalAttack(
         resolution.defense,
         resolution.assuredHit);
 
+    if (resolution.result == AttackResultType::Deflected && resolution.redirected && weapon) {
+        _attacks.back().redirected = true;
+        computeWeaponDamage(
+            attacker,
+            attacker,
+            *weapon,
+            source,
+            AttackResultType::HitSuccessful,
+            damageBonus,
+            _attacks.back().redirectedDamage);
+        return;
+    }
+
     if (!isAttackSuccessful(resolution.result)) {
         return;
     }
@@ -802,6 +822,17 @@ void AttackBuffer::resolve(Creature &attacker, Object &target) {
     }
 
     resolveDamage(target);
+    for (Attack &attack : _attacks) {
+        if (attack.redirected && !attack.redirectedDamage.empty()) {
+            attack.redirectedDamage.resolve(attacker);
+        }
+    }
+    if (auto *targetCreature = dyn_cast<Creature>(&target)) {
+        const bool anyRanged = std::any_of(_attacks.begin(), _attacks.end(), [](const Attack &a) { return a.ranged; });
+        if (anyRanged) {
+            targetCreature->markUnderRangedFire();
+        }
+    }
     attacker.setLastAttackResult(_attacks.back().result);
     auto weapon = attacker.getEquippedItem(
         _attacks.back().source == Source::Offhand ? InventorySlots::leftWeapon : InventorySlots::rightWeapon);
@@ -835,6 +866,26 @@ void AttackBuffer::applyEffects(
         }
         target.applyEffect(std::move(effect), DurationType::Instant);
     }
+    if (attack.redirected && !attacker.isDead()) {
+        if (!attack.redirectedDamage.empty()) {
+            auto effect = game.newEffect<DamageEffect>(std::move(attack.redirectedDamage));
+            auto liveTarget = game.getObjectById(target.id());
+            if (liveTarget.get() == &target) {
+                effect->setSaveFacingCreator(liveTarget);
+            }
+            attacker.applyEffect(std::move(effect), DurationType::Instant);
+        }
+        incrementRedirectShotCount();
+        game.floatingText().addMessage(target, "REDIRECTED!");
+        if (!graphics::isNoGpuMode()) {
+            if (auto atkModel = std::dynamic_pointer_cast<scene::ModelSceneNode>(attacker.sceneNode())) {
+                atkModel->triggerHitRecoil(attacker.position() - target.position(), 1.05f);
+            }
+        }
+        if (auto *coop = game.coop(); coop && coop->isHost() && coop->freeMode()) {
+            coop->hostSendCombatLog(dyn_cast<Creature>(&target), &attacker, target.name() + " redirects blaster bolt back at " + attacker.name());
+        }
+    }
     if (attack.stunTarget) {
         auto effect = game.newEffect<StunnedEffect>();
         target.applyEffect(
@@ -857,6 +908,16 @@ void AttackBuffer::signalAttack(
     bool deflected = attack.result == AttackResultType::Deflected;
     bool parried = attack.result == AttackResultType::Parried;
     bool crit = attack.result == AttackResultType::CriticalHit;
+    if (attack.ranged) {
+        if (auto *tc = dyn_cast<Creature>(&target)) {
+            tc->markUnderRangedFire();
+        }
+    }
+    if (landed && !graphics::isNoGpuMode()) {
+        if (auto targetModel = std::dynamic_pointer_cast<scene::ModelSceneNode>(target.sceneNode())) {
+            targetModel->triggerHitRecoil(target.position() - attacker.position(), crit ? 1.55f : (attack.ranged ? 0.75f : 1.0f));
+        }
+    }
     if (auto *coop = game.coop()) {
         coop->onCombatHit(attacker, target,
                           target.position() + glm::vec3(0.0f, 0.0f, 1.0f),
@@ -1303,6 +1364,12 @@ AttackResultType AttackBuffer::result() const {
     return sortedByScore[bestIndex];
 }
 
+bool AttackBuffer::hasRedirectedShot() const {
+    return std::any_of(_attacks.begin(), _attacks.end(), [](const Attack &attack) {
+        return attack.redirected;
+    });
+}
+
 std::shared_ptr<Item> determineProjectileWeapon(Creature &attacker, Projectile::Source source) {
     int slot = (source == Projectile::Main)
                    ? InventorySlots::rightWeapon
@@ -1544,13 +1611,24 @@ bool Projectile::beginRicochet(Creature &attacker, Object &target, scene::IScene
     if (glm::length(incomingDir) < 1e-4f) {
         incomingDir = target.position() - attacker.position();
     }
-    const glm::vec3 ricochetDir = computeRicochetDirection(
-        incomingDir,
-        defFwd,
-        cosmeticRandomFloat(-0.55f, 0.55f),
-        cosmeticRandomFloat(-0.12f, 0.28f));
+    glm::vec3 ricochetDir(0.0f);
+    glm::vec3 ricochetEnd(0.0f);
+    if (_redirected && !attacker.isDead()) {
+        ricochetEnd = attacker.position() + glm::vec3(0.0f, 0.0f, 1.15f);
+        glm::vec3 aimVec = ricochetEnd - hitPoint;
+        if (glm::length(aimVec) >= 1e-4f) {
+            ricochetDir = glm::normalize(aimVec);
+        }
+    }
+    if (glm::length(ricochetDir) < 1e-4f) {
+        ricochetDir = computeRicochetDirection(
+            incomingDir,
+            defFwd,
+            cosmeticRandomFloat(-0.55f, 0.55f),
+            cosmeticRandomFloat(-0.12f, 0.28f));
+        ricochetEnd = hitPoint + ricochetDir * 24.0f;
+    }
 
-    glm::vec3 ricochetEnd = hitPoint + ricochetDir * 24.0f;
     scene::Collision collision;
     if (sceneGraph.testStaticGeometrySegment(hitPoint + ricochetDir * 0.15f, ricochetEnd, collision) ||
         sceneGraph.testLineOfSight(hitPoint + ricochetDir * 0.15f, ricochetEnd, collision)) {
@@ -1578,8 +1656,8 @@ void Projectile::reset() {
     }
 }
 
-void ProjectileSequence::push_back(float time, Projectile::Source source, bool miss, bool deflected) {
-    _projectiles.emplace_back(source, miss, deflected);
+void ProjectileSequence::push_back(float time, Projectile::Source source, bool miss, bool deflected, bool redirected) {
+    _projectiles.emplace_back(source, miss, deflected, redirected);
     _events.push_back(time, _projectiles.size());
 }
 
@@ -1611,13 +1689,13 @@ void ProjectileSequence::reset() {
     }
 }
 
-static void addProjectile(ProjectileSequence &seq, std::pair<float, int> timeKind, bool miss, bool deflected) {
+static void addProjectile(ProjectileSequence &seq, std::pair<float, int> timeKind, bool miss, bool deflected, bool redirected) {
     float time = timeKind.first;
     float kind = timeKind.second;
-    seq.push_back(time, kind == 0 ? Projectile::Main : Projectile::Offhand, miss, deflected);
+    seq.push_back(time, kind == 0 ? Projectile::Main : Projectile::Offhand, miss, deflected, redirected);
 }
 
-void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec, bool deflected) {
+void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec, bool deflected, bool redirected) {
     uint32_t remainingMisses = spec.misses;
     size_t numProjectiles = spec.projectiles.size();
     for (size_t i = 0; i < numProjectiles; ++i) {
@@ -1626,7 +1704,7 @@ void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec,
         if (miss) {
             --remainingMisses;
         }
-        addProjectile(seq, spec.projectiles[i], miss, deflected);
+        addProjectile(seq, spec.projectiles[i], miss, deflected, redirected);
     }
 }
 

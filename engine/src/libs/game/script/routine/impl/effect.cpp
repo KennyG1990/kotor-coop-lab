@@ -15,6 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/d20/forms.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/di/services.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/abilityincrease.h"
 #include "reone/game/effect/acdecrease.h"
@@ -107,11 +111,15 @@
 #include "reone/game/effect/vpregenmodifier.h"
 #include "reone/game/effect/whirlwind.h"
 #include "reone/game/game.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routines.h"
+#include "reone/script/executioncontext.h"
 #include "reone/script/routine/exception/notimplemented.h"
 #include "reone/script/variable.h"
+
+#include <cmath>
 
 #define R_VOID script::VariableType::Void
 #define R_INT script::VariableType::Int
@@ -153,6 +161,23 @@ static Variable EffectDamage(const std::vector<Variable> &args, const RoutineCon
     auto nDamageAmount = getInt(args, 0);
     auto nDamageType = getIntOrElse(args, 1, 8);
     auto nDamagePower = getIntOrElse(args, 2, 0);
+
+    // K1 Force scripts never query IsFormActive: apply Force Potency / Mastery +30% Force damage cleanly here.
+    if (!ctx.execution.isK2Script && nDamageAmount > 0) {
+        if (const Variable *sp = ctx.execution.findArg(ArgKind::SpellId)) {
+            auto spell = ctx.services.game.spells.get(static_cast<SpellType>(sp->intValue));
+            if (spell && spell->userType == 1) {
+                if (auto caller = getCaller(ctx)) {
+                    if (auto *caster = dyn_cast<Creature>(caller.get())) {
+                        const float mult = forms::forcePowerDamageMultiplier(caster->activeForm());
+                        if (mult > 1.0f) {
+                            nDamageAmount = std::max(1, static_cast<int>(std::lround(static_cast<double>(nDamageAmount) * mult)));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Transform
     auto damageType = static_cast<DamageType>(nDamageType);

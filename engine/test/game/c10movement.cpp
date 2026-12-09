@@ -32,6 +32,8 @@
 #include "reone/game/action/interactobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/hitphysics.h"
+#include "reone/game/saberclash.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
@@ -930,4 +932,95 @@ TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) 
     }
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
+}
+
+TEST(C10HitPhysics, knockback_damps_velocity_monotonically_and_clamps_to_zero) {
+    hitphysics::KnockbackState kb;
+    hitphysics::initKnockback(kb, glm::vec2(3.0f, 4.0f), 4.0f, false);
+    EXPECT_TRUE(kb.remaining > 0.0f);
+    EXPECT_NEAR(1.0f, glm::length(kb.direction), 1e-4f);
+    EXPECT_FLOAT_EQ(hitphysics::kDefaultKnockbackInitialSpeed, kb.velocity);
+
+    float prevVel = kb.velocity + 1.0f;
+    for (int i = 0; i < 60 && kb.remaining > 0.0f; ++i) {
+        const float step = hitphysics::stepKnockback(kb, kTick);
+        EXPECT_GT(step, 0.0f);
+        EXPECT_LE(kb.velocity, prevVel);
+        EXPECT_GE(kb.velocity, hitphysics::kMinKnockbackSpeed);
+        prevVel = kb.velocity;
+        kb.remaining = std::max(0.0f, kb.remaining - step);
+    }
+    EXPECT_FLOAT_EQ(0.0f, kb.remaining);
+    EXPECT_FLOAT_EQ(0.0f, hitphysics::stepKnockback(kb, kTick));
+    EXPECT_FLOAT_EQ(0.0f, kb.velocity);
+
+    // Invalid inputs leave knockback inactive.
+    hitphysics::initKnockback(kb, glm::vec2(0.0f), 5.0f, false);
+    EXPECT_FLOAT_EQ(0.0f, kb.remaining);
+    hitphysics::initKnockback(kb, glm::vec2(1.0f, 0.0f), -2.0f, false);
+    EXPECT_FLOAT_EQ(0.0f, kb.remaining);
+}
+
+TEST(C10HitPhysics, wall_slam_triggers_only_above_thresholds_and_bounds_damage) {
+    hitphysics::KnockbackState kb;
+    hitphysics::initKnockback(kb, glm::vec2(0.0f, 1.0f), 4.0f, false);
+    EXPECT_TRUE(hitphysics::isWallSlamImpact(kb));
+
+    // Ignored obstacles or already-slammed flags must suppress repeated wall slams.
+    kb.wallSlammed = true;
+    EXPECT_FALSE(hitphysics::isWallSlamImpact(kb));
+    kb.wallSlammed = false;
+    kb.ignoreObstacles = true;
+    EXPECT_FALSE(hitphysics::isWallSlamImpact(kb));
+
+    // Too slow or almost finished distance does not qualify.
+    kb.ignoreObstacles = false;
+    kb.velocity = hitphysics::kWallSlamVelocityThreshold - 0.1f;
+    EXPECT_FALSE(hitphysics::isWallSlamImpact(kb));
+    kb.velocity = hitphysics::kWallSlamVelocityThreshold + 1.0f;
+    kb.remaining = hitphysics::kWallSlamRemainingThreshold - 0.05f;
+    EXPECT_FALSE(hitphysics::isWallSlamImpact(kb));
+
+    EXPECT_EQ(6, hitphysics::wallSlamDamage(-5.0f));
+    EXPECT_EQ(6, hitphysics::wallSlamDamage(std::numeric_limits<float>::quiet_NaN()));
+    EXPECT_EQ(24, hitphysics::wallSlamDamage(100.0f));
+    EXPECT_GE(hitphysics::wallSlamDamage(8.0f), 6);
+    EXPECT_LE(hitphysics::wallSlamDamage(8.0f), 24);
+}
+
+TEST(C10HitPhysics, recoil_spring_clamps_stacked_hits_at_22_degrees_and_recovers) {
+    hitphysics::HitRecoilSpring spring;
+    for (int i = 0; i < 8; ++i) {
+        spring.trigger(glm::vec3(0.4f, 1.0f, 0.0f), 2.0f);
+    }
+    EXPECT_LE(glm::length(spring.targetAnglesRad), hitphysics::kMaxHitRecoilAngleRad + 1e-4f);
+
+    const glm::vec2 first = spring.sample(0.04f);
+    EXPECT_LE(glm::length(first), hitphysics::kMaxHitRecoilAngleRad + 1e-4f);
+    EXPECT_GT(glm::length(first), 0.0f);
+
+    glm::vec2 end(0.0f);
+    for (int i = 0; i < 10; ++i) {
+        end = spring.sample(0.05f);
+    }
+    EXPECT_FLOAT_EQ(0.0f, end.x);
+    EXPECT_FLOAT_EQ(0.0f, end.y);
+}
+
+TEST(C10HitPhysics, knockback_stops_at_corridor_wall_and_deals_wall_slam_damage) {
+    MovementHarness harness;
+    auto target = harness.spawn(glm::vec3(0.0f, 1.5f, 0.0f));
+    target->setMaxHitPoints(100);
+    target->setCurrentHitPoints(100);
+
+    const uint64_t slamsBefore = totalWallSlamCount();
+    target->startKnockback(glm::vec2(0.0f, 1.0f), 4.0f, false);
+    for (int i = 0; i < 20; ++i) {
+        target->update(kTick);
+    }
+    EXPECT_GT(totalWallSlamCount(), slamsBefore);
+    EXPECT_LT(target->currentHitPoints(), 100);
+    EXPECT_GE(target->currentHitPoints(), 100 - 24);
+    EXPECT_LE(target->position().y, 2.0f);
+    EXPECT_TRUE(harness.area->walkablePointAt(target->position()));
 }

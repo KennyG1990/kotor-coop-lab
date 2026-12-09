@@ -198,6 +198,29 @@ private:
 };
 
 /**
+ * Wraps standalone K1 TwoDAs when K2 data is absent, appending rows 258..268
+ * (`kShiiCho..kMastery`) onto `spells` so Lightsaber & Force Forms work even
+ * without a KotOR II install (without setting `_services->k2Merge`).
+ */
+class StandaloneFormsTwoDAs : public ITwoDAs, boost::noncopyable {
+public:
+    explicit StandaloneFormsTwoDAs(ITwoDAs &k1) :
+        _k1(k1) {
+    }
+
+    void clear() override {
+        _cachedSpells.reset();
+        _k1.clear();
+    }
+
+    std::shared_ptr<TwoDA> get(const std::string &key) override;
+
+private:
+    ITwoDAs &_k1;
+    std::shared_ptr<TwoDA> _cachedSpells;
+};
+
+/**
  * The K2 data set: K2's tables, compiled scripts, models, textures and
  * sounds, read from the player's K2 install. It is standalone (no fallback)
  * and is consulted only through the merge, the "k2:" script prefix and the

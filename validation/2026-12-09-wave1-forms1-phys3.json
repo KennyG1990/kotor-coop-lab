@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-09",
+  "generated_utc": "2026-12-09T07:32:00Z",
+  "specs": [
+    "FORMS-1",
+    "PHYS-3"
+  ],
+  "status": "VERIFIED",
+  "fork_staging": {
+    "sha256": "eab434f0fd2317de5f08320c9b4bbb6e50243023b9f3e4bb0f624c0cedc20ab9",
+    "verified_copies": 3
+  },
+  "cpp_gtests": {
+    "focused": {
+      "filter": "C08Test.*:C10HitPhysics.*:K2Forms.*:NetProtocol.*:CoopNet*",
+      "ran": 119,
+      "passed": 119,
+      "skipped": 0,
+      "failed": 0,
+      "duration_ms": 125
+    },
+    "full": {
+      "suites": 620,
+      "ran": 4196,
+      "passed": 4183,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 60749,
+      "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+    },
+    "test_calibration_notes": [
+      "engine/test/game/c08effects.cpp: renamed flat-speed C08Test.force_pushed_throws_5_m_in_a_fifth_of_a_second to C08Test.force_pushed_throws_5_m_with_velocity_damping to validate PHYS-3 deceleration (between 1.8m and 2.5m at 0.10s, completing 5.0m by 0.45s); all remaining C08Test knockback/push assertions stayed untouched and passing."
+    ]
+  },
+  "client_interpolation_fix": {
+    "file": "engine/src/libs/game/coopsession.cpp",
+    "summary": "Restore interpolated replica transforms via CoopReplication::restoreTransform at tick start so stopped entities never freeze off-center from creature position/aura, snap >3m single-tick teleports instead of sliding through geometry, and track active foot stance auras along interpolated present(alpha) coordinates."
+  },
+  "live_opengl_fbo_verification": {
+    "resolution": "1280x720",
+    "module": "tar_m03aa",
+    "game": "k1",
+    "orphan_engine_count": 0,
+    "checks": {
+      "standalone_k1_no_k2game": {
+        "ok": true,
+        "set_form_id": 230,
+        "host_active_form": 262,
+        "client_active_form": 262
+      },
+      "stance_auras_and_enet_sync": {
+        "ok": true,
+        "duellist_a_form": 264,
+        "duellist_b_form": 260,
+        "client1_synced": true,
+        "client2_synced": true,
+        "capture": {
+          "file": "wave1-forms-stance-auras.png",
+          "width": 1280,
+          "height": 720,
+          "bytes": 1690590,
+          "mean_luma": 48.25,
+          "visual_audit": "Both duellists stand dead-center inside crisp crimson (Juyo) and sapphire (Soresu) foot stance aura rings and orbiting arcs with zero clipping or transform lag."
+        }
+      },
+      "shien_redirect_shot": {
+        "ok": true,
+        "redirect_before": 0,
+        "redirect_after": 1,
+        "shooter_dist_m": 5.16,
+        "shooter_hp_before": 950,
+        "shooter_hp_after": 949,
+        "capture": {
+          "file": "wave1-shien-redirect.png",
+          "width": 1280,
+          "height": 720,
+          "bytes": 1584426,
+          "mean_luma": 51.54,
+          "visual_audit": "Shien defender centered in amber stance ring with deflection sparks across hall against ranged shooter volley."
+        }
+      },
+      "k1_force_potency_cast": {
+        "ok": true,
+        "spell_id": 43,
+        "form_id": 266,
+        "target_hp_before": 500,
+        "target_hp_after": 452
+      },
+      "enemy_form_ai": {
+        "ok": true,
+        "template": "g_darkjedi01",
+        "in_combat": true,
+        "saber_powered": true,
+        "active_form": 260,
+        "on_walkmesh": true
+      },
+      "phys3_wall_slam": {
+        "ok": true,
+        "slam_before": 0,
+        "slam_after": 1,
+        "target_hp_before": 400,
+        "target_hp_after": 355,
+        "wall_clearance_probe": 0.6,
+        "target_on_walkmesh": true,
+        "capture": {
+          "file": "wave1-phys3-wall-slam.png",
+          "width": 1280,
+          "height": 720,
+          "bytes": 1546052,
+          "mean_luma": 42.77,
+          "visual_audit": "Sith Trooper launched cleanly into curved corridor wall with impact particles and walkmesh bounds intact while hero holds centered Shien aura."
+        }
+      }
+    }
+  }
+}

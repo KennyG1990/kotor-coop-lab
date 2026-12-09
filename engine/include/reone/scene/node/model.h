@@ -272,6 +272,7 @@ public:
      * bone application cleanly without altering animation channel clocks or sim RNG.
      */
     void triggerHitstop(float durationSec = 0.045f, const glm::vec3 &recoilDirWorld = glm::vec3(0.0f));
+    void triggerHitRecoil(const glm::vec3 &incomingDirWorld, float strength = 1.0f);
     bool isHitstopActive() const { return _hitstopTimer > 0.0f; }
 
     /**
@@ -434,6 +435,9 @@ private:
     float _recoilTimer {0.0f};
     float _recoilDuration {0.10f};
     glm::vec3 _recoilDirWorld {0.0f};
+    float _torsoRecoilTimer {0.0f};
+    float _torsoRecoilDuration {0.16f};
+    glm::vec2 _torsoRecoilAnglesRad {0.0f};
 
     // END Animation
 

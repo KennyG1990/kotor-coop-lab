@@ -44,6 +44,7 @@
 #include "../object.h"
 #include "../menupresentation.h"
 #include "../runtimeref.h"
+#include "../hitphysics.h"
 #include "../pathfinder.h"
 #include "../tacticalbrain.h"
 #include "../visualeffectpresenter.h"
@@ -826,7 +827,8 @@ public:
     // K2 Force forms (design note k2_merge): the active form, a spells.2da
     // row of user type 6, or 0. Saved as "CurrentForm", only while set.
     int activeForm() const { return _activeForm; }
-    void setActiveForm(int form) { _activeForm = form; }
+    void setActiveForm(int form);
+    void markUnderRangedFire(float durationSec = 5.0f);
     /// True when the right-hand weapon (or a double-bladed one) is a lightsaber.
     bool wieldsLightsaber() const;
     /// The lightsaber form in effect (form and lightsaber both), or 0.
@@ -1053,6 +1055,10 @@ private:
     int16_t _fortBonus {0};
     uint8_t _goodEvil {0};
     int32_t _activeForm {0};
+    float _formAuraPhase {0.0f};
+    bool _formAuraActive {false};
+    float _recentRangedHitTimer {0.0f};
+    float _enemyFormAiTimer {0.0f};
     float _challengeRating {0};
     uint32_t _xp {0};
 
@@ -1268,15 +1274,14 @@ private:
         bool clipStarted {false}; /**< this phase's clip is on the model */
     } _knockdown;
 
-    struct KnockbackState {
-        glm::vec2 direction {0.0f};
-        float remaining {0.0f};
-        bool ignoreObstacles {false};
-    } _knockback;
+    hitphysics::KnockbackState _knockback;
 
     bool isKnockdownHeld() const;
     void updateKnockdown(float dt);
     void setKnockdownPhase(KnockdownPhase phase);
+    void updateFormAuraVisual(float dt);
+    void clearFormAuraVisual();
+    void updateEnemyFormAI(float dt);
 
     // END Animation
 

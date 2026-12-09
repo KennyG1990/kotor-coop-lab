@@ -101,7 +101,30 @@ const std::vector<std::string> &k2MergeOwnStrings() {
         "Revan walked the path of the light and the path of the dark, and came "
         "back to stand between them. A character who takes a prestige class "
         "while holding the balance of the Force gains +1 to all saving throws "
-        "for as long as they stay neutral."};
+        "for as long as they stay neutral.",
+        // Standalone K1 / shared Form strings (indices 2..23, resolved via kOwnStrRefFlag)
+        "Form I: Shii-Cho",
+        "Determination (+1 Attack, +3 Defense vs flankers, +0 vs primary target).",
+        "Form II: Makashi",
+        "Contention (+3 Attack & +3 Damage vs lightsaber wielders, +2 Force Saves, -2 Blaster Deflect).",
+        "Form III: Soresu",
+        "Resilience (+2 Defense vs target, +2 Blaster Deflect, high-margin Redirect Shot, -1 Crit Threat).",
+        "Form IV: Ataru",
+        "Aggression (+3 Defense vs target, +1 Crit Threat, -2 vs flankers, -2 Blaster Deflect).",
+        "Form V: Shien",
+        "Perseverance (+2 Attack, +2 Blaster Deflect, passive Redirect Shot damage, +1 Crit Mult, -5 Defense).",
+        "Form VI: Niman",
+        "Moderation (+1 Attack, +1 Defense, +1 Force Saves, 30% in-combat Force regen).",
+        "Form VII: Juyo",
+        "Ferocity (+1 Extra Attack, +4 Crit Confirm, -4 Force Saves, -2/-4 Defense, -2 Blaster Deflect).",
+        "Force Channel",
+        "Flow (+0.5 Force regen bonus, +2 Saves vs Force powers).",
+        "Force Potency",
+        "Intensity (+30% Force power damage, +20% Force point cost).",
+        "Force Affinity",
+        "Equilibrium (60% in-combat Force regen rate).",
+        "Force Mastery",
+        "Dominion (+30% Force power damage, 2x buff duration, -2 enemy Force saves, +20% FP cost, -4 own Force saves)."};
     return kStrings;
 }
 
@@ -487,6 +510,78 @@ int K2MergedTwoDAs::mapK2Id(const std::string &table, int k2Id) {
 int K2MergedTwoDAs::k1RowCount(const std::string &table) {
     auto k1 = _k1.get(table);
     return k1 ? k1->getRowCount() : -1;
+}
+
+std::shared_ptr<TwoDA> StandaloneFormsTwoDAs::get(const std::string &key) {
+    if (lowerAscii(key) != "spells") {
+        return _k1.get(key);
+    }
+    if (_cachedSpells) {
+        return _cachedSpells;
+    }
+    auto base = _k1.get("spells");
+    if (!base || base->getRowCount() > 268) {
+        _cachedSpells = base;
+        return _cachedSpells;
+    }
+    static constexpr const char *kFormLabels[11] = {
+        "FORCE_FORM_I_SHII_CHO",
+        "FORCE_FORM_II_MAKASHI",
+        "FORCE_FORM_III_SORESU",
+        "FORCE_FORM_IV_ATARU",
+        "FORCE_FORM_V_SHIEN",
+        "FORCE_FORM_VI_NIMAN",
+        "FORCE_FORM_VII_JUYO",
+        "FORCE_FORM_CHANNEL",
+        "FORCE_FORM_POTENCY",
+        "FORCE_FORM_AFFINITY",
+        "FORCE_FORM_MASTERY",
+    };
+    static constexpr const char *kFormIcons[11] = {
+        "ip_f_val_01",
+        "ip_f_spd_01",
+        "ip_f_shld_01",
+        "ip_f_arm_01",
+        "ip_f_res_01",
+        "ip_f_aura_01",
+        "ip_f_brst_01",
+        "ip_f_med_01",
+        "ip_f_lght_01",
+        "ip_f_heal_01",
+        "ip_f_mnd_01",
+    };
+    const auto &cols = base->columns();
+    std::vector<TwoDA::Row> rows = base->rows();
+    if (rows.size() > 258) {
+        _cachedSpells = base;
+        return _cachedSpells;
+    }
+    while (rows.size() < 258) {
+        rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::vector<std::string>(cols.size(), kDeletedCell)));
+    }
+    auto setCol = [&](std::vector<std::string> &cells, const char *col, const std::string &val) {
+        int idx = findColumn(cols, col);
+        if (idx >= 0) {
+            cells[idx] = val;
+        }
+    };
+    for (int i = 0; i < 11; ++i) {
+        std::vector<std::string> cells(cols.size(), kDeletedCell);
+        setCol(cells, "label", kFormLabels[i]);
+        setCol(cells, "name", std::to_string(kOwnStrRefFlag | (2 + i * 2)));
+        setCol(cells, "spelldesc", std::to_string(kOwnStrRefFlag | (2 + i * 2 + 1)));
+        setCol(cells, "iconresref", kFormIcons[i]);
+        setCol(cells, "usertype", "6");
+        setCol(cells, "forcepoints", "0");
+        setCol(cells, "pips", "1");
+        setCol(cells, "prerequisites", kDeletedCell);
+        setCol(cells, "hostilesetting", "0");
+        setCol(cells, "conjtime", "0");
+        setCol(cells, "casttime", "0");
+        rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::move(cells)));
+    }
+    _cachedSpells = std::make_shared<TwoDA>(cols, std::move(rows));
+    return _cachedSpells;
 }
 
 const std::set<ResType> &k2FallbackResourceTypes() {

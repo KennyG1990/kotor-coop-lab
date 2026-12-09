@@ -19,7 +19,11 @@
 
 #include "../types.h"
 
+#include <glm/vec3.hpp>
+
+#include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace reone {
@@ -116,6 +120,54 @@ float inCombatForceRegenBase(int activeForm, bool wieldsLightsaber, float inComb
 
 /// Force Channel adds +0.5 to the FP regeneration base, in and out of combat.
 float forceRegenBonus(int activeForm);
+
+/**
+ * Blaster deflection roll modifier from active lightsaber form:
+ * Soresu +2, Shien +2, Makashi -2, Ataru -2, Juyo -2 (Shii-Cho/Niman 0).
+ */
+int blasterDeflectionModifier(int saberForm);
+
+/**
+ * Redirect Shot (Shien passive or high-margin Soresu/saber parry):
+ * returns true if a deflected blaster bolt redirects back to hit the shooter.
+ */
+bool redirectsBlasterBolts(int saberForm, int deflectMargin);
+
+/// Force power damage multiplier on K1 scripts (Potency / Mastery: 1.30x).
+float forcePowerDamageMultiplier(int activeForm);
+
+/// Allied temporary Force buff duration multiplier on K1 scripts (Mastery: 2.0x).
+float forceBuffDurationMultiplier(int activeForm);
+
+struct FormVisualSpec {
+    const char *name {""};
+    const char *subtitle {""};
+    glm::vec3 color {0.4f, 0.85f, 1.0f};
+    bool forceForm {false};
+};
+
+FormVisualSpec formVisualSpec(int form);
+
+/// Parse case-insensitive form name ("shii_cho".."mastery", "none"/"0") or numeric row; returns -1 if invalid.
+int formFromName(const std::string &name);
+
+/// Pack forms (`kShiiCho..kMastery` -> `1..11`, none -> `0`) into 4-bit replication nibble.
+int encodeProgressForm(int form);
+int decodeProgressForm(uint8_t nibble);
+
+struct EnemyFormContext {
+    float hpFrac {1.0f};
+    bool wieldsLightsaber {false};
+    bool targetWieldsLightsaber {false};
+    bool underRangedFire {false};
+    int nearbyEnemies {1};
+    bool castingOffensiveForce {false};
+    bool isDarkSide {false};
+    uint16_t knownMask {0};
+};
+
+/// Select tactical lightsaber/Force form for host-controlled Jedi/Sith combatants.
+int chooseEnemyForm(const EnemyFormContext &ctx);
 
 /**
  * Forms a Force user learns (ours; K1 has no form teachers): at Force-class

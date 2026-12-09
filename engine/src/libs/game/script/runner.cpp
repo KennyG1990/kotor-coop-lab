@@ -88,6 +88,7 @@ int ScriptRunner::run(
 
     auto ctx = std::make_unique<ExecutionContext>();
     ctx->routines = routines;
+    ctx->isK2Script = resource::isK2ScriptName(program->name());
     ctx->args = args;
 
     if (policy == ScriptRunPolicy::Mechanics) {
@@ -127,6 +128,7 @@ int ScriptRunner::run(
     }
     auto ctx = std::make_unique<ExecutionContext>();
     ctx->routines = routines;
+    ctx->isK2Script = continuation._state->program && resource::isK2ScriptName(continuation._state->program->name());
     ctx->args = args;
     ctx->savedState = std::make_shared<ExecutionState>(*continuation._state);
     if (continuation.isMechanicsOrigin()) {

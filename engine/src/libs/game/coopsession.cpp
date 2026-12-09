@@ -24,6 +24,7 @@
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopstandin.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/effect/lightsaberthrow.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/computer.h"
@@ -44,6 +45,7 @@
 #include "reone/game/reputes.h"
 #include "reone/game/script/runner.h"
 #include "reone/game/visualeffects.h"
+#include "reone/graphics/context.h"
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
 #include "reone/resource/dialog.h"
@@ -3071,8 +3073,15 @@ void CoopSession::clientTick(float dt) {
         clientApplyMap();
     }
     // Interpolation runs from where each object stood at the start of this
-    // tick to where this tick's state puts it.
+    // tick to where this tick's state puts it. Restore any replica whose
+    // scene node was left at an intermediate present(alpha) transform on the
+    // previous tick so stopped or teleported entities never freeze off-center.
     for (auto &[id, replica] : _replicas) {
+        if (replica.interpolate && replica.localId) {
+            if (auto object = _game.getObjectById(replica.localId)) {
+                CoopReplication::restoreTransform(*object);
+            }
+        }
         replica.previousPosition = replica.state.position;
         replica.previousFacing = replica.state.facing;
         replica.interpolate = false;
@@ -3162,9 +3171,52 @@ void CoopSession::clientTick(float dt) {
         clientApplyOwnState();
         clientUpdatePrediction(dt);
     }
+    scene::ISceneGraph *auraSceneGraph = (_moduleLoaded && !graphics::isNoGpuMode())
+                                             ? &_game._services.scene.graphs.get(kSceneMain)
+                                             : nullptr;
     for (auto &[id, replica] : _replicas) {
+        if (replica.state.type == static_cast<uint8_t>(ObjectType::Creature)) {
+            const glm::vec3 dPos(replica.state.position.x - replica.previousPosition.x,
+                                 replica.state.position.y - replica.previousPosition.y,
+                                 replica.state.position.z - replica.previousPosition.z);
+            if (glm::dot(dPos, dPos) > 9.0f) {
+                // Snap teleports (> 3 m in one tick) instead of interpolating through geometry.
+                replica.previousPosition = replica.state.position;
+                replica.previousFacing = replica.state.facing;
+            }
+        }
         replica.interpolate = replica.state.type == static_cast<uint8_t>(ObjectType::Creature) &&
                               (replica.previousPosition != replica.state.position || replica.previousFacing != replica.state.facing);
+        if (auraSceneGraph && replica.localId &&
+            replica.state.type == static_cast<uint8_t>(ObjectType::Creature)) {
+            if (auto creature = std::dynamic_pointer_cast<Creature>(_game.getObjectById(replica.localId))) {
+                const std::string auraId = "form_aura_" + std::to_string(creature->id());
+                const int form = creature->activeForm();
+                const bool show = !creature->isDead() && creature->visible() && creature->sceneNode() != nullptr &&
+                                  forms::isForm(form) && (forms::isForceForm(form) || creature->wieldsLightsaber());
+                if (show) {
+                    const auto vis = forms::formVisualSpec(form);
+                    constexpr float kTwoPi = 6.28318530718f;
+                    const float phase = std::fmod(
+                        static_cast<float>(_clientTicks) * (vis.forceForm ? 0.045f : 0.065f),
+                        kTwoPi);
+                    scene::GroundTelegraph aura;
+                    aura.id = auraId;
+                    aura.shape = 4;
+                    aura.center = creature->position();
+                    aura.radius = vis.forceForm ? 0.98f : 0.88f;
+                    aura.innerRadius = 0.56f;
+                    aura.facingRad = phase;
+                    aura.arcRad = vis.forceForm ? 1.45f : 1.15f;
+                    aura.elapsed = 0.0f;
+                    aura.duration = 0.35f;
+                    aura.color = vis.color;
+                    auraSceneGraph->upsertGroundTelegraph(std::move(aura));
+                } else {
+                    auraSceneGraph->removeGroundTelegraph(auraId);
+                }
+            }
+        }
     }
     clientUpdateProjectiles(dt);
     clientPromptReady();
@@ -3958,6 +4010,30 @@ void CoopSession::present(float alpha) {
             }
         }
         CoopReplication::presentTransform(*object, position, facing);
+        if (!graphics::isNoGpuMode() && object->type() == ObjectType::Creature) {
+            const auto &creature = static_cast<const Creature &>(*object);
+            const int form = creature.activeForm();
+            if (!creature.isDead() && creature.visible() && creature.sceneNode() != nullptr &&
+                forms::isForm(form) && (forms::isForceForm(form) || creature.wieldsLightsaber())) {
+                const auto vis = forms::formVisualSpec(form);
+                constexpr float kTwoPi = 6.28318530718f;
+                const float phase = std::fmod(
+                    (static_cast<float>(_clientTicks) + alpha) * (vis.forceForm ? 0.045f : 0.065f),
+                    kTwoPi);
+                scene::GroundTelegraph aura;
+                aura.id = "form_aura_" + std::to_string(creature.id());
+                aura.shape = 4;
+                aura.center = glm::vec3(position.x, position.y, position.z);
+                aura.radius = vis.forceForm ? 0.98f : 0.88f;
+                aura.innerRadius = 0.56f;
+                aura.facingRad = phase;
+                aura.arcRad = vis.forceForm ? 1.45f : 1.15f;
+                aura.elapsed = 0.0f;
+                aura.duration = 0.35f;
+                aura.color = vis.color;
+                _game._services.scene.graphs.get(kSceneMain).upsertGroundTelegraph(std::move(aura));
+            }
+        }
     }
 }
 

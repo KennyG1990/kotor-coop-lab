@@ -2213,6 +2213,7 @@ void Game::initCoopConsole() {
             item["stowed_left"] = creature->isLeftSaberStowed();
             item["hip_offset_x"] = creature->saberHipOffsetX();
             item["blade_anim"] = bladeAnim;
+            item["active_form"] = creature->activeForm();
             item["on_walkmesh"] = static_cast<bool>(area->walkablePointAt(creature->position()));
             item["wall_clearance"] = area->measureWallClearance(creature->position(), 2.0f, creature);
             item["x"] = creature->position().x;
@@ -2228,6 +2229,8 @@ void Game::initCoopConsole() {
         out["transient_lights"] = static_cast<uint64_t>(sceneGraph.transientPointLightCount());
         out["clash_count"] = totalSaberClashCount();
         out["ricochet_count"] = totalBoltRicochetCount();
+        out["redirect_count"] = totalRedirectShotCount();
+        out["wall_slam_count"] = totalWallSlamCount();
         out["creatures"] = std::move(arr);
         _console.printLine(boost::json::serialize(out));
     });

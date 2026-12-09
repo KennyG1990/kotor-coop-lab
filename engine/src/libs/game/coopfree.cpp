@@ -27,6 +27,7 @@
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/equipmentrules.h"
@@ -5288,6 +5289,46 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         }
         out["ok"] = true;
         out["cleared"] = targetId;
+        return "";
+    }
+
+    if (op == "set_form") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox set_form <id|player> <form_name_or_id>";
+        }
+        std::shared_ptr<Creature> creature;
+        int oid = 0;
+        if (boost::iequals(args[1], "leader")) {
+            creature = _game.party().getLeader();
+        } else if (auto *client = findClient(args[1])) {
+            if (client->guestId) {
+                creature = _game.getObjectById<Creature>(client->guestId);
+            } else if (boost::iequals(client->name, "host")) {
+                creature = _game.party().getLeader();
+            }
+        }
+        if (!creature && (boost::iequals(args[1], "host") || boost::iequals(args[1], "player"))) {
+            creature = _game.party().getLeader();
+        }
+        if (!creature && parseInt(args[1], oid) && oid > 0) {
+            creature = _game.getObjectById<Creature>(static_cast<uint32_t>(oid));
+        }
+        if (!creature || !creature->isRuntimeLive()) {
+            return "coopsandbox set_form: no such creature";
+        }
+        const int form = forms::formFromName(args[2]);
+        if (form < 0) {
+            return "coopsandbox set_form: unknown form '" + args[2] + "'";
+        }
+        if (forms::isForm(form) && !creature->attributes().hasSpell(static_cast<SpellType>(form))) {
+            creature->attributes().addSpell(static_cast<SpellType>(form));
+        }
+        creature->setActiveForm(form);
+        hostSendSheets();
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["active_form"] = creature->activeForm();
+        out["saber_in_effect"] = creature->saberFormInEffect();
         return "";
     }
 

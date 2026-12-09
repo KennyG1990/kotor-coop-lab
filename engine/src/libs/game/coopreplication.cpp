@@ -3,6 +3,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/combatqueue.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/d20/forms.h"
 
 #include <algorithm>
 #include <cmath>
@@ -151,6 +152,7 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (creature.areLightsabersPowered() || creature.isInCombat()) {
             s.progress |= kProgressSaberPowered;
         }
+        s.progress |= static_cast<uint8_t>((forms::encodeProgressForm(creature.activeForm()) << kProgressFormShift) & kProgressFormMask);
         // The faction the host's reputation rules use: a guest's client runs
         // no scripts, so ChangeToStandardFaction and friends reach it here.
         // Party members and Free Mode guests are the player faction.
@@ -242,7 +244,10 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if ((fields & kFieldProgress) && object.type() == ObjectType::Creature) {
         // The host's word on a level being due: the client's copy of a
         // creature has its own template XP and classes, not the host's.
-        static_cast<Creature &>(object).setReplicaLevelUp((state.progress & kProgressLevelUp) != 0);
+        auto &creature = static_cast<Creature &>(object);
+        creature.setReplicaLevelUp((state.progress & kProgressLevelUp) != 0);
+        const uint8_t formNibble = static_cast<uint8_t>((state.progress & kProgressFormMask) >> kProgressFormShift);
+        creature.setActiveForm(forms::decodeProgressForm(formNibble));
     }
     if ((fields & kFieldWeapons) && object.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(object);

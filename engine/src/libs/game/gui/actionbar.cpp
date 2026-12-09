@@ -235,9 +235,9 @@ void ActionBar::update() {
             for (auto &power : hudForcePowers(leader->attributes().spells(), _services.game.spells, false)) {
                 slot.actions.push_back(ContextAction(nullptr, std::move(power)));
             }
-            // K2 Force forms (the K2 systems merge): the forms the leader
-            // knows; using one makes it the active form (design note k2_merge).
-            if (_services.resource.k2Merge) {
+            // Saber & Force forms (K2 systems merge + standalone K1 injection):
+            // the forms the leader knows; using one makes it the active form.
+            if (_services.game.spells.get(static_cast<SpellType>(forms::kShiiCho))) {
                 for (int form = forms::kShiiCho; form <= forms::kMastery; ++form) {
                     auto type = static_cast<SpellType>(form);
                     if (!leader->attributes().hasSpell(type)) {

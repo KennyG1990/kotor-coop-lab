@@ -502,6 +502,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/d20/forcepoints.cpp
     ${GAME_SOURCE_DIR}/d20/forcepowers.cpp
     ${GAME_SOURCE_DIR}/d20/forms.cpp
+    ${GAME_SOURCE_DIR}/hitphysics.cpp
     ${GAME_SOURCE_DIR}/d20/k2feats.cpp
     ${GAME_SOURCE_DIR}/d20/prestige.cpp
     ${GAME_SOURCE_DIR}/d20/itemattributes.cpp

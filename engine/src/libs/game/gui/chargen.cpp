@@ -331,7 +331,7 @@ void CharacterGeneration::declinePrestigeClass() {
 }
 
 void CharacterGeneration::grantDueForms(CreatureAttributes &attributes, int goodEvil) const {
-    if (!_services.resource.k2Merge) {
+    if (!_services.game.spells.get(static_cast<SpellType>(forms::kShiiCho))) {
         return;
     }
     ClassType line = ClassType::Invalid;

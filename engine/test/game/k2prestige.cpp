@@ -447,3 +447,120 @@ TEST(K2PrestigeNewClass, classes_a_level_up_cannot_take_are_invalid) {
         EXPECT_EQ(V::Invalid, prestige::checkNewClass(plain, type)) << static_cast<int>(type);
     }
 }
+
+TEST(K2Forms, blaster_deflection_and_redirect_shot_follow_k2_rules) {
+    EXPECT_EQ(0, forms::blasterDeflectionModifier(forms::kNoForm));
+    EXPECT_EQ(0, forms::blasterDeflectionModifier(forms::kShiiCho));
+    EXPECT_EQ(0, forms::blasterDeflectionModifier(forms::kNiman));
+    EXPECT_EQ(2, forms::blasterDeflectionModifier(forms::kSoresu));
+    EXPECT_EQ(2, forms::blasterDeflectionModifier(forms::kShien));
+    EXPECT_EQ(-2, forms::blasterDeflectionModifier(forms::kMakashi));
+    EXPECT_EQ(-2, forms::blasterDeflectionModifier(forms::kAtaru));
+    EXPECT_EQ(-2, forms::blasterDeflectionModifier(forms::kJuyo));
+    EXPECT_EQ(0, forms::blasterDeflectionModifier(forms::kPotency));
+
+    // Shien always redirects deflected blaster bolts regardless of margin.
+    EXPECT_TRUE(forms::redirectsBlasterBolts(forms::kShien, 0));
+    EXPECT_TRUE(forms::redirectsBlasterBolts(forms::kShien, -3));
+    // Soresu redirects with margin >= 3; other saber forms require margin >= 6.
+    EXPECT_FALSE(forms::redirectsBlasterBolts(forms::kSoresu, 2));
+    EXPECT_TRUE(forms::redirectsBlasterBolts(forms::kSoresu, 3));
+    EXPECT_FALSE(forms::redirectsBlasterBolts(forms::kShiiCho, 5));
+    EXPECT_TRUE(forms::redirectsBlasterBolts(forms::kShiiCho, 6));
+    // Non-saber Force forms or no form never passively redirect blaster bolts.
+    EXPECT_FALSE(forms::redirectsBlasterBolts(forms::kNoForm, 20));
+    EXPECT_FALSE(forms::redirectsBlasterBolts(forms::kPotency, 20));
+}
+
+TEST(K2Forms, force_potency_and_mastery_k1_scaling_and_negative_bounds) {
+    EXPECT_FLOAT_EQ(1.0f, forms::forcePowerDamageMultiplier(forms::kNoForm));
+    EXPECT_FLOAT_EQ(1.0f, forms::forcePowerDamageMultiplier(forms::kChannel));
+    EXPECT_FLOAT_EQ(1.0f, forms::forcePowerDamageMultiplier(forms::kAffinity));
+    EXPECT_FLOAT_EQ(1.30f, forms::forcePowerDamageMultiplier(forms::kPotency));
+    EXPECT_FLOAT_EQ(1.30f, forms::forcePowerDamageMultiplier(forms::kMastery));
+
+    EXPECT_FLOAT_EQ(1.0f, forms::forceBuffDurationMultiplier(forms::kNoForm));
+    EXPECT_FLOAT_EQ(1.0f, forms::forceBuffDurationMultiplier(forms::kPotency));
+    EXPECT_FLOAT_EQ(2.0f, forms::forceBuffDurationMultiplier(forms::kMastery));
+
+    EXPECT_TRUE(resource::isK2ScriptName("k2:k_sp1_generic"));
+    EXPECT_FALSE(resource::isK2ScriptName("k_sp1_generic"));
+}
+
+TEST(K2Forms, progress_nibble_form_names_and_enemy_ai_selection) {
+    EXPECT_EQ(0, forms::encodeProgressForm(forms::kNoForm));
+    EXPECT_EQ(forms::kNoForm, forms::decodeProgressForm(0));
+    for (int f = forms::kShiiCho; f <= forms::kMastery; ++f) {
+        const int enc = forms::encodeProgressForm(f);
+        EXPECT_GE(enc, 1);
+        EXPECT_LE(enc, 11);
+        EXPECT_EQ(f, forms::decodeProgressForm(static_cast<uint8_t>(enc)));
+    }
+    // Invalid / out-of-range nibbles must decode safely to kNoForm.
+    EXPECT_EQ(forms::kNoForm, forms::decodeProgressForm(12));
+    EXPECT_EQ(forms::kNoForm, forms::decodeProgressForm(15));
+
+    EXPECT_EQ(forms::kNoForm, forms::formFromName("none"));
+    EXPECT_EQ(forms::kNoForm, forms::formFromName("0"));
+    EXPECT_EQ(forms::kShien, forms::formFromName("SHIEN"));
+    EXPECT_EQ(forms::kShiiCho, forms::formFromName("shii-cho"));
+    EXPECT_EQ(forms::kMastery, forms::formFromName("force_mastery"));
+    EXPECT_EQ(forms::kJuyo, forms::formFromName("264"));
+    EXPECT_EQ(-1, forms::formFromName("invalid_form"));
+    EXPECT_EQ(-1, forms::formFromName("999"));
+
+    forms::EnemyFormContext ranged;
+    ranged.wieldsLightsaber = true;
+    ranged.underRangedFire = true;
+    EXPECT_EQ(forms::kShien, forms::chooseEnemyForm(ranged));
+
+    forms::EnemyFormContext duel;
+    duel.wieldsLightsaber = true;
+    duel.targetWieldsLightsaber = true;
+    EXPECT_EQ(forms::kMakashi, forms::chooseEnemyForm(duel));
+
+    forms::EnemyFormContext lowHp;
+    lowHp.wieldsLightsaber = true;
+    lowHp.hpFrac = 0.30f;
+    EXPECT_EQ(forms::kJuyo, forms::chooseEnemyForm(lowHp));
+
+    forms::EnemyFormContext casterOnly;
+    casterOnly.wieldsLightsaber = false;
+    casterOnly.castingOffensiveForce = true;
+    EXPECT_EQ(forms::kMastery, forms::chooseEnemyForm(casterOnly));
+
+    forms::EnemyFormContext restricted;
+    restricted.wieldsLightsaber = true;
+    restricted.underRangedFire = true;
+    restricted.knownMask = static_cast<uint16_t>(1u << (forms::kSoresu - forms::kShiiCho));
+    EXPECT_EQ(forms::kSoresu, forms::chooseEnemyForm(restricted));
+}
+
+TEST(K2Forms, standalone_forms_injects_258_to_268_without_k2_merge) {
+    struct StubTwoDAs : public resource::ITwoDAs {
+        void clear() override {}
+        std::shared_ptr<resource::TwoDA> get(const std::string &key) override {
+            return key == "spells" ? base : nullptr;
+        }
+        std::shared_ptr<resource::TwoDA> base;
+    } k1;
+
+    resource::TwoDA::Builder b;
+    b.columns({"label", "name", "spelldesc", "iconresref", "usertype", "forcepoints", "pips", "prerequisites", "hostilesetting", "conjtime", "casttime"});
+    for (int i = 0; i < 140; ++i) {
+        b.row({"SPELL_" + std::to_string(i), std::to_string(i), std::to_string(i), "", "1", "10", "1", "****", "0", "0", "0"});
+    }
+    k1.base = b.build();
+
+    resource::StandaloneFormsTwoDAs standalone(k1);
+    auto spells = standalone.get("spells");
+    ASSERT_NE(nullptr, spells);
+    EXPECT_EQ(269, spells->getRowCount());
+    EXPECT_EQ("FORCE_FORM_I_SHII_CHO", spells->getString(forms::kShiiCho, "label"));
+    EXPECT_EQ("FORCE_FORM_MASTERY", spells->getString(forms::kMastery, "label"));
+    for (int f = forms::kShiiCho; f <= forms::kMastery; ++f) {
+        EXPECT_EQ(forms::kFormUserType, spells->getInt(f, "usertype"));
+        EXPECT_TRUE(resource::isOwnStrRef(spells->getInt(f, "name", -1)));
+        EXPECT_TRUE(resource::isOwnStrRef(spells->getInt(f, "spelldesc", -1)));
+    }
+}

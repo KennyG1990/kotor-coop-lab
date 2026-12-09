@@ -214,6 +214,7 @@ private:
     std::unique_ptr<Resources> _k2DataResources;
     std::unique_ptr<TwoDAs> _k2DataTwoDas;
     std::unique_ptr<K2MergedTwoDAs> _mergedTwoDas;
+    std::unique_ptr<StandaloneFormsTwoDAs> _standaloneFormsTwoDas;
 
     // END K2 systems merge (data)
 

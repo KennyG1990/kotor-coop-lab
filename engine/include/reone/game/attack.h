@@ -202,6 +202,7 @@ public:
      * Get the best result for a series of attacks collected in AttackBuffer.
      */
     AttackResultType result() const;
+    bool hasRedirectedShot() const;
 
 private:
     struct Attack {
@@ -231,7 +232,9 @@ private:
         bool stunTarget {false};
         int impactTimeMilliseconds {0};
         bool meleeSignaled {false};
+        bool redirected {false};
         DamagePacket damage;
+        DamagePacket redirectedDamage;
     };
 
     void addPhysicalAttack(
@@ -283,8 +286,8 @@ public:
      * Create a projectile that fires from either the main hand (from a single
      * blaster or a rifle) or the offhand (dual blasters).
      */
-    explicit Projectile(Source source, bool miss, bool deflected = false) :
-        _source(source), _miss(miss), _deflected(deflected) {}
+    explicit Projectile(Source source, bool miss, bool deflected = false, bool redirected = false) :
+        _source(source), _miss(miss), _deflected(deflected), _redirected(redirected) {}
 
     ~Projectile() { reset(); }
 
@@ -324,6 +327,7 @@ private:
     Source _source;
     bool _miss;
     bool _deflected {false};
+    bool _redirected {false};
     bool _ricocheted {false};
     bool _struckGeometry {false};
     int _damageFlags {0};
@@ -342,7 +346,7 @@ public:
     /**
      * Add a projectile to the sequence.
      */
-    void push_back(float time, Projectile::Source source, bool miss, bool deflected = false);
+    void push_back(float time, Projectile::Source source, bool miss, bool deflected = false, bool redirected = false);
 
     /**
      * Keep track of time and fire projectiles when necessary. Remove
@@ -362,7 +366,7 @@ private:
     SmallVector<Projectile, 16> _projectiles;
 };
 
-void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec, bool deflected = false);
+void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec, bool deflected = false, bool redirected = false);
 
 class AttackSchedule {
 public:

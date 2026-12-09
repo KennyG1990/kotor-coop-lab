@@ -20,6 +20,8 @@
 
 #include "reone/system/portablemath.h"
 #include "reone/game/d20/forms.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/spells.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/k2feats.h"
 #include "reone/game/d20/prestige.h"
@@ -2791,6 +2793,26 @@ static Variable ApplyEffectToObject(const std::vector<Variable> &args, const Rou
     auto durationType = static_cast<DurationType>(nDurationType);
 
     // Execute
+    // K1 Force scripts never query IsFormActive: Force Mastery doubles friendly/self Force buff durations.
+    if (!ctx.execution.isK2Script && durationType == DurationType::Temporary && fDuration > 0.0f) {
+        if (const Variable *sp = ctx.execution.findArg(ArgKind::SpellId)) {
+            auto spell = ctx.services.game.spells.get(static_cast<SpellType>(sp->intValue));
+            if (spell && spell->userType == 1) {
+                if (auto caster = asCreature(getCaller(ctx))) {
+                    const float mult = forms::forceBuffDurationMultiplier(caster->activeForm());
+                    bool hostileToCaster = false;
+                    if (auto targetCreature = asCreature(oTarget)) {
+                        hostileToCaster = ctx.services.game.reputes.getIsEnemy(*caster, *targetCreature);
+                    } else if (caster->id() != oTarget->id()) {
+                        hostileToCaster = spell->hostile;
+                    }
+                    if (mult > 1.0f && !hostileToCaster) {
+                        fDuration *= mult;
+                    }
+                }
+            }
+        }
+    }
     // A resisted or fizzled power marks the caster's last Force power as
     // unsuccessful (GetWasForcePowerSuccessful).
     if (eEffect->type() == EffectType::ForceResisted || eEffect->type() == EffectType::ForceFizzle) {

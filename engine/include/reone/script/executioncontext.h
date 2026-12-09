@@ -31,6 +31,7 @@ class IRoutines;
 struct ExecutionContext {
     IRoutines *routines {nullptr};
     std::shared_ptr<ExecutionState> savedState;
+    bool isK2Script {false};
 
     std::vector<Argument> args;
 

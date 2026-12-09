@@ -222,7 +222,11 @@ struct ModuleInfo {
 /** EntityState::progress bits. */
 constexpr uint8_t kProgressLevelUp = 1 << 0;
 constexpr uint8_t kProgressSaberPowered = 1 << 1;
-constexpr uint8_t kProgressAllMask = kProgressLevelUp | kProgressSaberPowered;
+constexpr uint8_t kProgressDowned = 1 << 2;
+constexpr uint8_t kProgressMounted = 1 << 3;
+constexpr uint8_t kProgressFormShift = 4;
+constexpr uint8_t kProgressFormMask = 0xF0;
+constexpr uint8_t kProgressAllMask = 0xFF;
 
 enum EntityField : uint16_t {
     kFieldIdentity = 1 << 0, // type, key, tag, template: sent once per module visit

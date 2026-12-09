@@ -199,15 +199,17 @@ TEST_F(C08Test, force_pushed_throws_the_target_away_from_its_creator_over_ticks)
     EXPECT_NEAR(-1.0f, -std::sin(facing), 1e-4f);
 }
 
-TEST_F(C08Test, force_pushed_throws_5_m_in_a_fifth_of_a_second) {
-    // K2 behaviour: 5 m at 25 m/s.
+TEST_F(C08Test, force_pushed_throws_5_m_with_velocity_damping) {
+    // PHYS-3 calibrated curve: launches at 25 m/s and decelerates cleanly to a stop across 5 m.
     auto caster = creature(glm::vec3(0.0f));
     auto target = creature(glm::vec3(0.0f, -2.0f, 0.0f));
     target->applyEffect(pushFrom(caster), DurationType::Instant);
     run(*target, 0.1f);
     EXPECT_GT(target->knockbackRemaining(), 0.0f);
-    EXPECT_NEAR(-2.0f - 0.1f * Creature::kKnockbackSpeed, target->position().y, 0.05f);
-    run(*target, 0.2f);
+    const float traveledAt100Ms = -2.0f - target->position().y;
+    EXPECT_GT(traveledAt100Ms, 1.8f);
+    EXPECT_LT(traveledAt100Ms, 0.1f * Creature::kKnockbackSpeed);
+    run(*target, 0.35f);
     EXPECT_NEAR(-2.0f - ForcePushedEffect::kPushDistance, target->position().y, 1e-3f);
 }
 

@@ -75,6 +75,10 @@ uint64_t totalSaberClashCount();
 void incrementSaberClashCount();
 uint64_t totalBoltRicochetCount();
 void incrementBoltRicochetCount();
+uint64_t totalRedirectShotCount();
+void incrementRedirectShotCount();
+uint64_t totalWallSlamCount();
+void incrementWallSlamCount();
 
 } // namespace game
 

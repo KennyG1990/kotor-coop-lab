@@ -60,8 +60,12 @@ void ResourceModule::init() {
     if (_k2DataResources) {
         _k2DataTwoDas = std::make_unique<TwoDAs>(*_k2DataResources);
         _mergedTwoDas = std::make_unique<K2MergedTwoDAs>(*_twoDas, *_k2DataTwoDas);
+    } else if (_gameId == GameID::KotOR) {
+        _standaloneFormsTwoDas = std::make_unique<StandaloneFormsTwoDAs>(*_twoDas);
     }
-    ITwoDAs &twoDaSet = _mergedTwoDas ? static_cast<ITwoDAs &>(*_mergedTwoDas) : *_twoDas;
+    ITwoDAs &twoDaSet = _mergedTwoDas
+                            ? static_cast<ITwoDAs &>(*_mergedTwoDas)
+                            : (_standaloneFormsTwoDas ? static_cast<ITwoDAs &>(*_standaloneFormsTwoDas) : *_twoDas);
     _gffs = std::make_unique<Gffs>(*_resources);
     _shaders = std::make_unique<Shaders>(_graphicsOpt, _graphics.shaderRegistry(), *_auxResources);
     _textures = std::make_unique<Textures>(_graphicsOpt, *_resources);
@@ -114,6 +118,8 @@ void ResourceModule::init() {
     loadLiveTalkTables(*_strings, _odysseyRoots);
     if (_k2DataResources) {
         _strings->loadK2TalkTable(_k2DataPath);
+    }
+    {
         TalkTable::Builder own;
         for (const auto &text : k2MergeOwnStrings()) {
             own.string(text);

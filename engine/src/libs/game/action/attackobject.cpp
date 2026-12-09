@@ -155,7 +155,7 @@ void AttackObjectAction::addProjectiles(const Creature &creature) {
         return;
     }
 
-    addProjectilesFromSpec(_projectiles, *spec, _attacks.result() == AttackResultType::Deflected);
+    addProjectilesFromSpec(_projectiles, *spec, _attacks.result() == AttackResultType::Deflected, _attacks.hasRedirectedShot());
 }
 
 void AttackObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {

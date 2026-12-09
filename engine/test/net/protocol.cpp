@@ -468,6 +468,20 @@ TEST(NetProtocol, combat_hit_and_saber_throw_events_round_trip_and_validate) {
     ASSERT_TRUE(decode(encode(snap), snapOut));
     ASSERT_EQ(1u, snapOut.entities.size());
     EXPECT_EQ(kProgressLevelUp | kProgressSaberPowered, snapOut.entities[0].state.progress);
+
+    // Downed, mounted, and 4-bit form nibble round-trip cleanly in EntityState::progress.
+    constexpr uint8_t kFormAndStates =
+        kProgressLevelUp |
+        kProgressDowned |
+        kProgressMounted |
+        static_cast<uint8_t>((7u << kProgressFormShift) & kProgressFormMask);
+    rec.state.progress = kFormAndStates;
+    snap.entities[0] = rec;
+    Snapshot snapOut2;
+    ASSERT_TRUE(decode(encode(snap), snapOut2));
+    ASSERT_EQ(1u, snapOut2.entities.size());
+    EXPECT_EQ(kFormAndStates, snapOut2.entities[0].state.progress);
+    EXPECT_EQ(7u, (snapOut2.entities[0].state.progress & kProgressFormMask) >> kProgressFormShift);
 }
 
 TEST(NetProtocol, a_combat_queue_change_is_its_own_field) {

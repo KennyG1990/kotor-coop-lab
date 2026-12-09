@@ -98,6 +98,7 @@
 #include "reone/game/d20/spell.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/combatsounds.h"
+#include "reone/game/floatingtext.h"
 #include "reone/game/footstepsounds.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -126,7 +127,9 @@
 #include "reone/resource/strings.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/drawdebug.h"
+#include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/node/model.h"
 #include "reone/scene/types.h"
 #include "reone/script/types.h"
 #include "reone/system/clock.h"
@@ -678,6 +681,7 @@ void Creature::retireAreaRuntime(
     _replanPending = false;
     _steeringStarted = false;
     setMovementType(MovementType::None);
+    clearFormAuraVisual();
     _blockingDoorId = script::kObjectInvalid;
     _blockedEventDoorId = script::kObjectInvalid;
 
@@ -931,6 +935,7 @@ int Creature::getBlasterDeflectionModifier() const {
     forEachLiveEffect<BlasterDeflectionDecreaseEffect>(effects(), [&](const BlasterDeflectionDecreaseEffect &effect) {
         result -= effect.change();
     });
+    result += forms::blasterDeflectionModifier(saberFormInEffect());
     return result;
 }
 
@@ -1401,10 +1406,8 @@ void Creature::startKnockback(const glm::vec2 &direction, float distance, bool i
     if (_dead || distance <= 0.0f || glm::length(direction) < 1e-4f) {
         return;
     }
-    _knockback.direction = glm::normalize(direction);
+    hitphysics::initKnockback(_knockback, direction, distance, ignoreObstacles);
     snapPresentation();
-    _knockback.remaining = distance;
-    _knockback.ignoreObstacles = ignoreObstacles;
 }
 
 void Creature::setKnockdownPhase(KnockdownPhase phase) {
@@ -1417,22 +1420,51 @@ void Creature::setKnockdownPhase(KnockdownPhase phase) {
 
 void Creature::updateKnockdown(float dt) {
     if (_dead) {
-        _knockback.remaining = 0.0f;
+        _knockback = hitphysics::KnockbackState {};
         _knockdown.phase = KnockdownPhase::None;
         return;
     }
 
     if (_knockback.remaining > 0.0f) {
-        float step = std::min(kKnockbackSpeed * dt, _knockback.remaining);
+        const float step = hitphysics::stepKnockback(_knockback, dt);
+        const float impactSpeed = _knockback.velocity;
         bool moved = true;
         auto module = _game.module();
         auto area = module ? module->area() : nullptr;
-        if (area) {
-            moved = area->knockbackCreature(*this, _knockback.direction, step, _knockback.ignoreObstacles);
-        } else {
-            setPosition(_position + glm::vec3(_knockback.direction * step, 0.0f));
+        if (step > 0.0f) {
+            if (area) {
+                moved = area->knockbackCreature(*this, _knockback.direction, step, _knockback.ignoreObstacles);
+            } else {
+                setPosition(_position + glm::vec3(_knockback.direction * step, 0.0f));
+            }
         }
-        _knockback.remaining = moved ? _knockback.remaining - step : 0.0f;
+        if (moved) {
+            _knockback.remaining = std::max(0.0f, _knockback.remaining - step);
+        } else {
+            if (hitphysics::isWallSlamImpact(_knockback)) {
+                _knockback.wallSlammed = true;
+                const int slamDmg = hitphysics::wallSlamDamage(impactSpeed);
+                auto dmgEffect = _game.newEffect<DamageEffect>(slamDmg, DamageType::Bludgeoning, DamagePower::Normal);
+                applyEffect(std::move(dmgEffect), DurationType::Instant);
+                incrementWallSlamCount();
+                _game.floatingText().addMessage(*this, "WALL SLAM! -" + std::to_string(slamDmg));
+                bark(SoundSetEntry::PainGrunt1, 100);
+                if (!graphics::isNoGpuMode() && !_sceneName.empty()) {
+                    const glm::vec3 impactPos = _position + glm::vec3(_knockback.direction * 0.35f, 0.9f);
+                    hitvisuals::presentAt(_game, _services, hitvisuals::kSparksParry, impactPos, getFacing());
+                    _services.scene.graphs.get(_sceneName).addTransientPointLight(
+                        impactPos, glm::vec3(1.0f, 0.55f, 0.2f), 4.2f, 2.0f, 0.18f);
+                    if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode)) {
+                        model->triggerHitRecoil(-glm::vec3(_knockback.direction, 0.0f), 1.75f);
+                    }
+                }
+                if (auto *coop = _game.coop(); coop && coop->isHost() && coop->freeMode()) {
+                    coop->hostSendCombatLog(nullptr, this, name() + " slams into obstacle (" + std::to_string(slamDmg) + " dmg)");
+                }
+            }
+            _knockback.remaining = 0.0f;
+            _knockback.velocity = 0.0f;
+        }
     }
 
     if (_knockdown.phase == KnockdownPhase::None) {
@@ -1515,14 +1547,17 @@ void Creature::update(float dt) {
     if (_movementRestricted && actions().empty()) {
         _movementRestricted = false;
     }
+    _recentRangedHitTimer = std::max(0.0f, _recentRangedHitTimer - std::max(0.0f, dt));
     updateKnockdown(dt);
     updateModelAnimation();
     updateCombat(dt);
+    updateEnemyFormAI(dt);
     updateCombatHandover(dt);
     updateIdleFollow(dt);
     if (!graphics::isNoGpuMode()) {
         updateLightsaberSoundPositions();
         updateLightsaberPresentationEffects(dt);
+        updateFormAuraVisual(dt);
     }
     updateLightsaberStow(false);
     updateDecay(dt);
@@ -2277,6 +2312,7 @@ void Creature::damage(
     _lightsaberIdlePowerDownPending = false;
     _lightsaberPowerOverride.reset();
     setLightsabersPowered(false, true);
+    clearFormAuraVisual();
     // Death takes every effect but the equipped, innate and removefxondeath ones.
     removeEffectsOnDeath(_services.resource.twoDas, *this);
     // GetLastKiller: recorded with the death, kept after the death script.
@@ -2333,6 +2369,7 @@ void Creature::updateCombat(float dt) {
         _lightsaberIdlePowerDownTimer.elapsed()) {
         _lightsaberIdlePowerDownPending = false;
         setLightsabersPowered(false, true);
+    clearFormAuraVisual();
     }
     if (_combatState.shouldDeactivate && _combatState.deactivationTimer.elapsed()) {
         _combatState.active = false;
@@ -2352,6 +2389,7 @@ void Creature::updateCombat(float dt) {
 
         _animDirty = true;
         setLightsabersPowered(false, true);
+    clearFormAuraVisual();
     }
 }
 
@@ -3904,6 +3942,7 @@ void Creature::deactivateCombat(float delay) {
         _combatState.debilitated = false;
         _animDirty = true;
         setLightsabersPowered(false, true);
+    clearFormAuraVisual();
         return;
     }
     if (!_combatState.active) {
@@ -3977,6 +4016,7 @@ void Creature::cancelCombat() {
     _lastForcePowerSuccess = false;
     _animDirty = true;
     setLightsabersPowered(false, true);
+    clearFormAuraVisual();
 }
 
 void Creature::finishCombatRound() {
@@ -4887,6 +4927,144 @@ bool Creature::wieldsLightsaber() const {
 
 int Creature::saberFormInEffect() const {
     return forms::saberFormInEffect(_activeForm, wieldsLightsaber());
+}
+
+void Creature::setActiveForm(int form) {
+    const int normalized = (form == forms::kNoForm || forms::isForm(form)) ? form : forms::kNoForm;
+    if (normalized == _activeForm) {
+        return;
+    }
+    _activeForm = normalized;
+    if (_activeForm == forms::kNoForm) {
+        clearFormAuraVisual();
+        return;
+    }
+    if (!graphics::isNoGpuMode() && _sceneNode != nullptr && !_sceneName.empty() && visible() && !_dead) {
+        const auto vis = forms::formVisualSpec(_activeForm);
+        _services.scene.graphs.get(_sceneName).addTransientPointLight(
+            _position + glm::vec3(0.0f, 0.0f, 0.9f), vis.color, 3.2f, 1.5f, 0.28f);
+        _game.floatingText().addMessage(*this, vis.name);
+        updateFormAuraVisual(0.0f);
+    }
+}
+
+void Creature::markUnderRangedFire(float durationSec) {
+    if (durationSec > 0.0f && std::isfinite(durationSec)) {
+        _recentRangedHitTimer = std::max(_recentRangedHitTimer, durationSec);
+    }
+}
+
+void Creature::clearFormAuraVisual() {
+    if (!_formAuraActive) {
+        return;
+    }
+    _formAuraActive = false;
+    if (!graphics::isNoGpuMode() && !_sceneName.empty()) {
+        _services.scene.graphs.get(_sceneName).removeGroundTelegraph("form_aura_" + std::to_string(_id));
+    }
+}
+
+void Creature::updateFormAuraVisual(float dt) {
+    if (graphics::isNoGpuMode() || _sceneName.empty()) {
+        return;
+    }
+    const bool show = !_dead && visible() && _sceneNode != nullptr &&
+                      forms::isForm(_activeForm) &&
+                      (forms::isForceForm(_activeForm) || wieldsLightsaber());
+    if (!show) {
+        clearFormAuraVisual();
+        return;
+    }
+    constexpr float kTwoPi = 6.28318530718f;
+    const auto vis = forms::formVisualSpec(_activeForm);
+    const float speed = vis.forceForm ? 1.4f : 1.9f;
+    _formAuraPhase = std::fmod(_formAuraPhase + std::max(0.0f, dt) * speed, kTwoPi);
+
+    scene::GroundTelegraph aura;
+    aura.id = "form_aura_" + std::to_string(_id);
+    aura.shape = 4;
+    aura.center = _position;
+    aura.radius = vis.forceForm ? 0.95f : 0.85f;
+    aura.innerRadius = 0.56f;
+    aura.facingRad = _formAuraPhase;
+    aura.arcRad = vis.forceForm ? 1.45f : 1.05f;
+    aura.elapsed = 0.0f;
+    aura.duration = 0.35f;
+    aura.color = vis.color;
+    _services.scene.graphs.get(_sceneName).upsertGroundTelegraph(std::move(aura));
+    _formAuraActive = true;
+}
+
+void Creature::updateEnemyFormAI(float dt) {
+    if (_dead || _puppet || _faction == Faction::Player || _game.party().isMember(*this) || !isInCombat()) {
+        return;
+    }
+    if (auto *coop = _game.coop(); coop && !coop->isHost()) {
+        return;
+    }
+    const bool forceOrSaber =
+        wieldsLightsaber() ||
+        hasEffectiveFeat(FeatType::ForceSensitive) ||
+        _attributes.getClassLevel(ClassType::JediGuardian) > 0 ||
+        _attributes.getClassLevel(ClassType::JediConsular) > 0 ||
+        _attributes.getClassLevel(ClassType::JediSentinel) > 0 ||
+        _attributes.hasSpell(static_cast<SpellType>(forms::kShiiCho));
+    if (!forceOrSaber) {
+        return;
+    }
+
+    _enemyFormAiTimer -= std::max(0.0f, dt);
+    if (_enemyFormAiTimer > 0.0f) {
+        return;
+    }
+    _enemyFormAiTimer = 1.75f;
+
+    forms::EnemyFormContext ctx;
+    ctx.hpFrac = _maxHitPoints > 0
+                     ? std::clamp(static_cast<float>(_currentHitPoints) / static_cast<float>(_maxHitPoints), 0.0f, 1.0f)
+                     : 1.0f;
+    ctx.wieldsLightsaber = wieldsLightsaber();
+    if (auto target = std::dynamic_pointer_cast<Creature>(_combatState.attackTarget.resolve())) {
+        ctx.targetWieldsLightsaber = target->wieldsLightsaber();
+    }
+    ctx.underRangedFire = (_recentRangedHitTimer > 0.0f);
+    ctx.isDarkSide = (_goodEvil < 40);
+
+    if (auto module = _game.module(); module && module->area()) {
+        int enemies = 0;
+        for (const auto &obj : module->area()->getObjectsByType(ObjectType::Creature)) {
+            auto *other = dyn_cast<Creature>(obj.get());
+            if (!other || other == this || other->isDead()) {
+                continue;
+            }
+            if (_services.game.reputes.getIsEnemy(*this, *other) &&
+                glm::distance(_position, other->position()) <= 5.0f) {
+                ++enemies;
+            }
+        }
+        ctx.nearbyEnemies = std::max(1, enemies);
+    }
+
+    if (auto current = getCurrentAction()) {
+        if (auto *castAct = dynamic_cast<CastSpellAtObjectAction *>(current.get())) {
+            if (castAct->spell() && castAct->spell()->userType == 1 && castAct->spell()->hostile) {
+                ctx.castingOffensiveForce = true;
+            }
+        }
+    }
+
+    uint16_t mask = 0;
+    for (int f = forms::kShiiCho; f <= forms::kMastery; ++f) {
+        if (_attributes.hasSpell(static_cast<SpellType>(f))) {
+            mask |= static_cast<uint16_t>(1u << (f - forms::kShiiCho));
+        }
+    }
+    ctx.knownMask = mask;
+
+    const int chosen = forms::chooseEnemyForm(ctx);
+    if (chosen != forms::kNoForm && chosen != _activeForm) {
+        setActiveForm(chosen);
+    }
 }
 
 int Creature::getPhysicalDamageBonus(

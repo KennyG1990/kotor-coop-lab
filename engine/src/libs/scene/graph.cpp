@@ -2228,6 +2228,22 @@ void SceneGraph::renderGroundTelegraphs(IRenderPass &pass) {
         const bool isCone = (t.shape == 1);
         const bool isRing = (t.shape == 2);
         const bool isSoak = (t.shape == 3);
+        const bool isStanceAura = (t.shape == 4);
+        if (isStanceAura) {
+            const float outerR = std::max(0.35f, t.radius);
+            const float innerR = std::clamp(t.innerRadius, 0.20f, outerR - 0.08f);
+            const float z = t.center.z + 0.13f;
+            const float pulse = 0.86f + 0.14f * std::sin(t.facingRad * 2.0f);
+            // Crisp saturated concentric foot ring + twin opposing orbiting arcs + bright edge gleam
+            emitRingArc(innerR, innerR + 0.09f, z, -glm::pi<float>(), glm::pi<float>(), 36, t.center, t.color, 0.58f * pulse, false);
+            const float arcHalf = glm::clamp(t.arcRad * 0.5f, 0.28f, 1.25f);
+            const float opp = t.facingRad + glm::pi<float>();
+            emitRingArc(outerR - 0.11f, outerR, z + 0.015f, t.facingRad - arcHalf, t.facingRad + arcHalf, 16, t.center, t.color, 0.85f * pulse, false);
+            emitRingArc(outerR - 0.11f, outerR, z + 0.015f, opp - arcHalf, opp + arcHalf, 16, t.center, t.color, 0.85f * pulse, false);
+            emitRingArc(outerR - 0.04f, outerR, z + 0.020f, t.facingRad - arcHalf, t.facingRad + arcHalf, 16, t.center, t.color * 1.20f, 0.65f * pulse, true);
+            emitRingArc(outerR - 0.04f, outerR, z + 0.020f, opp - arcHalf, opp + arcHalf, 16, t.center, t.color * 1.20f, 0.65f * pulse, true);
+            continue;
+        }
         const float halfArc = isCone ? glm::clamp(t.arcRad * 0.5f, 0.08f, glm::pi<float>()) : glm::pi<float>();
         const float startAng = t.facingRad - halfArc;
         const float endAng = t.facingRad + halfArc;

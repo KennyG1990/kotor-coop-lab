@@ -611,6 +611,35 @@ void ModelSceneNode::triggerHitstop(float durationSec, const glm::vec3 &recoilDi
                           : glm::vec3(0.0f);
 }
 
+void ModelSceneNode::triggerHitRecoil(const glm::vec3 &incomingDirWorld, float strength) {
+    if (graphics::isNoGpuMode() || strength <= 0.0f || !std::isfinite(strength) ||
+        !std::isfinite(incomingDirWorld.x) || !std::isfinite(incomingDirWorld.y) || !std::isfinite(incomingDirWorld.z)) {
+        return;
+    }
+    const glm::mat3 invRot = glm::transpose(glm::mat3(_absTransform));
+    const glm::vec3 localDir = invRot * incomingDirWorld;
+    glm::vec2 d2(localDir.x, localDir.y);
+    const float len = glm::length(d2);
+    if (len < 1e-4f) {
+        d2 = glm::vec2(0.0f, 1.0f);
+    } else {
+        d2 /= len;
+    }
+    const float kick = glm::radians(11.0f) * std::clamp(strength, 0.25f, 2.0f);
+    glm::vec2 delta(-d2.y * kick, d2.x * kick * 0.75f);
+    if (_torsoRecoilTimer <= 0.0f) {
+        _torsoRecoilAnglesRad = delta;
+    } else {
+        _torsoRecoilAnglesRad += delta;
+    }
+    static constexpr float kMaxRecoilRad = glm::radians(22.0f);
+    const float mag = glm::length(_torsoRecoilAnglesRad);
+    if (mag > kMaxRecoilRad && mag > 1e-5f) {
+        _torsoRecoilAnglesRad *= (kMaxRecoilRad / mag);
+    }
+    _torsoRecoilTimer = _torsoRecoilDuration;
+}
+
 void ModelSceneNode::setMainTexture(Texture *texture) {
     for (auto &child : _children) {
         if (child->type() == SceneNodeType::Dummy || child->type() == SceneNodeType::Mesh) {
@@ -983,6 +1012,28 @@ void ModelSceneNode::updateAnimations(float dt) {
                             bone->setLocalTransform(bone->localTransform() * kick);
                         }
                     }
+                }
+            }
+            if (_torsoRecoilTimer > 0.0f) {
+                _torsoRecoilTimer = std::max(0.0f, _torsoRecoilTimer - std::max(0.0f, dt));
+                const float remainFrac = _torsoRecoilTimer / std::max(0.001f, _torsoRecoilDuration);
+                const float env = remainFrac * std::sin((1.0f - remainFrac) * glm::pi<float>());
+                if (std::abs(env) > 1e-4f) {
+                    const float pitchRad = _torsoRecoilAnglesRad.x * env;
+                    const float rollRad = _torsoRecoilAnglesRad.y * env;
+                    if (auto *torso = getNodeByName("torso_g")) {
+                        glm::mat4 kick = glm::rotate(glm::mat4(1.0f), pitchRad, glm::vec3(1.0f, 0.0f, 0.0f));
+                        kick = glm::rotate(kick, rollRad, glm::vec3(0.0f, 1.0f, 0.0f));
+                        torso->setLocalTransform(torso->localTransform() * kick);
+                    }
+                    if (auto *head = getNodeByName("head_g")) {
+                        glm::mat4 stab = glm::rotate(glm::mat4(1.0f), -0.45f * pitchRad, glm::vec3(1.0f, 0.0f, 0.0f));
+                        stab = glm::rotate(stab, -0.45f * rollRad, glm::vec3(0.0f, 1.0f, 0.0f));
+                        head->setLocalTransform(head->localTransform() * stab);
+                    }
+                }
+                if (_torsoRecoilTimer <= 0.0f) {
+                    _torsoRecoilAnglesRad = glm::vec2(0.0f);
                 }
             }
         }

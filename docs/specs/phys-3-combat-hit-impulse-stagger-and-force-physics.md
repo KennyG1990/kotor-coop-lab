@@ -1,13 +1,13 @@
 ---
 id: PHYS-3
 title: Velocity-Damped Force/Melee Knockback, Wall-Slam Impact & Procedural Hit Recoil
-repo: kotor-coop-player2
+repo: kotor-unscripted
 milestone: v0.9.0-physics-combat
-status: Todo
-labels: enhancement, combat, physics, animation, spec-sheet, repo:kotor-coop-player2
-source_ref: kotor-coop-player2/src/libs/game/object/creature.cpp:1272-1330 (`startKnockback`, `updateKnockdown`)
-commits: Pending implementation
-validation: Pending C++ walkmesh-clamp/spring tests (`test/game/c10movement.cpp`) and Force Wave live PNG check
+status: Done
+labels: enhancement, combat, physics, animation, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/engine/{include/reone/game/hitphysics.h,include/reone/scene/node/model.h,src/libs/game/{hitphysics.cpp,attack.cpp,object/creature.cpp,coopsession.cpp,coopgame.cpp,saberclash.cpp,CMakeLists.txt},src/libs/scene/node/model.cpp,test/game/{c08effects.cpp,c10movement.cpp}}
+commits: Wave 1 (FORMS-1 + PHYS-3) on main
+validation: Full GTest 4183 passed / 13 pre-existing skipped / 0 failed (620 suites, 60749 ms); focused C10HitPhysics.* + calibrated C08Test.force_pushed_throws_5_m_with_velocity_damping passed; live Force Push corridor wall-slam green (wall_slam_count 0->1, HP 400->355, target_on_walkmesh=true, wave1-phys3-wall-slam.png).
 ---
 
 # [PHYS-3] Velocity-Damped Force/Melee Knockback, Wall-Slam Impact & Procedural Hit Recoil
@@ -18,10 +18,11 @@ validation: Pending C++ walkmesh-clamp/spring tests (`test/game/c10movement.cpp`
 
 ## Scope & Target Functions
 
-- `kotor-coop-player2/include/reone/game/hitphysics.h` & `src/libs/game/hitphysics.cpp`: deterministic knockback velocity integrator + view-side torso recoil spring
-- `kotor-coop-player2/src/libs/game/object/creature.cpp`: `startKnockback`, `updateKnockdown`, hit reaction impulse trigger
-- `kotor-coop-player2/src/libs/scene/node/model.cpp`: additive `torso_g` / `head_g` hit-recoil spring offset
-- `kotor-coop-player2/test/game/c10movement.cpp`
+- `engine/include/reone/game/hitphysics.h` & `engine/src/libs/game/hitphysics.cpp`: deterministic knockback velocity integrator, wall-slam detection/damage, and bounded torso recoil spring
+- `engine/src/libs/game/object/creature.cpp`: `startKnockback`, `updateKnockdown`, wall-slam damage/SFX/VFX/floating callout
+- `engine/include/reone/scene/node/model.h` & `engine/src/libs/scene/node/model.cpp`: directional `torso_g` / `head_g` hit-recoil spring offset (`triggerHitRecoil`)
+- `engine/src/libs/game/attack.cpp`: trigger directional recoil on landed strikes
+- `engine/test/game/c10movement.cpp`
 
 ## Design & Contracts
 
@@ -41,5 +42,8 @@ validation: Pending C++ walkmesh-clamp/spring tests (`test/game/c10movement.cpp`
 
 ## Validation
 
-- C++ unit tests in `test/game/c10movement.cpp` verifying walkmesh wall clamping, zero door penetration, damped spring angle caps, and deterministic final positions.
-- Live hidden-engine Force Wave + melee combat capture inspected via `read_file`.
+- Full C++ GTest suite on final staged build (`eab434f0fd2317de5f08320c9b4bbb6e50243023b9f3e4bb0f624c0cedc20ab9`): `4196` tests ran across `620` suites -> `4183 PASSED`, `13` pre-existing skipped, `0 FAILED` (`60749 ms`).
+- Focused `C10HitPhysics.*` + `C08Test.*` (`119/119` focused GTests passed in `125 ms`): verified velocity-damped knockback decay (`25.0 -> 6.5 m/s`), calibrated `C08Test.force_pushed_throws_5_m_with_velocity_damping` (`> 1.8 m` and `< 2.5 m` at `100 ms`, exact `5.0 m` by `450 ms`), walkmesh boundary wall clamping with zero door penetration, bounded `wallSlamDamage` (`6..24`), and `HitRecoilSpring` angle capping (`<= 22 deg`).
+- Live hidden-engine `1280x720` OpenGL verification (`orphan_engine_count: 0`):
+  - `phys3_wall_slam`: single-target Force Push (`23`) slammed Sith Trooper into Taris Upper City curved corridor wall (`wall_slam_count: 0 -> 1`, target HP `400 -> 355`, `target_on_walkmesh: true`, `wall_clearance_probe: 0.6`), visually confirmed via `wave1-phys3-wall-slam.png` showing airborne wall impact particles and centered amber Shien stance aura.
+- Recorded sanitized evidence in `validation/2026-12-09-wave1-forms1-phys3.json`.
