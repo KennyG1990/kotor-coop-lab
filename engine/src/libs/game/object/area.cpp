@@ -1492,11 +1492,25 @@ bool Area::snapObjectToWalkmeshSafe(Object &object, float minWallClearance, floa
 
 bool Area::snapPlaceableAgainstWall(Object &object, float wallStandOff, float maxSearchRadius) {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    float halfWidth = 0.55f;
+    float halfDepth = 0.55f;
+    if (auto node = object.sceneNode()) {
+        const graphics::AABB &localAabb = node->aabb();
+        if (!localAabb.isDegenerate()) {
+            const glm::vec3 ext = localAabb.max() - localAabb.min();
+            halfWidth = std::clamp(0.5f * ext.x, 0.45f, 1.15f);
+            halfDepth = std::clamp(0.5f * ext.y, 0.45f, 1.15f);
+        }
+    }
+    const float effStandOff = std::max(wallStandOff, halfDepth + 0.35f);
+    const float safeFallbackClearance = std::max(0.85f, std::max(halfWidth, halfDepth) + 0.30f);
+
     glm::vec3 seedPos = object.position();
-    glm::vec3 seed = findSafeWalkmeshPoint(seedPos, 0.45f, 14.0f, &object);
+    glm::vec3 seed = findSafeWalkmeshPoint(seedPos, safeFallbackClearance, 14.0f, &object);
     Collision seedCol;
     if (!sceneGraph.testElevation(seed, seedCol)) {
-        return snapObjectToWalkmeshSafe(object, 0.55f, 14.0f), false;
+        snapObjectToWalkmeshSafe(object, safeFallbackClearance, 14.0f);
+        return false;
     }
     seed = seedCol.intersection;
     glm::vec3 seedEye(seed.x, seed.y, seed.z + 0.1f);
@@ -1506,11 +1520,13 @@ bool Area::snapPlaceableAgainstWall(Object &object, float wallStandOff, float ma
     glm::vec3 bestPos = seed;
     glm::vec2 bestDir(0.0f, 1.0f);
 
-    const float standOff = std::max(0.25f, wallStandOff);
     constexpr int kAngles = 24;
+    constexpr float kProbeHeights[3] = {0.35f, 0.85f, 1.35f};
+    constexpr float kCornerHeights[2] = {0.35f, 0.90f};
     for (int i = 0; i < kAngles; ++i) {
         float angle = i * glm::two_pi<float>() / kAngles;
         glm::vec2 dir(portable::sinf(angle), portable::cosf(angle));
+        glm::vec2 perp(-dir.y, dir.x);
         float hitR = -1.0f;
         for (float r = 0.30f; r <= maxSearchRadius; r += 0.20f) {
             glm::vec3 probe(seed.x + dir.x * r, seed.y + dir.y * r, seedEye.z);
@@ -1524,13 +1540,29 @@ bool Area::snapPlaceableAgainstWall(Object &object, float wallStandOff, float ma
                 break;
             }
         }
-        if (hitR < 0.70f) {
+        // Check upper 3D room/wall overhangs (plinths, slanted corridor ribs) up to the walkmesh hit or max radius.
+        const float maxGeomRay = (hitR > 0.0f) ? hitR : maxSearchRadius;
+        for (float h : kProbeHeights) {
+            Collision geomCol;
+            glm::vec3 rayOrigin(seed.x, seed.y, seed.z + h);
+            glm::vec3 rayDest(seed.x + dir.x * maxGeomRay, seed.y + dir.y * maxGeomRay, seed.z + h);
+            if (sceneGraph.testStaticGeometrySegment(rayOrigin, rayDest, geomCol) && geomCol.user != &object) {
+                float geomR = glm::distance(glm::vec2(geomCol.intersection), glm::vec2(seed));
+                if (geomR > 0.05f && (hitR < 0.0f || geomR < hitR)) {
+                    hitR = geomR;
+                }
+            }
+        }
+        if (hitR < effStandOff + 0.25f) {
             continue;
         }
-        float standR = std::max(0.25f, hitR - standOff);
+        float standR = hitR - effStandOff;
+        if (standR < 0.25f) {
+            continue;
+        }
         glm::vec3 candTest(seed.x + dir.x * standR, seed.y + dir.y * standR, seed.z + 0.6f);
         Collision candElev;
-        if (!sceneGraph.testElevation(candTest, candElev) || std::abs(candElev.intersection.z - seed.z) > 0.65f) {
+        if (!sceneGraph.testElevation(candTest, candElev) || std::abs(candElev.intersection.z - seed.z) > 0.45f) {
             continue;
         }
         glm::vec3 candGround = candElev.intersection;
@@ -1539,15 +1571,63 @@ bool Area::snapPlaceableAgainstWall(Object &object, float wallStandOff, float ma
         if (sceneGraph.testWalk(seedEye, candEye, &object, walkCol)) {
             continue;
         }
+        // Require walkable lateral shoulders so wide boxes do not straddle corridor curbs or recesses.
+        bool shouldersClear = true;
+        for (float side : {-1.0f, 1.0f}) {
+            const float latOff = (halfWidth + 0.20f) * side;
+            glm::vec3 shTest(candGround.x + perp.x * latOff, candGround.y + perp.y * latOff, candGround.z + 0.6f);
+            Collision shElev;
+            if (!sceneGraph.testElevation(shTest, shElev) || std::abs(shElev.intersection.z - candGround.z) > 0.45f) {
+                shouldersClear = false;
+                break;
+            }
+            glm::vec3 shEye(shElev.intersection.x, shElev.intersection.y, shElev.intersection.z + 0.1f);
+            if (sceneGraph.testWalk(candEye, shEye, &object, walkCol)) {
+                shouldersClear = false;
+                break;
+            }
+        }
+        if (!shouldersClear) {
+            continue;
+        }
         // Require open walkable floor in front of the terminal (-dir inward into corridor)
-        glm::vec3 frontGroundTest(candGround.x - dir.x * 1.35f, candGround.y - dir.y * 1.35f, candGround.z + 0.6f);
+        const float frontDist = halfDepth + 1.10f;
+        glm::vec3 frontGroundTest(candGround.x - dir.x * frontDist, candGround.y - dir.y * frontDist, candGround.z + 0.6f);
         Collision frontElev;
         if (!sceneGraph.testElevation(frontGroundTest, frontElev) ||
-            std::abs(frontElev.intersection.z - candGround.z) > 0.65f) {
+            std::abs(frontElev.intersection.z - candGround.z) > 0.45f) {
             continue;
         }
         glm::vec3 frontEye(frontElev.intersection.x, frontElev.intersection.y, frontElev.intersection.z + 0.1f);
         if (sceneGraph.testWalk(candEye, frontEye, &object, walkCol)) {
+            continue;
+        }
+        // Verify all 4 bounding-box corners clear 3D static geometry at both chest and lower heights.
+        bool cornersClear = true;
+        const float cornerLat = halfWidth + 0.12f;
+        const float cornerDep = halfDepth + 0.12f;
+        for (float sx : {-1.0f, 1.0f}) {
+            for (float sy : {-1.0f, 1.0f}) {
+                float cx = candGround.x + perp.x * (sx * cornerLat) + dir.x * (sy * cornerDep);
+                float cy = candGround.y + perp.y * (sx * cornerLat) + dir.y * (sy * cornerDep);
+                for (float h : kCornerHeights) {
+                    Collision cornerCol;
+                    glm::vec3 cOrig(candGround.x, candGround.y, candGround.z + h);
+                    glm::vec3 cDest(cx, cy, candGround.z + h);
+                    if (sceneGraph.testStaticGeometrySegment(cOrig, cDest, cornerCol) && cornerCol.user != &object) {
+                        cornersClear = false;
+                        break;
+                    }
+                }
+                if (!cornersClear) {
+                    break;
+                }
+            }
+            if (!cornersClear) {
+                break;
+            }
+        }
+        if (!cornersClear) {
             continue;
         }
         // Avoid blocking doors or overlapping previously placed kiosks
@@ -1590,7 +1670,7 @@ bool Area::snapPlaceableAgainstWall(Object &object, float wallStandOff, float ma
         object.face(glm::vec3(bestPos.x + bestDir.x * 2.0f, bestPos.y + bestDir.y * 2.0f, bestPos.z));
         return true;
     }
-    snapObjectToWalkmeshSafe(object, 0.55f, 14.0f);
+    snapObjectToWalkmeshSafe(object, safeFallbackClearance, 14.0f);
     return false;
 }
 

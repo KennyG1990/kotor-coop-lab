@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-08",
+  "id": "VIS-1",
+  "title": "Placeable Wall-Clip Fix & Production 1080p Persistent Galaxy Trailer",
+  "status": "VERIFIED",
+  "engine_fix": {
+    "files": [
+      "engine/src/libs/game/object/area.cpp",
+      "engine/test/game/area.cpp"
+    ],
+    "focused_gtests": {
+      "filter": "*Area*:*HiltStow*:*SaberMarks*:*SaberClash*",
+      "passed": 35,
+      "failed": 0
+    },
+    "full_gtests": {
+      "passed": 4175,
+      "skipped_preexisting": 13,
+      "failed": 0
+    },
+    "fork_sha256": "6431a899f91722135ac0b138c17a73688c5dab5bc18b57653e8564588551ae4c",
+    "manaan_live_fbo": {
+      "module": "manm26aa",
+      "resolution": "1280x720",
+      "enhanced": true,
+      "wall_clip_defects": 0,
+      "orphan_engine_count": 0
+    }
+  },
+  "trailer_master": {
+    "slug": "kotor-unscripted-official-persistent-gal",
+    "resolution": "1920x1080",
+    "fps": 24,
+    "duration_sec": 47.667,
+    "bytes": 115038200,
+    "shots": 10,
+    "audio": {
+      "music_provider": "suno_v6",
+      "voice_provider": "elevenlabs_multilingual_v2",
+      "sfx_provider": "elevenlabs_text_to_sound_v2",
+      "voiced_shots": 7,
+      "sfx_stems": 10,
+      "mean_db": -19.1,
+      "max_db": -1.4,
+      "clipping": false,
+      "silent": false
+    },
+    "qc_metrics": {
+      "cut_seams_ok": "9/9 (score 100.0)",
+      "mid_shot_cuts": 0,
+      "mid_shot_jumps": 0,
+      "frozen_dialogue": 0,
+      "black_spans": 0,
+      "internal_seam_notes": [
+        "0.29s: opening cinema black fade-in (verified natural in cut_audit)",
+        "19.46s: gold lightsaber clash spark burst in s05 (verified genuine combat FX)",
+        "38.38s: steady crane pull-back crossing hero silhouette in s09 (verified smooth)"
+      ]
+    },
+    "raw_visual_audit_frames": 50,
+    "post_master_audit_frames": 44,
+    "youtube_thumbnail": "1920x1080 PNG verified",
+    "export_zip_mb": 256,
+    "youtube_upload_executed": false,
+    "youtube_upload_note": "No YouTube plugin/API connected and Chrome remote debugging is disabled; deliverables and metadata prepared for user review and upload."
+  }
+}

@@ -24,6 +24,7 @@
 #include "reone/scene/collision.h"
 #include "reone/game/object.h"
 #include "reone/game/object/area.h"
+#include "reone/game/object/placeable.h"
 #include "reone/system/exception/validation.h"
 
 using namespace reone;
@@ -98,7 +99,7 @@ TEST(Area, failed_room_attachment_rolls_back_area_ownership) {
 }
 
 // A walkable disc of the given radius around the origin, 1 m above nothing.
-static void walkableDisc(NiceMock<scene::MockSceneGraph> &sceneGraph, float radius) {
+static void walkableDisc(scene::MockSceneGraph &sceneGraph, float radius) {
     ON_CALL(sceneGraph, testElevation(_, _))
         .WillByDefault(Invoke([radius](const glm::vec3 &position, scene::Collision &collision) {
             if (glm::length(glm::vec2(position)) > radius) {
@@ -172,6 +173,59 @@ TEST(Area, Q0305_fog_range_vis_includes_rooms_within_sun_fog_far_and_skips_beyon
     EXPECT_FALSE(isRoomWithinFogRange(leader, archRoom, true, 17.5f));
     EXPECT_FALSE(isRoomWithinFogRange(leader, archRoom, false, 45.0f));
     EXPECT_FALSE(isRoomWithinFogRange(leader, graphics::AABB(), true, 45.0f));
+}
+
+class WallClipMockSceneGraph : public scene::MockSceneGraph {
+public:
+    MOCK_METHOD(bool, testStaticGeometrySegment, (const glm::vec3 &, const glm::vec3 &, scene::Collision &), (const override));
+};
+
+TEST(Area, vis1_snap_placeable_clears_sloped_wall_geometry_and_falls_back_on_tight_corners) {
+    TestEngine &engine = testEngine();
+    engine.init();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    NiceMock<WallClipMockSceneGraph> sceneGraph;
+    ON_CALL(engine.sceneModule().graphs(), get(_))
+        .WillByDefault(ReturnRef(sceneGraph));
+
+    // Walkable corridor floor extends to x = 4.0m, but a sloped plinth overhangs inward at x = 2.6m at z = 0.85m.
+    walkableDisc(sceneGraph, 4.0f);
+    ON_CALL(sceneGraph, testStaticGeometrySegment(_, _, _))
+        .WillByDefault(Invoke([](const glm::vec3 &orig, const glm::vec3 &dest, scene::Collision &col) {
+            constexpr float kWallPlaneX = 2.6f;
+            if (orig.z >= 0.6f && dest.x >= kWallPlaneX && orig.x < kWallPlaneX && std::abs(dest.x - orig.x) > 1e-4f) {
+                float t = (kWallPlaneX - orig.x) / (dest.x - orig.x);
+                col.user = nullptr;
+                col.intersection = glm::mix(orig, dest, t);
+                return true;
+            }
+            return false;
+        }));
+
+    auto area = game.newArea();
+    auto crate = game.newPlaceable();
+    crate->setPosition(glm::vec3(1.5f, 0.0f, 0.0f));
+    ASSERT_TRUE(area->snapPlaceableAgainstWall(*crate, 0.45f, 6.0f));
+    // Default halfDepth = 0.55 + 0.35 = 0.90m standoff -> crate center along +X must stay <= 2.6 - 0.90 = 1.70m,
+    // or snap cleanly onto another clear wall arc around the 4.0m disc without clipping x = 2.6m.
+    EXPECT_LE(crate->position().x + 0.55f, 2.6f + 0.02f);
+
+    // Negative check: surround all walls with an encroaching obstacle within effStandOff -> falls back without crashing.
+    NiceMock<WallClipMockSceneGraph> tightSceneGraph;
+    ON_CALL(engine.sceneModule().graphs(), get(_))
+        .WillByDefault(ReturnRef(tightSceneGraph));
+    walkableDisc(tightSceneGraph, 1.0f);
+    ON_CALL(tightSceneGraph, testStaticGeometrySegment(_, _, _))
+        .WillByDefault(Invoke([](const glm::vec3 &orig, const glm::vec3 &, scene::Collision &col) {
+            col.user = nullptr;
+            col.intersection = orig + glm::vec3(0.4f, 0.0f, 0.0f);
+            return true;
+        }));
+    auto blockedArea = game.newArea();
+    auto jammed = game.newPlaceable();
+    jammed->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    EXPECT_FALSE(blockedArea->snapPlaceableAgainstWall(*jammed, 0.45f, 6.0f));
 }
 
 } // namespace
