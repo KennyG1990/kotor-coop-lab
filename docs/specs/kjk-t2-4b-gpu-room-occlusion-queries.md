@@ -1,13 +1,13 @@
 ---
 id: KJK-T2-4B
 title: GPU Room AABB Hardware Occlusion Queries With 15-Frame Hysteresis
-repo: kotor-coop-player2
+repo: kotor-unscripted
 milestone: kjk-tier2
-status: Todo
-labels: performance, graphics, spec-sheet, repo:kotor-coop-player2
-source_ref: kjk-engine/kjk crates/game/src/room_queries.rs (MIT)
-commits: Pending implementation
-validation: Pending C++ state-machine test + headless/GPU visibility check
+status: Done
+labels: performance, graphics, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/engine/{include/reone/scene/{graph.h,roomocclusion.h},src/libs/scene/{graph.cpp,roomocclusion.cpp,CMakeLists.txt},src/apps/engine/engine.cpp,test/{CMakeLists.txt,scene/roomocclusion.cpp}}
+commits: Pending commit
+validation: validation/2026-12-08-kjk-t2-4b-gpu-room-occlusion.json (4,165/4,178 GTests pass + 13 pre-existing skip, --nullrhi guard verified, tar_m03ae & tar_m09aa 1280x720 FBO verified -16 draw calls / 0.25 mean abs RGB diff, 0 orphans)
 ---
 
 # [KJK-T2-4B] GPU Room AABB Hardware Occlusion Queries With 15-Frame Hysteresis
@@ -36,4 +36,10 @@ Fog-range VIS expansion (`KJK-T2-4A`) prevents missing archway pop-in, but can p
 
 ## Validation
 
-- Planned: C++ 15-frame hysteresis state-machine unit tests + live frame/drawcall comparison in multi-room `tar_m03ae`.
+- Evidence JSON: `validation/2026-12-08-kjk-t2-4b-gpu-room-occlusion.json`
+- C++ GTests (`VERIFIED`): focused (`*RoomOcclusion*:*LightProbes*:*ObjectLights*:*P1Render*`) `20/20` passed (`1 ms`); full suite `4,178` ran -> `4,165` passed, `13` pre-existing skipped, `0` failed (`64,838 ms`).
+- Fork Staging (`VERIFIED`): `play/fork/{,host,join}/engine.exe` (`sha256: c09d162cd1dea67a2bc46182413d96b146e04ee473924b4e61352d625438d4a0`), `verify_engine` x3 passed.
+- Dedicated Null-RHI Guard (`VERIFIED`): `roomocc` returns `supported: false, roomsCulled: 0, queriesIssued: 0`.
+- Live Multi-Room `1280x720` OpenGL FBO Verification (`VERIFIED`, `0` orphans):
+  - `tar_m03ae`: `roomsTracked=9`, `roomsCulled=1`, `opaqueMeshes` `558 -> 557`, `mean_abs_rgb_diff=0.14`.
+  - `tar_m09aa`: `roomsTracked=18`, `roomsCulled=1`, `opaqueMeshes` `205 -> 189` (`-16`), `drawCalls` `368 -> 352` (`-16`), `mean_abs_rgb_diff=0.25`.

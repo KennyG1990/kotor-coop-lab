@@ -858,6 +858,19 @@ void Engine::initAutomationCommands() {
         }
         _console->printLine(scene.weatherAudioStatsJson());
     });
+    _console->registerCommand("roomocc", "GPU room occlusion queries status/control: roomocc [on|off], one line of JSON", [this](const auto &args) {
+        auto &scene = _services->scene.graphs.get(kSceneMain);
+        if (auto arg = args[1]) {
+            if (*arg == "on") {
+                scene.setRoomOcclusionEnabled(true);
+            } else if (*arg == "off") {
+                scene.setRoomOcclusionEnabled(false);
+            } else {
+                throw std::invalid_argument("usage: roomocc [on|off]");
+            }
+        }
+        _console->printLine(scene.roomOcclusionStatsJson());
+    });
     _console->registerCommand("capture", "capture one or more rendered frames", [this](const auto &args) {
         if (_options.graphics.dedicatedNoGpu) {
             throw std::runtime_error("capture unavailable in dedicated Null-RHI mode");

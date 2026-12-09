@@ -262,6 +262,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/objectlights.cpp
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
+    ${TESTS_SOURCE_DIR}/scene/roomocclusion.cpp
     ${TESTS_SOURCE_DIR}/scene/trigger.cpp
     ${TESTS_SOURCE_DIR}/scene/weather.cpp
     ${TESTS_SOURCE_DIR}/scene/weatheraudio.cpp

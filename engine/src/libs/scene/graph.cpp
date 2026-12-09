@@ -25,6 +25,7 @@
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/statistic.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/graphics/walkmesh.h"
@@ -48,6 +49,7 @@
 #include "reone/system/renderdiag.h"
 
 #include <algorithm>
+#include <boost/json.hpp>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
 
@@ -80,6 +82,10 @@ static const std::vector<float> g_shadowCascadeDivisors {
     0.045f,
     0.135f};
 
+SceneGraph::~SceneGraph() {
+    _roomOcclusion.clear([this](uint32_t id) { deleteOcclusionQuery(id); });
+}
+
 void SceneGraph::clear() {
     _modelRoots.clear();
     _walkmeshRoots.clear();
@@ -102,6 +108,7 @@ void SceneGraph::clear() {
     _contactShadowCapsules.clear();
     _weatherAudio.stopAll();
     _groundTelegraphs.clear();
+    _roomOcclusion.clear([this](uint32_t id) { deleteOcclusionQuery(id); });
 }
 
 static void startLightPresence(SceneNode &node) {
@@ -167,6 +174,7 @@ void SceneGraph::removeRoot(ModelSceneNode &node) {
         _modelRoots.end(),
         [&node](auto &root) { return root.get() == &node; });
     _modelRoots.erase(it, _modelRoots.end());
+    _roomOcclusion.removeRoom(&node, [this](uint32_t id) { deleteOcclusionQuery(id); });
 }
 
 void SceneGraph::removeRoot(WalkmeshSceneNode &node) {
@@ -674,14 +682,149 @@ void SceneGraph::updatePresentation(float dt) {
     }
 }
 
+bool SceneGraph::isGpuRoomOcclusionSupported() const {
+    return !graphics::isNoGpuMode() &&
+           glGenQueries != nullptr &&
+           glDeleteQueries != nullptr &&
+           glBeginQuery != nullptr &&
+           glEndQuery != nullptr &&
+           glGetQueryObjectuiv != nullptr;
+}
+
+void SceneGraph::deleteOcclusionQuery(uint32_t queryId) {
+    if (queryId != 0 && !graphics::isNoGpuMode() && glDeleteQueries != nullptr) {
+        GLuint id = queryId;
+        glDeleteQueries(1, &id);
+    }
+}
+
+void SceneGraph::pollRoomOcclusionQueries() {
+    if (!isGpuRoomOcclusionSupported()) {
+        return;
+    }
+    std::vector<const void *> readyKeys;
+    std::vector<bool> readyPassed;
+    for (const auto &[key, entry] : _roomOcclusion.entries()) {
+        if (!entry.queryPending || entry.queryId == 0) {
+            continue;
+        }
+        GLuint available = GL_FALSE;
+        glGetQueryObjectuiv(entry.queryId, GL_QUERY_RESULT_AVAILABLE, &available);
+        if (available == GL_FALSE) {
+            continue;
+        }
+        GLuint passed = 0;
+        glGetQueryObjectuiv(entry.queryId, GL_QUERY_RESULT, &passed);
+        readyKeys.push_back(key);
+        readyPassed.push_back(passed != 0);
+    }
+    for (size_t i = 0; i < readyKeys.size(); ++i) {
+        _roomOcclusion.recordQueryResult(readyKeys[i], readyPassed[i]);
+    }
+}
+
+void SceneGraph::issueRoomOcclusionQueries() {
+    if (!_activeCamera || (_probeCamera && _activeCamera == _probeCamera.get()) ||
+        !_roomOcclusion.isEnabled() || !isGpuRoomOcclusionSupported()) {
+        return;
+    }
+    std::vector<const void *> toQuery;
+    for (const auto &[key, entry] : _roomOcclusion.entries()) {
+        if (entry.touchedThisFrame && entry.queryEligibleThisFrame &&
+            !entry.queryPending && !entry.worldAabb.isDegenerate()) {
+            toQuery.push_back(key);
+        }
+    }
+    if (toQuery.empty()) {
+        return;
+    }
+
+    auto &entries = _roomOcclusion.entries();
+    auto &program = _graphicsSvc.shaderRegistry.get(ShaderProgramId::aabbColor);
+    auto &aabbMesh = _graphicsSvc.meshRegistry.get(MeshName::aabb);
+    Statistic scratchStat;
+
+    _graphicsSvc.context.useProgram(program);
+    _graphicsSvc.uniforms.setLocals([](LocalUniforms &locals) {
+        locals.reset();
+        locals.color = glm::vec4(1.0f);
+    });
+
+    _graphicsSvc.context.withColorWrites(false, [&]() {
+        _graphicsSvc.context.withDepthMask(false, [&]() {
+            _graphicsSvc.context.withDepthTestMode(DepthTestMode::LessOrEqual, [&]() {
+                _graphicsSvc.context.withFaceCullMode(FaceCullMode::None, [&]() {
+                    _graphicsSvc.context.withPolygonMode(PolygonMode::Fill, [&]() {
+                        for (const void *key : toQuery) {
+                            auto it = entries.find(key);
+                            if (it == entries.end()) {
+                                continue;
+                            }
+                            if (it->second.queryId == 0) {
+                                GLuint qid = 0;
+                                glGenQueries(1, &qid);
+                                if (qid == 0) {
+                                    continue;
+                                }
+                                it->second.queryId = qid;
+                            }
+                            auto corners = RoomOcclusionCuller::buildInflatedCorners(it->second.worldAabb);
+                            program.setUniform("uCorners", corners);
+                            glBeginQuery(GL_ANY_SAMPLES_PASSED, it->second.queryId);
+                            aabbMesh.draw(scratchStat);
+                            glEndQuery(GL_ANY_SAMPLES_PASSED);
+                            _roomOcclusion.markQueryIssued(key);
+                        }
+                    });
+                });
+            });
+        });
+    });
+}
+
+std::string SceneGraph::roomOcclusionStatsJson() const {
+    auto s = _roomOcclusion.stats();
+    boost::json::object obj;
+    obj["enabled"] = s.enabled;
+    obj["supported"] = s.supported;
+    obj["roomsTracked"] = static_cast<uint64_t>(s.roomsTracked);
+    obj["roomsQueried"] = static_cast<uint64_t>(s.roomsQueried);
+    obj["roomsCulled"] = static_cast<uint64_t>(s.roomsCulled);
+    obj["queriesIssued"] = s.queriesIssued;
+    obj["queriesCompleted"] = s.queriesCompleted;
+    obj["opaqueMeshes"] = static_cast<uint64_t>(_opaqueMeshes.size());
+    obj["drawCalls"] = _graphicsSvc.statistic.numDrawCalls();
+    return boost::json::serialize(obj);
+}
+
 void SceneGraph::cullRoots() {
+    const bool useOcclusion = _activeCamera && _activeCamera->camera() &&
+                              (!_probeCamera || _activeCamera != _probeCamera.get());
+    bool occSupported = false;
+    glm::vec3 camPos(0.0f);
+    float nearGuard = 1.0f;
+    if (useOcclusion) {
+        occSupported = isGpuRoomOcclusionSupported();
+        pollRoomOcclusionQueries();
+        camPos = _activeCamera->camera()->position();
+        nearGuard = RoomOcclusionCuller::computeNearGuardRadius(*_activeCamera->camera());
+        _roomOcclusion.beginFrame(camPos, occSupported);
+    }
+
     for (auto &root : _modelRoots) {
+        const bool isRoom = (root->usage() == ModelUsage::Room);
         if (!root->isEnabled()) {
+            if (useOcclusion && isRoom) {
+                _roomOcclusion.evaluateRoom(root.get(), AABB(), camPos, nearGuard, false, occSupported);
+            }
             root->setCulled(true);
             continue;
         }
 
         if (!root->isCullingEnabled()) {
+            if (useOcclusion && isRoom) {
+                _roomOcclusion.evaluateRoom(root.get(), AABB(), camPos, nearGuard, false, occSupported);
+            }
             root->setCulled(false);
             continue; // disable distance and frustum culling
         }
@@ -689,8 +832,14 @@ void SceneGraph::cullRoots() {
         float distanceToCamera = root->getSquareDistanceTo(*_activeCamera);
         float drawDistance = root->drawDistance() * root->drawDistance();
 
-        bool culled = (distanceToCamera > drawDistance) || (!_activeCamera->isInFrustum(*root));
-        root->setCulled(culled);
+        bool frustumVisible = (distanceToCamera <= drawDistance) && _activeCamera->isInFrustum(*root);
+        bool occCulled = false;
+        if (useOcclusion && isRoom) {
+            AABB worldAabb = root->aabb() * root->absoluteTransform();
+            occCulled = _roomOcclusion.evaluateRoom(
+                root.get(), worldAabb, camPos, nearGuard, frustumVisible, occSupported);
+        }
+        root->setCulled(!frustumVisible || occCulled);
     }
 }
 
@@ -1711,6 +1860,8 @@ void SceneGraph::renderOpaque(IRenderPass &pass) {
     for (auto &[node, leafs] : _opaqueLeafs) {
         node->renderLeafs(pass, leafs);
     }
+
+    issueRoomOcclusionQueries();
 
     if (_renderAABB) {
         for (auto &model : _modelRoots) {

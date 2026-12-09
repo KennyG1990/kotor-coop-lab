@@ -21,6 +21,7 @@
 
 #include "fogproperties.h"
 #include "lightprobes.h"
+#include "roomocclusion.h"
 #include "node/camera.h"
 #include "node/dummy.h"
 #include "node/emitter.h"
@@ -169,6 +170,9 @@ public:
     virtual void setWeatherAudioEnabled(bool enabled) {}
     virtual std::string weatherAudioStatsJson() const { return "{}"; }
     virtual int exportWeatherAudioWavs(const std::filesystem::path &dir) { return 0; }
+    virtual void setRoomOcclusionEnabled(bool enabled) {}
+    virtual bool isRoomOcclusionEnabled() const { return false; }
+    virtual std::string roomOcclusionStatsJson() const { return "{}"; }
     virtual bool hasShadowLight() const = 0;
     virtual bool isShadowLightDirectional() const = 0;
     virtual bool emissiveFittingsEnabled() const { return false; }
@@ -261,9 +265,14 @@ public:
         _weatherAudio(audioSvc, resourceSvc) {
     }
 
+    ~SceneGraph() override;
+
     void setWeatherAudioEnabled(bool enabled) override { _weatherAudio.setEnabled(enabled); }
     std::string weatherAudioStatsJson() const override { return _weatherAudio.statsJson(); }
     int exportWeatherAudioWavs(const std::filesystem::path &dir) override { return _weatherAudio.exportWavPreviews(dir); }
+    void setRoomOcclusionEnabled(bool enabled) override { _roomOcclusion.setEnabled(enabled); }
+    bool isRoomOcclusionEnabled() const override { return _roomOcclusion.isEnabled(); }
+    std::string roomOcclusionStatsJson() const override;
 
     void update(float dt) override;
 
@@ -537,6 +546,13 @@ private:
     std::vector<GroundTelegraph> _groundTelegraphs;
     std::unique_ptr<graphics::Texture> _telegraphWhiteTex;
     std::unique_ptr<graphics::Mesh> _telegraphMesh;
+
+    RoomOcclusionCuller _roomOcclusion;
+
+    bool isGpuRoomOcclusionSupported() const;
+    void deleteOcclusionQuery(uint32_t queryId);
+    void pollRoomOcclusionQueries();
+    void issueRoomOcclusionQueries();
 
     void prepareOpaqueLeafs();
     void prepareTransparentLeafs();

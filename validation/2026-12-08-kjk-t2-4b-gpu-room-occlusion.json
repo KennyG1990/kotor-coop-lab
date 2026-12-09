@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-08",
+  "spec": "KJK-T2-4B",
+  "status": "VERIFIED",
+  "hysteresis_frames": 15,
+  "box_inflate_m": 0.05,
+  "camera_jump_reset_dist_m": 10.0,
+  "cpp_gtests": {
+    "focused": {
+      "filter": "*RoomOcclusion*:*LightProbes*:*ObjectLights*:*P1Render*",
+      "ran": 20,
+      "passed": 20,
+      "failed": 0,
+      "duration_ms": 1
+    },
+    "full": {
+      "ran": 4178,
+      "passed": 4165,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 64838,
+      "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+    }
+  },
+  "fork_staging": {
+    "sha256": "c09d162cd1dea67a2bc46182413d96b146e04ee473924b4e61352d625438d4a0",
+    "verified_copies": 3
+  },
+  "nullrhi_guard": {
+    "enabled": true,
+    "supported": false,
+    "rooms_tracked": 0,
+    "rooms_queried": 0,
+    "rooms_culled": 0,
+    "queries_issued": 0,
+    "queries_completed": 0,
+    "opaque_meshes": 0,
+    "draw_calls": 0
+  },
+  "live_opengl_fbo_verification": {
+    "resolution": "1280x720",
+    "tar_m03ae": {
+      "angles_tried": 3,
+      "occ_on": {
+        "supported": true,
+        "rooms_tracked": 9,
+        "rooms_queried": 3,
+        "rooms_culled": 1,
+        "queries_issued": 1187,
+        "queries_completed": 1184,
+        "opaque_meshes": 557,
+        "draw_calls": 831
+      },
+      "occ_off": {
+        "enabled": false,
+        "rooms_tracked": 9,
+        "rooms_culled": 0,
+        "opaque_meshes": 558,
+        "draw_calls": 831
+      },
+      "mean_abs_rgb_diff": 0.14,
+      "orphan_engine_count": 0
+    },
+    "tar_m09aa": {
+      "angles_tried": 1,
+      "occ_on": {
+        "supported": true,
+        "rooms_tracked": 18,
+        "rooms_queried": 3,
+        "rooms_culled": 1,
+        "queries_issued": 1182,
+        "queries_completed": 1179,
+        "opaque_meshes": 189,
+        "draw_calls": 352
+      },
+      "occ_off": {
+        "enabled": false,
+        "rooms_tracked": 18,
+        "rooms_culled": 0,
+        "opaque_meshes": 205,
+        "draw_calls": 368
+      },
+      "opaque_mesh_reduction": 16,
+      "draw_call_reduction": 16,
+      "mean_abs_rgb_diff": 0.25,
+      "orphan_engine_count": 0
+    }
+  }
+}
