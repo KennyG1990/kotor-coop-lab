@@ -96,6 +96,7 @@ struct TacticalView {
     int forcePoints {0};
     float attackRange {2.5f};
     bool ranged {false};
+    uint32_t forcedTauntTargetId {0};
     std::vector<TacticalActor> enemies;
     std::vector<TacticalActor> allies;
     std::vector<TacticalSpellInfo> knownSpells;

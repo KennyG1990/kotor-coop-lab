@@ -307,3 +307,21 @@ TEST(TacticalBrain, multi_buff_boss_pivots_after_first_opener_and_avoids_plague_
     EXPECT_NE("combo:debuff_setup", d2.reason);
     EXPECT_EQ(SpellType::Lightning, d2.spell);
 }
+
+TEST(TacticalBrain, forced_taunt_target_overrides_threat_scoring) {
+    TacticalView view;
+    view.self = makeActor(10, {0.0f, 0.0f, 0.0f}, 2400, 2400);
+    view.profile = TacticalAIProfile::RaidBoss;
+    view.forcePoints = 0;
+    view.forcedTauntTargetId = 1;
+
+    TacticalActor taunter = makeActor(1, {8.0f, 0.0f, 0.0f}, 220, 220);
+    TacticalActor injuredCaster = makeActor(2, {2.0f, 0.0f, 0.0f}, 20, 200);
+    injuredCaster.caster = true;
+    injuredCaster.target = 10;
+    view.enemies = {injuredCaster, taunter};
+
+    TacticalCombatState state;
+    auto d = decideTacticalRound(view, state);
+    EXPECT_EQ(1u, d.targetId);
+}

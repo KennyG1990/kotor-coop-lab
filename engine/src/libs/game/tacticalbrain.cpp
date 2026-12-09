@@ -189,6 +189,9 @@ const TacticalActor *chooseTarget(const TacticalView &view) {
         if (enemy.target == view.self.id) {
             score += 12.0f;
         }
+        if (view.forcedTauntTargetId != 0 && enemy.id == view.forcedTauntTargetId) {
+            score += 1000.0f;
+        }
         int cluster = countClusteredEnemies(view, enemy.position, kClusterRadius, false, false);
         if (cluster > 1) {
             score += static_cast<float>(cluster - 1) * 8.0f;
@@ -653,6 +656,7 @@ void runTacticalCombatRound(Game &game, Creature &creature) {
     view.profile = creature.tacticalAIProfile();
     view.forcePoints = creature.currentForce();
     view.attackRange = creature.getAttackRange();
+    view.forcedTauntTargetId = creature.activeTauntTarget();
     if (auto weapon = creature.getEquippedItem(InventorySlots::rightWeapon); weapon && weapon->isRanged()) {
         view.ranged = true;
     }

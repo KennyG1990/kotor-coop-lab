@@ -2214,6 +2214,11 @@ void Game::initCoopConsole() {
             item["hip_offset_x"] = creature->saberHipOffsetX();
             item["blade_anim"] = bladeAnim;
             item["active_form"] = creature->activeForm();
+            int activeBlades = creature->activeForceBladeCount();
+            if (_coop && _coop->isClient()) {
+                activeBlades = std::max(activeBlades, _coop->clientForceBladeCount(creature->id()));
+            }
+            item["active_blades"] = activeBlades;
             item["on_walkmesh"] = static_cast<bool>(area->walkablePointAt(creature->position()));
             item["wall_clearance"] = area->measureWallClearance(creature->position(), 2.0f, creature);
             item["x"] = creature->position().x;

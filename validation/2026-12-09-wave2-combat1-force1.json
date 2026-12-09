@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-09",
+  "generated_utc": "2026-12-09T08:52:44Z",
+  "specs": [
+    "COMBAT-1",
+    "FORCE-1"
+  ],
+  "status": "VERIFIED",
+  "fork_staging": {
+    "sha256": "da378d9c285fecff968d4d86270d4b8b9719a984a58c7698c35fd7659284c952",
+    "verified_copies": 3
+  },
+  "cpp_gtests": {
+    "focused": {
+      "filter": "K2Forms.*:Wave2Abilities.*:C10Wave2Physics.*:TacticalBrain.*:NetProtocol.*:CoopNet.*:NetCoverage*",
+      "suites": 6,
+      "ran": 65,
+      "passed": 65,
+      "skipped": 0,
+      "failed": 0,
+      "duration_ms": 6
+    },
+    "full": {
+      "suites": 622,
+      "ran": 4211,
+      "passed": 4198,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 50656,
+      "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+    }
+  },
+  "engine_fixes": [
+    "engine/src/libs/game/d20/tacticalabilities.cpp: unified SW d20 / SW5e custom abilities (rows 300..311), walkmesh-safe path stepping (ground-before-straight-walk check), non-stacking -4 sunder cap, boss threshold (maxHP >= 1000 or level >= 25 or ForceBoss/RaidBoss), Tutaminis 65% absorb -> bounded FP refund, snapshot creature loops before lethal effects, and explicit rejection logging.",
+    "engine/src/libs/game/combatfeedback.cpp: null-guarded dyn_cast<Creature>(creator) calls for instant heal/spell feedback without creator attribution crashes.",
+    "engine/src/libs/game/coopfree.cpp: reported live creature->getDefense() (including active sunder penalties) and good_evil in coopsandbox tune_npc / npc_status.",
+    "engine/src/libs/game/coopsession.cpp & creature.cpp: synchronized EventKind::ForceBlades (<= 3 orbiting lightsabers) across ENet peers with cleanup on stun, paralyze, sleep, and death."
+  ],
+  "live_opengl_fbo_verification": {
+    "resolution": "1280x720",
+    "module": "tar_m03aa",
+    "game": "k1",
+    "baseline_engine_count": 0,
+    "orphan_engine_count": 0,
+    "all_passed": true,
+    "checks": {
+      "unlock_and_alignment_gate": {
+        "ok": true,
+        "dark_spells_added": [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311],
+        "light_has_310": false,
+        "light_dr_active": false
+      },
+      "tactical_roll_and_force_step": {
+        "ok": true,
+        "roll_dist": 3.5,
+        "roll_on_walkmesh": true,
+        "step_dist": 7.0,
+        "step_on_walkmesh": true,
+        "wall_step_refused": true,
+        "fp_before_wall_step": 585,
+        "fp_after_wall_step": 585
+      },
+      "combat_maneuvers_and_sunder_cap": {
+        "ok": true,
+        "hp_after_suppress": 569,
+        "def_before": 19,
+        "def_after_double_sunder": 15,
+        "sunder_penalty": 4
+      },
+      "taunt_boss_dr_and_force_pull": {
+        "ok": true,
+        "boss_t1": 230,
+        "mob_t1": 230,
+        "boss_t2": 238,
+        "boss_t3_after_dr": 0,
+        "boss_moved": 0.0,
+        "mob_pulled_dist": 4.5,
+        "mob_hp_after_pull": 445
+      },
+      "tutaminis_blaster_fp_refund": {
+        "ok": true,
+        "tutaminis_active": true,
+        "fp_before": 505,
+        "fp_after": 507,
+        "maxfp": 600
+      },
+      "force_repulse_and_void_drain": {
+        "ok": true,
+        "repulse_targets": [
+          {
+            "id": 278,
+            "moved": 0.0,
+            "hp_after": 388,
+            "on_walkmesh": true
+          },
+          {
+            "id": 282,
+            "moved": 5.5,
+            "hp_after": 411,
+            "on_walkmesh": true
+          }
+        ],
+        "hp_after_void_drain_self": 1514,
+        "mob0_hp_after_void_drain": 274,
+        "capture": {
+          "file": "wave2-force-repulse-tactical.png",
+          "width": 1280,
+          "height": 720,
+          "bytes": 1614414,
+          "mean_luma": 40.37,
+          "visual_audit": "Crouching Jedi wielder with lit blue saber casting Force Repulse across Taris Upper City corridor with blasted Sith Troopers cleanly inside walkmesh bounds."
+        }
+      },
+      "force_lightsabers_sync_and_dark_regenerate": {
+        "ok": true,
+        "blades_synced": true,
+        "host_blades_while_live": 3,
+        "client2_blades_while_live": 3,
+        "host_blades_after_death": 0,
+        "client2_blades_after_death": 0,
+        "dr_active_after_cast": true,
+        "pre_dr_good_evil": 20,
+        "pre_dr_fp": 444,
+        "pre_dr_level": 45,
+        "cheat_death_hp": 500,
+        "dead_or_respawned_after_second_hit": true,
+        "capture": {
+          "file": "wave2-force-lightsabers-orbit.png",
+          "width": 1280,
+          "height": 720,
+          "bytes": 1673519,
+          "mean_luma": 48.34,
+          "visual_audit": "Remote client renders 3 crisp orbiting blue-white lightsabers circling Lv 45 Jedi caster cleanly in combat stance."
+        }
+      }
+    }
+  }
+}

@@ -112,7 +112,7 @@ void addEffectImmunityFeedback(Game &game, const Object *creator, const Creature
     const Object *creatorCreature = creator && creator->type() == ObjectType::Creature ? creator : nullptr;
     std::string msg = feedbackText(game, *strRef, {{0, target.name()}});
     if (auto *coop = game.coop(); coop && coop->isHost() && coop->freeMode()) {
-        coop->hostSendCombatLog(dyn_cast<Creature>(creatorCreature), &target, msg);
+        coop->hostSendCombatLog(creatorCreature ? dyn_cast<Creature>(creatorCreature) : nullptr, &target, msg);
     }
     if (!leaderAmong(game, {&target, creatorCreature})) {
         return;
@@ -126,7 +126,7 @@ void addHitPointHealingFeedback(Game &game, const Object *creator, const Creatur
     }
     std::string msg = feedbackText(game, kStrRefHitPointHealing, {{0, target.name()}, {1, std::to_string(amount)}});
     if (auto *coop = game.coop(); coop && coop->isHost() && coop->freeMode()) {
-        coop->hostSendCombatLog(dyn_cast<Creature>(creator), &target, msg);
+        coop->hostSendCombatLog(creator ? dyn_cast<Creature>(creator) : nullptr, &target, msg);
     }
     if (!leaderAmong(game, {&target, creator})) {
         return;

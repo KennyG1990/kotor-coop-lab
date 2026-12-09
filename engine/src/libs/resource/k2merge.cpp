@@ -124,7 +124,32 @@ const std::vector<std::string> &k2MergeOwnStrings() {
         "Force Affinity",
         "Equilibrium (60% in-combat Force regen rate).",
         "Force Mastery",
-        "Dominion (+30% Force power damage, 2x buff duration, -2 enemy Force saves, +20% FP cost, -4 own Force saves)."};
+        "Dominion (+30% Force power damage, 2x buff duration, -2 enemy Force saves, +20% FP cost, -4 own Force saves).",
+        // Wave 2 COMBAT-1 & FORCE-1 runtime ability strings (indices 24..47, resolved via kOwnStrRefFlag)
+        "Tactical Roll",
+        "Evade 3.5m along clear walkmesh, gaining +4 Reflex and +2 Dodge Defense for 2.5s (6s CD).",
+        "Suppressing Fire",
+        "Fire a 50 deg ranged cone volley dealing blaster damage, -50% Move Speed and -3 Attack for 6s (8s CD).",
+        "Sundering Strike",
+        "Deliver an armor-rending strike dealing weapon damage and -4 Defense (non-stacking) for 8s (8s CD).",
+        "Taunt & Rallying Cry",
+        "Taunt foes within 10m (diminishing on bosses) and grant allies Temp HP and +2 Saves for 10s (12s CD).",
+        "Tutaminis",
+        "Absorb 65% of incoming Energy/Force damage for 4s and convert half into bounded Force Points (20 FP, 14s CD).",
+        "Force Pull",
+        "Pull a non-boss target toward melee range along clear walkmesh; bosses resist and take threat (15 FP, 8s CD).",
+        "Force Repulse",
+        "Unleash a 6.5m radial Force shockwave blasting enemies away with wall-slam physics (30 FP, 12s CD).",
+        "Force Step",
+        "Phase dash up to 7m along clear walkmesh toward your facing or target (15 FP, 10s CD).",
+        "Battle Strike",
+        "Channel combat focus for +3 Attack and bonus Blaster/Energy weapon damage for 8s (15 FP, 10s CD).",
+        "Force Lightsabers",
+        "Lv 30 Capstone: summon up to 3 orbiting floating lightsabers that strike foes for 12s (45 FP, 30s CD).",
+        "Dark Regenerate",
+        "Lv 38 Dark Capstone: cheat lethal death once within 10s at 25% HP with Undying Rage (50 FP, 45s CD).",
+        "Void Drain",
+        "Lv 45 Capstone: drain HP and Force Points from up to 3 nearby foes to restore your own (55 FP, 25s CD)."};
     return kStrings;
 }
 
@@ -417,6 +442,62 @@ void K2MergedTwoDAs::clear() {
     _k2.clear();
 }
 
+static void appendWave2SpellRows(const std::vector<std::string> &cols, std::vector<TwoDA::Row> &rows) {
+    if (rows.size() > 300) {
+        return;
+    }
+    struct Wave2SpellDef {
+        const char *label;
+        const char *icon;
+        const char *forcePoints;
+        const char *hostile;
+        const char *range;
+        const char *conjTime;
+        const char *castTime;
+    };
+    static constexpr Wave2SpellDef kWave2Spells[12] = {
+        {"SW_TACTICAL_ROLL", "ip_f_spd_01", "0", "0", "P", "0", "0"},
+        {"SW_SUPPRESSING_FIRE", "ip_f_brst_01", "0", "1", "L", "0", "350"},
+        {"SW_SUNDERING_STRIKE", "ip_f_arm_01", "0", "1", "T", "0", "300"},
+        {"SW_TAUNT_RALLY", "ip_f_val_01", "0", "0", "P", "0", "0"},
+        {"SW_TUTAMINIS", "ip_f_shld_01", "20", "0", "P", "0", "0"},
+        {"SW_FORCE_PULL", "ip_f_res_01", "15", "1", "M", "0", "300"},
+        {"SW_FORCE_REPULSE", "ip_f_aura_01", "30", "0", "P", "0", "300"},
+        {"SW_FORCE_STEP", "ip_f_spd_01", "15", "0", "M", "0", "0"},
+        {"SW_BATTLE_STRIKE", "ip_f_med_01", "15", "0", "P", "0", "0"},
+        {"SW_FORCE_LIGHTSABERS", "ip_f_lght_01", "45", "0", "P", "0", "0"},
+        {"SW_DARK_REGENERATE", "ip_f_heal_01", "50", "0", "P", "0", "0"},
+        {"SW_VOID_DRAIN", "ip_f_mnd_01", "55", "1", "M", "0", "350"},
+    };
+    while (rows.size() < 300) {
+        rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::vector<std::string>(cols.size(), kDeletedCell)));
+    }
+    auto setCol = [&](std::vector<std::string> &cells, const char *col, const std::string &val) {
+        int idx = findColumn(cols, col);
+        if (idx >= 0) {
+            cells[idx] = val;
+        }
+    };
+    for (int i = 0; i < 12; ++i) {
+        const auto &def = kWave2Spells[i];
+        std::vector<std::string> cells(cols.size(), kDeletedCell);
+        setCol(cells, "label", def.label);
+        setCol(cells, "name", std::to_string(kOwnStrRefFlag | (24 + i * 2)));
+        setCol(cells, "spelldesc", std::to_string(kOwnStrRefFlag | (24 + i * 2 + 1)));
+        setCol(cells, "iconresref", def.icon);
+        setCol(cells, "usertype", "1");
+        setCol(cells, "category", std::string(def.hostile) == "1" ? "0x1102" : "0x1101");
+        setCol(cells, "forcepoints", def.forcePoints);
+        setCol(cells, "pips", "1");
+        setCol(cells, "prerequisites", kDeletedCell);
+        setCol(cells, "hostilesetting", def.hostile);
+        setCol(cells, "range", def.range);
+        setCol(cells, "conjtime", def.conjTime);
+        setCol(cells, "casttime", def.castTime);
+        rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::move(cells)));
+    }
+}
+
 void K2MergedTwoDAs::ensureMerged(const std::string &table) {
     if (_merged.count(table) != 0 || _missing.count(table) != 0) {
         return;
@@ -457,6 +538,9 @@ void K2MergedTwoDAs::ensureMerged(const std::string &table) {
         }
         _ownRows[table][own.label] = static_cast<int>(rows.size());
         rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::move(values)));
+    }
+    if (table == "spells" && rows.size() >= 50) {
+        appendWave2SpellRows(merged->columns(), rows);
     }
     if (static_cast<int>(rows.size()) != merged->getRowCount()) {
         merged = std::make_shared<TwoDA>(merged->columns(), std::move(rows));
@@ -520,7 +604,7 @@ std::shared_ptr<TwoDA> StandaloneFormsTwoDAs::get(const std::string &key) {
         return _cachedSpells;
     }
     auto base = _k1.get("spells");
-    if (!base || base->getRowCount() > 268) {
+    if (!base || base->getRowCount() > 311) {
         _cachedSpells = base;
         return _cachedSpells;
     }
@@ -552,34 +636,33 @@ std::shared_ptr<TwoDA> StandaloneFormsTwoDAs::get(const std::string &key) {
     };
     const auto &cols = base->columns();
     std::vector<TwoDA::Row> rows = base->rows();
-    if (rows.size() > 258) {
-        _cachedSpells = base;
-        return _cachedSpells;
-    }
-    while (rows.size() < 258) {
-        rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::vector<std::string>(cols.size(), kDeletedCell)));
-    }
     auto setCol = [&](std::vector<std::string> &cells, const char *col, const std::string &val) {
         int idx = findColumn(cols, col);
         if (idx >= 0) {
             cells[idx] = val;
         }
     };
-    for (int i = 0; i < 11; ++i) {
-        std::vector<std::string> cells(cols.size(), kDeletedCell);
-        setCol(cells, "label", kFormLabels[i]);
-        setCol(cells, "name", std::to_string(kOwnStrRefFlag | (2 + i * 2)));
-        setCol(cells, "spelldesc", std::to_string(kOwnStrRefFlag | (2 + i * 2 + 1)));
-        setCol(cells, "iconresref", kFormIcons[i]);
-        setCol(cells, "usertype", "6");
-        setCol(cells, "forcepoints", "0");
-        setCol(cells, "pips", "1");
-        setCol(cells, "prerequisites", kDeletedCell);
-        setCol(cells, "hostilesetting", "0");
-        setCol(cells, "conjtime", "0");
-        setCol(cells, "casttime", "0");
-        rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::move(cells)));
+    if (rows.size() <= 258) {
+        while (rows.size() < 258) {
+            rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::vector<std::string>(cols.size(), kDeletedCell)));
+        }
+        for (int i = 0; i < 11; ++i) {
+            std::vector<std::string> cells(cols.size(), kDeletedCell);
+            setCol(cells, "label", kFormLabels[i]);
+            setCol(cells, "name", std::to_string(kOwnStrRefFlag | (2 + i * 2)));
+            setCol(cells, "spelldesc", std::to_string(kOwnStrRefFlag | (2 + i * 2 + 1)));
+            setCol(cells, "iconresref", kFormIcons[i]);
+            setCol(cells, "usertype", "6");
+            setCol(cells, "forcepoints", "0");
+            setCol(cells, "pips", "1");
+            setCol(cells, "prerequisites", kDeletedCell);
+            setCol(cells, "hostilesetting", "0");
+            setCol(cells, "conjtime", "0");
+            setCol(cells, "casttime", "0");
+            rows.push_back(TwoDA::newRow(std::to_string(rows.size()), std::move(cells)));
+        }
     }
+    appendWave2SpellRows(cols, rows);
     _cachedSpells = std::make_shared<TwoDA>(cols, std::move(rows));
     return _cachedSpells;
 }

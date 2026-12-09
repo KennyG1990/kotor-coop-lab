@@ -32,6 +32,12 @@
 #include "reone/game/action/interactobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/tacticalabilities.h"
+#include "reone/game/effect/damage.h"
+#include "reone/game/effect/death.h"
+#include "reone/game/effect/paralyze.h"
+#include "reone/game/effect/stunned.h"
 #include "reone/game/hitphysics.h"
 #include "reone/game/saberclash.h"
 #include "reone/game/object/placeable.h"
@@ -1023,4 +1029,307 @@ TEST(C10HitPhysics, knockback_stops_at_corridor_wall_and_deals_wall_slam_damage)
     EXPECT_GE(target->currentHitPoints(), 100 - 24);
     EXPECT_LE(target->position().y, 2.0f);
     EXPECT_TRUE(harness.area->walkablePointAt(target->position()));
+}
+
+namespace {
+
+Spell makeWave2Spell(int id, int fp = 0, float range = 0.0f, bool hostile = false) {
+    Spell spell;
+    spell.type = static_cast<SpellType>(id);
+    spell.forcePoints = fp;
+    spell.range = range;
+    spell.hostile = hostile;
+    return spell;
+}
+
+void enableFactionReputes(MovementHarness &harness) {
+    auto &reputes = static_cast<game::MockReputes &>(harness.engine.services().game.reputes);
+    ON_CALL(reputes, getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &a, const Creature &b) {
+            return a.faction() != b.faction() && a.faction() != Faction::Invalid && b.faction() != Faction::Invalid;
+        }));
+}
+
+void grantTestForcePool(const std::shared_ptr<Creature> &creature, int maxFp, int currentFp = -1) {
+    creature->attributes().addFeat(FeatType::ForceSensitive);
+    creature->attributes().setAbilityScore(Ability::Wisdom, 10);
+    creature->addBaseForcePoints(maxFp);
+    creature->setCurrentForcePoints(currentFp >= 0 ? currentFp : maxFp);
+}
+
+} // namespace
+
+TEST(C10Wave2Physics, tactical_roll_evades_on_walkmesh_enforces_cooldown_and_stops_at_closed_door) {
+    MovementHarness harness;
+    harness.pc->setFacing(glm::radians(-90.0f)); // +X forward (-sin(-90)=+1, cos(-90)=0)
+    auto rollSpell = makeWave2Spell(tactical_abilities::kTacticalRoll);
+
+    auto res = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, harness.pc, rollSpell);
+    EXPECT_TRUE(res.ok);
+    EXPECT_GT(harness.pc->position().x, 2.5f);
+    EXPECT_LE(harness.pc->position().x, 4.0f);
+    EXPECT_TRUE(harness.area->walkablePointAt(harness.pc->position()));
+    EXPECT_GT(harness.pc->abilityCooldownRemaining(tactical_abilities::kTacticalRoll), 5.0f);
+
+    // Cooldown gate blocks immediate recast.
+    auto cdRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, harness.pc, rollSpell);
+    EXPECT_FALSE(cdRes.ok);
+    EXPECT_EQ("cooldown", cdRes.reason);
+
+    // Negative check: closed door right in front blocks roll without triggering cooldown.
+    harness.pc->update(7.0f);
+    harness.pc->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(0.5f, 0.0f, 0.0f));
+    harness.area->add(door);
+
+    auto doorRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, harness.pc, rollSpell);
+    EXPECT_FALSE(doorRes.ok);
+    EXPECT_EQ("blocked_by_door", doorRes.reason);
+    EXPECT_FLOAT_EQ(0.0f, harness.pc->position().x);
+    EXPECT_FLOAT_EQ(0.0f, harness.pc->abilityCooldownRemaining(tactical_abilities::kTacticalRoll));
+}
+
+TEST(C10Wave2Physics, force_step_dashes_clear_and_refuses_closed_door_or_off_walkmesh) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    grantTestForcePool(harness.pc, 80, 80);
+    harness.pc->setFacing(glm::radians(-90.0f)); // +X forward
+    auto stepSpell = makeWave2Spell(tactical_abilities::kForceStep, 15, 20.0f, false);
+
+    // Negative: off-walkmesh target refuses with zero FP/CD spent.
+    auto offTarget = harness.spawn(glm::vec3(0.0f, 10.0f, 0.0f));
+    auto offRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, offTarget, stepSpell);
+    EXPECT_FALSE(offRes.ok);
+    EXPECT_EQ("off_walkmesh", offRes.reason);
+    EXPECT_EQ(80, harness.pc->currentForce());
+    EXPECT_FLOAT_EQ(0.0f, harness.pc->abilityCooldownRemaining(tactical_abilities::kForceStep));
+
+    // Negative: closed door between caster and target refuses with zero FP/CD spent.
+    auto clearTarget = harness.spawn(glm::vec3(10.0f, 0.0f, 0.0f));
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(4.0f, 0.0f, 0.0f));
+    harness.area->add(door);
+
+    auto blockedRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, clearTarget, stepSpell);
+    EXPECT_FALSE(blockedRes.ok);
+    EXPECT_EQ("blocked_by_door", blockedRes.reason);
+    EXPECT_EQ(80, harness.pc->currentForce());
+    EXPECT_FLOAT_EQ(0.0f, harness.pc->position().x);
+
+    // Opening door allows clear 7m dash.
+    door->open(harness.pc.get());
+    door->update(5.0f);
+    auto okRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, clearTarget, stepSpell);
+    EXPECT_TRUE(okRes.ok);
+    EXPECT_GE(harness.pc->position().x, 6.0f);
+    EXPECT_LE(harness.pc->position().x, 7.5f);
+    EXPECT_EQ(65, harness.pc->currentForce());
+    EXPECT_GT(harness.pc->abilityCooldownRemaining(tactical_abilities::kForceStep), 9.0f);
+}
+
+TEST(C10Wave2Physics, force_pull_pulls_non_boss_refuses_door_or_off_walkmesh_and_boss_resists) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    harness.pc->setFaction(Faction::Player);
+    grantTestForcePool(harness.pc, 80, 80);
+    auto pullSpell = makeWave2Spell(tactical_abilities::kForcePull, 15, 20.0f, true);
+
+    auto foe = harness.spawn(glm::vec3(10.0f, 0.0f, 0.0f));
+    foe->setFaction(Faction::Hostile1);
+    foe->setMaxHitPoints(200);
+    foe->setCurrentHitPoints(200);
+
+    auto boss = harness.spawn(glm::vec3(-10.0f, 0.0f, 0.0f));
+    boss->setFaction(Faction::Hostile1);
+    boss->setMaxHitPoints(1200);
+    boss->setCurrentHitPoints(1200);
+    EXPECT_FALSE(tactical_abilities::isBossLike(*foe));
+    EXPECT_TRUE(tactical_abilities::isBossLike(*boss));
+
+    // Negative: off-walkmesh target rejected cleanly.
+    auto offFoe = harness.spawn(glm::vec3(5.0f, 10.0f, 0.0f));
+    offFoe->setFaction(Faction::Hostile1);
+    auto offRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, offFoe, pullSpell);
+    EXPECT_FALSE(offRes.ok);
+    EXPECT_EQ("off_walkmesh", offRes.reason);
+    EXPECT_EQ(80, harness.pc->currentForce());
+
+    // Negative: closed door between caster and foe refuses with zero FP spent.
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+    harness.area->add(door);
+    auto doorRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, foe, pullSpell);
+    EXPECT_FALSE(doorRes.ok);
+    EXPECT_EQ("blocked_by_door", doorRes.reason);
+    EXPECT_EQ(80, harness.pc->currentForce());
+
+    // Open door: Force Pull brings non-boss into melee range along walkmesh.
+    door->open(harness.pc.get());
+    door->update(5.0f);
+    auto okRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, foe, pullSpell);
+    EXPECT_TRUE(okRes.ok);
+    EXPECT_LT(foe->position().x, 3.0f);
+    EXPECT_TRUE(harness.area->walkablePointAt(foe->position()));
+    EXPECT_LT(foe->currentHitPoints(), 200);
+
+    // Advance cooldown, cast on boss -> resists relocation + takes taunt.
+    harness.pc->update(9.0f);
+    auto bossRes = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, boss, pullSpell);
+    EXPECT_TRUE(bossRes.ok);
+    EXPECT_FLOAT_EQ(-10.0f, boss->position().x);
+    EXPECT_EQ(harness.pc->id(), boss->activeTauntTarget());
+    EXPECT_LT(boss->currentHitPoints(), 1200);
+}
+
+TEST(C10Wave2Physics, force_repulse_knocks_back_into_wall_slam) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    harness.pc->setFaction(Faction::Player);
+    harness.pc->setPosition(glm::vec3(0.0f, -1.0f, 0.0f));
+    grantTestForcePool(harness.pc, 60, 60);
+
+    auto foe = harness.spawn(glm::vec3(0.0f, 0.2f, 0.0f));
+    foe->setFaction(Faction::Hostile1);
+    foe->setMaxHitPoints(200);
+    foe->setCurrentHitPoints(200);
+
+    const uint64_t slamsBefore = totalWallSlamCount();
+    auto repulseSpell = makeWave2Spell(tactical_abilities::kForceRepulse, 30, 0.0f, false);
+    auto res = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, harness.pc, repulseSpell);
+    EXPECT_TRUE(res.ok);
+    EXPECT_GT(foe->knockbackRemaining(), 0.0f);
+    for (int i = 0; i < 20; ++i) {
+        foe->update(kTick);
+    }
+    EXPECT_GT(foe->position().y, 0.2f);
+    EXPECT_GT(totalWallSlamCount(), slamsBefore);
+    EXPECT_LE(foe->position().y, 2.0f);
+    EXPECT_TRUE(harness.area->walkablePointAt(foe->position()));
+}
+
+TEST(C10Wave2Physics, sundering_strike_defense_cap_non_stacking) {
+    MovementHarness harness;
+    auto foe = harness.spawn(glm::vec3(2.0f, 0.0f, 0.0f));
+    int baseDef = foe->getDefense();
+
+    foe->applySunder(8.0f, 4);
+    foe->applySunder(8.0f, 4);
+    foe->applySunder(8.0f, 12);
+    EXPECT_EQ(tactical_abilities::kMaxSunderPenalty, foe->sunderPenalty());
+    EXPECT_EQ(baseDef - 4, foe->getDefense());
+
+    foe->update(9.0f);
+    EXPECT_EQ(0, foe->sunderPenalty());
+    EXPECT_EQ(baseDef, foe->getDefense());
+}
+
+TEST(C10Wave2Physics, tutaminis_absorbs_energy_refunds_capped_fp_and_ignores_physical) {
+    MovementHarness harness;
+    harness.pc->setMaxHitPoints(300);
+    harness.pc->setCurrentHitPoints(300);
+    grantTestForcePool(harness.pc, 60, 20);
+    harness.pc->activateTutaminis(4.0f, 30);
+
+    // Physical slashing damage bypasses Tutaminis completely.
+    harness.pc->applyEffect(std::make_shared<DamageEffect>(50, DamageType::Slashing, DamagePower::Normal), DurationType::Instant);
+    EXPECT_EQ(250, harness.pc->currentHitPoints());
+    EXPECT_EQ(20, harness.pc->currentForce());
+
+    // Blaster damage absorbs 65% (65 prevented -> 35 HP lost) and restores bounded FP (budget = 30 -> 50 FP).
+    harness.pc->applyEffect(std::make_shared<DamageEffect>(100, DamageType::Blaster, DamagePower::Normal), DurationType::Instant);
+    EXPECT_EQ(215, harness.pc->currentHitPoints());
+    EXPECT_EQ(50, harness.pc->currentForce());
+}
+
+TEST(C10Wave2Physics, dark_regenerate_cheats_lethal_damage_once_and_ignores_death_effect) {
+    MovementHarness harness;
+    harness.pc->setMaxHitPoints(200);
+    harness.pc->setCurrentHitPoints(200);
+    harness.pc->addBaseForcePoints(100);
+    harness.pc->setCurrentForcePoints(100);
+    harness.pc->setGoodEvil(20);
+    auto drSpell = makeWave2Spell(tactical_abilities::kDarkRegenerate, 50, 0.0f, false);
+
+    auto res = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, harness.pc, drSpell, true);
+    ASSERT_TRUE(res.ok);
+    EXPECT_TRUE(harness.pc->isDarkRegenActive());
+
+    // First lethal hit triggers 25% HP cheat-death once.
+    harness.pc->damage(500, nullptr);
+    EXPECT_FALSE(harness.pc->isDead());
+    EXPECT_EQ(50, harness.pc->currentHitPoints());
+    EXPECT_TRUE(harness.pc->darkRegenCheatUsed());
+    EXPECT_FALSE(harness.pc->isDarkRegenActive());
+
+    // Second lethal hit kills normally.
+    harness.pc->damage(500, nullptr);
+    EXPECT_TRUE(harness.pc->isDead());
+
+    // DeathEffect ignores Dark Regenerate even when fresh.
+    auto victim = harness.spawn(glm::vec3(4.0f, 0.0f, 0.0f));
+    victim->setMaxHitPoints(200);
+    victim->setCurrentHitPoints(200);
+    victim->activateDarkRegenerate(10.0f);
+    victim->applyEffect(std::make_shared<DeathEffect>(false, false, false), DurationType::Instant);
+    EXPECT_TRUE(victim->isDead());
+}
+
+TEST(C10Wave2Physics, force_lightsabers_caps_at_3_and_clears_on_stun_paralyze_and_death) {
+    MovementHarness harness;
+    harness.pc->setMaxHitPoints(200);
+    harness.pc->setCurrentHitPoints(200);
+
+    harness.pc->activateForceBlades(7, 12.0f);
+    EXPECT_EQ(3, harness.pc->activeForceBladeCount());
+
+    harness.pc->applyEffect(std::make_shared<StunnedEffect>(), DurationType::Temporary, 4.0f);
+    harness.pc->update(kTick);
+    EXPECT_EQ(0, harness.pc->activeForceBladeCount());
+
+    harness.pc->update(5.0f);
+    harness.pc->activateForceBlades(3, 12.0f);
+    EXPECT_EQ(3, harness.pc->activeForceBladeCount());
+
+    harness.pc->applyEffect(std::make_shared<ParalyzeEffect>(), DurationType::Temporary, 4.0f);
+    harness.pc->update(kTick);
+    EXPECT_EQ(0, harness.pc->activeForceBladeCount());
+
+    harness.pc->update(5.0f);
+    harness.pc->activateForceBlades(3, 12.0f);
+    EXPECT_EQ(3, harness.pc->activeForceBladeCount());
+    harness.pc->damage(500, nullptr);
+    EXPECT_TRUE(harness.pc->isDead());
+    EXPECT_EQ(0, harness.pc->activeForceBladeCount());
+}
+
+TEST(C10Wave2Physics, void_drain_drains_multiple_foes_heals_caster_and_transfers_fp) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    harness.pc->setFaction(Faction::Player);
+    harness.pc->setMaxHitPoints(500);
+    harness.pc->setCurrentHitPoints(200);
+    grantTestForcePool(harness.pc, 200, 100);
+
+    auto foe1 = harness.spawn(glm::vec3(3.0f, 0.0f, 0.0f));
+    foe1->setFaction(Faction::Hostile1);
+    foe1->setMaxHitPoints(200);
+    foe1->setCurrentHitPoints(200);
+    grantTestForcePool(foe1, 50, 30);
+
+    auto foe2 = harness.spawn(glm::vec3(-4.0f, 0.0f, 0.0f));
+    foe2->setFaction(Faction::Hostile1);
+    foe2->setMaxHitPoints(200);
+    foe2->setCurrentHitPoints(200);
+    grantTestForcePool(foe2, 50, 20);
+
+    auto voidSpell = makeWave2Spell(tactical_abilities::kVoidDrain, 55, 18.0f, true);
+    auto res = tactical_abilities::executeCustomAbility(*harness.game, *harness.pc, foe1, voidSpell, true);
+    ASSERT_TRUE(res.ok);
+    EXPECT_LT(foe1->currentHitPoints(), 200);
+    EXPECT_LT(foe2->currentHitPoints(), 200);
+    EXPECT_GT(harness.pc->currentHitPoints(), 200);
+    EXPECT_EQ(132, harness.pc->currentForce());
+    EXPECT_EQ(14, foe1->currentForce());
+    EXPECT_EQ(4, foe2->currentForce());
 }

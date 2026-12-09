@@ -29,6 +29,7 @@
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/forms.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/experience.h"
@@ -98,6 +99,11 @@ CreatureAttributes guestAttributes(Game &game, const GuestCharacter &guest) {
     }
     for (auto spell : guest.spells) {
         attributes.addSpell(static_cast<SpellType>(spell));
+    }
+    if (game.services().game.spells.get(static_cast<SpellType>(tactical_abilities::kTacticalRoll))) {
+        for (int sid : tactical_abilities::abilitiesDue(attributes, guest.goodEvil)) {
+            attributes.addSpell(static_cast<SpellType>(sid));
+        }
     }
     return attributes;
 }
@@ -3449,6 +3455,16 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                     }
                 }
             }
+            if (creature->faction() == Faction::Player &&
+                services.spells.get(static_cast<SpellType>(tactical_abilities::kTacticalRoll))) {
+                for (int sid : tactical_abilities::abilitiesDue(attrs, creature->goodEvil())) {
+                    auto stype = static_cast<SpellType>(sid);
+                    if (!attrs.hasSpell(stype)) {
+                        attrs.addSpell(stype);
+                        spellsAdded.push_back(sid);
+                    }
+                }
+            }
         }
         if (args.size() >= 9 && !args[8].empty() && args[8] != "-") {
             float dmgMult = 1.0f;
@@ -3464,7 +3480,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["fp"] = creature->currentForce();
         out["maxfp"] = creature->maxForcePoints();
         out["level"] = creature->attributes().getAggregateLevel();
-        out["defense"] = creature->attributes().getDefense();
+        out["defense"] = creature->getDefense();
         out["damageMultiplier"] = creature->mmoDamageMultiplier();
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["spells_added"] = std::move(spellsAdded);
@@ -3492,7 +3508,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["fp"] = creature->currentForce();
         out["maxfp"] = creature->maxForcePoints();
         out["level"] = creature->attributes().getAggregateLevel();
-        out["defense"] = creature->attributes().getDefense();
+        out["defense"] = creature->getDefense();
         out["dead"] = creature->isDead();
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["rounds"] = st.roundCount;
@@ -3501,6 +3517,13 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["last_reason"] = st.lastReason;
         out["last_spell"] = st.lastSpellId;
         out["damageMultiplier"] = creature->mmoDamageMultiplier();
+        out["sunder_penalty"] = creature->sunderPenalty();
+        out["tutaminis_active"] = creature->isTutaminisActive();
+        out["taunt_target"] = creature->activeTauntTarget();
+        out["dark_regen_active"] = creature->isDarkRegenActive();
+        out["dark_regen_cheat_used"] = creature->darkRegenCheatUsed();
+        out["active_blades"] = creature->activeForceBladeCount();
+        out["good_evil"] = creature->goodEvil();
         return "";
     }
 

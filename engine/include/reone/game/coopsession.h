@@ -235,6 +235,9 @@ public:
                      bool ranged, bool landed, bool deflected, bool parried, bool crit);
     /** Host: Throw Lightsaber was activated (for client boomerang blade sync). */
     void onSaberThrow(const Creature &thrower, const std::vector<std::shared_ptr<Object>> &targets);
+    /** Host: Force Lightsabers activated/cleared (for client orbiting blade sync). */
+    void onForceBlades(const Creature &caster, uint8_t bladeCount, float durationSec);
+    int clientForceBladeCount(uint32_t localCreatureId) const;
     /** Host: replicate an NPC positional .ssf voice cue + styled overhead combat line to all clients. */
     void hostBroadcastCreatureBark(uint32_t hostObjectId, int soundEntry, int styleCode,
                                    float duration, const std::string &text);
@@ -894,6 +897,13 @@ private:
         float duration {1.94f};
     };
 
+    struct ClientForceBlades {
+        std::vector<std::shared_ptr<scene::ModelSceneNode>> nodes;
+        uint8_t count {0};
+        float remaining {0.0f};
+        float phase {0.0f};
+    };
+
     Game &_game;
     CoopConfig _config;
     std::unique_ptr<net::ITransport> _transport;
@@ -1182,6 +1192,7 @@ private:
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
     std::vector<ClientProjectile> _projectiles;
     std::vector<ClientFlyingSaber> _flyingSabers;
+    std::map<uint32_t, ClientForceBlades> _clientForceBlades; // by host entity id
     uint32_t _unmatchedSpawns {0};
     uint32_t _spawnFailures {0};
     uint32_t _idsEqual {0};
@@ -1460,6 +1471,8 @@ private:
     void clientRetireUnbound();
     void clientMirrorParty();
     void clientUpdateProjectiles(float dt);
+    void clientUpdateForceBlades(float dt);
+    void clearClientForceBlades(uint32_t hostId = 0);
     void clientShowConversation(const net::ConversationState &conversation);
     void clientShowMovie();
     void clientShowPause();

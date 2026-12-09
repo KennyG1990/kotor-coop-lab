@@ -84,7 +84,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::SaberThrow);
+           value <= static_cast<uint8_t>(EventKind::ForceBlades);
 }
 
 void writeEntity(ByteWriter &w, const EntityRecord &record) {
@@ -1158,6 +1158,11 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             writeVec3(w, event.location);
             w.u8(event.flags);
             break;
+        case EventKind::ForceBlades:
+            w.u32(event.a);
+            w.u8(event.flags);
+            w.f32(event.facing);
+            break;
         }
     }
     return w.take();
@@ -1224,6 +1229,15 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.location = readVec3(r);
             event.flags = r.u8();
             if (event.a == 0 || event.b == 0 || event.flags < 1 || event.flags > 3) {
+                return false;
+            }
+            break;
+        case EventKind::ForceBlades:
+            event.a = r.u32();
+            event.flags = r.u8();
+            event.facing = r.f32();
+            if (event.a == 0 || event.flags > 3 || !std::isfinite(event.facing) ||
+                event.facing < 0.0f || event.facing > 30.0f) {
                 return false;
             }
             break;

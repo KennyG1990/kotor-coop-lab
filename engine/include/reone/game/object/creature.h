@@ -42,6 +42,8 @@
 #include "../d20/attributes.h"
 #include "../d20/itemattributes.h"
 #include "../object.h"
+#include <unordered_map>
+
 #include "../menupresentation.h"
 #include "../runtimeref.h"
 #include "../hitphysics.h"
@@ -771,6 +773,23 @@ public:
     /** The cost recorded by the last cast of \p spell, if that was the last cast recorded. */
     std::optional<int> recordedSpellForcePointCost(SpellType spell) const;
 
+    // Wave 2 COMBAT-1 & FORCE-1 state
+    float abilityCooldownRemaining(int spellId) const;
+    void startAbilityCooldown(int spellId, float seconds);
+    int sunderPenalty() const { return _sunderPenalty; }
+    void applySunder(float durationSec, int penalty);
+    uint32_t activeTauntTarget() const { return _tauntTimer > 0.0f ? _tauntTargetId : 0u; }
+    float applyTaunt(uint32_t taunterId, float durationSec, bool isBoss);
+    void activateTutaminis(float durationSec, int fpBudget);
+    bool isTutaminisActive() const { return _tutaminisTimer > 0.0f; }
+    int absorbTutaminisDamage(int damageFlags, int incomingDamage);
+    void activateDarkRegenerate(float durationSec);
+    bool isDarkRegenActive() const { return _darkRegenTimer > 0.0f && !_darkRegenCheatUsed; }
+    bool darkRegenCheatUsed() const { return _darkRegenCheatUsed; }
+    void activateForceBlades(int bladeCount, float durationSec);
+    void clearForceBlades();
+    int activeForceBladeCount() const { return _forceBladesTimer > 0.0f ? _forceBladesCount : 0; }
+
     /**
      * AddMultiClass: the class joins at level 0 (appended, or replacing the
      * second slot) and XP is topped up to the next level's threshold.
@@ -1282,6 +1301,25 @@ private:
     void updateFormAuraVisual(float dt);
     void clearFormAuraVisual();
     void updateEnemyFormAI(float dt);
+    void updateTacticalAbilityTimers(float dt);
+    void updateForceBlades(float dt);
+
+    std::unordered_map<int, float> _abilityCooldowns;
+    int _sunderPenalty {0};
+    float _sunderTimer {0.0f};
+    uint32_t _tauntTargetId {0};
+    float _tauntTimer {0.0f};
+    int _bossTauntCount {0};
+    float _bossTauntWindowTimer {0.0f};
+    float _tutaminisTimer {0.0f};
+    int _tutaminisFpBudget {0};
+    float _darkRegenTimer {0.0f};
+    bool _darkRegenCheatUsed {false};
+    float _forceBladesTimer {0.0f};
+    float _forceBladesStrikeTimer {0.0f};
+    float _forceBladesPhase {0.0f};
+    int _forceBladesCount {0};
+    std::vector<std::shared_ptr<scene::ModelSceneNode>> _forceBladeNodes;
 
     // END Animation
 

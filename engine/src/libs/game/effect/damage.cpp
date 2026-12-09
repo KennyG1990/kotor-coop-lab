@@ -385,6 +385,9 @@ void DamagePacket::resolve(Object &object) {
     }
 
     auto damageType = static_cast<DamageType>(_damageFlags);
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        amount = std::max(0, amount - creature->absorbTutaminisDamage(_damageFlags, amount));
+    }
     amount = applyForceShields(object, _damageFlags, amount);
     amount = applyDamageImmunity(object, damageType, amount);
     amount = applyDamageResistance(object, damageType, amount);

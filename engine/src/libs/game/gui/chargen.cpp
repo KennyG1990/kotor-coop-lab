@@ -20,6 +20,7 @@
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/forms.h"
+#include "reone/game/d20/tacticalabilities.h"
 
 #include "reone/graphics/di/services.h"
 #include "reone/gui/control/label.h"
@@ -347,6 +348,11 @@ void CharacterGeneration::grantDueForms(CreatureAttributes &attributes, int good
     }
     for (int form : forms::formsDue(line, forceLevel, goodEvil)) {
         attributes.addSpell(static_cast<SpellType>(form));
+    }
+    if (_services.game.spells.get(static_cast<SpellType>(tactical_abilities::kTacticalRoll))) {
+        for (int sid : tactical_abilities::abilitiesDue(attributes, goodEvil)) {
+            attributes.addSpell(static_cast<SpellType>(sid));
+        }
     }
 }
 

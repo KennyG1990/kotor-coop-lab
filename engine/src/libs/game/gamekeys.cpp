@@ -21,6 +21,9 @@
 #include "reone/game/action/switchweapons.h"
 
 #include "reone/game/coopsession.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/strings.h"
@@ -395,6 +398,22 @@ bool Game::dispatchKeyAction(KeyAction action) {
         }
         pingAtCursor();
         return true;
+    case KeyAction::TacticalRoll:
+        if (_coop && _coop->isClient()) {
+            _coop->submitRequest(net::CommandType::UsePower, _coop->controlledHostId(),
+                                 tactical_abilities::kTacticalRoll);
+            return true;
+        }
+        if (leader && leader->attributes().hasSpell(static_cast<SpellType>(tactical_abilities::kTacticalRoll))) {
+            if (auto spell = _services.game.spells.get(static_cast<SpellType>(tactical_abilities::kTacticalRoll))) {
+                auto action = newAction<CastSpellAtObjectAction>(std::move(spell), std::move(leader), std::nullopt);
+                action->setUserAction(true);
+                leader->clearAllActions();
+                leader->addAction(std::move(action));
+                return true;
+            }
+        }
+        return false;
     default:
         // Bound but not acted on yet (Quickload): design note p1_ui.
         return false;

@@ -441,7 +441,8 @@ enum class EventKind : uint8_t {
     VfxEnd = 2,    // handle
     Projectile = 3, // a: attacker, b: target, flags: bit0 offhand, bit1 miss
     CombatHit = 4,  // a: attacker, b: target, location: hit pos, flags: bit0 ranged, bit1 landed, bit2 deflected, bit3 parried, bit4 crit
-    SaberThrow = 5  // a: thrower, b: target1, location: target3Pos, row: target2, flags: targetCount (1-3)
+    SaberThrow = 5, // a: thrower, b: target1, location: target3Pos, row: target2, flags: targetCount (1-3)
+    ForceBlades = 6 // a: caster, flags: bladeCount (0-3, 0=clear), facing: durationSec
 };
 
 /** The largest BodyNode a VfxBegin may name (game::BodyNode::HandRight). */

@@ -1,0 +1,932 @@
+/*
+ * Copyright (c) 2026 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "reone/game/d20/tacticalabilities.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <boost/algorithm/string.hpp>
+#include <boost/format.hpp>
+#include <glm/gtc/constants.hpp>
+
+#include "reone/game/action/attackobject.h"
+#include "reone/game/coopsession.h"
+#include "reone/game/d20/attributes.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/forms.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/effect/acincrease.h"
+#include "reone/game/effect/attackdecrease.h"
+#include "reone/game/effect/attackincrease.h"
+#include "reone/game/effect/damage.h"
+#include "reone/game/effect/damageforcepoints.h"
+#include "reone/game/effect/damageincrease.h"
+#include "reone/game/effect/heal.h"
+#include "reone/game/effect/movementspeeddecrease.h"
+#include "reone/game/effect/savingthrowincrease.h"
+#include "reone/game/effect/temporaryhitpoints.h"
+#include "reone/game/di/services.h"
+#include "reone/game/floatingtext.h"
+#include "reone/game/game.h"
+#include "reone/game/hitvisuals.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
+#include "reone/game/object/module.h"
+#include "reone/game/reputes.h"
+#include "reone/graphics/context.h"
+#include "reone/scene/graphs.h"
+#include "reone/scene/node/model.h"
+#include "reone/system/logutil.h"
+#include "reone/system/randomutil.h"
+
+namespace reone {
+
+namespace game {
+
+namespace tactical_abilities {
+
+namespace {
+
+constexpr int kAllDamageTypeFlags = (1 << 15) - 1;
+constexpr int kAllSavingThrows = 0;
+constexpr int kReflexSavingThrow = 2;
+
+float pointToSegmentDistXY(const glm::vec2 &p, const glm::vec2 &a, const glm::vec2 &b) {
+    glm::vec2 ab = b - a;
+    float len2 = glm::dot(ab, ab);
+    if (len2 <= 1e-6f) {
+        return glm::distance(p, a);
+    }
+    float t = std::clamp(glm::dot(p - a, ab) / len2, 0.0f, 1.0f);
+    return glm::distance(p, a + ab * t);
+}
+
+bool closedDoorBlocksSegment(Area &area, const glm::vec3 &a, const glm::vec3 &b, float clearance = 1.15f) {
+    glm::vec2 a2(a.x, a.y);
+    glm::vec2 b2(b.x, b.y);
+    for (const auto &obj : area.getObjectsByType(ObjectType::Door)) {
+        auto door = std::static_pointer_cast<Door>(obj);
+        if (!door || door->isOpen() || !door->isRuntimeLive()) {
+            continue;
+        }
+        glm::vec2 d2(door->position().x, door->position().y);
+        if (pointToSegmentDistXY(d2, a2, b2) <= clearance) {
+            return true;
+        }
+    }
+    return false;
+}
+
+struct WalkStepResult {
+    glm::vec3 pos {0.0f};
+    float moved {0.0f};
+    bool blockedByDoor {false};
+};
+
+WalkStepResult stepWalkmeshPath(
+    Area &area,
+    const Creature &mover,
+    const glm::vec3 &start,
+    const glm::vec2 &dirXY,
+    float maxDistance) {
+    WalkStepResult res;
+    res.pos = start;
+    float len = glm::length(dirXY);
+    if (len <= 1e-4f || maxDistance <= 0.0f) {
+        return res;
+    }
+    glm::vec2 unitDir = dirXY / len;
+    constexpr float kStepSize = 0.25f;
+    int steps = std::max(1, static_cast<int>(std::floor(maxDistance / kStepSize + 0.001f)));
+    glm::vec3 prev = start;
+    for (int i = 1; i <= steps; ++i) {
+        float dist = std::min(maxDistance, static_cast<float>(i) * kStepSize);
+        glm::vec3 cand(start.x + unitDir.x * dist, start.y + unitDir.y * dist, prev.z);
+        auto grounded = area.walkablePointAt(cand);
+        if (!grounded || std::abs(grounded->z - prev.z) > 1.25f) {
+            break;
+        }
+        if (closedDoorBlocksSegment(area, prev, *grounded)) {
+            res.blockedByDoor = true;
+            break;
+        }
+        glm::vec3 zLift(0.0f, 0.0f, 0.55f);
+        if (!area.isStraightWalkClear(prev + zLift, *grounded + zLift, &mover)) {
+            break;
+        }
+        prev = *grounded;
+        res.pos = prev;
+        res.moved = glm::distance(glm::vec2(start.x, start.y), glm::vec2(prev.x, prev.y));
+    }
+    return res;
+}
+
+void removeEffectsBySpellId(Object &object, int32_t spellId) {
+    if (spellId < 0) {
+        return;
+    }
+    std::vector<EffectId> toRemove;
+    const uint32_t targetId = static_cast<uint32_t>(spellId);
+    for (const auto &applied : object.effects()) {
+        if (applied.spellId == targetId && applied.id != kUnassignedEffectId) {
+            toRemove.push_back(applied.id);
+        }
+    }
+    for (EffectId id : toRemove) {
+        object.removeEffectsById(id);
+    }
+}
+
+void applyTaggedTempEffect(
+    Object &target,
+    const std::shared_ptr<Object> &creator,
+    int32_t spellId,
+    std::shared_ptr<Effect> effect,
+    float duration) {
+    effect->setSaveFacingCreator(creator);
+    effect->setSaveFacingSpellId(spellId);
+    target.applyEffect(std::move(effect), DurationType::Temporary, duration);
+}
+
+void emitHostLog(Game &game, const Creature *attacker, const Object *target, const std::string &line) {
+    if (auto *coop = game.coop(); coop && coop->isHost()) {
+        coop->hostSendCombatLog(attacker, target, line);
+    }
+}
+
+void addCombatFlashRing(Game &game, const std::string &id, const glm::vec3 &center, float radius, const glm::vec3 &color, float duration) {
+    if (graphics::isNoGpuMode()) {
+        return;
+    }
+    scene::GroundTelegraph flash;
+    flash.id = id;
+    flash.shape = 0;
+    flash.center = center;
+    flash.radius = radius;
+    flash.elapsed = 0.0f;
+    flash.duration = duration;
+    flash.color = color;
+    auto &sceneGraph = game.services().scene.graphs.get(kSceneMain);
+    sceneGraph.upsertGroundTelegraph(std::move(flash));
+    sceneGraph.addTransientPointLight(center + glm::vec3(0.0f, 0.0f, 1.0f), color, std::max(3.5f, radius), 1.8f, std::min(0.45f, duration));
+}
+
+bool isEnemyBetween(Game &game, const Creature &a, const Creature &b) {
+    return a.id() != b.id() && game.services().game.reputes.getIsEnemy(a, b);
+}
+
+bool isAllyBetween(const Creature &a, const Creature &b) {
+    if (a.id() == b.id()) {
+        return true;
+    }
+    return a.faction() == b.faction();
+}
+
+} // namespace
+
+int abilityFromName(const std::string &name) {
+    std::string key = boost::to_lower_copy(boost::trim_copy(name));
+    if (key == "300" || key == "tactical_roll" || key == "roll" || key == "sw_tactical_roll") {
+        return kTacticalRoll;
+    }
+    if (key == "301" || key == "suppressing_fire" || key == "suppress" || key == "sw_suppressing_fire") {
+        return kSuppressingFire;
+    }
+    if (key == "302" || key == "sundering_strike" || key == "sunder" || key == "sw_sundering_strike") {
+        return kSunderingStrike;
+    }
+    if (key == "303" || key == "taunt_rally" || key == "taunt" || key == "rally" || key == "sw_taunt_rally") {
+        return kTauntRally;
+    }
+    if (key == "304" || key == "tutaminis" || key == "sw_tutaminis") {
+        return kTutaminis;
+    }
+    if (key == "305" || key == "force_pull" || key == "pull" || key == "sw_force_pull") {
+        return kForcePull;
+    }
+    if (key == "306" || key == "force_repulse" || key == "repulse" || key == "sw_force_repulse") {
+        return kForceRepulse;
+    }
+    if (key == "307" || key == "force_step" || key == "step" || key == "sw_force_step") {
+        return kForceStep;
+    }
+    if (key == "308" || key == "battle_strike" || key == "sw_battle_strike") {
+        return kBattleStrike;
+    }
+    if (key == "309" || key == "force_lightsabers" || key == "force_blades" || key == "sw_force_lightsabers") {
+        return kForceLightsabers;
+    }
+    if (key == "310" || key == "dark_regenerate" || key == "dark_regen" || key == "sw_dark_regenerate") {
+        return kDarkRegenerate;
+    }
+    if (key == "311" || key == "void_drain" || key == "sw_void_drain") {
+        return kVoidDrain;
+    }
+    return 0;
+}
+
+const char *abilityName(int spellId) {
+    switch (spellId) {
+    case kTacticalRoll:
+        return "Tactical Roll";
+    case kSuppressingFire:
+        return "Suppressing Fire";
+    case kSunderingStrike:
+        return "Sundering Strike";
+    case kTauntRally:
+        return "Taunt & Rallying Cry";
+    case kTutaminis:
+        return "Tutaminis";
+    case kForcePull:
+        return "Force Pull";
+    case kForceRepulse:
+        return "Force Repulse";
+    case kForceStep:
+        return "Force Step";
+    case kBattleStrike:
+        return "Battle Strike";
+    case kForceLightsabers:
+        return "Force Lightsabers";
+    case kDarkRegenerate:
+        return "Dark Regenerate";
+    case kVoidDrain:
+        return "Void Drain";
+    default:
+        return "Ability";
+    }
+}
+
+float cooldownSeconds(int spellId) {
+    switch (spellId) {
+    case kTacticalRoll:
+        return 6.0f;
+    case kSuppressingFire:
+        return 8.0f;
+    case kSunderingStrike:
+        return 8.0f;
+    case kTauntRally:
+        return 12.0f;
+    case kTutaminis:
+        return 14.0f;
+    case kForcePull:
+        return 8.0f;
+    case kForceRepulse:
+        return 12.0f;
+    case kForceStep:
+        return 10.0f;
+    case kBattleStrike:
+        return 10.0f;
+    case kForceLightsabers:
+        return 30.0f;
+    case kDarkRegenerate:
+        return 45.0f;
+    case kVoidDrain:
+        return 25.0f;
+    default:
+        return 0.0f;
+    }
+}
+
+bool isTutaminisDamageFlags(int damageFlags) {
+    constexpr int kEnergyForceMask =
+        static_cast<int>(DamageType::Blaster) |
+        static_cast<int>(DamageType::Electrical) |
+        static_cast<int>(DamageType::Fire) |
+        static_cast<int>(DamageType::Cold) |
+        static_cast<int>(DamageType::Ion) |
+        static_cast<int>(DamageType::Universal) |
+        static_cast<int>(DamageType::LightSide) |
+        static_cast<int>(DamageType::DarkSide);
+    return (damageFlags & kEnergyForceMask) != 0;
+}
+
+std::pair<int, int> computeTutaminisAbsorption(
+    int incomingDamage,
+    int remainingFpBudget,
+    int currentFp,
+    int maxFp) {
+    if (incomingDamage <= 0) {
+        return {0, 0};
+    }
+    int prevented = std::clamp(
+        static_cast<int>(std::lround(static_cast<float>(incomingDamage) * kTutaminisAbsorbFraction)),
+        1,
+        incomingDamage);
+    int headroom = std::max(0, maxFp - currentFp);
+    int rawRefund = static_cast<int>(std::lround(static_cast<float>(prevented) * kTutaminisFpReturnFraction));
+    int fpRestored = std::min({rawRefund, std::max(0, remainingFpBudget), headroom});
+    return {prevented, std::max(0, fpRestored)};
+}
+
+float computeBossTauntDuration(bool isBoss, int recentBossTauntCount) {
+    if (!isBoss) {
+        return 6.0f;
+    }
+    if (recentBossTauntCount <= 0) {
+        return 4.0f;
+    }
+    if (recentBossTauntCount == 1) {
+        return 2.0f;
+    }
+    return 0.0f;
+}
+
+std::vector<int> abilitiesDue(const CreatureAttributes &attributes, int goodEvil) {
+    std::vector<int> due;
+    int aggLevel = attributes.getAggregateLevel();
+    if (aggLevel <= 0) {
+        return due;
+    }
+
+    due.push_back(kTacticalRoll);
+
+    bool martial = false;
+    bool sunderCapable = false;
+    bool commander = false;
+    int forceLevel = 0;
+
+    for (const auto &[clazz, level] : attributes.classLevels()) {
+        if (!clazz || level <= 0) {
+            continue;
+        }
+        ClassType ct = clazz->type();
+        if (clazz->forcePointsPerLevel() > 0) {
+            forceLevel += level;
+        }
+        if (ct == ClassType::Soldier || ct == ClassType::Scout || ct == ClassType::Scoundrel) {
+            martial = true;
+            sunderCapable = true;
+            commander = true;
+        }
+        if (ct == ClassType::JediGuardian || ct == ClassType::JediWeaponMaster || ct == ClassType::SithMarauder) {
+            sunderCapable = true;
+            commander = true;
+        }
+        if (ct == ClassType::JediSentinel || ct == ClassType::JediWatchman || ct == ClassType::TechSpecialist) {
+            commander = true;
+        }
+    }
+
+    if (martial && aggLevel >= 2) {
+        due.push_back(kSuppressingFire);
+    }
+    if (sunderCapable && aggLevel >= 3) {
+        due.push_back(kSunderingStrike);
+    }
+    if (commander && aggLevel >= (martial ? 4 : 6)) {
+        due.push_back(kTauntRally);
+    }
+
+    bool forceCapable = forceLevel > 0 || attributes.hasFeat(FeatType::ForceSensitive);
+    if (forceCapable) {
+        int effectiveForce = std::max(forceLevel, aggLevel);
+        if (effectiveForce >= 4) {
+            due.push_back(kForcePull);
+        }
+        if (effectiveForce >= 5) {
+            due.push_back(kBattleStrike);
+        }
+        if (effectiveForce >= 6) {
+            due.push_back(kTutaminis);
+        }
+        if (effectiveForce >= 8) {
+            due.push_back(kForceStep);
+        }
+        if (effectiveForce >= 10) {
+            due.push_back(kForceRepulse);
+        }
+        if (aggLevel >= 30) {
+            due.push_back(kForceLightsabers);
+        }
+        if (aggLevel >= 38 && goodEvil <= 40) {
+            due.push_back(kDarkRegenerate);
+        }
+        if (aggLevel >= 45) {
+            due.push_back(kVoidDrain);
+        }
+    }
+
+    return due;
+}
+
+bool isBossLike(const Creature &creature) {
+    if (creature.faction() == Faction::Player) {
+        return false;
+    }
+    auto prof = creature.tacticalAIProfile();
+    if (prof == tactical::TacticalAIProfile::ForceBoss || prof == tactical::TacticalAIProfile::RaidBoss) {
+        return true;
+    }
+    return creature.maxHitPoints() >= 1000 || creature.attributes().getAggregateLevel() >= 25;
+}
+
+std::string resolveForceBladeModelName(const Creature &creature) {
+    auto isSaberModel = [](const std::string &name) {
+        if (name.empty()) {
+            return false;
+        }
+        return boost::to_lower_copy(name).find("sbr") != std::string::npos;
+    };
+    std::string right = creature.weaponModelName(InventorySlots::rightWeapon);
+    if (isSaberModel(right)) {
+        return right;
+    }
+    std::string left = creature.weaponModelName(InventorySlots::leftWeapon);
+    if (isSaberModel(left)) {
+        return left;
+    }
+    return "w_lghtsbr_001";
+}
+
+AbilityExecResult executeCustomAbility(
+    Game &game,
+    Creature &caster,
+    const std::shared_ptr<Object> &target,
+    const Spell &spell,
+    bool cheat) {
+    const int spellId = static_cast<int>(spell.type);
+    if (!isCustomAbility(spellId) || caster.isDead()) {
+        return {false, "unavailable"};
+    }
+
+    if (caster.abilityCooldownRemaining(spellId) > 0.0f) {
+        game.floatingText().addMessage(caster, "Cooldown active");
+        info(str(boost::format("Wave2 custom ability %d rejected: cooldown (%.2fs remaining) for '%s'") % spellId % caster.abilityCooldownRemaining(spellId) % caster.name()));
+        return {false, "cooldown"};
+    }
+
+    int level = std::max(1, caster.attributes().getAggregateLevel());
+    if (!cheat) {
+        if (spellId == kForceLightsabers && level < 30) {
+            game.floatingText().addMessage(caster, "Requires Level 30");
+            info(str(boost::format("Wave2 custom ability %d rejected: level_req (level=%d) for '%s'") % spellId % level % caster.name()));
+            return {false, "level_req"};
+        }
+        if (spellId == kDarkRegenerate && (level < 38 || caster.goodEvil() > 40)) {
+            game.floatingText().addMessage(caster, "Requires Dark Side & Lv 38");
+            info(str(boost::format("Wave2 custom ability %d rejected: alignment_or_level_req (level=%d goodEvil=%d) for '%s'") % spellId % level % caster.goodEvil() % caster.name()));
+            return {false, "alignment_or_level_req"};
+        }
+        if (spellId == kVoidDrain && level < 45) {
+            game.floatingText().addMessage(caster, "Requires Level 45");
+            info(str(boost::format("Wave2 custom ability %d rejected: level_req (level=%d) for '%s'") % spellId % level % caster.name()));
+            return {false, "level_req"};
+        }
+        if (spell.forcePoints > 0 && !caster.canAffordForcePower(spell)) {
+            game.floatingText().addMessage(caster, "Insufficient Force");
+            info(str(boost::format("Wave2 custom ability %d rejected: insufficient_fp (fp=%d cost=%d) for '%s'") % spellId % caster.currentForce() % caster.forcePowerCost(spell) % caster.name()));
+            return {false, "insufficient_fp"};
+        }
+    }
+
+    auto module = game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return {false, "no_area"};
+    }
+
+    auto casterPtr = game.getObjectById(caster.id());
+    const int activeForm = caster.activeForm();
+    const float dmgMult = forms::forcePowerDamageMultiplier(activeForm);
+    const float buffMult = forms::forceBuffDurationMultiplier(activeForm);
+
+    auto spendCostAndStartCooldown = [&]() {
+        if (!cheat && spell.forcePoints > 0) {
+            caster.spendForcePoints(spell);
+        }
+        caster.startAbilityCooldown(spellId, cooldownSeconds(spellId));
+    };
+
+    switch (spellId) {
+    case kTacticalRoll: {
+        glm::vec2 dirXY {0.0f};
+        if (target && target.get() != &caster) {
+            glm::vec2 away(caster.position().x - target->position().x, caster.position().y - target->position().y);
+            if (glm::length(away) > 1e-3f) {
+                dirXY = away;
+            }
+        }
+        if (glm::length(dirXY) <= 1e-3f) {
+            float facing = caster.getFacing();
+            dirXY = glm::vec2(-std::sin(facing), std::cos(facing));
+        }
+        WalkStepResult step = stepWalkmeshPath(*area, caster, caster.position(), dirXY, 3.5f);
+        if (step.moved < 0.75f) {
+            game.floatingText().addMessage(caster, "Path blocked");
+            return {false, step.blockedByDoor ? "blocked_by_door" : "blocked_path"};
+        }
+        spendCostAndStartCooldown();
+        caster.setPosition(step.pos);
+        area->snapObjectToWalkmeshSafe(caster, 0.40f, 2.0f);
+        removeEffectsBySpellId(caster, spellId);
+        applyTaggedTempEffect(
+            caster,
+            casterPtr,
+            spellId,
+            std::make_shared<SavingThrowIncreaseEffect>(kReflexSavingThrow, 4, SavingThrowType::All),
+            2.5f);
+        applyTaggedTempEffect(
+            caster,
+            casterPtr,
+            spellId,
+            std::make_shared<ACIncreaseEffect>(2, ACBonus::Dodge, kAllDamageTypeFlags),
+            2.5f);
+        addCombatFlashRing(game, "wave2_roll_" + std::to_string(caster.id()), step.pos, 1.3f, glm::vec3(0.45f, 0.85f, 1.0f), 0.35f);
+        game.floatingText().addMessage(caster, "TACTICAL ROLL");
+        emitHostLog(game, &caster, nullptr, "Combat: " + caster.name() + " executes Tactical Roll (+4 Reflex, +2 Defense)");
+        return {true, "ok"};
+    }
+
+    case kSuppressingFire: {
+        auto tgtCreature = target ? std::dynamic_pointer_cast<Creature>(target) : nullptr;
+        if (!tgtCreature || tgtCreature->isDead() || !isEnemyBetween(game, caster, *tgtCreature)) {
+            return {false, "invalid_target"};
+        }
+        glm::vec2 toTarget(tgtCreature->position().x - caster.position().x, tgtCreature->position().y - caster.position().y);
+        float targetDist = glm::length(toTarget);
+        if (targetDist > 26.0f) {
+            return {false, "out_of_range"};
+        }
+        glm::vec2 fwd = targetDist > 1e-4f ? (toTarget / targetDist) : glm::vec2(-std::sin(caster.getFacing()), std::cos(caster.getFacing()));
+        spendCostAndStartCooldown();
+
+        int hits = 0;
+        const int baseDamage = randomInt(6, 12) + level / 2;
+        const auto areaCreatures = area->getObjectsByType(ObjectType::Creature);
+        for (const auto &obj : areaCreatures) {
+            auto foe = std::static_pointer_cast<Creature>(obj);
+            if (!foe || foe->isDead() || !isEnemyBetween(game, caster, *foe)) {
+                continue;
+            }
+            glm::vec2 delta(foe->position().x - caster.position().x, foe->position().y - caster.position().y);
+            float dist = glm::length(delta);
+            if (dist > 16.0f) {
+                continue;
+            }
+            if (foe.get() != tgtCreature.get() && dist > 1e-3f) {
+                float cosAngle = glm::dot(delta / dist, fwd);
+                if (cosAngle < 0.86f) { // ~30 deg half-angle cone
+                    continue;
+                }
+            }
+            auto dmg = std::make_shared<DamageEffect>(baseDamage, DamageType::Blaster, DamagePower::Normal);
+            dmg->setSaveFacingCreator(casterPtr);
+            foe->applyEffect(dmg, DurationType::Instant);
+            removeEffectsBySpellId(*foe, spellId);
+            applyTaggedTempEffect(*foe, casterPtr, spellId, std::make_shared<MovementSpeedDecreaseEffect>(50), 6.0f);
+            applyTaggedTempEffect(*foe, casterPtr, spellId, std::make_shared<AttackDecreaseEffect>(3, AttackBonus::Misc), 6.0f);
+            if (auto *coop = game.coop(); coop && coop->isHost()) {
+                coop->onProjectileFired(caster, *foe, false, false);
+            }
+            if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(foe->sceneNode())) {
+                model->triggerHitRecoil(caster.position(), 0.7f);
+            }
+            game.floatingText().addMessage(*foe, "SUPPRESSED!");
+            ++hits;
+            if (hits >= 4) {
+                break;
+            }
+        }
+        emitHostLog(game, &caster, tgtCreature.get(),
+                    "Combat: " + caster.name() + " fires Suppressing Volley across " + std::to_string(hits) + " target(s)");
+        return {true, "ok"};
+    }
+
+    case kSunderingStrike: {
+        auto tgtCreature = target ? std::dynamic_pointer_cast<Creature>(target) : nullptr;
+        if (!tgtCreature || tgtCreature->isDead() || !isEnemyBetween(game, caster, *tgtCreature)) {
+            return {false, "invalid_target"};
+        }
+        if (glm::distance(caster.position(), tgtCreature->position()) > 4.2f) {
+            return {false, "out_of_range"};
+        }
+        spendCostAndStartCooldown();
+        int strMod = caster.getEffectiveAbilityModifier(Ability::Strength);
+        int damageAmt = std::max(4, randomInt(8, 16) + std::max(0, strMod) + level / 2);
+        auto dmg = std::make_shared<DamageEffect>(damageAmt, DamageType::Slashing, DamagePower::Normal);
+        dmg->setSaveFacingCreator(casterPtr);
+        tgtCreature->applyEffect(dmg, DurationType::Instant);
+        tgtCreature->applySunder(8.0f, kMaxSunderPenalty);
+        if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(tgtCreature->sceneNode())) {
+            model->triggerHitRecoil(caster.position(), 1.0f);
+        }
+        hitvisuals::presentOn(game, game.services(), hitvisuals::kSparksMelee, *tgtCreature);
+        game.floatingText().addMessage(*tgtCreature, "SUNDERED (-4 DEF)");
+        emitHostLog(game, &caster, tgtCreature.get(),
+                    "Combat: " + caster.name() + " Sundering Strike hits " + tgtCreature->name() + " for " +
+                        std::to_string(damageAmt) + " dmg (-4 Defense for 8s)");
+        return {true, "ok"};
+    }
+
+    case kTauntRally: {
+        spendCostAndStartCooldown();
+        int tauntedCount = 0;
+        int ralliedCount = 0;
+        const int tempHp = std::clamp(12 + level * 2, 12, 80);
+
+        const auto areaCreatures = area->getObjectsByType(ObjectType::Creature);
+        for (const auto &obj : areaCreatures) {
+            auto creature = std::static_pointer_cast<Creature>(obj);
+            if (!creature || creature->isDead()) {
+                continue;
+            }
+            if (glm::distance(caster.position(), creature->position()) > 10.0f) {
+                continue;
+            }
+            if (isEnemyBetween(game, caster, *creature)) {
+                bool boss = isBossLike(*creature);
+                float appliedDur = creature->applyTaunt(caster.id(), 6.0f, boss);
+                if (appliedDur > 0.0f) {
+                    ++tauntedCount;
+                    if (!boss && !creature->isDebilitated()) {
+                        creature->clearAllActions();
+                        creature->addAction(game.newAction<AttackObjectAction>(casterPtr));
+                    }
+                    game.floatingText().addMessage(*creature, boss ? "TAUNTED (BOSS DR)" : "TAUNTED!");
+                } else if (boss) {
+                    game.floatingText().addMessage(*creature, "TAUNT IMMUNE");
+                }
+            } else if (isAllyBetween(caster, *creature)) {
+                removeEffectsBySpellId(*creature, spellId);
+                applyTaggedTempEffect(*creature, casterPtr, spellId, std::make_shared<TemporaryHitPointsEffect>(tempHp), 10.0f);
+                applyTaggedTempEffect(
+                    *creature,
+                    casterPtr,
+                    spellId,
+                    std::make_shared<SavingThrowIncreaseEffect>(kAllSavingThrows, 2, SavingThrowType::All),
+                    10.0f);
+                ++ralliedCount;
+            }
+        }
+        addCombatFlashRing(game, "wave2_rally_" + std::to_string(caster.id()), caster.position(), 3.8f, glm::vec3(1.0f, 0.80f, 0.22f), 0.45f);
+        game.floatingText().addMessage(caster, "RALLYING CRY!");
+        emitHostLog(game, &caster, nullptr,
+                    "Combat: " + caster.name() + " Taunts " + std::to_string(tauntedCount) +
+                        " foe(s) and rallies " + std::to_string(ralliedCount) + " ally/allies (+" +
+                        std::to_string(tempHp) + " Temp HP)");
+        return {true, "ok"};
+    }
+
+    case kTutaminis: {
+        spendCostAndStartCooldown();
+        float duration = 4.0f * buffMult;
+        int fpBudget = std::max(20, caster.maxForcePoints());
+        caster.activateTutaminis(duration, fpBudget);
+        addCombatFlashRing(game, "wave2_tutaminis_" + std::to_string(caster.id()), caster.position(), 1.6f, glm::vec3(0.20f, 0.90f, 1.0f), 0.45f);
+        game.floatingText().addMessage(caster, "TUTAMINIS");
+        emitHostLog(game, &caster, nullptr,
+                    "Combat: " + caster.name() + " channels Tutaminis (65% Energy/Force absorb for " +
+                        std::to_string(static_cast<int>(std::lround(duration))) + "s)");
+        return {true, "ok"};
+    }
+
+    case kForcePull: {
+        auto tgtCreature = target ? std::dynamic_pointer_cast<Creature>(target) : nullptr;
+        if (!tgtCreature || tgtCreature->isDead() || !isEnemyBetween(game, caster, *tgtCreature)) {
+            return {false, "invalid_target"};
+        }
+        float dist = glm::distance(caster.position(), tgtCreature->position());
+        if (dist > 18.0f) {
+            return {false, "out_of_range"};
+        }
+        if (!area->walkablePointAt(tgtCreature->position())) {
+            game.floatingText().addMessage(caster, "Invalid target path");
+            return {false, "off_walkmesh"};
+        }
+        if (closedDoorBlocksSegment(*area, caster.position(), tgtCreature->position())) {
+            game.floatingText().addMessage(caster, "Blocked by door");
+            return {false, "blocked_by_door"};
+        }
+        spendCostAndStartCooldown();
+        int dmgAmt = std::max(6, static_cast<int>(std::lround((10.0f + static_cast<float>(level)) * dmgMult)));
+        auto dmg = std::make_shared<DamageEffect>(dmgAmt, DamageType::Universal, DamagePower::Normal);
+        dmg->setSaveFacingCreator(casterPtr);
+        tgtCreature->applyEffect(dmg, DurationType::Instant);
+
+        bool boss = isBossLike(*tgtCreature);
+        if (boss) {
+            tgtCreature->applyTaunt(caster.id(), computeBossTauntDuration(true, 0), true);
+            if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(tgtCreature->sceneNode())) {
+                model->triggerHitRecoil(caster.position(), 0.9f);
+            }
+            game.floatingText().addMessage(*tgtCreature, "BOSS RESISTED PULL");
+            emitHostLog(game, &caster, tgtCreature.get(),
+                        "Combat: " + caster.name() + " Force Pull strikes boss " + tgtCreature->name() +
+                            " for " + std::to_string(dmgAmt) + " dmg (relocation resisted)");
+        } else {
+            glm::vec2 pullDir(caster.position().x - tgtCreature->position().x, caster.position().y - tgtCreature->position().y);
+            float pullDist = std::max(0.0f, glm::length(pullDir) - 1.85f);
+            if (pullDist > 0.25f) {
+                WalkStepResult step = stepWalkmeshPath(*area, *tgtCreature, tgtCreature->position(), pullDir, pullDist);
+                tgtCreature->clearAllActions();
+                tgtCreature->setPosition(step.pos);
+                area->snapObjectToWalkmeshSafe(*tgtCreature, 0.40f, 2.0f);
+            }
+            if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(tgtCreature->sceneNode())) {
+                model->triggerHitRecoil(caster.position(), 1.0f);
+            }
+            game.floatingText().addMessage(*tgtCreature, "FORCE PULL!");
+            emitHostLog(game, &caster, tgtCreature.get(),
+                        "Combat: " + caster.name() + " Force Pulls " + tgtCreature->name() +
+                            " into melee (" + std::to_string(dmgAmt) + " dmg)");
+        }
+        return {true, "ok"};
+    }
+
+    case kForceRepulse: {
+        spendCostAndStartCooldown();
+        constexpr float kRepulseRadius = 6.5f;
+        int hitCount = 0;
+        int dmgAmt = std::max(10, static_cast<int>(std::lround((static_cast<float>(randomInt(12, 24)) + static_cast<float>(level) * 1.5f) * dmgMult)));
+
+        const auto areaCreatures = area->getObjectsByType(ObjectType::Creature);
+        for (const auto &obj : areaCreatures) {
+            auto foe = std::static_pointer_cast<Creature>(obj);
+            if (!foe || foe->isDead() || !isEnemyBetween(game, caster, *foe)) {
+                continue;
+            }
+            if (glm::distance(caster.position(), foe->position()) > kRepulseRadius) {
+                continue;
+            }
+            auto dmg = std::make_shared<DamageEffect>(dmgAmt, DamageType::Universal, DamagePower::Normal);
+            dmg->setSaveFacingCreator(casterPtr);
+            foe->applyEffect(dmg, DurationType::Instant);
+            if (!isBossLike(*foe) && !foe->isDead()) {
+                glm::vec2 away(foe->position().x - caster.position().x, foe->position().y - caster.position().y);
+                if (glm::length(away) <= 1e-3f) {
+                    away = glm::vec2(1.0f, 0.0f);
+                }
+                foe->startKnockback(glm::normalize(away), 5.5f, false);
+            } else if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(foe->sceneNode())) {
+                model->triggerHitRecoil(caster.position(), 1.0f);
+            }
+            ++hitCount;
+        }
+        addCombatFlashRing(game, "wave2_repulse_" + std::to_string(caster.id()), caster.position(), kRepulseRadius, glm::vec3(0.75f, 0.35f, 1.0f), 0.50f);
+        game.floatingText().addMessage(caster, "FORCE REPULSE!");
+        emitHostLog(game, &caster, nullptr,
+                    "Combat: " + caster.name() + " unleashes Force Repulse (" + std::to_string(hitCount) +
+                        " target(s), " + std::to_string(dmgAmt) + " dmg)");
+        return {true, "ok"};
+    }
+
+    case kForceStep: {
+        glm::vec2 dirXY {0.0f};
+        float maxDash = 7.0f;
+        if (target && target.get() != &caster) {
+            if (!area->walkablePointAt(target->position())) {
+                game.floatingText().addMessage(caster, "Invalid target path");
+                return {false, "off_walkmesh"};
+            }
+            glm::vec2 toward(target->position().x - caster.position().x, target->position().y - caster.position().y);
+            float dist = glm::length(toward);
+            if (dist > 0.1f) {
+                dirXY = toward;
+                maxDash = std::min(7.0f, std::max(0.0f, dist - 1.35f));
+                if (closedDoorBlocksSegment(*area, caster.position(), caster.position() + glm::vec3((toward / dist).x * std::min(dist, 7.0f), (toward / dist).y * std::min(dist, 7.0f), 0.0f))) {
+                    game.floatingText().addMessage(caster, "Blocked by door");
+                    return {false, "blocked_by_door"};
+                }
+            }
+        }
+        if (glm::length(dirXY) <= 1e-3f) {
+            float facing = caster.getFacing();
+            dirXY = glm::vec2(-std::sin(facing), std::cos(facing));
+        }
+        WalkStepResult step = stepWalkmeshPath(*area, caster, caster.position(), dirXY, maxDash);
+        if (step.blockedByDoor || step.moved < 1.0f) {
+            game.floatingText().addMessage(caster, step.blockedByDoor ? "Blocked by door" : "Path blocked");
+            return {false, step.blockedByDoor ? "blocked_by_door" : "blocked_path"};
+        }
+        spendCostAndStartCooldown();
+        addCombatFlashRing(game, "wave2_step_from_" + std::to_string(caster.id()), caster.position(), 1.1f, glm::vec3(0.30f, 0.85f, 1.0f), 0.35f);
+        caster.setPosition(step.pos);
+        area->snapObjectToWalkmeshSafe(caster, 0.40f, 2.0f);
+        addCombatFlashRing(game, "wave2_step_to_" + std::to_string(caster.id()), step.pos, 1.3f, glm::vec3(0.30f, 0.85f, 1.0f), 0.35f);
+        game.floatingText().addMessage(caster, "FORCE STEP!");
+        emitHostLog(game, &caster, target.get(), "Combat: " + caster.name() + " Force Steps " + std::to_string(static_cast<int>(std::lround(step.moved))) + "m");
+        return {true, "ok"};
+    }
+
+    case kBattleStrike: {
+        spendCostAndStartCooldown();
+        float duration = 8.0f * buffMult;
+        int dmgBonus = std::clamp(4 + level / 4, 4, 16);
+        removeEffectsBySpellId(caster, spellId);
+        applyTaggedTempEffect(caster, casterPtr, spellId, std::make_shared<AttackIncreaseEffect>(3, AttackBonus::Misc), duration);
+        applyTaggedTempEffect(caster, casterPtr, spellId, std::make_shared<DamageIncreaseEffect>(dmgBonus, DamageType::Blaster), duration);
+        addCombatFlashRing(game, "wave2_battlestrike_" + std::to_string(caster.id()), caster.position(), 1.5f, glm::vec3(1.0f, 0.55f, 0.15f), 0.40f);
+        game.floatingText().addMessage(caster, "BATTLE STRIKE!");
+        emitHostLog(game, &caster, nullptr,
+                    "Combat: " + caster.name() + " activates Battle Strike (+3 Attack, +" + std::to_string(dmgBonus) + " Blaster dmg)");
+        return {true, "ok"};
+    }
+
+    case kForceLightsabers: {
+        spendCostAndStartCooldown();
+        float duration = 12.0f * buffMult;
+        caster.activateForceBlades(kMaxForceBlades, duration);
+        game.floatingText().addMessage(caster, "FORCE LIGHTSABERS");
+        emitHostLog(game, &caster, nullptr,
+                    "Combat: " + caster.name() + " summons " + std::to_string(kMaxForceBlades) + " orbiting Force Lightsabers");
+        return {true, "ok"};
+    }
+
+    case kDarkRegenerate: {
+        spendCostAndStartCooldown();
+        float duration = 10.0f * buffMult;
+        caster.activateDarkRegenerate(duration);
+        addCombatFlashRing(game, "wave2_darkregen_" + std::to_string(caster.id()), caster.position(), 1.7f, glm::vec3(0.95f, 0.12f, 0.15f), 0.50f);
+        game.floatingText().addMessage(caster, "DARK REGENERATE");
+        emitHostLog(game, &caster, nullptr,
+                    "Combat: " + caster.name() + " binds Undying Rage (Dark Regenerate)");
+        return {true, "ok"};
+    }
+
+    case kVoidDrain: {
+        spendCostAndStartCooldown();
+        constexpr float kDrainRadius = 10.0f;
+        int drainedTargets = 0;
+        int totalHpDrained = 0;
+        int totalFpDrained = 0;
+        const int hpPerTarget = std::max(18, static_cast<int>(std::lround((24.0f + static_cast<float>(level) * 2.0f) * dmgMult)));
+        const int fpDrainCap = 15 + level;
+
+        const auto areaCreatures = area->getObjectsByType(ObjectType::Creature);
+        for (const auto &obj : areaCreatures) {
+            auto foe = std::static_pointer_cast<Creature>(obj);
+            if (!foe || foe->isDead() || !isEnemyBetween(game, caster, *foe)) {
+                continue;
+            }
+            if (glm::distance(caster.position(), foe->position()) > kDrainRadius) {
+                continue;
+            }
+            if (closedDoorBlocksSegment(*area, caster.position(), foe->position())) {
+                continue;
+            }
+            int beforeHp = std::max(0, foe->currentHitPoints());
+            auto dmg = std::make_shared<DamageEffect>(hpPerTarget, DamageType::Universal, DamagePower::Normal);
+            dmg->setSaveFacingCreator(casterPtr);
+            foe->applyEffect(dmg, DurationType::Instant);
+            int actualHp = std::max(1, beforeHp - std::max(0, foe->currentHitPoints()));
+            totalHpDrained += actualHp;
+
+            int fpAvailable = std::max(0, foe->currentForce());
+            int fpTaken = std::min(fpAvailable, fpDrainCap);
+            if (fpTaken > 0) {
+                auto fpDmg = std::make_shared<DamageForcePointsEffect>(fpTaken);
+                fpDmg->setSaveFacingCreator(casterPtr);
+                foe->applyEffect(fpDmg, DurationType::Instant);
+                totalFpDrained += fpTaken;
+            }
+            game.floatingText().addMessage(*foe, "VOID DRAIN");
+            ++drainedTargets;
+            if (drainedTargets >= 3) {
+                break;
+            }
+        }
+        int healHp = std::max(0, totalHpDrained / 2);
+        if (healHp > 0 && !caster.isDead()) {
+            auto heal = std::make_shared<HealEffect>(healHp);
+            heal->setSaveFacingCreator(casterPtr);
+            caster.applyEffect(std::move(heal), DurationType::Instant);
+        }
+        if (totalFpDrained > 0 && !caster.isDead()) {
+            int newFp = std::min(caster.maxForcePoints(), caster.currentForce() + totalFpDrained);
+            caster.setCurrentForcePoints(newFp);
+        }
+        addCombatFlashRing(game, "wave2_voiddrain_" + std::to_string(caster.id()), caster.position(), kDrainRadius * 0.55f, glm::vec3(0.65f, 0.10f, 0.90f), 0.50f);
+        game.floatingText().addMessage(caster, "VOID DRAIN");
+        emitHostLog(game, &caster, target.get(),
+                    "Combat: " + caster.name() + " casts Void Drain across " + std::to_string(drainedTargets) +
+                        " target(s), restoring " + std::to_string(healHp) + " HP and " +
+                        std::to_string(totalFpDrained) + " FP");
+        return {true, "ok"};
+    }
+
+    default:
+        return {false, "unknown"};
+    }
+}
+
+} // namespace tactical_abilities
+
+} // namespace game
+
+} // namespace reone

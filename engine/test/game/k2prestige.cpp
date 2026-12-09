@@ -24,15 +24,21 @@
 
 #include "reone/game/crafting.h"
 #include "reone/game/d20/attributes.h"
+#include "reone/game/d20/classes.h"
 #include "reone/game/d20/forcepoints.h"
 #include "reone/game/d20/forms.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/spell.h"
+#include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/experience.h"
+#include "reone/game/keymap.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/k2merge.h"
+#include "reone/resource/strings.h"
 
+#include <algorithm>
 #include <limits>
+#include <memory>
 
 using namespace reone;
 using namespace reone::game;
@@ -555,7 +561,7 @@ TEST(K2Forms, standalone_forms_injects_258_to_268_without_k2_merge) {
     resource::StandaloneFormsTwoDAs standalone(k1);
     auto spells = standalone.get("spells");
     ASSERT_NE(nullptr, spells);
-    EXPECT_EQ(269, spells->getRowCount());
+    EXPECT_EQ(312, spells->getRowCount());
     EXPECT_EQ("FORCE_FORM_I_SHII_CHO", spells->getString(forms::kShiiCho, "label"));
     EXPECT_EQ("FORCE_FORM_MASTERY", spells->getString(forms::kMastery, "label"));
     for (int f = forms::kShiiCho; f <= forms::kMastery; ++f) {
@@ -563,4 +569,182 @@ TEST(K2Forms, standalone_forms_injects_258_to_268_without_k2_merge) {
         EXPECT_TRUE(resource::isOwnStrRef(spells->getInt(f, "name", -1)));
         EXPECT_TRUE(resource::isOwnStrRef(spells->getInt(f, "spelldesc", -1)));
     }
+    EXPECT_EQ("SW_TACTICAL_ROLL", spells->getString(tactical_abilities::kTacticalRoll, "label"));
+    EXPECT_EQ("SW_VOID_DRAIN", spells->getString(tactical_abilities::kVoidDrain, "label"));
+    for (int a = tactical_abilities::kFirstAbility; a <= tactical_abilities::kLastAbility; ++a) {
+        EXPECT_EQ(1, spells->getInt(a, "usertype"));
+        EXPECT_TRUE(resource::isOwnStrRef(spells->getInt(a, "name", -1)));
+        EXPECT_TRUE(resource::isOwnStrRef(spells->getInt(a, "spelldesc", -1)));
+    }
+}
+
+// --- Wave 2 tactical combat & Force abilities (COMBAT-1 / FORCE-1) ----------
+
+namespace {
+
+bool hasAbility(const std::vector<int> &list, int id) {
+    return std::find(list.begin(), list.end(), id) != list.end();
+}
+
+} // namespace
+
+TEST(Wave2Abilities, unlocks_by_archetype_level_and_alignment_gate) {
+    struct StubStrings : public resource::IStrings {
+        std::string getText(int) override { return ""; }
+        std::string getSound(int) override { return ""; }
+    } strings;
+
+    struct StubTwoDAs : public resource::ITwoDAs {
+        void clear() override {}
+        std::shared_ptr<resource::TwoDA> get(const std::string &key) override {
+            if (key == "classes") {
+                return classes;
+            }
+            if (key == "skills") {
+                return skills;
+            }
+            if (key == "save") {
+                return save;
+            }
+            if (key == "attack") {
+                return attack;
+            }
+            if (key == "feat") {
+                return feat;
+            }
+            return nullptr;
+        }
+        std::shared_ptr<resource::TwoDA> classes;
+        std::shared_ptr<resource::TwoDA> skills;
+        std::shared_ptr<resource::TwoDA> save;
+        std::shared_ptr<resource::TwoDA> attack;
+        std::shared_ptr<resource::TwoDA> feat;
+    } twoDas;
+
+    {
+        resource::TwoDA::Builder b;
+        b.columns({"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
+                   "primaryabil", "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain",
+                   "spellgaintable", "forcedie", "spellcaster"});
+        b.row({"1", "2", "10", "2", "16", "14", "14", "10", "12", "10", "STR", "sol", "save", "attack", "sol", "", "", "0", "0"});
+        b.row({"1", "2", "8", "4", "12", "14", "12", "12", "12", "12", "DEX", "sol", "save", "attack", "sol", "", "", "0", "0"});
+        b.row({"1", "2", "6", "6", "10", "16", "10", "14", "12", "14", "DEX", "sol", "save", "attack", "sol", "", "", "0", "0"});
+        b.row({"1", "2", "10", "2", "14", "14", "14", "10", "14", "12", "STR", "sol", "save", "attack", "sol", "", "", "4", "1"});
+        twoDas.classes = b.build();
+    }
+    {
+        resource::TwoDA::Builder b;
+        b.columns({"label"});
+        twoDas.skills = b.build();
+        twoDas.feat = b.build();
+    }
+    {
+        resource::TwoDA::Builder b;
+        b.columns({"level", "fortsave", "refsave", "willsave"});
+        b.row({"1", "0", "0", "0"});
+        twoDas.save = b.build();
+    }
+    {
+        resource::TwoDA::Builder b;
+        b.columns({"bab"});
+        b.row({"0"});
+        twoDas.attack = b.build();
+    }
+
+    Classes classes(strings, twoDas);
+    auto soldier = classes.get(ClassType::Soldier);
+    auto guardian = classes.get(ClassType::JediGuardian);
+    ASSERT_NE(nullptr, soldier);
+    ASSERT_NE(nullptr, guardian);
+
+    {
+        CreatureAttributes lv1Soldier;
+        lv1Soldier.addClassLevels(soldier.get(), 1);
+        auto due = tactical_abilities::abilitiesDue(lv1Soldier, 50);
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kTacticalRoll));
+        EXPECT_FALSE(hasAbility(due, tactical_abilities::kSuppressingFire));
+        EXPECT_FALSE(hasAbility(due, tactical_abilities::kForcePull));
+    }
+    {
+        CreatureAttributes lv4Soldier;
+        lv4Soldier.addClassLevels(soldier.get(), 4);
+        auto due = tactical_abilities::abilitiesDue(lv4Soldier, 50);
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kTacticalRoll));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kSuppressingFire));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kSunderingStrike));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kTauntRally));
+        EXPECT_FALSE(hasAbility(due, tactical_abilities::kForcePull));
+        EXPECT_FALSE(hasAbility(due, tactical_abilities::kForceLightsabers));
+    }
+    {
+        CreatureAttributes lv20Guardian;
+        lv20Guardian.addClassLevels(guardian.get(), 20);
+        auto due = tactical_abilities::abilitiesDue(lv20Guardian, 20);
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kForcePull));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kBattleStrike));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kTutaminis));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kForceStep));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kForceRepulse));
+        EXPECT_FALSE(hasAbility(due, tactical_abilities::kForceLightsabers));
+        EXPECT_FALSE(hasAbility(due, tactical_abilities::kDarkRegenerate));
+        EXPECT_FALSE(hasAbility(due, tactical_abilities::kVoidDrain));
+    }
+    {
+        CreatureAttributes lv38Guardian;
+        lv38Guardian.addClassLevels(guardian.get(), 38);
+        auto lightDue = tactical_abilities::abilitiesDue(lv38Guardian, 75);
+        EXPECT_TRUE(hasAbility(lightDue, tactical_abilities::kForceLightsabers));
+        EXPECT_FALSE(hasAbility(lightDue, tactical_abilities::kDarkRegenerate));
+        EXPECT_FALSE(hasAbility(lightDue, tactical_abilities::kVoidDrain));
+
+        auto darkDue = tactical_abilities::abilitiesDue(lv38Guardian, 30);
+        EXPECT_TRUE(hasAbility(darkDue, tactical_abilities::kDarkRegenerate));
+    }
+    {
+        CreatureAttributes lv45Dark;
+        lv45Dark.addClassLevels(guardian.get(), 45);
+        auto due = tactical_abilities::abilitiesDue(lv45Dark, 25);
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kForceLightsabers));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kDarkRegenerate));
+        EXPECT_TRUE(hasAbility(due, tactical_abilities::kVoidDrain));
+    }
+}
+
+TEST(Wave2Abilities, tutaminis_absorption_refund_and_physical_rejection) {
+    EXPECT_TRUE(tactical_abilities::isTutaminisDamageFlags(static_cast<int>(DamageType::Blaster)));
+    EXPECT_TRUE(tactical_abilities::isTutaminisDamageFlags(static_cast<int>(DamageType::Electrical)));
+    EXPECT_TRUE(tactical_abilities::isTutaminisDamageFlags(static_cast<int>(DamageType::DarkSide)));
+    EXPECT_TRUE(tactical_abilities::isTutaminisDamageFlags(static_cast<int>(DamageType::Universal)));
+    EXPECT_FALSE(tactical_abilities::isTutaminisDamageFlags(static_cast<int>(DamageType::Slashing)));
+    EXPECT_FALSE(tactical_abilities::isTutaminisDamageFlags(static_cast<int>(DamageType::Piercing)));
+    EXPECT_FALSE(tactical_abilities::isTutaminisDamageFlags(static_cast<int>(DamageType::Bludgeoning)));
+
+    auto [prevented, fp] = tactical_abilities::computeTutaminisAbsorption(100, 50, 80, 100);
+    EXPECT_EQ(65, prevented);
+    EXPECT_EQ(20, fp); // min(round(65 * 0.5) = 33, budget = 50, headroom = 20)
+
+    auto [prev2, fp2] = tactical_abilities::computeTutaminisAbsorption(100, 7, 10, 100);
+    EXPECT_EQ(65, prev2);
+    EXPECT_EQ(7, fp2); // budget caps FP refund strictly
+}
+
+TEST(Wave2Abilities, boss_taunt_diminishing_returns_and_non_boss) {
+    EXPECT_FLOAT_EQ(6.0f, tactical_abilities::computeBossTauntDuration(false, 0));
+    EXPECT_FLOAT_EQ(6.0f, tactical_abilities::computeBossTauntDuration(false, 2));
+    EXPECT_FLOAT_EQ(4.0f, tactical_abilities::computeBossTauntDuration(true, 0));
+    EXPECT_FLOAT_EQ(2.0f, tactical_abilities::computeBossTauntDuration(true, 1));
+    EXPECT_FLOAT_EQ(0.0f, tactical_abilities::computeBossTauntDuration(true, 2));
+}
+
+TEST(Wave2Abilities, tactical_roll_keymap_default_and_remap) {
+    Keymap keymap;
+    EXPECT_EQ(input::KeyCode::LeftAlt, keymap.keyFor(KeyAction::TacticalRoll));
+    EXPECT_TRUE(keyActionInfo(KeyAction::TacticalRoll).remappable);
+    auto trans = keymap.translate(input::KeyCode::LeftAlt);
+    ASSERT_TRUE(trans.dispatch.has_value());
+    EXPECT_EQ(KeyAction::TacticalRoll, *trans.dispatch);
+
+    keymap.bind(KeyAction::TacticalRoll, input::KeyCode::V);
+    EXPECT_EQ(input::KeyCode::V, keymap.keyFor(KeyAction::TacticalRoll));
+    EXPECT_EQ(KeyAction::TacticalRoll, *keymap.translate(input::KeyCode::V).dispatch);
 }

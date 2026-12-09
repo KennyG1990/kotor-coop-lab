@@ -484,6 +484,54 @@ TEST(NetProtocol, combat_hit_and_saber_throw_events_round_trip_and_validate) {
     EXPECT_EQ(7u, (snapOut2.entities[0].state.progress & kProgressFormMask) >> kProgressFormShift);
 }
 
+TEST(NetProtocol, force_blades_event_round_trip_and_negative_validation) {
+    EventBatch batch;
+    batch.generation = 4;
+    batch.tick = 101;
+
+    NetEvent active;
+    active.kind = EventKind::ForceBlades;
+    active.a = 42;
+    active.flags = 3;
+    active.facing = 12.0f;
+    batch.events.push_back(active);
+
+    NetEvent clearEv;
+    clearEv.kind = EventKind::ForceBlades;
+    clearEv.a = 42;
+    clearEv.flags = 0;
+    clearEv.facing = 0.0f;
+    batch.events.push_back(clearEv);
+
+    auto bytes = encode(batch);
+    EventBatch out;
+    ASSERT_TRUE(decode(bytes, out));
+    ASSERT_EQ(2u, out.events.size());
+    EXPECT_EQ(EventKind::ForceBlades, out.events[0].kind);
+    EXPECT_EQ(42u, out.events[0].a);
+    EXPECT_EQ(3, out.events[0].flags);
+    EXPECT_FLOAT_EQ(12.0f, out.events[0].facing);
+    EXPECT_EQ(EventKind::ForceBlades, out.events[1].kind);
+    EXPECT_EQ(0, out.events[1].flags);
+    EXPECT_FLOAT_EQ(0.0f, out.events[1].facing);
+    expectEveryTruncationRejected<EventBatch>(bytes);
+
+    // Negative check: invalid caster id, blade count > 3, negative/overlong/NaN durations rejected.
+    batch.events.pop_back();
+    batch.events[0].a = 0;
+    EXPECT_FALSE(decode(encode(batch), out));
+    batch.events[0].a = 42;
+    batch.events[0].flags = 4;
+    EXPECT_FALSE(decode(encode(batch), out));
+    batch.events[0].flags = 3;
+    batch.events[0].facing = -1.0f;
+    EXPECT_FALSE(decode(encode(batch), out));
+    batch.events[0].facing = 35.0f;
+    EXPECT_FALSE(decode(encode(batch), out));
+    batch.events[0].facing = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(decode(encode(batch), out));
+}
+
 TEST(NetProtocol, a_combat_queue_change_is_its_own_field) {
     auto a = sampleEntity();
     auto b = a;

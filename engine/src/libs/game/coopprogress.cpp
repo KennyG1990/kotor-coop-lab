@@ -20,6 +20,7 @@
 #include "reone/game/autolevel.h"
 #include "reone/game/d20/forms.h"
 #include "reone/game/d20/k2feats.h"
+#include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/skills.h"
 #include "reone/game/d20/spells.h"
@@ -117,6 +118,11 @@ void grantDueForms(Game &game, CreatureAttributes &attributes, int goodEvil) {
     }
     for (int form : forms::formsDue(line, forceLevel, goodEvil)) {
         attributes.addSpell(static_cast<SpellType>(form));
+    }
+    if (game.services().game.spells.get(static_cast<SpellType>(tactical_abilities::kTacticalRoll))) {
+        for (int sid : tactical_abilities::abilitiesDue(attributes, goodEvil)) {
+            attributes.addSpell(static_cast<SpellType>(sid));
+        }
     }
 }
 

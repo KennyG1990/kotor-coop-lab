@@ -25,6 +25,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopstandin.h"
 #include "reone/game/d20/forms.h"
+#include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/effect/lightsaberthrow.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/computer.h"
@@ -295,7 +296,9 @@ CoopSession::~CoopSession() {
                 sceneGraph.removeRoot(*saber.node);
             }
         }
+        clearClientForceBlades(0);
     } catch (...) {
+        _clientForceBlades.clear();
     }
     _flyingSabers.clear();
     if (isClient()) {
@@ -2163,6 +2166,26 @@ void CoopSession::onSaberThrow(const Creature &thrower, const std::vector<std::s
     _pendingEvents.push_back(event);
 }
 
+void CoopSession::onForceBlades(const Creature &caster, uint8_t bladeCount, float durationSec) {
+    if (!isHost() || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    NetEvent event;
+    event.kind = net::EventKind::ForceBlades;
+    event.a = caster.id();
+    event.flags = std::min<uint8_t>(3, bladeCount);
+    event.facing = std::clamp(durationSec, 0.0f, 30.0f);
+    _pendingEvents.push_back(event);
+}
+
+int CoopSession::clientForceBladeCount(uint32_t localCreatureId) const {
+    uint32_t hostId = _ids.host(localCreatureId).value_or(localCreatureId);
+    auto it = _clientForceBlades.find(hostId);
+    return it != _clientForceBlades.end() && it->second.remaining > 0.0f
+               ? static_cast<int>(it->second.count)
+               : 0;
+}
+
 void CoopSession::afterTick() {
     if (!isHost()) {
         return;
@@ -2915,7 +2938,9 @@ void CoopSession::clientEnterModule() {
                 sceneGraph.removeRoot(*saber.node);
             }
         }
+        clearClientForceBlades(0);
     } catch (...) {
+        _clientForceBlades.clear();
     }
     _flyingSabers.clear();
     _moduleLoaded = false;
@@ -3219,6 +3244,7 @@ void CoopSession::clientTick(float dt) {
         }
     }
     clientUpdateProjectiles(dt);
+    clientUpdateForceBlades(dt);
     clientPromptReady();
 }
 
@@ -3725,6 +3751,34 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
         }
         break;
     }
+    case net::EventKind::ForceBlades: {
+        clearClientForceBlades(event.a);
+        if (event.flags == 0 || event.facing <= 0.0f) {
+            break;
+        }
+        auto caster = std::dynamic_pointer_cast<Creature>(localObjectForHost(event.a));
+        if (!caster || caster->isDead()) {
+            break;
+        }
+        ClientForceBlades blades;
+        blades.count = std::min<uint8_t>(3, event.flags);
+        blades.remaining = event.facing;
+        if (!graphics::isNoGpuMode()) {
+            std::string modelName = tactical_abilities::resolveForceBladeModelName(*caster);
+            if (auto saberModel = _game._services.resource.models.get(modelName)) {
+                auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+                for (uint8_t i = 0; i < blades.count; ++i) {
+                    if (auto node = sceneGraph.newModel(*saberModel, scene::ModelUsage::Equipment)) {
+                        node->playAnimation("powered");
+                        sceneGraph.addRoot(node);
+                        blades.nodes.push_back(std::move(node));
+                    }
+                }
+            }
+        }
+        _clientForceBlades[event.a] = std::move(blades);
+        break;
+    }
     }
 }
 
@@ -3908,6 +3962,72 @@ void CoopSession::clientUpdateProjectiles(float dt) {
     }
 }
 
+void CoopSession::clearClientForceBlades(uint32_t hostId) {
+    if (_clientForceBlades.empty()) {
+        return;
+    }
+    auto removeEntry = [&](ClientForceBlades &entry) {
+        if (!entry.nodes.empty()) {
+            auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+            for (auto &n : entry.nodes) {
+                if (n) {
+                    sceneGraph.removeRoot(*n);
+                }
+            }
+            entry.nodes.clear();
+        }
+    };
+    if (hostId == 0) {
+        for (auto &[id, entry] : _clientForceBlades) {
+            removeEntry(entry);
+        }
+        _clientForceBlades.clear();
+        return;
+    }
+    if (auto it = _clientForceBlades.find(hostId); it != _clientForceBlades.end()) {
+        removeEntry(it->second);
+        _clientForceBlades.erase(it);
+    }
+}
+
+void CoopSession::clientUpdateForceBlades(float dt) {
+    if (_clientForceBlades.empty()) {
+        return;
+    }
+    constexpr float kTwoPi = 6.28318530718f;
+    float step = std::max(0.0f, dt);
+    for (auto it = _clientForceBlades.begin(); it != _clientForceBlades.end();) {
+        it->second.remaining -= step;
+        auto caster = std::dynamic_pointer_cast<Creature>(localObjectForHost(it->first));
+        if (it->second.remaining <= 0.0f || !caster || caster->isDead()) {
+            if (!it->second.nodes.empty()) {
+                auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+                for (auto &n : it->second.nodes) {
+                    if (n) {
+                        sceneGraph.removeRoot(*n);
+                    }
+                }
+            }
+            it = _clientForceBlades.erase(it);
+            continue;
+        }
+        it->second.phase = std::fmod(it->second.phase + step * 3.2f, kTwoPi);
+        const int n = static_cast<int>(it->second.nodes.size());
+        for (int i = 0; i < n; ++i) {
+            if (!it->second.nodes[i]) {
+                continue;
+            }
+            float ang = it->second.phase + (kTwoPi * static_cast<float>(i)) / static_cast<float>(std::max(1, n));
+            glm::vec3 bladePos = caster->position() + glm::vec3(1.35f * std::cos(ang), 1.35f * std::sin(ang), 1.15f);
+            glm::mat4 tr = glm::translate(glm::mat4(1.0f), bladePos);
+            tr = glm::rotate(tr, ang + glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+            tr = glm::rotate(tr, glm::radians(65.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            it->second.nodes[i]->setLocalTransform(tr);
+        }
+        ++it;
+    }
+}
+
 void CoopSession::clientMirrorParty() {
     if (!isClient() || !_moduleLoaded) {
         return;
@@ -4032,6 +4152,22 @@ void CoopSession::present(float alpha) {
                 aura.duration = 0.35f;
                 aura.color = vis.color;
                 _game._services.scene.graphs.get(kSceneMain).upsertGroundTelegraph(std::move(aura));
+            }
+            if (auto bfIt = _clientForceBlades.find(id); bfIt != _clientForceBlades.end() && bfIt->second.remaining > 0.0f) {
+                constexpr float kTwoPi = 6.28318530718f;
+                const int n = static_cast<int>(bfIt->second.nodes.size());
+                for (int i = 0; i < n; ++i) {
+                    if (!bfIt->second.nodes[i]) {
+                        continue;
+                    }
+                    float ang = bfIt->second.phase + (kTwoPi * static_cast<float>(i)) / static_cast<float>(std::max(1, n));
+                    glm::vec3 bladePos = glm::vec3(position.x, position.y, position.z) +
+                                         glm::vec3(1.35f * std::cos(ang), 1.35f * std::sin(ang), 1.15f);
+                    glm::mat4 tr = glm::translate(glm::mat4(1.0f), bladePos);
+                    tr = glm::rotate(tr, ang + glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+                    tr = glm::rotate(tr, glm::radians(65.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+                    bfIt->second.nodes[i]->setLocalTransform(tr);
+                }
             }
         }
     }

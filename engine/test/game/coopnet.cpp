@@ -6531,9 +6531,10 @@ TEST_F(CoopFreeSessionTest, coopawaken_grants_force_sensitive_starter_power_and_
     forcePush->type = SpellType::ForcePush;
     forcePush->name = "Force Push";
     forcePush->forcePoints = 10;
-    EXPECT_CALL(_engine.gameModule().spells(), get(SpellType::ForcePush))
-        .Times(AnyNumber())
-        .WillRepeatedly(Return(forcePush));
+    ON_CALL(_engine.gameModule().spells(), get(_))
+        .WillByDefault(Return(nullptr));
+    ON_CALL(_engine.gameModule().spells(), get(SpellType::ForcePush))
+        .WillByDefault(Return(forcePush));
 
     join(sampleGuest());
     _client.inbox.clear();

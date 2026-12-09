@@ -19,6 +19,7 @@
 #include "reone/audio/mixer.h"
 #include "reone/game/d20/forms.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/hitvisuals.h"
@@ -97,6 +98,30 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
             caster.setActiveForm(caster.activeForm() == form ? forms::kNoForm : form);
         }
         complete();
+        return;
+    }
+
+    const int spellId = static_cast<int>(_spell->type);
+    if (tactical_abilities::isCustomAbility(spellId)) {
+        if (!_inRange) {
+            float range = _spell->range;
+            if (!_instant && range > 0.0f && _target && _target.get() != &caster &&
+                caster.getDistanceTo(*_target) > range) {
+                if (caster.navigationFailed()) {
+                    finish(caster);
+                    return;
+                }
+                caster.navigateTo(_target->position(), true, range, dt);
+                return;
+            }
+            _inRange = true;
+            caster.setMovementType(Creature::MovementType::None);
+        }
+        if (_target) {
+            caster.face(*_target);
+        }
+        tactical_abilities::executeCustomAbility(_game, caster, _target, *_spell, _cheat);
+        finish(caster);
         return;
     }
 

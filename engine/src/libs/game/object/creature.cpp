@@ -22,9 +22,12 @@
 #include "reone/game/d20/forms.h"
 #include "reone/game/d20/k2feats.h"
 #include "reone/game/d20/prestige.h"
+#include "reone/game/d20/tacticalabilities.h"
+#include "reone/game/effect/damage.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/hitvisuals.h"
 #include "reone/game/saberclash.h"
+#include "reone/system/randomutil.h"
 
 #include "reone/game/companionbrain.h"
 #include "reone/game/tacticalbrain.h"
@@ -682,6 +685,7 @@ void Creature::retireAreaRuntime(
     _steeringStarted = false;
     setMovementType(MovementType::None);
     clearFormAuraVisual();
+    clearForceBlades();
     _blockingDoorId = script::kObjectInvalid;
     _blockedEventDoorId = script::kObjectInvalid;
 
@@ -1552,6 +1556,8 @@ void Creature::update(float dt) {
     updateModelAnimation();
     updateCombat(dt);
     updateEnemyFormAI(dt);
+    updateTacticalAbilityTimers(dt);
+    updateForceBlades(dt);
     updateCombatHandover(dt);
     updateIdleFollow(dt);
     if (!graphics::isNoGpuMode()) {
@@ -2305,6 +2311,22 @@ void Creature::damage(
         return;
     }
 
+    if (!deathEffect && _darkRegenTimer > 0.0f && !_darkRegenCheatUsed) {
+        _darkRegenCheatUsed = true;
+        _darkRegenTimer = 0.0f;
+        int reviveHp = std::max(1, static_cast<int>(maxHitPoints()) * 25 / 100);
+        _currentHitPoints = static_cast<int16_t>(std::min(reviveHp, static_cast<int>(std::numeric_limits<int16_t>::max())));
+        if (!graphics::isNoGpuMode() && _sceneNode != nullptr && !_sceneName.empty()) {
+            _services.scene.graphs.get(_sceneName).addTransientPointLight(
+                _position + glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.95f, 0.12f, 0.15f), 4.0f, 1.8f, 0.45f);
+        }
+        _game.floatingText().addMessage(*this, "UNDYING RAGE!");
+        if (auto *coop = _game.coop(); coop && coop->isHost()) {
+            coop->hostSendCombatLog(this, nullptr, "Combat: " + _name + " cheats death via Dark Regenerate!");
+        }
+        return;
+    }
+
     _dead = true;
     // Blades retract on death, as in retail, whatever held them lit: combat
     // stays active until the round ends, and a script override no longer
@@ -2313,6 +2335,7 @@ void Creature::damage(
     _lightsaberPowerOverride.reset();
     setLightsabersPowered(false, true);
     clearFormAuraVisual();
+    clearForceBlades();
     // Death takes every effect but the equipped, innate and removefxondeath ones.
     removeEffectsOnDeath(_services.resource.twoDas, *this);
     // GetLastKiller: recorded with the death, kept after the death script.
@@ -4749,7 +4772,7 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
         defense += forms::defenseModifier(form, currentTarget);
     }
 
-    return defense - (isDebilitated() ? 4 : 0);
+    return defense - (isDebilitated() ? 4 : 0) - _sunderPenalty;
 }
 
 int Creature::getDefense() const {
@@ -7254,6 +7277,256 @@ void Creature::updateStealth() {
         coop->onVisualEffectBegin(request);
     }
     presenter.begin(std::move(request));
+}
+
+float Creature::abilityCooldownRemaining(int spellId) const {
+    auto it = _abilityCooldowns.find(spellId);
+    return it != _abilityCooldowns.end() ? std::max(0.0f, it->second) : 0.0f;
+}
+
+void Creature::startAbilityCooldown(int spellId, float seconds) {
+    if (seconds > 0.0f && std::isfinite(seconds)) {
+        _abilityCooldowns[spellId] = std::max(_abilityCooldowns[spellId], seconds);
+    }
+}
+
+void Creature::applySunder(float durationSec, int penalty) {
+    int clamped = std::clamp(penalty, 0, tactical_abilities::kMaxSunderPenalty);
+    if (clamped <= 0 || durationSec <= 0.0f) {
+        return;
+    }
+    _sunderPenalty = std::min(tactical_abilities::kMaxSunderPenalty, std::max(_sunderPenalty, clamped));
+    _sunderTimer = std::max(_sunderTimer, durationSec);
+}
+
+float Creature::applyTaunt(uint32_t taunterId, float durationSec, bool isBoss) {
+    if (taunterId == 0 || _dead) {
+        return 0.0f;
+    }
+    float effectiveDur = isBoss ? tactical_abilities::computeBossTauntDuration(true, _bossTauntCount) : durationSec;
+    if (isBoss) {
+        _bossTauntWindowTimer = tactical_abilities::kBossTauntWindowSec;
+        if (effectiveDur <= 0.0f) {
+            return 0.0f;
+        }
+        ++_bossTauntCount;
+    } else if (effectiveDur <= 0.0f) {
+        return 0.0f;
+    }
+    _tauntTargetId = taunterId;
+    _tauntTimer = std::max(_tauntTimer, effectiveDur);
+    return effectiveDur;
+}
+
+void Creature::activateTutaminis(float durationSec, int fpBudget) {
+    if (durationSec <= 0.0f) {
+        return;
+    }
+    _tutaminisTimer = std::max(_tutaminisTimer, durationSec);
+    _tutaminisFpBudget = std::max(0, fpBudget);
+}
+
+int Creature::absorbTutaminisDamage(int damageFlags, int incomingDamage) {
+    if (_dead || _tutaminisTimer <= 0.0f || incomingDamage <= 0 ||
+        !tactical_abilities::isTutaminisDamageFlags(damageFlags)) {
+        return 0;
+    }
+    auto [prevented, fpRestored] = tactical_abilities::computeTutaminisAbsorption(
+        incomingDamage, _tutaminisFpBudget, _currentForce, _maxForcePoints);
+    if (fpRestored > 0) {
+        _tutaminisFpBudget = std::max(0, _tutaminisFpBudget - fpRestored);
+        setCurrentForcePoints(std::min<int>(_maxForcePoints, static_cast<int>(_currentForce) + fpRestored));
+    }
+    if (prevented > 0) {
+        _game.floatingText().addMessage(*this, "TUTAMINIS -" + std::to_string(prevented));
+    }
+    return prevented;
+}
+
+void Creature::activateDarkRegenerate(float durationSec) {
+    if (durationSec <= 0.0f || _dead) {
+        return;
+    }
+    _darkRegenTimer = std::max(_darkRegenTimer, durationSec);
+    _darkRegenCheatUsed = false;
+}
+
+void Creature::activateForceBlades(int bladeCount, float durationSec) {
+    int count = std::clamp(bladeCount, 1, tactical_abilities::kMaxForceBlades);
+    if (_dead || durationSec <= 0.0f || isDebilitated() || !canExecuteActions() ||
+        hasEffect(EffectType::Paralyze) || hasEffect(EffectType::CutSceneParalyze) ||
+        hasEffect(EffectType::Sleep)) {
+        return;
+    }
+    _forceBladesCount = count;
+    _forceBladesTimer = std::max(_forceBladesTimer, durationSec);
+    _forceBladesStrikeTimer = std::min(_forceBladesStrikeTimer, 0.35f);
+    if (_forceBladesStrikeTimer <= 0.0f) {
+        _forceBladesStrikeTimer = 0.45f;
+    }
+
+    if (!graphics::isNoGpuMode() && !_sceneName.empty() && static_cast<int>(_forceBladeNodes.size()) != count) {
+        auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+        for (auto &n : _forceBladeNodes) {
+            if (n) {
+                sceneGraph.removeRoot(*n);
+            }
+        }
+        _forceBladeNodes.clear();
+        std::string modelName = tactical_abilities::resolveForceBladeModelName(*this);
+        if (auto saberModel = _services.resource.models.get(modelName)) {
+            for (int i = 0; i < count; ++i) {
+                if (auto node = sceneGraph.newModel(*saberModel, scene::ModelUsage::Equipment)) {
+                    node->playAnimation("powered");
+                    sceneGraph.addRoot(node);
+                    _forceBladeNodes.push_back(std::move(node));
+                }
+            }
+        }
+    }
+    if (auto *coop = _game.coop(); coop && coop->isHost()) {
+        coop->onForceBlades(*this, static_cast<uint8_t>(_forceBladesCount), _forceBladesTimer);
+    }
+    updateForceBlades(0.0f);
+}
+
+void Creature::clearForceBlades() {
+    bool hadActive = (_forceBladesTimer > 0.0f || _forceBladesCount > 0 || !_forceBladeNodes.empty());
+    if (!_forceBladeNodes.empty() && !_sceneName.empty()) {
+        auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+        for (auto &n : _forceBladeNodes) {
+            if (n) {
+                sceneGraph.removeRoot(*n);
+            }
+        }
+    }
+    _forceBladeNodes.clear();
+    _forceBladesTimer = 0.0f;
+    _forceBladesCount = 0;
+    _forceBladesStrikeTimer = 0.0f;
+    if (hadActive) {
+        if (auto *coop = _game.coop(); coop && coop->isHost()) {
+            coop->onForceBlades(*this, 0, 0.0f);
+        }
+    }
+}
+
+void Creature::updateTacticalAbilityTimers(float dt) {
+    float step = std::max(0.0f, dt);
+    if (step <= 0.0f) {
+        return;
+    }
+    for (auto it = _abilityCooldowns.begin(); it != _abilityCooldowns.end();) {
+        it->second -= step;
+        if (it->second <= 0.0f) {
+            it = _abilityCooldowns.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (_sunderTimer > 0.0f) {
+        _sunderTimer -= step;
+        if (_sunderTimer <= 0.0f) {
+            _sunderTimer = 0.0f;
+            _sunderPenalty = 0;
+        }
+    }
+    if (_tauntTimer > 0.0f) {
+        _tauntTimer -= step;
+        if (_tauntTimer <= 0.0f) {
+            _tauntTimer = 0.0f;
+            _tauntTargetId = 0;
+        }
+    }
+    if (_bossTauntWindowTimer > 0.0f) {
+        _bossTauntWindowTimer -= step;
+        if (_bossTauntWindowTimer <= 0.0f) {
+            _bossTauntWindowTimer = 0.0f;
+            _bossTauntCount = 0;
+        }
+    }
+    if (_tutaminisTimer > 0.0f) {
+        _tutaminisTimer -= step;
+        if (_tutaminisTimer <= 0.0f) {
+            _tutaminisTimer = 0.0f;
+            _tutaminisFpBudget = 0;
+        }
+    }
+    if (_darkRegenTimer > 0.0f) {
+        _darkRegenTimer -= step;
+        if (_darkRegenTimer <= 0.0f) {
+            _darkRegenTimer = 0.0f;
+            _darkRegenCheatUsed = false;
+        }
+    }
+}
+
+void Creature::updateForceBlades(float dt) {
+    if (_forceBladesTimer <= 0.0f || _forceBladesCount <= 0) {
+        return;
+    }
+    if (_dead || isDebilitated() || !canExecuteActions() ||
+        hasEffect(EffectType::Paralyze) || hasEffect(EffectType::CutSceneParalyze) ||
+        hasEffect(EffectType::Sleep)) {
+        clearForceBlades();
+        return;
+    }
+    float step = std::max(0.0f, dt);
+    _forceBladesTimer -= step;
+    if (_forceBladesTimer <= 0.0f) {
+        clearForceBlades();
+        return;
+    }
+    constexpr float kTwoPi = 6.28318530718f;
+    _forceBladesPhase = std::fmod(_forceBladesPhase + step * 3.2f, kTwoPi);
+    const int n = static_cast<int>(_forceBladeNodes.size());
+    for (int i = 0; i < n; ++i) {
+        if (!_forceBladeNodes[i]) {
+            continue;
+        }
+        float ang = _forceBladesPhase + (kTwoPi * static_cast<float>(i)) / static_cast<float>(std::max(1, n));
+        glm::vec3 bladePos = _position + glm::vec3(1.35f * std::cos(ang), 1.35f * std::sin(ang), 1.15f);
+        glm::mat4 tr = glm::translate(glm::mat4(1.0f), bladePos);
+        tr = glm::rotate(tr, ang + glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
+        tr = glm::rotate(tr, glm::radians(65.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+        _forceBladeNodes[i]->setLocalTransform(tr);
+    }
+
+    // Host/single-player periodic autonomous saber strikes within 4.5m.
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        return;
+    }
+    _forceBladesStrikeTimer -= step;
+    if (_forceBladesStrikeTimer > 0.0f) {
+        return;
+    }
+    _forceBladesStrikeTimer = 1.5f;
+
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return;
+    }
+    auto casterPtr = _game.getObjectById(_id);
+    int struck = 0;
+    const int bladeDmg = std::max(10, 12 + _attributes.getAggregateLevel() / 2);
+    const auto areaCreatures = area->getObjectsByType(ObjectType::Creature);
+    for (const auto &obj : areaCreatures) {
+        auto foe = std::static_pointer_cast<Creature>(obj);
+        if (!foe || foe.get() == this || foe->isDead() || !_services.game.reputes.getIsEnemy(*this, *foe)) {
+            continue;
+        }
+        if (glm::distance(_position, foe->position()) > 4.5f) {
+            continue;
+        }
+        auto dmg = std::make_shared<DamageEffect>(bladeDmg, DamageType::Blaster, DamagePower::Normal);
+        dmg->setSaveFacingCreator(casterPtr);
+        foe->applyEffect(dmg, DurationType::Instant);
+        hitvisuals::presentOn(_game, _services, hitvisuals::kSparksMelee, *foe);
+        if (++struck >= _forceBladesCount) {
+            break;
+        }
+    }
 }
 
 } // namespace game
