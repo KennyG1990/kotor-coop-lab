@@ -31,9 +31,11 @@
     "slug": "kotor-unscripted-official-persistent-gal",
     "resolution": "1920x1080",
     "fps": 24,
-    "duration_sec": 47.667,
-    "bytes": 113215284,
-    "shots": 10,
+    "duration_sec": 72.667,
+    "bytes": 146582740,
+    "shots": 15,
+    "gameplay_shots": 14,
+    "outro_shots": 1,
     "animation_speed_verification": {
       "sync_baseline_frame_deltas": [
         2,
@@ -45,7 +47,7 @@
         2
       ],
       "root_cause_note": "Blocking synchronous ControlChannel cmd() round-trips allowed unthrottled --headless 1 rendering to step extra 1/24s frames per TCP command; replaced with pre-paused pipelined socket bursts.",
-      "pipelined_shots_verified": 9,
+      "pipelined_shots_verified": 14,
       "frame_delta_min": 1,
       "frame_delta_max": 1,
       "speed_ratio": 1.0,
@@ -53,34 +55,55 @@
     },
     "audio": {
       "music_provider": "suno_v6",
+      "music_duration_sec": 76.0,
       "sfx_provider": "elevenlabs_text_to_sound_v2",
       "voiced_shots": 0,
       "narration_removed": true,
       "music_volume": 0.68,
       "sfx_volume": 0.86,
-      "sfx_stems": 10,
-      "mean_db": -18.4,
-      "max_db": -0.9,
+      "sfx_stems": 15,
+      "mean_db": -18.9,
+      "max_db": -1.4,
       "clipping": false,
       "silent": false
     },
     "qc_metrics": {
-      "cut_seams_ok": "9/9 (score 100.0)",
-      "mid_shot_cuts": 0,
+      "cut_seams_ok": "14/14 (score 100.0)",
+      "mid_shot_cuts": [
+        {
+          "shot": "s12",
+          "at_s": 34.75,
+          "score": 14.36,
+          "note": "Intentional transition from Raid Attunement Tracker UI into 711kor Echo Chamber reveal."
+        }
+      ],
       "mid_shot_jumps": 0,
       "frozen_dialogue": 0,
       "black_spans": 0,
       "internal_seam_notes": [
-        "0.33s: opening cinema fade-in (verified natural in cut_audit)",
-        "39.83s: Korriban Twi'lek cyan saber flourish arc in s09 (verified smooth in cut_audit)"
+        "0.42s: Endar Spire hip-stowed saber ignition in s01",
+        "6.71s: Camera pan past Manaan pillars in s02",
+        "17.08s: Close-up sweep along molten bulkhead scorch in s04",
+        "29.50s: Workbench Synthesis -> Forged Lightsaber Equipment Inspect transition in s11",
+        "41.92s: Force Lightning arc & boss telegraph pulse in s13",
+        "64.83s: Korriban Valley monoliths sunset reveal in s09"
       ]
     },
-    "raw_visual_audit_frames": 50,
-    "post_master_audit_frames": 44,
+    "raw_visual_audit_frames_base": 50,
+    "raw_visual_audit_frames_mechanics": 30,
+    "post_master_audit_frames": 60,
+    "mechanics_showcased": [
+      "s11: Risk-Reward Workbench Synthesis (T1 -> T4 -> T6 Corrupted Q950) & Forged Weapon Vulnerability Inspect",
+      "s12: Multi-Path Raid Attunement Tracker Unlock & 711kor 4 Force Echo Holograms + Shattered Mirror",
+      "s13: Endgame Raid Boss Phases (Darth Revan Lv50 + Force Ward + Objective Tracker + Danger/Soak/Cone Telegraphs + Overhead Bark)",
+      "s14: Peer-Synced Dynamic Storm Weather (rain, sky lightning, puddles) + Conquest Beacon + Force Lightning + Overhead AI Bark",
+      "s15: 23-Species Dark IV CharGen Picker + 12-Faction Galaxy War Map + Agentic AI NPC Negotiation",
+      "s10: Upgraded Brass Outro Card (32/zone, 128-player galaxy, K1+K2 Lv50, 23 species, synthesis, attunement/telegraphs, conquest, zero-GPU server)"
+    ],
     "youtube_thumbnail": "1920x1080 PNG verified",
-    "export_zip_mb": 252,
-    "export_zip_name": "kotor-unscripted-official-persistent-gal-20261208-233830.zip",
+    "export_zip_mb": 321,
+    "export_zip_name": "kotor-unscripted-official-persistent-gal-20261209-003752.zip",
     "youtube_upload_executed": false,
-    "youtube_upload_note": "YouTube Studio reauth stalled at Processing inside embedded Chromium; deliverables and metadata prepared for upload via Chrome DevTools MCP (--autoConnect), YouTube Data API v3, or desktop Chrome."
+    "youtube_upload_note": "YouTube Studio reauth stalled at Processing inside embedded Chromium; awaiting user choice across Option A (YouTube Data API v3), Option B (Chrome DevTools MCP --autoConnect), or Option C (dedicated automation Chrome profile)."
   }
 }
