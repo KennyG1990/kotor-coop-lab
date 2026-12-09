@@ -22,6 +22,7 @@
 #include "fogproperties.h"
 #include "lightprobes.h"
 #include "roomocclusion.h"
+#include "sabermarks.h"
 #include "node/camera.h"
 #include "node/dummy.h"
 #include "node/emitter.h"
@@ -222,6 +223,12 @@ public:
     virtual void removeGroundTelegraph(const std::string &id) {}
     virtual void clearGroundTelegraphs() {}
 
+    virtual bool testStaticGeometrySegment(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const { return false; }
+    virtual void addSaberScorch(const glm::vec3 &position, const glm::vec3 &normal, const glm::vec3 &tangent, float halfLength = 0.22f, float halfWidth = 0.045f) {}
+    virtual size_t saberScorchCount() const { return 0; }
+    virtual void addTransientPointLight(const glm::vec3 &position, const glm::vec3 &color, float radius, float multiplier, float duration) {}
+    virtual size_t transientPointLightCount() const { return 0; }
+
     virtual std::shared_ptr<CameraSceneNode> newCamera() = 0;
     virtual std::shared_ptr<ModelSceneNode> newModel(graphics::Model &model, ModelUsage usage) = 0;
     virtual std::shared_ptr<WalkmeshSceneNode> newWalkmesh(graphics::Walkmesh &walkmesh) = 0;
@@ -287,6 +294,12 @@ public:
     void upsertGroundTelegraph(GroundTelegraph telegraph) override;
     void removeGroundTelegraph(const std::string &id) override;
     void clearGroundTelegraphs() override;
+
+    bool testStaticGeometrySegment(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const override;
+    void addSaberScorch(const glm::vec3 &position, const glm::vec3 &normal, const glm::vec3 &tangent, float halfLength = 0.22f, float halfWidth = 0.045f) override;
+    size_t saberScorchCount() const override { return _saberMarks.size(); }
+    void addTransientPointLight(const glm::vec3 &position, const glm::vec3 &color, float radius, float multiplier, float duration) override;
+    size_t transientPointLightCount() const override { return _transientLights.size(); }
     graphics::Texture &render(const glm::ivec2 &dim) override;
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
     std::string rayTraceStatsJson() const override { return _renderPipeline ? _renderPipeline->rayTraceStatsJson() : "{}"; }
@@ -542,10 +555,28 @@ private:
     void updateFlareLights();
     void updateSounds();
     void renderGroundTelegraphs(IRenderPass &pass);
+    void renderSaberMarks(IRenderPass &pass);
 
     std::vector<GroundTelegraph> _groundTelegraphs;
     std::unique_ptr<graphics::Texture> _telegraphWhiteTex;
     std::unique_ptr<graphics::Mesh> _telegraphMesh;
+
+    SaberMarkBuffer _saberMarks;
+    std::unique_ptr<graphics::Texture> _saberMarkTex;
+    std::unique_ptr<graphics::Mesh> _saberMarkMesh;
+
+    struct TransientPointLight {
+        uint64_t id {0};
+        glm::vec3 position {0.0f};
+        glm::vec3 color {1.0f};
+        float radius {5.5f};
+        float multiplier {2.4f};
+        float elapsed {0.0f};
+        float duration {0.12f};
+    };
+    static constexpr size_t kMaxTransientLights = 8;
+    std::vector<TransientPointLight> _transientLights;
+    uint64_t _nextTransientLightId {1};
 
     RoomOcclusionCuller _roomOcclusion;
 

@@ -1,13 +1,13 @@
 ---
 id: PHYS-2
 title: 3D Lightsaber Blade-Segment Clash Physics, Dynamic Flash, Hitstop & Bolt Ricochet
-repo: kotor-coop-player2
+repo: kotor-unscripted
 milestone: v0.9.0-physics-combat
-status: Todo
-labels: enhancement, combat, physics, vfx, spec-sheet, repo:kotor-coop-player2
-source_ref: kotor-coop-player2/src/libs/game/object/creature.cpp:3062-3072,4715-4719, hitvisuals.cpp
-commits: Pending implementation
-validation: Pending C++ 3D segment-intersection & determinism tests plus live 2-Jedi saber duel PNG sequence
+status: Done
+labels: enhancement, combat, physics, vfx, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/engine/{include/reone/game/{attack.h,saberclash.h,object/creature.h},include/reone/scene/{graph.h,node/model.h},src/libs/game/{attack.cpp,saberclash.cpp,coopgame.cpp,CMakeLists.txt,object/creature.cpp,action/{attackobject.cpp,cutsceneattack.cpp,usefeat.cpp}},src/libs/scene/{graph.cpp,node/model.cpp},test/{CMakeLists.txt,game/saberclash.cpp}}
+commits: Pending commit
+validation: validation/2026-12-08-wave2-saber-hilts-scorches-clash.json (3/3 SaberClashTest + 60/61 focused + 4,174/4,187 full GTests pass + 13 pre-existing skip; K1 tar_m03ae FBO verified duel clash=1 + ricochet=1 + PNGs, 0 orphans)
 ---
 
 # [PHYS-2] 3D Lightsaber Blade-Segment Clash Physics, Dynamic Flash, Hitstop & Bolt Ricochet
@@ -45,5 +45,9 @@ validation: Pending C++ 3D segment-intersection & determinism tests plus live 2-
 
 ## Validation
 
-- Add C++ unit tests for 3D closest-segment math (skew, crossing, parallel, clamped endpoints) and simulation determinism.
-- Capture a live hidden-engine 2-Jedi saber duel sequence in `Engine` and inspect clash intersection sparks & lighting frames via `read_file`.
+- Evidence JSON: `validation/2026-12-08-wave2-saber-hilts-scorches-clash.json`
+- C++ GTests (`VERIFIED`): `SaberClashTest` (`3/3` passed); focused (`*HiltStow*:*SaberMarks*:*SaberClash*:*LightsaberAnimation*:*Determinism*:*P2Combat*:*ObjectLights*:*Model*`) `60` passed, `1` skipped (`per_tick_hashes_can_be_dumped`), `0` failed; full suite `4,187` ran -> `4,174` passed, `13` pre-existing skipped, `0` failed (`54,442 ms`).
+- Fork Staging (`VERIFIED`): `play/fork/{,host,join}/engine.exe` (`sha256: 4e395a93f3d944bd6aac27adbe2e9c5877fd4edbbdb9ee4ebf9b95d14bf0bd9b`), `3` verified copies.
+- Live K1 `tar_m03ae` `1280x720` OpenGL FBO Inspection (`VERIFIED`, `0` orphans):
+  - 2-Jedi saber duel (`g_darkjedi01`): `clash_count=1`, visually confirmed crossed blue/red blades, radial sparks, and dynamic clash flash illuminating the Dark Jedi robes.
+  - Blaster deflection (`g_sithtroop01` at `6.4m`): `ricochet_count=1`, visually confirmed radial blade deflection sparks, flash lighting, and outward bolt ricochet trajectory.

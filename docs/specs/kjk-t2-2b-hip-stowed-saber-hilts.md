@@ -1,13 +1,13 @@
 ---
 id: KJK-T2-2B
 title: Procedural Hip-Stowed Lightsaber Hilts (Robe Skirt Safe)
-repo: kotor-coop-player2
+repo: kotor-unscripted
 milestone: kjk-tier2
-status: Todo
-labels: enhancement, animation, models, spec-sheet, repo:kotor-coop-player2
-source_ref: kjk-engine/kjk crates/game/src/hilt_stow.rs (MIT)
-commits: Pending implementation
-validation: Pending C++ bone-bounds unit test + hidden-engine K2 robe holster PNG inspection
+status: Done
+labels: enhancement, animation, models, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/engine/{include/reone/scene/{hiltstow.h,node/model.h},include/reone/game/object/creature.h,src/libs/scene/{hiltstow.cpp,node/model.cpp,CMakeLists.txt},src/libs/game/{coopgame.cpp,object/creature.cpp},test/{CMakeLists.txt,scene/hiltstow.cpp}}
+commits: Pending commit
+validation: validation/2026-12-08-wave2-saber-hilts-scorches-clash.json (3/3 HiltStowTest + 60/61 focused + 4,174/4,187 full GTests pass + 13 pre-existing skip; K2 601dan FBO verified clothes/a_robe_15/drawn PNGs, 0 orphans)
 ---
 
 # [KJK-T2-2B] Procedural Hip-Stowed Lightsaber Hilts (Robe Skirt Safe)
@@ -35,4 +35,10 @@ Sheathed lightsabers in KotOR vanish completely into thin air or clip awkwardly 
 
 ## Validation
 
-- Planned: C++ hip-bounds exclusion unit tests + hidden-engine visual inspection wearing both `g_a_clothes01` and K2 Jedi Master robes.
+- Evidence JSON: `validation/2026-12-08-wave2-saber-hilts-scorches-clash.json`
+- C++ GTests (`VERIFIED`): `HiltStowTest` (`3/3` passed); focused (`*HiltStow*:*SaberMarks*:*SaberClash*:*LightsaberAnimation*:*Determinism*:*P2Combat*:*ObjectLights*:*Model*`) `60` passed, `1` skipped (`per_tick_hashes_can_be_dumped`), `0` failed; full suite `4,187` ran -> `4,174` passed, `13` pre-existing skipped, `0` failed (`54,442 ms`).
+- Fork Staging (`VERIFIED`): `play/fork/{,host,join}/engine.exe` (`sha256: 4e395a93f3d944bd6aac27adbe2e9c5877fd4edbbdb9ee4ebf9b95d14bf0bd9b`), `3` verified copies.
+- Live K2 `601dan` `1280x720` OpenGL FBO Inspection (`VERIFIED`, `0` orphans):
+  - `g_a_clothes01`: `stowed_right=true`, `hip_offset_x=0.19498`, visually confirmed chrome hilt hanging naturally downward on right belt hip.
+  - `a_robe_15` (K2 Jedi Master robe): `stowed_right=true`, `hip_offset_x=0.18890`, visually confirmed clear of robe skirt & sleeve without clipping.
+  - Negative check (ignited/drawn): `saber_powered=true`, `stowed_right=false`, zero duplicate hip hilt.

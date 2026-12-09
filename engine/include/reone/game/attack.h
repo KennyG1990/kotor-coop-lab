@@ -283,8 +283,8 @@ public:
      * Create a projectile that fires from either the main hand (from a single
      * blaster or a rifle) or the offhand (dual blasters).
      */
-    explicit Projectile(Source source, bool miss) :
-        _source(source), _miss(miss) {}
+    explicit Projectile(Source source, bool miss, bool deflected = false) :
+        _source(source), _miss(miss), _deflected(deflected) {}
 
     ~Projectile() { reset(); }
 
@@ -310,6 +310,12 @@ public:
     void presentImpact(Creature &attacker, Object &target);
 
     /**
+     * Redirect a deflected blaster bolt outward from the defender's lightsaber
+     * blade on first contact, emitting parry sparks and a transient flash light.
+     */
+    bool beginRicochet(Creature &attacker, Object &target, scene::ISceneGraph &sceneGraph);
+
+    /**
      * Remove the projectile model from the scene graph.
      */
     void reset();
@@ -317,10 +323,13 @@ public:
 private:
     Source _source;
     bool _miss;
+    bool _deflected {false};
+    bool _ricocheted {false};
     bool _struckGeometry {false};
     int _damageFlags {0};
     std::shared_ptr<scene::ModelSceneNode> _model;
     std::shared_ptr<scene::ModelSceneNode> _flash;
+    glm::vec3 _origin {0.0f};
     glm::vec3 _target {0.0f};
 };
 
@@ -333,7 +342,7 @@ public:
     /**
      * Add a projectile to the sequence.
      */
-    void push_back(float time, Projectile::Source source, bool miss);
+    void push_back(float time, Projectile::Source source, bool miss, bool deflected = false);
 
     /**
      * Keep track of time and fire projectiles when necessary. Remove
@@ -353,7 +362,7 @@ private:
     SmallVector<Projectile, 16> _projectiles;
 };
 
-void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec);
+void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec, bool deflected = false);
 
 class AttackSchedule {
 public:

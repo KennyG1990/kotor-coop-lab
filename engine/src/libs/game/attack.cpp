@@ -24,6 +24,7 @@
 
 #include "action/commonactions.h"
 #include "reone/game/hitvisuals.h"
+#include "reone/game/saberclash.h"
 #include "reone/resource/provider/2das.h"
 
 #include "reone/game/animations.h"
@@ -881,6 +882,13 @@ void AttackBuffer::signalAttack(
                               landed, deflected,
                               attack.damage.damageFlags(),
                               parried);
+    if (!attack.ranged && parried) {
+        if (auto *targetCreature = dyn_cast<Creature>(&target);
+            targetCreature && !targetCreature->isDead() &&
+            attacker.areLightsabersPowered() && targetCreature->areLightsabersPowered()) {
+            attacker.onSaberParryClash(*targetCreature);
+        }
+    }
     applyEffects(attack, attacker, target, game);
     // Weapon on-hit properties (design note c11_data, "Item properties").
     auto *targetCreature = dyn_cast<Creature>(&target);
@@ -1389,6 +1397,8 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
         return;
 
     glm::vec3 projectilePos = determineProjectileOrigin(*attackerModel, _source);
+    _origin = projectilePos;
+    _ricocheted = false;
     _damageFlags = weapon->damageFlags();
 
     // Determine projectile direction
@@ -1399,7 +1409,19 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
         _target = targetModel->origin();
     }
 
-    if (_miss) {
+    if (_deflected) {
+        if (auto *defender = dyn_cast<Creature>(&target)) {
+            auto segs = extractCreatureSaberSegments(*defender);
+            if (!segs.empty()) {
+                const float bladeT = cosmeticRandomFloat(0.35f, 0.72f);
+                _target = glm::mix(segs.front().hilt, segs.front().tip, bladeT);
+            } else {
+                const float fAngle = defender->getFacing();
+                const glm::vec3 fwd(-std::sin(fAngle), std::cos(fAngle), 0.0f);
+                _target = defender->position() + glm::vec3(0.0f, 0.0f, 1.15f) + fwd * 0.35f;
+            }
+        }
+    } else if (_miss) {
         float offsetRadius = 1.5f * glm::length(targetModel->origin() - _target);
         // A miss flies past the target, not through it: aim at a point off
         // to one side (cosmetic stream only) and carry on beyond it.
@@ -1489,6 +1511,60 @@ void Projectile::presentImpact(Creature &attacker, Object &target) {
     }
 }
 
+bool Projectile::beginRicochet(Creature &attacker, Object &target, scene::ISceneGraph &sceneGraph) {
+    if (!_deflected || _ricocheted || !_model) {
+        return false;
+    }
+    _ricocheted = true;
+    _miss = true;
+    _struckGeometry = false;
+
+    Game &game = attacker.game();
+    ServicesView &services = game.services();
+    const glm::vec3 hitPoint = _target;
+    const float defFacing = target.getFacing();
+    const glm::vec3 defFwd(-std::sin(defFacing), std::cos(defFacing), 0.0f);
+
+    glm::vec3 flashColor(0.65f, 0.85f, 1.0f);
+    if (auto *defender = dyn_cast<Creature>(&target)) {
+        auto segs = extractCreatureSaberSegments(*defender);
+        if (!segs.empty()) {
+            flashColor = segs.front().color;
+        }
+        if (auto defModel = std::dynamic_pointer_cast<scene::ModelSceneNode>(defender->sceneNode())) {
+            defModel->triggerHitstop(0.035f, -defFwd);
+        }
+    }
+
+    hitvisuals::presentAt(game, services, hitvisuals::kBlasterDeflection, hitPoint, defFacing);
+    hitvisuals::presentAt(game, services, hitvisuals::kSparksParry, hitPoint, defFacing);
+    sceneGraph.addTransientPointLight(hitPoint, blendClashColors(flashColor, glm::vec3(1.0f, 0.45f, 0.25f)), 4.5f, 2.2f, 0.12f);
+
+    glm::vec3 incomingDir = hitPoint - _origin;
+    if (glm::length(incomingDir) < 1e-4f) {
+        incomingDir = target.position() - attacker.position();
+    }
+    const glm::vec3 ricochetDir = computeRicochetDirection(
+        incomingDir,
+        defFwd,
+        cosmeticRandomFloat(-0.55f, 0.55f),
+        cosmeticRandomFloat(-0.12f, 0.28f));
+
+    glm::vec3 ricochetEnd = hitPoint + ricochetDir * 24.0f;
+    scene::Collision collision;
+    if (sceneGraph.testStaticGeometrySegment(hitPoint + ricochetDir * 0.15f, ricochetEnd, collision) ||
+        sceneGraph.testLineOfSight(hitPoint + ricochetDir * 0.15f, ricochetEnd, collision)) {
+        ricochetEnd = collision.intersection;
+        _struckGeometry = true;
+    }
+
+    _origin = hitPoint;
+    _target = ricochetEnd;
+    _model->setLocalTransform(orientAlongY(_origin, ricochetDir));
+    incrementBoltRicochetCount();
+    return true;
+}
+
 void Projectile::reset() {
     if (!_model) {
         return;
@@ -1502,8 +1578,8 @@ void Projectile::reset() {
     }
 }
 
-void ProjectileSequence::push_back(float time, Projectile::Source source, bool miss) {
-    _projectiles.emplace_back(source, miss);
+void ProjectileSequence::push_back(float time, Projectile::Source source, bool miss, bool deflected) {
+    _projectiles.emplace_back(source, miss, deflected);
     _events.push_back(time, _projectiles.size());
 }
 
@@ -1512,7 +1588,10 @@ void ProjectileSequence::update(float dt, Creature &attacker, Object &target,
     // Update projectiles in flight
     for (Projectile &proj : _projectiles) {
         if (proj.update(dt)) {
-            // Projectile hit the target
+            if (proj.beginRicochet(attacker, target, sceneGraph)) {
+                continue;
+            }
+            // Projectile arrived without ricochet
             proj.presentImpact(attacker, target);
             proj.reset();
         }
@@ -1532,13 +1611,13 @@ void ProjectileSequence::reset() {
     }
 }
 
-static void addProjectile(ProjectileSequence &seq, std::pair<float, int> timeKind, bool miss) {
+static void addProjectile(ProjectileSequence &seq, std::pair<float, int> timeKind, bool miss, bool deflected) {
     float time = timeKind.first;
     float kind = timeKind.second;
-    seq.push_back(time, kind == 0 ? Projectile::Main : Projectile::Offhand, miss);
+    seq.push_back(time, kind == 0 ? Projectile::Main : Projectile::Offhand, miss, deflected);
 }
 
-void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec) {
+void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec, bool deflected) {
     uint32_t remainingMisses = spec.misses;
     size_t numProjectiles = spec.projectiles.size();
     for (size_t i = 0; i < numProjectiles; ++i) {
@@ -1547,7 +1626,7 @@ void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec)
         if (miss) {
             --remainingMisses;
         }
-        addProjectile(seq, spec.projectiles[i], miss);
+        addProjectile(seq, spec.projectiles[i], miss, deflected);
     }
 }
 

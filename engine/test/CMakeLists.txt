@@ -173,6 +173,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/nssscripts.cpp
     ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
     ${TESTS_SOURCE_DIR}/game/routines4.cpp
+    ${TESTS_SOURCE_DIR}/game/saberclash.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
@@ -253,6 +254,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/childorder.cpp
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
+    ${TESTS_SOURCE_DIR}/scene/hiltstow.cpp
     ${TESTS_SOURCE_DIR}/scene/interp.cpp
     ${TESTS_SOURCE_DIR}/scene/lightfittings.cpp
     ${TESTS_SOURCE_DIR}/scene/lightprobes.cpp
@@ -263,6 +265,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
     ${TESTS_SOURCE_DIR}/scene/roomocclusion.cpp
+    ${TESTS_SOURCE_DIR}/scene/sabermarks.cpp
     ${TESTS_SOURCE_DIR}/scene/trigger.cpp
     ${TESTS_SOURCE_DIR}/scene/weather.cpp
     ${TESTS_SOURCE_DIR}/scene/weatheraudio.cpp

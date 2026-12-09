@@ -417,12 +417,64 @@ void ModelSceneNode::attach(const std::string &parentName, SceneNode &node) {
     if (maybeParent == _nodeByName.end()) {
         return;
     }
+    auto existing = _attachments.find(parentName);
+    if (existing != _attachments.end()) {
+        if (existing->second == &node) {
+            return;
+        }
+        if (existing->second && existing->second->parent()) {
+            existing->second->parent()->removeChild(*existing->second);
+        }
+    }
     auto parent = maybeParent->second;
     parent->addChild(node);
 
-    _attachments.insert(std::make_pair(parentName, &node));
+    _attachments[parentName] = &node;
 
     computeAABB();
+}
+
+void ModelSceneNode::detach(const std::string &parentName) {
+    auto it = _attachments.find(parentName);
+    if (it == _attachments.end()) {
+        return;
+    }
+    if (it->second && it->second->parent()) {
+        it->second->parent()->removeChild(*it->second);
+    }
+    _attachments.erase(it);
+    computeAABB();
+}
+
+bool ModelSceneNode::reparentAttachment(
+    const std::string &slotName,
+    const std::string &boneName,
+    const glm::mat4 &localTransform) {
+    auto it = _attachments.find(slotName);
+    auto boneIt = _nodeByName.find(boneName);
+    if (it == _attachments.end() || !it->second || boneIt == _nodeByName.end() || !boneIt->second) {
+        return false;
+    }
+    SceneNode *attached = it->second;
+    ModelNodeSceneNode *targetBone = boneIt->second;
+    if (attached->parent() != targetBone) {
+        if (attached->parent()) {
+            attached->parent()->removeChild(*attached);
+        }
+        targetBone->addChild(*attached);
+    }
+    attached->setLocalTransform(localTransform);
+    computeAABB();
+    return true;
+}
+
+bool ModelSceneNode::isAttachmentOnBone(const std::string &slotName, const std::string &boneName) const {
+    auto it = _attachments.find(slotName);
+    auto boneIt = _nodeByName.find(boneName);
+    if (it == _attachments.end() || !it->second || boneIt == _nodeByName.end() || !boneIt->second) {
+        return false;
+    }
+    return it->second->parent() == boneIt->second;
 }
 
 bool ModelSceneNode::reattachReference(const std::string &referenceNodeName, SceneNode &newParent) {
@@ -537,6 +589,26 @@ SceneNode *ModelSceneNode::getAttachment(const std::string &parentName) {
     }
     auto it = _attachments.find(parent->name());
     return it != _attachments.end() ? it->second : nullptr;
+}
+
+const SceneNode *ModelSceneNode::getAttachment(const std::string &parentName) const {
+    auto parent = _model->getNodeByName(parentName);
+    if (!parent) {
+        return nullptr;
+    }
+    auto it = _attachments.find(parent->name());
+    return it != _attachments.end() ? it->second : nullptr;
+}
+
+void ModelSceneNode::triggerHitstop(float durationSec, const glm::vec3 &recoilDirWorld) {
+    if (graphics::isNoGpuMode() || durationSec <= 0.0f || !std::isfinite(durationSec)) {
+        return;
+    }
+    _hitstopTimer = std::max(_hitstopTimer, std::min(durationSec, 0.08f));
+    _recoilTimer = _recoilDuration;
+    _recoilDirWorld = (std::isfinite(recoilDirWorld.x) && std::isfinite(recoilDirWorld.y) && std::isfinite(recoilDirWorld.z))
+                          ? recoilDirWorld
+                          : glm::vec3(0.0f);
 }
 
 void ModelSceneNode::setMainTexture(Texture *texture) {
@@ -894,7 +966,26 @@ void ModelSceneNode::updateAnimations(float dt) {
             // The pose last drawn is stale: do not blend from it.
             interp::snapBelow(*this);
         }
-        applyAnimationStates(*_model->rootNode(), layerCount());
+        if (_hitstopTimer > 0.0f) {
+            _hitstopTimer = std::max(0.0f, _hitstopTimer - std::max(0.0f, dt));
+        } else {
+            applyAnimationStates(*_model->rootNode(), layerCount());
+            if (_recoilTimer > 0.0f) {
+                _recoilTimer = std::max(0.0f, _recoilTimer - std::max(0.0f, dt));
+                const float phase = 1.0f - (_recoilTimer / std::max(0.001f, _recoilDuration));
+                const float env = (_recoilTimer / std::max(0.001f, _recoilDuration)) * std::sin(phase * glm::pi<float>());
+                if (std::abs(env) > 1e-4f) {
+                    const float pitchRad = glm::radians(4.5f) * env;
+                    for (const char *boneName : {"torso_g", "rhand", "lhand"}) {
+                        if (auto *bone = getNodeByName(boneName)) {
+                            const float sign = (std::string(boneName) == "torso_g") ? -0.6f : 1.0f;
+                            const glm::mat4 kick = glm::rotate(glm::mat4(1.0f), pitchRad * sign, glm::vec3(1.0f, 0.0f, 0.0f));
+                            bone->setLocalTransform(bone->localTransform() * kick);
+                        }
+                    }
+                }
+            }
+        }
         applyLookAt(dt);
     }
     _culledLastTick = _culled;
@@ -1402,6 +1493,9 @@ void ModelSceneNode::setModel(Model &model) {
 
     _animChannels.clear();
     _animBlendMode = AnimationBlendMode::Single;
+    _hitstopTimer = 0.0f;
+    _recoilTimer = 0.0f;
+    _recoilDirWorld = glm::vec3(0.0f);
 
     buildNodeTree(*_model->rootNode(), *this);
     computeAABB();

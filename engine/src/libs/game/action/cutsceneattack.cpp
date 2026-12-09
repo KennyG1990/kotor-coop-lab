@@ -118,7 +118,7 @@ void CutsceneAttackAction::addProjectiles(const Creature &creature, std::string 
         return;
     }
 
-    addProjectilesFromSpec(_projectiles, *spec);
+    addProjectilesFromSpec(_projectiles, *spec, _result == AttackResultType::Deflected);
 }
 
 void CutsceneAttackAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {

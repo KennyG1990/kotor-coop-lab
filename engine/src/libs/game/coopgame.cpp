@@ -26,6 +26,7 @@
 #include "reone/game/coopsession.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/outsidedialog.h"
+#include "reone/game/saberclash.h"
 #include "reone/game/location.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/resource/2da.h"
@@ -2208,16 +2209,25 @@ void Game::initCoopConsole() {
             item["name"] = creature->name();
             item["saber_powered"] = creature->areLightsabersPowered();
             item["in_combat"] = creature->isInCombat();
+            item["stowed_right"] = creature->isRightSaberStowed();
+            item["stowed_left"] = creature->isLeftSaberStowed();
+            item["hip_offset_x"] = creature->saberHipOffsetX();
             item["blade_anim"] = bladeAnim;
             item["on_walkmesh"] = static_cast<bool>(area->walkablePointAt(creature->position()));
             item["wall_clearance"] = area->measureWallClearance(creature->position(), 2.0f, creature);
             item["x"] = creature->position().x;
             item["y"] = creature->position().y;
             item["z"] = creature->position().z;
+            item["facing"] = creature->getFacing();
             arr.push_back(std::move(item));
         }
+        auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
         boost::json::object out;
         out["ok"] = true;
+        out["saber_marks"] = static_cast<uint64_t>(sceneGraph.saberScorchCount());
+        out["transient_lights"] = static_cast<uint64_t>(sceneGraph.transientPointLightCount());
+        out["clash_count"] = totalSaberClashCount();
+        out["ricochet_count"] = totalBoltRicochetCount();
         out["creatures"] = std::move(arr);
         _console.printLine(boost::json::serialize(out));
     });

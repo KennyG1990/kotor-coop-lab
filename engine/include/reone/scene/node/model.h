@@ -260,8 +260,19 @@ public:
     // Attachments
 
     void attach(const std::string &parentName, SceneNode &node);
+    void detach(const std::string &parentName);
+    bool reparentAttachment(const std::string &slotName, const std::string &boneName, const glm::mat4 &localTransform = glm::mat4(1.0f));
+    bool isAttachmentOnBone(const std::string &slotName, const std::string &boneName) const;
 
     SceneNode *getAttachment(const std::string &parentName);
+    const SceneNode *getAttachment(const std::string &parentName) const;
+
+    /**
+     * Presentation-only view-side hitstop & recoil (PHYS-2): freezes rendered
+     * bone application cleanly without altering animation channel clocks or sim RNG.
+     */
+    void triggerHitstop(float durationSec = 0.045f, const glm::vec3 &recoilDirWorld = glm::vec3(0.0f));
+    bool isHitstopActive() const { return _hitstopTimer > 0.0f; }
 
     /**
      * Move the model attached at a reference node onto another node, as an
@@ -419,6 +430,10 @@ private:
     std::deque<AnimationChannel> _animChannels;
     AnimationBlendMode _animBlendMode {AnimationBlendMode::Single};
     bool _culledLastTick {false}; /**< bone states were not applied last update */
+    float _hitstopTimer {0.0f};
+    float _recoilTimer {0.0f};
+    float _recoilDuration {0.10f};
+    glm::vec3 _recoilDirWorld {0.0f};
 
     // END Animation
 

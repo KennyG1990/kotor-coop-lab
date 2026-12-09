@@ -1,13 +1,13 @@
 ---
 id: KJK-T2-3A
 title: Projected Cooling Lightsaber Scorch Decals on Static Geometry
-repo: kotor-coop-player2
+repo: kotor-unscripted
 milestone: kjk-tier2
-status: Todo
-labels: enhancement, graphics, vfx, spec-sheet, repo:kotor-coop-player2
-source_ref: kjk-engine/kjk crates/game/src/saber_marks.rs (MIT)
-commits: Pending implementation
-validation: Pending C++ decal ring-buffer test + hidden-engine saber wall contact PNG inspection
+status: Done
+labels: enhancement, graphics, vfx, spec-sheet, repo:kotor-unscripted
+source_ref: kotor-coop/engine/{include/reone/scene/{sabermarks.h,graph.h},include/reone/game/object/creature.h,src/libs/scene/{sabermarks.cpp,graph.cpp,CMakeLists.txt},src/libs/game/{coopgame.cpp,object/creature.cpp},test/{CMakeLists.txt,scene/sabermarks.cpp}}
+commits: Pending commit
+validation: validation/2026-12-08-wave2-saber-hilts-scorches-clash.json (3/3 SaberMarksTest + 60/61 focused + 4,174/4,187 full GTests pass + 13 pre-existing skip; K1 tar_m03ae FBO verified peak=2 -> 6.6s cool=0 + PNG inspection, 0 orphans)
 ---
 
 # [KJK-T2-3A] Projected Cooling Lightsaber Scorch Decals on Static Geometry
@@ -35,4 +35,10 @@ Swinging an ignited lightsaber past walls, bulkheads, or crates leaves zero molt
 
 ## Validation
 
-- Planned: C++ ring-buffer & hit-projection unit tests + hidden-engine saber swing capture.
+- Evidence JSON: `validation/2026-12-08-wave2-saber-hilts-scorches-clash.json`
+- C++ GTests (`VERIFIED`): `SaberMarksTest` (`3/3` passed); focused (`*HiltStow*:*SaberMarks*:*SaberClash*:*LightsaberAnimation*:*Determinism*:*P2Combat*:*ObjectLights*:*Model*`) `60` passed, `1` skipped (`per_tick_hashes_can_be_dumped`), `0` failed; full suite `4,187` ran -> `4,174` passed, `13` pre-existing skipped, `0` failed (`54,442 ms`).
+- Fork Staging (`VERIFIED`): `play/fork/{,host,join}/engine.exe` (`sha256: 4e395a93f3d944bd6aac27adbe2e9c5877fd4edbbdb9ee4ebf9b95d14bf0bd9b`), `3` verified copies.
+- Live K1 `tar_m03ae` `1280x720` OpenGL FBO Inspection (`VERIFIED`, `0` orphans):
+  - Negative check (unignited): `saber_marks=0`.
+  - Wall flourish contact: `saber_marks=2`, glowing molten orange-ember scorch marks visually confirmed cleanly on bulkhead without z-fighting.
+  - Cooling expiry: after `6.6s` deactivated wait, `saber_marks=0`.

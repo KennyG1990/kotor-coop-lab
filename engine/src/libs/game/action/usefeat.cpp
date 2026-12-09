@@ -147,7 +147,7 @@ void UseFeatAction::addProjectiles(const Creature &creature, FeatType feat) {
         return;
     }
 
-    addProjectilesFromSpec(_projectiles, *spec);
+    addProjectilesFromSpec(_projectiles, *spec, _attacks.result() == AttackResultType::Deflected);
 }
 
 void UseFeatAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {

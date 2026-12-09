@@ -108,6 +108,8 @@ void SceneGraph::clear() {
     _contactShadowCapsules.clear();
     _weatherAudio.stopAll();
     _groundTelegraphs.clear();
+    _saberMarks.clear();
+    _transientLights.clear();
     _roomOcclusion.clear([this](uint32_t id) { deleteOcclusionQuery(id); });
 }
 
@@ -240,6 +242,40 @@ void SceneGraph::removeGroundTelegraph(const std::string &id) {
 
 void SceneGraph::clearGroundTelegraphs() {
     _groundTelegraphs.clear();
+}
+
+void SceneGraph::addSaberScorch(
+    const glm::vec3 &position,
+    const glm::vec3 &normal,
+    const glm::vec3 &tangent,
+    float halfLength,
+    float halfWidth) {
+    _saberMarks.add(position, normal, tangent, halfLength, halfWidth);
+}
+
+void SceneGraph::addTransientPointLight(
+    const glm::vec3 &position,
+    const glm::vec3 &color,
+    float radius,
+    float multiplier,
+    float duration) {
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
+        !std::isfinite(radius) || !std::isfinite(multiplier) || !std::isfinite(duration) ||
+        radius <= 0.05f || multiplier <= 0.0f || duration <= 0.001f) {
+        return;
+    }
+    if (_transientLights.size() >= kMaxTransientLights) {
+        _transientLights.erase(_transientLights.begin());
+    }
+    TransientPointLight tl;
+    tl.id = _nextTransientLightId++;
+    tl.position = position;
+    tl.color = glm::clamp(color, glm::vec3(0.05f), glm::vec3(1.5f));
+    tl.radius = radius;
+    tl.multiplier = multiplier;
+    tl.elapsed = 0.0f;
+    tl.duration = duration;
+    _transientLights.push_back(tl);
 }
 
 float SceneGraph::forceSightPulse() const {
@@ -599,6 +635,15 @@ void SceneGraph::updatePresentation(float dt) {
             ++it;
         }
     }
+    _saberMarks.update(dt);
+    for (auto it = _transientLights.begin(); it != _transientLights.end();) {
+        it->elapsed += std::max(0.0f, dt);
+        if (it->elapsed >= it->duration) {
+            it = _transientLights.erase(it);
+        } else {
+            ++it;
+        }
+    }
     // Lights of removed models fade out, then go.
     for (auto it = _fadingModels.begin(); it != _fadingModels.end();) {
         bool lit = false;
@@ -888,8 +933,21 @@ void SceneGraph::updateLighting() {
     }
 }
 
+namespace {
+
+const void *transientLightKey(uint64_t id) {
+    return reinterpret_cast<const void *>(static_cast<uintptr_t>(0x8000000000000000ULL | (id & 0x00FFFFFFFFFFFFFFULL)));
+}
+
+bool isTransientLightKey(const void *key) {
+    return (reinterpret_cast<uintptr_t>(key) & 0x8000000000000000ULL) != 0ULL;
+}
+
+} // namespace
+
 static void collectObjectLightSources(SceneNode &node,
-                                      std::vector<LightSceneNode *> &nodes,
+                                      std::vector<const void *> &keys,
+                                      std::vector<bool> &fadingFlags,
                                       std::vector<ObjectLightSource> &sources) {
     if (!node.isEnabled()) {
         return;
@@ -906,25 +964,46 @@ static void collectObjectLightSources(SceneNode &node,
             source.dynamicType = lightNode.modelNode().light()->dynamicType;
             source.affectDynamic = lightNode.modelNode().light()->affectDynamic;
             source.ambientOnly = lightNode.modelNode().light()->ambientOnly;
-            nodes.push_back(&lightNode);
+            keys.push_back(&lightNode);
+            fadingFlags.push_back(lightNode.modelNode().light()->fading);
             sources.push_back(std::move(source));
         }
     }
     for (auto &child : node.children()) {
-        collectObjectLightSources(*child, nodes, sources);
+        collectObjectLightSources(*child, keys, fadingFlags, sources);
     }
 }
 
 void SceneGraph::updateObjectLighting(float dt) {
     // Every light of every enabled model is a candidate, culled or not: a
     // light in a room behind the camera still lights a character in view.
-    std::vector<LightSceneNode *> lightNodes;
+    std::vector<const void *> lightKeys;
+    std::vector<bool> lightFading;
     std::vector<ObjectLightSource> sources;
     for (auto &root : _modelRoots) {
-        collectObjectLightSources(*root, lightNodes, sources);
+        collectObjectLightSources(*root, lightKeys, lightFading, sources);
     }
     for (auto &root : _fadingModels) {
-        collectObjectLightSources(*root, lightNodes, sources);
+        collectObjectLightSources(*root, lightKeys, lightFading, sources);
+    }
+    for (const auto &tl : _transientLights) {
+        const float frac = 1.0f - std::clamp(tl.elapsed / std::max(tl.duration, 0.001f), 0.0f, 1.0f);
+        const float effMult = tl.multiplier * std::pow(frac, 1.4f);
+        if (effMult <= 0.001f) {
+            continue;
+        }
+        ObjectLightSource source;
+        source.position = tl.position;
+        source.color = tl.color;
+        source.multiplier = effMult;
+        source.radius = tl.radius;
+        source.priority = 1;
+        source.dynamicType = 1;
+        source.affectDynamic = true;
+        source.ambientOnly = false;
+        lightKeys.push_back(transientLightKey(tl.id));
+        lightFading.push_back(false);
+        sources.push_back(std::move(source));
     }
     for (auto &root : _modelRoots) {
         if (!root->isEnabled() || !root->usesObjectLighting()) {
@@ -936,11 +1015,11 @@ void SceneGraph::updateObjectLighting(float dt) {
         std::vector<const void *> wanted;
         bool requireReach = root->usage() != ModelUsage::GUI;
         for (int index : selectObjectLights(sources, center, graphics::kMaxObjectLights, requireReach)) {
-            wanted.push_back(lightNodes[index]);
+            wanted.push_back(lightKeys[index]);
         }
-        auto indexOf = [&lightNodes](const void *key) {
-            auto it = std::find(lightNodes.begin(), lightNodes.end(), key);
-            return it == lightNodes.end() ? -1 : static_cast<int>(it - lightNodes.begin());
+        auto indexOf = [&lightKeys](const void *key) {
+            auto it = std::find(lightKeys.begin(), lightKeys.end(), key);
+            return it == lightKeys.end() ? -1 : static_cast<int>(it - lightKeys.begin());
         };
         auto &slots = root->objectLightSlots();
         // A light that is gone from the scene leaves the set at once.
@@ -949,8 +1028,35 @@ void SceneGraph::updateObjectLighting(float dt) {
         }), slots.end());
         updateObjectLightSlots(slots, wanted, [&](const void *key) {
             int index = indexOf(key);
-            return index >= 0 && lightNodes[index]->modelNode().light()->fading;
+            return index >= 0 && lightFading[index];
         }, dt);
+        // Transient 120ms clash flashes need instant frame-1 illumination and must
+        // not be blocked behind fading room lights that occupy kMaxObjectLights.
+        for (const void *key : wanted) {
+            if (!isTransientLightKey(key)) {
+                continue;
+            }
+            auto it = std::find_if(slots.begin(), slots.end(), [key](const auto &s) { return s.key == key; });
+            if (it == slots.end()) {
+                if (static_cast<int>(slots.size()) >= graphics::kMaxObjectLights) {
+                    auto victim = std::min_element(slots.begin(), slots.end(), [](const auto &a, const auto &b) {
+                        const bool aTrans = isTransientLightKey(a.key);
+                        const bool bTrans = isTransientLightKey(b.key);
+                        if (aTrans != bTrans) {
+                            return !aTrans;
+                        }
+                        return a.weight < b.weight;
+                    });
+                    if (victim != slots.end() && !isTransientLightKey(victim->key)) {
+                        *victim = ObjectLightSlot {key, 1.0f};
+                    }
+                } else {
+                    slots.push_back(ObjectLightSlot {key, 1.0f});
+                }
+            } else {
+                it->weight = 1.0f;
+            }
+        }
         std::vector<MaterialLight> lights;
         for (const auto &slot : slots) {
             const auto &source = sources[indexOf(slot.key)];
@@ -1647,8 +1753,8 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
             globals.worldAmbientColor = glm::vec4(ambientLightColor(), 1.0f);
             globals.clipNear = camera->zNear();
             globals.clipFar = camera->zFar();
-            globals.numLights = static_cast<int>(_activeLights.size());
-            for (size_t i = 0; i < _activeLights.size(); ++i) {
+            size_t lightCount = std::min(_activeLights.size(), static_cast<size_t>(kMaxLights));
+            for (size_t i = 0; i < lightCount; ++i) {
                 auto &light = globals.lights[i];
                 light.position = glm::vec4(_activeLights[i]->origin(), _activeLights[i]->isDirectional() ? 0.0f : 1.0f);
                 light.color = glm::vec4(_activeLights[i]->color(), 1.0f);
@@ -1657,6 +1763,37 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 light.ambientOnly = static_cast<int>(_activeLights[i]->modelNode().light()->ambientOnly);
                 light.dynamicType = _activeLights[i]->modelNode().light()->dynamicType;
             }
+            for (const auto &tl : _transientLights) {
+                const float frac = 1.0f - std::clamp(tl.elapsed / std::max(tl.duration, 0.001f), 0.0f, 1.0f);
+                const float effMult = tl.multiplier * std::pow(frac, 1.4f);
+                if (effMult <= 0.001f) {
+                    continue;
+                }
+                size_t dstIdx = lightCount;
+                if (dstIdx >= static_cast<size_t>(kMaxLights)) {
+                    size_t replaceIdx = static_cast<size_t>(kMaxLights);
+                    for (size_t i = lightCount; i-- > 0;) {
+                        if (globals.lights[i].position.w > 0.5f) {
+                            replaceIdx = i;
+                            break;
+                        }
+                    }
+                    if (replaceIdx >= static_cast<size_t>(kMaxLights)) {
+                        break;
+                    }
+                    dstIdx = replaceIdx;
+                } else {
+                    ++lightCount;
+                }
+                auto &light = globals.lights[dstIdx];
+                light.position = glm::vec4(tl.position, 1.0f);
+                light.color = glm::vec4(tl.color, 1.0f);
+                light.multiplier = effMult;
+                light.radius = tl.radius;
+                light.ambientOnly = 0;
+                light.dynamicType = 1;
+            }
+            globals.numLights = static_cast<int>(lightCount);
             if (hasShadowLight()) {
                 computeLightSpaceMatrices();
                 for (int i = 0; i < kNumShadowLightSpace; ++i) {
@@ -1900,6 +2037,115 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     }
     if (!_groundTelegraphs.empty()) {
         renderGroundTelegraphs(pass);
+    }
+    if (!_saberMarks.empty()) {
+        renderSaberMarks(pass);
+    }
+}
+
+void SceneGraph::renderSaberMarks(IRenderPass &pass) {
+    if (graphics::isNoGpuMode() || _saberMarks.empty()) {
+        return;
+    }
+    if (!_saberMarkTex) {
+        Texture::Properties props;
+        props.minFilter = Texture::Filtering::Linear;
+        props.magFilter = Texture::Filtering::Linear;
+        props.wrap = Texture::Wrapping::ClampToEdge;
+        _saberMarkTex = std::make_unique<Texture>("kjk_saber_scorch", TextureType::TwoDim, std::move(props));
+        constexpr int kTexSize = 64;
+        auto pixels = std::make_shared<ByteBuffer>(kTexSize * kTexSize * 4, 255);
+        for (int y = 0; y < kTexSize; ++y) {
+            const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(kTexSize) * 2.0f - 1.0f;
+            for (int x = 0; x < kTexSize; ++x) {
+                const float nx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kTexSize) * 2.0f - 1.0f;
+                // Smooth capsule slash falloff: bright center ridge tapering to zero at edges.
+                const float dx = std::max(0.0f, std::abs(nx) - 0.35f) / 0.65f;
+                const float dy = std::abs(ny);
+                const float r2 = dx * dx + dy * dy;
+                const float profile = (r2 >= 1.0f) ? 0.0f : std::pow(1.0f - r2, 1.75f);
+                const uint8_t alpha = static_cast<uint8_t>(std::clamp(std::lround(profile * 255.0f), 0L, 255L));
+                const size_t idx = static_cast<size_t>((y * kTexSize + x) * 4);
+                (*pixels)[idx + 0] = 255;
+                (*pixels)[idx + 1] = 255;
+                (*pixels)[idx + 2] = 255;
+                (*pixels)[idx + 3] = alpha;
+            }
+        }
+        _saberMarkTex->setPixels(kTexSize, kTexSize, PixelFormat::RGBA8, Texture::Layer {std::move(pixels)}, true);
+        _saberMarkTex->init();
+    }
+    if (!_saberMarkMesh) {
+        auto layout = Mesh::VertexLayoutBuilder()
+                          .stride(8 * sizeof(float))
+                          .offPosition(0)
+                          .offNormals(3 * sizeof(float))
+                          .offUV1(6 * sizeof(float))
+                          .build();
+        std::vector<Mesh::Vertex> initVerts;
+        for (int i = 0; i < 4; ++i) {
+            initVerts.push_back(Mesh::VertexBuilder().position(glm::vec3(0.0f)).normal(glm::vec3(0.0f, 0.0f, 1.0f)).uv1(glm::vec2(0.5f)).build());
+        }
+        std::vector<Mesh::Face> initFaces {{Mesh::Face({0, 1, 2})}, {Mesh::Face({0, 2, 3})}};
+        _saberMarkMesh = std::make_unique<Mesh>(std::move(initVerts), std::move(layout), std::move(initFaces));
+        _saberMarkMesh->init();
+    }
+
+    auto drawQuad = [&](const glm::vec3 &center,
+                        const glm::vec3 &normal,
+                        const glm::vec3 &uVec,
+                        const glm::vec3 &vVec,
+                        const glm::vec3 &color,
+                        float alpha,
+                        bool additive) {
+        std::vector<Mesh::Vertex> verts {
+            Mesh::VertexBuilder().position(center - uVec - vVec).normal(normal).uv1(glm::vec2(0.0f, 0.0f)).build(),
+            Mesh::VertexBuilder().position(center + uVec - vVec).normal(normal).uv1(glm::vec2(1.0f, 0.0f)).build(),
+            Mesh::VertexBuilder().position(center + uVec + vVec).normal(normal).uv1(glm::vec2(1.0f, 1.0f)).build(),
+            Mesh::VertexBuilder().position(center - uVec + vVec).normal(normal).uv1(glm::vec2(0.0f, 1.0f)).build(),
+        };
+        std::vector<Mesh::Face> faces {{Mesh::Face({0, 1, 2})}, {Mesh::Face({0, 2, 3})}};
+        _saberMarkMesh->update(verts, faces);
+
+        Material mat;
+        mat.type = MaterialType::TransparentModel;
+        mat.textures.insert({TextureUnits::mainTex, *_saberMarkTex});
+        mat.color = glm::vec4(color, alpha);
+        mat.diffuseColor = glm::vec3(1.0f);
+        mat.shell = glm::vec3(0.0f, 0.0f, additive ? 1.0f : 0.0f);
+        mat.faceCulling = FaceCullMode::None;
+        pass.draw(*_saberMarkMesh, mat, glm::mat4(1.0f), glm::mat4(1.0f));
+    };
+
+    for (const auto &mark : _saberMarks.marks()) {
+        const auto app = evaluateSaberMarkAppearance(mark.age, mark.lifetime);
+        glm::vec3 bitangent = glm::cross(mark.normal, mark.tangent);
+        const float bLen = glm::length(bitangent);
+        if (bLen < 1e-4f) {
+            continue;
+        }
+        bitangent /= bLen;
+        const glm::vec3 center = mark.position + mark.normal * kSaberMarkNormalBias;
+        if (app.charAlpha > 0.01f) {
+            drawQuad(
+                center,
+                mark.normal,
+                mark.tangent * mark.halfLength,
+                bitangent * mark.halfWidth,
+                app.charColor,
+                app.charAlpha,
+                false);
+        }
+        if (app.glowAlpha > 0.01f) {
+            drawQuad(
+                center + mark.normal * 0.002f,
+                mark.normal,
+                mark.tangent * (mark.halfLength * 0.86f),
+                bitangent * (mark.halfWidth * 0.58f),
+                app.glowColor,
+                app.glowAlpha,
+                true);
+        }
     }
 }
 
@@ -2293,6 +2539,150 @@ std::vector<float> SceneGraph::walkableElevationsAt(const glm::vec2 &point) cons
         }
     }
     return deduped;
+}
+
+bool SceneGraph::testStaticGeometrySegment(
+    const glm::vec3 &origin,
+    const glm::vec3 &dest,
+    Collision &outCollision) const {
+    const glm::vec3 delta = dest - origin;
+    const float segLen = glm::length(delta);
+    if (segLen < 1e-4f || !std::isfinite(segLen) ||
+        !std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z) ||
+        !std::isfinite(dest.x) || !std::isfinite(dest.y) || !std::isfinite(dest.z)) {
+        return false;
+    }
+    const glm::vec3 dir = delta / segLen;
+    AABB segAabb;
+    segAabb.expand(origin - glm::vec3(0.05f));
+    segAabb.expand(origin + glm::vec3(0.05f));
+    segAabb.expand(dest - glm::vec3(0.05f));
+    segAabb.expand(dest + glm::vec3(0.05f));
+
+    bool hitAny = false;
+    float bestFrac = 1.0001f;
+    glm::vec3 bestHit(0.0f);
+    glm::vec3 bestNormal(0.0f, 0.0f, 1.0f);
+    IUser *bestUser = nullptr;
+
+    std::function<void(const SceneNode &, const ModelSceneNode &, IUser *)> walk =
+        [&](const SceneNode &node, const ModelSceneNode &rootModel, IUser *rootUser) {
+            if (!node.isEnabled()) {
+                return;
+            }
+            if (&node != &rootModel && node.type() == SceneNodeType::Model) {
+                const auto &sub = static_cast<const ModelSceneNode &>(node);
+                if (sub.usage() != ModelUsage::Room &&
+                    sub.usage() != ModelUsage::Placeable &&
+                    sub.usage() != ModelUsage::Door) {
+                    return;
+                }
+            }
+            if (node.type() == SceneNodeType::Mesh) {
+                const auto &meshNode = static_cast<const MeshSceneNode &>(node);
+                const auto &mn = meshNode.modelNode();
+                auto triMesh = mn.mesh();
+                if (triMesh && triMesh->mesh && !triMesh->mesh->faces().empty() &&
+                    meshNode.shouldRender() && !meshNode.isSkybox() && !meshNode.isTransparent() &&
+                    !meshNode.isGlowMesh() && !mn.isSaberMesh() && !mn.isAABBMesh()) {
+                    const AABB &localAabb = triMesh->mesh->aabb();
+                    if (localAabb.isDegenerate() || (localAabb * meshNode.absoluteTransform()).intersect(segAabb)) {
+                        const glm::mat4 &inv = meshNode.absoluteTransformInverse();
+                        const glm::mat4 &fwd = meshNode.absoluteTransform();
+                        const glm::mat3 normalMat = glm::transpose(glm::mat3(inv));
+                        const glm::vec3 localA = glm::vec3(inv * glm::vec4(origin, 1.0f));
+                        const glm::vec3 localB = glm::vec3(inv * glm::vec4(dest, 1.0f));
+                        const glm::vec3 localDelta = localB - localA;
+                        const float localLen = glm::length(localDelta);
+                        if (localLen >= 1e-5f) {
+                            const glm::vec3 localDir = localDelta / localLen;
+                            const auto &verts = triMesh->mesh->vertices();
+                            const size_t numVerts = verts.size();
+                            for (const auto &face : triMesh->mesh->faces()) {
+                                if (face.vertices[0] >= numVerts ||
+                                    face.vertices[1] >= numVerts ||
+                                    face.vertices[2] >= numVerts) {
+                                    continue;
+                                }
+                                const glm::vec3 &v0 = verts[face.vertices[0]].position;
+                                const glm::vec3 &v1 = verts[face.vertices[1]].position;
+                                const glm::vec3 &v2 = verts[face.vertices[2]].position;
+                                const glm::vec3 e1 = v1 - v0;
+                                const glm::vec3 e2 = v2 - v0;
+                                const glm::vec3 pvec = glm::cross(localDir, e2);
+                                const float det = glm::dot(e1, pvec);
+                                if (std::abs(det) < 1e-7f) {
+                                    continue;
+                                }
+                                const float invDet = 1.0f / det;
+                                const glm::vec3 tvec = localA - v0;
+                                const float u = glm::dot(tvec, pvec) * invDet;
+                                if (u < 0.0f || u > 1.0f) {
+                                    continue;
+                                }
+                                const glm::vec3 qvec = glm::cross(tvec, e1);
+                                const float v = glm::dot(localDir, qvec) * invDet;
+                                if (v < 0.0f || (u + v) > 1.0f) {
+                                    continue;
+                                }
+                                const float distLocal = glm::dot(e2, qvec) * invDet;
+                                if (distLocal < 0.0f || distLocal > localLen) {
+                                    continue;
+                                }
+                                const float frac = distLocal / localLen;
+                                if (frac >= bestFrac) {
+                                    continue;
+                                }
+                                const glm::vec3 triNormal = glm::cross(e1, e2);
+                                glm::vec3 worldNormal = normalMat * triNormal;
+                                const float wnLen = glm::length(worldNormal);
+                                if (wnLen < 1e-6f) {
+                                    continue;
+                                }
+                                worldNormal /= wnLen;
+                                if (glm::dot(worldNormal, -dir) < 0.0f) {
+                                    worldNormal = -worldNormal;
+                                }
+                                const glm::vec3 localHit = localA + localDir * distLocal;
+                                bestHit = glm::vec3(fwd * glm::vec4(localHit, 1.0f));
+                                bestNormal = worldNormal;
+                                bestUser = rootUser;
+                                bestFrac = frac;
+                                hitAny = true;
+                            }
+                        }
+                    }
+                }
+            }
+            for (const auto *child : node.children()) {
+                if (child) {
+                    walk(*child, rootModel, rootUser);
+                }
+            }
+        };
+
+    for (const auto &root : _modelRoots) {
+        if (!root || !root->isEnabled()) {
+            continue;
+        }
+        const ModelUsage u = root->usage();
+        if (u != ModelUsage::Room && u != ModelUsage::Placeable && u != ModelUsage::Door) {
+            continue;
+        }
+        if (!root->aabb().isDegenerate() && !(root->aabb() * root->absoluteTransform()).intersect(segAabb)) {
+            continue;
+        }
+        walk(*root, *root, root->user());
+    }
+
+    if (!hitAny) {
+        return false;
+    }
+    outCollision.user = bestUser;
+    outCollision.intersection = bestHit;
+    outCollision.normal = bestNormal;
+    outCollision.material = 0;
+    return true;
 }
 
 bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const {

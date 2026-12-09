@@ -504,6 +504,11 @@ public:
     /** Swing/clash/parry and body-fall model events; true when handled. */
     bool playFoleyEvent(const std::string &name);
     void presentBladeContact();
+    void presentSaberClashWith(Creature *opponent, const glm::vec3 *forcedPoint = nullptr);
+    void onSaberParryClash(Creature &opponent);
+    bool isRightSaberStowed() const { return _saberStowedRight; }
+    bool isLeftSaberStowed() const { return _saberStowedLeft; }
+    float saberHipOffsetX() const { return _saberHipOffsetX; }
     bool sceneHidesWeapons() const { return _sceneHideWeapons; }
     bool sceneHidesHeadItem() const { return _sceneHideHeadItem; }
 
@@ -617,6 +622,9 @@ public:
     void deactivateCombat(float delay);
     void setLightsabersPowered(bool powered, bool animate);
     void updateLightsaberSoundPositions();
+    void updateLightsaberStow(bool immediate = false);
+    void updateLightsaberStow(scene::ModelSceneNode &body, bool immediate);
+    void updateLightsaberPresentationEffects(float dt);
     bool areLightsabersPowered() const { return _lightsabersPowered; }
     void flourishLightsaber();
     std::string weaponModelName(int slot) const { return getWeaponModelName(slot); }
@@ -1202,6 +1210,13 @@ private:
     bool _lightsaberIdlePowerDownPending {false};
     Timer _lightsaberIdlePowerDownTimer;
     std::optional<bool> _lightsaberPowerOverride;
+    bool _saberStowedRight {false};
+    bool _saberStowedLeft {false};
+    float _saberHipOffsetX {0.0f};
+    float _saberClashCooldown {0.0f};
+    float _saberScorchCooldown {0.0f};
+    std::array<glm::vec3, 2> _prevSaberTip {};
+    std::array<bool, 2> _hasPrevSaberTip {false, false};
 
     uint32_t _encounterId {script::kObjectInvalid};
     bool _encounterNotified {false};

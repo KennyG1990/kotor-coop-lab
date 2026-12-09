@@ -24,6 +24,7 @@
 #include "reone/game/d20/prestige.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/hitvisuals.h"
+#include "reone/game/saberclash.h"
 
 #include "reone/game/companionbrain.h"
 #include "reone/game/tacticalbrain.h"
@@ -35,10 +36,13 @@
 #include "reone/game/stealth.h"
 #include "reone/game/visualeffects.h"
 #include "reone/graphics/context.h"
+#include "reone/scene/collision.h"
+#include "reone/scene/hiltstow.h"
 #include "reone/scene/node/mesh.h"
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <set>
 
 #include "reone/audio/di/services.h"
@@ -1518,7 +1522,9 @@ void Creature::update(float dt) {
     updateIdleFollow(dt);
     if (!graphics::isNoGpuMode()) {
         updateLightsaberSoundPositions();
+        updateLightsaberPresentationEffects(dt);
     }
+    updateLightsaberStow(false);
     updateDecay(dt);
     updateStealth();
 }
@@ -3255,6 +3261,7 @@ void Creature::setReplicaCombatActive(bool active) {
     _combatState.active = active;
     _combatState.shouldDeactivate = false;
     _animDirty = true;
+    setLightsabersPowered(active, true);
 }
 
 void Creature::giveXP(int amount) {
@@ -3271,15 +3278,98 @@ void Creature::setXP(int xp) {
 }
 
 void Creature::presentBladeContact() {
+    auto targetObj = _combatState.attackTarget.resolve();
+    if (!targetObj) {
+        targetObj = _lastHostileTarget.resolve();
+    }
+    presentSaberClashWith(dynamic_cast<Creature *>(targetObj.get()));
+}
+
+void Creature::presentSaberClashWith(Creature *opponent, const glm::vec3 *forcedPoint) {
     auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
     if (!model) {
         return;
     }
-    auto hook = model->getNodeByName("lightsaberhook");
-    if (!hook) {
+    auto segsA = extractCreatureSaberSegments(*this);
+    auto segsB = (opponent && opponent != this) ? extractCreatureSaberSegments(*opponent) : std::vector<SaberBladeSegment> {};
+
+    if (segsA.empty()) {
+        if (auto hook = model->getNodeByName("lightsaberhook")) {
+            hitvisuals::presentAt(_game, _services, hitvisuals::kSparksParry, hook->origin(), getFacing());
+        }
         return;
     }
-    hitvisuals::presentAt(_game, _services, hitvisuals::kSparksParry, hook->origin(), getFacing());
+
+    glm::vec3 clashPos = forcedPoint ? *forcedPoint : glm::mix(segsA.front().hilt, segsA.front().tip, 0.55f);
+    glm::vec3 clashNormal(0.0f, 0.0f, 1.0f);
+    glm::vec3 clashColor = blendClashColors(segsA.front().color, segsA.front().color);
+    bool haveBladeVsBlade = false;
+
+    if (!segsB.empty()) {
+        float bestDist = std::numeric_limits<float>::max();
+        SegmentClosestResult bestResult;
+        glm::vec3 bestColorA = segsA.front().color;
+        glm::vec3 bestColorB = segsB.front().color;
+        for (const auto &sa : segsA) {
+            for (const auto &sb : segsB) {
+                SegmentClosestResult r = closestSegmentPoints(sa.hilt, sa.tip, sb.hilt, sb.tip);
+                if (r.distance < bestDist) {
+                    bestDist = r.distance;
+                    bestResult = r;
+                    bestColorA = sa.color;
+                    bestColorB = sb.color;
+                }
+            }
+        }
+        clashPos = bestResult.midpoint;
+        clashNormal = bestResult.clashNormal;
+        clashColor = blendClashColors(bestColorA, bestColorB);
+        haveBladeVsBlade = true;
+    } else if (opponent) {
+        const glm::vec3 oppCenter = opponent->position() + glm::vec3(0.0f, 0.0f, 1.0f);
+        SegmentClosestResult r = closestSegmentPoints(segsA.front().hilt, segsA.front().tip, oppCenter, oppCenter);
+        clashPos = forcedPoint ? *forcedPoint : r.pointA;
+    }
+
+    float facing = getFacing();
+    if (std::abs(clashNormal.x) > 1e-4f || std::abs(clashNormal.y) > 1e-4f) {
+        facing = std::atan2(clashNormal.y, clashNormal.x);
+    }
+
+    hitvisuals::presentAt(_game, _services, hitvisuals::kSparksParry, clashPos, facing);
+    hitvisuals::presentAt(_game, _services, hitvisuals::kSparksMelee, clashPos, facing);
+
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    sceneGraph.addTransientPointLight(clashPos, clashColor, 5.5f, 2.4f, 0.12f);
+
+    if (haveBladeVsBlade && opponent && opponent != this) {
+        glm::vec3 recoilDirA = _position - opponent->position();
+        recoilDirA.z = 0.0f;
+        const glm::vec3 facingFwd = glm::vec3(_orientation * glm::vec3(0.0f, 1.0f, 0.0f));
+        if (glm::length(recoilDirA) < 1e-4f) {
+            recoilDirA = -facingFwd;
+        } else {
+            recoilDirA = glm::normalize(recoilDirA);
+        }
+        model->triggerHitstop(0.045f, recoilDirA);
+        if (auto oppModel = std::dynamic_pointer_cast<scene::ModelSceneNode>(opponent->sceneNode())) {
+            oppModel->triggerHitstop(0.045f, -recoilDirA);
+        }
+    } else {
+        const glm::vec3 facingFwd = glm::vec3(_orientation * glm::vec3(0.0f, 1.0f, 0.0f));
+        model->triggerHitstop(0.035f, -facingFwd);
+    }
+
+    incrementSaberClashCount();
+}
+
+void Creature::onSaberParryClash(Creature &opponent) {
+    if (_saberClashCooldown > 0.0f) {
+        return;
+    }
+    presentSaberClashWith(&opponent);
+    _saberClashCooldown = 0.25f;
+    opponent._saberClashCooldown = 0.25f;
 }
 
 bool Creature::playFoleyEvent(const std::string &name) {
@@ -3624,6 +3714,10 @@ void Creature::setLightsabersPowered(bool powered, bool animate) {
         return;
     }
 
+    if (powered) {
+        updateLightsaberStow(*model, true);
+    }
+
     const std::array<std::pair<int, std::string>, 2> weaponSlots {{
         {InventorySlots::rightWeapon, g_rightHandNode},
         {InventorySlots::leftWeapon, g_leftHandNode},
@@ -3646,6 +3740,140 @@ void Creature::setLightsabersPowered(bool powered, bool animate) {
         auto item = getEquippedItem(slot);
         if (item) {
             powered ? item->powerUp(_position) : item->powerDown(_position);
+        }
+    }
+
+    if (!powered && !animate) {
+        updateLightsaberStow(*model, true);
+    }
+}
+
+void Creature::updateLightsaberStow(bool immediate) {
+    auto body = std::dynamic_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!body) {
+        _saberStowedRight = false;
+        _saberStowedLeft = false;
+        return;
+    }
+    updateLightsaberStow(*body, immediate);
+}
+
+void Creature::updateLightsaberStow(scene::ModelSceneNode &body, bool immediate) {
+    const bool wantStow = (_modelType == ModelType::Character) &&
+                          !_dead &&
+                          !_sceneHideWeapons &&
+                          !_lightsabersPowered &&
+                          !_combatState.active &&
+                          !_lightsaberIdlePowerDownPending;
+
+    struct SlotEntry {
+        int slot;
+        const std::string &handBone;
+        bool isLeft;
+        bool &stowedFlag;
+    };
+    const std::array<SlotEntry, 2> entries {{
+        {InventorySlots::rightWeapon, g_rightHandNode, false, _saberStowedRight},
+        {InventorySlots::leftWeapon, g_leftHandNode, true, _saberStowedLeft},
+    }};
+
+    for (const auto &entry : entries) {
+        auto *weapon = dynamic_cast<ModelSceneNode *>(body.getAttachment(entry.handBone));
+        if (!weapon || weapon->model().classification() != MdlClassification::lightsaber) {
+            entry.stowedFlag = false;
+            continue;
+        }
+        if (!wantStow) {
+            if (entry.stowedFlag || !body.isAttachmentOnBone(entry.handBone, entry.handBone)) {
+                body.reparentAttachment(entry.handBone, entry.handBone, glm::mat4(1.0f));
+            }
+            entry.stowedFlag = false;
+            continue;
+        }
+        const std::string anim = weapon->activeAnimationName();
+        if (!immediate && anim == "powerdown" && !weapon->isAnimationFinished()) {
+            continue;
+        }
+        if (anim != "off") {
+            weapon->playAnimation("off");
+        }
+        auto item = getEquippedItem(entry.slot);
+        const bool isDouble = item && item->weaponWield() == WeaponWield::DoubleBladedSword;
+        const auto stow = scene::computeHipStowTransform(body, entry.isLeft, isDouble);
+        if (stow.valid && body.reparentAttachment(entry.handBone, stow.boneName, stow.localTransform)) {
+            entry.stowedFlag = true;
+            _saberHipOffsetX = stow.lateralOffset;
+        } else {
+            entry.stowedFlag = false;
+        }
+    }
+}
+
+void Creature::updateLightsaberPresentationEffects(float dt) {
+    const float safeDt = std::max(0.0f, dt);
+    _saberClashCooldown = std::max(0.0f, _saberClashCooldown - safeDt);
+    _saberScorchCooldown = std::max(0.0f, _saberScorchCooldown - safeDt);
+
+    if (!_lightsabersPowered || _dead || _sceneHideWeapons) {
+        _hasPrevSaberTip = {false, false};
+        return;
+    }
+
+    const auto segs = extractCreatureSaberSegments(*this);
+    if (segs.empty()) {
+        _hasPrevSaberTip = {false, false};
+        return;
+    }
+
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+
+    // KJK-T2-3A: Intersect ignited saber blades against nearby static walls/placeables.
+    for (size_t i = 0; i < segs.size() && i < 2; ++i) {
+        const auto &seg = segs[i];
+        const glm::vec3 tipDelta = _hasPrevSaberTip[i] ? (seg.tip - _prevSaberTip[i]) : glm::vec3(0.0f);
+        const float tipMove = glm::length(tipDelta);
+        _prevSaberTip[i] = seg.tip;
+        _hasPrevSaberTip[i] = true;
+
+        if (_saberScorchCooldown > 0.0f) {
+            continue;
+        }
+
+        scene::Collision hit;
+        bool hitWall = sceneGraph.testStaticGeometrySegment(seg.hilt, seg.tip, hit);
+        if (!hitWall && tipMove >= 0.01f && tipMove < 1.5f) {
+            hitWall = sceneGraph.testStaticGeometrySegment(seg.tip - tipDelta, seg.tip, hit);
+        }
+        if (hitWall) {
+            const glm::vec3 slashDir = (tipMove >= 0.02f) ? tipDelta : (seg.tip - seg.hilt);
+            sceneGraph.addSaberScorch(hit.intersection, hit.normal, slashDir, 0.24f, 0.048f);
+            _saberScorchCooldown = 0.08f;
+        }
+    }
+    if (segs.size() < 2) {
+        _hasPrevSaberTip[1] = false;
+    }
+
+    // PHYS-2: Proximity clash between dueling saber combatants during active combat swings.
+    if (_combatState.active && _saberClashCooldown <= 0.0f) {
+        if (auto *opp = dynamic_cast<Creature *>(_combatState.attackTarget.resolve().get())) {
+            if (opp->id() > id() && !opp->isDead() && opp->isInCombat() && opp->areLightsabersPowered() &&
+                opp->_saberClashCooldown <= 0.0f) {
+                const auto oppSegs = extractCreatureSaberSegments(*opp);
+                if (!oppSegs.empty()) {
+                    float minDist = std::numeric_limits<float>::max();
+                    for (const auto &sa : segs) {
+                        for (const auto &sb : oppSegs) {
+                            minDist = std::min(minDist, closestSegmentPoints(sa.hilt, sa.tip, sb.hilt, sb.tip).distance);
+                        }
+                    }
+                    if (minDist < 0.35f) {
+                        presentSaberClashWith(opp);
+                        _saberClashCooldown = 0.28f;
+                        opp->_saberClashCooldown = 0.28f;
+                    }
+                }
+            }
         }
     }
 }
@@ -3748,6 +3976,7 @@ void Creature::cancelCombat() {
     _lastForcePower = -1;
     _lastForcePowerSuccess = false;
     _animDirty = true;
+    setLightsabersPowered(false, true);
 }
 
 void Creature::finishCombatRound() {
@@ -5884,6 +6113,10 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             }
         }
     }
+
+    _saberStowedRight = false;
+    _saberStowedLeft = false;
+    updateLightsaberStow(body, true);
 
     // Record pristine pre-order mesh textures (excluding attached weapons/masks)
     // and apply vanilla Dark Side head textures or procedural species corruption.

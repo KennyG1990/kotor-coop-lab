@@ -31,6 +31,7 @@ set(SCENE_HEADERS
     ${SCENE_INCLUDE_DIR}/lightprobes.h
     ${SCENE_INCLUDE_DIR}/objectlights.h
     ${SCENE_INCLUDE_DIR}/grassproperties.h
+    ${SCENE_INCLUDE_DIR}/hiltstow.h
     ${SCENE_INCLUDE_DIR}/childlist.h
     ${SCENE_INCLUDE_DIR}/node.h
     ${SCENE_INCLUDE_DIR}/node/camera.h
@@ -48,6 +49,7 @@ set(SCENE_HEADERS
     ${SCENE_INCLUDE_DIR}/node/walkmesh.h
     ${SCENE_INCLUDE_DIR}/particleutil.h
     ${SCENE_INCLUDE_DIR}/roomocclusion.h
+    ${SCENE_INCLUDE_DIR}/sabermarks.h
     ${SCENE_INCLUDE_DIR}/render/pass.h
     ${SCENE_INCLUDE_DIR}/render/pass/retro.h
     ${SCENE_INCLUDE_DIR}/render/pass/pbr.h
@@ -66,6 +68,7 @@ set(SCENE_SOURCES
     ${SCENE_SOURCE_DIR}/drawdebug.cpp
     ${SCENE_SOURCE_DIR}/graph.cpp
     ${SCENE_SOURCE_DIR}/graphs.cpp
+    ${SCENE_SOURCE_DIR}/hiltstow.cpp
     ${SCENE_SOURCE_DIR}/interp.cpp
     ${SCENE_SOURCE_DIR}/lightfittings.cpp
     ${SCENE_SOURCE_DIR}/lightprobes.cpp
@@ -84,6 +87,7 @@ set(SCENE_SOURCES
     ${SCENE_SOURCE_DIR}/node/walkmesh.cpp
     ${SCENE_SOURCE_DIR}/particleutil.cpp
     ${SCENE_SOURCE_DIR}/roomocclusion.cpp
+    ${SCENE_SOURCE_DIR}/sabermarks.cpp
     ${SCENE_SOURCE_DIR}/render/pass/retro.cpp
     ${SCENE_SOURCE_DIR}/render/pass/pbr.cpp
     ${SCENE_SOURCE_DIR}/render/pipeline.cpp
