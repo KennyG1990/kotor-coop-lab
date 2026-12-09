@@ -75,7 +75,7 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::Stealth);
+           value <= static_cast<uint8_t>(CommandType::Revive);
 }
 
 bool validCommandReject(uint8_t value) {
@@ -84,7 +84,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::ForceBlades);
+           value <= static_cast<uint8_t>(EventKind::ReviveChannel);
 }
 
 void writeEntity(ByteWriter &w, const EntityRecord &record) {
@@ -770,6 +770,8 @@ const char *commandTypeName(CommandType type) {
         return "minigame_quit";
     case CommandType::Stealth:
         return "stealth";
+    case CommandType::Revive:
+        return "revive";
     }
     return "unknown";
 }
@@ -1163,6 +1165,12 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.u8(event.flags);
             w.f32(event.facing);
             break;
+        case EventKind::ReviveChannel:
+            w.u32(event.a);
+            w.u32(event.b);
+            w.u8(event.flags);
+            w.f32(event.facing);
+            break;
         }
     }
     return w.take();
@@ -1238,6 +1246,16 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.facing = r.f32();
             if (event.a == 0 || event.flags > 3 || !std::isfinite(event.facing) ||
                 event.facing < 0.0f || event.facing > 30.0f) {
+                return false;
+            }
+            break;
+        case EventKind::ReviveChannel:
+            event.a = r.u32();
+            event.b = r.u32();
+            event.flags = r.u8();
+            event.facing = r.f32();
+            if (event.a == 0 || event.b == 0 || event.flags > 2 || !std::isfinite(event.facing) ||
+                event.facing < 0.0f || event.facing > 1.0f) {
                 return false;
             }
             break;

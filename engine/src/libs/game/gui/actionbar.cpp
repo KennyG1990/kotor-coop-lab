@@ -232,21 +232,9 @@ void ActionBar::update() {
         case 0: {
             // The leader's personal Force powers, cast on the leader
             // (design note k1hud_parity_2); hostile powers are on the target menu.
+            // Lightsaber & Force forms cycle cleanly via dedicated F2/F3 hotkeys (`HOTBAR-1`).
             for (auto &power : hudForcePowers(leader->attributes().spells(), _services.game.spells, false)) {
                 slot.actions.push_back(ContextAction(nullptr, std::move(power)));
-            }
-            // Saber & Force forms (K2 systems merge + standalone K1 injection):
-            // the forms the leader knows; using one makes it the active form.
-            if (_services.game.spells.get(static_cast<SpellType>(forms::kShiiCho))) {
-                for (int form = forms::kShiiCho; form <= forms::kMastery; ++form) {
-                    auto type = static_cast<SpellType>(form);
-                    if (!leader->attributes().hasSpell(type)) {
-                        continue;
-                    }
-                    if (auto spell = _services.game.spells.get(type)) {
-                        slot.actions.push_back(ContextAction(nullptr, spell));
-                    }
-                }
             }
             break;
         }

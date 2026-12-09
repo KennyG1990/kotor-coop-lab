@@ -35,7 +35,9 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/cameo.h
     ${GAME_INCLUDE_DIR}/coopcast.h
     ${GAME_INCLUDE_DIR}/coopprogress.h
+    ${GAME_INCLUDE_DIR}/cooprevive.h
     ${GAME_INCLUDE_DIR}/coopstandin.h
+    ${GAME_INCLUDE_DIR}/quickwheel.h
     ${GAME_INCLUDE_DIR}/menupresentation.h
     ${GAME_INCLUDE_DIR}/menutheme.h
     ${GAME_INCLUDE_DIR}/action.h
@@ -767,7 +769,9 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/cameo.cpp
     ${GAME_SOURCE_DIR}/coopcast.cpp
     ${GAME_SOURCE_DIR}/coopprogress.cpp
+    ${GAME_SOURCE_DIR}/cooprevive.cpp
     ${GAME_SOURCE_DIR}/coopstandin.cpp
+    ${GAME_SOURCE_DIR}/quickwheel.cpp
     ${GAME_SOURCE_DIR}/coopcontrol.cpp)
 
 add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})

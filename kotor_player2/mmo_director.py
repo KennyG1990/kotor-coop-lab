@@ -2158,7 +2158,37 @@ class WorldDirectorMixin:
                         except RuntimeError:
                             pass
 
-        # Individual Medbay Evacuation: fallen guests respawn solo at their chosen district after 3s (zero combat heal crutch)
+        living_by_name = {
+            ((c.get('guest') or {}).get('name') or c.get('name')): (c.get('guest') or {})
+            for c in living_guests
+            if ((c.get('guest') or {}).get('name') or c.get('name'))
+        }
+
+        def _has_nearby_living_party_ally(player_name: str, player_pos) -> bool:
+            ops_mgr = getattr(self, 'ops_mgr', None)
+            members = ()
+            if ops_mgr is not None:
+                ops = ops_mgr.ops_of(player_name)
+                if ops is not None:
+                    members = ops_mgr.members_of(ops)
+            if not members:
+                party = self._party_of(player_name)
+                if party and party.get('members'):
+                    members = party['members']
+            for m in members:
+                if not m or m == player_name or m not in living_by_name:
+                    continue
+                ally_g = living_by_name[m]
+                apos = ally_g.get('position')
+                if isinstance(player_pos, (list, tuple)) and len(player_pos) >= 2 and isinstance(apos, (list, tuple)) and len(apos) >= 2:
+                    if math.dist(player_pos[:2], apos[:2]) <= 30.0:
+                        return True
+                else:
+                    return True
+            return False
+
+        # Individual Medbay Evacuation: fallen guests respawn solo at their chosen district after 3s
+        # (15s field-revive window when a living Party/Ops ally is nearby <=30m, paused while being revived).
         for c in clients:
             g = c.get('guest') or {}
             gid = g.get('id')
@@ -2171,12 +2201,13 @@ class WorldDirectorMixin:
             obj = by_id.get(gid)
             self._record_guest_damage(gname, gid, g, obj, by_id, clients, now)
             is_dead = bool((obj and obj.get('dead')) or int(g.get('hp') or 0) <= 0)
+            vpos = g.get('position') or (obj.get('pos') if isinstance(obj, dict) else None) or [0.0, 0.0, 0.0]
             drec = self._downed_players.get(gname)
             if is_dead and drec is None:
-                drec = dict(at=now, gid=int(gid))
+                evac_delay = 15.0 if _has_nearby_living_party_ally(gname, vpos) else 3.0
+                drec = dict(at=now, gid=int(gid), paused_sec=0.0, last_ts=now, evac_delay=evac_delay)
                 self._downed_players[gname] = drec
                 craft_mod.apply_death_wear(self, gname, cid, delta=-10)
-                vpos = g.get('position') or (obj.get('pos') if isinstance(obj, dict) else None) or [0.0, 0.0, 0.0]
                 if not self._is_in_sanctuary(gname, vpos, now):
                     vparty = self._party_of(gname)
                     valign = int(prec.get('alignment', 50))
@@ -2258,14 +2289,15 @@ class WorldDirectorMixin:
                                     self.broadcast_world_event(cres['message'])
                         continue
                 hit = self._last_combat_hit.get(gname)
+                delay_s = int(evac_delay)
                 if hit and (now - float(hit['at'])) <= 15.0:
                     recap = f"{hit['attacker']} (-{hit['dmg']} HP) in {hit['zone']}"
                     prec['last_death_recap'] = recap
                     self._dirty_players.add(gname)
                     self._save_players()
-                    self._say(f"[DEATH RECAP] {gname} was defeated by {recap} — medical evac in 3s...")
+                    self._say(f"[DEATH RECAP] {gname} was defeated by {recap} — medical evac in {delay_s}s...")
                 else:
-                    self._say(f"[DOWNED] {gname} fell in combat — medical evac in 3s...")
+                    self._say(f"[DOWNED] {gname} fell in combat — medical evac in {delay_s}s...")
             elif not is_dead and drec is not None:
                 # Keep countdown active if C++ hostUpdateGuests respawns a decayed corpse at 1 HP in-place
                 respawned_in_place = (int(gid) != int(drec['gid'])) or (int(g.get('hp') or 0) <= 1)
@@ -2275,7 +2307,16 @@ class WorldDirectorMixin:
             drec = self._downed_players.get(gname)
             if drec is None:
                 continue
-            if now - float(drec['at']) >= 3.0:
+            being_revived = bool(g.get('beingRevived'))
+            dt_tick = max(0.0, now - float(drec.get('last_ts', now)))
+            drec['last_ts'] = now
+            if being_revived:
+                drec['paused_sec'] = float(drec.get('paused_sec', 0.0)) + dt_tick
+                continue
+            evac_delay = 15.0 if _has_nearby_living_party_ally(gname, vpos) else 3.0
+            drec['evac_delay'] = evac_delay
+            elapsed_active = (now - float(drec['at'])) - float(drec.get('paused_sec', 0.0))
+            if elapsed_active >= evac_delay:
                 self._downed_players.pop(gname, None)
                 dname = prec.get('district') or 'hub_plaza'
                 dpt = self.districts.get(dname) or self.districts.get('hub_plaza') or (0.0, 0.0, 0.0)

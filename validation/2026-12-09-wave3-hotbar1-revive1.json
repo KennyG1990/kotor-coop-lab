@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-09",
+  "generated_utc": "2026-12-09T09:42:30Z",
+  "specs": [
+    "HOTBAR-1",
+    "REVIVE-1"
+  ],
+  "status": "VERIFIED",
+  "fork_staging": {
+    "sha256": "d5693e1abdeb5632eda5b65fe74e318452b4980dc937c784ff7593530a2cd1b3",
+    "verified_copies": 3
+  },
+  "cpp_gtests": {
+    "focused": {
+      "filter": "*NetProtocol*:*NetCoverage*:*Wave3Hotbar*:*C10Wave3Revive*",
+      "suites": 4,
+      "ran": 41,
+      "passed": 41,
+      "skipped": 0,
+      "failed": 0,
+      "duration_ms": 4
+    },
+    "full": {
+      "suites": 624,
+      "ran": 4217,
+      "passed": 4204,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 58888,
+      "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+    }
+  },
+  "python_tests": {
+    "suites": [
+      "tests/test_sandbox_server.py",
+      "tests/test_hardening_rc7.py",
+      "tests/test_spec_sheets.py"
+    ],
+    "passed": 34,
+    "failed": 0,
+    "duration_s": 32.44
+  },
+  "features_verified": [
+    "engine/include/reone/game/d20/forms.h & src/libs/game/d20/forms.cpp: cycleKnownForm skips lightsaber forms cleanly when !hasLightsaber and wraps across known forms; shortFormName renders compact HUD form labels.",
+    "engine/include/reone/game/keymap.h & src/libs/game/keymap.cpp: added remappable FormPrev (F2), FormNext (F3), and QuickWheel (Backquote) bindings with UserSettings round-trip.",
+    "engine/include/reone/game/quickwheel.h & src/libs/game/quickwheel.cpp: 8-slot per-character Quick-Pin Radial Wheel with autoPopulateDefaults, clockwise cursor octant selection, wheel/arrow stepping, ActionBar slot 0 form cleanup, HUD Form Pill + radial wheel renderer, and safe zero-stack handling.",
+    "engine/include/reone/net/protocol.h, cooprevive.h/.cpp, coopsession.cpp, creature.cpp, combat.cpp, hudcoop.cpp: CommandType::Revive (34) + EventKind::ReviveChannel (7) + kProgressDowned replication, 3.0s hold-E contextual revive within 2.6m with anti-double-revive lock, cancel on movement/knockback/door/hostile, auto-combat suppression while channeling, [DOWNED]/HOLD [E] REVIVE/REVIVING % HUD bar, 35% HP + preserved _preDeathName + 1.5s post-revive damage grace.",
+    "kotor_player2/mmo_director.py: extends fallen guest Medbay evac window to 15s when a living Party/Ops ally is nearby (<= 30m) and pauses evac countdown while beingRevived is true."
+  ],
+  "live_opengl_fbo_verification": {
+    "resolution": "1280x720",
+    "module": "tar_m03aa",
+    "game": "k1",
+    "baseline_engine_count": 0,
+    "orphan_engine_count": 0,
+    "all_passed": true,
+    "checks": {
+      "f2_f3_form_cycle_and_sync": {
+        "ok": true,
+        "f3_sequence": [true, true, true],
+        "f2_back": true,
+        "nosaber_force_only": [true, true],
+        "c2_replicated_form": 258
+      },
+      "quick_wheel_render_use_and_deplete": {
+        "ok": true,
+        "initial_stack": 2,
+        "hp_before_medpac": 240,
+        "hp_after_first_medpac": 260,
+        "stack_after_drain": 0,
+        "depleted_activated": false,
+        "capture": {
+          "file": "wave3-hotbar-quick-wheel.png",
+          "width": 1280,
+          "height": 720,
+          "mean_luma": 46.26,
+          "visual_audit": "Crisp [F2/F3] Form I: Shii-Cho * HUD pill above ActionBar slot 0..4 and centered 8-slot radial Quick Wheel with item icons, category rim colors, stack badges, highlighted Medpac card, and center readout with zero overlap."
+        }
+      },
+      "revive_under_telegraph_interrupt_and_complete": {
+        "ok": true,
+        "c2_downed_persisted_gt4s": true,
+        "neg_hostile_revives": [],
+        "foe_still_dead": true,
+        "move_interrupt_ok": true,
+        "mid_channel_progress": 0.367,
+        "revived_hp": 140,
+        "revived_maxhp": 402,
+        "revive_grace_active": true,
+        "c2_name_restored": "Wave3Observer",
+        "capture": {
+          "file": "wave3-revive-under-telegraph.png",
+          "width": 1280,
+          "height": 720,
+          "mean_luma": 50.78,
+          "visual_audit": "Downed guest displaying crimson [DOWNED] Wave3Observer nameplate and emerald REVIVING Wave3Observer 37% bar directly above her fallen body inside the red danger telegraph ring alongside the [F2/F3] Form I: Shii-Cho * pill and 15s party bleedout chat message."
+        }
+      }
+    }
+  }
+}

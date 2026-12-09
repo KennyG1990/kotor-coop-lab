@@ -1452,6 +1452,13 @@ uint32_t CoopSession::resolveLocalEntityId(uint32_t hostObjectId) const {
     return _ids.local(hostObjectId).value_or(hostObjectId);
 }
 
+uint32_t CoopSession::resolveHostEntityId(uint32_t localObjectId) const {
+    if (localObjectId == 0 || isHost()) {
+        return localObjectId;
+    }
+    return _ids.host(localObjectId).value_or(0u);
+}
+
 void CoopSession::clientHandleRemoteModMenu(const std::string &payload) {
     if (payload == "close") {
         _remoteModMenuActive = false;

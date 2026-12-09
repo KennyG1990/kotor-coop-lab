@@ -1517,12 +1517,17 @@ bool Creature::resurrect(int hpPercent) {
         return false;
     }
     // Death renamed the creature "Remains".
-    _name = _firstName.str();
+    std::string restored = _firstName.str();
     const std::string &lastName = _lastName.str();
-    if (!_name.empty() && !lastName.empty()) {
-        _name += ' ';
+    if (!restored.empty() && !lastName.empty()) {
+        restored += ' ';
     }
-    _name += lastName;
+    restored += lastName;
+    if (restored.empty() && !_preDeathName.empty()) {
+        restored = _preDeathName;
+    }
+    _name = std::move(restored);
+    _replicaDowned = false;
     _animFireForget = false;
     _animDirty = true;
     playAnimation("getupdead", AnimationProperties::fromFlags(AnimationFlags::blend));
@@ -2278,6 +2283,10 @@ void Creature::damage(
     }
 
     bool deathEffect = amount == std::numeric_limits<int>::max();
+    if (!deathEffect && amount > 0 && _reviveGraceTimer > 0.0f) {
+        _game.floatingText().addMessage(*this, "REVIVE GRACE");
+        return;
+    }
     int previousHitPoints = _currentHitPoints;
     setLastDamager(damager);
     uint32_t damagerId = getLastDamager();
@@ -2344,7 +2353,13 @@ void Creature::damage(
         killer->addFuryKill();
     }
     awardKillExperience();
-    _name = _services.resource.strings.getText(kStrRefRemains);
+    {
+        const std::string &remains = _services.resource.strings.getText(kStrRefRemains);
+        if (!_name.empty() && _name != remains) {
+            _preDeathName = _name;
+        }
+        _name = remains;
+    }
     // A creature that dies mid-walk would otherwise hold its path slot.
     clearPath();
     setMovementType(MovementType::None);
@@ -3144,6 +3159,13 @@ void Creature::updateIdleEngage(float dt) {
 }
 
 void Creature::runAutoCombatRound() {
+    if (auto *coop = _game.coop()) {
+        for (const auto &ch : coop->activeReviveChannels()) {
+            if (ch.rescuerHostId == _id) {
+                return;
+            }
+        }
+    }
     // A player's hand (the host's leader, a co-op player's character) on
     // auto-combat fights only while there is a fight: out of combat it stays
     // under its player's control, with no follow and no wandering.
@@ -7458,6 +7480,15 @@ void Creature::updateTacticalAbilityTimers(float dt) {
             _darkRegenTimer = 0.0f;
             _darkRegenCheatUsed = false;
         }
+    }
+    if (_reviveGraceTimer > 0.0f) {
+        _reviveGraceTimer = std::max(0.0f, _reviveGraceTimer - step);
+    }
+}
+
+void Creature::activateReviveGrace(float durationSec) {
+    if (durationSec > 0.0f && !_dead) {
+        _reviveGraceTimer = std::max(_reviveGraceTimer, durationSec);
     }
 }
 

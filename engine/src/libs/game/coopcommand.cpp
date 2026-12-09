@@ -506,6 +506,24 @@ net::CommandReject validateCoopCommand(
         }
         return CommandReject::None;
     }
+
+    case CommandType::Revive: {
+        if (command.param == 0) {
+            return CommandReject::None;
+        }
+        if (command.param != 1) {
+            return CommandReject::PointInvalid;
+        }
+        auto reason = resolveTarget(true);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        auto targetCreature = std::dynamic_pointer_cast<Creature>(targets.target);
+        if (!targetCreature || !targetCreature->isDead()) {
+            return CommandReject::TargetInvalid;
+        }
+        return CommandReject::None;
+    }
     }
     return CommandReject::NotSupported;
 }
@@ -700,6 +718,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         actor->addAction(std::move(action));
         break;
     }
+
+    case CommandType::Revive:
+        // Handled authoritatively by CoopSession::beforeTick via CoopReviveManager.
+        break;
     }
 }
 

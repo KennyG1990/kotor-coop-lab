@@ -3,11 +3,11 @@ id: REVIVE-1
 title: Channeled Hold-Use (E) Downed Co-Op Ally Revive Under Raid Telegraphs
 repo: kotor-unscripted
 milestone: v0.9.0-coop-combat
-status: Todo
+status: Done
 labels: enhancement, co-op, raid, ui, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/engine/{include/reone/net/protocol.h,src/libs/game/{coopreplication.cpp,coopflows.cpp,gui/hud.cpp,object/creature.cpp}}
-commits: Pending implementation
-validation: Pending Wave 3 C++ GTests + live 2-client revive-under-telegraph OpenGL check
+source_ref: kotor-coop/engine/{include/reone/{net/protocol.h,game/{cooprevive.h,coopsession.h,object/creature.h}},src/libs/game/{cooprevive.cpp,coopsession.cpp,coopreplication.cpp,coopcommand.cpp,coopfree.cpp,coopcontrol.cpp,coopflows.cpp,combat.cpp,object/creature.cpp,gamekeys.cpp,gui/hudcoop.cpp}} + kotor_player2/mmo_director.py
+commits: Wave 3 (`HOTBAR-1` + `REVIVE-1`) implemented and verified
+validation: Full GTest suite (4204 passed, 13 pre-existing skips, 0 failed; C10Wave3Revive.* + NetProtocol/NetCoverage green), test_sandbox_server.py field-revive suite green, and live 2-client 1280x720 OpenGL verification + wave3-revive-under-telegraph.png visual audit passed.
 ---
 
 # [REVIVE-1] Channeled Hold-Use (E) Downed Co-Op Ally Revive Under Raid Telegraphs

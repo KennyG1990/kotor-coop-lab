@@ -32,6 +32,8 @@
 #include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/experience.h"
 #include "reone/game/keymap.h"
+#include "reone/game/quickwheel.h"
+#include "reone/game/usersettings.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/k2merge.h"
 #include "reone/resource/strings.h"
@@ -747,4 +749,93 @@ TEST(Wave2Abilities, tactical_roll_keymap_default_and_remap) {
     keymap.bind(KeyAction::TacticalRoll, input::KeyCode::V);
     EXPECT_EQ(input::KeyCode::V, keymap.keyFor(KeyAction::TacticalRoll));
     EXPECT_EQ(KeyAction::TacticalRoll, *keymap.translate(input::KeyCode::V).dispatch);
+}
+
+TEST(Wave3Hotbar, cycle_known_form_skips_saber_forms_without_lightsaber_and_wraps) {
+    CreatureAttributes attrs;
+    attrs.addSpell(static_cast<SpellType>(forms::kShiiCho));
+    attrs.addSpell(static_cast<SpellType>(forms::kSoresu));
+    attrs.addSpell(static_cast<SpellType>(forms::kChannel));
+    attrs.addSpell(static_cast<SpellType>(forms::kAffinity));
+
+    // With lightsaber: Shii-Cho -> Soresu -> Force Channel -> Force Affinity -> Shii-Cho
+    int f = forms::cycleKnownForm(attrs, forms::kNoForm, true, +1);
+    EXPECT_EQ(forms::kShiiCho, f);
+    f = forms::cycleKnownForm(attrs, f, true, +1);
+    EXPECT_EQ(forms::kSoresu, f);
+    f = forms::cycleKnownForm(attrs, f, true, +1);
+    EXPECT_EQ(forms::kChannel, f);
+    f = forms::cycleKnownForm(attrs, f, true, +1);
+    EXPECT_EQ(forms::kAffinity, f);
+    f = forms::cycleKnownForm(attrs, f, true, +1);
+    EXPECT_EQ(forms::kShiiCho, f);
+    EXPECT_EQ(forms::kAffinity, forms::cycleKnownForm(attrs, f, true, -1));
+
+    // Without lightsaber: only Force forms cycle cleanly; saber forms skipped.
+    f = forms::cycleKnownForm(attrs, forms::kShiiCho, false, +1);
+    EXPECT_EQ(forms::kChannel, f);
+    f = forms::cycleKnownForm(attrs, f, false, +1);
+    EXPECT_EQ(forms::kAffinity, f);
+    f = forms::cycleKnownForm(attrs, f, false, +1);
+    EXPECT_EQ(forms::kChannel, f);
+
+    // Negative check: only saber forms known without lightsaber returns kNoForm.
+    CreatureAttributes saberOnly;
+    saberOnly.addSpell(static_cast<SpellType>(forms::kMakashi));
+    EXPECT_EQ(forms::kNoForm, forms::cycleKnownForm(saberOnly, forms::kNoForm, false, +1));
+    EXPECT_FALSE(forms::shortFormName(forms::kMakashi).empty());
+}
+
+TEST(Wave3Hotbar, hotbar_keymap_defaults_and_settings_round_trip) {
+    Keymap keymap;
+    EXPECT_EQ(input::KeyCode::F2, keymap.keyFor(KeyAction::FormPrev));
+    EXPECT_EQ(input::KeyCode::F3, keymap.keyFor(KeyAction::FormNext));
+    EXPECT_EQ(input::KeyCode::Backquote, keymap.keyFor(KeyAction::QuickWheel));
+
+    EXPECT_EQ(KeyAction::FormPrev, *keymap.translate(input::KeyCode::F2).dispatch);
+    EXPECT_EQ(KeyAction::FormNext, *keymap.translate(input::KeyCode::F3).dispatch);
+    EXPECT_EQ(KeyAction::QuickWheel, *keymap.translate(input::KeyCode::Backquote).dispatch);
+
+    UserSettings settings;
+    keymap.bind(KeyAction::QuickWheel, input::KeyCode::G);
+    keymap.storeSettings(settings);
+    Keymap reloaded;
+    reloaded.applySettings(settings);
+    EXPECT_EQ(input::KeyCode::G, reloaded.keyFor(KeyAction::QuickWheel));
+}
+
+TEST(Wave3Hotbar, quick_wheel_pins_persist_per_character_and_octant_math_works) {
+    QuickWheelState wheel;
+    wheel.pinSlot(0, "g_i_medeqpmnt01");
+    wheel.pinSlot(3, "g_i_adrnaline001");
+    wheel.pinSlot(7, "g_w_fraggren01");
+
+    UserSettings settings;
+    wheel.saveForCharacter(settings, "Aria Vance");
+    EXPECT_EQ("g_i_medeqpmnt01", settings.get(QuickWheelState::characterSettingsKeyPrefix("Aria Vance") + "0").value_or(""));
+
+    QuickWheelState other;
+    other.loadForCharacter(settings, "Kael Sol");
+    EXPECT_TRUE(other.isLoadedFor("Kael Sol"));
+    EXPECT_TRUE(other.pins()[0].empty());
+
+    QuickWheelState restored;
+    restored.loadForCharacter(settings, "Aria Vance");
+    EXPECT_TRUE(restored.isLoadedFor("Aria Vance"));
+    EXPECT_EQ("g_i_medeqpmnt01", restored.pins()[0]);
+    EXPECT_EQ("g_i_adrnaline001", restored.pins()[3]);
+    EXPECT_EQ("g_w_fraggren01", restored.pins()[7]);
+
+    restored.open({640.0f, 360.0f});
+    EXPECT_EQ(-1, restored.updateSelectionFromCursor({645.0f, 365.0f})); // within 28px deadzone
+    EXPECT_EQ(0, restored.updateSelectionFromCursor({640.0f, 260.0f}));  // 12 o'clock (-Y)
+    EXPECT_EQ(2, restored.updateSelectionFromCursor({760.0f, 360.0f}));  // 3 o'clock (+X)
+    EXPECT_EQ(4, restored.updateSelectionFromCursor({640.0f, 480.0f}));  // 6 o'clock (+Y)
+    EXPECT_EQ(6, restored.updateSelectionFromCursor({520.0f, 360.0f}));  // 9 o'clock (-X)
+
+    restored.setSelectedSlot(7);
+    EXPECT_EQ(0, restored.stepSelection(+1));
+    EXPECT_EQ(7, restored.stepSelection(-1));
+    restored.close();
+    EXPECT_FALSE(restored.isOpen());
 }

@@ -3,11 +3,11 @@ id: HOTBAR-1
 title: Dedicated Form Cycling Hotkeys (F2/F3) & Quick-Pin Radial Wheel for Stims, Medpacs, Shields & Grenades
 repo: kotor-unscripted
 milestone: v0.9.0-ux-combat
-status: Todo
+status: Done
 labels: enhancement, ui, hotkeys, combat, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/engine/src/libs/game/{gui/{actionbar.cpp,hud.cpp},input/,gamekeys.cpp}
-commits: Pending implementation
-validation: Pending Wave 3 C++ UI tests + live OpenGL FBO screenshot inspection
+source_ref: kotor-coop/engine/{include/reone/game/{d20/forms.h,keymap.h,quickwheel.h,gui/hud.h},src/libs/game/{d20/forms.cpp,keymap.cpp,quickwheel.cpp,game.cpp,gamekeys.cpp,coopgame.cpp,gui/{actionbar.cpp,hud.cpp,hudcoop.cpp}}}
+commits: Wave 3 (`HOTBAR-1` + `REVIVE-1`) implemented and verified
+validation: Full GTest suite (4204 passed, 13 pre-existing skips, 0 failed; Wave3Hotbar.* + NetProtocol/NetCoverage green), 34 Python tests green, and live 2-client 1280x720 OpenGL verification + wave3-hotbar-quick-wheel.png visual audit passed.
 ---
 
 # [HOTBAR-1] Dedicated Form Cycling Hotkeys (F2/F3) & Quick-Pin Radial Wheel for Stims, Medpacs, Shields & Grenades

@@ -32,6 +32,7 @@
 #include "reone/game/action/interactobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/cooprevive.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/effect/damage.h"
@@ -1332,4 +1333,128 @@ TEST(C10Wave2Physics, void_drain_drains_multiple_foes_heals_caster_and_transfers
     EXPECT_EQ(132, harness.pc->currentForce());
     EXPECT_EQ(14, foe1->currentForce());
     EXPECT_EQ(4, foe2->currentForce());
+}
+
+TEST(C10Wave3Revive, channeled_revive_completes_restores_hp_name_and_spawn_grace) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    harness.pc->setFaction(Faction::Player);
+    harness.pc->setMaxHitPoints(200);
+    harness.pc->setCurrentHitPoints(200);
+
+    auto ally = harness.spawn(glm::vec3(1.5f, 0.0f, 0.0f));
+    ally->setFaction(Faction::Player);
+    ally->setName("Ally Aria");
+    ally->setDestroyable(false, true, true);
+    ally->setMaxHitPoints(200);
+    ally->setCurrentHitPoints(200);
+    ally->damage(250, nullptr);
+    ASSERT_TRUE(ally->isDead());
+
+    CoopReviveManager mgr;
+    std::vector<ReviveEventOut> events;
+    std::vector<std::pair<uint32_t, uint32_t>> completed;
+
+    // Anti-double-revive lock: second rescuer is rejected with Busy while first rescuer channels.
+    ASSERT_EQ(net::CommandReject::None, mgr.startChannel(*harness.game, *harness.pc, *ally, true, events));
+    EXPECT_TRUE(mgr.isTargetBeingRevived(ally->id()));
+
+    auto rescuer2 = harness.spawn(glm::vec3(2.2f, 0.0f, 0.0f));
+    rescuer2->setFaction(Faction::Player);
+    rescuer2->setMaxHitPoints(200);
+    rescuer2->setCurrentHitPoints(200);
+    EXPECT_EQ(net::CommandReject::Busy, mgr.startChannel(*harness.game, *rescuer2, *ally, true, events));
+
+    // Tick 2.9s -> still channeling; tick past 3.0s -> completes cleanly.
+    for (int i = 0; i < 87; ++i) {
+        events.clear();
+        completed.clear();
+        mgr.tick(*harness.game, kTick, events, completed);
+    }
+    EXPECT_TRUE(completed.empty());
+    EXPECT_TRUE(ally->isDead());
+
+    for (int i = 0; i < 6 && completed.empty(); ++i) {
+        events.clear();
+        mgr.tick(*harness.game, kTick, events, completed);
+    }
+    ASSERT_EQ(1u, completed.size());
+    EXPECT_FALSE(mgr.isTargetBeingRevived(ally->id()));
+    EXPECT_FALSE(ally->isDead());
+    EXPECT_GE(ally->currentHitPoints(), 70); // 35% of 200
+    EXPECT_EQ("Ally Aria", ally->name());
+    EXPECT_TRUE(ally->isReviveGraceActive());
+
+    // 1.5s post-revive damage grace ignores damage while active, then allows damage after expiring.
+    int revivedHp = ally->currentHitPoints();
+    ally->damage(30, nullptr);
+    EXPECT_EQ(revivedHp, ally->currentHitPoints());
+
+    for (int i = 0; i < 50; ++i) {
+        ally->update(kTick);
+    }
+    EXPECT_FALSE(ally->isReviveGraceActive());
+    ally->damage(20, nullptr);
+    EXPECT_EQ(revivedHp - 20, ally->currentHitPoints());
+}
+
+TEST(C10Wave3Revive, negative_rejects_and_interrupts_on_move_knockback_door_and_hostile) {
+    MovementHarness harness;
+    enableFactionReputes(harness);
+    harness.pc->setFaction(Faction::Player);
+    harness.pc->setMaxHitPoints(200);
+    harness.pc->setCurrentHitPoints(200);
+
+    // 1. Negative: dead hostile / non-ally NPC is rejected.
+    auto foe = harness.spawn(glm::vec3(1.2f, 0.0f, 0.0f));
+    foe->setFaction(Faction::Hostile1);
+    foe->setDestroyable(false, true, true);
+    foe->setMaxHitPoints(100);
+    foe->setCurrentHitPoints(100);
+    foe->damage(150, nullptr);
+    ASSERT_TRUE(foe->isDead());
+
+    CoopReviveManager mgr;
+    std::vector<ReviveEventOut> events;
+    std::vector<std::pair<uint32_t, uint32_t>> completed;
+    EXPECT_EQ(net::CommandReject::TargetInvalid, mgr.startChannel(*harness.game, *harness.pc, *foe, false, events));
+
+    // 2. Negative: out of range (> 2.6m) is rejected.
+    auto ally = harness.spawn(glm::vec3(4.5f, 0.0f, 0.0f));
+    ally->setFaction(Faction::Player);
+    ally->setDestroyable(false, true, true);
+    ally->setMaxHitPoints(100);
+    ally->setCurrentHitPoints(100);
+    ally->damage(150, nullptr);
+    ASSERT_TRUE(ally->isDead());
+    EXPECT_EQ(net::CommandReject::TargetTooFar, mgr.startChannel(*harness.game, *harness.pc, *ally, true, events));
+
+    // 3. Negative: closed door between rescuer and ally is rejected.
+    ally->setPosition(glm::vec3(1.6f, 0.0f, 0.0f));
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(0.8f, 0.0f, 0.0f));
+    harness.area->add(door);
+    EXPECT_EQ(net::CommandReject::TargetInvalid, mgr.startChannel(*harness.game, *harness.pc, *ally, true, events));
+
+    // Move well clear of the door and verify movement abort (> 0.45m) emits cancel event (flags == 0).
+    harness.pc->setPosition(glm::vec3(3.0f, 0.0f, 0.0f));
+    ally->setPosition(glm::vec3(4.0f, 0.0f, 0.0f));
+    ASSERT_EQ(net::CommandReject::None, mgr.startChannel(*harness.game, *harness.pc, *ally, true, events));
+    harness.pc->setPosition(glm::vec3(2.2f, 0.0f, 0.0f));
+    events.clear();
+    mgr.tick(*harness.game, kTick, events, completed);
+    EXPECT_FALSE(mgr.isTargetBeingRevived(ally->id()));
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(0, events.back().flags);
+
+    // 4. Knockback impulse aborts an active revive immediately.
+    harness.pc->setPosition(glm::vec3(3.0f, 0.0f, 0.0f));
+    events.clear();
+    ASSERT_EQ(net::CommandReject::None, mgr.startChannel(*harness.game, *harness.pc, *ally, true, events));
+    harness.pc->startKnockback(glm::vec2(-1.0f, 0.0f), 2.5f, false);
+    events.clear();
+    mgr.tick(*harness.game, kTick, events, completed);
+    EXPECT_FALSE(mgr.isTargetBeingRevived(ally->id()));
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(0, events.back().flags);
 }

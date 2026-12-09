@@ -440,9 +440,10 @@ enum class EventKind : uint8_t {
                    // b: beam source (0: none), flags: the source's BodyNode (0-4)
     VfxEnd = 2,    // handle
     Projectile = 3, // a: attacker, b: target, flags: bit0 offhand, bit1 miss
-    CombatHit = 4,  // a: attacker, b: target, location: hit pos, flags: bit0 ranged, bit1 landed, bit2 deflected, bit3 parried, bit4 crit
-    SaberThrow = 5, // a: thrower, b: target1, location: target3Pos, row: target2, flags: targetCount (1-3)
-    ForceBlades = 6 // a: caster, flags: bladeCount (0-3, 0=clear), facing: durationSec
+    CombatHit = 4,     // a: attacker, b: target, location: hit pos, flags: bit0 ranged, bit1 landed, bit2 deflected, bit3 parried, bit4 crit
+    SaberThrow = 5,    // a: thrower, b: target1, location: target3Pos, row: target2, flags: targetCount (1-3)
+    ForceBlades = 6,   // a: caster, flags: bladeCount (0-3, 0=clear), facing: durationSec
+    ReviveChannel = 7  // a: rescuer, b: downed ally, flags: 0 cancel | 1 active | 2 complete, facing: progress 0..1
 };
 
 /** The largest BodyNode a VfxBegin may name (game::BodyNode::HandRight). */
@@ -530,7 +531,8 @@ enum class CommandType : uint8_t {
     BenchBreak = 30,     // param: host id of the item to break down
     BenchClose = 31,
     MiniGameQuit = 32,   // the owner of the running minigame leaves it
-    Stealth = 33         // param: 1 enter Stealth Mode, 0 leave it (design note stealth)
+    Stealth = 33,        // param: 1 enter Stealth Mode, 0 leave it (design note stealth)
+    Revive = 34          // target: downed ally host id; param: 1 start/hold channel, 0 cancel
 };
 
 const char *commandTypeName(CommandType type);

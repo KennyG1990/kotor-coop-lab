@@ -30,6 +30,8 @@ namespace reone {
 
 namespace game {
 
+class CreatureAttributes;
+
 /**
  * K2's lightsaber and Force forms in K1 (design note k2_merge, "Force
  * forms"). A form is a spells.2da row of user type 6 (rows 258-268 of the
@@ -168,6 +170,20 @@ struct EnemyFormContext {
 
 /// Select tactical lightsaber/Force form for host-controlled Jedi/Sith combatants.
 int chooseEnemyForm(const EnemyFormContext &ctx);
+
+/**
+ * Cycle to the previous (`direction < 0`) or next (`direction >= 0`) form
+ * known by `attributes`. Lightsaber forms are skipped when `!hasLightsaber`,
+ * while Force forms remain selectable. Returns `kNoForm` when none qualify.
+ */
+int cycleKnownForm(
+    const CreatureAttributes &attributes,
+    int currentActiveForm,
+    bool hasLightsaber,
+    int direction);
+
+/// Human-readable display label for the HUD form pill & floating callout.
+std::string shortFormName(int form);
 
 /**
  * Forms a Force user learns (ours; K1 has no form teachers): at Force-class

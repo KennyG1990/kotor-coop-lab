@@ -301,6 +301,8 @@ CoopSession::~CoopSession() {
         _clientForceBlades.clear();
     }
     _flyingSabers.clear();
+    _reviveManager.clear();
+    _clientRevives.clear();
     if (isClient()) {
         // Back to single-player: the game's own scripts run again.
         _game.scriptRunner().setSuppressed(false);
@@ -1050,6 +1052,7 @@ void CoopSession::hostDetectModuleChange() {
     _hostVfx.clear();
     _pendingEvents.clear();
     _scaled.clear();
+    _reviveManager.clear();
     for (auto &[connection, client] : _clients) {
         client.viewing = 0;
         client.viewSent.clear();
@@ -1801,6 +1804,21 @@ void CoopSession::beforeTick() {
                         reason = CommandReject::NotHandedOver;
                         hostPromptHandOver(client, *targets.target);
                     }
+                    if (reason == CommandReject::None && !session && command.type == CommandType::Revive) {
+                        if (command.param == 1) {
+                            auto targetCreature = std::dynamic_pointer_cast<Creature>(targets.target);
+                            reason = (targets.actor && targetCreature) ? hostStartRevive(*targets.actor, *targetCreature)
+                                                                       : CommandReject::TargetInvalid;
+                        } else if (targets.actor) {
+                            hostCancelReviveByRescuer(targets.actor->id());
+                        }
+                        session = true;
+                    } else if (reason == CommandReject::None && !session && targets.actor &&
+                               (command.type == CommandType::MoveTo || command.type == CommandType::Attack ||
+                                command.type == CommandType::UsePower || command.type == CommandType::UseItem ||
+                                command.type == CommandType::UseFeat || command.type == CommandType::Stealth)) {
+                        hostCancelReviveByRescuer(targets.actor->id());
+                    }
                 }
             }
             if (reason == CommandReject::None) {
@@ -2186,6 +2204,128 @@ int CoopSession::clientForceBladeCount(uint32_t localCreatureId) const {
                : 0;
 }
 
+void CoopSession::hostPushReviveEvents(const std::vector<ReviveEventOut> &events) {
+    if (!isHost()) {
+        return;
+    }
+    for (const auto &ev : events) {
+        if (_pendingEvents.size() >= kMaxEvents) {
+            break;
+        }
+        NetEvent netEv;
+        netEv.kind = net::EventKind::ReviveChannel;
+        netEv.a = ev.rescuerId;
+        netEv.b = ev.targetId;
+        netEv.flags = ev.flags;
+        netEv.facing = std::clamp(ev.progress, 0.0f, 1.0f);
+        _pendingEvents.push_back(netEv);
+    }
+}
+
+bool CoopSession::isRevivableCoopAlly(const Creature &creature) const {
+    if (_game.party().isMember(creature)) {
+        return true;
+    }
+    if (isHost()) {
+        if (freeMode()) {
+            const uint32_t cid = creature.id();
+            for (const auto &[connection, client] : _clients) {
+                (void)connection;
+                if (client.welcomed && (client.guestId == cid || client.standIn == cid)) {
+                    return true;
+                }
+            }
+            if (creature.reputationFaction() == Faction::Player && _standInSource.count(cid) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (creature.isReplicaDowned()) {
+        return true;
+    }
+    if (auto hostId = _ids.host(creature.id())) {
+        if (auto it = _replicas.find(*hostId); it != _replicas.end()) {
+            const auto &st = it->second.state;
+            if ((st.progress & kProgressDowned) != 0 || (st.flags & kFlagPartyMember) != 0) {
+                return true;
+            }
+            if (freeMode() && !st.look.playerName.empty()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::vector<CoopSession::ClientReviveChannel> CoopSession::activeReviveChannels() const {
+    if (isHost()) {
+        std::vector<ClientReviveChannel> out;
+        for (const auto &ch : _reviveManager.activeChannels()) {
+            float prog = std::clamp(ch.elapsed / std::max(0.1f, ch.duration), 0.0f, 1.0f);
+            out.push_back(ClientReviveChannel {ch.rescuerId, ch.targetId, prog});
+        }
+        return out;
+    }
+    return _clientRevives;
+}
+
+bool CoopSession::isTargetBeingRevived(uint32_t hostOrLocalTargetId) const {
+    if (hostOrLocalTargetId == 0) {
+        return false;
+    }
+    if (isHost()) {
+        return _reviveManager.isTargetBeingRevived(hostOrLocalTargetId);
+    }
+    uint32_t hostId = _ids.host(hostOrLocalTargetId).value_or(hostOrLocalTargetId);
+    for (const auto &ch : _clientRevives) {
+        if (ch.targetHostId == hostId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+net::CommandReject CoopSession::hostStartRevive(Creature &rescuer, Creature &target) {
+    if (!isHost()) {
+        return CommandReject::NotSupported;
+    }
+    std::vector<ReviveEventOut> events;
+    auto reject = _reviveManager.startChannel(_game, rescuer, target, isRevivableCoopAlly(target), events);
+    hostPushReviveEvents(events);
+    return reject;
+}
+
+bool CoopSession::hostCancelReviveByRescuer(uint32_t rescuerId) {
+    if (!isHost() || rescuerId == 0) {
+        return false;
+    }
+    std::vector<ReviveEventOut> events;
+    bool cancelled = _reviveManager.cancelByRescuer(rescuerId, events);
+    hostPushReviveEvents(events);
+    return cancelled;
+}
+
+bool CoopSession::clientRequestRevive(uint32_t targetHostId, bool active) {
+    if (!isClient()) {
+        return false;
+    }
+    uint32_t controlled = controlledHostId();
+    if (controlled == 0) {
+        return false;
+    }
+    if (active && targetHostId == 0) {
+        return false;
+    }
+    Command command;
+    command.type = CommandType::Revive;
+    command.actor = controlled;
+    command.target = active ? targetHostId : 0u;
+    command.param = active ? 1 : 0;
+    submitCommand(command);
+    return true;
+}
+
 void CoopSession::afterTick() {
     if (!isHost()) {
         return;
@@ -2202,6 +2342,34 @@ void CoopSession::afterTick() {
         }
     } else {
         hostUpdateStandIns();
+    }
+    {
+        std::vector<ReviveEventOut> revEvents;
+        std::vector<std::pair<uint32_t, uint32_t>> revCompleted;
+        _reviveManager.tick(_game, _game.tickSeconds(), revEvents, revCompleted);
+        hostPushReviveEvents(revEvents);
+        if (!revCompleted.empty()) {
+            for (const auto &[rescuerId, targetId] : revCompleted) {
+                auto rescuer = _game.getObjectById<Creature>(rescuerId);
+                auto target = _game.getObjectById<Creature>(targetId);
+                if (target) {
+                    std::string rname = rescuer ? rescuer->name() : "Ally";
+                    hostSendCombatLog(target.get(), rescuer.get(),
+                                      "Combat: " + rname + " revived " + target->name() + " (35% HP)");
+                }
+                for (auto &[conn, client] : _clients) {
+                    (void)conn;
+                    if (client.guestId == targetId || client.slot.creatureId == targetId || client.standIn == targetId) {
+                        client.guestSent.clear();
+                        client.sheetSent.clear();
+                        if (freeMode()) {
+                            hostSyncGuest(client, true);
+                        }
+                    }
+                }
+            }
+            hostSendSheets();
+        }
     }
     hostUpdateServiceLock();
     if (_miniGame.running() && _game.tickCount() % kMiniGameStateEveryTicks == 0) {
@@ -2943,6 +3111,7 @@ void CoopSession::clientEnterModule() {
         _clientForceBlades.clear();
     }
     _flyingSabers.clear();
+    _clientRevives.clear();
     _moduleLoaded = false;
     _idsEqual = 0;
     _idsBoundByKey = 0;
@@ -3779,6 +3948,36 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
         _clientForceBlades[event.a] = std::move(blades);
         break;
     }
+    case net::EventKind::ReviveChannel: {
+        auto eraseTarget = [&](uint32_t targetId) {
+            _clientRevives.erase(
+                std::remove_if(_clientRevives.begin(), _clientRevives.end(),
+                               [targetId](const ClientReviveChannel &c) { return c.targetHostId == targetId; }),
+                _clientRevives.end());
+        };
+        if (event.flags == 1) {
+            bool updated = false;
+            for (auto &ch : _clientRevives) {
+                if (ch.targetHostId == event.b) {
+                    ch.rescuerHostId = event.a;
+                    ch.progress = std::clamp(event.facing, 0.0f, 1.0f);
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                _clientRevives.push_back(ClientReviveChannel {event.a, event.b, std::clamp(event.facing, 0.0f, 1.0f)});
+            }
+        } else {
+            eraseTarget(event.b);
+            if (event.flags == 2) {
+                if (auto target = std::dynamic_pointer_cast<Creature>(localObjectForHost(event.b))) {
+                    _game.floatingText().addMessage(*target, "REVIVED!");
+                }
+            }
+        }
+        break;
+    }
     }
 }
 
@@ -4399,6 +4598,8 @@ json::object CoopSession::statusJson() const {
                     guest["alignment"] = creature->goodEvil(); // 0 dark to 100 light, as the host's game holds it
                     guest["inParty"] = _game.party().isMember(*creature);
                     guest["puppet"] = creature->isPuppet();
+                    guest["downed"] = creature->isDead();
+                    guest["beingRevived"] = _reviveManager.isTargetBeingRevived(creature->id());
                     // Items carrying upgrades (template@bits), from the bag and the equipment.
                     json::array upgraded;
                     auto addUpgraded = [&upgraded](const std::shared_ptr<Item> &item) {

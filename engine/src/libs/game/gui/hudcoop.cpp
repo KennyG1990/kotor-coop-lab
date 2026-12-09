@@ -8,12 +8,18 @@
 #include "reone/game/gui/hud.h"
 
 #include "reone/game/coopsession.h"
+#include "reone/game/d20/forms.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/actionslot.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/camera.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
+#include "reone/game/quickwheel.h"
 #include "reone/graphics/camera.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/font.h"
@@ -242,12 +248,22 @@ void HUD::renderCoopNameTags() {
             pvpLocalIds.insert(coop->resolveLocalEntityId(hid));
         }
 
+        auto leader = _game.party().getLeader();
+        const auto &reviveChannels = coop->activeReviveChannels();
         for (const auto &presence : presences) {
-            const auto &creature = *presence.object;
-            if (!creature.visible() || creature.isDead()) {
+            if (!presence.object) {
                 continue;
             }
-            glm::vec3 position = creature.position() + glm::vec3(0.0f, 0.0f, 1.9f);
+            const auto &obj = *presence.object;
+            auto *creaturePtr = dynamic_cast<const Creature *>(presence.object.get());
+            uint32_t cid = obj.id();
+            bool isPvp = pvpLocalIds.count(cid) > 0;
+            bool isDead = obj.isDead() || (creaturePtr && creaturePtr->isReplicaDowned());
+            bool isRevivable = isDead && !isPvp && creaturePtr && coop->isRevivableCoopAlly(*creaturePtr);
+            if (!obj.visible() || (isDead && !isRevivable)) {
+                continue;
+            }
+            glm::vec3 position = obj.position() + glm::vec3(0.0f, 0.0f, isRevivable ? 1.35f : 1.9f);
             if (glm::dot(graphicsCamera->forward(), position - graphicsCamera->position()) <= 0.0f ||
                 glm::distance(graphicsCamera->position(), position) > 40.0f) {
                 continue;
@@ -255,23 +271,67 @@ void HUD::renderCoopNameTags() {
             glm::vec3 p = glm::project(position, graphicsCamera->view(), graphicsCamera->projection(), viewport);
             float x = p.x * options.width;
             float y = (1.0f - p.y) * options.height;
-            uint32_t cid = creature.id();
-            bool isPvp = pvpLocalIds.count(cid) > 0;
             bool isParty = partyLocalIds.count(cid) > 0;
             bool isCarrier = (carrierLocalId != 0 && cid == carrierLocalId);
             std::string displayName = presence.name;
             glm::vec3 nameColor = tint(presence.colour);
-            if (isPvp) {
+            if (isRevivable) {
+                displayName = "[DOWNED] " + displayName;
+                nameColor = glm::vec3(1.0f, 0.42f, 0.42f);
+            } else if (isPvp) {
                 displayName = "[PVP] " + displayName;
                 nameColor = glm::vec3(1.0f, 0.34f, 0.34f);
             } else if (isParty) {
                 displayName = "[PARTY] " + displayName;
             }
             float width = font.measure(displayName, scale);
-            glm::vec4 bg = isPvp ? glm::vec4(0.28f, 0.04f, 0.06f, 0.72f) : glm::vec4(0.0f, 0.0f, 0.0f, 0.55f);
+            glm::vec4 bg = (isRevivable || isPvp) ? glm::vec4(0.32f, 0.04f, 0.06f, 0.86f) : glm::vec4(0.0f, 0.0f, 0.0f, 0.55f);
             fillRect(_services, {x - width * 0.5f - pad, y - lineHeight * 0.5f}, {width + 2.0f * pad, lineHeight}, bg);
             font.render(displayName, glm::vec3(x, y, 0.0f), glm::vec4(nameColor, 1.0f), TextGravity::CenterCenter, scale);
-            if (isCarrier) {
+            if (isRevivable) {
+                const CoopSession::ClientReviveChannel *activeRevive = nullptr;
+                for (const auto &ch : reviveChannels) {
+                    if (coop->resolveLocalEntityId(ch.targetHostId) == cid || ch.targetHostId == cid) {
+                        activeRevive = &ch;
+                        break;
+                    }
+                }
+                if (activeRevive) {
+                    int pct = std::clamp(static_cast<int>(std::round(activeRevive->progress * 100.0f)), 0, 100);
+                    std::string rTag = "REVIVING " + presence.name + " " + std::to_string(pct) + "%";
+                    float rw = std::max(148.0f * scale, font.measure(rTag, scale * 0.86f) + 2.0f * pad);
+                    float ry = y + lineHeight * 0.9f;
+                    float barH = 6.0f * scale;
+                    fillRect(_services, {x - rw * 0.5f, ry - lineHeight * 0.48f}, {rw, lineHeight + barH + 3.0f * scale},
+                             glm::vec4(0.04f, 0.16f, 0.12f, 0.90f));
+                    font.render(rTag, glm::vec3(x, ry - 1.0f * scale, 0.0f), glm::vec4(0.42f, 1.0f, 0.72f, 1.0f),
+                                TextGravity::CenterCenter, scale * 0.86f);
+                    float bx = x - rw * 0.5f + pad * 0.5f;
+                    float bw = rw - pad;
+                    float by = ry + lineHeight * 0.42f;
+                    fillRect(_services, {bx, by}, {bw, barH}, glm::vec4(0.0f, 0.0f, 0.0f, 0.85f));
+                    fillRect(_services, {bx, by}, {bw * std::clamp(activeRevive->progress, 0.0f, 1.0f), barH},
+                             glm::vec4(0.28f, 0.95f, 0.62f, 1.0f));
+                } else if (leader && !leader->isDead() && leader->id() != cid) {
+                    float dist = glm::distance(glm::vec2(leader->position().x, leader->position().y),
+                                               glm::vec2(obj.position().x, obj.position().y));
+                    if (dist <= 10.0f) {
+                        bool inRange = dist <= 2.6f;
+                        std::string hint = inRange ? "HOLD [E] REVIVE" : "MOVE CLOSER [E] REVIVE";
+                        float hw = font.measure(hint, scale * 0.82f) + 2.0f * pad;
+                        float hy = y + lineHeight * 0.85f;
+                        glm::vec4 borderCol = inRange ? glm::vec4(0.24f, 0.92f, 0.54f, 0.92f)
+                                                      : glm::vec4(0.95f, 0.72f, 0.22f, 0.92f);
+                        glm::vec4 textCol = inRange ? glm::vec4(0.48f, 1.0f, 0.68f, 1.0f)
+                                                    : glm::vec4(1.0f, 0.84f, 0.36f, 1.0f);
+                        fillRect(_services, {x - hw * 0.5f - 1.5f, hy - lineHeight * 0.44f - 1.5f},
+                                 {hw + 3.0f, lineHeight * 0.88f + 3.0f}, borderCol);
+                        fillRect(_services, {x - hw * 0.5f, hy - lineHeight * 0.44f},
+                                 {hw, lineHeight * 0.88f}, glm::vec4(0.06f, 0.08f, 0.12f, 0.88f));
+                        font.render(hint, glm::vec3(x, hy, 0.0f), textCol, TextGravity::CenterCenter, scale * 0.82f);
+                    }
+                }
+            } else if (isCarrier) {
                 std::string crown = "[HOLOCRON CARRIER]";
                 float cw = font.measure(crown, scale * 0.85f);
                 float cy = y - lineHeight * 1.1f;
@@ -612,6 +672,206 @@ void HUD::renderMmoHudOverlays() {
                                     font.render(ln, glm::vec3(panelX + pad, lineY, 0.0f),
                                                 glm::vec4(0.90f, 0.95f, 1.0f, 1.0f), TextGravity::RightCenter, detailScale);
                                     lineY += detailLineH;
+                                }
+                            }
+                        }
+                    });
+                });
+            });
+        });
+    });
+}
+
+void HUD::renderQuickWheelAndFormPill() {
+    if (graphics::isNoGpuMode() || _game.currentScreen() != Game::Screen::InGame ||
+        _game.isMoviePlaying() || _game.miniGame()) {
+        return;
+    }
+    auto camera = _game.cameraType();
+    if (camera != CameraType::ThirdPerson && camera != CameraType::FirstPerson) {
+        return;
+    }
+    auto leader = _game.party().getLeader();
+    if (!leader) {
+        return;
+    }
+
+    const auto &options = _game.options().graphics;
+    std::string fontResRef(options.width > 1279 ? "fnt_d16x16b" : "fnt_d16x16a");
+    if (!_guestListFont) {
+        _guestListFont = _services.resource.fonts.get(fontResRef);
+    }
+    if (!_guestListFont) {
+        return;
+    }
+    auto &font = *_guestListFont;
+    float scale = std::clamp(std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * options.guiTextScale, 0.85f, 3.0f);
+
+    bool knowsAnyForm = false;
+    for (int f = forms::kShiiCho; f <= forms::kMastery; ++f) {
+        if (leader->attributes().hasSpell(static_cast<SpellType>(f))) {
+            knowsAnyForm = true;
+            break;
+        }
+    }
+    int activeForm = leader->activeForm();
+    bool wheelOpen = _game.quickWheel().isOpen();
+    if (!knowsAnyForm && activeForm == forms::kNoForm && !wheelOpen) {
+        return;
+    }
+
+    _services.graphics.uniforms.setGlobals([&options](auto &globals) {
+        globals.reset();
+        globals.projection = glm::ortho(0.0f, static_cast<float>(options.width), static_cast<float>(options.height), 0.0f, 0.0f, 100.0f);
+        globals.projectionInv = glm::inverse(globals.projection);
+    });
+    _services.graphics.context.withViewport({0, 0, options.width, options.height}, [&]() {
+        _services.graphics.context.withDepthTestMode(DepthTestMode::None, [&]() {
+            _services.graphics.context.withDepthMask(false, [&]() {
+                _services.graphics.context.withFaceCullMode(FaceCullMode::None, [&]() {
+                    _services.graphics.context.withBlendMode(BlendMode::Normal, [&]() {
+                        // 1. Dedicated Form Pill above the personal action bar
+                        if (knowsAnyForm || activeForm != forms::kNoForm) {
+                            std::string fName = activeForm != forms::kNoForm ? forms::shortFormName(activeForm) : "No Form";
+                            std::string pillText = "[F2/F3] " + fName + (activeForm != forms::kNoForm ? " *" : "");
+                            float textScale = scale * 0.82f;
+                            float pillW = std::max(168.0f * scale, font.measure(pillText, textScale) + 20.0f * scale);
+                            float pillH = 24.0f * scale;
+                            float centerX = static_cast<float>(options.width) * 0.5f;
+                            float pillBottom = static_cast<float>(options.height) - 122.0f * scale;
+                            if (_gui) {
+                                if (auto btn0 = findControl<gui::Button>("BTN_ACTION0")) {
+                                    auto btn3 = findControl<gui::Button>("BTN_ACTION3");
+                                    auto up0 = findControl<gui::Button>("BTN_ACTIONUP0");
+                                    const auto &off = _gui->controlOffset();
+                                    float left = static_cast<float>(off.x + btn0->extent().left);
+                                    float right = btn3 ? static_cast<float>(off.x + btn3->extent().left + btn3->extent().width)
+                                                       : (left + static_cast<float>(btn0->extent().width) * 4.0f);
+                                    centerX = (left + right) * 0.5f;
+                                    int topExt = up0 ? std::min(btn0->extent().top, up0->extent().top) : btn0->extent().top;
+                                    if (auto descLbl = findControl<gui::Label>("LBL_ACTIONDESC"); descLbl && descLbl->isVisible()) {
+                                        topExt = std::min(topExt, descLbl->extent().top);
+                                    }
+                                    pillBottom = static_cast<float>(off.y + topExt) - 8.0f * scale;
+                                }
+                            }
+                            float pillX = std::clamp(centerX - pillW * 0.5f, 8.0f, static_cast<float>(options.width) - pillW - 8.0f);
+                            float pillY = std::clamp(pillBottom - pillH, 6.0f, static_cast<float>(options.height) - pillH - 6.0f);
+
+                            glm::vec3 specColor(0.62f, 0.72f, 0.84f);
+                            if (activeForm != forms::kNoForm) {
+                                specColor = forms::formVisualSpec(activeForm).color;
+                            }
+                            glm::vec4 borderCol(specColor, 0.94f);
+                            glm::vec4 textCol(glm::mix(specColor, glm::vec3(1.0f), 0.35f), 1.0f);
+                            fillRect(_services, {pillX - 1.5f, pillY - 1.5f}, {pillW + 3.0f, pillH + 3.0f}, borderCol);
+                            fillRect(_services, {pillX, pillY}, {pillW, pillH}, glm::vec4(0.05f, 0.07f, 0.12f, 0.90f));
+                            font.render(pillText, glm::vec3(pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0f),
+                                        textCol, TextGravity::CenterCenter, textScale);
+                        }
+
+                        // 2. Quick-Pin Radial Wheel (~ hold overlay)
+                        if (wheelOpen) {
+                            _game.ensureQuickWheelLoaded();
+                            auto slots = _game.quickWheel().resolve(_game, *leader);
+                            glm::vec2 center = _game.quickWheel().center();
+                            if (center.x <= 1.0f && center.y <= 1.0f) {
+                                center = {static_cast<float>(options.width) * 0.5f, static_cast<float>(options.height) * 0.5f};
+                            }
+                            float radius = 140.0f * scale;
+                            float cardW = 84.0f * scale;
+                            float cardH = 72.0f * scale;
+                            float iconSize = 28.0f * scale;
+                            int selected = _game.quickWheel().selectedSlot();
+
+                            // Center hub readout
+                            float hubW = 148.0f * scale;
+                            float hubH = 66.0f * scale;
+                            float hubX = center.x - hubW * 0.5f;
+                            float hubY = center.y - hubH * 0.5f;
+                            fillRect(_services, {hubX - 2.0f, hubY - 2.0f}, {hubW + 4.0f, hubH + 4.0f},
+                                     glm::vec4(0.32f, 0.72f, 0.96f, 0.92f));
+                            fillRect(_services, {hubX, hubY}, {hubW, hubH}, glm::vec4(0.04f, 0.06f, 0.11f, 0.92f));
+                            std::string hubTitle = "QUICK WHEEL";
+                            std::string hubSub = "Hover or Wheel | Esc cancel";
+                            if (selected >= 0 && selected < static_cast<int>(kQuickWheelSlots)) {
+                                const auto &sel = slots[static_cast<size_t>(selected)];
+                                if (!sel.resref.empty()) {
+                                    std::string trimmed = sel.label;
+                                    if (trimmed.size() > 18) {
+                                        trimmed = trimmed.substr(0, 16) + "..";
+                                    }
+                                    hubTitle = trimmed;
+                                    hubSub = sel.available ? ("Use (x" + std::to_string(sel.stackCount) + ")") : "DEPLETED (0)";
+                                } else {
+                                    hubTitle = "Slot " + std::to_string(selected + 1) + ": Empty";
+                                    hubSub = "Use quickwheel pin";
+                                }
+                            }
+                            font.render(hubTitle, glm::vec3(center.x, center.y - 10.0f * scale, 0.0f),
+                                        glm::vec4(0.96f, 0.98f, 1.0f, 1.0f), TextGravity::CenterCenter, scale * 0.80f);
+                            font.render(hubSub, glm::vec3(center.x, center.y + 12.0f * scale, 0.0f),
+                                        glm::vec4(0.66f, 0.86f, 1.0f, 1.0f), TextGravity::CenterCenter, scale * 0.70f);
+
+                            constexpr float kTwoPi = 6.28318530718f;
+                            for (size_t i = 0; i < kQuickWheelSlots; ++i) {
+                                float theta = static_cast<float>(i) * (kTwoPi / static_cast<float>(kQuickWheelSlots));
+                                glm::vec2 pos = center + glm::vec2(std::sin(theta), -std::cos(theta)) * radius;
+                                float cx = pos.x - cardW * 0.5f;
+                                float cy = pos.y - cardH * 0.5f;
+                                const auto &slot = slots[i];
+                                bool isSel = (static_cast<int>(i) == selected);
+
+                                glm::vec4 rim(0.36f, 0.42f, 0.50f, 0.88f);
+                                if (slot.available) {
+                                    if (slot.category == QuickWheelCategory::Healing) {
+                                        rim = glm::vec4(0.24f, 0.88f, 0.46f, 0.94f);
+                                    } else if (slot.category == QuickWheelCategory::Defensive) {
+                                        rim = glm::vec4(0.26f, 0.76f, 1.0f, 0.94f);
+                                    } else if (slot.category == QuickWheelCategory::Grenade) {
+                                        rim = glm::vec4(1.0f, 0.44f, 0.22f, 0.94f);
+                                    }
+                                } else if (!slot.resref.empty()) {
+                                    rim = glm::vec4(0.58f, 0.26f, 0.26f, 0.82f);
+                                }
+                                if (isSel) {
+                                    rim = glm::vec4(1.0f, 0.88f, 0.34f, 1.0f);
+                                }
+                                float borderW = isSel ? 3.0f : 1.5f;
+                                glm::vec4 bg = isSel ? glm::vec4(0.11f, 0.16f, 0.26f, 0.96f) : glm::vec4(0.05f, 0.07f, 0.12f, 0.90f);
+                                fillRect(_services, {cx - borderW, cy - borderW}, {cardW + 2.0f * borderW, cardH + 2.0f * borderW}, rim);
+                                fillRect(_services, {cx, cy}, {cardW, cardH}, bg);
+
+                                std::string numStr = std::to_string(i + 1);
+                                font.render(numStr, glm::vec3(cx + 8.0f * scale, cy + 10.0f * scale, 0.0f),
+                                            glm::vec4(0.75f, 0.82f, 0.92f, 1.0f), TextGravity::CenterCenter, scale * 0.70f);
+
+                                if (slot.spell) {
+                                    ContextAction iconAction(slot.item, slot.spell);
+                                    glm::mat4 iconXform(1.0f);
+                                    iconXform = glm::translate(iconXform, glm::vec3(pos.x - iconSize * 0.5f, cy + 8.0f * scale, 0.0f));
+                                    iconXform = glm::scale(iconXform, glm::vec3(iconSize, iconSize, 1.0f));
+                                    renderContextActionIcon(iconAction, iconXform, _services, _game.hudPresentation().resource.textures);
+                                }
+
+                                if (!slot.resref.empty()) {
+                                    std::string cnt = slot.available ? ("x" + std::to_string(slot.stackCount)) : "(0)";
+                                    glm::vec4 cntCol = slot.available ? glm::vec4(0.88f, 1.0f, 0.90f, 1.0f)
+                                                                      : glm::vec4(1.0f, 0.42f, 0.42f, 1.0f);
+                                    font.render(cnt, glm::vec3(cx + cardW - 14.0f * scale, cy + 10.0f * scale, 0.0f),
+                                                cntCol, TextGravity::CenterCenter, scale * 0.72f);
+
+                                    std::string lbl = slot.label;
+                                    if (lbl.size() > 11) {
+                                        lbl = lbl.substr(0, 9) + "..";
+                                    }
+                                    glm::vec4 lblCol = slot.available ? glm::vec4(0.95f, 0.97f, 1.0f, 1.0f)
+                                                                      : glm::vec4(0.62f, 0.62f, 0.66f, 0.85f);
+                                    font.render(lbl, glm::vec3(pos.x, cy + cardH - 13.0f * scale, 0.0f),
+                                                lblCol, TextGravity::CenterCenter, scale * 0.68f);
+                                } else {
+                                    font.render("Empty", glm::vec3(pos.x, pos.y + 6.0f * scale, 0.0f),
+                                                glm::vec4(0.50f, 0.54f, 0.62f, 0.80f), TextGravity::CenterCenter, scale * 0.68f);
                                 }
                             }
                         }

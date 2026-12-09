@@ -152,6 +152,11 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (creature.areLightsabersPowered() || creature.isInCombat()) {
             s.progress |= kProgressSaberPowered;
         }
+        if (creature.isDead()) {
+            if (auto *coop = object.game().coop(); coop && coop->isRevivableCoopAlly(creature)) {
+                s.progress |= kProgressDowned;
+            }
+        }
         s.progress |= static_cast<uint8_t>((forms::encodeProgressForm(creature.activeForm()) << kProgressFormShift) & kProgressFormMask);
         // The faction the host's reputation rules use: a guest's client runs
         // no scripts, so ChangeToStandardFaction and friends reach it here.
@@ -246,6 +251,7 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         // creature has its own template XP and classes, not the host's.
         auto &creature = static_cast<Creature &>(object);
         creature.setReplicaLevelUp((state.progress & kProgressLevelUp) != 0);
+        creature.setReplicaDowned((state.progress & kProgressDowned) != 0);
         const uint8_t formNibble = static_cast<uint8_t>((state.progress & kProgressFormMask) >> kProgressFormShift);
         creature.setActiveForm(forms::decodeProgressForm(formNibble));
     }

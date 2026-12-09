@@ -559,6 +559,19 @@ void Combat::finishSides(CombatRound &round, const SmallVector<size_t, 2> &sides
         return;
     }
 
+    auto isChannelingRevive = [this](uint32_t oid) {
+        auto *coop = _game.coop();
+        if (!coop) {
+            return false;
+        }
+        for (const auto &ch : coop->activeReviveChannels()) {
+            if (ch.rescuerHostId == oid) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     std::shared_ptr<Creature> leader = _game.party().getLeader();
     for (const auto &reference : objects) {
         std::shared_ptr<Object> object = reference.resolve();
@@ -567,12 +580,14 @@ void Combat::finishSides(CombatRound &round, const SmallVector<size_t, 2> &sides
             // A co-op client's creature is its player's leader: no generic
             // OnEndRound orders (k_ai_master would queue attacks straight
             // back after Cancel Combat), only auto-combat when switched on.
-            if (coopcontrol::mayRunRoundScript(coopcontrol::observe(_game, participant))) {
-                participant.runEndRoundScript();
-            } else if (participant.autoCombat() && !participant.hasUserActionsPending()) {
-                // Auto-combat: the generic AI decides the leader's next round
-                // once the player's own queued actions have run.
-                participant.runAutoCombatRound();
+            if (!isChannelingRevive(participant.id())) {
+                if (coopcontrol::mayRunRoundScript(coopcontrol::observe(_game, participant))) {
+                    participant.runEndRoundScript();
+                } else if (participant.autoCombat() && !participant.hasUserActionsPending()) {
+                    // Auto-combat: the generic AI decides the leader's next round
+                    // once the player's own queued actions have run.
+                    participant.runAutoCombatRound();
+                }
             }
             participant.deactivateCombat(kDeactivateDelay);
         }
@@ -603,6 +618,13 @@ void Combat::continuePlayerAttack(CombatRound &round, const SmallVector<size_t, 
     if (!hand || !_game.isRuntimeObjectLive(*hand) ||
         isUnavailableAttackTarget(*hand) || hand->autoCombat() || hand->isCombatHeld()) {
         return;
+    }
+    if (auto *coop = _game.coop()) {
+        for (const auto &ch : coop->activeReviveChannels()) {
+            if (ch.rescuerHostId == hand->id()) {
+                return;
+            }
+        }
     }
 
     for (size_t index : sides) {

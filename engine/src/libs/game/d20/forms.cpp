@@ -17,6 +17,9 @@
 
 #include "reone/game/d20/forms.h"
 
+#include "reone/game/d20/attributes.h"
+#include "reone/game/d20/spell.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -324,6 +327,56 @@ int chooseEnemyForm(const EnemyFormContext &ctx) {
     return ctx.wieldsLightsaber
                ? pickFirst({kShiiCho, kSoresu, kMakashi, kNiman})
                : pickFirst({ctx.isDarkSide ? kPotency : kAffinity, kChannel, kMastery});
+}
+
+int cycleKnownForm(
+    const CreatureAttributes &attributes,
+    int currentActiveForm,
+    bool hasLightsaber,
+    int direction) {
+    std::vector<int> candidates;
+    candidates.reserve(11);
+    for (int f = kShiiCho; f <= kMastery; ++f) {
+        if (!attributes.hasSpell(static_cast<SpellType>(f))) {
+            continue;
+        }
+        if (isSaberForm(f) && !hasLightsaber) {
+            continue;
+        }
+        candidates.push_back(f);
+    }
+    if (candidates.empty()) {
+        return kNoForm;
+    }
+    auto it = std::find(candidates.begin(), candidates.end(), currentActiveForm);
+    if (it == candidates.end()) {
+        return direction >= 0 ? candidates.front() : candidates.back();
+    }
+    size_t idx = static_cast<size_t>(std::distance(candidates.begin(), it));
+    int step = direction >= 0 ? 1 : -1;
+    size_t nextIdx = static_cast<size_t>((static_cast<int>(idx) + step + static_cast<int>(candidates.size())) %
+                                         static_cast<int>(candidates.size()));
+    return candidates[nextIdx];
+}
+
+std::string shortFormName(int form) {
+    static constexpr const char *kNames[11] = {
+        "Form I: Shii-Cho",
+        "Form II: Makashi",
+        "Form III: Soresu",
+        "Form IV: Ataru",
+        "Form V: Shien",
+        "Form VI: Niman",
+        "Form VII: Juyo",
+        "Force Channel",
+        "Force Potency",
+        "Force Affinity",
+        "Force Mastery",
+    };
+    if (!isForm(form)) {
+        return "No Form";
+    }
+    return kNames[form - kShiiCho];
 }
 
 enum class FormLine {

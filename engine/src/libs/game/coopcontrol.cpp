@@ -159,6 +159,7 @@ void CoopSession::hostApplySteering() {
                 // What the host's own keys do (Player::update): the creature's
                 // own walk or run speed, so a client cannot ask for more.
                 auto &actor = targets.actor;
+                hostCancelReviveByRescuer(actor->id());
                 actor->noteDirectControl();
                 actor->clearAllActions();
                 actor->clearPath();

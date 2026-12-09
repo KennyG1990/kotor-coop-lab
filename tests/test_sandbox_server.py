@@ -2388,6 +2388,58 @@ class SandboxPartyAndPvpTests(unittest.TestCase):
             self.assertIn('coopsandbox set_alignment 8 85', host.commands)
             self.assertEqual(daemon.players['Aria']['alignment'], 85)
 
+    def test_field_revive_extends_party_evac_and_pauses_while_being_revived(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            cfg = sbx_srv.SandboxServerConfig(zone_id='danm14aa', bot_count=0).clean()
+            host = FakeDedicatedHost()
+            # Two partied guests within 30m: Kael (id=7, guest id=200) and Aria (id=8, guest id=201)
+            host.clients[0]['guest']['position'] = [12.0, 12.0, 0.0]
+            host.clients.append(dict(
+                id=8,
+                name='Aria',
+                guest=dict(id=201, name='Aria', level=1, xp=0, credits=100, hp=0, beingRevived=False, position=[14.0, 12.0, 0.0]),
+            ))
+            router = sbx_srv.SandboxAiRouter(root, cfg, explicit_key='')
+            daemon = sbx_srv.SandboxServerDaemon(root, host, root / 'srv', cfg, ai_router=router, seed=9)
+            daemon.initialize_world()
+            daemon.parties[1] = {'id': 1, 'leader': 'Kael', 'members': ['Kael', 'Aria']}
+
+            net = host.state('netstatus')
+            dump = host.state('dumpstate 1000')
+
+            # 1. With a living party ally (Kael), Aria's evac window is 15s (stays downed at +5s, zero evac).
+            daemon._update_combat_and_spawns(net, dump, 100.0)
+            self.assertIn('Aria', daemon._downed_players)
+            self.assertAlmostEqual(daemon._downed_players['Aria']['evac_delay'], 15.0)
+            daemon._update_combat_and_spawns(net, dump, 105.0)
+            self.assertEqual(host.revived, [])
+
+            # 2. While beingRevived=True, timer pauses cleanly even past +18s.
+            host.clients[1]['guest']['beingRevived'] = True
+            daemon._update_combat_and_spawns(net, dump, 118.0)
+            self.assertEqual(host.revived, [])
+            self.assertIn('Aria', daemon._downed_players)
+
+            # 3. Completing field revive (hp=35, same guest id) clears downed state without Medbay evac.
+            host.clients[1]['guest']['beingRevived'] = False
+            host.clients[1]['guest']['hp'] = 35
+            daemon._update_combat_and_spawns(net, dump, 119.0)
+            self.assertNotIn('Aria', daemon._downed_players)
+            self.assertEqual(host.revived, [])
+
+            # 4. Cancelling revive past 15s active elapsed triggers Medbay evac normally.
+            host.clients[1]['guest']['hp'] = 0
+            daemon._update_combat_and_spawns(net, dump, 200.0)
+            host.clients[1]['guest']['beingRevived'] = True
+            daemon._update_combat_and_spawns(net, dump, 204.0)
+            host.clients[1]['guest']['beingRevived'] = False
+            daemon._update_combat_and_spawns(net, dump, 218.5)
+            self.assertEqual(len(host.revived), 0)  # 4s paused -> 14.5s active elapsed (< 15s)
+            daemon._update_combat_and_spawns(net, dump, 219.2)
+            self.assertEqual(len(host.revived), 1)
+            self.assertEqual(host.revived[0][0], '8')
+
 
 if __name__ == '__main__':
     unittest.main()

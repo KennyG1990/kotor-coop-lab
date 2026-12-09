@@ -950,7 +950,7 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
         event.flags = 1;
         batch.events.push_back(event);
         EventBatch batchOut;
-        EXPECT_EQ(value >= 1 && value <= static_cast<int>(EventKind::ForceBlades), decode(encode(batch), batchOut)) << "event kind " << value;
+        EXPECT_EQ(value >= 1 && value <= static_cast<int>(EventKind::ReviveChannel), decode(encode(batch), batchOut)) << "event kind " << value;
 
         ReadyCheck check;
         check.id = 1;

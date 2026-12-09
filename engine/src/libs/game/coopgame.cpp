@@ -17,15 +17,18 @@
 #include <boost/json.hpp>
 
 #include "reone/game/coopprogress.h"
+#include "reone/game/cooprevive.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/skills.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/outsidedialog.h"
+#include "reone/game/quickwheel.h"
 #include "reone/game/saberclash.h"
 #include "reone/game/location.h"
 #include "reone/game/action/jumptolocation.h"
@@ -2312,6 +2315,167 @@ void Game::initCoopConsole() {
         out["skin_variant"] = look.skinVariant;
         out["dark_side_stage"] = actor->darkSideStage();
         out["good_evil"] = actor->goodEvil();
+        _console.printLine(boost::json::serialize(out));
+    });
+    _console.registerCommand("quickwheel", "manage 8-slot Quick-Pin Radial Wheel: quickwheel <open|close|select <0..7>|pin <0..7> <resref>|unpin <0..7>|use <0..7>|status>", [=](const ConsoleArgs &args) {
+        auto leader = _party.getLeader();
+        std::string verb = args.size() >= 2 ? boost::to_lower_copy(std::string(*args[1])) : "status";
+        ensureQuickWheelLoaded();
+        std::string charName = (leader && !leader->name().empty()) ? leader->name() : "default";
+        bool activated = false;
+        if (verb == "open") {
+            openQuickWheel();
+        } else if (verb == "close") {
+            closeQuickWheel(false);
+        } else if (verb == "select") {
+            auto idx = args.get<int>(2);
+            if (!idx || *idx < 0 || *idx >= static_cast<int>(kQuickWheelSlots)) {
+                throw std::runtime_error("Usage: quickwheel select <0..7>");
+            }
+            if (!_quickWheel.isOpen()) {
+                openQuickWheel();
+            }
+            _quickWheel.setSelectedSlot(*idx);
+        } else if (verb == "pin") {
+            auto idx = args.get<int>(2);
+            if (!idx || *idx < 0 || *idx >= static_cast<int>(kQuickWheelSlots) || args.size() < 4) {
+                throw std::runtime_error("Usage: quickwheel pin <0..7> <resref>");
+            }
+            _quickWheel.pinSlot(static_cast<size_t>(*idx), std::string(*args[3]));
+            _quickWheel.saveForCharacter(_userSettings, charName);
+            _userSettings.save();
+        } else if (verb == "unpin") {
+            auto idx = args.get<int>(2);
+            if (!idx || *idx < 0 || *idx >= static_cast<int>(kQuickWheelSlots)) {
+                throw std::runtime_error("Usage: quickwheel unpin <0..7>");
+            }
+            _quickWheel.unpinSlot(static_cast<size_t>(*idx));
+            _quickWheel.saveForCharacter(_userSettings, charName);
+            _userSettings.save();
+        } else if (verb == "use") {
+            auto idx = args.get<int>(2);
+            if (!idx || *idx < 0 || *idx >= static_cast<int>(kQuickWheelSlots)) {
+                throw std::runtime_error("Usage: quickwheel use <0..7>");
+            }
+            if (_quickWheel.isOpen()) {
+                _quickWheel.close();
+            }
+            activated = activateQuickWheelSlot(*idx);
+        } else if (verb != "status") {
+            throw std::runtime_error("Usage: quickwheel <open|close|select <0..7>|pin <0..7> <resref>|unpin <0..7>|use <0..7>|status>");
+        }
+
+        boost::json::array slotsJson;
+        if (leader) {
+            auto resolved = _quickWheel.resolve(*this, *leader);
+            for (size_t i = 0; i < kQuickWheelSlots; ++i) {
+                boost::json::object s;
+                s["index"] = static_cast<int>(i);
+                s["resref"] = resolved[i].resref;
+                s["label"] = resolved[i].label;
+                s["stack"] = resolved[i].stackCount;
+                s["available"] = resolved[i].available;
+                s["hostile"] = resolved[i].hostile;
+                s["category"] = static_cast<int>(resolved[i].category);
+                slotsJson.push_back(std::move(s));
+            }
+        }
+        boost::json::object out;
+        out["ok"] = true;
+        out["activated"] = activated;
+        out["open"] = _quickWheel.isOpen();
+        out["selected"] = _quickWheel.selectedSlot();
+        out["loaded_character"] = _quickWheel.loadedCharacter();
+        out["slots"] = std::move(slotsJson);
+        _console.printLine(boost::json::serialize(out));
+    });
+    _console.registerCommand("cooprevive", "trigger/cancel/inspect co-op ally revive: cooprevive <start <host_id|tag>|cancel|status>", [=](const ConsoleArgs &args) {
+        std::string verb = args.size() >= 2 ? boost::to_lower_copy(std::string(*args[1])) : "status";
+        boost::json::object out;
+        out["ok"] = true;
+        if (verb == "start") {
+            if (!_coop) {
+                throw std::runtime_error("cooprevive: no co-op session");
+            }
+            uint32_t targetId = 0;
+            if (args.size() >= 3) {
+                if (_coop->isClient()) {
+                    targetId = _coop->resolveHostId(std::string(*args[2]));
+                } else if (auto obj = findConsoleObject(std::string_view(*args[2]))) {
+                    targetId = obj->id();
+                }
+            }
+            if (targetId == 0) {
+                if (auto nearby = findNearbyDownedAlly(CoopReviveManager::kMaxDistance)) {
+                    targetId = _coop->isClient() ? _coop->resolveHostEntityId(nearby->id()) : nearby->id();
+                }
+            }
+            if (_coop->isClient()) {
+                bool sent = (targetId != 0) && _coop->clientRequestRevive(targetId, true);
+                if (sent) {
+                    _reviveHoldActive = true;
+                }
+                out["ok"] = sent;
+                out["reason"] = sent ? "sent" : "no_target";
+                out["target_host_id"] = targetId;
+            } else {
+                auto leader = _party.getLeader();
+                auto targetObj = targetId ? getObjectById<Creature>(targetId) : nullptr;
+                if (!leader || !targetObj) {
+                    out["ok"] = false;
+                    out["reason"] = "TargetInvalid";
+                } else {
+                    auto reject = _coop->hostStartRevive(*leader, *targetObj);
+                    if (reject == net::CommandReject::None) {
+                        _reviveHoldActive = true;
+                    }
+                    out["ok"] = (reject == net::CommandReject::None);
+                    out["reason"] = net::commandRejectName(reject);
+                    out["target_id"] = targetId;
+                }
+            }
+        } else if (verb == "cancel") {
+            cancelHoldRevive();
+            out["cancelled"] = true;
+        } else if (verb != "status") {
+            throw std::runtime_error("Usage: cooprevive <start <host_id|tag>|cancel|status>");
+        }
+        boost::json::array chans;
+        if (_coop) {
+            for (const auto &ch : _coop->activeReviveChannels()) {
+                boost::json::object c;
+                c["rescuer_id"] = ch.rescuerHostId;
+                c["target_id"] = ch.targetHostId;
+                c["progress"] = ch.progress;
+                chans.push_back(std::move(c));
+            }
+        }
+        out["hold_active"] = _reviveHoldActive;
+        out["active_revives"] = std::move(chans);
+        _console.printLine(boost::json::serialize(out));
+    });
+    _console.registerCommand("cooprevivestat", "print Wave 3 form, quick-wheel & revive diagnostics JSON", [=](const ConsoleArgs &) {
+        auto leader = _party.getLeader();
+        boost::json::object out;
+        out["ok"] = true;
+        int af = leader ? leader->activeForm() : forms::kNoForm;
+        out["active_form"] = af;
+        out["form_name"] = af != forms::kNoForm ? forms::shortFormName(af) : "";
+        out["wields_lightsaber"] = leader ? leader->wieldsLightsaber() : false;
+        out["revive_hold_active"] = _reviveHoldActive;
+        out["quick_wheel_open"] = _quickWheel.isOpen();
+        out["quick_wheel_selected"] = _quickWheel.selectedSlot();
+        boost::json::array chans;
+        if (_coop) {
+            for (const auto &ch : _coop->activeReviveChannels()) {
+                boost::json::object c;
+                c["rescuer_id"] = ch.rescuerHostId;
+                c["target_id"] = ch.targetHostId;
+                c["progress"] = ch.progress;
+                chans.push_back(std::move(c));
+            }
+        }
+        out["active_revives"] = std::move(chans);
         _console.printLine(boost::json::serialize(out));
     });
 }

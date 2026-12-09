@@ -913,6 +913,7 @@ void HUD::render() {
     _game.floatingText().render();
     renderCoopNameTags();
     renderMmoHudOverlays();
+    renderQuickWheelAndFormPill();
     renderCoopChat();
 }
 

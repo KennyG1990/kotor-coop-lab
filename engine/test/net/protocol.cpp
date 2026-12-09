@@ -532,6 +532,78 @@ TEST(NetProtocol, force_blades_event_round_trip_and_negative_validation) {
     EXPECT_FALSE(decode(encode(batch), out));
 }
 
+TEST(NetProtocol, revive_command_and_channel_event_round_trip_and_negative_validation) {
+    Command startCmd;
+    startCmd.seq = 88;
+    startCmd.type = CommandType::Revive;
+    startCmd.actor = 12;
+    startCmd.target = 34;
+    startCmd.param = 1;
+    auto startBytes = encode(startCmd);
+    Command startOut;
+    ASSERT_TRUE(decode(startBytes, startOut));
+    EXPECT_EQ(CommandType::Revive, startOut.type);
+    EXPECT_EQ(12u, startOut.actor);
+    EXPECT_EQ(34u, startOut.target);
+    EXPECT_EQ(1, startOut.param);
+    expectEveryTruncationRejected<Command>(startBytes);
+
+    Command cancelCmd;
+    cancelCmd.seq = 89;
+    cancelCmd.type = CommandType::Revive;
+    cancelCmd.actor = 12;
+    cancelCmd.target = 0;
+    cancelCmd.param = 0;
+    Command cancelOut;
+    ASSERT_TRUE(decode(encode(cancelCmd), cancelOut));
+    EXPECT_EQ(CommandType::Revive, cancelOut.type);
+    EXPECT_EQ(0, cancelOut.param);
+
+    EventBatch batch;
+    batch.generation = 5;
+    batch.tick = 202;
+    for (int f : {0, 1, 2}) {
+        NetEvent ev;
+        ev.kind = EventKind::ReviveChannel;
+        ev.a = 12;
+        ev.b = 34;
+        ev.flags = static_cast<uint8_t>(f);
+        ev.facing = f == 2 ? 1.0f : (f == 1 ? 0.55f : 0.0f);
+        batch.events.push_back(ev);
+    }
+    auto batchBytes = encode(batch);
+    EventBatch batchOut;
+    ASSERT_TRUE(decode(batchBytes, batchOut));
+    ASSERT_EQ(3u, batchOut.events.size());
+    EXPECT_EQ(EventKind::ReviveChannel, batchOut.events[1].kind);
+    EXPECT_EQ(12u, batchOut.events[1].a);
+    EXPECT_EQ(34u, batchOut.events[1].b);
+    EXPECT_EQ(1, batchOut.events[1].flags);
+    EXPECT_NEAR(0.55f, batchOut.events[1].facing, 0.02f);
+    expectEveryTruncationRejected<EventBatch>(batchBytes);
+
+    // Negative path: out-of-range flags/progress, NaN/Inf, or zero entity ids on active/complete events rejected.
+    batch.events.resize(1);
+    batch.events[0].flags = 3;
+    batch.events[0].facing = 0.5f;
+    EXPECT_FALSE(decode(encode(batch), batchOut));
+    batch.events[0].flags = 1;
+    batch.events[0].facing = -0.1f;
+    EXPECT_FALSE(decode(encode(batch), batchOut));
+    batch.events[0].facing = 1.25f;
+    EXPECT_FALSE(decode(encode(batch), batchOut));
+    batch.events[0].facing = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(decode(encode(batch), batchOut));
+    batch.events[0].facing = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(decode(encode(batch), batchOut));
+    batch.events[0].facing = 0.5f;
+    batch.events[0].a = 0;
+    EXPECT_FALSE(decode(encode(batch), batchOut));
+    batch.events[0].a = 12;
+    batch.events[0].b = 0;
+    EXPECT_FALSE(decode(encode(batch), batchOut));
+}
+
 TEST(NetProtocol, a_combat_queue_change_is_its_own_field) {
     auto a = sampleEntity();
     auto b = a;

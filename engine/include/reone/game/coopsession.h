@@ -26,6 +26,7 @@
 #include "cooploot.h"
 #include "coopflow.h"
 #include "coopminigame.h"
+#include "cooprevive.h"
 #include "dedicated.h"
 #include "globalfade.h"
 #include "coopidmap.h"
@@ -622,6 +623,18 @@ public:
     };
     const CoopMmoHudState &mmoHudState() const { return _mmoHudState; }
     uint32_t resolveLocalEntityId(uint32_t hostObjectId) const;
+    uint32_t resolveHostEntityId(uint32_t localObjectId) const;
+    bool isRevivableCoopAlly(const Creature &creature) const;
+    struct ClientReviveChannel {
+        uint32_t rescuerHostId {0};
+        uint32_t targetHostId {0};
+        float progress {0.0f};
+    };
+    std::vector<ClientReviveChannel> activeReviveChannels() const;
+    bool isTargetBeingRevived(uint32_t hostOrLocalTargetId) const;
+    net::CommandReject hostStartRevive(Creature &rescuer, Creature &target);
+    bool hostCancelReviveByRescuer(uint32_t rescuerId);
+    bool clientRequestRevive(uint32_t targetHostId, bool active);
     void setAuthoritativeVault(bool enabled) { _authoritativeVault = enabled; }
     bool authoritativeVault() const { return _authoritativeVault; }
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -1193,6 +1206,9 @@ private:
     std::vector<ClientProjectile> _projectiles;
     std::vector<ClientFlyingSaber> _flyingSabers;
     std::map<uint32_t, ClientForceBlades> _clientForceBlades; // by host entity id
+    CoopReviveManager _reviveManager;
+    std::vector<ClientReviveChannel> _clientRevives;
+    void hostPushReviveEvents(const std::vector<ReviveEventOut> &events);
     uint32_t _unmatchedSpawns {0};
     uint32_t _spawnFailures {0};
     uint32_t _idsEqual {0};

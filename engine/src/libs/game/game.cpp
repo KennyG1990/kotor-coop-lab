@@ -1046,10 +1046,12 @@ bool Game::handle(const input::Event &rawEvent) {
     }
     input::Event event = rawEvent;
     bool keyEvent = event.type == input::EventType::KeyDown || event.type == input::EventType::KeyUp;
-    if (keyEvent && !_movie && _screen == Screen::InGame && _cameraType == CameraType::ThirdPerson) {
+    if (keyEvent && !_movie && _screen == Screen::InGame &&
+        (_cameraType == CameraType::ThirdPerson || _cameraType == CameraType::FirstPerson)) {
         auto translation = _keymap.translate(event.key.code);
         if (translation.dispatch) {
             if (event.type == input::EventType::KeyUp) {
+                handleKeyActionUp(*translation.dispatch);
                 return true;
             }
             if (event.key.repeat || dispatchKeyAction(*translation.dispatch)) {
@@ -1061,6 +1063,18 @@ bool Game::handle(const input::Event &rawEvent) {
                 return true;
             }
         }
+    } else if (event.type == input::EventType::KeyUp) {
+        auto translation = _keymap.translate(event.key.code);
+        if (translation.dispatch && handleKeyActionUp(*translation.dispatch)) {
+            return true;
+        }
+    }
+
+    if (_quickWheel.isOpen() &&
+        (_movie || _screen != Screen::InGame ||
+         (_cameraType != CameraType::ThirdPerson && _cameraType != CameraType::FirstPerson) ||
+         _chatInput.isOpen())) {
+        closeQuickWheel(false);
     }
 
     return handleTranslated(event);
@@ -1076,6 +1090,12 @@ bool Game::relativeMouseMode() const {
 }
 
 void Game::releaseHeldInput(const std::vector<input::Event> &releases) {
+    if (_quickWheel.isOpen()) {
+        closeQuickWheel(false);
+    }
+    if (_reviveHoldActive) {
+        cancelHoldRevive();
+    }
     for (auto &event : releases) {
         if (isPopupVisible()) {
             _confirmPopup->handle(event);
@@ -1093,6 +1113,11 @@ bool Game::handleTranslated(const input::Event &event) {
         break;
     case input::EventType::MouseMotion:
         if (handleMouseMotion(event.motion)) {
+            return true;
+        }
+        break;
+    case input::EventType::MouseWheel:
+        if (handleMouseWheel(event.wheel)) {
             return true;
         }
         break;
@@ -1580,6 +1605,42 @@ bool Game::handleKeyDown(const input::KeyEvent &event) {
     if (event.repeat)
         return false;
 
+    if (_quickWheel.isOpen()) {
+        switch (event.code) {
+        case input::KeyCode::Left:
+        case input::KeyCode::Up:
+            _quickWheel.stepSelection(-1);
+            return true;
+        case input::KeyCode::Right:
+        case input::KeyCode::Down:
+            _quickWheel.stepSelection(+1);
+            return true;
+        case input::KeyCode::Escape:
+            closeQuickWheel(false);
+            return true;
+        default:
+            break;
+        }
+    }
+
+    if (_reviveHoldActive) {
+        switch (event.code) {
+        case input::KeyCode::W:
+        case input::KeyCode::A:
+        case input::KeyCode::S:
+        case input::KeyCode::D:
+        case input::KeyCode::Q:
+        case input::KeyCode::Up:
+        case input::KeyCode::Down:
+        case input::KeyCode::Left:
+        case input::KeyCode::Right:
+            cancelHoldRevive();
+            break;
+        default:
+            break;
+        }
+    }
+
     if (handleDeveloperKeyDown(event)) {
         return true;
     }
@@ -1691,10 +1752,34 @@ bool Game::handleDeveloperKeyDown(const input::KeyEvent &event) {
 bool Game::handleMouseMotion(const input::MouseMotionEvent &event) {
     _pointer->setPosition({event.x, event.y});
     _cursorPosition = {event.x, event.y};
+    if (_quickWheel.isOpen()) {
+        _quickWheel.updateSelectionFromCursor({static_cast<float>(event.x), static_cast<float>(event.y)});
+        return true;
+    }
+    return false;
+}
+
+bool Game::handleMouseWheel(const input::MouseWheelEvent &event) {
+    if (_quickWheel.isOpen()) {
+        if (event.y != 0.0f) {
+            _quickWheel.stepSelection(event.y > 0.0f ? -1 : 1);
+        }
+        return true;
+    }
     return false;
 }
 
 bool Game::handleMouseButtonDown(const input::MouseButtonEvent &event) {
+    if (_quickWheel.isOpen()) {
+        if (event.button == input::MouseButton::Right) {
+            closeQuickWheel(false);
+            return true;
+        }
+        if (event.button == input::MouseButton::Left) {
+            closeQuickWheel(true);
+            return true;
+        }
+    }
     if (event.button == input::MouseButton::Middle && _coop && !_movie && _screen == Screen::InGame) {
         // Co-op: the middle button pings, as the CoopPing key does.
         pingAtCursor();

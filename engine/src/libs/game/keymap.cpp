@@ -71,6 +71,9 @@ const std::vector<KeyActionInfo> &keyActionInfos() {
         {KeyAction::CoopChat, "CoopChat", KeyCode::Return, KeyCode::Unknown, true},
         {KeyAction::CoopPing, "CoopPing", KeyCode::N, KeyCode::Unknown, true},
         {KeyAction::TacticalRoll, "TacticalRoll", KeyCode::LeftAlt, KeyCode::Unknown, true},
+        {KeyAction::FormPrev, "FormPrev", KeyCode::F2, KeyCode::Unknown, true},
+        {KeyAction::FormNext, "FormNext", KeyCode::F3, KeyCode::Unknown, true},
+        {KeyAction::QuickWheel, "QuickWheel", KeyCode::Backquote, KeyCode::Unknown, true},
     };
     return infos;
 }

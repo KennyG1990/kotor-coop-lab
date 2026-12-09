@@ -790,6 +790,12 @@ public:
     void clearForceBlades();
     int activeForceBladeCount() const { return _forceBladesTimer > 0.0f ? _forceBladesCount : 0; }
 
+    // Wave 3 REVIVE-1 state
+    bool isReplicaDowned() const { return _replicaDowned; }
+    void setReplicaDowned(bool downed) { _replicaDowned = downed; }
+    void activateReviveGrace(float durationSec);
+    bool isReviveGraceActive() const { return _reviveGraceTimer > 0.0f; }
+
     /**
      * AddMultiClass: the class joins at level 0 (appended, or replacing the
      * second slot) and XP is topped up to the next level's threshold.
@@ -1320,6 +1326,9 @@ private:
     float _forceBladesPhase {0.0f};
     int _forceBladesCount {0};
     std::vector<std::shared_ptr<scene::ModelSceneNode>> _forceBladeNodes;
+    bool _replicaDowned {false};
+    float _reviveGraceTimer {0.0f};
+    std::string _preDeathName;
 
     // END Animation
 

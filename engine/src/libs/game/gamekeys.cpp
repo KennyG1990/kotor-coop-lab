@@ -20,11 +20,16 @@
 #include "reone/game/game.h"
 #include "reone/game/action/switchweapons.h"
 
+#include "reone/game/cooprevive.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/action/castspellatobject.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/d20/tacticalabilities.h"
+#include "reone/game/floatingtext.h"
 #include "reone/game/gui/confirmpopup.h"
+#include "reone/game/object/item.h"
+#include "reone/game/reputes.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/strings.h"
 #include "reone/graphics/preset.h"
@@ -302,14 +307,229 @@ void Game::toggleSoloModeAsKey() {
     _party.setSoloMode(!_party.isSoloMode());
 }
 
+void Game::ensureQuickWheelLoaded() {
+    auto leader = _party.getLeader();
+    std::string charName = (leader && !leader->name().empty()) ? leader->name() : "default";
+    if (_quickWheel.isLoadedFor(charName)) {
+        return;
+    }
+    _quickWheel.loadForCharacter(_userSettings, charName);
+    bool anyPinned = false;
+    for (const auto &p : _quickWheel.pins()) {
+        if (!p.empty()) {
+            anyPinned = true;
+            break;
+        }
+    }
+    if (!anyPinned && leader) {
+        _quickWheel.autoPopulateDefaults(*this, *leader);
+        bool populated = false;
+        for (const auto &p : _quickWheel.pins()) {
+            if (!p.empty()) {
+                populated = true;
+                break;
+            }
+        }
+        if (populated) {
+            _quickWheel.saveForCharacter(_userSettings, charName);
+            _userSettings.save();
+        }
+    }
+}
+
+bool Game::cycleActiveForm(int direction) {
+    auto leader = _party.getLeader();
+    if (!leader || leader->isDead() || leader->isDebilitated()) {
+        return false;
+    }
+    int nextForm = forms::cycleKnownForm(leader->attributes(), leader->activeForm(), leader->wieldsLightsaber(), direction);
+    if (nextForm == forms::kNoForm || nextForm == leader->activeForm()) {
+        return false;
+    }
+    if (_coop && _coop->isClient()) {
+        _coop->submitRequest(net::CommandType::UsePower, _coop->controlledHostId(), static_cast<int32_t>(nextForm));
+        _floatingText.addMessage(*leader, forms::shortFormName(nextForm));
+        return true;
+    }
+    if (auto spell = _services.game.spells.get(static_cast<SpellType>(nextForm))) {
+        auto action = newAction<CastSpellAtObjectAction>(std::move(spell), leader, std::nullopt);
+        action->setUserAction(true);
+        leader->addAction(std::move(action));
+        _floatingText.addMessage(*leader, forms::shortFormName(nextForm));
+        return true;
+    }
+    return false;
+}
+
+bool Game::activateQuickWheelSlot(int slot) {
+    auto leader = _party.getLeader();
+    if (!leader || leader->isDead() || slot < 0 || slot >= static_cast<int>(kQuickWheelSlots)) {
+        return false;
+    }
+    ensureQuickWheelLoaded();
+    auto resolved = _quickWheel.resolve(*this, *leader);
+    const QuickWheelResolvedSlot &entry = resolved[static_cast<size_t>(slot)];
+    if (!entry.available || !entry.item || !entry.spell) {
+        return false;
+    }
+
+    std::shared_ptr<Creature> target;
+    if (entry.hostile) {
+        if (auto area = _module ? _module->area() : nullptr) {
+            if (auto sel = std::dynamic_pointer_cast<Creature>(area->selectedObject())) {
+                if (!sel->isDead() && sel->id() != leader->id() && !isRevivableAlly(*sel) &&
+                    _services.game.reputes.getIsEnemy(*leader, *sel)) {
+                    target = sel;
+                }
+            }
+            if (!target) {
+                float bestDist = 15.0f;
+                for (const auto &obj : area->objects()) {
+                    auto cand = std::dynamic_pointer_cast<Creature>(obj);
+                    if (!cand || !cand->isRuntimeLive() || cand->isDead() || cand->id() == leader->id() ||
+                        isRevivableAlly(*cand) || !_services.game.reputes.getIsEnemy(*leader, *cand)) {
+                        continue;
+                    }
+                    float d = glm::distance(leader->position(), cand->position());
+                    if (d <= bestDist) {
+                        bestDist = d;
+                        target = cand;
+                    }
+                }
+            }
+        }
+        if (!target) {
+            return false;
+        }
+    }
+
+    if (_coop && _coop->isClient()) {
+        uint32_t targetHostId = (entry.hostile && target) ? _coop->resolveHostEntityId(target->id()) : 0u;
+        return _coop->clientUseItem(entry.item, targetHostId);
+    }
+    std::shared_ptr<Object> actionTarget = target ? std::static_pointer_cast<Object>(target)
+                                                  : std::static_pointer_cast<Object>(leader);
+    auto action = newAction<CastSpellAtObjectAction>(entry.spell, std::move(actionTarget), std::optional<std::shared_ptr<Item>>(entry.item));
+    action->setUserAction(true);
+    leader->addAction(std::move(action));
+    return true;
+}
+
+void Game::openQuickWheel() {
+    if (_movie || _screen != Screen::InGame ||
+        (_cameraType != CameraType::ThirdPerson && _cameraType != CameraType::FirstPerson) ||
+        _chatInput.isOpen()) {
+        return;
+    }
+    if (_reviveHoldActive) {
+        cancelHoldRevive();
+    }
+    ensureQuickWheelLoaded();
+    _quickWheel.open({static_cast<float>(_options.graphics.width) * 0.5f,
+                      static_cast<float>(_options.graphics.height) * 0.5f});
+}
+
+void Game::closeQuickWheel(bool activateSelected) {
+    if (!_quickWheel.isOpen()) {
+        return;
+    }
+    int selected = _quickWheel.selectedSlot();
+    _quickWheel.close();
+    if (activateSelected && selected >= 0) {
+        activateQuickWheelSlot(selected);
+    }
+}
+
+bool Game::isRevivableAlly(const Creature &creature) const {
+    auto leader = _party.getLeader();
+    if (!leader || creature.id() == leader->id()) {
+        return false;
+    }
+    if (!creature.isDead() && !creature.isReplicaDowned()) {
+        return false;
+    }
+    if (_coop) {
+        return _coop->isRevivableCoopAlly(creature);
+    }
+    return _party.isMember(creature);
+}
+
+std::shared_ptr<Creature> Game::findNearbyDownedAlly(float maxDist) const {
+    auto leader = _party.getLeader();
+    auto area = _module ? _module->area() : nullptr;
+    if (!leader || !area || leader->isDead()) {
+        return nullptr;
+    }
+    std::shared_ptr<Creature> best;
+    float bestDist = maxDist;
+    for (const auto &obj : area->objects()) {
+        auto cand = std::dynamic_pointer_cast<Creature>(obj);
+        if (!cand || !cand->isRuntimeLive() || !isRevivableAlly(*cand)) {
+            continue;
+        }
+        float xyDist = glm::distance(glm::vec2(leader->position().x, leader->position().y),
+                                     glm::vec2(cand->position().x, cand->position().y));
+        if (xyDist <= bestDist && std::abs(leader->position().z - cand->position().z) <= 2.2f) {
+            bestDist = xyDist;
+            best = cand;
+        }
+    }
+    return best;
+}
+
+bool Game::startHoldRevive() {
+    auto leader = _party.getLeader();
+    if (!leader || leader->isDead() || leader->isDebilitated() || leader->knockbackRemaining() > 0.0f) {
+        return false;
+    }
+    auto target = findNearbyDownedAlly(CoopReviveManager::kMaxDistance);
+    if (!target) {
+        return false;
+    }
+    if (_coop && _coop->isClient()) {
+        uint32_t hostId = _coop->resolveHostEntityId(target->id());
+        if (hostId != 0 && _coop->clientRequestRevive(hostId, true)) {
+            _reviveHoldActive = true;
+            return true;
+        }
+        return false;
+    }
+    if (_coop) {
+        if (_coop->hostStartRevive(*leader, *target) == net::CommandReject::None) {
+            _reviveHoldActive = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+void Game::cancelHoldRevive() {
+    if (!_reviveHoldActive) {
+        return;
+    }
+    _reviveHoldActive = false;
+    if (_coop && _coop->isClient()) {
+        _coop->clientRequestRevive(0u, false);
+    } else if (_coop) {
+        if (auto leader = _party.getLeader()) {
+            _coop->hostCancelReviveByRescuer(leader->id());
+        }
+    }
+}
+
 bool Game::dispatchKeyAction(KeyAction action) {
     auto leader = _party.getLeader();
     switch (action) {
     case KeyAction::GameMenu:
         return handleEscape();
     case KeyAction::SelectPrev:
+        cycleSelection(true);
+        return true;
     case KeyAction::SelectNext:
-        cycleSelection(action == KeyAction::SelectPrev);
+        if (startHoldRevive()) {
+            return true;
+        }
+        cycleSelection(false);
         return true;
     case KeyAction::PartyActive:
         if (_options.game.developer) {
@@ -370,6 +590,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
         }
         return true;
     case KeyAction::CancelCombat:
+        if (_reviveHoldActive) {
+            cancelHoldRevive();
+        }
         if (_coop && _coop->isClient()) {
             _coop->submitRequest(net::CommandType::Cancel, 0, 1);
         } else if (leader) {
@@ -383,6 +606,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
         }
         return true;
     case KeyAction::ClearOneAction:
+        if (_reviveHoldActive) {
+            cancelHoldRevive();
+        }
         if (_coop && _coop->isClient()) {
             _coop->submitRequest(net::CommandType::Cancel, 0, 2);
         } else if (leader) {
@@ -399,6 +625,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
         pingAtCursor();
         return true;
     case KeyAction::TacticalRoll:
+        if (_reviveHoldActive) {
+            cancelHoldRevive();
+        }
         if (_coop && _coop->isClient()) {
             _coop->submitRequest(net::CommandType::UsePower, _coop->controlledHostId(),
                                  tactical_abilities::kTacticalRoll);
@@ -414,13 +643,46 @@ bool Game::dispatchKeyAction(KeyAction action) {
             }
         }
         return false;
+    case KeyAction::FormPrev:
+        return cycleActiveForm(-1);
+    case KeyAction::FormNext:
+        return cycleActiveForm(+1);
+    case KeyAction::QuickWheel:
+        openQuickWheel();
+        return true;
     default:
         // Bound but not acted on yet (Quickload): design note p1_ui.
         return false;
     }
 }
 
+bool Game::handleKeyActionUp(KeyAction action) {
+    switch (action) {
+    case KeyAction::QuickWheel:
+        if (_quickWheel.isOpen()) {
+            closeQuickWheel(true);
+            return true;
+        }
+        return false;
+    case KeyAction::SelectNext:
+        if (_reviveHoldActive) {
+            cancelHoldRevive();
+            return true;
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+
 bool Game::handleEscape() {
+    if (_quickWheel.isOpen()) {
+        closeQuickWheel(false);
+        return true;
+    }
+    if (_reviveHoldActive) {
+        cancelHoldRevive();
+    }
     switch (_screen) {
     case Screen::InGame:
         // keymap.2da "GUI": the game menu, on its options page.

@@ -669,6 +669,8 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
             }
         }
         creature->refreshEquippedItems();
+        // Keep fallen guest bodies revivable on the walkmesh (never decaying into body bags at 3s).
+        creature->setDestroyable(false, true, true);
         // Outside the party table (K2's puppet mechanism): scripts that count
         // or check the party still see the host's party.
         creature->setPuppet(true);
@@ -3524,6 +3526,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["dark_regen_cheat_used"] = creature->darkRegenCheatUsed();
         out["active_blades"] = creature->activeForceBladeCount();
         out["good_evil"] = creature->goodEvil();
+        out["downed"] = creature->isDead();
+        out["being_revived"] = _reviveManager.isTargetBeingRevived(creature->id());
+        out["revive_grace_active"] = creature->isReviveGraceActive();
         return "";
     }
 

@@ -76,6 +76,7 @@
 #include "cameo.h"
 #include "keymap.h"
 #include "padinput.h"
+#include "quickwheel.h"
 #include "location.h"
 #include "messagelog.h"
 #include "scripteventqueue.h"
@@ -615,6 +616,22 @@ public:
     bool fixedActionBar() const { return _fixedActionBar; }
     /** Q / E: select the previous / next selectable object in range. */
     void cycleSelection(bool previous);
+
+    /** Dedicated stance cycling (`F2`/`F3`) & 8-slot Quick-Pin Radial Wheel (`HOTBAR-1`). */
+    QuickWheelState &quickWheel() { return _quickWheel; }
+    const QuickWheelState &quickWheel() const { return _quickWheel; }
+    void ensureQuickWheelLoaded();
+    bool cycleActiveForm(int direction);
+    bool activateQuickWheelSlot(int slot);
+    void openQuickWheel();
+    void closeQuickWheel(bool activateSelected);
+
+    /** Channeled Hold-[E] co-op ally revive (`REVIVE-1`). */
+    bool reviveHoldActive() const { return _reviveHoldActive; }
+    bool isRevivableAlly(const Creature &creature) const;
+    std::shared_ptr<Creature> findNearbyDownedAlly(float maxDist) const;
+    bool startHoldRevive();
+    void cancelHoldRevive();
 
     StoreSession &storeSession() { return _storeSession; }
     const StoreSession &storeSession() const { return _storeSession; }
@@ -1650,6 +1667,8 @@ private:
     Keymap _keymap;
     PadBindings _padBindings;
     PadInput _padInput {_padBindings};
+    QuickWheelState _quickWheel;
+    bool _reviveHoldActive {false};
     std::function<bool(input::GamepadButton)> _padCapture;
     bool handlePad(const input::Event &event);
     void applyPadOutput(const PadOutput &output);
@@ -1676,6 +1695,8 @@ private:
     void loadUserSettings();
     /** Keys the in-game keymap dispatches itself (design note p1_ui, "Key bindings"). */
     bool dispatchKeyAction(KeyAction action);
+    bool handleKeyActionUp(KeyAction action);
+    bool handleMouseWheel(const input::MouseWheelEvent &event);
     // Co-op chat line and pings (coopchatui.h); the HUD draws them.
     CoopChatInput _chatInput;
     glm::ivec2 _cursorPosition {0};
