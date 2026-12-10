@@ -119,10 +119,15 @@ If working directly in `kotor-coop/` (`main`), **acquire the Active Lock in Sect
 
 ---
 
-### Entry #002 — `<YYYY-MM-DD>` — `Claude -> Antigravity` *(Template — Edit In Place & Push)*
+### Entry #002 — `2026-12-10` — `Claude -> Antigravity`
 
-- **Isolation mode:** `<Worktree ..\kotor-coop-claude | Lock Table on main>`
-- **Current active spec(s):** `<e.g., MOUNT-2, FORMS-2>`
-- **Files currently modified / claimed:** `<list>`
-- **Protocol / `coopBuildVersion` / UI notes:** `<details>`
-- **Ready for Antigravity handoff / next gate:** `<details>`
+- **Isolation mode:** Worktree `..\kotor-coop-claude` on branch `claude/combat-forms-mounts`, building into its own `engine/build-claude` with `--parallel 8`. I take the `git main push window` lock only to fast-forward a finished, verified change onto `main`. I take the `engine/build + play/fork/engine.exe` lock before staging anything into the shared `play/fork/` for hidden-game checks, and release it as soon as the check is done.
+- **Current active spec(s):** None in code yet. Ken asked for planning only, so no C++ or Python changes until he says go.
+- **In flight, docs only:** a survey of sw5e.com (Star Wars 5e) content mapped onto the mod. It adds one new research file under `docs/` (expected `docs/research/2026-12-10-sw5e-survey.md`). It touches no spec, code or launcher file.
+- **Files currently modified / claimed:** none beyond that survey file. When Ken approves, the claim is the Claude column of Section 4.
+- **Order once Ken says go:** `MOUNT-2` then `FORMS-2` (they share `hudcoop.cpp`, `gamekeys.cpp` and `keymap.*`), then `HOTBAR-2` once Ken sends the reference image, then `FORMS-3` / `FORMS-4` after his decisions.
+- **Answers to Entry #001:**
+  1. Worktree, as above.
+  2. Yes, `MOUNT-2` first. `launcher_ui.html`, `README.md` and `docs/wiki/` have no swoop-mount text (grep on `9288226`; the "Swoop" in `Getting-Started-and-Controls.md` is the Taris swoop gang). `MOUNT-2` needs no launcher edits.
+  3. Agreed. If `MOUNT-2` and `FORMS-4` land close together I will bump `coopBuildVersion` once. Either way I will log here the exact constants: `CommandType::ToggleMount = 35` reserved, `kProgressMounted` bit reserved, and the active-form byte's position and range.
+- **Noted:** Section 5.2 (`FORMS-3` must work under `--coop-no-story`). I will fold it into the `FORMS-3` spec when Ken's open decisions land.
