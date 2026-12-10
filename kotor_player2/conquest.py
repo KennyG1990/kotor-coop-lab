@@ -615,10 +615,12 @@ class ConquestManager:
         pname = str(player_name or '').strip() or 'Traveller'
         fid = str(faction_id or '').strip().lower()
 
-        if not math.isfinite(ts) or ts < 0.0:
+        if isinstance(ts, bool) or not math.isfinite(ts) or ts < 0.0:
             return {'ok': False, 'reason': 'invalid_timestamp', 'zone_id': zid, 'message': 'Invalid conquest clock timestamp.'}
 
         if delta is not None:
+            if isinstance(delta, bool):
+                return {'ok': False, 'reason': 'invalid_delta', 'zone_id': zid, 'message': 'Capture pressure must be a finite positive number.'}
             try:
                 raw_d = float(delta)
             except (TypeError, ValueError):

@@ -10,7 +10,31 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime as _dt
+import math
 import random
+
+
+def _safe_int(val, default: int = 0) -> int:
+    if isinstance(val, bool) or val is None:
+        return int(default)
+    if isinstance(val, float) and not math.isfinite(val):
+        return int(default)
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        return int(default)
+
+
+def _parse_pos_int(val) -> int:
+    if isinstance(val, bool) or val is None:
+        return 0
+    if isinstance(val, float) and not math.isfinite(val):
+        return 0
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return parsed if parsed > 0 else 0
 
 
 MAX_STREAK_WEEKS = 3
@@ -128,12 +152,12 @@ class WeeklyBountyManager:
         if not isinstance(wb, dict):
             wb = {}
         completed_weeks = [str(x) for x in (wb.get('completed_weeks') or ()) if x][-12:]
-        streak = max(0, min(MAX_STREAK_WEEKS, int(wb.get('bounty_streak') or 0)))
+        streak = max(0, min(MAX_STREAK_WEEKS, _safe_int(wb.get('bounty_streak'), 0)))
 
         stored_wk = str(wb.get('week_key') or '')
         if stored_wk != cur_wk:
             # Keep streak only if the player finished the immediately prior ISO week (or first initialize).
-            if stored_wk and stored_wk != prev_wk and prev_wk not in completed_weeks:
+            if stored_wk and prev_wk not in completed_weeks:
                 streak = 0
             wb = {
                 'week_key': cur_wk,
@@ -144,7 +168,14 @@ class WeeklyBountyManager:
             }
             prec['weekly_bounties'] = wb
         else:
-            wb.setdefault('progress', {'cull': 0, 'contract': 0, 'elite': 0})
+            raw_prog = wb.get('progress')
+            if isinstance(raw_prog, dict):
+                wb['progress'] = {
+                    slot_k: max(0, _safe_int(raw_prog.get(slot_k), 0))
+                    for slot_k in ('cull', 'contract', 'elite')
+                }
+            else:
+                wb['progress'] = {'cull': 0, 'contract': 0, 'elite': 0}
             wb.setdefault('claimed', [])
             wb['completed_weeks'] = completed_weeks
             wb['bounty_streak'] = streak
@@ -152,7 +183,7 @@ class WeeklyBountyManager:
 
     @staticmethod
     def streak_multiplier(streak: int) -> float:
-        capped = max(0, min(MAX_STREAK_WEEKS, int(streak or 0)))
+        capped = max(0, min(MAX_STREAK_WEEKS, _safe_int(streak, 0)))
         return round(1.0 + capped * STREAK_BONUS_PER_WEEK, 2)
 
     def evaluate_title_unlocks(self, prec: dict) -> list[str]:
@@ -168,13 +199,13 @@ class WeeklyBountyManager:
                 unlocked.append(tid)
                 newly.append(tid)
 
-        align = int(prec.get('alignment', 50))
-        lvl = max(1, int(prec.get('last_level') or 1))
-        rep = prec.get('reputation') or {}
-        wb = prec.get('weekly_bounties') or {}
+        align = _safe_int(prec.get('alignment'), 50)
+        lvl = max(1, _safe_int(prec.get('last_level'), 1))
+        rep = prec.get('reputation') if isinstance(prec.get('reputation'), dict) else {}
+        wb = prec.get('weekly_bounties') if isinstance(prec.get('weekly_bounties'), dict) else {}
         claimed = list(wb.get('claimed') or ())
         comp_weeks = list(wb.get('completed_weeks') or ())
-        streak = int(wb.get('bounty_streak') or 0)
+        streak = _safe_int(wb.get('bounty_streak'), 0)
 
         if align >= 90:
             _unlock('light_savior')
@@ -182,21 +213,21 @@ class WeeklyBountyManager:
             _unlock('darth')
         if lvl >= 10 and 40 <= align <= 60:
             _unlock('gray_sentinel')
-        if int(prec.get('weekly_bounties_claimed') or 0) >= 1 or claimed or comp_weeks:
+        if _safe_int(prec.get('weekly_bounties_claimed'), 0) >= 1 or claimed or comp_weeks:
             _unlock('bounty_hunter')
         if comp_weeks or len(claimed) >= 3:
             _unlock('guild_master')
         if streak >= MAX_STREAK_WEEKS:
             _unlock('apex_tracker')
-        if int(prec.get('events_completed') or 0) >= 1:
+        if _safe_int(prec.get('events_completed'), 0) >= 1:
             _unlock('galaxy_hero')
-        if int(prec.get('mercs_hired_total') or 0) >= 1:
+        if _safe_int(prec.get('mercs_hired_total'), 0) >= 1:
             _unlock('merc_captain')
-        if int(rep.get('jedi_order', 0)) >= 450:
+        if _safe_int(rep.get('jedi_order'), 0) >= 450:
             _unlock('jedi_master')
-        if int(rep.get('sith_academy', 0)) >= 450:
+        if _safe_int(rep.get('sith_academy'), 0) >= 450:
             _unlock('sith_lord')
-        if int(rep.get('mandalorians', 0)) >= 250:
+        if _safe_int(rep.get('mandalorians'), 0) >= 250:
             _unlock('mandalorian')
 
         prec['unlocked_titles'] = unlocked
@@ -210,7 +241,8 @@ class WeeklyBountyManager:
         return generate_weekly_bounties(yr, wk_num, server_seed=seed, galaxy_mode=gmode)
 
     def record_progress(self, daemon, pname: str, slot: str, delta: int = 1, *, ts: float | None = None) -> int:
-        if not pname or int(delta) <= 0:
+        step = _parse_pos_int(delta)
+        if not pname or step <= 0:
             return 0
         prec = daemon._ensure_player(pname, mark_dirty=True)
         wb = self.ensure_state(prec, ts=ts)
@@ -218,8 +250,8 @@ class WeeklyBountyManager:
         spec = contracts.get(slot)
         if spec is None:
             return 0
-        cur = int((wb['progress'] or {}).get(slot, 0))
-        nxt = min(int(spec['target']), cur + int(delta))
+        cur = max(0, _safe_int((wb['progress'] or {}).get(slot), 0))
+        nxt = min(int(spec['target']), cur + step)
         wb['progress'][slot] = nxt
         self.evaluate_title_unlocks(prec)
         return nxt

@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from kotor_player2 import (  # noqa: E402
+    conquest as conquest_mod,
     dynamic_quests as dq_mod,
     factions as fac_mod,
     mmo_comlink as comlink_mod,
@@ -572,6 +573,39 @@ class FactionCareerDoctrineAndCensureTests(unittest.TestCase):
             settings_page._validate_spec(spec_raw)
             self.assertIn('Atonement Penance', spec_raw['rows'][1])
             self.assertFalse(any('(!' in r for r in spec_raw['rows']))
+
+    def test_reputation_and_conquest_pressure_reject_bool_nan_inf_safely(self):
+        # 1. Negative: award_reputation rejects bool, NaN, Inf, -Inf, None, non-numeric without mutating or raising
+        for bad_delta in (True, False, float('nan'), float('inf'), -float('inf'), None, 'bad'):
+            prec = {'reputation': {'jedi_order': 50}}
+            res = fac_mod.award_reputation(prec, 'jedi_order', bad_delta)
+            self.assertFalse(res['ok'], f'Expected failure for delta={bad_delta!r}')
+            self.assertEqual(res['old'], 50)
+            self.assertEqual(res['new'], 50)
+            self.assertEqual(prec['reputation']['jedi_order'], 50)
+
+        # Positive: valid +100 reputation deducts 50% from rivals cleanly
+        prec_ok = {'affiliations': ['jedi_order'], 'reputation': {'jedi_order': 50, 'sith_academy': 120}}
+        ok_res = fac_mod.award_reputation(prec_ok, 'jedi_order', 100)
+        self.assertTrue(ok_res['ok'])
+        self.assertEqual(prec_ok['reputation']['jedi_order'], 150)
+        self.assertEqual(prec_ok['reputation']['sith_academy'], 70)
+
+        # 2. Query helpers survive corrupt NaN/None reputation entries without raising
+        corrupt_prec = {'affiliations': ['jedi_order'], 'reputation': {'jedi_order': float('nan'), 'sith_academy': None}}
+        self.assertIsInstance(fac_mod.passive_bonuses_for_player(corrupt_prec), dict)
+        self.assertEqual(fac_mod.active_rival_conflicts(corrupt_prec, 'jedi_order'), [])
+        ok_acc, _ = fac_mod.can_access_faction_feature(corrupt_prec, 'jedi_order', min_rep=100)
+        self.assertFalse(ok_acc)
+
+        # 3. ConquestManager rejects boolean base_pressure cleanly while accepting positive finite float pressure
+        with tempfile.TemporaryDirectory() as tmp:
+            cm = conquest_mod.ConquestManager(Path(tmp))
+            bad_c = cm.award_war_kill_pressure('danm14aa', 'Pilot', 'jedi_order', base_pressure=True)
+            self.assertFalse(bad_c['ok'])
+            self.assertEqual(bad_c['reason'], 'invalid_delta')
+            ok_c = cm.award_war_kill_pressure('danm14aa', 'Pilot', 'jedi_order', base_pressure=12.5)
+            self.assertTrue(ok_c['ok'])
 
 
 if __name__ == '__main__':

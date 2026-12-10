@@ -1,0 +1,4 @@
+# Enforce LF line endings for POSIX shell scripts and systemd service templates
+# so Windows checkouts with core.autocrlf=true never inject CRLF into Linux scripts.
+*.sh text eol=lf
+*.service.template text eol=lf

@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-10",
+  "base_commit": "10bfee1",
+  "slice": "vps-lf-bounty-streak-and-faction-conquest-hardening",
+  "status": "VERIFIED",
+  "scope": {
+    "modified_files": [
+      ".gitattributes",
+      "kotor_player2/mmo_bounties.py",
+      "kotor_player2/factions.py",
+      "kotor_player2/conquest.py",
+      "tests/test_vps_portability_and_deploy.py",
+      "tests/test_weekly_bounties_and_titles.py",
+      "tests/test_factions.py"
+    ],
+    "fixes": [
+      ".gitattributes: enforce `text eol=lf` for all `*.sh` and `*.service.template` files so Windows checkouts with `core.autocrlf=true` never convert Linux VPS scripts or systemd unit templates to CRLF.",
+      "mmo_bounties.py: closed infinite weekly-bounty streak exploit where logging in on week W+1 with 0 completions preserved streak indefinitely (changed `if stored_wk and stored_wk != prev_wk and prev_wk not in completed_weeks` to `if stored_wk and prev_wk not in completed_weeks`), plus `_safe_int`/`_parse_pos_int` rejecting bool/NaN/Inf/non-int values.",
+      "factions.py: added `_parse_rep_int` and `_safe_rep_int` so `award_reputation`, `passive_bonuses_for_player`, `active_rival_conflicts`, and `can_access_faction_feature` reject bool/NaN/Inf/None cleanly without crashing or corrupting reputation state.",
+      "conquest.py: explicitly rejected boolean `delta` and `ts` in `_apply_pressure_unlocked` instead of coercing `True` to `1.0`."
+    ]
+  },
+  "checks": [
+    {
+      "name": "vps_config_bounties_factions_conquest_councils_specs_pytest",
+      "command": "pytest -q tests/test_vps_portability_and_deploy.py tests/test_mmo_config_and_dev_harness.py tests/test_weekly_bounties_and_titles.py tests/test_factions.py tests/test_conquest.py tests/test_ailive_councils.py tests/test_spec_sheets.py",
+      "passed": 49,
+      "failed": 0,
+      "duration_sec": 27.34
+    },
+    {
+      "name": "git_autocrlf_true_worktree_lf_verification",
+      "detail": "Checked out committed HEAD into an isolated detached worktree with `git -c core.autocrlf=true worktree add --detach`, confirmed zero CR (`\\r`) bytes in tools/vps/setup_hetzner_ubuntu.sh, tools/vps/kotor-unscripted-mmo.service.template, and tools/vps/xvfb-kotor.service.template, and removed temporary worktree cleanly."
+    }
+  ]
+}

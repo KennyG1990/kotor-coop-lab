@@ -297,3 +297,21 @@ def test_hetzner_bash_and_systemd_templates_hygiene():
     assert 'LIBGL_ALWAYS_SOFTWARE=1' not in svc_text
     # Ensure zero hardcoded user paths or non-documentation public IPs
     assert not re.search(r'(?:C:\\\\Users|G:\\\\DEV_ENV|/home/[A-Za-z]+)', sh_text + svc_text)
+
+    # Ensure root .gitattributes enforces LF on Linux shell scripts and systemd templates
+    gitattrs = (ROOT / '.gitattributes').read_text(encoding='utf-8')
+    assert '*.sh text eol=lf' in gitattrs
+    assert '*.service.template text eol=lf' in gitattrs
+    if (ROOT / '.git').exists() and shutil.which('git'):
+        attr_chk = subprocess.run(
+            [
+                'git', '-C', str(ROOT), 'check-attr', 'eol', '--',
+                'tools/vps/setup_hetzner_ubuntu.sh',
+                'tools/vps/kotor-unscripted-mmo.service.template',
+                'tools/vps/xvfb-kotor.service.template',
+            ],
+            capture_output=True, text=True, timeout=10,
+        )
+        assert attr_chk.returncode == 0
+        for fname in ('setup_hetzner_ubuntu.sh', 'kotor-unscripted-mmo.service.template', 'xvfb-kotor.service.template'):
+            assert f'tools/vps/{fname}: eol: lf' in attr_chk.stdout

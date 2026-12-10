@@ -122,6 +122,53 @@ class WeeklyBountyAndTitleTests(unittest.TestCase):
             menu_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox send_menu '))
             settings_page._validate_spec(json.loads(base64.b64decode(menu_cmd.split()[-1]).decode('utf-8')))
 
+    def test_infinite_streak_exploit_closed_and_numeric_guards(self) -> None:
+        mgr = bounties_mod.WeeklyBountyManager()
+        t_w49 = dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.timezone.utc).timestamp()
+        t_w50 = dt.datetime(2026, 12, 10, 12, 0, tzinfo=dt.timezone.utc).timestamp()
+        t_w51 = dt.datetime(2026, 12, 17, 12, 0, tzinfo=dt.timezone.utc).timestamp()
+
+        # Negative / Exploit: Finishing W49, logging in W50 without finishing W50, then logging in W51 MUST reset streak
+        prec: dict = {'alignment': 50}
+        wb49 = mgr.ensure_state(prec, ts=t_w49)
+        wb49['bounty_streak'] = 2
+        wb49['completed_weeks'].append('2026-W49')
+
+        wb50 = mgr.ensure_state(prec, ts=t_w50)
+        self.assertEqual(wb50['bounty_streak'], 2)
+
+        wb51_incomplete = mgr.ensure_state(prec, ts=t_w51)
+        self.assertEqual(wb51_incomplete['week_key'], '2026-W51')
+        self.assertEqual(wb51_incomplete['bounty_streak'], 0)
+
+        # Positive: Finishing W50 before rolling into W51 preserves streak cleanly
+        prec2: dict = {'alignment': 50}
+        wb2_50 = mgr.ensure_state(prec2, ts=t_w50)
+        wb2_50['bounty_streak'] = 2
+        wb2_50['completed_weeks'].append('2026-W50')
+        wb2_51 = mgr.ensure_state(prec2, ts=t_w51)
+        self.assertEqual(wb2_51['bounty_streak'], 2)
+
+        # Numeric & corrupt-state hardening on record_progress, ensure_state, and evaluate_title_unlocks
+        with tempfile.TemporaryDirectory() as td:
+            host = _BountyFakeHost()
+            daemon = srv_mod.SandboxServerDaemon(
+                ROOT,
+                host,
+                Path(td),
+                srv_mod.SandboxServerConfig(zone_id='tar_m03aa'),
+                seed=22,
+            )
+            for bad_delta in (True, False, -5, 0, float('nan'), float('inf'), 'abc', None):
+                self.assertEqual(mgr.record_progress(daemon, 'Vader', 'cull', bad_delta), 0)
+            self.assertEqual(mgr.record_progress(daemon, 'Vader', 'cull', 2), 2)
+
+        corrupt_prec = {'alignment': float('nan'), 'last_level': float('inf'), 'weekly_bounties': {'week_key': '2026-W50', 'bounty_streak': float('nan'), 'progress': {'cull': float('nan')}}}
+        wb_clean = mgr.ensure_state(corrupt_prec, ts=t_w50)
+        self.assertEqual(wb_clean['bounty_streak'], 0)
+        self.assertEqual(wb_clean['progress']['cull'], 0)
+        self.assertIsInstance(mgr.evaluate_title_unlocks(corrupt_prec), list)
+
 
 if __name__ == '__main__':
     unittest.main()

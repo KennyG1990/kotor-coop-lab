@@ -9,6 +9,7 @@ Defines all 11 joinable orders, gangs, syndicates, tribes, and secret societies 
   GenoHaradan (`manm26ab`), Republic Fleet Command (`manm26ae`)
 """
 from dataclasses import dataclass
+import math
 import time
 
 
@@ -703,7 +704,7 @@ def passive_bonuses_for_player(prec: dict) -> dict:
         spec = FACTION_BY_ID.get(fid)
         if not spec:
             continue
-        rep = int(rep_map.get(fid, 0))
+        rep = _safe_rep_int(rep_map.get(fid), 0)
         for perk in unlocked_perks_for_rep(spec, rep):
             xp_bonus += float(perk.xp_bonus)
             credit_bonus += float(perk.credit_bonus)
@@ -755,6 +756,22 @@ def effective_rivals(faction_id: str) -> tuple[str, ...]:
     return tuple(sorted(rivals))
 
 
+def _parse_rep_int(val) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, float) and not math.isfinite(val):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _safe_rep_int(val, default: int = 0) -> int:
+    parsed = _parse_rep_int(val)
+    return parsed if parsed is not None else int(default)
+
+
 def apply_reputation_delta(prec: dict, faction_id: str, delta: int, *, floor: int = 0) -> dict:
     """Apply positive or negative reputation change, deducting 50% from rivals on positive gains."""
     fid = str(faction_id or '').strip().lower()
@@ -762,9 +779,11 @@ def apply_reputation_delta(prec: dict, faction_id: str, delta: int, *, floor: in
     if spec is None or not isinstance(prec, dict):
         return {'ok': False, 'faction_id': '', 'old': 0, 'new': 0, 'rival_changes': {}, 'revoked_perks': []}
 
-    d = int(delta)
     rep_map = dict(prec.get('reputation') or {})
-    old = int(rep_map.get(fid, 0))
+    old = _safe_rep_int(rep_map.get(fid), 0)
+    d = _parse_rep_int(delta)
+    if d is None:
+        return {'ok': False, 'faction_id': fid, 'old': old, 'new': old, 'rival_changes': {}, 'revoked_perks': []}
     if d == 0:
         prec['reputation'] = rep_map
         return {'ok': True, 'faction_id': fid, 'old': old, 'new': old, 'rival_changes': {}, 'revoked_perks': []}
@@ -803,14 +822,14 @@ def apply_reputation_delta(prec: dict, faction_id: str, delta: int, *, floor: in
         rep_map[fid] = new
         loss = max(1, int(round(d * 0.50)))
         for rid in effective_rivals(fid):
-            r_old = int(rep_map.get(rid, 0))
+            r_old = _safe_rep_int(rep_map.get(rid), 0)
             if r_old > 0:
                 r_new = max(0, r_old - loss)
                 rep_map[rid] = r_new
                 rival_changes[rid] = (r_old, r_new)
                 _prune_perks_for(rid, r_new)
     else:
-        new = max(int(floor), old + d)
+        new = max(_safe_rep_int(floor, 0), old + d)
         rep_map[fid] = new
         _prune_perks_for(fid, new)
 
@@ -834,7 +853,7 @@ def active_rival_conflicts(prec: dict, faction_id: str) -> list[tuple[str, int]]
     rep_map = (prec or {}).get('reputation') or {}
     out: list[tuple[str, int]] = []
     for rid in effective_rivals(faction_id):
-        val = int(rep_map.get(rid, 0))
+        val = _safe_rep_int(rep_map.get(rid), 0)
         if val >= RIVAL_BLOCK_THRESHOLD:
             out.append((rid, val))
     return out
@@ -846,9 +865,10 @@ def can_access_faction_feature(prec: dict, faction_id: str, min_rep: int = 100) 
     spec = FACTION_BY_ID.get(fid)
     if spec is None:
         return False, 'Unknown faction.'
-    rep = int(((prec or {}).get('reputation') or {}).get(fid, 0))
-    if rep < int(min_rep):
-        return False, f'Requires {int(min_rep)} {spec.name} standing (current: {rep}).'
+    rep = _safe_rep_int(((prec or {}).get('reputation') or {}).get(fid), 0)
+    min_req = _safe_rep_int(min_rep, 100)
+    if rep < min_req:
+        return False, f'Requires {min_req} {spec.name} standing (current: {rep}).'
     for rid, r_rep in active_rival_conflicts(prec or {}, fid):
         r_name = FACTION_BY_ID[rid].name if rid in FACTION_BY_ID else rid
         return False, f'Blocked by rival standing: {r_name} ({r_rep} >= {RIVAL_BLOCK_THRESHOLD}).'
