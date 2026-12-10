@@ -13,6 +13,7 @@ from . import (
     mmo_economy as econ,
     mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
+    mmo_ship_fleet as fleet_mod,
     sandbox as sandbox_mod,
     settings_page,
     story_director as story_mod,
@@ -213,12 +214,13 @@ def open_bank_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     bag_lbl = f"Vault {econ.display_name_for(first_bag)}"[:38] if first_bag else 'Vault First Bag Item'
     first_bank = bitems[0] if bitems else None
     w_lbl = f"Withdraw {first_bank.get('name') or first_bank.get('resref')}"[:40] if first_bank else 'Withdraw Vault Item #1'
+    max_slots = econ.max_bank_slots_for(prec)
     spec = {
         'button': 'Galactic Comlink',
         'title': 'GALACTIC VAULT BANK',
         'text': (
             f'Wallet: {wallet_cr} cr | Vault: {bank_cr} cr\n'
-            f'Vaulted Stacks: {len(bitems)}/{econ.MAX_BANK_SLOTS}\n'
+            f'Vaulted Stacks: {len(bitems)}/{max_slots}\n'
             f'Shares safely across K1 & K2 epochs.'
         ),
         'rows': [
@@ -287,49 +289,282 @@ def open_character_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
     )
 
 
-def open_ship_hangar_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
-    """Open unlockable phased Starship Hangar selector & boarding control (`SHIP-1`)."""
+def open_ship_hangar_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Open paginated Starship Hangar selector, Orbital Shuttle & Fleet Ops link (`SHIP-1`/`SHIP-2`)."""
     hulls = daemon._available_ship_hulls()
     prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    fleet_mod.ensure_fleet_fields(prec)
     unlocked = set(daemon._player_unlocked_ships(prec))
     active = daemon._active_ship_hull_for(pname, refresh_owner=True)
 
+    chunk_size = 3
+    total_pages = max(1, (len(hulls) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = hulls[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+
+    orbit = fleet_mod.staged_orbit_for(prec, active.key)
+    orbit_str = f" @ {orbit}" if orbit else ''
     lines = [
-        f"Active Flagship: {active.name}",
-        f"Unlocked: {len(unlocked)}/{len(hulls)} hulls (Non-Flight Phased Base)",
+        f"Active: {active.short_name}{orbit_str}",
+        f"Unlocked: {len(unlocked)}/{len(hulls)} hulls (Page {cur_page + 1}/{total_pages})",
     ]
     rows = []
     actions = []
-    for idx, h in enumerate(hulls[:4], 1):
+    for idx, h in enumerate(chunk, 1):
+        h_orbit = fleet_mod.staged_orbit_for(prec, h.key)
+        orb_hint = f" @{h_orbit}" if h_orbit else ''
         if h.key == active.key:
             tag = 'ACTIVE'
-            act_row = f"{idx}. Board {h.short_name} [ACTIVE]"[:62]
+            act_row = f"{idx}. Board {h.short_name}{orb_hint} [ACTIVE]"[:62]
             act_cb = lambda g=guest_entry, p=pname, hk=h.key: daemon._board_ship(p, g, hk)
         elif h.key in unlocked:
             tag = 'OWNED'
-            act_row = f"{idx}. Select Flagship: {h.short_name}"[:62]
-            act_cb = lambda c=int(cid), p=pname, g=guest_entry, hk=h.key: (
+            act_row = f"{idx}. Select: {h.short_name}{orb_hint}"[:62]
+            act_cb = lambda c=int(cid), p=pname, g=guest_entry, hk=h.key, pg=cur_page: (
                 daemon._select_ship_hull(p, g, hk),
-                open_ship_hangar_menu(daemon, c, p, g),
+                open_ship_hangar_menu(daemon, c, p, g, page=pg),
             )
         else:
             c_val, d_note = daemon._effective_hull_unlock_cost(pname, h)
             tag = f"{c_val}cr ({d_note})"
             act_row = f"{idx}. Unlock {h.short_name} ({c_val}cr)"[:62]
-            act_cb = lambda c=int(cid), p=pname, g=guest_entry, hk=h.key: (
+            act_cb = lambda c=int(cid), p=pname, g=guest_entry, hk=h.key, pg=cur_page: (
                 daemon._unlock_ship_hull(p, g, hk),
-                open_ship_hangar_menu(daemon, c, p, g),
+                open_ship_hangar_menu(daemon, c, p, g, page=pg),
             )
         lines.append(f"{idx}. {h.name} [{tag}]")
         rows.append(act_row)
         actions.append(act_cb)
 
-    rows.append(f"{len(rows) + 1}. < Back to World & Combat"[:62])
-    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_world_combat_menu(daemon, c, p, g))
+    rows.append(f"{len(rows) + 1}. Fleet Ops (Stage, Crew & Bays)"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_ship_fleet_menu(daemon, c, p, g))
+    if total_pages > 1:
+        nxt = (cur_page + 1) % total_pages
+        rows.append(f"{len(rows) + 1}. Next Hulls ({nxt + 1}/{total_pages}) >>"[:62])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_ship_hangar_menu(daemon, c, p, g, page=np))
+    else:
+        rows.append(f"{len(rows) + 1}. < Back to World & Combat"[:62])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_world_combat_menu(daemon, c, p, g))
 
     spec = settings_page._validate_spec({
         'button': 'Starship Hangar',
-        'title': 'STARSHIP HANGAR // FLAGSHIPS',
+        'title': f'STARSHIP HANGAR ({cur_page + 1}/{total_pages})'[:40],
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
+def open_ship_fleet_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    """Fleet Staging, Crew Roster, Fuel Escrow, Deck Homestead Bays & Salvage Ops (`SHIP-2`)."""
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    fleet_mod.ensure_fleet_fields(prec)
+    active = daemon._active_ship_hull_for(pname, refresh_owner=True)
+    orbit = fleet_mod.staged_orbit_for(prec, active.key)
+    orbit_lbl = orbit or 'Docked Port'
+    crew_cnt = sum(1 for e in prec['ship_crew'].values() if isinstance(e, dict) and int(e.get('rank') or 0) > 0)
+    bay_lvls = sum(int(v or 0) for v in (prec['ship_upgrades'].get(active.key) or {}).values())
+    missions_n = len(prec['ship_missions'])
+    cur_z = str(getattr(getattr(daemon, 'zone', None), 'zone_id', '') or '').lower()
+    shuttle_lbl = (
+        '1. Shuttle: Ebon <-> Capital Ship'
+        if sandbox_mod.is_ship_zone(cur_z)
+        else '1. Stage Flagship in Orbit'
+    )
+    shuttle_cb = (
+        (lambda p=pname, g=guest_entry: (
+            daemon._say_to_player(p, g, fleet_mod.shuttle_to_ship(daemon, g, p, '')[1]),
+        ))
+        if sandbox_mod.is_ship_zone(cur_z)
+        else (lambda c=int(cid), p=pname, g=guest_entry: open_ship_staging_menu(daemon, c, p, g, page=0))
+    )
+    lines = [
+        f"Flagship: {active.short_name} @ {orbit_lbl}",
+        f"Fuel Escrow: {prec['ship_fuel_escrow']} cr | Crew: {crew_cnt}/5",
+        f"Active Hull Upgrades: {bay_lvls} tiers | Salvage: {missions_n}/{fleet_mod.MISSION_MAX_ACTIVE}",
+        'Invest credits into orbital mobility, crew & bays.',
+    ]
+    spec = settings_page._validate_spec({
+        'button': 'Fleet Ops',
+        'title': 'FLAGSHIP FLEET & HOMESTEAD OPS',
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': [
+            shuttle_lbl,
+            '2. Orbital Staging & Fuel Jump',
+            '3. Crew Roster, Captains & Escrow',
+            '4. Homestead Deck Upgrade Bays',
+            '5. Quartermaster Salvage (Ore / Claim)',
+        ],
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            shuttle_cb,
+            lambda c=int(cid), p=pname, g=guest_entry: open_ship_staging_menu(daemon, c, p, g, page=0),
+            lambda c=int(cid), p=pname, g=guest_entry: open_ship_crew_menu(daemon, c, p, g, page=0),
+            lambda c=int(cid), p=pname, g=guest_entry: open_ship_upgrades_menu(daemon, c, p, g, page=0),
+            lambda c=int(cid), p=pname, g=guest_entry: (
+                daemon._say_to_player(
+                    p, g,
+                    (fleet_mod.claim_salvage_missions(daemon, p)[1]
+                     if prec['ship_missions']
+                     else fleet_mod.start_salvage_mission(daemon, g, p, 'ore')[1]),
+                ),
+                open_ship_fleet_menu(daemon, c, p, g),
+            ),
+        ],
+    )
+
+
+def open_ship_staging_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    fleet_mod.ensure_fleet_fields(prec)
+    active = daemon._active_ship_hull_for(pname, refresh_owner=True)
+    jump_cost, j_note = fleet_mod.effective_jump_cost(daemon, pname, active.key, prec=prec)
+    gmode = str(getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'k1') or 'k1').lower()
+    ports = []
+    for planet, zid in sandbox_mod.PLANET_SPACEPORT.items():
+        zspec = sandbox_mod.ZONE_BY_ID.get(zid)
+        if zspec is None:
+            continue
+        if (gmode == 'k1' and zspec.game_id == 'k2') or (gmode == 'k2' and zspec.game_id == 'k1'):
+            continue
+        if not (sandbox_mod.zone_installed(daemon.game_dir, zid) or sandbox_mod.zone_installed(daemon.root, zid)):
+            continue
+        ports.append((planet, zid))
+
+    chunk_size = 3
+    total_pages = max(1, (len(ports) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = ports[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+    cur_orbit = fleet_mod.staged_orbit_for(prec, active.key) or 'Docked'
+    lines = [
+        f"Hull: {active.name}",
+        f"Current Orbit: {cur_orbit}",
+        f"Jump Cost: {jump_cost} cr ({j_note})",
+    ]
+    rows = []
+    actions = []
+    for idx, (planet, zid) in enumerate(chunk, 1):
+        rows.append(f"{idx}. Stage -> {planet} ({jump_cost}cr)"[:62])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, hk=active.key, z=zid, pg=cur_page: (
+            daemon._say_to_player(p, g, fleet_mod.stage_ship(daemon, g, p, hk, z)[1]),
+            open_ship_staging_menu(daemon, c, p, g, page=pg),
+        ))
+    if not rows:
+        rows.append('1. No Orbital Ports Installed')
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_ship_fleet_menu(daemon, c, p, g))
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(rows) + 1}. Next Worlds ({nxt + 1}/{total_pages}) >>"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_ship_staging_menu(daemon, c, p, g, page=np))
+    rows.append(f"{len(rows) + 1}. < Back to Fleet Ops"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_ship_fleet_menu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Orbital Staging',
+        'title': f'ORBITAL STAGING ({cur_page + 1}/{total_pages})'[:40],
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
+def open_ship_crew_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    fleet_mod.ensure_fleet_fields(prec)
+    role_keys = tuple(fleet_mod.CREW_ROLES.keys())
+    chunk_size = 2
+    total_pages = max(1, (len(role_keys) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = role_keys[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+
+    lines = [f"Fuel & Payroll Escrow: {prec['ship_fuel_escrow']} cr"]
+    for rk in role_keys:
+        ce = prec['ship_crew'].get(rk) or {}
+        rk_lvl = int(ce.get('rank') or 0)
+        st = 'PAUSED' if ce.get('paused') else (f'R{rk_lvl}' if rk_lvl > 0 else 'Open')
+        lines.append(f"{fleet_mod.CREW_ROLES[rk]['short']}: {st}")
+
+    rows = ['1. Fund Payroll Escrow (+500 cr)']
+    actions = [
+        lambda c=int(cid), p=pname, g=guest_entry, pg=cur_page: (
+            daemon._say_to_player(p, g, fleet_mod.deposit_fuel_escrow(daemon, g, p, 500)[1]),
+            open_ship_crew_menu(daemon, c, p, g, page=pg),
+        ),
+    ]
+    for rk in chunk:
+        ce = prec['ship_crew'].get(rk) or {}
+        cur_lvl = int(ce.get('rank') or 0)
+        idx_num = len(rows) + 1
+        if cur_lvl >= fleet_mod.MAX_CREW_RANK:
+            rows.append(f"{idx_num}. {fleet_mod.CREW_ROLES[rk]['short']} [MAX R3]"[:62])
+        else:
+            nxt_r = cur_lvl + 1
+            c_cost = fleet_mod.CREW_HIRE_COSTS[nxt_r]
+            verb = 'Hire' if cur_lvl == 0 else f'Prom R{nxt_r}'
+            rows.append(f"{idx_num}. {verb} {fleet_mod.CREW_ROLES[rk]['short']} ({c_cost}cr)"[:62])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, role=rk, pg=cur_page: (
+            daemon._say_to_player(p, g, fleet_mod.hire_or_promote_crew(daemon, g, p, role)[1]),
+            open_ship_crew_menu(daemon, c, p, g, page=pg),
+        ))
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(rows) + 1}. Next Crew Roles ({nxt + 1}/{total_pages}) >>"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_ship_crew_menu(daemon, c, p, g, page=np))
+    rows.append(f"{len(rows) + 1}. < Back to Fleet Ops"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_ship_fleet_menu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Ship Crew',
+        'title': f'FLAGSHIP CREW ROSTER ({cur_page + 1}/{total_pages})'[:40],
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
+def open_ship_upgrades_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    fleet_mod.ensure_fleet_fields(prec)
+    active = daemon._active_ship_hull_for(pname, refresh_owner=True)
+    bay_keys = tuple(fleet_mod.DECK_BAYS.keys())
+    chunk_size = 3
+    total_pages = max(1, (len(bay_keys) + chunk_size - 1) // chunk_size)
+    cur_page = int(page) % total_pages
+    chunk = bay_keys[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+
+    lines = [f"Homestead Bays: {active.short_name}"]
+    for bk in bay_keys:
+        t = fleet_mod.bay_tier(prec, active.key, bk)
+        lines.append(f"{fleet_mod.DECK_BAYS[bk]['short']}: Tier {t}/3")
+
+    rows = []
+    actions = []
+    for idx, bk in enumerate(chunk, 1):
+        t = fleet_mod.bay_tier(prec, active.key, bk)
+        if t >= fleet_mod.MAX_UPGRADE_TIER:
+            rows.append(f"{idx}. {fleet_mod.DECK_BAYS[bk]['short']} [MAX T3]"[:62])
+        else:
+            nxt_t = t + 1
+            cost = fleet_mod.UPGRADE_TIER_COSTS[nxt_t]
+            rows.append(f"{idx}. Build {fleet_mod.DECK_BAYS[bk]['short']} T{nxt_t} ({cost}cr)"[:62])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, hk=active.key, bkey=bk, pg=cur_page: (
+            daemon._say_to_player(p, g, fleet_mod.upgrade_deck_bay(daemon, g, p, hk, bkey)[1]),
+            open_ship_upgrades_menu(daemon, c, p, g, page=pg),
+        ))
+    nxt = (cur_page + 1) % total_pages
+    rows.append(f"{len(rows) + 1}. Next Bays ({nxt + 1}/{total_pages}) >>"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_ship_upgrades_menu(daemon, c, p, g, page=np))
+    rows.append(f"{len(rows) + 1}. < Back to Fleet Ops"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_ship_fleet_menu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Deck Bays',
+        'title': f'HOMESTEAD DECK BAYS ({cur_page + 1}/{total_pages})'[:40],
         'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
         'rows': rows,
         'back': 'Close',

@@ -552,14 +552,22 @@ def _bank_items_list(prec: dict) -> list[dict]:
     return items
 
 
+def max_bank_slots_for(prec: dict | None) -> int:
+    if not isinstance(prec, dict):
+        return MAX_BANK_SLOTS
+    from . import mmo_ship_fleet as fleet_mod
+    return MAX_BANK_SLOTS + fleet_mod.ship_vault_slot_bonus(prec)
+
+
 def bank_summary(daemon, guest_entry: dict, speaker: str) -> str:
     prec = daemon._ensure_player(speaker, refresh_from_disk=True)
     credits = int(prec.get('bank_credits') or 0)
     bitems = _bank_items_list(prec)
+    max_slots = max_bank_slots_for(prec)
     preview = ', '.join(f"#{i + 1}:{it.get('name') or it.get('resref')}x{int(it.get('count') or 1)}" for i, it in enumerate(bitems[:6]))
     more = f' (+{len(bitems) - 6} more)' if len(bitems) > 6 else ''
     return (
-        f"[BANK] {speaker}: Vault {credits} cr | {len(bitems)}/{MAX_BANK_SLOTS} items"
+        f"[BANK] {speaker}: Vault {credits} cr | {len(bitems)}/{max_slots} items"
         f"{' [' + preview + more + ']' if preview else ''} | Commands: '!bank deposit <cr|item> [qty]', '!bank withdraw <cr|item|#> [qty]'"
     )
 
@@ -690,8 +698,9 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             ok_meta, ferr, meta = _resolve_forged_item_metadata(daemon, match, label)
             if not ok_meta:
                 return False, f"{speaker}: {ferr}."
-            if len(bitems) >= MAX_BANK_SLOTS:
-                return False, f"{speaker}: Galactic Bank is full ({MAX_BANK_SLOTS} stacks max)."
+            max_slots = max_bank_slots_for(prec)
+            if len(bitems) >= max_slots:
+                return False, f"{speaker}: Galactic Bank is full ({max_slots} stacks max)."
             try:
                 tres = daemon._sandbox_op('take_item', tref, resref, 1, craft_id)
                 removed = int((tres or {}).get('removed') or 0)
@@ -718,8 +727,9 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             (b for b in bitems if str(b.get('resref') or '').lower() == resref and not b.get('metadata')),
             None,
         )
-        if existing is None and len(bitems) >= MAX_BANK_SLOTS:
-            return False, f"{speaker}: Galactic Bank is full ({MAX_BANK_SLOTS} stacks max)."
+        max_slots = max_bank_slots_for(prec)
+        if existing is None and len(bitems) >= max_slots:
+            return False, f"{speaker}: Galactic Bank is full ({max_slots} stacks max)."
 
         try:
             tres = daemon._sandbox_op('take_item', tref, resref, int(count))

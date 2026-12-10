@@ -1438,6 +1438,9 @@ class CraftingManager:
             q_score = weighted_quality(avg_axes, spec['weights'])
             if is_spec:
                 q_score = min(1000, q_score + 60)
+            if daemon is not None:
+                from . import mmo_ship_fleet as fleet_mod
+                q_score = min(1000, q_score + fleet_mod.shipboard_crafting_quality_bonus(daemon, pname))
             sub_id = self._alloc_sub_id_unlocked()
             sub_obj = {
                 'sub_id': sub_id,
@@ -2983,6 +2986,19 @@ class CraftingManager:
                     h['fuel_cycles_left'] = cycles_left
                     h['last_cycle_at'] = last_at
                     changed = True
+
+                if cycles_left <= 0 and daemon is not None and hasattr(daemon, '_ensure_player'):
+                    from . import mmo_ship_fleet as fleet_mod
+                    refueled, fuel_spent = fleet_mod.try_orbital_refuel_harvester(daemon, owner, planet)
+                    if refueled:
+                        cycles_left = int(fleet_mod.ENGINEER_REFUEL_CYCLES)
+                        h['fuel_cycles_left'] = cycles_left
+                        h['dry_since'] = 0.0
+                        h['last_cycle_at'] = ts
+                        changed = True
+                        messages.append(
+                            f"[ORBITAL ENGINEER] {owner}'s shipboard Engineer refueled {h['harvester_id']} (+{cycles_left} cycles, -{fuel_spent} cr escrow)."
+                        )
 
                 if cycles_left <= 0:
                     dry_at = float(h.get('dry_since') or 0.0)

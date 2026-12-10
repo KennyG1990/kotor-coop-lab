@@ -13,6 +13,7 @@ from . import (
     mmo_events as events_mod,
     mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
+    mmo_ship_fleet as fleet_mod,
     mmo_vendors as vendors_mod,
     sandbox as sandbox_mod,
     story_director as story_mod,
@@ -1213,6 +1214,13 @@ class ChatAndInteractionsMixin:
                     cid_s = guest.get('id')
                     if cid_s is not None:
                         comlink_mod.open_ship_hangar_menu(self, int(cid_s), speaker, guest)
+                elif s_sub in ('fleet', 'ops', 'info'):
+                    if s_rest.lower() in ('menu', 'ui'):
+                        cid_s = guest.get('id')
+                        if cid_s is not None:
+                            comlink_mod.open_ship_fleet_menu(self, int(cid_s), speaker, guest)
+                    else:
+                        self._say_to_player(speaker, guest, fleet_mod.format_fleet_summary(self, speaker))
                 elif s_sub in ('list', 'hulls', 'status'):
                     unlocked = set(self._player_unlocked_ships(self._ensure_player(speaker, refresh_from_disk=True)))
                     active_key = self._active_ship_hull_for(speaker).key
@@ -1227,13 +1235,61 @@ class ChatAndInteractionsMixin:
                     self._say_to_player(
                         speaker,
                         guest,
-                        "[STARSHIP HANGAR] " + " | ".join(rows) + " :: Use '!ship unlock <hull>', '!ship select <hull>', '!ship invite <player>', '!ship kick <player>', '!ship board [owner]'.",
+                        "[STARSHIP HANGAR] " + " | ".join(rows) + " :: Use '!ship unlock <hull>', '!ship select <hull>', '!ship stage <hull> <planet>', '!ship shuttle [hull]', '!ship crew ...', '!ship upgrade ...', '!ship mission ...'.",
                     )
                 elif s_sub == 'unlock' and s_rest:
                     _ok, msg = self._unlock_ship_hull(speaker, guest, s_rest)
                     self._say_to_player(speaker, guest, msg)
                 elif s_sub in ('select', 'switch', 'active') and s_rest:
                     _ok, msg = self._select_ship_hull(speaker, guest, s_rest)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub == 'stage':
+                    st_toks = s_parts[1:]
+                    if len(st_toks) >= 2:
+                        _ok, msg = fleet_mod.stage_ship(self, guest, speaker, st_toks[0], ' '.join(st_toks[1:]))
+                    elif len(st_toks) == 1:
+                        _ok, msg = fleet_mod.stage_ship(self, guest, speaker, '', st_toks[0])
+                    else:
+                        msg = f"[STAGE] {speaker}: usage '!ship stage <hull> <planet>' (or '!ship stage <planet>')."
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub == 'shuttle':
+                    _ok, msg = fleet_mod.shuttle_to_ship(self, guest, speaker, s_rest, clients=clients)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub == 'crew':
+                    c_toks = s_parts[1:]
+                    c_sub = c_toks[0].lower() if c_toks else 'status'
+                    c_arg = ' '.join(c_toks[1:]).strip() if len(c_toks) > 1 else ''
+                    if c_sub == 'hire' and c_arg:
+                        _ok, msg = fleet_mod.hire_or_promote_crew(self, guest, speaker, c_arg)
+                    elif c_sub == 'fire' and c_arg:
+                        _ok, msg = fleet_mod.fire_crew(self, speaker, c_arg)
+                    elif c_sub == 'escrow' and c_arg:
+                        _ok, msg = fleet_mod.deposit_fuel_escrow(self, guest, speaker, c_arg)
+                    elif c_sub in ('menu', 'ui'):
+                        cid_s = guest.get('id')
+                        if cid_s is not None:
+                            comlink_mod.open_ship_crew_menu(self, int(cid_s), speaker, guest)
+                        continue
+                    else:
+                        msg = fleet_mod.format_fleet_summary(self, speaker)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub == 'mission':
+                    m_toks = s_parts[1:]
+                    m_sub = m_toks[0].lower() if m_toks else 'claim'
+                    m_arg = ' '.join(m_toks[1:]).strip() if len(m_toks) > 1 else 'ore'
+                    if m_sub == 'start':
+                        _ok, msg = fleet_mod.start_salvage_mission(self, guest, speaker, m_arg)
+                    else:
+                        _ok, msg = fleet_mod.claim_salvage_missions(self, speaker)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub in ('upgrade', 'bay'):
+                    u_toks = s_parts[1:]
+                    if not u_toks or u_toks[0].lower() in ('list', 'status'):
+                        msg = fleet_mod.format_fleet_summary(self, speaker)
+                    elif len(u_toks) >= 2 and sandbox_mod.resolve_ship_hull(u_toks[0]) is not None:
+                        _ok, msg = fleet_mod.upgrade_deck_bay(self, guest, speaker, u_toks[0], ' '.join(u_toks[1:]))
+                    else:
+                        _ok, msg = fleet_mod.upgrade_deck_bay(self, guest, speaker, '', ' '.join(u_toks))
                     self._say_to_player(speaker, guest, msg)
                 elif s_sub == 'invite' and s_rest:
                     _ok, msg = self._invite_to_ship(speaker, guest, s_rest, clients)
@@ -1247,7 +1303,7 @@ class ChatAndInteractionsMixin:
                     self._say_to_player(
                         speaker,
                         guest,
-                        "[STARSHIP] Usage: '!ship list', '!ship unlock <hull>', '!ship select <hull>', '!ship invite <player>', '!ship kick <player>', '!ship board [owner]', '!ship menu'.",
+                        "[STARSHIP] Usage: '!ship list|fleet|unlock|select|stage|shuttle|crew|mission|upgrade|invite|kick|board|menu'.",
                     )
                 continue
             elif vlow == '!board' and not arg:
@@ -1945,15 +2001,16 @@ class ChatAndInteractionsMixin:
             avail = int(raw_credits)
         else:
             avail = int(prec.get('server_credits') or 0)
-        if avail < 200:
-            self._say(f'{speaker}: Kolto Supply Crate costs 200 cr (you have {avail} cr).')
+        crate_cost, disc_note = fleet_mod.medpac_requisition_cost(self, speaker, 200)
+        if avail < crate_cost:
+            self._say(f'{speaker}: Kolto Supply Crate costs {crate_cost} cr (you have {avail} cr).')
             return False
         try:
-            res = self._sandbox_op('grant', tref, 0, -200, '-')
+            res = self._sandbox_op('grant', tref, 0, -crate_cost, '-')
         except RuntimeError as err:
             self._say(f'{speaker}: Kolto Supply requisition failed ({err}).')
             return False
-        new_cr = int(res['credits']) if isinstance(res, dict) and 'credits' in res else max(0, avail - 200)
+        new_cr = int(res['credits']) if isinstance(res, dict) and 'credits' in res else max(0, avail - crate_cost)
         prec['server_credits'] = new_cr
         self._dirty_players.add(speaker)
         self._save_players()
@@ -1961,7 +2018,8 @@ class ChatAndInteractionsMixin:
         crystal_name = 'Focusing Crystal' if crystal_tpl == 'u_l_crys_01' else 'Adegan Crystal'
         self._give_item_to_guest(tref, 'g_i_medeqpmnt04')
         self._give_item_to_guest(tref, crystal_tpl)
-        self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & {crystal_name} (-200 cr, {new_cr} cr left)!')
+        note_str = f' [{disc_note}]' if disc_note else ''
+        self._say(f'[SUPPLY] {speaker} requisitioned Advanced Medpac & {crystal_name} (-{crate_cost} cr{note_str}, {new_cr} cr left)!')
         return True
 
     def _same_dq_party(self, owner_name: str, actor_name: str) -> bool:
@@ -2167,6 +2225,9 @@ class ChatAndInteractionsMixin:
                         f"Walk down the ramp to land solo at this destination, or re-chart the Galaxy Map:"
                     )
                     row2 = '2. Open Cockpit Galaxy Map'
+                is_ebon_zone = self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID
+                row5_lbl = '5. Shuttle to Staged Flagship' if is_ebon_zone else '5. Shuttle to Ebon Hawk'
+                row5_arg = '' if is_ebon_zone else 'ebon'
                 spec = {
                     'button': 'Boarding Ramp',
                     'title': f"{hull_short.upper()} BOARDING RAMP"[:40],
@@ -2176,6 +2237,7 @@ class ChatAndInteractionsMixin:
                         row2,
                         '3. Galactic War Map (>Conquest)',
                         '4. Starship Hangar & Hulls (>Ship)',
+                        row5_lbl,
                     ],
                     'back': 'Close',
                 }
@@ -2189,6 +2251,9 @@ class ChatAndInteractionsMixin:
                         lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
                         lambda c=int(cid), p=pname, g=guest: comlink_mod.open_conquest_map_menu(self, c, p, g, page=0),
                         lambda c=int(cid), p=pname, g=guest: comlink_mod.open_ship_hangar_menu(self, c, p, g),
+                        lambda p=pname, g=guest, sa=row5_arg, cl=clients: self._say_to_player(
+                            p, g, fleet_mod.shuttle_to_ship(self, g, p, sa, clients=cl)[1]
+                        ),
                     ],
                 )
             elif role == 'kolto_tank':

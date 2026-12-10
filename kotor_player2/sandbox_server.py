@@ -49,6 +49,7 @@ from . import (
     mmo_events as events_mod,
     mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
+    mmo_ship_fleet as fleet_mod,
     mmo_social as social_mod,
     mmo_vendors as vendors_mod,
     openrouter_setup,
@@ -1269,6 +1270,7 @@ class SandboxServerDaemon(
         self.zone_garrison = {'owner': '', 'patrol_ids': [], 'quartermaster': None}
         self._last_vendor_tick = 0.0
         self._last_harvester_tick = 0.0
+        self._last_fleet_payroll_tick = 0.0
         self._last_conquest_upkeep_at = 0.0
         self._last_runtime_prune_at = 0.0
         self._vendor_walkable_pts = []
@@ -1914,6 +1916,12 @@ class SandboxServerDaemon(
                 active_ship_hull='ship_ebon_hawk',
                 ship_guest_invites=[],
                 visiting_ship_owner='',
+                ship_staging={},
+                ship_last_jump_at={},
+                ship_fuel_escrow=0,
+                ship_crew={},
+                ship_upgrades={},
+                ship_missions=[],
                 party_id=0,
                 party_leader='',
                 origin_chosen=False,
@@ -1964,6 +1972,7 @@ class SandboxServerDaemon(
             rec.setdefault('active_ship_hull', 'ship_ebon_hawk')
             rec.setdefault('ship_guest_invites', [])
             rec.setdefault('visiting_ship_owner', '')
+            fleet_mod.ensure_fleet_fields(rec)
             rec.setdefault('party_id', 0)
             rec.setdefault('party_leader', '')
             rec.setdefault('origin_chosen', False)
@@ -2386,6 +2395,13 @@ class SandboxServerDaemon(
             if hasattr(self, 'craft_mgr') and self.craft_mgr is not None:
                 for h_msg in self.craft_mgr.step_harvesters(self):
                     self._say(h_msg)
+        if (now - getattr(self, '_last_fleet_payroll_tick', 0.0)) >= 30.0:
+            self._last_fleet_payroll_tick = now
+            for c_ent in clients or ():
+                pn_c = ((c_ent.get('guest') or {}).get('name') or c_ent.get('name') or '').strip()
+                if pn_c:
+                    for p_msg in fleet_mod.process_crew_payroll(self, pn_c):
+                        self._say_to_player(pn_c, c_ent, p_msg)
         if (now - self._last_conquest_upkeep_at) >= 15.0:
             self._last_conquest_upkeep_at = now
             for ev in self.conquest_mgr.tick_upkeep():

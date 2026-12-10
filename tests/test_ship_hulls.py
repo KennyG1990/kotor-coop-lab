@@ -189,29 +189,36 @@ class ShipHullsTests(unittest.TestCase):
 
     def test_ship_hull_catalog_and_route_rules(self):
         self.assertEqual(len(sandbox_mod.SANDBOX_ZONES), 43)
-        self.assertEqual(len(sandbox_mod.SHIP_HULLS), 4)
-        self.assertTrue(sandbox_mod.is_ship_zone('ebo_m12aa'))
-        self.assertTrue(sandbox_mod.is_ship_zone('ship_corvette'))
-        self.assertTrue(sandbox_mod.is_ship_zone('ship_sith_cruiser'))
-        self.assertTrue(sandbox_mod.is_ship_zone('ship_exile_yacht'))
+        self.assertEqual(len(sandbox_mod.SHIP_HULLS), 7)
+        for sz in ('ebo_m12aa', 'ship_corvette', 'ship_sith_cruiser', 'ship_exile_yacht', 'ship_leviathan_cmd', 'ship_harbinger', 'ship_peragus_station'):
+            self.assertTrue(sandbox_mod.is_ship_zone(sz), sz)
         self.assertFalse(sandbox_mod.is_ship_zone('tar_m02aa'))
 
         self.assertEqual(sandbox_mod.resolve_ship_hull('corvette').zone_id, 'ship_corvette')
         self.assertEqual(sandbox_mod.resolve_ship_hull('end_m01aa').key, 'ship_corvette')
         self.assertEqual(sandbox_mod.resolve_ship_hull('cruiser').module_name, 'lev_m40aa')
         self.assertEqual(sandbox_mod.resolve_ship_hull('yacht').module_name, '003ebo')
+        self.assertEqual(sandbox_mod.resolve_ship_hull('leviathan_cmd').module_name, 'lev_m40ab')
+        self.assertEqual(sandbox_mod.resolve_ship_hull('harbinger').module_name, '151har')
+        self.assertEqual(sandbox_mod.resolve_ship_hull('peragus').module_name, '101per')
 
         k1_hulls = sandbox_mod.available_ship_hulls('k1', ROOT)
-        self.assertEqual([h.key for h in k1_hulls], ['ship_ebon_hawk', 'ship_corvette', 'ship_sith_cruiser'])
+        self.assertEqual(
+            [h.key for h in k1_hulls],
+            ['ship_ebon_hawk', 'ship_corvette', 'ship_sith_cruiser', 'ship_leviathan_cmd'],
+        )
 
         if sandbox_mod.zone_installed(ROOT, 'ship_exile_yacht'):
             comb_hulls = sandbox_mod.available_ship_hulls('combined', ROOT)
             self.assertEqual(
                 [h.key for h in comb_hulls],
-                ['ship_ebon_hawk', 'ship_corvette', 'ship_sith_cruiser', 'ship_exile_yacht'],
+                [
+                    'ship_ebon_hawk', 'ship_corvette', 'ship_sith_cruiser',
+                    'ship_exile_yacht', 'ship_leviathan_cmd', 'ship_harbinger', 'ship_peragus_station',
+                ],
             )
 
-        for sz in ('ebo_m12aa', 'ship_corvette', 'ship_sith_cruiser', 'ship_exile_yacht'):
+        for sz in ('ebo_m12aa', 'ship_corvette', 'ship_sith_cruiser', 'ship_exile_yacht', 'ship_leviathan_cmd', 'ship_harbinger', 'ship_peragus_station'):
             self.assertEqual(sandbox_mod.validate_travel_route('tar_m02aa', sz), (True, 'board_ebon_hawk'))
             self.assertEqual(sandbox_mod.validate_travel_route(sz, 'danm13'), (True, 'disembark_ebon_hawk'))
             self.assertEqual(sandbox_mod.validate_travel_route(sz, 'fp_enclave'), (True, 'disembark_ebon_hawk'))
@@ -417,14 +424,22 @@ class ShipHullsTests(unittest.TestCase):
             self.assertNotEqual(rec_clr['id'], first_expected_oid)
             self.assertGreaterEqual(math.hypot(rec_clr['pos'][0] - base_pt[0], rec_clr['pos'][1] - base_pt[1]), 1.8)
 
-            # Combined-mode Hangar menu displays all 4 installed hulls (rows <= 5) + ModMenu validation
-            self.assertTrue(comlink_mod.open_ship_hangar_menu(daemon, 1, 'Capt', g_capt))
+            # Combined-mode Hangar menu paginates cleanly across all installed hulls (rows <= 5) + ModMenu validation
+            self.assertTrue(comlink_mod.open_ship_hangar_menu(daemon, 1, 'Capt', g_capt, page=0))
             hangar_spec = host.menus[-1][1]
             settings_page._validate_spec(hangar_spec)
             self.assertIn('STARSHIP HANGAR', hangar_spec['title'])
+            self.assertEqual(len(hangar_spec['rows']), 5)
             if sandbox_mod.zone_installed(ROOT, 'ship_exile_yacht'):
-                self.assertEqual(len(hangar_spec['rows']), 5)
-                self.assertTrue(any('Exile Yacht' in r for r in hangar_spec['rows']))
+                self.assertTrue(comlink_mod.open_ship_hangar_menu(daemon, 1, 'Capt', g_capt, page=1))
+                hangar_p1 = host.menus[-1][1]
+                settings_page._validate_spec(hangar_p1)
+                self.assertTrue(any('Exile Yacht' in r for r in hangar_p1['rows']))
+                self.assertTrue(any('Harbinger' in r for r in hangar_p1['rows']))
+                self.assertTrue(comlink_mod.open_ship_hangar_menu(daemon, 1, 'Capt', g_capt, page=2))
+                hangar_p2 = host.menus[-1][1]
+                settings_page._validate_spec(hangar_p2)
+                self.assertTrue(any('Orbital Station' in r for r in hangar_p2['rows']))
 
             self.assertTrue(comlink_mod.open_world_combat_menu(daemon, 1, 'Capt', g_capt))
             settings_page._validate_spec(host.menus[-1][1])

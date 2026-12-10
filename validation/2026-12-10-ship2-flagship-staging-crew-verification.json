@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "SHIP-2",
+    "BUG-206"
+  ],
+  "status": "VERIFIED",
+  "checks": {
+    "crafting_balance_audit": {
+      "passed": true,
+      "exit_code": 0,
+      "findings": []
+    },
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_ship_hulls.py",
+        "tests/test_ship_fleet_and_crew.py",
+        "tests/test_all_39_zones_integrity.py",
+        "tests/test_diegetic.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 59,
+      "total_failed": 0
+    },
+    "live_headless_opengl_ship_leviathan_cmd": {
+      "passed": true,
+      "zone_id": "ship_leviathan_cmd",
+      "engine_module": "lev_m40ab",
+      "staged_orbit": "korr_m33aa",
+      "ebon_hawk_shuttle_used": true,
+      "clients": [
+        "CaptainAria",
+        "SoloVex"
+      ],
+      "single_leviathan_shard": true,
+      "distinct_phases_ge_1m": {
+        "CaptainAria": 981422579,
+        "SoloVex": 431707536
+      },
+      "snapshot_isolated": true,
+      "vanilla_hostiles_remaining": 0,
+      "terminals_spawned": [
+        "craft_bench",
+        "ebon_ramp",
+        "galaxy_map",
+        "holodeck_term",
+        "kolto_tank",
+        "ship_vault"
+      ],
+      "min_terminal_dist_from_player_m": 2.708,
+      "frame_resolution": "1280x720",
+      "frame_bytes": 919129,
+      "frame_mean_rgb": [
+        23.6,
+        32.5,
+        40.5
+      ],
+      "visually_inspected": true,
+      "disembark_to_staged_korr_m33aa": true,
+      "orphan_engine_count": 0
+    }
+  }
+}
