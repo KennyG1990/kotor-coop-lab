@@ -257,7 +257,7 @@ def max_npc_bid(
         if live_buy <= 1:
             return 0
         spec_cap = min(int(math.floor(live_buy * 0.80)), live_buy - 1)
-        if low == 'g_i_medeqpmnt04':
+        if low in ('g_i_medeqpmnt02', 'g_i_medeqpmnt03', 'g_i_medeqpmnt04'):
             spec_cap = min(spec_cap, 96)
 
     from . import mmo_crafting as craft_mod
@@ -276,7 +276,10 @@ def max_npc_bid(
         return max(1, spec_cap)
 
     base_sell = econ.sell_value_for(low, game_id=game_id, price_multiplier=m)
-    return max(1, int(round(base_sell * 1.40)))
+    fallback_bid = max(1, int(round(base_sell * 1.40)))
+    if low in ('g_i_medeqpmnt02', 'g_i_medeqpmnt03', 'g_i_medeqpmnt04'):
+        return min(96, fallback_bid)
+    return fallback_bid
 
 
 def _craft_mgr_for(daemon):

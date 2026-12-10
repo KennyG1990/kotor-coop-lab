@@ -63,7 +63,7 @@ K1_CATALOG: tuple[ShopItem, ...] = (
     ShopItem(1, TIER_NAMES[1], 'lightarmor', 'g_a_class4001', 'Combat Suit', 200, 100, 1, 'armor'),
     ShopItem(1, TIER_NAMES[1], 'belt1', 'g_i_belt001', 'Adrenaline Stim Belt', 120, 60, 1, 'gear'),
     # Tier 2: Field Armory (Lv 4+)
-    ShopItem(2, TIER_NAMES[2], 'advmed', 'g_i_medeqpmnt04', 'Advanced Medpac', 120, 60, 4, 'consumable'),
+    ShopItem(2, TIER_NAMES[2], 'advmed', 'g_i_medeqpmnt02', 'Advanced Medpac', 120, 60, 4, 'consumable'),
     ShopItem(2, TIER_NAMES[2], 'rifle', 'g_w_blstrrfl001', 'Blaster Rifle', 420, 210, 4, 'ranged'),
     ShopItem(2, TIER_NAMES[2], 'heavyblaster', 'g_w_hvyblstr01', 'Heavy Blaster', 480, 240, 4, 'ranged'),
     ShopItem(2, TIER_NAMES[2], 'medarmor', 'g_a_class5001', 'Republic Armor', 550, 275, 4, 'armor'),
@@ -97,7 +97,7 @@ K2_CATALOG: tuple[ShopItem, ...] = (
     ShopItem(1, TIER_NAMES[1], 'lightarmor', 'a_light_01', 'Light Flight Suit', 200, 100, 1, 'armor'),
     ShopItem(1, TIER_NAMES[1], 'belt1', 'a_belt_01', 'Tech Specialist Belt', 120, 60, 1, 'gear'),
     # Tier 2: Field Armory (Lv 4+)
-    ShopItem(2, TIER_NAMES[2], 'advmed', 'g_i_medeqpmnt04', 'Advanced Medpac', 120, 60, 4, 'consumable'),
+    ShopItem(2, TIER_NAMES[2], 'advmed', 'g_i_medeqpmnt02', 'Advanced Medpac', 120, 60, 4, 'consumable'),
     ShopItem(2, TIER_NAMES[2], 'heavyvibro', 'w_melee_05', 'Zabrak Vibroblade', 440, 220, 4, 'melee'),
     ShopItem(2, TIER_NAMES[2], 'heavyblaster', 'w_blaste_05', 'Repeating Blaster', 480, 240, 4, 'ranged'),
     ShopItem(2, TIER_NAMES[2], 'medarmor', 'a_medium_01', 'Cinnagar War Suit', 550, 275, 4, 'armor'),
@@ -109,7 +109,7 @@ K2_CATALOG: tuple[ShopItem, ...] = (
     ShopItem(3, TIER_NAMES[3], 'implant1', 'e_imp1_01', 'Reflex Package', 850, 425, 8, 'gear'),
     ShopItem(3, TIER_NAMES[3], 'belt2', 'a_belt_08', 'Inertial Inhibitor Belt', 650, 325, 8, 'gear'),
     # Tier 4: Jedi Enclave (Lv 10+)
-    ShopItem(4, TIER_NAMES[4], 'jedirobe', 'a_robe_01', 'Padawan Robe', 1400, 700, 10, 'armor'),
+    ShopItem(4, TIER_NAMES[4], 'jedirobe', 'a_robe_02', 'Padawan Robe', 1400, 700, 10, 'armor'),
     ShopItem(4, TIER_NAMES[4], 'lightsaber', 'g_w_lghtsbr01', 'Lightsaber', 2400, 1200, 10, 'melee'),
     ShopItem(4, TIER_NAMES[4], 'crystal1', 'u_l_crys_02', 'Damind Focusing Crystal', 1800, 900, 10, 'crystal'),
     ShopItem(4, TIER_NAMES[4], 'implant2', 'e_imp2_01', 'Pheromone Package', 1650, 825, 10, 'gear'),

@@ -17,8 +17,9 @@ from . import settings_page
 
 DEFAULT_ITEM_VALUES: dict[str, int] = {
     'g_i_medeqpmnt01': 40,
-    'g_i_medeqpmnt02': 90,
-    'g_i_medeqpmnt04': 120,
+    'g_i_medeqpmnt02': 120,
+    'g_i_medeqpmnt03': 150,
+    'g_i_medeqpmnt04': 49,
     'g_w_iongren01': 110,
     'g_w_fraggren01': 95,
     'g_w_sbrcrstl01': 90,

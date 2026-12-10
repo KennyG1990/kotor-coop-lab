@@ -95,7 +95,7 @@ QUEST_REWARD_ITEMS = (
     ('g_w_dsrptpstl001', 'Disruptor Pistol'),
     ('g_a_class5001', 'Heavy Combat Suit'),
     ('g_a_clothes05', 'Noble Acolyte Robes'),
-    ('g_i_medeqpmnt04', 'Advanced Medpac'),
+    ('g_i_medeqpmnt02', 'Advanced Medpac'),
     ('g_i_frarmbnds01', 'Arkanian Energy Shield'),
     ('g_w_iongren01', 'Ion Grenade'),
 )
@@ -105,7 +105,7 @@ K2_QUEST_REWARD_ITEMS = (
     ('w_blaste_05', 'Repeating Blaster'),
     ('a_medium_01', 'Cinnagar War Suit'),
     ('a_light_01', 'Reinforced Flight Suit'),
-    ('g_i_medeqpmnt04', 'Advanced Medpac'),
+    ('g_i_medeqpmnt02', 'Advanced Medpac'),
     ('g_w_iongren01', 'Ion Grenade'),
     ('g_w_fraggren01', 'Frag Grenade'),
     ('a_belt_01', 'Tech Specialist Belt'),

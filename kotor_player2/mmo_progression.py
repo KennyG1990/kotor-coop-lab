@@ -598,7 +598,7 @@ class ProgressionAndQuestsMixin:
                 prec['alignment'] = min(15, int(prec.get('alignment', 50)))
             epoch = self._current_epoch_tag() if hasattr(self, '_current_epoch_tag') else 'k1'
             saber = 'g_w_lghtsbr01' if side == 'jedi' else 'g_w_lghtsbr02'
-            robe = ('a_robe_01' if side == 'jedi' else 'a_robe_05') if epoch == 'k2' else ('g_a_jedirobe01' if side == 'jedi' else 'g_a_clothes05')
+            robe = ('a_robe_02' if side == 'jedi' else 'a_robe_05') if epoch == 'k2' else ('g_a_jedirobe01' if side == 'jedi' else 'g_a_clothes05')
             self._give_item_to_guest(tref, saber)
             self._give_item_to_guest(tref, robe)
             try:
@@ -1848,7 +1848,7 @@ class ProgressionAndQuestsMixin:
         op_amt = int(quest.get('opinion_reward') or rw.get('opinion') or 8)
         align_d = int(quest.get('alignment_delta') or rw.get('alignment_delta') or 0)
         rpair = quest.get('reward_item') or ()
-        item_tpl = str((rpair[0] if isinstance(rpair, (list, tuple)) and rpair else '') or rw.get('item_tpl') or 'g_i_medeqpmnt04')
+        item_tpl = str((rpair[0] if isinstance(rpair, (list, tuple)) and rpair else '') or rw.get('item_tpl') or 'g_i_medeqpmnt02')
         grant_item = True
 
         if resolution == 'bribe':

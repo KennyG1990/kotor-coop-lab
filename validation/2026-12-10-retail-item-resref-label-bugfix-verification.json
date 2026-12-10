@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "BUG-RETAIL-RESREFS"
+  ],
+  "phase": "Retail K1+K2 chitin.key & dialog.tlk integrity fix across trade, crafting, economy, vendors, ship fleet, progression, quests, sandbox classes, and negotiation (9 Python modules + tests)",
+  "deferred": "2 remaining EVENT-2 lane files (mmo_director.py:37,53,129 and mmo_chat_commands.py:2019 g_i_medeqpmnt04 -> g_i_medeqpmnt02) handed off to Claude on #155 and the Bug issue to preserve zero-overlap isolation.",
+  "status": "VERIFIED",
+  "checks": {
+    "crafting_balance_audit": {
+      "passed": true,
+      "findings": [],
+      "metrics": {
+        "std_vs_t3_dps": 0.933,
+        "fine_vs_t5_dps": 0.866,
+        "sup_vs_t5_dps": 1.0,
+        "mw_vs_t5_dps": 1.18,
+        "mw_cat_vs_t5_dps": 1.432,
+        "corrupted_vs_t5_dps": 1.487,
+        "corrupted_ehp_ratio": 0.683,
+        "tank_boss_hit_pct": 0.701,
+        "tank_mitigation_vs_t5": 0.346,
+        "worn_vs_corrupted_dps": 0.393
+      }
+    },
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_retail_item_resrefs_and_labels.py",
+        "tests/test_trade.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_mmo_vendors.py",
+        "tests/test_mmo_bugfixes.py",
+        "tests/test_ship_fleet_and_crew.py",
+        "tests/test_dynamic_quests.py",
+        "tests/test_dynamic_quests_and_origins.py",
+        "tests/test_ailive_decisions.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 84,
+      "total_failed": 0,
+      "duration_seconds": 47.09
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "100% of trade.KNOWN_K1_ITEMS exist in binary K1 chitin.key and match K1 dialog.tlk labels verbatim (eliminating 21 nonexistent resrefs & 29 scrambled labels)",
+        "trade._DISCIPLINE_HINT['two_blades'] typo 'vbldblswd' fixed to 'vbrdblswd' matching retail Vibro Double-Blade UTIs",
+        "mmo_crafting.CONSUMABLE_RECIPES fixed for alacrity_stim (g_i_adrnaline002), life_support_pack (g_i_medeqpmnt03), swapped hyper_alacrity/hyper_strength (005/004), and verpine_shield (g_i_frarmbnds09 / a_shield_07)",
+        "K1_CATALOG/K2_CATALOG advmed fixed to g_i_medeqpmnt02 (Advanced Medpac); K2_CATALOG jedirobe, mmo_progression.py, and sandbox.py fixed from a_robe_01 (BaseItem=85 Clothing) to a_robe_02 (BaseItem=35 Padawan Robe)",
+        "dynamic_quests.py, sandbox.py, mmo_progression.py, and ailive_negotiate.py updated from g_i_medeqpmnt04 (Antidote Kit) to g_i_medeqpmnt02 (Advanced Medpac)",
+        "Kolto Crate anti-arbitrage caps preserved across 0.25x..5.0x in both mmo_vendors.max_npc_bid and mmo_ship_fleet.medpac_requisition_cost for g_i_medeqpmnt02/03/04"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

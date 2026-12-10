@@ -639,8 +639,12 @@ def medpac_requisition_cost(daemon, pname: str, base_cost: int = 200) -> tuple[i
         return int(base_cost), ''
     v_mult = max(0.25, float(econ._daemon_price_multiplier(daemon) or 1.0))
     crys_tpl = 'u_l_crys_01' if getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') == 'k2' else 'g_w_sbrcrstl01'
+    med_sell = max(
+        econ.sell_value_for('g_i_medeqpmnt02', price_multiplier=v_mult),
+        econ.sell_value_for('g_i_medeqpmnt04', price_multiplier=v_mult),
+    )
     min_safe = (
-        econ.sell_value_for('g_i_medeqpmnt04', price_multiplier=v_mult)
+        med_sell
         + econ.sell_value_for(crys_tpl, price_multiplier=v_mult)
         + 20
     )

@@ -123,11 +123,11 @@ class TradeTests(unittest.TestCase):
             temp.cleanup()
 
     def test_stock_items_and_trade_messages_strip_all_raw_resrefs_and_enforce_budget(self):
-        st = dict(open=True, credits=50, stock=['g_i_medeqpmnt01@40', 'g_i_belt009@120', 'g_i_unknownraw99@10'])
+        st = dict(open=True, credits=50, stock=['g_i_medeqpmnt01@40', 'g_i_belt010@120', 'g_i_unknownraw99@10'])
         stock = trade.stock_items(st)
         self.assertEqual([(x['tpl'], x['name'], x['price']) for x in stock], [
             ('g_i_medeqpmnt01', 'Medpac', 40),
-            ('g_i_belt009', 'Stealth Field Generator', 120),
+            ('g_i_belt010', 'Stealth Field Generator', 120),
         ])
         sellable = [dict(tpl='g_w_blstrpstl001', name='Blaster Pistol', count=1, price=25)]
         msgs, sell_map, buy_map = trade.trade_messages('WHO YOU ARE', '', 50, stock, sellable)
