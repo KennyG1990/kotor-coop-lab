@@ -3,11 +3,11 @@ id: FORMS-2
 title: Restore Vanilla Action-Bar Form Selection and Retire the F2/F3 Form Hotkeys
 repo: kotor-unscripted
 milestone: v0.9.0-ux-combat
-status: Todo
+status: Done
 labels: enhancement, ui, ux, combat, engine, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/engine/{src/libs/game/{gui/actionbar.cpp,gui/hudcoop.cpp,gamekeys.cpp,keymap.cpp,d20/forms.cpp},include/reone/game/{game.h,keymap.h,d20/forms.h},test/game/k2prestige.cpp}
-commits: -
-validation: Pending
+source_ref: kotor-coop/engine/{src/libs/game/{gui/actionbar.cpp,gui/hud.cpp,gui/hudcoop.cpp,gamekeys.cpp,keymap.cpp,d20/forms.cpp,action/castspellatobject.cpp},include/reone/{game/{game.h,keymap.h,d20/forms.h,gui/hud.h},resource/di/module.h},test/game/{k2prestige.cpp,c03stats.cpp}}
+commits: 0dad9ca
+validation: validation/2026-12-10-forms2-action-bar-form-selection.json
 ---
 
 # [FORMS-2] Restore Vanilla Action-Bar Form Selection and Retire the F2/F3 Form Hotkeys
@@ -54,3 +54,15 @@ What F2/F3 added, and what this spec does with each piece:
 - Run the friend checks: `tools/smoke_reone.py` (free and story) and `tools/friend_seat_bot_check.py`.
 - Hidden-game captures: action-bar slot 0 open with forms listed and the `*` on the active form, on host and on a guest client. Look at the frames before reporting.
 - 2-client check: a guest picks a form from the action bar, and the host shows the same `activeForm` and aura.
+
+## Results (2026-12-10)
+
+Build string `reone-coop/p15/kotor-unscripted-2026.12-mp2`, unchanged, because the wire is unchanged. Record: `validation/2026-12-10-forms2-action-bar-form-selection.json`.
+
+- GTest: 4,229 run, 4,216 passed, 13 skipped (the usual skips), 0 failed. The F2/F3 cycle test is gone. New checks: known forms are listed in spells.2da order; a saved `FormPrev=F2` / `FormNext=F3` loads without binding F2 or F3; a form cast sets the active form and a second cast drops it; a stunned or dead caster is refused; an unknown form is never set.
+- Python: 45 passed across the holodeck, sandbox, sandbox-server, minigame-store, chaos-soak and spec-sheet suites.
+- Hidden game (headless, loopback, disposable copies): 20 of 20. Plain KotOR, host and guest: slot 0 has no form entries until a form is known, then lists Shii-Cho, Soresu and Force Channel; F2 changes nothing; the host picks Soresu from slot 0 and its label reads "Form III: Soresu *"; the guest picks Shii-Cho from its own slot 0, the request reaches the host as `UsePower`, and host and guest both show Shii-Cho active, with the `*` on the guest's label. KotOR II merge (`--k2game`, KotOR II interface): slot 0 lists "Determination (Shii-Cho Lightsaber Form)", "Resilience (Soresu Lightsaber Form)" and "Force Channel", and clicking one sets it. The frames were looked at before this was written.
+- KotOR II comparison: the spec allowed the `--k2game` merge as the comparison. It shows our layout (forms share the personal Force-power slot, the active one starred) under the KotOR II interface. It does not show what unmodded KotOR II does, and no source confirmed that, so that question stays open.
+- Friend checks: `friend_seat_bot_check.py` 9 of 9, `smoke_reone.py` free 32 of 32 and story 24 of 24.
+- Found on the way: without `--k2game` the forms never reached the game. `ResourceModule::twoDas()` gave the game's services (Spells among them) the base tables and skipped FORMS-1's `StandaloneFormsTwoDAs`, while `ResourceServices` already got the right set. Fixed in `0dad9ca`. A unit test cannot build `ResourceModule` (it needs a game install), so the hidden check covers it.
+- Harness note: after a new game the HUD's status summary ("Journal Entry Added") is modal and takes every click and key. Hidden checks that drive the HUD must OK it first (`closescreen`).

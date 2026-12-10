@@ -1,0 +1,412 @@
+{
+  "date": "2026-12-10",
+  "generated_utc": "2026-12-10T13:21:21Z",
+  "specs": [
+    "FORMS-2"
+  ],
+  "commit": "0dad9ca",
+  "status": "VERIFIED",
+  "build": {
+    "build_string": "reone-coop/p15/kotor-unscripted-2026.12-mp2",
+    "engine_sha256": "10688a83a80f46a4aeef77dcc915b4d98ebb6c85a63a50f8136e41449779ee61",
+    "wire": "unchanged: forms still reach the host as CommandType::UsePower"
+  },
+  "cpp_gtests": {
+    "suites": 629,
+    "ran": 4229,
+    "passed": 4216,
+    "skipped": 13,
+    "failed": 0,
+    "failed_names": [],
+    "duration_ms": 52671,
+    "removed": [
+      "Wave3Hotbar.cycle_known_form_skips_saber_forms_without_lightsaber_and_wraps"
+    ],
+    "changed": [
+      "Wave3Hotbar.hotbar_keymap_defaults_and_settings_round_trip (F2/F3 now unbound)"
+    ],
+    "added": [
+      "Forms2ActionBar.known_forms_lists_every_known_form_in_spells_order",
+      "Forms2ActionBar.retired_form_hotkeys_saved_in_settings_are_ignored",
+      "C03Test.a_form_cast_sets_and_drops_the_active_form_but_not_while_disabled_or_dead"
+    ]
+  },
+  "python_tests": {
+    "result": "45 passed in 25.25s"
+  },
+  "hidden_game_check": {
+    "run": "20261210T131627Z-forms2-check",
+    "passed": 20,
+    "total": 20,
+    "checks": [
+      {
+        "name": "host new game",
+        "passed": true
+      },
+      {
+        "name": "guest joins",
+        "passed": true
+      },
+      {
+        "name": "two players in game",
+        "passed": true
+      },
+      {
+        "name": "no forms known: slot 0 has no form entries",
+        "passed": true
+      },
+      {
+        "name": "host leader knows three forms",
+        "passed": true
+      },
+      {
+        "name": "the guest creature on the host knows three forms",
+        "passed": true
+      },
+      {
+        "name": "host slot 0 lists the known forms",
+        "passed": true
+      },
+      {
+        "name": "F2 no longer changes form",
+        "passed": true
+      },
+      {
+        "name": "host finds Soresu in slot 0",
+        "passed": true
+      },
+      {
+        "name": "host: clicking it makes Soresu the active form",
+        "passed": true
+      },
+      {
+        "name": "host: the active form carries a *",
+        "passed": true
+      },
+      {
+        "name": "guest slot 0 lists the known forms",
+        "passed": true
+      },
+      {
+        "name": "guest finds Shii-Cho in slot 0",
+        "passed": true
+      },
+      {
+        "name": "host: the guest creature now has Shii-Cho active",
+        "passed": true
+      },
+      {
+        "name": "guest: its own view agrees (same active form, so the same aura)",
+        "passed": true
+      },
+      {
+        "name": "guest: the active form carries a *",
+        "passed": true
+      },
+      {
+        "name": "K2-merge host new game",
+        "passed": true
+      },
+      {
+        "name": "K2 merge: slot 0 lists the known forms with the KotOR II interface",
+        "passed": true
+      },
+      {
+        "name": "K2 merge: clicking a form sets it",
+        "passed": true
+      },
+      {
+        "name": "no engine processes left behind",
+        "passed": true
+      }
+    ],
+    "frames": [
+      "forms2-host-slot0-soresu.png",
+      "forms2-guest-slot0-shiicho.png",
+      "forms2-k2merge-slot0.png"
+    ],
+    "method": "Headless, REONE_COOP_LOOPBACK=1, ephemeral ports, disposable copies. Slot 0 read through the real HUD: pointer over BTN_ACTION0, BTN_ACTIONDOWN0 to step, LBL_ACTIONDESC for each entry, BTN_ACTION0 to use it.",
+    "notes": "Plain KotOR forms needed a fix found on the way: ResourceModule::twoDas() skipped the standalone forms tables, so the Spells service never saw the forms without --k2game. ResourceModule cannot be built in unit tests (needs a game install); the hidden check covers it."
+  },
+  "friend_seat_bot_check": {
+    "passed": 9,
+    "failed": 0,
+    "exit_code": 0,
+    "checks": [
+      {
+        "name": "the friend holds the party seat, as the companion would",
+        "passed": true
+      },
+      {
+        "name": "the friend has levels waiting and new things in the bag",
+        "passed": true
+      },
+      {
+        "name": "nobody took the friend's level for them",
+        "passed": true
+      },
+      {
+        "name": "nobody dressed the friend",
+        "passed": true
+      },
+      {
+        "name": "the friend stands where they stood",
+        "passed": true
+      },
+      {
+        "name": "the friend's game sent no command of its own",
+        "passed": true
+      },
+      {
+        "name": "the friend can still dress themselves",
+        "passed": true
+      },
+      {
+        "name": "and their level still waits for them",
+        "passed": true
+      },
+      {
+        "name": "replication still clean on the guest",
+        "passed": true
+      }
+    ]
+  },
+  "smoke_reone_free": {
+    "passed": 32,
+    "failed": 0,
+    "exit_code": 0,
+    "checks": [
+      {
+        "name": "host control channel",
+        "passed": true
+      },
+      {
+        "name": "guest control channel",
+        "passed": true
+      },
+      {
+        "name": "host new game command",
+        "passed": true
+      },
+      {
+        "name": "host simulates Endar Spire",
+        "passed": true
+      },
+      {
+        "name": "host clicks the tutorial footlocker",
+        "passed": true
+      },
+      {
+        "name": "tutorial container really opens",
+        "passed": true
+      },
+      {
+        "name": "host takes tutorial equipment",
+        "passed": true
+      },
+      {
+        "name": "host actually equips tutorial gear",
+        "passed": true
+      },
+      {
+        "name": "guest join command",
+        "passed": true
+      },
+      {
+        "name": "create independent guest character",
+        "passed": true
+      },
+      {
+        "name": "host sees two players",
+        "passed": true
+      },
+      {
+        "name": "guest controls their Free Mode character",
+        "passed": true
+      },
+      {
+        "name": "guest loads same module",
+        "passed": true
+      },
+      {
+        "name": "game works without KotOR II",
+        "passed": true
+      },
+      {
+        "name": "guest world has no unmatched replicas",
+        "passed": true
+      },
+      {
+        "name": "guest reports no replication violations",
+        "passed": true
+      },
+      {
+        "name": "controlled companion has a replicated position",
+        "passed": true
+      },
+      {
+        "name": "guest is their own character, outside the companion party",
+        "passed": true
+      },
+      {
+        "name": "guest-driven companion actually moves",
+        "passed": true
+      },
+      {
+        "name": "host and guest agree on companion position",
+        "passed": true
+      },
+      {
+        "name": "guest replica follows authoritative position",
+        "passed": true
+      },
+      {
+        "name": "give party credits command",
+        "passed": true
+      },
+      {
+        "name": "set guest-only test credits",
+        "passed": true
+      },
+      {
+        "name": "Free Mode keeps guest and host credits separate",
+        "passed": true
+      },
+      {
+        "name": "guest character persists to its own runtime directory",
+        "passed": true
+      },
+      {
+        "name": "guest pause command",
+        "passed": true
+      },
+      {
+        "name": "MP-1 disables world pause on guest",
+        "passed": true
+      },
+      {
+        "name": "MP-1 disables world pause on host",
+        "passed": true
+      },
+      {
+        "name": "capture host rendered view",
+        "passed": true
+      },
+      {
+        "name": "capture guest rendered view",
+        "passed": true
+      },
+      {
+        "name": "GuestPlayer exits cleanly",
+        "passed": true
+      },
+      {
+        "name": "HostPlayer exits cleanly",
+        "passed": true
+      }
+    ]
+  },
+  "smoke_reone_story": {
+    "passed": 24,
+    "failed": 0,
+    "exit_code": 0,
+    "checks": [
+      {
+        "name": "host control channel",
+        "passed": true
+      },
+      {
+        "name": "guest control channel",
+        "passed": true
+      },
+      {
+        "name": "host new game command",
+        "passed": true
+      },
+      {
+        "name": "host simulates Endar Spire",
+        "passed": true
+      },
+      {
+        "name": "guest join command",
+        "passed": true
+      },
+      {
+        "name": "host sees two players",
+        "passed": true
+      },
+      {
+        "name": "guest has an assigned companion",
+        "passed": true
+      },
+      {
+        "name": "guest loads same module",
+        "passed": true
+      },
+      {
+        "name": "game works without KotOR II",
+        "passed": true
+      },
+      {
+        "name": "guest world has no unmatched replicas",
+        "passed": true
+      },
+      {
+        "name": "guest reports no replication violations",
+        "passed": true
+      },
+      {
+        "name": "controlled companion has a replicated position",
+        "passed": true
+      },
+      {
+        "name": "guest-driven companion actually moves",
+        "passed": true
+      },
+      {
+        "name": "host and guest agree on companion position",
+        "passed": true
+      },
+      {
+        "name": "guest replica follows authoritative position",
+        "passed": true
+      },
+      {
+        "name": "give party credits command",
+        "passed": true
+      },
+      {
+        "name": "shared party wallet agrees on both peers",
+        "passed": true
+      },
+      {
+        "name": "guest pause command",
+        "passed": true
+      },
+      {
+        "name": "MP-1 disables world pause on guest",
+        "passed": true
+      },
+      {
+        "name": "MP-1 disables world pause on host",
+        "passed": true
+      },
+      {
+        "name": "capture host rendered view",
+        "passed": true
+      },
+      {
+        "name": "capture guest rendered view",
+        "passed": true
+      },
+      {
+        "name": "GuestPlayer exits cleanly",
+        "passed": true
+      },
+      {
+        "name": "HostPlayer exits cleanly",
+        "passed": true
+      }
+    ]
+  }
+}
