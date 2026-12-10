@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "CRAFT-8"
+  ],
+  "phase": "Phase 1 (pure-Python crystal grades Novice..Ancient, composite AUGMENT_ESSENCES props + 5-prop cap, Biting/Bright/Corruption/Shocking crystal essences gated off RE pool until Phase 2 C++, graded saber names & GEAR-3 link)",
+  "deferred": "Phase 2 C++ onhit.h/onhit.cpp attack_disadvantage/burn/heal_block/shocked riders, coopfree.cpp buildAllowlistedCraftProperty, creature.cpp heal block, Reactive armour reaction, and hidden-game Bright saber probe remain deferred awaiting COMBAT-2 / COND-1 / #155.",
+  "status": "VERIFIED",
+  "checks": {
+    "crafting_balance_audit": {
+      "passed": true,
+      "findings": [],
+      "metrics": {
+        "std_vs_t3_dps": 0.933,
+        "mw_vs_t5_dps": 1.18,
+        "mw_cat_vs_t5_dps": 1.432,
+        "corrupted_vs_t5_dps": 1.487,
+        "worn_vs_corrupted_dps": 0.393
+      }
+    },
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_craft8_crystal_grades.py",
+        "tests/test_gear_attunement.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 50,
+      "total_failed": 0,
+      "duration_seconds": 32.19
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "derive_crystal_grade maps Standard..Catalyst-Top onto Novice(13)..Ancient(18), keeps plain top-band at Master(17), and returns ('', 0) for Degraded/Corrupted",
+        "Masterwork Bright saber produces 'Adept Bright Lightsaber' with damage_bonus fire and on_hit burn DC 16 (50% chance)",
+        "Biting (acid + attack_disadvantage), Corruption (darkside + heal_block), and composite Shocking (electrical 1d4 + on_hit shocked) enforce DC <= 18 atomically",
+        "check_essence_fit_cap refuses composite Shocking essence when 4 base props exist (4 + 2 > 5 cap) with zero partial insertion",
+        "validate_on_hit_rider rejects DC > 18, hard-CC DC > 14, chance > 50, and unknown rider kinds",
+        "GEAR-3 link keys Journeyman..Ancient sabers while leaving Novice/Apprentice unkeyed; live RE filters requires_engine_riders=True essences safely"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

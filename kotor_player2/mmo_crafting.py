@@ -511,6 +511,48 @@ AUGMENT_ESSENCES: dict[str, dict] = {
         'prop': {'kind': 'skill_bonus', 'subtype': 'repair', 'value': 4},
         'npc_value_cap': 75,
     },
+    'biting_crystal': {
+        'name': 'Biting Crystal Essence',
+        'families': ('lightsaber', 'shortsaber'),
+        'element': 'acid',
+        'prop': {'kind': 'on_hit', 'subtype': 'attack_disadvantage', 'value': 15, 'chance': 50},
+        'grade_dc': True,
+        'crystal_label': 'Biting',
+        'requires_engine_riders': True,
+        'npc_value_cap': 95,
+    },
+    'bright_crystal': {
+        'name': 'Bright Crystal Essence',
+        'families': ('lightsaber', 'shortsaber'),
+        'element': 'fire',
+        'prop': {'kind': 'on_hit', 'subtype': 'burn', 'value': 15, 'chance': 50},
+        'grade_dc': True,
+        'crystal_label': 'Bright',
+        'requires_engine_riders': True,
+        'npc_value_cap': 95,
+    },
+    'corruption_crystal': {
+        'name': 'Corruption Crystal Essence',
+        'families': ('lightsaber', 'shortsaber'),
+        'element': 'darkside',
+        'prop': {'kind': 'on_hit', 'subtype': 'heal_block', 'value': 15, 'chance': 50},
+        'grade_dc': True,
+        'crystal_label': 'Corruption',
+        'requires_engine_riders': True,
+        'npc_value_cap': 95,
+    },
+    'shocking_essence': {
+        'name': 'Shocking Composite Essence',
+        'families': ('lightsaber', 'shortsaber', 'vibroblade', 'blaster', 'pistol'),
+        'props': [
+            {'kind': 'damage_bonus', 'subtype': 'electrical', 'value': '1d4'},
+            {'kind': 'on_hit', 'subtype': 'shocked', 'value': 15, 'chance': 50},
+        ],
+        'grade_dc': True,
+        'crystal_label': 'Shocking',
+        'requires_engine_riders': True,
+        'npc_value_cap': 95,
+    },
 }
 
 IMPRINTABLE_FEATS: dict[str, dict] = {
@@ -555,6 +597,11 @@ ALLOWLISTED_PROP_LIMITS = {
     'decreased_ability': (1, 4),
     'decreased_skill': (1, 6),
 }
+ALLOWLISTED_HARD_CC_RIDERS: frozenset[str] = frozenset({'stun', 'paralyze', 'confusion', 'fear'})
+ALLOWLISTED_SOFT_RIDERS: frozenset[str] = frozenset({
+    'slow', 'ability_drain', 'poison',
+    'attack_disadvantage', 'burn', 'heal_block', 'shocked',
+})
 
 TURN_CONDITIONS = ('STABLE', 'HARMONIC', 'SURGING', 'VOLATILE')
 CONDITION_MODIFIERS = {
@@ -783,6 +830,128 @@ def gear_attune_companion_check(
     return {'cap': cap, 'used': used, 'within_cap': used <= cap, 'overflow_ids': overflow_ids}
 
 
+def validate_on_hit_rider(prop: dict) -> tuple[bool, str]:
+    """Validate an `on_hit` rider against CRAFT-0/CRAFT-8 DC and proc-chance caps."""
+    if not isinstance(prop, dict) or str(prop.get('kind') or '').strip().lower() != 'on_hit':
+        return False, 'property kind is not on_hit'
+    sub = str(prop.get('subtype') or '').strip().lower()
+    raw_dc = int(prop.get('value') if prop.get('value') is not None else 14)
+    raw_chance = int(prop.get('chance') if prop.get('chance') is not None else 25)
+    if sub in ALLOWLISTED_HARD_CC_RIDERS:
+        if raw_dc < 10 or raw_dc > 14:
+            return False, f"on_hit hard-CC DC {raw_dc} must be 10..14"
+        if raw_chance < 1 or raw_chance > 25:
+            return False, f"on_hit hard-CC chance {raw_chance} must be 1..25"
+        return True, ''
+    if sub in ALLOWLISTED_SOFT_RIDERS:
+        if raw_dc < 10 or raw_dc > 18:
+            return False, f"on_hit soft rider DC {raw_dc} must be 10..18"
+        if raw_chance < 1 or raw_chance > 50:
+            return False, f"on_hit soft rider chance {raw_chance} must be 1..50"
+        return True, ''
+    return False, f"unknown on_hit subtype '{sub}' refused"
+
+
+def derive_crystal_grade(quality: int, tier: str, catalyst_id: str | None = None) -> tuple[str, int]:
+    """Map CRAFT-2 quality tier + RAID-2 catalyst onto SW5e crystal grade & DC (`Novice 13`..`Ancient 18`)."""
+    t = str(tier or '').strip()
+    if t in ('Degraded', 'Corrupted'):
+        return '', 0
+    q = int(quality or 0)
+    has_cat = bool(str(catalyst_id or '').strip())
+    if has_cat and (q >= 910 or q >= 830):
+        return 'Ancient', 18
+    if q >= 910:
+        return 'Master', 17
+    if t == 'Masterwork' or q >= 850:
+        return 'Adept', 16
+    if t == 'Superior' or q >= 720:
+        return 'Journeyman', 15
+    if t == 'Fine' or q >= 550:
+        return 'Apprentice', 14
+    return 'Novice', 13
+
+
+def essence_properties(essence_id: str | None, *, grade_dc: int = 0) -> list[dict]:
+    """Return copied property dicts for an `AUGMENT_ESSENCES` entry, scaling `grade_dc` `on_hit` DCs."""
+    ess = AUGMENT_ESSENCES.get(str(essence_id or '').strip().lower())
+    if not ess:
+        return []
+    raw_list = ess.get('props') if isinstance(ess.get('props'), (list, tuple)) else (
+        [ess['prop']] if isinstance(ess.get('prop'), dict) else []
+    )
+    out: list[dict] = []
+    dc_override = min(18, max(10, int(grade_dc))) if (ess.get('grade_dc') and int(grade_dc or 0) > 0) else 0
+    for item in raw_list:
+        cp = dict(item)
+        if dc_override and cp.get('kind') == 'on_hit':
+            cp['value'] = dc_override
+        out.append(cp)
+    return out
+
+
+def check_essence_fit_cap(
+    base_props: list[dict],
+    essence_id: str | None,
+    *,
+    frame_key: str = '',
+    grade_dc: int = 0,
+    max_props: int = 5,
+) -> tuple[bool, str, list[dict]]:
+    """Verify an essence's properties deduplicate cleanly and do not exceed `max_props` (default 5)."""
+    ekey = str(essence_id or '').strip().lower()
+    if not ekey:
+        return True, '', []
+    ess = AUGMENT_ESSENCES.get(ekey)
+    if not ess:
+        return False, f"Unknown Augment Essence '{essence_id}'.", []
+    if frame_key and frame_key not in ess.get('families', ()):
+        return False, f"{ess['name']} cannot be slotted into '{frame_key}'.", []
+
+    candidates = essence_properties(ekey, grade_dc=grade_dc)
+    non_stack = ('keen', 'blaster_deflect', 'force_resistance', 'damage_reduction')
+    to_add: list[dict] = []
+    for p in candidates:
+        pk = p.get('kind')
+        psub = p.get('subtype')
+        if pk in non_stack and any(bp.get('kind') == pk for bp in (base_props or ())):
+            continue
+        if any(bp.get('kind') == pk and bp.get('subtype') == psub for bp in (base_props or ())):
+            continue
+        to_add.append(p)
+
+    cur_len = len(base_props or ())
+    if (cur_len + len(to_add)) > int(max_props):
+        return (
+            False,
+            f"{ess['name']} needs {len(to_add)} property slot(s) ({cur_len} + {len(to_add)} > {max_props} max)",
+            [],
+        )
+    return True, '', to_add
+
+
+def format_graded_saber_name(
+    frame_key: str,
+    tier: str,
+    quality: int,
+    *,
+    catalyst_id: str | None = None,
+    essence_id: str | None = None,
+) -> str:
+    """Format SW5e crystal-graded lightsaber/shortsaber names (e.g. `Adept Bright Lightsaber`)."""
+    frame = CHASSIS_FRAMES[frame_key]
+    if frame_key in ('lightsaber', 'shortsaber'):
+        grade_name, _ = derive_crystal_grade(quality, tier, catalyst_id=catalyst_id)
+        if grade_name:
+            ess = AUGMENT_ESSENCES.get(str(essence_id or '').strip().lower()) or {}
+            c_lbl = str(ess.get('crystal_label') or '').strip()
+            base_saber = 'Lightsaber' if frame_key == 'lightsaber' else 'Guard Saber'
+            if c_lbl:
+                return f"{grade_name} {c_lbl} {base_saber}"[:56]
+            return f"{grade_name} {base_saber}"[:56]
+    return f"{tier} {frame['name']}"[:56]
+
+
 def derive_forged_properties(
     *,
     frame_key: str,
@@ -849,12 +1018,19 @@ def derive_forged_properties(
         if avg_axes['conductivity'] >= 720 and dmg_val == '1d8':
             dmg_val = '2d4'
 
-    # Axis identity bonus element
+    # Axis identity bonus element (or crystal essence override on sabers)
     elem = 'energy'
     if avg_axes['conductivity'] >= 780 and avg_axes['resonance'] >= 740:
         elem = 'fire'
     elif avg_axes['conductivity'] >= 760:
         elem = 'ion'
+    if ess and ess.get('element') and frame_key in ('lightsaber', 'shortsaber'):
+        elem = str(ess['element'])
+
+    saber_grade = ''
+    saber_dc = 0
+    if frame_key in ('lightsaber', 'shortsaber'):
+        saber_grade, saber_dc = derive_crystal_grade(quality, tier, catalyst_id=catalyst_id)
 
     if frame_key in ('lightsaber', 'shortsaber', 'vibroblade'):
         props.append({'kind': 'attack_bonus', 'value': atk_bonus})
@@ -881,12 +1057,17 @@ def derive_forged_properties(
         if quality >= 760 and avg_axes['resonance'] >= 680:
             props.append({'kind': 'ability_bonus', 'subtype': 'dex', 'value': 2 if quality >= 880 else 1})
 
-    # 2. Optional Augment Essence slot (`CRAFT-4`)
-    if ess and frame_key in ess['families'] and len(props) < 5:
-        ess_prop = dict(ess['prop'])
-        # Prevent double-stacking same kind if already added cleanly
-        if not any(p.get('kind') == ess_prop.get('kind') and ess_prop.get('kind') in ('keen', 'blaster_deflect', 'force_resistance', 'damage_reduction') for p in props):
-            props.append(ess_prop)
+    # 2. Optional Augment Essence slot (`CRAFT-4` + `CRAFT-8` composite & crystal essences)
+    if ess and frame_key in ess['families']:
+        ok_ess, _, to_add = check_essence_fit_cap(
+            props,
+            essence_id,
+            frame_key=frame_key,
+            grade_dc=saber_dc,
+            max_props=5,
+        )
+        if ok_ess and to_add:
+            props.extend(to_add)
 
     # 3. Optional BonusFeat Imprint unlocked at Q >= 850 (or Q >= 780 with Raid Catalyst)
     if feat_key and feat_key in IMPRINTABLE_FEATS and frame_key in IMPRINTABLE_FEATS[feat_key]['families']:
@@ -919,7 +1100,7 @@ def derive_forged_properties(
         props=props,
         frame_key=frame_key,
         catalyst_id=catalyst_id,
-        crystal_grade=crystal_grade,
+        crystal_grade=(crystal_grade or saber_grade),
         implant_modules=implant_modules,
     ):
         flags |= CRAFT_FLAG_REQUIRES_ATTUNEMENT
@@ -1805,7 +1986,10 @@ class CraftingManager:
         essence_chance = min(0.85, 0.35 + max(0, int(skill_bonus)) * 0.04 + (0.20 if craft_id else 0.0))
         extracted_ess = None
         if rng.random() < essence_chance:
-            eligible_ess = [k for k, v in AUGMENT_ESSENCES.items() if fam in v['families']]
+            eligible_ess = [
+                k for k, v in AUGMENT_ESSENCES.items()
+                if fam in v['families'] and not v.get('requires_engine_riders')
+            ]
             if eligible_ess:
                 extracted_ess = rng.choice(eligible_ess)
 
@@ -2084,13 +2268,42 @@ class CraftingManager:
         quality = int(sess['quality'])
         stability = int(sess['stability'])
         attune_on = gear_attune_enabled(daemon)
+        ess_req = sess.get('essence_id')
+        tier_pre = derive_quality_tier(quality, stability)
+        saber_grade, saber_dc = (
+            derive_crystal_grade(quality, tier_pre, catalyst_id=sess.get('catalyst_id'))
+            if fkey in ('lightsaber', 'shortsaber')
+            else ('', 0)
+        )
+        if ess_req and tier_pre != 'Degraded':
+            base_only_props, _, _ = derive_forged_properties(
+                frame_key=fkey,
+                quality=quality,
+                stability=stability,
+                subcomponents=sess['subcomponents'],
+                catalyst_id=sess.get('catalyst_id'),
+                essence_id=None,
+                feat_key=None,
+                gear_attunement_enabled=attune_on,
+            )
+            ok_ess_fit, ess_fit_err, _ = check_essence_fit_cap(
+                base_only_props,
+                ess_req,
+                frame_key=fkey,
+                grade_dc=saber_dc,
+                max_props=5,
+            )
+            if not ok_ess_fit:
+                self.sessions.pop(pname.lower(), None)
+                return False, f'{pname}: {ess_fit_err} — inputs & credits preserved.', None
+
         props, flags, tier = derive_forged_properties(
             frame_key=fkey,
             quality=quality,
             stability=stability,
             subcomponents=sess['subcomponents'],
             catalyst_id=sess.get('catalyst_id'),
-            essence_id=sess.get('essence_id'),
+            essence_id=ess_req,
             feat_key=sess.get('feat_key'),
             gear_attunement_enabled=attune_on,
         )
@@ -2158,7 +2371,9 @@ class CraftingManager:
             craft_id = self._alloc_craft_id_unlocked()
             custom_name = str(sess.get('custom_name') or '').strip()
             if not custom_name:
-                custom_name = f"{tier} {frame['name']}"[:56]
+                custom_name = format_graded_saber_name(
+                    fkey, tier, quality, catalyst_id=cat, essence_id=ess,
+                )
             maker_mark = (
                 f'Forged by {pname} for {recipient} - Q{quality}'[:64]
                 if wo_id
@@ -2225,6 +2440,9 @@ class CraftingManager:
                 'tier': tier,
                 'flags': flags,
                 'catalyst_id': cat or '',
+                'essence_id': ess or '',
+                'crystal_grade': saber_grade,
+                'crystal_dc': saber_dc,
                 'requires_attunement': bool(flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT),
                 'attune_cost': gear_attune_cost(tier=tier, quality=quality, catalyst_id=cat),
                 'attuned': False,

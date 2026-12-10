@@ -3,11 +3,11 @@ id: CRAFT-8
 title: SW5e Forge Affixes and Lightsaber Crystal Grades (Composite Essences, Biting/Bright/Corruption Crystals, Novice-to-Ancient Grades)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, crafting, combat, d20, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/onhit.cpp,include/reone/game/onhit.h,src/libs/game/object/creature.cpp,src/libs/game/upgradebench.cpp}; kotor-coop/kotor_player2/{mmo_crafting.py,mmo_economy.py,mmo_raids.py}; SW5e (sw5e.com), Weapon Properties, Armor Properties and Lightsaber Crystals (enhanced items), as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (pure-Python crystal grade Novice..Ancient, composite AUGMENT_ESSENCES props + 5-prop cap, Biting/Bright/Corruption/Shocking essences gated off RE pool until Phase 2 C++, graded saber names & GEAR-3 link) VERIFIED (validation/2026-12-10-craft8-phase1-affixes-grades-verification.json); Phase 2 C++ onhit riders & Reactive armour await COMBAT-2 / COND-1 / #155
 ---
 
 # [CRAFT-8] SW5e Forge Affixes and Lightsaber Crystal Grades
@@ -102,4 +102,5 @@ The vanilla bench (`UpgradeBench::assemble`) destroys upgrade items and keeps on
 
 ## Validation
 
-- Pending: `tests/test_mmo_crafting.py` (grade mapping, composite essences, the 5-property cap); a C++ test of `buildAllowlistedCraftProperty` (new kinds and caps); a C++ test of the four riders in `onhit.cpp` (save, duration, refresh); a live hidden-game probe of a Bright saber against a training droid.
+- pytest: `tests/test_craft8_crystal_grades.py` (grade mapping Novice..Ancient, Biting/Bright/Corruption/Shocking composite essences, 5-property cap atomic refusal, rider DC/chance validation, GEAR-3 attunement link, live RE safety — **Phase 1 VERIFIED**, `validation/2026-12-10-craft8-phase1-affixes-grades-verification.json`).
+- **Phase 2 (C++ `onhit.h`/`onhit.cpp` `attack_disadvantage`/`burn`/`heal_block`/`shocked` riders, `coopfree.cpp` `buildAllowlistedCraftProperty`, `creature.cpp` heal block, Reactive armour reaction, hidden-game Bright saber probe):** Awaits `COMBAT-2` / `COND-1` / `#155` C++ lane.
