@@ -337,3 +337,97 @@ class ClusterLauncherAndCliIntegrationTests(unittest.TestCase):
         payload = pub.build_payload()
         self.assertEqual(payload['max_players'], 96)
         self.assertEqual(payload['max_players_per_zone'], 24)
+
+    def test_ssrf_noncanonical_ip_port_bounds_and_nonfinite_json_hardening(self):
+        # 1. Negative: non-canonical IPv4 literals, metadata, CGNAT, trailing-dot IPs, bad ports, control chars
+        for bad_url in (
+            'http://2852039166/latest/meta-data',
+            'http://0x7f000001/',
+            'http://0177.0.0.1/',
+            'http://127.1/',
+            'http://169.254.43518/',
+            'https://127.0.0.1./',
+            'https://100.64.0.1/servers',
+            'https://[::ffff:100.64.0.1]/',
+            'https://[::ffff:169.254.169.254]/',
+            'https://example.com:99999/servers',
+            'https://example.com:0/servers',
+            'https://example.com:abc/servers',
+            'https://example.com:/servers',
+            'https://example.com/servers\n',
+            'https://example.com/servers\r\n',
+            'https://example.com/servers\x00',
+        ):
+            with self.subTest(bad_url=bad_url):
+                with self.assertRaises(ValueError):
+                    dir_mod.validate_directory_url(bad_url)
+
+        for loopback_url in ('https://[::ffff:127.0.0.1]/', 'https://sub.localhost./'):
+            with self.subTest(loopback_url=loopback_url):
+                with self.assertRaises(ValueError):
+                    dir_mod.validate_directory_url(loopback_url, allow_loopback=False)
+
+        # Positive: trimmed public URL, loopback URL (when allowed), non-numeric hostname with hex-like label
+        self.assertEqual(
+            dir_mod.validate_directory_url('  https://directory.example.org:443/  '),
+            'https://directory.example.org:443',
+        )
+        self.assertEqual(
+            dir_mod.validate_directory_url('http://127.0.0.1:8780/'),
+            'http://127.0.0.1:8780',
+        )
+        self.assertEqual(
+            dir_mod.validate_directory_url('https://0xdeadbeef.example.com/'),
+            'https://0xdeadbeef.example.com',
+        )
+
+        # 2. Public DirectoryStore rejects spoofed non-canonical / CGNAT IP addresses
+        store = dir_mod.DirectoryStore(default_ttl_sec=60)
+        for spoof in ('2852039166:27016', '0x7f000001:27016', '0177.0.0.1:27016', '127.1:27016', '100.64.0.1:27016'):
+            with self.subTest(spoof=spoof):
+                with self.assertRaises(ValueError):
+                    store.register(
+                        {'server_name': 'Spoofed', 'address': spoof},
+                        remote_addr='203.0.113.99',
+                        now=100.0,
+                    )
+
+        # 3. Entry normalization parses string booleans accurately & rejects bool/NaN/Inf ints
+        norm = dir_mod.normalize_directory_entry({
+            'server_name': 'String Bools',
+            'address': '198.51.100.79:27016',
+            'has_password': 'false',
+            'pvp_enabled': '0',
+        })
+        self.assertFalse(norm['has_password'])
+        self.assertFalse(norm['pvp_enabled'])
+
+        for bad_payload in (
+            {'address': '198.51.100.79:27016', 'port': True},
+            {'address': '198.51.100.79:27016', 'players': float('nan')},
+            {'address': '198.51.100.79:27016', 'max_players': float('inf')},
+            {'address': '198.51.100.79:27016', 'ttl_sec': True},
+        ):
+            with self.subTest(bad_payload=bad_payload):
+                with self.assertRaises(ValueError):
+                    dir_mod.normalize_directory_entry(bad_payload)
+
+        # 4. Live DirectoryHttpServer returns HTTP 400 (never 500) on NaN / Infinity JSON constants
+        dir_srv = dir_mod.DirectoryHttpServer(host='127.0.0.1', port=0)
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for bad_json in (
+                b'{"server_name":"X","address":"198.51.100.80:27016","players":NaN}',
+                b'{"server_name":"X","address":"198.51.100.80:27016","max_players":Infinity}',
+            ):
+                req = urllib.request.Request(
+                    f'{dir_srv.base_url}/servers/register',
+                    data=bad_json,
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                with self.assertRaises(HTTPError) as http_ctx:
+                    opener.open(req, timeout=3.0)
+                self.assertEqual(http_ctx.exception.code, 400)
+        finally:
+            dir_srv.stop()

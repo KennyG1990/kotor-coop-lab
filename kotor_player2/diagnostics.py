@@ -36,6 +36,7 @@ from urllib.parse import quote
 import urllib.error
 import urllib.request
 
+from . import join_code as join_code_mod
 from . import locker as locker_mod
 
 _DIAG_TOKEN_ENTROPY = b'kotor-diag-token-v1'
@@ -55,10 +56,34 @@ _SECRET_PATTERNS = (
     re.compile(r'\bsk-[A-Za-z0-9_-]{16,}\b'),
     re.compile(r'\bgithub_pat_[A-Za-z0-9_]{12,}\b'),
     re.compile(r'\bgh[pousr]_[A-Za-z0-9]{12,}\b'),
-    re.compile(r'(--(?:coop-)?password\s+)(\S+)', re.IGNORECASE),
-    re.compile(r'("(?:password|token|api_key|rcon_token|Authorization)"\s*:\s*")([^"]+)(")', re.IGNORECASE),
+    re.compile(r'(--(?:coop-)?(?:password|rcon-token|rejoin-token|api-key)(?:\s+|=))(\S+)', re.IGNORECASE),
+    re.compile(
+        r'("(?:password|coop_password|rcon_password|token|api_key|rcon_token|rejoin_token|rejoinToken|'
+        r'csrf_token|launcher_token|access_token|refresh_token|session_token|auth_token|'
+        r'token_dpapi|x-launcher-token|Authorization|secret)"\s*:\s*")([^"]+)(")',
+        re.IGNORECASE,
+    ),
+    re.compile(r'(Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)([^\s"\';,]+)', re.IGNORECASE),
+    re.compile(r'((?:X-Launcher-Token|X-API-Key|X-Auth-Token|X-Rcon-Token)\s*:\s*)([^\s"\';,]+)', re.IGNORECASE),
     re.compile(r'(Bearer\s+)([A-Za-z0-9_.-]{10,})', re.IGNORECASE),
+    re.compile(r'(https?://[^/\s:@]+:)([^/\s@]+)(@)', re.IGNORECASE),
 )
+_BENIGN_SECRET_PLACEHOLDERS = frozenset({
+    'true', 'false', 'none', 'null', '0', '1', '<set>', '<redacted>', '<redacted_key>', 'redacted', '',
+})
+_KV_SECRET_RE = re.compile(
+    r'(?<![A-Za-z0-9_-])((?:coop_)?password|rcon_password|rcon_token|rejoin_token|rejoinToken|'
+    r'api_key|launcher_token|csrf_token|access_token|refresh_token|session_token|auth_token|'
+    r'token_dpapi|token|client_secret|secret_key)(\s*=\s*)([^\s&;,)"\'\]\}]+)',
+    re.IGNORECASE,
+)
+
+
+def _scrub_kv_secret_match(match: re.Match) -> str:
+    val = match.group(3)
+    if val.strip('"\'').lower() in _BENIGN_SECRET_PLACEHOLDERS:
+        return match.group(0)
+    return f'{match.group(1)}{match.group(2)}<REDACTED>'
 _WIN_HOME_RE = re.compile(r'([A-Za-z]:[\\/]+Users[\\/]+)([^\\/\s"\':;]+)', re.IGNORECASE)
 _UNIX_HOME_RE = re.compile(r'(/(?:Users|home)/)([^/\s"\':;]+)')
 _IPV4_RE = re.compile(r'(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?![\w.])')
@@ -167,6 +192,10 @@ def scrub_sensitive_text(text: str, *, extra_secrets=()) -> str:
     out = _SECRET_PATTERNS[4].sub(r'\1<REDACTED>', out)
     out = _SECRET_PATTERNS[5].sub(r'\1<REDACTED>\3', out)
     out = _SECRET_PATTERNS[6].sub(r'\1<REDACTED>', out)
+    out = _SECRET_PATTERNS[7].sub(r'\1<REDACTED>', out)
+    out = _SECRET_PATTERNS[8].sub(r'\1<REDACTED>', out)
+    out = _SECRET_PATTERNS[9].sub(r'\1<REDACTED>\3', out)
+    out = _KV_SECRET_RE.sub(_scrub_kv_secret_match, out)
     out = _IPV4_RE.sub(_scrub_ipv4_match, out)
     return out
 
@@ -397,7 +426,7 @@ def _collect_known_secrets(
 
     for cfg_obj in (config_dict or {},):
         if isinstance(cfg_obj, dict):
-            for key in ('password', 'rcon_password', 'token', 'api_key'):
+            for key in ('password', 'rcon_password', 'rcon_token', 'token', 'api_key'):
                 _add(cfg_obj.get(key))
 
     for cfg_cand in (sdir / 'server-config.json', root_path / 'local' / 'sandbox-server' / 'server-config.json'):
@@ -405,7 +434,7 @@ def _collect_known_secrets(
             try:
                 loaded = json.loads(cfg_cand.read_text(encoding='utf-8', errors='replace'))
                 if isinstance(loaded, dict):
-                    for key in ('password', 'rcon_password', 'token', 'api_key'):
+                    for key in ('password', 'rcon_password', 'rcon_token', 'token', 'api_key'):
                         _add(loaded.get(key))
             except (OSError, ValueError):
                 pass
@@ -430,6 +459,20 @@ def _collect_known_secrets(
             for name in opened.names():
                 _add(opened.get(name))
     except Exception:
+        pass
+
+    try:
+        for rejoin_file in join_code_mod._candidate_rejoin_files(root_path):
+            if rejoin_file.is_symlink() or not rejoin_file.is_file():
+                continue
+            if rejoin_file.stat().st_size > join_code_mod._MAX_REJOIN_STORE_BYTES:
+                continue
+            raw_obj = json.loads(rejoin_file.read_text(encoding='utf-8', errors='replace'))
+            if isinstance(raw_obj, dict):
+                for entry in raw_obj.values():
+                    if isinstance(entry, dict):
+                        _add(entry.get('token'))
+    except (OSError, ValueError):
         pass
 
     return tuple(found)

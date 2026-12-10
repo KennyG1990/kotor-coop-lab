@@ -60,10 +60,13 @@ def is_local_git_dir(path_str: str) -> bool:
 
 def validate_git_remote_url(remote_url: str, *, allow_local_dir: bool = True) -> str:
     """Validate git remote URL: only HTTPS URLs (without userinfo/whitespace) or verified local git dirs."""
-    clean = str(remote_url or '').strip()
+    raw_in = str(remote_url or '')
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_in):
+        raise ValueError(f'Unsafe git remote URL: {remote_url!r}')
+    clean = raw_in.strip(' ')
     if not clean:
         return ''
-    if clean.startswith('-') or len(clean) > 260 or any(ch.isspace() or ord(ch) < 32 for ch in clean):
+    if clean.startswith('-') or len(clean) > 260 or any(ch.isspace() for ch in clean):
         raise ValueError(f'Unsafe git remote URL: {remote_url!r}')
     low = clean.lower()
     if low.startswith(('ext::', 'ssh://', 'file://', 'http://', 'git://', 'ftp://')):
@@ -72,6 +75,15 @@ def validate_git_remote_url(remote_url: str, *, allow_local_dir: bool = True) ->
     if parsed.scheme.lower() == 'https':
         if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or '') or not parsed.hostname:
             raise ValueError(f'Invalid HTTPS git remote URL: {remote_url!r}')
+        netloc_host = (parsed.netloc or '').rsplit('@', 1)[-1]
+        if netloc_host.endswith(':'):
+            raise ValueError(f'Invalid empty port in HTTPS git remote URL: {remote_url!r}')
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError(f'Invalid port in HTTPS git remote URL: {remote_url!r}') from exc
+        if port is not None and (port < 1 or port > 65535):
+            raise ValueError(f'HTTPS git remote URL port out of range (1-65535): {remote_url!r}')
         return clean
     if allow_local_dir and is_local_git_dir(clean):
         return clean
@@ -204,11 +216,23 @@ class GitHubUpdateManager:
         )
 
     def _is_allowed_url(self, url: str) -> bool:
-        raw = str(url or '').strip()
-        if not raw or any(ch.isspace() or ord(ch) < 32 for ch in raw):
+        raw_in = str(url or '')
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_in):
+            return False
+        raw = raw_in.strip(' ')
+        if not raw or any(ch.isspace() for ch in raw):
             return False
         parsed = urlparse(raw)
         if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or ''):
+            return False
+        netloc_host = (parsed.netloc or '').rsplit('@', 1)[-1]
+        if netloc_host.endswith(':'):
+            return False
+        try:
+            port = parsed.port
+        except ValueError:
+            return False
+        if port is not None and (port < 1 or port > 65535):
             return False
         scheme = parsed.scheme.lower()
         host = (parsed.hostname or '').lower()
@@ -216,7 +240,7 @@ class GitHubUpdateManager:
             return False
         if self.allow_local_release_url and host in ('127.0.0.1', 'localhost') and scheme in ('http', 'https'):
             return True
-        return scheme == 'https' and host in ALLOWED_DOWNLOAD_HOSTS
+        return scheme == 'https' and host in ALLOWED_DOWNLOAD_HOSTS and port in (None, 443)
 
     def _build_opener(self) -> urllib.request.OpenerDirector:
         updater = self

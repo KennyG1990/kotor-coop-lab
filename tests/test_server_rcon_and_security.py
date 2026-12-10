@@ -1241,6 +1241,46 @@ class Sec3SessionChatMenuAndClusterSecurityTests(unittest.TestCase):
             finally:
                 cluster.shutdown()
 
+    def test_github_updater_url_port_and_control_char_hardening(self):
+        for bad_remote in (
+            'https://github.com:99999/KennyG1990/kotor-unscripted',
+            'https://github.com:0/KennyG1990/kotor-unscripted',
+            'https://github.com:abc/KennyG1990/kotor-unscripted',
+            'https://github.com:/KennyG1990/kotor-unscripted',
+            'https://github.com/KennyG1990/kotor-unscripted\n',
+            'https://github.com/KennyG1990/kotor-unscripted\r\n',
+            'https://github.com/KennyG1990/kotor-unscripted\x00',
+        ):
+            with self.subTest(bad_remote=bad_remote):
+                with self.assertRaises(ValueError):
+                    github_updater.validate_git_remote_url(bad_remote)
+
+        self.assertEqual(
+            github_updater.validate_git_remote_url('https://github.com:443/KennyG1990/kotor-unscripted'),
+            'https://github.com:443/KennyG1990/kotor-unscripted',
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mgr_prod = github_updater.GitHubUpdateManager(Path(tmp), allow_local_release_url=False)
+            for bad_url in (
+                'https://github.com:99999/foo',
+                'https://github.com:0/foo',
+                'https://github.com:abc/foo',
+                'https://github.com:/foo',
+                'https://github.com:8443/foo',
+                'https://github.com/foo\n',
+                'https://github.com/foo\r\n',
+                'https://github.com/foo\x00',
+            ):
+                with self.subTest(bad_url=bad_url):
+                    self.assertFalse(mgr_prod._is_allowed_url(bad_url))
+            self.assertTrue(mgr_prod._is_allowed_url('https://github.com:443/KennyG1990/kotor-unscripted'))
+            self.assertTrue(mgr_prod._is_allowed_url('https://github.com/KennyG1990/kotor-unscripted'))
+
+            mgr_local = github_updater.GitHubUpdateManager(Path(tmp), allow_local_release_url=True)
+            self.assertTrue(mgr_local._is_allowed_url('http://127.0.0.1:18443/releases/latest'))
+            self.assertFalse(mgr_local._is_allowed_url('http://127.0.0.1:99999/releases/latest'))
+
 
 if __name__ == '__main__':
     unittest.main()

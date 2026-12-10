@@ -34,28 +34,45 @@ DEFAULT_DIRECTORY_TTL_SEC = 90
 MAX_DIRECTORY_BODY_BYTES = 16 * 1024
 MAX_DIRECTORY_RESPONSE_BYTES = 512 * 1024
 _DNS_HOST_RE = re.compile(r'^[A-Za-z0-9.-]{1,120}$')
+_CGNAT_NET = ipaddress.IPv4Network('100.64.0.0/10')
+_NONCANONICAL_IPV4_LABEL_RE = re.compile(r'^(?:0[xX][0-9a-fA-F]+|[0-9]+)$')
+
+
+def _is_noncanonical_ipv4_literal(host: str) -> bool:
+    """Detect decimal-int, hex, octal, shorthand (e.g. 127.1), or trailing-dot numeric IPv4 literals."""
+    body = str(host or '').strip().rstrip('.')
+    if not body:
+        return False
+    labels = body.split('.')
+    return 1 <= len(labels) <= 4 and all(_NONCANONICAL_IPV4_LABEL_RE.fullmatch(lbl) is not None for lbl in labels)
 
 
 def _is_loopback_host(host: str) -> bool:
     h = str(host or '').strip().lower()
     if h.startswith('[') and h.endswith(']'):
         h = h[1:-1]
+    h = h.rstrip('.')
     if not h:
         return False
-    if h in ('localhost', 'localhost.') or h.endswith('.localhost'):
+    if h == 'localhost' or h.endswith('.localhost'):
         return True
     try:
-        return ipaddress.ip_address(h).is_loopback
+        ip_obj = ipaddress.ip_address(h)
+        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
+        return ip_obj.is_loopback
     except ValueError:
         return False
 
 
 def _is_disallowed_ip_obj(ip_obj, *, allow_loopback: bool, allow_private: bool) -> bool:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
     if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_reserved:
         return True
     if ip_obj.is_loopback:
         return not allow_loopback
-    if ip_obj.is_private:
+    if ip_obj.is_private or (ip_obj.version == 4 and ip_obj in _CGNAT_NET):
         return not allow_private
     return False
 
@@ -75,11 +92,14 @@ def validate_directory_url(
     allow_loopback: bool = True,
     allow_private: bool = False,
 ) -> str:
-    """Validate that `url` uses http/https with an explicit host, zero userinfo, and safe IP policy."""
-    raw = str(url or '').strip()
+    """Validate that `url` uses http/https with an explicit host, zero userinfo, valid port, and safe IP policy."""
+    raw_in = str(url or '')
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_in):
+        raise ValueError(f'Directory URL contains control characters: {raw_in!r}')
+    raw = raw_in.strip(' ')
     if not raw:
         raise ValueError('Directory URL cannot be empty.')
-    if len(raw) > 260 or any(ch.isspace() or ord(ch) < 32 for ch in raw):
+    if len(raw) > 260 or any(ch.isspace() for ch in raw):
         raise ValueError(f'Directory URL contains invalid whitespace or exceeds 260 chars: {raw!r}')
     parsed = urlparse(raw)
     if parsed.username is not None or parsed.password is not None or '@' in (parsed.netloc or ''):
@@ -92,6 +112,15 @@ def validate_directory_url(
     host = (parsed.hostname or '').strip()
     if not parsed.netloc or not host:
         raise ValueError(f'Directory URL must include a valid hostname: {raw!r}')
+    netloc_host = (parsed.netloc or '').rsplit('@', 1)[-1]
+    if netloc_host.endswith(':'):
+        raise ValueError(f'Directory URL contains empty port: {raw!r}')
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f'Invalid port in directory URL: {raw!r}') from exc
+    if port is not None and (port < 1 or port > 65535):
+        raise ValueError(f'Directory URL port out of valid range (1-65535): {port}')
     try:
         ip_obj = ipaddress.ip_address(host)
     except ValueError:
@@ -100,6 +129,8 @@ def validate_directory_url(
         if _is_disallowed_ip_obj(ip_obj, allow_loopback=allow_loopback, allow_private=allow_private):
             raise ValueError(f'Blocked directory host IP address: {host!r}')
     else:
+        if _is_noncanonical_ipv4_literal(host):
+            raise ValueError(f'Blocked non-canonical IPv4 directory host: {host!r}')
         if _is_loopback_host(host) and not allow_loopback:
             raise ValueError(f'Blocked loopback directory host: {host!r}')
         if not _DNS_HOST_RE.fullmatch(host) or host.startswith(('-', '.')) or '..' in host:
@@ -153,8 +184,13 @@ def _format_host_port(host: str, port: int) -> str:
 
 
 def _parse_address_and_port(address: str, default_port: int) -> tuple[str, int]:
-    raw = str(address or '').strip()
-    if not raw or len(raw) > 130 or any(ch.isspace() or ord(ch) < 32 for ch in raw) or '@' in raw or '/' in raw or '\\' in raw:
+    raw_in = str(address or '')
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_in):
+        raise ValueError(f'Invalid server address control characters: {address!r}')
+    if isinstance(default_port, bool):
+        raise ValueError(f'Invalid server default port: {default_port!r}')
+    raw = raw_in.strip(' ')
+    if not raw or len(raw) > 130 or any(ch.isspace() for ch in raw) or '@' in raw or '/' in raw or '\\' in raw:
         raise ValueError(f'Invalid server address: {address!r}')
     port = int(default_port)
     host = raw
@@ -166,10 +202,13 @@ def _parse_address_and_port(address: str, default_port: int) -> tuple[str, int]:
         rest = raw[idx + 1 :]
         if rest.startswith(':'):
             port = int(rest[1:])
+        elif rest:
+            raise ValueError(f'Invalid bracketed host address suffix: {address!r}')
     elif raw.count(':') == 1:
         host, port_s = raw.split(':', 1)
-        if port_s:
-            port = int(port_s)
+        if not port_s:
+            raise ValueError(f'Server address missing port after colon: {address!r}')
+        port = int(port_s)
     if not host or port < 1024 or port > 65535:
         raise ValueError(f'Server address host/port out of valid range (1024-65535): {address!r}')
     try:
@@ -177,21 +216,50 @@ def _parse_address_and_port(address: str, default_port: int) -> tuple[str, int]:
     except ValueError:
         ip_obj = None
     if ip_obj is not None:
-        if ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_reserved:
+        if _is_disallowed_ip_obj(ip_obj, allow_loopback=True, allow_private=True):
             raise ValueError(f'Forbidden server address IP: {host!r}')
     else:
+        if _is_noncanonical_ipv4_literal(host):
+            raise ValueError(f'Blocked non-canonical IPv4 server host: {host!r}')
         if not _DNS_HOST_RE.fullmatch(host) or host.startswith(('-', '.')) or '..' in host:
             raise ValueError(f'Invalid server hostname: {host!r}')
     return _format_host_port(host, port), port
+
+
+def _clean_entry_int(val, default: int, lo: int, hi: int, *, clamp: bool = True) -> int:
+    if val is None or val == '':
+        return int(default)
+    if isinstance(val, bool):
+        raise ValueError(f'Boolean value is invalid for integer directory field: {val!r}')
+    if isinstance(val, float) and not math.isfinite(val):
+        raise ValueError(f'Non-finite value is invalid for integer directory field: {val!r}')
+    parsed = int(val)
+    if not clamp and (parsed < lo or parsed > hi):
+        raise ValueError(f'Directory field value {parsed} out of valid range ({lo}-{hi}).')
+    return max(int(lo), min(int(hi), parsed))
+
+
+def _clean_entry_bool(val, default: bool = False) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        if isinstance(val, float) and not math.isfinite(val):
+            return bool(default)
+        return bool(val)
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ('1', 'true', 'yes', 'on'):
+            return True
+        if low in ('0', 'false', 'no', 'off', ''):
+            return False
+    return bool(default)
 
 
 def normalize_directory_entry(payload: dict, *, remote_addr: str = '') -> dict:
     """Validate and sanitize a directory heartbeat payload into a public-safe record."""
     if not isinstance(payload, dict):
         raise ValueError('Directory registration payload must be a JSON object.')
-    port = int(payload.get('port') or 27016)
-    if port < 1024 or port > 65535:
-        raise ValueError(f'Port out of valid range (1024-65535): {port}')
+    port = _clean_entry_int(payload.get('port'), 27016, 1024, 65535, clamp=False)
 
     raw_addr = str(payload.get('address') or '').strip()
     raw_host = str(payload.get('public_host') or '').strip()
@@ -214,23 +282,28 @@ def normalize_directory_entry(payload: dict, *, remote_addr: str = '') -> dict:
     if zone_id not in sandbox_mod.ZONE_BY_ID:
         zone_id = '301nar' if galaxy_mode == 'k2' else sandbox_mod.DEFAULT_HUB_ZONE_ID
 
-    max_players = max(1, min(128, int(payload.get('max_players') or 64)))
+    max_players = _clean_entry_int(payload.get('max_players'), 64, 1, 128)
     raw_zone_cap = payload.get('max_players_per_zone')
-    max_players_per_zone = max(
+    max_players_per_zone = _clean_entry_int(
+        raw_zone_cap,
+        min(32, max_players),
         1,
-        min(32, int(raw_zone_cap if raw_zone_cap is not None else min(32, max_players))),
+        32,
     )
-    players = max(0, min(max_players, int(payload.get('players') or 0)))
+    players = _clean_entry_int(payload.get('players'), 0, 0, max_players)
 
-    try:
-        xp_val = float(payload.get('xp_multiplier') or 1.0)
-    except (TypeError, ValueError):
+    raw_xp = payload.get('xp_multiplier')
+    if raw_xp is None or raw_xp == '':
         xp_val = 1.0
+    elif isinstance(raw_xp, bool):
+        raise ValueError(f'Boolean value is invalid for xp_multiplier: {raw_xp!r}')
+    else:
+        xp_val = float(raw_xp)
     if not math.isfinite(xp_val):
         xp_val = 1.0
     xp_multiplier = round(max(0.25, min(5.0, xp_val)), 2)
 
-    ttl_sec = max(15, min(300, int(payload.get('ttl_sec') or DEFAULT_DIRECTORY_TTL_SEC)))
+    ttl_sec = _clean_entry_int(payload.get('ttl_sec'), DEFAULT_DIRECTORY_TTL_SEC, 15, 300)
     return {
         'server_id': raw_sid,
         'server_name': server_name,
@@ -241,8 +314,8 @@ def normalize_directory_entry(payload: dict, *, remote_addr: str = '') -> dict:
         'players': players,
         'max_players': max_players,
         'max_players_per_zone': max_players_per_zone,
-        'has_password': bool(payload.get('has_password', False)),
-        'pvp_enabled': bool(payload.get('pvp_enabled', False)),
+        'has_password': _clean_entry_bool(payload.get('has_password'), False),
+        'pvp_enabled': _clean_entry_bool(payload.get('pvp_enabled'), False),
         'xp_multiplier': xp_multiplier,
         'motd': _clean_single_line(payload.get('motd'), 160, ''),
         'version': _clean_single_line(payload.get('version'), 32, 'v0.8.0'),
@@ -285,7 +358,7 @@ class DirectoryStore:
             return
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state_path.with_suffix('.tmp')
-        tmp.write_text(json.dumps({'records': self._records}, indent=2) + '\n', encoding='utf-8')
+        tmp.write_text(json.dumps({'records': self._records}, indent=2, allow_nan=False) + '\n', encoding='utf-8')
         tmp.replace(self.state_path)
 
     @staticmethod
@@ -487,8 +560,10 @@ class DirectoryHttpServer:
                     self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {'ok': False, 'error': 'Payload too large'})
                     return
                 raw = self.rfile.read(length) if length > 0 else b'{}'
+                def _reject_nonfinite(tok: str):
+                    raise ValueError(f'Non-finite JSON constant not allowed: {tok}')
                 try:
-                    body = json.loads(raw.decode('utf-8')) if raw else {}
+                    body = json.loads(raw.decode('utf-8'), parse_constant=_reject_nonfinite) if raw else {}
                 except (UnicodeDecodeError, ValueError):
                     self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': 'Invalid JSON payload'})
                     return
@@ -505,7 +580,7 @@ class DirectoryHttpServer:
                         self._send_json(HTTPStatus.FORBIDDEN, {'ok': False, 'error': str(exc)})
                     except RuntimeError as exc:
                         self._send_json(HTTPStatus.TOO_MANY_REQUESTS, {'ok': False, 'error': str(exc)})
-                    except (ValueError, TypeError) as exc:
+                    except (ValueError, TypeError, OverflowError) as exc:
                         self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'error': str(exc)})
                     return
 
@@ -572,7 +647,7 @@ def _opener_for_url(
 
     handlers = [_SafeDirectoryRedirectHandler]
     host = (urlparse(url).hostname or '').lower()
-    if host in ('127.0.0.1', 'localhost', '::1'):
+    if _is_loopback_host(host):
         handlers.append(urllib.request.ProxyHandler({}))
     return urllib.request.build_opener(*handlers)
 
@@ -652,9 +727,9 @@ def fetch_directory(
             try:
                 norm = normalize_directory_entry(item)
                 if 'ttl_remaining_sec' in item:
-                    norm['ttl_remaining_sec'] = max(0, int(item.get('ttl_remaining_sec') or 0))
+                    norm['ttl_remaining_sec'] = _clean_entry_int(item.get('ttl_remaining_sec'), 0, 0, 86400)
                 cleaned.append(norm)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, OverflowError):
                 continue
         return {
             'ok': bool(data.get('ok', True)),

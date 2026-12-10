@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-10",
+  "slice": "directory-ssrf-updater-and-diagnostics-scrubbing-hardening",
+  "status": "VERIFIED",
+  "scope": {
+    "modified_files": [
+      "kotor_player2/mmo_directory.py",
+      "kotor_player2/diagnostics.py",
+      "kotor_player2/github_updater.py",
+      "tests/test_server_directory.py",
+      "tests/test_diagnostics_and_crash_reporter.py",
+      "tests/test_server_rcon_and_security.py"
+    ],
+    "fixes": [
+      "mmo_directory.validate_directory_url & _parse_address_and_port: reject control characters before space-trimming, enforce TCP port range 1..65535 and reject empty/non-numeric ports, reject non-canonical decimal/hex/octal/shorthand/trailing-dot IPv4 literals (e.g. 2852039166, 0x7f000001, 0177.0.0.1, 127.1, 169.254.43518), unwrap IPv4-mapped IPv6 addresses in _is_loopback_host/_is_disallowed_ip_obj, block CGNAT 100.64.0.0/10 by default, and use _is_loopback_host in _opener_for_url.",
+      "mmo_directory.normalize_directory_entry & DirectoryHttpServer: enforce strict bool/NaN/Inf rejection in _clean_entry_int, strict string boolean parsing in _clean_entry_bool, allow_nan=False in DirectoryStore._save_locked, and HTTP 400 on NaN/Infinity JSON constants in POST handlers.",
+      "diagnostics.scrub_sensitive_text & _collect_known_secrets: redact key=value secrets (password=, rejoin_token=, rcon_token=, token=, api_key=, etc.) while preserving benign boolean flags, redact Authorization/X-Launcher-Token/X-Rcon-Token/X-API-Key/X-Auth-Token headers, CLI = flags, JSON rejoinToken/coop_password/rcon_password fields, URL userinfo passwords, and collect tokens from coop_rejoin.json.",
+      "github_updater.validate_git_remote_url & GitHubUpdateManager._is_allowed_url: reject control characters before space-trimming, enforce valid port range 1..65535 and reject trailing colons, and restrict HTTPS GitHub download/API URLs to None or port 443."
+    ]
+  },
+  "checks": [
+    {
+      "name": "directory_diagnostics_rcon_launcher_sandbox_and_specs_pytest",
+      "command": "pytest -q tests/test_server_directory.py tests/test_diagnostics_and_crash_reporter.py tests/test_server_rcon_and_security.py tests/test_launcher_server.py tests/test_launcher_join_code.py tests/test_sandbox_server.py tests/test_config_economy_crafting_hardening.py tests/test_spec_sheets.py",
+      "passed": 90,
+      "failed": 0,
+      "duration_sec": 112.11
+    }
+  ]
+}

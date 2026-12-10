@@ -411,3 +411,81 @@ def test_sec2_diag_token_dpapi_at_rest_and_zip_scrubs_rcon_locker_and_diag_secre
             body = zf.read(member).decode('utf-8', errors='replace')
             for sec in (diag_secret, rcon_secret, locker_secret):
                 assert sec not in body, f'Secret {sec} leaked into {member}'
+
+
+def test_scrub_sensitive_text_blocks_kv_headers_rejoin_and_userinfo_secrets(tmp_path):
+    import zipfile
+
+    raw = (
+        'password=MySecretPass123 '
+        'rejoin_token=abcd1234efgh5678 '
+        'rcon_token=MyRconSecret99 '
+        '{"rejoinToken": "seatTokSecret9999"} '
+        'X-Launcher-Token: abcdef0123456789abcdef '
+        'X-Rcon-Token: rconHdr987654321 '
+        'Authorization: Basic dXNlcjpzZWNyZXQ= '
+        '--password=CliEqSecret99 '
+        '--rejoin-token CliRejoinSecret77 '
+        'https://admin:UrlPass99@host.example.org/dir '
+        'has_password=True token_configured=True password=false '
+        'LAN=192.168.0.123 Loop=127.0.0.1 Build=v0.6.0.1 '
+        'GPU=Meta Virtual Monitor (drv 17.45.54.132)'
+    )
+    cleaned = diag_mod.scrub_sensitive_text(raw)
+    for leaked in (
+        'MySecretPass123',
+        'abcd1234efgh5678',
+        'MyRconSecret99',
+        'seatTokSecret9999',
+        'abcdef0123456789abcdef',
+        'rconHdr987654321',
+        'dXNlcjpzZWNyZXQ=',
+        'CliEqSecret99',
+        'CliRejoinSecret77',
+        'UrlPass99',
+    ):
+        assert leaked not in cleaned, f'Secret leaked after scrub: {leaked}'
+
+    for benign in (
+        'has_password=True',
+        'token_configured=True',
+        'password=false',
+        '192.168.0.123',
+        '127.0.0.1',
+        'v0.6.0.1',
+        '(drv 17.45.54.132)',
+    ):
+        assert benign in cleaned, f'Benign diagnostic token was unexpectedly removed: {benign}'
+
+    # End-to-end: export_bug_report_zip discovers and scrubs raw tokens in local/coop-join/coop_rejoin.json
+    root = tmp_path / 'root'
+    srv_dir = root / 'local' / 'sandbox-server'
+    f12_dir = root / 'bug-reports'
+    out_dir = root / 'local' / 'bug-reports'
+    rejoin_dir = root / 'local' / 'coop-join'
+    srv_dir.mkdir(parents=True)
+    f12_dir.mkdir(parents=True)
+    rejoin_dir.mkdir(parents=True)
+
+    raw_rejoin_tok = 'rejoinRawTokenXYZ987654321'
+    (rejoin_dir / 'coop_rejoin.json').write_text(
+        json.dumps({'code:ABCD1234|Tester': {'token': raw_rejoin_tok, 'expires': 9999999999}}),
+        encoding='utf-8',
+    )
+    (srv_dir / 'launcher-server.log').write_text(
+        f'Unprefixed leak line containing {raw_rejoin_tok} on startup\n',
+        encoding='utf-8',
+    )
+    exported = diag_mod.export_bug_report_zip(
+        root,
+        note=f'check {raw_rejoin_tok}',
+        bug_report_dirs=[f12_dir],
+        out_dir=out_dir,
+        server_dir=srv_dir,
+    )
+    with zipfile.ZipFile(out_dir / exported['filename'], 'r') as zf:
+        for member in zf.namelist():
+            if member.endswith(('.png', '.tga')):
+                continue
+            body = zf.read(member).decode('utf-8', errors='replace')
+            assert raw_rejoin_tok not in body, f'Raw coop_rejoin.json token leaked into {member}'
