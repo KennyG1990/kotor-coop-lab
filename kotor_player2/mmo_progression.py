@@ -10,6 +10,7 @@ from . import (
     ailive_decisions as ailive_dec_mod,
     ailive_negotiate as ailive_neg_mod,
     conquest as conquest_mod,
+    destiny as destiny_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     mmo_crafting as craft_mod,
@@ -1802,6 +1803,12 @@ class ProgressionAndQuestsMixin:
         self._say(
             f"[CONTRACT ACCEPTED] {pname}: '{qcopy['title']}' added to KotOR Journal [J] -> Sector {tz} ({brief})."
         )
+        if qcopy.get('is_final_destiny'):
+            fd = destiny_mod.begin_final(prec)
+            if fd.get('ok'):
+                self._dirty_players.add(pname)
+                self._save_players(names=[pname])
+                self._say(f"[FINAL DESTINY] {pname}: Climactic confrontation active - Destiny Point stays unspent this fight!")
         ex_brief = {}
         if qcopy.get('archetype') == 'murder_investigation':
             ex_brief = dict(
@@ -1921,13 +1928,14 @@ class ProgressionAndQuestsMixin:
         prec['dynamic_quests_completed'] = int(prec.get('dynamic_quests_completed') or 0) + 1
         story_mod.record_archetype_seen(prec, str(quest.get('archetype') or ''))
         ind_fid = str(quest.get('faction_induction_id') or '').strip()
+        destiny_update = None
         if ind_fid and ind_fid in factions_mod.FACTION_BY_ID and guest_entry is not None:
             self._complete_faction_induction(
                 guest_entry, factions_mod.FACTION_BY_ID[ind_fid], prec,
                 oath_line=str(quest.get('oath_complete_line') or ''),
             )
         else:
-            story_mod.record_deed(
+            deed_res = story_mod.record_deed(
                 prec,
                 str(quest.get('outcome') or quest.get('archetype') or 'quest_completed'),
                 title=str(quest.get('title') or 'Contract'),
@@ -1939,6 +1947,19 @@ class ProgressionAndQuestsMixin:
                 nemesis_id=str(quest.get('nemesis_id') or ''),
                 rng=self.rng,
             )
+            destiny_update = deed_res.get('destiny_update')
+        ful = (destiny_update or {}).get('fulfilled') if isinstance(destiny_update, dict) else None
+        if (
+            not (ful and ful.get('applied_now'))
+            and quest.get('is_final_destiny')
+            and resolution not in ('false_accuse', 'abandon')
+            and (prec.get('destiny') or {}).get('final')
+            and not (prec.get('destiny') or {}).get('fulfilled')
+        ):
+            ful = destiny_mod.fulfil(prec)
+        if ful and ful.get('applied_now') and ful.get('destiny') is not None:
+            dspec = ful['destiny']
+            self._say(f"[DESTINY FULFILLED] {pname}: {dspec.name} ({dspec.reward_summary})!")
         self._dirty_players.add(pname)
         self._despawn_dynamic_quest_props(str(quest.get('qid') or quest.get('id') or ''))
         self._sync_player_dynamic_journals(pname, guest_entry=guest_entry, notify=True)
@@ -2115,6 +2136,114 @@ class ProgressionAndQuestsMixin:
         if not prec.get('origin_chosen') or prec.get('background') or prec.get('background_offered'):
             return False
         return bool(self._open_background_menu(cid, pname, guest_entry, page=0))
+
+    def _choose_destiny(self, pname: str, guest_entry: dict | None, destiny_id: str, *, secret: bool = False) -> dict:
+        prec = self._ensure_player(pname, mark_dirty=True)
+        lvl = self._effective_level(guest_entry) if guest_entry is not None else max(1, int(prec.get('last_level') or 1))
+        if secret:
+            res = destiny_mod.assign_secret_destiny(prec, level=lvl)
+        else:
+            res = destiny_mod.choose_destiny(prec, destiny_id, level=lvl, secret=False)
+        if res.get('ok'):
+            self._dirty_players.add(pname)
+            self._save_players(names=[pname])
+        if res.get('message'):
+            if guest_entry is not None:
+                self._say_to_player(pname, guest_entry, f"[DESTINY] {pname}: {res['message']}")
+            else:
+                self._say(f"[DESTINY] {pname}: {res['message']}")
+        return res
+
+    def _open_destiny_menu(self, cid: int, pname: str, guest_entry: dict, *, page: int = 0) -> bool:
+        from . import mmo_comlink as comlink_mod
+        prec = self._ensure_player(pname, refresh_from_disk=True)
+        st = destiny_mod.ensure_destiny_fields(prec)
+        lvl = self._effective_level(guest_entry) if guest_entry is not None else max(1, int(prec.get('last_level') or 1))
+
+        if st.get('id'):
+            spec_d = destiny_mod.resolve_destiny(st['id'])
+            tag = destiny_mod.format_destiny_tag(prec)
+            hidden_secret = bool(st.get('secret') and not st.get('revealed'))
+            lines = [
+                f"Destiny: {tag}",
+                "Guided silently by your Story Director." if hidden_secret else (spec_d.blurb if spec_d else ''),
+                f"Reward: {'Revealed at culmination' if hidden_secret else (spec_d.reward_summary if spec_d else '-')}",
+                f"Point Ready: {'Yes' if st.get('point') else 'No'} | Enemy Edge: {'Yes' if st.get('enemy_point') else 'No'}",
+            ]
+            spec = settings_page._validate_spec({
+                'button': 'Destiny',
+                'title': ('DESTINY // SECRET ARC' if hidden_secret else f"DESTINY // {spec_d.name.upper() if spec_d else 'ACTIVE'}")[:40],
+                'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+                'rows': [
+                    '1. Print Story Chronicle',
+                    '2. < Back to Story & Destiny',
+                ],
+                'back': 'Close',
+            })
+            return self.send_remote_menu(
+                int(cid),
+                spec,
+                [
+                    lambda p=pname, g=guest_entry: self._say_to_player(p, g, story_mod.format_story_chronicle(self._ensure_player(p))),
+                    lambda c=int(cid), p=pname, g=guest_entry: comlink_mod.open_story_and_destiny_menu(self, c, p, g),
+                ],
+            )
+
+        if lvl < destiny_mod.DESTINY_UNLOCK_LEVEL:
+            lines = [
+                f"Current Level: {lvl} (Requires Level {destiny_mod.DESTINY_UNLOCK_LEVEL}+).",
+                'Characters need time on the frontier before binding a long-term SW5e Destiny.',
+            ]
+            spec = settings_page._validate_spec({
+                'button': 'Destiny',
+                'title': 'CHOOSE DESTINY (LEVEL 3+)'[:40],
+                'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+                'rows': ['1. < Back to Story & Destiny'],
+                'back': 'Close',
+            })
+            return self.send_remote_menu(
+                int(cid),
+                spec,
+                [lambda c=int(cid), p=pname, g=guest_entry: comlink_mod.open_story_and_destiny_menu(self, c, p, g)],
+            )
+
+        pg = int(page) % 2
+        if pg == 0:
+            chunk = destiny_mod.ACTIVE_DESTINIES[:4]
+            lines = ['Pick your SW5e Destiny (1 point max, fueled by deeds):']
+            rows = []
+            actions = []
+            for idx, dspec in enumerate(chunk, 1):
+                lines.append(f"{idx}. {dspec.name}: {dspec.reward_summary}")
+                rows.append(f"{idx}. {dspec.name} ({dspec.reward_summary})"[:64])
+                actions.append(lambda p=pname, g=guest_entry, did=dspec.destiny_id: self._choose_destiny(p, g, did, secret=False))
+            rows.append('5. Next: Redemption & Secret (2/2) >')
+            actions.append(lambda c=int(cid), p=pname, g=guest_entry: self._open_destiny_menu(c, p, g, page=1))
+        else:
+            red = destiny_mod.DESTINY_BY_ID['redemption']
+            lines = [
+                f"1. {red.name}: {red.reward_summary}",
+                '2. Secret Destiny: Story Director binds one covertly.',
+                '(Discovery, Liberation & Rescue await STORY-1 deeds.)',
+            ]
+            rows = [
+                f"1. {red.name} ({red.reward_summary})"[:64],
+                '2. Request Secret Destiny (Story Arc)',
+                '3. < Back: Destinies (1/2)',
+            ]
+            actions = [
+                lambda p=pname, g=guest_entry: self._choose_destiny(p, g, 'redemption', secret=False),
+                lambda p=pname, g=guest_entry: self._choose_destiny(p, g, '', secret=True),
+                lambda c=int(cid), p=pname, g=guest_entry: self._open_destiny_menu(c, p, g, page=0),
+            ]
+        spec = settings_page._validate_spec({
+            'button': 'Destiny',
+            'title': f'CHOOSE DESTINY ({pg + 1}/2)'[:40],
+            'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+            'rows': rows,
+            'back': 'Back',
+        })
+        return self.send_remote_menu(int(cid), spec, actions)
 
     def _open_starting_world_menu(self, cid: int, pname: str, guest_entry: dict, page: int = 0):
         worlds = list(sandbox_mod.starting_worlds_for_mode(self.config.galaxy_mode))

@@ -36,6 +36,7 @@ from . import (
     backend,
     cluster_store as store_mod,
     conquest as conquest_mod,
+    destiny as destiny_mod,
     diagnostics as diag_mod,
     engine as eng_mod,
     games as games_mod,
@@ -56,6 +57,7 @@ from . import (
     origins as origins_mod,
     sandbox as sandbox_mod,
     settings_page,
+    story_director as story_mod,
 )
 from .mmo_chat_commands import ChatAndInteractionsMixin
 from .mmo_director import (
@@ -1931,6 +1933,7 @@ class SandboxServerDaemon(
                 background_skill_pick='',
                 background_offered=False,
                 background_seeded=False,
+                destiny=destiny_mod.default_state(),
                 active_dynamic_quests=[],
                 dynamic_quests_completed=0,
                 influence=0,
@@ -1983,6 +1986,7 @@ class SandboxServerDaemon(
             rec.setdefault('origin_chosen', False)
             rec.setdefault('starting_zone', '')
             origins_mod.ensure_origin_fields(rec)
+            destiny_mod.ensure_destiny_fields(rec)
             rec.setdefault('active_dynamic_quests', [])
             rec.setdefault('dynamic_quests_completed', 0)
             rec.setdefault('influence', 0)
@@ -2467,6 +2471,49 @@ class SandboxServerDaemon(
             self.ai_router.shutdown(wait=False)
         if getattr(self, '_owns_cluster_store', False) and getattr(self, 'cluster_store', None) is not None:
             self.cluster_store.close()
+
+    def _handle_destiny_spend_event(
+        self,
+        pname: str,
+        guest_entry: dict | None,
+        mode: str,
+        *,
+        target_alive: bool = True,
+        ally_distance_m: float = 0.0,
+        now: float | None = None,
+    ) -> dict:
+        prec = self._ensure_player(pname, mark_dirty=True)
+        force_class_ids = {
+            int(s['class_id'])
+            for s in (*sandbox_mod.ADVANCED_CLASS_SPECS.values(), *sandbox_mod.PRESTIGE_CLASS_SPECS.values())
+            if s.get('force')
+        }
+        g_info = (guest_entry or {}).get('guest') or {}
+        g_cids = {int(g_info.get('class_id') or -1)} | {
+            int(c.get('class') or -1) for c in (g_info.get('classes') or ()) if isinstance(c, dict)
+        }
+        is_force = bool(
+            prec.get('awakened')
+            or story_mod.class_group_of(prec) == 'force'
+            or bool(g_cids & force_class_ids)
+        )
+        res = destiny_mod.spend(
+            prec,
+            mode,
+            now=now,
+            target_alive=target_alive,
+            ally_distance_m=ally_distance_m,
+            is_force_user=is_force,
+        )
+        if res.get('ok'):
+            self._dirty_players.add(pname)
+            self._save_players(names=[pname])
+        if res.get('message'):
+            if guest_entry is not None:
+                self._say_to_player(pname, guest_entry, f"[DESTINY] {pname}: {res['message']}")
+            else:
+                self._say(f"[DESTINY] {pname}: {res['message']}")
+        return res
 
     def write_status(self, *, net=None):
         clients = (net or {}).get('clients') or []

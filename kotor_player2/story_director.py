@@ -24,6 +24,7 @@ from . import (
     ailive_compiler as compiler_mod,
     ailive_decisions as dec_mod,
     ailive_gossip as gossip_mod,
+    destiny as destiny_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     sandbox as sandbox_mod,
@@ -386,11 +387,13 @@ def record_deed(prec: dict, kind: str, *, title: str = '', planet: str = '', fac
     ch['deeds'] = ch['deeds'][-25:]
 
     # Settle active Nemesis if quest targeted one
+    nemesis_settled = False
     if nemesis_id:
         for nem in ch['nemeses']:
             if isinstance(nem, dict) and nem.get('nemesis_id') == nemesis_id:
                 nem['encounters'] = int(nem.get('encounters') or 0) + 1
                 nem['status'] = 'defeated'
+                nemesis_settled = True
                 ch['deeds'].append(dict(
                     ts=round(time.time(), 1),
                     kind='nemesis_defeated',
@@ -420,8 +423,14 @@ def record_deed(prec: dict, kind: str, *, title: str = '', planet: str = '', fac
             grudge=f"Humiliated & spared during '{title or 'a confrontation'}'", rng=rng,
         )
 
+    destiny_update = destiny_mod.apply_deed_to_player(prec, low_k, outcome=outcome)
+    if nemesis_settled:
+        nem_update = destiny_mod.apply_deed_to_player(prec, 'nemesis_defeated', outcome='defeated')
+        if nem_update.get('changed'):
+            destiny_update = nem_update
+
     act = recompute_act(prec)
-    return dict(act=act, deed=entry, forged_nemesis=forged)
+    return dict(act=act, deed=entry, forged_nemesis=forged, destiny_update=destiny_update)
 
 
 def record_archetype_seen(prec: dict, archetype: str) -> None:
@@ -543,6 +552,12 @@ class StoryDirector:
         )
         lead_q['storylet_id'] = lead_spec.storylet_id
         lead_q['quest_tier'] = lead_spec.tier
+        if (
+            lead_spec.storylet_id in ('act4_nemesis_final_settlement', 'act4_old_republic_reckoning')
+            and (prec.get('destiny') or {}).get('id')
+            and not (prec.get('destiny') or {}).get('fulfilled')
+        ):
+            lead_q['is_final_destiny'] = True
         if lead_spec.title_tpl:
             lead_q['title'] = dq_mod._clip(lead_spec.title_tpl.format(**ctx_vars), 64)
         if lead_spec.briefing_tpl:
@@ -1020,6 +1035,8 @@ def format_story_chronicle(prec: dict) -> str:
     ch = ensure_chronicle(prec)
     bg_tag = origins_mod.format_background_tag(prec)
     bg_part = f"Background: {bg_tag} | " if bg_tag else ''
+    dest_tag = destiny_mod.format_destiny_tag(prec)
+    dest_part = f"Destiny: {dest_tag} | " if dest_tag else ''
     traits = ch.get('traits') or {}
     top_traits = [f"{k}:{v}" for k, v in sorted(traits.items(), key=lambda kv: -int(kv[1])) if int(v) > 0][:3]
     deeds = ch.get('deeds') or []
@@ -1027,7 +1044,7 @@ def format_story_chronicle(prec: dict) -> str:
     nems = active_nemeses(prec)
     nem_txt = ', '.join(n['name'] for n in nems) if nems else 'None'
     return (
-        f"[CHRONICLE] {ch['act_title']} | {bg_part}Traits: {', '.join(top_traits) or 'Unformed'} | "
+        f"[CHRONICLE] {ch['act_title']} | {bg_part}{dest_part}Traits: {', '.join(top_traits) or 'Unformed'} | "
         f"Nemeses: {nem_txt} | Recent Deeds: {recent_d}"
     )
 

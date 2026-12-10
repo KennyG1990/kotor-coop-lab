@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "PROG-2"
+  ],
+  "phase": "Phase 1 (pure-Python SW5e Destiny catalog, STORY-1 deed hooks, 6s spend window, Final Destiny, fulfill-once, Comlink/ModMenu chooser)",
+  "deferred": "Phase 2 C++ coopsandbox destiny op, Call on Destiny / 10 FP action-bar rows, and combat d20 advantage/disadvantage/redirect hooks remain deferred awaiting COMBAT-2 / #155 C++ lane.",
+  "status": "VERIFIED",
+  "checks": {
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_destiny.py",
+        "tests/test_story_director.py",
+        "tests/test_origins.py",
+        "tests/test_dynamic_quests_and_origins.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_factions.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 72,
+      "total_failed": 0,
+      "duration_seconds": 27.77
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "5 active SW5e destinies (champion, corruption, destruction, education, redemption) mapped to verified STORY-1 deeds; 3 held back (discovery, liberation, rescue) rejected with awaiting_story1_deed_kind per #182 ruling",
+        "Companions, companion moments, guest-origin requests, unknown ids, double selection, and characters below Level 3 are rejected cleanly",
+        "Single Destiny Point max (no stockpile); toward-destiny deeds clear active Enemy Point first before granting a player point; away deeds clear player point or grant Enemy Point",
+        "All 4 spend modes (self, enemy, ally <= 1.5m alive, force_points +10 FP for Force users) validated; failures keep Destiny Point intact",
+        "6s single-spend window persists in serialized prec across guest reconnects without refunding or double-spending",
+        "Final Destiny retains point across round-paced spends during climactic storylets and fulfils permanently strictly once (reward_applied=True survives restarts)",
+        "format_story_chronicle and unchosen player records remain unchanged; Comlink open_factions_menu -> open_story_and_destiny_menu -> paginated _open_destiny_menu pass settings_page._validate_spec C++ caps"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

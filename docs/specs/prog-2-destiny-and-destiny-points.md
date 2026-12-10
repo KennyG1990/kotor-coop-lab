@@ -3,11 +3,11 @@ id: PROG-2
 title: Destiny and Destiny Points for Player Characters (SW5e Destiny, Earned Through STORY-1 Deeds)
 repo: kotor-unscripted
 milestone: v0.9.0-dynamic-quests
-status: Todo
+status: In Progress
 labels: enhancement, story, progression, combat, quests, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/{story_director.py,sandbox_server.py,mmo_progression.py}; kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/object/creature.cpp,src/libs/game/attack.cpp,src/libs/resource/k2merge.cpp,src/libs/game/d20/tacticalabilities.cpp}; SW5e (sw5e.com), Variant Rules, Destiny, as inspiration
+source_ref: kotor-coop/kotor_player2/{destiny.py,story_director.py,sandbox_server.py,mmo_progression.py,mmo_comlink.py}; kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/object/creature.cpp,src/libs/game/attack.cpp,src/libs/resource/k2merge.cpp,src/libs/game/d20/tacticalabilities.cpp}; SW5e (sw5e.com), Variant Rules, Destiny, as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (pure-Python destiny.py, STORY-1 deed hooks, 6s spend window, Final Destiny, fulfill-once, Comlink/ModMenu chooser) VERIFIED (validation/2026-12-10-prog2-phase1-destiny-verification.json); Phase 2 C++ coopsandbox destiny & action-bar rows await COMBAT-2 / #155
 ---
 
 # [PROG-2] Destiny and Destiny Points for Player Characters (SW5e Destiny, Earned Through STORY-1 Deeds)
@@ -69,5 +69,6 @@ STORY-1 records what a Persistent Galaxy character does (deeds, traits, acts, ne
 
 ## Validation
 
-- pytest: `destiny.py` tables, award, penalty, enemy point, final destiny, fulfil-once; `record_deed` integration.
+- pytest: `destiny.py` tables, award, penalty, enemy point, 6 s spend window, final destiny, fulfil-once; `record_deed` & Comlink/ModMenu integration (**Phase 1 VERIFIED** via `tests/test_destiny.py`, `validation/2026-12-10-prog2-phase1-destiny-verification.json`).
+- **Phase 2 (C++ `coopsandbox destiny`, `Call on Destiny` & 10 FP action-bar rows, advantage/disadvantage/redirect combat hooks):** Awaits `COMBAT-2` & `#155` C++ lane.
 - GTests: the `destiny` op, the three spend modes, the window, and inertness without a call. After the engine change: `tools/smoke_reone.py` (free and story) and `tools/friend_seat_bot_check.py`; one hidden-game fight per spend mode.

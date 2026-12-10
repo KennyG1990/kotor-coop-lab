@@ -6,6 +6,7 @@ import time
 
 from . import (
     conquest as conquest_mod,
+    destiny as destiny_mod,
     dynamic_quests as dq_mod,
     factions as factions_mod,
     mmo_bounties as bounties_mod,
@@ -685,6 +686,38 @@ def open_faction_leads_menu(daemon, cid: int, pname: str, guest_entry: dict, pag
 
 
 
+def open_story_and_destiny_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    ch = story_mod.ensure_chronicle(prec)
+    dest_tag = destiny_mod.format_destiny_tag(prec) or f'None (Choose at Lv{destiny_mod.DESTINY_UNLOCK_LEVEL}+)'
+    nems = story_mod.active_nemeses(prec)
+    lines = [
+        f"Act: {ch['act_title']}",
+        f"Destiny: {dest_tag}",
+        f"Active Nemeses: {len(nems)} | Deeds: {len(ch.get('deeds') or ())}",
+    ]
+    spec = settings_page._validate_spec({
+        'button': 'Story & Destiny',
+        'title': 'STORY CHRONICLE & DESTINY',
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': [
+            '1. Print Story Chronicle',
+            f"2. Destiny: {dest_tag}"[:64],
+            '3. < Back to Factions',
+        ],
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        spec,
+        [
+            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, story_mod.format_story_chronicle(daemon._ensure_player(p))),
+            lambda c=int(cid), p=pname, g=guest_entry: daemon._open_destiny_menu(c, p, g, page=0),
+            lambda c=int(cid), p=pname, g=guest_entry: open_factions_menu(daemon, c, p, g),
+        ],
+    )
+
+
 def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     prec = daemon._ensure_player(pname, refresh_from_disk=True)
     rep_map = prec.get('reputation') or {}
@@ -719,7 +752,7 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         'rows': [
             '1. Print Full Standings & Perks',
             '2. Faction HQ Leads & Lore Trials (>View)',
-            '3. Personal Story Chronicle',
+            '3. Story Chronicle & Destiny (>View)',
             '4. Faction Councils & Influence Book (>View)',
             '5. < Back to Party & Social',
         ],
@@ -735,7 +768,7 @@ def open_factions_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
                 + f" | Perks: {len(prec.get('unlocked_perks') or ())}",
             ),
             lambda c=int(cid), p=pname, g=guest_entry: open_faction_leads_menu(daemon, c, p, g, page=0),
-            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, story_mod.format_story_chronicle(daemon._ensure_player(p))),
+            lambda c=int(cid), p=pname, g=guest_entry: open_story_and_destiny_menu(daemon, c, p, g),
             lambda c=int(cid), p=pname, g=guest_entry: open_influence_book_menu(daemon, c, p, g, page=0),
             lambda c=int(cid), p=pname, g=guest_entry: open_social_menu(daemon, c, p, g),
         ],
