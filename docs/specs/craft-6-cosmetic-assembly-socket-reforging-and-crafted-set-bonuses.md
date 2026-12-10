@@ -12,6 +12,8 @@ validation: pending (Todo spec sheet; implementation not started)
 
 # [CRAFT-6] Cosmetic Model Selection, Socket Reforging, and 2-Piece/4-Piece Crafted Set Synergies
 
+> **SW5e additions approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): keyed items (GEAR-3) in reforging and set bonuses, as drafted.
+
 ## Problem
 
 1. `CHASSIS_FRAMES` in `mmo_crafting.py` hardcodes one `k1_resref`/`k2_resref` and `model_var` per weapon/armor family (`g_w_lghtsbr01` `model_var: 3`, `g_a_class6001`), preventing crafters from picking lightsaber blade colors, hilt variants, or armor visual styles at final assembly.

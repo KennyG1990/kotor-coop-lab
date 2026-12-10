@@ -12,6 +12,8 @@ validation: Pending
 
 # [FORCE-3] SW5e Guardian Auras for the Jedi Guardian Line
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 SW5e's guardian projects passive auras that protect or empower allies standing near them. KotOR's Jedi Guardian has no passive "stand with me" effect. Battle Meditation is a cast buff, and COMBAT-1's Rally is a burst. In co-op, auras reward two players staying together without adding buttons.

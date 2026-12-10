@@ -12,6 +12,8 @@ validation: Pending
 
 # [COMBAT-3] Superiority Dice and an SW5e Maneuver Pack
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 SW5e's fighter spends a small pool of superiority dice on maneuvers: riders on a hit (trip, push, frighten, cleave), reactions (riposte, parry) and team moves (an ally strikes). KotOR's martial classes have Power Attack, Flurry and Critical Strike, and COMBAT-1 added instant tactical abilities. Nothing spends a pool for a chosen rider on the next hit, and the engine has no co-op "you hit, the ally strikes" move.

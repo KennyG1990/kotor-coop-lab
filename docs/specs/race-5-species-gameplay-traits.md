@@ -12,6 +12,8 @@ validation: Pending
 
 # [RACE-5] Gameplay Traits for the 23 Playable Species (SW5e Species Traits, Host Option)
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 RACE-1 to RACE-4 made 23 species playable, synced and portrayed, but they are cosmetic only: `SpeciesSpec` (`species.h`) has no gameplay fields, so a Wookiee and a Bith fight the same. SW5e gives every one of these species a small set of traits. Using them (with SW5e's numbers, converted only where KotOR's scale differs) makes species a real choice without new UI.

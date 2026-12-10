@@ -12,6 +12,8 @@ validation: Pending
 
 # [RAID-3] Legendary-Action Cadence for Raid and World Bosses
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 Each raid encounter manager in `flashpoint.py` schedules its own telegraphs with a hand-tuned `next_mech_at`:
@@ -65,10 +67,10 @@ New: one shared scheduler replacing the per-manager timers, Legendary Resistance
   - The combat log says "<boss> resists (legendary, 2 left)".
   - It applies before COND-1's crowd-control diminishing returns (which generalise COMBAT-1's boss taunt curve). Those still shorten later durations.
 - **Example tables.** SW5e names; costs as noted:
-  - **Elder Krayt Matriarch** (`tat_m18aa`), from SW5e's adult and greater krayt dragons:
+  - **Elder Krayt Matriarch** (`tat_m18aa`), from SW5e's adult and greater krayt dragons. EVENT-2 (the recurring krayt hunt) owns this boss's numbers and adds Detect; the shape of the table is:
     - Tail Attack (1): 3 m circle on the boss's target.
     - Swat Away (2): 90° 6 m cone, damage plus a 4.5 m push (SW5e's 15 ft).
-    - Sand Swimmer (3): 4.5 m circle around the boss, then the boss resurfaces at a telegraphed point via `move`.
+    - Sand Swimmer (2, SW5e's cost): 4.5 m ring around the boss, then the boss resurfaces at a telegraphed point via `move`.
   - **RevanApex**, from SW5e's Dark Lord Spirit:
     - Attack (1): 2 m circle on the target.
     - Dark Lightning (2): 30° cone, damage plus COND-1's Shocked for 6 s (SW5e: shocked until the end of the target's next turn).

@@ -12,6 +12,8 @@ validation: Pending
 
 # [GEAR-3] Attunement Slots for Top-Tier Gear
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 Nothing limits how many top-tier items a character wears at once. Forged Masterwork and catalyst gear, CRAFT-8 Master/Ancient sabers, GEAR-2 multi-module implants and raid uniques all stack. On a long-lived Persistent Galaxy shard that drives power creep in raids and frontier PvP. SW5e solves this with attunement: only a few enhanced items work at full power at once.

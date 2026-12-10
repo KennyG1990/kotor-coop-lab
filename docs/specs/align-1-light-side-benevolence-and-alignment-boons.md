@@ -12,6 +12,8 @@ validation: Pending
 
 # [ALIGN-1] Light-Side Visual Stages and SW5e Force Alignment Boons (Benevolence and Corruption Tiers)
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 The dark side shows on the body (RACE-1 stages 1-4, RACE-3 eyes-only for aliens) but the light side shows nothing, and neither side gives anything beyond vanilla Force-point cost changes. SW5e's Force Alignment rule has five Benevolence and five Corruption tiers, each with a cosmetic (minor) and a mechanical (major) step. Its thresholds land exactly on RACE-1's dark stages, so the rule fits what exists.

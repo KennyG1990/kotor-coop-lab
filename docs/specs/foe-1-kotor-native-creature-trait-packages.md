@@ -12,6 +12,8 @@ validation: Pending
 
 # [FOE-1] KotOR-Native Creature Trait Packages
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 Persistent Galaxy creatures differ only in template, HP and AI tier (`_tune_npc_combat_ai`, `mmo_director.py`). A terentatek has no Force resistance, rakghouls carry no plague, and kath hounds don't hunt as a pack. SW5e gives these same KotOR creatures signature traits. A small trait table, applied at spawn, makes worlds feel distinct without new models.
@@ -73,7 +75,7 @@ Survey corrections:
   - Orbalisk: KotOR has no orbalisk model, and Ken's rule bars new models without a plan.
   - Mynock attach and Energy Drain: they need a second creature per attach.
   - Detect Dark Side: there is no stealth-detection gameplay hook for it.
-- **Boss fix.** `tar_m05aa` and `kas_m24aa` get either a real terentatek template (K1 has terentateks; resref to be confirmed against `chitin.key`) or a rancor name. Ken's call; the trait package follows the template.
+- **Boss fix.** `tar_m05aa` and `kas_m24aa` get either a real terentatek template or a rancor name; the trait package follows the template. Checked 2026-12-10: `chitin.key` has no terentatek template. K1's is `kor34_terenwyrm`, stored only in the `korr_m34aa` module archive, so it can be used outside Korriban only once the engine can load a template from another module's archive (from the player's own install). Ruling (#182, #206): rename both bosses to rancors now, and switch to `kor34_terenwyrm` when that loading exists.
 
 ## Acceptance Criteria
 

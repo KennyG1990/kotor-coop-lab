@@ -12,6 +12,8 @@ validation: Pending
 
 # [RACE-6] New Playable Species on Existing Game Models (Selkath, Ithorian, Jawa, Gamorrean; Droids Researched)
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 SW5e lists many species KotOR's world already shows as NPCs: Selkath on Manaan, Ithorians, Jawas, Gamorreans, and droids. Players ask for them, but the RACE-1 registry only knows two kinds of body: Tier 1 (full armour, head swap) and Tier 2 (fixed attire with full animations). These NPC models are a third kind, and whether they can carry weapons and play the player's animations is unknown. This spec is mostly a feasibility gate; it should be scheduled after RACE-5.

@@ -12,6 +12,8 @@ validation: Pending
 
 # [COMBAT-6] SW5e Weapon-Focus Critical Riders and Three Class Improvements
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 KotOR's Weapon Focus feats give +1 to attack and nothing else. SW5e's weapon focuses add a small rider to critical hits, which differs by weapon group. That gives each weapon path its own feel without new feats. SW5e's class improvements also give each class one small extra trick. Three of them fit KotOR's classes and the conversion layer.

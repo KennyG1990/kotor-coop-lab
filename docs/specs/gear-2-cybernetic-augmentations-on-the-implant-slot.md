@@ -12,6 +12,8 @@ validation: Pending
 
 # [GEAR-2] Cybernetic Augmentations on the Implant Slot
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 KotOR's implant slot holds only retail implants, sold through the V070-1 vendor catalog (`g_i_implant101/201/301`, `e_imp1_01/2_01/3_01`). Crafters cannot make implants. SW5e's cybernetics trade raw stat gains for a growing weakness to ion as more augmentations are installed, which suits a Persistent Galaxy economy and needs no new art.

@@ -12,6 +12,8 @@ validation: Pending
 
 # [BOND-1] Force-Bond Tiers Between the Player and a Force-Using Player2 Companion (SW5e Force-Bond)
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted. Exception: the combat-boon tiers (5, 7, 8 and 10) wait on North Star companion principle 2, which only Ken can change; tiers 1-3 are cleared.
+
 ## Problem
 
 When the Player2 companion turns out Force-sensitive and is trained (`jedi.py`), nothing in play reflects two Force users who have fought side by side for a long time. The companion's trust grows (`profile.py`), but the Force side of the relationship is flat. SW5e's Force-Bond rule gives such a pair ten tiers that grow with time spent together. Most tiers can be expressed with what the mod already has.

@@ -12,6 +12,8 @@ validation: Pending
 
 # [PROG-2] Destiny and Destiny Points for Player Characters (SW5e Destiny, Earned Through STORY-1 Deeds)
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 STORY-1 records what a Persistent Galaxy character does (deeds, traits, acts, nemeses), but those choices never pay off in a fight. SW5e's Destiny rule ties a character to a long goal: moving toward it earns a single Destiny Point that can turn one roll; moving away from it costs the point or hands one to the enemy; fulfilling it gives a permanent reward. The deed record that would drive this already exists.

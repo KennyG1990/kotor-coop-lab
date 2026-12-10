@@ -12,6 +12,8 @@ validation: Pending
 
 # [COMBAT-4] SW5e Fighting Styles and Masteries
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 SW5e gives the fighter (level 1), guardian (2) and scout (2) a fighting style, and lets characters from level 4 take matching masteries. KotOR already has weapon-path feats (Dueling, Two-Weapon Fighting, K2 Close Combat). The SW5e styles add effects KotOR lacks: a damage floor for big weapons, full off-hand damage, a feint, and armour-based marks. Ken wants only the genuinely new parts, built into the existing attack and damage code.

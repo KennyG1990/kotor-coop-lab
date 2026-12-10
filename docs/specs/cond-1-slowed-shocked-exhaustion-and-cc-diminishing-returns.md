@@ -12,6 +12,8 @@ validation: Pending
 
 # [COND-1] SW5e Conditions on KotOR Effects and General Crowd-Control Diminishing Returns
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 SW5e's condition list mostly matches effects KotOR already has. It adds three that KotOR lacks: **slowed** (four stacking levels), **shocked** (no reactions, and a limit on actions) and **exhaustion** (six stacking levels). The SW5e-inspired specs and the enemies group (creature upgrades, hazards) need them. Separately, crowd control has no general diminishing returns. Only boss taunts have it, so PvP (CONQUEST-3) and bosses can be stun-locked. SW5e avoids stun-locks by letting the target save again every turn, but KotOR effects run for a fixed time.

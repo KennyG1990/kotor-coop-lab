@@ -12,6 +12,8 @@ validation: Pending
 
 # [COMBAT-5] SW5e Luck and Leadership Feats
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 KotOR's feats are almost all personal: attack, damage, defence. SW5e has feats that bend the dice for the user (Lucky) or for allies (Bountiful Luck, Snappy Interjection), steady the group before or during a fight (Inspiring Leader, Galvanizing Presence), or feed on momentum (Fanatic). In co-op these give non-Force characters a support role without new buttons.

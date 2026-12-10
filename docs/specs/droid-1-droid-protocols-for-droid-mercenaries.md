@@ -12,6 +12,8 @@ validation: Pending
 
 # [DROID-1] Droid Protocols for Droid Mercenaries
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 MERC-1 droid mercenaries (the Outer Rim Sharpshooter and the Czerka Heavy Enforcer, both on `g_assaultdroid01`) and the MERC-2 droid lieutenant T3-V9 play exactly like their template, so there is no way to fit them for a role. SW5e lets droids carry a small number of parts and protocols. A per-contract protocol choice gives droid mercs identity without new items, art or hotkeys.

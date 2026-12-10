@@ -12,6 +12,8 @@ validation: Pending
 
 # [PROG-1] Non-Force Level 30-50 Capstones (SW5e Class Capstones and Ability Capstone Feats)
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 FORCE-1 gives Force-capable characters capstones at level 30 (Force Lightsabers), 38 (Dark Regenerate, dark side) and 45 (Void Drain) through `tacticalabilities::abilitiesDue`. A Soldier, Scout or Scoundrel who never touches the Force gets nothing at those levels: in `abilitiesDue` every capstone sits inside the `forceCapable` branch. The level cap is 50 (`kCoopGuestLevelCap`), so non-Force characters have twenty levels with no milestone.

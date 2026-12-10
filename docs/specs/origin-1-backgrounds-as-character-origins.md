@@ -12,6 +12,8 @@ validation: Pending
 
 # [ORIGIN-1] Character Backgrounds at the Persistent Galaxy Origin Step (SW5e Backgrounds)
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 A new Persistent Galaxy character picks a class (vanilla chargen), a species (RACE-2) and a starting world (CFG-2), but not who they were before the story starts. Factions, story traits and skills all begin at zero for everyone. SW5e backgrounds (Soldier, Smuggler, Noble and so on) give each character two skill proficiencies and a social standing. The mod already has the systems to express that; it only lacks the choice.

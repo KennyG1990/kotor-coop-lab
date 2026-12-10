@@ -12,6 +12,8 @@ validation: Pending
 
 # [FORMS-4] Additional Lightsaber Forms From Star Wars Saga Edition and SW5e
 
+> **SW5e additions approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): Phase 2 is Vonil and Drallig, and Drallig's automatic 3 m hop is accepted. Phase 1 rank perks and the registry rows are approved as drafted.
+
 ## Problem
 
 The mod has KotOR II's seven lightsaber forms (Shii-Cho, Makashi, Soresu, Ataru, Shien, Niman, Juyo) and four Force forms. The Star Wars d20 books and the SW5e rules (the reference Ken named) have more. Ken wants extra forms added, learned through FORMS-3 training. Trakata is excluded by Ken's decision.

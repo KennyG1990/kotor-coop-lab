@@ -12,6 +12,8 @@ validation: Pending
 
 # [COMBAT-2] Shared SW5e-to-d20 Conversion Layer
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 Every SW5e-inspired spec (COND-1, COMBAT-3 to COMBAT-6, FORCE-2 to FORCE-4, FORMS-4 Phase 2) needs the same few 5e rules that KotOR's engine lacks: advantage and disadvantage, a once-per-round reaction, "per short rest" and "per long rest" uses, limited-use pools, concentration, a 5e-style save DC, and new spells.2da and feat.2da rows. If each spec builds its own, the mod gets several advantage rolls, several cooldown stores and several row appenders. This spec builds each primitive once, on top of the existing functions. The other specs only use it.

@@ -12,6 +12,8 @@ validation: Pending
 
 # [FORCE-2] SW5e Co-op Force Powers on the FORCE-1 Framework
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 KotOR's Force powers barely act between two allies. Heal and Cure heal the party. Battle Meditation and Valor buff it. Nothing pulls an ally out of danger, trades the caster's health for a friend's, or reads a weak point that the whole party can exploit. SW5e has small powers for each of these, which suit two-player co-op and the Persistent Galaxy.

@@ -12,6 +12,8 @@ validation: Pending
 
 # [CRAFT-8] SW5e Forge Affixes and Lightsaber Crystal Grades
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 SW5e's weapon and armour properties (SW5E-16) and its graded lightsaber crystals (SW5E-18) would give forged gear more identity. Most of those properties already exist as CRAFT-0 forge kinds. The gaps are: essences that grant more than one property, four on-hit riders the engine cannot express (three crystal riders and Shocked), and a visible grade ladder for forged sabers.

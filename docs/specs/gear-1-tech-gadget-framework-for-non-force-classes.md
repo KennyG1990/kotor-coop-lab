@@ -12,6 +12,8 @@ validation: Pending
 
 # [GEAR-1] Tech Gadget Framework for Non-Force Classes
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 Force classes get COMBAT-1/FORCE-1 abilities (spells.2da rows 300-311) and form toggles. Soldiers, Scouts, Scoundrels and the Tech Specialist get grenades, mines, stims, energy shields and droid utility items, which are single-use or vanilla. SW5e gives its tech classes a parallel tool kit: tech powers fuelled by tech points. This spec adds forged, reusable wrist gadgets. Each gadget casts a new custom row and spends from a tech point pool.

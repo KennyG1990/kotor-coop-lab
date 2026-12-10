@@ -12,6 +12,8 @@ validation: Pending
 
 # [FORCE-4] SW5e Force-Empowered Casting for Consulars
 
+> **Approved by Ken, 2026-12-10** ([#182](https://github.com/KennyG1990/kotor-unscripted/issues/182)): greenlit as drafted. Each "Flag for Ken" and Open Decision below is settled as listed in #182's ruling comment: the drafted or recommended option, or SW5e's rule as written where none was drafted.
+
 ## Problem
 
 KotOR's Consular differs from other Jedi mainly by having more FP. SW5e's consular can pay extra Force points to bend a power: longer range, longer duration, a harder save, a faster cast, or a second target. This gives the caster class a choice on each cast, using the cost system KotOR already has.
