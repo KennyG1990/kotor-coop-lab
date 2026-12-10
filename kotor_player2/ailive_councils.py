@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import collections
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -192,11 +193,25 @@ def probabilistic_council_roll(
 ) -> list[str]:
     """Bannerlord probabilistic roll: sit iff `RandomInt(100) < pressure`, capped per census."""
     r = rng if rng is not None else random.Random()
-    cap = max(1, int(max_sittings or 2))
-    candidates = sorted(
-        ((str(fid), int(round(float(p or 0.0)))) for fid, p in (pressure_map or {}).items() if float(p or 0.0) > 0.0),
-        key=lambda kv: (-kv[1], kv[0]),
-    )
+    if isinstance(max_sittings, bool):
+        cap = 2
+    else:
+        try:
+            cap = max(1, int(max_sittings or 2))
+        except (TypeError, ValueError, OverflowError):
+            cap = 2
+    raw_candidates: list[tuple[str, int]] = []
+    for fid, p in (pressure_map or {}).items():
+        if isinstance(p, bool) or p is None:
+            continue
+        try:
+            pf = float(p)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(pf) or pf <= 0.0:
+            continue
+        raw_candidates.append((str(fid), int(round(pf))))
+    candidates = sorted(raw_candidates, key=lambda kv: (-kv[1], kv[0]))
     chosen: list[str] = []
     for fid, p_val in candidates:
         if r.randrange(100) < max(0, min(100, p_val)):
@@ -330,13 +345,20 @@ def validate_council_move(
 ) -> dict:
     """Stage 3 deterministic legality verifier for Faction Council decrees (`AILIVE-3`)."""
     mode = _normalize_autonomy_mode(autonomy_mode)
-    move = str((move_payload or {}).get('chosen_move') or '').strip()
-    tzone = str((move_payload or {}).get('target_zone') or '').strip().lower()
-    tfac = str((move_payload or {}).get('target_faction') or '').strip().lower()
-    fid = str(picture.get('faction_id') or '').strip().lower()
+    if move_payload is None:
+        payload = {}
+    elif isinstance(move_payload, dict):
+        payload = move_payload
+    else:
+        return {'ok': False, 'reason': 'Council move payload must be a JSON object.', 'move': ''}
+    pic = picture if isinstance(picture, dict) else {}
+    move = str(payload.get('chosen_move') or '').strip()
+    tzone = str(payload.get('target_zone') or '').strip().lower()
+    tfac = str(payload.get('target_faction') or '').strip().lower()
+    fid = str(pic.get('faction_id') or '').strip().lower()
     spec = factions_mod.FACTION_BY_ID.get(fid)
     known_rivals = set(spec.rivals) if spec else set()
-    grievance_rivals = set(picture.get('rival_targets') or ())
+    grievance_rivals = set(pic.get('rival_targets') or ())
 
     if move not in COUNCIL_MOVES:
         return {'ok': False, 'reason': f"Unknown Council move '{move}'.", 'move': move}
@@ -383,9 +405,14 @@ def convene_faction_council(
         proposal = ai_router.run_council_sitting(picture, legal, fallback=fallback)
     else:
         proposal = dict(fallback)
-    check = validate_council_move(
-        proposal, picture, conquest_mgr=conquest_mgr, autonomy_mode=autonomy_mode, galaxy_mode=galaxy_mode,
-    )
+    if not isinstance(proposal, dict):
+        check = {'ok': False, 'reason': 'Council LLM proposal must be a JSON object.', 'move': ''}
+        source = 'llm_invalid'
+    else:
+        check = validate_council_move(
+            proposal, picture, conquest_mgr=conquest_mgr, autonomy_mode=autonomy_mode, galaxy_mode=galaxy_mode,
+        )
+        source = str(proposal.get('source') or 'stage1_offline')
     return {
         'faction_id': picture['faction_id'],
         'faction_name': picture['faction_name'],
@@ -394,7 +421,7 @@ def convene_faction_council(
         'proposal': proposal,
         'valid': check['ok'],
         'reason': check['reason'],
-        'source': str(proposal.get('source') or 'stage1_offline'),
+        'source': source,
     }
 
 
@@ -597,10 +624,14 @@ class CouncilManager:
                 self._state['pressure'] = pressure_now
                 stats = self._state.setdefault('stats', {'censuses': 0, 'sittings': 0, 'rejected': 0, 'offline_fallbacks': 0})
                 stats['censuses'] = int(stats.get('censuses') or 0) + 1
+                slots_left = max(0, 2 - len(self._inflight_factions))
                 for fid in to_sit:
+                    if slots_left <= 0:
+                        break
                     if fid not in self._inflight_factions:
                         self._inflight_factions.add(fid)
                         dispatched_fids.append(fid)
+                        slots_left -= 1
                 self._save_unlocked()
 
             for fid in dispatched_fids:

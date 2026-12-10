@@ -9,6 +9,8 @@ Ported from `KennyG1990/x4_AiLive` (`aic_negotiate.lua`):
 """
 from __future__ import annotations
 
+from collections import Counter
+import math
 import time
 
 from . import ailive_cards as cards_mod
@@ -29,6 +31,20 @@ DEFAULT_ITEM_VALUES: dict[str, int] = {
 }
 
 
+def _parse_nonneg_int(val, *, max_val: int = 10_000_000) -> int | None:
+    if val is None or val == '':
+        return 0
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, float) and not math.isfinite(val):
+        return None
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return parsed if 0 <= parsed <= max_val else None
+
+
 def compute_npc_tolerance(
     card: dict,
     player_name: str,
@@ -37,7 +53,8 @@ def compute_npc_tolerance(
     tone: dict | None = None,
 ) -> dict:
     """Calculate minimum acceptable value floor, opening fair ask, and starting patience."""
-    ask = max(20, int(ask_value or 100))
+    parsed_ask = _parse_nonneg_int(ask_value)
+    ask = max(20, parsed_ask if parsed_ask else 100)
     traits = (card or {}).get('traits') or {'duty': 5, 'suspicion': 5, 'greed': 5, 'nerve': 5}
     rel = cards_mod.get_player_relation(card, player_name)
     greed = int(traits.get('greed', 5))
@@ -78,9 +95,16 @@ def evaluate_offer_for_npc(
     player_name: str = 'Traveller',
 ) -> dict:
     """Compute exact server-authoritative offer value against NPC tolerance band."""
-    credits_amt = int(offer_credits or 0)
-    if credits_amt < 0:
+    if (
+        isinstance(offer_credits, (int, float))
+        and not isinstance(offer_credits, bool)
+        and math.isfinite(offer_credits)
+        and offer_credits < 0
+    ):
         return {'valid': False, 'reason': 'Offer credits cannot be negative.', 'offer_value': 0, 'min_tolerance': 0}
+    credits_amt = _parse_nonneg_int(offer_credits)
+    if credits_amt is None:
+        return {'valid': False, 'reason': 'Offer credits must be a valid non-negative integer.', 'offer_value': 0, 'min_tolerance': 0}
 
     vals = dict(DEFAULT_ITEM_VALUES)
     if item_values:
@@ -173,14 +197,31 @@ def step_negotiation_round(
     pname = str(session.get('player_name') or 'Traveller')
     tone = dec_mod.read_player_tone(speech)
 
-    if int(offer_credits or 0) > int(player_credits or 0):
-        reason = f'Insufficient credits ({player_credits} cr held vs {offer_credits} cr offered).'
+    offer_amt = _parse_nonneg_int(offer_credits)
+    if offer_amt is None:
+        reason = 'Offer credits must be a valid non-negative integer.'
+        session['last_note'] = reason
+        return {'ok': False, 'status': 'open', 'reason': reason, 'session': session}
+    wallet_amt = _parse_nonneg_int(player_credits, max_val=1_000_000_000)
+    if wallet_amt is None:
+        wallet_amt = 0
+    if offer_amt > wallet_amt:
+        reason = f'Insufficient credits ({wallet_amt} cr held vs {offer_amt} cr offered).'
         session['last_note'] = reason
         return {'ok': False, 'status': 'open', 'reason': reason, 'session': session}
 
     if offer_items and player_inventory is not None:
-        held_inv = {str(x).strip() for x in player_inventory}
-        missing = [str(x).strip() for x in offer_items if str(x).strip() not in held_inv]
+        cleaned_offer = [str(x).strip() for x in offer_items if str(x).strip()]
+        req_counts = Counter(cleaned_offer)
+        if isinstance(player_inventory, (set, frozenset)):
+            held_counts = Counter({str(x).strip(): 1 for x in player_inventory if str(x).strip()})
+        else:
+            held_counts = Counter(str(x).strip() for x in player_inventory if str(x).strip())
+        missing = []
+        for tpl, need in req_counts.items():
+            have = held_counts.get(tpl, 0)
+            if have < need:
+                missing.append(f'{tpl} (need {need}, have {have})' if have > 0 else tpl)
         if missing:
             reason = f"Missing offered item(s) in inventory: {', '.join(missing[:3])}."
             session['last_note'] = reason
@@ -188,7 +229,7 @@ def step_negotiation_round(
 
     ev = evaluate_offer_for_npc(
         card,
-        offer_credits,
+        offer_amt,
         offer_items,
         ask_value=int(session['ask_value']),
         item_values=item_values,

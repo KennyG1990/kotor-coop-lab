@@ -11,6 +11,7 @@ another valid action—instead it returns `ok=False`, appends a bounded receipt 
 from __future__ import annotations
 
 import hashlib
+import math
 import random
 import time
 
@@ -134,6 +135,23 @@ def compute_dnd_band(
     }
 
 
+def _parse_strict_int(val) -> int:
+    if isinstance(val, bool):
+        raise ValueError(f'Boolean is invalid for integer field: {val!r}')
+    if isinstance(val, float) and not math.isfinite(val):
+        raise ValueError(f'Non-finite float is invalid for integer field: {val!r}')
+    return int(val)
+
+
+def _parse_strict_float(val) -> float:
+    if isinstance(val, bool):
+        raise ValueError(f'Boolean is invalid for numeric field: {val!r}')
+    out = float(val)
+    if not math.isfinite(out):
+        raise ValueError(f'Non-finite float is invalid for numeric field: {val!r}')
+    return out
+
+
 def _reject(card: dict, action: str, reason: str, *, now: float | None = None) -> dict:
     clean = ' '.join(str(reason or 'Action rejected by server validator.').split())[:140]
     cards_mod.record_rejection_receipt(card, clean, action=action, now=now)
@@ -161,7 +179,12 @@ def validate_npc_decision(
     Never silently rewrites an invalid action into another valid action.
     """
     ts = float(time.time() if now is None else now)
-    prop = dict(proposed or {})
+    if proposed is None:
+        prop = {}
+    elif isinstance(proposed, dict):
+        prop = dict(proposed)
+    else:
+        return _reject(card, 'invalid_payload', 'Proposed NPC decision must be a JSON object.', now=ts)
     action = str(prop.get('action') or prop.get('proposed_action') or 'none').strip()
     if action not in VALID_NPC_ACTIONS:
         return _reject(card, action or 'unknown', f"Unknown NPC action '{action}'.", now=ts)
@@ -190,8 +213,8 @@ def validate_npc_decision(
     for cred_key in ('credit_amount', 'bounty_credits', 'offer_credits'):
         if cred_key in prop and prop[cred_key] is not None:
             try:
-                cval = int(prop[cred_key])
-            except (TypeError, ValueError):
+                cval = _parse_strict_int(prop[cred_key])
+            except (TypeError, ValueError, OverflowError):
                 return _reject(card, action, f"Invalid non-integer {cred_key}.", now=ts)
             max_cap = int(ctx.get('max_credit_transfer', 25000) or 25000)
             if cval < 0 or cval > max_cap:
@@ -202,7 +225,10 @@ def validate_npc_decision(
         if not isinstance(neg, dict):
             return _reject(card, action, 'No active negotiation session.', now=ts)
         min_tol = int(neg.get('min_tolerance') or 0)
-        offer_val = int(prop.get('offer_value', neg.get('offer_value', 0)) or 0)
+        try:
+            offer_val = _parse_strict_int(prop.get('offer_value', neg.get('offer_value', 0)) or 0)
+        except (TypeError, ValueError, OverflowError):
+            return _reject(card, action, 'Invalid non-integer offer_value.', now=ts)
         if offer_val < min_tol:
             return _reject(card, action, f"Offer {offer_val} cr is below NPC tolerance floor {min_tol} cr.", now=ts)
 
@@ -210,9 +236,14 @@ def validate_npc_decision(
         neg = ctx.get('negotiation')
         if not isinstance(neg, dict):
             return _reject(card, action, 'No active negotiation session to counter.', now=ts)
-        counter_val = int(prop.get('counter_credits', neg.get('min_tolerance', 0)) or 0)
-        if counter_val < 0:
-            return _reject(card, action, 'Negative counter-offer rejected.', now=ts)
+        max_cap = int(ctx.get('max_credit_transfer', 25000) or 25000)
+        raw_counter = prop.get('counter_credits', neg.get('min_tolerance', 0))
+        try:
+            counter_val = _parse_strict_int(0 if raw_counter is None else raw_counter)
+        except (TypeError, ValueError, OverflowError):
+            return _reject(card, action, 'Invalid non-integer counter_credits.', now=ts)
+        if counter_val < 0 or counter_val > max_cap:
+            return _reject(card, action, f"Out-of-bounds counter_credits={counter_val} (must be 0..{max_cap}).", now=ts)
 
     elif action == 'start_induction':
         ind_st = str((ctx.get('induction_status') or {}).get('status') or '')
@@ -236,7 +267,10 @@ def validate_npc_decision(
         if not offers and not ctx.get('allow_custom_dispatch'):
             return _reject(card, action, 'No validated contract offers available in this zone.', now=ts)
         if 'offer_index' in prop and prop['offer_index'] is not None:
-            idx = int(prop['offer_index'])
+            try:
+                idx = _parse_strict_int(prop['offer_index'])
+            except (TypeError, ValueError, OverflowError):
+                return _reject(card, action, 'Invalid non-integer offer_index.', now=ts)
             if idx < 0 or idx >= len(offers):
                 return _reject(card, action, f'offer_index {idx} outside available offers.', now=ts)
         if role not in ('quest_broker', 'leader', 'officer', 'bounty', 'commander') and not offers:
@@ -249,7 +283,11 @@ def validate_npc_decision(
     elif action == 'adjust_local_tariff':
         if not bool(ctx.get('can_adjust_tariff')) or role not in ('quartermaster', 'leader', 'commander'):
             return _reject(card, action, f"Role '{role}' has no local tariff authority.", now=ts)
-        delta = float(prop.get('tariff_delta_pct', 0.0) or 0.0)
+        raw_delta = prop.get('tariff_delta_pct', 0.0)
+        try:
+            delta = 0.0 if raw_delta is None else _parse_strict_float(raw_delta)
+        except (TypeError, ValueError, OverflowError):
+            return _reject(card, action, 'Invalid non-finite tariff_delta_pct.', now=ts)
         if delta < -15.0 or delta > 25.0:
             return _reject(card, action, f'Tariff delta {delta}% outside -15%..+25% band.', now=ts)
 

@@ -15,6 +15,15 @@ MAX_GUILD_MEMBERS = 40
 MAX_GUILD_INVITES = 512
 
 
+def _has_control_chars(text: object) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in str(text or ''))
+
+
+def _strip_control_chars(text: object) -> str:
+    cleaned = ''.join(' ' if ch in '\t\r\n' else ('' if (ord(ch) < 32 or ord(ch) == 127) else ch) for ch in str(text or ''))
+    return ' '.join(cleaned.split()).strip()
+
+
 class GuildManager:
     """Thread/process-locked persistent Guild registry stored in `<server_dir>/guilds.json`."""
 
@@ -106,6 +115,8 @@ class GuildManager:
             tag = str(raw_tag or '').strip().upper()
             if not GUILD_TAG_RE.match(tag):
                 return False, f"{founder}: guild tag must be 2..6 alphanumeric characters (e.g., '!guild create ORDO Clan Ordo')."
+            if _has_control_chars(raw_name):
+                return False, f"{founder}: guild name cannot contain control characters."
             name = ' '.join(str(raw_name or '').split()).strip()
             if len(name) < 3 or len(name) > 32:
                 return False, f"{founder}: guild name must be 3..32 characters."
@@ -130,7 +141,7 @@ class GuildManager:
                 return False, f"{inviter}: you are not in a guild."
             if str(g.get('leader') or '').lower() != inviter.lower():
                 return False, f"{inviter}: only Guild Leader {g.get('leader')} can invite members."
-            clean_target = ' '.join(str(target or '').split()).strip()
+            clean_target = _strip_control_chars(target)
             if not clean_target:
                 return False, f"{inviter}: specify a player name to invite."
             if clean_target.lower() == inviter.lower():
@@ -215,7 +226,7 @@ class GuildManager:
         return f"[GUILD <{g['tag']}> {g['name']}] Leader: {g['leader']} | Members ({len(g.get('members') or ())}): {members}"
 
     def guild_chat(self, daemon, speaker: str, guest_entry: dict, text: str, clients: list) -> tuple[bool, str]:
-        clean = ' '.join(str(text or '').split()).strip()[:150]
+        clean = _strip_control_chars(text)[:150]
         if not clean:
             return False, f"{speaker}: usage '!g <message>'."
         g = self.guild_of(speaker)
@@ -261,8 +272,8 @@ class WhisperManager:
             self.last_sender.pop(low, None)
 
     def whisper(self, daemon, sender: str, sender_entry: dict, target_name: str, text: str, clients: list) -> tuple[bool, str]:
-        msg = ' '.join(str(text or '').split()).strip()[:145]
-        tname = str(target_name or '').strip()
+        msg = _strip_control_chars(text)[:145]
+        tname = _strip_control_chars(target_name)
         if not tname or not msg:
             return False, f"{sender}: usage '/w <player> <message>' or '!w <player> <message>'."
         if tname.lower() == sender.lower():

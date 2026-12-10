@@ -12,6 +12,7 @@ Adapted directly from KennyG1990/AiLive (`aic_layers.lua` & `aic_local.lua`, v2.
 import ctypes
 from ctypes import wintypes
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -256,7 +257,7 @@ def parse_models(data, turn=None):
             pout = float(pricing.get('completion'))
         except (TypeError, ValueError):
             continue
-        if pin < 0 or pout < 0:
+        if not (math.isfinite(pin) and math.isfinite(pout)) or pin < 0 or pout < 0:
             continue
         arch = item.get('architecture') if isinstance(item.get('architecture'), dict) else {}
         mods = arch.get('output_modalities')
@@ -285,7 +286,14 @@ def parse_models(data, turn=None):
         fits = has_json and ctx >= 32000
         think = ('reasoning' in params) or ('include_reasoning' in params) or bool(THINK_NAME_RE.search(mid))
         max_out = tp.get('max_completion_tokens')
-        max_out = int(max_out) if isinstance(max_out, (int, float)) and max_out > 0 else None
+        max_out = (
+            int(max_out)
+            if isinstance(max_out, (int, float))
+            and not isinstance(max_out, bool)
+            and math.isfinite(max_out)
+            and max_out > 0
+            else None
+        )
         is_open = tp.get('is_moderated') is not True
         bench = TESTED_BENCHMARKS.get(mid)
         recommended = (mid == RECOMMENDED_DEFAULT)
@@ -631,7 +639,20 @@ def _load_spend_entries(root):
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
         entries = data.get('entries') if isinstance(data, dict) else data
-        return [e for e in entries if isinstance(e, dict) and isinstance(e.get('t'), (int, float)) and isinstance(e.get('c'), (int, float))]
+        if not isinstance(entries, list):
+            return []
+        out = []
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            t_val, c_val = e.get('t'), e.get('c')
+            if (
+                type(t_val) in (int, float) and math.isfinite(t_val)
+                and type(c_val) in (int, float) and math.isfinite(c_val)
+                and 0.0 <= c_val <= 100.0
+            ):
+                out.append(e)
+        return out
     except (OSError, ValueError, TypeError):
         return []
 
@@ -642,19 +663,29 @@ def _save_spend_entries(root, entries):
     path = Path(root) / SPEND_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.tmp')
-    tmp.write_text(json.dumps(dict(entries=entries), indent=2), encoding='utf-8')
+    tmp.write_text(json.dumps(dict(entries=entries), indent=2, allow_nan=False), encoding='utf-8')
     os.replace(tmp, path)
 
 
 def record_spend(root, cost, *, layer=None, model=None, now=None):
     """Record one OpenRouter `usage.cost` entry into the rolling 1-hour ledger."""
+    if isinstance(cost, bool):
+        return None
     try:
         c = float(cost)
     except (TypeError, ValueError):
         return None
-    if c < 0 or c > 100.0 or not root:
+    if not math.isfinite(c) or c < 0.0 or c > 100.0 or not root:
         return None
-    t = float(time.time() if now is None else now)
+    if now is None or isinstance(now, bool):
+        t = float(time.time())
+    else:
+        try:
+            t = float(now)
+        except (TypeError, ValueError):
+            t = float(time.time())
+        if not math.isfinite(t):
+            t = float(time.time())
     cutoff = t - 3600.0
     with _spend_lock:
         entries = [e for e in _load_spend_entries(root) if e['t'] >= cutoff]
@@ -666,7 +697,15 @@ def record_spend(root, cost, *, layer=None, model=None, now=None):
 
 def spend_summary(root, *, now=None):
     """Return rolling 1-hour OpenRouter cost & call count, overall and broken down per layer."""
-    t = float(time.time() if now is None else now)
+    if now is None or isinstance(now, bool):
+        t = float(time.time())
+    else:
+        try:
+            t = float(now)
+        except (TypeError, ValueError):
+            t = float(time.time())
+        if not math.isfinite(t):
+            t = float(time.time())
     cutoff = t - 3600.0
     by_layer = {layer['key']: dict(calls=0, cost=0.0) for layer in LAYERS}
     total_cost = 0.0
@@ -674,9 +713,12 @@ def spend_summary(root, *, now=None):
     with _spend_lock:
         entries = _load_spend_entries(root)
     for e in entries:
-        if e['t'] < cutoff:
+        t_e, c_e = e.get('t'), e.get('c')
+        if not (type(t_e) in (int, float) and math.isfinite(t_e) and type(c_e) in (int, float) and math.isfinite(c_e)):
             continue
-        c = float(e['c'])
+        if t_e < cutoff or c_e < 0.0:
+            continue
+        c = float(c_e)
         total_cost += c
         total_calls += 1
         lk = e.get('layer') if e.get('layer') in by_layer else 'talk'

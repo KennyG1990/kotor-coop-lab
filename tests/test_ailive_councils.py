@@ -364,8 +364,8 @@ class AILiveCouncilsAndInfluenceBookTests(unittest.TestCase):
                 self.assertEqual(dup_out, [])
 
                 # Wait for 2.0s LLM worker to finish -> next step_all() drains decree + autonomy_mode cleanly
-                deadline = time.monotonic() + 4.0
-                while time.monotonic() < deadline and not cluster.council_mgr.recent_book_entries():
+                deadline = time.monotonic() + 6.0
+                while time.monotonic() < deadline and (not cluster.council_mgr.recent_book_entries() or cluster.council_mgr._inflight_factions):
                     time.sleep(0.05)
                     cluster.step_all()
                 entries = cluster.council_mgr.recent_book_entries()

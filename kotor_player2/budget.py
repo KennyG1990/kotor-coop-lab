@@ -26,6 +26,7 @@ from its own calls, and whether it thinks in the background at all (member()).
 from collections import deque
 from datetime import date
 import json
+import math
 import os
 from pathlib import Path
 import threading
@@ -65,6 +66,10 @@ POST_TURN_READERS = frozenset(('companion_weigh', 'companion_life_told', 'compan
                                'companion_post_turn'))
 
 
+def _finite_num(value):
+    return float(value) if (type(value) in (int, float) and math.isfinite(value)) else None
+
+
 class OverBudget(Player2Error):
     """A call the shared limit would not let through. minute: refused only for the minute's room (it may be asked
     again shortly); otherwise the day, a companion's own share or the balance stopped it."""
@@ -83,6 +88,12 @@ class CallBudget:
         a restart does not begin it again."""
         if type(per_minute) is not int or per_minute < 1:
             raise ValueError('per_minute must be a whole number of calls, at least 1.')
+        if daily is not None and (_finite_num(daily) is None or daily < 0):
+            raise ValueError('daily must be a finite non-negative number or None.')
+        if _finite_num(day_share) is None or day_share < 0 or day_share > 1:
+            raise ValueError('day_share must be a finite number between 0 and 1.')
+        if floor is not None and (_finite_num(floor) is None or floor < 0):
+            raise ValueError('floor must be a finite non-negative number or None.')
         self.per_minute, self.floor, self.joules = per_minute, floor, joules
         self.daily, self.day_file, self.today = daily, Path(day_file) if day_file else None, today
         self.day_share = day_share
@@ -108,7 +119,7 @@ class CallBudget:
         if now - self.balance_at >= JOULES_LOOK_SECONDS:
             self.balance_at = now
             try:
-                self.balance = self.joules()
+                self.balance = _finite_num(self.joules())
             except Exception:
                 self.balance = None           # an unreadable balance does not stop the companions
         return self.floor is not None and self.balance is not None and self.balance < self.floor
@@ -128,7 +139,19 @@ class CallBudget:
             self.balance_at = float('-inf')
             self._poor(now)                                # the balance as the day begins
             day = dict(date=today, start=self.balance, calls=0)
-        if not isinstance(day.get('by'), dict):
+        else:
+            day = dict(day)
+            day['start'] = _finite_num(day.get('start'))
+            raw_calls = day.get('calls')
+            day['calls'] = int(raw_calls) if (_finite_num(raw_calls) is not None and raw_calls >= 0) else 0
+        raw_by = day.get('by')
+        if isinstance(raw_by, dict):
+            day['by'] = {
+                str(k): int(v)
+                for k, v in raw_by.items()
+                if _finite_num(v) is not None and v >= 0
+            }
+        else:
             day['by'] = {}                                 # who: calls they made today
         self.day = day
         return day
@@ -138,7 +161,7 @@ class CallBudget:
             try:
                 self.day_file.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.day_file.with_suffix('.tmp')
-                tmp.write_text(json.dumps(self.day), encoding='utf-8')
+                tmp.write_text(json.dumps(self.day, allow_nan=False), encoding='utf-8')
                 os.replace(tmp, self.day_file)
             except OSError:
                 pass                                       # kept in memory; a restart would begin the day again
@@ -149,10 +172,13 @@ class CallBudget:
             return 0.0
         now = self.clock() if now is None else now
         day = self._day(now)
-        if day.get('start') is None and self.balance is not None:
-            day['start'] = self.balance                    # the balance could not be read when the day began
-        fallen = (day['start'] - self.balance) if day.get('start') is not None and self.balance is not None else 0.0
-        return max(float(fallen), day['calls'] * CALL_JOULES)
+        start = _finite_num(day.get('start'))
+        bal = _finite_num(self.balance)
+        if start is None and bal is not None:
+            day['start'] = start = bal                     # the balance could not be read when the day began
+        fallen = max(0.0, start - bal) if (start is not None and bal is not None) else 0.0
+        calls_val = int(day['calls']) if (_finite_num(day.get('calls')) is not None and day['calls'] >= 0) else 0
+        return max(fallen, calls_val * CALL_JOULES)
 
     def spent_by(self, who, now=None):
         """Joules today counted to one companion: CALL_JOULES for each call they made (the balance cannot say whose
@@ -165,19 +191,25 @@ class CallBudget:
     def member(self, who, *, joules_cap=None, background=True):
         """One companion's own limits, from their profile: joules_cap, joules a day of their own (None: only the
         shared day); background, whether they think in the background at all."""
-        if joules_cap is not None and (type(joules_cap) not in (int, float) or joules_cap <= 0):
+        if joules_cap is not None and (_finite_num(joules_cap) is None or joules_cap <= 0):
             raise ValueError('A companion\'s own joules a day is a number above 0, or none.')
         with self.lock:
             self.members[who] = dict(cap=joules_cap, background=bool(background))
 
     def configure(self, *, daily=None, per_minute=None, day_share=None, floor=None, set_floor=False):
         """The mod's settings changed (settings.py): the new numbers apply from the next call."""
+        if daily is not None and (_finite_num(daily) is None or daily < 0):
+            raise ValueError('daily must be a finite non-negative number or None.')
+        if per_minute is not None and (type(per_minute) is not int or per_minute < 1):
+            raise ValueError('per_minute must be a whole number of calls, at least 1.')
+        if day_share is not None and (_finite_num(day_share) is None or day_share < 0 or day_share > 1):
+            raise ValueError('day_share must be a finite number between 0 and 1.')
+        if set_floor and floor is not None and (_finite_num(floor) is None or floor < 0):
+            raise ValueError('floor must be a finite non-negative number or None.')
         with self.lock:
             if daily is not None:
                 self.daily = daily
             if per_minute is not None:
-                if type(per_minute) is not int or per_minute < 1:
-                    raise ValueError('per_minute must be a whole number of calls, at least 1.')
                 self.per_minute = per_minute
             if day_share is not None:
                 self.day_share = day_share
@@ -357,7 +389,7 @@ def daily_joules(chosen=DAILY_JOULES):
     """The day's allowance: KOTOR_PLAYER2_JOULES_PER_DAY when set to a number, the mod's setting otherwise."""
     try:
         value = float(os.environ.get('KOTOR_PLAYER2_JOULES_PER_DAY', ''))
-        return value if value > 0 else chosen
+        return value if (math.isfinite(value) and value > 0) else chosen
     except ValueError:
         return chosen
 
@@ -376,6 +408,6 @@ def joules_balance(root=None):
     try:
         with build_opener(ProxyHandler({})).open(api_base() + '/joules', timeout=5) as response:
             value = json.loads(response.read(4096)).get('joules')
-            return value if type(value) in (int, float) else None
+            return value if _finite_num(value) is not None else None
     except Exception:
         return None
