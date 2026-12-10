@@ -3,11 +3,11 @@ id: EVENT-2
 title: Recurring Krayt Dragon Raid (a Fought, Multi-Phase Level-50 World Raid in the Dune Sea, with an Optional Mid-Game Adult Krayt)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, world, raid, combat, multiplayer, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/{mmo_director.py,mmo_events.py,mmo_raids.py,mmo_crafting.py,mmo_economy.py,flashpoint.py,sandbox_cluster.py,sandbox_server.py,factions.py}; kotor-coop/engine/src/libs/game/coopfree.cpp; kotor-coop/docs/research/2026-12-10-krayt-raid-references.md; SW5e (sw5e.com), Monster Manual: Krayt Dragon, Adult, Greater and Juvenile (mechanics and numbers, no text copied); Ken's requests, 2026-12-10
-commits: -
-validation: Pending (Phase 0 partial, 2026-12-10)
+source_ref: kotor-coop/kotor_player2/{mmo_krayt.py,mmo_director.py,mmo_events.py,mmo_raids.py,mmo_crafting.py,mmo_economy.py,flashpoint.py,sandbox_cluster.py,sandbox_server.py,factions.py}; kotor-coop/engine/src/libs/game/coopfree.cpp; kotor-coop/docs/research/2026-12-10-krayt-raid-references.md; SW5e (sw5e.com), Monster Manual: Krayt Dragon, Adult, Greater and Juvenile (mechanics and numbers, no text copied); Ken's requests, 2026-12-10
+commits: db301e8 (#209), 498e787 (engine commands), c89bf21 (hunt machinery and loot)
+validation: Partial (Phase 1 engine work and hunt machinery, 2026-12-10; live hunt pending)
 ---
 
 # [EVENT-2] Recurring Krayt Dragon Raid
@@ -40,7 +40,7 @@ Reused, not rebuilt:
 - **Raid telegraphs**: `RaidTelegraphEngine`, `aoe_resolve` (circle, cone, ring, soak; damage, heal, stun).
 - **COND-1**: Frightened, Poisoned (`PoisonEffect`), Knockdown for prone, and crowd-control diminishing returns on bosses.
 - **COMBAT-1's taunt**, so tanks have a real job. **REVIVE-1**, so downed players can be picked up mid-fight.
-- **RAID-2's reward model.** Raids drop BoP catalysts, tradeable schematics, salvage cores and trophies, never finished best-in-slot items. The krayt reward table is one more entry in `RAID_REWARD_TABLES`, paid by `award_raid_rewards`. Its catalysts join `RAID_CATALYSTS` and `BOP_CATALYST_IDS`, and its schematics join `VARIANT_SCHEMATICS` (and so `RAID_SCHEMATIC_IDS`). Top gear stays crafted: quality 850 or more is Masterwork, and properties stay within `ALLOWLISTED_PROP_LIMITS`.
+- **RAID-2's reward model.** Raids drop BoP catalysts, tradeable schematics, salvage cores and trophies, never finished best-in-slot items. The krayt pays through its own `award_krayt_hunt_rewards`, because `RAID_REWARD_TABLES` has no level gate or pity counter. Its catalysts join `RAID_CATALYSTS` and `BOP_CATALYST_IDS`, and its schematics join `VARIANT_SCHEMATICS` (and so `RAID_SCHEMATIC_IDS`) with `pool: 'krayt'`, which keeps them out of crafting discovery and the other bosses' drops. Top gear stays crafted: quality 850 or more is Masterwork, and properties stay within `ALLOWLISTED_PROP_LIMITS`.
 - **Existing rewards:** the Krayt Skull trophy (RAID-2, HOUSE-1), BOUNTY-1 elite progress and titles, and reputation with the `sand_people` (Tuskens) and `hunters_lodge` factions (FACTION-3's apex-hunt krayt culling).
 
 Changed:
@@ -75,9 +75,25 @@ Runs: `local/player2-engine-runs/*-krayt-probe` (four runs; frames looked at).
   - Fixing #209 is the first job of Phase 1. Then re-run the probe to record one krayt-versus-player exchange: its natural attacks, its reach against the players' reach, and its animations.
 - **Other templates found:** the story krayt is `tat18_kraytdrag` (inside `tat_m18ac`). The Krayt Dragon Pearl item is `tat18_dragonprl` (in `chitin.key`).
 
+## Phase 1 progress (2026-12-10)
+
+- **#209 fixed** (`attack.cpp`): melee closes to the larger of the weapon's reach and the two bodies touching (both personal spaces plus 0.5 m). Human-size fights are unchanged. C++ tests cover a rancor, a krayt and a human.
+- **First check passed** (hidden 2-client Dune Sea game, scripted test clients, frames looked at): the krayt walked to the players and hit them 24 times in 60 s, and both players hit it. A guest's attack must go through `coopattack <host object id>`: clicking acts on the guest's own copy of the krayt.
+- **Engine commands added** (`coopfree.cpp`, `creature.h/.cpp`), each doing nothing unless called:
+  - `coopsandbox min_one_hp <obj_id> 0|1`;
+  - `tune_npc ... [ab_bonus|-] [ac_bonus|-]` (0-20 each);
+  - `aoe_resolve` effects joined with `+`: `damage`, `heal`, `stun`, `venom:<stacks>[:<dc>]`, `push:<m>`, `knockdown[:<s>]`, `fear:<dc>[:<s>]`. RAID-3's `push <inner> <metres>` form now pushes too.
+- **Hunt machinery** in a new module, `kotor_player2/mmo_krayt.py` (not `mmo_events.py`): schedule and alerts, hide layers, late joiners, P1's Bite, Tail Sweep, Saliva and Frightful Presence, P3's Frenzy, faster timers and wraid swarm, the leash, escape, shutdown clean-up, the boss HUD and `!krayt`. P2 still uses P1's kit until Phase 2.
+- **Loot** (`mmo_raids.award_krayt_hunt_rewards`): the level-45 gate, the 40/30/30 catalysts, the Pearl pity counter, the krayt schematic pool, credits, reputation, BOUNTY-1 progress, the trophy and the title.
+- **Config** (`sandbox_server.py`): `krayt_hunt_interval_sec` (14,400; 0 pauses hunts), `krayt_hunt_window_sec` (1,800), `krayt_damage_multiplier` (1.0) and `krayt_fear_dc` (35).
+- **Still open in Phase 1:**
+  - the RCON verb `krayt start|status|stop` and the galaxy-wide schedule hook live in `sandbox_cluster.py`, Antigravity's file. Asked on #155;
+  - a live hidden-game hunt with Player2 test clients, start to kill and the escape, which also measures real damage to set the shares;
+  - Tatooine's tremor effect, and `!krayt` answering from other zones (it needs the cluster).
+
 ## Proposals for Ken
 
-Ken picks one answer to each question. The recommended answers are written up in full below.
+**Ken's ruling (2026-12-10): he took the recommended answers, 1a plus 1b, with fight B.** The options are kept below for the record.
 
 ### 1. Who is it for?
 
@@ -97,7 +113,7 @@ Ken picks one answer to each question. The recommended answers are written up in
 
 ## Design & Contracts
 
-The recommended answers: 1a (with 1b) and 2B.
+Ken's picks (2026-12-10): 1a with 1b, and fight 2B.
 
 ### Who comes, and how strong
 
@@ -225,7 +241,7 @@ Personal loot: each eligible participant gets their own, with no rolls and nothi
 
 - **Phase 1 (machinery, P1 and P3):**
   - First: fix #209 (melee reach for large creatures), then the engagement check from the Phase 0 findings.
-  - `mmo_events.py`: `KraytHuntManager`, sharing EVENT-1's participant record, cache and cleanup.
+  - `mmo_krayt.py` (new): `KraytHuntManager`, on EVENT-1's pattern (participants, broadcasts, clean-up).
   - `sandbox_server.py`: config and RCON.
   - `mmo_chat_commands.py`: `!krayt`.
   - `mmo_director.py`: `hunt_managed` for `tat_m18aa`, hide layers, the krayt's ability timers through `RaidTelegraphEngine`, Frightful Presence, Frenzy, and per-boss ward guards.
@@ -260,9 +276,10 @@ Personal loot: each eligible participant gets their own, with no rolls and nothi
 
 ## Validation
 
+- Done (2026-12-10, `validation/2026-12-10-event2-krayt-engine-and-hunt-machinery.json`):
+  - the Phase 1 engagement record (hidden probe, 20 of 20 checks);
+  - unit tests for the schedule, layers, timers, Frenzy, the rewards, the pity counter and the level gate (`tests/test_krayt_hunt.py`);
+  - C++ tests for melee reach, `min_one_hp`, `ab_bonus`/`ac_bonus` and the area effects; the full C++ suite;
+  - after the engine changes, `tools/smoke_reone.py` (free and story) and `tools/friend_seat_bot_check.py`, matching the previous build.
 - Pending:
-  - the Phase 1 engagement record;
-  - unit tests for the schedule, layers, timers, Frenzy, the reward table, the pity counter and the level gate (`tests/test_galaxy_invasions.py`, `tests/test_raid_rewards*.py`);
-  - C++ tests for `min_one_hp`, `ab_bonus` and `venom`;
-  - a live hidden-game hunt with Player2 test clients, start to kill, plus the escape path;
-  - after the engine changes, `tools/smoke_reone.py` (free and story) and `tools/friend_seat_bot_check.py`.
+  - a live hidden-game hunt with Player2 test clients, start to kill, plus the escape path.

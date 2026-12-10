@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "EVENT-2",
+    "BUG-209-melee-reach-large-creatures",
+    "BUG-224-medpac-resref-handoff"
+  ],
+  "phase": "EVENT-2 Phase 1, first slice: #209 melee-reach fix, the krayt raid's engine commands (min_one_hp, tune_npc ab/ac bonus, aoe_resolve venom/push/knockdown/fear), the KraytHuntManager (schedule, hide layers, P1 and P3 kit, leash, escape, clean-up, HUD, !krayt), krayt loot (catalysts, krayt-only schematics, Pearl pity, level-45 gate), and the medpac resref fix handed over on #155.",
+  "deferred": "RCON verb `krayt start|status|stop` and the galaxy-wide schedule hook (sandbox_cluster.py, Antigravity's file; asked on #155). A live hidden-game hunt with Player2 test clients, start to kill and the escape, which also measures real damage to set the shares. Tatooine tremors and !krayt from other zones. P2 (dives) is Phase 2.",
+  "status": "PARTIAL",
+  "engine_build": {
+    "sha256": "35a3fcd67b1c6fab99837d6563de7d3d1eb0ae820f4bfef3a91581dc7a9b6bb7",
+    "config": "Release, Ninja"
+  },
+  "checks": {
+    "bug_209_before_fix": {
+      "passed": false,
+      "note": "Hidden 2-client Dune Sea probes before the fix: the krayt stopped about 9.9 m from its target (personal space 9.5 m) and never started a combat round; rancors (3.06 m) and wraids (1.6 m) also stopped short.",
+      "runs": [
+        "Phase 0 krayt probes (four runs)"
+      ]
+    },
+    "cpp_targeted_tests": {
+      "passed": true,
+      "filter": "CoopDedicatedSessionTest.krayt_layers_boss_margins_and_area_effects, CoopDedicatedSessionTest.*tune_npc*, CoopDedicatedSessionTest.*aoe*, C10* (including C10BodyReach rancor, krayt and human)",
+      "total_passed": 59,
+      "total_failed": 0,
+      "note": "The three C10BodyReach tests fail without the attack.cpp fix and pass with it."
+    },
+    "cpp_full_suite": {
+      "passed": true,
+      "total_run": 4233,
+      "total_passed": 4220,
+      "total_skipped": 13,
+      "total_failed": 0
+    },
+    "hidden_krayt_probe_after_fix": {
+      "passed": true,
+      "run": "20261210T194132Z-krayt-probe",
+      "client": "scripted test clients (host and one guest), hidden windows, loopback, ephemeral ports",
+      "checks_passed": 20,
+      "checks_total": 20,
+      "findings": {
+        "krayt_path_m_60s": 6.8,
+        "krayt_hits_on_players": 24,
+        "krayt_damage_dealt": 1326,
+        "krayt_damage_taken": 40,
+        "guest_hits_landed": 18,
+        "guest_attack_route": "coopattack <host object id>; clicking acted on the guest's own copy",
+        "orphan_engine_count": 0
+      },
+      "frames_looked_at": [
+        "krayt-03-fight-host",
+        "krayt-03-fight-guest"
+      ]
+    },
+    "smoke_reone_free": {
+      "passed": true,
+      "run": "20261210T200254Z-smoke-free",
+      "result": "20 passed, 1 failed",
+      "note": "The failing step, 'guest-driven companion actually moves', is the known baseline failure on the previous build too (20 of 21 since 2026-11-14)."
+    },
+    "smoke_reone_story": {
+      "passed": true,
+      "run": "20261210T200342Z-smoke-story",
+      "result": "24 passed, 0 failed"
+    },
+    "friend_seat_bot_check": {
+      "passed": true,
+      "run": "20261210T200403Z-friendseat",
+      "result": "9 passed, 0 failed"
+    },
+    "orphan_engines_after_checks": {
+      "passed": true,
+      "orphan_engine_count": 0
+    },
+    "pytest_krayt_hunt": {
+      "passed": true,
+      "files": [
+        "tests/test_krayt_hunt.py"
+      ],
+      "total_passed": 34,
+      "total_failed": 0
+    },
+    "pytest_full_suite": {
+      "passed": true,
+      "total_passed": 2280,
+      "total_failed": 0,
+      "total_skipped": 6,
+      "deselected": [
+        "tests/test_mmo_config_and_dev_harness.py::test_backup_remote_host_ps1_dry_run_and_4gb_ram_guard",
+        "tests/test_vps_portability_and_deploy.py::test_wan_client_probe_dry_run_and_invalid_host_rejection",
+        "tests/test_vps_portability_and_deploy.py::test_hetzner_bash_and_systemd_templates_hygiene"
+      ],
+      "note": "Run on the tree rebased onto main 7206075. The three deselected tests fail only in this Windows worktree: core.autocrlf checks tools/vps/*.sh out with CRLF while the index holds LF (git ls-files --eol: i/lf w/crlf). The first full run also had two Kolto Supply tests asserting the old Antidote Kit code (updated with the medpac fix) and one timing test in test_ailive_councils.py that passed on rerun."
+    },
+    "daemon_wiring_check": {
+      "passed": true,
+      "note": "A real SandboxServerDaemon on a fake host in tat_m18aa: the world-boss slot keeps its anchor but no krayt spawns at boot; an RCON-style start surfaces the krayt with 3 hide layers and min_one_hp on; shutdown removes it and ends the hunt."
+    },
+    "medpac_resref_handoff": {
+      "passed": true,
+      "note": "Retail K1 and K2 chitin.key + dialog.tlk: g_i_medeqpmnt02 is 'Advanced Medpac', g_i_medeqpmnt04 is 'Antidote Kit'. The three mmo_director.py loot entries and the Kolto Supply grant in mmo_chat_commands.py now give g_i_medeqpmnt02, as their labels say."
+    }
+  }
+}
