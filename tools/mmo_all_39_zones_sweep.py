@@ -35,7 +35,7 @@ from kotor_player2 import (  # noqa: E402
 
 ARTIFACT_DIR = Path(
     os.environ.get('KOTOR_ARTIFACT_DIR')
-    or r'C:\Users\Moshi\.gemini\antigravity\brain\c1eab47f-b606-4466-bfe0-00e2542f8193'
+    or (ROOT / 'local' / 'runs' / 'mmo_all_39_zones_sweep')
 )
 SCRATCH_REPORT = ARTIFACT_DIR / 'scratch' / 'mmo_all_39_zones_sweep_report.json'
 

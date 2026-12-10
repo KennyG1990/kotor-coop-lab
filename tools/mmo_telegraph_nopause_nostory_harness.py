@@ -33,7 +33,7 @@ from kotor_player2.profile import ProfileStore  # noqa: E402
 
 ARTIFACT_DIR = Path(
     os.environ.get('KOTOR_ARTIFACT_DIR')
-    or r'C:\Users\Moshi\.gemini\antigravity\brain\c1eab47f-b606-4466-bfe0-00e2542f8193'
+    or (ROOT / 'local' / 'runs' / 'mmo_telegraph_nopause_nostory_harness')
 )
 SHOT_TARIS = ARTIFACT_DIR / 'mmo-telegraphs-taris.png'
 SHOT_REVAN = ARTIFACT_DIR / 'mmo-revan-711kor-telegraph.png'

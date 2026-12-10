@@ -283,11 +283,10 @@ def main():
                 if int((c.get('guest') or {}).get('hp') or 0) <= 0:
                     one_shot_detected = True
             for spec in client_specs:
-                if int(gw_daemon._ensure_player(spec['name']).get('district') or 0 if False else 1):
-                    try:
-                        spec['ch'].cmd(f'coopattack {boss_id}')
-                    except RuntimeError:
-                        pass
+                try:
+                    spec['ch'].cmd(f'coopattack {boss_id}')
+                except RuntimeError:
+                    pass
             time.sleep(0.35)
 
         if not shots_ok:
@@ -302,7 +301,7 @@ def main():
         boss_hp_post = int(bstat_post.get('hp') or 0)
         phase_events = [e for e in gw_daemon.events[pre_phase_events:] if 'WORLD BOSS' in e]
         check(
-            'Boss executed C++ TacticalAI Force combos, resisted 1-shot cheese & triggered Phase 2 without full-HP reset',
+            'Boss executed C++ TacticalAI Force combos and triggered Phase 2 after forced 70% setvitals HP drop (plumbing check)',
             max_rounds >= 2 and max_casts >= 2 and bool(observed_reasons) and gw_daemon.boss['phase'] == 3 and boss_hp_post < int(boss_mhp * 0.85),
             dict(
                 rounds=max_rounds, force_casts=max_casts, reasons=observed_reasons, spells=observed_spells,
@@ -353,7 +352,7 @@ def main():
         )
         respawn_camp_stat = gw_daemon._sandbox_op('npc_status', int(slot0['mob_id']))
         check(
-            'Partial camp slot & wandering patrol honored 15s cooldown, 8m anti-spawn-camp deferral & periodic respawn',
+            'Partial camp slot & wandering patrol honored 15s cooldown, 8m anti-spawn-camp deferral & periodic respawn after direct move/kill setup (plumbing check)',
             early_not_respawned and deferred_ok and slot0['mob_id'] != victim_camp_id and pat0['mob_id'] != victim_patrol_id,
             dict(
                 early_down=early_not_respawned, deferred_ok=deferred_ok,

@@ -52,7 +52,7 @@ from sandbox_client import build_client_args  # noqa: E402
 
 ARTIFACT_DIR = Path(
     os.environ.get('KOTOR_ARTIFACT_DIR')
-    or r'C:\Users\Moshi\.gemini\antigravity\brain\c1eab47f-b606-4466-bfe0-00e2542f8193'
+    or (ROOT / 'local' / 'runs' / 'mmo_prealpha_wave_e2e_harness')
 )
 VALIDATION_JSON = ROOT / 'validation' / '2026-12-07-mmo-bug5-mp2-net3-e2e.json'
 

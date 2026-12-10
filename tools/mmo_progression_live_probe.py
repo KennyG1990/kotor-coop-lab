@@ -44,8 +44,7 @@ from kotor_player2 import (  # noqa: E402
 )
 from kotor_player2.profile import ProfileStore  # noqa: E402
 
-DEFAULT_BRAIN_DIR = Path(r'C:\Users\Moshi\.gemini\antigravity\brain\c1eab47f-b606-4466-bfe0-00e2542f8193')
-ARTIFACT_DIR = Path(os.environ.get('KOTOR_ARTIFACT_DIR') or (DEFAULT_BRAIN_DIR if DEFAULT_BRAIN_DIR.is_dir() else (ROOT / 'local' / 'artifacts')))
+ARTIFACT_DIR = Path(os.environ.get('KOTOR_ARTIFACT_DIR') or (ROOT / 'local' / 'runs' / 'mmo_progression_live_probe'))
 SHOT_FACTIONS = ARTIFACT_DIR / 'faction1-comlink-standings.png'
 SHOT_ATTUNE = ARTIFACT_DIR / 'raid1-comlink-attunement.png'
 

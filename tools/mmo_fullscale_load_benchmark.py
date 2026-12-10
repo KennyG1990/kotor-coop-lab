@@ -12,7 +12,7 @@ ephemeral UDP port != 27015, `REONE_COOP_LOOPBACK=1`) on the local host:
            and post-hibernation RAM/VRAM recovery measurement
 
 Safety guarantees:
-  - Never mutates `local/player2/`, `play/fork/`, or `H:\\Games\\KoToR Unscripted\\`.
+  - Never mutates `local/player2/`, `play/fork/`, or external user game install directories.
   - Checks available system RAM (>= 2048 MB) and GPU VRAM (>= 768 MiB) before every wave.
   - Guarantees clean shard/client teardown and asserts `orphan_engine_count == 0`.
   - Writes sanitized telemetry to `validation/2026-12-08-fullscale-load-profile.json`.

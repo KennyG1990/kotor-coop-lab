@@ -29,7 +29,7 @@ from kotor_player2.profile import ProfileStore  # noqa: E402
 
 ARTIFACT_DIR = Path(
     os.environ.get('KOTOR_ARTIFACT_DIR')
-    or r'C:\Users\Moshi\.gemini\antigravity\brain\c1eab47f-b606-4466-bfe0-00e2542f8193'
+    or (ROOT / 'local' / 'runs' / 'mmo_endgame_raids_live_check')
 )
 SHOT_STARFORGE = ARTIFACT_DIR / 'qa-raid-starforge.png'
 SHOT_RAVAGER = ARTIFACT_DIR / 'qa-raid-ravager.png'
