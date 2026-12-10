@@ -33,6 +33,7 @@ class _CraftFakeHost:
         self.wallets: dict[str, int] = {}
         self.bags: dict[str, list[dict]] = {}
         self.legends: list[dict] = []
+        self.removed_ids: list[int] = []
         self.registered_interacts: dict[int, str] = {}
         self.fail_next_forge = False
         self.fail_next_durability = False
@@ -99,6 +100,11 @@ class _CraftFakeHost:
                 }
                 self.legends.append(entry)
                 return {'ok': True, 'output': [json.dumps({'ok': True, 'id': self.next_id, 'tpl': tpl, 'x': px, 'y': py, 'z': pz, 'wall_hugged': False})]}
+            if op == 'remove_object':
+                oid = int(parts[2])
+                self.removed_ids.append(oid)
+                self.legends = [row for row in self.legends if int(row.get('id') or 0) != oid]
+                return {'ok': True, 'output': [json.dumps({'ok': True, 'removed': oid})]}
             if op == 'interact_register':
                 oid, role = int(parts[2]), parts[3]
                 self.registered_interacts[oid] = role
@@ -927,6 +933,172 @@ class MmoCraftingTests(unittest.TestCase):
             self.assertEqual(len(term_left), craft_mod.MAX_TERMINAL_WORK_ORDERS)
             self.assertIn('WO_REC_259', all_ids)
             self.assertNotIn('WO_REC_0', all_ids)
+
+
+class HarvesterTests(unittest.TestCase):
+    def _make_daemon(self, td: Path, *, zone_id: str = 'danm14aa', vendor_mult: float = 1.0):
+        host = _CraftFakeHost()
+        host.register_player('Vex', 1, credits=10000, level=14)
+        host.register_player('Lyra', 2, credits=10000, level=14)
+        cfg = srv_mod.SandboxServerConfig(
+            zone_id=zone_id,
+            galaxy_mode='combined',
+            bot_count=0,
+            allow_player_chat_commands=True,
+            vendor_price_multiplier=vendor_mult,
+        ).clean()
+        daemon = srv_mod.SandboxServerDaemon(ROOT, host, td, cfg, seed=77)
+        daemon.messages = []
+        daemon._say = lambda txt: daemon.messages.append(str(txt))
+        daemon.craft_mgr = craft_mod.CraftingManager(td, server_seed=77, lock=daemon.shared_players_lock)
+        return host, daemon
+
+    def test_deploy_extract_fuel_collect_and_negative_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            # 1) Safe hub zone strictly refuses harvester deployment without losing deed
+            hub_host, hub_daemon = self._make_daemon(Path(td) / 'hub', zone_id='tar_m02aa')
+            try:
+                vex_hub = hub_host.clients[0]
+                self.assertTrue(hub_daemon.craft_mgr.buy_harvester_deed(hub_daemon, vex_hub, 'Vex', 1)[0])
+                ok_safe, msg_safe, _ = hub_daemon.craft_mgr.deploy_harvester(hub_daemon, vex_hub, 'Vex', 'ore')
+                self.assertFalse(ok_safe)
+                self.assertIn('safe', msg_safe.lower())
+                self.assertEqual(hub_daemon.craft_mgr._ensure_crafter_unlocked('Vex')['harvester_deeds'], 1)
+            finally:
+                hub_daemon.shutdown()
+
+            # 2) Frontier deployment, extraction cycles, tech-discount fuel, collection & negative gates
+            host, daemon = self._make_daemon(Path(td) / 'frontier', zone_id='danm14aa')
+            try:
+                vex, lyra = host.clients[0], host.clients[1]
+                cmgr = daemon.craft_mgr
+
+                # Deploying without a deed fails cleanly
+                ok_nodeed, msg_nd, _ = cmgr.deploy_harvester(daemon, vex, 'Vex', 'crystal')
+                self.assertFalse(ok_nodeed)
+                self.assertIn('no harvester deeds', msg_nd.lower())
+
+                self.assertTrue(cmgr.buy_harvester_deed(daemon, vex, 'Vex', 3)[0])
+                t0 = 1_700_000_000.0
+                ok_d1, _, h1 = cmgr.deploy_harvester(daemon, vex, 'Vex', 'crystal', now_ts=t0)
+                self.assertTrue(ok_d1)
+                self.assertIsNotNone(h1)
+                self.assertIn(h1['harvester_id'], daemon.zone_harvesters)
+                self.assertTrue(any(f"craft_harv_{h1['harvester_id']}" in role for role in host.registered_interacts.values()) or any(f"craft_harv_{h1['harvester_id']}" in cmd for cmd in host.commands))
+
+                # Invalid planet material rejected cleanly
+                ok_bad_fam, msg_bf, _ = cmgr.deploy_harvester(daemon, vex, 'Vex', 'techparts', now_ts=t0 + 1.0)
+                self.assertFalse(ok_bad_fam)
+                self.assertIn('absent', msg_bf.lower())
+
+                # Deploy 2nd harvester -> hitting account cap = 2 rejects 3rd cleanly
+                ok_d2, _, _ = cmgr.deploy_harvester(daemon, vex, 'Vex', 'ore', now_ts=t0 + 2.0)
+                self.assertTrue(ok_d2)
+                # Fresh CraftingManager instance reads back persisted harvesters from SQLite WAL
+                cmgr_reloaded = craft_mod.CraftingManager(Path(td) / 'frontier', server_seed=77)
+                self.assertEqual(len(cmgr_reloaded.list_harvesters(owner='Vex')), 2)
+                ok_d3, msg_d3, _ = cmgr.deploy_harvester(daemon, vex, 'Vex', 'biopolymer', now_ts=t0 + 3.0)
+                self.assertFalse(ok_d3)
+                self.assertIn('account cap', msg_d3.lower())
+
+                # Non-owner Lyra cannot fuel, collect, or pack Vex's harvester
+                self.assertFalse(cmgr.fuel_harvester(daemon, lyra, 'Lyra', h1['harvester_id'])[0])
+                self.assertFalse(cmgr.collect_harvester(daemon, 'Lyra', h1['harvester_id'])[0])
+                self.assertFalse(cmgr.pack_harvester(daemon, 'Lyra', h1['harvester_id'])[0])
+
+                # ModMenuScreen menus validate strictly for both owner and bystander
+                self.assertTrue(craft_mod.open_harvester_menu(daemon, 1, 'Vex', vex, h1['harvester_id']))
+                self.assertTrue(craft_mod.open_harvester_menu(daemon, 2, 'Lyra', lyra, h1['harvester_id']))
+                for _, mspec in host.menus[-2:]:
+                    settings_page._validate_spec(mspec)
+
+                # Tech-parts discount refuel consumes 1x techparts lot and adds 4 cycles (1 -> 5 total)
+                stats_tech = {'conductivity': 700, 'density': 700, 'resonance': 700, 'stability': 700}
+                self.assertTrue(cmgr.add_material_lot('Vex', 'techparts', 'Dantooine', stats_tech, qty=1)[0])
+                cr_before_f = host.wallets['Vex']
+                ok_f, _ = cmgr.fuel_harvester(daemon, vex, 'Vex', h1['harvester_id'], use_techparts=True, now_ts=t0 + 5.0)
+                self.assertTrue(ok_f)
+                self.assertEqual(cr_before_f - host.wallets['Vex'], craft_mod.harvester_fuel_cost_for(1.0, use_techparts=True))
+
+                # Step 5 extraction cycles -> extracts epoch-stamped lots into hopper & stops on empty
+                msgs = cmgr.step_harvesters(daemon, now_ts=t0 + 5 * craft_mod.HARVESTER_CYCLE_SEC + 5.0, reap_grace_sec=300.0)
+                self.assertTrue(any('ran dry' in m.lower() for m in msgs))
+                ok_col, msg_col = cmgr.collect_harvester(daemon, 'Vex', h1['harvester_id'])
+                self.assertTrue(ok_col, msg_col)
+                bag = cmgr._ensure_crafter_unlocked('Vex')['materials']
+                self.assertTrue(any(l['family'] == 'crystal' and l['planet'] == 'Dantooine' for l in bag))
+
+                # Pack harvester reclaims deed & removes spawned placeable
+                deeds_before_pack = cmgr._ensure_crafter_unlocked('Vex')['harvester_deeds']
+                ok_pk, _ = cmgr.pack_harvester(daemon, 'Vex', h1['harvester_id'])
+                self.assertTrue(ok_pk)
+                self.assertEqual(cmgr._ensure_crafter_unlocked('Vex')['harvester_deeds'], deeds_before_pack + 1)
+                self.assertNotIn(h1['harvester_id'], daemon.zone_harvesters)
+                self.assertTrue(any(f"remove_object " in c for c in host.commands))
+            finally:
+                daemon.shutdown()
+
+    def test_dry_auto_reap_vault_overflow_shard_cap_and_concurrency(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon = self._make_daemon(Path(td), zone_id='danm14aa')
+            try:
+                vex = host.clients[0]
+                cmgr = daemon.craft_mgr
+                t0 = 1_700_100_000.0
+
+                # Concurrent buy + deploy respects MAX_HARVESTERS_PER_ACCOUNT = 2 cleanly
+                self.assertTrue(cmgr.buy_harvester_deed(daemon, vex, 'Vex', 4)[0])
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    res = list(pool.map(lambda idx: cmgr.deploy_harvester(daemon, vex, 'Vex', 'crystal', now_ts=t0 + idx), range(4)))
+                self.assertEqual(sum(1 for ok, _, _ in res if ok), craft_mod.MAX_HARVESTERS_PER_ACCOUNT)
+
+                # Fill crafting bag to MAX_MATERIAL_LOTS = 30 with unrelated ore lots -> collect preserves hopper lots cleanly!
+                for idx in range(craft_mod.MAX_MATERIAL_LOTS):
+                    stats_u = {'conductivity': 10 + idx * 30, 'density': 500, 'resonance': 500, 'stability': 500}
+                    cmgr.add_material_lot('Vex', 'ore', f'Planet{idx}', stats_u, qty=1)
+                cmgr.step_harvesters(daemon, now_ts=t0 + craft_mod.HARVESTER_CYCLE_SEC + 10.0, reap_grace_sec=300.0)
+                ok_full, msg_full = cmgr.collect_harvester(daemon, 'Vex')
+                self.assertFalse(ok_full)
+                self.assertIn('preserved', msg_full.lower())
+
+                # Dry-fuel auto-reap returns deeds + moves ALL hopper lots to harvester_vault without loss
+                reap_msgs = cmgr.step_harvesters(daemon, now_ts=t0 + craft_mod.HARVESTER_CYCLE_SEC + 400.0, reap_grace_sec=300.0)
+                self.assertTrue(any('reaped' in m.lower() for m in reap_msgs))
+                self.assertEqual(len(cmgr.list_harvesters(owner='Vex')), 0)
+                self.assertGreaterEqual(len(cmgr.data['harvester_vault'].get('vex') or ()), 1)
+                self.assertEqual(cmgr._ensure_crafter_unlocked('Vex')['harvester_deeds'], 4)
+
+                # Free 1 bag slot -> collect recovers vaulted lots cleanly
+                with cmgr.lock:
+                    cmgr._load_unlocked()
+                    cmgr._ensure_crafter_unlocked('Vex')['materials'].pop(0)
+                    cmgr._save_unlocked()
+                ok_recov, _ = cmgr.collect_harvester(daemon, 'Vex')
+                self.assertTrue(ok_recov)
+                self.assertEqual(len(cmgr.data['harvester_vault'].get('vex') or ()), 0)
+
+                # Shard cap = 12 enforced across multiple accounts cleanly
+                for a_idx in range(7):
+                    aname = f'Miner{a_idx}'
+                    host.register_player(aname, 20 + a_idx, credits=5000, level=10)
+                    g_a = next(c for c in host.clients if c['name'] == aname)
+                    self.assertTrue(cmgr.buy_harvester_deed(daemon, g_a, aname, 2)[0])
+                    for j in range(2):
+                        ok_s, msg_s, _ = cmgr.deploy_harvester(
+                            daemon, g_a, aname, 'crystal',
+                            now_ts=t0 + 1000.0 + a_idx * 5 + j,
+                            pos=(30.0 + a_idx * 10.0, 30.0 + j * 10.0, 0.0),
+                        )
+                        if len(cmgr.list_harvesters(zone_id='danm14aa')) >= craft_mod.MAX_HARVESTERS_PER_SHARD and not ok_s:
+                            self.assertIn('shard cap', msg_s.lower())
+                self.assertEqual(len(cmgr.list_harvesters(zone_id='danm14aa')), craft_mod.MAX_HARVESTERS_PER_SHARD)
+
+                # Anti-arbitrage sweep 0.25x..5.0x passes with zero economic issues
+                audit = audit_mod.run_balance_audit()
+                self.assertEqual(audit['econ_issues'], [])
+                self.assertTrue(audit['all_envelopes_passed'], audit['findings'])
+            finally:
+                daemon.shutdown()
 
 
 if __name__ == '__main__':

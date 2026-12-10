@@ -3,11 +3,11 @@ id: CRAFT-7
 title: Deployable Planetary Extraction Harvesters and Frontier Territory Resource Sinks
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: Done
 labels: enhancement, crafting, world, economy
-source_ref: kotor_player2/{mmo_crafting.py,sandbox_server.py,mmo_vendors.py}
-commits: pending
-validation: pending (Todo spec sheet; implementation not started)
+source_ref: kotor_player2/{mmo_crafting.py,cluster_store.py,mmo_chat_commands.py,sandbox_server.py}, tools/crafting_balance_audit.py
+commits: pending-push
+validation: tools/crafting_balance_audit.py (FINDINGS: []) + pytest tests/test_mmo_crafting.py tests/test_cluster_store.py + live danm14aa OpenGL verification (`validation/2026-12-10-merc2-craft7-verification.json`)
 ---
 
 # [CRAFT-7] Deployable Planetary Extraction Harvesters and Frontier Territory Resource Sinks
@@ -38,4 +38,5 @@ Active frontier node harvesting (`CRAFT-1`) supplies manual crafters during expl
 
 ## Validation
 
-- Pending Python unit + concurrency + anti-arbitrage audit tests (`tests/test_mmo_crafting.py`, `tools/crafting_balance_audit.py`) and live shard harvester spawn/collect verification.
+- Verified via `tools/crafting_balance_audit.py` (`FINDINGS: []`, `econ_issues: []` across `0.25x..5.0x` vendor multipliers), `tests/test_mmo_crafting.py` (`HarvesterTests`: safe-hub `tar_m02aa` rejection, deed/fuel/techparts lifecycle, `<= 2` per-account & `<= 12` per-shard caps, non-owner denial, dry-fuel auto-reap to `harvester_vault` without loss, `MAX_MATERIAL_LOTS = 30` overflow preservation, `ThreadPoolExecutor` concurrency + `ClusterStore` SQLite WAL reload persistence, `ModMenuScreen` `_validate_spec` checks), and `tests/test_cluster_store.py`.
+- Live isolated `danm14aa` headless OpenGL verification (`validation/2026-12-10-merc2-craft7-verification.json`): deployed `hv0001`, confirmed live placeable in `dumpstate`, extracted & collected epoch-stamped Dantooine Crystal lot, inspected `1280x720` OpenGL frame capture, and packed rig cleanly (`orphan_engine_count=0`).

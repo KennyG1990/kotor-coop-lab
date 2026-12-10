@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "MERC-2",
+    "CRAFT-7"
+  ],
+  "status": "VERIFIED",
+  "checks": {
+    "crafting_balance_audit": {
+      "passed": true,
+      "exit_code": 0,
+      "econ_issues": [],
+      "findings": [],
+      "multiplier_sweep": [
+        0.25,
+        0.5,
+        1.0,
+        2.0,
+        5.0
+      ]
+    },
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_signature_lieutenant.py",
+        "tests/test_mercenary_squads.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_cluster_store.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 52,
+      "total_failed": 0,
+      "duration_sec": 29.52
+    },
+    "live_headless_opengl_danm14aa": {
+      "passed": true,
+      "zone_id": "danm14aa",
+      "client_joined": true,
+      "merc2_lieutenant": {
+        "name": "Commander Vex",
+        "spawn_id": 304,
+        "joules_isolated": true,
+        "lt_say_logged": true,
+        "step_llm_calls": 0,
+        "clean_despawn": true
+      },
+      "craft7_harvester": {
+        "harvester_id": "hv0001",
+        "obj_id": 308,
+        "collected_crystal_lot": true,
+        "frame_resolution": "1280x720",
+        "pixel_extrema": [
+          [0, 255],
+          [0, 255],
+          [0, 255]
+        ],
+        "visually_inspected": true,
+        "clean_despawn": true
+      },
+      "orphan_engine_count": 0
+    }
+  }
+}

@@ -44,11 +44,11 @@ class ChatAndInteractionsMixin:
             return "Inspect Warfronts & Faction Councils at a Control Beacon, Ebon Hawk Ramp, or Comlink."
         if vlow in ('!shop', '!buy', '!sell', '!bank', '!vendor', '!vendors', '!bazaar', '!trade'):
             return "Trade at physical Quartermasters, Hub Bazaars, Galactic Vault terminals, or by clicking another player."
-        if vlow in ('!craft', '!re', '!repair', '!survey'):
+        if vlow in ('!craft', '!re', '!repair', '!survey', '!harvester', '!harvesters'):
             return "Use a Master Crafting Workbench in hubs or click Resource Veins in the wilderness."
         if vlow in ('!join', '!jedi', '!sith', '!factions', '!rep', '!perks', '!leave', '!quest', '!hidden', '!prestige'):
             return "Speak with physical Faction HQ Leaders/Officers or open an Operations Board."
-        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar', '!hire', '!dismiss', '!merc', '!mercs', '!squad', '!bounty', '!title', '!titles', '!event', '!holodeck', '!practice'):
+        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar', '!hire', '!dismiss', '!merc', '!mercs', '!squad', '!lieutenant', '!lt', '!bounty', '!title', '!titles', '!event', '!holodeck', '!practice'):
             return "Use world terminals (Kolto Station, Operations Board, Combat Holodeck), click players/mercs directly, or press ESC -> Mod Menu."
         return "Player !commands are disabled. Interact physically with Ebon Hawk, terminals, NPCs, or other players."
 
@@ -1389,6 +1389,8 @@ class ChatAndInteractionsMixin:
                 craft_mod.handle_survey_command(self, speaker, guest, arg)
             elif vlow == '!craft':
                 craft_mod.handle_craft_command(self, speaker, guest, arg, clients)
+            elif vlow in ('!harvester', '!harvesters'):
+                craft_mod.handle_harvester_command(self, speaker, guest, arg)
             elif vlow == '!re':
                 craft_mod.handle_re_command(self, speaker, guest, arg)
             elif vlow == '!repair':
@@ -1639,29 +1641,45 @@ class ChatAndInteractionsMixin:
             elif vlow == '!hidden':
                 self._handle_hidden_quest(guest, arg)
             elif vlow == '!talk':
+                lt = self.merc_mgr.lieutenant_for_owner(speaker) if (hasattr(self, 'merc_mgr') and self.merc_mgr is not None) else None
                 if not arg:
                     npc_names = ', '.join(f"{r['name']}({r['role']})" for r in self.hub_legends.values())
-                    self._say(f"{speaker}: NPCs here: {npc_names or 'none'}. Use '!talk <role_or_name> [message]'.")
+                    lt_hint = f", {lt['name']}(lieutenant)" if lt is not None else ''
+                    self._say(f"{speaker}: NPCs here: {npc_names or 'none'}{lt_hint}. Use '!talk <role_or_name> [message]'.")
                 else:
                     who_q, _, speech_q = arg.partition(' ')
                     wlow = who_q.lower()
-                    npc_pool = list(self.hub_legends.values())
-                    if isinstance(self.quest_broker, dict):
-                        npc_pool.append(self.quest_broker)
-                    match = next(
-                        (
-                            rec for rec in npc_pool
-                            if wlow == str(rec.get('role') or '').lower()
-                            or wlow in ('arbiter', 'broker') and rec.get('role') == 'quest_broker'
-                            or wlow in str(rec.get('name') or '').lower()
-                            or wlow == str(rec.get('tag') or '').lower()
-                        ),
-                        None,
-                    )
-                    if match is None:
-                        self._say(f"{speaker}: no command NPC matching '{who_q}' here.")
-                    else:
-                        self._talk_to_hq_npc(guest, match, speech=speech_q.strip())
+                    lt_handled = False
+                    if lt is not None:
+                        lt_name_low = str(lt.get('name') or '').strip().lower()
+                        alow = arg.strip().lower()
+                        if lt_name_low and (alow == lt_name_low or alow.startswith(lt_name_low + ' ')):
+                            self.merc_mgr.talk_to_lieutenant(self, guest, speaker, arg[len(lt_name_low):].strip(), now=now)
+                            lt_handled = True
+                        elif wlow in ('lieutenant', 'lt') or (wlow and wlow in lt_name_low.split()):
+                            self.merc_mgr.talk_to_lieutenant(self, guest, speaker, speech_q.strip(), now=now)
+                            lt_handled = True
+                    elif wlow in ('lieutenant', 'lt') and hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                        self.merc_mgr.talk_to_lieutenant(self, guest, speaker, speech_q.strip(), now=now)
+                        lt_handled = True
+                    if not lt_handled:
+                        npc_pool = list(self.hub_legends.values())
+                        if isinstance(self.quest_broker, dict):
+                            npc_pool.append(self.quest_broker)
+                        match = next(
+                            (
+                                rec for rec in npc_pool
+                                if wlow == str(rec.get('role') or '').lower()
+                                or wlow in ('arbiter', 'broker') and rec.get('role') == 'quest_broker'
+                                or wlow in str(rec.get('name') or '').lower()
+                                or wlow == str(rec.get('tag') or '').lower()
+                            ),
+                            None,
+                        )
+                        if match is None:
+                            self._say(f"{speaker}: no command NPC matching '{who_q}' here.")
+                        else:
+                            self._talk_to_hq_npc(guest, match, speech=speech_q.strip())
             elif vlow == '!prestige':
                 self._promote_prestige_class(speaker, guest, arg)
             elif vlow == '!class':
@@ -1745,6 +1763,29 @@ class ChatAndInteractionsMixin:
                         comlink_mod.open_mercenary_menu(self, int(guest['id']), speaker, guest, page=0)
                     else:
                         self._say(self.merc_mgr.format_roster(self, speaker))
+            elif vlow in ('!lieutenant', '!lt'):
+                if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                    lp = arg.strip().split(None, 1)
+                    lsub = lp[0].lower() if lp else 'status'
+                    larg = lp[1].strip() if len(lp) > 1 else ''
+                    if lsub in ('summon', 'call', 'spawn'):
+                        _, msg_lt, _ = self.merc_mgr.summon_lieutenant(self, guest, speaker, larg, now=now)
+                        self._say_to_player(speaker, guest, msg_lt)
+                    elif lsub in ('dismiss', 'unsummon', 'retire'):
+                        _, msg_lt = self.merc_mgr.dismiss_lieutenant(self, speaker)
+                        self._say_to_player(speaker, guest, msg_lt)
+                    elif lsub in ('personality', 'persona', 'bio'):
+                        _, msg_lt = self.merc_mgr.customize_lieutenant(self, speaker, personality=larg)
+                        self._say_to_player(speaker, guest, msg_lt)
+                    elif lsub in ('rename', 'name'):
+                        _, msg_lt = self.merc_mgr.customize_lieutenant(self, speaker, name=larg)
+                        self._say_to_player(speaker, guest, msg_lt)
+                    elif lsub == 'talk':
+                        self.merc_mgr.talk_to_lieutenant(self, guest, speaker, larg, now=now)
+                    elif lsub == 'menu' and guest.get('id') is not None:
+                        comlink_mod.open_lieutenant_menu(self, int(guest['id']), speaker, guest)
+                    else:
+                        self._say_to_player(speaker, guest, self.merc_mgr.format_lieutenant_status(self, speaker))
             elif vlow == '!event':
                 if hasattr(self, 'event_mgr') and self.event_mgr is not None:
                     self._say(self.event_mgr.status_summary(self, now))
@@ -2142,6 +2183,8 @@ class ChatAndInteractionsMixin:
                 vendors_mod.open_player_vendor_menu(self, int(cid), pname, guest, vendor_id=role[3:])
             elif role.startswith('craft_node_'):
                 craft_mod.handle_node_harvest(self, int(cid), pname, guest, role)
+            elif role.startswith('craft_harv_'):
+                craft_mod.open_harvester_menu(self, int(cid), pname, guest, role[len('craft_harv_'):])
             elif role == 'craft_bench':
                 craft_mod.open_workbench_menu(self, int(cid), pname, guest)
             elif role.startswith('dq_corpse_'):

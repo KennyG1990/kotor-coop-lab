@@ -2589,6 +2589,8 @@ class WorldDirectorMixin:
                     lbl = last_wb['label'] if last_wb else 'Chassis & Schematic'
                     tr_lbl = last_wb['trophy'] if last_wb else 'Trophy'
                     self._say(f"[WORLD BOSS SLAIN] {self.boss['name']} defeated! Heroes looted: {lbl}, {tr_lbl} & Schematic!")
+                    if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
+                        self.merc_mgr.on_boss_slain(self, self.boss['name'], raid_heroes, now=now)
                 else:
                     hp = int(bobj.get('hp') or 0)
                     mhp = max(self.boss['maxhp'], int(bobj.get('maxhp') or 1))

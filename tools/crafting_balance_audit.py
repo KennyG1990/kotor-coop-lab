@@ -318,6 +318,20 @@ def run_balance_audit() -> dict:
                     econ_issues.append(
                         f'Consumable {rkey}({gid_tag}:{rr}) max {max_q}x{bid}={max_payout} >= cost {rspec["craft_cost"]}@{mult}x'
                     )
+        deed_cost = craft_mod.harvester_deed_cost_for(mult)
+        if deed_cost < craft_mod.HARVESTER_DEED_BASE_COST:
+            econ_issues.append(f'Harvester deed_cost {deed_cost} < base@{mult}x')
+        max_cycle_units = int(craft_mod.HARVESTER_FUEL_CYCLES) * 2
+        for fam, fmeta in craft_mod.MATERIAL_FAMILIES.items():
+            raw_cap = int(fmeta['sell_cap'])
+            scaled_unit_sell = max(raw_cap, int(round(raw_cap * max(1.0, float(mult)))))
+            max_cell_dump = max_cycle_units * scaled_unit_sell
+            for tech_flag in (False, True):
+                fuel_cost = craft_mod.harvester_fuel_cost_for(mult, use_techparts=tech_flag)
+                if max_cell_dump >= fuel_cost:
+                    econ_issues.append(
+                        f'Harvester {fam} (tech={tech_flag}) max dump {max_cycle_units}x{scaled_unit_sell}={max_cell_dump} >= fuel {fuel_cost}@{mult}x'
+                    )
 
     # Balance Envelopes & Honest Critique Flags
     t5_dps = t5_master['dps']

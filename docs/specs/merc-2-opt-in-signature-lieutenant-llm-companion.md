@@ -1,13 +1,13 @@
 ---
 id: MERC-2
 title: Opt-In Signature LLM Lieutenant Companion Bounded by budget.py
-repo: kotor-coop
+repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: Done
 labels: enhancement, companions, ai
-source_ref: kotor-coop/kotor_player2/{budget.py,legends.py,player2.py,sandbox_server.py}, kotor-coop-player2/src/libs/game/coopgame.cpp
-commits: pending
-validation: pending (Todo spec sheet; implementation not started)
+source_ref: kotor_player2/{budget.py,mmo_mercenaries.py,mmo_chat_commands.py,mmo_comlink.py,mmo_director.py,sandbox_server.py}
+commits: pending-push
+validation: pytest tests/test_signature_lieutenant.py tests/test_mercenary_squads.py tests/test_sandbox_server.py (all passed) + live danm14aa OpenGL verification (`validation/2026-12-10-merc2-craft7-verification.json`)
 ---
 
 # [MERC-2] Opt-In Signature LLM Lieutenant Companion Bounded by budget.py
@@ -39,4 +39,5 @@ Players love talking and bonding with Player2-driven LLM companions, yet binding
 
 ## Validation
 
-- Pending unit tests in `tests/test_signature_lieutenant.py` verifying strict 1-per-player cap, `OverBudget` offline/fallback behavior, and zero LLM calls triggered on combat ticks.
+- Verified in `tests/test_signature_lieutenant.py` (`4` dedicated unit/async/budget/chat tests) + `tests/test_mercenary_squads.py` + `tests/test_sandbox_server.py`: strict 1-per-player opt-in cap, generic-before-lieutenant eviction & 4-human clean auto-dismiss, non-blocking `SandboxAiRouter.submit_async` + `CallBudget` (`PER_MINUTE=6`, `DAILY_JOULES=200`, `OverBudget` & offline fallback with `give_back`), `>= 90s` boss-kill bark cooldown, `8s` `!talk` cooldown, isolated `lieutenant-joules.json`, and zero LLM calls during `step()`.
+- Live isolated `danm14aa` headless OpenGL verification (`validation/2026-12-10-merc2-craft7-verification.json`): `!lieutenant summon vanguard` spawned `Commander Vex`, live `!talk lieutenant ...` responded without stalling combat ticks, and `dismiss_lieutenant` despawned cleanly (`orphan_engine_count=0`).

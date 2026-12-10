@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
+import re
 import time
 
-from . import factions as factions_mod, mmo_economy as econ
+from . import budget as budget_mod, factions as factions_mod, mmo_economy as econ
 
 
 MAX_GROUP_SLOTS = 4
@@ -21,6 +23,49 @@ MERC_HOSTILE_DISTANCE_M = 16.0
 MERC_FOLLOW_TELEPORT_M = 28.0
 MERC_FOLLOW_WALK_M = 6.5
 MERC_HEAL_COOLDOWN_SEC = 8.0
+LIEUTENANT_TALK_COOLDOWN_SEC = 8.0
+LIEUTENANT_BARK_COOLDOWN_SEC = 90.0
+
+SIGNATURE_LIEUTENANT_PRESETS: dict[str, dict] = {
+    'vanguard': {
+        'preset': 'vanguard',
+        'name': 'Commander Vex',
+        'title': 'Republic Vanguard',
+        'archetype': 'tank',
+        'personality': 'Disciplined Old Republic vanguard officer; dry tactical humor, fiercely protective of the squad.',
+        'fallback_talk': 'Perimeter holds, Captain. Keep your saber up and watch the flanks.',
+        'fallback_boss': 'Heavy threat neutralized. Good discipline under fire, Captain.',
+    },
+    'sentinel': {
+        'preset': 'sentinel',
+        'name': 'Kira Solis',
+        'title': 'Jedi Field Sentinel',
+        'archetype': 'healer',
+        'personality': 'Calm, observant Force healer who notices small details and anchors the team under fire.',
+        'fallback_talk': 'Stay centered. I will watch your vitals while you press the advance.',
+        'fallback_boss': 'The Force steadied our hands today. Take a breath before we move on.',
+    },
+    'corsair': {
+        'preset': 'corsair',
+        'name': 'Dax Ordo',
+        'title': 'Mandalorian Marksman',
+        'archetype': 'ranged',
+        'personality': 'Honor-bound Mandalorian sharpshooter; blunt, competitive, respects bold tactics.',
+        'fallback_talk': 'Rifle is sighted in and power cells are green. Point me at a tough target.',
+        'fallback_boss': 'Now THAT was worth the bounty. Next fight, try leaving me a piece.',
+    },
+    'slicer': {
+        'preset': 'slicer',
+        'name': 'T3-V9',
+        'title': 'Shadow Slicer',
+        'archetype': 'melee',
+        'personality': 'Sharp reconnaissance specialist with understated wit and crisp battlefield readouts.',
+        'fallback_talk': 'Comlink encryption is clean and motion sensors are green across this sector.',
+        'fallback_boss': 'Hostile signature flatlined. Logging combat telemetry to your datapad.',
+    },
+}
+
+_LT_NAME_RE = re.compile(r"^[A-Za-z0-9 _'-]{2,24}$")
 
 
 @dataclass(frozen=True)
@@ -215,6 +260,454 @@ class MercenaryManager:
         self.upkeep_interval_sec = max(10.0, float(upkeep_interval_sec))
         self.active_mercs: dict[int, dict] = {}
         self._last_ai_step_at = 0.0
+        self._budget: budget_mod.CallBudget | None = None
+        self._budget_dir: Path | None = None
+        self._talk_cd: dict[str, float] = {}
+        self._bark_cd: dict[str, float] = {}
+        self.llm_calls_submitted = 0
+        self.llm_fallbacks = 0
+
+    def get_budget(self, daemon) -> budget_mod.CallBudget:
+        """Return isolated per-server `budget.CallBudget` enforcing PER_MINUTE=6 & DAILY_JOULES=200 (`MERC-2`)."""
+        sdir = Path(getattr(daemon, 'server_dir', '.') or '.')
+        if self._budget is None or self._budget_dir != sdir:
+            self._budget_dir = sdir
+            self._budget = budget_mod.CallBudget(
+                per_minute=budget_mod.PER_MINUTE,
+                daily=budget_mod.DAILY_JOULES,
+                day_file=sdir / 'lieutenant-joules.json',
+            )
+        return self._budget
+
+    def lieutenant_for_owner(self, owner: str) -> dict | None:
+        olow = str(owner or '').strip().lower()
+        for m in self.active_mercs.values():
+            if m.get('is_lieutenant') and str(m.get('owner') or '').lower() == olow:
+                return m
+        return None
+
+    @staticmethod
+    def _clean_lt_preset(preset_key: str) -> str:
+        clean = str(preset_key or '').strip().lower()
+        return clean if clean in SIGNATURE_LIEUTENANT_PRESETS else 'vanguard'
+
+    def get_or_init_lieutenant_profile(self, daemon, owner: str, preset_key: str = '') -> dict:
+        prec = daemon._ensure_player(owner, refresh_from_disk=True)
+        prof = prec.get('signature_lieutenant')
+        changed = False
+        if not isinstance(prof, dict):
+            pk = self._clean_lt_preset(preset_key or 'vanguard')
+            base = SIGNATURE_LIEUTENANT_PRESETS[pk]
+            prof = {
+                'preset': pk,
+                'name': base['name'],
+                'title': base['title'],
+                'archetype': base['archetype'],
+                'personality': base['personality'],
+                'talks': 0,
+                'barks': 0,
+            }
+            prec['signature_lieutenant'] = prof
+            changed = True
+        elif preset_key and str(preset_key).strip().lower() in SIGNATURE_LIEUTENANT_PRESETS:
+            pk = str(preset_key).strip().lower()
+            if prof.get('preset') != pk:
+                base = SIGNATURE_LIEUTENANT_PRESETS[pk]
+                prof['preset'] = pk
+                prof['name'] = base['name']
+                prof['title'] = base['title']
+                prof['archetype'] = base['archetype']
+                prof['personality'] = base['personality']
+                changed = True
+        else:
+            pk = self._clean_lt_preset(prof.get('preset') or 'vanguard')
+            base = SIGNATURE_LIEUTENANT_PRESETS[pk]
+            prof.setdefault('preset', pk)
+            prof.setdefault('name', base['name'])
+            prof.setdefault('title', base['title'])
+            prof.setdefault('archetype', base['archetype'])
+            prof.setdefault('personality', base['personality'])
+            prof.setdefault('talks', 0)
+            prof.setdefault('barks', 0)
+        if changed:
+            daemon._dirty_players.add(owner)
+            daemon._save_players(names=[owner])
+        return prof
+
+    def summon_lieutenant(
+        self,
+        daemon,
+        guest_entry: dict,
+        owner: str,
+        preset_arg: str = '',
+        *,
+        now: float | None = None,
+    ) -> tuple[bool, str, dict | None]:
+        """Summon opt-in Signature Lieutenant (<= 1 per player, shares 4-slot cap, deterministic C++ combat)."""
+        ts = float(time.monotonic() if now is None else now)
+        existing = self.lieutenant_for_owner(owner)
+        if existing is not None:
+            return (
+                False,
+                f"[LIEUTENANT] {owner}: Signature Lieutenant {existing['name']} is already active (use '!lieutenant dismiss' first).",
+                existing,
+            )
+
+        req_preset = str(preset_arg or '').strip().lower()
+        if req_preset and req_preset not in SIGNATURE_LIEUTENANT_PRESETS:
+            opts = ', '.join(sorted(SIGNATURE_LIEUTENANT_PRESETS))
+            return False, f"[LIEUTENANT] Unknown preset '{preset_arg}'. Choose: {opts}.", None
+
+        members, is_ops = self.group_members_for(daemon, owner)
+        if is_ops and len(members) >= MAX_GROUP_SLOTS:
+            return False, f"[LIEUTENANT] {owner}: Signature Lieutenants cannot join Raid Ops groups (> 4 slots already).", None
+        group_mercs = self.mercs_for_group(daemon, members)
+        allowed = max_mercs_for_group(len(members))
+        if len(group_mercs) >= allowed:
+            return (
+                False,
+                f"[LIEUTENANT] Party 4-slot cap reached ({len(members)} humans + {len(group_mercs)} AI = {len(members) + len(group_mercs)}/4). "
+                f"Dismiss a mercenary first with '!dismiss'.",
+                None,
+            )
+
+        prof = self.get_or_init_lieutenant_profile(daemon, owner, preset_key=req_preset)
+        spec = MERC_BY_KEY.get(prof['archetype']) or MERC_BY_KEY['tank']
+
+        cid = (guest_entry or {}).get('id')
+        owner_pos = ((guest_entry or {}).get('guest') or {}).get('position') or (getattr(daemon, 'districts', None) or {}).get('hub_plaza') or (0.0, 0.0, 0.0)
+        offset_idx = len(self.mercs_for_owner(owner))
+        ang = offset_idx * 1.4 + 0.5
+        tx = float(owner_pos[0]) + math.cos(ang) * 2.2
+        ty = float(owner_pos[1]) + math.sin(ang) * 2.2
+        tz = float(owner_pos[2]) if len(owner_pos) >= 3 else 0.0
+
+        tpl = self._template_for_epoch(daemon, spec)
+        lvl = daemon._effective_level(guest_entry) if hasattr(daemon, '_effective_level') else 4
+        hp_val = max(100, int(round((85 + lvl * 28) * spec.hp_mult)))
+
+        try:
+            sp_res = daemon._sandbox_op('spawn', tpl, f'{tx:.2f}', f'{ty:.2f}', f'{tz:.2f}', 2, hp_val)
+            mid = int((sp_res or {}).get('id') or 0)
+            if mid <= 0:
+                raise RuntimeError('invalid spawned creature id')
+            daemon._sandbox_op('set_faction', mid, 2)
+            spells_arg = ','.join(str(s) for s in spec.spells) if spec.spells else '-'
+            feats_arg = ','.join(str(f) for f in spec.feats) if spec.feats else '-'
+            daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-')
+            try:
+                daemon._sandbox_op('interact_register', mid, f'merc_{owner}_{mid}')
+            except RuntimeError:
+                pass
+        except RuntimeError as err:
+            return False, f"[LIEUTENANT] Unable to summon {prof['name']}: {err}", None
+
+        rec = dict(
+            id=mid,
+            owner=owner,
+            key=spec.key,
+            name=str(prof['name']),
+            title=str(prof.get('title') or 'Signature Lieutenant'),
+            role=spec.role,
+            tpl=tpl,
+            hp=hp_val,
+            maxhp=hp_val,
+            upkeep=0,
+            is_lieutenant=True,
+            persona_key=str(prof['preset']),
+            personality=str(prof['personality']),
+            hired_at=ts,
+            next_upkeep_at=ts + self.upkeep_interval_sec,
+            next_heal_at=0.0,
+            pos=[float(sp_res.get('x', tx)), float(sp_res.get('y', ty)), float(sp_res.get('z', tz))],
+        )
+        self.active_mercs[mid] = rec
+
+        members_after, _ = self.group_members_for(daemon, owner)
+        used = len(members_after) + len(self.mercs_for_group(daemon, members_after))
+        return (
+            True,
+            f"[LIEUTENANT] {rec['name']} ({rec['title']}, {rec['role'].title()}, {hp_val} HP) joined {owner} "
+            f"[0 cr/hr, budget-guarded AI] ({used}/{MAX_GROUP_SLOTS} party slots). Use '!talk {rec['name']} <msg>'.",
+            rec,
+        )
+
+    def dismiss_lieutenant(self, daemon, owner: str) -> tuple[bool, str]:
+        lt = self.lieutenant_for_owner(owner)
+        if lt is None:
+            return False, f"[LIEUTENANT] {owner}: you have no active Signature Lieutenant summoned."
+        self._remove_merc_object(daemon, int(lt['id']))
+        return True, f"[LIEUTENANT] {owner} dismissed {lt['name']} back to quarters."
+
+    def customize_lieutenant(
+        self,
+        daemon,
+        owner: str,
+        *,
+        personality: str | None = None,
+        name: str | None = None,
+    ) -> tuple[bool, str]:
+        prof = self.get_or_init_lieutenant_profile(daemon, owner)
+        changed = []
+        if name is not None:
+            clean_name = ' '.join(str(name).split()).strip()
+            if not _LT_NAME_RE.fullmatch(clean_name):
+                return False, f"[LIEUTENANT] {owner}: name must be 2-24 safe characters (letters, digits, spaces, _ or -)."
+            prof['name'] = clean_name
+            changed.append(f"name='{clean_name}'")
+        if personality is not None:
+            clean_p = ' '.join(str(personality).split()).strip()
+            if len(clean_p) < 4 or len(clean_p) > 160:
+                return False, f"[LIEUTENANT] {owner}: personality bio must be 4-160 characters."
+            prof['personality'] = clean_p
+            changed.append('personality updated')
+        if not changed:
+            return False, f"[LIEUTENANT] {owner}: provide a name or personality description."
+
+        daemon._dirty_players.add(owner)
+        daemon._save_players(names=[owner])
+        active = self.lieutenant_for_owner(owner)
+        if active is not None:
+            active['name'] = str(prof['name'])
+            active['personality'] = str(prof['personality'])
+        return True, f"[LIEUTENANT] {owner}: Signature Lieutenant {prof['name']} ({', '.join(changed)})."
+
+    def _deterministic_fallback_line(self, rec: dict, trigger: str, context: str = '') -> str:
+        pkey = self._clean_lt_preset(rec.get('persona_key') or 'vanguard')
+        preset = SIGNATURE_LIEUTENANT_PRESETS[pkey]
+        if trigger == 'boss_slain':
+            return str(preset['fallback_boss'])
+        if context:
+            return f"Copy that. {preset['fallback_talk']}"
+        return str(preset['fallback_talk'])
+
+    def _nonblocking_budget_take(self, call_budget: budget_mod.CallBudget, kind: str, who: str) -> float:
+        """Acquire a CallBudget slot immediately without blocking the server tick for 30s when capped."""
+        with call_budget.lock:
+            now = call_budget.clock()
+            call_budget._forget_old(now)
+            limit = call_budget.minute_limit(now)
+            if len(call_budget.calls) >= limit:
+                call_budget._count(who, 'refused')
+                raise budget_mod.OverBudget(
+                    f'Call limit reached ({limit} a minute for all companions); {kind} was not made.',
+                    minute=True,
+                )
+        return call_budget.take(kind, who=who)
+
+    def _dispatch_lieutenant_llm(
+        self,
+        daemon,
+        guest_entry: dict,
+        owner: str,
+        rec: dict,
+        *,
+        kind: str,
+        user_prompt: str,
+        trigger: str,
+        now: float,
+    ) -> tuple[bool, str]:
+        fallback_line = self._deterministic_fallback_line(rec, trigger, user_prompt)
+        call_budget = self.get_budget(daemon)
+        lt_name = str(rec.get('name') or 'Lieutenant')
+        lt_title = str(rec.get('title') or 'Signature Lieutenant')
+        lt_persona = str(rec.get('personality') or '')
+        lt_id = int(rec['id'])
+
+        try:
+            stamp = self._nonblocking_budget_take(call_budget, kind, lt_name)
+        except budget_mod.OverBudget:
+            self.llm_fallbacks += 1
+            daemon._say_to_player(owner, guest_entry, f"[LT] {lt_name}: {fallback_line}")
+            return True, 'fallback_over_budget'
+
+        router = getattr(daemon, 'ai_router', None)
+        has_live = (
+            router is not None
+            and callable(getattr(router, 'has_live_backend', None))
+            and router.has_live_backend()
+            and callable(getattr(router, 'submit_async', None))
+        )
+        if not has_live:
+            call_budget.give_back(stamp, who=lt_name)
+            self.llm_fallbacks += 1
+            daemon._say_to_player(owner, guest_entry, f"[LT] {lt_name}: {fallback_line}")
+            return True, 'fallback_offline'
+
+        allowed_hourly, _ = router.allow_llm_call('npc', now=now)
+        if not allowed_hourly:
+            call_budget.give_back(stamp, who=lt_name)
+            self.llm_fallbacks += 1
+            daemon._say_to_player(owner, guest_entry, f"[LT] {lt_name}: {fallback_line}")
+            return True, 'fallback_hourly_cap'
+
+        zone_lbl = getattr(getattr(daemon, 'zone', None), 'label', 'the frontier') or 'the frontier'
+        schema = {
+            'type': 'object',
+            'additionalProperties': False,
+            'properties': {
+                'reply': {'type': 'string', 'minLength': 4, 'maxLength': 180},
+            },
+            'required': ['reply'],
+        }
+        sys_msg = (
+            f"You are {lt_name} ({lt_title}), an Old Republic Signature Lieutenant serving {owner} in {zone_lbl}. "
+            f"Personality: {lt_persona} "
+            f"Reply strictly in JSON with a crisp in-character 1-sentence response (under 180 chars). "
+            f"Never break character or claim items/credits/XP were granted."
+        )
+        messages = [
+            {'role': 'system', 'content': sys_msg},
+            {'role': 'user', 'content': str(user_prompt or 'Report status.')[:180]},
+        ]
+
+        def _worker() -> tuple[str, bool]:
+            try:
+                out, _, _ = router._call_structured(
+                    messages,
+                    'signature_lieutenant',
+                    schema,
+                    lambda v: ' '.join(str(v['reply']).split())[:180],
+                    max_tokens=110,
+                    wait=8,
+                )
+                clean = str(out or '').strip()
+                if clean:
+                    return (clean, True)
+            except Exception:
+                pass
+            call_budget.give_back(stamp, who=lt_name)
+            if callable(getattr(router, 'record_fallback', None)):
+                router.record_fallback('npc', 'lieutenant_error')
+            return (fallback_line, False)
+
+        def _on_done(payload) -> None:
+            if lt_id not in self.active_mercs:
+                return
+            if isinstance(payload, tuple) and len(payload) == 2:
+                text_out, was_live = str(payload[0]), bool(payload[1])
+            elif isinstance(payload, str) and payload.strip():
+                text_out, was_live = payload.strip(), False
+            else:
+                text_out, was_live = fallback_line, False
+            if not was_live:
+                self.llm_fallbacks += 1
+            live_guest = (
+                daemon._find_guest_by_name(daemon._latest_clients(), owner)
+                if hasattr(daemon, '_find_guest_by_name') and hasattr(daemon, '_latest_clients')
+                else None
+            ) or guest_entry
+            daemon._say_to_player(owner, live_guest, f"[LT] {lt_name}: {text_out}")
+
+        queued, _q_reason = router.submit_async(
+            owner,
+            kind,
+            _worker,
+            _on_done,
+            fallback=(fallback_line, False),
+            timeout_sec=10.0,
+            bypass_cooldown=True,
+        )
+        if not queued:
+            call_budget.give_back(stamp, who=lt_name)
+            self.llm_fallbacks += 1
+            daemon._say_to_player(owner, guest_entry, f"[LT] {lt_name}: {fallback_line}")
+            return True, 'fallback_queue_busy'
+
+        self.llm_calls_submitted += 1
+        return True, 'queued'
+
+    def talk_to_lieutenant(
+        self,
+        daemon,
+        guest_entry: dict,
+        owner: str,
+        message: str = '',
+        *,
+        now: float | None = None,
+    ) -> tuple[bool, str]:
+        ts = float(time.monotonic() if now is None else now)
+        rec = self.lieutenant_for_owner(owner)
+        if rec is None:
+            msg = f"[LIEUTENANT] {owner}: no active Signature Lieutenant summoned. Use '!lieutenant summon'."
+            daemon._say_to_player(owner, guest_entry, msg)
+            return False, msg
+        okey = str(owner or '').strip().lower()
+        ready_at = float(self._talk_cd.get(okey) or 0.0)
+        if ts < ready_at:
+            wait_s = max(1, int(math.ceil(ready_at - ts)))
+            msg = f"[LIEUTENANT] {rec['name']}: give me a moment ({wait_s}s cooldown)."
+            daemon._say_to_player(owner, guest_entry, msg)
+            return False, msg
+        self._talk_cd[okey] = ts + LIEUTENANT_TALK_COOLDOWN_SEC
+        prec = daemon._ensure_player(owner)
+        prof = prec.get('signature_lieutenant')
+        if isinstance(prof, dict):
+            prof['talks'] = int(prof.get('talks') or 0) + 1
+            daemon._dirty_players.add(owner)
+        speech = ' '.join(str(message or '').split())[:180] or 'Status check and tactical thoughts?'
+        return self._dispatch_lieutenant_llm(
+            daemon,
+            guest_entry,
+            owner,
+            rec,
+            kind='lieutenant_talk',
+            user_prompt=f"{owner} says: {speech}",
+            trigger='talk',
+            now=ts,
+        )
+
+    def on_boss_slain(
+        self,
+        daemon,
+        boss_name: str,
+        raid_heroes: list[dict],
+        *,
+        now: float | None = None,
+    ) -> int:
+        ts = float(time.monotonic() if now is None else now)
+        triggered = 0
+        for hc in (raid_heroes or ()):
+            owner = str((hc.get('guest') or {}).get('name') or hc.get('name') or '').strip()
+            if not owner:
+                continue
+            rec = self.lieutenant_for_owner(owner)
+            if rec is None:
+                continue
+            okey = owner.lower()
+            if ts < float(self._bark_cd.get(okey) or 0.0):
+                continue
+            self._bark_cd[okey] = ts + LIEUTENANT_BARK_COOLDOWN_SEC
+            prec = daemon._ensure_player(owner)
+            prof = prec.get('signature_lieutenant')
+            if isinstance(prof, dict):
+                prof['barks'] = int(prof.get('barks') or 0) + 1
+                daemon._dirty_players.add(owner)
+            self._dispatch_lieutenant_llm(
+                daemon,
+                hc,
+                owner,
+                rec,
+                kind='lieutenant_bark',
+                user_prompt=f"Our squad just defeated World Boss {boss_name}. Give a short post-fight battle bark.",
+                trigger='boss_slain',
+                now=ts,
+            )
+            triggered += 1
+        return triggered
+
+    def format_lieutenant_status(self, daemon, owner: str) -> str:
+        prof = self.get_or_init_lieutenant_profile(daemon, owner)
+        active = self.lieutenant_for_owner(owner)
+        snap = self.get_budget(daemon).snapshot()
+        spent = snap.get('spent_today') or 0.0
+        daily = snap.get('daily') or budget_mod.DAILY_JOULES
+        state = f"ACTIVE ({active['hp']}/{active['maxhp']} HP)" if active else 'QUARTERS (Dismissed)'
+        return (
+            f"[LIEUTENANT] {prof['name']} [{prof['preset']}] | {state} | "
+            f"Budget: {spent:g}/{daily:g}J ({snap.get('last_minute', 0)}/{snap.get('minute_limit', budget_mod.PER_MINUTE)} calls/min) | "
+            f"Persona: {prof['personality']}"
+        )
 
     def group_members_for(self, daemon, owner: str) -> tuple[list[str], bool]:
         """Return `(human_member_names, is_ops)` for `owner`'s party or Ops group."""
@@ -411,19 +904,27 @@ class MercenaryManager:
         return len(ids)
 
     def enforce_party_cap(self, daemon, members: list[str], *, reason: str = 'player joined') -> list[dict]:
-        """Enforce Guild Wars 4-slot Human-Priority cap by evicting newest mercs first."""
+        """Enforce Guild Wars 4-slot Human-Priority cap by evicting newest generic mercs before Lieutenants."""
         human_count = len(members or ())
         allowed = 0 if human_count > MAX_GROUP_SLOTS else max_mercs_for_group(human_count)
-        group_mercs = self.mercs_for_group(daemon, members)
+        group_mercs = sorted(
+            self.mercs_for_group(daemon, members),
+            key=lambda r: (0 if r.get('is_lieutenant') else 1, float(r.get('hired_at') or 0.0)),
+        )
         evicted: list[dict] = []
         while len(group_mercs) > allowed:
             newest = group_mercs.pop()
             self._remove_merc_object(daemon, int(newest['id']))
             evicted.append(newest)
             if hasattr(daemon, '_say'):
-                daemon._say(
-                    f"[MERC] {newest['name']} (hired by {newest['owner']}) stepped down ({reason}; 4-slot cap)."
-                )
+                if newest.get('is_lieutenant'):
+                    daemon._say(
+                        f"[LIEUTENANT] {newest['name']} (serving {newest['owner']}) returned to quarters ({reason}; 4-slot cap)."
+                    )
+                else:
+                    daemon._say(
+                        f"[MERC] {newest['name']} (hired by {newest['owner']}) stepped down ({reason}; 4-slot cap)."
+                    )
         return evicted
 
     def _find_nearest_hostile(self, by_id: dict, mpos: list[float], party_gids: set[int]) -> tuple[int | None, dict | None]:
@@ -599,6 +1100,31 @@ class MercenaryManager:
             if guest is not None:
                 daemon._say_to_player(pname, guest, f"[MERC] {m['name']} serves {m['owner']}.")
             return True
+        if m.get('is_lieutenant'):
+            spec = {
+                'button': 'Lieutenant',
+                'title': f"LT: {m['name'][:30]}",
+                'text': (
+                    f"{m.get('title') or 'Signature Lieutenant'} ({m['role'].title()})\n"
+                    f"HP: {m.get('hp', 0)}/{m.get('maxhp', 0)} | Upkeep: 0 cr/hr\n"
+                    f"Use '!talk {m['name']} <msg>' for Player2 dialogue."
+                ),
+                'rows': [
+                    '1. Quick Tactical Check-In (!talk)',
+                    f"2. Dismiss {m['name'][:34]} to Quarters",
+                ],
+                'back': 'Close',
+            }
+            daemon.send_remote_menu(
+                int(cid),
+                spec,
+                [
+                    lambda p=pname, g=guest: self.talk_to_lieutenant(daemon, g, p, 'Status check.'),
+                    lambda p=pname, g=guest: daemon._say_to_player(p, g, self.dismiss_lieutenant(daemon, p)[1]),
+                ],
+                player_name=pname,
+            )
+            return True
         spec = {
             'button': 'Mercenary',
             'title': f"MERC: {m['name'][:28]}",
@@ -635,7 +1161,10 @@ class MercenaryManager:
         if not owned:
             return (
                 f"[MERC] {owner}: 0/{cap} personal merc slots used ({len(members)}/{MAX_GROUP_SLOTS} group humans, "
-                f"{len(group_mercs)} group mercs). Hire via '!hire <tank|healer|ranged|melee|sith_acolyte|jedi_sentinel|mandalorian_vindicator|czerka_heavy>'."
+                f"{len(group_mercs)} group mercs). Hire via '!hire <tank|healer|ranged|melee|sith_acolyte|jedi_sentinel|mandalorian_vindicator|czerka_heavy>' or '!lieutenant summon'."
             )
-        desc = ', '.join(f"#{i + 1} {m['name']} ({m['role']}, {m['hp']}/{m['maxhp']}HP)" for i, m in enumerate(owned))
+        desc = ', '.join(
+            f"#{i + 1} {'[LT] ' if m.get('is_lieutenant') else ''}{m['name']} ({m['role']}, {m['hp']}/{m['maxhp']}HP)"
+            for i, m in enumerate(owned)
+        )
         return f"[MERC ROSTER] {owner} ({len(members) + len(group_mercs)}/{MAX_GROUP_SLOTS} group slots): {desc}"

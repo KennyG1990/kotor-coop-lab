@@ -544,22 +544,90 @@ def open_social_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     )
 
 
+def open_lieutenant_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    """Open opt-in Signature Lieutenant management & budget-guarded Player2 menu (`MERC-2`)."""
+    mgr = getattr(daemon, 'merc_mgr', None)
+    if mgr is None:
+        return False
+    prof = mgr.get_or_init_lieutenant_profile(daemon, pname)
+    active = mgr.lieutenant_for_owner(pname)
+    snap = mgr.get_budget(daemon).snapshot()
+    spent = snap.get('spent_today') or 0.0
+    daily = snap.get('daily') or 200
+    presets = ('vanguard', 'sentinel', 'corsair', 'slicer')
+    cur_p = str(prof.get('preset') or 'vanguard')
+    nxt_p = presets[(presets.index(cur_p) + 1) % len(presets)] if cur_p in presets else 'vanguard'
+
+    lines = [
+        f"Lieutenant: {prof['name']} ({prof.get('title') or cur_p})",
+        f"State: {'ACTIVE' if active else 'Quarters (Opt-In)'} | Cost: 0 cr/hr",
+        f"LLM Budget: {spent:g}/{daily:g}J | {snap.get('last_minute', 0)}/{snap.get('minute_limit', 6)}/min",
+        f"Persona: {_clip_words(prof['personality'], 84)}",
+    ]
+    rows = [
+        settings_page._clip_utf8(
+            f"1. Dismiss {prof['name']} to Quarters" if active else f"1. Summon {prof['name']} ({cur_p.title()})",
+            62,
+        ),
+        settings_page._clip_utf8(f"2. Switch Preset -> {nxt_p.title()}", 62),
+        '3. Quick Tactical Check-In (!talk)',
+        '4. Print Persona & Joule Budget',
+        '5. < Back to Mercenary Squads',
+    ]
+
+    def _toggle_summon():
+        if mgr.lieutenant_for_owner(pname) is not None:
+            _, msg = mgr.dismiss_lieutenant(daemon, pname)
+        else:
+            _, msg, _ = mgr.summon_lieutenant(daemon, guest_entry, pname, cur_p)
+        daemon._say_to_player(pname, guest_entry, msg)
+        open_lieutenant_menu(daemon, int(cid), pname, guest_entry)
+
+    def _cycle_preset():
+        if mgr.lieutenant_for_owner(pname) is not None:
+            mgr.dismiss_lieutenant(daemon, pname)
+        mgr.get_or_init_lieutenant_profile(daemon, pname, preset_key=nxt_p)
+        daemon._say_to_player(pname, guest_entry, f"[LIEUTENANT] {pname}: switched preset to {nxt_p.title()}.")
+        open_lieutenant_menu(daemon, int(cid), pname, guest_entry)
+
+    menu_spec = settings_page._validate_spec({
+        'button': 'Lieutenant',
+        'title': settings_page._clip_utf8(f"SIGNATURE LIEUTENANT // {cur_p.upper()}", 40),
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(
+        int(cid),
+        menu_spec,
+        [
+            _toggle_summon,
+            _cycle_preset,
+            lambda p=pname, g=guest_entry: mgr.talk_to_lieutenant(daemon, g, p, 'Tactical status check?'),
+            lambda p=pname, g=guest_entry: daemon._say_to_player(p, g, mgr.format_lieutenant_status(daemon, p)),
+            lambda c=int(cid), p=pname, g=guest_entry: open_mercenary_menu(daemon, c, p, g, page=0),
+        ],
+    )
+
+
 def open_mercenary_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
-    """Paginated Mercenary Hiring & Guild Wars 4-Slot Squad Roster menu (`MERC-1`)."""
+    """Paginated Mercenary Hiring & Guild Wars 4-Slot Squad Roster menu (`MERC-1`/`MERC-2`)."""
     mgr = getattr(daemon, 'merc_mgr', None)
     if mgr is None:
         return False
     members, is_ops = mgr.group_members_for(daemon, pname)
     group_mercs = mgr.mercs_for_group(daemon, members)
     pool = list(merc_mod.MERC_ARCHETYPES)
-    chunk_size = 3
+    chunk_size = 2
     total_pages = max(1, (len(pool) + chunk_size - 1) // chunk_size)
     cur_page = int(page) % total_pages
     chunk = pool[cur_page * chunk_size:(cur_page + 1) * chunk_size]
+    active_lt = mgr.lieutenant_for_owner(pname)
 
     lines = [
         f"Slots: {len(members)} Humans + {len(group_mercs)} Mercs / 4",
-        f"Mode: {'Ops >4 Locked' if (is_ops and len(members) > 4) else '0-Joule Tactical AI'}",
+        f"Mode: {'Ops >4 Locked' if (is_ops and len(members) > 4) else '0-Joule AI + Opt-In Lt'}",
+        f"Lieutenant: {active_lt['name'] + ' [ACTIVE]' if active_lt else 'Quarters (Opt-In)'}",
     ]
     rows = []
     actions = []
@@ -572,10 +640,12 @@ def open_mercenary_menu(daemon, cid: int, pname: str, guest_entry: dict, page: i
                 open_mercenary_menu(daemon, c, p, g, page=pg),
             )
         )
+    rows.append(f"{len(rows) + 1}. Signature Lieutenant (>Manage)"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_lieutenant_menu(daemon, c, p, g))
     nxt = (cur_page + 1) % total_pages
-    rows.append(f"{len(chunk) + 1}. Next Contracts ({nxt + 1}/{total_pages})"[:62])
+    rows.append(f"{len(rows) + 1}. Next Contracts ({nxt + 1}/{total_pages})"[:62])
     actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_mercenary_menu(daemon, c, p, g, page=np))
-    rows.append(f"{len(chunk) + 2}. Dismiss All Mercs ({len(mgr.mercs_for_owner(pname))})"[:62])
+    rows.append(f"{len(rows) + 1}. Dismiss All AI ({len(mgr.mercs_for_owner(pname))})"[:62])
     actions.append(
         lambda c=int(cid), p=pname, g=guest_entry, pg=cur_page: (
             daemon._say_to_player(p, g, mgr.dismiss_for_owner(daemon, p, 'all')[1]),

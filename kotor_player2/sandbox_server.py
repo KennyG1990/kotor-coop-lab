@@ -1263,10 +1263,12 @@ class SandboxServerDaemon(
         self.zone_consignment_vendor = None
         self.zone_player_vendors = {}
         self.zone_craft_nodes = {}
+        self.zone_harvesters = {}
         self.zone_workbench = None
         self.zone_conquest_beacon = None
         self.zone_garrison = {'owner': '', 'patrol_ids': [], 'quartermaster': None}
         self._last_vendor_tick = 0.0
+        self._last_harvester_tick = 0.0
         self._last_conquest_upkeep_at = 0.0
         self._last_runtime_prune_at = 0.0
         self._vendor_walkable_pts = []
@@ -2371,6 +2373,11 @@ class SandboxServerDaemon(
         if (now - self._last_vendor_tick) >= 15.0:
             self._last_vendor_tick = now
             vendors_mod.step_vendors(self, now)
+        if (now - self._last_harvester_tick) >= 15.0:
+            self._last_harvester_tick = now
+            if hasattr(self, 'craft_mgr') and self.craft_mgr is not None:
+                for h_msg in self.craft_mgr.step_harvesters(self):
+                    self._say(h_msg)
         if (now - self._last_conquest_upkeep_at) >= 15.0:
             self._last_conquest_upkeep_at = now
             for ev in self.conquest_mgr.tick_upkeep():

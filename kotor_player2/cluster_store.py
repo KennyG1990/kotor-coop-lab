@@ -771,8 +771,9 @@ class ClusterStore:
                 (str(plower).lower(), _json_dumps_compact(rec), now_ts),
             )
         meta_keys = (
-            'version', 'server_seed', 'next_sub_id', 'next_craft_id', 'next_order_id',
+            'version', 'server_seed', 'next_sub_id', 'next_craft_id', 'next_order_id', 'next_harvester_id',
             'crafted_ledger', 'work_orders', 'pending_deliveries', 'pending_payouts',
+            'harvesters', 'harvester_vault',
         )
         for k in meta_keys:
             if k in state:
