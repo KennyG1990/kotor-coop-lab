@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -271,7 +272,8 @@ def main():
                       (Path(run['Guest']) / 'coop_guest_GuestPlayer.bin').is_file())
             gameplay(host)
             check('guest pause command', guest.cmd('cooppause 1').get('ok'))
-            if 'mp1' in str(host.state().get('build') or '').lower():
+            # MP-1 removed world pause for good; every later -mpN build tag keeps it removed.
+            if re.search(r'-mp\d+', str(host.state().get('build') or '').lower()):
                 time.sleep(0.5)
                 check('MP-1 disables world pause on guest', not guest.state().get('paused'))
                 check('MP-1 disables world pause on host', not host.state().get('paused'))
