@@ -12,10 +12,105 @@ Drives the 3-stage instanced dungeon encounter:
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 import time
 
 from . import mmo_raids as raids_mod
+
+
+LEGENDARY_CYCLE_SEC = 9.0
+LEGENDARY_MAX_POINTS = 3
+LEGENDARY_MAX_PUSH_M = 10.0
+LEGENDARY_DEFAULT_DUR_MS = 3200
+LEGENDARY_HEAVY_COST_THRESHOLD = 2
+LEGENDARY_SHAPES = frozenset({'circle', 'cone', 'ring', 'soak', 'ring_soak', 'teleport'})
+LEGENDARY_EFFECTS = frozenset({'damage', 'heal', 'stun', 'push', 'shocked', 'move'})
+
+
+def validate_push_distance(push_m: float) -> float:
+    """Validate an `aoe_resolve push <metres>` distance (`0 < m <= 10.0`)."""
+    if isinstance(push_m, bool):
+        raise ValueError(f'Invalid push distance {push_m!r}: must be numeric > 0 and <= {LEGENDARY_MAX_PUSH_M}m')
+    val = float(push_m)
+    if not math.isfinite(val) or val <= 0.0 or val > LEGENDARY_MAX_PUSH_M:
+        raise ValueError(f'Invalid push distance {push_m!r}: must be > 0 and <= {LEGENDARY_MAX_PUSH_M}m')
+    return val
+
+
+@dataclass(frozen=True)
+class LegendaryAction:
+    """Declarative boss legendary action backed by the RAID-3 3-point/9s cadence pool."""
+
+    name: str
+    cost: int
+    shape: str
+    radius: float = 4.0
+    arc_deg: float = 360.0
+    inner_radius: float = 0.0
+    dur_ms: int = LEGENDARY_DEFAULT_DUR_MS
+    color_kind: str = 'hazard'
+    effect_kind: str = 'damage'
+    amount_scale: float = 1.0
+    min_soak: int = 1
+    strict_multiplayer: bool = False
+    push_m: float = 0.0
+    key: str = ''
+    teleport_after: bool = False
+    shocked_sec: float = 0.0
+
+    def __post_init__(self):
+        if isinstance(self.cost, bool) or int(self.cost) != self.cost or int(self.cost) not in (1, 2, 3):
+            raise ValueError(f'LegendaryAction cost must be 1, 2, or 3 (got {self.cost!r})')
+        shape_low = str(self.shape or '').strip().lower()
+        if shape_low not in LEGENDARY_SHAPES:
+            raise ValueError(f'Unknown LegendaryAction shape {self.shape!r}')
+        eff_low = str(self.effect_kind or '').strip().lower()
+        if eff_low not in LEGENDARY_EFFECTS:
+            raise ValueError(f'Unknown LegendaryAction effect_kind {self.effect_kind!r}')
+        color_low = str(self.color_kind or 'hazard').strip().lower()
+        rad = float(self.radius)
+        if not math.isfinite(rad) or rad <= 0.0:
+            raise ValueError(f'LegendaryAction radius must be finite > 0 (got {self.radius!r})')
+        arc = float(self.arc_deg)
+        if not math.isfinite(arc) or arc <= 0.0 or arc > 360.0:
+            raise ValueError(f'LegendaryAction arc_deg must be in (0, 360] (got {self.arc_deg!r})')
+        inner = float(self.inner_radius)
+        if not math.isfinite(inner) or inner < 0.0:
+            raise ValueError(f'LegendaryAction inner_radius must be finite >= 0 (got {self.inner_radius!r})')
+        if shape_low in ('ring', 'ring_soak') and inner >= rad:
+            raise ValueError(f'Ring inner_radius ({inner}) must be < radius ({rad})')
+        if isinstance(self.dur_ms, bool) or int(self.dur_ms) < 250:
+            raise ValueError(f'LegendaryAction dur_ms must be >= 250 (got {self.dur_ms!r})')
+        amt_scale = float(self.amount_scale)
+        if not math.isfinite(amt_scale) or amt_scale < 0.0:
+            raise ValueError(f'LegendaryAction amount_scale must be finite >= 0 (got {self.amount_scale!r})')
+        if isinstance(self.min_soak, bool) or int(self.min_soak) < 1:
+            raise ValueError(f'LegendaryAction min_soak must be >= 1 (got {self.min_soak!r})')
+        if eff_low == 'push':
+            push_val = validate_push_distance(self.push_m)
+        elif self.push_m:
+            push_val = validate_push_distance(self.push_m)
+        else:
+            push_val = 0.0
+        ssec = float(self.shocked_sec)
+        if not math.isfinite(ssec) or ssec < 0.0:
+            raise ValueError(f'LegendaryAction shocked_sec must be finite >= 0 (got {self.shocked_sec!r})')
+        object.__setattr__(self, 'cost', int(self.cost))
+        object.__setattr__(self, 'shape', shape_low)
+        object.__setattr__(self, 'radius', rad)
+        object.__setattr__(self, 'arc_deg', arc)
+        object.__setattr__(self, 'inner_radius', inner)
+        object.__setattr__(self, 'dur_ms', int(self.dur_ms))
+        object.__setattr__(self, 'color_kind', color_low)
+        object.__setattr__(self, 'effect_kind', eff_low)
+        object.__setattr__(self, 'amount_scale', amt_scale)
+        object.__setattr__(self, 'min_soak', int(self.min_soak))
+        object.__setattr__(self, 'strict_multiplayer', bool(self.strict_multiplayer))
+        object.__setattr__(self, 'push_m', push_val)
+        object.__setattr__(self, 'key', str(self.key or ''))
+        object.__setattr__(self, 'teleport_after', bool(self.teleport_after))
+        object.__setattr__(self, 'shocked_sec', ssec)
 
 
 class RaidTelegraphEngine:
@@ -29,6 +124,23 @@ class RaidTelegraphEngine:
     def next_id(self, prefix: str = 'tg') -> str:
         self._seq += 1
         return f'{prefix}_{self._seq}'
+
+    def has_heavy_telegraph(
+        self,
+        now: float | None = None,
+        *,
+        min_cost: int = LEGENDARY_HEAVY_COST_THRESHOLD,
+    ) -> bool:
+        """Return True while a cost >= min_cost telegraph is active (and not yet due)."""
+        thresh = int(min_cost)
+        now_f = None if now is None else float(now)
+        for rec in self.active.values():
+            if int(rec.get('cost') or 1) < thresh:
+                continue
+            if now_f is not None and now_f + 1e-9 >= float(rec.get('resolve_at') or 0.0):
+                continue
+            return True
+        return False
 
     def spawn(
         self,
@@ -48,9 +160,21 @@ class RaidTelegraphEngine:
         strict_multiplayer: bool = False,
         on_soak_pass=None,
         on_soak_fail=None,
+        on_resolve=None,
         label: str = '',
         now: float | None = None,
+        cost: int = 1,
+        push_m: float = 0.0,
     ):
+        if isinstance(cost, bool) or int(cost) < 1:
+            raise ValueError(f'Telegraph cost must be >= 1 (got {cost!r})')
+        eff = str(effect_kind).lower()
+        if eff == 'push':
+            push_val = validate_push_distance(push_m)
+        elif push_m:
+            push_val = validate_push_distance(push_m)
+        else:
+            push_val = 0.0
         px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
         cur = float(now if now is not None else time.monotonic())
         self.active[tid] = dict(
@@ -64,13 +188,16 @@ class RaidTelegraphEngine:
             facing_deg=float(facing_deg),
             arc_deg=float(arc_deg),
             color_kind=str(color_kind).lower(),
-            effect_kind=str(effect_kind).lower(),
+            effect_kind=eff,
             amount=int(amount),
             min_soak=max(1, int(min_soak)),
             strict_multiplayer=bool(strict_multiplayer),
             on_soak_pass=on_soak_pass,
             on_soak_fail=on_soak_fail,
+            on_resolve=on_resolve,
             label=str(label or shape),
+            cost=int(cost),
+            push_m=push_val,
             resolve_at=cur + max(250, int(dur_ms)) / 1000.0,
         )
         try:
@@ -162,20 +289,23 @@ class RaidTelegraphEngine:
                         cb_fail(inside_count, req)
                 continue
 
+            resolve_args = [
+                'aoe_resolve',
+                rec['shape'],
+                f"{rec['x']:.2f}",
+                f"{rec['y']:.2f}",
+                f"{rec['z']:.2f}",
+                f"{rec['radius']:.2f}",
+                f"{rec['facing_deg']:.1f}",
+                f"{rec['arc_deg']:.1f}",
+                int(rec['amount']),
+                rec['effect_kind'],
+                f"{rec['inner_radius']:.2f}",
+            ]
+            if rec['effect_kind'] == 'push':
+                resolve_args.append(f"{float(rec.get('push_m') or 0.0):.2f}")
             try:
-                res = self.daemon._sandbox_op(
-                    'aoe_resolve',
-                    rec['shape'],
-                    f"{rec['x']:.2f}",
-                    f"{rec['y']:.2f}",
-                    f"{rec['z']:.2f}",
-                    f"{rec['radius']:.2f}",
-                    f"{rec['facing_deg']:.1f}",
-                    f"{rec['arc_deg']:.1f}",
-                    int(rec['amount']),
-                    rec['effect_kind'],
-                    f"{rec['inner_radius']:.2f}",
-                )
+                res = self.daemon._sandbox_op(*resolve_args)
             except Exception:
                 res = {}
             hits = list((res or {}).get('hit') or ())
@@ -183,6 +313,204 @@ class RaidTelegraphEngine:
                 self.daemon._say(
                     f"[TELEGRAPH] {rec['label']} struck {', '.join(str(x) for x in hits)} for {rec['amount']} dmg!"
                 )
+            cb_res = rec.get('on_resolve')
+            if callable(cb_res):
+                cb_res(res, hits)
+
+
+class LegendaryCadence:
+    """SW5e 3-point/9s boss legendary-action cadence scheduler.
+
+    - Pool refills to `max_points` (3) at each 9s cycle start.
+    - Opportunities per cycle = min(max_points, engaged_players), spaced evenly
+      (9.0s solo, 4.5s duo, 3.0s for 3+ players).
+    - Zero engaged players is a strict no-op.
+    - Enforces the overlap rule: a cost-2 or cost-3 action never starts while
+      another cost >= 2 telegraph is still live.
+    """
+
+    def __init__(
+        self,
+        actions,
+        *,
+        max_points: int = LEGENDARY_MAX_POINTS,
+        cycle_sec: float = LEGENDARY_CYCLE_SEC,
+        telegraphs: RaidTelegraphEngine | None = None,
+        initial_delay: float = 0.0,
+    ):
+        acts = tuple(actions or ())
+        if not acts:
+            raise ValueError('LegendaryCadence requires at least one LegendaryAction')
+        for act in acts:
+            if not isinstance(act, LegendaryAction):
+                raise TypeError(f'Expected LegendaryAction, got {type(act).__name__}')
+        cyc = float(cycle_sec)
+        if not math.isfinite(cyc) or cyc <= 0.0:
+            raise ValueError(f'LegendaryCadence cycle_sec must be > 0 (got {cycle_sec!r})')
+        self.actions: tuple[LegendaryAction, ...] = acts
+        self.max_points: int = max(1, int(max_points))
+        self.cycle_sec: float = cyc
+        self.telegraphs: RaidTelegraphEngine | None = telegraphs
+        self.initial_delay: float = max(0.0, float(initial_delay))
+        self.points: int = self.max_points
+        self._cycle_start: float | None = None
+        self._cycle_idx: int = -1
+        self._last_slot_idx: int = -1
+        self._slots_used_in_cycle: int = 0
+        self._cursor: int = 0
+        self._heavy_until: float = 0.0
+        self.last_action: LegendaryAction | None = None
+        self.total_fired: int = 0
+        self.reset(initial_delay=self.initial_delay)
+
+    def reset(self, *, now: float | None = None, initial_delay: float | None = None):
+        """Reset pool and cursor cleanly for a new pull or encounter reset."""
+        if initial_delay is not None:
+            self.initial_delay = max(0.0, float(initial_delay))
+        self.points = self.max_points
+        self._cycle_start = None if now is None else (float(now) + self.initial_delay)
+        self._cycle_idx = -1
+        self._last_slot_idx = -1
+        self._slots_used_in_cycle = 0
+        self._cursor = 0
+        self._heavy_until = 0.0
+        self.last_action = None
+        self.total_fired = 0
+
+    def opportunities_for(self, engaged_players: int) -> int:
+        n = int(engaged_players)
+        if n <= 0:
+            return 0
+        return min(self.max_points, n)
+
+    def format_log(self, boss_name: str, action: LegendaryAction) -> str:
+        return f'[LEGENDARY] {boss_name} uses {action.name} (cost {action.cost}, {self.points}/{self.max_points} pts left)'
+
+    def tick(
+        self,
+        now: float,
+        engaged_players: int,
+        *,
+        heavy_live: bool | None = None,
+        predicate=None,
+    ) -> LegendaryAction | None:
+        now_f = float(now)
+        opps = self.opportunities_for(engaged_players)
+        if opps <= 0:
+            return None
+        if self._cycle_start is None:
+            self._cycle_start = now_f + self.initial_delay
+        if now_f + 1e-9 < self._cycle_start:
+            return None
+
+        elapsed = max(0.0, now_f - self._cycle_start)
+        cycle_idx = int((elapsed + 1e-9) // self.cycle_sec)
+        if cycle_idx > self._cycle_idx:
+            self._cycle_idx = cycle_idx
+            self.points = self.max_points
+            self._last_slot_idx = -1
+            self._slots_used_in_cycle = 0
+
+        in_cycle = max(0.0, elapsed - cycle_idx * self.cycle_sec)
+        slot_sec = self.cycle_sec / float(opps)
+        slot_idx = min(opps - 1, int((in_cycle + 1e-9) // slot_sec))
+        if self._slots_used_in_cycle >= opps or slot_idx <= self._last_slot_idx:
+            return None
+
+        if heavy_live is not None:
+            is_heavy_live = bool(heavy_live)
+        elif self.telegraphs is not None:
+            is_heavy_live = self.telegraphs.has_heavy_telegraph(now_f)
+        else:
+            is_heavy_live = (now_f + 1e-9 < self._heavy_until)
+
+        blocked_by_overlap = False
+        n_acts = len(self.actions)
+        for offset in range(n_acts):
+            idx = (self._cursor + offset) % n_acts
+            act = self.actions[idx]
+            if predicate is not None and not predicate(act):
+                continue
+            if act.cost > self.points:
+                continue
+            if act.cost >= LEGENDARY_HEAVY_COST_THRESHOLD and is_heavy_live:
+                blocked_by_overlap = True
+                continue
+            self.points -= act.cost
+            if idx == self._cursor:
+                self._cursor = (self._cursor + 1) % n_acts
+            self._last_slot_idx = slot_idx
+            self._slots_used_in_cycle += 1
+            if act.cost >= LEGENDARY_HEAVY_COST_THRESHOLD:
+                self._heavy_until = max(self._heavy_until, now_f + act.dur_ms / 1000.0)
+            self.last_action = act
+            self.total_fired += 1
+            return act
+
+        if blocked_by_overlap:
+            return None
+        self._last_slot_idx = slot_idx
+        return None
+
+
+# Declarative RAID-3 action tables shared across raid encounter managers (and ready for Phase 2 world/holodeck hooks).
+STAR_FORGE_LEGENDARY_ACTIONS: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name='Dark Nova', cost=1, shape='circle', radius=4.2, dur_ms=3200, color_kind='hazard', effect_kind='damage', key='nova'),
+    LegendaryAction(name='Sith Saber Cleave', cost=2, shape='cone', radius=8.0, arc_deg=95.0, dur_ms=3000, color_kind='hazard', effect_kind='damage', key='cleave'),
+    LegendaryAction(name='Star Forge Outer Surge', cost=3, shape='ring_soak', radius=14.0, inner_radius=4.5, dur_ms=3600, color_kind='hazard', effect_kind='damage', min_soak=2, strict_multiplayer=True, key='surge'),
+)
+
+RAVAGER_LEGENDARY_ACTIONS: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name='Drain Life Nova', cost=1, shape='circle', radius=4.5, dur_ms=3200, color_kind='hazard', effect_kind='damage', key='drain'),
+    LegendaryAction(name='Void Breach Anchor', cost=3, shape='soak', radius=3.0, dur_ms=3800, color_kind='soak', effect_kind='heal', min_soak=2, strict_multiplayer=True, key='soak'),
+    LegendaryAction(name='Ravager Force Repulse', cost=2, shape='ring', radius=15.0, inner_radius=4.0, dur_ms=3400, color_kind='hazard', effect_kind='damage', key='ring'),
+)
+
+SION_LEGENDARY_ACTIONS: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name="Sion's Pain Slam", cost=2, shape='cone', radius=7.5, arc_deg=110.0, dur_ms=2800, color_kind='hazard', effect_kind='damage', key='sion_slam'),
+)
+
+TRAYA_LEGENDARY_ACTIONS: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name='Telekinetic Saber Storm', cost=1, shape='circle', radius=4.2, dur_ms=3000, color_kind='hazard', effect_kind='damage', key='traya_sabers'),
+    LegendaryAction(name='Malachor Echo Seal', cost=3, shape='soak', radius=3.0, dur_ms=3800, color_kind='soak', effect_kind='heal', min_soak=2, strict_multiplayer=True, key='traya_soak'),
+)
+
+TWIN_REVAN_LEGENDARY_ACTIONS: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name="Darth Revan's Dark Storm", cost=1, shape='circle', radius=4.0, dur_ms=3000, color_kind='hazard', effect_kind='damage', key='twin_dark'),
+    LegendaryAction(name='Blinding Light Surge', cost=3, shape='ring_soak', radius=14.0, inner_radius=4.2, dur_ms=3400, color_kind='hazard', effect_kind='damage', min_soak=2, strict_multiplayer=True, key='twin_light'),
+)
+
+REVAN_REBORN_LEGENDARY_ACTIONS: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name='Revan Force Storm', cost=1, shape='circle', radius=4.4, dur_ms=2800, color_kind='hazard', effect_kind='damage', key='reb_storm'),
+    LegendaryAction(name='Reborn Saber Arc', cost=2, shape='cone', radius=8.5, arc_deg=100.0, dur_ms=2800, color_kind='hazard', effect_kind='damage', key='reb_arc'),
+    LegendaryAction(name='Unity Crucible', cost=3, shape='soak', radius=3.0, dur_ms=3400, color_kind='soak', effect_kind='heal', min_soak=2, strict_multiplayer=True, key='reb_soak'),
+)
+
+DEFAULT_WORLD_BOSS_LEGENDARY: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name='Sweep Strike', cost=1, shape='circle', radius=3.5, dur_ms=3000, color_kind='hazard', effect_kind='damage', key='wb_sweep'),
+    LegendaryAction(name='Sweeping Cleave', cost=2, shape='cone', radius=6.5, arc_deg=90.0, dur_ms=3200, color_kind='hazard', effect_kind='damage', key='wb_cleave'),
+    LegendaryAction(name='Shockwave Ring', cost=2, shape='ring', radius=10.0, inner_radius=3.5, dur_ms=3200, color_kind='hazard', effect_kind='damage', key='wb_ring'),
+)
+
+WORLD_BOSS_LEGENDARY: dict[str, tuple[LegendaryAction, ...]] = {
+    'tat_m18aa': (
+        LegendaryAction(name='Tail Attack', cost=1, shape='circle', radius=3.0, dur_ms=3000, color_kind='hazard', effect_kind='damage', key='krayt_tail'),
+        LegendaryAction(name='Swat Away', cost=2, shape='cone', radius=6.0, arc_deg=90.0, dur_ms=3200, color_kind='hazard', effect_kind='push', push_m=4.5, key='krayt_swat'),
+        LegendaryAction(name='Sand Swimmer', cost=2, shape='ring', radius=4.5, inner_radius=1.8, dur_ms=3200, color_kind='hazard', effect_kind='damage', teleport_after=True, key='krayt_swim'),
+    ),
+}
+
+REVAN_APEX_SW5E_LEGENDARY: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name='Attack', cost=1, shape='circle', radius=2.0, dur_ms=2800, color_kind='hazard', effect_kind='damage', key='rev_attack'),
+    LegendaryAction(name='Dark Lightning', cost=2, shape='cone', radius=8.0, arc_deg=30.0, dur_ms=3200, color_kind='hazard', effect_kind='shocked', shocked_sec=6.0, key='rev_lightning'),
+    LegendaryAction(name='Teleport', cost=2, shape='teleport', radius=2.5, dur_ms=3200, color_kind='warn', effect_kind='move', teleport_after=True, key='rev_teleport'),
+)
+
+HOLODECK_LEGENDARY_ACTIONS: tuple[LegendaryAction, ...] = (
+    LegendaryAction(name='Holo Dark Nova', cost=1, shape='circle', radius=4.0, dur_ms=3200, color_kind='hazard', effect_kind='damage', key='holo_nova'),
+    LegendaryAction(name='Holo Saber Cleave', cost=2, shape='cone', radius=7.5, arc_deg=95.0, dur_ms=3200, color_kind='hazard', effect_kind='damage', key='holo_cleave'),
+    LegendaryAction(name='Holo Outer Surge', cost=3, shape='ring', radius=13.0, inner_radius=4.2, dur_ms=3400, color_kind='hazard', effect_kind='damage', key='holo_ring'),
+)
 
 
 class FlashpointEncounterManager:
@@ -1029,7 +1357,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         super().__init__(daemon)
         self.stasis_tanks: list[int] = []
         self.next_drain_at: float = 0.0
-        self.next_mech_at: float = 0.0
+        self.cadence = LegendaryCadence(STAR_FORGE_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=5.0)
         self.mech_seq: int = 0
         self.phase3_shatterpoint: bool = False
         self.dark_drains: int = 0
@@ -1148,7 +1476,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.dark_drains = 0
         self.stasis_tanks = []
         self.next_drain_at = 0.0
-        self.next_mech_at = time.monotonic() + 5.0
+        self.cadence.reset(initial_delay=5.0)
         self.mech_seq = 0
         self.phase3_shatterpoint = False
         raw_p = max(1, len(self.daemon._active_guest_names))
@@ -1363,7 +1691,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self.revan_phase = 'boss'
         self._remove_prop(self.revan_altar_id)
         self.revan_altar_id = None
-        self.next_mech_at = time.monotonic() + 4.0
+        self.cadence.reset(initial_delay=4.0)
         self.mech_seq = 0
         raw_p = max(1, len(self.daemon._active_guest_names))
         pcount = max(4, raw_p) if lv50 else raw_p
@@ -1423,80 +1751,86 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             )
 
     def _run_malak_telegraphs(self, bpos, ppts, now: float):
-        if now < self.next_mech_at or not ppts:
+        if not ppts:
             return
-        self.next_mech_at = now + 8.5
+        act = self.cadence.tick(now, len(ppts))
+        if act is None:
+            return
         lv50 = self._is_lv50_mode()
         dmg_nova = 420 if lv50 else 180
         dmg_cleave = 520 if lv50 else 210
         target_name, target_pos = ppts[self.mech_seq % len(ppts)]
-        step = self.mech_seq % 3
         self.mech_seq += 1
         boss_lbl = 'Darth Revan' if self.revan_phase == 'boss' else 'Darth Malak'
-        if step == 0:
+        cost_note = f'(cost {act.cost}, {self.cadence.points}/{self.cadence.max_points} pts left)'
+        if act.key == 'nova':
             self.telegraphs.spawn(
                 self.telegraphs.next_id('sf_nova'),
                 'circle',
                 target_pos,
-                4.2,
-                dur_ms=3200,
-                color_kind='hazard',
-                effect_kind='damage',
+                act.radius,
+                dur_ms=act.dur_ms,
+                color_kind=act.color_kind,
+                effect_kind=act.effect_kind,
                 amount=dmg_nova,
                 label=f"{boss_lbl}'s Force Storm" if self.revan_phase == 'boss' else "Malak's Dark Nova",
                 now=now,
+                cost=act.cost,
             )
-            self.daemon._say(f"[MECHANIC] {boss_lbl} targets {target_name} — step out of the red circle!")
-        elif step == 1:
+            self.daemon._say(f"[MECHANIC] {boss_lbl} targets {target_name} — step out of the red circle! {cost_note}")
+        elif act.key == 'cleave':
             ang = self._aim_deg(bpos, target_pos)
             self.telegraphs.spawn(
                 self.telegraphs.next_id('sf_cleave'),
                 'cone',
                 bpos,
-                8.0,
+                act.radius,
                 facing_deg=ang,
-                arc_deg=95.0,
-                dur_ms=3000,
-                color_kind='hazard',
-                effect_kind='damage',
+                arc_deg=act.arc_deg,
+                dur_ms=act.dur_ms,
+                color_kind=act.color_kind,
+                effect_kind=act.effect_kind,
                 amount=dmg_cleave,
-                label='Sith Saber Cleave',
+                label=act.name,
                 now=now,
+                cost=act.cost,
             )
-            self.daemon._say(f"[MECHANIC] {boss_lbl} winds up SITH SABER CLEAVE — clear the front cone!")
+            self.daemon._say(f"[MECHANIC] {boss_lbl} winds up SITH SABER CLEAVE — clear the front cone! {cost_note}")
         else:
             soak_pos = self.daemon._safe_point((bpos[0] - 2.6, bpos[1] + 2.2, bpos[2]), clearance=0.6)
             self.telegraphs.spawn(
                 self.telegraphs.next_id('sf_surge'),
                 'ring',
                 bpos,
-                14.0,
-                inner_radius=4.5,
-                dur_ms=3600,
-                color_kind='hazard',
-                effect_kind='damage',
+                act.radius,
+                inner_radius=act.inner_radius,
+                dur_ms=act.dur_ms,
+                color_kind=act.color_kind,
+                effect_kind=act.effect_kind,
                 amount=dmg_nova,
-                label='Star Forge Outer Surge',
+                label=act.name,
                 now=now,
+                cost=act.cost,
             )
             self.telegraphs.spawn(
                 self.telegraphs.next_id('sf_soak'),
                 'soak',
                 soak_pos,
                 2.8,
-                dur_ms=3600,
+                dur_ms=act.dur_ms,
                 color_kind='soak',
                 effect_kind='heal',
                 amount=250 if lv50 else 120,
-                min_soak=2 if lv50 else 1,
-                strict_multiplayer=lv50,
+                min_soak=act.min_soak if lv50 else 1,
+                strict_multiplayer=bool(act.strict_multiplayer and lv50),
                 on_soak_pass=self._soak_shatter_callback(boss_lbl),
                 on_soak_fail=self._soak_punish_callback(boss_lbl, bpos[0], bpos[1], bpos[2], dmg_cleave, 0),
                 label='Jedi Resonance Conduit',
                 now=now,
+                cost=1,
             )
             need = '2+ heroes' if lv50 else 'an ally'
-            self.daemon._say(f"[MECHANIC] STAR FORGE SURGE! Stack inside the Cyan Soak ({need}) & dodge the outer red ring!")
+            self.daemon._say(f"[MECHANIC] STAR FORGE SURGE! Stack inside the Cyan Soak ({need}) & dodge the outer red ring! {cost_note}")
 
     def _cleanup_all_encounter_entities(self):
         for tid in list(self.stasis_tanks):
@@ -1505,7 +1839,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
         self._despawn_entity(self.revan_altar_id)
         self.revan_altar_id = None
         self.next_drain_at = 0.0
-        self.next_mech_at = 0.0
+        self.cadence.reset(initial_delay=5.0)
         self.mech_seq = 0
         self.phase3_shatterpoint = False
         self.dark_drains = 0
@@ -1726,7 +2060,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
 
     def __init__(self, daemon):
         super().__init__(daemon)
-        self.next_mech_at: float = 0.0
+        self.cadence = LegendaryCadence(RAVAGER_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.5)
         self.mech_seq: int = 0
         self.phase2_hunger: bool = False
 
@@ -1808,7 +2142,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
     def _start_stage3(self):
         base = self._base()
         self.stage = 3
-        self.next_mech_at = time.monotonic() + 4.5
+        self.cadence.reset(initial_delay=4.5)
         self.mech_seq = 0
         self.phase2_hunger = False
         pcount = max(4, len(self.daemon._active_guest_names))
@@ -1861,10 +2195,45 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
             )
 
     def _cleanup_all_encounter_entities(self):
-        self.next_mech_at = 0.0
+        self.cadence.reset(initial_delay=4.5)
         self.mech_seq = 0
         self.phase2_hunger = False
         super()._cleanup_all_encounter_entities()
+
+    def _run_nihilus_telegraphs(self, bpos, ppts, now: float):
+        if not ppts:
+            return
+        act = self.cadence.tick(now, len(ppts))
+        if act is None:
+            return
+        tname, tpos = ppts[self.mech_seq % len(ppts)]
+        self.mech_seq += 1
+        cost_note = f'(cost {act.cost}, {self.cadence.points}/{self.cadence.max_points} pts left)'
+        if act.key == 'drain':
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('nih_drain'),
+                'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=480, label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] DRAIN LIFE NOVA on {tname} — run out of the red pool! {cost_note}')
+        elif act.key == 'soak':
+            soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('nih_soak'),
+                'soak', soak_pos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=300, min_soak=act.min_soak, strict_multiplayer=act.strict_multiplayer,
+                on_soak_pass=self._soak_shatter_callback('Darth Nihilus'),
+                on_soak_fail=self._soak_punish_callback('Darth Nihilus', bpos[0], bpos[1], bpos[2], 560, 2200),
+                label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] VOID BREACH! 2+ players MUST soak the Cyan Anchor or Nihilus heals +2200! {cost_note}')
+        else:
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('nih_ring'),
+                'ring', bpos, act.radius, inner_radius=act.inner_radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=460, label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] FORCE REPULSE RING — stand close inside the safe center (< 4m)! {cost_note}')
 
     def _finish_flashpoint(self, clients):
         self._finish_operation(
@@ -1930,36 +2299,7 @@ class RavagerRaidEncounterManager(FlashpointEncounterManager):
                 if not self.phase2_hunger and hp <= int(mhp * 0.50):
                     self.phase2_hunger = True
                     self.daemon._say('[PHASE 2 — FORCE HUNGER!] Nihilus devours ambient Force energy! Never soak alone!')
-                if now >= self.next_mech_at and ppts:
-                    self.next_mech_at = now + 8.0
-                    tname, tpos = ppts[self.mech_seq % len(ppts)]
-                    step = self.mech_seq % 3
-                    self.mech_seq += 1
-                    if step == 0:
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('nih_drain'),
-                            'circle', tpos, 4.5, dur_ms=3200, color_kind='hazard',
-                            effect_kind='damage', amount=480, label='Drain Life Nova', now=now,
-                        )
-                        self.daemon._say(f'[MECHANIC] DRAIN LIFE NOVA on {tname} — run out of the red pool!')
-                    elif step == 1:
-                        soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('nih_soak'),
-                            'soak', soak_pos, 3.0, dur_ms=3800, color_kind='soak',
-                            effect_kind='heal', amount=300, min_soak=2, strict_multiplayer=True,
-                            on_soak_pass=self._soak_shatter_callback('Darth Nihilus'),
-                            on_soak_fail=self._soak_punish_callback('Darth Nihilus', bpos[0], bpos[1], bpos[2], 560, 2200),
-                            label='Void Breach Anchor', now=now,
-                        )
-                        self.daemon._say('[MECHANIC] VOID BREACH! 2+ players MUST soak the Cyan Anchor or Nihilus heals +2200!')
-                    else:
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('nih_ring'),
-                            'ring', bpos, 15.0, inner_radius=4.0, dur_ms=3400, color_kind='hazard',
-                            effect_kind='damage', amount=460, label='Ravager Force Repulse', now=now,
-                        )
-                        self.daemon._say('[MECHANIC] FORCE REPULSE RING — stand close inside the safe center (< 4m)!')
+                self._run_nihilus_telegraphs(bpos, ppts, now)
             super().tick(by_id, clients, now)
 
 
@@ -1981,7 +2321,8 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
 
     def __init__(self, daemon):
         super().__init__(daemon)
-        self.next_mech_at: float = 0.0
+        self.sion_cadence = LegendaryCadence(SION_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.5)
+        self.cadence = LegendaryCadence(TRAYA_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.0)
         self.mech_seq: int = 0
         self.saber_adds: list[int] = []
 
@@ -2023,7 +2364,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
     def _start_stage2(self):
         base = self._base()
         self.stage = 2
-        self.next_mech_at = time.monotonic() + 4.5
+        self.sion_cadence.reset(initial_delay=4.5)
         self.mech_seq = 0
         pos = self.daemon._safe_point((base[0] + 7.0, base[1] + 0.0, base[2]), clearance=0.95)
         res = self.daemon._spawn_hostile_creature(
@@ -2044,7 +2385,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         base = self._base()
         self.stage = 3
         self.saber_adds = []
-        self.next_mech_at = time.monotonic() + 4.0
+        self.cadence.reset(initial_delay=4.0)
         self.mech_seq = 0
         pcount = max(4, len(self.daemon._active_guest_names))
         target_hp = 42000 + 6000 * min(4, max(0, pcount - 2))
@@ -2098,9 +2439,55 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         for sid in list(self.saber_adds):
             self._despawn_entity(sid)
         self.saber_adds = []
-        self.next_mech_at = 0.0
+        self.sion_cadence.reset(initial_delay=4.5)
+        self.cadence.reset(initial_delay=4.0)
         self.mech_seq = 0
         super()._cleanup_all_encounter_entities()
+
+    def _run_sion_telegraphs(self, spos, ppts, now: float):
+        if not ppts:
+            return
+        act = self.sion_cadence.tick(now, len(ppts))
+        if act is None:
+            return
+        _tn, tpos = ppts[self.mech_seq % len(ppts)]
+        self.mech_seq += 1
+        ang = self._aim_deg(spos, tpos)
+        self.telegraphs.spawn(
+            self.telegraphs.next_id('sion_slam'),
+            'cone', spos, act.radius, facing_deg=ang, arc_deg=act.arc_deg, dur_ms=act.dur_ms,
+            color_kind=act.color_kind, effect_kind=act.effect_kind, amount=490, label=act.name, now=now, cost=act.cost,
+        )
+        cost_note = f'(cost {act.cost}, {self.sion_cadence.points}/{self.sion_cadence.max_points} pts left)'
+        self.daemon._say(f'[MECHANIC] Darth Sion slams PAIN CLEAVE — get behind him! {cost_note}')
+
+    def _run_traya_telegraphs(self, bpos, ppts, now: float):
+        if not ppts:
+            return
+        act = self.cadence.tick(now, len(ppts))
+        if act is None:
+            return
+        tname, tpos = ppts[self.mech_seq % len(ppts)]
+        self.mech_seq += 1
+        cost_note = f'(cost {act.cost}, {self.cadence.points}/{self.cadence.max_points} pts left)'
+        if act.key == 'traya_sabers':
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('traya_sabers'),
+                'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=520, label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] TELEKINETIC SABER STORM beneath {tname} — move! {cost_note}')
+        else:
+            soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.2, float(bpos[1]), float(bpos[2])), clearance=0.6)
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('traya_soak'),
+                'soak', soak_pos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=350, min_soak=act.min_soak, strict_multiplayer=act.strict_multiplayer,
+                on_soak_pass=self._soak_shatter_callback('Darth Traya'),
+                on_soak_fail=self._soak_punish_callback('Darth Traya', bpos[0], bpos[1], bpos[2], 580, 0),
+                label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] MALACHOR ECHO! 2+ players MUST soak the Cyan Seal to break Force Crush! {cost_note}')
 
     def _finish_flashpoint(self, clients):
         self._finish_operation(
@@ -2143,49 +2530,17 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
             if self.stage2_overseer_id and (ov is None or ov.get('dead')):
                 self._reward_all_shard_players(3500, 2000)
                 self._start_stage3()
-            elif ov is not None and now >= self.next_mech_at:
+            elif ov is not None:
                 ppts = self._player_positions(clients, by_id)
                 if ppts:
-                    self.next_mech_at = now + 7.5
-                    spos = ov.get('position') or self._base()
-                    _tn, tpos = ppts[self.mech_seq % len(ppts)]
-                    self.mech_seq += 1
-                    ang = self._aim_deg(spos, tpos)
-                    self.telegraphs.spawn(
-                        self.telegraphs.next_id('sion_slam'),
-                        'cone', spos, 7.5, facing_deg=ang, arc_deg=110.0, dur_ms=2800,
-                        color_kind='hazard', effect_kind='damage', amount=490, label="Sion's Pain Slam", now=now,
-                    )
-                    self.daemon._say('[MECHANIC] Darth Sion slams PAIN CLEAVE — get behind him!')
+                    self._run_sion_telegraphs(ov.get('position') or self._base(), ppts, now)
         elif self.stage == 3:
             bid = self.boss_id or (self.daemon.boss or {}).get('id')
             bobj = by_id.get(bid) if bid else None
             if bid is not None and bobj is not None and not bobj.get('dead') and self.daemon.boss:
                 bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
                 ppts = self._player_positions(clients, by_id)
-                if now >= self.next_mech_at and ppts:
-                    self.next_mech_at = now + 7.5
-                    tname, tpos = ppts[self.mech_seq % len(ppts)]
-                    step = self.mech_seq % 2
-                    self.mech_seq += 1
-                    if step == 0:
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('traya_sabers'),
-                            'circle', tpos, 4.2, dur_ms=3000, color_kind='hazard',
-                            effect_kind='damage', amount=520, label='Telekinetic Saber Storm', now=now,
-                        )
-                        self.daemon._say(f'[MECHANIC] TELEKINETIC SABER STORM beneath {tname} — move!')
-                    else:
-                        soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.2, float(bpos[1]), float(bpos[2])), clearance=0.6)
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('traya_soak'),
-                            'soak', soak_pos, 3.0, dur_ms=3800, color_kind='soak',
-                            effect_kind='heal', amount=350, min_soak=2, strict_multiplayer=True,
-                            on_soak_pass=self._soak_shatter_callback('Darth Traya'),
-                            on_soak_fail=self._soak_punish_callback('Darth Traya', bpos[0], bpos[1], bpos[2], 580, 0),
-                            label='Malachor Echo Seal', now=now,
-                        )
-                        self.daemon._say('[MECHANIC] MALACHOR ECHO! 2+ players MUST soak the Cyan Seal to break Force Crush!')
+                self._run_traya_telegraphs(bpos, ppts, now)
             super().tick(by_id, clients, now)
 
 
@@ -2231,7 +2586,8 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         self.twin_active: bool = False
         self._twins_seen_live: bool = False
         self.reborn_active: bool = False
-        self.next_mech_at: float = 0.0
+        self.twin_cadence = LegendaryCadence(TWIN_REVAN_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=4.5)
+        self.cadence = LegendaryCadence(REVAN_REBORN_LEGENDARY_ACTIONS, telegraphs=self.telegraphs, initial_delay=3.5)
         self.next_balance_at: float = 0.0
         self.mech_seq: int = 0
         self.pylon_ids: list[int] = []
@@ -2419,7 +2775,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         self.twin_active = True
         self._twins_seen_live = False
         self.reborn_active = False
-        self.next_mech_at = time.monotonic() + 4.5
+        self.twin_cadence.reset(initial_delay=4.5)
         self.next_balance_at = time.monotonic() + 6.0
         self.mech_seq = 0
         self.pylon_ids = []
@@ -2491,7 +2847,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         self.twin_active = False
         self.reborn_active = True
         self.telegraphs.clear_all()
-        self.next_mech_at = time.monotonic() + 3.5
+        self.cadence.reset(initial_delay=3.5)
 
         pcount = max(4, len(self.daemon._active_guest_names))
         boss_pos = self.daemon._safe_point(center, clearance=0.95)
@@ -2586,11 +2942,82 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
         self.twin_active = False
         self._twins_seen_live = False
         self.reborn_active = False
-        self.next_mech_at = 0.0
+        self.twin_cadence.reset(initial_delay=4.5)
+        self.cadence.reset(initial_delay=3.5)
         self.next_balance_at = 0.0
         self.mech_seq = 0
         self.pylon_ids.clear()
         super()._cleanup_all_encounter_entities()
+
+    def _run_twin_revan_telegraphs(self, bpos, ppts, d_dead: bool, now: float):
+        if not ppts:
+            return
+        pred = (lambda a: a.key != 'twin_dark') if d_dead else None
+        act = self.twin_cadence.tick(now, len(ppts), predicate=pred)
+        if act is None:
+            return
+        tname, tpos = ppts[self.mech_seq % len(ppts)]
+        self.mech_seq += 1
+        cost_note = f'(cost {act.cost}, {self.twin_cadence.points}/{self.twin_cadence.max_points} pts left)'
+        if act.key == 'twin_dark' and not d_dead:
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('twin_dark'),
+                'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=520, label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] DARTH REVAN casts DARK STORM on {tname} — evacuate! {cost_note}')
+        else:
+            soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.0, float(bpos[1]), float(bpos[2])), clearance=0.6)
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('twin_light_ring'),
+                'ring', bpos, act.radius, inner_radius=act.inner_radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=480, label=act.name, now=now, cost=act.cost,
+            )
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('twin_light_soak'),
+                'soak', soak_pos, 2.8, dur_ms=act.dur_ms, color_kind='soak',
+                effect_kind='heal', amount=350, min_soak=act.min_soak, strict_multiplayer=act.strict_multiplayer,
+                on_soak_pass=lambda *_a: self.daemon._say('[LIGHT RESONANCE!] Party stabilized the Prodigal Light!'),
+                on_soak_fail=self._soak_punish_callback('Twin Revans', bpos[0], bpos[1], bpos[2], 540, 0),
+                label='Prodigal Resonance', now=now, cost=1,
+            )
+            self.daemon._say(f'[MECHANIC] BLINDING LIGHT SURGE! 2+ players soak Cyan center! {cost_note}')
+
+    def _run_reborn_telegraphs(self, bpos, ppts, now: float):
+        if not ppts:
+            return
+        act = self.cadence.tick(now, len(ppts))
+        if act is None:
+            return
+        tname, tpos = ppts[self.mech_seq % len(ppts)]
+        self.mech_seq += 1
+        cost_note = f'(cost {act.cost}, {self.cadence.points}/{self.cadence.max_points} pts left)'
+        if act.key == 'reb_storm':
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('reb_storm'),
+                'circle', tpos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=580, label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] REVAN FORCE STORM beneath {tname} — evacuate! {cost_note}')
+        elif act.key == 'reb_arc':
+            ang = self._aim_deg(bpos, tpos)
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('reb_arc'),
+                'cone', bpos, act.radius, facing_deg=ang, arc_deg=act.arc_deg, dur_ms=act.dur_ms,
+                color_kind=act.color_kind, effect_kind=act.effect_kind, amount=620, label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] REBORN SABER ARC — clear the front cone! {cost_note}')
+        else:
+            soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
+            self.telegraphs.spawn(
+                self.telegraphs.next_id('reb_soak'),
+                'soak', soak_pos, act.radius, dur_ms=act.dur_ms, color_kind=act.color_kind,
+                effect_kind=act.effect_kind, amount=400, min_soak=act.min_soak, strict_multiplayer=act.strict_multiplayer,
+                on_soak_pass=self._soak_shatter_callback('Revan Reborn'),
+                on_soak_fail=self._soak_punish_callback('Revan Reborn', bpos[0], bpos[1], bpos[2], 650, 2500),
+                label=act.name, now=now, cost=act.cost,
+            )
+            self.daemon._say(f'[MECHANIC] UNITY CRUCIBLE! 2+ players soak the Cyan Seal! {cost_note}')
 
     def _finish_flashpoint(self, clients):
         for pid in list(self.pylon_ids):
@@ -2751,35 +3178,8 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                     d_dead = dobj is None or bool(dobj.get('dead'))
                     l_dead = lobj is None or bool(lobj.get('dead'))
                 ppts = self._player_positions(clients, by_id)
-                if now >= self.next_mech_at and ppts:
-                    self.next_mech_at = now + 7.5
-                    tname, tpos = ppts[self.mech_seq % len(ppts)]
-                    bpos = (dobj or lobj or {}).get('position') or self.mirror_pos or self._base()
-                    step = self.mech_seq % 2
-                    self.mech_seq += 1
-                    if step == 0 and not d_dead:
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('twin_dark'),
-                            'circle', tpos, 4.0, dur_ms=3000, color_kind='hazard',
-                            effect_kind='damage', amount=520, label="Darth Revan's Dark Storm", now=now,
-                        )
-                        self.daemon._say(f"[MECHANIC] DARTH REVAN casts DARK STORM on {tname} — evacuate!")
-                    else:
-                        soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.0, float(bpos[1]), float(bpos[2])), clearance=0.6)
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('twin_light_ring'),
-                            'ring', bpos, 14.0, inner_radius=4.2, dur_ms=3400, color_kind='hazard',
-                            effect_kind='damage', amount=480, label='Blinding Light Surge', now=now,
-                        )
-                        self.telegraphs.spawn(
-                            self.telegraphs.next_id('twin_light_soak'),
-                            'soak', soak_pos, 2.8, dur_ms=3400, color_kind='soak',
-                            effect_kind='heal', amount=350, min_soak=2, strict_multiplayer=True,
-                            on_soak_pass=lambda *_a: self.daemon._say('[LIGHT RESONANCE!] Party stabilized the Prodigal Light!'),
-                            on_soak_fail=self._soak_punish_callback('Twin Revans', bpos[0], bpos[1], bpos[2], 540, 0),
-                            label='Prodigal Resonance', now=now,
-                        )
-                        self.daemon._say('[MECHANIC] BLINDING LIGHT SURGE! 2+ players soak Cyan center!')
+                bpos = (dobj or lobj or {}).get('position') or self.mirror_pos or self._base()
+                self._run_twin_revan_telegraphs(bpos, ppts, d_dead, now)
                 return
             if self.reborn_active:
                 bid = self.boss_id or (self.daemon.boss or {}).get('id')
@@ -2787,34 +3187,7 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
                 if bid is not None and bobj is not None and not bobj.get('dead') and self.daemon.boss:
                     bpos = bobj.get('position') or self.daemon.boss.get('anchor') or self._base()
                     ppts = self._player_positions(clients, by_id)
-                    if now >= self.next_mech_at and ppts:
-                        self.next_mech_at = now + 6.5
-                        tname, tpos = ppts[self.mech_seq % len(ppts)]
-                        step = self.mech_seq % 3
-                        self.mech_seq += 1
-                        if step == 0:
-                            self.telegraphs.spawn(
-                                self.telegraphs.next_id('reb_storm'),
-                                'circle', tpos, 4.4, dur_ms=2800, color_kind='hazard',
-                                effect_kind='damage', amount=580, label='Revan Force Storm', now=now,
-                            )
-                        elif step == 1:
-                            ang = self._aim_deg(bpos, tpos)
-                            self.telegraphs.spawn(
-                                self.telegraphs.next_id('reb_arc'),
-                                'cone', bpos, 8.5, facing_deg=ang, arc_deg=100.0, dur_ms=2800,
-                                color_kind='hazard', effect_kind='damage', amount=620, label='Reborn Saber Arc', now=now,
-                            )
-                        else:
-                            soak_pos = self.daemon._safe_point((float(bpos[0]) - 2.4, float(bpos[1]), float(bpos[2])), clearance=0.6)
-                            self.telegraphs.spawn(
-                                self.telegraphs.next_id('reb_soak'),
-                                'soak', soak_pos, 3.0, dur_ms=3400, color_kind='soak',
-                                effect_kind='heal', amount=400, min_soak=2, strict_multiplayer=True,
-                                on_soak_pass=self._soak_shatter_callback('Revan Reborn'),
-                                on_soak_fail=self._soak_punish_callback('Revan Reborn', bpos[0], bpos[1], bpos[2], 650, 2500),
-                                label='Unity Crucible', now=now,
-                            )
+                    self._run_reborn_telegraphs(bpos, ppts, now)
                 super().tick(by_id, clients, now)
 
 

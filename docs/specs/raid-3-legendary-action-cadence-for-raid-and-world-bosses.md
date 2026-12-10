@@ -3,11 +3,11 @@ id: RAID-3
 title: Legendary-Action Cadence for Raid and World Bosses (Shared Point-Pool Scheduler, Legendary Resistance, Telegraphs for World Bosses)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, raid, combat, networking, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/{flashpoint.py,mmo_director.py,mmo_raids.py}; kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/d20/tacticalabilities.cpp,src/libs/game/object/creature.cpp}; kotor-coop/docs/wiki/Raids-and-Telegraph-Mechanics.md; SW5e (sw5e.com), Monster Manual: legendary creatures (Krayt Dragon, Dark Lord Spirit), as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 VERIFIED (see validation/2026-12-10-raid3-phase1-cadence-verification.json); Phase 2 C++ & mmo_director/mmo_raids wiring pending
 ---
 
 # [RAID-3] Legendary-Action Cadence for Raid and World Bosses
@@ -94,4 +94,5 @@ New: one shared scheduler replacing the per-manager timers, Legendary Resistance
 
 ## Validation
 
-- Pending: unit tests of `LegendaryCadence` (pool, opportunities by group size, overlap rule) in `tests/test_custom_character_and_flashpoint.py` and `tests/test_arena_holodeck.py`; C++ tests of `aoe_resolve push` and Legendary Resistance; a live probe of a 2-client hidden-game world boss.
+- **Phase 1 Delivered (Pure Python, VERIFIED):** `LegendaryAction` dataclass, `validate_push_distance` (`0 < m <= 10.0`), `RaidTelegraphEngine.has_heavy_telegraph` & `push` wire payload extension (preserving existing 10-arg `damage`/`heal`/`stun`/`soak` payloads), shared 3-point/9s `LegendaryCadence` scheduler (lazy clock anchor, zero-player no-op, `min(3, players)` evenly spaced opportunities, non-starving cursor rotation, cross-cycle overlap guard), Phase 1 & Phase 2 declarative tables (`STAR_FORGE_LEGENDARY_ACTIONS`, `RAVAGER_LEGENDARY_ACTIONS`, `SION_LEGENDARY_ACTIONS`, `TRAYA_LEGENDARY_ACTIONS`, `TWIN_REVAN_LEGENDARY_ACTIONS`, `REVAN_REBORN_LEGENDARY_ACTIONS`, `DEFAULT_WORLD_BOSS_LEGENDARY`, `WORLD_BOSS_LEGENDARY['tat_m18aa']`, `REVAN_APEX_SW5E_LEGENDARY`, `HOLODECK_LEGENDARY_ACTIONS`), and full cadence wiring in all 4 raid encounter managers (`StarForgeRaidEncounterManager`, `RavagerRaidEncounterManager`, `TrayusCoreRaidEncounterManager`, `RevanApexRaidEncounterManager`) with `min_soak`, `strict_multiplayer`, Force Ward, and cost/remaining-points combat logs preserved. Verified via `tests/test_raid3_legendary_cadence.py` and `tests/test_custom_character_and_flashpoint.py` plus full raid/server/spec regression (`validation/2026-12-10-raid3-phase1-cadence-verification.json`).
+- **Phase 2 Remaining (C++ & EVENT-2 Lane, Pending):** Holodeck `_tick_telegraphs` cadence switch (`mmo_raids.py`), world-boss telegraph/cadence loop in `mmo_director.py` `_update_combat_and_spawns` consuming `WORLD_BOSS_LEGENDARY` / `DEFAULT_WORLD_BOSS_LEGENDARY` (awaiting `EVENT-2`), C++ `coopfree.cpp` (`aoe_resolve push` via `stepWalkmeshPath`, `aoe_resolve shocked`, `tune_npc` trailing `legendary_resist`), `creature.cpp` Legendary Resistance counter (3 per attempt before `COND-1` diminishing returns, never on friendly/unflagged NPCs), and live 2-client hidden-game world-boss verification.

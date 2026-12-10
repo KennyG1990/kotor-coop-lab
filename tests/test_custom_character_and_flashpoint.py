@@ -15,6 +15,7 @@ from pykotor.resource.formats.twoda import read_2da  # noqa: E402
 from pykotor.resource.generics.utc import read_utc  # noqa: E402
 
 from kotor_player2 import custom_character as cc_mod  # noqa: E402
+from kotor_player2 import flashpoint as fp_mod  # noqa: E402
 from kotor_player2 import mmo_economy as econ_mod  # noqa: E402
 from kotor_player2 import mmo_raids as raids_mod  # noqa: E402
 from kotor_player2 import sandbox_server as sbx_srv  # noqa: E402
@@ -284,6 +285,52 @@ class CustomCharacterAndFlashpointTest(unittest.TestCase):
             self.assertGreaterEqual(d_sf.craft_mgr.data['players']['kael']['catalysts'].get('star_forge_alloy', 0), 1)
             self.assertTrue(bool(d_sf.craft_mgr.data['players']['kael']['schematic_scrolls']))
             self.assertIn('Malak Mask Pedestal', d_sf.players['Kael'].get('raid_trophies', ()))
+
+    def test_legendary_cadence_pool_group_size_and_overlap(self):
+        # 1. Zero engaged players -> cadence does nothing.
+        cad_idle = fp_mod.LegendaryCadence(fp_mod.STAR_FORGE_LEGENDARY_ACTIONS)
+        self.assertIsNone(cad_idle.tick(10.0, 0))
+        self.assertEqual(cad_idle.points, 3)
+
+        # 2. Solo player sees at most 1 action per 9s cycle.
+        cad_solo = fp_mod.LegendaryCadence(fp_mod.STAR_FORGE_LEGENDARY_ACTIONS)
+        solo_fired = []
+        for step in range(36):  # 0.0s .. 17.5s at 0.5s increments (2 full 9s cycles)
+            act = cad_solo.tick(step * 0.5, 1)
+            if act is not None:
+                solo_fired.append((step * 0.5, act.key, act.cost))
+        self.assertEqual([t for t, _, _ in solo_fired], [0.0, 9.0])
+        self.assertEqual([k for _, k, _ in solo_fired], ['nova', 'cleave'])
+
+        # 3. 4 players with cheap 1-pt actions fire 3 times per 9s cycle (3.0s spacing) & refill on cycle boundary.
+        cheap = (fp_mod.LegendaryAction(name='Tail Attack', cost=1, shape='circle', radius=3.0, key='tail'),)
+        cad_four = fp_mod.LegendaryCadence(cheap)
+        four_fired = []
+        for step in range(24):  # 0.0s .. 11.5s
+            t = step * 0.5
+            act = cad_four.tick(t, 4)
+            if act is not None:
+                four_fired.append((t, cad_four.points))
+        self.assertEqual(four_fired, [(0.0, 2), (3.0, 1), (6.0, 0), (9.0, 2)])
+
+        # 4. Overlap rule: cost-2/3 blocked while another cost-2/3 telegraph is live in RaidTelegraphEngine.
+        with tempfile.TemporaryDirectory() as tmp:
+            mod_root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = FakeDedicatedHost(module='sta_m45ad')
+            cfg = sbx_srv.SandboxServerConfig(zone_id='raid_star_forge', port=27051, bot_count=0).clean()
+            d = sbx_srv.SandboxServerDaemon(mod_root, host, Path(tmp) / 'srv', cfg, seed=11)
+            tg = fp_mod.RaidTelegraphEngine(d)
+            tg.spawn('live_heavy', 'cone', (0.0, 0.0, 0.0), 6.0, dur_ms=4000, cost=2, now=100.0)
+            heavy_only = (
+                fp_mod.LegendaryAction(name='Swat Away', cost=2, shape='cone', radius=6.0, arc_deg=90.0, key='swat'),
+            )
+            cad_ov = fp_mod.LegendaryCadence(heavy_only, telegraphs=tg)
+            self.assertIsNone(cad_ov.tick(100.5, 2))
+            self.assertEqual(cad_ov.points, 3)
+            act = cad_ov.tick(104.2, 2)
+            self.assertIsNotNone(act)
+            self.assertEqual(act.key, 'swat')
+            self.assertEqual(cad_ov.points, 1)
 
 
 if __name__ == '__main__':

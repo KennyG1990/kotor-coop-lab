@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "RAID-3"
+  ],
+  "phase": "Phase 1 (pure-Python LegendaryAction dataclass, validate_push_distance, RaidTelegraphEngine heavy-overlap & push wire support, shared 3-pt/9s LegendaryCadence scheduler, Phase 1/Phase 2 declarative tables, and wiring into StarForge/Ravager/TrayusCore/RevanApex raid managers)",
+  "deferred": "Phase 2 C++ coopfree.cpp (aoe_resolve push/shocked, tune_npc legendary_resist), creature.cpp Legendary Resistance counter, mmo_raids.py holodeck _tick_telegraphs cadence switch, mmo_director.py world-boss telegraphs (awaiting EVENT-2), and live 2-client hidden-game probes await Claude.",
+  "status": "VERIFIED",
+  "checks": {
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_raid3_legendary_cadence.py",
+        "tests/test_custom_character_and_flashpoint.py",
+        "tests/test_zero_pause_story_off_and_raids.py",
+        "tests/test_revan_summon_events.py",
+        "tests/test_raid_loot_split.py",
+        "tests/test_all_39_zones_integrity.py",
+        "tests/test_arena_holodeck.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 55,
+      "total_failed": 0,
+      "duration_seconds": 31.84
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "LegendaryAction validates cost 1..3 (rejects 0, 4, -1, bool), shape/effect enums, positive radius, ring inner_radius < radius, and push_m bounds (0 < m <= 10.0, finite)",
+        "RaidTelegraphEngine.spawn rejects invalid push_m (<= 0, > 10.0, NaN, Inf, bool) before mutating active or emitting _sandbox_op, and keeps exact 10-arg aoe_resolve payload for damage/heal/stun/soak",
+        "LegendaryCadence with 0 engaged players performs zero state changes and does not anchor cycle",
+        "LegendaryCadence scales opportunities min(3, engaged_players) across 9s cycles (9.0s solo, 4.5s duo, 3.0s for 3+ players), never overspends 3-point pool, refills cleanly on cycle boundary, and avoids starvation on mixed [1, 2, 2] action tables",
+        "Overlap rule blocks cost-2/cost-3 actions while a cost >= 2 telegraph is still live across cycle boundaries until resolve_at elapses, without false-blocking after resolve_at before tick() cleanup",
+        "All 4 raid managers (StarForge Lv20/Lv50, Ravager, TrayusCore Sion+Traya, RevanApex Twin+Reborn) emit cost/remaining-pts combat logs and preserve Force Ward and min_soak/strict_multiplayer contracts",
+        "Phase 2 declarative tables (WORLD_BOSS_LEGENDARY['tat_m18aa'], REVAN_APEX_SW5E_LEGENDARY, DEFAULT_WORLD_BOSS_LEGENDARY, HOLODECK_LEGENDARY_ACTIONS) match spec shapes/costs"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}
