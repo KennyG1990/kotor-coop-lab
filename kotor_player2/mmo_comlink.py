@@ -13,6 +13,7 @@ from . import (
     mmo_economy as econ,
     mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
+    sandbox as sandbox_mod,
     settings_page,
     story_director as story_mod,
 )
@@ -286,6 +287,56 @@ def open_character_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
     )
 
 
+def open_ship_hangar_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
+    """Open unlockable phased Starship Hangar selector & boarding control (`SHIP-1`)."""
+    hulls = daemon._available_ship_hulls()
+    prec = daemon._ensure_player(pname, refresh_from_disk=True)
+    unlocked = set(daemon._player_unlocked_ships(prec))
+    active = daemon._active_ship_hull_for(pname, refresh_owner=True)
+
+    lines = [
+        f"Active Flagship: {active.name}",
+        f"Unlocked: {len(unlocked)}/{len(hulls)} hulls (Non-Flight Phased Base)",
+    ]
+    rows = []
+    actions = []
+    for idx, h in enumerate(hulls[:4], 1):
+        if h.key == active.key:
+            tag = 'ACTIVE'
+            act_row = f"{idx}. Board {h.short_name} [ACTIVE]"[:62]
+            act_cb = lambda g=guest_entry, p=pname, hk=h.key: daemon._board_ship(p, g, hk)
+        elif h.key in unlocked:
+            tag = 'OWNED'
+            act_row = f"{idx}. Select Flagship: {h.short_name}"[:62]
+            act_cb = lambda c=int(cid), p=pname, g=guest_entry, hk=h.key: (
+                daemon._select_ship_hull(p, g, hk),
+                open_ship_hangar_menu(daemon, c, p, g),
+            )
+        else:
+            c_val, d_note = daemon._effective_hull_unlock_cost(pname, h)
+            tag = f"{c_val}cr ({d_note})"
+            act_row = f"{idx}. Unlock {h.short_name} ({c_val}cr)"[:62]
+            act_cb = lambda c=int(cid), p=pname, g=guest_entry, hk=h.key: (
+                daemon._unlock_ship_hull(p, g, hk),
+                open_ship_hangar_menu(daemon, c, p, g),
+            )
+        lines.append(f"{idx}. {h.name} [{tag}]")
+        rows.append(act_row)
+        actions.append(act_cb)
+
+    rows.append(f"{len(rows) + 1}. < Back to World & Combat"[:62])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_world_combat_menu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Starship Hangar',
+        'title': 'STARSHIP HANGAR // FLAGSHIPS',
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Close',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
 def open_world_combat_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     boss_lbl = daemon.boss['name'] if (daemon.boss and daemon.boss.get('id')) else 'Sanctuary / Clear'
     spec = {
@@ -293,11 +344,11 @@ def open_world_combat_menu(daemon, cid: int, pname: str, guest_entry: dict) -> b
         'title': 'WORLD, TRAVEL & COMBAT',
         'text': f'Sector: {daemon.zone.label}\nWorld Boss: {boss_lbl}',
         'rows': [
-            '1. Board Ebon Hawk (Galaxy Map)',
-            '2. Taunt Nearest Enemy / Boss',
+            '1. Board Active Ship (Galaxy Map)',
+            '2. Starship Hangar & Hulls (>Ship)',
             '3. Raid Attunements & Keys (>Check)',
             '4. Safe Unstuck to Hub Plaza',
-            '5. Track Boss, Rift & Save Vault',
+            '5. Taunt, Track Boss & Save Vault',
         ],
         'back': 'Close',
     }
@@ -305,12 +356,12 @@ def open_world_combat_menu(daemon, cid: int, pname: str, guest_entry: dict) -> b
         int(cid),
         spec,
         [
-            lambda p=pname, g=guest_entry: daemon._travel_to_zone(p, daemon._ebon_hawk_zone_id(), guest_entry=g),
-            lambda p=pname, g=guest_entry: taunt_nearest_hostile(daemon, g, p),
+            lambda p=pname, g=guest_entry: daemon._board_ship(p, g, ''),
+            lambda c=int(cid), p=pname, g=guest_entry: open_ship_hangar_menu(daemon, c, p, g),
             lambda c=int(cid), p=pname, g=guest_entry: open_raid_attunement_menu(daemon, c, p, g),
             lambda p=pname, g=guest_entry: daemon._unstuck_to_hub(p, g),
             lambda p=pname, g=guest_entry: (
-                daemon._handle_rift_command(p, g, '', time.monotonic()),
+                taunt_nearest_hostile(daemon, g, p),
                 daemon.sync_vault_snapshots(),
             ),
         ],

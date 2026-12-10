@@ -30,6 +30,7 @@ from . import cluster_store as store_mod
 from . import conquest as conquest_mod
 from . import factions as factions_mod
 from . import mmo_economy as econ
+from . import sandbox as sandbox_mod
 from . import settings_page
 
 AXES: tuple[str, ...] = ('conductivity', 'density', 'resonance', 'stability')
@@ -3137,7 +3138,7 @@ def sync_zone_crafting_objects(
     """Spawn Master Workbench in Hub zones and clickable Resource Veins in non-safe frontier/wilds zones."""
     daemon.zone_craft_nodes = {}
     daemon.zone_workbench = None
-    if daemon.zone.zone_id == 'ebon_hawk' or daemon.zone.kind in ('flashpoint', 'raid'):
+    if sandbox_mod.is_ship_zone(daemon.zone.zone_id) or daemon.zone.kind in ('flashpoint', 'raid'):
         return
 
     bx, by, bz = float(base_pt[0]), float(base_pt[1]), float(base_pt[2])

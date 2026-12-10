@@ -622,6 +622,180 @@ SANDBOX_ZONES = (
 )
 
 EBON_HAWK_ZONE_ID = 'ebo_m12aa'
+
+
+@dataclass(frozen=True)
+class ShipHullSpec:
+    """Unlockable phased starship hull mapped to a verified KotOR I/II interior module (`SHIP-1`)."""
+
+    key: str
+    zone_id: str
+    module_name: str
+    name: str
+    short_name: str
+    game_id: str
+    unlock_cost: int = 0
+    discount_cost: int = 0
+    faction_ids: tuple[str, ...] = ()
+    min_rep: int = 0
+    crafter_discount: bool = False
+    default_unlocked: bool = False
+    blurb: str = ''
+
+
+SHIP_HULLS: tuple[ShipHullSpec, ...] = (
+    ShipHullSpec(
+        key='ship_ebon_hawk',
+        zone_id='ebo_m12aa',
+        module_name='ebo_m12aa',
+        name='Ebon Hawk',
+        short_name='Ebon Hawk',
+        game_id='k1',
+        unlock_cost=0,
+        discount_cost=0,
+        default_unlocked=True,
+        blurb='Legendary Dynamic-class freighter (unlocked for all starters).',
+    ),
+    ShipHullSpec(
+        key='ship_corvette',
+        zone_id='ship_corvette',
+        module_name='end_m01aa',
+        name='Republic Hammerhead Corvette',
+        short_name='Corvette',
+        game_id='k1',
+        unlock_cost=2500,
+        discount_cost=500,
+        faction_ids=('republic_fleet', 'jedi_order'),
+        min_rep=100,
+        blurb='Capital-deck Endar Spire command hull with full War Room & Workbench.',
+    ),
+    ShipHullSpec(
+        key='ship_sith_cruiser',
+        zone_id='ship_sith_cruiser',
+        module_name='lev_m40aa',
+        name='Sith Interdictor Cruiser',
+        short_name='Sith Cruiser',
+        game_id='k1',
+        unlock_cost=3500,
+        discount_cost=750,
+        faction_ids=('sith_academy', 'mandalorians'),
+        min_rep=100,
+        blurb='Heavy Sith dreadnought detention & bridge command deck.',
+    ),
+    ShipHullSpec(
+        key='ship_exile_yacht',
+        zone_id='ship_exile_yacht',
+        module_name='003ebo',
+        name="Exile's Upgraded Freighter",
+        short_name='Exile Yacht',
+        game_id='k2',
+        unlock_cost=4000,
+        discount_cost=1000,
+        crafter_discount=True,
+        blurb='KotOR II upgraded Ebon Hawk refit with specialist engineering bay.',
+    ),
+)
+
+EXTRA_SHIP_ZONES: tuple[SandboxZoneSpec, ...] = (
+    SandboxZoneSpec(
+        'ship_corvette',
+        'Republic Corvette',
+        'Republic Hammerhead Corvette — Command Deck',
+        'ship',
+        'Interior',
+        'Mobile phased Republic Hammerhead base with Galaxy Map, Galactic Vault, and Workbench.',
+        module_name='end_m01aa',
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k1',
+    ),
+    SandboxZoneSpec(
+        'ship_sith_cruiser',
+        'Sith Cruiser',
+        'Sith Interdictor Cruiser — Command Bay',
+        'ship',
+        'Interior',
+        'Mobile phased Sith Interdictor command hull with Galaxy Map, Galactic Vault, and Workbench.',
+        module_name='lev_m40aa',
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k1',
+    ),
+    SandboxZoneSpec(
+        'ship_exile_yacht',
+        'Exile Freighter',
+        "Exile's Freighter — Refit Interior",
+        'ship',
+        'Interior',
+        'Upgraded KotOR II phased starship base with Galaxy Map, Galactic Vault, and Workbench.',
+        module_name='003ebo',
+        is_hub=True,
+        is_safe_zone=True,
+        game_id='k2',
+    ),
+)
+
+SHIP_HULL_BY_KEY: dict[str, ShipHullSpec] = {h.key: h for h in SHIP_HULLS}
+SHIP_HULL_BY_ZONE_ID: dict[str, ShipHullSpec] = {h.zone_id: h for h in SHIP_HULLS}
+SHIP_ZONE_IDS: frozenset[str] = frozenset(h.zone_id for h in SHIP_HULLS)
+SHIP_HULL_ALIASES: dict[str, str] = {
+    'ebon': 'ship_ebon_hawk',
+    'hawk': 'ship_ebon_hawk',
+    'ebon_hawk': 'ship_ebon_hawk',
+    'ebo_m12aa': 'ship_ebon_hawk',
+    'corvette': 'ship_corvette',
+    'hammerhead': 'ship_corvette',
+    'republic': 'ship_corvette',
+    'endar': 'ship_corvette',
+    'end_m01aa': 'ship_corvette',
+    'cruiser': 'ship_sith_cruiser',
+    'interdictor': 'ship_sith_cruiser',
+    'sith': 'ship_sith_cruiser',
+    'leviathan': 'ship_sith_cruiser',
+    'shuttle': 'ship_sith_cruiser',
+    'lev_m40aa': 'ship_sith_cruiser',
+    'yacht': 'ship_exile_yacht',
+    'exile': 'ship_exile_yacht',
+    'freighter': 'ship_exile_yacht',
+    '003ebo': 'ship_exile_yacht',
+}
+
+
+def is_ship_zone(zone_id: str | None) -> bool:
+    return str(zone_id or '').strip().lower() in SHIP_ZONE_IDS
+
+
+def resolve_ship_hull(query: str) -> ShipHullSpec | None:
+    clean = ' '.join(str(query or '').strip().lower().split())
+    if not clean:
+        return None
+    slug = clean.replace('-', '_').replace(' ', '_')
+    if slug in SHIP_HULL_BY_KEY:
+        return SHIP_HULL_BY_KEY[slug]
+    if clean in SHIP_HULL_BY_ZONE_ID:
+        return SHIP_HULL_BY_ZONE_ID[clean]
+    if slug in SHIP_HULL_ALIASES:
+        return SHIP_HULL_BY_KEY.get(SHIP_HULL_ALIASES[slug])
+    for hull in SHIP_HULLS:
+        if len(clean) >= 3 and (
+            clean in hull.key or clean in hull.name.lower() or clean in hull.short_name.lower()
+        ):
+            return hull
+    return None
+
+
+def available_ship_hulls(galaxy_mode: str = 'k1', root=None) -> tuple[ShipHullSpec, ...]:
+    mode = normalize_galaxy_mode(galaxy_mode)
+    out = []
+    for hull in SHIP_HULLS:
+        if mode == 'k1' and hull.game_id != 'k1':
+            continue
+        if mode == 'k2' and hull.game_id != 'k2':
+            continue
+        if root is not None and not zone_installed(root, hull.zone_id):
+            continue
+        out.append(hull)
+    return tuple(out)
 CONTESTABLE_ZONE_KINDS = ('frontier', 'contested', 'wilds')
 UNTAMED_WILDS_ZONES: frozenset[str] = frozenset(('tar_m05aa', 'unk_m41aa', 'korr_m36aa', '401dxn'))
 CONTESTABLE_WARFRONT_ZONES: frozenset[str] = frozenset((
@@ -774,7 +948,7 @@ def starting_worlds_for_mode(galaxy_mode: str = 'k1') -> tuple[dict, ...]:
         return K2_STARTING_WORLDS
     return STARTING_WORLDS
 
-ZONE_BY_ID = {z.zone_id: z for z in SANDBOX_ZONES}
+ZONE_BY_ID = {z.zone_id: z for z in (SANDBOX_ZONES + EXTRA_SHIP_ZONES)}
 
 ZONE_ALIASES = {
     'ebon hawk': 'ebo_m12aa',
@@ -959,7 +1133,7 @@ def resolve_zone(query: str):
         return ZONE_BY_ID.get(ZONE_ALIASES[raw])
     if len(raw) < 3:
         return None
-    for z in SANDBOX_ZONES:
+    for z in SANDBOX_ZONES + EXTRA_SHIP_ZONES:
         if raw in z.zone_id or raw in z.label.lower() or raw in z.planet.lower():
             return z
     return None
@@ -968,7 +1142,7 @@ def resolve_zone(query: str):
 def same_planet_zones(zone_id: str) -> list[SandboxZoneSpec]:
     """Return other zones on the same planet, placing its Spaceport first."""
     cur = ZONE_BY_ID.get(str(zone_id or '').strip().lower())
-    if cur is None or cur.zone_id == EBON_HAWK_ZONE_ID or cur.kind in ('flashpoint', 'raid'):
+    if cur is None or is_ship_zone(cur.zone_id) or cur.kind in ('flashpoint', 'raid'):
         return []
     spaceport_id = PLANET_SPACEPORT.get(cur.planet, '')
     out = [z for z in SANDBOX_ZONES if z.planet == cur.planet and z.zone_id != cur.zone_id]
@@ -977,7 +1151,7 @@ def same_planet_zones(zone_id: str) -> list[SandboxZoneSpec]:
 
 
 def validate_travel_route(from_zone_id: str, to_zone_id: str) -> tuple[bool, str]:
-    """Enforce realistic KOTOR travel: cross-planet travel requires boarding the Ebon Hawk."""
+    """Enforce realistic KOTOR travel: cross-planet travel requires boarding a phased starship hull."""
     fz = ZONE_BY_ID.get(str(from_zone_id or '').strip().lower())
     tz = ZONE_BY_ID.get(str(to_zone_id or '').strip().lower())
     if fz is None or tz is None:
@@ -985,11 +1159,13 @@ def validate_travel_route(from_zone_id: str, to_zone_id: str) -> tuple[bool, str
     if fz.zone_id == tz.zone_id:
         return (False, 'already_here')
     spaceports = set(PLANET_SPACEPORT.values())
-    if tz.zone_id == EBON_HAWK_ZONE_ID:
+    if is_ship_zone(fz.zone_id) and is_ship_zone(tz.zone_id):
+        return (True, 'ship_transfer')
+    if is_ship_zone(tz.zone_id):
         if fz.zone_id in spaceports or fz.kind in ('flashpoint', 'raid'):
             return (True, 'board_ebon_hawk')
         return (False, 'need_spaceport')
-    if fz.zone_id == EBON_HAWK_ZONE_ID:
+    if is_ship_zone(fz.zone_id):
         if tz.zone_id in spaceports or tz.kind in ('flashpoint', 'raid'):
             return (True, 'disembark_ebon_hawk')
         return (False, 'ship_lands_at_spaceport')

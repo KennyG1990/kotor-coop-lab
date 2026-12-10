@@ -694,15 +694,34 @@ class WorldDirectorMixin:
                 self.host.cmd('autoskipenable 0')
             except RuntimeError:
                 pass
-        if self.zone.is_safe_zone:
+        strip_non_ebon_ship_npcs = (
+            sandbox_mod.is_ship_zone(self.zone.zone_id)
+            and self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID
+        )
+        if self.zone.is_safe_zone or strip_non_ebon_ship_npcs:
+            protected_ids = {self.leader_id, self.player_id}
+            for rec in (getattr(self, 'hub_legends', None) or {}).values():
+                if isinstance(rec, dict) and int(rec.get('id') or 0) > 0:
+                    protected_ids.add(int(rec['id']))
+            qb = getattr(self, 'quest_broker', None)
+            if isinstance(qb, dict) and int(qb.get('id') or 0) > 0:
+                protected_ids.add(int(qb['id']))
+            hmgr = getattr(self, 'holodeck_mgr', None)
+            if hmgr is not None and hasattr(hmgr, 'active_mob_ids'):
+                protected_ids.update(int(mid) for mid in hmgr.active_mob_ids() if int(mid) > 0)
             for obj in dump.get('nearby') or ():
                 if not isinstance(obj, dict) or obj.get('type') != 'creature' or obj.get('dead'):
                     continue
                 oid = int(obj.get('id') or 0)
-                if oid <= 0 or oid in (self.leader_id, self.player_id) or obj.get('isGuest'):
+                if oid <= 0 or oid in protected_ids or obj.get('isGuest'):
                     continue
                 tag_low = str(obj.get('tag') or '').strip().lower()
-                if tag_low in self._SAFE_ZONE_STORY_AMBUSHER_TAGS and oid not in self._removed_story_ids:
+                if tag_low.startswith(('mmo_', 'p2legend_', 'merc_', 'holo_')):
+                    continue
+                should_strip = strip_non_ebon_ship_npcs or (
+                    self.zone.is_safe_zone and tag_low in self._SAFE_ZONE_STORY_AMBUSHER_TAGS
+                )
+                if should_strip and oid not in self._removed_story_ids:
                     self._removed_story_ids.add(oid)
                     try:
                         self._sandbox_op('remove_object', oid)
@@ -721,23 +740,22 @@ class WorldDirectorMixin:
                 avoid.append((float(rpos[0]), float(rpos[1])))
 
         offsets = ((0.0, 0.0),) if role == 'rift_holo' else (
-            (0.0, 0.0), (2.4, 1.8), (-2.4, 1.8), (3.2, -2.2), (-3.2, -2.2), (-4.5, 4.0), (4.5, -3.5), (0.0, 5.2)
+            (0.0, 0.0), (2.8, 0.0), (-2.8, 0.0), (0.0, 2.8), (0.0, -2.8),
+            (4.8, 0.0), (-4.8, 0.0), (0.0, 4.8), (0.0, -4.8),
+            (2.6, 2.0), (-2.6, 2.0), (2.6, -2.0), (-2.6, -2.0),
         )
-        res = None
-        oid = 0
+        base_xy = avoid[0] if avoid else None
+        best_oid = 0
+        best_res = None
+        best_pt = seed_pos
+        best_score = None
         try:
             for idx_o, (dx, dy) in enumerate(offsets):
                 cand_pt = seed_pos if idx_o == 0 else (px + dx, py + dy, pz)
                 if role != 'rift_holo' and any(math.hypot(cand_pt[0] - ax, cand_pt[1] - ay) < 2.2 for ax, ay in avoid):
-                    # Try further offsets before accepting a tight spot
-                    if idx_o < len(offsets) - 1:
+                    # Skip tight candidate coordinates unless we have no clear fallback yet.
+                    if idx_o < len(offsets) - 1 or best_oid > 0:
                         continue
-                if oid > 0:
-                    try:
-                        self._sandbox_op('remove_object', oid)
-                    except RuntimeError:
-                        pass
-                    oid = 0
                 cand_res = self._sandbox_op(
                     'spawn_placeable',
                     int(appearance),
@@ -752,30 +770,52 @@ class WorldDirectorMixin:
                 cand_id = int((cand_res or {}).get('id') or 0)
                 if cand_id <= 0:
                     continue
-                res = cand_res
-                oid = cand_id
-                rx, ry = res.get('x'), res.get('y')
+                rx, ry = cand_res.get('x'), cand_res.get('y')
                 ax_pt = (float(rx), float(ry)) if (rx is not None and ry is not None) else (cand_pt[0], cand_pt[1])
-                too_close = role != 'rift_holo' and any(math.hypot(ax_pt[0] - ax, ax_pt[1] - ay) < 2.0 for ax, ay in avoid)
-                if ('wall_hugged' not in res or bool(res.get('wall_hugged'))) and not too_close:
+                d_base = math.hypot(ax_pt[0] - base_xy[0], ax_pt[1] - base_xy[1]) if base_xy is not None else 99.0
+                d_min = min((math.hypot(ax_pt[0] - ax, ax_pt[1] - ay) for ax, ay in avoid), default=99.0)
+                wall_ok = ('wall_hugged' not in cand_res or bool(cand_res.get('wall_hugged')))
+                score = (
+                    1 if d_base >= 1.8 else 0,
+                    1 if d_min >= 2.0 else 0,
+                    1 if wall_ok else 0,
+                    round(min(d_base, 6.0), 2),
+                    round(min(d_min, 6.0), 2),
+                )
+                if best_score is None or score > best_score:
+                    if best_oid > 0:
+                        try:
+                            self._sandbox_op('remove_object', best_oid)
+                        except RuntimeError:
+                            pass
+                    best_oid = cand_id
+                    best_res = cand_res
+                    best_pt = cand_pt
+                    best_score = score
+                else:
+                    try:
+                        self._sandbox_op('remove_object', cand_id)
+                    except RuntimeError:
+                        pass
+                if wall_ok and d_min >= 2.0 and d_base >= 1.8:
                     break
-            if oid > 0 and isinstance(res, dict):
-                rx = res.get('x')
-                ry = res.get('y')
-                rz = res.get('z')
+            if best_oid > 0 and isinstance(best_res, dict):
+                rx = best_res.get('x')
+                ry = best_res.get('y')
+                rz = best_res.get('z')
                 actual_pos = (
                     (float(rx), float(ry), float(rz))
                     if (rx is not None and ry is not None and rz is not None)
-                    else seed_pos
+                    else best_pt
                 )
                 rec = dict(
-                    id=oid,
+                    id=best_oid,
                     tag=tag,
                     role=role,
                     name=name,
                     pos=actual_pos,
                     appearance=int(appearance),
-                    wall_hugged=bool((res or {}).get('wall_hugged', False)),
+                    wall_hugged=bool((best_res or {}).get('wall_hugged', False)),
                 )
                 self.terminals[role] = rec
                 return rec
@@ -853,11 +893,21 @@ class WorldDirectorMixin:
                     pass
         return relocated
 
-    def _spawn_hub_terminals(self, base_pt, nearby, safe_zone_active: bool):
+    def _spawn_hub_terminals(self, base_pt, nearby, safe_zone_active: bool, walkable_pts=()):
         bx, by, bz = float(base_pt[0]), float(base_pt[1]), float(base_pt[2])
         occupied_terms = []
         avoid = [base_pt]
-        if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+        if sandbox_mod.is_ship_zone(self.zone.zone_id):
+            non_ebon_ship = self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID
+
+            def _ship_seed(fallback_pt):
+                if non_ebon_ship and walkable_pts:
+                    scratch = list(avoid) + list(occupied_terms)
+                    return self._pick_clear_hub_spot(
+                        base_pt, walkable_pts, scratch, min_base=2.8, max_base=11.0, min_sep=2.4,
+                    )
+                return fallback_pt
+
             try:
                 self._sandbox_op('phase', 'isolate', 1)
             except RuntimeError:
@@ -881,7 +931,7 @@ class WorldDirectorMixin:
                             id=gmid,
                             tag=str(obj.get('tag') or 'GalaxyMap'),
                             role='galaxy_map',
-                            name='Ebon Hawk Galaxy Map',
+                            name='Starship Galaxy Map',
                             pos=gmpos,
                         )
                         occupied_terms.append(gmpos)
@@ -891,42 +941,42 @@ class WorldDirectorMixin:
             if 'galaxy_map' not in self.terminals:
                 rec = self._spawn_placeable_terminal(
                     self.PLC_COMP_PANEL, 'mmo_galaxy_map', 'galaxy_map',
-                    (bx - 1.8, by - 1.2, bz),
-                    'Ebon Hawk Galaxy Map',
+                    _ship_seed((bx - 1.8, by - 1.2, bz)),
+                    'Starship Galaxy Map',
                     avoid_pts=avoid,
                 )
                 if rec:
                     occupied_terms.append(rec['pos'])
             ramp_pos = (
                 (62.5, 51.5, 1.8)
-                if math.hypot(bx - 52.8, by - 75.7) < 25.0
-                else (bx + 2.8, by - 2.0, bz)
+                if (not non_ebon_ship and math.hypot(bx - 52.8, by - 75.7) < 25.0)
+                else _ship_seed((bx + 2.8, by - 2.0, bz))
             )
             rec = self._spawn_placeable_terminal(
                 self.PLC_INFO_TERMINAL, 'mmo_ebon_ramp', 'ebon_ramp',
                 ramp_pos,
                 'Boarding Ramp Control',
-                avoid_pts=avoid,
+                avoid_pts=avoid + occupied_terms,
             )
             if rec:
                 occupied_terms.append(rec['pos'])
             kolto_pos = (
                 (49.8, 57.5, 1.8)
-                if math.hypot(bx - 52.8, by - 75.7) < 25.0
-                else (bx - 2.5, by - 2.5, bz)
+                if (not non_ebon_ship and math.hypot(bx - 52.8, by - 75.7) < 25.0)
+                else _ship_seed((bx - 2.5, by - 2.5, bz))
             )
             rec = self._spawn_placeable_terminal(
                 self.PLC_FOOTLOCKER, 'mmo_kolto_tank', 'kolto_tank',
                 kolto_pos,
                 'Ship Kolto Locker',
-                avoid_pts=avoid,
+                avoid_pts=avoid + occupied_terms,
             )
             if rec:
                 occupied_terms.append(rec['pos'])
             holo_pos = (
                 (49.8, 61.2, 1.8)
-                if math.hypot(bx - 52.8, by - 75.7) < 25.0
-                else (bx + 2.0, by + 2.6, bz)
+                if (not non_ebon_ship and math.hypot(bx - 52.8, by - 75.7) < 25.0)
+                else _ship_seed((bx + 2.0, by + 2.6, bz))
             )
             rec_holo = self._spawn_placeable_terminal(
                 self.PLC_INFO_TERMINAL, 'mmo_holodeck', 'holodeck_term',
@@ -936,6 +986,32 @@ class WorldDirectorMixin:
             )
             if rec_holo:
                 occupied_terms.append(rec_holo['pos'])
+            vault_pos = (
+                (55.4, 59.5, 1.8)
+                if (not non_ebon_ship and math.hypot(bx - 52.8, by - 75.7) < 25.0)
+                else _ship_seed((bx - 3.6, by + 1.8, bz))
+            )
+            rec_vault = self._spawn_placeable_terminal(
+                self.PLC_FOOTLOCKER, 'mmo_ship_vault', 'ship_vault',
+                vault_pos,
+                'Ship Galactic Vault',
+                avoid_pts=avoid + occupied_terms,
+            )
+            if rec_vault:
+                occupied_terms.append(rec_vault['pos'])
+            bench_pos = (
+                (57.8, 56.2, 1.8)
+                if (not non_ebon_ship and math.hypot(bx - 52.8, by - 75.7) < 25.0)
+                else _ship_seed((bx + 3.8, by + 1.2, bz))
+            )
+            rec_bench = self._spawn_placeable_terminal(
+                self.PLC_COMP_PANEL, 'mmo_ship_workbench', 'craft_bench',
+                bench_pos,
+                'Starship Master Workbench',
+                avoid_pts=avoid + occupied_terms,
+            )
+            if rec_bench:
+                occupied_terms.append(rec_bench['pos'])
         elif self.zone.is_hub and self.zone.is_safe_zone:
             is_spaceport = self.zone.zone_id in sandbox_mod.PLANET_SPACEPORT.values()
             t_role = 'ebon_board' if is_spaceport else 'local_transit'
@@ -1150,7 +1226,7 @@ class WorldDirectorMixin:
 
         safe_zone_active = self._zone_is_safe()
         occupied_hub = [base_pt]
-        occupied_hub.extend(self._spawn_hub_terminals(base_pt, nearby, safe_zone_active))
+        occupied_hub.extend(self._spawn_hub_terminals(base_pt, nearby, safe_zone_active, walkable_pts=walkable_pts))
 
         hq_spec, hq_npcs = factions_mod.hq_npcs_for_zone(self.zone.zone_id, galaxy_mode=self.config.galaxy_mode)
         if hq_npcs:
@@ -1203,7 +1279,7 @@ class WorldDirectorMixin:
                     id=info['id'], tag=npc['tag'], name=npc['name'], role=npc['role'], talkRequests=0, pos=list(spot)
                 )
 
-        if self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID and self.zone.kind not in ('flashpoint', 'raid'):
+        if not sandbox_mod.is_ship_zone(self.zone.zone_id) and self.zone.kind not in ('flashpoint', 'raid'):
             flavor = dq_mod.PLANET_FLAVOR.get(self.zone.planet, dq_mod.PLANET_FLAVOR['Taris'])
             hunt_z = sandbox_mod.PLANET_HUNTING_ZONE.get(self.zone.planet)
             self.board_offers = dq_mod.generate_board_offers(

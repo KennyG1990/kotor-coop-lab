@@ -39,7 +39,7 @@ class ChatAndInteractionsMixin:
     @staticmethod
     def _diegetic_redirect_hint(vlow: str) -> str:
         if vlow in ('!travel', '!zones', '!flashpoint', '!raid', '!board'):
-            return "Use the Ebon Hawk Docking Terminal at any Spaceport for off-world travel, or use Local Transit / exits on-planet."
+            return "Use your Starship / Ebon Hawk Docking Terminal at any Spaceport for off-world travel, or use Local Transit / exits on-planet."
         if vlow in ('!conquest', '!warmap', '!councils'):
             return "Inspect Warfronts & Faction Councils at a Control Beacon, Ebon Hawk Ramp, or Comlink."
         if vlow in ('!shop', '!buy', '!sell', '!bank', '!vendor', '!vendors', '!bazaar', '!trade'):
@@ -253,7 +253,7 @@ class ChatAndInteractionsMixin:
                 except RuntimeError:
                     pass
 
-            if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            if sandbox_mod.is_ship_zone(self.zone.zone_id):
                 phase_id = int(self._ship_instance_for(gname)['phase_id'])
                 if do_force or self._synced_phase.get(gname) != phase_id:
                     try:
@@ -464,6 +464,7 @@ class ChatAndInteractionsMixin:
                 prec['guild_tag'] = ''
                 self._dirty_players.add(speaker)
                 self._save_players()
+                self._enforce_ship_access_on_membership_change(speaker, self._find_guest_by_name(clients, speaker), clients)
             self._say(msg)
             return
         if sub == 'kick' and len(parts) >= 2:
@@ -480,6 +481,7 @@ class ChatAndInteractionsMixin:
                 kprec['guild_tag'] = ''
                 self._dirty_players.add(tname)
                 self._save_players()
+                self._enforce_ship_access_on_membership_change(tname, target, clients)
             self._say(msg)
             return
         self._say(f"{speaker}: usage '!guild <create <TAG> <Name> | invite <p> | accept | leave | kick <p> | roster>' or '!g <msg>'.")
@@ -559,7 +561,7 @@ class ChatAndInteractionsMixin:
                 self._synced_party[speaker] = pid
             except RuntimeError:
                 pass
-            if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            if sandbox_mod.is_ship_zone(self.zone.zone_id):
                 self._sync_guest_party_and_pvp(clients, time.monotonic(), force_names=(speaker,))
             self._say(f"[PARTY] {speaker} formed Party #{pid}!")
             return party
@@ -634,7 +636,7 @@ class ChatAndInteractionsMixin:
                 return None
             self.party_invites.pop(speaker, None)
             prev_dest = None
-            if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            if sandbox_mod.is_ship_zone(self.zone.zone_id):
                 prev_dest = self._ship_instance_for(party['leader'])['ship_planet']
             party['members'].append(speaker)
             prec = self._ensure_player(speaker, mark_dirty=True)
@@ -649,7 +651,7 @@ class ChatAndInteractionsMixin:
                 self._synced_party[speaker] = pid
             except RuntimeError:
                 pass
-            if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            if sandbox_mod.is_ship_zone(self.zone.zone_id):
                 self._sync_guest_party_and_pvp(clients, time.monotonic(), force_names=tuple(party['members']))
             if hasattr(self, 'merc_mgr') and self.merc_mgr is not None:
                 self.merc_mgr.enforce_party_cap(self, party['members'], reason=f'{speaker} joined party')
@@ -661,7 +663,7 @@ class ChatAndInteractionsMixin:
             prev_members = list(prev_party['members']) if prev_party else []
             prev_dest = (
                 self._ship_instance_for(prev_party['leader'])['ship_planet']
-                if (prev_party and self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID)
+                if (prev_party and sandbox_mod.is_ship_zone(self.zone.zone_id))
                 else ''
             )
             pid = self._leave_party_by_name(speaker, clients=clients, silent=False)
@@ -672,7 +674,8 @@ class ChatAndInteractionsMixin:
                     prec = self._ensure_player(speaker, mark_dirty=True)
                     prec['ship_planet'] = prev_dest
                     self._save_players()
-                if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+                self._enforce_ship_access_on_membership_change(speaker, guest_entry, clients)
+                if sandbox_mod.is_ship_zone(self.zone.zone_id):
                     self._sync_guest_party_and_pvp(clients, time.monotonic(), force_names=tuple(prev_members or [speaker]))
             return pid
 
@@ -694,7 +697,7 @@ class ChatAndInteractionsMixin:
             prev_members = list(party['members'])
             prev_dest = (
                 self._ship_instance_for(party['leader'])['ship_planet']
-                if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID
+                if sandbox_mod.is_ship_zone(self.zone.zone_id)
                 else ''
             )
             self._leave_party_by_name(target_member, clients=clients, silent=True)
@@ -702,7 +705,9 @@ class ChatAndInteractionsMixin:
                 mp = self._ensure_player(target_member, mark_dirty=True)
                 mp['ship_planet'] = prev_dest
                 self._save_players()
-            if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+            t_guest = self._find_guest_by_name(clients, target_member)
+            self._enforce_ship_access_on_membership_change(target_member, t_guest, clients)
+            if sandbox_mod.is_ship_zone(self.zone.zone_id):
                 self._sync_guest_party_and_pvp(clients, time.monotonic(), force_names=tuple(prev_members))
             self._say(f"[PARTY] {speaker} removed {target_member} from Party #{party['id']}.")
             return party
@@ -1163,19 +1168,19 @@ class ChatAndInteractionsMixin:
                     self._apply_starting_world(speaker, guest, arg, allow_already_chosen=False)
                 continue
             elif vlow == '!flashpoint':
-                if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+                if sandbox_mod.is_ship_zone(self.zone.zone_id):
                     sinfo = self._ship_instance_for(speaker, refresh_owner=True)
                     if not sinfo['is_captain']:
                         self._say_to_player(
                             speaker,
                             guest,
-                            f"[EBON HAWK] Only Party Leader {sinfo['owner']} can launch Flashpoints from {sinfo['owner']}'s Ebon Hawk.",
+                            f"[STARSHIP] Only Party Leader {sinfo['owner']} can launch Flashpoints from {sinfo['owner']}'s {sinfo['hull_name']}.",
                         )
                         continue
                     self._chart_ebon_hawk_course(speaker, 'fp_enclave', clients)
                     self._disembark_ebon_hawk_crew(speaker, guest, 'fp_enclave', clients)
                 else:
-                    self._say(f"[EBON HAWK REQUIRED] {speaker}: board the Ebon Hawk ('!board' at any Spaceport) and chart Flashpoint from the Galaxy Map.")
+                    self._say(f"[STARSHIP REQUIRED] {speaker}: board your Starship ('!board' at any Spaceport) and chart Flashpoint from the Galaxy Map.")
                 continue
             elif vlow == '!raid':
                 if self.flashpoint is None:
@@ -1200,8 +1205,53 @@ class ChatAndInteractionsMixin:
                         f"[RAID STATUS] Stage {self.flashpoint.stage} | Clears {self.flashpoint.clears} | Wipe Resets {getattr(self.flashpoint, 'wipe_resets', 0)} | {title} — {detail}",
                     )
                 continue
+            elif vlow == '!ship':
+                s_parts = arg.strip().split()
+                s_sub = s_parts[0].lower() if s_parts else 'list'
+                s_rest = ' '.join(s_parts[1:]).strip() if len(s_parts) > 1 else ''
+                if s_sub in ('menu', 'hangar'):
+                    cid_s = guest.get('id')
+                    if cid_s is not None:
+                        comlink_mod.open_ship_hangar_menu(self, int(cid_s), speaker, guest)
+                elif s_sub in ('list', 'hulls', 'status'):
+                    unlocked = set(self._player_unlocked_ships(self._ensure_player(speaker, refresh_from_disk=True)))
+                    active_key = self._active_ship_hull_for(speaker).key
+                    rows = []
+                    for h in self._available_ship_hulls():
+                        if h.key in unlocked:
+                            tag = '[ACTIVE]' if h.key == active_key else '[OWNED]'
+                        else:
+                            cost_val, _disc = self._effective_hull_unlock_cost(speaker, h)
+                            tag = f'[{cost_val} cr]'
+                        rows.append(f"{h.short_name} ({h.key}) {tag}")
+                    self._say_to_player(
+                        speaker,
+                        guest,
+                        "[STARSHIP HANGAR] " + " | ".join(rows) + " :: Use '!ship unlock <hull>', '!ship select <hull>', '!ship invite <player>', '!ship kick <player>', '!ship board [owner]'.",
+                    )
+                elif s_sub == 'unlock' and s_rest:
+                    _ok, msg = self._unlock_ship_hull(speaker, guest, s_rest)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub in ('select', 'switch', 'active') and s_rest:
+                    _ok, msg = self._select_ship_hull(speaker, guest, s_rest)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub == 'invite' and s_rest:
+                    _ok, msg = self._invite_to_ship(speaker, guest, s_rest, clients)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub in ('kick', 'uninvite', 'revoke') and s_rest:
+                    _ok, msg = self._kick_from_ship(speaker, guest, s_rest, clients)
+                    self._say_to_player(speaker, guest, msg)
+                elif s_sub == 'board':
+                    self._board_ship(speaker, guest, s_rest, clients=clients)
+                else:
+                    self._say_to_player(
+                        speaker,
+                        guest,
+                        "[STARSHIP] Usage: '!ship list', '!ship unlock <hull>', '!ship select <hull>', '!ship invite <player>', '!ship kick <player>', '!ship board [owner]', '!ship menu'.",
+                    )
+                continue
             elif vlow == '!board' and not arg:
-                self._travel_to_zone(speaker, sandbox_mod.EBON_HAWK_ZONE_ID, guest_entry=guest)
+                self._board_ship(speaker, guest, '', clients=clients)
                 continue
             elif vlow in ('!jobs', '!board', '!case', '!verdict'):
                 prec = self._ensure_player(speaker)
@@ -1233,7 +1283,7 @@ class ChatAndInteractionsMixin:
                         extra = f" | Body={bool(q0.get('corpse_examined'))} Clue={bool(q0.get('evidence_examined'))}" if q0.get('archetype') == 'murder_investigation' else ''
                         self._say(f"[CASE] {speaker}: '{q0['title']}'{extra} -> {q0.get('briefing') or q0.get('objective') or ''}")
                     continue
-                if not self.board_offers and self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID:
+                if not self.board_offers and not sandbox_mod.is_ship_zone(self.zone.zone_id):
                     cmgr = getattr(self, 'conquest_mgr', None)
                     t_snap = cmgr.get_territory(self.zone.zone_id) if cmgr is not None else None
                     self.board_offers = story_mod.StoryDirector.compose_offers_for_player(
@@ -1705,13 +1755,13 @@ class ChatAndInteractionsMixin:
             elif vlow == '!loot':
                 self._claim_nearby_chest(guest, time.monotonic())
             elif vlow == '!travel':
-                if self.zone.zone_id == sandbox_mod.EBON_HAWK_ZONE_ID:
+                if sandbox_mod.is_ship_zone(self.zone.zone_id):
                     sinfo = self._ship_instance_for(speaker, refresh_owner=True)
                     if not sinfo['is_captain']:
                         self._say_to_player(
                             speaker,
                             guest,
-                            f"[EBON HAWK] Only Party Leader {sinfo['owner']} can pilot {sinfo['owner']}'s Ebon Hawk (or '!party leave' to fly solo).",
+                            f"[STARSHIP] Only Party Leader {sinfo['owner']} can pilot {sinfo['owner']}'s {sinfo['hull_name']} (or '!party leave' to fly solo).",
                         )
                         continue
                     spec_dest = sandbox_mod.resolve_zone(arg)
@@ -1988,23 +2038,25 @@ class ChatAndInteractionsMixin:
                 if role == 'shuttle_term':
                     if self.zone.kind in ('flashpoint', 'raid'):
                         sinfo = self._ship_instance_for(pname, refresh_owner=True)
+                        hull_name = sinfo.get('hull_name') or 'Ebon Hawk'
+                        hull_short = sinfo.get('hull_short') or 'Ebon Hawk'
                         row_lbl = (
-                            f"1. Board {sinfo['owner'][:18]}'s Ebon Hawk"[:62]
+                            f"1. Board {sinfo['owner'][:18]}'s {hull_short}"[:62]
                             if (sinfo['mode'] == 'party' and not sinfo['is_captain'])
-                            else '1. Board Your Ebon Hawk (Extract)'
+                            else f'1. Board Your {hull_short} (Extract)'[:62]
                         )
                         hdr_lbl = 'RAID EXTRACTION' if self.zone.kind == 'raid' else 'FLASHPOINT EXTRACTION'
                         spec = {
-                            'button': 'Ebon Hawk',
+                            'button': hull_short[:24],
                             'title': hdr_lbl,
-                            'text': f'Active Operation: {self.zone.label}\n\nBoard the Ebon Hawk to extract from the operation:',
+                            'text': f'Active Operation: {self.zone.label}\n\nBoard the {hull_name} to extract from the operation:',
                             'rows': [
                                 row_lbl,
                             ],
                             'back': 'Close',
                         }
                         callbacks = [
-                            lambda g=guest, p=pname: self._travel_to_zone(p, sandbox_mod.EBON_HAWK_ZONE_ID, guest_entry=g),
+                            lambda g=guest, p=pname, cl=clients: self._board_ship(p, g, '', clients=cl),
                         ]
                         self.send_remote_menu(int(cid), spec, callbacks)
                         continue
@@ -2013,34 +2065,43 @@ class ChatAndInteractionsMixin:
                 local_zones = sandbox_mod.same_planet_zones(self.zone.zone_id)
                 if role == 'ebon_board':
                     sinfo = self._ship_instance_for(pname, refresh_owner=True)
+                    hull_name = sinfo.get('hull_name') or 'Ebon Hawk'
+                    hull_short = sinfo.get('hull_short') or 'Ebon Hawk'
                     if sinfo['mode'] == 'party' and not sinfo['is_captain']:
-                        row_board = f"1. Board {sinfo['owner'][:16]}'s Ebon Hawk"[:62]
+                        row_board = f"1. Board {sinfo['owner'][:16]}'s {hull_short}"[:62]
                         board_desc = (
-                            f"Docked Sector: {self.zone.label}\n\n"
-                            f"Walk onto Party Leader {sinfo['owner']}'s Ebon Hawk to travel together:"
+                            f"Docked Sector: {self.zone.label}\n"
+                            f"Active Hull: {hull_name}\n\n"
+                            f"Walk onto Party Leader {sinfo['owner']}'s {hull_name} to travel together:"
                         )
                     elif sinfo['mode'] == 'party':
-                        row_board = '1. Board Your Ebon Hawk (Party)'
+                        row_board = f'1. Board Your {hull_short} (Party)'[:62]
                         board_desc = (
-                            f"Docked Sector: {self.zone.label}\n\n"
-                            f"Board your Ebon Hawk. Party members walking aboard travel with you:"
+                            f"Docked Sector: {self.zone.label}\n"
+                            f"Active Hull: {hull_name}\n\n"
+                            f"Board your {hull_name}. Party members walking aboard travel with you:"
                         )
                     else:
-                        row_board = '1. Board Your Ebon Hawk (Solo)'
+                        row_board = f'1. Board Your {hull_short} (Solo)'[:62]
                         board_desc = (
-                            f"Docked Sector: {self.zone.label}\n\n"
-                            f"Board your own private Ebon Hawk instance to travel solo:"
+                            f"Docked Sector: {self.zone.label}\n"
+                            f"Active Hull: {hull_name}\n\n"
+                            f"Board your own private {hull_name} instance (or switch hulls in Hangar):"
                         )
                     rows = [row_board]
                     callbacks = [
-                        lambda g=guest, p=pname: self._travel_to_zone(p, sandbox_mod.EBON_HAWK_ZONE_ID, guest_entry=g),
+                        lambda g=guest, p=pname, cl=clients: self._board_ship(p, g, '', clients=cl),
                     ]
-                    for idx_z, sz in enumerate(local_zones[:4], 2):
+                    for idx_z, sz in enumerate(local_zones[:3], 2):
                         rows.append(f'{idx_z}. Travel: {sz.label}'[:62])
                         callbacks.append(lambda g=guest, p=pname, z=sz.zone_id: self._travel_to_zone(p, z, guest_entry=g))
+                    hangar_idx = len(rows) + 1
+                    rows.append(f'{hangar_idx}. Starship Hangar & Hulls (>Ship)'[:62])
+                    callbacks.append(lambda c=int(cid), p=pname, g=guest: comlink_mod.open_ship_hangar_menu(self, c, p, g))
+                    hull_key = sinfo.get('hull_key') or 'ship_ebon_hawk'
                     spec = {
-                        'button': 'Ebon Hawk',
-                        'title': 'EBON HAWK DOCKING BAY',
+                        'button': 'Starship Bay',
+                        'title': 'EBON HAWK DOCKING BAY' if hull_key == 'ship_ebon_hawk' else 'STARSHIP DOCKING BAY',
                         'text': board_desc,
                         'rows': rows,
                         'back': 'Close',
@@ -2069,6 +2130,8 @@ class ChatAndInteractionsMixin:
                 self._open_galaxy_map_menu(int(cid), pname, guest, clients, page=1)
             elif role == 'ebon_ramp':
                 sinfo = self._ship_instance_for(pname, refresh_owner=True)
+                hull_name = sinfo.get('hull_name') or 'Ebon Hawk'
+                hull_short = sinfo.get('hull_short') or 'Ebon Hawk'
                 dest_id = sinfo['ship_planet']
                 dest_spec = sandbox_mod.ZONE_BY_ID.get(dest_id)
                 dest_lbl = (dest_spec.label if dest_spec else dest_id)[:40]
@@ -2079,32 +2142,40 @@ class ChatAndInteractionsMixin:
                     )
                     row1 = f'1. Disembark Crew ({max(1, aboard_n)}): {dest_lbl}'[:62]
                     ramp_txt = (
-                        f"Your Ebon Hawk — Plotted Course: {dest_lbl}\n\n"
+                        f"Your {hull_name} — Plotted Course: {dest_lbl}\n\n"
                         f"Launch down the ramp to travel together with your Strike Party ({max(1, aboard_n)} aboard), or re-chart the Galaxy Map:"
                     )
                     row2 = '2. Open Cockpit Galaxy Map'
                 elif sinfo['mode'] == 'party':
                     row1 = f'1. Step Off Ramp Alone: {dest_lbl}'[:62]
                     ramp_txt = (
-                        f"{sinfo['owner']}'s Ebon Hawk — Plotted Course: {dest_lbl}\n\n"
+                        f"{sinfo['owner']}'s {hull_name} — Plotted Course: {dest_lbl}\n\n"
                         f"Party Leader {sinfo['owner']} flies the ship cleanly for everyone aboard, or you may step off alone:"
+                    )
+                    row2 = "2. View Captain's Nav Console"
+                elif sinfo['mode'] in ('visitor', 'guild', 'guest'):
+                    row1 = f'1. Disembark From Ship: {dest_lbl}'[:62]
+                    ramp_txt = (
+                        f"{sinfo['owner']}'s {hull_name} ({sinfo['mode'].title()}) — Plotted Course: {dest_lbl}\n\n"
+                        f"Walk down the boarding ramp to disembark back to port:"
                     )
                     row2 = "2. View Captain's Nav Console"
                 else:
                     row1 = f'1. Disembark Solo: {dest_lbl}'[:62]
                     ramp_txt = (
-                        f"Your Ebon Hawk (Solo) — Plotted Course: {dest_lbl}\n\n"
+                        f"Your {hull_name} (Solo) — Plotted Course: {dest_lbl}\n\n"
                         f"Walk down the ramp to land solo at this destination, or re-chart the Galaxy Map:"
                     )
                     row2 = '2. Open Cockpit Galaxy Map'
                 spec = {
                     'button': 'Boarding Ramp',
-                    'title': 'EBON HAWK BOARDING RAMP',
+                    'title': f"{hull_short.upper()} BOARDING RAMP"[:40],
                     'text': ramp_txt,
                     'rows': [
                         row1,
                         row2,
                         '3. Galactic War Map (>Conquest)',
+                        '4. Starship Hangar & Hulls (>Ship)',
                     ],
                     'back': 'Close',
                 }
@@ -2117,6 +2188,7 @@ class ChatAndInteractionsMixin:
                         ),
                         lambda c=int(cid), p=pname, g=guest, cl=clients: self._open_galaxy_map_menu(c, p, g, cl, page=1),
                         lambda c=int(cid), p=pname, g=guest: comlink_mod.open_conquest_map_menu(self, c, p, g, page=0),
+                        lambda c=int(cid), p=pname, g=guest: comlink_mod.open_ship_hangar_menu(self, c, p, g),
                     ],
                 )
             elif role == 'kolto_tank':
@@ -2150,10 +2222,12 @@ class ChatAndInteractionsMixin:
                 )
             elif role == 'ops_board':
                 comlink_mod.open_main_comlink(self, int(cid), pname, guest)
+            elif role == 'ship_vault':
+                comlink_mod.open_bank_menu(self, int(cid), pname, guest)
             elif role == 'module_transition':
                 target_mod = str(ev.get('tag') or '').strip().lower()
-                if target_mod == sandbox_mod.EBON_HAWK_ZONE_ID:
-                    self._travel_to_zone(pname, sandbox_mod.EBON_HAWK_ZONE_ID, guest_entry=guest)
+                if target_mod == sandbox_mod.EBON_HAWK_ZONE_ID or sandbox_mod.is_ship_zone(target_mod):
+                    self._board_ship(pname, guest, '', clients=clients)
                 elif target_mod in sandbox_mod.ZONE_BY_ID:
                     self._travel_to_zone(pname, target_mod, guest_entry=guest)
                 else:

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "SHIP-1"
+  ],
+  "status": "VERIFIED",
+  "checks": {
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_ship_hulls.py",
+        "tests/test_all_39_zones_integrity.py",
+        "tests/test_diegetic.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 55,
+      "total_failed": 0,
+      "duration_sec": 29.59
+    },
+    "live_headless_opengl_ship_corvette": {
+      "passed": true,
+      "zone_id": "ship_corvette",
+      "engine_module": "end_m01aa",
+      "clients": [
+        "CaptainAria",
+        "SoloVex"
+      ],
+      "single_corvette_shard": true,
+      "distinct_phases_ge_1m": {
+        "CaptainAria": 981422579,
+        "SoloVex": 431707536
+      },
+      "snapshot_isolated": true,
+      "vanilla_hostiles_remaining": 0,
+      "terminals_spawned": [
+        "craft_bench",
+        "ebon_ramp",
+        "galaxy_map",
+        "holodeck_term",
+        "kolto_tank",
+        "ship_vault"
+      ],
+      "min_terminal_dist_from_player_m": 2.873,
+      "frame_resolution": "1280x720",
+      "frame_bytes": 1629360,
+      "frame_mean_rgb": [
+        89.6,
+        93.4,
+        93.6
+      ],
+      "visually_inspected": true,
+      "disembark_to_danm13_isolated": true,
+      "orphan_engine_count": 0
+    }
+  }
+}

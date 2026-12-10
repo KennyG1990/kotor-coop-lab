@@ -1799,7 +1799,7 @@ class SandboxServerDaemon(
         clean = ' '.join(str(text or '').split())[:180]
         if not clean:
             return
-        if self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID:
+        if not sandbox_mod.is_ship_zone(self.zone.zone_id):
             self._say(clean)
             return
         self.events.append(clean)
@@ -1814,7 +1814,7 @@ class SandboxServerDaemon(
         clean = ' '.join(str(text or '').split())[:180]
         if not clean:
             return
-        if self.zone.zone_id != sandbox_mod.EBON_HAWK_ZONE_ID:
+        if not sandbox_mod.is_ship_zone(self.zone.zone_id):
             self._say(clean)
             return
         self.events.append(clean)
@@ -1910,6 +1910,10 @@ class SandboxServerDaemon(
                 nonforce_spec='',
                 starter_feats_granted=False,
                 ship_planet='manm26aa',
+                unlocked_ships=['ship_ebon_hawk'],
+                active_ship_hull='ship_ebon_hawk',
+                ship_guest_invites=[],
+                visiting_ship_owner='',
                 party_id=0,
                 party_leader='',
                 origin_chosen=False,
@@ -1956,6 +1960,10 @@ class SandboxServerDaemon(
             rec.setdefault('nonforce_spec', '')
             rec.setdefault('starter_feats_granted', False)
             rec.setdefault('ship_planet', 'manm26aa')
+            rec.setdefault('unlocked_ships', ['ship_ebon_hawk'])
+            rec.setdefault('active_ship_hull', 'ship_ebon_hawk')
+            rec.setdefault('ship_guest_invites', [])
+            rec.setdefault('visiting_ship_owner', '')
             rec.setdefault('party_id', 0)
             rec.setdefault('party_leader', '')
             rec.setdefault('origin_chosen', False)

@@ -1319,7 +1319,7 @@ class SandboxClusterCoordinator:
             dest['daemon'].import_player_vault(gname)
         except Exception:
             pass
-        if zid == sandbox_mod.EBON_HAWK_ZONE_ID:
+        if sandbox_mod.is_ship_zone(zid):
             try:
                 sinfo = source_daemon._ship_instance_for(gname, refresh_owner=True)
                 dest['daemon'].expect_player_phase(gname, int(sinfo['phase_id']))
