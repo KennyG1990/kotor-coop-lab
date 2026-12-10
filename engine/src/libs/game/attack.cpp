@@ -1800,6 +1800,26 @@ void AttackSchedule::startMelee(int latestImpactMilliseconds) {
 static constexpr float kLineOfFireCloseInDistance = 2.0f;
 // How near the attacker comes to a shut door between it and its target to open it.
 static constexpr float kDoorOpenDistance = 2.0f;
+// Slack past the touching distance of two bodies (Area keeps creatures their
+// personal spaces plus 0.01 m apart) within which an attacker counts as there.
+static constexpr float kBodyContactMargin = 0.5f;
+
+// How near the attacker must come, centre to centre, to strike. Creatures
+// keep apart by their personal spaces (appearance.2da creperspace), so with a
+// large body on either side the weapon's reach from the centre could never be
+// met: the walk stopped at the edge of the body and the blow never came. A
+// krayt dragon (creperspace 9.5) stood 9.9 m from a human for good, a rancor
+// (3.06) 3.5 m, a wraid (1.6) 2.0 m, while a melee weapon reaches 2 m. The
+// distance is now at least the touching distance; for two human-size bodies
+// (0.4-0.6 each) that is under 2 m, so their fights are as before.
+static float attackApproachDistance(const Creature &attacker, const Object &target, float range) {
+    auto creature = dyn_cast<Creature>(&target);
+    if (!creature) {
+        return range;
+    }
+    float touching = attacker.creaturePersonalSpace() + creature->creaturePersonalSpace() + kBodyContactMargin;
+    return std::max(range, touching);
+}
 
 bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, float dt, bool &reachedOnce, bool *doorApproach) {
     if (reachedOnce) {
@@ -1871,11 +1891,11 @@ bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, floa
     // requests and its no-progress clock, so an attack on a target behind a
     // wall with no path to it (tar08_davikguest03, locked in a side room
     // 23 m from the hall) never gave up.
-    float approach = range;
+    float approach = attackApproachDistance(attacker, target, range);
     if (isRangedWieldType(attacker.getWieldType()) && area &&
         attacker.getSquareDistanceTo(target) <= range * range &&
         !area->hasLineOfSight(attacker, target)) {
-        approach = kLineOfFireCloseInDistance;
+        approach = attackApproachDistance(attacker, target, kLineOfFireCloseInDistance);
     }
     if (!attacker.navigateTo(target.position(), true, approach, dt)) {
         return false;

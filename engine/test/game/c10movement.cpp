@@ -1501,3 +1501,104 @@ TEST(C10Wave4Arena, practice_actor_suppresses_xp_and_bodybag_and_tracks_combat_s
     EXPECT_EQ(0, harness.pc->combatStats().damageDealt);
     EXPECT_EQ(0, harness.pc->combatStats().damageTaken);
 }
+
+// --- 8. Melee reach on large creatures -----------------------------------------
+
+namespace {
+
+// Rows of appearance.2da by body size, with the game data's creperspace: a
+// human (0.4), a rancor (3.06) and a krayt dragon (9.5).
+constexpr int kHumanBody = 0;
+constexpr int kRancorBody = 1;
+constexpr int kKraytBody = 2;
+
+std::shared_ptr<resource::TwoDA> bodyAppearances() {
+    resource::TwoDA::Builder builder;
+    builder.columns({"label", "modeltype", "walkdist", "rundist", "perspace", "creperspace"});
+    builder.row({"human", "S", "1", "1", "0.4", "0.4"});
+    builder.row({"rancor", "S", "1", "1", "3.06", "3.06"});
+    builder.row({"krayt", "S", "1", "1", "9.5", "9.5"});
+    return std::shared_ptr<resource::TwoDA>(builder.build());
+}
+
+std::shared_ptr<Creature> spawnBody(MovementHarness &harness, const glm::vec3 &position, int row) {
+    auto creature = harness.spawn(position);
+    creature->setAppearance(row);
+    creature->loadAppearance();
+    creature->setFaction(Faction::Hostile1);
+    creature->setMaxHitPoints(400);
+    creature->setCurrentHitPoints(400);
+    return creature;
+}
+
+// Runs an unarmed attack until its first combat round opens (true) or the
+// attack gives up (false). The centre-to-centre distance when the round
+// opened is left in distance.
+bool attackOpensRound(MovementHarness &harness, Creature &attacker, const std::shared_ptr<Creature> &target, float &distance) {
+    auto action = harness.game->newAction<AttackObjectAction>(target);
+    attacker.addAction(action);
+    for (int tick = 0; tick < 30 * 20; ++tick) {
+        attacker.update(kTick);
+        harness.game->combat().update(kTick);
+        distance = glm::distance(glm::vec2(attacker.position()), glm::vec2(target->position()));
+        if (harness.game->combat().roundCount() > 0) {
+            return true;
+        }
+        if (attacker.actions().empty()) {
+            return false;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+// A melee attacker on a large creature strikes from the edge of its body.
+// Before, the attacker walked until the bodies touched (3.67 m from a
+// rancor's centre) and then waited to come within 2 m of the centre, which
+// the collision never allowed: no blow, and the attack gave up (#209).
+TEST(C10BodyReach, a_melee_attacker_strikes_a_rancor_from_the_edge_of_its_body) {
+    MovementHarness harness;
+    ON_CALL(harness.engine.resourceModule().twoDas(), get("appearance"))
+        .WillByDefault(Return(bodyAppearances()));
+    auto rancor = spawnBody(harness, glm::vec3(10.0f, 0.0f, 0.0f), kRancorBody);
+    ASSERT_FLOAT_EQ(3.06f, rancor->creaturePersonalSpace());
+
+    float distance = 0.0f;
+    ASSERT_TRUE(attackOpensRound(harness, *harness.pc, rancor, distance));
+    float touching = harness.pc->creaturePersonalSpace() + rancor->creaturePersonalSpace();
+    EXPECT_GT(distance, 2.0f);
+    EXPECT_LE(distance, touching + 0.5f + 0.01f);
+}
+
+// The krayt dragon reaches the creature it attacks. Before, it stopped 9.9 m
+// from a human's centre and never struck: the Dune Sea raid boss could not
+// fight at all (EVENT-2 Phase 0).
+TEST(C10BodyReach, a_krayt_dragon_strikes_the_human_it_attacks) {
+    MovementHarness harness;
+    ON_CALL(harness.engine.resourceModule().twoDas(), get("appearance"))
+        .WillByDefault(Return(bodyAppearances()));
+    auto krayt = spawnBody(harness, glm::vec3(15.0f, 0.0f, 0.0f), kKraytBody);
+    harness.pc->setFaction(Faction::Friendly1);
+
+    float distance = 0.0f;
+    ASSERT_TRUE(attackOpensRound(harness, *krayt, harness.pc, distance));
+    float touching = krayt->creaturePersonalSpace() + harness.pc->creaturePersonalSpace();
+    EXPECT_GT(distance, touching - 0.01f);
+    EXPECT_LE(distance, touching + 0.5f + 0.01f);
+}
+
+// Two human-size bodies still close to the weapon's 2 m reach before the
+// first blow, as before the fix: the touching distance only counts when it
+// is the larger.
+TEST(C10BodyReach, human_size_fights_still_close_to_weapon_reach) {
+    MovementHarness harness;
+    ON_CALL(harness.engine.resourceModule().twoDas(), get("appearance"))
+        .WillByDefault(Return(bodyAppearances()));
+    auto human = spawnBody(harness, glm::vec3(10.0f, 0.0f, 0.0f), kHumanBody);
+
+    float distance = 0.0f;
+    ASSERT_TRUE(attackOpensRound(harness, *harness.pc, human, distance));
+    EXPECT_LE(distance, 2.0f + 0.01f);
+    EXPECT_GT(distance, 1.0f);
+}
