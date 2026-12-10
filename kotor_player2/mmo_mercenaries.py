@@ -23,6 +23,17 @@ MERC_HOSTILE_DISTANCE_M = 16.0
 MERC_FOLLOW_TELEPORT_M = 28.0
 MERC_FOLLOW_WALK_M = 6.5
 MERC_HEAL_COOLDOWN_SEC = 8.0
+MEDIC_INTERFACE_COOLDOWN_SEC = 16.0
+DROID_PROTOCOL_SLOTS = 2
+REFLEX_PROTOCOL_FEAT_ID = 125
+DROID_TEMPLATES: frozenset[str] = frozenset({
+    'g_assaultdroid01',
+    'g_wardroid01',
+    'p_t3m4',
+    'c_drdastro01',
+    'g_drdmkone01',
+})
+DROID_LIEUTENANT_PRESETS: frozenset[str] = frozenset({'slicer'})
 LIEUTENANT_TALK_COOLDOWN_SEC = 8.0
 LIEUTENANT_BARK_COOLDOWN_SEC = 90.0
 
@@ -253,6 +264,171 @@ def max_mercs_for_group(human_count: int) -> int:
     return max(0, MAX_GROUP_SLOTS - n)
 
 
+@dataclass(frozen=True)
+class DroidProtocolSpec:
+    key: str
+    name: str
+    category: str              # 'plating' | 'reflex' | 'medic'
+    hire_cost: int
+    ac_bonus: int = 0
+    feat_id: int = 0
+    requires_k2: bool = False
+    grants_medic_pulse: bool = False
+    summary: str = ''
+
+
+DROID_PROTOCOLS: tuple[DroidProtocolSpec, ...] = (
+    DroidProtocolSpec(
+        key='dura_plating_1',
+        name='Dura Plating Mk I',
+        category='plating',
+        hire_cost=100,
+        ac_bonus=1,
+        summary='Defense +1',
+    ),
+    DroidProtocolSpec(
+        key='dura_plating_2',
+        name='Dura Plating Mk II',
+        category='plating',
+        hire_cost=200,
+        ac_bonus=2,
+        summary='Defense +2',
+    ),
+    DroidProtocolSpec(
+        key='dura_plating_3',
+        name='Dura Plating Mk III',
+        category='plating',
+        hire_cost=350,
+        ac_bonus=3,
+        summary='Defense +3',
+    ),
+    DroidProtocolSpec(
+        key='reflex_protocol',
+        name='Reflex Protocol',
+        category='reflex',
+        hire_cost=250,
+        feat_id=REFLEX_PROTOCOL_FEAT_ID,
+        requires_k2=True,
+        summary='Evasion feat (K2)',
+    ),
+    DroidProtocolSpec(
+        key='medic_interface',
+        name='Medic Interface',
+        category='medic',
+        hire_cost=200,
+        grants_medic_pulse=True,
+        summary='16s triage heal pulse',
+    ),
+)
+
+DROID_PROTOCOL_BY_KEY: dict[str, DroidProtocolSpec] = {p.key: p for p in DROID_PROTOCOLS}
+
+DROID_PROTOCOL_ALIASES: dict[str, str] = {
+    'dura1': 'dura_plating_1',
+    'mk1': 'dura_plating_1',
+    'plating1': 'dura_plating_1',
+    'dura_plating_mk_i': 'dura_plating_1',
+    'dura2': 'dura_plating_2',
+    'mk2': 'dura_plating_2',
+    'plating2': 'dura_plating_2',
+    'dura_plating_mk_ii': 'dura_plating_2',
+    'dura3': 'dura_plating_3',
+    'mk3': 'dura_plating_3',
+    'plating3': 'dura_plating_3',
+    'dura_plating_mk_iii': 'dura_plating_3',
+    'reflex': 'reflex_protocol',
+    'evasion': 'reflex_protocol',
+    'medic': 'medic_interface',
+    'med': 'medic_interface',
+}
+
+
+def resolve_droid_protocol(query: str) -> DroidProtocolSpec | None:
+    clean = str(query or '').strip().lower().replace('-', '_').replace(' ', '_')
+    if not clean:
+        return None
+    if clean in DROID_PROTOCOL_BY_KEY:
+        return DROID_PROTOCOL_BY_KEY[clean]
+    if clean in DROID_PROTOCOL_ALIASES:
+        return DROID_PROTOCOL_BY_KEY.get(DROID_PROTOCOL_ALIASES[clean])
+    for spec in DROID_PROTOCOLS:
+        if spec.name.lower().replace('-', '_').replace(' ', '_') == clean:
+            return spec
+    return None
+
+
+def has_k2_content(daemon) -> bool:
+    """Return True when KotOR II feats/content (e.g. feat 125 Evasion) are loaded."""
+    if daemon is None:
+        return True
+    mode = str(getattr(getattr(daemon, 'config', None), 'galaxy_mode', '') or '').strip().lower()
+    gid = str(getattr(getattr(daemon, 'zone', None), 'game_id', '') or '').strip().lower()
+    return bool(mode in ('k2', 'combined') or gid == 'k2')
+
+
+def is_droid_merc(spec: MercenarySpec | None = None, *, tpl: str = '', preset_key: str = '') -> bool:
+    if str(preset_key or '').strip().lower() in DROID_LIEUTENANT_PRESETS:
+        return True
+    if str(tpl or '').strip().lower() in DROID_TEMPLATES:
+        return True
+    if spec is not None:
+        if spec.k1_tpl.strip().lower() in DROID_TEMPLATES or spec.k2_tpl.strip().lower() in DROID_TEMPLATES:
+            return True
+    return False
+
+
+def droid_protocol_slots(spec: MercenarySpec | None = None, *, tpl: str = '', preset_key: str = '') -> int:
+    return DROID_PROTOCOL_SLOTS if is_droid_merc(spec, tpl=tpl, preset_key=preset_key) else 0
+
+
+def available_droid_protocols(daemon=None) -> tuple[DroidProtocolSpec, ...]:
+    k2_ok = has_k2_content(daemon)
+    return tuple(p for p in DROID_PROTOCOLS if k2_ok or not p.requires_k2)
+
+
+def validate_droid_protocols(
+    protocols,
+    *,
+    spec: MercenarySpec | None = None,
+    tpl: str = '',
+    preset_key: str = '',
+    k2_available: bool = True,
+) -> tuple[bool, str, tuple[DroidProtocolSpec, ...]]:
+    items = tuple(protocols or ())
+    if not items:
+        return True, '', ()
+    slots = droid_protocol_slots(spec, tpl=tpl, preset_key=preset_key)
+    if slots <= 0:
+        return False, '[DROID] Only droid mercenaries can fit droid protocols (max 2 slots).', ()
+
+    resolved: list[DroidProtocolSpec] = []
+    seen_keys: set[str] = set()
+    plating_count = 0
+    for raw in items:
+        pspec = raw if isinstance(raw, DroidProtocolSpec) else resolve_droid_protocol(str(raw))
+        if pspec is None:
+            return False, f"[DROID] Unknown droid protocol '{raw}'.", ()
+        if pspec.key in seen_keys:
+            return False, f"[DROID] Duplicate protocol '{pspec.name}' is not allowed.", ()
+        if pspec.requires_k2 and not k2_available:
+            return False, f"[DROID] {pspec.name} requires KotOR II content (unavailable on KotOR I install).", ()
+        if pspec.category == 'plating':
+            plating_count += 1
+            if plating_count > 1:
+                return False, '[DROID] Only one Dura Plating protocol may be fitted per droid.', ()
+        seen_keys.add(pspec.key)
+        resolved.append(pspec)
+        if len(resolved) > slots:
+            return False, f'[DROID] Maximum {slots} protocols per droid contract exceeded.', ()
+    return True, '', tuple(resolved)
+
+
+def protocol_cost_and_upkeep(resolved: tuple[DroidProtocolSpec, ...] | list[DroidProtocolSpec]) -> tuple[int, int]:
+    extra_hire = sum(int(p.hire_cost) for p in (resolved or ()))
+    extra_upkeep = sum(int(round(int(p.hire_cost) * 0.10)) for p in (resolved or ()))
+    return extra_hire, extra_upkeep
+
+
 class MercenaryManager:
     """Manages per-player/per-party hired AI mercenaries and deterministic follow/combat/heal AI."""
 
@@ -341,6 +517,7 @@ class MercenaryManager:
         owner: str,
         preset_arg: str = '',
         *,
+        protocols=(),
         now: float | None = None,
     ) -> tuple[bool, str, dict | None]:
         """Summon opt-in Signature Lieutenant (<= 1 per player, shares 4-slot cap, deterministic C++ combat)."""
@@ -371,10 +548,28 @@ class MercenaryManager:
                 None,
             )
 
+        prec_preview = daemon._ensure_player(owner, refresh_from_disk=True)
+        existing_lt_prof = prec_preview.get('signature_lieutenant') if isinstance(prec_preview.get('signature_lieutenant'), dict) else {}
+        target_preset = req_preset or self._clean_lt_preset(existing_lt_prof.get('preset') or 'vanguard')
+        ok_proto, proto_err, resolved_protos = validate_droid_protocols(
+            protocols,
+            preset_key=target_preset,
+            k2_available=has_k2_content(daemon),
+        )
+        if not ok_proto:
+            return False, proto_err, None
+
+        extra_hire, extra_upkeep = protocol_cost_and_upkeep(resolved_protos)
+        cid = (guest_entry or {}).get('id')
+        tref = str(int(cid)) if cid is not None else owner
+        if extra_hire > 0:
+            wallet = self._credits_for(daemon, guest_entry, owner)
+            if wallet < extra_hire:
+                return False, f"[DROID] {owner}: need {extra_hire} cr for lieutenant protocols (have {wallet} cr).", None
+
         prof = self.get_or_init_lieutenant_profile(daemon, owner, preset_key=req_preset)
         spec = MERC_BY_KEY.get(prof['archetype']) or MERC_BY_KEY['tank']
 
-        cid = (guest_entry or {}).get('id')
         owner_pos = ((guest_entry or {}).get('guest') or {}).get('position') or (getattr(daemon, 'districts', None) or {}).get('hub_plaza') or (0.0, 0.0, 0.0)
         offset_idx = len(self.mercs_for_owner(owner))
         ang = offset_idx * 1.4 + 0.5
@@ -386,6 +581,19 @@ class MercenaryManager:
         lvl = daemon._effective_level(guest_entry) if hasattr(daemon, '_effective_level') else 4
         hp_val = max(100, int(round((85 + lvl * 28) * spec.hp_mult)))
 
+        if extra_hire > 0:
+            try:
+                daemon._sandbox_op('grant', tref, 0, -extra_hire, '-')
+            except RuntimeError as err:
+                return False, f"[DROID] Credit charge failed for lieutenant protocols: {err}", None
+
+        all_feats = list(spec.feats)
+        for pspec in resolved_protos:
+            if pspec.feat_id > 0 and pspec.feat_id not in all_feats:
+                all_feats.append(pspec.feat_id)
+        ac_bonus = max((int(p.ac_bonus) for p in resolved_protos), default=0)
+        has_medic = any(p.grants_medic_pulse for p in resolved_protos)
+
         try:
             sp_res = daemon._sandbox_op('spawn', tpl, f'{tx:.2f}', f'{ty:.2f}', f'{tz:.2f}', 2, hp_val)
             mid = int((sp_res or {}).get('id') or 0)
@@ -393,13 +601,21 @@ class MercenaryManager:
                 raise RuntimeError('invalid spawned creature id')
             daemon._sandbox_op('set_faction', mid, 2)
             spells_arg = ','.join(str(s) for s in spec.spells) if spec.spells else '-'
-            feats_arg = ','.join(str(f) for f in spec.feats) if spec.feats else '-'
-            daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-')
+            feats_arg = ','.join(str(f) for f in all_feats) if all_feats else '-'
+            if ac_bonus > 0:
+                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-', ac_bonus)
+            else:
+                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-')
             try:
                 daemon._sandbox_op('interact_register', mid, f'merc_{owner}_{mid}')
             except RuntimeError:
                 pass
         except RuntimeError as err:
+            if extra_hire > 0:
+                try:
+                    daemon._sandbox_op('grant', tref, 0, extra_hire, '-')
+                except RuntimeError:
+                    pass
             return False, f"[LIEUTENANT] Unable to summon {prof['name']}: {err}", None
 
         rec = dict(
@@ -412,10 +628,14 @@ class MercenaryManager:
             tpl=tpl,
             hp=hp_val,
             maxhp=hp_val,
-            upkeep=0,
+            upkeep=extra_upkeep,
             is_lieutenant=True,
             persona_key=str(prof['preset']),
             personality=str(prof['personality']),
+            protocols=[p.key for p in resolved_protos],
+            protocol_names=[p.name for p in resolved_protos],
+            ac_bonus=ac_bonus,
+            has_medic_interface=has_medic,
             hired_at=ts,
             next_upkeep_at=ts + self.upkeep_interval_sec,
             next_heal_at=0.0,
@@ -425,10 +645,11 @@ class MercenaryManager:
 
         members_after, _ = self.group_members_for(daemon, owner)
         used = len(members_after) + len(self.mercs_for_group(daemon, members_after))
+        proto_note = f" [Fitted: {', '.join(rec['protocol_names'])}]" if rec['protocol_names'] else ''
         return (
             True,
             f"[LIEUTENANT] {rec['name']} ({rec['title']}, {rec['role'].title()}, {hp_val} HP) joined {owner} "
-            f"[0 cr/hr, budget-guarded AI] ({used}/{MAX_GROUP_SLOTS} party slots). Use '!talk {rec['name']} <msg>'.",
+            f"[{extra_upkeep} cr/hr, budget-guarded AI]{proto_note} ({used}/{MAX_GROUP_SLOTS} party slots). Use '!talk {rec['name']} <msg>'.",
             rec,
         )
 
@@ -753,7 +974,15 @@ class MercenaryManager:
         except RuntimeError:
             return int(((guest_entry or {}).get('guest') or {}).get('credits') or 0)
 
-    def check_eligibility(self, daemon, guest_entry: dict, owner: str, spec: MercenarySpec) -> tuple[bool, str]:
+    def check_eligibility(
+        self,
+        daemon,
+        guest_entry: dict,
+        owner: str,
+        spec: MercenarySpec,
+        *,
+        extra_hire_cost: int = 0,
+    ) -> tuple[bool, str]:
         prec = daemon._ensure_player(owner, refresh_from_disk=True)
         members, is_ops = self.group_members_for(daemon, owner)
         if is_ops and len(members) >= MAX_GROUP_SLOTS:
@@ -778,19 +1007,40 @@ class MercenaryManager:
                     return False, f"[MERC] {spec.name} refuses service to rival {aff_name.name if aff_name else aff_fid} members."
             if rep_val < spec.min_rep:
                 return False, f"[MERC] {spec.name} requires {spec.min_rep}+ standing with {fname} (currently {rep_val})."
+        total_cost = int(spec.hire_cost) + max(0, int(extra_hire_cost or 0))
         wallet = self._credits_for(daemon, guest_entry, owner)
-        if wallet < spec.hire_cost:
-            return False, f"[MERC] {owner}: need {spec.hire_cost} cr to contract {spec.name} (have {wallet} cr)."
+        if wallet < total_cost:
+            return False, f"[MERC] {owner}: need {total_cost} cr to contract {spec.name} (have {wallet} cr)."
         return True, ''
 
-    def hire_merc(self, daemon, guest_entry: dict, owner: str, query: str, *, now: float | None = None) -> tuple[bool, str, dict | None]:
+    def hire_merc(
+        self,
+        daemon,
+        guest_entry: dict,
+        owner: str,
+        query: str,
+        *,
+        protocols=(),
+        now: float | None = None,
+    ) -> tuple[bool, str, dict | None]:
         ts = float(time.monotonic() if now is None else now)
         spec = resolve_merc_spec(query)
         if spec is None:
             valid = ', '.join(m.key for m in MERC_ARCHETYPES)
             return False, f"[MERC] Unknown archetype '{query}'. Choose: {valid}.", None
 
-        ok_elig, reason = self.check_eligibility(daemon, guest_entry, owner, spec)
+        tpl = self._template_for_epoch(daemon, spec)
+        ok_proto, proto_err, resolved_protos = validate_droid_protocols(
+            protocols,
+            spec=spec,
+            tpl=tpl,
+            k2_available=has_k2_content(daemon),
+        )
+        if not ok_proto:
+            return False, proto_err, None
+
+        extra_hire, extra_upkeep = protocol_cost_and_upkeep(resolved_protos)
+        ok_elig, reason = self.check_eligibility(daemon, guest_entry, owner, spec, extra_hire_cost=extra_hire)
         if not ok_elig:
             return False, reason, None
 
@@ -803,12 +1053,20 @@ class MercenaryManager:
         ty = float(owner_pos[1]) + math.sin(ang) * 2.4
         tz = float(owner_pos[2]) if len(owner_pos) >= 3 else 0.0
 
-        tpl = self._template_for_epoch(daemon, spec)
         lvl = daemon._effective_level(guest_entry) if hasattr(daemon, '_effective_level') else 4
         hp_val = max(90, int(round((75 + lvl * 28) * spec.hp_mult)))
+        total_cost = int(spec.hire_cost) + extra_hire
+        total_upkeep = int(spec.upkeep_per_hr) + extra_upkeep
+
+        all_feats = list(spec.feats)
+        for pspec in resolved_protos:
+            if pspec.feat_id > 0 and pspec.feat_id not in all_feats:
+                all_feats.append(pspec.feat_id)
+        ac_bonus = max((int(p.ac_bonus) for p in resolved_protos), default=0)
+        has_medic = any(p.grants_medic_pulse for p in resolved_protos)
 
         try:
-            daemon._sandbox_op('grant', tref, 0, -int(spec.hire_cost), '-')
+            daemon._sandbox_op('grant', tref, 0, -total_cost, '-')
         except RuntimeError as err:
             return False, f"[MERC] Credit charge failed for {spec.name}: {err}", None
 
@@ -819,8 +1077,11 @@ class MercenaryManager:
                 raise RuntimeError('invalid spawned creature id')
             daemon._sandbox_op('set_faction', mid, 2)
             spells_arg = ','.join(str(s) for s in spec.spells) if spec.spells else '-'
-            feats_arg = ','.join(str(f) for f in spec.feats) if spec.feats else '-'
-            daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-')
+            feats_arg = ','.join(str(f) for f in all_feats) if all_feats else '-'
+            if ac_bonus > 0:
+                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-', ac_bonus)
+            else:
+                daemon._sandbox_op('tune_npc', mid, hp_val, spec.fp_pool, spec.ai_profile, spells_arg, feats_arg, lvl, '-')
             try:
                 daemon._sandbox_op('interact_register', mid, f'merc_{owner}_{mid}')
             except RuntimeError:
@@ -828,7 +1089,7 @@ class MercenaryManager:
         except RuntimeError as err:
             # Refund hire cost cleanly on spawn failure
             try:
-                daemon._sandbox_op('grant', tref, 0, int(spec.hire_cost), '-')
+                daemon._sandbox_op('grant', tref, 0, total_cost, '-')
             except RuntimeError:
                 pass
             return False, f"[MERC] Unable to deploy {spec.name}: {err}", None
@@ -842,7 +1103,11 @@ class MercenaryManager:
             tpl=tpl,
             hp=hp_val,
             maxhp=hp_val,
-            upkeep=spec.upkeep_per_hr,
+            upkeep=total_upkeep,
+            protocols=[p.key for p in resolved_protos],
+            protocol_names=[p.name for p in resolved_protos],
+            ac_bonus=ac_bonus,
+            has_medic_interface=has_medic,
             hired_at=ts,
             next_upkeep_at=ts + self.upkeep_interval_sec,
             next_heal_at=0.0,
@@ -858,9 +1123,10 @@ class MercenaryManager:
 
         members, _ = self.group_members_for(daemon, owner)
         used = len(members) + len(self.mercs_for_group(daemon, members))
+        proto_note = f" [Fitted: {', '.join(rec['protocol_names'])}]" if rec['protocol_names'] else ''
         msg = (
-            f"[MERC HIRED] {spec.name} ({spec.role.title()}, {hp_val} HP) joined {owner} "
-            f"[-{spec.hire_cost} cr, {spec.upkeep_per_hr} cr/hr] ({used}/{MAX_GROUP_SLOTS} party slots)."
+            f"[MERC HIRED] {spec.name} ({spec.role.title()}, {hp_val} HP){proto_note} joined {owner} "
+            f"[-{total_cost} cr, {total_upkeep} cr/hr] ({used}/{MAX_GROUP_SLOTS} party slots)."
         )
         return True, msg, rec
 
@@ -1031,8 +1297,10 @@ class MercenaryManager:
                 if (pc.get('guest') or {}).get('id')
             }
 
-            # Healer triage pulse (0-Joule deterministic cooldown)
-            if m.get('role') == 'healer' and now >= float(m.get('next_heal_at') or 0.0):
+            # Healer triage pulse (0-Joule deterministic cooldown; 16s for non-healer Medic Interface droids)
+            can_heal = (m.get('role') == 'healer') or bool(m.get('has_medic_interface'))
+            heal_cd = MERC_HEAL_COOLDOWN_SEC if m.get('role') == 'healer' else MEDIC_INTERFACE_COOLDOWN_SEC
+            if can_heal and now >= float(m.get('next_heal_at') or 0.0):
                 wounded_target = None
                 wounded_ratio = 0.76
                 for pc in party_clients:
@@ -1060,7 +1328,7 @@ class MercenaryManager:
                             daemon.host.cmd(f'vfx 1011 {int(w_gid)} - 1.5')
                         except RuntimeError:
                             pass
-                        m['next_heal_at'] = now + MERC_HEAL_COOLDOWN_SEC
+                        m['next_heal_at'] = now + heal_cd
                         w_name = (w_c.get('guest') or {}).get('name') or w_c.get('name') or owner
                         daemon._say_to_player(w_name, w_c, f"[MERC HEAL] {m['name']} healed {w_name} (+{new_hp - w_hp} HP).")
                     except RuntimeError:
@@ -1100,13 +1368,14 @@ class MercenaryManager:
             if guest is not None:
                 daemon._say_to_player(pname, guest, f"[MERC] {m['name']} serves {m['owner']}.")
             return True
+        proto_line = f"\nProtocols: {' + '.join(m['protocol_names'])}" if m.get('protocol_names') else ''
         if m.get('is_lieutenant'):
             spec = {
                 'button': 'Lieutenant',
                 'title': f"LT: {m['name'][:30]}",
                 'text': (
                     f"{m.get('title') or 'Signature Lieutenant'} ({m['role'].title()})\n"
-                    f"HP: {m.get('hp', 0)}/{m.get('maxhp', 0)} | Upkeep: 0 cr/hr\n"
+                    f"HP: {m.get('hp', 0)}/{m.get('maxhp', 0)} | Upkeep: {m.get('upkeep', 0)} cr/hr{proto_line}\n"
                     f"Use '!talk {m['name']} <msg>' for Player2 dialogue."
                 ),
                 'rows': [
@@ -1130,7 +1399,7 @@ class MercenaryManager:
             'title': f"MERC: {m['name'][:28]}",
             'text': (
                 f"Role: {m['role'].title()} | HP: {m.get('hp', 0)}/{m.get('maxhp', 0)}\n"
-                f"Upkeep: {m['upkeep']} cr/hr (0-Joule tactical AI)"
+                f"Upkeep: {m['upkeep']} cr/hr (0-Joule tactical AI){proto_line}"
             ),
             'rows': [
                 f"1. Dismiss {m['name'][:36]}",
@@ -1165,6 +1434,7 @@ class MercenaryManager:
             )
         desc = ', '.join(
             f"#{i + 1} {'[LT] ' if m.get('is_lieutenant') else ''}{m['name']} ({m['role']}, {m['hp']}/{m['maxhp']}HP)"
+            + (f" [{' + '.join(m['protocol_names'])}]" if m.get('protocol_names') else '')
             for i, m in enumerate(owned)
         )
         return f"[MERC ROSTER] {owner} ({len(members) + len(group_mercs)}/{MAX_GROUP_SLOTS} group slots): {desc}"

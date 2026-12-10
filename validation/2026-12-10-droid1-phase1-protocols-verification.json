@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "DROID-1"
+  ],
+  "phase": "Phase 1 (pure-Python DROID_PROTOCOLS catalog, slot/plating/K2 validation, 16s Medic Interface pulse, Reflex feat 125, T3-V9 lieutenant support, Comlink 2-page Fit Protocols menu)",
+  "deferred": "Phase 2 C++ coopfree.cpp tune_npc optional trailing [ac_bonus|-] Defense modifier and live npc_status Defense probe remain deferred awaiting #155 C++ lane.",
+  "status": "VERIFIED",
+  "checks": {
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_mercenary_squads.py",
+        "tests/test_signature_lieutenant.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 45,
+      "total_failed": 0,
+      "duration_seconds": 22.57
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "Droid mercs (ranged/Outer Rim Sharpshooter, czerka_heavy/Czerka Heavy Enforcer, slicer/T3-V9 lieutenant) receive 2 protocol slots; non-droids receive 0 and refuse protocols",
+        "Hiring czerka_heavy with Dura Plating Mk II + Reflex Protocol charges +450 cr extra hire, adds +45 cr/hr (10%) upkeep, injects feat 125 and trailing ac_bonus=2 into tune_npc, and lists protocols in roster",
+        "Negative gates refuse 2 Dura Platings, 3 protocols, unknown keys, insufficient credits (without charging), and Reflex Protocol on K1-only installs (both in validation and available_droid_protocols)",
+        "Medic Interface triggers deterministic 20% max-HP triage heal on 16s cooldown for non-healer droids while healer-role mercs retain 8s pulse",
+        "T3-V9 droid lieutenant supports up to 2 protocols (non-droid lieutenants refuse), respects Guild Wars 4-slot party cap, and keeps protocols contract-scoped outside player vaults",
+        "Comlink open_mercenary_menu routes droids through 2-page open_droid_protocol_menu (validated against settings_page._validate_spec in both K1 and Combined modes) while non-droid mercs continue direct hiring; unfitted tune_npc calls keep exact 8-arg wire form"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

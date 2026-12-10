@@ -22,6 +22,7 @@ class _MercFakeHost:
     def __init__(self):
         self.commands: list[str] = []
         self.say_to_log: list[tuple[str, str]] = []
+        self.chat_inbox: list[str] = []
         self.clients: list[dict] = []
         self.wallets: dict[int, int] = {}
         self.hp_by_id: dict[int, int] = {}
@@ -49,6 +50,10 @@ class _MercFakeHost:
     def cmd(self, text: str) -> dict:
         s = str(text)
         self.commands.append(s)
+        if s.startswith('coopchat'):
+            lines = list(self.chat_inbox)
+            self.chat_inbox.clear()
+            return {'output': lines}
         if s.startswith('coopsandbox spawn '):
             mid = self.next_spawn_id
             self.next_spawn_id += 1
@@ -82,6 +87,10 @@ class _MercFakeHost:
             oid = int(s.split()[2])
             self.nearby = [o for o in self.nearby if int(o.get('id') or 0) != oid]
             return {'ok': True, 'output': [json.dumps({'ok': True})]}
+        if s.startswith('coopsandbox chat_poll'):
+            lines = list(self.chat_inbox)
+            self.chat_inbox.clear()
+            return {'ok': True, 'output': [json.dumps({'ok': True, 'messages': lines})]}
         if s.startswith('coopsandbox say_to '):
             rest = s[len('coopsandbox say_to '):]
             tref, _, body = rest.partition(' ')
@@ -213,6 +222,242 @@ class MercenarySquadTests(unittest.TestCase):
             host.wallets[1] = 10
             daemon.merc_mgr.step(daemon, host.clients, by_id, now=135.0)
             self.assertEqual(len(daemon.merc_mgr.mercs_for_owner('Carth')), 0)
+
+
+class DroidProtocolTests(unittest.TestCase):
+    def _make_daemon(self, tmpdir: Path, *, galaxy_mode: str = 'combined', zone_id: str = 'danm13'):
+        host = _MercFakeHost()
+        host.add_player('Carth', 1, gid=501, credits=5000, hp=40, maxhp=120, pos=(10.0, 10.0, 0.0))
+        host.add_player('Bastila', 2, gid=502, credits=2500, hp=100, maxhp=120, pos=(12.0, 10.0, 0.0))
+        cfg = srv_mod.SandboxServerConfig(
+            zone_id=zone_id,
+            server_name='DroidProtoTest',
+            galaxy_mode=galaxy_mode,
+            allow_player_chat_commands=True,
+        )
+        daemon = srv_mod.SandboxServerDaemon(ROOT, host, tmpdir, cfg, seed=23)
+        say_log: list[str] = []
+        daemon._say = lambda msg: say_log.append(msg)
+        return host, daemon, say_log
+
+    @staticmethod
+    def _last_menu(host: _MercFakeHost) -> dict:
+        menu_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox send_menu '))
+        return json.loads(base64.b64decode(menu_cmd.split()[-1]).decode('utf-8'))
+
+    def test_eligibility_czerka_hire_upkeep_tune_npc_and_vault_isolation(self) -> None:
+        ranged_spec = merc_mod.MERC_BY_KEY['ranged']
+        czerka_spec = merc_mod.MERC_BY_KEY['czerka_heavy']
+        tank_spec = merc_mod.MERC_BY_KEY['tank']
+        self.assertEqual(merc_mod.droid_protocol_slots(ranged_spec), 2)
+        self.assertEqual(merc_mod.droid_protocol_slots(czerka_spec), 2)
+        self.assertEqual(merc_mod.droid_protocol_slots(None, preset_key='slicer'), 2)
+        self.assertEqual(merc_mod.droid_protocol_slots(tank_spec), 0)
+
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon, _ = self._make_daemon(Path(td), galaxy_mode='combined', zone_id='danm13')
+            g_carth = host.clients[0]
+            prec = daemon._ensure_player('Carth')
+            prec['reputation'] = {'czerka_corp': 120}
+
+            # Hire Czerka Heavy Enforcer (450 cr, 90/hr) + Dura Plating Mk II (200 cr, 20/hr) + Reflex Protocol (250 cr, 25/hr)
+            cr_before = host.wallets[1]
+            ok, msg, rec = daemon.merc_mgr.hire_merc(
+                daemon, g_carth, 'Carth', 'czerka_heavy',
+                protocols=('dura_plating_2', 'reflex_protocol'),
+                now=100.0,
+            )
+            self.assertTrue(ok, msg)
+            self.assertEqual(cr_before - host.wallets[1], 900)
+            self.assertEqual(rec['upkeep'], 135)
+            self.assertEqual(rec['ac_bonus'], 2)
+            self.assertEqual(rec['protocol_names'], ['Dura Plating Mk II', 'Reflex Protocol'])
+
+            tune_cmd = next(c for c in reversed(host.commands) if c.startswith('coopsandbox tune_npc '))
+            parts = tune_cmd.split()
+            # coopsandbox tune_npc <mid> <hp> <fp> <prof> <spells> <feats> <lvl> <dmg_mult> [ac_bonus]
+            self.assertEqual(parts[-1], '2')
+            feats = set(parts[7].split(','))
+            self.assertIn('125', feats)
+            self.assertEqual(feats, {'29', '30', '125'})
+
+            roster = daemon.merc_mgr.format_roster(daemon, 'Carth')
+            self.assertIn('Dura Plating Mk II', roster)
+            self.assertIn('Reflex Protocol', roster)
+            # Contract-scoped only: never saved to player vault or character record
+            self.assertNotIn('protocols', prec)
+            self.assertEqual(prec.get('bank_items') or [], [])
+
+            cnt, _ = daemon.merc_mgr.dismiss_for_owner(daemon, 'Carth', 'all')
+            self.assertEqual(cnt, 1)
+            self.assertEqual(daemon.merc_mgr.mercs_for_owner('Carth'), [])
+
+    def test_negative_gates_plating_cap_third_slot_k1_reflex_and_no_charge(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon, _ = self._make_daemon(Path(td), galaxy_mode='k1', zone_id='tar_m03aa')
+            g_carth = host.clients[0]
+            k1_names = {p.key for p in merc_mod.available_droid_protocols(daemon)}
+            self.assertNotIn('reflex_protocol', k1_names)
+            self.assertIn('medic_interface', k1_names)
+
+            cr_before = host.wallets[1]
+            # Two platings refused
+            ok1, m1, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'ranged', protocols=('dura1', 'dura2'))
+            self.assertFalse(ok1)
+            self.assertIn('one Dura Plating', m1)
+
+            # Three protocols refused
+            ok2, m2, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'ranged', protocols=('dura1', 'medic', 'dura2'))
+            self.assertFalse(ok2)
+
+            # Non-droid merc refuses protocols
+            ok3, m3, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'tank', protocols=('dura1',))
+            self.assertFalse(ok3)
+            self.assertIn('Only droid', m3)
+
+            # Reflex Protocol refused on KotOR I install
+            ok4, m4, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'ranged', protocols=('reflex_protocol',))
+            self.assertFalse(ok4)
+            self.assertIn('KotOR II', m4)
+
+            # Unknown protocol refused
+            ok5, m5, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'ranged', protocols=('death_star_laser',))
+            self.assertFalse(ok5)
+            self.assertIn('Unknown', m5)
+
+            # Insufficient credits refused without charging (300 + 350 + 200 = 850 > 400)
+            host.wallets[1] = 400
+            host.clients[0]['guest']['credits'] = 400
+            ok6, m6, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'ranged', protocols=('dura_plating_3', 'medic_interface'))
+            self.assertFalse(ok6)
+            self.assertIn('850 cr', m6)
+            self.assertEqual(host.wallets[1], 400)
+            self.assertEqual(daemon.merc_mgr.mercs_for_owner('Carth'), [])
+            self.assertGreater(cr_before, 400)
+
+    def test_medic_interface_16s_vs_healer_8s_and_lieutenant_4slot_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon, _ = self._make_daemon(Path(td), galaxy_mode='combined', zone_id='danm13')
+            g_carth = host.clients[0]
+
+            ok_r, _, rec_r = daemon.merc_mgr.hire_merc(
+                daemon, g_carth, 'Carth', 'ranged', protocols=('medic_interface',), now=100.0,
+            )
+            self.assertTrue(ok_r)
+            # No ac_bonus -> exact unchanged 8-arg tune_npc format (ends with '-')
+            tune_r = next(c for c in reversed(host.commands) if c.startswith('coopsandbox tune_npc '))
+            self.assertEqual(tune_r.split()[-1], '-')
+
+            by_id = {o['id']: o for o in host.nearby}
+            by_id[501] = {'id': 501, 'type': 'creature', 'dead': False, 'hp': 40, 'maxhp': 120, 'pos': [10.0, 10.0, 0.0]}
+
+            # First pulse fires at t=105 -> heals 40 -> 64 HP, next_heal_at = 121
+            daemon.merc_mgr.step(daemon, host.clients, by_id, now=105.0)
+            self.assertEqual(host.hp_by_id[501], 64)
+
+            # At t=115 (10s later), non-healer Medic Interface droid MUST NOT fire yet (< 16s cooldown)
+            host.hp_by_id[501] = 40
+            by_id[501]['hp'] = 40
+            daemon.merc_mgr.step(daemon, host.clients, by_id, now=115.0)
+            self.assertEqual(host.hp_by_id[501], 40)
+
+            # At t=122 (17s later >= 16s), Medic Interface fires again!
+            daemon.merc_mgr.step(daemon, host.clients, by_id, now=122.0)
+            self.assertEqual(host.hp_by_id[501], 64)
+
+            # Healer-role merc alongside maintains its own 8s cooldown
+            ok_h, _, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'healer', now=122.0)
+            self.assertTrue(ok_h)
+            by_id.update({o['id']: o for o in host.nearby})
+            host.hp_by_id[501] = 40
+            by_id[501]['hp'] = 40
+            daemon.merc_mgr.step(daemon, host.clients, by_id, now=125.0)
+            self.assertEqual(host.hp_by_id[501], 64)
+            host.hp_by_id[501] = 40
+            by_id[501]['hp'] = 40
+            daemon.merc_mgr.step(daemon, host.clients, by_id, now=134.0)  # +9s >= 8s healer cooldown
+            self.assertEqual(host.hp_by_id[501], 64)
+
+            # T3-V9 ('slicer') fits protocols & shares 4-slot cap; non-droid LT ('vanguard') refuses
+            daemon.merc_mgr.dismiss_for_owner(daemon, 'Carth', 'all')
+            ok_v, msg_v, _ = daemon.merc_mgr.summon_lieutenant(daemon, g_carth, 'Carth', 'vanguard', protocols=('dura1',))
+            self.assertFalse(ok_v)
+            self.assertIn('Only droid', msg_v)
+
+            ok_lt, msg_lt, rec_lt = daemon.merc_mgr.summon_lieutenant(
+                daemon, g_carth, 'Carth', 'slicer', protocols=('dura_plating_1', 'medic_interface'), now=140.0,
+            )
+            self.assertTrue(ok_lt, msg_lt)
+            self.assertEqual(rec_lt['upkeep'], 30)
+            self.assertEqual(rec_lt['ac_bonus'], 1)
+            self.assertTrue(rec_lt['has_medic_interface'])
+            # Fill remaining 2 slots up to 4-slot cap (1 human + 1 LT + 2 mercs = 4)
+            self.assertTrue(daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'tank', now=141.0)[0])
+            self.assertTrue(daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'melee', now=142.0)[0])
+            ok_cap, _, _ = daemon.merc_mgr.hire_merc(daemon, g_carth, 'Carth', 'ranged', now=143.0)
+            self.assertFalse(ok_cap)
+
+    def test_comlink_fit_protocols_menu_flow_k1_and_combined(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            # Combined mode: droid row opens Fit Protocols with Reflex Protocol & Medic Interface on page 2
+            host, daemon, _ = self._make_daemon(Path(td) / 'comb', galaxy_mode='combined', zone_id='danm13')
+            g_carth = host.clients[0]
+
+            # Pool page 1 contains 'ranged' (Outer Rim Sharpshooter) & 'melee'
+            self.assertTrue(comlink_mod.open_mercenary_menu(daemon, 1, 'Carth', g_carth, page=1))
+            m_spec = self._last_menu(host)
+            settings_page._validate_spec(m_spec)
+            self.assertIn('Fit & Hire', m_spec['rows'][0])
+
+            # Selecting row 0 ('ranged') opens Fit Protocols page 1/2
+            host.chat_inbox.append('Carth: !_menu 0')
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            p0 = self._last_menu(host)
+            settings_page._validate_spec(p0)
+            self.assertEqual(p0['title'], 'FIT DROID PROTOCOLS (1/2)')
+
+            # Select Dura Plating Mk II (row 1 = 0-indexed 1), swap cleanly to Mk III (0-indexed 2), go to page 2 (0-indexed 3)
+            host.chat_inbox.append('Carth: !_menu 1')
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            host.chat_inbox.append('Carth: !_menu 2')
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            host.chat_inbox.append('Carth: !_menu 3')
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            p1 = self._last_menu(host)
+            settings_page._validate_spec(p1)
+            self.assertEqual(p1['title'], 'FIT DROID PROTOCOLS (2/2)')
+            self.assertTrue(any('Reflex Protocol' in r for r in p1['rows']))
+            self.assertIn('Slots (1/2): Dura Plating Mk III', p1['text'])
+
+            # Select Reflex Protocol (row 0 on page 2) -> click Hire (index 3 on 5-row page 2)
+            host.chat_inbox.append('Carth: !_menu 0')
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            p1_after = self._last_menu(host)
+            settings_page._validate_spec(p1_after)
+            self.assertIn('2/2', p1_after['rows'][3])
+            host.chat_inbox.append('Carth: !_menu 3')
+            daemon._process_chat_and_clicks({'clients': host.clients})
+            hired = daemon.merc_mgr.mercs_for_owner('Carth')
+            self.assertEqual(len(hired), 1)
+            self.assertEqual(hired[0]['protocols'], ['dura_plating_3', 'reflex_protocol'])
+            self.assertEqual(hired[0]['ac_bonus'], 3)
+
+            # Page 0 row 0 ('tank') skips Fit Protocols and hires directly; K1 page 2 hides Reflex Protocol
+            k1_host, k1_daemon, _ = self._make_daemon(Path(td) / 'k1', galaxy_mode='k1', zone_id='tar_m03aa')
+            k1_g = k1_host.clients[0]
+            self.assertTrue(comlink_mod.open_droid_protocol_menu(k1_daemon, 1, 'Carth', k1_g, 'ranged', page=1))
+            k1_p1 = self._last_menu(k1_host)
+            settings_page._validate_spec(k1_p1)
+            self.assertFalse(any('Reflex Protocol' in r for r in k1_p1['rows']))
+            self.assertTrue(any('Medic Interface' in r for r in k1_p1['rows']))
+
+            self.assertTrue(comlink_mod.open_mercenary_menu(k1_daemon, 1, 'Carth', k1_g, page=0))
+            k1_m0 = self._last_menu(k1_host)
+            settings_page._validate_spec(k1_m0)
+            k1_host.chat_inbox.append('Carth: !_menu 0')
+            k1_daemon._process_chat_and_clicks({'clients': k1_host.clients})
+            self.assertEqual(len(k1_daemon.merc_mgr.mercs_for_owner('Carth')), 1)
+            self.assertEqual(k1_daemon.merc_mgr.mercs_for_owner('Carth')[0]['key'], 'tank')
 
 
 if __name__ == '__main__':

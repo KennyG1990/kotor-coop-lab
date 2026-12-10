@@ -3,11 +3,11 @@ id: DROID-1
 title: Droid Protocols for Droid Mercenaries (Two Protocol Slots Per Contract, Dura Plating, Reflex Protocol, Medic Interface)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, mercenaries, d20, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/{mmo_mercenaries.py,mmo_comlink.py,mmo_economy.py}; kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/d20/k2feats.cpp}; SW5e (sw5e.com), Droid Customizations (parts and protocols), as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (pure-Python DROID_PROTOCOLS, slot/plating/K2 gates, 16s Medic Interface pulse, Reflex feat 125, T3-V9 lieutenant support, Comlink Fit Protocols menu) VERIFIED (validation/2026-12-10-droid1-phase1-protocols-verification.json); Phase 2 C++ tune_npc [ac_bonus|-] awaits #155
 ---
 
 # [DROID-1] Droid Protocols for Droid Mercenaries
@@ -75,4 +75,5 @@ Verdict PARTIAL (SW5E-21).
 
 ## Validation
 
-- Pending: `tests/test_mercenary_squads.py` (slot rules, costs, upkeep, eligibility); a C++ test of `tune_npc` with the optional `ac_bonus`; a hidden-game probe hiring a fitted droid and reading `npc_status`.
+- pytest: `tests/test_mercenary_squads.py` (`DroidProtocolTests`: slot rules, costs, 10% upkeep, eligibility, 16s Medic Interface vs 8s healer pulse, T3-V9 lieutenant fitting, K1 Reflex gating, Comlink 2-page Fit Protocols flow — **Phase 1 VERIFIED**, `validation/2026-12-10-droid1-phase1-protocols-verification.json`).
+- **Phase 2 (C++ `tune_npc` optional `[ac_bonus|-]` Defense multiplier & live `npc_status` probe):** Awaits `#155` C++ lane.
