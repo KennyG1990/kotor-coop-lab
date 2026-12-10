@@ -6,8 +6,25 @@ automatic 50% rival deduction), and one `DEFAULT_TRAITS` seed in `story_director
 Inspired by SW5e Backgrounds (sw5e.com).
 """
 from dataclasses import dataclass
+import math
 
 from . import factions as factions_mod
+
+
+def _safe_int(val, default: int = 0, *, minimum: int | None = None) -> int:
+    """Coerce numeric value to finite int, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        num = float(val) if isinstance(val, (int, float, str)) else float(int(val))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(num):
+        return default
+    out = int(num)
+    if minimum is not None and out < minimum:
+        out = minimum
+    return out
 
 BACKGROUND_FACTION_DELTA = 25
 BACKGROUND_TRAIT_DELTA = 1
@@ -331,7 +348,7 @@ def apply_background(prec: dict, background_id: str, *, skill_pick: str = '', al
         from . import story_director as story_mod
         ch = story_mod.ensure_chronicle(prec)
         traits = ch.setdefault('traits', dict(story_mod.DEFAULT_TRAITS))
-        traits[spec.trait] = int(traits.get(spec.trait, 0)) + BACKGROUND_TRAIT_DELTA
+        traits[spec.trait] = _safe_int(traits.get(spec.trait), 0, minimum=0) + BACKGROUND_TRAIT_DELTA
         trait_applied = spec.trait
         prec['background_seeded'] = True
         seeded_now = True

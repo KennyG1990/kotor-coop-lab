@@ -14,6 +14,7 @@ Implements `STORY-1`, synthesizing four verified industry narrative architecture
      before mutating any engine state.
 """
 from dataclasses import dataclass
+import math
 import random
 import re
 import time
@@ -233,8 +234,43 @@ STORYLETS: tuple[StoryletSpec, ...] = (
 )
 
 
+def _safe_int(val, default: int = 0, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    """Coerce numeric value to finite int, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        num = float(val) if isinstance(val, (int, float, str)) else float(int(val))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(num):
+        return default
+    out = int(num)
+    if minimum is not None and out < minimum:
+        out = minimum
+    if maximum is not None and out > maximum:
+        out = maximum
+    return out
+
+
+def _safe_float(val, default: float = 0.0, *, minimum: float | None = None, maximum: float | None = None) -> float:
+    """Coerce numeric value to finite float, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        out = float(val)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(out):
+        return default
+    if minimum is not None and out < minimum:
+        out = minimum
+    if maximum is not None and out > maximum:
+        out = maximum
+    return out
+
+
 def alignment_band_of(alignment: int) -> str:
-    val = int(alignment if alignment is not None else 50)
+    val = _safe_int(alignment, 50)
     if val >= 65:
         return 'light'
     if val <= 35:
@@ -254,32 +290,53 @@ def class_group_of(prec: dict) -> str:
 
 
 def ensure_chronicle(prec: dict) -> dict:
-    """Ensure `prec['chronicle']` exists with all required Story Director keys."""
+    """Ensure `prec['chronicle']` exists and self-heal corrupt numeric fields."""
     if not isinstance(prec, dict):
         return {}
     ch = prec.get('chronicle')
     if not isinstance(ch, dict):
         ch = {}
         prec['chronicle'] = ch
-    ch.setdefault('act', 1)
-    ch.setdefault('act_title', ACT_TITLES[1])
+    act = _safe_int(ch.get('act'), 1, minimum=1, maximum=4)
+    ch['act'] = act
+    if not isinstance(ch.get('act_title'), str) or not ch.get('act_title'):
+        ch['act_title'] = ACT_TITLES[act]
     traits = ch.get('traits')
     if not isinstance(traits, dict):
         traits = {}
         ch['traits'] = traits
     for k, dv in DEFAULT_TRAITS.items():
         traits.setdefault(k, dv)
+    for tk, tv in list(traits.items()):
+        traits[tk] = _safe_int(tv, 0, minimum=0)
     if not isinstance(ch.get('deeds'), list):
         ch['deeds'] = []
+    else:
+        clean_deeds = []
+        for d in ch['deeds']:
+            if isinstance(d, dict):
+                d['ts'] = _safe_float(d.get('ts'), 0.0, minimum=0.0)
+                d['alignment_delta'] = _safe_int(d.get('alignment_delta'), 0)
+                clean_deeds.append(d)
+        ch['deeds'] = clean_deeds
     if not isinstance(ch.get('nemeses'), list):
         ch['nemeses'] = []
+    else:
+        clean_nems = []
+        for n in ch['nemeses']:
+            if isinstance(n, dict):
+                n['encounters'] = _safe_int(n.get('encounters'), 0, minimum=0)
+                n['created_ts'] = _safe_float(n.get('created_ts'), 0.0, minimum=0.0)
+                clean_nems.append(n)
+        ch['nemeses'] = clean_nems
     if not isinstance(ch.get('npc_memory'), dict):
         ch['npc_memory'] = {}
     if not isinstance(ch.get('recent_storylets'), list):
         ch['recent_storylets'] = []
     if not isinstance(ch.get('recent_archetypes'), list):
-        ch['recent_archetypes'] = list(prec.get('recent_archetypes') or ())[-4:]
-    ch.setdefault('pacing_counter', 0)
+        raw_ra = prec.get('recent_archetypes')
+        ch['recent_archetypes'] = list(raw_ra if isinstance(raw_ra, (list, tuple)) else ())[-4:]
+    ch['pacing_counter'] = _safe_int(ch.get('pacing_counter'), 0, minimum=0)
     prec['recent_archetypes'] = list(ch['recent_archetypes'])[-4:]
     recompute_act(prec)
     return ch
@@ -298,8 +355,9 @@ def recompute_act(prec: dict) -> int:
             'executed_thief', 'peace_brokered', 'nemesis_defeated', 'meaningful_quest',
         )
     )
-    lvl = max(1, int(prec.get('last_level') or 1))
-    rep_max = max((int(v or 0) for v in (prec.get('reputation') or {}).values()), default=0)
+    lvl = _safe_int(prec.get('last_level'), 1, minimum=1)
+    rep_map = prec.get('reputation') if isinstance(prec.get('reputation'), dict) else {}
+    rep_max = max((_safe_int(v, 0) for v in rep_map.values()), default=0)
     if lvl >= 14 or meaningful_deeds >= 8 or rep_max >= 450:
         act = 4
     elif lvl >= 9 or meaningful_deeds >= 5 or bool(prec.get('awakened')) or rep_max >= 250:
@@ -357,21 +415,21 @@ def record_deed(prec: dict, kind: str, *, title: str = '', planet: str = '', fac
     traits = ch['traits']
     low_k = str(kind or outcome or '').lower()
     if low_k in ('righteous_conviction', 'light_cleanse', 'peace_brokered', 'faction_inducted'):
-        traits['honorable'] = int(traits.get('honorable', 0)) + 1
+        traits['honorable'] = _safe_int(traits.get('honorable'), 0, minimum=0) + 1
     if low_k in ('spared_thief', 'peace_brokered', 'light_cleanse', 'hostage_rescued'):
-        traits['merciful'] = int(traits.get('merciful', 0)) + 1
+        traits['merciful'] = _safe_int(traits.get('merciful'), 0, minimum=0) + 1
     if low_k in ('bribed', 'false_verdict', 'buyoff_thief'):
-        traits['corrupt'] = int(traits.get('corrupt', 0)) + 1
+        traits['corrupt'] = _safe_int(traits.get('corrupt'), 0, minimum=0) + 1
     if low_k in ('executed_thief', 'dark_siphon', 'bounty_execution'):
-        traits['ruthless'] = int(traits.get('ruthless', 0)) + 1
+        traits['ruthless'] = _safe_int(traits.get('ruthless'), 0, minimum=0) + 1
     if low_k in ('peace_brokered', 'persuaded_thief', 'faction_diplomacy_mediation'):
-        traits['diplomat'] = int(traits.get('diplomat', 0)) + 1
+        traits['diplomat'] = _safe_int(traits.get('diplomat'), 0, minimum=0) + 1
     if low_k in ('bounty_execution', 'cull_hunt', 'nemesis_defeated'):
-        traits['hunter'] = int(traits.get('hunter', 0)) + 1
+        traits['hunter'] = _safe_int(traits.get('hunter'), 0, minimum=0) + 1
     if low_k in ('dark_nexus_purification', 'murder_investigation', 'droid_repair_fetch'):
-        traits['scholar'] = int(traits.get('scholar', 0)) + 1
+        traits['scholar'] = _safe_int(traits.get('scholar'), 0, minimum=0) + 1
     if low_k == 'faction_defected':
-        traits['defector'] = int(traits.get('defector', 0)) + 1
+        traits['defector'] = _safe_int(traits.get('defector'), 0, minimum=0) + 1
 
     entry = dict(
         ts=round(time.time(), 1),
@@ -380,7 +438,7 @@ def record_deed(prec: dict, kind: str, *, title: str = '', planet: str = '', fac
         planet=str(planet or 'Galaxy'),
         faction_id=str(faction_id or ''),
         outcome=str(outcome or low_k),
-        alignment_delta=int(alignment_delta or 0),
+        alignment_delta=_safe_int(alignment_delta, 0),
         summary=str(summary or title or low_k)[:140],
     )
     ch['deeds'].append(entry)
@@ -391,7 +449,7 @@ def record_deed(prec: dict, kind: str, *, title: str = '', planet: str = '', fac
     if nemesis_id:
         for nem in ch['nemeses']:
             if isinstance(nem, dict) and nem.get('nemesis_id') == nemesis_id:
-                nem['encounters'] = int(nem.get('encounters') or 0) + 1
+                nem['encounters'] = _safe_int(nem.get('encounters'), 0, minimum=0) + 1
                 nem['status'] = 'defeated'
                 nemesis_settled = True
                 ch['deeds'].append(dict(
@@ -460,7 +518,7 @@ def _pick_rival_label(prec: dict, zone_spec) -> tuple[str, str]:
 
 
 def _matches_storylet_gates(spec: StoryletSpec, prec: dict, ch: dict) -> bool:
-    act = int(ch.get('act') or 1)
+    act = _safe_int(ch.get('act'), 1, minimum=1, maximum=4)
     if not (spec.min_act <= act <= spec.max_act):
         return False
     band = alignment_band_of(prec.get('alignment', 50))
@@ -472,7 +530,7 @@ def _matches_storylet_gates(spec: StoryletSpec, prec: dict, ch: dict) -> bool:
         return False
     if spec.requires_class_group != 'any' and spec.requires_class_group != class_group_of(prec):
         return False
-    if spec.requires_trait and int((ch.get('traits') or {}).get(spec.requires_trait, 0)) <= 0:
+    if spec.requires_trait and _safe_int((ch.get('traits') or {}).get(spec.requires_trait), 0) <= 0:
         return False
     return True
 
@@ -498,7 +556,7 @@ def _score_storylet(spec: StoryletSpec, prec: dict, ch: dict, *, preferred_arche
     if spec.archetype in recent_a:
         score -= 3.5
     # Pacing balance: occasionally elevate a grounded trivial errand so world feels lived-in
-    pacing = int(ch.get('pacing_counter') or 0)
+    pacing = _safe_int(ch.get('pacing_counter'), 0, minimum=0)
     if pacing % 3 == 2 and spec.tier == 'trivial':
         score += 2.5
     return score
@@ -552,10 +610,11 @@ class StoryDirector:
         )
         lead_q['storylet_id'] = lead_spec.storylet_id
         lead_q['quest_tier'] = lead_spec.tier
+        dest_rec = prec.get('destiny') if isinstance(prec.get('destiny'), dict) else {}
         if (
             lead_spec.storylet_id in ('act4_nemesis_final_settlement', 'act4_old_republic_reckoning')
-            and (prec.get('destiny') or {}).get('id')
-            and not (prec.get('destiny') or {}).get('fulfilled')
+            and dest_rec.get('id')
+            and not dest_rec.get('fulfilled')
         ):
             lead_q['is_final_destiny'] = True
         if lead_spec.title_tpl:
@@ -571,7 +630,7 @@ class StoryDirector:
                 st0['meta']['target_name'] = lead_q['target_name']
                 st0['meta']['target_tpl'] = lead_q['target_tpl']
 
-        ch['pacing_counter'] = int(ch.get('pacing_counter') or 0) + 1
+        ch['pacing_counter'] = _safe_int(ch.get('pacing_counter'), 0, minimum=0) + 1
         ch['recent_storylets'] = (list(ch.get('recent_storylets') or ()) + [lead_spec.storylet_id])[-6:]
 
         # Fill remaining 2 board slots from unseen archetypes prioritizing variety, Doctrine & trivial pacing
@@ -611,7 +670,8 @@ def _induction_status_for_npc(daemon, npc_rec: dict, pname: str, prec: dict, lvl
         return dict(status='none', faction_id='', detail='Unknown faction.')
     affs = list(prec.get('affiliations') or ())
     if fid in affs:
-        rep = int((prec.get('reputation') or {}).get(fid, 0))
+        rep_map = prec.get('reputation') if isinstance(prec.get('reputation'), dict) else {}
+        rep = _safe_int(rep_map.get(fid), 0)
         return dict(status='already_member', faction_id=fid, detail=f'Already sworn into {fspec.name} ({rep} rep).')
     conflicts = factions_mod.check_join_conflicts(fspec, affs)
     if conflicts:
@@ -622,7 +682,7 @@ def _induction_status_for_npc(daemon, npc_rec: dict, pname: str, prec: dict, lvl
     if fid in ('jedi_order', 'sith_academy'):
         if prec.get('nonforce_locked') or prec.get('advanced_class') in ('commando', 'bounty_hunter', 'tech_specialist'):
             return dict(status='nonforce_locked', faction_id=fid, detail='Committed non-Force specialists cannot awaken.')
-        req_lvl = int(getattr(getattr(daemon, 'config', None), 'jedi_unlock_level', 8) or 8)
+        req_lvl = _safe_int(getattr(getattr(daemon, 'config', None), 'jedi_unlock_level', 8), 8, minimum=1)
         if lvl < req_lvl:
             return dict(status='level_locked', faction_id=fid, detail=f'Requires Level {req_lvl} (currently Lv {lvl}).')
     active_ind = next(
@@ -657,7 +717,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
     """Compile exact, canonical server ground truth for LLM + PDVA validation."""
     prec = daemon._ensure_player(pname)
     ch = ensure_chronicle(prec)
-    lvl = daemon._effective_level(guest_entry) if hasattr(daemon, '_effective_level') else max(1, int(prec.get('last_level') or 1))
+    lvl = _safe_int(daemon._effective_level(guest_entry), 1, minimum=1) if hasattr(daemon, '_effective_level') else _safe_int(prec.get('last_level'), 1, minimum=1)
     npc_name = str(npc_rec.get('name') or 'Arbiter')
     npc_role = str(npc_rec.get('role') or 'npc')
     fid = str(npc_rec.get('faction_id') or '').strip().lower()
@@ -682,7 +742,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
             archetype=q.get('archetype'),
             title=q.get('title'),
             faction_induction_id=q.get('faction_induction_id', ''),
-            stage_index=int(q.get('stage_index') or 0),
+            stage_index=_safe_int(q.get('stage_index'), 0, minimum=0),
             stage_kind=st.get('kind') or 'legacy',
             stage_label=st.get('label') or f"{q.get('progress', 0)}/{q.get('target_count', 1)}",
             requires_item=req_tpl,
@@ -709,30 +769,32 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
         for rid, rval in factions_mod.active_rival_conflicts(prec, af):
             rival_conflicts.append(f'{rid}({rval})')
 
+    rep_opinions = prec.get('npc_opinions') if isinstance(prec.get('npc_opinions'), dict) else {}
+    p_align = _safe_int(prec.get('alignment'), 50)
     dossier = dict(
         zone_id=getattr(daemon.zone, 'zone_id', ''),
         zone_label=getattr(daemon.zone, 'label', ''),
         planet=getattr(daemon.zone, 'planet', ''),
         speech=str(speech or ''),
         npc=dict(
-            id=int(npc_rec.get('id') or 0),
+            id=_safe_int(npc_rec.get('id'), 0, minimum=0),
             name=npc_name,
             role=npc_role,
             title=str(npc_rec.get('title') or npc_role),
             faction_id=fid,
-            opinion=int((prec.get('npc_opinions') or {}).get(npc_name, 0)),
+            opinion=_safe_int(rep_opinions.get(npc_name), 0),
             memory=list((ch.get('npc_memory') or {}).get(npc_name, ())[-3:]),
         ),
         player=dict(
             name=pname,
             level=lvl,
             class_key=str(prec.get('class_key') or 'soldier'),
-            alignment=int(prec.get('alignment', 50)),
-            alignment_band=alignment_band_of(prec.get('alignment', 50)),
+            alignment=p_align,
+            alignment_band=alignment_band_of(p_align),
             affiliations=list(prec.get('affiliations') or ()),
             rival_conflicts=rival_conflicts,
             awakened=bool(prec.get('awakened')),
-            act=int(ch.get('act') or 1),
+            act=_safe_int(ch.get('act'), 1, minimum=1, maximum=4),
             act_title=str(ch.get('act_title') or ACT_TITLES[1]),
             recent_deeds=[d.get('summary') or d.get('title', '') for d in (ch.get('deeds') or ())[-3:] if isinstance(d, dict)],
             active_nemeses=[f"{n.get('name')} ({n.get('grudge')})" for n in active_nemeses(prec)],
@@ -769,7 +831,7 @@ def build_npc_ground_truth_dossier(daemon, npc_rec: dict, pname: str, guest_entr
         dossier['is_contestable_zone'] = bool(terr_snap)
         dossier['zone_owner'] = str((terr_snap or {}).get('owner') or '')
         dossier['zone_challenger'] = str((terr_snap or {}).get('challenger') or '')
-        dossier['capture_progress'] = float((terr_snap or {}).get('progress') or 0.0)
+        dossier['capture_progress'] = _safe_float((terr_snap or {}).get('progress'), 0.0, minimum=0.0)
         compiled = compiler_mod.compile_npc_prompt(dossier)
         dossier['compiled_prompt'] = compiled['system_prompt']
         dossier['prompt_telemetry'] = {
@@ -934,7 +996,7 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
             rejected_reason = 'No contract is ready for turn-in here yet.'
     elif action == 'offer_storylet':
         offers = list(getattr(daemon, 'board_offers', ()) or ())
-        idx = int(res.get('offer_index', -1))
+        idx = _safe_int(res.get('offer_index'), -1)
         if 0 <= idx < len(offers):
             applied = 'offer_storylet'
             if offers[idx]['title'] not in reply and '!jobs' not in reply:
@@ -948,9 +1010,10 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
         else:
             rejected_reason = 'Invalid offer_index outside live board.'
     elif action == 'open_board':
-        cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
-        if cid is not None and hasattr(daemon, '_open_job_board_menu'):
-            daemon._open_job_board_menu(int(cid), pname, guest_entry)
+        raw_cid = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+        cid = _safe_int(raw_cid, -1)
+        if cid >= 0 and hasattr(daemon, '_open_job_board_menu'):
+            daemon._open_job_board_menu(cid, pname, guest_entry)
             applied = 'open_board'
         else:
             rejected_reason = 'Client GUI menu unavailable.'
@@ -977,11 +1040,11 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
 
     # Emit grounded chat + optional NPC overhead bark
     daemon._say(f"{prefix}{reply}")
-    npc_id = int(npc_rec.get('id') or 0)
+    npc_id = _safe_int(npc_rec.get('id'), 0, minimum=0)
     clean_bark = ' '.join(str(bark or '').split())
     if clean_bark and npc_id > 0 and hasattr(daemon, '_sandbox_op'):
         try:
-            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', clean_bark)
+            daemon._sandbox_op('npc_bark', npc_id, -1, 0, '3.5', clean_bark)
         except RuntimeError:
             pass
 
@@ -1038,7 +1101,8 @@ def format_story_chronicle(prec: dict) -> str:
     dest_tag = destiny_mod.format_destiny_tag(prec)
     dest_part = f"Destiny: {dest_tag} | " if dest_tag else ''
     traits = ch.get('traits') or {}
-    top_traits = [f"{k}:{v}" for k, v in sorted(traits.items(), key=lambda kv: -int(kv[1])) if int(v) > 0][:3]
+    norm_traits = [(k, _safe_int(v, 0, minimum=0)) for k, v in traits.items()]
+    top_traits = [f"{k}:{v}" for k, v in sorted(norm_traits, key=lambda kv: -kv[1]) if v > 0][:3]
     deeds = ch.get('deeds') or []
     recent_d = '; '.join(str(d.get('title') or '') for d in deeds[-3:] if isinstance(d, dict)) or 'None recorded yet'
     nems = active_nemeses(prec)
@@ -1091,7 +1155,11 @@ def build_quest_beat_packet(daemon, quest: dict | None, speaker_name: str, speak
     q = quest if isinstance(quest, dict) else {}
     prec = daemon._ensure_player(pname) if hasattr(daemon, '_ensure_player') else {}
     ch = ensure_chronicle(prec)
-    lvl = daemon._effective_level(guest_entry) if (guest_entry and hasattr(daemon, '_effective_level')) else max(1, int(prec.get('last_level') or 1))
+    lvl = (
+        _safe_int(daemon._effective_level(guest_entry), 1, minimum=1)
+        if (guest_entry and hasattr(daemon, '_effective_level'))
+        else _safe_int(prec.get('last_level'), 1, minimum=1)
+    )
     st = dq_mod.current_stage(q) if q else None
     req_tpl, req_lbl = dq_mod.quest_requires_item(q) if q else ('', '')
     zone_obj = getattr(daemon, 'zone', None)
@@ -1106,13 +1174,14 @@ def build_quest_beat_packet(daemon, quest: dict | None, speaker_name: str, speak
         elif isinstance(v, bool):
             clean_extra[k] = v
         elif isinstance(v, (int, float)):
-            clean_extra[k] = v
+            if math.isfinite(float(v)):
+                clean_extra[k] = v
         elif v is not None:
             clean_extra[k] = str(v)[:180]
     bk_clean = str(beat_kind or 'quest_briefing')
     if bk_clean == 'disputant_plea':
         disps = list(q.get('disputants') or clean_extra.get('disputants') or ())
-        side_idx = int(clean_extra.get('side_index') or 0)
+        side_idx = _safe_int(clean_extra.get('side_index'), 0, minimum=0)
         opp_idx = 1 if side_idx == 0 else 0
         opp_name = str(disps[opp_idx]) if opp_idx < len(disps) else 'the opposing delegate'
         claims = list(q.get('dispute_claims') or ())
@@ -1250,15 +1319,16 @@ def emit_voiced_quest_beat(daemon, packet: dict, voice_result: dict | None, *, n
     spoken = _clip_chat(cleaned, max_body_chars, max_body_bytes)
     bark = _clip_chat(_clean_spoken_dialogue(str(res.get('npc_bark') or ''), speaker), 72, 84)
     mood = str(res.get('mood') or fb.get('mood') or 'cautious')
-    latency_ms = int(res.get('latency_ms') or 0)
+    latency_ms = _safe_int(res.get('latency_ms'), 0, minimum=0)
 
     wire_line = f"{prefix}{spoken}"
     if hasattr(daemon, '_say'):
         daemon._say(wire_line)
     clean_bark = ' '.join(str(bark or '').split())
-    if clean_bark and int(npc_id or 0) > 0 and hasattr(daemon, '_sandbox_op'):
+    safe_npc_id = _safe_int(npc_id, 0, minimum=0)
+    if clean_bark and safe_npc_id > 0 and hasattr(daemon, '_sandbox_op'):
         try:
-            daemon._sandbox_op('npc_bark', int(npc_id), -1, 0, '3.5', clean_bark)
+            daemon._sandbox_op('npc_bark', safe_npc_id, -1, 0, '3.5', clean_bark)
         except RuntimeError:
             pass
 
@@ -1307,8 +1377,6 @@ def emit_voiced_quest_beat(daemon, packet: dict, voice_result: dict | None, *, n
             ch.setdefault('npc_memory', {})[speaker] = mem_bucket[-3:]
             if hasattr(daemon, '_dirty_players'):
                 daemon._dirty_players.add(pname)
-            if hasattr(daemon, '_save_players'):
-                daemon._save_players()
         except Exception:
             pass
     return rec

@@ -13,10 +13,32 @@ Design rule ("Grounded Capability Compiler / Plan-Diff-Validate-Apply"):
   3. Player2 / OpenRouter LLMs author titles, briefings, clues, and NPC pitches within strict JSON
      schemas, falling back deterministically offline with zero blocking on shard ticks.
 """
+import math
 import random
+import re
 import uuid
 
 from . import factions as factions_mod, quest_journal, sandbox as sandbox_mod
+
+_CTRL_RE = re.compile(r'[\x00-\x1f\x7f]')
+
+
+def _safe_int(val, default: int = 0, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    """Coerce numeric value to finite int, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        num = float(val) if isinstance(val, (int, float, str)) else float(int(val))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(num):
+        return default
+    out = int(num)
+    if minimum is not None and out < minimum:
+        out = minimum
+    if maximum is not None and out > maximum:
+        out = maximum
+    return out
 
 QUEST_ARCHETYPES = (
     'stolen_heirloom_recovery',
@@ -216,7 +238,7 @@ PLANET_FLAVOR = {
         vip_name='Swoop Tuner Holda',
         hostage_name='Informant Sera',
         droid_name='B-4D Hangar Servo',
-        disputants=('Bek RiderJax', 'Vulkar Broker Tal'),
+        disputants=('Bek Rider Jax', 'Vulkar Broker Tal'),
         destination_planet='Manaan',
     ),
     'Tatooine': dict(
@@ -429,7 +451,7 @@ PLANET_FLAVOR = {
         suspects=(
             ('Mechanic Akkere', 'Hydrospanner Tinker', 'g_sithcomm01'),
             ('Mercenary Dopak', 'Khoonda Lookout', 'g_sithass01'),
-            ('Force SeekerDisciple', 'Sublevel Chronicler', 'g_darkjedi01'),
+            ('Force Seeker Disciple', 'Sublevel Chronicler', 'g_darkjedi01'),
         ),
         locations=('Khoonda Front Steps', 'Ruined Enclave Courtyard', 'Kinrath Cave Rim'),
         thief_name='Enclave Relics Thug',
@@ -465,7 +487,7 @@ PLANET_FLAVOR = {
         broker_tpl='g_sithcomm01',
         hostile_label='Storm Beasts & Sith Marauder Shades',
         fugitives=('Trayus Dread Assassin', 'Shattered Sith Vanguard'),
-        victims=('Mandalorian Pathfinder', 'Republic Shadow Recon', 'LostPadawan Shade'),
+        victims=('Mandalorian Pathfinder', 'Republic Shadow Recon', 'Lost Padawan Shade'),
         suspects=(
             ('Shattered Assassin', 'Trayus Bridge Watch', 'g_sithass01'),
             ('Crusader Remnant', 'Storm Valley Scout', 'g_sithcomm01'),
@@ -545,11 +567,12 @@ def looks_like_quest_inquiry(text: str) -> bool:
 
 
 def _clip(text, n):
-    clean = ' '.join(str(text or '').split())
-    if len(clean) <= n:
+    lim = _safe_int(n, 0, minimum=0)
+    clean = ' '.join(_CTRL_RE.sub(' ', str(text or '')).split())
+    if len(clean) <= lim:
         return clean
-    clipped = clean[:max(0, int(n))].rsplit(' ', 1)[0].rstrip(' ,;:')
-    return clipped if len(clipped) >= max(8, int(n) // 2) else clean[:max(0, int(n))]
+    clipped = clean[:lim].rsplit(' ', 1)[0].rstrip(' ,;:')
+    return clipped if len(clipped) >= max(8, lim // 2) else clean[:lim]
 
 
 def _planet_flavor_for(planet: str, game_id: str = 'k1') -> dict:
@@ -610,12 +633,12 @@ def _make_stage(idx: int, kind: str, label: str, *, target_count: int = 1,
                 required_item_tpl: str = '', required_item_label: str = '',
                 zone_id: str = '', meta: dict | None = None) -> dict:
     return dict(
-        idx=int(idx),
+        idx=_safe_int(idx, 0, minimum=0),
         kind=str(kind),
         label=_clip(label, 96),
         done=False,
         progress=0,
-        target_count=max(1, int(target_count or 1)),
+        target_count=_safe_int(target_count, 1, minimum=1),
         required_item_tpl=str(required_item_tpl or '').strip().lower(),
         required_item_label=str(required_item_label or ''),
         zone_id=str(zone_id or ''),
@@ -630,10 +653,12 @@ def current_stage(quest: dict) -> dict | None:
     stages = quest.get('stages')
     if not isinstance(stages, list) or not stages:
         return None
-    idx = int(quest.get('stage_index') or 0)
-    if 0 <= idx < len(stages):
-        return stages[idx]
-    return stages[-1]
+    idx = _safe_int(quest.get('stage_index'), 0)
+    if idx < 0:
+        return stages[0] if isinstance(stages[0], dict) else None
+    if idx < len(stages):
+        return stages[idx] if isinstance(stages[idx], dict) else None
+    return stages[-1] if isinstance(stages[-1], dict) else None
 
 
 def advance_stage(quest: dict, *, detail: str = '', amount: int = 1) -> tuple[bool, bool]:
@@ -641,23 +666,26 @@ def advance_stage(quest: dict, *, detail: str = '', amount: int = 1) -> tuple[bo
     st = current_stage(quest)
     if st is None:
         return False, bool(quest.get('completed')) if isinstance(quest, dict) else False
-    st['progress'] = min(int(st.get('target_count') or 1), int(st.get('progress') or 0) + max(1, int(amount)))
+    tgt = _safe_int(st.get('target_count'), 1, minimum=1)
+    prog = _safe_int(st.get('progress'), 0, minimum=0)
+    amt = _safe_int(amount, 1, minimum=1)
+    st['progress'] = min(tgt, prog + amt)
     if detail:
         notes = list(quest.get('clues_found') or ())
         if detail not in notes:
             notes.append(detail)
         quest['clues_found'] = notes[-6:]
-    if st['progress'] < int(st.get('target_count') or 1):
+    if st['progress'] < tgt:
         quest['progress'] = st['progress']
         return False, False
     st['done'] = True
     stages = quest['stages']
-    cur_idx = int(quest.get('stage_index') or 0)
+    cur_idx = _safe_int(quest.get('stage_index'), 0, minimum=0, maximum=len(stages) - 1)
     if cur_idx + 1 < len(stages):
         quest['stage_index'] = cur_idx + 1
-        next_st = stages[cur_idx + 1]
-        quest['progress'] = int(next_st.get('progress') or 0)
-        quest['target_count'] = int(next_st.get('target_count') or 1)
+        next_st = stages[cur_idx + 1] if isinstance(stages[cur_idx + 1], dict) else {}
+        quest['progress'] = _safe_int(next_st.get('progress'), 0, minimum=0)
+        quest['target_count'] = _safe_int(next_st.get('target_count'), 1, minimum=1)
         return True, False
     return True, True
 
@@ -773,7 +801,7 @@ def build_faction_induction_quest(faction_spec: factions_mod.FactionSpec, zone_s
     hq_zid = factions_mod.hq_zone_for_mode(faction_spec.faction_id, galaxy_mode) or getattr(zone_spec, 'zone_id', 'tar_m02aa')
     leader = next((n for n in faction_spec.npcs if n.role == 'leader'), faction_spec.npcs[0])
     qid = uuid.uuid4().hex[:8]
-    lvl_scale = max(1, min(20, int(player_level or 1)))
+    lvl_scale = _safe_int(player_level, 1, minimum=1, maximum=20)
     stages = []
     s_idx = 0
     if ind.requires_code_trial:
@@ -872,7 +900,7 @@ def build_deterministic_quest(zone_spec, archetype: str, *, player_level: int = 
     loc_name = r.choice(flav['locations'])
     pre_proof_tpl = _proof_item_for(arch, planet, game_id=game_id)[0]
     reward_tpl, reward_name = _reward_item_for(planet, r, game_id=game_id, exclude=(pre_proof_tpl,))
-    lvl_scale = max(1, min(20, int(player_level or 1)))
+    lvl_scale = _safe_int(player_level, 1, minimum=1, maximum=20)
     base_xp = 380 + lvl_scale * 70
     base_cr = 180 + lvl_scale * 45
     tier = ARCHETYPE_TIERS.get(arch, 'contract')
@@ -1471,12 +1499,17 @@ def answer_npc_with_quest_board(ai_router, npc_name: str, npc_role: str, player_
             schema,
             lambda v: dict(
                 reply=_clip(v['reply'], 220),
-                suggested_offer_index=int(v['suggested_offer_index']),
+                suggested_offer_index=(
+                    fallback_idx
+                    if isinstance(v.get('suggested_offer_index'), bool)
+                    else _safe_int(v.get('suggested_offer_index'), fallback_idx)
+                ),
             ),
             max_tokens=190,
             wait=10,
         )
-        idx = int(res.get('suggested_offer_index', -1))
+        raw_idx = res.get('suggested_offer_index', -1)
+        idx = fallback_idx if isinstance(raw_idx, bool) else _safe_int(raw_idx, fallback_idx)
         if not (-1 <= idx < len(board_offers or ())):
             idx = fallback_idx
         reply_text = _clip(str(res.get('reply') or '').strip(), 145)
@@ -1492,9 +1525,10 @@ def interrogate_suspect(ai_router, quest: dict, suspect_idx: int, mode: str,
                         player_name: str, zone_label: str) -> str:
     """Generate a suspect interrogation reply strictly locked to the case file & discovered clues."""
     suspects = quest.get('suspects') or []
-    if not (0 <= suspect_idx < len(suspects)):
+    sidx = _safe_int(suspect_idx, -1)
+    if sidx < 0 or sidx >= len(suspects):
         return 'The suspect says nothing.'
-    sus = suspects[suspect_idx]
+    sus = suspects[sidx]
     discovered = list(quest.get('clues_found') or [])
     if mode == 'confront' and discovered:
         fallback = sus.get('confront_line') or 'I have nothing more to say!'
@@ -1504,7 +1538,7 @@ def interrogate_suspect(ai_router, quest: dict, suspect_idx: int, mode: str,
     if ai_router is None:
         return _clip(fallback, 220)
 
-    is_guilty = (suspect_idx == int(quest.get('culprit_index', 0)))
+    is_guilty = (sidx == _safe_int(quest.get('culprit_index'), 0))
     schema = dict(
         type='object',
         additionalProperties=False,
@@ -1548,7 +1582,7 @@ def format_dynamic_quest_journal(quest: dict, *, notify: bool = True) -> dict:
     outcome = str(quest.get('outcome') or '')
     arch = quest.get('archetype')
     stages = quest.get('stages') if isinstance(quest.get('stages'), list) else None
-    cur_idx = int(quest.get('stage_index') or 0)
+    cur_idx = _safe_int(quest.get('stage_index'), 0, minimum=0)
 
     lines = [
         f"Patron: {quest.get('patron_name')} ({quest.get('patron_label')})",
@@ -1561,7 +1595,8 @@ def format_dynamic_quest_journal(quest: dict, *, notify: bool = True) -> dict:
     if arch == 'murder_investigation':
         lines.append(f"[{'Done' if quest.get('corpse_examined') else 'Open'}] Examine Body ({quest.get('victim_name')})")
         lines.append(f"[{'Done' if quest.get('evidence_examined') else 'Open'}] Inspect Evidence ({quest.get('evidence_label')})")
-        interrogated = set(quest.get('interrogated') or ())
+        raw_int = quest.get('interrogated')
+        interrogated = set(raw_int) if isinstance(raw_int, (list, tuple, set)) else set()
         for idx_s, s in enumerate(quest.get('suspects') or ()):
             lines.append(f"[{'Done' if idx_s in interrogated else 'Open'}] Question {s['name']}")
         if quest.get('clues_found'):
@@ -1577,12 +1612,16 @@ def format_dynamic_quest_journal(quest: dict, *, notify: bool = True) -> dict:
             steps = int(bool(quest.get('corpse_examined'))) + int(bool(quest.get('evidence_examined')))
             state = 10 + steps * 20
     elif stages:
-        done_count = sum(1 for s in stages if s.get('done'))
+        done_count = sum(1 for s in stages if isinstance(s, dict) and s.get('done'))
         for idx_st, st in enumerate(stages):
+            if not isinstance(st, dict):
+                continue
             mark = 'Done' if (completed or st.get('done')) else ('Now' if idx_st == cur_idx else 'Next')
             extra = ''
-            if st.get('target_count', 1) > 1 and not st.get('done'):
-                extra = f" ({st.get('progress', 0)}/{st['target_count']})"
+            st_tgt = _safe_int(st.get('target_count'), 1, minimum=1)
+            st_prog = _safe_int(st.get('progress'), 0, minimum=0)
+            if st_tgt > 1 and not st.get('done'):
+                extra = f" ({min(st_prog, st_tgt)}/{st_tgt})"
             lines.append(f"[{mark}] {st.get('label')}{extra}")
         req_tpl, req_lbl = quest_requires_item(quest)
         if req_tpl and not completed:
@@ -1599,8 +1638,8 @@ def format_dynamic_quest_journal(quest: dict, *, notify: bool = True) -> dict:
         else:
             state = 10 + min(80, int(round(80.0 * done_count / max(1, len(stages)))))
     else:
-        prog = int(quest.get('progress') or 0)
-        tgt = max(1, int(quest.get('target_count') or 1))
+        tgt = _safe_int(quest.get('target_count'), 1, minimum=1)
+        prog = min(tgt, _safe_int(quest.get('progress'), 0, minimum=0))
         lines.append(f"Progress: {prog}/{tgt}")
         if completed:
             state = 100

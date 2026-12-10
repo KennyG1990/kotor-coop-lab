@@ -16,6 +16,7 @@ Pure-Python Phase 1 works immediately; `engine_op_args()` shapes the Phase 2
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import time
 
 
@@ -153,6 +154,49 @@ def resolve_destiny(query: str) -> DestinySpec | None:
     return None
 
 
+def _safe_int(val, default: int = 0, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    """Coerce numeric inputs to finite int, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        num = float(val) if isinstance(val, (int, float, str)) else float(int(val))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(num):
+        return default
+    out = int(num)
+    if minimum is not None and out < minimum:
+        out = minimum
+    if maximum is not None and out > maximum:
+        out = maximum
+    return out
+
+
+def _safe_float(val, default: float = 0.0, *, minimum: float | None = None, maximum: float | None = None) -> float:
+    """Coerce numeric inputs to finite float, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        out = float(val)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(out):
+        return default
+    if minimum is not None and out < minimum:
+        out = minimum
+    if maximum is not None and out > maximum:
+        out = maximum
+    return out
+
+
+def _destiny_dict(prec) -> dict | None:
+    """Return `prec['destiny']` only when both `prec` and its sub-record are dicts."""
+    if not isinstance(prec, dict):
+        return None
+    st = prec.get('destiny')
+    return st if isinstance(st, dict) else None
+
+
 def default_state() -> dict:
     """Fresh persistent `prec['destiny']` sub-record."""
     return {
@@ -174,7 +218,7 @@ def default_state() -> dict:
 
 
 def ensure_destiny_fields(prec: dict) -> dict:
-    """Non-destructively backfill missing Destiny keys on an existing player record."""
+    """Non-destructively backfill missing Destiny keys and self-heal corrupt numeric/type fields."""
     if not isinstance(prec, dict):
         return default_state()
     st = prec.get('destiny')
@@ -184,6 +228,15 @@ def ensure_destiny_fields(prec: dict) -> dict:
         return st
     for key, val in default_state().items():
         st.setdefault(key, val)
+    for key in ('id', 'reward_choice', 'window_mode'):
+        v = st.get(key)
+        st[key] = v if isinstance(v, str) else ('' if v is None else str(v))
+    for key in ('secret', 'revealed', 'point', 'enemy_point', 'final', 'fulfilled', 'reward_applied'):
+        st[key] = bool(st.get(key))
+    st['toward_count'] = _safe_int(st.get('toward_count'), 0, minimum=0)
+    st['away_count'] = _safe_int(st.get('away_count'), 0, minimum=0)
+    st['window_until'] = _safe_float(st.get('window_until'), 0.0, minimum=0.0)
+    st['last_final_spend_at'] = _safe_float(st.get('last_final_spend_at'), 0.0, minimum=0.0)
     return st
 
 
@@ -222,7 +275,7 @@ def choose_destiny(
         return {'ok': False, 'reason': 'guest_disallowed', 'message': 'Only the authoritative server may set a Destiny.'}
     if not isinstance(prec, dict):
         return {'ok': False, 'reason': 'invalid_player', 'message': 'Player record missing.'}
-    lvl = max(1, int(level or 1))
+    lvl = _safe_int(level, 1, minimum=1)
     if lvl < DESTINY_UNLOCK_LEVEL:
         return {
             'ok': False,
@@ -272,7 +325,7 @@ def assign_secret_destiny(
         return {'ok': False, 'reason': 'guest_disallowed', 'message': 'Only the authoritative server may set a Destiny.'}
     if not isinstance(prec, dict):
         return {'ok': False, 'reason': 'invalid_player', 'message': 'Player record missing.'}
-    lvl = max(1, int(level or 1))
+    lvl = _safe_int(level, 1, minimum=1)
     if lvl < DESTINY_UNLOCK_LEVEL:
         return {
             'ok': False,
@@ -285,21 +338,21 @@ def assign_secret_destiny(
 
     ch = prec.get('chronicle') if isinstance(prec.get('chronicle'), dict) else {}
     traits = ch.get('traits') if isinstance(ch.get('traits'), dict) else {}
-    align = int(prec.get('alignment', 50) if prec.get('alignment') is not None else 50)
+    align = _safe_int(prec.get('alignment'), 50, minimum=0, maximum=100)
     bg = str(prec.get('background') or '').strip().lower()
 
     scores = {
-        'champion': float(int(traits.get('honorable', 0)) + int(traits.get('diplomat', 0)))
+        'champion': float(_safe_int(traits.get('honorable'), 0) + _safe_int(traits.get('diplomat'), 0))
         + (3.0 if align >= 60 else 0.0)
         + (2.0 if bg in ('soldier', 'noble') else 0.0),
-        'corruption': float(int(traits.get('corrupt', 0)) + int(traits.get('ruthless', 0)))
+        'corruption': float(_safe_int(traits.get('corrupt'), 0) + _safe_int(traits.get('ruthless'), 0))
         + (3.5 if align <= 35 else 0.0)
         + (2.0 if bg in ('sith', 'criminal', 'smuggler') else 0.0),
-        'destruction': float(int(traits.get('hunter', 0)) + int(traits.get('ruthless', 0)))
+        'destruction': float(_safe_int(traits.get('hunter'), 0) + _safe_int(traits.get('ruthless'), 0))
         + (2.5 if bg in ('bounty_hunter', 'mandalorian') else 0.0),
-        'education': float(int(traits.get('scholar', 0)) * 1.5)
+        'education': float(_safe_int(traits.get('scholar'), 0) * 1.5)
         + (2.5 if bg in ('scientist', 'spacer') else 0.0),
-        'redemption': float(int(traits.get('merciful', 0)) + int(traits.get('defector', 0)))
+        'redemption': float(_safe_int(traits.get('merciful'), 0) + _safe_int(traits.get('defector'), 0))
         + (2.5 if bg in ('jedi', 'force_adept', 'urchin', 'insurgent') else 0.0)
         + (1.5 if align >= 55 else 0.0),
     }
@@ -321,14 +374,15 @@ def award(
         return {'ok': False, 'changed': False, 'reason': 'guest_disallowed'}
     if companion_moment:
         return {'ok': False, 'changed': False, 'reason': 'companion_moment_disallowed'}
-    if not isinstance(prec, dict) or not (prec.get('destiny') or {}).get('id'):
+    cur_st = _destiny_dict(prec)
+    if not cur_st or not cur_st.get('id'):
         return {'ok': True, 'changed': False, 'action': 'no_destiny'}
 
     st = ensure_destiny_fields(prec)
     if st.get('fulfilled'):
         return {'ok': True, 'changed': False, 'action': 'already_fulfilled', 'state': st}
 
-    st['toward_count'] = int(st.get('toward_count') or 0) + 1
+    st['toward_count'] = _safe_int(st.get('toward_count'), 0, minimum=0) + 1
     if st.get('enemy_point'):
         st['enemy_point'] = False
         action = 'cleared_enemy_point'
@@ -363,14 +417,15 @@ def penalise(
         return {'ok': False, 'changed': False, 'reason': 'companion_disallowed'}
     if guest_origin:
         return {'ok': False, 'changed': False, 'reason': 'guest_disallowed'}
-    if not isinstance(prec, dict) or not (prec.get('destiny') or {}).get('id'):
+    cur_st = _destiny_dict(prec)
+    if not cur_st or not cur_st.get('id'):
         return {'ok': True, 'changed': False, 'action': 'no_destiny'}
 
     st = ensure_destiny_fields(prec)
     if st.get('fulfilled'):
         return {'ok': True, 'changed': False, 'action': 'already_fulfilled', 'state': st}
 
-    st['away_count'] = int(st.get('away_count') or 0) + 1
+    st['away_count'] = _safe_int(st.get('away_count'), 0, minimum=0) + 1
     if st.get('point'):
         st['point'] = False
         action = 'lost_point'
@@ -396,7 +451,8 @@ def consume_enemy_point(prec: dict) -> bool:
 
 def begin_final(prec: dict) -> dict:
     """Activate climactic Final Destiny (point stays unspent across round-paced uses)."""
-    if not isinstance(prec, dict) or not (prec.get('destiny') or {}).get('id'):
+    cur_st = _destiny_dict(prec)
+    if not cur_st or not cur_st.get('id'):
         return {'ok': False, 'reason': 'no_destiny'}
     st = ensure_destiny_fields(prec)
     if st.get('fulfilled'):
@@ -408,7 +464,8 @@ def begin_final(prec: dict) -> dict:
 
 def fulfil(prec: dict, *, reward_choice: str = '') -> dict:
     """Permanently fulfil Destiny and latch its one-time permanent reward flag."""
-    if not isinstance(prec, dict) or not (prec.get('destiny') or {}).get('id'):
+    cur_st = _destiny_dict(prec)
+    if not cur_st or not cur_st.get('id'):
         return {'ok': False, 'applied_now': False, 'reason': 'no_destiny'}
     st = ensure_destiny_fields(prec)
     spec = resolve_destiny(st['id'])
@@ -445,7 +502,8 @@ def apply_deed_to_player(
     companion_moment: bool = False,
 ) -> dict:
     """Update a player's Destiny from a recorded `STORY-1` deed without mutating unchosen records."""
-    if not isinstance(prec, dict) or not (prec.get('destiny') or {}).get('id'):
+    cur_st = _destiny_dict(prec)
+    if not cur_st or not cur_st.get('id'):
         return {'changed': False, 'effect': 'none'}
     if is_companion or companion_moment:
         return {
@@ -489,17 +547,24 @@ def spend(
     m = str(mode or '').strip().lower()
     if m not in VALID_SPEND_MODES:
         return {'ok': False, 'reason': 'unknown_spend_mode', 'message': f"Unknown Destiny spend mode '{mode}'."}
-    if not isinstance(prec, dict) or not (prec.get('destiny') or {}).get('id'):
+    cur_st = _destiny_dict(prec)
+    if not cur_st or not cur_st.get('id'):
         return {'ok': False, 'reason': 'no_destiny', 'message': 'No Destiny selected.'}
 
-    st = ensure_destiny_fields(prec)
-    ts = float(time.monotonic() if now is None else now)
+    if now is not None:
+        ts = _safe_float(now, math.nan)
+        if not math.isfinite(ts):
+            return {'ok': False, 'reason': 'invalid_timestamp', 'message': 'Invalid clock timestamp.'}
+    else:
+        ts = float(time.monotonic())
 
-    if ts < float(st.get('window_until') or 0.0):
+    st = ensure_destiny_fields(prec)
+    window_until = _safe_float(st.get('window_until'), 0.0, minimum=0.0)
+    if ts < window_until:
         return {
             'ok': False,
             'reason': 'window_active',
-            'window_until': float(st['window_until']),
+            'window_until': window_until,
             'message': 'Destiny spend window already active (6 s cooldown).',
         }
 
@@ -507,7 +572,8 @@ def spend(
     if m == 'ally':
         if not target_alive:
             return {'ok': False, 'reason': 'ally_dead', 'message': 'Cannot intercept for a downed ally (point kept).'}
-        if float(ally_distance_m) > ALLY_REACH_M:
+        reach = _safe_float(ally_distance_m, math.nan)
+        if not math.isfinite(reach) or reach < 0.0 or reach > ALLY_REACH_M:
             return {
                 'ok': False,
                 'reason': 'ally_out_of_reach',
@@ -523,7 +589,7 @@ def spend(
 
     in_final = bool(st.get('final') and not st.get('fulfilled'))
     if in_final:
-        last_final = float(st.get('last_final_spend_at') or 0.0)
+        last_final = _safe_float(st.get('last_final_spend_at'), 0.0, minimum=0.0)
         if last_final > 0.0 and (ts - last_final) < FINAL_ROUND_COOLDOWN_SEC:
             return {
                 'ok': False,
@@ -561,9 +627,9 @@ def spend(
 
 def engine_op_args(prec: dict, player_ref: str | int) -> tuple[str, int, int, int] | None:
     """Format `(who, point, enemy_point, final)` for Phase 2 `coopsandbox destiny`; `None` if unchosen."""
-    if not isinstance(prec, dict) or not (prec.get('destiny') or {}).get('id'):
+    st = _destiny_dict(prec)
+    if not st or not st.get('id'):
         return None
-    st = prec['destiny']
     return (
         str(player_ref),
         1 if st.get('point') else 0,

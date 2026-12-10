@@ -223,6 +223,13 @@ class OriginBackgroundsTests(unittest.TestCase):
             self.assertTrue(mig_daemon.players['LegacyHero']['background_offered'])
             self.assertFalse(mig_daemon._maybe_offer_background_once(9, 'LegacyHero', arriving_guest))
 
+    def test_apply_background_survives_corrupt_trait_values(self):
+        prec = {'chronicle': {'traits': {'honorable': float('nan'), 'scholar': 'corrupt', 'hunter': True}}}
+        res = origins_mod.apply_background(prec, 'soldier', skill_pick='repair')
+        self.assertTrue(res['ok'])
+        self.assertEqual(prec['chronicle']['traits']['honorable'], 1)
+        json.dumps(prec, allow_nan=False)
+
 
 if __name__ == '__main__':
     unittest.main()

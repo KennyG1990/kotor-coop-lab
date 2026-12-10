@@ -395,6 +395,91 @@ class DestinyTests(unittest.TestCase):
             self.assertTrue(sprec['destiny']['revealed'])
             self.assertIn('Destiny: Corruption', story_mod.format_story_chronicle(sprec))
 
+    def test_nonfinite_reach_timestamp_corrupt_state_self_heal_and_nondict_safety(self):
+        import sqlite3
+        from kotor_player2.cluster_store import ClusterStore
+
+        prec = {}
+        self.assertTrue(destiny_mod.choose_destiny(prec, 'champion', level=5)['ok'])
+        story_mod.record_deed(prec, 'peace_brokered', title='Peace', planet='Taris', rng=random.Random(1))
+        self.assertTrue(prec['destiny']['point'])
+
+        # 1. Ally reach bypass rejection (NaN, Inf, negative, bool) preserves point
+        for bad_reach in (float('nan'), float('inf'), -1.0, True):
+            r_reach = destiny_mod.spend(prec, 'ally', now=100.0, target_alive=True, ally_distance_m=bad_reach)
+            self.assertFalse(r_reach['ok'], bad_reach)
+            self.assertEqual(r_reach['reason'], 'ally_out_of_reach', bad_reach)
+            self.assertTrue(prec['destiny']['point'])
+
+        # 2. Invalid/non-finite timestamp rejection preserves point and keeps window_until finite
+        for bad_now in (float('nan'), float('inf'), True, 'nan'):
+            r_ts = destiny_mod.spend(prec, 'self', now=bad_now)
+            self.assertFalse(r_ts['ok'], bad_now)
+            self.assertEqual(r_ts['reason'], 'invalid_timestamp', bad_now)
+            self.assertTrue(prec['destiny']['point'])
+            self.assertEqual(prec['destiny']['window_until'], 0.0)
+
+        # 3. Non-finite/bool level or corrupt traits/alignment safely rejected without crash
+        for bad_lvl in (True, float('nan'), float('inf'), 'bad'):
+            self.assertEqual(destiny_mod.choose_destiny({}, 'champion', level=bad_lvl)['reason'], 'level_too_low')
+            self.assertEqual(destiny_mod.assign_secret_destiny({}, level=bad_lvl)['reason'], 'level_too_low')
+
+        corrupt_sec = {
+            'alignment': float('nan'),
+            'chronicle': {'traits': {'honorable': float('nan'), 'corrupt': True, 'scholar': 'bad'}},
+        }
+        sec_res = destiny_mod.assign_secret_destiny(corrupt_sec, level=5)
+        self.assertTrue(sec_res['ok'])
+
+        # 4. Non-dict prec['destiny'] does not crash any helper
+        bad_prec = {'destiny': 'corrupt_string'}
+        self.assertEqual(destiny_mod.award(bad_prec)['action'], 'no_destiny')
+        self.assertEqual(destiny_mod.penalise(bad_prec)['action'], 'no_destiny')
+        self.assertEqual(destiny_mod.begin_final(bad_prec)['reason'], 'no_destiny')
+        self.assertEqual(destiny_mod.fulfil(bad_prec)['reason'], 'no_destiny')
+        self.assertEqual(destiny_mod.spend(bad_prec, 'self', now=10.0)['reason'], 'no_destiny')
+        self.assertIsNone(destiny_mod.engine_op_args(bad_prec, 'Kaelen'))
+
+        # 5. Legacy SQLite row with NaN/Inf self-heals cleanly before allow_nan=False ClusterStore save
+        with tempfile.TemporaryDirectory() as td:
+            store = ClusterStore(td)
+            db_path = store.db_path
+            legacy_prec = {
+                'name': 'Legacy',
+                'destiny': {
+                    'id': 'champion',
+                    'point': True,
+                    'toward_count': True,
+                    'away_count': 'bad',
+                    'window_until': float('nan'),
+                    'last_final_spend_at': float('inf'),
+                },
+            }
+            store.close()
+            con = sqlite3.connect(db_path)
+            try:
+                with con:
+                    con.execute(
+                        'INSERT OR REPLACE INTO players(name, profile_json, updated_at) VALUES(?, ?, ?)',
+                        ('Legacy', json.dumps(legacy_prec, allow_nan=True), 1.0),
+                    )
+            finally:
+                con.close()
+
+            store2 = ClusterStore(td)
+            try:
+                loaded = store2.load_player('Legacy')
+                self.assertIsNotNone(loaded)
+                healed = destiny_mod.ensure_destiny_fields(loaded)
+                self.assertEqual(healed['toward_count'], 0)
+                self.assertEqual(healed['away_count'], 0)
+                self.assertEqual(healed['window_until'], 0.0)
+                self.assertEqual(healed['last_final_spend_at'], 0.0)
+                store2.save_players({'Legacy': loaded})
+                json.dumps(loaded, allow_nan=False)
+            finally:
+                store2.close()
+
 
 if __name__ == '__main__':
     unittest.main()

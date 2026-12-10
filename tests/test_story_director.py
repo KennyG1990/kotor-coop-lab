@@ -61,51 +61,55 @@ class AsyncAiRouterTickIsolationTests(unittest.TestCase):
             daemon = sbx_srv.SandboxServerDaemon(
                 root, host, Path(tmp) / 'srv', cfg, ai_router=router, seed=3,
             )
-            daemon.initialize_world()
-            daemon.step()
-
-            # Trigger natural NPC dialogue + rapid spam -> daemon.step() MUST stay < 50ms even while LLM hangs!
-            host.say_from('Aria', 'Inspector Garren, hello — any work here?')
-            host.say_from('Aria', '!ask tell me more')
-            host.say_from('Aria', '!ask another question')
-            t0 = time.monotonic()
-            daemon.step()
-            elapsed = time.monotonic() - t0
-            self.assertLess(elapsed, 0.08, f'daemon.step stalled {elapsed:.3f}s on slow LLM')
-            self.assertEqual(router.inflight_count(), 1)
-
-            # Release slow LLM worker -> drain on subsequent step delivers chat + npc_bark cleanly on main thread
-            release_event.set()
-            for _ in range(30):
-                time.sleep(0.02)
-                daemon.step()
-                if any('the Exchange controls the upper docks' in s for s in host.said):
-                    break
-            self.assertTrue(any('the Exchange controls the upper docks' in s for s in host.said))
-            self.assertEqual(router.inflight_count(), 0)
-            self.assertLessEqual(call_count, 1)
-
-            # Timeout fallback test on hanging future
+            daemon.cluster_store.set_keep_open(True)
             hang_ev = threading.Event()
-            seen_timeout = []
+            try:
+                daemon.initialize_world()
+                daemon.step()
 
-            def _hang():
-                hang_ev.wait(timeout=3.0)
-                return dict(ok=False)
+                # Trigger natural NPC dialogue + rapid spam -> daemon.step() MUST stay < 50ms even while LLM hangs!
+                host.say_from('Aria', 'Inspector Garren, hello — any work here?')
+                host.say_from('Aria', '!ask tell me more')
+                host.say_from('Aria', '!ask another question')
+                t0 = time.monotonic()
+                daemon.step()
+                elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, 0.08, f'daemon.step stalled {elapsed:.3f}s on slow LLM')
+                self.assertEqual(router.inflight_count(), 1)
 
-            ok_q, _ = router.submit_async(
-                'Vex', 'npc:timeout', _hang,
-                lambda res: seen_timeout.append(res),
-                fallback=dict(timed_out=True),
-                timeout_sec=0.05,
-                bypass_cooldown=True,
-                now=100.0,
-            )
-            self.assertTrue(ok_q)
-            router.drain_completed(now=100.1)
-            hang_ev.set()
-            router.shutdown(wait=False)
-            self.assertEqual(seen_timeout, [dict(timed_out=True)])
+                # Release slow LLM worker -> drain on subsequent step delivers chat + npc_bark cleanly on main thread
+                release_event.set()
+                for _ in range(30):
+                    time.sleep(0.02)
+                    daemon.step()
+                    if any('the Exchange controls the upper docks' in s for s in host.said):
+                        break
+                self.assertTrue(any('the Exchange controls the upper docks' in s for s in host.said))
+                self.assertEqual(router.inflight_count(), 0)
+                self.assertLessEqual(call_count, 1)
+
+                # Timeout fallback test on hanging future
+                seen_timeout = []
+
+                def _hang():
+                    hang_ev.wait(timeout=3.0)
+                    return dict(ok=False)
+
+                ok_q, _ = router.submit_async(
+                    'Vex', 'npc:timeout', _hang,
+                    lambda res: seen_timeout.append(res),
+                    fallback=dict(timed_out=True),
+                    timeout_sec=0.05,
+                    bypass_cooldown=True,
+                    now=100.0,
+                )
+                self.assertTrue(ok_q)
+                router.drain_completed(now=100.1)
+                self.assertEqual(seen_timeout, [dict(timed_out=True)])
+            finally:
+                hang_ev.set()
+                router.shutdown(wait=False)
+                daemon.shutdown()
 
 
 class EmergentStoryAndPdvaGroundingTests(unittest.TestCase):
@@ -353,46 +357,117 @@ class EmergentStoryAndPdvaGroundingTests(unittest.TestCase):
             daemon = sbx_srv.SandboxServerDaemon(
                 root, host, Path(tmp) / 'srv', cfg, ai_router=router, seed=19,
             )
+            daemon.cluster_store.set_keep_open(True)
+            try:
+                daemon.initialize_world()
+                daemon.step()
+
+                guest = host.clients[0]
+                # 1. Stolen heirloom: quest_briefing -> thief confront_persuade -> drop loot -> quest_complete
+                hq = dq_mod.build_deterministic_quest(daemon.zone, 'stolen_heirloom_recovery', player_level=5, rng=random.Random(5))
+                self.assertTrue(daemon._accept_dynamic_quest('Kaelen', guest, hq))
+                live_hq = daemon._ensure_player('Kaelen')['active_dynamic_quests'][-1]
+                sp_id = daemon.dq_spawns[live_hq['qid']]['thief_id']
+                daemon._open_thief_confront_menu(11, 'Kaelen', guest, live_hq, sp_id)
+                daemon._pending_menus[11][1]()  # Persuade option -> async quest beat #2
+                host.granted_by_who.setdefault('11', []).append(live_hq['required_item_tpl'])
+                live_hq['stages'][1]['done'] = True
+                live_hq['stage_index'] = 2
+                daemon._handle_dynamic_quest_turnin('Kaelen', guest, live_hq, resolution='standard')
+
+                # 2. Disputant plea voice dispatch via sequential beat without cooldown drop
+                dq = dq_mod.build_deterministic_quest(daemon.zone, 'faction_diplomacy_mediation', player_level=5, rng=random.Random(9))
+                self.assertTrue(daemon._accept_dynamic_quest('Kaelen', guest, dq))
+                live_dq = daemon._ensure_player('Kaelen')['active_dynamic_quests'][-1]
+                host.interactions.append(dict(clientId=11, player='Kaelen', role=f"dq_disp_{live_dq['qid']}_0", targetId=901))
+                host.interactions.append(dict(clientId=11, player='Kaelen', role=f"dq_disp_{live_dq['qid']}_1", targetId=902))
+
+                t0 = time.monotonic()
+                daemon.step()
+                self.assertLess(time.monotonic() - t0, 0.08)
+                for _ in range(30):
+                    time.sleep(0.02)
+                    daemon.step()
+                    if router.inflight_count() == 0 and len(getattr(daemon, '_last_voiced_beats', ())) >= 6:
+                        break
+                beats = list(getattr(daemon, '_last_voiced_beats', ()))
+                kinds = [b['beat_kind'] for b in beats]
+                self.assertIn('quest_briefing', kinds)
+                self.assertIn('confront_persuade', kinds)
+                self.assertIn('quest_complete', kinds)
+                self.assertEqual(kinds.count('disputant_plea'), 2)
+                self.assertTrue(all(b['source'] == 'player2' for b in beats))
+                self.assertTrue(any('Forged' in line or 'Mercy works' in line for line in host.said))
+            finally:
+                router.shutdown(wait=False)
+                daemon.shutdown()
+
+    def test_pdva_invalid_offer_index_corrupt_chronicle_self_heal_and_nonfinite_extra(self):
+        import json as _json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            host = ChatCapableHost(module='tar_m02aa')
+            host.add_client(12, 'Mira', [10.0, 20.0, 0.0], credits=400, level=5)
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', bot_count=0).clean()
+            daemon = sbx_srv.SandboxServerDaemon(root, host, Path(tmp) / 'srv', cfg, seed=13)
             daemon.initialize_world()
             daemon.step()
 
-            guest = host.clients[0]
-            # 1. Stolen heirloom: quest_briefing -> thief confront_persuade -> drop loot -> quest_complete
-            hq = dq_mod.build_deterministic_quest(daemon.zone, 'stolen_heirloom_recovery', player_level=5, rng=random.Random(5))
-            self.assertTrue(daemon._accept_dynamic_quest('Kaelen', guest, hq))
-            live_hq = daemon._ensure_player('Kaelen')['active_dynamic_quests'][-1]
-            sp_id = daemon.dq_spawns[live_hq['qid']]['thief_id']
-            daemon._open_thief_confront_menu(11, 'Kaelen', guest, live_hq, sp_id)
-            daemon._pending_menus[11][1]()  # Persuade option -> async quest beat #2
-            host.granted_by_who.setdefault('11', []).append(live_hq['required_item_tpl'])
-            live_hq['stages'][1]['done'] = True
-            live_hq['stage_index'] = 2
-            daemon._handle_dynamic_quest_turnin('Kaelen', guest, live_hq, resolution='standard')
+            # 1. Corrupt chronicle fields self-heal under ensure_chronicle and serialize with allow_nan=False
+            corrupt_prec = {
+                'alignment': float('nan'),
+                'last_level': 'bad',
+                'reputation': {'hidden_beks': float('inf')},
+                'destiny': 'bad_scalar',
+                'chronicle': {
+                    'act': 'NaN',
+                    'pacing_counter': float('inf'),
+                    'traits': {'honorable': float('nan'), 'corrupt': True, 'scholar': 'bad'},
+                    'deeds': [{'ts': float('nan'), 'kind': 'cull_hunt', 'title': 'T', 'alignment_delta': True}],
+                    'nemeses': [{'nemesis_id': 'n1', 'name': 'Krel', 'status': 'active', 'encounters': float('nan'), 'created_ts': float('inf')}],
+                },
+            }
+            ch = story_mod.ensure_chronicle(corrupt_prec)
+            self.assertEqual(ch['act'], 1)
+            self.assertEqual(ch['pacing_counter'], 0)
+            self.assertEqual(ch['traits']['honorable'], 0)
+            self.assertEqual(ch['traits']['corrupt'], 0)
+            self.assertEqual(story_mod.alignment_band_of(float('nan')), 'gray')
+            self.assertIn('[CHRONICLE]', story_mod.format_story_chronicle(corrupt_prec))
+            _json.dumps(ch, allow_nan=False)
 
-            # 2. Disputant plea voice dispatch via sequential beat without cooldown drop
-            dq = dq_mod.build_deterministic_quest(daemon.zone, 'faction_diplomacy_mediation', player_level=5, rng=random.Random(9))
-            self.assertTrue(daemon._accept_dynamic_quest('Kaelen', guest, dq))
-            live_dq = daemon._ensure_player('Kaelen')['active_dynamic_quests'][-1]
-            host.interactions.append(dict(clientId=11, player='Kaelen', role=f"dq_disp_{live_dq['qid']}_0", targetId=901))
-            host.interactions.append(dict(clientId=11, player='Kaelen', role=f"dq_disp_{live_dq['qid']}_1", targetId=902))
+            # 2. PDVA rejects None/'bad'/NaN/True offer_index cleanly without raising
+            npc_rec = {'id': 'bad', 'name': 'Inspector Garren', 'role': 'quest_broker', 'faction_id': 'hidden_beks'}
+            dossier = {'npc_key': '', 'speech': 'any work?', 'zone_id': 'tar_m02aa'}
+            for bad_idx in (None, 'bad', float('nan'), float('inf'), True):
+                out = story_mod.validate_and_apply_pdva(
+                    daemon,
+                    npc_rec,
+                    'Mira',
+                    host.clients[0],
+                    {'reply': 'Here is a lead.', 'proposed_action': 'offer_storylet', 'offer_index': bad_idx},
+                    dossier,
+                )
+                self.assertEqual(out['applied_action'], 'none', bad_idx)
+                self.assertEqual(out['rejected_reason'], 'Invalid offer_index outside live board.', bad_idx)
 
-            t0 = time.monotonic()
-            daemon.step()
-            self.assertLess(time.monotonic() - t0, 0.08)
-            for _ in range(30):
-                time.sleep(0.02)
-                daemon.step()
-                if router.inflight_count() == 0 and len(getattr(daemon, '_last_voiced_beats', ())) >= 6:
-                    break
-            beats = list(getattr(daemon, '_last_voiced_beats', ()))
-            kinds = [b['beat_kind'] for b in beats]
-            self.assertIn('quest_briefing', kinds)
-            self.assertIn('confront_persuade', kinds)
-            self.assertIn('quest_complete', kinds)
-            self.assertEqual(kinds.count('disputant_plea'), 2)
-            self.assertTrue(all(b['source'] == 'player2' for b in beats))
-            self.assertTrue(any('Forged' in line or 'Mercy works' in line for line in host.said))
-            router.shutdown(wait=False)
+            # 3. build_quest_beat_packet drops NaN/Inf from extra & clamps negative side_index
+            pkt = story_mod.build_quest_beat_packet(
+                daemon,
+                {'qid': 'q1', 'archetype': 'faction_diplomacy_mediation', 'disputants': ['A', 'B'], 'dispute_claims': ['Claim 0', 'Claim 1']},
+                'A',
+                'disputant',
+                'disputant_plea',
+                'Mira',
+                host.clients[0],
+                extra={'side_index': -2, 'bad_nan': float('nan'), 'bad_inf': float('inf'), 'good_n': 3},
+            )
+            self.assertEqual(pkt['extra']['disputant_side_index'], 0)
+            self.assertEqual(pkt['extra']['good_n'], 3)
+            self.assertNotIn('bad_nan', pkt['extra'])
+            self.assertNotIn('bad_inf', pkt['extra'])
+            _json.dumps(pkt, allow_nan=False)
 
 
 if __name__ == '__main__':

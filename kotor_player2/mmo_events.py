@@ -23,6 +23,61 @@ EVENT_PARTICIPANT_RADIUS_M = 28.0
 
 PLC_METAL_CASE = dq_mod.PLC_METAL_CASE  # 138
 
+
+def _safe_int(val, default: int = 0, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    """Coerce numeric value to finite int, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        num = float(val) if isinstance(val, (int, float, str)) else float(int(val))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(num):
+        return default
+    out = int(num)
+    if minimum is not None and out < minimum:
+        out = minimum
+    if maximum is not None and out > maximum:
+        out = maximum
+    return out
+
+
+def _safe_float(val, default: float = 0.0, *, minimum: float | None = None, maximum: float | None = None) -> float:
+    """Coerce numeric value to finite float, rejecting bool, None, NaN, and Inf."""
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        out = float(val)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(out):
+        return default
+    if minimum is not None and out < minimum:
+        out = minimum
+    if maximum is not None and out > maximum:
+        out = maximum
+    return out
+
+
+def _finite_pt(pt, default_z: float = 0.0) -> tuple[float, float, float] | None:
+    """Parse `(x, y[, z])` into a finite 3-float tuple, or return None if invalid."""
+    if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+        return None
+    x = _safe_float(pt[0], math.nan)
+    y = _safe_float(pt[1], math.nan)
+    z = _safe_float(pt[2] if len(pt) >= 3 else default_z, default_z)
+    if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+        return None
+    return (x, y, z)
+
+
+def _has_player_name(bucket, name: str) -> bool:
+    """Case-insensitive player membership check without mutating original casing."""
+    target = str(name or '').strip().lower()
+    if not target or not bucket:
+        return False
+    return any(str(item or '').strip().lower() == target for item in bucket)
+
 INVASION_PACKS: tuple[dict, ...] = (
     dict(
         id='sith_incursion',
@@ -76,19 +131,20 @@ class GalaxyEventManager:
 
     def _pick_frontier_anchor(self, daemon) -> tuple[float, float, float]:
         districts = getattr(daemon, 'districts', None) or {}
-        hub = districts.get('hub_plaza') or (0.0, 0.0, 0.0)
+        hub = _finite_pt(districts.get('hub_plaza'), 0.0) or (0.0, 0.0, 0.0)
         candidates = []
         for key in ('outpost_ridge', 'frontier_camp'):
-            pt = districts.get(key)
-            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                candidates.append(tuple(float(v) for v in (pt[0], pt[1], pt[2] if len(pt) >= 3 else hub[2])))
+            fpt = _finite_pt(districts.get(key), hub[2])
+            if fpt is not None:
+                candidates.append(fpt)
         for camp in (getattr(daemon, 'camps', None) or ()):
-            pt = camp.get('anchor')
-            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                candidates.append(tuple(float(v) for v in (pt[0], pt[1], pt[2] if len(pt) >= 3 else 0.0)))
+            fpt = _finite_pt(camp.get('anchor') if isinstance(camp, dict) else None, 0.0)
+            if fpt is not None:
+                candidates.append(fpt)
         for pt in (getattr(daemon, 'anchors', None) or ()):
-            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                candidates.append(tuple(float(v) for v in (pt[0], pt[1], pt[2] if len(pt) >= 3 else 0.0)))
+            fpt = _finite_pt(pt, 0.0)
+            if fpt is not None:
+                candidates.append(fpt)
 
         # Prefer verified coordinates >= 25m away from hub_plaza
         far_pts = [pt for pt in candidates if math.dist(pt[:2], hub[:2]) >= EVENT_HUB_CLEARANCE_M]
@@ -102,14 +158,14 @@ class GalaxyEventManager:
                 dx = (pt[0] - hub[0]) if d > 0.1 else 1.0
                 dy = (pt[1] - hub[1]) if d > 0.1 else 0.0
                 scale = EVENT_HUB_CLEARANCE_M / max(0.1, math.hypot(dx, dy))
-                pt = (hub[0] + dx * scale, hub[1] + dy * scale, float(hub[2] if len(hub) >= 3 else 0.0))
+                pt = (hub[0] + dx * scale, hub[1] + dy * scale, hub[2])
         else:
-            pt = (float(hub[0]) + 30.0, float(hub[1]) + 18.0, float(hub[2] if len(hub) >= 3 else 0.0))
+            pt = (hub[0] + 30.0, hub[1] + 18.0, hub[2])
 
         if hasattr(daemon, '_safe_point'):
             try:
-                safe = daemon._safe_point(pt, clearance=1.0)
-                if math.dist(safe[:2], hub[:2]) >= EVENT_HUB_CLEARANCE_M - 1.0:
+                safe = _finite_pt(daemon._safe_point(pt, clearance=1.0), pt[2])
+                if safe is not None and math.dist(safe[:2], hub[:2]) >= EVENT_HUB_CLEARANCE_M - 1.0:
                     return safe
             except Exception:
                 pass
@@ -134,8 +190,9 @@ class GalaxyEventManager:
     def _spawn_wave(self, daemon, anchor: tuple[float, float, float], tpls: tuple[str, ...], *, tier: str = 'mob') -> list[int]:
         ids: list[int] = []
         cfg = getattr(daemon, 'config', None)
-        hp_mult = max(0.25, float(getattr(cfg, 'enemy_hp_multiplier', 1.0) or 1.0))
-        boss_mult = max(1.0, float(getattr(cfg, 'boss_hp_multiplier', 5.0) or 5.0))
+        hp_mult = _safe_float(getattr(cfg, 'enemy_hp_multiplier', 1.0), 1.0, minimum=0.25, maximum=100.0)
+        boss_mult = _safe_float(getattr(cfg, 'boss_hp_multiplier', 5.0), 5.0, minimum=1.0, maximum=100.0)
+        safe_anchor = _finite_pt(anchor, 0.0) or (0.0, 0.0, 0.0)
         is_k2 = (
             getattr(getattr(daemon, 'zone', None), 'game_id', '') == 'k2'
             or getattr(cfg, 'galaxy_mode', '') == 'k2'
@@ -143,9 +200,9 @@ class GalaxyEventManager:
         safe_tpls = self._epoch_templates(daemon, tpls)
         for idx, raw_tpl in enumerate(safe_tpls):
             ang = idx * (2.0 * math.pi / max(1, len(safe_tpls)))
-            px = anchor[0] + math.cos(ang) * 2.8
-            py = anchor[1] + math.sin(ang) * 2.8
-            pz = anchor[2]
+            px = safe_anchor[0] + math.cos(ang) * 2.8
+            py = safe_anchor[1] + math.sin(ang) * 2.8
+            pz = safe_anchor[2]
             base_hp = 160 if tier == 'mob' else 480
             if tier == 'commander':
                 hp_val = max(250, min(30000, int(round(base_hp * hp_mult * max(1.0, boss_mult * 0.45)))))
@@ -204,7 +261,7 @@ class GalaxyEventManager:
         force_zone: bool = False,
         pack_idx: int | None = None,
     ) -> tuple[bool, str]:
-        ts = float(time.monotonic() if now is None else now)
+        ts = _safe_float(now, float(time.monotonic())) if now is not None else float(time.monotonic())
         if self.active_event is not None:
             return False, f"Invasion '{self.active_event['name']}' is already active in {daemon.zone.zone_id}."
         if not force_zone:
@@ -215,7 +272,7 @@ class GalaxyEventManager:
         if pack_idx is None:
             pack = INVASION_PACKS[self._event_seq % len(INVASION_PACKS)]
         else:
-            pack = INVASION_PACKS[int(pack_idx) % len(INVASION_PACKS)]
+            pack = INVASION_PACKS[_safe_int(pack_idx, self._event_seq) % len(INVASION_PACKS)]
         self._event_seq += 1
         eid = f"{daemon.zone.zone_id}_{self._event_seq}"
         anchor = self._pick_frontier_anchor(daemon)
@@ -251,12 +308,14 @@ class GalaxyEventManager:
         return True, msg
 
     def _record_nearby_participants(self, ev: dict, clients: list[dict], by_id: dict, *, radius: float = EVENT_PARTICIPANT_RADIUS_M) -> None:
-        anchor = ev.get('anchor') or [0.0, 0.0, 0.0]
+        anchor = _finite_pt(ev.get('anchor'), 0.0) or (0.0, 0.0, 0.0)
         live_positions = []
         for mid in (ev.get('mob_ids') or ()):
             mobj = (by_id or {}).get(mid)
-            if isinstance(mobj, dict) and not mobj.get('dead') and mobj.get('pos'):
-                live_positions.append(mobj['pos'])
+            if isinstance(mobj, dict) and not mobj.get('dead'):
+                mpt = _finite_pt(mobj.get('pos'), 0.0)
+                if mpt is not None:
+                    live_positions.append(mpt)
         if not live_positions:
             live_positions.append(anchor)
         for c in (clients or ()):
@@ -264,14 +323,16 @@ class GalaxyEventManager:
             cname = str(g.get('name') or c.get('name') or '').strip()
             if not cname:
                 continue
-            pos = g.get('position')
-            if not (isinstance(pos, (list, tuple)) and len(pos) >= 2):
+            pos = _finite_pt(g.get('position'), 0.0)
+            if pos is None:
                 continue
             if any(math.dist(pos[:2], lp[:2]) <= radius for lp in live_positions):
-                ev['participants'].add(cname)
+                if not _has_player_name(ev['participants'], cname):
+                    ev['participants'].add(cname)
 
     def _spawn_victory_chest(self, daemon, ev: dict, now: float) -> None:
-        anchor = ev['anchor']
+        ts = _safe_float(now, float(time.monotonic()))
+        anchor = _finite_pt(ev.get('anchor'), 0.0) or (0.0, 0.0, 0.0)
         eid = ev['event_id']
         role = f'event_chest_{eid}'
         chest_id = 0
@@ -281,9 +342,9 @@ class GalaxyEventManager:
                 PLC_METAL_CASE,
                 f'evt_{eid[:18]}',
                 role,
-                f'{float(anchor[0]):.2f}',
-                f'{float(anchor[1]):.2f}',
-                f'{float(anchor[2]):.2f}',
+                f'{anchor[0]:.2f}',
+                f'{anchor[1]:.2f}',
+                f'{anchor[2]:.2f}',
                 '0.0',
                 'Invasion Victory Cache',
             )
@@ -294,14 +355,14 @@ class GalaxyEventManager:
             chest_id = 0
         ev['stage'] = 'chest'
         ev['chest_id'] = chest_id
-        ev['chest_expires_at'] = now + EVENT_CHEST_TIMEOUT_SEC
+        ev['chest_expires_at'] = ts + EVENT_CHEST_TIMEOUT_SEC
         ev['expires_at'] = ev['chest_expires_at']
         self.events_completed += 1
 
         # Award BOUNTY-1 completion & event unlock immediately to participants
         for pname in list(ev.get('participants') or ()):
             prec = daemon._ensure_player(pname, mark_dirty=True)
-            prec['events_completed'] = int(prec.get('events_completed') or 0) + 1
+            prec['events_completed'] = _safe_int(prec.get('events_completed'), 0, minimum=0) + 1
             if hasattr(daemon, 'bounty_mgr') and daemon.bounty_mgr is not None:
                 daemon.bounty_mgr.record_progress(daemon, pname, 'contract', 1)
                 daemon.bounty_mgr.record_progress(daemon, pname, 'elite', 1)
@@ -325,12 +386,12 @@ class GalaxyEventManager:
             if hasattr(daemon, '_say_to_player'):
                 daemon._say_to_player(pname, guest_entry, msg)
             return False, msg
-        if pname in ev['claimed']:
+        if _has_player_name(ev['claimed'], pname):
             msg = f"[EVENT] {pname}: you have already claimed this invasion cache."
             if hasattr(daemon, '_say_to_player'):
                 daemon._say_to_player(pname, guest_entry, msg)
             return False, msg
-        if ev['participants'] and pname not in ev['participants']:
+        if ev['participants'] and not _has_player_name(ev['participants'], pname):
             msg = f"[EVENT] {pname}: participation in defending the invasion zone is required to loot this cache."
             if hasattr(daemon, '_say_to_player'):
                 daemon._say_to_player(pname, guest_entry, msg)
@@ -360,23 +421,32 @@ class GalaxyEventManager:
         return True, msg
 
     def step(self, daemon, clients: list[dict], by_id: dict, now: float) -> None:
+        ts = _safe_float(now, math.nan)
+        if not math.isfinite(ts):
+            return
         cfg = getattr(daemon, 'config', None)
-        interval = float(getattr(cfg, 'event_interval_sec', DEFAULT_EVENT_INTERVAL_SEC) or 0)
-        if self._last_event_at is None:
-            self._last_event_at = now
+        interval = _safe_float(
+            getattr(cfg, 'event_interval_sec', DEFAULT_EVENT_INTERVAL_SEC),
+            float(DEFAULT_EVENT_INTERVAL_SEC),
+            minimum=0.0,
+        )
+        last_at = _safe_float(self._last_event_at, math.nan)
+        if not math.isfinite(last_at):
+            self._last_event_at = ts
+            last_at = ts
 
         if self.active_event is None:
-            if interval > 0 and clients and (now - self._last_event_at) >= interval:
+            if interval > 0 and clients and (ts - last_at) >= interval:
                 ok_z, _ = self.is_zone_eligible(daemon)
                 if ok_z:
-                    self.start_event(daemon, reason='scheduled', now=now)
+                    self.start_event(daemon, reason='scheduled', now=ts)
                 else:
-                    self._last_event_at = now
+                    self._last_event_at = ts
             return
 
         ev = self.active_event
         if ev['stage'] in ('wave1', 'wave2', 'commander'):
-            if now >= float(ev.get('expires_at') or 0.0):
+            if ts >= _safe_float(ev.get('expires_at'), 0.0, minimum=0.0):
                 self._despawn_event_objects(daemon, ev)
                 self.active_event = None
                 if hasattr(daemon, '_say'):
@@ -392,7 +462,7 @@ class GalaxyEventManager:
             if alive_ids:
                 return
 
-            anchor = tuple(ev['anchor'])
+            anchor = _finite_pt(ev.get('anchor'), 0.0) or (0.0, 0.0, 0.0)
             pack = ev['pack']
             if ev['stage'] == 'wave1':
                 w2 = self._spawn_wave(daemon, anchor, pack['wave2_tpls'], tier='mob')
@@ -419,29 +489,34 @@ class GalaxyEventManager:
                     if hasattr(daemon, '_say'):
                         daemon._say(f"[EVENT COMMANDER] {pack['commander_name']} arrived in {daemon.zone.label}!")
                     return
-            self._spawn_victory_chest(daemon, ev, now)
+            self._spawn_victory_chest(daemon, ev, ts)
         elif ev['stage'] == 'chest':
-            if now >= float(ev.get('chest_expires_at') or 0.0):
+            if ts >= _safe_float(ev.get('chest_expires_at'), 0.0, minimum=0.0):
                 self._despawn_event_objects(daemon, ev)
                 self.active_event = None
                 if hasattr(daemon, '_say'):
                     daemon._say(f"[EVENT ENDED] {ev['name']} victory cache despawned.")
 
     def status_summary(self, daemon, now: float | None = None) -> str:
-        ts = float(time.monotonic() if now is None else now)
+        ts = _safe_float(now, float(time.monotonic())) if now is not None else float(time.monotonic())
         ev = self.active_event
         if ev is not None:
-            rem = max(0, int(round(float(ev.get('expires_at') or ts) - ts)))
-            anc = ev.get('anchor') or [0.0, 0.0, 0.0]
+            exp = _safe_float(ev.get('expires_at'), ts)
+            rem = max(0, int(round(exp - ts)))
+            anc = _finite_pt(ev.get('anchor'), 0.0) or (0.0, 0.0, 0.0)
             if ev['stage'] == 'chest':
                 return f"[EVENT] {ev['name']} VICTORY CACHE at ({anc[0]:.0f},{anc[1]:.0f}) — {len(ev['claimed'])} claimed, {rem}s left!"
             return (
                 f"[EVENT] {ev['name']} ({ev['stage'].upper()}) at ({anc[0]:.0f},{anc[1]:.0f}) — "
                 f"{len(ev['mob_ids'])} hostiles left, {len(ev['participants'])} defenders, {rem}s left."
             )
-        interval = float(getattr(getattr(daemon, 'config', None), 'event_interval_sec', DEFAULT_EVENT_INTERVAL_SEC) or 0)
+        interval = _safe_float(
+            getattr(getattr(daemon, 'config', None), 'event_interval_sec', DEFAULT_EVENT_INTERVAL_SEC),
+            float(DEFAULT_EVENT_INTERVAL_SEC),
+            minimum=0.0,
+        )
         if interval <= 0:
             return "[EVENT] Scheduled Galaxy Invasions are paused on this shard (RCON event_interval_sec=0)."
-        last = float(self._last_event_at if self._last_event_at is not None else ts)
+        last = _safe_float(self._last_event_at, ts)
         wait_rem = max(0, int(round(interval - (ts - last))))
         return f"[EVENT] Sector clear. Next automated Galaxy Invasion alert window in ~{wait_rem}s (RCON: event start)."

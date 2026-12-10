@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-10",
+  "base_commit": "cb68c84",
+  "slice": "destiny-force-bond-events-story-origins-quests-hardening",
+  "status": "VERIFIED",
+  "scope": {
+    "modified_files": [
+      "kotor_player2/destiny.py",
+      "kotor_player2/force_bond.py",
+      "kotor_player2/mmo_events.py",
+      "kotor_player2/story_director.py",
+      "kotor_player2/origins.py",
+      "kotor_player2/dynamic_quests.py",
+      "tests/test_destiny.py",
+      "tests/test_force_bond.py",
+      "tests/test_galaxy_invasions.py",
+      "tests/test_story_director.py",
+      "tests/test_origins.py",
+      "tests/test_dynamic_quests.py"
+    ],
+    "fixes": [
+      "destiny.py: add _safe_int/_safe_float/_destiny_dict; block ally_distance_m NaN/Inf/negative/bool reach bypasses and non-finite/bool spend timestamps; reject bool/NaN/Inf level and alignment in choose_destiny/assign_secret_destiny; self-heal corrupt numeric/type fields in ensure_destiny_fields before allow_nan=False ClusterStore persistence.",
+      "force_bond.py: block float('inf')/NaN/bool minutes_together instant max-tier exploits and allow_nan=False poisoning in clean_state and progress; fall back to DEFAULT_MINUTES_PER_WEEK when minutes_per_week <= 0 or non-finite; guard compass_direction, context_distance, within_bond_distance, tick_bond_progress, and empty prof['bond'] trust reads against non-finite/bool inputs.",
+      "mmo_events.py: make participant & Victory Cache claim tracking case-insensitive while preserving original display casing; bound enemy_hp_multiplier, boss_hp_multiplier, event_interval_sec, timestamps, and frontier anchor coordinates against non-finite values.",
+      "story_director.py: add finite non-bool guards in alignment_band_of, recompute_act, record_deed, storylet gates/scoring, compose_offers_for_player, PDVA offer_index/open_board validation, format_story_chronicle, and build_quest_beat_packet extra filtering; self-heal corrupt traits/deeds/nemeses/pacing_counter in ensure_chronicle; remove redundant synchronous _save_players() call inside emit_voiced_quest_beat.",
+      "origins.py: guard trait seeding in apply_background against corrupt NaN/Inf/string trait values via _safe_int.",
+      "dynamic_quests.py: strip C0/DEL control characters in _clip; clamp negative/corrupt stage_index in current_stage and advance_stage to stage 0; guard target_count/progress in format_dynamic_quest_journal; reject bool suspect_idx in interrogate_suspect and bool suggested_offer_index in answer_npc_with_quest_board; fix 3 NPC display name typos in PLANET_FLAVOR."
+    ]
+  },
+  "checks": [
+    {
+      "name": "destiny_force_bond_events_story_origins_quests_and_krayt_regression_pytest",
+      "command": "python -m pytest -q tests/test_destiny.py tests/test_force_bond.py tests/test_galaxy_invasions.py tests/test_story_director.py tests/test_origins.py tests/test_dynamic_quests.py tests/test_dynamic_quests_and_origins.py tests/test_bond.py tests/test_bond_seen.py tests/test_retail_item_resrefs_and_labels.py tests/test_krayt_hunt.py",
+      "passed": 111,
+      "failed": 0,
+      "duration_sec": 32.54
+    }
+  ]
+}

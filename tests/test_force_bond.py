@@ -433,6 +433,54 @@ class ForceBondPhase1Tests(unittest.TestCase):
                     pool.shutdown(wait=True, cancel_futures=True)
                 ctrl.close_memory()
 
+    def test_nonfinite_minutes_zero_rate_and_corrupt_coords_hardening(self):
+        # 1. clean_state drops inf/NaN minutes_together and passes allow_nan=False
+        for bad_m in (float('inf'), float('nan'), -5.0, True):
+            st = force_bond.clean_state({'status': 'active', 'tier': 1, 'minutes_together': bad_m})
+            self.assertEqual(st['minutes_together'], 0.0, bad_m)
+            json.dumps(st, allow_nan=False)
+
+        # 2. progress ignores inf/NaN/bool minutes_together and never loops on minutes_per_week <= 0 or NaN
+        active = {'status': 'active', 'tier': 1, 'minutes_together': 0.0}
+        for bad_gain in (float('inf'), float('nan'), True):
+            nxt, res = force_bond.progress(active, bad_gain, 'high', within_distance=True)
+            self.assertEqual(nxt['tier'], 1, bad_gain)
+            self.assertEqual(nxt['minutes_together'], 0.0, bad_gain)
+            self.assertFalse(res['advanced'], bad_gain)
+        for bad_mpw in (0, -10.0, float('nan'), float('inf')):
+            nxt2, res2 = force_bond.progress(active, 5.0, 'high', within_distance=True, minutes_per_week=bad_mpw)
+            self.assertEqual(nxt2['tier'], 1, bad_mpw)
+            self.assertEqual(nxt2['minutes_together'], 5.0, bad_mpw)
+            self.assertFalse(res2['advanced'], bad_mpw)
+
+        # 3. compass_direction & context_distance ignore NaN/Inf/bool positions gracefully
+        self.assertEqual(force_bond.compass_direction([float('nan'), 0.0], [1.0, 2.0]), '')
+        self.assertEqual(force_bond.compass_direction([0.0, float('inf')], [1.0, 2.0]), '')
+        self.assertEqual(
+            force_bond.context_distance({'own': {'pos': [float('nan'), 0.0]}, 'leader': {'pos': [1.0, 2.0]}}),
+            (True, None),
+        )
+        self.assertEqual(
+            force_bond.context_distance({'own': {'pos': [0.0, 0.0]}, 'leader': {'id': 9}, 'nearby': [{'id': 9, 'dist': float('nan')}]}),
+            (True, None),
+        )
+        self.assertFalse(force_bond.within_bond_distance(1, float('nan')))
+        self.assertFalse(force_bond.within_bond_distance(1, True))
+
+        # 4. tick_bond_progress ignores inf/NaN/bool delta_seconds and tolerates prof['bond'] == {}
+        fake_ctrl = MagicMock()
+        fake_ctrl.profile.snapshot.return_value = {
+            'name': 'Juhani',
+            'played': float('nan'),
+            'bond': {},
+            'force_bond': {'status': 'active', 'tier': 1, 'minutes_together': 0.0},
+        }
+        for bad_dt in (float('inf'), float('nan'), True, -1.0):
+            self.assertIsNone(force_bond.tick_bond_progress(fake_ctrl, bad_dt, {}))
+        res_ok = force_bond.tick_bond_progress(fake_ctrl, 60.0, {})
+        self.assertIsNotNone(res_ok)
+        self.assertEqual(res_ok['tier'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -376,5 +376,72 @@ class AllTwelveLoreFactionInductionTests(unittest.TestCase):
                     self.assertNotEqual(str(q['reward_item'][0]).lower(), str(q['required_item_tpl']).lower())
 
 
+class QuestHardeningRegressionTests(unittest.TestCase):
+    def test_clip_control_chars_stage_index_bounds_journal_and_suspect_bool_guards(self):
+        # 1. Control chars stripped cleanly by _clip
+        cleaned = dq_mod._clip("Hello\x00\x1b[31m World\n\tAlert!", 64)
+        self.assertEqual(cleaned, 'Hello [31m World Alert!')
+        self.assertFalse(any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned))
+
+        # 2. Corrupt/negative stage_index clamps to stage 0 (never jumps to final stage or leaves negative stage_index)
+        stages = [
+            dq_mod._make_stage(0, 'defeat_or_confront', 'Stage Zero'),
+            dq_mod._make_stage(1, 'return_turnin', 'Final Stage'),
+        ]
+        for bad_idx in (-5, 'bad', float('nan'), True):
+            q = {'completed': False, 'stage_index': bad_idx, 'stages': [dict(s) for s in stages]}
+            st = dq_mod.current_stage(q)
+            self.assertIsNotNone(st)
+            self.assertEqual(st['idx'], 0, bad_idx)
+            changed, all_done = dq_mod.advance_stage(q)
+            self.assertTrue(changed)
+            self.assertFalse(all_done)
+            self.assertEqual(q['stage_index'], 1)
+
+        # 3. Journal formatting survives target_count=None, stage_index='bad', and over-max legacy progress
+        q_bad = {
+            'qid': 'bad1',
+            'title': 'Corrupt Contract',
+            'planet': 'Taris',
+            'patron_name': 'Garren',
+            'patron_label': 'Upper City',
+            'target_zone_label': 'Lower City',
+            'briefing': 'Check status.',
+            'stage_index': 'bad',
+            'stages': [{'idx': 0, 'kind': 'cull_hunt', 'label': 'Cull', 'progress': 5, 'target_count': None, 'done': False}],
+        }
+        j1 = dq_mod.format_dynamic_quest_journal(q_bad)
+        self.assertLessEqual(j1['state'], 90)
+        q_legacy = dict(q_bad)
+        q_legacy.pop('stages')
+        q_legacy['progress'] = 999
+        q_legacy['target_count'] = 3
+        j2 = dq_mod.format_dynamic_quest_journal(q_legacy)
+        self.assertEqual(j2['state'], 90)
+        self.assertIn('Progress: 3/3', j2['text'])
+
+        # 4. interrogate_suspect rejects bool suspect_idx and survives corrupt culprit_index
+        murder_q = {
+            'victim_name': 'V',
+            'culprit_index': 'bad',
+            'clues_found': [],
+            'suspects': [
+                {'name': 'S0', 'title': 'Guard', 'alibi': 'On post.'},
+                {'name': 'S1', 'title': 'Slicer', 'alibi': 'At bar.'},
+            ],
+        }
+        self.assertEqual(dq_mod.interrogate_suspect(None, murder_q, True, 'alibi', 'Aria', 'Taris'), 'The suspect says nothing.')
+        self.assertIn('On post.', dq_mod.interrogate_suspect(None, murder_q, 0, 'alibi', 'Aria', 'Taris'))
+
+        # 5. answer_npc_with_quest_board rejects bool suggested_offer_index=True
+        class _BoolIdxRouter:
+            def _call_structured(self, messages, name, schema, check, **kw):
+                return check({'reply': 'Look at the board.', 'suggested_offer_index': True}), 'mock', 0.0
+
+        offers = [{'qid': 'q0', 'archetype': 'cull_hunt', 'title': 'Cull', 'target_zone_label': 'Undercity', 'briefing': 'Clear pests.'}]
+        ans = dq_mod.answer_npc_with_quest_board(_BoolIdxRouter(), 'Garren', 'Arbiter', 'Aria', 5, 'Spacer', 'any work?', 'Taris', offers, [])
+        self.assertEqual(ans['suggested_offer_index'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

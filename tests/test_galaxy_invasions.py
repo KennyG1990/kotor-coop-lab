@@ -215,6 +215,55 @@ class GalaxyInvasionTests(unittest.TestCase):
                 coord.shards.clear()
                 coord.shutdown()
 
+    def test_case_insensitive_claims_and_nonfinite_config_and_coords(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            host, daemon, _ = self._make_daemon(Path(td), zone_id='tar_m03aa', enemy_hp_mult=2.0)
+            daemon.config.enemy_hp_multiplier = float('inf')
+            daemon.config.boss_hp_multiplier = float('nan')
+            daemon.config.event_interval_sec = float('nan')
+            daemon.districts['hub_plaza'] = [float('nan'), 0.0, 0.0]
+
+            ok, msg = daemon.event_mgr.start_event(daemon, reason='rcon', now=50.0, pack_idx=0)
+            self.assertTrue(ok, msg)
+            ev = daemon.event_mgr.active_event
+            self.assertIsNotNone(ev)
+            self.assertTrue(all(math.isfinite(float(v)) for v in ev['anchor']))
+
+            # Corrupted NaN timestamp in step() is ignored safely without poisoning scheduler state
+            daemon.event_mgr.step(daemon, host.clients, {}, now=float('nan'))
+            self.assertEqual(daemon.event_mgr._last_event_at, 50.0)
+
+            # Defender recorded once (preserving exact casing), case-variant cannot duplicate-claim
+            by_id = {o['id']: o for o in host.nearby}
+            daemon.event_mgr.step(daemon, host.clients, by_id, now=51.0)
+            self.assertIn('Defender', ev['participants'])
+
+            host.clients.append({'id': 9, 'name': 'defender', 'guest': {'id': 509, 'name': 'defender', 'position': [60.0, 20.0, 0.0]}})
+            daemon.event_mgr.step(daemon, host.clients, by_id, now=51.5)
+            self.assertEqual(len([p for p in ev['participants'] if p.lower() == 'defender']), 1)
+
+            for mid in ev['mob_ids']:
+                by_id[mid]['dead'] = True
+            daemon.event_mgr.step(daemon, host.clients, by_id, now=52.0)
+            by_id = {o['id']: o for o in host.nearby}
+            for mid in ev['mob_ids']:
+                by_id[mid]['dead'] = True
+            daemon.event_mgr.step(daemon, host.clients, by_id, now=53.0)
+            by_id = {o['id']: o for o in host.nearby}
+            by_id[ev['mob_ids'][0]]['dead'] = True
+            daemon.event_mgr.step(daemon, host.clients, by_id, now=54.0)
+            self.assertEqual(ev['stage'], 'chest')
+
+            eid = ev['event_id']
+            ok1, m1 = daemon.event_mgr.handle_chest_interact(daemon, host.clients[0], 'defender', eid, 55.0)
+            self.assertTrue(ok1, m1)
+            ok2, m2 = daemon.event_mgr.handle_chest_interact(daemon, host.clients[0], 'Defender', eid, 56.0)
+            self.assertFalse(ok2)
+            self.assertIn('already claimed', m2.lower())
+
+            status_txt = daemon.event_mgr.status_summary(daemon, now=float('nan'))
+            self.assertIn('[EVENT]', status_txt)
+
 
 if __name__ == '__main__':
     unittest.main()
