@@ -111,6 +111,9 @@ dramatic and engaging.
   crafting and an economy, alignment PvP in frontier zones, dynamic quests on every world, and chat for party,
   faction and server.
 - Saber swings and Force powers are kept in step on every player's screen.
+- Already built for it: 23 playable species with 3D portraits (RACE-1..4), a Combat Holodeck for practice and boss
+  duels (ARENA-1), hold-E revive of a downed ally (REVIVE-1), ambient AI life on every world (AILIVE-1..3),
+  hireable mercenaries (MERC-1) and opt-in Signature Lieutenants (MERC-2).
 
 ## 3. Friends at your side
 
