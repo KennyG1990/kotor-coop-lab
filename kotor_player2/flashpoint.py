@@ -1161,7 +1161,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
                 self.stage2_droids.append(int(res[0]))
         ov_pos = self.daemon._safe_point((base[0] + 7.6, base[1] + 0.0, base[2]), clearance=0.85)
         ov_res = self.daemon._spawn_hostile_creature(
-            ('lev40_saulkarath', 'lev40_saulbridge', 'g_sithcomm02'),
+            ('n_admrlsaulkar', 'lev40_saulkarath', 'lev40_saulbridge', 'g_sithcomm02'),
             ov_pos,
             tier='champion',
         )
@@ -1186,7 +1186,7 @@ class LeviathanRaidEncounterManager(FlashpointEncounterManager):
         if self.stage2_overseer_id:
             self.daemon._send_npc_bark(
                 self.stage2_overseer_id,
-                'lev40_saulkarath',
+                'n_admrlsaulkar',
                 tier='champion',
                 custom_text='The War Droids turned! Seal the bridge bulkheads!',
                 sound_entry=11,
@@ -1398,7 +1398,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             off_y = (-2.0, 0.0, 2.0)[idx]
             pos = self.daemon._safe_point((base[0] + 6.0, base[1] + off_y, base[2]), clearance=0.80)
             res = self.daemon._spawn_hostile_creature(
-                ('k_sta_assault4', 'g_assaultdroid02', 'g_assaultdroid01'),
+                ('g_assaultdroid03', 'g_assaultdroid02', 'g_assaultdroid01'),
                 pos,
                 tier='champion',
                 target_level=t_lvl,
@@ -1441,7 +1441,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             off_y = -1.8 if idx == 0 else 1.8
             pos = self.daemon._safe_point((base[0] + 6.5, base[1] + off_y, base[2]), clearance=0.85)
             res = self.daemon._spawn_hostile_creature(
-                ('n_sithappren001', 'g_darkjedi02', 'g_darkjedi005'),
+                ('n_sithappren', 'g_darkjedi02', 'g_darkjedi005'),
                 pos,
                 tier='champion',
                 target_level=t_lvl,
@@ -1515,7 +1515,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             self.daemon.boss = dict(
                 name=f'Darth Malak ({lvl_lbl})',
                 tpl=tpl,
-                add_tpl='k_sta_assault4',
+                add_tpl='g_assaultdroid03',
                 xp=6500 if lv50 else 3500,
                 credits=5000 if lv50 else 2500,
                 anchor=boss_pos,
@@ -1720,7 +1720,7 @@ class StarForgeRaidEncounterManager(FlashpointEncounterManager):
             self.daemon.boss = dict(
                 name=f'Darth Revan ({lvl_lbl})',
                 tpl=tpl,
-                add_tpl='k_sta_assault4',
+                add_tpl='g_assaultdroid03',
                 xp=5000 if lv50 else 2500,
                 credits=4000 if lv50 else 2000,
                 anchor=rpos,
@@ -2368,7 +2368,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         self.mech_seq = 0
         pos = self.daemon._safe_point((base[0] + 7.0, base[1] + 0.0, base[2]), clearance=0.95)
         res = self.daemon._spawn_hostile_creature(
-            ('n_darthsion001', 'g_sithass003', 'g_darkjedi005'),
+            ('n_darthsion', 'n_darthsion001', 'g_sithass003', 'g_darkjedi005'),
             pos, tier='raid_boss', player_count=max(4, len(self.daemon._active_guest_names)), target_level=50,
         )
         self.stage2_overseer_id = None
@@ -2391,7 +2391,7 @@ class TrayusCoreRaidEncounterManager(FlashpointEncounterManager):
         target_hp = 42000 + 6000 * min(4, max(0, pcount - 2))
         boss_pos = self.daemon._safe_point((base[0] + 7.4, base[1] + 0.0, base[2]), clearance=0.95)
         res = self.daemon._spawn_hostile_creature(
-            ('p_kreia_evil001', 'g_darkjedi005', 'g_darkjedi01'),
+            ('p_kreia_evil001', 'n_darthtraya', 'g_darkjedi005', 'g_darkjedi01'),
             boss_pos, boss_buff=True, tier='raid_boss', player_count=pcount, target_level=50,
         )
         for idx in range(3):
@@ -2550,9 +2550,9 @@ class RevanApexRaidEncounterManager(FlashpointEncounterManager):
     """
 
     BEACONS = (
-        ('star_forge', 'fp_rev_beacon_sf', 'Star Forge Echo [Malak]', (-2.0, 2.2), ('k_sta_assault4', 'g_darkjedi005')),
-        ('ravager', 'fp_rev_beacon_rav', 'Hunger Echo [Nihilus]', (2.0, 2.2), ('g_dark_jed01m001', 'g_darkjedi005')),
-        ('malachor', 'fp_rev_beacon_tr', 'Betrayal Echo [Traya]', (-2.0, 5.2), ('g_sithass002', 'g_darkjedi005')),
+        ('star_forge', 'fp_rev_beacon_sf', 'Star Forge Echo [Malak]', (-2.0, 2.2), ('npc_v_malak', 'g_dark_jed01m', 'g_darkjedi005')),
+        ('ravager', 'fp_rev_beacon_rav', 'Hunger Echo [Nihilus]', (2.0, 2.2), ('g_dark_jed01m', 'g_darkjedi005')),
+        ('malachor', 'fp_rev_beacon_tr', 'Betrayal Echo [Traya]', (-2.0, 5.2), ('g_sithass01', 'g_darkjedi005')),
         ('rift', 'fp_rev_beacon_rift', 'Relic Rift Echo [Tomb]', (2.0, 5.2), ('hssiss', 'shyrack_wyrm', 'g_darkjedi01')),
     )
     BEACON_BY_ROLE = {b[1]: b for b in BEACONS}

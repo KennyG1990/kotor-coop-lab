@@ -38,6 +38,7 @@ FEAT_TWO_WEAPON_FIGHTING = 9
 FEAT_WP_LIGHTSABER = 43
 FEAT_JEDI_DEFENSE = 55
 FEAT_PROFICIENCY_ALL = 93
+FEAT_FORCE_JUMP = 101
 FEAT_FORCE_SENSITIVE = 116
 
 # Verified K1 SpellType enum values (`include/reone/game/types.h`)
@@ -48,7 +49,6 @@ SPELL_FEAR = 16
 SPELL_FORCE_ARMOR = 17
 SPELL_FORCE_AURA = 18
 SPELL_FORCE_IMMUNITY = 20
-SPELL_FORCE_JUMP = 21
 SPELL_FORCE_PUSH = 23
 SPELL_FORCE_STORM = 25
 SPELL_FORCE_WAVE = 26
@@ -87,8 +87,8 @@ SANDBOX_CLASSES = (
         alignment=76,
         armor_candidates=('g_a_kghtrobe01', 'g_a_jedirobe01', 'a_robe_02', 'g_a_clothes01'),
         weapon_candidates=('g_w_lghtsbr01', 'g_w_vbroswrd01', 'w_melee_01'),
-        feats=(FEAT_FORCE_SENSITIVE, FEAT_WP_LIGHTSABER, FEAT_JEDI_DEFENSE, FEAT_TWO_WEAPON_FIGHTING, FEAT_PROFICIENCY_ALL),
-        spells=(SPELL_FORCE_JUMP, SPELL_FORCE_PUSH, SPELL_KNIGHT_SPEED, SPELL_FORCE_ARMOR, SPELL_CURE),
+        feats=(FEAT_FORCE_SENSITIVE, FEAT_WP_LIGHTSABER, FEAT_JEDI_DEFENSE, FEAT_TWO_WEAPON_FIGHTING, FEAT_PROFICIENCY_ALL, FEAT_FORCE_JUMP),
+        spells=(SPELL_FORCE_PUSH, SPELL_KNIGHT_SPEED, SPELL_FORCE_ARMOR, SPELL_CURE),
         fp=120,
         xp=6000,
         credits=1500,
@@ -194,6 +194,7 @@ ADVANCED_CLASS_SPECS = {
         label='Commando',
         force=False,
         items=('g_a_class9001', 'g_w_rptnblstr03', 'g_i_frarmbnds07', 'g_w_iongren01', 'g_w_thermldet01'),
+        k2_items=('a_heavy_06', 'w_brifle_10', 'a_shield_07', 'g_w_iongren01', 'g_w_thermldet01'),
         blurb='d12 HP, 1:1 BAB, 1 feat/lvl, Heavy Battle Armor, Master Toughness, and Implant Lv 3.',
     ),
     'bounty_hunter': dict(
@@ -202,6 +203,7 @@ ADVANCED_CLASS_SPECS = {
         label='Bounty Hunter',
         force=False,
         items=('g_a_class8001', 'g_w_dsrptpstl002', 'g_w_dsrptrfl002', 'g_w_adhsvgren001', 'g_w_iongren01'),
+        k2_items=('a_heavy_01', 'w_blaste_05', 'w_brifle_08', 'g_w_adhsvgren001', 'g_w_iongren01'),
         blurb="1:1 BAB, Scoundrel's Luck +6 Defense, Sneak Attack, Uncanny Dodge II, and Disruptor burst.",
     ),
     'tech_specialist': dict(
@@ -210,6 +212,7 @@ ADVANCED_CLASS_SPECS = {
         label='Tech Specialist',
         force=False,
         items=('g_a_class6001', 'g_w_dsrptpstl001', 'g_w_iongren01', 'g_w_cryobgren001', 'g_i_medeqpmnt02'),
+        k2_items=('a_medium_01', 'w_blaste_05', 'g_w_iongren01', 'g_w_cryobgren001', 'g_i_medeqpmnt02'),
         blurb='All 3 high saves, 8 skill pts/lvl (all 8 skills), Implant Lv 3, Medic & Grenade mastery.',
     ),
     'guardian': dict(
@@ -218,6 +221,7 @@ ADVANCED_CLASS_SPECS = {
         label='Guardian',
         force=True,
         items=('g_a_kghtrobe01', 'g_w_lghtsbr01', 'g_i_frarmbnds01'),
+        k2_items=('a_robe_05', 'g_w_lghtsbr01', 'a_shield_01'),
         blurb='1:1 BAB frontline lightsaber master with Force Jump.',
     ),
     'sentinel': dict(
@@ -226,6 +230,7 @@ ADVANCED_CLASS_SPECS = {
         label='Sentinel',
         force=True,
         items=('g_a_jedirobe01', 'g_w_lghtsbr04', 'g_i_frarmbnds01'),
+        k2_items=('a_robe_02', 'g_w_lghtsbr04', 'a_shield_01'),
         blurb='Balanced blade, skills, and natural Force Immunity.',
     ),
     'consular': dict(
@@ -234,9 +239,20 @@ ADVANCED_CLASS_SPECS = {
         label='Consular',
         force=True,
         items=('g_a_jedirobe01', 'g_w_lghtsbr03', 'g_i_medeqpmnt02'),
+        k2_items=('a_robe_02', 'g_w_lghtsbr03', 'g_i_medeqpmnt02'),
         blurb='High-FP Force Focus specialist with unmatched power potency.',
     ),
 }
+
+
+def class_items_for_epoch(spec: dict, epoch: str = 'k1') -> tuple:
+    """Return K1 or K2 starter gear resrefs for an advanced/prestige class spec."""
+    if not isinstance(spec, dict):
+        return ()
+    ep = str(epoch or 'k1').strip().lower()
+    if ep == 'k2' and spec.get('k2_items'):
+        return tuple(spec['k2_items'])
+    return tuple(spec.get('items') or ())
 
 # KotOR II Prestige Classes (ClassType 11..16; unlocked at Level >= 15 in TSL / Combined Galaxy)
 PRESTIGE_CLASS_SPECS = {
@@ -1465,6 +1481,11 @@ def _try_equip_candidates(host, target_id, slot_name, candidates, *, give_to_id=
     return None
 
 
+KIT_ITEM_FALLBACKS = {
+    'g_i_frarmbnds01': 'a_shield_01',
+}
+
+
 def _apply_build_to_actor(host, actor_id, spec: SandboxClassSpec, *, give_to_id=None, grant_xp_gold=False):
     """Apply feats, Force powers, alignment, FP, and equipment with guaranteed `selectleader` restoration."""
     cid = int(actor_id)
@@ -1504,7 +1525,13 @@ def _apply_build_to_actor(host, actor_id, spec: SandboxClassSpec, *, give_to_id=
             host.cmd(f'giveloot {giver} {item_tpl}')
             kit_granted.append(item_tpl)
         except RuntimeError:
-            pass
+            fb_tpl = KIT_ITEM_FALLBACKS.get(item_tpl)
+            if fb_tpl:
+                try:
+                    host.cmd(f'giveloot {giver} {fb_tpl}')
+                    kit_granted.append(fb_tpl)
+                except RuntimeError:
+                    pass
     return dict(armor=equipped_armor, weapon=equipped_weapon, kit=kit_granted)
 
 

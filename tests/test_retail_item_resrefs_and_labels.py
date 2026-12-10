@@ -147,3 +147,163 @@ def test_retail_binary_chitin_key_and_dialog_tlk_exact_match():
         k2_nm, _ = _tlk_name(k2_uti, tlk2, spec['k2_resref'])
         assert substr in k1_nm.lower(), (key, spec['k1_resref'], k1_nm)
         assert substr in k2_nm.lower(), (key, spec['k2_resref'], k2_nm)
+
+
+def test_guardian_force_jump_feat_and_k2_advanced_class_gear():
+    import inspect
+    from kotor_player2 import flashpoint as flashpoint_mod
+
+    # 1. Guardian uses FEAT_FORCE_JUMP = 101 instead of cut stub SPELL_FORCE_JUMP = 21.
+    assert sandbox_mod.FEAT_FORCE_JUMP == 101
+    assert not hasattr(sandbox_mod, 'SPELL_FORCE_JUMP')
+    guardian = sandbox_mod.CLASS_BY_KEY['guardian']
+    assert sandbox_mod.FEAT_FORCE_JUMP in guardian.feats
+    assert 21 not in guardian.spells
+
+    # 2. All 6 ADVANCED_CLASS_SPECS carry binary-verified K2 equivalents via class_items_for_epoch.
+    assert sandbox_mod.class_items_for_epoch(None, 'k2') == ()
+    for key, spec in sandbox_mod.ADVANCED_CLASS_SPECS.items():
+        k1_items = sandbox_mod.class_items_for_epoch(spec, 'k1')
+        k2_items = sandbox_mod.class_items_for_epoch(spec, 'k2')
+        assert k1_items == tuple(spec['items'])
+        assert k2_items == tuple(spec['k2_items'])
+        assert len(k2_items) == len(k1_items), key
+
+    # 3. _apply_build_to_actor falls back from g_i_frarmbnds01 -> a_shield_01 and never raises when both fail.
+    class _BuildHost:
+        def __init__(self, fail_templates):
+            self.fail_templates = set(fail_templates)
+            self.cmds = []
+
+        def cmd(self, line: str) -> str:
+            self.cmds.append(line)
+            if line.startswith('giveloot '):
+                tpl = line.split()[-1]
+                if tpl in self.fail_templates:
+                    raise RuntimeError(f'missing template: {tpl}')
+            return ''
+
+    fb_host = _BuildHost({'g_i_frarmbnds01'})
+    res_fb = sandbox_mod._apply_build_to_actor(fb_host, 12, guardian)
+    assert 'a_shield_01' in res_fb['kit']
+    assert 'g_i_frarmbnds01' not in res_fb['kit']
+
+    miss_host = _BuildHost({'g_i_frarmbnds01', 'a_shield_01'})
+    res_miss = sandbox_mod._apply_build_to_actor(miss_host, 12, guardian)
+    assert 'g_i_frarmbnds01' not in res_miss['kit']
+    assert 'a_shield_01' not in res_miss['kit']
+
+    # 4. _promote_player_class selects K1 items on K1 zones and K2 items on K2 zones.
+    with tempfile.TemporaryDirectory() as td:
+        mod_root = _make_fake_mod_root(Path(td) / 'mod')
+        host_k1 = FakeDedicatedHost(module='manm26aa')
+        host_k1.clients = [dict(id=7, name='Bastila', guest=dict(id=200, name='Bastila', level=10, classes=[{'clazz': 0, 'level': 10}]))]
+        cfg_k1 = server_mod.SandboxServerConfig(galaxy_mode='combined', zone_id='manm26aa').clean()
+        d_k1 = server_mod.SandboxServerDaemon(mod_root, host_k1, Path(td) / 'srv_k1', cfg_k1, seed=1)
+        guest_k1 = host_k1.clients[0]
+        promo_k1 = d_k1._promote_player_class('Bastila', guest_k1, 'guardian')
+        assert promo_k1['promoted'] is True
+        expected_k1 = ','.join(sandbox_mod.ADVANCED_CLASS_SPECS['guardian']['items'])
+        assert f'coopsandbox grant 7 0 0 {expected_k1}' in host_k1.commands
+
+        host_k2 = FakeDedicatedHost(module='401dxn')
+        host_k2.clients = [dict(id=8, name='Atton', guest=dict(id=201, name='Atton', level=10, classes=[{'clazz': 2, 'level': 10}]))]
+        cfg_k2 = server_mod.SandboxServerConfig(galaxy_mode='combined', zone_id='401dxn').clean()
+        d_k2 = server_mod.SandboxServerDaemon(mod_root, host_k2, Path(td) / 'srv_k2', cfg_k2, seed=1)
+        guest_k2 = host_k2.clients[0]
+        promo_k2 = d_k2._promote_player_class('Atton', guest_k2, 'bounty_hunter')
+        assert promo_k2['promoted'] is True
+        expected_k2 = ','.join(sandbox_mod.ADVANCED_CLASS_SPECS['bounty_hunter']['k2_items'])
+        assert f'coopsandbox grant 8 0 0 {expected_k2}' in host_k2.commands
+
+        neg = d_k2._promote_player_class('Atton', guest_k2, 'nonexistent_class')
+        assert neg['promoted'] is False
+
+    # 5. Raid UTC structural check: RevanApex BEACONS + Leviathan/StarForge/TrayusCore fixes.
+    beacons = {b[0]: b[4] for b in flashpoint_mod.RevanApexRaidEncounterManager.BEACONS}
+    assert beacons['star_forge'][0] == 'npc_v_malak'
+    assert beacons['ravager'][0] == 'g_dark_jed01m'
+    assert beacons['malachor'][0] == 'g_sithass01'
+    assert beacons['rift'][0] == 'hssiss'
+
+    for cls_obj in (
+        flashpoint_mod.LeviathanRaidEncounterManager,
+        flashpoint_mod.StarForgeRaidEncounterManager,
+        flashpoint_mod.TrayusCoreRaidEncounterManager,
+    ):
+        src = inspect.getsource(cls_obj)
+        assert 'k_sta_assault4' not in src
+        assert 'n_sithappren001' not in src
+    lev_src = inspect.getsource(flashpoint_mod.LeviathanRaidEncounterManager)
+    assert "'n_admrlsaulkar'" in lev_src
+    sf_src = inspect.getsource(flashpoint_mod.StarForgeRaidEncounterManager)
+    assert "'g_assaultdroid03'" in sf_src
+    assert "'n_sithappren'" in sf_src
+    tr_src = inspect.getsource(flashpoint_mod.TrayusCoreRaidEncounterManager)
+    assert "'n_darthsion'" in tr_src
+    assert "'n_darthtraya'" in tr_src
+
+
+def test_binary_raid_boss_utcs_and_k2_class_gear_and_force_jump():
+    k1_dir = ROOT / 'test-install'
+    k2_dir = ROOT / 'games' / 'k2'
+    if not (k1_dir / 'chitin.key').is_file() or not (k2_dir / 'chitin.key').is_file():
+        pytest.skip('Retail K1/K2 chitin.key directories unavailable in test environment')
+
+    from pykotor.extract.installation import Installation
+    from pykotor.resource.formats.rim import read_rim
+    from pykotor.resource.formats.twoda import read_2da
+    from pykotor.resource.type import ResourceType
+
+    from kotor_player2 import flashpoint as flashpoint_mod
+
+    k1 = Installation(k1_dir)
+    k2 = Installation(k2_dir)
+    k1_uti = {r.resname().lower() for r in k1.chitin_resources() if r.restype() == ResourceType.UTI}
+    k2_uti = {r.resname().lower() for r in k2.chitin_resources() if r.restype() == ResourceType.UTI}
+    k1_utc = {r.resname().lower() for r in k1.chitin_resources() if r.restype() == ResourceType.UTC}
+    k2_utc = {r.resname().lower() for r in k2.chitin_resources() if r.restype() == ResourceType.UTC}
+
+    # 1. feat.2da row 101 == FORCE_JUMP and spells.2da row 21 == cut XXX stub in both K1 & K2.
+    for inst, tag in ((k1, 'k1'), (k2, 'k2')):
+        feat_tbl = read_2da(inst.resource('feat', ResourceType.TwoDA).data)
+        spells_tbl = read_2da(inst.resource('spells', ResourceType.TwoDA).data)
+        assert feat_tbl.get_row(sandbox_mod.FEAT_FORCE_JUMP).get_string('label') == 'FORCE_JUMP', tag
+        assert spells_tbl.get_row(21).get_string('label') == 'FORCE_POWER_FORCE_JUMP_XXX', tag
+        assert spells_tbl.get_row(21).get_string('usertype') == '-2', tag
+
+    # 2. All ADVANCED_CLASS_SPECS items exist in K1 chitin.key and k2_items + kit fallback exist in K2 chitin.key.
+    for key, spec in sandbox_mod.ADVANCED_CLASS_SPECS.items():
+        for tpl in sandbox_mod.class_items_for_epoch(spec, 'k1'):
+            assert tpl.lower() in k1_uti, (key, 'k1', tpl)
+        for tpl in sandbox_mod.class_items_for_epoch(spec, 'k2'):
+            assert tpl.lower() in k2_uti, (key, 'k2', tpl)
+    for fb_tpl in sandbox_mod.KIT_ITEM_FALLBACKS.values():
+        assert fb_tpl.lower() in k2_uti, fb_tpl
+
+    # 3. Raid boss / guardian UTC templates resolve cleanly in target zone RIM or global chitin.key.
+    def _rim_utcs(base_dir: Path, mod_name: str) -> set[str]:
+        out = set()
+        for suffix in (f'{mod_name}.rim', f'{mod_name}_s.rim'):
+            rp = base_dir / 'modules' / suffix
+            if rp.is_file():
+                for res in read_rim(rp):
+                    if res.restype == ResourceType.UTC:
+                        out.add(str(res.resref).lower())
+        return out
+
+    lev_utcs = k1_utc | _rim_utcs(k1_dir, 'lev_m40ac')
+    sta_utcs = k1_utc | _rim_utcs(k1_dir, 'sta_m45ad')
+    nih_utcs = k2_utc | _rim_utcs(k2_dir, '852nih')
+    mal_utcs = k2_utc | _rim_utcs(k2_dir, '907mal')
+    kor_utcs = k2_utc | _rim_utcs(k2_dir, '711kor')
+
+    assert 'n_admrlsaulkar' in lev_utcs
+    assert 'g_assaultdroid03' in sta_utcs
+    assert 'n_sithappren' in sta_utcs
+    assert 'g_dark_jed01m001' in nih_utcs
+    assert 'n_darthsion' in mal_utcs
+    assert 'n_darthtraya' in mal_utcs
+    assert 'p_kreia_evil001' in mal_utcs
+    for _, _, _, _, tpls in flashpoint_mod.RevanApexRaidEncounterManager.BEACONS:
+        assert any(t.lower() in kor_utcs for t in tpls), tpls

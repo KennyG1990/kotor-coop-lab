@@ -88,8 +88,10 @@ class ProgressionAndQuestsMixin:
             self._say(f"{gname}: class promotion rejected ({exc}).")
             return dict(promoted=False, reason='engine_rejected', error=str(exc))
 
+        epoch = self._current_epoch_tag() if hasattr(self, '_current_epoch_tag') else 'k1'
+        class_items = sandbox_mod.class_items_for_epoch(spec, epoch)
         granted = list(prec.get('granted_items') or [])
-        new_items = [tpl for tpl in spec['items'] if tpl not in granted]
+        new_items = [tpl for tpl in class_items if tpl not in granted]
         if new_items:
             try:
                 self._sandbox_op('grant', tref, 0, 0, ','.join(new_items))

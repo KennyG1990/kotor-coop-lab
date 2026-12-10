@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-10",
+  "slug": "raid-utc-force-jump-k2-class-gear-verification",
+  "title": "Raid Boss UTC Fallbacks, Guardian Force Jump Feat & K2 Advanced Class Gear Bugfix",
+  "baseline_commit": "3636f05",
+  "lane": "FULL",
+  "status": "VERIFIED",
+  "root_causes": [
+    {
+      "surface": "kotor_player2/flashpoint.py",
+      "tag": "REPRODUCED",
+      "finding": "Leviathan Stage 2 lead template 'lev40_saulkarath', StarForge 'k_sta_assault4' and 'n_sithappren001', TrayusCore 'n_darthsion001' and Traya fallback gap ('p_kreia_evil001' without K2 global 'n_darthtraya'), and RevanApex (711kor) BEACONS lead templates ('k_sta_assault4', 'g_dark_jed01m001', 'g_sithass002') were missing from global chitin.key or target module RIM archives.",
+      "fix": "Put binary-verified global/module UTCs first: Leviathan -> 'n_admrlsaulkar' (+ bark), StarForge -> 'g_assaultdroid03' & 'n_sithappren' (+ add_tpl='g_assaultdroid03'), TrayusCore -> 'n_darthsion' lead and 'n_darthtraya' fallback after 'p_kreia_evil001', RevanApex BEACONS -> 'npc_v_malak' (711kor_s.rim), 'g_dark_jed01m', and 'g_sithass01' (K2 global)."
+    },
+    {
+      "surface": "kotor_player2/sandbox.py",
+      "tag": "REPRODUCED",
+      "finding": "Guardian SandboxClassSpec granted cut stub SPELL_FORCE_JUMP = 21 ('FORCE_POWER_FORCE_JUMP_XXX', usertype -2 in spells.2da) instead of FEAT_FORCE_JUMP = 101 ('FORCE_JUMP' in K1 & K2 feat.2da), and ADVANCED_CLASS_SPECS had only K1 UTIs (missing in K2 chitin.key) while _apply_build_to_actor dropped 'g_i_frarmbnds01' without fallback on K2.",
+      "fix": "Replaced SPELL_FORCE_JUMP = 21 with FEAT_FORCE_JUMP = 101 in Guardian feats, added binary-verified K2 UTI tuples ('k2_items') + class_items_for_epoch() across all 6 ADVANCED_CLASS_SPECS (zero alignment restrictions verified via properties/baseitems.2da), and added module-level KIT_ITEM_FALLBACKS = {'g_i_frarmbnds01': 'a_shield_01'} in _apply_build_to_actor."
+    },
+    {
+      "surface": "kotor_player2/mmo_progression.py",
+      "tag": "REPRODUCED",
+      "finding": "_promote_player_class always read K1 spec['items'] even when the player was promoting in a K2 module.",
+      "fix": "Wired sandbox_mod.class_items_for_epoch(spec, self._current_epoch_tag() if hasattr(self, '_current_epoch_tag') else 'k1') in _promote_player_class."
+    }
+  ],
+  "allowlisted_files": [
+    "kotor_player2/flashpoint.py",
+    "kotor_player2/sandbox.py",
+    "kotor_player2/mmo_progression.py",
+    "tests/test_retail_item_resrefs_and_labels.py",
+    "validation/2026-12-10-raid-utc-force-jump-k2-class-gear-verification.json"
+  ],
+  "validations": [
+    {
+      "layer": "unit_and_binary_chitin_key_rim_2da",
+      "command": "python -m pytest -q tests/test_retail_item_resrefs_and_labels.py tests/test_raid3_legendary_cadence.py tests/test_custom_character_and_flashpoint.py tests/test_zero_pause_story_off_and_raids.py tests/test_revan_summon_events.py tests/test_combined_k1_k2_galaxy.py tests/test_sandbox.py tests/test_sandbox_server.py tests/test_spec_sheets.py",
+      "exit_code": 0,
+      "result": "61 passed in 44.14s (0 failures, 0 skipped)"
+    }
+  ],
+  "negative_path_checks": [
+    "_apply_build_to_actor falls back from missing 'g_i_frarmbnds01' to 'a_shield_01' on RuntimeError and omits missing kit items without raising when both fail",
+    "_promote_player_class returns promoted=False cleanly for unknown class keys",
+    "spells.2da row 21 confirmed dead stub (usertype=-2) and excluded from Guardian spells in both K1 and K2"
+  ]
+}
