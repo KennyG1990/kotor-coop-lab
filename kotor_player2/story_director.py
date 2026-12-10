@@ -1016,7 +1016,10 @@ def validate_and_apply_pdva(daemon, npc_rec: dict, pname: str, guest_entry: dict
 
 
 def format_story_chronicle(prec: dict) -> str:
+    from . import origins as origins_mod
     ch = ensure_chronicle(prec)
+    bg_tag = origins_mod.format_background_tag(prec)
+    bg_part = f"Background: {bg_tag} | " if bg_tag else ''
     traits = ch.get('traits') or {}
     top_traits = [f"{k}:{v}" for k, v in sorted(traits.items(), key=lambda kv: -int(kv[1])) if int(v) > 0][:3]
     deeds = ch.get('deeds') or []
@@ -1024,7 +1027,7 @@ def format_story_chronicle(prec: dict) -> str:
     nems = active_nemeses(prec)
     nem_txt = ', '.join(n['name'] for n in nems) if nems else 'None'
     return (
-        f"[CHRONICLE] {ch['act_title']} | Traits: {', '.join(top_traits) or 'Unformed'} | "
+        f"[CHRONICLE] {ch['act_title']} | {bg_part}Traits: {', '.join(top_traits) or 'Unformed'} | "
         f"Nemeses: {nem_txt} | Recent Deeds: {recent_d}"
     )
 

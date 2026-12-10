@@ -3,11 +3,11 @@ id: ORIGIN-1
 title: Character Backgrounds at the Persistent Galaxy Origin Step (SW5e Backgrounds)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, character, progression, factions, story, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/{mmo_progression.py,sandbox_server.py,factions.py,story_director.py,persona.py}; kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/object/creature.cpp,src/libs/game/coopprogress.cpp}; SW5e (sw5e.com), Backgrounds, as inspiration
+source_ref: kotor-coop/kotor_player2/{origins.py,mmo_progression.py,sandbox_server.py,story_director.py,mmo_economy.py}; kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/object/creature.cpp,src/libs/game/coopprogress.cpp}; SW5e (sw5e.com), Backgrounds, as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (Python backgrounds table, +25/+1 standing/trait seeding, !respec, !story, ModMenu origin prompt) VERIFIED (validation/2026-12-10-origin1-phase1-backgrounds-verification.json); Phase 2 C++ set_origin awaits COMBAT-2 / #155
 ---
 
 # [ORIGIN-1] Character Backgrounds at the Persistent Galaxy Origin Step (SW5e Backgrounds)
@@ -77,5 +77,6 @@ A new Persistent Galaxy character picks a class (vanilla chargen), a species (RA
 
 ## Validation
 
-- pytest: `origins.py` table, `apply_background` idempotence, rival deductions, menu flow and old-record migration.
+- pytest: `origins.py` table, `apply_background` idempotence, rival deductions, menu flow and old-record migration (**Phase 1 VERIFIED** via `tests/test_origins.py`, `validation/2026-12-10-origin1-phase1-backgrounds-verification.json`).
+- **Phase 2 (C++ `coopsandbox set_origin` & proficiency skill bonuses):** Remains pending `COMBAT-2` proficiency bonus wiring in `#155` `engine/` lane.
 - GTests: `set_origin` storage, character-sheet round-trip, skill proficiency by level. After the engine change: `tools/smoke_reone.py` (free and story) and `tools/friend_seat_bot_check.py`; one live Galaxy origin flow in a hidden game.

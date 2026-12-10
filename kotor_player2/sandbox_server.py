@@ -53,6 +53,7 @@ from . import (
     mmo_social as social_mod,
     mmo_vendors as vendors_mod,
     openrouter_setup,
+    origins as origins_mod,
     sandbox as sandbox_mod,
     settings_page,
 )
@@ -1926,6 +1927,10 @@ class SandboxServerDaemon(
                 party_leader='',
                 origin_chosen=False,
                 starting_zone='',
+                background='',
+                background_skill_pick='',
+                background_offered=False,
+                background_seeded=False,
                 active_dynamic_quests=[],
                 dynamic_quests_completed=0,
                 influence=0,
@@ -1977,6 +1982,7 @@ class SandboxServerDaemon(
             rec.setdefault('party_leader', '')
             rec.setdefault('origin_chosen', False)
             rec.setdefault('starting_zone', '')
+            origins_mod.ensure_origin_fields(rec)
             rec.setdefault('active_dynamic_quests', [])
             rec.setdefault('dynamic_quests_completed', 0)
             rec.setdefault('influence', 0)
@@ -2192,6 +2198,9 @@ class SandboxServerDaemon(
                     motd = str(getattr(self.config, 'motd', '') or '').strip()
                     if motd:
                         self._say_private(aname, ag, f"[MOTD] {motd}")
+                    ag_cid = ag.get('id')
+                    if isinstance(ag_cid, int) and ag_cid > 0 and not self._pending_menus.get(ag_cid):
+                        self._maybe_offer_background_once(ag_cid, aname, ag)
 
     def _prune_runtime_state(self, now: float, *, clients=None, wall_now: float | None = None) -> dict:
         """Periodically remove expired monotonic cooldowns and stale transient sessions without harming active state."""

@@ -10,6 +10,7 @@ import threading
 from . import (
     conquest as conquest_mod,
     factions as factions_mod,
+    origins as origins_mod,
 )
 
 
@@ -1219,6 +1220,7 @@ def respec_player(daemon, guest_entry: dict, speaker: str, *, confirm: bool = Fa
 
     prec = daemon._ensure_player(speaker, mark_dirty=True)
     prec['last_level'] = 1
+    origins_mod.allow_background_respec(prec)
     daemon._dirty_players.add(speaker)
     daemon._save_players()
     return True, f"[RESPEC] {speaker} paid {cost} cr and reset to Level 1 ({rres.get('base_class', 'Soldier')}) — XP & gear preserved! Open Level Up to rebuild."

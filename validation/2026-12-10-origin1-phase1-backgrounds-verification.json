@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "ORIGIN-1"
+  ],
+  "phase": "Phase 1 (pure-Python 13 SW5e character backgrounds, +25 standing + 50% rival deduction, +1 story trait, 4-page ModMenu, !respec, !story chronicle)",
+  "deferred": "Phase 2 C++ coopsandbox set_origin storage and Creature::getSkillValue proficiency scaling remain deferred awaiting COMBAT-2 / #155 C++ lane.",
+  "status": "VERIFIED",
+  "checks": {
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_origins.py",
+        "tests/test_dynamic_quests_and_origins.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_factions.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 60,
+      "total_failed": 0,
+      "duration_seconds": 29.58
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "All 13 SW5e backgrounds resolve cleanly and map to valid factions.FACTION_BY_ID and story_director.DEFAULT_TRAITS entries",
+        "effective_skills deduplicates species skill overlap and enforces Insurgent pool bounds",
+        "Noble grants skills only (0 extra credits) and Jedi/Sith/Force Adept grant zero Force powers or inductions per #182 ruling",
+        "apply_background seeds +25 standing, 50% rival deduction, and +1 chronicle trait exactly once (background_seeded guard; idempotent on double pick and preserved across !respec confirm)",
+        "All 4 ModMenu pagination pages pass settings_page._validate_spec C++ limits and !_menu selection wires Scientist cleanly",
+        "Legacy players.json migration sets origin_chosen=True/background='' and _maybe_offer_background_once offers the background prompt once on arrival",
+        "Unknown background ids and guest-side mutation attempts are rejected cleanly; !story chronicle renders selected background and feature"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

@@ -14,6 +14,7 @@ from . import (
     factions as factions_mod,
     mmo_crafting as craft_mod,
     mmo_economy as econ,
+    origins as origins_mod,
     sandbox as sandbox_mod,
     settings_page,
     story_director as story_mod,
@@ -2049,6 +2050,7 @@ class ProgressionAndQuestsMixin:
         prec['origin_chosen'] = True
         prec['starting_zone'] = zspec.zone_id
         prec['ship_planet'] = sandbox_mod.PLANET_SPACEPORT.get(zspec.planet, zspec.zone_id)
+        origins_mod.ensure_origin_fields(prec)
         self._dirty_players.add(pname)
         self._save_players()
         if zspec.zone_id != self.zone.zone_id:
@@ -2059,7 +2061,60 @@ class ProgressionAndQuestsMixin:
                 bypass_cross_planet_check=True,
             )
         self._say(f"[STARTING WORLD] {pname} begins their journey on {zspec.label}.")
+        cid_val = guest_entry.get('id') if isinstance(guest_entry, dict) else None
+        if isinstance(cid_val, int) and cid_val > 0 and not prec.get('background') and not prec.get('background_offered'):
+            self._open_background_menu(cid_val, pname, guest_entry, page=0)
         return True
+
+    def _apply_background(self, pname: str, guest_entry: dict, raw_bg: str, *, skill_pick: str = '', allow_change: bool = False):
+        prec = self._ensure_player(pname, mark_dirty=True)
+        res = origins_mod.apply_background(prec, raw_bg, skill_pick=skill_pick, allow_change=allow_change)
+        if res.get('ok'):
+            self._dirty_players.add(pname)
+            self._save_players()
+            self._say(f"[BACKGROUND] {pname}: {res['message']}")
+        elif res.get('message'):
+            self._say(f"[BACKGROUND] {pname}: {res['message']}")
+        return res
+
+    def _open_background_menu(self, cid: int, pname: str, guest_entry: dict, page: int = 0):
+        prec = self._ensure_player(pname, mark_dirty=True)
+        origins_mod.ensure_origin_fields(prec)
+        if not prec.get('background_offered'):
+            prec['background_offered'] = True
+            self._dirty_players.add(pname)
+            self._save_players()
+        bgs = list(origins_mod.BACKGROUNDS)
+        page_size = 4
+        total_pages = max(1, (len(bgs) + page_size - 1) // page_size)
+        cur_page = int(page) % total_pages
+        chunk = bgs[cur_page * page_size:(cur_page + 1) * page_size]
+        rows = []
+        actions = []
+        for idx, bg in enumerate(chunk, 1):
+            sk_txt = ' + '.join(origins_mod.SKILL_LABELS.get(s, s) for s in bg.skills)
+            if bg.needs_free_pick:
+                sk_txt = f"{sk_txt} + Pick"
+            rows.append(f"{idx}. {bg.name} ({sk_txt})"[:64])
+            actions.append(lambda p=pname, g=guest_entry, bid=bg.background_id: self._apply_background(p, g, bid))
+        next_page = (cur_page + 1) % total_pages
+        rows.append(f"{len(chunk) + 1}. More Backgrounds ({next_page + 1}/{total_pages})"[:64])
+        actions.append(lambda c=cid, p=pname, g=guest_entry, np=next_page: self._open_background_menu(c, p, g, page=np))
+        spec = {
+            'button': 'Origin BG',
+            'title': f'CHOOSE BACKGROUND ({cur_page + 1}/{total_pages})'[:40],
+            'text': 'Choose who your character was before this journey.\nGrants two skill proficiencies and initial standing (flavour only for Jedi/Sith):',
+            'rows': rows,
+            'back': 'Later',
+        }
+        return self.send_remote_menu(cid, spec, actions)
+
+    def _maybe_offer_background_once(self, cid: int, pname: str, guest_entry: dict) -> bool:
+        prec = self._ensure_player(pname)
+        origins_mod.ensure_origin_fields(prec)
+        if not prec.get('origin_chosen') or prec.get('background') or prec.get('background_offered'):
+            return False
+        return bool(self._open_background_menu(cid, pname, guest_entry, page=0))
 
     def _open_starting_world_menu(self, cid: int, pname: str, guest_entry: dict, page: int = 0):
         worlds = list(sandbox_mod.starting_worlds_for_mode(self.config.galaxy_mode))
