@@ -1,13 +1,13 @@
 ---
 id: START-1
 title: Universal KotOR I + II Planet Landing Zone Catalog & Starting World Picker
-repo: kotor-coop-lab
+repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: In Progress
-labels: enhancement, world, ui, spec-sheet, repo:kotor-coop-lab
+status: Done
+labels: enhancement, world, ui, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/{sandbox.py,mmo_director.py,mmo_progression.py,launcher_app.py,launcher_ui.html}
-commits: Pending commit & Chrome remote-debugging UI signoff
-validation: Unit tests (24 passed) & HTTP GET / markup check; Chrome DevTools UI check PARTIAL/deferred (DevToolsActivePort missing / 403 while Chrome remote debugging disabled)
+commits: See validation/2026-12-10-load1-load2-launcher-ui-signoff.json & Project #9
+validation: VERIFIED (validation/2026-12-10-load1-load2-launcher-ui-signoff.json): pytest (54 passed) + live Chromium #sbxClientStartZone 16 K1+K2 worlds inspection (0 console errors)
 ---
 
 # [START-1] Universal KotOR I + II Planet Landing Zone Catalog & Starting World Picker
@@ -43,5 +43,5 @@ validation: Unit tests (24 passed) & HTTP GET / markup check; Chrome DevTools UI
 
 ## Validation
 
-- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_sandbox.py tests/test_launcher_server.py`
-- `browser` subagent verification inspecting grouped K1/K2 dropdown options in `launcher_ui.html`.
+- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_sandbox_server.py tests/test_combined_k1_k2_galaxy.py tests/test_launcher_server.py -q`
+- Rendered Chromium UI (`VERIFIED`): Inspected `#sbxClientStartZone` in live Chromium (`0` console errors, crisp single-line `<select>`): confirmed all `17` options (`1` default + `8` options in `KotOR I (8 Worlds)` + `8` options in `KotOR II: TSL (8 Worlds)`); recorded in `validation/2026-12-10-load1-load2-launcher-ui-signoff.json`.

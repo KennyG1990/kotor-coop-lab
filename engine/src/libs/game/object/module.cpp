@@ -45,6 +45,7 @@
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
 #include "reone/system/exception/validation.h"
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/logutil.h"
 
 #include "../action/commonactions.h"
@@ -70,17 +71,20 @@ static bool canUseSecurityOnPlaceable(const Placeable &placeable, const Creature
 void Module::load(std::string name, const Gff &ifo, bool restoreSavedWorld) {
     auto parsed = resource::generated::parseIFO(ifo);
     if (parsed.Mod_Entry_Area.empty()) {
+        loadtelemetry::emitFatal("load_module", name, "Mod_Entry_Area must not be empty");
         throw ValidationException("Mod_Entry_Area must not be empty");
     }
     auto are = _services.resource.gffs.get(parsed.Mod_Entry_Area, ResType::Are);
     if (!are) {
-        throw ResourceNotFoundException(
-            "Area ARE not found: " + parsed.Mod_Entry_Area);
+        std::string msg = "Area ARE not found: " + parsed.Mod_Entry_Area;
+        loadtelemetry::emitFatal("load_module", name, msg);
+        throw ResourceNotFoundException(msg);
     }
     auto git = _services.resource.gffs.get(parsed.Mod_Entry_Area, ResType::Git);
     if (!git) {
-        throw ResourceNotFoundException(
-            "Area GIT not found: " + parsed.Mod_Entry_Area);
+        std::string msg = "Area GIT not found: " + parsed.Mod_Entry_Area;
+        loadtelemetry::emitFatal("load_module", name, msg);
+        throw ResourceNotFoundException(msg);
     }
     load(std::move(name), ifo, *are, *git, restoreSavedWorld);
     if (!restoreSavedWorld) {
@@ -95,6 +99,7 @@ void Module::load(
     const Gff &git,
     bool restoreSavedWorld) {
     _name = std::move(name);
+    loadtelemetry::emitStage("load_module", _name, "loading area and objects");
     if (restoreSavedWorld) {
         _game.captureSaveResourceShadow(
             {SaveResourceKind::ModuleIfo, _name}, ifo);
@@ -120,6 +125,7 @@ void Module::load(
     _area->initCameras(_info.entryPosition, _info.entryFacing);
 
     loadPlayer();
+    loadtelemetry::emitStage("ready", _name, "module loaded");
 
 }
 

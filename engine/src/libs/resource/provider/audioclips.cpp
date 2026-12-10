@@ -22,6 +22,7 @@
 #include "reone/audio/format/wavreader.h"
 #include "reone/resource/resources.h"
 #include "reone/system/frameperf.h"
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/stream/memoryinput.h"
 
 using namespace reone::audio;
@@ -122,15 +123,20 @@ std::shared_ptr<AudioClip> AudioClips::getInBackground(const std::string &key, b
 std::shared_ptr<AudioClip> AudioClips::doGet(std::string resRef) {
     frameperf::Scope perfScope(frameperf::Phase::Resource, resRef);
     std::shared_ptr<AudioClip> clip;
-    auto m3pRes = findClipData(resRef, ResType::Mp3);
-    if (m3pRes) {
-        clip = decodeMp3(m3pRes->data);
-    }
-    if (!clip) {
-        auto wavRes = findClipData(resRef, ResType::Wav);
-        if (wavRes) {
-            clip = decodeWav(wavRes->data);
+    try {
+        auto m3pRes = findClipData(resRef, ResType::Mp3);
+        if (m3pRes) {
+            clip = decodeMp3(m3pRes->data);
         }
+        if (!clip) {
+            auto wavRes = findClipData(resRef, ResType::Wav);
+            if (wavRes) {
+                clip = decodeWav(wavRes->data);
+            }
+        }
+    } catch (const std::exception &ex) {
+        loadtelemetry::emitFileError(resRef, "audio", ex.what());
+        throw;
     }
     return clip;
 }

@@ -90,6 +90,9 @@ struct Options {
     /** The running engine executable; its hash is the co-op build identity. */
     std::filesystem::path executablePath;
 
+    /** Optional NDJSON file path for progressive LOAD-1 asset telemetry. */
+    std::string loadTelemetryPath;
+
     /**
      * Seconds each headless frame claims to last. Headless runs are not paced
      * by the wall clock; this sets how many frames a simulation tick spans.

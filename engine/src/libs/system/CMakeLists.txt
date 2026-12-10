@@ -35,6 +35,7 @@ set(SYSTEM_HEADERS
     ${SYSTEM_INCLUDE_DIR}/fixedstep.h
     ${SYSTEM_INCLUDE_DIR}/gamedetect.h
     ${SYSTEM_INCLUDE_DIR}/hexutil.h
+    ${SYSTEM_INCLUDE_DIR}/loadtelemetry.h
     ${SYSTEM_INCLUDE_DIR}/logger.h
     ${SYSTEM_INCLUDE_DIR}/logutil.h
     ${SYSTEM_INCLUDE_DIR}/randomutil.h
@@ -72,6 +73,7 @@ set(SYSTEM_SOURCES
     ${SYSTEM_SOURCE_DIR}/fixedstep.cpp
     ${SYSTEM_SOURCE_DIR}/gamedetect.cpp
     ${SYSTEM_SOURCE_DIR}/hexutil.cpp
+    ${SYSTEM_SOURCE_DIR}/loadtelemetry.cpp
     ${SYSTEM_SOURCE_DIR}/logger.cpp
     ${SYSTEM_SOURCE_DIR}/randomutil.cpp
     ${SYSTEM_SOURCE_DIR}/renderdiag.cpp

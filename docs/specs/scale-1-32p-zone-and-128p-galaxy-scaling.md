@@ -3,11 +3,11 @@ id: SCALE-1
 title: Raise Per-Zone Cap to 32 and Decouple Persistent Galaxy Cap (64-128)
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: In Progress
+status: Done
 labels: enhancement, networking, dedicated-server, performance, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/engine/{include/reone/{game/dedicated.h,net/protocol.h},src/libs/{game/{dedicated.cpp,cooploot.cpp,coopsession.cpp},net/protocol.cpp},src/apps/engine/{optionsparser.cpp,engine.cpp}} & kotor_player2/{sandbox_server.py,sandbox_cluster.py,mmo_directory.py,launcher_app.py,launcher_ui.html} & tools/{sandbox_server.py,mmo_scale32_soak.py}
-commits: Pending commit
-validation: validation/2026-12-08-brand1-scale1-persistent-galaxy-32p.json (GTests 4161/4161 pass + 13 pre-existing skip, 20p live soak 0 drops / 0 orphans, pytest 78/78; Chrome UI gate UNAVAILABLE/PARTIAL)
+commits: See validation/2026-12-10-load1-load2-launcher-ui-signoff.json & Project #9
+validation: VERIFIED (validation/2026-12-08-brand1-scale1-persistent-galaxy-32p.json + validation/2026-12-10-load1-load2-launcher-ui-signoff.json): GTests 4161 passed, 20p live soak 0 drops / 0 orphans, pytest 78+54 passed, Chromium Server tab 32/128 caps verified
 ---
 
 # [SCALE-1] Raise Per-Zone Cap to 32 and Decouple Persistent Galaxy Cap (64-128)
@@ -53,4 +53,4 @@ Dedicated hosting currently conflates **per-zone population** with **total Persi
 - Fork Staging (`VERIFIED`): `play/fork/{,host,join}/engine.exe` (`sha256: cb06d2036611e6135bf169bc75a53aec72ed7742ce2e6aea217469a4a66ed594`), `verify_engine` x3 passed.
 - Live Headless Soak (`VERIFIED`): `python tools/mmo_scale32_soak.py --target-clients 20 --min-free-ram-mb 1200` -> `20/20` real `--nullrhi` guests joined `tar_m02aa` (`gw_boot=10.59s`, `mux_max_sessions=80`, `--coop-max-players=32`, `packets_dropped=0`, `gw_rss=355.3MB`, `clients_avg_rss=335.2MB`, `clients_avg_cpu=5.9%`, `step_p95=22.97ms`, `Pilot01` `237` frames `avg=1.68ms`, `server-status.json` `max_players=32` / `max_galaxy_players=64`, `orphan_engine_count=0`).
 - Python Unit & HTTP Markup (`VERIFIED`): `78 passed in 66.25s`, `0` failed.
-- Rendered Launcher Chrome UI (`UNAVAILABLE` -> spec kept `In Progress`): `chrome_devtools` `list_pages` failed (`DevToolsActivePort` missing / `403`); rendered grid/CLI preview visual signoff deferred until Chrome remote debugging is enabled.
+- Rendered Launcher Chrome UI (`VERIFIED`): Live headless Chromium verification (`0` console errors) on `?modal=sandbox&tab=server` confirmed `#sbxSrvMaxPlayers` (`1..32`, `16`), `#sbxSrvMaxGalaxyPlayers` (`1..128`, `64`), and `#sandboxVpsCmd` (`--max-players 16 --max-galaxy-players 64`) with clean layout; recorded in `validation/2026-12-10-load1-load2-launcher-ui-signoff.json`.

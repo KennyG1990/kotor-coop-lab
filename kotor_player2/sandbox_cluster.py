@@ -528,8 +528,84 @@ class ClusterUdpMux:
             pass
 
 
+def read_load_telemetry(path, *, cursor: int = 0, max_events: int = 200) -> dict:
+    """Read complete NDJSON events from `LOAD-1` `--load-telemetry` output without failing on partial writes."""
+    tpath = Path(path) if path else None
+    safe_cursor = max(0, int(cursor or 0))
+    cap = max(1, min(1000, int(max_events or 200)))
+    summary = dict(
+        ok=True,
+        exists=False,
+        stage='idle',
+        loaded_count=0,
+        missing_count=0,
+        error_count=0,
+        fatal=False,
+        fatal_detail='',
+        ready=False,
+        events=[],
+        next_cursor=safe_cursor,
+    )
+    if tpath is None or not tpath.is_file():
+        return summary
+    try:
+        raw = tpath.read_bytes()
+    except OSError:
+        return summary
+    summary['exists'] = True
+    # Only parse complete newline-terminated lines so concurrent writes never truncate JSON.
+    last_nl = raw.rfind(b'\n')
+    if last_nl < 0:
+        return summary
+    text = raw[:last_nl + 1].decode('utf-8', errors='replace')
+    parsed: list[dict] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            ev = json.loads(stripped)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        clean_ev = dict(
+            ts_ms=int(ev.get('ts_ms') or 0),
+            kind=str(ev.get('kind') or 'stage'),
+            stage=str(ev.get('stage') or ''),
+            resource=diag_mod.scrub_sensitive_text(str(ev.get('resource') or '')),
+            source=diag_mod.scrub_sensitive_text(str(ev.get('source') or '')),
+            loaded_count=int(ev.get('loaded_count') or 0),
+            missing_count=int(ev.get('missing_count') or 0),
+            error_count=int(ev.get('error_count') or 0),
+            ms=float(ev.get('ms') or 0.0),
+            fatal=bool(ev.get('fatal')),
+            detail=diag_mod.scrub_sensitive_text(str(ev.get('detail') or '')),
+        )
+        parsed.append(clean_ev)
+        if clean_ev['stage']:
+            summary['stage'] = clean_ev['stage']
+        summary['loaded_count'] = max(summary['loaded_count'], clean_ev['loaded_count'])
+        summary['missing_count'] = max(summary['missing_count'], clean_ev['missing_count'])
+        summary['error_count'] = max(summary['error_count'], clean_ev['error_count'])
+        if clean_ev['kind'] == 'ready' or clean_ev['stage'] == 'ready':
+            summary['ready'] = True
+        if clean_ev['fatal'] or clean_ev['kind'] == 'fatal':
+            summary['fatal'] = True
+            summary['ready'] = False
+            msg_parts = [p for p in (clean_ev['resource'], clean_ev['detail']) if p]
+            summary['fatal_detail'] = ': '.join(msg_parts) if msg_parts else (clean_ev['stage'] or 'fatal_load_error')
+    total = len(parsed)
+    if safe_cursor > total:
+        safe_cursor = 0
+    slice_events = parsed[safe_cursor:safe_cursor + cap]
+    summary['events'] = slice_events
+    summary['next_cursor'] = safe_cursor + len(slice_events)
+    return summary
+
+
 def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, control_port: int, *,
-                         k1_dir=None, k2_dir=None):
+                         k1_dir=None, k2_dir=None, load_telemetry_path=None):
     """CLI arguments for a dedicated headless shard (--coop-enemy-scaling 0 for D20 solo balance)."""
     mod_name = _module_for_zone(cfg.zone_id)
     mode = sandbox_mod.normalize_galaxy_mode(getattr(cfg, 'galaxy_mode', 'k1'))
@@ -564,6 +640,8 @@ def build_dedicated_args(exe_path, game_dir, cfg: sbx_srv.SandboxServerConfig, c
         args += ['--coop-require-k2']
     if cfg.password:
         args += ['--coop-password', cfg.password]
+    if load_telemetry_path:
+        args += ['--load-telemetry', str(load_telemetry_path)]
     return args
 
 
@@ -603,7 +681,14 @@ def build_shard_launch_plan(
     return launch_cmd, env
 
 
-def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float = 90.0):
+def wait_for_dedicated_world(
+    host: eng_mod.Channel,
+    zone_id: str,
+    timeout: float = 90.0,
+    *,
+    telemetry_path=None,
+    proc=None,
+):
     """Advance through initial dedicated load cleanly until dedicated host runs `zone_id`."""
     target = _module_for_zone(zone_id)
     deadline = time.monotonic() + timeout
@@ -620,10 +705,23 @@ def wait_for_dedicated_world(host: eng_mod.Channel, zone_id: str, timeout: float
             autoskip_active = True
 
     while time.monotonic() < deadline:
+        if telemetry_path is not None:
+            t_snap = read_load_telemetry(telemetry_path)
+            if t_snap.get('fatal'):
+                raise RuntimeError(
+                    f"Dedicated shard ({zone_id}) failed in stage '{t_snap.get('stage') or 'load'}': "
+                    f"{t_snap.get('fatal_detail') or 'fatal load error'}"
+                )
+        if proc is not None and proc.poll() is not None:
+            raise RuntimeError(f'Dedicated shard ({zone_id}) exited during load with code {proc.returncode}')
         try:
             dstat = host.state('dedicated status')
         except RuntimeError:
             dstat = {}
+        if dstat.get('state') == 'failed':
+            raise RuntimeError(
+                f"Dedicated shard ({zone_id}) entered failed state: {dstat.get('error') or 'unknown error'}"
+            )
         state = host.state('dumpstate')
         mod = str(state.get('module') or '').strip().lower()
         conv = state.get('conversation')
@@ -859,6 +957,12 @@ class SandboxClusterCoordinator:
         game_dir = self.k2_game_dir if shard_game == 'k2' else self.game_dir
 
         control_port = eng_mod.available_port(socket.SOCK_STREAM)
+        telemetry_path = self.state_dir / f"load-telemetry-{str(shard_cfg.zone_id).replace('#', '_')}.ndjson"
+        telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            telemetry_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         cmd = build_dedicated_args(
             exe_path,
             game_dir,
@@ -866,6 +970,7 @@ class SandboxClusterCoordinator:
             control_port,
             k1_dir=self.game_dir,
             k2_dir=self.k2_game_dir,
+            load_telemetry_path=telemetry_path,
         )
         # In single_port_mux mode, bind all backend shards strictly to 127.0.0.1 so only the mux UDP port is exposed.
         bind_loopback = bool(self.loopback_only or getattr(self.config, 'single_port_mux', False))
@@ -890,6 +995,24 @@ class SandboxClusterCoordinator:
         host = None
         deadline = time.monotonic() + boot_timeout
         while time.monotonic() < deadline:
+            t_snap = read_load_telemetry(telemetry_path)
+            if t_snap.get('fatal'):
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                out_log.flush()
+                out_log.close()
+                msg = (
+                    f"Dedicated shard ({shard_cfg.zone_id}) failed during '{t_snap.get('stage') or 'boot'}': "
+                    f"{t_snap.get('fatal_detail') or 'fatal load error'}"
+                )
+                self._record_error(shard_cfg.zone_id, 'spawn_shard', msg)
+                raise RuntimeError(msg)
             if proc.poll() is not None:
                 out_log.flush()
                 out_log.close()
@@ -919,7 +1042,7 @@ class SandboxClusterCoordinator:
             self._record_error(shard_cfg.zone_id, 'spawn_shard', msg)
             raise TimeoutError(msg)
         try:
-            wait_for_dedicated_world(host, shard_cfg.zone_id)
+            wait_for_dedicated_world(host, shard_cfg.zone_id, telemetry_path=telemetry_path, proc=proc)
         except Exception as err:
             tail = self._read_shard_log_tails(shard_dir, runtime_dir)
             detail = f'{err}\n{tail}' if tail else str(err)
@@ -929,7 +1052,14 @@ class SandboxClusterCoordinator:
             )
             self._record_error(shard_cfg.zone_id, 'world_boot', detail)
             raise RuntimeError(detail) from err
-        return dict(proc=proc, host=host, log_handle=out_log, runtime_dir=runtime_dir, control_port=control_port)
+        return dict(
+            proc=proc,
+            host=host,
+            log_handle=out_log,
+            runtime_dir=runtime_dir,
+            control_port=control_port,
+            telemetry_path=telemetry_path,
+        )
 
     def _build_shard_plan(self, zone_id: str) -> dict:
         with self._boot_lock:

@@ -5,11 +5,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from kotor_player2 import engine as eng_mod, games as games_mod, sandbox as sandbox_mod  # noqa: E402
+from kotor_player2 import engine as eng_mod, games as games_mod, sandbox as sandbox_mod, sandbox_cluster as sbx_clu  # noqa: E402
 
 
 def build_client_args(
@@ -32,6 +34,7 @@ def build_client_args(
     fake_lag_ms=0,
     fake_loss_pct=0.0,
     fake_jitter_ms=0,
+    load_telemetry_path=None,
 ):
     mode = sandbox_mod.normalize_galaxy_mode(galaxy_mode)
     boot_k2 = (mode == 'k2')
@@ -82,6 +85,8 @@ def build_client_args(
         args += ['--coop-fake-loss-pct', str(float(fake_loss_pct))]
     if int(fake_jitter_ms or 0) > 0:
         args += ['--coop-fake-jitter-ms', str(int(fake_jitter_ms))]
+    if load_telemetry_path:
+        args += ['--load-telemetry', str(load_telemetry_path)]
     return args
 
 
@@ -105,6 +110,7 @@ def main(argv=None):
     parser.add_argument('--coop-fake-lag-ms', type=int, default=0, help='QA impairment: added send lag ms (default 0 = off)')
     parser.add_argument('--coop-fake-loss-pct', type=float, default=0.0, help='QA impairment: send/drop loss %% (default 0 = off)')
     parser.add_argument('--coop-fake-jitter-ms', type=int, default=0, help='QA impairment: jitter ms (default 0 = off)')
+    parser.add_argument('--load-telemetry', default='', help='Optional LOAD-1 NDJSON telemetry output path')
     args = parser.parse_args(argv)
 
     player_name = sandbox_mod.sanitize_player_name(args.name)
@@ -140,6 +146,17 @@ def main(argv=None):
     if not (game_dir / 'chitin.key').is_file():
         raise RuntimeError(f'Isolated game data missing in {game_dir}.')
 
+    telemetry_path = (
+        Path(args.load_telemetry).resolve()
+        if str(args.load_telemetry or '').strip()
+        else (cdir / 'load-telemetry-client.ndjson')
+    )
+    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        telemetry_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
     cmd = build_client_args(
         exe_path,
         game_dir,
@@ -159,13 +176,45 @@ def main(argv=None):
         fake_lag_ms=int(args.coop_fake_lag_ms or 0),
         fake_loss_pct=float(args.coop_fake_loss_pct or 0.0),
         fake_jitter_ms=int(args.coop_fake_jitter_ms or 0),
+        load_telemetry_path=telemetry_path,
     )
+    stop_tail = threading.Event()
+
+    def _emit_events(cursor: int) -> int:
+        snap = sbx_clu.read_load_telemetry(telemetry_path, cursor=cursor, max_events=200)
+        for ev in snap.get('events') or ():
+            kind = ev.get('kind')
+            stage = ev.get('stage')
+            res = ev.get('resource')
+            detail = ev.get('detail')
+            if kind in ('stage', 'net_stage', 'ready'):
+                suffix = f' ({res})' if res else ''
+                print(f"[LOAD:{stage}] loaded={ev.get('loaded_count', 0)}{suffix} {detail}".rstrip(), flush=True)
+            elif kind in ('file_missing', 'file_error'):
+                print(f"[LOAD {kind.upper()}:{stage}] {res} {detail}".rstrip(), file=sys.stderr, flush=True)
+            elif kind == 'fatal' or ev.get('fatal'):
+                print(f"[LOAD FATAL:{stage}] {res}: {detail}".rstrip(), file=sys.stderr, flush=True)
+        return int(snap.get('next_cursor') or cursor)
+
+    def _tail_loop():
+        cursor = 0
+        while not stop_tail.is_set():
+            cursor = _emit_events(cursor)
+            stop_tail.wait(0.25)
+        _emit_events(cursor)
+
     proc = subprocess.Popen(
         cmd,
         cwd=str(cdir),
         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if args.headless else 0,
     )
-    rc = int(proc.wait())
+    tail_thread = threading.Thread(target=_tail_loop, daemon=True)
+    tail_thread.start()
+    try:
+        rc = int(proc.wait())
+    finally:
+        stop_tail.set()
+        tail_thread.join(timeout=2.0)
     rej = eng_mod.parse_client_reject_from_log([cdir / 'engine.log'])
     if rej.get('message'):
         print(f"[CLIENT REJECT] reason={rej.get('reason') or 'unknown'} message={rej['message']}", file=sys.stderr)

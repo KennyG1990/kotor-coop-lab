@@ -18,6 +18,7 @@
 #include "reone/resource/provider/models.h"
 
 #include "reone/system/frameperf.h"
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/renderdiag.h"
 
 #include "reone/graphics/format/mdlmdxreader.h"
@@ -93,11 +94,16 @@ std::shared_ptr<Model> Models::doGet(const std::string &resRef, bool reportMissi
         } catch (const ValidationException &e) {
             error(str(boost::format("Error loading model %s: %s") % resRef % std::string(e.what())), LogChannel::Graphics);
             renderdiag::report("model", resRef, "Model " + resRef + " failed to load: " + e.what());
+            loadtelemetry::emitFileError(perfName, "model", e.what());
         }
     } else if (!mdlRes && reportMissing) {
         renderdiag::report("model", resRef, "Model not found: " + resRef);
+        loadtelemetry::emitFileMissing(perfName, "model", "Model not found");
     } else {
         renderdiag::report("model", resRef, "Model " + resRef + " has no MDX");
+        if (mdlRes) {
+            loadtelemetry::emitFileMissing(resRef + ".mdx", "model", "Model has no MDX");
+        }
     }
 
     return model;

@@ -265,6 +265,11 @@ class LauncherState:
         self.game_client_name = ''
         self.game_client_profile_dir = None
         self.game_client_last_exit = None
+        self.sandbox_client_telemetry_path = (
+            self.sandbox_server_dir / 'load-telemetry-client.ndjson'
+            if self._custom_sandbox_server_dir is not None
+            else (self.root / 'local' / 'player2' / 'load-telemetry-client.ndjson')
+        )
         self.coop_host_proc = None
         self.coop_host_control_port = 0
         self.coop_host_meta = {}
@@ -1269,6 +1274,48 @@ class LauncherState:
             storage_warning=self.storage_redirect_note,
         )
 
+    def _latest_server_telemetry_path(self) -> Path | None:
+        if not self.sandbox_server_dir.is_dir():
+            return None
+        candidates = [
+            p for p in self.sandbox_server_dir.glob('load-telemetry-*.ndjson')
+            if p.is_file() and p.name != 'load-telemetry-client.ndjson'
+        ]
+        if not candidates:
+            return None
+        candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return candidates[0]
+
+    def get_load_events(self, *, source: str = 'all', cursor: int = 0, max_events: int = 200) -> dict:
+        from kotor_player2 import sandbox_cluster as sbx_clu
+
+        clean_source = str(source or 'all').strip().lower()
+        if clean_source not in ('all', 'server', 'client'):
+            clean_source = 'all'
+        srv_path = self._latest_server_telemetry_path()
+        cli_path = self.sandbox_client_telemetry_path if self.sandbox_client_telemetry_path.is_file() else None
+        if clean_source == 'server':
+            active_path, chosen = srv_path, 'server'
+        elif clean_source == 'client':
+            active_path, chosen = cli_path, 'client'
+        else:
+            both = [(p.stat().st_mtime, k, p) for k, p in (('server', srv_path), ('client', cli_path)) if p is not None]
+            if both:
+                both.sort(key=lambda t: t[0], reverse=True)
+                _, chosen, active_path = both[0]
+            else:
+                active_path, chosen = None, 'server'
+        snap = sbx_clu.read_load_telemetry(active_path, cursor=cursor, max_events=max_events)
+        return dict(
+            ok=True,
+            requested_source=clean_source,
+            source=chosen,
+            stream_file=(active_path.name if active_path is not None else ''),
+            server_available=srv_path is not None,
+            client_available=cli_path is not None,
+            **{k: v for k, v in snap.items() if k != 'ok'},
+        )
+
     def report_sandbox_issue(self, payload: dict, *, opener=None):
         body = payload if isinstance(payload, dict) else {}
         mode = str(body.get('mode') or 'open_browser').strip().lower()
@@ -1461,12 +1508,19 @@ class LauncherState:
         bundled_py = self.root / 'python' / 'python.exe'
         py_exe = bundled_py if bundled_py.is_file() else Path(sys.executable)
         script = self.root / 'tools' / 'sandbox_client.py'
+        telemetry_path = self.sandbox_client_telemetry_path
+        telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            telemetry_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         cmd = [
             str(py_exe), str(script),
             '--name', player_name,
             '--address', address,
             '--base-class', base_class,
             '--galaxy-mode', galaxy_mode,
+            '--load-telemetry', str(telemetry_path),
         ]
         if start_zone:
             cmd += ['--start-zone', start_zone]
@@ -1476,7 +1530,8 @@ class LauncherState:
         if self._client_spawner is not None:
             proc = self._client_spawner(
                 cmd, dict(player_name=player_name, address=address, base_class=base_class,
-                          start_zone=start_zone or '', galaxy_mode=galaxy_mode)
+                          start_zone=start_zone or '', galaxy_mode=galaxy_mode,
+                          load_telemetry_path=str(telemetry_path))
             )
         else:
             log_path = self.root / 'local' / 'player2' / 'launcher-client.log'
@@ -2324,6 +2379,18 @@ def make_launcher_server(state, port=0):
                 if not self._check_launcher_token():
                     return
                 self._send_json(state.get_sandbox_diagnostics())
+                return
+            if route == '/api/sandbox/load-events':
+                if not self._check_launcher_token():
+                    return
+                qs = parse_qs(parsed.query)
+                src = (qs.get('source') or ['all'])[0]
+                try:
+                    cur = int((qs.get('cursor') or ['0'])[0] or 0)
+                except ValueError:
+                    self._send_json(dict(ok=False, error='Invalid cursor parameter.'), HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(state.get_load_events(source=src, cursor=cur))
                 return
             if route == '/api/sandbox/directory':
                 if not self._check_launcher_token():

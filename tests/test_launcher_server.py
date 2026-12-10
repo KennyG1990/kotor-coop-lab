@@ -872,6 +872,120 @@ class SandboxLauncherConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'KotOR II'):
                 state.connect_sandbox_client({'address': '127.0.0.1:27016', 'galaxy_mode': 'combined', 'start_zone': '601dan'})
 
+    def test_load2_telemetry_endpoint_early_abort_and_bug_zip_inclusion(self):
+        from kotor_player2 import diagnostics as diag_mod, preflight, sandbox_cluster as sbx_clu, sandbox_server as sbx_srv
+        from tools import sandbox_client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            retail = _make_fake_kotor(Path(tmp) / 'retail-kotor')
+            shutil.copytree(retail, root / 'test-install', dirs_exist_ok=True)
+            for seat in ('host', 'join'):
+                d = root / 'play' / 'fork' / seat
+                for dll in preflight.CORE_ENGINE_DLLS + preflight.VC_DLLS:
+                    (d / dll).write_bytes(b'dll')
+
+            # 1. Verify build_dedicated_args & build_client_args attach --load-telemetry when provided.
+            cfg = sbx_srv.SandboxServerConfig(zone_id='tar_m02aa', port=29111).clean()
+            ded_args = sbx_clu.build_dedicated_args(
+                root / 'play' / 'fork' / 'host' / 'engine.exe',
+                root / 'test-install',
+                cfg,
+                29112,
+                load_telemetry_path=root / 'sbx' / 'load-telemetry-tar_m02aa.ndjson',
+            )
+            self.assertIn('--load-telemetry', ded_args)
+            cli_args = sandbox_client.build_client_args(
+                root / 'play' / 'fork' / 'join' / 'engine.exe',
+                root / 'test-install',
+                'Tester',
+                '127.0.0.1:29111',
+                visible=False,
+                load_telemetry_path=root / 'sbx' / 'load-telemetry-client.ndjson',
+            )
+            self.assertIn('--load-telemetry', cli_args)
+
+            # 2. Verify wait_for_dedicated_world aborts immediately (< 1s) when telemetry records fatal.
+            sbx_dir = root / 'sbx'
+            sbx_dir.mkdir(parents=True, exist_ok=True)
+            fatal_nd = sbx_dir / 'load-telemetry-tar_m02aa.ndjson'
+            fatal_nd.write_text(
+                json.dumps(dict(
+                    ts_ms=12, kind='fatal', stage='load_module',
+                    resource='zzz_missing.rim', source='archive',
+                    loaded_count=10, missing_count=1, error_count=1, ms=0.0,
+                    fatal=True, detail=r'C:\Users\SecretPlayer\Desktop\zzz_missing.rim missing',
+                )) + '\n',
+                encoding='utf-8',
+            )
+
+            class _NeverCalledChannel:
+                def state(self, *_):
+                    return {}
+
+                def cmd(self, *_):
+                    return {}
+
+            t0 = time.monotonic()
+            with self.assertRaisesRegex(RuntimeError, 'zzz_missing\\.rim'):
+                sbx_clu.wait_for_dedicated_world(_NeverCalledChannel(), 'tar_m02aa', timeout=30.0, telemetry_path=fatal_nd)
+            self.assertLess(time.monotonic() - t0, 2.0)
+
+            # 3. Verify HTTP /api/sandbox/load-events cursor pagination, scrubbing, and partial line safety.
+            srv_nd = fatal_nd
+            srv_nd.write_text(
+                '\n'.join([
+                    json.dumps(dict(ts_ms=1, kind='stage', stage='init', resource='', source='', loaded_count=0, missing_count=0, error_count=0, ms=0.0, fatal=False, detail='boot')),
+                    json.dumps(dict(ts_ms=5, kind='file_loaded', stage='mount_k1', resource='chitin.key', source='archive_key', loaded_count=1, missing_count=0, error_count=0, ms=2.1, fatal=False, detail='')),
+                    json.dumps(dict(ts_ms=9, kind='file_missing', stage='load_module', resource='opt_tex.tpc', source='texture', loaded_count=40, missing_count=1, error_count=0, ms=0.0, fatal=False, detail=r'C:\Users\SecretPlayer\opt_tex.tpc')),
+                ]) + '\n{"truncated_partial": true',
+                encoding='utf-8',
+            )
+            state = launcher_app.LauncherState(root, sandbox_server_dir=sbx_dir)
+            server = launcher_app.make_launcher_server(state, port=0)
+            threading.Thread(target=server.serve_forever, kwargs=dict(poll_interval=0.05), daemon=True).start()
+            try:
+                base = f'http://127.0.0.1:{server.server_port}'
+                hdrs = {'X-Launcher-Token': state.csrf_token}
+                res1 = json.loads(urlopen(Request(f'{base}/api/sandbox/load-events?source=server&cursor=0', headers=hdrs), timeout=5).read().decode('utf-8'))
+                self.assertTrue(res1['ok'])
+                self.assertEqual(res1['stage'], 'load_module')
+                self.assertEqual(res1['loaded_count'], 40)
+                self.assertEqual(res1['missing_count'], 1)
+                self.assertEqual(len(res1['events']), 3)
+                self.assertEqual(res1['next_cursor'], 3)
+                self.assertNotIn('SecretPlayer', json.dumps(res1))
+
+                # Append 4th event and confirm incremental cursor fetch only returns the new event.
+                with srv_nd.open('a', encoding='utf-8') as f:
+                    f.write('\n' + json.dumps(dict(ts_ms=15, kind='ready', stage='ready', resource='tar_m02aa', source='', loaded_count=120, missing_count=1, error_count=0, ms=0.0, fatal=False, detail='ready')) + '\n')
+                res2 = json.loads(urlopen(Request(f'{base}/api/sandbox/load-events?source=server&cursor=3', headers=hdrs), timeout=5).read().decode('utf-8'))
+                self.assertEqual(len(res2['events']), 1)
+                self.assertEqual(res2['events'][0]['kind'], 'ready')
+                self.assertTrue(res2['ready'])
+                self.assertEqual(res2['next_cursor'], 4)
+
+                # Bad cursor returns 400.
+                with self.assertRaises(HTTPError) as ctx:
+                    urlopen(Request(f'{base}/api/sandbox/load-events?source=server&cursor=abc', headers=hdrs), timeout=5)
+                self.assertEqual(ctx.exception.code, 400)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            # 4. Verify bug-report ZIP includes scrubbed load-telemetry NDJSON.
+            exported = diag_mod.export_bug_report_zip(root, note='load2 check', server_dir=sbx_dir)
+            zpath = Path(tmp) / 'mod' / 'local' / 'bug-reports' / exported['filename']
+            if not zpath.is_file():
+                zpath = sbx_dir / 'bug-reports' / exported['filename']
+            self.assertTrue(zpath.is_file())
+            with zipfile.ZipFile(zpath) as zf:
+                names = zf.namelist()
+                self.assertIn('logs/load-telemetry-tar_m02aa.ndjson', names)
+                nd_body = zf.read('logs/load-telemetry-tar_m02aa.ndjson').decode('utf-8')
+                self.assertNotIn('SecretPlayer', nd_body)
+                self.assertIn('opt_tex.tpc', nd_body)
+
 
 if __name__ == '__main__':
     unittest.main()

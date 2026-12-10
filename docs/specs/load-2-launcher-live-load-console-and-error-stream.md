@@ -3,11 +3,11 @@ id: LOAD-2
 title: Live Progressive Server/Client File-Load & Error Stream in Launcher UI and CLI
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: enhancement, ui, diagnostics, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/launcher_app.py:865-925,1274-1338, kotor-coop/kotor_player2/launcher_ui.html, kotor-coop/kotor_player2/sandbox_cluster.py:334-386, kotor-coop/tools/sandbox_client.py, kotor-coop/tools/sandbox_server.py
-commits: Pending implementation
-validation: Pending `pytest tests/test_launcher_server.py` and `browser` subagent live stream verification
+source_ref: kotor-coop/kotor_player2/launcher_app.py:1289-1318, kotor-coop/kotor_player2/launcher_ui.html, kotor-coop/kotor_player2/sandbox_cluster.py, kotor-coop/kotor_player2/diagnostics.py, kotor-coop/tools/sandbox_client.py, kotor-coop/tools/sandbox_server.py
+commits: See validation/2026-12-10-load1-load2-launcher-ui-signoff.json & Project #9
+validation: VERIFIED (validation/2026-12-10-load1-load2-launcher-ui-signoff.json): pytest (54 passed in 58.11s) + live Chromium Server ready/amber & Client fatal zzz_missing.rim + filter toggle signoff (0 console errors)
 ---
 
 # [LOAD-2] Live Progressive Server/Client File-Load & Error Stream in Launcher UI and CLI
@@ -47,5 +47,5 @@ validation: Pending `pytest tests/test_launcher_server.py` and `browser` subagen
 
 ## Validation
 
-- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_launcher_server.py` (with new load-event cursor/abort tests).
-- `browser` subagent (`Model="flash"`) verification inspecting rendered Launcher UI Live Boot Stream during both healthy boot and injected fatal load error, verified against `BROWSER_HOST_FACTS`.
+- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_launcher_server.py tests/test_launcher_join_code.py tests/test_launcher_preflight.py tests/test_sandbox_server.py tests/test_combined_k1_k2_galaxy.py -q` -> `54 passed in 58.11s` (`test_load2_telemetry_endpoint_early_abort_and_bug_zip_inclusion` covering `/api/sandbox/load-events`, `< 3s` fatal abort, and bug-report `.zip` inclusion).
+- Live Chromium `#sbxLoadTelemetryBox` (`VERIFIED`): Verified `0` console errors and `0` failed requests across Server stream (`Ready`, 5 green stage pills, `Loaded: 934 / Missing: 1 / Errors: 0`, amber `opt_banner_01.tpc`), Client fatal stream (`Fatal Error`, crimson `#sbxLoadFatalBanner` with `zzz_missing.rim`, `Loaded: 72 / Missing: 0 / Errors: 1`), and `Filter: Missing & Errors` toggle (`3 -> 1` entry); recorded in `validation/2026-12-10-load1-load2-launcher-ui-signoff.json`.

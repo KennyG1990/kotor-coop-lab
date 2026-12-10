@@ -21,6 +21,7 @@
 #undef min
 #endif
 
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/logger.h"
 #include "reone/system/logutil.h"
 #include "reone/system/threadutil.h"
@@ -87,12 +88,17 @@ int main(int argc, char **argv) {
         std::cerr << "Error initializing logging: " << ex.what() << std::endl;
         return 2;
     }
+    loadtelemetry::init(options->loadTelemetryPath);
+    loadtelemetry::emitStage("init", "", "engine startup");
     Engine engine {*options};
     try {
         engine.init();
         int exitCode = engine.run();
+        loadtelemetry::shutdown();
         return exitCode;
     } catch (const std::exception &ex) {
+        loadtelemetry::emitFatal("fatal", "", ex.what());
+        loadtelemetry::shutdown();
         auto message = str(boost::format("Engine failure: %1%") % ex.what());
         try {
             error(message);

@@ -1646,6 +1646,36 @@
         <button class="btn btn-emerald" id="launchSandboxBtn" onclick="launchSandbox()">▶ DROP INTO GALAXY SANDBOX</button>
       </div>
     </div>
+
+    <!-- LIVE BOOT & ASSET STREAM (LOAD-2: SHARED CLIENT / DEDICATED SERVER PROGRESS & ERRORS) -->
+    <div id="sbxLoadTelemetryBox" style="padding:10px 12px;border-radius:10px;background:rgba(7,13,25,0.94);border:1px solid rgba(94,156,220,0.34);display:flex;flex-direction:column;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12px;font-weight:700;color:var(--cyan);">Live Boot &amp; Asset Stream</span>
+          <span id="sbxLoadStatusBadge" class="status-dot-pill pill-soon">Idle</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-gold" id="sbxLoadSrcServerBtn" style="padding:3px 9px;font-size:11px;" onclick="setLoadTelemetrySource('server')">Server</button>
+          <button type="button" class="btn btn-holo" id="sbxLoadSrcClientBtn" style="padding:3px 9px;font-size:11px;" onclick="setLoadTelemetrySource('client')">Client</button>
+          <button type="button" class="btn btn-holo" id="sbxLoadFilterBtn" style="padding:3px 9px;font-size:11px;" onclick="toggleLoadTelemetryFilter()">Filter: All</button>
+        </div>
+      </div>
+      <div id="sbxLoadStageBar" style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:6px;font-size:10.5px;text-align:center;">
+        <div data-load-step="mount_k1" style="padding:4px 6px;border-radius:6px;background:rgba(16,25,44,0.8);border:1px solid rgba(94,156,220,0.22);color:var(--text-muted);">1. Mount K1</div>
+        <div data-load-step="mount_k2" style="padding:4px 6px;border-radius:6px;background:rgba(16,25,44,0.8);border:1px solid rgba(94,156,220,0.22);color:var(--text-muted);">2. Merge K2</div>
+        <div data-load-step="load_module" style="padding:4px 6px;border-radius:6px;background:rgba(16,25,44,0.8);border:1px solid rgba(94,156,220,0.22);color:var(--text-muted);">3. Load Module</div>
+        <div data-load-step="net" style="padding:4px 6px;border-radius:6px;background:rgba(16,25,44,0.8);border:1px solid rgba(94,156,220,0.22);color:var(--text-muted);">4. Network</div>
+        <div data-load-step="ready" style="padding:4px 6px;border-radius:6px;background:rgba(16,25,44,0.8);border:1px solid rgba(94,156,220,0.22);color:var(--text-muted);">5. Ready</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;font-family:Consolas,monospace;color:var(--text-muted);">
+        <span>Stage: <b id="sbxLoadStageLabel" style="color:var(--text-main);">idle</b></span>
+        <span>Loaded: <b id="sbxLoadCount" style="color:var(--emerald);">0</b> • Missing: <b id="sbxMissingCount" style="color:var(--amber);">0</b> • Errors: <b id="sbxErrorCount" style="color:var(--crimson);">0</b></span>
+      </div>
+      <div id="sbxLoadFatalBanner" role="alert" style="display:none;padding:7px 10px;border-radius:7px;background:rgba(127,29,29,0.42);border:1px solid rgba(242,95,107,0.72);font-size:11.5px;font-family:Consolas,monospace;color:#fecaca;"></div>
+      <div id="sbxLoadEventsFeed" style="height:110px;overflow-y:auto;padding:7px 9px;border-radius:8px;background:#02060f;border:1px solid rgba(94,156,220,0.22);font-family:Consolas,monospace;font-size:11px;line-height:1.45;color:#cfe2ff;">
+        Waiting for next Server or Client launch…
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2913,6 +2943,11 @@ async function launchGame() {
 
 let sbxServerPollTimer = null;
 let sbxGithubPollTimer = null;
+let sbxLoadPollTimer = null;
+let sbxLoadSource = 'server';
+let sbxLoadCursor = 0;
+let sbxLoadErrorsOnly = false;
+let sbxLoadEventsCache = [];
 let sbxPublicIpRevealed = false;
 const sbxRconHistory = [];
 let sbxRconHistIdx = -1;
@@ -2938,8 +2973,15 @@ function switchSandboxTab(tab) {
       btns[k].className = 'btn ' + (k === tab ? 'btn-gold' : 'btn-holo');
     }
   }
-  if (tab === 'server') {
+  const loadBox = document.getElementById('sbxLoadTelemetryBox');
+  if (loadBox) {
+    loadBox.style.display = (tab === 'client' || tab === 'server') ? 'flex' : 'none';
+  }
+  if (tab === 'client') {
+    setLoadTelemetrySource('client');
+  } else if (tab === 'server') {
     checkGithubUpdate(false);
+    setLoadTelemetrySource('server');
   }
   if (tab === 'browser') {
     refreshPublicDirectory();
@@ -4000,6 +4042,9 @@ function openSandboxModal(initialTab = 'client') {
   document.getElementById('sandboxModal').classList.add('open');
   clearInterval(sbxServerPollTimer);
   sbxServerPollTimer = setInterval(refreshSandboxServerTelemetry, 2500);
+  clearInterval(sbxLoadPollTimer);
+  sbxLoadPollTimer = setInterval(() => refreshLoadTelemetry(false), 700);
+  refreshLoadTelemetry(true);
   clearInterval(sbxGithubPollTimer);
   sbxGithubPollTimer = setInterval(() => checkGithubUpdate(false), 120000);
 }
@@ -4008,8 +4053,171 @@ function closeSandboxModal() {
   document.getElementById('sandboxModal').classList.remove('open');
   clearInterval(sbxServerPollTimer);
   sbxServerPollTimer = null;
+  clearInterval(sbxLoadPollTimer);
+  sbxLoadPollTimer = null;
   clearInterval(sbxGithubPollTimer);
   sbxGithubPollTimer = null;
+}
+
+window.addEventListener('beforeunload', () => {
+  clearInterval(sbxServerPollTimer);
+  clearInterval(sbxLoadPollTimer);
+  clearInterval(sbxGithubPollTimer);
+});
+
+function setLoadTelemetrySource(src) {
+  sbxLoadSource = (src === 'client') ? 'client' : 'server';
+  sbxLoadCursor = 0;
+  sbxLoadEventsCache = [];
+  const srvBtn = document.getElementById('sbxLoadSrcServerBtn');
+  const cliBtn = document.getElementById('sbxLoadSrcClientBtn');
+  if (srvBtn) srvBtn.className = 'btn ' + (sbxLoadSource === 'server' ? 'btn-gold' : 'btn-holo');
+  if (cliBtn) cliBtn.className = 'btn ' + (sbxLoadSource === 'client' ? 'btn-gold' : 'btn-holo');
+  refreshLoadTelemetry(true);
+}
+
+function toggleLoadTelemetryFilter() {
+  sbxLoadErrorsOnly = !sbxLoadErrorsOnly;
+  const btn = document.getElementById('sbxLoadFilterBtn');
+  if (btn) btn.textContent = sbxLoadErrorsOnly ? 'Filter: Missing & Errors' : 'Filter: All';
+  _renderLoadTelemetryEvents();
+}
+
+function _renderLoadTelemetryEvents() {
+  const feedEl = document.getElementById('sbxLoadEventsFeed');
+  if (!feedEl) return;
+  const rows = sbxLoadErrorsOnly
+    ? sbxLoadEventsCache.filter(e => e.kind === 'file_missing' || e.kind === 'file_error' || e.kind === 'fatal' || e.fatal)
+    : sbxLoadEventsCache;
+  if (!rows.length) {
+    feedEl.textContent = sbxLoadEventsCache.length
+      ? 'No missing files or load errors reported.'
+      : `Waiting for ${sbxLoadSource} telemetry stream…`;
+    return;
+  }
+  feedEl.innerHTML = rows.slice(-80).map(ev => {
+    const kind = String(ev.kind || 'stage');
+    let color = '#cfe2ff';
+    if (kind === 'file_missing') color = '#fbbf24';
+    else if (kind === 'file_error' || kind === 'fatal' || ev.fatal) color = '#fda4af';
+    else if (kind === 'ready') color = '#6ee7b7';
+    else if (kind === 'stage' || kind === 'net_stage') color = '#7dd3fc';
+    const res = ev.resource ? ` <b>${escapeHtml(ev.resource)}</b>` : '';
+    const det = ev.detail ? ` — ${escapeHtml(ev.detail)}` : '';
+    return `<div style="color:${color};">[${Number(ev.ts_ms || 0)}ms] [${escapeHtml(kind)}:${escapeHtml(ev.stage || '')}]${res}${det}</div>`;
+  }).join('');
+  feedEl.scrollTop = feedEl.scrollHeight;
+}
+
+function _renderLoadTelemetrySnapshot(snap) {
+  if (!snap || !snap.ok) return;
+  const badge = document.getElementById('sbxLoadStatusBadge');
+  const stageLbl = document.getElementById('sbxLoadStageLabel');
+  const loadCnt = document.getElementById('sbxLoadCount');
+  const missCnt = document.getElementById('sbxMissingCount');
+  const errCnt = document.getElementById('sbxErrorCount');
+  const fatalBox = document.getElementById('sbxLoadFatalBanner');
+  const stageOrder = ['init', 'mount_k1', 'mount_k2', 'merge_2da', 'load_module', 'net_listen', 'net_connect', 'ready'];
+  const curStage = String(snap.stage || 'idle');
+  if (stageLbl) stageLbl.textContent = curStage;
+  if (loadCnt) loadCnt.textContent = String(Number(snap.loaded_count || 0));
+  if (missCnt) missCnt.textContent = String(Number(snap.missing_count || 0));
+  if (errCnt) errCnt.textContent = String(Number(snap.error_count || 0));
+
+  if (badge) {
+    if (snap.fatal) {
+      badge.className = 'status-dot-pill';
+      badge.style.background = 'rgba(242,95,107,0.22)';
+      badge.style.borderColor = 'rgba(242,95,107,0.75)';
+      badge.style.color = '#fda4af';
+      badge.textContent = '✖ Fatal Error';
+    } else if (snap.ready) {
+      badge.className = 'status-dot-pill pill-ready';
+      badge.style.background = '';
+      badge.style.borderColor = '';
+      badge.style.color = '';
+      badge.textContent = '● Ready';
+    } else if (snap.exists) {
+      badge.className = 'status-dot-pill pill-setup';
+      badge.style.background = '';
+      badge.style.borderColor = '';
+      badge.style.color = '';
+      badge.textContent = `Loading (${curStage})`;
+    } else {
+      badge.className = 'status-dot-pill pill-soon';
+      badge.style.background = '';
+      badge.style.borderColor = '';
+      badge.style.color = '';
+      badge.textContent = 'Idle';
+    }
+  }
+
+  if (fatalBox) {
+    if (snap.fatal && snap.fatal_detail) {
+      fatalBox.style.display = 'block';
+      fatalBox.textContent = `LOAD FATAL [${curStage}]: ${snap.fatal_detail}`;
+    } else {
+      fatalBox.style.display = 'none';
+    }
+  }
+
+  const curIdx = stageOrder.indexOf(curStage);
+  const stepMinIdx = {
+    mount_k1: 1,
+    mount_k2: 2,
+    load_module: 4,
+    net: 5,
+    ready: 7,
+  };
+  document.querySelectorAll('#sbxLoadStageBar [data-load-step]').forEach(el => {
+    const key = el.getAttribute('data-load-step');
+    const targetIdx = stepMinIdx[key] || 0;
+    const isNetCurrent = (key === 'net' && (curStage === 'net_listen' || curStage === 'net_connect'));
+    const isMountCurrent = (key === 'mount_k2' && (curStage === 'mount_k2' || curStage === 'merge_2da'));
+    if (snap.fatal && (isNetCurrent || isMountCurrent || curStage === key)) {
+      el.style.borderColor = 'rgba(242,95,107,0.75)';
+      el.style.color = '#fda4af';
+      el.style.background = 'rgba(127,29,29,0.35)';
+    } else if (snap.ready || (curIdx >= 0 && curIdx > targetIdx)) {
+      el.style.borderColor = 'rgba(52,224,155,0.55)';
+      el.style.color = '#6ee7b7';
+      el.style.background = 'rgba(16,60,44,0.35)';
+    } else if (isNetCurrent || isMountCurrent || curStage === key) {
+      el.style.borderColor = 'rgba(58,212,247,0.65)';
+      el.style.color = '#7dd3fc';
+      el.style.background = 'rgba(14,44,74,0.55)';
+    } else {
+      el.style.borderColor = 'rgba(94,156,220,0.22)';
+      el.style.color = 'var(--text-muted)';
+      el.style.background = 'rgba(16,25,44,0.8)';
+    }
+  });
+  _renderLoadTelemetryEvents();
+}
+
+async function refreshLoadTelemetry(resetCursor = false) {
+  const modal = document.getElementById('sandboxModal');
+  if (!modal || !modal.classList.contains('open')) return;
+  if (resetCursor) {
+    sbxLoadCursor = 0;
+    sbxLoadEventsCache = [];
+  }
+  try {
+    const snap = await apiGet(`/api/sandbox/load-events?source=${encodeURIComponent(sbxLoadSource)}&cursor=${sbxLoadCursor}`);
+    if (snap && snap.ok) {
+      if (Number(snap.next_cursor || 0) < sbxLoadCursor) {
+        sbxLoadEventsCache = [];
+      }
+      if (Array.isArray(snap.events) && snap.events.length) {
+        sbxLoadEventsCache.push(...snap.events);
+        if (sbxLoadEventsCache.length > 300) {
+          sbxLoadEventsCache = sbxLoadEventsCache.slice(-300);
+        }
+      }
+      sbxLoadCursor = Number(snap.next_cursor || sbxLoadCursor || 0);
+      _renderLoadTelemetrySnapshot(snap);
+    }
+  } catch (e) {}
 }
 
 async function refreshSandboxServerTelemetry() {

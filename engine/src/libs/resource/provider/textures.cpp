@@ -18,6 +18,7 @@
 #include "reone/resource/provider/textures.h"
 
 #include "reone/system/frameperf.h"
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/renderdiag.h"
 
 #include <algorithm>
@@ -333,6 +334,9 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
     } else {
         warn("Texture not found: " + resRef, LogChannel::Graphics);
         renderdiag::report("texture", resRef, "Texture not found: " + resRef);
+        if (!_options.dedicatedNoGpu) {
+            loadtelemetry::emitFileMissing(resRef, "texture", "Texture not found");
+        }
     }
 
     return texture;
@@ -421,6 +425,9 @@ std::shared_ptr<Texture> Textures::loadSurfaceMap(const std::string &texture, su
             }
         } catch (const std::exception &ex) {
             warn("Surface map not loaded: " + path.string() + ": " + ex.what(), LogChannel::Graphics);
+            if (!_options.dedicatedNoGpu) {
+                loadtelemetry::emitFileError(name, "surface_map", ex.what());
+            }
             map = nullptr;
         }
         if (!map || !map->is2D() || map->isGrayscale()) {

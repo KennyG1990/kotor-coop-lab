@@ -18,6 +18,7 @@ from kotor_player2 import diagnostics as diag_mod  # noqa: E402
 from kotor_player2.sandbox_cluster import (  # noqa: E402,F401
     SandboxClusterCoordinator,
     build_dedicated_args,
+    read_load_telemetry,
     wait_for_dedicated_world,
 )
 from kotor_player2.mmo_directory import validate_directory_url  # noqa: E402
@@ -215,6 +216,14 @@ def main(argv=None):
             cluster.wait_next_tick(0.45)
     except Exception as exc:
         traceback.print_exc()
+        for tp in sorted(server_dir.glob('load-telemetry-*.ndjson')):
+            snap = read_load_telemetry(tp)
+            if snap.get('fatal'):
+                print(
+                    f"[LOAD FATAL:{snap.get('stage')}] {snap.get('fatal_detail')} ({tp.name})",
+                    file=sys.stderr,
+                    flush=True,
+                )
         try:
             bundle = diag_mod.collect_diagnostic_bundle(
                 ROOT,

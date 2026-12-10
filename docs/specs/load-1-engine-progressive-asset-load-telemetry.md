@@ -3,11 +3,11 @@ id: LOAD-1
 title: Engine Progressive Per-File Load Telemetry (NDJSON) & Live Loading Screen Errors
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: Done
 labels: enhancement, diagnostics, ux, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/sandbox_cluster.py:321, kotor-coop/engine/src/libs/system/renderdiag.cpp, kotor-coop/engine/src/libs/game/gui/loadscreen.cpp
-commits: Pending implementation
-validation: Pending C++ `loadtelemetry` tests + hidden-engine valid/broken module PNG & NDJSON checks
+source_ref: kotor-coop/kotor_player2/sandbox_cluster.py:321, kotor-coop/engine/src/libs/system/loadtelemetry.cpp, kotor-coop/engine/src/libs/game/gui/loadscreen.cpp
+commits: See validation/2026-12-10-load1-load2-launcher-ui-signoff.json & Project #9
+validation: VERIFIED (validation/2026-12-10-load1-load2-launcher-ui-signoff.json): C++ GTest 4216 passed (13 pre-existing skipped, 0 failed), hidden --nullrhi boot + negative checks, LoadingScreen FBO PNG, smoke_reone free/story + friend_seat_bot_check, ORPHAN_ENGINE_COUNT=0
 ---
 
 # [LOAD-1] Engine Progressive Per-File Load Telemetry (NDJSON) & Live Loading Screen Errors
@@ -48,5 +48,5 @@ validation: Pending C++ `loadtelemetry` tests + hidden-engine valid/broken modul
 
 ## Validation
 
-- C++ unit tests (`loadtelemetry` target in `engine/test/system/loadtelemetry.cpp`) verifying NDJSON schema, counters, and path scrubbing.
-- Hidden-engine capture of `LoadingScreen` (`visible=False` FBO PNG + `read_file`) plus live verification of both a clean module load and an intentionally corrupted/missing module error path, plus `--nullrhi` stream check.
+- C++ unit tests (`VERIFIED`): Full `engine/build/bin/tests.exe --gmock_verbose=error` -> `4229` ran, `4216 PASSED`, `13` pre-existing `SKIPPED`, `0 FAILED` (including `LoadTelemetryTest` `5/5`).
+- Runtime, Negative Paths, FBO Capture & Friend Co-Op Gates (`VERIFIED`): `--nullrhi` `tar_m02aa` (`events=171`, `loaded=934`, `missing=0`, `errors=0`, user paths scrubbed); empty `--k2game` (`rc=3`, `0.14s`, `fatal=true`) and missing module `zzz_no_such_mod` (`rc=4`, `2.74s`, `fatal=true`); `LoadingScreen` FBO PNG inspected (`Ready (1022 files)`); `smoke_reone.py --mode free` (`32/32`) & `--mode story` (`24/24`); `friend_seat_bot_check.py --engine-dir play/fork/host` (`9/9`); `ORPHAN_ENGINE_COUNT=0`; recorded in `validation/2026-12-10-load1-load2-launcher-ui-signoff.json`.

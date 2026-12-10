@@ -24,6 +24,7 @@
 #include "reone/audio/di/module.h"
 #include "reone/graphics/di/module.h"
 #include "reone/script/di/module.h"
+#include "reone/system/loadtelemetry.h"
 
 namespace reone {
 
@@ -45,6 +46,7 @@ void ResourceModule::init() {
         // The K2 systems merge: K2's data set sits behind K1's resources for
         // the assets appended rows name (icons, effect models, sounds) and
         // behind the merged tables. K1 always wins a name both have.
+        loadtelemetry::emitStage("mount_k2", _k2DataPath.filename().string(), "mounting KotOR II archives");
         _k2DataResources = std::make_unique<Resources>();
         mountK2DataSources(*_k2DataResources, _k2DataPath);
         _resources = std::make_unique<K2FallbackResources>(std::move(_resources), *_k2DataResources);
@@ -58,9 +60,11 @@ void ResourceModule::init() {
     _strings = std::make_unique<Strings>();
     _twoDas = std::make_unique<TwoDAs>(*_resources);
     if (_k2DataResources) {
+        loadtelemetry::emitStage("merge_2da", "", "merging KotOR I + II 2DA tables");
         _k2DataTwoDas = std::make_unique<TwoDAs>(*_k2DataResources);
         _mergedTwoDas = std::make_unique<K2MergedTwoDAs>(*_twoDas, *_k2DataTwoDas);
     } else if (_gameId == GameID::KotOR) {
+        loadtelemetry::emitStage("merge_2da", "", "applying standalone forms 2DA table");
         _standaloneFormsTwoDas = std::make_unique<StandaloneFormsTwoDAs>(*_twoDas);
     }
     ITwoDAs &twoDaSet = _mergedTwoDas

@@ -236,6 +236,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
         ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
         ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask")                                            //
+        ("load-telemetry", value<std::string>()->default_value(""), "write progressive NDJSON asset load telemetry to path")      //
         ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
 
     // Tier 2 features: one boolean key each (graphicsFeatureToggles).
@@ -419,6 +420,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
 
     options->commandsFile = vars["commands-file"].as<std::string>();
     options->controlPort = vars["control-port"].as<int>();
+    options->loadTelemetryPath = vars["load-telemetry"].as<std::string>();
     options->game.tickRate = vars["tickrate"].as<int>();
     if (options->game.tickRate < 1 || options->game.tickRate > 1000) {
         throw std::invalid_argument("tickrate must be between 1 and 1000");

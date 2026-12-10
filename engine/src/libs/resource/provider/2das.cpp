@@ -19,6 +19,9 @@
 
 #include "reone/resource/format/2dareader.h"
 #include "reone/resource/resources.h"
+#include "reone/system/loadtelemetry.h"
+
+#include <chrono>
 #include "reone/system/stream/memoryinput.h"
 
 namespace reone {
@@ -27,14 +30,22 @@ namespace resource {
 
 std::shared_ptr<TwoDA> TwoDAs::get(const std::string &resRef) {
     return _cache.getOrAdd(resRef, [this, &resRef]() {
+        auto start = std::chrono::steady_clock::now();
         auto res = _resources.find(ResourceId(resRef, ResType::TwoDA));
         if (!res) {
             return std::shared_ptr<TwoDA>();
         }
-        MemoryInputStream stream(res->data);
-        TwoDAReader reader(stream);
-        reader.load();
-        return reader.twoDA();
+        try {
+            MemoryInputStream stream(res->data);
+            TwoDAReader reader(stream);
+            reader.load();
+            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            loadtelemetry::recordFileLoaded(resRef + ".2da", "2da", ms, true);
+            return reader.twoDA();
+        } catch (const std::exception &ex) {
+            loadtelemetry::emitFileError(resRef + ".2da", "2da", ex.what());
+            throw;
+        }
     });
 }
 

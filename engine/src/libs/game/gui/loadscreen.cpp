@@ -22,6 +22,7 @@
 
 #include "reone/game/game.h"
 #include "reone/resource/resources.h"
+#include "reone/system/loadtelemetry.h"
 
 using namespace reone::audio;
 
@@ -58,7 +59,13 @@ void LoadingScreen::onGUILoaded() {
         }
     }
 
-    _controls.LBL_HINT->setTextMessage("");
+    if (_controls.LBL_HINT) {
+        if (loadtelemetry::isActive() || loadtelemetry::hasError()) {
+            _controls.LBL_HINT->setTextMessage(loadtelemetry::statusLine());
+        } else {
+            _controls.LBL_HINT->setTextMessage("");
+        }
+    }
 }
 
 void LoadingScreen::setImage(const std::string &resRef) {
@@ -68,11 +75,32 @@ void LoadingScreen::setImage(const std::string &resRef) {
 }
 
 void LoadingScreen::setHint(const std::string &text) {
+    if (!_controls.LBL_HINT) {
+        return;
+    }
+    if (loadtelemetry::hasError()) {
+        _controls.LBL_HINT->setTextMessage(loadtelemetry::statusLine());
+        return;
+    }
+    if (loadtelemetry::isActive()) {
+        std::string telemetry = loadtelemetry::statusLine();
+        if (text.empty()) {
+            _controls.LBL_HINT->setTextMessage(telemetry);
+        } else {
+            _controls.LBL_HINT->setTextMessage(telemetry + "\n" + text);
+        }
+        return;
+    }
     _controls.LBL_HINT->setTextMessage(text);
 }
 
 void LoadingScreen::setProgress(int progress) {
-    _controls.PB_PROGRESS->setValue(progress);
+    if (_controls.PB_PROGRESS) {
+        _controls.PB_PROGRESS->setValue(progress);
+    }
+    if (_controls.LBL_HINT && (loadtelemetry::isActive() || loadtelemetry::hasError())) {
+        _controls.LBL_HINT->setTextMessage(loadtelemetry::statusLine());
+    }
 }
 
 } // namespace game

@@ -35,6 +35,7 @@
 #include "reone/resource/presentationresources.h"
 #include "reone/scene/graphs.h"
 #include "reone/system/frameperf.h"
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/renderdiag.h"
 #include "reone/system/stream/fileoutput.h"
 #include "reone/system/stringutil.h"
@@ -193,8 +194,15 @@ void Engine::init() {
 }
 
 void Engine::initGameSession(bool startNetworking) {
-    GameProbe probe {_options.game.path};
-    auto gameId = probe.probe();
+    loadtelemetry::emitStage("mount_k1", _options.game.path.filename().string(), "probing installation");
+    resource::GameID gameId;
+    try {
+        GameProbe probe {_options.game.path};
+        gameId = probe.probe();
+    } catch (const std::exception &ex) {
+        loadtelemetry::emitFatal("mount_k1", _options.game.path.filename().string(), ex.what());
+        throw;
+    }
 
     _resourceModule = std::make_unique<ResourceModule>(
         gameId,
@@ -321,6 +329,7 @@ void Engine::initGameSession(bool startNetworking) {
     }
     bool joining = !_options.coop.joinAddress.empty() || !_options.coop.joinCode.empty();
     if (_options.dedicated.enabled) {
+        loadtelemetry::emitNetStage("net_listen", "initializing dedicated host");
         initDedicated(); // it starts hosting itself, in Free Mode, on its first frame
     } else if (_options.coop.hostPort > 0 || joining) {
         CoopLaunch launch = defaults;
@@ -329,11 +338,17 @@ void Engine::initGameSession(bool startNetworking) {
         launch.code = _options.coop.joinCode;
         if (launch.role == CoopRole::Client) {
             launch.port = 0;
+            loadtelemetry::emitNetStage("net_connect", launch.code.empty() ? launch.address : launch.code);
+        } else {
+            loadtelemetry::emitNetStage("net_listen", "port " + std::to_string(launch.port));
         }
         std::string error;
         if (!startCoopSession(*_game, launch, error)) {
+            loadtelemetry::emitFatal(launch.role == CoopRole::Host ? "net_listen" : "net_connect", "", "co-op: " + error);
             throw std::runtime_error("co-op: " + error);
         }
+    } else {
+        loadtelemetry::emitStage("ready", "", "local session initialized");
     }
 }
 
@@ -352,10 +367,13 @@ void Engine::configureHudPresentation(resource::GameID gameId) {
     }
     const auto &k2Path = _options.game.k2Path;
     if (k2Path.empty()) {
+        loadtelemetry::emitFatal("mount_k2", "", "--hud k2 in a K1 session needs --k2game <K2 install directory>");
         throw std::runtime_error("--hud k2 in a K1 session needs --k2game <K2 install directory>");
     }
     if (!resource::isK2Install(k2Path)) {
-        throw std::runtime_error("--k2game is not a K2 install (chitin.key and swkotor2.exe expected): " + k2Path.string());
+        std::string msg = "--k2game is not a K2 install (chitin.key and swkotor2.exe expected): " + k2Path.string();
+        loadtelemetry::emitFatal("mount_k2", k2Path.filename().string(), msg);
+        throw std::runtime_error(msg);
     }
     _resourceModule->setK2PresentationPath(k2Path);
 }
@@ -371,7 +389,9 @@ void Engine::configureK2Merge(resource::GameID gameId) {
         return;
     }
     if (!resource::isK2Install(k2Path)) {
-        throw std::runtime_error("--k2game is not a K2 install (chitin.key and swkotor2.exe expected): " + k2Path.string());
+        std::string msg = "--k2game is not a K2 install (chitin.key and swkotor2.exe expected): " + k2Path.string();
+        loadtelemetry::emitFatal("mount_k2", k2Path.filename().string(), msg);
+        throw std::runtime_error(msg);
     }
     _resourceModule->setK2DataPath(k2Path);
 }

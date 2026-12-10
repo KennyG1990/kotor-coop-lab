@@ -499,6 +499,30 @@ def collect_diagnostic_bundle(
                     '\n'.join(eng_lines), extra_secrets=secret_tuple
                 )
 
+    # Collect latest progressive LOAD-1 telemetry NDJSON streams (server + client).
+    telemetry_candidates = []
+    for cand_dir in (sdir, root_path / 'local' / 'sandbox-server', root_path / 'local' / 'player2'):
+        if cand_dir.is_dir():
+            for tp in cand_dir.glob('load-telemetry-*.ndjson'):
+                if tp.is_file():
+                    telemetry_candidates.append(tp)
+    sbx_clients_dir = root_path / 'local' / 'sandbox-client'
+    if sbx_clients_dir.is_dir():
+        for tp in sbx_clients_dir.glob('*/load-telemetry-*.ndjson'):
+            if tp.is_file():
+                telemetry_candidates.append(tp)
+    telemetry_candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    seen_telem_names: set[str] = set()
+    for tp in telemetry_candidates[:4]:
+        tlines = _tail_lines(tp, 120)
+        if not tlines:
+            continue
+        tname = tp.name
+        if tname in seen_telem_names:
+            tname = f'{tp.parent.name}_{tp.name}'
+        seen_telem_names.add(tname)
+        logs[tname] = scrub_sensitive_text('\n'.join(tlines), extra_secrets=secret_tuple)
+
     clean_reason = scrub_sensitive_text(reason, extra_secrets=secret_tuple).strip()
     if not clean_reason:
         for line in reversed(srv_log_lines):

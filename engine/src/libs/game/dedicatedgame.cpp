@@ -7,6 +7,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/savedgame.h"
 #include "reone/game/savegame.h"
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/logutil.h"
 
 #include <algorithm>
@@ -68,6 +69,14 @@ bool DedicatedGameBackend::startNewGame(const std::string &module, std::string &
                      });
         if (!valid) {
             error = "invalid dedicated start module: " + module;
+            loadtelemetry::emitFatal("load_module", module, error);
+            return false;
+        }
+        std::string lowerModule = boost::to_lower_copy(module);
+        const auto &installed = _game.moduleNames();
+        if (!installed.empty() && installed.count(lowerModule) == 0) {
+            error = "Module not found: " + module;
+            loadtelemetry::emitFatal("load_module", module, error);
             return false;
         }
     }

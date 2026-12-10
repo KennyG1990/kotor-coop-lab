@@ -11,6 +11,7 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/json.hpp>
 
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/logutil.h"
 
 namespace reone {
@@ -178,6 +179,7 @@ void DedicatedHost::fail(const std::string &message) {
     _error = message;
     _state = DedicatedState::Failed;
     reone::error("Dedicated host: " + message);
+    loadtelemetry::emitFatal("dedicated", "", message);
 }
 
 void DedicatedHost::update(double dt) {
@@ -242,6 +244,7 @@ void DedicatedHost::boot() {
 void DedicatedHost::updateLoading(double dt) {
     if (_backend.worldReady()) {
         info("Dedicated host: the world is up (" + _backend.currentModule() + "); accepting players");
+        loadtelemetry::emitStage("ready", _backend.currentModule(), "dedicated world accepting players");
         _state = DedicatedState::Running;
         _stateTime = 0.0;
         _autosave = AutosaveScheduler(_settings.autosaveSeconds);

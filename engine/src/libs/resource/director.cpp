@@ -41,6 +41,7 @@
 #include "reone/resource/resources.h"
 #include "reone/script/di/services.h"
 #include "reone/system/fileutil.h"
+#include "reone/system/loadtelemetry.h"
 #include "reone/system/logutil.h"
 #include "reone/system/stream/memoryinput.h"
 
@@ -178,8 +179,9 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
     ResourceMountTransaction transaction(_resources);
     auto report = mountModuleLoad(*candidate, /*temporary=*/true);
     if (report.outcome == ModuleLoadOutcome::Failed) {
-        throw ResourceNotFoundException(
-            "Module resources could not be prepared: " + candidate->_moduleName);
+        std::string msg = "Module resources could not be prepared: " + candidate->_moduleName;
+        loadtelemetry::emitFatal("load_module", candidate->_moduleName, msg);
+        throw ResourceNotFoundException(msg);
     }
 
     static const std::set<ResourceOwner> kOutgoingModuleOwners {
@@ -189,31 +191,36 @@ std::unique_ptr<PreparedModuleLoad> ResourceDirector::prepareModuleLoad(
         return _resources.findExcludingOwners(id, kOutgoingModuleOwners);
     };
 
-    candidate->_moduleIfo = decodeModuleGff(
-        findCandidate(ResourceId("module", ResType::Ifo)),
-        "Module IFO");
-    auto ifo = generated::parseIFO(*candidate->_moduleIfo);
-    if (ifo.Mod_Entry_Area.empty()) {
-        throw ValidationException("Mod_Entry_Area must not be empty");
-    }
+    try {
+        candidate->_moduleIfo = decodeModuleGff(
+            findCandidate(ResourceId("module", ResType::Ifo)),
+            "Module IFO");
+        auto ifo = generated::parseIFO(*candidate->_moduleIfo);
+        if (ifo.Mod_Entry_Area.empty()) {
+            throw ValidationException("Mod_Entry_Area must not be empty");
+        }
 
-    candidate->_areaAre = decodeModuleGff(
-        findCandidate(ResourceId(ifo.Mod_Entry_Area, ResType::Are)),
-        "Area ARE");
-    candidate->_areaGit = decodeModuleGff(
-        findCandidate(ResourceId(ifo.Mod_Entry_Area, ResType::Git)),
-        "Area GIT");
-    (void)generated::parseARE(*candidate->_areaAre);
-    (void)generated::parseGIT(*candidate->_areaGit);
+        candidate->_areaAre = decodeModuleGff(
+            findCandidate(ResourceId(ifo.Mod_Entry_Area, ResType::Are)),
+            "Area ARE");
+        candidate->_areaGit = decodeModuleGff(
+            findCandidate(ResourceId(ifo.Mod_Entry_Area, ResType::Git)),
+            "Area GIT");
+        (void)generated::parseARE(*candidate->_areaAre);
+        (void)generated::parseGIT(*candidate->_areaGit);
 
-    auto layout = findCandidate(ResourceId(ifo.Mod_Entry_Area, ResType::Lyt));
-    if (!layout) {
-        throw ResourceNotFoundException(
-            "Area LYT not found: " + ifo.Mod_Entry_Area);
+        auto layout = findCandidate(ResourceId(ifo.Mod_Entry_Area, ResType::Lyt));
+        if (!layout) {
+            throw ResourceNotFoundException(
+                "Area LYT not found: " + ifo.Mod_Entry_Area);
+        }
+        MemoryInputStream layoutStream(layout->data);
+        LytReader layoutReader;
+        layoutReader.load(layoutStream);
+    } catch (const std::exception &ex) {
+        loadtelemetry::emitFatal("load_module", candidate->_moduleName, ex.what());
+        throw;
     }
-    MemoryInputStream layoutStream(layout->data);
-    LytReader layoutReader;
-    layoutReader.load(layoutStream);
 
     candidate->_structurallyValidated = true;
     return candidate;

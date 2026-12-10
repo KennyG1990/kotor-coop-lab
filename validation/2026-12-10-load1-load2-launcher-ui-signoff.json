@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "scope": [
+    "KJK-T2-6",
+    "BRAND-1",
+    "START-1",
+    "SCALE-1",
+    "LOAD-1",
+    "LOAD-2"
+  ],
+  "status": "VERIFIED",
+  "load_1_engine": {
+    "binary": "play/fork/engine.exe",
+    "sha256": "0722c9da429168100ad1d620e9d44658a703903e58b07ad6c11f2cb719cb9183",
+    "gtest_summary": {
+      "total_executed": 4229,
+      "passed": 4216,
+      "skipped_preexisting": 13,
+      "failed": 0,
+      "load_telemetry_suite": "5/5 passed"
+    },
+    "runtime_nullrhi_tar_m02aa": {
+      "events": 171,
+      "loaded": 934,
+      "missing": 0,
+      "errors": 0,
+      "fatal": false,
+      "user_path_scrubbed": true
+    },
+    "negative_checks": {
+      "empty_k2game": {
+        "exit_code": 3,
+        "elapsed_sec": 0.14,
+        "fatal": true
+      },
+      "missing_module_zzz_no_such_mod": {
+        "exit_code": 4,
+        "elapsed_sec": 2.74,
+        "fatal": true
+      }
+    },
+    "loading_screen_fbo_capture": "verified clean 'Ready (1022 files)' status line",
+    "friend_gates": {
+      "smoke_reone_free": "32 passed, 0 failed",
+      "smoke_reone_story": "24 passed, 0 failed",
+      "friend_seat_bot_check": "9 passed, 0 failed",
+      "orphan_engine_count": 0
+    }
+  },
+  "load_2_python_and_launcher_ui": {
+    "pytest_command": "python -m pytest tests/test_launcher_server.py tests/test_launcher_join_code.py tests/test_launcher_preflight.py tests/test_sandbox_server.py tests/test_combined_k1_k2_galaxy.py -q",
+    "pytest_result": "54 passed in 58.11s",
+    "chromium_live_signoff": {
+      "console_errors": 0,
+      "failed_network_requests": 0,
+      "surfaces_verified": {
+        "BRAND-1": "Home button ('Galaxy Sandbox'), modal ('Persistent Galaxy - Client & Dedicated Server'), and server preset ('Standard Persistent Galaxy') free of player-facing 'MMO' copy and zero outdoor swoop-mount text.",
+        "KJK-T2-6": "Friends Co-Op Host/Join modal verified; invalid join code 'bad-code' triggered inline look-alike protection alert; valid code 'K7QM-4TXR' cleared inline error.",
+        "START-1": "#sbxClientStartZone rendered 1 default + 8 KotOR I + 8 KotOR II worlds (16 worlds total) with single-line select layout.",
+        "SCALE-1": "Dedicated Server tab verified #sbxSrvMaxPlayers (1..32, default 16), #sbxSrvMaxGalaxyPlayers (1..128, default 64), and CLI preview flags --max-players 16 --max-galaxy-players 64.",
+        "LOAD-2_server_stream": "Live Boot & Asset Stream Server view rendered green Ready badge, all 5 stage pills, Loaded: 934 / Missing: 1 / Errors: 0, and amber optional missing entry opt_banner_01.tpc.",
+        "LOAD-2_client_fatal_and_filter": "Client view rendered red Fatal Error badge, crimson alert banner for zzz_missing.rim at load_module, and Filter toggle narrowing feed from 3 entries to 1 fatal entry."
+      }
+    },
+    "orphan_engine_count": 0
+  }
+}
