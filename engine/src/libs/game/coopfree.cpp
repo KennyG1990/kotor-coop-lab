@@ -31,6 +31,10 @@
 #include "reone/game/d20/spells.h"
 #include "reone/game/d20/tacticalabilities.h"
 #include "reone/game/effect/damage.h"
+#include "reone/game/effect/frightened.h"
+#include "reone/game/effect/knockdown.h"
+#include "reone/game/effect/poison.h"
+#include "reone/system/randomutil.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/experience.h"
 #include "reone/game/game.h"
@@ -2721,6 +2725,98 @@ void attachCraftFieldsToInventoryJson(boost::json::object &entry, const net::Ite
     entry["customProps"] = std::move(parr);
 }
 
+// One effect of an aoe_resolve, e.g. "venom:3:40" -> {venom, 3, 40}.
+struct AoeEffectPart {
+    std::string kind;
+    float first {0.0f};
+    float second {0.0f};
+};
+
+std::string parseAoeEffects(const std::string &spec, std::vector<AoeEffectPart> &parts) {
+    static const std::set<std::string> legacy {"damage", "heal", "stun"};
+    std::vector<std::string> tokens;
+    boost::split(tokens, spec, boost::is_any_of("+"));
+    for (const auto &token : tokens) {
+        std::vector<std::string> fields;
+        boost::split(fields, token, boost::is_any_of(":"));
+        AoeEffectPart part;
+        part.kind = boost::trim_copy(fields[0]);
+        auto number = [&](size_t index, float fallback, float lo, float hi, float &value) -> bool {
+            if (index >= fields.size()) {
+                value = fallback;
+                return true;
+            }
+            try {
+                size_t used = 0;
+                value = std::stof(fields[index], &used);
+                return used == fields[index].size() && std::isfinite(value) && value >= lo && value <= hi;
+            } catch (const std::exception &) {
+                return false;
+            }
+        };
+        bool ok = true;
+        if (legacy.count(part.kind)) {
+            ok = fields.size() == 1;
+        } else if (part.kind == "venom") {
+            // Stacks to add (1..5) and the Fortitude DC that resists them
+            // (default 99: no save; antidotes and cures are the counter).
+            ok = fields.size() >= 2 && fields.size() <= 3 &&
+                 number(1, 1.0f, 1.0f, 5.0f, part.first) && number(2, 99.0f, 0.0f, 99.0f, part.second);
+        } else if (part.kind == "push") {
+            ok = fields.size() == 2 && number(1, 0.0f, 0.1f, 12.0f, part.first);
+        } else if (part.kind == "knockdown") {
+            ok = fields.size() <= 2 && number(1, 3.0f, 0.5f, 10.0f, part.first);
+        } else if (part.kind == "fear") {
+            ok = fields.size() >= 2 && fields.size() <= 3 &&
+                 number(1, 0.0f, 1.0f, 99.0f, part.first) && number(2, 30.0f, 1.0f, 60.0f, part.second);
+        } else if (tokens.size() == 1 && fields.size() == 1) {
+            continue; // an unknown single word does nothing, as before
+        } else {
+            return "unknown effect '" + part.kind + "'";
+        }
+        if (!ok) {
+            return "invalid effect '" + token + "'";
+        }
+        parts.push_back(std::move(part));
+    }
+    return "";
+}
+
+// Krayt Venom (EVENT-2): a poison of 1% of max HP every 3 s for 30 s per
+// stack, at most 5 stacks. At the cap the oldest stack gives way, so a
+// fresh dose always lasts its 30 s.
+constexpr int kKraytVenomMaxStacks = 5;
+constexpr float kKraytVenomDuration = 30.0f;
+constexpr float kKraytVenomPeriod = 3.0f;
+
+bool isKraytVenom(const EffectInstance &instance) {
+    auto poison = std::dynamic_pointer_cast<PoisonEffect>(instance.effect);
+    return poison && poison->poisonType() == Poison::DamageVirulent && poison->profile() &&
+           poison->profile()->duration == kKraytVenomDuration && poison->profile()->period == kKraytVenomPeriod;
+}
+
+int countKraytVenom(const Creature &creature) {
+    return static_cast<int>(std::count_if(creature.effects().begin(), creature.effects().end(), isKraytVenom));
+}
+
+int applyKraytVenom(Creature &creature, int stacks, int saveDC) {
+    PoisonProfile profile;
+    profile.saveDC = saveDC;
+    profile.duration = kKraytVenomDuration;
+    profile.period = kKraytVenomPeriod;
+    profile.hitPointDamage = std::max(1, creature.maxHitPoints() / 100);
+    for (int i = 0; i < stacks; ++i) {
+        if (countKraytVenom(creature) >= kKraytVenomMaxStacks) {
+            auto oldest = std::find_if(creature.effects().begin(), creature.effects().end(), isKraytVenom);
+            if (oldest != creature.effects().end()) {
+                creature.removeEffect(oldest->effect);
+            }
+        }
+        creature.applyEffect(std::make_shared<PoisonEffect>(Poison::DamageVirulent, profile), DurationType::Temporary, kKraytVenomDuration);
+    }
+    return countKraytVenom(creature);
+}
+
 } // namespace
 
 std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boost::json::object &out) {
@@ -3295,7 +3391,7 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
 
     if (op == "tune_npc") {
         if (args.size() < 5) {
-            return "Usage: coopsandbox tune_npc <obj_id> <hp_or_xMult> <fp_pool> <ai_profile> [spells_csv|-] [feats_csv|-] [target_level|-] [dmg_mult|-]";
+            return "Usage: coopsandbox tune_npc <obj_id> <hp_or_xMult> <fp_pool> <ai_profile> [spells_csv|-] [feats_csv|-] [target_level|-] [dmg_mult|-] [ab_bonus|-] [ac_bonus|-]";
         }
         int objIdInt = 0;
         if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
@@ -3475,8 +3571,26 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
             }
             creature->setMmoDamageMultiplier(dmgMult);
         }
+        // A raid boss's margins over a level-matched creature (EVENT-2, from
+        // SW5e's CR margins): flat attack and defence bonuses, 0..20.
+        if (args.size() >= 10 && !args[9].empty() && args[9] != "-") {
+            int abBonus = 0;
+            if (!parseInt(args[9], abBonus) || abBonus < 0 || abBonus > 20) {
+                return "coopsandbox tune_npc: invalid ab_bonus (0..20)";
+            }
+            creature->setMmoAttackBonus(abBonus);
+        }
+        if (args.size() >= 11 && !args[10].empty() && args[10] != "-") {
+            int acBonus = 0;
+            if (!parseInt(args[10], acBonus) || acBonus < 0 || acBonus > 20) {
+                return "coopsandbox tune_npc: invalid ac_bonus (0..20)";
+            }
+            creature->setMmoDefenseBonus(acBonus);
+        }
         out["ok"] = true;
         out["id"] = creature->id();
+        out["attackBonusTuned"] = creature->mmoAttackBonus();
+        out["defenseBonusTuned"] = creature->mmoDefenseBonus();
         out["hp"] = creature->currentHitPoints();
         out["maxhp"] = creature->maxHitPoints();
         out["fp"] = creature->currentForce();
@@ -3487,6 +3601,31 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["spells_added"] = std::move(spellsAdded);
         out["feats_added"] = std::move(featsAdded);
+        return "";
+    }
+
+    // A layered raid boss (EVENT-2): while on, damage stops at 1 HP (retail
+    // Min1HP), so the host can refill the next layer with sethp.
+    if (op == "min_one_hp") {
+        if (args.size() < 3) {
+            return "Usage: coopsandbox min_one_hp <obj_id> <0|1>";
+        }
+        int objIdInt = 0;
+        if (!parseInt(args[1], objIdInt) || objIdInt <= 0) {
+            return "coopsandbox min_one_hp: invalid object id";
+        }
+        if (args[2] != "0" && args[2] != "1") {
+            return "coopsandbox min_one_hp: expected 0 or 1";
+        }
+        auto creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objIdInt));
+        if (!creature || !creature->isRuntimeLive() || creature->isDead()) {
+            return "no such creature";
+        }
+        creature->setMinOneHP(args[2] == "1");
+        out["ok"] = true;
+        out["id"] = creature->id();
+        out["min_one_hp"] = creature->isMinOneHP();
+        out["hp"] = creature->currentHitPoints();
         return "";
     }
 
@@ -3512,6 +3651,9 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["level"] = creature->attributes().getAggregateLevel();
         out["defense"] = creature->getDefense();
         out["dead"] = creature->isDead();
+        out["min_one_hp"] = creature->isMinOneHP();
+        out["attackBonusTuned"] = creature->mmoAttackBonus();
+        out["defenseBonusTuned"] = creature->mmoDefenseBonus();
         out["ai_profile"] = tactical::tacticalAIProfileName(creature->tacticalAIProfile());
         out["rounds"] = st.roundCount;
         out["force_casts"] = st.totalForceCasts;
@@ -5375,7 +5517,23 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         if (args.size() >= 11 && !parseFloat(args[10], innerRadius)) {
             return "coopsandbox aoe_resolve: invalid inner_radius";
         }
-        const std::string effectKind = boost::to_lower_copy(args[9]);
+        std::string effectKind = boost::to_lower_copy(args[9]);
+        // RAID-3's telegraph engine sends "push" with the metres as one more
+        // argument after inner_radius.
+        if (effectKind == "push" && args.size() >= 12) {
+            effectKind += ":" + args[11];
+        }
+        // Effects may be joined with '+', each with ':' parameters (EVENT-2):
+        // damage, heal, stun (use amount); venom:<stacks>[:<save_dc>];
+        // push:<metres>; knockdown[:<seconds>]; fear:<will_dc>[:<seconds>].
+        // A single unknown word does nothing, as before.
+        std::vector<AoeEffectPart> effectParts;
+        if (std::string err = parseAoeEffects(effectKind, effectParts); !err.empty()) {
+            return "coopsandbox aoe_resolve: " + err;
+        }
+        boost::json::object venomStacks;
+        boost::json::array savedNames;
+        boost::json::array frightenedNames;
         const float facingRad = glm::radians(facingDeg);
         const float halfArcRad = glm::radians(std::clamp(arcDeg, 10.0f, 360.0f)) * 0.5f;
         constexpr float kPi = 3.14159265358979323846f;
@@ -5414,25 +5572,79 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
                 continue;
             }
             insideNames.push_back(boost::json::value(client.name));
-            if (effectKind == "heal") {
-                if (amount > 0) {
-                    creature->damage(-amount, nullptr);
+            bool hit = false;
+            for (const auto &part : effectParts) {
+                if (part.kind == "heal") {
+                    if (amount > 0) {
+                        creature->damage(-amount, nullptr);
+                    }
+                    hit = true;
+                } else if (part.kind == "stun") {
+                    creature->clearAllActions(true);
+                    if (amount > 0) {
+                        creature->damage(amount, nullptr);
+                    }
+                    hit = true;
+                } else if (part.kind == "damage") {
+                    if (amount > 0) {
+                        creature->damage(amount, nullptr);
+                    }
+                    hit = true;
+                } else if (part.kind == "venom") {
+                    if (!creature->isDead()) {
+                        venomStacks[client.name] = applyKraytVenom(
+                            *creature, static_cast<int>(part.first), static_cast<int>(part.second));
+                    }
+                    hit = true;
+                } else if (part.kind == "push") {
+                    glm::vec2 away(dx, dy);
+                    if (glm::length(away) < 0.05f) {
+                        away = glm::vec2(std::cos(facingRad), std::sin(facingRad));
+                    }
+                    if (!creature->isDead()) {
+                        creature->startKnockback(glm::normalize(away), part.first, /*ignoreObstacles=*/false);
+                    }
+                    hit = true;
+                } else if (part.kind == "knockdown") {
+                    if (!creature->isDead()) {
+                        creature->applyEffect(_game.newEffect<KnockdownEffect>(), DurationType::Temporary, part.first);
+                    }
+                    hit = true;
+                } else if (part.kind == "fear") {
+                    if (creature->isDead()) {
+                        continue;
+                    }
+                    constexpr int kWillSavingThrow = 3;
+                    const int fearDc = static_cast<int>(part.first);
+                    bool saved = false;
+                    try {
+                        saved = creature->rollSavingThrow(kWillSavingThrow, fearDc, SavingThrowType::Fear);
+                    } catch (const std::logic_error &) {
+                        // A class table with no saving-throw row for this level: roll a bare d20 so
+                        // one odd creature cannot abort the area effect halfway through.
+                        saved = randomInt(1, 20) >= fearDc;
+                    }
+                    if (saved) {
+                        savedNames.push_back(boost::json::value(client.name));
+                    } else {
+                        creature->applyEffect(_game.newEffect<FrightenedEffect>(), DurationType::Temporary, part.second);
+                        frightenedNames.push_back(boost::json::value(client.name));
+                    }
+                    hit = true;
                 }
-                hitNames.push_back(boost::json::value(client.name));
-            } else if (effectKind == "stun") {
-                creature->clearAllActions(true);
-                if (amount > 0) {
-                    creature->damage(amount, nullptr);
-                }
-                hitNames.push_back(boost::json::value(client.name));
-            } else if (effectKind == "damage") {
-                if (amount > 0) {
-                    creature->damage(amount, nullptr);
-                }
+            }
+            if (hit) {
                 hitNames.push_back(boost::json::value(client.name));
             }
         }
         out["ok"] = true;
+        if (!venomStacks.empty()) {
+            out["venom"] = std::move(venomStacks);
+        }
+        if (!savedNames.empty() || !frightenedNames.empty()) {
+            out["saved"] = std::move(savedNames);
+            out["frightened"] = std::move(frightenedNames);
+        }
         out["hit_count"] = static_cast<int>(hitNames.size());
         out["inside_count"] = static_cast<int>(insideNames.size());
         out["hit"] = std::move(hitNames);

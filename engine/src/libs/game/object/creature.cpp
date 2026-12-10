@@ -4862,7 +4862,8 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
     }
 
     result.effectBonus = std::min(modifierBonus, 20) -
-                         std::min(modifierPenalty, 20);
+                         std::min(modifierPenalty, 20) +
+                         _mmoAttackBonus;
 
     if (weapon &&
         weapon->weaponFocusFeat() != FeatType::Invalid &&
@@ -5099,7 +5100,8 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
                   _naturalAC +
                   dexterityModifier +
                   defenseModifier +
-                  getDuelingBonus();
+                  getDuelingBonus() +
+                  _mmoDefenseBonus;
 
     // K2 lightsaber forms: the "current target" is the creature this one is
     // attacking (or trying to).

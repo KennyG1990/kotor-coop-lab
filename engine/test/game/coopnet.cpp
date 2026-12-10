@@ -8472,6 +8472,145 @@ TEST_F(CoopDedicatedSessionTest, tune_npc_damage_multiplier_and_poll_events) {
     }));
 }
 
+// EVENT-2, the krayt raid's engine commands: hide layers (min_one_hp), a
+// boss's flat attack and defence margins (tune_npc ab_bonus / ac_bonus) and
+// the area effects of its abilities (venom stacks, push, knockdown, fear).
+// Each does nothing unless a host calls it.
+TEST_F(CoopDedicatedSessionTest, krayt_layers_boss_margins_and_area_effects) {
+    _password = "tableword";
+    // Every class gets a saving-throw table (all saves +0) before Alice joins: Krayt Venom is a
+    // PoisonEffect, which rolls a Fortitude save, and fear rolls a Will save.
+    auto &twoDas = _engine.resourceModule().twoDas();
+    const std::vector<std::string> classColumns = {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
+                                                   "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable", "forcedie", "spellcaster"};
+    std::vector<std::vector<std::string>> classRows(9, {"1", "2", "10", "2", "14", "14", "14", "10", "10", "10", "sol", "save", "attack", "sol", "", "", "0", "0"});
+    std::vector<std::vector<std::string>> saveRows;
+    std::vector<std::vector<std::string>> attackRows;
+    for (int level = 1; level <= 20; ++level) {
+        saveRows.push_back({std::to_string(level), "0", "0", "0"});
+        attackRows.push_back({"0"});
+    }
+    ON_CALL(twoDas, get("classes")).WillByDefault(Return(standInTable(classColumns, classRows)));
+    ON_CALL(twoDas, get("skills")).WillByDefault(Return(standInTable({"label", "sol_class", "sol_reco"}, {{"computeruse", "0", ""}})));
+    ON_CALL(twoDas, get("save")).WillByDefault(Return(standInTable({"level", "fortsave", "refsave", "willsave"}, saveRows)));
+    ON_CALL(twoDas, get("attack")).WillByDefault(Return(standInTable({"bab"}, attackRows)));
+    auto classes = std::make_shared<Classes>(_engine.resourceModule().strings(), twoDas);
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([classes](ClassType type) { return classes->get(type); }));
+    join(sampleGuest());
+    tick();
+
+    const uint32_t aliceId = guestId();
+    auto alice = _game->getObjectById<Creature>(aliceId);
+    ASSERT_TRUE(alice);
+    alice->setMaxHitPoints(500);
+    alice->setCurrentHitPoints(500);
+    auto boss = _game->newCreature();
+    _area->add(boss);
+    boss->setMaxHitPoints(300);
+    boss->setCurrentHitPoints(300);
+    const std::string bossId = std::to_string(boss->id());
+    boost::json::object out;
+
+    // 1. min_one_hp: while on, damage stops at 1 HP; off, the boss can die.
+    EXPECT_FALSE(boss->isMinOneHP());
+    ASSERT_EQ("", _session->hostSandboxOp({"min_one_hp", bossId, "1"}, out));
+    EXPECT_TRUE(out.at("min_one_hp").as_bool());
+    boss->damage(1000, nullptr);
+    EXPECT_EQ(1, boss->currentHitPoints());
+    EXPECT_FALSE(boss->isDead());
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"npc_status", bossId}, out));
+    EXPECT_TRUE(out.at("min_one_hp").as_bool());
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"min_one_hp", bossId, "0"}, out));
+    EXPECT_FALSE(boss->isMinOneHP());
+    EXPECT_NE("", _session->hostSandboxOp({"min_one_hp", bossId, "2"}, out));
+    EXPECT_NE("", _session->hostSandboxOp({"min_one_hp", "999999", "1"}, out));
+    EXPECT_NE("", _session->hostSandboxOp({"min_one_hp", bossId}, out));
+
+    // 2. ab_bonus / ac_bonus raise attack and defence by exactly that much; a
+    // re-tune replaces the value, "-" keeps it, out of range is refused.
+    const int attackBefore = boss->getAttackBonus();
+    const int defenseBefore = boss->getDefense();
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"tune_npc", bossId, "-", "-", "raid_boss", "-", "-", "-", "-", "6", "3"}, out));
+    EXPECT_EQ(6, out.at("attackBonusTuned").as_int64());
+    EXPECT_EQ(3, out.at("defenseBonusTuned").as_int64());
+    EXPECT_EQ(attackBefore + 6, boss->getAttackBonus());
+    EXPECT_EQ(defenseBefore + 3, boss->getDefense());
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"tune_npc", bossId, "-", "-", "raid_boss", "-", "-", "-", "-", "4", "-"}, out));
+    EXPECT_EQ(attackBefore + 4, boss->getAttackBonus());
+    EXPECT_EQ(defenseBefore + 3, boss->getDefense());
+    EXPECT_NE("", _session->hostSandboxOp({"tune_npc", bossId, "-", "-", "raid_boss", "-", "-", "-", "-", "21"}, out));
+    EXPECT_NE("", _session->hostSandboxOp({"tune_npc", bossId, "-", "-", "raid_boss", "-", "-", "-", "-", "-", "-1"}, out));
+    // A creature nobody tuned has no margin.
+    EXPECT_EQ(0, alice->mmoAttackBonus());
+    EXPECT_EQ(0, alice->mmoDefenseBonus());
+
+    const glm::vec3 at = alice->position();
+    auto aoe = [&](const std::string &shape, float radius, const std::string &effect, int amount = 0) {
+        out.clear();
+        return _session->hostSandboxOp({"aoe_resolve", shape, std::to_string(at.x), std::to_string(at.y), std::to_string(at.z),
+                                        std::to_string(radius), "0", "360", std::to_string(amount), effect},
+                                       out);
+    };
+    auto poisons = [&]() {
+        return std::count_if(alice->effects().begin(), alice->effects().end(),
+                             [](const EffectInstance &e) { return e.effect && e.effect->type() == EffectType::Poison; });
+    };
+
+    // 3. Venom: stacks land with the damage and stop at 5; the oldest gives way.
+    ASSERT_EQ("", aoe("circle", 3.0f, "damage+venom:3", 40));
+    EXPECT_EQ(460, alice->currentHitPoints());
+    EXPECT_EQ(3, out.at("venom").as_object().at("Alice").as_int64());
+    EXPECT_EQ(3, poisons());
+    ASSERT_EQ("", aoe("circle", 3.0f, "venom:4"));
+    EXPECT_EQ(5, out.at("venom").as_object().at("Alice").as_int64());
+    EXPECT_EQ(5, poisons());
+
+    // 4. Push throws the player away from the centre; knockdown fells them.
+    ASSERT_EQ("", aoe("circle", 3.0f, "push:6"));
+    EXPECT_EQ(1, out.at("hit_count").as_int64());
+    // RAID-3's telegraph engine's form: "push", then inner_radius and metres.
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"aoe_resolve", "cone", std::to_string(at.x), std::to_string(at.y), std::to_string(at.z),
+                                           "6", "0", "90", "0", "push", "0.00", "4.50"},
+                                          out));
+    EXPECT_EQ(1, out.at("hit_count").as_int64());
+    ASSERT_EQ("", aoe("circle", 3.0f, "knockdown:2"));
+    EXPECT_TRUE(std::any_of(alice->effects().begin(), alice->effects().end(),
+                            [](const EffectInstance &e) { return e.effect && e.effect->type() == EffectType::Knockdown; }));
+
+    // 5. Fear: a Will save at the DC, else Frightened for the given seconds.
+    ASSERT_EQ("", aoe("circle", 3.0f, "fear:1:30"));
+    EXPECT_EQ(1u, out.at("saved").as_array().size());
+    EXPECT_EQ(0u, out.at("frightened").as_array().size());
+    ASSERT_EQ("", aoe("circle", 3.0f, "fear:99:30"));
+    EXPECT_EQ(1u, out.at("frightened").as_array().size());
+    EXPECT_TRUE(std::any_of(alice->effects().begin(), alice->effects().end(),
+                            [](const EffectInstance &e) { return e.effect && e.effect->type() == EffectType::Frightened; }));
+
+    // 6. Outside the area nothing lands; bad effect specs are refused; a lone
+    // unknown word still does nothing, as before.
+    out.clear();
+    ASSERT_EQ("", _session->hostSandboxOp({"aoe_resolve", "circle", std::to_string(at.x + 50.0f), std::to_string(at.y), std::to_string(at.z),
+                                           "3", "0", "360", "100", "damage+venom:5"},
+                                          out));
+    EXPECT_EQ(0, out.at("hit_count").as_int64());
+    EXPECT_EQ(460, alice->currentHitPoints());
+    EXPECT_NE("", aoe("circle", 3.0f, "damage+bogus"));
+    EXPECT_NE("", aoe("circle", 3.0f, "venom:9"));
+    EXPECT_NE("", aoe("circle", 3.0f, "venom"));
+    EXPECT_NE("", aoe("circle", 3.0f, "push"));
+    EXPECT_NE("", aoe("circle", 3.0f, "push:40"));
+    EXPECT_NE("", aoe("circle", 3.0f, "fear:0"));
+    EXPECT_NE("", aoe("circle", 3.0f, "damage:5"));
+    EXPECT_EQ("", aoe("circle", 3.0f, "bogus"));
+    EXPECT_EQ(0, out.at("hit_count").as_int64());
+    EXPECT_EQ(460, alice->currentHitPoints());
+}
+
 TEST_F(CoopHostileTest, sec1_empty_action_queue_steering_never_crashes_host) {
     traskJoins();
     join(1, "Guest");

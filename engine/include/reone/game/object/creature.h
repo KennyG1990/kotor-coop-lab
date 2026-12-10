@@ -697,6 +697,12 @@ public:
     void setMmoDamageMultiplier(float mult) {
         _mmoDamageMultiplier = std::isfinite(mult) ? std::clamp(mult, 0.25f, 5.0f) : 1.0f;
     }
+    // A host-tuned boss's flat attack and defence bonuses (coopsandbox
+    // tune_npc ab_bonus / ac_bonus), 0..20. Zero unless a host sets them.
+    int mmoAttackBonus() const { return _mmoAttackBonus; }
+    void setMmoAttackBonus(int bonus) { _mmoAttackBonus = std::clamp(bonus, 0, 20); }
+    int mmoDefenseBonus() const { return _mmoDefenseBonus; }
+    void setMmoDefenseBonus(int bonus) { _mmoDefenseBonus = std::clamp(bonus, 0, 20); }
     tactical::TacticalCombatState &tacticalState() { return _tacticalState; }
     const tactical::TacticalCombatState &tacticalState() const { return _tacticalState; }
 
@@ -1278,6 +1284,8 @@ private:
     bool _brainRepositioned {false};
     tactical::TacticalAIProfile _tacticalAIProfile {tactical::TacticalAIProfile::Default};
     float _mmoDamageMultiplier {1.0f};
+    int _mmoAttackBonus {0};
+    int _mmoDefenseBonus {0};
     tactical::TacticalCombatState _tacticalState;
     float _autoCombatIdle {0.0f};
     // Cancel Combat's hold, see isCombatHeld.
