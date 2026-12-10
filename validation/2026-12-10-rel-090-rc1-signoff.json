@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "spec": "REL-090",
+  "date": "2026-12-10",
+  "release_tag": "v0.9.0-rc1",
+  "prerelease": true,
+  "release_url": "https://github.com/KennyG1990/kotor-unscripted/releases/tag/v0.9.0-rc1",
+  "lab_commit": "89a06e61f488de81c7e01bd246ac1f4a1aeb3da9",
+  "engine_sha256": "0722c9da429168100ad1d620e9d44658a703903e58b07ad6c11f2cb719cb9183",
+  "status": "PARTIAL_RC1_PUBLISHED",
+  "ui_signoff_ref": "validation/2026-12-10-load1-load2-launcher-ui-signoff.json",
+  "chaos_phase_a_ref": "validation/2026-12-10-chaos-1-phase-a-soak.json",
+  "package_outputs": {
+    "installer_exe": "KotOR-Unscripted-Setup-v0.9.0-rc1.exe",
+    "installer_bytes": 56593331,
+    "portable_zip": "KotOR-Unscripted-v0.9.0-rc1.zip",
+    "portable_zip_bytes": 56103835,
+    "assets_uploaded": 4
+  },
+  "sfx_unpack_verification": {
+    "command": "Start-Process -FilePath ...KotOR-Unscripted-Setup-v0.9.0-rc1.exe -ArgumentList @('--unpack-to', $tmpDir, '--no-launch') -Wait -PassThru",
+    "exit_code": 0,
+    "build_version_present": true,
+    "third_party_notices_present": true,
+    "engine_json_present": true,
+    "host_engine_sha256": "0722c9da429168100ad1d620e9d44658a703903e58b07ad6c11f2cb719cb9183",
+    "join_engine_sha256": "0722c9da429168100ad1d620e9d44658a703903e58b07ad6c11f2cb719cb9183",
+    "unpacked_python_import_ok": true,
+    "orphan_engine_count": 0
+  },
+  "final_v090_gate": "Reserved until Claude merges MOUNT-2, FORMS-2..4, HOTBAR-2 onto main and CHAOS-1 Phase B + smoke_reone + friend_seat_bot_check pass."
+}

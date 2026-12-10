@@ -3,11 +3,11 @@ id: REL-090
 title: Launcher UI Full Signoff (KJK-T2-6/BRAND-1/LOAD-2) & v0.9.0-alpha Release Cut
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: In Progress
 labels: release, ui, packaging, qa, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/kotor_player2/launcher_app.py, kotor-coop/kotor_player2/launcher_ui.html, kotor-coop/tools/package.py, kotor-coop/tools/publish_release.py
-commits: Pending implementation
-validation: Pending Chromium Launcher UI signoff + SFX installer unpack check + CHAOS-1 Phase B green
+commits: Tagged v0.9.0-rc1 at 89a06e6 (prerelease published; final v0.9.0 pending Claude convergence)
+validation: PARTIAL (v0.9.0-rc1 prerelease VERIFIED via Chromium UI + SFX unpack SHA-256 parity in validation/2026-12-10-rel-090-rc1-signoff.json; final v0.9.0 awaits MOUNT-2 + FORMS-2..4 + HOTBAR-2 + CHAOS-1 Phase B)
 ---
 
 # [REL-090] Launcher UI Full Signoff (KJK-T2-6/BRAND-1/LOAD-2) & v0.9.0-alpha Release Cut
@@ -44,6 +44,7 @@ Multiple `v0.9.0` Launcher features (`KJK-T2-6` join codes, `BRAND-1` Persistent
 
 ## Validation
 
-- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_launcher_*.py`
-- `browser` subagent (`Model="flash"`) live Chromium verification across Launcher UI panels confirmed via `BROWSER_HOST_FACTS`.
-- `Start-Process -Wait -PassThru` isolated installer unpack test + `tools/smoke_reone.py` (`free` & `story`) + `tools/friend_seat_bot_check.py` on the exact packaged SHA-256 build.
+- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_launcher_*.py` -> `54 passed in 58.11s` (`validation/2026-12-10-load1-load2-launcher-ui-signoff.json`).
+- `browser` subagent (`Model="flash"`) live Chromium verification across all 4 interactive Launcher panels (`KJK-T2-6`, `BRAND-1`, `START-1`, `SCALE-1`, `LOAD-2` healthy + fatal) verified with `0` console errors and `0` failed requests (`BROWSER_HOST_FACTS` confirmed).
+- `v0.9.0-rc1` Pre-Release (`VERIFIED` in `validation/2026-12-10-rel-090-rc1-signoff.json`, tagged at `89a06e6`): `tools/package.py` built `KotOR-Unscripted-Setup-v0.9.0-rc1.exe` (`56,593,331` B) & `.zip` (`56,103,835` B); synchronous PowerShell `Start-Process --unpack-to --no-launch -Wait -PassThru` exited `0` with matching SHA-256 `0722c9da429168100ad1d620e9d44658a703903e58b07ad6c11f2cb719cb9183` on unpacked `play/fork/{host,join}/engine.exe`, valid `build-version.json` & `LICENSES/THIRD-PARTY.txt`, `UNPACKED_PYTHON_OK True`, and `ORPHAN_ENGINE_COUNT=0`; published prerelease (`4` assets, `prerelease=True`) at `https://github.com/KennyG1990/kotor-unscripted/releases/tag/v0.9.0-rc1`.
+- Final non-prerelease `v0.9.0` stays gated until Claude merges `MOUNT-2`, `FORMS-2..4`, and `HOTBAR-2` onto `main`, and `CHAOS-1` Phase B + `tools/smoke_reone.py` (`free` & `story`) + `tools/friend_seat_bot_check.py` pass on that exact build.
