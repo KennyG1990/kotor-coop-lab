@@ -18,6 +18,7 @@ from . import conviction
 from . import diary as diaries
 from . import duel
 from . import epilogue
+from . import force_bond
 from . import interject
 from . import jedi
 from . import legends
@@ -1049,6 +1050,30 @@ class Player2Client:
                                 jedi.check_jedi_class, temperature=0.7, max_tokens=500,
                                 failed='They chose no Jedi tradition.')
 
+    def force_bond_offer(self, profile, own=None, partner=''):
+        """Ask whether the Force-using companion agrees to open a Force-Bond (force_bond.py)."""
+        trust = int(((profile.get('bond') or {}).get('trust')) if isinstance(profile.get('bond'), dict) else 25)
+        state = force_bond.clean_state(profile.get('force_bond'))
+        messages = force_bond.offer_messages(
+            briefing(profile, full_life=False), can_do(own) if own else '',
+            trust=trust, partner=partner, state=state)
+        return self._structured(messages, 'companion_force_bond', force_bond.BOND_OFFER_SCHEMA, 'companion-intent',
+                                lambda value: force_bond.check_bond_answer(value, trust=trust, is_offer=True),
+                                temperature=0.7, max_tokens=600,
+                                failed='They could not answer the Force-Bond offer.')
+
+    def force_bond_checkin(self, profile, own=None, partner=''):
+        """Ask whether the bonded companion still consents to keeping the Force-Bond (force_bond.py)."""
+        trust = int(((profile.get('bond') or {}).get('trust')) if isinstance(profile.get('bond'), dict) else 25)
+        state = force_bond.clean_state(profile.get('force_bond'))
+        messages = force_bond.checkin_messages(
+            briefing(profile, full_life=False), can_do(own) if own else '',
+            trust=trust, partner=partner, state=state)
+        return self._structured(messages, 'companion_force_bond', force_bond.BOND_CHECKIN_SCHEMA, 'companion-intent',
+                                lambda value: force_bond.check_bond_answer(value, trust=trust, is_offer=False),
+                                temperature=0.7, max_tokens=600,
+                                failed='They could not answer how the Force-Bond sits with them.')
+
     def interject_line(self, profile, *, partner='', area='', speaker='', npc_words='', recent=(), remote=False):
         """Background check whether to whisper one terse aside during a canon NPC conversation (interject.py)."""
         messages = interject.interject_messages(
@@ -1656,6 +1681,9 @@ class Player2Client:
         standing = standing_lines(profile, reading.get('ask'), unread=not reading, now=pressing(context),
                                   seen=seen_of_partner(profile, context), elsewhere=alternatives(context))
         packet.add('standing', standing + '\n\n' if standing else '')
+        bond_losses = context.pop('_bond_losses', None) or ()
+        bond_text = force_bond.bond_brief(profile, context, recent_losses=bond_losses)
+        packet.add('force_bond', bond_text + '\n\n' if bond_text else '')
         packet.add('inner', inner_lines(profile) + '\n\n' if inner_lines(profile) else '', keep=False, rank=3)
             # What has passed between them, as the game recorded it, with every reply: a claim, a question about it, or
             # a line typed to look like the game's own note (seen in a hidden game, 2026-11-22: read as something that
@@ -1701,7 +1729,8 @@ class Player2Client:
         turns = placed_turns(profile['history'][keep_turns:], context.get('module'))
         # A hurt that is still with them comes in with the player's own line, as a stage direction. It is not kept
         # in the conversation: only what was said is.
-        mood = '' if message.startswith('[') else '\n'.join(x for x in (mood_stage(profile), since_note(since)) if x)
+        bvoice = '' if message.startswith('[') else force_bond.distant_voice_note(profile, context)
+        mood = '' if message.startswith('[') else '\n'.join(x for x in (mood_stage(profile), since_note(since), bvoice) if x)
         messages = [dict(role='system',content=rules)] + turns + [dict(role='user',content=with_mood(mood, message))]
         if not talk:
             return messages, 'companion_decision', schema, decision_with_inner, 1100, 'No intent was applied.'

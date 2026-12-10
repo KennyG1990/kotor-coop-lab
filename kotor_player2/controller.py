@@ -21,6 +21,7 @@ from . import bench
 from . import bouts
 from . import conviction
 from . import epilogue
+from . import force_bond
 from . import heal
 from . import interject
 from . import jedi
@@ -490,6 +491,7 @@ class Controller:
         # the journal: only what they have told the player of it, in their own words
         result['profile'].pop('_jedi_roll',None)
         result['profile']['jedi']=jedi.panel_view(result['profile'].get('jedi'))
+        result['profile']['force_bond']=force_bond.panel_view(result['profile'].get('force_bond'))
         result['profile']['life']=dict(written=len(life.get('chapters') or {}),of=len(CHAPTER_KEYS),
                                        journal=journal(result['profile'])) if isinstance(life,dict) else None
         result['profile']['bond_words']=bond_seen(result['profile'].get('bond'))  # for the panel; worked out, not saved
@@ -910,6 +912,10 @@ class Controller:
                 since=self._since_they_spoke(record,context)
                 if since:
                     context=dict(context,_since=since)
+            if (profile.get('force_bond') or {}).get('status')=='active' and int((profile.get('force_bond') or {}).get('tier') or 0)>=3:
+                fell_rows=record.select(kinds=('fell',),limit=2)
+                if fell_rows:
+                    context=dict(context,_bond_losses=[e['text'] for e in fell_rows])
             mode=profile.get('long_memory','full')
             now=record.last_played or 0
             held=None
@@ -2385,9 +2391,11 @@ class Controller:
             self.played_unsaved+=min(max(now-self.last_play_tick,0),PLAY_TICK_MOST)
         self.last_play_tick=now
         if self.played_unsaved>=PLAY_SAVE_SECONDS or (save and self.played_unsaved>0):
-            self.profile.add_played(self.played_unsaved)
+            added=self.played_unsaved
+            self.profile.add_played(added)
             self.played_unsaved=0.0
             self.profile.trust_by_time()  # time together with no cause for doubt earns trust, slowly
+            force_bond.tick_bond_progress(self,added,self.state.get('context') or {})
 
     def _refused(self,message,reply):
         """Asked something that would cost them, or threatened, and nothing was done in the game. Whether that was
@@ -3961,6 +3969,9 @@ class Controller:
         if isinstance(message,tuple) and message[0] in ('jedi_probe','jedi_trial_meditate'):
             jedi.finish_pending(self,message[0],future,epoch,message[1])
             return
+        if isinstance(message,tuple) and message[0] in ('bond_offer','bond_checkin'):
+            force_bond.finish_pending(self,message[0],future,epoch,message[1])
+            return
         if isinstance(message,tuple) and message[0]=='part_ways':
             self._finish_part_ways(future,epoch,message[1])
             return
@@ -4184,6 +4195,7 @@ class Controller:
         prof=self.profile.snapshot()
         place=getattr(self.bridge,'last_place',None) or {}
         extra.extend(jedi.extra_talk_rows(self))
+        extra.extend(force_bond.extra_talk_rows(self))
         wb=bench.nearby_workbench(ctx)
         if wb:
             extra.append((dict(label=bench.BENCH_TALK_LABEL,line=bench.BENCH_TALK_SAID,end=True),
@@ -4871,6 +4883,8 @@ class Controller:
             except ValueError as error:
                 self._set(last_action='Could not trade with the merchant: '+str(error)[:120])
         elif jedi.handle_talk_choice(self,done,context):
+            pass
+        elif force_bond.handle_talk_choice(self,done,context):
             pass
         elif bouts.handle_talk_choice(self,done,context):
             pass

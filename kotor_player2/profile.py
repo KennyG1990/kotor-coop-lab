@@ -610,7 +610,9 @@ class ProfileStore:
             self.data['thread'] = clean_thread(self.data.get('thread'))  # the hidden answer (thread.py), or not written yet
             self.data['quest'] = clean_quest(self.data.get('quest'))  # their own quest after the rest of it (quest.py), or none
             from . import jedi as jedi_mod
+            from . import force_bond as force_bond_mod
             self.data['jedi'] = jedi_mod.clean_state(self.data.get('jedi'))
+            self.data['force_bond'] = force_bond_mod.clean_state(self.data.get('force_bond'))
             if not isinstance(self.data.get('_jedi_roll'), dict):
                 self.data['_jedi_roll'] = None
             if not isinstance(self.data.get('conviction_moves'), list):
@@ -647,7 +649,9 @@ class ProfileStore:
                              diary_mark=0, loyalty=None, quest=None, jedi=None, _jedi_roll=None, conviction_moves=[], milestones_seen=[],
                              letters_sent=[], tts=True, stt=False, voice_id='', voice_tts=None, passed=[])
             from . import jedi as jedi_mod
+            from . import force_bond as force_bond_mod
             self.data['jedi'] = jedi_mod.default_state()
+            self.data['force_bond'] = force_bond_mod.default_state()
         # Where the game stands in the journey, and where their state at each such point is kept (timeline.py). Both
         # are set by whoever runs them in a game; without them a profile is only as it is now.
         self.timeline = None
@@ -1405,6 +1409,13 @@ class ProfileStore:
             self.data['jedi'] = jedi_mod.clean_state(state)
             self._save()
             return copy.deepcopy(self.data['jedi'])
+
+    def set_force_bond(self, state):
+        from . import force_bond as force_bond_mod
+        with self.lock:
+            self.data['force_bond'] = force_bond_mod.clean_state(state)
+            self._save()
+            return copy.deepcopy(self.data['force_bond'])
 
     def set_life_chapter(self, key, chapter):
         with self.lock:

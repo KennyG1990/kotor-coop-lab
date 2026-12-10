@@ -1235,6 +1235,34 @@ class GameBridge:
             return False
         return True
 
+    def shift_player_alignment(self,delta):
+        """Shift the host player's alignment directly via `setalign` (fallback `k_act_darkmed`), clamped to 0..100."""
+        move=int(delta or 0)
+        if not self.host or move==0:
+            return dict(was=None,now=None,applied=False,method='none')
+        stats={}
+        try:
+            stats=self.player_stats() or {}
+        except (RuntimeError,OSError,ValueError):
+            stats={}
+        cur=stats.get('alignment')
+        if type(cur) is not int and isinstance(self.last_place,dict):
+            cur=self.last_place.get('playerAlignment')
+        was=int(cur) if type(cur) is int else 50
+        target=max(0,min(100,was+move))
+        leader_id=((self.last_context.get('leader') or {}).get('id')) if isinstance(self.last_context,dict) else None
+        actor_ref=f'@{int(leader_id)}' if type(leader_id) is int and leader_id>0 else (str(stats.get('tag') or '').strip())
+        if actor_ref and not actor_ref.startswith('@'):
+            actor_ref='@'+actor_ref
+        try:
+            cmd=f'setalign {target} {actor_ref}'.strip()
+            self.host.cmd(cmd)
+            return dict(was=was,now=target,applied=True,method='setalign')
+        except RuntimeError:
+            if move<0 and self.count_deed('k_act_darkmed'):
+                return dict(was=was,now=max(0,was+move),applied=True,method='k_act_darkmed')
+            return dict(was=was,now=was,applied=False,method='none')
+
     def player_stats(self):
         """What the game's conversation checks read from the player's character, or None on an engine without it."""
         try:

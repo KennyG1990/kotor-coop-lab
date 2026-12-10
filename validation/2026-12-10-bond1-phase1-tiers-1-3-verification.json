@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "BOND-1"
+  ],
+  "phase": "Phase 1 (cleared Tiers 1-3: location sense, distant voice, emotion/condition/drift sense)",
+  "deferred": "Phase 2 combat-boon tiers (5, 7, 8, 10) and C++ coopbond remain deferred awaiting Ken on North Star companion principle 2 (#182 ruling #8).",
+  "status": "VERIFIED",
+  "checks": {
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_force_bond.py",
+        "tests/test_jedi.py",
+        "tests/test_talk.py",
+        "tests/test_inner.py",
+        "tests/test_rebalance.py",
+        "tests/test_alignment.py",
+        "tests/test_reactance.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 257,
+      "total_failed": 0
+    },
+    "live_llm_probe": {
+      "passed": true,
+      "provider": "player2",
+      "model": "gpt-oss-120b",
+      "checks": [
+        "force_bond_offer returned schema-valid willing=true in-character response without leaked stats or DCs",
+        "force_bond_checkin returned schema-valid willing=true response",
+        "Tier-3 decide() surfaced distant-voice cue and partner condition sense cleanly in-character without coordinate/HP/number leaks"
+      ]
+    },
+    "unbonded_prompt_parity": {
+      "passed": true,
+      "verified_byte_identical_decision_messages": true,
+      "cpp_overlap": "none"
+    }
+  }
+}

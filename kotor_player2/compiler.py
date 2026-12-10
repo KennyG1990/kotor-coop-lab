@@ -35,6 +35,7 @@ ALLOWANCES = dict(
     companion_trade=10000,
     companion_jedi_lesson=9500,
     companion_jedi_class=9500,
+    companion_force_bond=9500,
     companion_part_ways=7500,
     companion_conviction=6500,
     companion_epilogue=6500,

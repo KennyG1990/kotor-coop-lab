@@ -3,11 +3,11 @@ id: BOND-1
 title: Force-Bond Tiers Between the Player and a Force-Using Player2 Companion (SW5e Force-Bond)
 repo: kotor-unscripted
 milestone: v0.10.0-conquest-and-ailive
-status: Todo
+status: In Progress
 labels: enhancement, companions, ai, force-powers, co-op, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/kotor_player2/{jedi.py,profile.py,loyalty.py,controller.py,engine.py}; kotor-coop/engine/{src/libs/game/coopgame.cpp,src/libs/game/object/creature.cpp,src/libs/game/action/castspellatobject.cpp}; SW5e (sw5e.com), Variant Rules, Force-Bond, as inspiration
+source_ref: kotor-coop/kotor_player2/{force_bond.py,profile.py,engine.py,player2.py,compiler.py,controller.py}; kotor-coop/engine/{src/libs/game/coopgame.cpp,src/libs/game/object/creature.cpp,src/libs/game/action/castspellatobject.cpp}; SW5e (sw5e.com), Variant Rules, Force-Bond, as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (Tiers 1-3) VERIFIED (validation/2026-12-10-bond1-phase1-tiers-1-3-verification.json); Phase 2 (Tiers 5/7/8/10) deferred awaiting Ken on North Star principle 2 (#182 ruling #8)
 ---
 
 # [BOND-1] Force-Bond Tiers Between the Player and a Force-Using Player2 Companion (SW5e Force-Bond)
@@ -76,5 +76,5 @@ Conversions are COMBAT-2's: one reaction per 3 s round, fired automatically by t
 
 ## Validation
 
-- pytest for `force_bond.py` (eligibility, progress maths, band pause, breaking) and the controller flow with Player2 answering (not a scripted stand-in), on the model Ken names.
-- GTests for `coopbond` (inert without a call), tier 7, 8 and 10 hooks. After the engine change: `tools/smoke_reone.py` (free and story) and `tools/friend_seat_bot_check.py`.
+- pytest for `force_bond.py` (eligibility, progress maths, band pause, breaking) and the controller flow with Player2 answering (not a scripted stand-in), on the model Ken names. **Phase 1 (cleared Tiers 1-3: location, distant voice, emotion/condition/drift sense, forced `-10` shift & Will saves) VERIFIED** via `tests/test_force_bond.py` and live-LLM probe (`validation/2026-12-10-bond1-phase1-tiers-1-3-verification.json`).
+- **Phase 2 (Tiers 5, 7, 8, 10 combat boons & C++ `coopbond`):** Remains **deferred/In Progress** awaiting Ken's decision on North Star companion principle 2 (#182 ruling #8) before touching `engine/`.
