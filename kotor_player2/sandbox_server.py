@@ -240,6 +240,7 @@ class SandboxServerConfig:
     single_port_mux: bool = False
     enforce_raid_level_gate: bool = True
     enforce_raid_attunement: bool = True
+    gear_attunement_enabled: bool = False
     auto_update_enabled: bool = False
     auto_report_crashes: bool = False
     github_repo: str = 'KennyG1990/kotor-unscripted'
@@ -336,6 +337,7 @@ class SandboxServerConfig:
         self.single_port_mux = bool(self.single_port_mux)
         self.enforce_raid_level_gate = bool(self.enforce_raid_level_gate)
         self.enforce_raid_attunement = bool(self.enforce_raid_attunement)
+        self.gear_attunement_enabled = bool(getattr(self, 'gear_attunement_enabled', False))
         self.auto_update_enabled = bool(self.auto_update_enabled)
         self.auto_report_crashes = bool(self.auto_report_crashes)
         try:

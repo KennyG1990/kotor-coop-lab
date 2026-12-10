@@ -3,11 +3,11 @@ id: GEAR-3
 title: Attunement Slots for Top-Tier Gear (Optional Server Rule, Level-Scaled Slots, Unattuned Items Run Attenuated)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, crafting, economy, d20, spec-sheet, repo:kotor-unscripted
-source_ref: kotor-coop/engine/{include/reone/game/object/item.h,src/libs/game/object/item.cpp,src/libs/game/coopfree.cpp}; kotor-coop/kotor_player2/{mmo_crafting.py,mmo_raids.py,mmo_economy.py,mmo_chat_commands.py}; SW5e (sw5e.com), Enhanced Items: Attunement, as inspiration
+source_ref: kotor-coop/engine/{include/reone/game/object/item.h,src/libs/game/object/item.cpp,src/libs/game/coopfree.cpp}; kotor-coop/kotor_player2/{sandbox_server.py,mmo_crafting.py,mmo_economy.py}; SW5e (sw5e.com), Enhanced Items: Attunement, as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (pure-Python Keyed gear slots/costs, gear_attunement_enabled default False, short-rest keying, trade/bank unkeying, respec trim, workbench ModMenu) VERIFIED (validation/2026-12-10-gear3-phase1-keyed-gear-verification.json); Phase 2 C++ item.h/item.cpp/coopfree.cpp item_attune awaits COMBAT-2 / #155
 ---
 
 # [GEAR-3] Attunement Slots for Top-Tier Gear
@@ -83,4 +83,5 @@ Naming collision, flagged for Ken: RAID-1 already uses "attunement" for raid acc
 
 ## Validation
 
-- Pending: a C++ test that `isAttenuated()` honours the new flags and that `take_item` clears `kCraftFlagAttuned`; `tests/test_mmo_crafting.py` for slots, costs and the off-by-default path; a 2-client trade probe in a hidden game.
+- pytest: `tests/test_gear_attunement.py` (off-by-default parity, slots, costs, 3/3 Lv6 refusal, durability attenuation, companion check, trade/bank unkeying, respec level-down trim, and "Keyed" workbench ModMenu — **Phase 1 VERIFIED**, `validation/2026-12-10-gear3-phase1-keyed-gear-verification.json`).
+- **Phase 2 (C++ `item.h`/`item.cpp` `kCraftFlagRequiresAttunement`/`kCraftFlagAttuned`, `isAttenuated()`, `coopfree.cpp` `item_attune` & `take_item` unkeying, 2-client hidden-game trade probe):** Awaits `COMBAT-2` & `#155` C++ lane.

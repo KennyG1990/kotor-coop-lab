@@ -62,6 +62,14 @@ MAX_OPEN_WORK_ORDERS_PER_PLAYER = 3
 TERMINAL_WORK_ORDER_RETENTION_SEC = 14 * 86400.0
 MAX_TERMINAL_WORK_ORDERS = 250
 
+# Craft flag bitmask shared with reone Item::Flags (`GEAR-3` uses bits 3-4)
+CRAFT_FLAG_CORRUPTED = 1 << 0
+CRAFT_FLAG_MASTERWORK = 1 << 1
+CRAFT_FLAG_ATTENUATED = 1 << 2
+CRAFT_FLAG_REQUIRES_ATTUNEMENT = 1 << 3
+CRAFT_FLAG_ATTUNED = 1 << 4
+GEAR_ATTUNE_MAX_LEVEL_TABLE = ((4, 2), (8, 3), (12, 4), (16, 5))
+
 CRAFT_SPECIALIZATIONS: dict[str, dict] = {
     'artifice': {
         'name': 'Artifice',
@@ -651,6 +659,130 @@ def derive_quality_tier(quality: int, stability: int) -> str:
     return 'Standard'
 
 
+def gear_attune_enabled(daemon) -> bool:
+    """Return True when the optional `gear_attunement_enabled` server rule is enabled."""
+    return bool(getattr(getattr(daemon, 'config', None), 'gear_attunement_enabled', False))
+
+
+def gear_attune_slots(level: int) -> int:
+    """SW5e-aligned Keyed Gear slot count mirroring COMBAT-2 proficiency (+2..+6)."""
+    lvl = max(1, int(level or 1))
+    for cutoff, slots in GEAR_ATTUNE_MAX_LEVEL_TABLE:
+        if lvl <= cutoff:
+            return slots
+    return 6
+
+
+def gear_attune_cost(
+    *,
+    tier: str = 'Standard',
+    quality: int = 0,
+    catalyst_id: str | None = None,
+    is_raid_unique: bool = False,
+) -> int:
+    """Slot cost: Standard/Fine/Superior = 1; Masterwork/Top/Catalyst/RAID-2 = 2."""
+    if is_raid_unique or bool(catalyst_id) or int(quality or 0) >= 910:
+        return 2
+    t = str(tier or '').strip()
+    if t == 'Masterwork' or (t == 'Corrupted' and int(quality or 0) >= 850):
+        return 2
+    return 1
+
+
+def item_requires_gear_attune(
+    *,
+    gear_attunement_enabled: bool = False,
+    tier: str = 'Standard',
+    quality: int = 0,
+    props=(),
+    frame_key: str = '',
+    catalyst_id: str | None = None,
+    crystal_grade: str = '',
+    implant_modules: int = 0,
+    is_raid_unique: bool = False,
+    is_forged: bool = True,
+) -> bool:
+    """Return True iff `gear_attunement_enabled` is on and the item qualifies for keying."""
+    if not gear_attunement_enabled:
+        return False
+    if not is_forged and not is_raid_unique:
+        return False
+    if is_raid_unique or bool(catalyst_id):
+        return True
+    t = str(tier or '').strip()
+    q = int(quality or 0)
+    if t == 'Masterwork' or q >= 850:
+        return True
+    if any(isinstance(p, dict) and p.get('kind') == 'bonus_feat' for p in (props or ())):
+        return True
+    if str(crystal_grade or '').strip().lower() in ('journeyman', 'adept', 'master', 'ancient'):
+        return True
+    if int(implant_modules or 0) >= 3:
+        return True
+    if str(frame_key or '').strip().lower() in ('lightsaber', 'shortsaber') and q >= 720 and t not in ('Degraded', 'Corrupted'):
+        return True
+    return False
+
+
+def is_item_effectively_attenuated(item_meta: dict, *, gear_attunement_enabled: bool = False) -> bool:
+    """True when durability < 20 OR (rule enabled and item requires keying without being keyed)."""
+    if not isinstance(item_meta, dict):
+        return False
+    dur = int(item_meta.get('durability') if item_meta.get('durability') is not None else 100)
+    if dur < 20:
+        return True
+    if not gear_attunement_enabled:
+        return False
+    flags = int(item_meta.get('flags') or 0)
+    req = bool(item_meta.get('requires_attunement') or (flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT))
+    if not req:
+        return False
+    keyed = bool(item_meta.get('attuned') or (flags & CRAFT_FLAG_ATTUNED))
+    return not keyed
+
+
+def gear_attune_companion_check(
+    level: int,
+    items: list[dict],
+    *,
+    gear_attunement_enabled: bool = True,
+) -> dict:
+    """Evaluate Keyed Gear slot budget for Player2 companion equipment (`kotor_player2/` only)."""
+    cap = gear_attune_slots(level)
+    if not gear_attunement_enabled:
+        return {'cap': cap, 'used': 0, 'within_cap': True, 'overflow_ids': []}
+    keyed = [
+        it for it in (items or ())
+        if isinstance(it, dict)
+        and (it.get('requires_attunement') or (int(it.get('flags') or 0) & CRAFT_FLAG_REQUIRES_ATTUNEMENT))
+        and (it.get('attuned') or (int(it.get('flags') or 0) & CRAFT_FLAG_ATTUNED))
+    ]
+    used = sum(
+        gear_attune_cost(
+            tier=str(it.get('tier') or 'Standard'),
+            quality=int(it.get('quality') or 0),
+            catalyst_id=it.get('catalyst_id'),
+            is_raid_unique=bool(it.get('is_raid_unique')),
+        )
+        for it in keyed
+    )
+    overflow_ids: list[str] = []
+    if used > cap:
+        running = used
+        for it in sorted(keyed, key=lambda r: float(r.get('attuned_at') or 0.0), reverse=True):
+            if running <= cap:
+                break
+            cost = gear_attune_cost(
+                tier=str(it.get('tier') or 'Standard'),
+                quality=int(it.get('quality') or 0),
+                catalyst_id=it.get('catalyst_id'),
+                is_raid_unique=bool(it.get('is_raid_unique')),
+            )
+            running -= cost
+            overflow_ids.append(str(it.get('craft_id') or it.get('resref') or ''))
+    return {'cap': cap, 'used': used, 'within_cap': used <= cap, 'overflow_ids': overflow_ids}
+
+
 def derive_forged_properties(
     *,
     frame_key: str,
@@ -660,6 +792,9 @@ def derive_forged_properties(
     catalyst_id: str | None = None,
     essence_id: str | None = None,
     feat_key: str | None = None,
+    gear_attunement_enabled: bool = False,
+    crystal_grade: str = '',
+    implant_modules: int = 0,
 ) -> tuple[list[dict], int, str]:
     """Translate synthesis Quality, Stability, 3 Sub-Components, Essence, Catalyst & Feat into bounded reone properties."""
     frame = CHASSIS_FRAMES[frame_key]
@@ -774,9 +909,20 @@ def derive_forged_properties(
 
     flags = 0
     if masterwork:
-        flags |= 2  # kCraftFlagMasterwork
+        flags |= CRAFT_FLAG_MASTERWORK
     if corrupted:
-        flags |= 1  # kCraftFlagCorrupted
+        flags |= CRAFT_FLAG_CORRUPTED
+    if item_requires_gear_attune(
+        gear_attunement_enabled=gear_attunement_enabled,
+        tier=tier,
+        quality=quality,
+        props=props,
+        frame_key=frame_key,
+        catalyst_id=catalyst_id,
+        crystal_grade=crystal_grade,
+        implant_modules=implant_modules,
+    ):
+        flags |= CRAFT_FLAG_REQUIRES_ATTUNEMENT
     return props[:6], flags, tier
 
 
@@ -1937,6 +2083,7 @@ class CraftingManager:
         frame = CHASSIS_FRAMES[fkey]
         quality = int(sess['quality'])
         stability = int(sess['stability'])
+        attune_on = gear_attune_enabled(daemon)
         props, flags, tier = derive_forged_properties(
             frame_key=fkey,
             quality=quality,
@@ -1945,6 +2092,7 @@ class CraftingManager:
             catalyst_id=sess.get('catalyst_id'),
             essence_id=sess.get('essence_id'),
             feat_key=sess.get('feat_key'),
+            gear_attunement_enabled=attune_on,
         )
         wo_id = str(sess.get('work_order_id') or '').strip()
         gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
@@ -2076,6 +2224,13 @@ class CraftingManager:
                 'quality': quality,
                 'tier': tier,
                 'flags': flags,
+                'catalyst_id': cat or '',
+                'requires_attunement': bool(flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT),
+                'attune_cost': gear_attune_cost(tier=tier, quality=quality, catalyst_id=cat),
+                'attuned': False,
+                'attuned_by': '',
+                'attuned_at': 0.0,
+                'pending_attune_by': '',
                 'durability': 100,
                 'props': props,
                 'forge_spec': spec,
@@ -3131,6 +3286,338 @@ class CraftingManager:
             note += f' +{preserved_overflow} units vaulted'
         return True, f"[HARVESTER PACKED] {pname} reclaimed {removed['harvester_id']} deed ({note.strip() or 'hopper empty'})."
 
+    # -----------------------------------------------------------------------
+    # GEAR-3: Keyed Gear (`gear_attune`) Slot Budgets & Short-Rest Keying
+    # -----------------------------------------------------------------------
+
+    def _live_craft_ids_for_player(self, daemon, guest_entry: dict | None, pname: str) -> set[str] | None:
+        if daemon is None or guest_entry is None:
+            return None
+        try:
+            _, inv_items = econ.inspect_inventory(daemon, guest_entry, pname)
+            return {
+                str(it.get('craftId') or '').strip()
+                for it in (inv_items or ())
+                if str(it.get('craftId') or '').strip()
+            }
+        except Exception:
+            return None
+
+    def _owned_keyable_ledger_items_unlocked(
+        self,
+        pname: str,
+        live_cids: set[str] | None = None,
+    ) -> list[dict]:
+        pkey = str(pname or '').strip().lower()
+        out = []
+        for cid, led in (self.data.get('crafted_ledger') or {}).items():
+            if not isinstance(led, dict):
+                continue
+            if str(led.get('owner') or '').strip().lower() != pkey:
+                continue
+            if live_cids is not None and str(cid) not in live_cids:
+                continue
+            flags = int(led.get('flags') or 0)
+            req = bool(led.get('requires_attunement') or (flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT))
+            if req:
+                out.append(led)
+        return out
+
+    @staticmethod
+    def _ledger_attune_cost(led: dict) -> int:
+        if led.get('attune_cost') is not None:
+            return max(1, int(led.get('attune_cost') or 1))
+        return gear_attune_cost(
+            tier=str(led.get('tier') or 'Standard'),
+            quality=int(led.get('quality') or 0),
+            catalyst_id=led.get('catalyst_id') or None,
+            is_raid_unique=bool(led.get('is_raid_unique')),
+        )
+
+    def player_gear_attune_summary(self, daemon, guest_entry: dict | None, pname: str) -> dict:
+        enabled = gear_attune_enabled(daemon)
+        lvl = (
+            daemon._effective_level(guest_entry)
+            if (daemon is not None and guest_entry is not None and hasattr(daemon, '_effective_level'))
+            else 1
+        )
+        cap = gear_attune_slots(lvl)
+        live_cids = self._live_craft_ids_for_player(daemon, guest_entry, pname)
+        with self.lock:
+            self._load_unlocked()
+            items = [dict(led) for led in self._owned_keyable_ledger_items_unlocked(pname, live_cids)]
+        pkey = str(pname or '').strip().lower()
+        used = 0
+        attuned_ids: list[str] = []
+        pending_ids: list[str] = []
+        for led in items:
+            cost = self._ledger_attune_cost(led)
+            flags = int(led.get('flags') or 0)
+            is_att = bool((led.get('attuned') or (flags & CRAFT_FLAG_ATTUNED)) and str(led.get('attuned_by') or pname).lower() == pkey)
+            is_pend = bool(str(led.get('pending_attune_by') or '').strip().lower() == pkey)
+            if is_att:
+                used += cost
+                attuned_ids.append(str(led['craft_id']))
+            elif is_pend:
+                used += cost
+                pending_ids.append(str(led['craft_id']))
+        return {
+            'enabled': enabled,
+            'level': lvl,
+            'cap': cap,
+            'used': used,
+            'attuned_ids': attuned_ids,
+            'pending_ids': pending_ids,
+            'items': items,
+        }
+
+    def queue_gear_attune(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        craft_id: str,
+        *,
+        guest_origin: bool = False,
+    ) -> tuple[bool, str]:
+        if guest_origin:
+            return False, f"[KEYED] {pname}: guests cannot directly modify keyed gear slots."
+        if not gear_attune_enabled(daemon):
+            return False, f"[KEYED] {pname}: Keyed Gear rule is currently disabled on this server."
+        cid = str(craft_id or '').strip()
+        if not cid:
+            return False, f"[KEYED] {pname}: specify a valid forged item craft_id."
+        live_cids = self._live_craft_ids_for_player(daemon, guest_entry, pname)
+        lvl = (
+            daemon._effective_level(guest_entry)
+            if (daemon is not None and guest_entry is not None and hasattr(daemon, '_effective_level'))
+            else 1
+        )
+        cap = gear_attune_slots(lvl)
+        pkey = str(pname or '').strip().lower()
+        with self.lock:
+            self._load_unlocked()
+            led = (self.data.get('crafted_ledger') or {}).get(cid)
+            if not isinstance(led, dict):
+                return False, f"[KEYED] {pname}: unknown or non-forged item '{cid}'."
+            if str(led.get('owner') or '').strip().lower() != pkey:
+                return False, f"[KEYED] {pname}: item '{cid}' belongs to another player."
+            if live_cids is not None and cid not in live_cids:
+                return False, f"[KEYED] {pname}: item '{led.get('name', cid)}' is not in your inventory or equipped gear."
+            flags = int(led.get('flags') or 0)
+            req = bool(led.get('requires_attunement') or (flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT))
+            if not req:
+                return False, f"[KEYED] {pname}: '{led.get('name', cid)}' works at full power without keying."
+            if led.get('attuned') or (flags & CRAFT_FLAG_ATTUNED):
+                return False, f"[KEYED] {pname}: '{led.get('name', cid)}' is already keyed."
+            if str(led.get('pending_attune_by') or '').strip().lower() == pkey:
+                return False, f"[KEYED] {pname}: '{led.get('name', cid)}' is already queued for your next short rest."
+
+            owned = self._owned_keyable_ledger_items_unlocked(pname, live_cids)
+            used = sum(
+                self._ledger_attune_cost(row)
+                for row in owned
+                if (row.get('attuned') or (int(row.get('flags') or 0) & CRAFT_FLAG_ATTUNED))
+                or str(row.get('pending_attune_by') or '').strip().lower() == pkey
+            )
+            cost = self._ledger_attune_cost(led)
+            if (used + cost) > cap:
+                return (
+                    False,
+                    f"[KEYED] {pname}: no keyed slots left ({used}/{cap} keyed, '{led.get('name', cid)}' needs {cost}).",
+                )
+            led['pending_attune_by'] = pname
+            self._save_unlocked()
+        return (
+            True,
+            f"[KEYED QUEUED] {pname}: '{led.get('name', cid)}' ({cost} slot{'s' if cost != 1 else ''}) will key at your next short rest (120 s out of combat).",
+        )
+
+    def complete_short_rest_attunement(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        *,
+        now: float | None = None,
+    ) -> tuple[list[str], str]:
+        if not gear_attune_enabled(daemon):
+            return [], ''
+        ts = float(time.time() if now is None else now)
+        live_cids = self._live_craft_ids_for_player(daemon, guest_entry, pname)
+        lvl = (
+            daemon._effective_level(guest_entry)
+            if (daemon is not None and guest_entry is not None and hasattr(daemon, '_effective_level'))
+            else 1
+        )
+        cap = gear_attune_slots(lvl)
+        pkey = str(pname or '').strip().lower()
+        tref = econ._target_ref(guest_entry, pname) if guest_entry is not None else pname
+
+        keyed_now: list[str] = []
+        skipped_names: list[str] = []
+        with self.lock:
+            self._load_unlocked()
+            owned = self._owned_keyable_ledger_items_unlocked(pname, live_cids)
+            used = sum(
+                self._ledger_attune_cost(row)
+                for row in owned
+                if row.get('attuned') or (int(row.get('flags') or 0) & CRAFT_FLAG_ATTUNED)
+            )
+            for row in owned:
+                if str(row.get('pending_attune_by') or '').strip().lower() != pkey:
+                    continue
+                cost = self._ledger_attune_cost(row)
+                if (used + cost) <= cap:
+                    used += cost
+                    row['attuned'] = True
+                    row['attuned_by'] = pname
+                    row['attuned_at'] = ts
+                    row['pending_attune_by'] = ''
+                    row['flags'] = int(row.get('flags') or 0) | CRAFT_FLAG_ATTUNED
+                    if isinstance(row.get('forge_spec'), dict):
+                        row['forge_spec']['flags'] = int(row['forge_spec'].get('flags') or 0) | CRAFT_FLAG_ATTUNED
+                    keyed_now.append(str(row['craft_id']))
+                else:
+                    row['pending_attune_by'] = ''
+                    skipped_names.append(str(row.get('name') or row['craft_id']))
+            if keyed_now or skipped_names:
+                self._save_unlocked()
+
+        if daemon is not None and guest_entry is not None:
+            for cid in keyed_now:
+                try:
+                    daemon._sandbox_op('item_attune', tref, cid, 'on')
+                except RuntimeError:
+                    pass
+        if not keyed_now:
+            return [], ''
+        return keyed_now, f"[KEYED] {pname}: keyed {len(keyed_now)} item(s) after short rest ({used}/{cap} keyed)."
+
+    def unattune_gear(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        craft_id: str,
+        *,
+        guest_origin: bool = False,
+    ) -> tuple[bool, str]:
+        if guest_origin:
+            return False, f"[KEYED] {pname}: guests cannot directly unkey items."
+        cid = str(craft_id or '').strip()
+        if not cid:
+            return False, f"[KEYED] {pname}: specify a valid forged item craft_id."
+        pkey = str(pname or '').strip().lower()
+        tref = econ._target_ref(guest_entry, pname) if guest_entry is not None else pname
+        item_name = cid
+        with self.lock:
+            self._load_unlocked()
+            led = (self.data.get('crafted_ledger') or {}).get(cid)
+            if not isinstance(led, dict):
+                return False, f"[KEYED] {pname}: unknown or non-forged item '{cid}'."
+            if str(led.get('owner') or '').strip().lower() != pkey:
+                return False, f"[KEYED] {pname}: item '{cid}' belongs to another player."
+            item_name = str(led.get('name') or cid)
+            flags = int(led.get('flags') or 0)
+            was_keyed = bool(led.get('attuned') or (flags & CRAFT_FLAG_ATTUNED) or str(led.get('pending_attune_by') or '').strip().lower() == pkey)
+            if not was_keyed:
+                return False, f"[KEYED] {pname}: '{item_name}' is not currently keyed."
+            led['attuned'] = False
+            led['attuned_by'] = ''
+            led['attuned_at'] = 0.0
+            led['pending_attune_by'] = ''
+            led['flags'] = flags & ~CRAFT_FLAG_ATTUNED
+            if isinstance(led.get('forge_spec'), dict):
+                led['forge_spec']['flags'] = int(led['forge_spec'].get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
+            self._save_unlocked()
+
+        if daemon is not None and guest_entry is not None:
+            try:
+                daemon._sandbox_op('item_attune', tref, cid, 'off')
+            except RuntimeError:
+                pass
+        return True, f"[KEYED] {pname}: unkeyed '{item_name}'."
+
+    def clear_item_attunement(self, craft_id: str, *, reason: str = 'transferred') -> bool:
+        """Clear keying flags when a forged item changes hands or enters the Galactic Vault."""
+        cid = str(craft_id or '').strip()
+        if not cid:
+            return False
+        with self.lock:
+            self._load_unlocked()
+            led = (self.data.get('crafted_ledger') or {}).get(cid)
+            if not isinstance(led, dict):
+                return False
+            flags = int(led.get('flags') or 0)
+            changed = bool(
+                led.get('attuned')
+                or led.get('attuned_by')
+                or led.get('pending_attune_by')
+                or (flags & CRAFT_FLAG_ATTUNED)
+            )
+            led['attuned'] = False
+            led['attuned_by'] = ''
+            led['attuned_at'] = 0.0
+            led['pending_attune_by'] = ''
+            led['flags'] = flags & ~CRAFT_FLAG_ATTUNED
+            if isinstance(led.get('forge_spec'), dict):
+                led['forge_spec']['flags'] = int(led['forge_spec'].get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
+            if changed:
+                self._save_unlocked()
+            return changed
+
+    def enforce_level_cap_after_respec(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        new_level: int = 1,
+    ) -> list[str]:
+        """Unkey newest keyed items until total slot cost fits `gear_attune_slots(new_level)`."""
+        cap = gear_attune_slots(new_level)
+        pkey = str(pname or '').strip().lower()
+        tref = econ._target_ref(guest_entry, pname) if guest_entry is not None else pname
+        unkeyed: list[str] = []
+        with self.lock:
+            self._load_unlocked()
+            owned = self._owned_keyable_ledger_items_unlocked(pname)
+            # Clear pending queues first, then unkey newest keyed items until within cap
+            for row in owned:
+                if str(row.get('pending_attune_by') or '').strip().lower() == pkey:
+                    row['pending_attune_by'] = ''
+                    unkeyed.append(str(row['craft_id']))
+            active = [
+                row for row in owned
+                if row.get('attuned') or (int(row.get('flags') or 0) & CRAFT_FLAG_ATTUNED)
+            ]
+            used = sum(self._ledger_attune_cost(row) for row in active)
+            if used > cap:
+                active.sort(key=lambda r: float(r.get('attuned_at') or 0.0), reverse=True)
+                for row in active:
+                    if used <= cap:
+                        break
+                    used -= self._ledger_attune_cost(row)
+                    row['attuned'] = False
+                    row['attuned_by'] = ''
+                    row['attuned_at'] = 0.0
+                    row['flags'] = int(row.get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
+                    if isinstance(row.get('forge_spec'), dict):
+                        row['forge_spec']['flags'] = int(row['forge_spec'].get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
+                    cid = str(row['craft_id'])
+                    if cid not in unkeyed:
+                        unkeyed.append(cid)
+            if unkeyed:
+                self._save_unlocked()
+
+        if daemon is not None and guest_entry is not None:
+            for cid in unkeyed:
+                try:
+                    daemon._sandbox_op('item_attune', tref, cid, 'off')
+                except RuntimeError:
+                    pass
+        return unkeyed
+
 
 # ---------------------------------------------------------------------------
 # Live World Synchronization, ModMenuScreen Synthesis UI & Chat Commands
@@ -3641,6 +4128,87 @@ def open_forge_submenu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     )
 
 
+def open_gear_attune_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Workbench ModMenu page for Keyed Gear (`GEAR-3`, DIEGETIC-1 — no chat commands)."""
+    mgr = _craft_mgr(daemon)
+    summary = mgr.player_gear_attune_summary(daemon, guest_entry, pname)
+    items = list(summary.get('items') or ())
+    used = int(summary.get('used') or 0)
+    cap = int(summary.get('cap') or 2)
+    pkey = str(pname or '').strip().lower()
+
+    chunk_size = 3
+    total_pages = max(1, (len(items) + chunk_size - 1) // chunk_size)
+    pg = int(page) % total_pages
+    chunk = items[pg * chunk_size:(pg + 1) * chunk_size]
+
+    lines = [
+        f"Hero: {pname} (Lv {summary['level']})",
+        f"Keyed Slots: {used}/{cap} keyed",
+        f"Keying applies on short rest (120s OOC). Unkeying is instant.",
+    ]
+    rows: list[str] = []
+    actions = []
+    if not chunk:
+        lines.append('No Masterwork or high-grade forged gear requires keying.')
+        rows.append('1. View Gear Synthesis & Parts')
+        actions.append(lambda: open_forge_submenu(daemon, cid, pname, guest_entry))
+    else:
+        for idx, led in enumerate(chunk, 1):
+            cost = mgr._ledger_attune_cost(led)
+            flags = int(led.get('flags') or 0)
+            is_att = bool(led.get('attuned') or (flags & CRAFT_FLAG_ATTUNED))
+            is_pend = str(led.get('pending_attune_by') or '').strip().lower() == pkey
+            if is_att:
+                tag = 'KEYED'
+                rows.append(f"{idx}. Unkey {str(led.get('name') or led['craft_id'])[:30]} ({cost})"[:64])
+                actions.append(
+                    lambda kcid=str(led['craft_id']), c=int(cid), p=pname, g=guest_entry, cur_pg=pg: (
+                        daemon._say_to_player(p, g, mgr.unattune_gear(daemon, g, p, kcid)[1]),
+                        open_gear_attune_menu(daemon, c, p, g, page=cur_pg),
+                    )
+                )
+            elif is_pend:
+                tag = 'QUEUED'
+                rows.append(f"{idx}. Cancel Queue: {str(led.get('name') or led['craft_id'])[:26]}"[:64])
+                actions.append(
+                    lambda kcid=str(led['craft_id']), c=int(cid), p=pname, g=guest_entry, cur_pg=pg: (
+                        daemon._say_to_player(p, g, mgr.unattune_gear(daemon, g, p, kcid)[1]),
+                        open_gear_attune_menu(daemon, c, p, g, page=cur_pg),
+                    )
+                )
+            else:
+                tag = 'UNKEYED'
+                rows.append(f"{idx}. Key {str(led.get('name') or led['craft_id'])[:32]} ({cost} sl)"[:64])
+                actions.append(
+                    lambda kcid=str(led['craft_id']), c=int(cid), p=pname, g=guest_entry, cur_pg=pg: (
+                        daemon._say_to_player(p, g, mgr.queue_gear_attune(daemon, g, p, kcid)[1]),
+                        open_gear_attune_menu(daemon, c, p, g, page=cur_pg),
+                    )
+                )
+            lines.append(f"{idx}. {led.get('name', led['craft_id'])} [{tag}, {cost} sl]")
+
+    kit_cost = repair_cost_for(econ._daemon_price_multiplier(daemon))
+    rows.append(settings_page._clip_utf8(f"{len(rows) + 1}. Buy Master Repair Kit ({kit_cost} cr)", 64))
+    actions.append(lambda: daemon._say(mgr.buy_repair_kit(daemon, guest_entry, pname, 1)[1]))
+    if total_pages > 1:
+        nxt = (pg + 1) % total_pages
+        rows.append(f"{len(rows) + 1}. Next Page ({nxt + 1}/{total_pages}) >"[:64])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_gear_attune_menu(daemon, c, p, g, page=np))
+    else:
+        rows.append(f"{len(rows) + 1}. < Back to Master Workbench"[:64])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_workbench_menu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Keyed Gear',
+        'title': f'KEYED GEAR ({used}/{cap} KEYED)'[:40],
+        'text': settings_page._wrap_desc(lines, width=44).replace('—', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
 def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     mgr = _craft_mgr(daemon)
     if pname.lower() in mgr.sessions:
@@ -3658,6 +4226,17 @@ def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
             (mgr.data.get('pending_payouts', {}).get(pkey) or 0) > 0
         )
 
+    if gear_attune_enabled(daemon):
+        ksum = mgr.player_gear_attune_summary(daemon, guest_entry, pname)
+        row5_lbl = settings_page._clip_utf8(f"5. Keyed Gear ({ksum['used']}/{ksum['cap']} keyed) & Kits", 64)
+        row5_cb = lambda c=int(cid), p=pname, g=guest_entry: open_gear_attune_menu(daemon, c, p, g, page=0)
+    else:
+        row5_lbl = settings_page._clip_utf8(
+            f'5. Buy Master Repair Kit ({repair_cost_for(econ._daemon_price_multiplier(daemon))} cr)',
+            64,
+        )
+        row5_cb = lambda: daemon._say(mgr.buy_repair_kit(daemon, guest_entry, pname, 1)[1])
+
     spec = settings_page._validate_spec({
         'button': 'Workbench',
         'title': 'MASTER WORKBENCH // SYNTHESIS',
@@ -3671,7 +4250,7 @@ def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
             settings_page._clip_utf8(f'2. Professions ({len(specs)}/{MAX_SPECIALIZATIONS} Specs)', 64),
             settings_page._clip_utf8(f'3. BoP Work Orders ({len(open_orders)} Open, Pend:{pend})', 64),
             '4. Bio-Chem & Ordnance Consumables',
-            settings_page._clip_utf8(f'5. Buy Master Repair Kit ({repair_cost_for(econ._daemon_price_multiplier(daemon))} cr)', 64),
+            row5_lbl,
         ],
         'back': 'Close',
     })
@@ -3683,7 +4262,7 @@ def open_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool
             lambda: open_specializations_menu(daemon, cid, pname, guest_entry),
             lambda: open_work_orders_menu(daemon, cid, pname, guest_entry),
             lambda: open_biochem_menu(daemon, cid, pname, guest_entry),
-            lambda: daemon._say(mgr.buy_repair_kit(daemon, guest_entry, pname, 1)[1]),
+            row5_cb,
         ],
     )
 

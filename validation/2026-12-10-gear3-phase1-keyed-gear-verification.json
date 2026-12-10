@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "GEAR-3"
+  ],
+  "phase": "Phase 1 (pure-Python Keyed Gear slots/costs, gear_attunement_enabled default False, short-rest keying, trade/bank unkeying, respec level-cap trim, workbench Keyed ModMenu)",
+  "deferred": "Phase 2 C++ item.h/item.cpp kCraftFlagRequiresAttunement/kCraftFlagAttuned, isAttenuated(), coopfree.cpp item_attune & take_item unkeying, and 2-client hidden-game trade probe remain deferred awaiting COMBAT-2 / #155 C++ lane.",
+  "status": "VERIFIED",
+  "checks": {
+    "crafting_balance_audit": {
+      "passed": true,
+      "findings": [],
+      "metrics": {
+        "std_vs_t3_dps": 0.933,
+        "mw_vs_t5_dps": 1.18,
+        "mw_cat_vs_t5_dps": 1.432,
+        "corrupted_vs_t5_dps": 1.487,
+        "worn_vs_corrupted_dps": 0.393
+      }
+    },
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_gear_attunement.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_origins.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 52,
+      "total_failed": 0,
+      "duration_seconds": 29.72
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "gear_attunement_enabled defaults to False in SandboxServerConfig with zero changes to forged flags or Workbench Row 5 when off",
+        "Slot cap scales 2..6 by proficiency bonus (+2 Lv1-4 to +6 Lv17+); Lv6 hero keys 1 Masterwork (2) + 1 Superior saber (1) = 3/3 keyed and refuses 3rd pick",
+        "is_item_effectively_attenuated treats unkeyed requiring gear as attenuated and preserves durability < 20 attenuation even when keyed",
+        "Player-facing UI and responses strictly use 'Keyed' per #182 ruling #7 with zero RAID-1 'Attuned' collision",
+        "TradeManager.confirm and bank_deposit strip CRAFT_FLAG_ATTUNED and clear ledger keying; respec_player unkeys newest items first to match Lv1 cap without destroying gear",
+        "Guest self-keying, unknown craft_id, non-owner items, and retail items are rejected cleanly; companion helper shares slot budget rule"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

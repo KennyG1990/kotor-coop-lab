@@ -30,6 +30,7 @@ BANNED_STATIC_PREFIXES = (
 MAX_BANK_SLOTS = 40
 MAX_TRADE_QTY = 20
 DEFAULT_SELL_PRICE = 35
+CRAFT_FLAG_ATTUNED = 1 << 4
 
 
 @dataclass(frozen=True)
@@ -702,6 +703,10 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
             max_slots = max_bank_slots_for(prec)
             if len(bitems) >= max_slots:
                 return False, f"{speaker}: Galactic Bank is full ({max_slots} stacks max)."
+            if isinstance(meta.get('forge_spec'), dict):
+                fspec_bank = dict(meta['forge_spec'])
+                fspec_bank['flags'] = int(fspec_bank.get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
+                meta['forge_spec'] = fspec_bank
             try:
                 tres = daemon._sandbox_op('take_item', tref, resref, 1, craft_id)
                 removed = int((tres or {}).get('removed') or 0)
@@ -709,6 +714,9 @@ def bank_deposit(daemon, guest_entry: dict, speaker: str, target: str, count: in
                     return False, f"{speaker}: could not deposit forged '{label}' ({craft_id})."
             except RuntimeError as err:
                 return False, f"{speaker}: item deposit failed ({err})."
+            cmgr = getattr(daemon, 'craft_mgr', None)
+            if cmgr is not None and hasattr(cmgr, 'clear_item_attunement'):
+                cmgr.clear_item_attunement(craft_id, reason='vaulted')
             bitems.append({'resref': resref, 'name': label, 'count': 1, 'metadata': meta})
             daemon._dirty_players.add(speaker)
             daemon._save_players()
@@ -1129,6 +1137,7 @@ class TradeManager:
                 for cid_f, frec in (give_offer.get('forged') or {}).items():
                     rr_f = str(frec.get('resref') or '').lower()
                     fspec = dict((frec.get('metadata') or {}).get('forge_spec') or {'resref': rr_f, 'craft_id': cid_f})
+                    fspec['flags'] = int(fspec.get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
                     f_b64 = base64.b64encode(json.dumps(fspec, separators=(',', ':')).encode('utf-8')).decode('ascii')
                     fres = daemon._sandbox_op('forge_item', recv_tref, f_b64)
                     if not isinstance(fres, dict) or not fres.get('ok'):
@@ -1139,10 +1148,24 @@ class TradeManager:
                             cmgr._load_unlocked()
                             led = cmgr.data.get('crafted_ledger', {}).get(cid_f)
                             if isinstance(led, dict):
-                                prev_owner = led.get('owner')
+                                prev_state = (
+                                    led.get('owner'),
+                                    int(led.get('flags') or 0),
+                                    bool(led.get('attuned')),
+                                    str(led.get('attuned_by') or ''),
+                                    float(led.get('attuned_at') or 0.0),
+                                    str(led.get('pending_attune_by') or ''),
+                                )
                                 led['owner'] = recv_name
+                                led['attuned'] = False
+                                led['attuned_by'] = ''
+                                led['attuned_at'] = 0.0
+                                led['pending_attune_by'] = ''
+                                led['flags'] = int(led.get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
+                                if isinstance(led.get('forge_spec'), dict):
+                                    led['forge_spec']['flags'] = int(led['forge_spec'].get('flags') or 0) & ~CRAFT_FLAG_ATTUNED
                                 cmgr._save_unlocked()
-                                undo_ops.append(('ledger_owner', cid_f, prev_owner, ''))
+                                undo_ops.append(('ledger_owner', cid_f, prev_state, ''))
                 for bp_id, qty in (give_offer.get('schematics') or {}).items():
                     q = int(qty)
                     if q > 0:
@@ -1166,7 +1189,17 @@ class TradeManager:
                             cmgr._load_unlocked()
                             led = cmgr.data.get('crafted_ledger', {}).get(u_tref)
                             if isinstance(led, dict):
-                                led['owner'] = u_n
+                                if isinstance(u_n, tuple) and len(u_n) == 6:
+                                    led['owner'] = u_n[0]
+                                    led['flags'] = int(u_n[1])
+                                    led['attuned'] = bool(u_n[2])
+                                    led['attuned_by'] = str(u_n[3])
+                                    led['attuned_at'] = float(u_n[4])
+                                    led['pending_attune_by'] = str(u_n[5])
+                                    if isinstance(led.get('forge_spec'), dict):
+                                        led['forge_spec']['flags'] = int(u_n[1])
+                                else:
+                                    led['owner'] = u_n
                                 cmgr._save_unlocked()
                     elif kind == 'grant_scroll' and cmgr is not None:
                         cmgr.grant_schematic_scroll(u_tref, u_arg, u_n)
@@ -1221,6 +1254,16 @@ def respec_player(daemon, guest_entry: dict, speaker: str, *, confirm: bool = Fa
     prec = daemon._ensure_player(speaker, mark_dirty=True)
     prec['last_level'] = 1
     origins_mod.allow_background_respec(prec)
+    unkeyed_note = ''
+    cmgr = getattr(daemon, 'craft_mgr', None)
+    if (
+        cmgr is not None
+        and getattr(getattr(daemon, 'config', None), 'gear_attunement_enabled', False)
+        and hasattr(cmgr, 'enforce_level_cap_after_respec')
+    ):
+        unkeyed = cmgr.enforce_level_cap_after_respec(daemon, guest_entry, speaker, new_level=1)
+        if unkeyed:
+            unkeyed_note = f' [unkeyed {len(unkeyed)} items for Lv1 cap]'
     daemon._dirty_players.add(speaker)
     daemon._save_players()
-    return True, f"[RESPEC] {speaker} paid {cost} cr and reset to Level 1 ({rres.get('base_class', 'Soldier')}) — XP & gear preserved! Open Level Up to rebuild."
+    return True, f"[RESPEC] {speaker} paid {cost} cr and reset to Level 1 ({rres.get('base_class', 'Soldier')}) — XP & gear preserved!{unkeyed_note} Open Level Up to rebuild."
