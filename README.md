@@ -159,7 +159,7 @@ owners. No game files are included or downloaded: you need your own copy. The en
 [Crafting & Work Orders](docs/wiki/Crafting-Economy-and-Work-Orders.md),
 [building `engine/`](engine/docs/BUILDING.md),
 [how to reproduce a build](docs/REPRODUCING.md),
-[status and acceptance checks](docs/STATUS.md), and
+[the North Star](docs/NORTH-STAR.md), and
 [GitHub Project #9 tracker](https://github.com/users/KennyG1990/projects/9).
 
 </sub>
