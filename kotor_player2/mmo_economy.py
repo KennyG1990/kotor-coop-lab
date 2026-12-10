@@ -22,7 +22,10 @@ RAID_ONLY_UNIQUES = frozenset({
     'a_robe_15', 'a_robe_16', 'u_l_crys_18', 'u_l_crys_19',
 })
 KOLTO_STARTER_CRYSTALS = frozenset({'g_w_sbrcrstl01', 'u_l_crys_01'})
-BOP_CATALYST_IDS = frozenset({'star_forge_alloy', 'nihilus_void_essence', 'malachor_conduit'})
+BOP_CATALYST_IDS = frozenset({
+    'star_forge_alloy', 'nihilus_void_essence', 'malachor_conduit',
+    'krayt_dragon_pearl', 'elder_krayt_scale', 'krayt_venom_sac',
+})
 BANNED_STATIC_PREFIXES = (
     'g_a_mstrrobe',
     'g_w_sbrcrstl14', 'g_w_sbrcrstl15', 'g_w_sbrcrstl18', 'g_w_sbrcrstl19',

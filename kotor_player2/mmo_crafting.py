@@ -881,6 +881,10 @@ RAID_CATALYSTS: dict[str, dict] = {
     'star_forge_alloy': {'name': 'Star Forge Alloy', 'quality_bonus': 75, 'families': ('lightsaber', 'shortsaber', 'armor', 'implant')},
     'nihilus_void_essence': {'name': 'Nihilus Void Essence', 'quality_bonus': 85, 'families': ('lightsaber', 'shortsaber', 'robe')},
     'malachor_conduit': {'name': 'Malachor Conduit', 'quality_bonus': 80, 'families': ('blaster', 'pistol', 'armor', 'robe', 'implant', 'gadget')},
+    # EVENT-2: one of these per kill of the Elder Krayt Matriarch (level 45+), weighted 40/30/30.
+    'krayt_dragon_pearl': {'name': 'Krayt Dragon Pearl', 'quality_bonus': 90, 'families': ('lightsaber', 'shortsaber')},
+    'elder_krayt_scale': {'name': 'Elder Krayt Scale', 'quality_bonus': 85, 'families': ('armor', 'robe')},
+    'krayt_venom_sac': {'name': 'Krayt Venom Sac', 'quality_bonus': 85, 'families': ('vibroblade', 'blaster', 'pistol')},
 }
 
 VARIANT_SCHEMATICS: dict[str, dict] = {
@@ -888,6 +892,11 @@ VARIANT_SCHEMATICS: dict[str, dict] = {
     'mandalorian_beskargam': {'family': 'armor', 'name': 'Mandalorian Beskargam Plate', 'bonus_q': 35},
     'czerka_ion_carbine': {'family': 'blaster', 'name': 'Czerka Ion-Arc Carbine', 'bonus_q': 35},
     'arc_caster_robe': {'family': 'robe', 'name': 'Elder Arc-Conduit Robe', 'bonus_q': 35},
+    # EVENT-2: the krayt hunt's own pool. 'pool' keeps them out of crafting discovery and other bosses' drops.
+    'krayt_pearl_emitter': {'family': 'lightsaber', 'name': 'Krayt-Pearl Saber Emitter', 'bonus_q': 40, 'pool': 'krayt'},
+    'elder_krayt_plate': {'family': 'armor', 'name': 'Elder Krayt Scale Plate', 'bonus_q': 40, 'pool': 'krayt'},
+    'krayt_bone_vibroblade': {'family': 'vibroblade', 'name': 'Krayt Bone Vibroblade', 'bonus_q': 40, 'pool': 'krayt'},
+    'dune_hunter_robe': {'family': 'robe', 'name': "Dune Hunter's Robe", 'bonus_q': 40, 'pool': 'krayt'},
 }
 
 ALLOWLISTED_PROP_LIMITS = {
@@ -2863,7 +2872,10 @@ class CraftingManager:
             self._load_unlocked()
             rec = self._ensure_crafter_unlocked(pname)
             pity = int(rec['re_pity'].get(fam) or 0) + 1
-            unowned = [k for k, v in VARIANT_SCHEMATICS.items() if v['family'] == fam and k not in rec['schematics']]
+            unowned = [
+                k for k, v in VARIANT_SCHEMATICS.items()
+                if v['family'] == fam and not v.get('pool') and k not in rec['schematics']
+            ]
             if unowned and (pity >= RE_PITY_THRESHOLD or rng.random() < 0.25):
                 discovered_schem = unowned[0]
                 rec['schematics'].append(discovered_schem)

@@ -49,7 +49,7 @@ class ChatAndInteractionsMixin:
             return "Use a Master Crafting Workbench in hubs or click Resource Veins in the wilderness."
         if vlow in ('!join', '!jedi', '!sith', '!factions', '!rep', '!perks', '!leave', '!quest', '!hidden', '!prestige'):
             return "Speak with physical Faction HQ Leaders/Officers or open an Operations Board."
-        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar', '!hire', '!dismiss', '!merc', '!mercs', '!squad', '!lieutenant', '!lt', '!bounty', '!title', '!titles', '!event', '!holodeck', '!practice'):
+        if vlow in ('!unstuck', '!rest', '!align', '!pvp', '!peace', '!party', '!group', '!ops', '!rally', '!taunt', '!status', '!where', '!radar', '!hire', '!dismiss', '!merc', '!mercs', '!squad', '!lieutenant', '!lt', '!bounty', '!title', '!titles', '!event', '!krayt', '!holodeck', '!practice'):
             return "Use world terminals (Kolto Station, Operations Board, Combat Holodeck), click players/mercs directly, or press ESC -> Mod Menu."
         return "Player !commands are disabled. Interact physically with Ebon Hawk, terminals, NPCs, or other players."
 
@@ -1391,7 +1391,7 @@ class ChatAndInteractionsMixin:
             elif vlow == '!help':
                 self._say(
                     'Commands: !menu | !shop | !buy | !sell | !bank | !trade | !vendor | !craft | !attune | !ops | !o | '
-                    '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !story | !turnin | !party | !hire | !dismiss | !merc | !bounty | !title | !event | !rift | !travel <z> | !boss'
+                    '!guild | !g | /w <p> | !r | !recap | !status | !jobs | !story | !turnin | !party | !hire | !dismiss | !merc | !bounty | !title | !event | !krayt | !rift | !travel <z> | !boss'
                 )
             elif vlow == '!guild':
                 self._handle_guild_command(speaker, guest, arg, clients)
@@ -1895,6 +1895,9 @@ class ChatAndInteractionsMixin:
             elif vlow == '!event':
                 if hasattr(self, 'event_mgr') and self.event_mgr is not None:
                     self._say(self.event_mgr.status_summary(self, now))
+            elif vlow == '!krayt':
+                if getattr(self, 'krayt_mgr', None) is not None:
+                    self._say_to_player(speaker, guest, self.krayt_mgr.status_summary(self, now))
             elif vlow == '!jedi':
                 self._join_faction(guest, 'jedi_order')
             elif vlow == '!sith':

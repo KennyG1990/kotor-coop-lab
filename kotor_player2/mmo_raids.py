@@ -316,7 +316,13 @@ RAID_SCHEMATIC_IDS: dict[str, str] = {
     f'blueprint_{slug}': slug for slug in craft_mod.VARIANT_SCHEMATICS
 }
 
-ALL_RAID_SCHEMATIC_IDS: tuple[str, ...] = tuple(RAID_SCHEMATIC_IDS.keys())
+# Pooled schematics (the krayt hunt's) drop only from their own source.
+ALL_RAID_SCHEMATIC_IDS: tuple[str, ...] = tuple(
+    bp for bp, slug in RAID_SCHEMATIC_IDS.items() if not craft_mod.VARIANT_SCHEMATICS[slug].get('pool')
+)
+KRAYT_SCHEMATIC_IDS: tuple[str, ...] = tuple(
+    bp for bp, slug in RAID_SCHEMATIC_IDS.items() if craft_mod.VARIANT_SCHEMATICS[slug].get('pool') == 'krayt'
+)
 
 RAID_REWARD_TABLES: dict[str, dict] = {
     'fp_enclave': {
@@ -524,6 +530,83 @@ def award_world_boss_rewards(daemon, guest_entry: dict, gname: str, *, rng=None,
         'schematic': bp_id,
         'trophy': trophy,
     }
+
+
+# ---------------------------------------------------------------------------
+# EVENT-2: the recurring Krayt Dragon raid's personal loot
+# ---------------------------------------------------------------------------
+
+KRAYT_CATALYST_WEIGHTS: tuple[tuple[str, int], ...] = (
+    ('krayt_dragon_pearl', 40),
+    ('elder_krayt_scale', 30),
+    ('krayt_venom_sac', 30),
+)
+KRAYT_PEARL_ID = 'krayt_dragon_pearl'
+KRAYT_PEARL_PITY = 3  # three kills without a Pearl make the fourth a Pearl
+KRAYT_GEAR_MIN_LEVEL = 45
+KRAYT_CREDITS = 10000
+KRAYT_REPUTATION = (('sand_people', 75), ('hunters_lodge', 75))
+KRAYT_TROPHY = 'Krayt Skull'
+KRAYT_TITLE = 'Krayt Slayer'
+
+
+def roll_krayt_catalyst(rng, pearl_misses: int) -> str:
+    """One krayt catalyst, weighted 40/30/30, or the Pearl once `KRAYT_PEARL_PITY` kills missed it."""
+    if int(pearl_misses) >= KRAYT_PEARL_PITY:
+        return KRAYT_PEARL_ID
+    pick = rng.random() * sum(weight for _, weight in KRAYT_CATALYST_WEIGHTS)
+    for cat_id, weight in KRAYT_CATALYST_WEIGHTS:
+        if pick < weight:
+            return cat_id
+        pick -= weight
+    return KRAYT_CATALYST_WEIGHTS[-1][0]
+
+
+def award_krayt_hunt_rewards(daemon, guest_entry: dict, gname: str, *, level: int, rng=None) -> dict:
+    """Pay one hunter for a krayt kill. Gear materials only at level 45+; everyone gets the rest."""
+    r_rng = rng or getattr(daemon, 'rng', None) or random.Random(11)
+    prec = daemon._ensure_player(gname, mark_dirty=True)
+    out = {
+        'credits': KRAYT_CREDITS,
+        'core': None,
+        'catalyst': None,
+        'catalyst_name': '',
+        'schematic': None,
+        'trophy': KRAYT_TROPHY,
+        'title': KRAYT_TITLE,
+        'gear_eligible': int(level or 0) >= KRAYT_GEAR_MIN_LEVEL,
+    }
+    if hasattr(daemon, '_grant_xp_and_credits'):
+        daemon._grant_xp_and_credits(guest_entry or {}, 0, KRAYT_CREDITS)
+    for faction_id, delta in KRAYT_REPUTATION:
+        factions_mod.apply_reputation_delta(prec, faction_id, delta)
+
+    cmgr = getattr(daemon, 'craft_mgr', None)
+    if out['gear_eligible'] and cmgr is not None:
+        misses = int(prec.get('krayt_pearl_misses') or 0)
+        cat_id = roll_krayt_catalyst(r_rng, misses)
+        prec['krayt_pearl_misses'] = 0 if cat_id == KRAYT_PEARL_ID else misses + 1
+        bp_id = r_rng.choice(KRAYT_SCHEMATIC_IDS)
+        planet = getattr(getattr(daemon, 'zone', None), 'planet', '') or 'Tatooine'
+        cmgr.grant_salvage_core(gname, 'salvage_core_t3', 1)
+        survey = craft_mod.roll_planet_survey(cmgr.server_seed, planet, craft_mod.current_epoch_index())
+        cmgr.add_material_lot(gname, 'crystal', planet, survey, 2)
+        cmgr.grant_catalyst(gname, cat_id, 1)
+        cmgr.grant_schematic_scroll(gname, bp_id, 1)
+        out.update(
+            core='salvage_core_t3',
+            catalyst=cat_id,
+            catalyst_name=craft_mod.RAID_CATALYSTS[cat_id]['name'],
+            schematic=bp_id,
+        )
+
+    bounty = getattr(daemon, 'bounty_mgr', None)
+    if bounty is not None and gname:
+        bounty.record_progress(daemon, gname, 'elite', 1)
+    _record_trophy_and_title(prec, KRAYT_TROPHY, KRAYT_TITLE)
+    prec['krayt_kills'] = int(prec.get('krayt_kills') or 0) + 1
+    daemon._dirty_players.add(gname)
+    return out
 
 
 # ---------------------------------------------------------------------------

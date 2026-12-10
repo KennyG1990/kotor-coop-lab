@@ -570,6 +570,16 @@ class TransitAndHudMixin:
                     boss_hp = max(0, int(bobj.get('hp') or 0))
                     boss_max_hp = max(1, int(bobj.get('maxhp') or self.boss.get('maxhp') or 1))
                     boss_ward = bool(self.boss.get('ward_active'))
+        if not boss_active and getattr(self, 'krayt_mgr', None) is not None:
+            k_hud = self.krayt_mgr.active_boss_hud(by_id)
+            if k_hud is not None:
+                boss_active = True
+                boss_name = str(k_hud['name'])[:64]
+                boss_phase = int(k_hud['wave'])
+                boss_max_phase = int(k_hud['total_waves'])
+                boss_hp = int(k_hud['hp'])
+                boss_max_hp = max(1, int(k_hud['max_hp']))
+                boss_ward = False
 
         primers_arr = []
         for tid, pr in list(self._force_primers.items()):

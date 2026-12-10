@@ -48,6 +48,7 @@ from . import (
     mmo_directory as dir_mod,
     mmo_economy as econ_mod,
     mmo_events as events_mod,
+    mmo_krayt as krayt_mod,
     mmo_mercenaries as merc_mod,
     mmo_raids as raids_mod,
     mmo_ship_fleet as fleet_mod,
@@ -274,6 +275,10 @@ class SandboxServerConfig:
     patrol_respawn_sec: int = 120
     npc_respawn_sec: int = 60
     event_interval_sec: int = 2700
+    krayt_hunt_interval_sec: int = 14400
+    krayt_hunt_window_sec: int = 1800
+    krayt_damage_multiplier: float = 1.0
+    krayt_fear_dc: int = 35
     boss_hp_multiplier: float = 5.0
     boss_force_ward: bool = True
     rift_hold_sec: int = 45
@@ -363,6 +368,11 @@ class SandboxServerConfig:
         self.npc_respawn_sec = _clean_int(self.npc_respawn_sec, 60, 10, 3600)
         raw_ev_iv = _clean_int(self.event_interval_sec, 2700, -1, 86400)
         self.event_interval_sec = 0 if raw_ev_iv <= 0 else max(60, min(86400, raw_ev_iv))
+        raw_kh_iv = _clean_int(self.krayt_hunt_interval_sec, 14400, -1, 604800)
+        self.krayt_hunt_interval_sec = 0 if raw_kh_iv <= 0 else max(600, raw_kh_iv)
+        self.krayt_hunt_window_sec = _clean_int(self.krayt_hunt_window_sec, 1800, 300, 7200)
+        self.krayt_damage_multiplier = _clean_float(self.krayt_damage_multiplier, 1.0, 0.25, 5.0, 3)
+        self.krayt_fear_dc = _clean_int(self.krayt_fear_dc, 35, 10, 60)
         self.boss_hp_multiplier = _clean_float(self.boss_hp_multiplier, 5.0, 2.0, 12.0, 2)
         self.boss_force_ward = _clean_bool(self.boss_force_ward, True)
         self.rift_hold_sec = _clean_int(self.rift_hold_sec, 45, 5, 300)
@@ -1326,6 +1336,7 @@ class SandboxServerDaemon(
         )
         self.merc_mgr = merc_mod.MercenaryManager()
         self.event_mgr = events_mod.GalaxyEventManager()
+        self.krayt_mgr = krayt_mod.KraytHuntManager()
         self.holodeck_mgr = raids_mod.HolodeckPracticeManager()
         self.bounty_mgr = bounties_mod.WeeklyBountyManager()
         self.conquest_mgr = (
@@ -2478,6 +2489,8 @@ class SandboxServerDaemon(
             self.merc_mgr.step(self, clients, by_id, now)
         if hasattr(self, 'event_mgr') and self.event_mgr is not None:
             self.event_mgr.step(self, clients, by_id, now)
+        if getattr(self, 'krayt_mgr', None) is not None:
+            self.krayt_mgr.step(self, clients, by_id, now)
         if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:
             self.holodeck_mgr.step(self, clients, by_id, now, polled_events=polled_events)
         self._publish_mmo_hud(clients, by_id, now)
@@ -2541,6 +2554,11 @@ class SandboxServerDaemon(
         if hasattr(self, 'event_mgr') and self.event_mgr is not None:
             try:
                 self.event_mgr.cleanup(self)
+            except Exception:
+                pass
+        if getattr(self, 'krayt_mgr', None) is not None:
+            try:
+                self.krayt_mgr.cleanup(self)
             except Exception:
                 pass
         if hasattr(self, 'holodeck_mgr') and self.holodeck_mgr is not None:

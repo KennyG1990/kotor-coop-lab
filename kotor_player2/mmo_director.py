@@ -9,6 +9,7 @@ from . import (
     factions as factions_mod,
     flashpoint as flashpoint_mod,
     mmo_crafting as craft_mod,
+    mmo_krayt as krayt_mod,
     mmo_raids as raids_mod,
     mmo_vendors as vendors_mod,
     sandbox as sandbox_mod,
@@ -1662,6 +1663,9 @@ class WorldDirectorMixin:
 
     def _spawn_world_boss(self, player_count=1):
         if not self.boss:
+            return
+        # EVENT-2: in the Dune Sea the krayt hunt replaces the 600 s world-boss respawn.
+        if krayt_mod.manages_zone(self):
             return
         eff_level = self._effective_zone_target_level()
         sc_players = max(1, int(player_count))
