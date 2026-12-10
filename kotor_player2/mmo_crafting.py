@@ -15,6 +15,8 @@ Architecture:
 - `CRAFT-6`: Curated `chitin.key`-verified cosmetic chassis selection, atomic Socket Reforging & Corruption
   Purifier (preserving Maker's Mark, CRAFT-8 crystal grade, GEAR-2 ion side effects, and clearing GEAR-3
   keying), and 2-piece/4-piece planetary crafted set synergies.
+- `GEAR-2`: Cybernetic Augmentations on the Implant Slot (`implant` Mk I..III chassis bases, SW5e augmentation
+  module caps & ordered ion side effects, Treat Injury workbench installation check & 10m retry cooldown).
 """
 from __future__ import annotations
 
@@ -65,12 +67,13 @@ MAX_OPEN_WORK_ORDERS_PER_PLAYER = 3
 TERMINAL_WORK_ORDER_RETENTION_SEC = 14 * 86400.0
 MAX_TERMINAL_WORK_ORDERS = 250
 
-# Craft flag bitmask shared with reone Item::Flags (`GEAR-3` uses bits 3-4)
+# Craft flag bitmask shared with reone Item::Flags (`GEAR-3` uses bits 3-4, `GEAR-2` uses bit 5)
 CRAFT_FLAG_CORRUPTED = 1 << 0
 CRAFT_FLAG_MASTERWORK = 1 << 1
 CRAFT_FLAG_ATTENUATED = 1 << 2
 CRAFT_FLAG_REQUIRES_ATTUNEMENT = 1 << 3
 CRAFT_FLAG_ATTUNED = 1 << 4
+CRAFT_FLAG_UNARMOURED_ONLY = 1 << 5
 GEAR_ATTUNE_MAX_LEVEL_TABLE = ((4, 2), (8, 3), (12, 4), (16, 5))
 
 CRAFT_SPECIALIZATIONS: dict[str, dict] = {
@@ -101,8 +104,8 @@ CRAFT_SPECIALIZATIONS: dict[str, dict] = {
     'biochem': {
         'name': 'Biochem',
         'short': 'Biochem',
-        'desc': 'Master Stims, Adrenals, Life Support Medpacs, Shields & Detonators',
-        'frames': (),
+        'desc': 'Cybernetic Implants, Master Stims, Adrenals, Medpacs, Shields & Detonators',
+        'frames': ('implant',),
         'parts': (),
         'tier2_consumables': True,
     },
@@ -463,6 +466,95 @@ CHASSIS_FRAMES: dict[str, dict] = {
         'base_cost': 240,
         'model_var': -1,
     },
+    'implant': {
+        'name': 'Cybernetic Implant',
+        'k1_resref': 'g_i_implant101',
+        'k2_resref': 'e_imp1_01',
+        'parts': ('underlay_weave', 'overlay_plating', 'utility_harness'),
+        'base_cost': 300,
+        'model_var': -1,
+    },
+}
+
+# Verified retail implant bases per Implant Level 1-3 (`GEAR-2`)
+IMPLANT_TIER_BASES: dict[int, dict] = {
+    1: {'label': 'Cybernetic Package (Implant Lv 1)', 'cosmetic_id': 'mk1', 'k1_resref': 'g_i_implant101', 'k2_resref': 'e_imp1_01', 'max_modules': 2},
+    2: {'label': 'Retinal Bio-Frame (Implant Lv 2)', 'cosmetic_id': 'mk2', 'k1_resref': 'g_i_implant201', 'k2_resref': 'e_imp2_01', 'max_modules': 3},
+    3: {'label': 'Cordio-Neuro Chassis (Implant Lv 3)', 'cosmetic_id': 'mk3', 'k1_resref': 'g_i_implant301', 'k2_resref': 'e_imp3_01', 'max_modules': 4},
+}
+
+KOTOR_ABILITIES: tuple[str, ...] = ('str', 'dex', 'con', 'int', 'wis', 'cha')
+KOTOR_SKILLS: tuple[str, ...] = (
+    'computer_use', 'demolitions', 'stealth', 'awareness',
+    'persuade', 'repair', 'security', 'treat_injury',
+)
+IMPLANT_ABILITY_SAVE_MAP: dict[str, str] = {
+    'str': 'fortitude',
+    'con': 'fortitude',
+    'dex': 'reflex',
+    'int': 'will',
+    'wis': 'will',
+    'cha': 'will',
+}
+IMPLANT_INSTALL_RETRY_COOLDOWN_SEC = 600.0
+
+AUGMENT_MODULES: dict[str, dict] = {
+    'ability_enhancement_basic': {
+        'name': 'Ability Enhancement (Basic)',
+        'prop_count': 2,
+        'k2_only': False,
+        'unarmoured_only': False,
+    },
+    'ability_package': {
+        'name': 'Ability Package',
+        'prop_count': 2,
+        'k2_only': False,
+        'unarmoured_only': False,
+    },
+    'skills_package': {
+        'name': 'Skills Enhancement Package',
+        'prop_count': 2,
+        'k2_only': False,
+        'unarmoured_only': False,
+    },
+    'subdermal_armor_mk1': {
+        'name': 'Integrated Subdermal Armor Mk I',
+        'prop_count': 1,
+        'ac_bonus': 3,
+        'k2_only': False,
+        'unarmoured_only': True,
+    },
+    'subdermal_armor_mk2': {
+        'name': 'Integrated Subdermal Armor Mk II',
+        'prop_count': 1,
+        'ac_bonus': 4,
+        'k2_only': False,
+        'unarmoured_only': True,
+    },
+    'reflex_enhancer': {
+        'name': 'Reflex Enhancer (Evasion)',
+        'prop_count': 1,
+        'k2_only': True,
+        'unarmoured_only': False,
+    },
+    'skill_chip': {
+        'name': 'Focused Neural Skill Chip',
+        'prop_count': 1,
+        'k2_only': False,
+        'unarmoured_only': False,
+    },
+    'combat_sensor': {
+        'name': 'Targeting Optic Sensor',
+        'prop_count': 1,
+        'k2_only': False,
+        'unarmoured_only': False,
+    },
+    'adrenal_filter': {
+        'name': 'Adrenal Stabilizer Filter',
+        'prop_count': 1,
+        'k2_only': False,
+        'unarmoured_only': False,
+    },
 }
 
 # Curated retail chitin.key-verified cosmetic chassis options with zero stat variance (`CRAFT-6`)
@@ -508,6 +600,11 @@ COSMETIC_VARIANTS: dict[str, dict[str, dict]] = {
         'republic_cobalt': {'label': 'Republic Cobalt Trim', 'k1_resref': 'g_a_class6001', 'k2_resref': 'a_heavy_06', 'model_var': -1, 'texture_var': 2},
         'sith_obsidian': {'label': 'Obsidian Alloy Trim', 'k1_resref': 'g_a_class6001', 'k2_resref': 'a_heavy_06', 'model_var': -1, 'texture_var': 3},
         'mandalorian_beskar': {'label': 'Beskar Warplate Trim', 'k1_resref': 'g_a_class6001', 'k2_resref': 'a_heavy_06', 'model_var': -1, 'texture_var': 4},
+    },
+    'implant': {
+        'mk1': {'label': 'Implant Lv 1 Base', 'k1_resref': 'g_i_implant101', 'k2_resref': 'e_imp1_01', 'model_var': -1},
+        'mk2': {'label': 'Implant Lv 2 Base', 'k1_resref': 'g_i_implant201', 'k2_resref': 'e_imp2_01', 'model_var': -1},
+        'mk3': {'label': 'Implant Lv 3 Base', 'k1_resref': 'g_i_implant301', 'k2_resref': 'e_imp3_01', 'model_var': -1},
     },
 }
 
@@ -670,9 +767,9 @@ IMPRINTABLE_FEATS: dict[str, dict] = {
 }
 
 RAID_CATALYSTS: dict[str, dict] = {
-    'star_forge_alloy': {'name': 'Star Forge Alloy', 'quality_bonus': 75, 'families': ('lightsaber', 'shortsaber', 'armor')},
+    'star_forge_alloy': {'name': 'Star Forge Alloy', 'quality_bonus': 75, 'families': ('lightsaber', 'shortsaber', 'armor', 'implant')},
     'nihilus_void_essence': {'name': 'Nihilus Void Essence', 'quality_bonus': 85, 'families': ('lightsaber', 'shortsaber', 'robe')},
-    'malachor_conduit': {'name': 'Malachor Conduit', 'quality_bonus': 80, 'families': ('blaster', 'pistol', 'armor', 'robe')},
+    'malachor_conduit': {'name': 'Malachor Conduit', 'quality_bonus': 80, 'families': ('blaster', 'pistol', 'armor', 'robe', 'implant')},
 }
 
 VARIANT_SCHEMATICS: dict[str, dict] = {
@@ -1265,6 +1362,130 @@ def format_graded_saber_name(
     return f"{tier} {frame['name']}"[:56]
 
 
+def list_available_augment_modules(*, k2_available: bool = True) -> list[dict]:
+    """Return `GEAR-2` cybernetic augmentation presets permitted for the active game data."""
+    out = []
+    for mid, meta in AUGMENT_MODULES.items():
+        if meta.get('k2_only') and not k2_available:
+            continue
+        out.append({'module_id': mid, **dict(meta)})
+    return out
+
+
+def implant_module_cap(level: int, implant_level: int = 1) -> int:
+    """Return max cybernetic modules (`min(4, proficiency, implant_base_max)`)."""
+    ilvl = int(implant_level or 1)
+    base = IMPLANT_TIER_BASES.get(ilvl)
+    if base is None:
+        return 0
+    prof = gear_attune_slots(level)
+    return min(4, int(prof), int(base['max_modules']))
+
+
+def implant_install_dc(quality: int, tier: str, catalyst_id: str | None = None) -> int:
+    """Map CRAFT-8 quality tiers onto SW5e implant installation Treat Injury DCs (`10 / 14 / 18 / 22 / 26 / 30`)."""
+    t = str(tier or '').strip()
+    q = int(quality or 0)
+    has_cat = bool(str(catalyst_id or '').strip())
+    if has_cat and q >= 830:
+        return 30
+    if q >= 910:
+        return 26
+    if t == 'Masterwork' or q >= 850:
+        return 22
+    if t == 'Superior' or q >= 720:
+        return 18
+    if t == 'Fine' or q >= 550:
+        return 14
+    return 10
+
+
+def build_implant_properties(
+    modules: list[dict | str],
+    *,
+    level: int = 12,
+    implant_level: int = 1,
+    k2_available: bool = True,
+) -> tuple[bool, str, list[dict], int]:
+    """Build ordered `GEAR-2` ion side effects + augmentation modules respecting level, base & 6-prop caps."""
+    ilvl = int(implant_level or 1)
+    if ilvl not in IMPLANT_TIER_BASES:
+        return False, f"Invalid implant_level '{implant_level}' (must be 1, 2, or 3).", [], 0
+    if not isinstance(modules, (list, tuple)) or len(modules) < 1:
+        return False, 'Cybernetic implant requires at least 1 augmentation module.', [], 0
+
+    cap = implant_module_cap(level, ilvl)
+    if len(modules) > 4:
+        return False, f"Implant cannot exceed hard 4-module cybernetic limit (requested {len(modules)}).", [], 0
+    if len(modules) > cap:
+        return False, f"Level {ilvl} implant at hero Lv {level} supports max {cap} module(s) (requested {len(modules)}).", [], 0
+
+    # Side effects are emitted FIRST and cannot be removed (`GEAR-2` / `CRAFT-6`)
+    props: list[dict] = []
+    if len(modules) >= 2:
+        props.append({'kind': 'save_edge', 'subtype': 'vs_ion', 'value': 'dis'})
+    if len(modules) >= 4:
+        props.append({'kind': 'damage_vulnerability', 'subtype': 'ion', 'value': 50})
+
+    extra_flags = 0
+    seen_subdermal = False
+    for raw_mod in modules:
+        mod = {'id': raw_mod} if isinstance(raw_mod, str) else dict(raw_mod or {})
+        mid = str(mod.get('id') or mod.get('module_id') or '').strip().lower()
+        mspec = AUGMENT_MODULES.get(mid)
+        if mspec is None:
+            return False, f"Unknown cybernetic module '{mid}'.", [], 0
+        if mspec.get('k2_only') and not k2_available:
+            return False, f"{mspec['name']} requires KotOR II content (unavailable in KotOR I-only mode).", [], 0
+
+        if mid == 'ability_enhancement_basic':
+            b_ab = str(mod.get('bonus_ability') or 'str').strip().lower()
+            p_ab = str(mod.get('penalty_ability') or 'cha').strip().lower()
+            if b_ab not in KOTOR_ABILITIES or p_ab not in KOTOR_ABILITIES or b_ab == p_ab:
+                return False, 'Ability Enhancement (Basic) requires two distinct valid KotOR abilities.', [], 0
+            props.append({'kind': 'ability_bonus', 'subtype': b_ab, 'value': 1})
+            props.append({'kind': 'decreased_ability', 'subtype': p_ab, 'value': 1})
+        elif mid == 'ability_package':
+            ab = str(mod.get('ability') or 'dex').strip().lower()
+            if ab not in KOTOR_ABILITIES:
+                return False, f"Unknown ability '{ab}' for Ability Package.", [], 0
+            props.append({'kind': 'ability_bonus', 'subtype': ab, 'value': 1})
+            props.append({'kind': 'save_edge', 'subtype': IMPLANT_ABILITY_SAVE_MAP[ab], 'value': 'adv'})
+        elif mid == 'skills_package':
+            sks = list(mod.get('skills') or ('computer_use', 'repair'))
+            if len(sks) != 2:
+                return False, 'Skills Enhancement Package requires exactly 2 distinct KotOR skills.', [], 0
+            s1, s2 = str(sks[0]).strip().lower(), str(sks[1]).strip().lower()
+            if s1 not in KOTOR_SKILLS or s2 not in KOTOR_SKILLS or s1 == s2:
+                return False, 'Skills Enhancement Package requires two distinct valid KotOR skills.', [], 0
+            props.append({'kind': 'skill_bonus', 'subtype': s1, 'value': 2})
+            props.append({'kind': 'skill_bonus', 'subtype': s2, 'value': 2})
+        elif mid in ('subdermal_armor_mk1', 'subdermal_armor_mk2'):
+            if seen_subdermal:
+                return False, 'Only one Integrated Subdermal Armor module may be installed per implant.', [], 0
+            seen_subdermal = True
+            extra_flags |= CRAFT_FLAG_UNARMOURED_ONLY
+            props.append({'kind': 'ac_bonus', 'value': int(mspec['ac_bonus'])})
+        elif mid == 'reflex_enhancer':
+            props.append({'kind': 'bonus_feat', 'subtype': 'evasion'})
+        elif mid == 'skill_chip':
+            sk = str(mod.get('skill') or 'treat_injury').strip().lower()
+            if sk not in KOTOR_SKILLS:
+                return False, f"Unknown skill '{sk}' for Focused Neural Skill Chip.", [], 0
+            props.append({'kind': 'skill_bonus', 'subtype': sk, 'value': 2})
+        elif mid == 'combat_sensor':
+            props.append({'kind': 'attack_bonus', 'value': 1})
+        elif mid == 'adrenal_filter':
+            sv = str(mod.get('save') or 'fortitude').strip().lower()
+            if sv not in ('fortitude', 'reflex', 'will'):
+                return False, f"Unknown save '{sv}' for Adrenal Stabilizer Filter.", [], 0
+            props.append({'kind': 'save_bonus', 'subtype': sv, 'value': 1})
+
+    if len(props) > 6:
+        return False, f"Implant configuration requires {len(props)} properties, exceeding 6-property engine cap.", [], 0
+    return True, '', props, extra_flags
+
+
 def derive_forged_properties(
     *,
     frame_key: str,
@@ -1277,12 +1498,52 @@ def derive_forged_properties(
     gear_attunement_enabled: bool = False,
     crystal_grade: str = '',
     implant_modules: int = 0,
+    implant_level: int = 1,
+    augment_modules: list | None = None,
+    wearer_level: int = 12,
+    k2_available: bool = True,
 ) -> tuple[list[dict], int, str]:
     """Translate synthesis Quality, Stability, 3 Sub-Components, Essence, Catalyst & Feat into bounded reone properties."""
     frame = CHASSIS_FRAMES[frame_key]
     tier = derive_quality_tier(quality, stability)
     if tier == 'Degraded':
         return [], 0, tier
+
+    if frame_key == 'implant':
+        mods = list(augment_modules) if augment_modules else [{'id': 'skill_chip', 'skill': 'treat_injury'}]
+        ok_imp, _err_imp, imp_props, imp_extra_flags = build_implant_properties(
+            mods,
+            level=wearer_level,
+            implant_level=implant_level,
+            k2_available=k2_available,
+        )
+        if not ok_imp:
+            return [], 0, 'Invalid'
+        mod_cnt = len(mods)
+        flags = imp_extra_flags
+        if tier in ('Masterwork', 'Corrupted'):
+            flags |= CRAFT_FLAG_MASTERWORK
+        if tier == 'Corrupted':
+            flags |= CRAFT_FLAG_CORRUPTED
+            ion_head = [p for p in imp_props if _is_gear2_ion_side_effect(p)]
+            non_ion = [p for p in imp_props if not _is_gear2_ion_side_effect(p)]
+            room_corrupt = max(0, 6 - len(ion_head) - 2)
+            imp_props = ion_head + non_ion[:room_corrupt] + [
+                {'kind': 'damage_vulnerability', 'subtype': 'energy', 'value': 50},
+                {'kind': 'decreased_save', 'subtype': 'all', 'value': 2},
+            ]
+        if item_requires_gear_attune(
+            gear_attunement_enabled=gear_attunement_enabled,
+            tier=tier,
+            quality=quality,
+            props=imp_props,
+            frame_key='implant',
+            catalyst_id=catalyst_id,
+            crystal_grade=crystal_grade,
+            implant_modules=mod_cnt,
+        ):
+            flags |= CRAFT_FLAG_REQUIRES_ATTUNEMENT
+        return imp_props[:6], flags, tier
 
     # Average 4 axes across the 3 sub-components
     avg_axes = {}
@@ -2360,11 +2621,33 @@ class CraftingManager:
         custom_name: str | None = None,
         skills: dict[str, int] | None = None,
         seed: int | None = None,
+        implant_level: int = 1,
+        augment_modules: list | None = None,
+        wearer_level: int = 12,
+        k2_available: bool = True,
     ) -> tuple[bool, str, dict | None]:
         fkey = str(frame_key or '').strip().lower()
         frame = CHASSIS_FRAMES.get(fkey)
         if frame is None:
             return False, f"{pname}: unknown frame '{frame_key}'.", None
+        imp_lvl = int(implant_level or 1)
+        imp_mods: list = []
+        if fkey == 'implant':
+            if imp_lvl == 1 and str(cosmetic_id or '').strip().lower() in ('mk2', 'mk3'):
+                imp_lvl = 2 if str(cosmetic_id).strip().lower() == 'mk2' else 3
+            if imp_lvl not in IMPLANT_TIER_BASES:
+                return False, f"{pname}: invalid implant level '{implant_level}' (expected 1, 2, or 3).", None
+            imp_mods = list(augment_modules) if augment_modules is not None else [{'id': 'skill_chip', 'skill': 'treat_injury'}]
+            ok_imp, err_imp, _ip, _iflags = build_implant_properties(
+                imp_mods,
+                level=wearer_level,
+                implant_level=imp_lvl,
+                k2_available=k2_available,
+            )
+            if not ok_imp:
+                return False, f'{pname}: {err_imp}', None
+            if not cosmetic_id:
+                cosmetic_id = IMPLANT_TIER_BASES[imp_lvl]['cosmetic_id']
         ok_cos, err_cos, cos_meta = resolve_cosmetic_variant(fkey, cosmetic_id)
         if not ok_cos or cos_meta is None:
             return False, f'{pname}: {err_cos}', None
@@ -2448,6 +2731,10 @@ class CraftingManager:
                 'essence_id': ess,
                 'feat_key': fk,
                 'cosmetic_id': cos_meta['cosmetic_id'],
+                'implant_level': imp_lvl if fkey == 'implant' else 0,
+                'augment_modules': imp_mods if fkey == 'implant' else [],
+                'wearer_level': int(wearer_level or 12),
+                'k2_available': bool(k2_available),
                 'custom_name': str(custom_name or '').strip()[:56],
                 'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
                 'seed': s_seed,
@@ -2622,6 +2909,13 @@ class CraftingManager:
                 self.sessions.pop(pname.lower(), None)
                 return False, f'{pname}: {ess_fit_err} — inputs & credits preserved.', None
 
+        imp_lvl = int(sess.get('implant_level') or 1) if fkey == 'implant' else 0
+        imp_mods = list(sess.get('augment_modules') or ()) if fkey == 'implant' else []
+        w_lvl = int(sess.get('wearer_level') or 12)
+        k2_avail = bool(sess.get('k2_available', True))
+        if fkey == 'implant' and not imp_mods:
+            imp_mods = [{'id': 'skill_chip', 'skill': 'treat_injury'}]
+
         props, flags, tier = derive_forged_properties(
             frame_key=fkey,
             quality=quality,
@@ -2631,6 +2925,11 @@ class CraftingManager:
             essence_id=ess_req,
             feat_key=sess.get('feat_key'),
             gear_attunement_enabled=attune_on,
+            implant_modules=len(imp_mods),
+            implant_level=imp_lvl or 1,
+            augment_modules=imp_mods or None,
+            wearer_level=w_lvl,
+            k2_available=k2_avail,
         )
         wo_id = str(sess.get('work_order_id') or '').strip()
         gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
@@ -2795,6 +3094,13 @@ class CraftingManager:
                 'subcomponents': [dict(sc) for sc in (sess.get('subcomponents') or ())],
                 'crystal_grade': saber_grade,
                 'crystal_dc': saber_dc,
+                'implant_level': imp_lvl,
+                'implant_modules': len(imp_mods),
+                'augment_modules': imp_mods,
+                'install_dc': implant_install_dc(quality, tier, catalyst_id=cat) if fkey == 'implant' else 0,
+                'installed': False,
+                'installed_by': '',
+                'install_retry_until': 0.0,
                 'requires_attunement': bool(flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT),
                 'attune_cost': gear_attune_cost(tier=tier, quality=quality, catalyst_id=cat),
                 'attuned': False,
@@ -2890,11 +3196,33 @@ class CraftingManager:
         cosmetic_id: str | None = None,
         custom_name: str | None = None,
         now_ts: float | None = None,
+        implant_level: int = 1,
+        augment_modules: list | None = None,
+        wearer_level: int = 12,
+        k2_available: bool = True,
     ) -> tuple[bool, str, dict | None]:
         fkey = str(frame_key or '').strip().lower()
         frame = CHASSIS_FRAMES.get(fkey)
         if frame is None:
             return False, f"{pname}: unknown chassis frame '{frame_key}'.", None
+        imp_lvl = int(implant_level or 1)
+        imp_mods: list = []
+        if fkey == 'implant':
+            if imp_lvl == 1 and str(cosmetic_id or '').strip().lower() in ('mk2', 'mk3'):
+                imp_lvl = 2 if str(cosmetic_id).strip().lower() == 'mk2' else 3
+            if imp_lvl not in IMPLANT_TIER_BASES:
+                return False, f"{pname}: invalid implant level '{implant_level}' (expected 1, 2, or 3).", None
+            imp_mods = list(augment_modules) if augment_modules is not None else [{'id': 'skill_chip', 'skill': 'treat_injury'}]
+            ok_imp, err_imp, _ip, _iflags = build_implant_properties(
+                imp_mods,
+                level=wearer_level,
+                implant_level=imp_lvl,
+                k2_available=k2_available,
+            )
+            if not ok_imp:
+                return False, f'{pname}: {err_imp}', None
+            if not cosmetic_id:
+                cosmetic_id = IMPLANT_TIER_BASES[imp_lvl]['cosmetic_id']
         ok_cos, err_cos, cos_meta = resolve_cosmetic_variant(fkey, cosmetic_id)
         if not ok_cos or cos_meta is None:
             return False, f'{pname}: {err_cos}', None
@@ -2962,6 +3290,10 @@ class CraftingManager:
                 'essence_id': ess,
                 'feat_key': fk,
                 'cosmetic_id': cos_meta['cosmetic_id'],
+                'implant_level': imp_lvl if fkey == 'implant' else 0,
+                'augment_modules': imp_mods if fkey == 'implant' else [],
+                'wearer_level': int(wearer_level or 12),
+                'k2_available': bool(k2_available),
                 'custom_name': str(custom_name or '').strip()[:56],
                 'fee': fee_amt,
                 'status': 'open',
@@ -3145,6 +3477,10 @@ class CraftingManager:
                 'essence_id': order.get('essence_id'),
                 'feat_key': order.get('feat_key'),
                 'cosmetic_id': order.get('cosmetic_id') or '',
+                'implant_level': int(order.get('implant_level') or (1 if fkey == 'implant' else 0)),
+                'augment_modules': list(order.get('augment_modules') or ()) if fkey == 'implant' else [],
+                'wearer_level': int(order.get('wearer_level') or 12),
+                'k2_available': bool(order.get('k2_available', True)),
                 'custom_name': str(order.get('custom_name') or '').strip()[:56],
                 'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
                 'seed': s_seed,
@@ -4443,6 +4779,8 @@ class CraftingManager:
                         gear_attunement_enabled=attune_on,
                         crystal_grade=old_grade,
                         implant_modules=int(led.get('implant_modules') or 0),
+                        implant_level=int(led.get('implant_level') or 1),
+                        augment_modules=led.get('augment_modules') or None,
                     )
                     new_flags = (old_flags | clean_flags) & ~CRAFT_FLAG_CORRUPTED
                 else:
@@ -4616,6 +4954,105 @@ class CraftingManager:
         if m == 'purify':
             return True, f"[PURIFIED] {pname} cleansed {new_name} ({real_cid}) -> {new_tier} ({SALVAGE_CORES[chosen_core]['name']} + {fee} cr).", dict(led)
         return True, f"[REFORGED] {pname} recalibrated {new_name} ({real_cid}) with {AUGMENT_ESSENCES[new_ess]['name']} ({fee} cr).", dict(led)
+
+    # -----------------------------------------------------------------------
+    # GEAR-2: Workbench Cybernetic Implant Installation (Treat Injury)
+    # -----------------------------------------------------------------------
+
+    def attempt_implant_install(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        wearer_name: str,
+        craft_id: str,
+        *,
+        installer_name: str | None = None,
+        treat_injury: int | None = None,
+        d20_roll: int | None = None,
+        now_ts: float | None = None,
+    ) -> tuple[bool, str, dict]:
+        """Execute a workbench d20 + Treat Injury surgical install check for a forged cybernetic implant."""
+        ts = float(time.time() if now_ts is None else now_ts)
+        cid_want = str(craft_id or '').strip()
+        wlow = str(wearer_name or '').strip().lower()
+        if not cid_want:
+            return False, f"{wearer_name}: specify a valid forged implant craft_id.", {}
+
+        if daemon is not None and guest_entry is not None:
+            try:
+                _, inv_items = econ.inspect_inventory(daemon, guest_entry, wearer_name)
+            except RuntimeError as err:
+                return False, f"{wearer_name}: cannot verify inventory ({err}).", {}
+            if not any(str(it.get('craftId') or '').lower() == cid_want.lower() for it in (inv_items or ())):
+                return False, f"{wearer_name}: implant '{cid_want}' not found in your inventory.", {}
+
+        installer = str(installer_name or wearer_name).strip()
+        skill_val = (
+            int(treat_injury)
+            if treat_injury is not None
+            else int(_player_crafting_skills(daemon, installer).get('treat_injury', 5))
+        )
+        roll_val = max(1, min(20, int(d20_roll) if d20_roll is not None else random.randint(1, 20)))
+
+        with self.lock:
+            self._load_unlocked()
+            real_cid, led = self._find_ledger_entry_unlocked(cid_want)
+            if led is None:
+                return False, f"{wearer_name}: implant '{cid_want}' not found.", {}
+            if str(led.get('owner') or '').strip().lower() != wlow:
+                return False, f"{wearer_name}: '{real_cid}' belongs to another character.", {}
+            if _infer_frame_key_from_ledger(led) != 'implant':
+                return False, f"{wearer_name}: '{led.get('name', real_cid)}' is not a cybernetic implant.", {}
+            if led.get('installed'):
+                return False, f"{wearer_name}: '{led.get('name', real_cid)}' is already medically installed.", {'craft_id': real_cid}
+
+            retry_at = float(led.get('install_retry_until') or 0.0)
+            if ts < retry_at:
+                wait_s = max(1, int(math.ceil(retry_at - ts)))
+                return (
+                    False,
+                    f"[IMPLANT INSTALL] {wearer_name}: surgical recovery cooldown active ({wait_s}s remaining; item preserved).",
+                    {'craft_id': real_cid, 'cooldown_remaining': wait_s},
+                )
+
+            dc = int(
+                led.get('install_dc')
+                or implant_install_dc(
+                    int(led.get('quality') or 400),
+                    str(led.get('tier') or 'Standard'),
+                    catalyst_id=led.get('catalyst_id') or None,
+                )
+            )
+            total = roll_val + skill_val
+            item_name = str(led.get('name') or real_cid)
+            detail = {
+                'craft_id': real_cid,
+                'wearer': wearer_name,
+                'installer': installer,
+                'd20': roll_val,
+                'treat_injury': skill_val,
+                'total': total,
+                'dc': dc,
+            }
+            if total >= dc:
+                led['installed'] = True
+                led['installed_by'] = installer
+                led['install_retry_until'] = 0.0
+                self._save_unlocked()
+                msg = (
+                    f"[IMPLANT INSTALL] {installer} -> {wearer_name} ({item_name}): "
+                    f"d20({roll_val}) + Treat Injury({skill_val}) = {total} vs DC {dc} -> INSTALLED!"
+                )
+                return True, msg, {**detail, 'installed': True}
+
+            led['install_retry_until'] = ts + IMPLANT_INSTALL_RETRY_COOLDOWN_SEC
+            self._save_unlocked()
+            msg = (
+                f"[IMPLANT INSTALL] {installer} -> {wearer_name} ({item_name}): "
+                f"d20({roll_val}) + Treat Injury({skill_val}) = {total} vs DC {dc} -> FAILED "
+                f"(item kept safely; retry in 10m)."
+            )
+            return False, msg, {**detail, 'installed': False, 'retry_at': led['install_retry_until']}
 
 
 # ---------------------------------------------------------------------------
@@ -5103,11 +5540,13 @@ def open_cosmetic_select_menu(
     chunk = options[pg * chunk_size:(pg + 1) * chunk_size]
 
     def _begin_with_cosmetic(ckey: str):
+        gmode = str(getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'combined') or 'combined').strip().lower()
         ok, msg, _ = mgr.start_synthesis_session(
             pname,
             fkey,
             cosmetic_id=ckey or None,
             skills=_player_crafting_skills(daemon, pname),
+            k2_available=(gmode != 'k1'),
         )
         if not ok:
             daemon._say(msg)
@@ -5145,9 +5584,70 @@ def open_cosmetic_select_menu(
     return daemon.send_remote_menu(int(cid), spec, actions)
 
 
+def open_implant_workbench_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Workbench ModMenu screen for Cybernetic Implant installation & forging (`GEAR-2`, DIEGETIC-1)."""
+    mgr = _craft_mgr(daemon)
+    pkey = str(pname or '').strip().lower()
+    gmode = str(getattr(getattr(daemon, 'config', None), 'galaxy_mode', 'combined') or 'combined').strip().lower()
+    k2_avail = (gmode != 'k1')
+    avail_mods = list_available_augment_modules(k2_available=k2_avail)
+
+    with mgr.lock:
+        mgr._load_unlocked()
+        uninstalled = [
+            dict(v) for v in (mgr.data.get('crafted_ledger') or {}).values()
+            if isinstance(v, dict)
+            and str(v.get('owner') or '').strip().lower() == pkey
+            and _infer_frame_key_from_ledger(v) == 'implant'
+            and not v.get('installed')
+        ]
+    uninstalled.sort(key=lambda r: str(r.get('craft_id') or ''))
+
+    chunk_size = 2
+    total_pages = max(1, (len(uninstalled) + chunk_size - 1) // chunk_size)
+    pg = int(page) % total_pages
+    chunk = uninstalled[pg * chunk_size:(pg + 1) * chunk_size]
+
+    lines = [
+        f'{pname} | Available Modules: {len(avail_mods)} (K2={"On" if k2_avail else "Off"})',
+        'Select implant to run Treat Injury install or forge new chassis:',
+    ]
+    rows: list[str] = ['1. Forge New Cybernetic Implant']
+    actions = [lambda c=int(cid), p=pname, g=guest_entry: open_cosmetic_select_menu(daemon, c, p, g, 'implant', page=0)]
+
+    for led in chunk:
+        rcid = str(led['craft_id'])
+        dc = int(led.get('install_dc') or 10)
+        idx_num = len(rows) + 1
+        rows.append(settings_page._clip_utf8(f"{idx_num}. Install {rcid} (DC {dc})", 64))
+        actions.append(
+            lambda kcid=rcid, c=int(cid), p=pname, g=guest_entry, cur_pg=pg: (
+                daemon._say(mgr.attempt_implant_install(daemon, g, p, kcid)[1]),
+                open_implant_workbench_menu(daemon, c, p, g, page=cur_pg),
+            )
+        )
+        lines.append(f"{rcid}: {led.get('name', rcid)} (DC {dc})")
+
+    if total_pages > 1:
+        nxt = (pg + 1) % total_pages
+        rows.append(f'{len(rows) + 1}. Next Page ({nxt + 1}/{total_pages}) >'[:64])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_implant_workbench_menu(daemon, c, p, g, page=np))
+    rows.append(f'{len(rows) + 1}. < Back to Forge Menu'[:64])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_forge_submenu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Implants',
+        'title': settings_page._clip_utf8('CYBERNETIC IMPLANT LAB', 40),
+        'text': settings_page._wrap_desc(lines, width=44).replace('\u2014', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
 def open_frame_picker_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
-    """Workbench ModMenu chassis selector covering all 7 CHASSIS_FRAMES with cosmetic submenus (`CRAFT-6`)."""
-    all_frames = ('armor', 'robe', 'blaster', 'pistol', 'vibroblade', 'shortsaber', 'lightsaber')
+    """Workbench ModMenu chassis selector covering all 8 CHASSIS_FRAMES with cosmetic/implant submenus (`CRAFT-6`/`GEAR-2`)."""
+    all_frames = ('armor', 'robe', 'blaster', 'pistol', 'vibroblade', 'shortsaber', 'lightsaber', 'implant')
     chunk_size = 3
     total_pages = max(1, (len(all_frames) + chunk_size - 1) // chunk_size)
     pg = int(page) % total_pages
@@ -5159,7 +5659,10 @@ def open_frame_picker_menu(daemon, cid: int, pname: str, guest_entry: dict, page
     for idx, fkey in enumerate(chunk, 1):
         fname = CHASSIS_FRAMES[fkey]['name']
         rows.append(settings_page._clip_utf8(f'{idx}. Forge {fname}', 64))
-        actions.append(lambda fk=fkey: open_cosmetic_select_menu(daemon, cid, pname, guest_entry, fk, page=0))
+        if fkey == 'implant':
+            actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_implant_workbench_menu(daemon, c, p, g, page=0))
+        else:
+            actions.append(lambda fk=fkey: open_cosmetic_select_menu(daemon, cid, pname, guest_entry, fk, page=0))
         lines.append(f'{idx}. {fname}')
 
     nxt = (pg + 1) % total_pages

@@ -3,11 +3,11 @@ id: GEAR-2
 title: Cybernetic Augmentations on the Implant Slot (Forged Implants, Augmentation Modules, Ion Side Effects, Treat Injury Install)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, crafting, d20, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/engine/{src/libs/game/coopfree.cpp,src/libs/game/equipmentrules.cpp,src/libs/game/object/creature.cpp,src/libs/game/object/item.cpp,include/reone/game/types.h}; kotor-coop/kotor_player2/{mmo_crafting.py,mmo_economy.py}; SW5e (sw5e.com), Cybernetic Augmentations and Enhanced Items, as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 (pure-Python implant chassis/tiers mk1..mk3 verified in K1+K2 chitin.key, AUGMENT_MODULES + K2 gate, build_implant_properties ordered ion side effects + 6-prop/4-mod caps, Treat Injury workbench install + 10m cooldown, ModMenuScreen & GEAR-3/CRAFT-6 links) VERIFIED (validation/2026-12-10-gear2-phase1-implants-verification.json); Phase 2 C++ (save_edge/vs_ion, unarmoured_only, Evasion 125 & live probe) awaits COMBAT-2/#155
 ---
 
 # [GEAR-2] Cybernetic Augmentations on the Implant Slot
@@ -90,4 +90,5 @@ The gaps:
 
 ## Validation
 
-- Pending: `tests/test_mmo_crafting.py` (caps, side-effect order, presets); a C++ test of `save_edge` with `vs_ion` through `edgeFor` and of the `unarmoured_only` suppression; a hidden-game probe of an ion grenade against a 4-module wearer and a clean wearer.
+- Phase 1 VERIFIED (`validation/2026-12-10-gear2-phase1-implants-verification.json`): `tools/crafting_balance_audit.py` (`FINDINGS: []`), `tests/test_gear2_cybernetic_implants.py` (`chitin.key` UTI checks for `g_i_implant101/201/301` & `e_imp1_01/2_01/3_01`, module cap matrix, ordered ion side effects before modules, all presets + K1-only Evasion filter, 5th-module & 6-prop overflow refusal, Treat Injury install DC ladder `10..30` + 10m cooldown + cross-player install, `CRAFT-6` purify preservation, `DIEGETIC-1` ModMenuScreen checks), and full crafting/economy/spec regression suites.
+- Phase 2 (Pending C++ `COMBAT-2` / `#155` lane): `save_edge` & `vs_ion` in `coopfree.cpp` / `creature.cpp` (`edgeFor`), `CRAFT_FLAG_UNARMOURED_ONLY` suppression in `item.cpp` (`rebuildActiveProperties`), `allowlistedBonusFeat` Evasion (`125` in K2 mode), and hidden-game ion-grenade probe.
