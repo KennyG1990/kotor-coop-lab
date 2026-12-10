@@ -67,7 +67,12 @@ Runs: `local/player2-engine-runs/*-krayt-probe` (four runs; frames looked at).
   - It renders. In the frames it towers over the characters.
   - It plays idle and walk animations and paths across the Dune Sea walkmesh: 38-76 m in 60 s, ending beside the players.
   - `coopsandbox damage` lowers its HP normally.
-- **Not yet verified:** a fight. The krayt never started a combat round, with or without the raid-boss AI. **A control wraid (`g_wraid01`) staged the same way did not attack either**, so the cause is how hostiles are made and engaged in the probe (or a wider engine gap), not the krayt's size. The first job of Phase 1 is to stage the fight through the real Persistent Galaxy path (the director's world-boss spawn and a joined client) and get one krayt-versus-player exchange recorded: its natural attacks, its reach against players' reach, and its animations.
+- **Not yet verified:** a fight. The krayt never started a combat round, with or without the raid-boss AI, and a control wraid did not either.
+- **Cause found: engine bug #209.** An attack starts only when the attacker's centre is within 2 m of the target's centre, but collision keeps bodies apart by both personal spaces (`appearance.2da` `creperspace`).
+  - The krayt's personal space is 9.5 m, so it stops about 10 m away, which is where it stopped in the probe. It never swings, and players can never reach it in melee.
+  - Rancors (3.06 m) and wraids (1.6 m) miss the same way.
+  - All three templates carry KotOR's standard AI scripts, so a missing script is ruled out.
+  - Fixing #209 is the first job of Phase 1. Then re-run the probe to record one krayt-versus-player exchange: its natural attacks, its reach against the players' reach, and its animations.
 - **Other templates found:** the story krayt is `tat18_kraytdrag` (inside `tat_m18ac`). The Krayt Dragon Pearl item is `tat18_dragonprl` (in `chitin.key`).
 
 ## Proposals for Ken
@@ -159,6 +164,15 @@ Between dives, P1's kit continues.
 
 **Wipes.** A wipe does not reset the hunt. Players respawn and run back, and the krayt keeps its damage until the window ends. If no engaged player is within 60 m for 60 s, it dives back to its anchor and only the current layer refills.
 
+**Optional extras from the references** (`docs/research/2026-12-10-krayt-raid-references.md`, section 7). Ken may add any of them to B:
+
+- **Swallow Whole** (SWGoH): it swallows a non-tank player and gains Defiance stacks. Stuns, fears and Force powers from the group strip the stacks. Clearing them spits the player out; if its next Saliva lands first, the swallowed player is downed. This makes crowd control a raid tool against a boss that otherwise shrugs it off.
+- **Melee leash** (Ouro): if nobody is in melee for 6 s, it dives early or spits at the back line, so nobody can kite it from range.
+- **Bait the charge** (Icehowl, Diablos): it marks a player and charges the mark. If it hits one of the Dune Sea's rock outcrops it is stunned and Exposed for 6 s. If it hits the player, they are downed and it gains a Frenzy stack.
+- **Off-tank soak** (Patchwerk): a heavy bite on the second player on its threat list, so a second tank must stand in and take it.
+
+None of them use explosives.
+
 ### Mid-game Adult Krayt (1b)
 
 - Between hunts it is the Dune Sea's world boss, at level 25. It respawns every hour, and is removed when a hunt opens.
@@ -210,7 +224,7 @@ Personal loot: each eligible participant gets their own, with no rolls and nothi
 ## Scope & Target Functions
 
 - **Phase 1 (machinery, P1 and P3):**
-  - First: the real-path engagement check from the Phase 0 findings.
+  - First: fix #209 (melee reach for large creatures), then the engagement check from the Phase 0 findings.
   - `mmo_events.py`: `KraytHuntManager`, sharing EVENT-1's participant record, cache and cleanup.
   - `sandbox_server.py`: config and RCON.
   - `mmo_chat_commands.py`: `!krayt`.
@@ -226,7 +240,7 @@ Personal loot: each eligible participant gets their own, with no rolls and nothi
 
 ## Acceptance Criteria
 
-- Phase 1's first check: in a hidden 2-client game through the Persistent Galaxy path, the krayt attacks a player and a player hits it. Both are recorded with frames.
+- Phase 1's first check: with #209 fixed, in a hidden 2-client game through the Persistent Galaxy path, the krayt attacks a player and a player hits it. Both are recorded with frames.
 - An RCON-started hunt sends alerts at 15, 5 and 1 min. With 2 players, the krayt surfaces with 3 layers (90,000 HP for 4 is the floor) and refills between layers without dying.
 - P1: Bite stacks Venom on the taunting tank only. Tail Sweep pushes players behind it 6 m along the walkmesh. A player who steps out of Saliva takes nothing.
 - P2 (Phase 2): the krayt dives, mounds chase and erupt, it emerges at the telegraphed point, and Exposed raises damage taken for 8 s.
