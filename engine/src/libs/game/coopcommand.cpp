@@ -459,9 +459,6 @@ net::CommandReject validateCoopCommand(
         if (reason != CommandReject::None) {
             return reason;
         }
-        if (spell->hostile || tactical_abilities::isCustomAbility(command.param)) {
-            actor->dismount();
-        }
         if (spell->hostile) {
             if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
                 const auto &reputes = game.services().game.reputes;
@@ -528,9 +525,6 @@ net::CommandReject validateCoopCommand(
         }
         return CommandReject::None;
     }
-
-    case CommandType::ToggleMount:
-        return (command.param >= -1 && command.param <= 1) ? CommandReject::None : CommandReject::PointInvalid;
     }
     return CommandReject::NotSupported;
 }
@@ -586,7 +580,6 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
 
     case CommandType::Attack: {
-        actor->dismount();
         if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
             auto &reputes = game.services().game.reputes;
             if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
@@ -650,7 +643,6 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
             break;
         }
         if (spell && spell->hostile) {
-            actor->dismount();
             if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
                 auto &reputes = game.services().game.reputes;
                 if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
@@ -670,7 +662,6 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
 
     case CommandType::UseFeat: {
-        actor->dismount();
         if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
             auto &reputes = game.services().game.reputes;
             if (reputes.isPvpGuest(actor->id()) && reputes.isPvpGuest(creature->id())) {
@@ -692,9 +683,6 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         auto spell = game.services().game.spells.get(static_cast<SpellType>(command.param));
         if (!spell) {
             break;
-        }
-        if (spell->hostile || tactical_abilities::isCustomAbility(command.param)) {
-            actor->dismount();
         }
         if (spell->hostile) {
             if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
@@ -734,10 +722,6 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::Revive:
         // Handled authoritatively by CoopSession::beforeTick via CoopReviveManager.
-        break;
-
-    case CommandType::ToggleMount:
-        // Handled authoritatively by CoopSession::hostStep before executeCoopCommand.
         break;
     }
 }

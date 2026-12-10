@@ -97,6 +97,18 @@ TEST(P1UiKeymap, bindings_round_trip_through_settings) {
     EXPECT_EQ(KeyCode::L, loaded.keyFor(KeyAction::Quests));
 }
 
+TEST(P1UiKeymap, a_retired_action_saved_in_settings_is_ignored) {
+    // MOUNT-2 retired the swoop mount's ToggleMount action (default T). A
+    // settings file saved before then still loads, and T stays unbound.
+    UserSettings settings;
+    settings.set("key.ToggleMount", "T");
+    settings.set("key.Quests", "F7");
+    Keymap loaded;
+    loaded.applySettings(settings);
+    EXPECT_EQ(KeyCode::F7, loaded.keyFor(KeyAction::Quests));
+    EXPECT_FALSE(loaded.actionFor(KeyCode::T).has_value());
+}
+
 TEST(P1UiKeymap, key_names_parse_back) {
     for (auto code : {KeyCode::A, KeyCode::Key7, KeyCode::Tab, KeyCode::CapsLock, KeyCode::F12, KeyCode::LeftControl, KeyCode::Up}) {
         EXPECT_EQ(code, parseKeyName(keyName(code))) << keyName(code);

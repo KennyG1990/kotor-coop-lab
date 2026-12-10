@@ -3025,9 +3025,6 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         creature->clearAllActions();
         creature->setPosition(glm::vec3(x, y, z));
         area->snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f);
-        if (creature->isMounted() && !area->allowsMounts()) {
-            creature->dismount();
-        }
         if (args.size() >= 6) {
             int hpVal = 0;
             if (!parseInt(args[5], hpVal)) {
@@ -3083,9 +3080,6 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         creature->clearAllActions();
         creature->setPosition(glm::vec3(x, y, z));
         area->snapObjectToWalkmeshSafe(*creature, 0.75f, 14.0f);
-        if (creature->isMounted() && !area->allowsMounts()) {
-            creature->dismount();
-        }
         client->sheetSent.clear();
         client->guestSent.clear();
         hostSyncGuest(*client, true);
@@ -6038,36 +6032,6 @@ std::string CoopSession::hostSandboxOp(const std::vector<std::string> &args, boo
         out["guest"] = client->name;
         out["npc_cid"] = npcCid;
         out["target_cid"] = static_cast<int>(player->id());
-        return "";
-    }
-
-    if (op == "set_mount") {
-        if (args.size() < 3) {
-            return "Usage: coopsandbox set_mount <who> <0|1>";
-        }
-        auto *client = findClient(args[1]);
-        std::shared_ptr<Creature> creature;
-        if (client) {
-            creature = client->guestId ? _game.getObjectById<Creature>(client->guestId) : nullptr;
-        } else {
-            int objId = 0;
-            if (parseInt(args[1], objId) && objId > 0) {
-                creature = _game.getObjectById<Creature>(static_cast<uint32_t>(objId));
-            }
-        }
-        if (!creature || !creature->isRuntimeLive()) {
-            return client ? "that player's character is not here" : "no such player or creature";
-        }
-        int wantInt = 0;
-        if (!parseInt(args[2], wantInt) || (wantInt != 0 && wantInt != 1)) {
-            return "coopsandbox set_mount: state must be 0 or 1";
-        }
-        std::string reason;
-        bool applied = creature->setMounted(wantInt == 1, &reason);
-        out["ok"] = applied;
-        out["id"] = creature->id();
-        out["mounted"] = creature->isMounted();
-        out["reason"] = reason;
         return "";
     }
 

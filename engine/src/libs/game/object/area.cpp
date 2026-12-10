@@ -312,16 +312,6 @@ bool Area::isRoomWeatherDisabled(const std::string &room) const {
     return _weatherDisabledRooms.count(boost::to_lower_copy(room)) != 0;
 }
 
-bool Area::allowsMounts() const {
-    if (boost::iequals(_name, "tar_m02af")) {
-        return false;
-    }
-    if (boost::iequals(_name, "korr_m36aa")) {
-        return true;
-    }
-    return !isInterior();
-}
-
 void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
     // Unescapable: the party cannot leave through the travel UI (the map's
     // return button). Scripts change it with SetAreaUnescapable; a save keeps
@@ -1200,9 +1190,6 @@ void Area::detachObjectRuntime(const std::shared_ptr<Object> &object) {
     }
     if (auto trigger = dyn_cast<Trigger>(object)) {
         trigger->removeTrapMarker();
-    }
-    if (auto creature = dyn_cast<Creature>(object)) {
-        creature->clearMountVisual();
     }
     if (object->type() == ObjectType::Placeable) {
         auto placeable = std::static_pointer_cast<Placeable>(object);

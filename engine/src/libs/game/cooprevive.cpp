@@ -102,7 +102,6 @@ net::CommandReject CoopReviveManager::startChannel(
 
     cancelByRescuer(rescuer.id(), eventsOut);
 
-    rescuer.dismount();
     rescuer.clearAllActions();
     rescuer.face(target);
 

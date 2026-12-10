@@ -328,7 +328,6 @@ const CombatRound &Combat::addAction(const std::shared_ptr<Action> &action, Obje
     }
 
     if (auto *creature = dyn_cast<Creature>(&actor)) {
-        creature->dismount();
         creature->activateCombat();
     }
     if (target && isa<Creature>(target)) {

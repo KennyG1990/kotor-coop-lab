@@ -223,7 +223,7 @@ struct ModuleInfo {
 constexpr uint8_t kProgressLevelUp = 1 << 0;
 constexpr uint8_t kProgressSaberPowered = 1 << 1;
 constexpr uint8_t kProgressDowned = 1 << 2;
-constexpr uint8_t kProgressMounted = 1 << 3;
+// 1 << 3 is reserved (the retired MOUNT-1 swoop mount flag); never reuse it.
 constexpr uint8_t kProgressFormShift = 4;
 constexpr uint8_t kProgressFormMask = 0xF0;
 constexpr uint8_t kProgressAllMask = 0xFF;
@@ -532,8 +532,8 @@ enum class CommandType : uint8_t {
     BenchClose = 31,
     MiniGameQuit = 32,   // the owner of the running minigame leaves it
     Stealth = 33,        // param: 1 enter Stealth Mode, 0 leave it (design note stealth)
-    Revive = 34,         // target: downed ally host id; param: 1 start/hold channel, 0 cancel
-    ToggleMount = 35     // param: 0 toggle, 1 mount, -1 dismount (MOUNT-1)
+    Revive = 34          // target: downed ally host id; param: 1 start/hold channel, 0 cancel
+    // 35 is reserved (the retired MOUNT-1 ToggleMount); never reuse it.
 };
 
 const char *commandTypeName(CommandType type);

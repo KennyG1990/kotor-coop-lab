@@ -716,8 +716,7 @@ void HUD::renderQuickWheelAndFormPill() {
     }
     int activeForm = leader->activeForm();
     bool wheelOpen = _game.quickWheel().isOpen();
-    bool mounted = leader->isMountedOrReplica();
-    if (!knowsAnyForm && activeForm == forms::kNoForm && !wheelOpen && !mounted) {
+    if (!knowsAnyForm && activeForm == forms::kNoForm && !wheelOpen) {
         return;
     }
 
@@ -771,22 +770,6 @@ void HUD::renderQuickWheelAndFormPill() {
                             fillRect(_services, {pillX - 1.5f, pillY - 1.5f}, {pillW + 3.0f, pillH + 3.0f}, borderCol);
                             fillRect(_services, {pillX, pillY}, {pillW, pillH}, glm::vec4(0.05f, 0.07f, 0.12f, 0.90f));
                             font.render(pillText, glm::vec3(pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0f),
-                                        textCol, TextGravity::CenterCenter, textScale);
-                        }
-
-                        // 1b. Active Swoop Mount Pill (`MOUNT-1`)
-                        if (mounted) {
-                            std::string mountText = "SWOOP MOUNTED  [T] DISMOUNT";
-                            float textScale = scale * 0.78f;
-                            float pillW = std::max(210.0f * scale, font.measure(mountText, textScale) + 22.0f * scale);
-                            float pillH = 22.0f * scale;
-                            float pillX = std::clamp(baseCenterX - pillW * 0.5f, 8.0f, static_cast<float>(options.width) - pillW - 8.0f);
-                            float pillY = std::clamp(nextPillBottom - pillH, 6.0f, static_cast<float>(options.height) - pillH - 6.0f);
-                            glm::vec4 borderCol(0.28f, 0.82f, 0.98f, 0.95f);
-                            glm::vec4 textCol(0.84f, 0.96f, 1.0f, 1.0f);
-                            fillRect(_services, {pillX - 1.5f, pillY - 1.5f}, {pillW + 3.0f, pillH + 3.0f}, borderCol);
-                            fillRect(_services, {pillX, pillY}, {pillW, pillH}, glm::vec4(0.04f, 0.08f, 0.14f, 0.92f));
-                            font.render(mountText, glm::vec3(pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0f),
                                         textCol, TextGravity::CenterCenter, textScale);
                         }
 

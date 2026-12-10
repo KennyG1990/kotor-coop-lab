@@ -132,14 +132,6 @@ public:
         Timer deactivationTimer;
     };
 
-    static constexpr float kMountSpeedMultiplier = 1.8f;
-    static constexpr float kMountRiderZOffset = 0.20f;
-    static constexpr float kMountHoverBaseZ = 0.06f;
-    static constexpr float kMountHoverAmpZ = 0.04f;
-    static constexpr float kMountModelScale = 0.58f;
-    static constexpr float kMountForwardOffsetY = 0.32f;
-    static constexpr float kMountYawOffset = 3.14159265f;
-
     struct CombatStats {
         int damageDealt {0};
         int damageTaken {0};
@@ -155,7 +147,6 @@ public:
         std::string sceneName,
         Game &game,
         ServicesView &services);
-    ~Creature() override;
 
     static bool classof(const Object *from) {
         return from->type() == ObjectType::Creature;
@@ -815,20 +806,7 @@ public:
     void activateReviveGrace(float durationSec);
     bool isReviveGraceActive() const { return _reviveGraceTimer > 0.0f; }
 
-    // Wave 4 MOUNT-1 & ARENA-1 state
-    bool isMounted() const { return _mounted; }
-    bool isReplicaMounted() const { return _replicaMounted; }
-    bool isMountedOrReplica() const { return _mounted || _replicaMounted; }
-    float mountRiderZOffset() const;
-    bool canMount(std::string *reasonOut = nullptr) const;
-    bool setMounted(bool mounted, std::string *reasonOut = nullptr);
-    void dismount();
-    void setReplicaMounted(bool mounted);
-    void setMountHoverPhase(float phase) { _mountHoverPhase = phase; }
-    void updateMountVisual(float dt);
-    void clearMountVisual();
-    bool hasMountVisualNode() const { return _mountSceneNode != nullptr; }
-    void updateTransform() override;
+    // Wave 4 ARENA-1 state
 
     bool isPracticeActor() const { return _practiceActor; }
     void setPracticeActor(bool on) { _practiceActor = on; }
@@ -1369,10 +1347,6 @@ private:
     bool _replicaDowned {false};
     float _reviveGraceTimer {0.0f};
     std::string _preDeathName;
-    bool _mounted {false};
-    bool _replicaMounted {false};
-    float _mountHoverPhase {0.0f};
-    std::shared_ptr<scene::ModelSceneNode> _mountSceneNode;
     bool _practiceActor {false};
     CombatStats _combatStats;
 

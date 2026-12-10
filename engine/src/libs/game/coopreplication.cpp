@@ -157,9 +157,6 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
                 s.progress |= kProgressDowned;
             }
         }
-        if (creature.isMounted()) {
-            s.progress |= kProgressMounted;
-        }
         s.progress |= static_cast<uint8_t>((forms::encodeProgressForm(creature.activeForm()) << kProgressFormShift) & kProgressFormMask);
         // The faction the host's reputation rules use: a guest's client runs
         // no scripts, so ChangeToStandardFaction and friends reach it here.
@@ -255,7 +252,6 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         auto &creature = static_cast<Creature &>(object);
         creature.setReplicaLevelUp((state.progress & kProgressLevelUp) != 0);
         creature.setReplicaDowned((state.progress & kProgressDowned) != 0);
-        creature.setReplicaMounted((state.progress & kProgressMounted) != 0);
         const uint8_t formNibble = static_cast<uint8_t>((state.progress & kProgressFormMask) >> kProgressFormShift);
         creature.setActiveForm(forms::decodeProgressForm(formNibble));
     }
@@ -402,11 +398,7 @@ void CoopReplication::presentTransform(Object &object, const Vec3 &position, flo
     if (!node || object._stunt) {
         return;
     }
-    glm::vec3 visualPos(position.x, position.y, position.z);
-    if (auto *creature = dyn_cast<Creature>(&object); creature && creature->isMountedOrReplica()) {
-        visualPos.z += creature->mountRiderZOffset();
-    }
-    glm::mat4 transform = glm::translate(glm::mat4(1.0f), visualPos);
+    glm::mat4 transform = glm::translate(glm::mat4(1.0f), glm::vec3(position.x, position.y, position.z));
     transform *= glm::mat4_cast(glm::quat(glm::vec3(0.0f, 0.0f, facing)));
     node->setLocalTransform(transform);
 }

@@ -155,9 +155,7 @@ public:
     static constexpr uint32_t kFlagNatural = 0x4;
 
     uint32_t flags() const { return _flags; }
-    void setFlags(uint32_t flags) { _flags = flags; }
     bool isInterior() const { return (_flags & kFlagInterior) != 0; }
-    bool allowsMounts() const;
     bool isUnderground() const { return (_flags & kFlagUnderground) != 0; }
     bool isNatural() const { return (_flags & kFlagNatural) != 0; }
 

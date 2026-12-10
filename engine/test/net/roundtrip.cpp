@@ -900,17 +900,16 @@ TEST(NetCoverage, a_command_type_decodes_exactly_when_the_protocol_names_it) {
     }
     EXPECT_GE(named, 28) << "the protocol names more command types than that";
 
-    // Explicit ToggleMount command round-trip check (MOUNT-1).
-    Command mountCmd;
-    mountCmd.seq = 42;
-    mountCmd.type = CommandType::ToggleMount;
-    mountCmd.actor = 101;
-    mountCmd.param = 1;
-    Command mountOut;
-    ASSERT_TRUE(decode(encode(mountCmd), mountOut));
-    EXPECT_EQ(CommandType::ToggleMount, mountOut.type);
-    EXPECT_EQ(101u, mountOut.actor);
-    EXPECT_EQ(1, mountOut.param);
+    // 35 was ToggleMount (MOUNT-1, retired by MOUNT-2). It stays reserved, so
+    // a command of that type is refused at decode and has no name.
+    Command retired;
+    retired.seq = 42;
+    retired.type = static_cast<CommandType>(35);
+    retired.actor = 101;
+    retired.param = 1;
+    Command retiredOut;
+    EXPECT_FALSE(decode(encode(retired), retiredOut));
+    EXPECT_STREQ("unknown", commandTypeName(retired.type));
 }
 
 TEST(NetCoverage, a_refusal_decodes_exactly_when_the_protocol_names_it) {
