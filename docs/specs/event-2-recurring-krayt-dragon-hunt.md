@@ -83,13 +83,13 @@ Runs: `local/player2-engine-runs/*-krayt-probe` (four runs; frames looked at).
   - `coopsandbox min_one_hp <obj_id> 0|1`;
   - `tune_npc ... [ab_bonus|-] [ac_bonus|-]` (0-20 each);
   - `aoe_resolve` effects joined with `+`: `damage`, `heal`, `stun`, `venom:<stacks>[:<dc>]`, `push:<m>`, `knockdown[:<s>]`, `fear:<dc>[:<s>]`. RAID-3's `push <inner> <metres>` form now pushes too.
-- **Hunt machinery** in a new module, `kotor_player2/mmo_krayt.py` (not `mmo_events.py`): schedule and alerts, hide layers, late joiners, P1's Bite, Tail Sweep, Saliva and Frightful Presence, P3's Frenzy, faster timers and wraid swarm, the leash, escape, shutdown clean-up, the boss HUD and `!krayt`. P2 still uses P1's kit until Phase 2.
+- **Hunt machinery** in a new module, `kotor_player2/mmo_krayt.py` (not `mmo_events.py`): schedule and alerts, hide layers, late joiners, P1's Bite, Tail Sweep, Saliva and Frightful Presence, P3's Frenzy, faster timers and wraid swarm, the leash, escape, shutdown clean-up and the boss HUD. P2 still uses P1's kit until Phase 2.
 - **Loot** (`mmo_raids.award_krayt_hunt_rewards`): the level-45 gate, the 40/30/30 catalysts, the Pearl pity counter, the krayt schematic pool, credits, reputation, BOUNTY-1 progress, the trophy and the title.
 - **Config** (`sandbox_server.py`): `krayt_hunt_interval_sec` (14,400; 0 pauses hunts), `krayt_hunt_window_sec` (1,800), `krayt_damage_multiplier` (1.0) and `krayt_fear_dc` (35).
 - **Still open in Phase 1:**
   - the RCON verb `krayt start|status|stop` and the galaxy-wide schedule hook live in `sandbox_cluster.py`, Antigravity's file. Asked on #155;
   - a live hidden-game hunt with Player2 test clients, start to kill and the escape, which also measures real damage to set the shares;
-  - Tatooine's tremor effect, and `!krayt` answering from other zones (it needs the cluster).
+  - the world cues (below): Tatooine's tremors and NPC talk about the coming hunt.
 
 ## Proposals for Ken
 
@@ -230,11 +230,14 @@ Personal loot: each eligible participant gets their own, with no rolls and nothi
   - Galaxy-wide alerts go out at 15, 5 and 1 minutes before, and Tatooine shows tremors.
   - The krayt surfaces at the boss anchor when the window opens and a player is in the Dune Sea.
   - The window lasts `krayt_hunt_window_sec` (1,800 s). Only one hunt runs at a time.
-  - If nobody enters the Dune Sea before the window closes, the hunt is skipped. RCON `krayt start|status|stop`, and `!krayt` for players.
+  - If nobody enters the Dune Sea before the window closes, the hunt is skipped. RCON `krayt start|status|stop` is for server admins only.
+- **World cues, not commands (Ken, 2026-12-10):** players learn about the hunt from the world, never from a chat command.
+  The cues: tremors across Tatooine as the window nears, NPCs in Anchorhead and the Sand People camps talking about the krayt stirring,
+  the krayt's roar as it erupts, and the boss health bar when a player is near it. A first-draft `!krayt` status command was removed.
 - **Hide layers:**
   - While layers remain, `min_one_hp` is on. At 1 HP the host refills the krayt with `sethp` and starts the next layer. The last layer can die normally.
   - The layer count is fixed when the krayt surfaces. A late joiner raises it only while the first layer is up.
-  - The boss HUD shows the current layer's HP; the banner and `!krayt` show the layer count.
+  - The boss HUD shows the current layer's HP and the layer count.
 - **Submerge (P2):** the host removes the krayt (`remove_object`) and re-spawns the same template at the emergence point. It re-applies tuning, current layer HP, and `min_one_hp`. Clients see existing spawn and remove messages only.
 
 ## Scope & Target Functions
@@ -243,7 +246,6 @@ Personal loot: each eligible participant gets their own, with no rolls and nothi
   - First: fix #209 (melee reach for large creatures), then the engagement check from the Phase 0 findings.
   - `mmo_krayt.py` (new): `KraytHuntManager`, on EVENT-1's pattern (participants, broadcasts, clean-up).
   - `sandbox_server.py`: config and RCON.
-  - `mmo_chat_commands.py`: `!krayt`.
   - `mmo_director.py`: `hunt_managed` for `tat_m18aa`, hide layers, the krayt's ability timers through `RaidTelegraphEngine`, Frightful Presence, Frenzy, and per-boss ward guards.
   - `mmo_raids.py` and `mmo_crafting.py`: the `krayt_hunt` reward table, catalysts, schematics, the pity counter, and the level-45 gate.
   - `coopfree.cpp`:
