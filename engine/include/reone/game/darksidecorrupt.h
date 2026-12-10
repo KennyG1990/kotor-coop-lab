@@ -55,6 +55,53 @@ std::shared_ptr<graphics::Texture> synthesizeSpeciesTexture(
     CorruptionRegion region,
     bool baseAlreadyDarkAuthored);
 
+enum class SpeciesPortraitMode : uint8_t {
+    NativePcHuman = 0,
+    NativeCompanion = 1,
+    ModelRendered = 2,
+};
+
+struct SpeciesPortraitResolution {
+    SpeciesPortraitMode mode {SpeciesPortraitMode::NativePcHuman};
+    std::vector<std::string> nativeCandidates;
+    bool tintNative {true};
+};
+
+/**
+ * Resolves how a playable species should obtain its small 2D portrait icon:
+ *  - NativePcHuman: retail PC po_pfh* / po_pmh* portrait (+ palette shift)
+ *  - NativeCompanion: retail K1/K2 companion portrait (e.g. Bao-Dur, Juhani,
+ *    Visas, Handmaiden, Zaalbar/Hanharr), falling back to ModelRendered if
+ *    absent in K1-only installs
+ *  - ModelRendered: live offscreen 3D studio portrait capture of the species
+ */
+SpeciesPortraitResolution resolveSpeciesPortraitPolicy(
+    const SpeciesSpec &spec,
+    bool female,
+    uint8_t skinVariant,
+    int darkSideStage);
+
+/**
+ * Downsamples an offscreen studio portrait capture (`srcRgba`, bottom-to-top GL
+ * orientation) onto KotOR's cool-slate radial portrait backdrop and returns
+ * tightly packed `outSize * outSize * 3` RGB8 bytes.
+ */
+std::vector<uint8_t> compositePortraitPixelsRgb8(
+    const std::vector<float> &srcRgba,
+    int srcW,
+    int srcH,
+    int outSize = 128);
+
+/**
+ * Decodes a rendered GPU `Texture` (`RGBA8`/`BGRA8`/`RGBA16F`/`RGBA32F`/`RGB*`),
+ * composites onto the portrait studio backdrop via `compositePortraitPixelsRgb8`,
+ * and creates an opaque `RGB8` `Texture` (`Linear`, `ClampToEdge`).
+ */
+std::shared_ptr<graphics::Texture> compositeRenderedPortraitToTexture(
+    const std::string &syntheticName,
+    const graphics::Texture &rendered,
+    int outSize = 128);
+
 } // namespace game
 
 } // namespace reone

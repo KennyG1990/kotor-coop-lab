@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-10",
+  "generated_utc": "2026-12-10T05:48:00Z",
+  "specs": [
+    "RACE-4"
+  ],
+  "status": "VERIFIED",
+  "fork_staging": {
+    "sha256": "35726883b428583172ea8bfe43b39a76637cec5e18f739fed7c9a66fc2819758",
+    "verified_copies": 3
+  },
+  "cpp_gtests": {
+    "focused": {
+      "filter": "*Species*",
+      "suites": 5,
+      "ran": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0,
+      "duration_ms": 2
+    },
+    "full": {
+      "suites": 628,
+      "ran": 4224,
+      "passed": 4211,
+      "skipped": 13,
+      "failed": 0,
+      "duration_ms": 69707,
+      "notes": "All 13 skips are pre-existing determinism/savedgame/gamedetect/entrylifecycle/K2-routine skips."
+    }
+  },
+  "python_tests": {
+    "suites": [
+      "tests/test_spec_sheets.py"
+    ],
+    "ran": 5,
+    "passed": 5,
+    "failed": 0,
+    "duration_sec": 5.0
+  },
+  "live_opengl_visual_and_multiplayer_verification": {
+    "all_passed": true,
+    "baseline_engine_count": 0,
+    "orphan_engine_count": 0,
+    "all_23_species_portrait_audit": {
+      "ok": true,
+      "male_species_visited": 22,
+      "gender_and_variant_tiles_audited": 28,
+      "fixed_twilek_chargen_png": "race4-twilek-teal-dark4-fixed.png",
+      "contact_sheet_png": "race4-species-portraits-contact-sheet.png",
+      "ingame_hud_png": "race4-ingame-hud-portrait.png",
+      "hud_mean_rgb": [
+        79.1,
+        102.6,
+        118.8
+      ],
+      "verified_clean": [
+        "All 14 missing-icon species plus Female Wookiee render 128x128 3D bust portraits via offscreen cghead_light studio pass",
+        "Native companion portraits wired cleanly: Bao-Dur (d1/d2 + crimson tint), Juhani, Visas (d1/d2), Handmaiden (d1/d2), Zaalbar + Hanharr Black (variant 4)",
+        "Rattataki and Male Echani matched to po_pmhc1 / po_pfhc1",
+        "Rakata rear skull crest, Gran 3-eyestalks, Quarren tentacles, Sullustan jowls, Twi'lek lekku, and Devaronian horns all unclipped with 2x SSAA slate radial backdrop",
+        "BTN_ARRR face arrow clicks preserve non-Human species icons without reverting to Human faces",
+        "Dark chest/robe creases preserved by top/left/right border-seeded BFS background flood-fill (< 0.006f)",
+        "Live manm26aa HUD bottom-right portrait displays Emerald Twi'lek icon with zero viewport/FBO leakage"
+      ]
+    },
+    "multiplayer_species_probe": {
+      "ok": true,
+      "chargen_ui_buttons_verified": true,
+      "chargen_spawned_twilek": {
+        "id": 248,
+        "species": "twilek",
+        "skin": 1
+      },
+      "remote_saw_chargen_twilek": {
+        "id": 248,
+        "species": "twilek",
+        "skin": 1
+      },
+      "remote_saw_zabrak_stage4": {
+        "species": "zabrak",
+        "skin": 1,
+        "goodEvil": 0,
+        "stage": 4
+      },
+      "remote_saw_wookiee": {
+        "species": "wookiee",
+        "skin": 4
+      },
+      "remote_saw_devaronian_stage4": {
+        "species": "devaronian",
+        "stage": 4
+      },
+      "reconnect_preserved_zabrak_stage4": {
+        "rejoin_id": 264,
+        "species": "zabrak",
+        "skin": 1,
+        "goodEvil": 0,
+        "stage": 4
+      }
+    }
+  }
+}

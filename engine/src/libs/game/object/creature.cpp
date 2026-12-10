@@ -132,6 +132,7 @@
 #include "reone/scene/drawdebug.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/node/camera.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/types.h"
 #include "reone/script/types.h"
@@ -1049,6 +1050,333 @@ static bool resolveSpeciesFemaleBody(Gender gender, const SpeciesSpec &spec, con
     return gender == Gender::Female;
 }
 
+static constexpr char kSceneSpeciesPortrait[] = "__species_portrait";
+
+static bool endsWithLower(const std::string &s, const char *suffix) {
+    size_t slen = std::char_traits<char>::length(suffix);
+    return s.size() >= slen && s.compare(s.size() - slen, slen, suffix) == 0;
+}
+
+static std::shared_ptr<Texture> resolveNativePcHumanOverride(
+    const resource::ResourceServices &resources,
+    const SpeciesSpec &spec,
+    bool female,
+    uint8_t skinVariant,
+    uint8_t accentVariant,
+    int dsStage) {
+    std::string head = boost::to_lower_copy(female ? spec.defaultFemaleHead : spec.defaultMaleHead);
+    std::string stem;
+    std::string k2Stem;
+    if (head == "pmhc01") {
+        stem = "po_pmhc1";
+        k2Stem = "po_pmhc01";
+    } else if (head == "pfhc01") {
+        stem = "po_pfhc1";
+        k2Stem = "po_pfhc01";
+    } else {
+        return nullptr;
+    }
+
+    std::vector<std::string> cands;
+    if (dsStage >= 4) {
+        cands.push_back(stem + "d");
+        cands.push_back(k2Stem + "d2");
+    }
+    if (dsStage >= 3) {
+        cands.push_back(stem + "d3");
+        cands.push_back(k2Stem + "d2");
+    }
+    if (dsStage >= 2) {
+        cands.push_back(stem + "d2");
+        cands.push_back(k2Stem + "d1");
+    }
+    if (dsStage >= 1) {
+        cands.push_back(stem + "d1");
+        cands.push_back(k2Stem + "d1");
+    }
+    cands.push_back(stem);
+    cands.push_back(k2Stem);
+
+    std::shared_ptr<Texture> basePort;
+    std::string chosen;
+    for (const auto &c : cands) {
+        if (auto tex = resources.textures.get(c, TextureUsage::GUI)) {
+            basePort = std::move(tex);
+            chosen = c;
+            break;
+        }
+    }
+    if (!basePort) {
+        return nullptr;
+    }
+
+    bool heavyPalette = !spec.palettes.empty() &&
+                        spec.palettes[skinVariant % spec.palettes.size()].hueBlend > 0.35f;
+    if (heavyPalette || skinVariant > 0 || dsStage > 0) {
+        bool darkBase = dsStage > 0 && spec.authoredDarkBase && chosen != stem && chosen != k2Stem;
+        std::string synName = "__species_pc_port:" + spec.id + ":" + (female ? "f" : "m") + ":" +
+                              std::to_string(skinVariant) + ":" + std::to_string(dsStage);
+        if (auto syn = synthesizeSpeciesTexture(
+                *basePort, synName, spec, skinVariant, accentVariant,
+                dsStage, CorruptionRegion::Portrait, darkBase)) {
+            return syn;
+        }
+    }
+    return basePort;
+}
+
+static std::shared_ptr<Texture> renderSpeciesModelPortrait(
+    Game &game,
+    ServicesView &services,
+    Gender gender,
+    int effectiveApp,
+    const SpeciesSpec &spec,
+    const SpeciesLook &look,
+    int dsStage) {
+    static thread_local bool sInPortraitStudio = false;
+    if (sInPortraitStudio || graphics::isNoGpuMode()) {
+        return nullptr;
+    }
+
+    auto *realGraphs = dynamic_cast<scene::SceneGraphs *>(&services.scene.graphs);
+    auto *realCtx = dynamic_cast<graphics::Context *>(&services.graphics.context);
+    if (!realGraphs || !realCtx) {
+        return nullptr;
+    }
+
+    const bool isFemale = resolveSpeciesFemaleBody(gender, spec, look);
+    const std::string cacheKey =
+        std::to_string(reinterpret_cast<uintptr_t>(realCtx)) + "|" +
+        spec.id + "|" + (isFemale ? "f" : "m") + "|" +
+        std::to_string(look.skinVariant) + "|" +
+        std::to_string(look.accentVariant) + "|" +
+        std::to_string(dsStage) + "|" +
+        boost::to_lower_copy(look.headResRef);
+
+    static std::unordered_map<std::string, std::weak_ptr<Texture>> sPortraitCache;
+    if (auto it = sPortraitCache.find(cacheKey); it != sPortraitCache.end()) {
+        if (auto cached = it->second.lock()) {
+            return cached;
+        }
+    }
+
+    auto cgHeadLightModel = services.resource.models.get("cghead_light");
+    if (!cgHeadLightModel) {
+        return nullptr;
+    }
+
+    struct StudioGuard {
+        bool &flag;
+        explicit StudioGuard(bool &f) :
+            flag(f) { flag = true; }
+        ~StudioGuard() { flag = false; }
+    } guard(sInPortraitStudio);
+
+    realGraphs->reserve(kSceneSpeciesPortrait);
+    auto &sg = realGraphs->get(kSceneSpeciesPortrait);
+
+    try {
+        sg.clear();
+
+        auto studio = game.newPresentationCreature(kSceneSpeciesPortrait);
+        studio->setFacing(-glm::half_pi<float>());
+        studio->setGender(gender);
+        studio->setAppearance(effectiveApp);
+        if (spec.tier == SpeciesTier::Tier1FullArmor) {
+            studio->equip("g_a_clothes01");
+        }
+        studio->loadAppearance();
+        int previewGE = dsStage <= 0 ? 50 : std::max(0, 40 - (dsStage - 1) * 10);
+        studio->setGoodEvil(previewGE);
+        studio->setSpeciesLook(look);
+        studio->updateModelAnimation();
+
+        auto creatureModel = std::dynamic_pointer_cast<ModelSceneNode>(studio->sceneNode());
+        if (!creatureModel) {
+            sg.clear();
+            return nullptr;
+        }
+
+        studio->setPosition(glm::vec3(0.0f));
+
+        auto root = sg.newModel(*cgHeadLightModel, ModelUsage::GUI);
+        root->setCullingEnabled(false);
+        root->attach("cghead_light", *creatureModel);
+        sg.addRoot(root);
+        sg.setAmbientLightColor(glm::vec3(0.14f, 0.14f, 0.14f));
+
+        // Measure posed head_g height & XY before aiming camera (never use camerahookm's
+        // wide-bezel yaw, which shifts the bust off-center in a 1:1 square frame).
+        sg.update(0.0f);
+        creatureModel->computeAABB();
+
+        const float baseZ = creatureModel->origin().z;
+        float headRelZ = 1.62f;
+        bool hasHeadZ = false;
+        if (auto *headAtt = dynamic_cast<ModelSceneNode *>(creatureModel->getAttachment(g_headHookNode))) {
+            headAtt->computeAABB();
+            if (auto *hg = headAtt->getNodeByName("head_g")) {
+                headRelZ = hg->origin().z - baseZ;
+                hasHeadZ = true;
+            } else {
+                headRelZ = (headAtt->origin().z - baseZ) + 0.08f;
+                hasHeadZ = true;
+            }
+        }
+        if (!hasHeadZ) {
+            if (auto *hg = creatureModel->getNodeByName("head_g")) {
+                headRelZ = hg->origin().z - baseZ;
+            } else if (auto *ch = creatureModel->getNodeByName("camerahook")) {
+                headRelZ = ch->origin().z - baseZ;
+            }
+        }
+
+        const char *hookName = isFemale ? "camerahookf" : "camerahookm";
+        auto *hookNode = root->getNodeByName(hookName);
+        if (!hookNode) {
+            hookNode = root->getNodeByName("camerahookm");
+        }
+        const glm::vec3 eyePos = hookNode ? hookNode->origin() : glm::vec3(1.01f, -0.443f, 0.097f);
+
+        const float topRelZ = creatureModel->aabb().max().z;
+        const float worldBottom = headRelZ - 0.185f;
+        const float worldTop = std::max(headRelZ + 0.18f, topRelZ + 0.040f);
+        const float scale = std::clamp(0.5f * (worldTop - worldBottom), 0.175f, 0.295f);
+        const float anchorZ = 0.5f * (worldTop + worldBottom) - eyePos.z;
+
+        studio->setPosition(glm::vec3(0.0f, 0.0f, -anchorZ));
+        sg.update(0.0f);
+
+        const glm::vec3 baseXY = creatureModel->origin();
+        glm::vec3 headXY = baseXY;
+        if (auto *headAtt = dynamic_cast<ModelSceneNode *>(creatureModel->getAttachment(g_headHookNode))) {
+            if (auto *hg = headAtt->getNodeByName("head_g")) {
+                headXY = hg->origin();
+            } else {
+                headXY = headAtt->origin();
+            }
+        } else if (auto *hg = creatureModel->getNodeByName("head_g")) {
+            headXY = hg->origin();
+        }
+        // Blend lightly toward posed head_g XY so long-snouted or forward-leaning skulls
+        // (e.g. Rakata cranium crests) keep clean horizontal margins on both sides.
+        const glm::vec2 targetXY = glm::mix(glm::vec2(baseXY.x, baseXY.y), glm::vec2(headXY.x, headXY.y), 0.35f);
+        const glm::vec3 targetPos(targetXY.x, targetXY.y, eyePos.z);
+
+        auto cam = sg.newCamera();
+        cam->setOrthographicProjection(-scale, scale, -scale, scale, 0.1f, 10.0f);
+        cam->setLocalTransform(glm::inverse(glm::lookAt(eyePos, targetPos, glm::vec3(0.0f, 0.0f, 1.0f))));
+        sg.setActiveCamera(cam.get());
+        // Pass 1 activates cghead_light's studio lights; pass 2 fades them to full strength (1.0f).
+        sg.update(0.5f);
+        sg.update(0.5f);
+
+        std::optional<std::reference_wrapper<Texture>> out;
+        realCtx->withBlendMode(BlendMode::None, [&]() {
+            out = sg.render(glm::ivec2(256, 256));
+        });
+
+        std::shared_ptr<Texture> portrait;
+        if (out && out->get().nameGL() != 0) {
+            realCtx->bindTexture(out->get());
+            out->get().flushGPUToCPU();
+            std::string synName = "__species_model_port:" + spec.id + ":" + (isFemale ? "f" : "m") + ":" +
+                                  std::to_string(look.skinVariant) + ":" + std::to_string(dsStage);
+            portrait = compositeRenderedPortraitToTexture(synName, out->get(), 128);
+        }
+
+        sg.clear();
+        realCtx->resetDrawFramebuffer();
+        realCtx->resetReadFramebuffer();
+
+        if (portrait) {
+            sPortraitCache[cacheKey] = portrait;
+        }
+        return portrait;
+    } catch (const std::exception &) {
+        sg.clear();
+        realCtx->resetDrawFramebuffer();
+        realCtx->resetReadFramebuffer();
+        return nullptr;
+    }
+}
+
+static std::shared_ptr<Texture> resolveAndSynthesizeSpeciesPortrait(
+    Game &game,
+    ServicesView &services,
+    const std::string &sceneName,
+    int portraitId,
+    Gender gender,
+    int effectiveApp,
+    const SpeciesSpec *speciesSpec,
+    const SpeciesLook &look,
+    int dsStage) {
+    if (!speciesSpec) {
+        return resolveCreaturePortrait(services.game.portraits, portraitId, effectiveApp, dsStage);
+    }
+    if (sceneName == kSceneSpeciesPortrait) {
+        return nullptr;
+    }
+
+    const bool isFemale = resolveSpeciesFemaleBody(gender, *speciesSpec, look);
+    auto policy = resolveSpeciesPortraitPolicy(*speciesSpec, isFemale, look.skinVariant, dsStage);
+    bool heavyPalette = !speciesSpec->palettes.empty() &&
+                        speciesSpec->palettes[look.skinVariant % speciesSpec->palettes.size()].hueBlend > 0.35f;
+
+    if (policy.mode == SpeciesPortraitMode::NativePcHuman) {
+        if (auto ovr = resolveNativePcHumanOverride(
+                services.resource, *speciesSpec, isFemale,
+                look.skinVariant, look.accentVariant, dsStage)) {
+            return ovr;
+        }
+        auto port = resolveCreaturePortrait(services.game.portraits, portraitId, effectiveApp, dsStage);
+        if (port && (heavyPalette || look.skinVariant > 0)) {
+            std::string synName = "__species_port:" + speciesSpec->id + ":" +
+                                  std::to_string(look.skinVariant) + ":" + std::to_string(dsStage);
+            if (auto synPort = synthesizeSpeciesTexture(
+                    *port, synName, *speciesSpec,
+                    look.skinVariant, look.accentVariant,
+                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase)) {
+                return synPort;
+            }
+        }
+        return port;
+    }
+
+    if (policy.mode == SpeciesPortraitMode::NativeCompanion) {
+        std::shared_ptr<Texture> compTex;
+        std::string chosen;
+        for (const auto &cand : policy.nativeCandidates) {
+            if (auto tex = services.resource.textures.get(cand, TextureUsage::GUI)) {
+                compTex = std::move(tex);
+                chosen = cand;
+                break;
+            }
+        }
+        if (compTex) {
+            const bool skipHanharrTint = (chosen == "po_phanharr");
+            const bool darkBase = dsStage > 0 && (endsWithLower(chosen, "d1") || endsWithLower(chosen, "d2"));
+            if (policy.tintNative && !skipHanharrTint && (heavyPalette || look.skinVariant > 0)) {
+                std::string synName = "__species_comp_port:" + speciesSpec->id + ":" +
+                                      std::to_string(look.skinVariant) + ":" + std::to_string(dsStage);
+                if (auto syn = synthesizeSpeciesTexture(
+                        *compTex, synName, *speciesSpec,
+                        look.skinVariant, look.accentVariant,
+                        dsStage, CorruptionRegion::Portrait, darkBase)) {
+                    return syn;
+                }
+            }
+            return compTex;
+        }
+    }
+
+    if (auto rendered = renderSpeciesModelPortrait(
+            game, services, gender, effectiveApp, *speciesSpec, look, dsStage)) {
+        return rendered;
+    }
+    return resolveCreaturePortrait(services.game.portraits, portraitId, effectiveApp, dsStage);
+}
+
 void Creature::loadAppearanceProperties() {
     std::shared_ptr<TwoDA> appearances(_services.resource.twoDas.get("appearance"));
     if (!appearances) {
@@ -1112,22 +1440,9 @@ void Creature::loadAppearanceProperties() {
         _envmap = boost::to_lower_copy(appearances->getString(_appearance, "envmap"));
     }
 
-    int dsStage = darkSideStage();
-    _portrait = resolveCreaturePortrait(_services.game.portraits, _portraitId, effectiveApp, dsStage);
-    if (_portrait && speciesSpec) {
-        bool heavyPalette = !speciesSpec->palettes.empty() &&
-                            speciesSpec->palettes[_speciesLook.skinVariant % speciesSpec->palettes.size()].hueBlend > 0.35f;
-        if (heavyPalette || _speciesLook.skinVariant > 0) {
-            std::string synName = "__species_port:" + speciesSpec->id + ":" +
-                                  std::to_string(_speciesLook.skinVariant) + ":" + std::to_string(dsStage);
-            if (auto synPort = synthesizeSpeciesTexture(
-                    *_portrait, synName, *speciesSpec,
-                    _speciesLook.skinVariant, _speciesLook.accentVariant,
-                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase)) {
-                _portrait = std::move(synPort);
-            }
-        }
-    }
+    _portrait = resolveAndSynthesizeSpeciesPortrait(
+        _game, _services, _sceneName, _portraitId, _gender,
+        effectiveApp, speciesSpec, _speciesLook, darkSideStage());
 }
 
 void Creature::loadAppearance() {
@@ -2241,21 +2556,9 @@ void Creature::refreshSpeciesAndDarkSideVisuals() {
             effectiveApp = app;
         }
     }
-    _portrait = resolveCreaturePortrait(_services.game.portraits, _portraitId, effectiveApp, dsStage);
-    if (_portrait && speciesSpec) {
-        bool heavyPalette = !speciesSpec->palettes.empty() &&
-                            speciesSpec->palettes[_speciesLook.skinVariant % speciesSpec->palettes.size()].hueBlend > 0.35f;
-        if (heavyPalette || _speciesLook.skinVariant > 0) {
-            std::string synName = "__species_port:" + speciesSpec->id + ":" +
-                                  std::to_string(_speciesLook.skinVariant) + ":" + std::to_string(dsStage);
-            if (auto synPort = synthesizeSpeciesTexture(
-                    *_portrait, synName, *speciesSpec,
-                    _speciesLook.skinVariant, _speciesLook.accentVariant,
-                    dsStage, CorruptionRegion::Portrait, dsStage > 0 && speciesSpec->authoredDarkBase)) {
-                _portrait = std::move(synPort);
-            }
-        }
-    }
+    _portrait = resolveAndSynthesizeSpeciesPortrait(
+        _game, _services, _sceneName, _portraitId, _gender,
+        effectiveApp, speciesSpec, _speciesLook, dsStage);
     if (_sceneNode) {
         applySpeciesAndDarkSideTextures();
     }

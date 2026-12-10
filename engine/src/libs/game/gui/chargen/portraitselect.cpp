@@ -311,9 +311,25 @@ std::shared_ptr<ModelSceneNode> PortraitSelection::getCharacterModel(ISceneGraph
     // Attach creature model to the root scene node
 
     auto creatureModel = std::static_pointer_cast<ModelSceneNode>(creature->sceneNode());
-    auto cameraHook = creatureModel->getNodeByName("camerahook");
-    if (cameraHook) {
-        creature->setPosition(glm::vec3(0.0f, 0.0f, -cameraHook->origin().z));
+    float centerZ = 0.0f;
+    bool hasCenter = false;
+    if (auto *headAtt = dynamic_cast<ModelSceneNode *>(creatureModel->getAttachment("headhook"))) {
+        if (auto *hg = headAtt->getNodeByName("head_g")) {
+            centerZ = hg->origin().z;
+            hasCenter = true;
+        }
+    }
+    if (!hasCenter) {
+        if (auto *hg = creatureModel->getNodeByName("head_g")) {
+            centerZ = hg->origin().z;
+            hasCenter = true;
+        } else if (auto *cameraHook = creatureModel->getNodeByName("camerahook")) {
+            centerZ = cameraHook->origin().z;
+            hasCenter = true;
+        }
+    }
+    if (hasCenter) {
+        creature->setPosition(glm::vec3(0.0f, 0.0f, -centerZ));
     }
     auto model = sceneGraph.newModel(*_services.resource.models.get("cghead_light"), ModelUsage::GUI);
     model->attach("cghead_light", *creatureModel);
@@ -375,6 +391,16 @@ void PortraitSelection::resetCurrentPortrait() {
 }
 
 void PortraitSelection::loadCurrentPortrait() {
+    SpeciesLook look = currentSpeciesLook();
+    if (!look.empty()) {
+        if (const SpeciesSpec *spec = findPlayableSpecies(look.speciesId)) {
+            bool female = (_charGen.character().gender == Gender::Female);
+            auto policy = resolveSpeciesPortraitPolicy(*spec, female, look.skinVariant, _previewDarkSide ? 4 : 0);
+            if (policy.mode != SpeciesPortraitMode::NativePcHuman) {
+                return;
+            }
+        }
+    }
     if (_currentPortrait < 0 || _currentPortrait >= static_cast<int>(_filteredPortraits.size())) {
         return;
     }

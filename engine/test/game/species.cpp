@@ -265,3 +265,133 @@ TEST(SpeciesDarkSide, synthesize_preserves_opaque_rgb8_for_dxt1_and_rgba8_for_dx
     checkCase("dxt5_4x4", graphics::PixelFormat::DXT5, 16u, graphics::PixelFormat::RGBA8, 4u * 4u * 4u);
     checkCase("rgba8_4x4", graphics::PixelFormat::RGBA8, 4u * 4u * 4u, graphics::PixelFormat::RGBA8, 4u * 4u * 4u);
 }
+
+TEST(SpeciesPortraitPolicy, classifies_all_23_species_and_genders_without_gaps) {
+    const auto &all = allPlayableSpecies();
+    ASSERT_EQ(23u, all.size());
+
+    std::set<std::string> nativePcIds {"human", "chiss", "mirialan", "rattataki"};
+    std::set<std::string> companionIds {"zabrak", "cathar", "miraluka"};
+
+    for (const auto &spec : all) {
+        for (bool female : {false, true}) {
+            auto pol = resolveSpeciesPortraitPolicy(spec, female, 0, 0);
+            if (nativePcIds.count(spec.id)) {
+                EXPECT_EQ(SpeciesPortraitMode::NativePcHuman, pol.mode) << spec.id << " f=" << female;
+            } else if (spec.id == "echani") {
+                if (!female) {
+                    EXPECT_EQ(SpeciesPortraitMode::NativePcHuman, pol.mode);
+                } else {
+                    EXPECT_EQ(SpeciesPortraitMode::NativeCompanion, pol.mode);
+                    ASSERT_FALSE(pol.nativeCandidates.empty());
+                    EXPECT_EQ("po_phandm", pol.nativeCandidates.back());
+                }
+            } else if (companionIds.count(spec.id)) {
+                EXPECT_EQ(SpeciesPortraitMode::NativeCompanion, pol.mode) << spec.id << " f=" << female;
+                EXPECT_FALSE(pol.nativeCandidates.empty()) << spec.id;
+            } else if (spec.id == "wookiee") {
+                if (!female) {
+                    EXPECT_EQ(SpeciesPortraitMode::NativeCompanion, pol.mode);
+                    ASSERT_EQ(1u, pol.nativeCandidates.size());
+                    EXPECT_EQ("po_pzaalbar", pol.nativeCandidates.front());
+                } else {
+                    EXPECT_EQ(SpeciesPortraitMode::ModelRendered, pol.mode);
+                }
+            } else {
+                EXPECT_EQ(SpeciesPortraitMode::ModelRendered, pol.mode) << spec.id << " f=" << female;
+            }
+        }
+    }
+
+    // Dark IV companion resolution prefers d2 -> d1 -> base
+    auto zabDark = resolveSpeciesPortraitPolicy(*findPlayableSpecies("zabrak"), false, 1, 4);
+    ASSERT_EQ(3u, zabDark.nativeCandidates.size());
+    EXPECT_EQ("po_pbaodurd2", zabDark.nativeCandidates[0]);
+    EXPECT_EQ("po_pbaodurd1", zabDark.nativeCandidates[1]);
+    EXPECT_EQ("po_pbaodur", zabDark.nativeCandidates[2]);
+
+    auto mirDark = resolveSpeciesPortraitPolicy(*findPlayableSpecies("miraluka"), true, 0, 4);
+    ASSERT_EQ(3u, mirDark.nativeCandidates.size());
+    EXPECT_EQ("po_pvisasd2", mirDark.nativeCandidates[0]);
+
+    auto hanDark = resolveSpeciesPortraitPolicy(*findPlayableSpecies("echani"), true, 0, 4);
+    ASSERT_EQ(3u, hanDark.nativeCandidates.size());
+    EXPECT_EQ("po_phandmd2", hanDark.nativeCandidates[0]);
+
+    // Male Wookiee variant 4 ("Hanharr Black") prefers po_phanharr -> po_pzaalbar
+    auto wookHan = resolveSpeciesPortraitPolicy(*findPlayableSpecies("wookiee"), false, 4, 0);
+    ASSERT_EQ(2u, wookHan.nativeCandidates.size());
+    EXPECT_EQ("po_phanharr", wookHan.nativeCandidates[0]);
+    EXPECT_EQ("po_pzaalbar", wookHan.nativeCandidates[1]);
+}
+
+TEST(SpeciesPortraitCompositor, composites_alpha_and_opaque_black_floodfill_cleanly) {
+    // 1. Hardware alpha transparent corners + HDR/NaN foreground patch in center (16x16 -> 8x8)
+    std::vector<float> alphaSrc(16u * 16u * 4u, 0.0f);
+    for (int y = 4; y < 12; ++y) {
+        for (int x = 4; x < 12; ++x) {
+            size_t i = (static_cast<size_t>(y) * 16 + x) * 4u;
+            alphaSrc[i + 0] = 0.80f;
+            alphaSrc[i + 1] = 0.25f;
+            alphaSrc[i + 2] = 0.15f;
+            alphaSrc[i + 3] = 1.0f;
+        }
+    }
+    // Inject extreme HDR value & NaN at non-background corner neighbor to verify clamping
+    alphaSrc[0] = std::numeric_limits<float>::quiet_NaN();
+    alphaSrc[3] = 0.0f;
+    alphaSrc[(7 * 16 + 7) * 4 + 0] = 3.5f;
+
+    auto outAlpha = compositePortraitPixelsRgb8(alphaSrc, 16, 16, 8);
+    ASSERT_EQ(8u * 8u * 3u, outAlpha.size());
+    // Top corner -> slate backdrop (B > R)
+    size_t topCorner = (7u * 8u + 0u) * 3u;
+    EXPECT_GT(outAlpha[topCorner + 2], outAlpha[topCorner + 0]);
+    EXPECT_GT(outAlpha[topCorner + 2], 25);
+    // Center -> composited red-terracotta foreground
+    size_t centerPx = (4u * 8u + 4u) * 3u;
+    EXPECT_GT(outAlpha[centerPx + 0], 180);
+    EXPECT_LT(outAlpha[centerPx + 2], 70);
+
+    // 2. Opaque SSR black background (a=1.0 everywhere) must flood-fill ONLY exterior black
+    // and keep interior pitch-black pupil/hair opaque (0,0,0) instead of keying out holes.
+    std::vector<float> opaqueSrc(16u * 16u * 4u, 0.0f);
+    for (size_t i = 0; i < 16u * 16u; ++i) {
+        opaqueSrc[i * 4 + 3] = 1.0f;
+    }
+    for (int y = 3; y < 13; ++y) {
+        for (int x = 3; x < 13; ++x) {
+            size_t i = (static_cast<size_t>(y) * 16 + x) * 4u;
+            // Ring of bright teal head around an interior pitch-black pupil (x=6..9, y=6..9)
+            if (x < 6 || x > 9 || y < 6 || y > 9) {
+                opaqueSrc[i + 0] = 0.12f;
+                opaqueSrc[i + 1] = 0.72f;
+                opaqueSrc[i + 2] = 0.68f;
+            }
+        }
+    }
+    auto outSsr = compositePortraitPixelsRgb8(opaqueSrc, 16, 16, 8);
+    ASSERT_EQ(8u * 8u * 3u, outSsr.size());
+    // Exterior corner turned into slate backdrop
+    EXPECT_GT(outSsr[topCorner + 2], 25);
+    // Interior pupil at out(3,3) corresponds to src(6..7, 6..7) and stays near pure black!
+    size_t innerBlack = (3u * 8u + 3u) * 3u;
+    EXPECT_LE(outSsr[innerBlack + 0], 5);
+    EXPECT_LE(outSsr[innerBlack + 1], 5);
+    EXPECT_LE(outSsr[innerBlack + 2], 5);
+    // Ring pixel at out(2,2) corresponds to src(4..5, 4..5) -> bright teal
+    size_t ringPx = (2u * 8u + 2u) * 3u;
+    EXPECT_GT(outSsr[ringPx + 1], 140);
+    EXPECT_GT(outSsr[ringPx + 2], 140);
+
+    // 3. HDR RGBA16F Texture upload path (GL_FLOAT -> 16 bytes/px)
+    graphics::Texture hdrTex("hdr_port_test", graphics::TextureType::TwoDim, graphics::getTextureProperties(graphics::TextureUsage::GUI));
+    auto buf = std::make_shared<ByteBuffer>(16u * 16u * 4u * sizeof(float));
+    std::memcpy(buf->data(), alphaSrc.data(), buf->size());
+    hdrTex.setPixels(16, 16, graphics::PixelFormat::RGBA16F, graphics::Texture::Layer {std::move(buf)}, false);
+    auto portTex = compositeRenderedPortraitToTexture("hdr_out_test", hdrTex, 8);
+    ASSERT_NE(nullptr, portTex);
+    EXPECT_EQ(graphics::PixelFormat::RGB8, portTex->pixelFormat());
+    EXPECT_EQ(8, portTex->width());
+    EXPECT_EQ(8, portTex->height());
+}

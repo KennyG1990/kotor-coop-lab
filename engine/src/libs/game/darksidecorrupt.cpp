@@ -3,8 +3,11 @@
 #include "reone/game/darksidecorrupt.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <queue>
 
 #include "reone/graphics/texture.h"
 #include "reone/graphics/textureutil.h"
@@ -444,6 +447,335 @@ std::shared_ptr<graphics::Texture> synthesizeSpeciesTexture(
         outTex->setPixels(w, h, graphics::PixelFormat::RGB8, graphics::Texture::Layer {std::move(outBuf)});
     }
     if (source.nameGL() != 0) {
+        outTex->init();
+    }
+    return outTex;
+}
+
+SpeciesPortraitResolution resolveSpeciesPortraitPolicy(
+    const SpeciesSpec &spec,
+    bool female,
+    uint8_t skinVariant,
+    int darkSideStage) {
+    SpeciesPortraitResolution out;
+    int stage = std::clamp(darkSideStage, 0, 4);
+
+    std::string id = spec.id;
+    std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+
+    auto pushStageCompanion = [&](const char *base, const char *d1, const char *d2) {
+        out.mode = SpeciesPortraitMode::NativeCompanion;
+        if (stage >= 4 && d2) {
+            out.nativeCandidates.emplace_back(d2);
+        }
+        if (stage >= 1 && d1) {
+            out.nativeCandidates.emplace_back(d1);
+        }
+        out.nativeCandidates.emplace_back(base);
+        out.tintNative = true;
+    };
+
+    if (id == "human" || id == "chiss" || id == "mirialan" || id == "rattataki") {
+        out.mode = SpeciesPortraitMode::NativePcHuman;
+        out.tintNative = true;
+        return out;
+    }
+    if (id == "echani") {
+        if (female) {
+            pushStageCompanion("po_phandm", "po_phandmd1", "po_phandmd2");
+        } else {
+            out.mode = SpeciesPortraitMode::NativePcHuman;
+            out.tintNative = true;
+        }
+        return out;
+    }
+    if (id == "zabrak") {
+        pushStageCompanion("po_pbaodur", "po_pbaodurd1", "po_pbaodurd2");
+        return out;
+    }
+    if (id == "cathar") {
+        out.mode = SpeciesPortraitMode::NativeCompanion;
+        out.nativeCandidates = {"po_pjuhani"};
+        out.tintNative = true;
+        return out;
+    }
+    if (id == "miraluka") {
+        pushStageCompanion("po_pvisas", "po_pvisasd1", "po_pvisasd2");
+        return out;
+    }
+    if (id == "wookiee") {
+        if (!female) {
+            out.mode = SpeciesPortraitMode::NativeCompanion;
+            if (skinVariant == 4) {
+                out.nativeCandidates = {"po_phanharr", "po_pzaalbar"};
+            } else {
+                out.nativeCandidates = {"po_pzaalbar"};
+            }
+            out.tintNative = true;
+        } else {
+            out.mode = SpeciesPortraitMode::ModelRendered;
+            out.tintNative = false;
+        }
+        return out;
+    }
+
+    // Remaining 14 species + Female Wookiee have no native retail icon.
+    out.mode = SpeciesPortraitMode::ModelRendered;
+    out.tintNative = false;
+    return out;
+}
+
+std::vector<uint8_t> compositePortraitPixelsRgb8(
+    const std::vector<float> &srcRgba,
+    int srcW,
+    int srcH,
+    int outSize) {
+    if (srcW <= 0 || srcH <= 0 || outSize <= 0 ||
+        srcRgba.size() < static_cast<size_t>(srcW) * srcH * 4) {
+        return {};
+    }
+
+    auto sanitizeHdr = [](float c) -> float {
+        if (!std::isfinite(c) || c <= 0.0f) {
+            return 0.0f;
+        }
+        if (c <= 0.85f) {
+            return c;
+        }
+        float t = c - 0.85f;
+        return clamp01(0.85f + 0.15f * (t / (t + 0.15f)));
+    };
+
+    const size_t pixelCount = static_cast<size_t>(srcW) * srcH;
+    auto pxAt = [&](int x, int y) -> size_t {
+        return (static_cast<size_t>(y) * srcW + x) * 4;
+    };
+
+    const size_t topLeft = pxAt(0, srcH - 1);
+    const size_t topRight = pxAt(srcW - 1, srcH - 1);
+    const bool useHardwareAlpha =
+        (std::isfinite(srcRgba[topLeft + 3]) && srcRgba[topLeft + 3] < 0.05f) &&
+        (std::isfinite(srcRgba[topRight + 3]) && srcRgba[topRight + 3] < 0.05f);
+
+    std::vector<uint8_t> bgMask;
+    std::vector<uint8_t> edgeFeather;
+    if (!useHardwareAlpha) {
+        // Passes such as SSR may overwrite background alpha to 1.0 while keeping
+        // the cleared black void at ~0. Flood-fill from border black pixels only so
+        // dark hair or pupils inside the silhouette stay opaque.
+        bgMask.assign(pixelCount, 0);
+        std::queue<size_t> q;
+        auto isBgBlack = [&](size_t idx) -> bool {
+            float r = std::isfinite(srcRgba[idx * 4 + 0]) ? srcRgba[idx * 4 + 0] : 0.0f;
+            float g = std::isfinite(srcRgba[idx * 4 + 1]) ? srcRgba[idx * 4 + 1] : 0.0f;
+            float b = std::isfinite(srcRgba[idx * 4 + 2]) ? srcRgba[idx * 4 + 2] : 0.0f;
+            return std::max({r, g, b}) < 0.006f;
+        };
+        auto trySeed = [&](int x, int y) {
+            size_t idx = static_cast<size_t>(y) * srcW + x;
+            if (!bgMask[idx] && isBgBlack(idx)) {
+                bgMask[idx] = 1;
+                q.push(idx);
+            }
+        };
+        // Seed top, left, and right borders only (never y == 0 bottom edge, where dark
+        // chest/robe creases leave the portrait frame).
+        for (int x = 0; x < srcW; ++x) {
+            trySeed(x, srcH - 1);
+        }
+        for (int y = 0; y < srcH; ++y) {
+            trySeed(0, y);
+            trySeed(srcW - 1, y);
+        }
+        static constexpr std::array<int, 4> kDx {1, -1, 0, 0};
+        static constexpr std::array<int, 4> kDy {0, 0, 1, -1};
+        while (!q.empty()) {
+            size_t cur = q.front();
+            q.pop();
+            int cx = static_cast<int>(cur % srcW);
+            int cy = static_cast<int>(cur / srcW);
+            for (int d = 0; d < 4; ++d) {
+                int nx = cx + kDx[d];
+                int ny = cy + kDy[d];
+                if (nx < 0 || nx >= srcW || ny < 0 || ny >= srcH) {
+                    continue;
+                }
+                size_t ni = static_cast<size_t>(ny) * srcW + nx;
+                if (!bgMask[ni] && isBgBlack(ni)) {
+                    bgMask[ni] = 1;
+                    q.push(ni);
+                }
+            }
+        }
+        edgeFeather.assign(pixelCount, 0);
+        for (int y = 0; y < srcH; ++y) {
+            for (int x = 0; x < srcW; ++x) {
+                size_t idx = static_cast<size_t>(y) * srcW + x;
+                if (bgMask[idx]) {
+                    continue;
+                }
+                for (int d = 0; d < 4; ++d) {
+                    int nx = x + kDx[d];
+                    int ny = y + kDy[d];
+                    if (nx >= 0 && nx < srcW && ny >= 0 && ny < srcH &&
+                        bgMask[static_cast<size_t>(ny) * srcW + nx]) {
+                        edgeFeather[idx] = 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    auto backdropAt = [](float nx, float ny) -> glm::vec3 {
+        float dx = (nx - 0.50f) * 1.15f;
+        float dy = (ny - 0.58f) * 1.15f;
+        float dist = clamp01(std::sqrt(dx * dx + dy * dy));
+        float t = smoothstepf(0.0f, 0.92f, dist);
+        glm::vec3 bg = mix3(glm::vec3(0.25f, 0.31f, 0.36f), glm::vec3(0.09f, 0.12f, 0.15f), t);
+        float bottomGround = mixf(0.84f, 1.0f, smoothstepf(0.0f, 0.25f, ny));
+        return bg * bottomGround;
+    };
+
+    std::vector<glm::vec3> compHi(pixelCount);
+    for (int y = 0; y < srcH; ++y) {
+        float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(srcH);
+        for (int x = 0; x < srcW; ++x) {
+            float nx = (static_cast<float>(x) + 0.5f) / static_cast<float>(srcW);
+            size_t idx = static_cast<size_t>(y) * srcW + x;
+            glm::vec3 bg = backdropAt(nx, ny);
+            glm::vec3 fg(
+                sanitizeHdr(srcRgba[idx * 4 + 0]),
+                sanitizeHdr(srcRgba[idx * 4 + 1]),
+                sanitizeHdr(srcRgba[idx * 4 + 2]));
+            if (useHardwareAlpha) {
+                float rawA = srcRgba[idx * 4 + 3];
+                float cov = std::isfinite(rawA) ? clamp01(rawA) : 0.0f;
+                // RenderTarget output is premultiplied alpha over black.
+                compHi[idx] = glm::vec3(
+                    clamp01(fg.r + bg.r * (1.0f - cov)),
+                    clamp01(fg.g + bg.g * (1.0f - cov)),
+                    clamp01(fg.b + bg.b * (1.0f - cov)));
+            } else {
+                if (bgMask[idx]) {
+                    compHi[idx] = bg;
+                } else if (edgeFeather[idx]) {
+                    float maxRgb = std::max({fg.r, fg.g, fg.b});
+                    float cov = smoothstepf(0.006f, 0.045f, maxRgb);
+                    compHi[idx] = glm::vec3(
+                        clamp01(fg.r + bg.r * (1.0f - cov)),
+                        clamp01(fg.g + bg.g * (1.0f - cov)),
+                        clamp01(fg.b + bg.b * (1.0f - cov)));
+                } else {
+                    compHi[idx] = fg;
+                }
+            }
+        }
+    }
+
+    std::vector<uint8_t> out(static_cast<size_t>(outSize) * outSize * 3, 0);
+    for (int oy = 0; oy < outSize; ++oy) {
+        int y0 = (oy * srcH) / outSize;
+        int y1 = std::max(y0 + 1, ((oy + 1) * srcH) / outSize);
+        for (int ox = 0; ox < outSize; ++ox) {
+            int x0 = (ox * srcW) / outSize;
+            int x1 = std::max(x0 + 1, ((ox + 1) * srcW) / outSize);
+            glm::vec3 acc(0.0f);
+            int cnt = 0;
+            for (int sy = y0; sy < y1; ++sy) {
+                for (int sx = x0; sx < x1; ++sx) {
+                    acc += compHi[static_cast<size_t>(sy) * srcW + sx];
+                    ++cnt;
+                }
+            }
+            glm::vec3 avg = acc / static_cast<float>(std::max(1, cnt));
+            size_t di = (static_cast<size_t>(oy) * outSize + ox) * 3;
+            out[di + 0] = static_cast<uint8_t>(std::lround(clamp01(avg.r) * 255.0f));
+            out[di + 1] = static_cast<uint8_t>(std::lround(clamp01(avg.g) * 255.0f));
+            out[di + 2] = static_cast<uint8_t>(std::lround(clamp01(avg.b) * 255.0f));
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<graphics::Texture> compositeRenderedPortraitToTexture(
+    const std::string &syntheticName,
+    const graphics::Texture &rendered,
+    int outSize) {
+    int w = rendered.width();
+    int h = rendered.height();
+    if (!rendered.is2D() || w <= 0 || h <= 0 || outSize <= 0 ||
+        rendered.layers().empty() || !rendered.layers()[0].pixels) {
+        return nullptr;
+    }
+
+    const ByteBuffer &raw = *rendered.layers()[0].pixels;
+    graphics::PixelFormat fmt = rendered.pixelFormat();
+    const size_t pxCount = static_cast<size_t>(w) * h;
+    std::vector<float> srcRgba(pxCount * 4, 1.0f);
+
+    if (fmt == graphics::PixelFormat::RGBA8 || fmt == graphics::PixelFormat::BGRA8) {
+        if (raw.size() < pxCount * 4) {
+            return nullptr;
+        }
+        const bool swapRb = (fmt == graphics::PixelFormat::BGRA8);
+        const auto *p = reinterpret_cast<const uint8_t *>(raw.data());
+        for (size_t i = 0; i < pxCount; ++i) {
+            srcRgba[i * 4 + 0] = static_cast<float>(swapRb ? p[i * 4 + 2] : p[i * 4 + 0]) / 255.0f;
+            srcRgba[i * 4 + 1] = static_cast<float>(p[i * 4 + 1]) / 255.0f;
+            srcRgba[i * 4 + 2] = static_cast<float>(swapRb ? p[i * 4 + 0] : p[i * 4 + 2]) / 255.0f;
+            srcRgba[i * 4 + 3] = static_cast<float>(p[i * 4 + 3]) / 255.0f;
+        }
+    } else if (fmt == graphics::PixelFormat::RGB8 || fmt == graphics::PixelFormat::BGR8) {
+        if (raw.size() < pxCount * 3) {
+            return nullptr;
+        }
+        const bool swapRb = (fmt == graphics::PixelFormat::BGR8);
+        const auto *p = reinterpret_cast<const uint8_t *>(raw.data());
+        for (size_t i = 0; i < pxCount; ++i) {
+            srcRgba[i * 4 + 0] = static_cast<float>(swapRb ? p[i * 3 + 2] : p[i * 3 + 0]) / 255.0f;
+            srcRgba[i * 4 + 1] = static_cast<float>(p[i * 3 + 1]) / 255.0f;
+            srcRgba[i * 4 + 2] = static_cast<float>(swapRb ? p[i * 3 + 0] : p[i * 3 + 2]) / 255.0f;
+            srcRgba[i * 4 + 3] = 1.0f;
+        }
+    } else if (fmt == graphics::PixelFormat::RGBA16F || fmt == graphics::PixelFormat::RGBA32F) {
+        // Texture::flushGPUToCPU reads RGBA16F as GL_FLOAT (16 bytes/px).
+        if (raw.size() < pxCount * 4 * sizeof(float)) {
+            return nullptr;
+        }
+        const auto *f = reinterpret_cast<const float *>(raw.data());
+        std::memcpy(srcRgba.data(), f, pxCount * 4 * sizeof(float));
+    } else if (fmt == graphics::PixelFormat::RGB16F) {
+        if (raw.size() < pxCount * 3 * sizeof(float)) {
+            return nullptr;
+        }
+        const auto *f = reinterpret_cast<const float *>(raw.data());
+        for (size_t i = 0; i < pxCount; ++i) {
+            srcRgba[i * 4 + 0] = f[i * 3 + 0];
+            srcRgba[i * 4 + 1] = f[i * 3 + 1];
+            srcRgba[i * 4 + 2] = f[i * 3 + 2];
+            srcRgba[i * 4 + 3] = 1.0f;
+        }
+    } else {
+        return nullptr;
+    }
+
+    auto rgbOut = compositePortraitPixelsRgb8(srcRgba, w, h, outSize);
+    if (rgbOut.empty()) {
+        return nullptr;
+    }
+
+    graphics::Texture::Properties props;
+    props.minFilter = graphics::Texture::Filtering::Linear;
+    props.magFilter = graphics::Texture::Filtering::Linear;
+    props.wrap = graphics::Texture::Wrapping::ClampToEdge;
+
+    auto outTex = std::make_shared<graphics::Texture>(syntheticName, graphics::TextureType::TwoDim, props);
+    auto outBuf = std::make_shared<ByteBuffer>(rgbOut.begin(), rgbOut.end());
+    outTex->setPixels(outSize, outSize, graphics::PixelFormat::RGB8, graphics::Texture::Layer {std::move(outBuf)});
+    if (rendered.nameGL() != 0) {
         outTex->init();
     }
     return outTex;
