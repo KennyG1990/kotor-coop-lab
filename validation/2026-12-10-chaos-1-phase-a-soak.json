@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "spec": "CHAOS-1",
+  "phase": "A",
+  "date": "2026-12-10",
+  "started_utc": "2026-12-10T07:10:06Z",
+  "seed": 20261210,
+  "target_clients": 8,
+  "min_free_ram_mb": 1200,
+  "excluded_features": [
+    "swoop_mount",
+    "toggle_mount",
+    "f2_form_hotkey",
+    "f3_form_hotkey"
+  ],
+  "status": "VERIFIED",
+  "headroom_stop_reason": "",
+  "checks": {
+    "clients_booted": {
+      "passed": true,
+      "detail": {
+        "connected": 8,
+        "target": 8,
+        "headroom": ""
+      }
+    },
+    "race4_species_and_hud_fbo": {
+      "passed": true,
+      "detail": {
+        "c1": 1,
+        "c2": 1
+      }
+    },
+    "arena1_forms1_force1_zero_reward_leak": {
+      "passed": true,
+      "detail": {
+        "msg": "[HOLODECK] Initiated Sith Form Duelist (practice=True | 0 XP | 0 cr | 0 drops). Fight near terminal or '!holodeck stop' to reset.",
+        "credits_before": 500,
+        "credits_after": 500
+      }
+    },
+    "revive1_channeled_revive_under_telegraph": {
+      "passed": true,
+      "detail": {
+        "c2_gid": 223
+      }
+    },
+    "multi_zone_cross_shard_warps": {
+      "passed": true,
+      "detail": {
+        "warped": "ebo_m12aa",
+        "prewarmed": [
+          "tat_m17aa",
+          "ebo_m12aa"
+        ]
+      }
+    },
+    "reconnect_impostor_reject_and_rejoin_reclaim": {
+      "passed": true,
+      "detail": {
+        "rejoined": "ChaosZabrak",
+        "impostor_rejected": true
+      }
+    },
+    "concurrent_bank_shop_craft_conservation": {
+      "passed": true,
+      "detail": {
+        "wallet0": 10500,
+        "wallet1": 9930,
+        "expected_delta": -570,
+        "bank_before": 0,
+        "bank_after": 450,
+        "errors": []
+      }
+    },
+    "nullrhi_host_rss_plateau": {
+      "passed": true,
+      "detail": {
+        "ok": true,
+        "count": 24,
+        "warmup_index": 6,
+        "baseline_mb": 343.1,
+        "peak_mb": 344.1,
+        "growth_pct": 0.29,
+        "limit_pct": 15.0
+      }
+    },
+    "load1_telemetry_streams_clean": {
+      "passed": true,
+      "detail": {
+        "stream_count": 12
+      }
+    },
+    "contact_sheet_generated": {
+      "passed": true,
+      "detail": {
+        "path": "<USER_HOME>\\.gemini\\antigravity\\brain\\c1eab47f-b606-4466-bfe0-00e2542f8193\\chaos1-phase-a-contact-sheet.png",
+        "width": 1280,
+        "height": 776,
+        "frame_count": 4,
+        "labels": [
+          "1. RACE-4 Twilek/Chiss + HUD Portraits",
+          "2. ARENA-1 Holodeck + Force Lightsabers + Repulse",
+          "3. REVIVE-1 Hold-E Under Telegraph",
+          "4. Cross-Shard Warp (ebo_m12aa)"
+        ]
+      }
+    }
+  },
+  "telemetry": {
+    "load-telemetry-ebo_m12aa.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 806
+    },
+    "load-telemetry-tar_m02aa.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1025
+    },
+    "load-telemetry-tat_m17aa.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1050
+    },
+    "load-telemetry-c1.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1947
+    },
+    "load-telemetry-c2.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 2412
+    },
+    "load-telemetry-c3-rejoin.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 952
+    },
+    "load-telemetry-c3.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1002
+    },
+    "load-telemetry-c4.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1000
+    },
+    "load-telemetry-c5.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1002
+    },
+    "load-telemetry-c6.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1002
+    },
+    "load-telemetry-c7.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1000
+    },
+    "load-telemetry-c8.ndjson": {
+      "ready": true,
+      "fatal": false,
+      "error_count": 0,
+      "loaded_count": 1000
+    }
+  },
+  "rss_samples": [
+    {
+      "gw_rss_mb": 342.8,
+      "gw_cpu_pct": 8.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 342.8,
+      "gw_cpu_pct": 6.2,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 342.9,
+      "gw_cpu_pct": 9.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.0,
+      "gw_cpu_pct": 15.2,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.0,
+      "gw_cpu_pct": 9.4,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.1,
+      "gw_cpu_pct": 3.0,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.1,
+      "gw_cpu_pct": 12.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.2,
+      "gw_cpu_pct": 6.2,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.2,
+      "gw_cpu_pct": 0.0,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.3,
+      "gw_cpu_pct": 12.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.3,
+      "gw_cpu_pct": 9.4,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.4,
+      "gw_cpu_pct": 9.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.5,
+      "gw_cpu_pct": 21.2,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.5,
+      "gw_cpu_pct": 6.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.6,
+      "gw_cpu_pct": 9.4,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.7,
+      "gw_cpu_pct": 15.2,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.7,
+      "gw_cpu_pct": 15.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.8,
+      "gw_cpu_pct": 6.2,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.8,
+      "gw_cpu_pct": 15.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 343.9,
+      "gw_cpu_pct": 9.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 344.0,
+      "gw_cpu_pct": 15.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 344.0,
+      "gw_cpu_pct": 9.4,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 344.0,
+      "gw_cpu_pct": 9.1,
+      "dropped": 0
+    },
+    {
+      "gw_rss_mb": 344.1,
+      "gw_cpu_pct": 12.1,
+      "dropped": 0
+    }
+  ],
+  "contact_sheet": {
+    "path": "<USER_HOME>\\.gemini\\antigravity\\brain\\c1eab47f-b606-4466-bfe0-00e2542f8193\\chaos1-phase-a-contact-sheet.png",
+    "width": 1280,
+    "height": 776,
+    "frame_count": 4,
+    "labels": [
+      "1. RACE-4 Twilek/Chiss + HUD Portraits",
+      "2. ARENA-1 Holodeck + Force Lightsabers + Repulse",
+      "3. REVIVE-1 Hold-E Under Telegraph",
+      "4. Cross-Shard Warp (ebo_m12aa)"
+    ]
+  },
+  "errors": [],
+  "orphan_engine_count": 0
+}

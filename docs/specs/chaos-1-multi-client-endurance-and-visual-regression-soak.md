@@ -3,11 +3,11 @@ id: CHAOS-1
 title: Multi-Client Endurance, Concurrency Chaos & Visual Regression Soak Harness
 repo: kotor-unscripted
 milestone: v0.9.0-alpha-hardening
-status: Todo
+status: In Progress
 labels: testing, reliability, multiplayer, graphics, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/tools/chaos_soak_probe.py, kotor-coop/tools/mmo_multi_client_sync_probe.py, kotor-coop/tools/playthrough_harness.py, kotor-coop/tests/test_chaos_soak.py
-commits: Pending implementation
-validation: Pending Phase A baseline soak + Phase B post-Claude integration soak
+commits: See validation/2026-12-10-chaos-1-phase-a-soak.json & Project #9
+validation: Phase A VERIFIED (validation/2026-12-10-chaos-1-phase-a-soak.json: 8/8 clients, 10/10 checks, 0.29% RSS growth, 0 drops, 0 orphans); Phase B awaiting Claude MOUNT-2/FORMS-2..4/HOTBAR-2 merge
 ---
 
 # [CHAOS-1] Multi-Client Endurance, Concurrency Chaos & Visual Regression Soak Harness
@@ -52,6 +52,6 @@ Point-in-time feature tests verify individual systems in short bursts, but multi
 
 ## Validation
 
-- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_chaos_soak.py`
-- Executed Phase A baseline soak against clean `main` binary -> `validation/YYYY-MM-DD-chaos-1-soak.json` + contact-sheet PNG inspection via `read_file`.
-- Executed Phase B integration soak after Claude merges `MOUNT-2`, `FORMS-2..4`, and `HOTBAR-2` -> updated validation report + `tools/smoke_reone.py` (`free` & `story`) and `tools/friend_seat_bot_check.py`.
+- `NO_PROXY=127.0.0.1,localhost python -m pytest tests/test_chaos_soak.py` -> `4 passed` (deterministic schedule, retired mount/hotkey exclusion, RSS plateau threshold + negative leak test, report sanitization + contact sheet stitching, mid-soak abort cleanup).
+- Phase A Baseline Soak (`VERIFIED` in `validation/2026-12-10-chaos-1-phase-a-soak.json`): `python tools/chaos_soak_probe.py --target-clients 8 --min-free-ram-mb 1200 --seed 20261210 --soak-sec 12` -> `status: VERIFIED`, `8/8` concurrent isolated clients, `10/10` live checks (`RACE-4` Twi'lek/Chiss FBO portraits, `ARENA-1` Holodeck + `FORMS-1` + `FORCE-1` Force Lightsabers/Repulse with zero credit leak, `REVIVE-1` channeled hold-E revive under crimson telegraph, multi-shard `ebo_m12aa` warp, `ChaosZabrak` abrupt kill + duplicate-impostor rejection + `rejoinToken` seat reclaim, 3-thread bank/shop/craft credit & vault conservation, Null-RHI host RSS growth `0.29%` [`343.1 -> 344.1 MB`, `0` packet drops], `12/12` `LOAD-1` NDJSON streams clean, `4`-tile `1280x776` OpenGL FBO contact sheet visually inspected via `read_file`, `ORPHAN_ENGINE_COUNT=0`).
+- Pending Phase B integration soak after Claude merges `MOUNT-2`, `FORMS-2..4`, and `HOTBAR-2` (`tools/smoke_reone.py` `free`/`story` + `tools/friend_seat_bot_check.py` + `CHAOS-1` Phase B checks).
