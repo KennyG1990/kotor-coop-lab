@@ -12,6 +12,8 @@ validation: validation/2026-12-09-wave4-arena1-mount1.json
 
 # [MOUNT-1] Peer-Synced Rideable Swoop Bike Mounts in Open Outdoor Zones
 
+> **Being removed (2026-12-10):** Ken asked for outdoor swoop mounts to be taken out; tracked in MOUNT-2. Vanilla swoop races and the ARENA-1 Combat Holodeck stay.
+
 ## Problem
 
 Traversing large persistent outdoor hubs and contested war zones (`danm14aa`, `tat_m18aa`, `korr_m36aa`, `601dan`, `401dxn`) on foot feels slow between beacons and world bosses, while full free-flight starships remain out of scope for multiplayer scaling.

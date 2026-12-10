@@ -12,6 +12,8 @@ validation: Full GTest suite (4204 passed, 13 pre-existing skips, 0 failed; Wave
 
 # [HOTBAR-1] Dedicated Form Cycling Hotkeys (F2/F3) & Quick-Pin Radial Wheel for Stims, Medpacs, Shields & Grenades
 
+> **Superseded in part (2026-12-10):** the F2/F3 form hotkeys are being retired in favour of the vanilla action-bar form selection (FORMS-2), and the quick wheel's look is being redesigned (HOTBAR-2). The quick wheel's behaviour stays.
+
 ## Problem
 
 `ActionBar::update` (`actionbar.cpp:232-252`) packs all personal Force powers AND all 11 Lightsaber/Force forms into a single cycling slot (`slot 0`), forcing slow scrolling mid-fight in unpaused co-op, while consumables (medpacs, stims, shields, grenades) require hunting tiny inventory stacks instead of pinned quick-wheel access.
