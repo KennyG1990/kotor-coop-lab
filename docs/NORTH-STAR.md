@@ -53,7 +53,8 @@ dramatic and engaging.
 ### The journey
 
 - **Choosing them.** Gender, class, name and personality, each optional. "Surprise me" fills all four. The full
-  character is written once, before play, and saved with the campaign.
+  character is written once, before play, and saved with the campaign. Companions are mostly human (Ken,
+  2026-12-10).
 - **Meeting them.** They present themselves in the Taris hideout after the crash, as another survivor Carth pulled
   from the wreck (Ken, 2026-11-11). It is a real first conversation, written from their character, so no two
   campaigns open with the same lines.
@@ -70,6 +71,10 @@ dramatic and engaging.
 
 - **Wants vary and feel random.** They come in many kinds, are born from play, and differ between playthroughs.
   The same want never becomes the same quest every time.
+- **They can become a Jedi through play.** About one in four is secretly Force-sensitive from creation, which even
+  they don't know. Talking through close calls and uncanny moments across many conversations uncovers it. Once you
+  walk a Jedi path, a trial awakens them and they take a Jedi class (owner ruling #8, 2026-11-24;
+  `kotor_player2/jedi.py`).
 - **The model reads intent.** There are no hand-written command lists or weighted keyword rules. The model
   understands what you meant, and memory is found by meaning plus exact words.
 - **Memory of the whole journey.** Code writes down everything they witness as it happens, and nothing is deleted.
@@ -92,8 +97,9 @@ dramatic and engaging.
 - Change story state, or grant items or experience, by talking.
 - Speak as a modern person, or mention being an AI, a model, a mod or a game.
 - Break the rating of the game it lives in.
-- Block the story: refuse to board the ship, hold an area exit, or leave the party anywhere except at the final
-  choice.
+- Block the story: refuse to board the ship or hold an area exit.
+- Leave the party on their own (ruling, 2026-11-12). Only the player can part ways with them, in a safe port or
+  aboard the Ebon Hawk and out of combat (`kotor_player2/retire.py`).
 
 ## 2. The Persistent Galaxy
 
@@ -157,13 +163,9 @@ Each of these is a scene we can run and watch.
 12. **A full planet.** Thirty-two players share one planet with sabers and Force powers in step, and players
     travel between shards without losing their character.
 
-## Ken's open calls
+## Open calls
 
-1. Can the companion become a Jedi? The earlier recommendation was no for the first version.
-2. Does the player see the hidden parts of the companion's sheet (their secret, their personal story, the numbers)?
-   The recommendation was hidden by default, with a setting to show them.
-3. Can the companion be any of the playable species? The 2026-11-11 "human only" recommendation predates the
-   species work.
-4. How far can disagreement go? The recommendation was: argue, refuse a single order that crosses a hard limit, and
-   take a side at the final choice, but never leave mid-campaign.
-5. Do mind tricks work on the companion (succeeding now, at a cost later), or are they disallowed?
+Still undecided. Neither one blocks current work.
+
+1. Does the player see the hidden parts of the companion's sheet (their secret, their personal story, the numbers)?
+2. Do mind tricks work on the companion (succeeding now, at a cost later), or are they disallowed?
