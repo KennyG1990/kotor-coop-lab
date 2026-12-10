@@ -241,6 +241,8 @@ class SandboxServerConfig:
     enforce_raid_level_gate: bool = True
     enforce_raid_attunement: bool = True
     gear_attunement_enabled: bool = False
+    species_traits: bool = False
+    alignment_boons: bool = False
     auto_update_enabled: bool = False
     auto_report_crashes: bool = False
     github_repo: str = 'KennyG1990/kotor-unscripted'
@@ -338,6 +340,8 @@ class SandboxServerConfig:
         self.enforce_raid_level_gate = bool(self.enforce_raid_level_gate)
         self.enforce_raid_attunement = bool(self.enforce_raid_attunement)
         self.gear_attunement_enabled = bool(getattr(self, 'gear_attunement_enabled', False))
+        self.species_traits = bool(getattr(self, 'species_traits', False))
+        self.alignment_boons = bool(getattr(self, 'alignment_boons', False))
         self.auto_update_enabled = bool(self.auto_update_enabled)
         self.auto_report_crashes = bool(self.auto_report_crashes)
         try:

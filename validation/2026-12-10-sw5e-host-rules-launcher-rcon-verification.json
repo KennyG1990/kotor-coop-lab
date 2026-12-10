@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "CFG-2",
+    "GEAR-3",
+    "RACE-5",
+    "ALIGN-1"
+  ],
+  "phase": "Optional SW5e Host Rules in Launcher Dedicated Server UI, CLI (--gear-attunement, --species-traits, --alignment-boons), RCON (set/config), and CFG-2 min/max input clamp alignment",
+  "deferred": "Phase 2 C++ speciesTraits (RACE-5), light-side visuals & alignment boons + mmo_chat_commands.py !align guard (ALIGN-1), and C++ item_attune / isAttenuated (GEAR-3) await Claude.",
+  "status": "VERIFIED",
+  "checks": {
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_launcher_server.py",
+        "tests/test_server_rcon_and_security.py",
+        "tests/test_gear_attunement.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_raid_attunement.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 60,
+      "total_failed": 0,
+      "duration_seconds": 73.92
+    },
+    "browser_ui_verification": {
+      "passed": true,
+      "host": "Headless real Chrome via Playwright against isolated LauncherState HTTP server (1440x900)",
+      "modal_overflow_px": 0,
+      "pane_overflow_px": 0,
+      "http_errors": 0,
+      "console_errors": 0,
+      "page_errors": 0,
+      "bounds_verified": {
+        "sbxSrvEnemyHp": ["0.25", "10"],
+        "sbxSrvBossHp": ["2", "12"],
+        "sbxSrvCreditMult": ["0.25", "10"],
+        "sbxSrvStartCredits": ["0", "100000"]
+      },
+      "live_cli_preview_transitions": [
+        "default_all_off: --gear-attunement, --species-traits, and --alignment-boons omitted",
+        "all_three_checked: appends --gear-attunement --species-traits --alignment-boons",
+        "species_unchecked: removes only --species-traits while preserving --gear-attunement --alignment-boons"
+      ]
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "All three SW5e host flags (gear_attunement_enabled, species_traits, alignment_boons) default to False and remain untouched by SERVER_PRESETS",
+        "RCON `set` updates all 4 boolean host rules across coordinator & active shards and rejects invalid boolean tokens (`maybe`) without mutating config",
+        "tools/sandbox_server.py parses --gear-attunement, --species-traits, and --alignment-boons cleanly",
+        "Visual inspection confirmed crisp single-row layout in #sbxSw5eRulesBox with zero label overlap or clipping"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

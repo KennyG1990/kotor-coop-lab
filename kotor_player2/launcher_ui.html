@@ -1428,15 +1428,15 @@
             </div>
             <div>
               <label for="sbxSrvEnemyHp">Enemy HP Mult</label>
-              <input id="sbxSrvEnemyHp" type="number" min="0.25" max="5" step="0.25" class="holo-select" value="1" />
+              <input id="sbxSrvEnemyHp" type="number" min="0.25" max="10" step="0.25" class="holo-select" value="1" />
             </div>
             <div>
               <label for="sbxSrvBossHp">Boss HP Mult</label>
-              <input id="sbxSrvBossHp" type="number" min="0.5" max="15" step="0.5" class="holo-select" value="5" />
+              <input id="sbxSrvBossHp" type="number" min="2" max="12" step="0.5" class="holo-select" value="5" />
             </div>
             <div>
               <label for="sbxSrvCreditMult">Credit Mult</label>
-              <input id="sbxSrvCreditMult" type="number" min="0.25" max="5" step="0.25" class="holo-select" value="1" />
+              <input id="sbxSrvCreditMult" type="number" min="0.25" max="10" step="0.25" class="holo-select" value="1" />
             </div>
           </div>
 
@@ -1451,12 +1451,30 @@
             </div>
             <div>
               <label for="sbxSrvStartCredits">Starting Credits</label>
-              <input id="sbxSrvStartCredits" type="number" min="0" max="50000" step="100" class="holo-select" value="500" />
+              <input id="sbxSrvStartCredits" type="number" min="0" max="100000" step="100" class="holo-select" value="500" />
             </div>
             <label style="display:flex;align-items:center;gap:6px;margin:0;height:36px;cursor:pointer;font-size:11.5px;color:var(--text-main);">
               <input type="checkbox" id="sbxSrvRaidAttunement" checked />
               Raid Attunement Gate
             </label>
+          </div>
+
+          <div id="sbxSw5eRulesBox" style="padding:8px 10px;border-radius:8px;background:rgba(10,18,32,0.72);border:1px solid rgba(94,156,220,0.28);display:flex;flex-direction:column;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--gold-bright);">Optional SW5e Variant Rules (All Off by Default)</span>
+            <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:10px;">
+              <label title="Optional 3–5 level-scaled attunement slots for endgame Masterwork/Corrupted gear (GEAR-3)" style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11.5px;color:var(--text-main);">
+                <input type="checkbox" id="sbxSrvGearAttunement" onchange="updateServerCliPreview()" />
+                Keyed Gear Slots (GEAR-3)
+              </label>
+              <label title="Optional SW5e gameplay traits for the 23 playable species; off stays cosmetic only (RACE-5)" style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11.5px;color:var(--text-main);">
+                <input type="checkbox" id="sbxSrvSpeciesTraits" onchange="updateServerCliPreview()" />
+                Species Traits (RACE-5)
+              </label>
+              <label title="Optional SW5e Benevolence &amp; Corruption tier boons; disables !align while enabled (ALIGN-1)" style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:11.5px;color:var(--text-main);">
+                <input type="checkbox" id="sbxSrvAlignmentBoons" onchange="updateServerCliPreview()" />
+                Alignment Boons (ALIGN-1)
+              </label>
+            </div>
           </div>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -3127,6 +3145,9 @@ function updateServerCliPreview() {
   const dirUrl = (document.getElementById('sbxSrvDirectoryUrl') && document.getElementById('sbxSrvDirectoryUrl').value || '').trim();
   const councilOn = !(document.getElementById('sbxCouncilEnabled') && !document.getElementById('sbxCouncilEnabled').checked);
   const councilMode = (document.getElementById('sbxCouncilMode') && document.getElementById('sbxCouncilMode').value) || 'directives_only';
+  const gearAttune = document.getElementById('sbxSrvGearAttunement') && document.getElementById('sbxSrvGearAttunement').checked;
+  const speciesTraits = document.getElementById('sbxSrvSpeciesTraits') && document.getElementById('sbxSrvSpeciesTraits').checked;
+  const alignBoons = document.getElementById('sbxSrvAlignmentBoons') && document.getElementById('sbxSrvAlignmentBoons').checked;
   let cmd = `python tools/sandbox_server.py --port ${port} --max-players ${maxP} --max-galaxy-players ${maxGal} --xp-mult ${xp} --jedi-level ${jedi} --bots ${bots}`;
   if (mode !== 'k1') cmd += ` --galaxy-mode ${mode}`;
   if (singleMux) cmd += ' --single-port-mux';
@@ -3139,6 +3160,9 @@ function updateServerCliPreview() {
   if (!councilOn) cmd += ' --no-councils';
   else if (councilMode !== 'directives_only') cmd += ` --council-mode ${councilMode}`;
   if (pvp) cmd += ' --pvp';
+  if (gearAttune) cmd += ' --gear-attunement';
+  if (speciesTraits) cmd += ' --species-traits';
+  if (alignBoons) cmd += ' --alignment-boons';
   if (pw) cmd += ' --password ***';
   document.getElementById('sandboxVpsCmd').textContent = cmd;
 }
@@ -3617,6 +3641,12 @@ function populateSandboxModal() {
   if (cfg.death_credit_penalty_pct !== undefined) document.getElementById('sbxSrvDeathPenalty').value = String(cfg.death_credit_penalty_pct);
   if (cfg.starting_credits !== undefined) document.getElementById('sbxSrvStartCredits').value = String(cfg.starting_credits);
   if (cfg.enforce_raid_attunement !== undefined) document.getElementById('sbxSrvRaidAttunement').checked = Boolean(cfg.enforce_raid_attunement);
+  const gearEl = document.getElementById('sbxSrvGearAttunement');
+  if (gearEl) gearEl.checked = Boolean(cfg.gear_attunement_enabled);
+  const speciesEl = document.getElementById('sbxSrvSpeciesTraits');
+  if (speciesEl) speciesEl.checked = Boolean(cfg.species_traits);
+  const alignEl = document.getElementById('sbxSrvAlignmentBoons');
+  if (alignEl) alignEl.checked = Boolean(cfg.alignment_boons);
   const presetSel = document.getElementById('sbxSrvPreset');
   if (presetSel) presetSel.value = _matchingPresetKey(cfg);
   if (cfg.ai_provider) document.getElementById('sbxAiProvider').value = cfg.ai_provider;
@@ -4570,6 +4600,9 @@ function _readServerFormPayload() {
     death_credit_penalty_pct: Number(document.getElementById('sbxSrvDeathPenalty').value || 0),
     starting_credits: Number(document.getElementById('sbxSrvStartCredits').value || 500),
     enforce_raid_attunement: Boolean(document.getElementById('sbxSrvRaidAttunement') && document.getElementById('sbxSrvRaidAttunement').checked),
+    gear_attunement_enabled: Boolean(document.getElementById('sbxSrvGearAttunement') && document.getElementById('sbxSrvGearAttunement').checked),
+    species_traits: Boolean(document.getElementById('sbxSrvSpeciesTraits') && document.getElementById('sbxSrvSpeciesTraits').checked),
+    alignment_boons: Boolean(document.getElementById('sbxSrvAlignmentBoons') && document.getElementById('sbxSrvAlignmentBoons').checked),
     single_port_mux: Boolean(document.getElementById('sbxSrvSingleMux') && document.getElementById('sbxSrvSingleMux').checked),
     public_listing: Boolean(document.getElementById('sbxSrvPublic') && document.getElementById('sbxSrvPublic').checked),
     directory_url: (document.getElementById('sbxSrvDirectoryUrl') && document.getElementById('sbxSrvDirectoryUrl').value || '').trim(),

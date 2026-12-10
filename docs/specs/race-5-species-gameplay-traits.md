@@ -3,11 +3,11 @@ id: RACE-5
 title: Gameplay Traits for the 23 Playable Species (SW5e Species Traits, Host Option)
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, character, combat, d20, co-op, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/engine/{include/reone/game/species.h,src/libs/game/species.cpp,src/libs/game/attack.cpp,src/libs/game/object/creature.cpp,src/libs/game/d20/attributes.cpp,src/libs/game/d20/tacticalabilities.cpp,src/libs/game/effect/poison.cpp,src/libs/resource/k2merge.cpp}; SW5e (sw5e.com), Species (Player's Handbook and Expanded Content species traits), as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 host option species_traits + CFG-2 Launcher/CLI/RCON plumbing VERIFIED (validation/2026-12-10-sw5e-host-rules-launcher-rcon-verification.json); Phase 2 C++ speciesTraits & engine hooks pending
 ---
 
 # [RACE-5] Gameplay Traits for the 23 Playable Species (SW5e Species Traits, Host Option)
@@ -87,5 +87,6 @@ Co-op: the host decides every proc and holds the pools; guests see results throu
 
 ## Validation
 
-- GTests for `speciesTraits` (every species row, proficiency by level), HP / Defense / save / skill hooks, cheat-death exclusivity, and the registry rows in both modes.
+- **Phase 1 Delivered (Host Option & CFG-2 / CLI / RCON Plumbing, VERIFIED):** Added `SandboxServerConfig.species_traits` (default `False`, untouched by `SERVER_PRESETS`), Launcher Dedicated Server UI toggle `#sbxSrvSpeciesTraits`, CLI `--species-traits`, and RCON `set species_traits` / `config` reporting. Verified via `tests/test_launcher_server.py`, `tests/test_server_rcon_and_security.py`, and headless real-Chrome Playwright UI (`validation/2026-12-10-sw5e-host-rules-launcher-rcon-verification.json`).
+- **Phase 2 Remaining (C++ Engine, Pending):** GTests for `speciesTraits` (every species row, proficiency by level), HP / Defense / save / skill hooks, cheat-death exclusivity, and the registry rows in both modes.
 - After the engine change: `tools/smoke_reone.py` (free mode and story) and `tools/friend_seat_bot_check.py`; one hidden-game fight per activated trait, with frames captured and looked at.

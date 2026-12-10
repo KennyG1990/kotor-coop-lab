@@ -1202,6 +1202,45 @@ class Sec3SessionChatMenuAndClusterSecurityTests(unittest.TestCase):
             finally:
                 cluster.shutdown()
 
+    def test_rcon_optional_sw5e_rules_set_config_and_invalid_bool_rejection(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_fake_mod_root(Path(td))
+
+            def spawner(shard_cfg, shard_dir):
+                h = FakeDedicatedHost(module=sbx_clu._module_for_zone(shard_cfg.zone_id))
+                return dict(proc=None, host=h, log_handle=None, runtime_dir=shard_dir, control_port=0)
+
+            cfg = sbx_srv.SandboxServerConfig(
+                zone_id='tar_m02aa', port=29760, max_players=16, shard_port_span=4, bot_count=0,
+            ).clean()
+            cluster = sbx_clu.SandboxClusterCoordinator(
+                root, Path(td) / 'cluster_srv', cfg, shard_spawner=spawner, loopback_only=True,
+            )
+            try:
+                s1 = cluster.ensure_shard('tar_m02aa')
+                d1 = s1['daemon']
+                cfg_out = cluster.execute_rcon('config')
+                self.assertIn('Optional Rules:', cfg_out['output_text'])
+                self.assertIn('species_traits=False', cfg_out['output_text'])
+
+                for key in ('gear_attunement_enabled', 'species_traits', 'alignment_boons'):
+                    res = cluster.execute_rcon(f'set {key} true')
+                    self.assertTrue(res['ok'])
+                    self.assertTrue(getattr(cluster.config, key))
+                    self.assertTrue(getattr(d1.config, key))
+
+                res_raid = cluster.execute_rcon('set enforce_raid_attunement false')
+                self.assertTrue(res_raid['ok'])
+                self.assertFalse(cluster.config.enforce_raid_attunement)
+                self.assertFalse(d1.config.enforce_raid_attunement)
+
+                # Negative check: non-boolean value must fail without mutating current config.
+                with self.assertRaises(ValueError):
+                    cluster.execute_rcon('set species_traits maybe')
+                self.assertTrue(cluster.config.species_traits)
+            finally:
+                cluster.shutdown()
+
 
 if __name__ == '__main__':
     unittest.main()

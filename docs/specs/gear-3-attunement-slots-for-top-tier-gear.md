@@ -84,4 +84,5 @@ Naming collision, flagged for Ken: RAID-1 already uses "attunement" for raid acc
 ## Validation
 
 - pytest: `tests/test_gear_attunement.py` (off-by-default parity, slots, costs, 3/3 Lv6 refusal, durability attenuation, companion check, trade/bank unkeying, respec level-down trim, and "Keyed" workbench ModMenu — **Phase 1 VERIFIED**, `validation/2026-12-10-gear3-phase1-keyed-gear-verification.json`).
+- Host / Launcher / CLI / RCON wiring (`SandboxServerConfig.gear_attunement_enabled`, `#sbxSrvGearAttunement`, `--gear-attunement`, RCON `set gear_attunement_enabled`): **VERIFIED** in `tests/test_launcher_server.py`, `tests/test_server_rcon_and_security.py`, and live headless Chrome Playwright UI (`validation/2026-12-10-sw5e-host-rules-launcher-rcon-verification.json`).
 - **Phase 2 (C++ `item.h`/`item.cpp` `kCraftFlagRequiresAttunement`/`kCraftFlagAttuned`, `isAttenuated()`, `coopfree.cpp` `item_attune` & `take_item` unkeying, 2-client hidden-game trade probe):** Awaits `COMBAT-2` & `#155` C++ lane.

@@ -2227,6 +2227,7 @@ class SandboxClusterCoordinator:
             output_lines = [
                 f"Preset Knobs: galaxy={cfg_snap['galaxy_mode']} xp={cfg_snap['xp_multiplier']}x credits={cfg_snap['credit_multiplier']}x loot={cfg_snap['loot_drop_multiplier']}x vendor={cfg_snap['vendor_price_multiplier']}x",
                 f"Combat Knobs: enemy_hp={cfg_snap['enemy_hp_multiplier']}x enemy_dmg={cfg_snap['enemy_damage_multiplier']}x per_player={cfg_snap['enemy_scaling_per_player']} boss_hp={cfg_snap['boss_hp_multiplier']}x pvp={cfg_snap['pvp_enabled']}",
+                f"Optional Rules: keyed_gear={cfg_snap.get('gear_attunement_enabled', False)} species_traits={cfg_snap.get('species_traits', False)} alignment_boons={cfg_snap.get('alignment_boons', False)} raid_attunement={cfg_snap.get('enforce_raid_attunement', True)}",
                 f"MOTD: {cfg_snap['motd'] or '(none)'} | RCON Port: {self._rcon_port or cfg_snap['rcon_port'] or 'ephemeral'}",
             ]
             data = cfg_snap
@@ -2251,6 +2252,8 @@ class SandboxClusterCoordinator:
             }
             bool_keys = {
                 'boss_force_ward', 'npc_barks_enabled', 'enforce_raid_level_gate',
+                'enforce_raid_attunement', 'gear_attunement_enabled',
+                'species_traits', 'alignment_boons',
                 'pvp_enabled', 'council_enabled',
             }
             if key in float_keys:

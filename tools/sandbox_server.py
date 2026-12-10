@@ -57,6 +57,9 @@ def main(argv=None):
     parser.add_argument('--loot-mult', type=float, default=0.0, help='Loot drop multiplier (0.25-5.0).')
     parser.add_argument('--vendor-mult', type=float, default=0.0, help='Vendor purchase price multiplier (0.25-5.0).')
     parser.add_argument('--pvp', action='store_true', help='Enable open PvP defaults on shards.')
+    parser.add_argument('--gear-attunement', action='store_true', help='Opt-in GEAR-3: enable level-scaled Keyed gear attunement slots (default off).')
+    parser.add_argument('--species-traits', action='store_true', help='Opt-in RACE-5: enable SW5e species gameplay traits host option (default off).')
+    parser.add_argument('--alignment-boons', action='store_true', help='Opt-in ALIGN-1: enable SW5e Force Alignment boons host option (default off).')
     parser.add_argument('--motd', default=None, help='Message of the Day shown when players arrive.')
     parser.add_argument('--rcon-port', type=int, default=-1, help='Pin loopback RCON HTTP port (0 = ephemeral, 1024-65535 for SSH tunnel).')
     parser.add_argument('--auto-update', action='store_true', help='Opt-in: poll GitHub for clean fast-forward updates and restart cleanly.')
@@ -128,6 +131,12 @@ def main(argv=None):
         cfg.vendor_price_multiplier = args.vendor_mult
     if args.pvp:
         cfg.pvp_enabled = True
+    if args.gear_attunement:
+        cfg.gear_attunement_enabled = True
+    if args.species_traits:
+        cfg.species_traits = True
+    if args.alignment_boons:
+        cfg.alignment_boons = True
     if args.motd is not None:
         cfg.motd = args.motd
     if args.rcon_port >= 0:

@@ -3,11 +3,11 @@ id: ALIGN-1
 title: Light-Side Visual Stages and SW5e Force Alignment Boons (Benevolence and Corruption Tiers)
 repo: kotor-unscripted
 milestone: v0.9.0-physics-combat
-status: Todo
+status: In Progress
 labels: enhancement, character, force-powers, graphics, d20, spec-sheet, repo:kotor-unscripted
 source_ref: kotor-coop/engine/{src/libs/game/species.cpp,include/reone/game/species.h,include/reone/game/darksidecorrupt.h,src/libs/game/darksidecorrupt.cpp,src/libs/game/object/creature.cpp,src/libs/game/d20/forcepoints.cpp,src/libs/game/d20/prestige.cpp,src/libs/game/effect/heal.cpp,src/libs/resource/k2merge.cpp}; kotor-coop/kotor_player2/{mmo_chat_commands.py,mmo_bounties.py}; SW5e (sw5e.com), Variant Rules, Force Alignment, as inspiration
 commits: -
-validation: Pending
+validation: Phase 1 host option alignment_boons + CFG-2 Launcher/CLI/RCON plumbing VERIFIED (validation/2026-12-10-sw5e-host-rules-launcher-rcon-verification.json); Phase 2 C++ visuals/boons & mmo_chat_commands !align guard pending
 ---
 
 # [ALIGN-1] Light-Side Visual Stages and SW5e Force Alignment Boons (Benevolence and Corruption Tiers)
@@ -76,5 +76,6 @@ Conversions are COMBAT-2's: advantage and disadvantage are SW5e's two-dice rule;
 
 ## Validation
 
-- GTests: light stage thresholds, transform branch, each kept boon at and below its threshold, Tier V persistence, heal halving, the `!align` refusal (pytest).
+- **Phase 1 Delivered (Host Option & CFG-2 / CLI / RCON Plumbing, VERIFIED):** Added `SandboxServerConfig.alignment_boons` (default `False`, untouched by `SERVER_PRESETS`), Launcher Dedicated Server UI toggle `#sbxSrvAlignmentBoons`, CLI `--alignment-boons`, and RCON `set alignment_boons` / `config` reporting. Verified via `tests/test_launcher_server.py`, `tests/test_server_rcon_and_security.py`, and headless real-Chrome Playwright UI (`validation/2026-12-10-sw5e-host-rules-launcher-rcon-verification.json`).
+- **Phase 2 Remaining (C++ Engine & EVENT-2 `!align` Guard, Pending):** GTests for light stage thresholds, transform branch, each kept boon at and below its threshold, Tier V persistence, heal halving, and `_handle_align_command` `!align` refusal when `alignment_boons` is on (`mmo_chat_commands.py`).
 - After the engine change: `tools/smoke_reone.py` (free and story) and `tools/friend_seat_bot_check.py`; hidden-game frames of a human and an alien at 60, 80 and 100.

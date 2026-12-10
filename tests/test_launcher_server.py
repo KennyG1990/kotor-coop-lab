@@ -986,6 +986,101 @@ class SandboxLauncherConfigTests(unittest.TestCase):
                 self.assertNotIn('SecretPlayer', nd_body)
                 self.assertIn('opt_tex.tpc', nd_body)
 
+    def test_sw5e_optional_host_rules_persist_cli_preview_and_ui_bounds(self):
+        from unittest import mock
+        from kotor_player2 import sandbox_server as sbx_srv
+        from tools import sandbox_server as sbx_cli
+
+        class _FakeProc:
+            pid = 42499
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                return 0
+
+            def terminate(self):
+                pass
+
+        # 1. Defaults stay False and presets never silently flip SW5e optional rules on.
+        default_cfg = sbx_srv.SandboxServerConfig().clean()
+        self.assertFalse(default_cfg.gear_attunement_enabled)
+        self.assertFalse(default_cfg.species_traits)
+        self.assertFalse(default_cfg.alignment_boons)
+        for pname in ('standard', 'hardcore', 'fast-progression', 'raid-night'):
+            p_cfg = sbx_srv.apply_server_preset(sbx_srv.SandboxServerConfig(), pname)
+            self.assertFalse(p_cfg.gear_attunement_enabled, msg=pname)
+            self.assertFalse(p_cfg.species_traits, msg=pname)
+            self.assertFalse(p_cfg.alignment_boons, msg=pname)
+
+        # 2. Launcher UI HTML exposes SW5e checkboxes & aligns CFG-2 min/max input bounds to clean().
+        html = (ROOT / 'kotor_player2' / 'launcher_ui.html').read_text(encoding='utf-8')
+        for elem_id in ('sbxSrvGearAttunement', 'sbxSrvSpeciesTraits', 'sbxSrvAlignmentBoons'):
+            self.assertIn(f'id="{elem_id}"', html)
+        self.assertIn('id="sbxSrvEnemyHp" type="number" min="0.25" max="10"', html)
+        self.assertIn('id="sbxSrvBossHp" type="number" min="2" max="12"', html)
+        self.assertIn('id="sbxSrvCreditMult" type="number" min="0.25" max="10"', html)
+        self.assertIn('id="sbxSrvStartCredits" type="number" min="0" max="100000"', html)
+
+        # 3. tools/sandbox_server.py CLI exposes & applies --gear-attunement / --species-traits / --alignment-boons.
+        help_res = subprocess.run(
+            [sys.executable, str(ROOT / 'tools' / 'sandbox_server.py'), '--help'],
+            capture_output=True, text=True, check=True,
+        )
+        for flag in ('--gear-attunement', '--species-traits', '--alignment-boons'):
+            self.assertIn(flag, help_res.stdout)
+
+        captured = []
+        with mock.patch.object(
+            sbx_cli, 'ping_ai_backend',
+            side_effect=lambda _r, d: (captured.append(dict(d)), {'ok': True})[1],
+        ):
+            rc = sbx_cli.main(['--gear-attunement', '--species-traits', '--alignment-boons', '--ping-ai'])
+        self.assertEqual(rc, 0)
+        self.assertTrue(captured[0]['gear_attunement_enabled'])
+        self.assertTrue(captured[0]['species_traits'])
+        self.assertTrue(captured[0]['alignment_boons'])
+
+        # 4. LauncherState.start_sandbox_server + /api/state persist rules & render CLI preview flags accurately.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_fake_mod_root(Path(tmp) / 'mod')
+            retail = _make_fake_kotor(Path(tmp) / 'retail-kotor')
+            shutil.copytree(retail, root / 'test-install', dirs_exist_ok=True)
+            state = launcher_app.LauncherState(
+                root,
+                server_spawner=lambda cmd, cfg_path: _FakeProc(),
+                sandbox_server_dir=root / 'sbx',
+            )
+            try:
+                out_on = state.start_sandbox_server(dict(
+                    galaxy_mode='k1',
+                    preset='hardcore',
+                    gear_attunement_enabled=True,
+                    species_traits=True,
+                    alignment_boons=True,
+                ))
+                self.assertTrue(out_on['ok'])
+                saved_on = out_on['server']['config']
+                self.assertTrue(saved_on['gear_attunement_enabled'])
+                self.assertTrue(saved_on['species_traits'])
+                self.assertTrue(saved_on['alignment_boons'])
+                for flag in ('--gear-attunement', '--species-traits', '--alignment-boons'):
+                    self.assertIn(flag, out_on['server']['cli_preview'])
+                state.stop_sandbox_server()
+
+                out_off = state.start_sandbox_server(dict(
+                    galaxy_mode='k1',
+                    gear_attunement_enabled=False,
+                    species_traits=False,
+                    alignment_boons=False,
+                ))
+                self.assertTrue(out_off['ok'])
+                for flag in ('--gear-attunement', '--species-traits', '--alignment-boons'):
+                    self.assertNotIn(flag, out_off['server']['cli_preview'])
+            finally:
+                state.stop_sandbox_server()
+
 
 if __name__ == '__main__':
     unittest.main()
