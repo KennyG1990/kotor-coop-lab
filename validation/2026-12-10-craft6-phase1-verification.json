@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "specs": [
+    "CRAFT-6"
+  ],
+  "phase": "Phase 1 (pure-Python COSMETIC_VARIANTS verified against K1+K2 chitin.key with zero stat variance, Socket Reforging & Corruption Purifier preserving CRAFT-8 crystal grade & GEAR-2 ion side effects while clearing GEAR-3 keying, planetary 2pc/4pc set evaluation, Workbench ModMenus & !craft commands)",
+  "deferred": "Phase 2 C++ texture_var body override on armor/robes, passive crafted set-bonus equip/unequip recompute in creature.cpp, CraftForgeTest, and live 2-client visual screenshot verification await #155 C++ lane.",
+  "status": "VERIFIED",
+  "checks": {
+    "crafting_balance_audit": {
+      "passed": true,
+      "findings": [],
+      "metrics": {
+        "std_vs_t3_dps": 0.933,
+        "fine_vs_t5_dps": 0.866,
+        "sup_vs_t5_dps": 1.0,
+        "mw_vs_t5_dps": 1.18,
+        "mw_cat_vs_t5_dps": 1.432,
+        "corrupted_vs_t5_dps": 1.487,
+        "corrupted_ehp_ratio": 0.683,
+        "tank_boss_hit_pct": 0.701,
+        "tank_mitigation_vs_t5": 0.346,
+        "worn_vs_corrupted_dps": 0.393
+      }
+    },
+    "pytest_suite": {
+      "passed": true,
+      "files": [
+        "tests/test_craft6_cosmetics_reforge_sets.py",
+        "tests/test_craft8_crystal_grades.py",
+        "tests/test_gear_attunement.py",
+        "tests/test_mmo_crafting.py",
+        "tests/test_mmo_economy_and_comlink.py",
+        "tests/test_sandbox_server.py",
+        "tests/test_spec_sheets.py"
+      ],
+      "total_passed": 54,
+      "total_failed": 0,
+      "duration_seconds": 31.37
+    },
+    "contract_and_negative_checks": {
+      "passed": true,
+      "checks": [
+        "Every k1_resref & k2_resref in COSMETIC_VARIANTS verified present in retail K1 & K2 chitin.key UTI tables with identical combat properties between cosmetic variants",
+        "Unrecognized cosmetic_id and unverified (resref, model_var) pairs rejected cleanly before synthesis or reforge",
+        "Reforging CRAFT-8 bright_crystal -> biting_crystal swaps crystal element/rider and name label while keeping crystal_grade & crystal_dc unchanged and clearing GEAR-3 CRAFT_FLAG_ATTUNED",
+        "Purifying Corrupted saber & armor strips BOTH negative drawbacks (decreased_ac, damage_vulnerability energy 50, decreased_save) AND Tier-S Corrupted stats (massive_criticals, corrupted ability_bonus, +1 attack bump)",
+        "GEAR-2 ion side effects (save_edge dis vs_ion, damage_vulnerability ion 50) preserved untouched across both purify and essence reforge modes, while GEAR-3 keying clears on purify & essence swap",
+        "5-property essence fit cap enforced atomically before deducting Salvage Cores, essences, or credits; simulated forge_item failure restores original item and refunds credits",
+        "Planetary 2pc (+1 All Saves) & 4pc (+2 Defense / +1 Regen) set synergy evaluator excludes pieces with durability < 20 and unkeyed items when gear_attunement_enabled=True",
+        "ModMenus (open_forge_submenu, open_frame_picker_menu, open_cosmetic_select_menu, open_reforge_menu) validate against reone ModMenuScreen bounds and !craft cosmetics/start/reforge/sets route cleanly"
+      ]
+    },
+    "cpp_overlap": "none"
+  }
+}

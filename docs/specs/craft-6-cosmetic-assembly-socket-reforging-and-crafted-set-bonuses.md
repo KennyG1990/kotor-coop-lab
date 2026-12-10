@@ -3,11 +3,11 @@ id: CRAFT-6
 title: Cosmetic Model Selection, Socket Reforging, and 2-Piece/4-Piece Crafted Set Synergies
 repo: kotor-unscripted
 milestone: v0.9.0-mmo-pillars
-status: Todo
+status: In Progress
 labels: enhancement, crafting, ux, graphics
 source_ref: kotor_player2/mmo_crafting.py, engine/src/libs/game/coopfree.cpp
-commits: pending
-validation: pending (Todo spec sheet; implementation not started)
+commits: -
+validation: Phase 1 (pure-Python COSMETIC_VARIANTS verified against K1+K2 chitin.key, reforge_crafted_item essence swap & Corruption purifier with CRAFT-8/GEAR-2/GEAR-3 invariants, planetary 2pc/4pc set evaluation, Workbench ModMenus & !craft commands) VERIFIED (validation/2026-12-10-craft6-phase1-verification.json); Phase 2 C++ (texture_var body override & equip/unequip passive set-bonus recompute) awaits #155
 ---
 
 # [CRAFT-6] Cosmetic Model Selection, Socket Reforging, and 2-Piece/4-Piece Crafted Set Synergies
@@ -50,4 +50,5 @@ validation: pending (Todo spec sheet; implementation not started)
 
 ## Validation
 
-- Pending C++ `CraftForgeTest` + `tools/crafting_balance_audit.py` + `tests/test_mmo_crafting.py` + live 2-client visual screenshot verification.
+- Phase 1 VERIFIED (`validation/2026-12-10-craft6-phase1-verification.json`): `tools/crafting_balance_audit.py` (`FINDINGS: []`), `tests/test_craft6_cosmetics_reforge_sets.py` (`chitin.key` UTI checks across K1+K2, zero stat variance, `reforge_crafted_item` essence/purify/rollback, `CRAFT-8` crystal-grade preservation, `GEAR-2` ion side-effect preservation, `GEAR-3` keying reset & set exclusion, `ModMenuScreen` & `!craft` coverage), and full crafting regression suites (`test_craft8_crystal_grades`, `test_gear_attunement`, `test_mmo_crafting`, `test_mmo_economy_and_comlink`, `test_sandbox_server`, `test_spec_sheets`).
+- Phase 2 (Pending C++ `coopfree.cpp` / `object/creature.cpp` on `#155` lane): `texture_var` body override support, passive crafted set-bonus equip/unequip recompute in C++, `CraftForgeTest`, and live 2-client visual screenshot verification.

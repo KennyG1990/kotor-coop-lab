@@ -1,4 +1,4 @@
-"""Deep MMO Crafting Engine (`CRAFT-1`..`CRAFT-5`) for KotOR: Unscripted.
+"""Deep MMO Crafting Engine (`CRAFT-1`..`CRAFT-8`) for KotOR: Unscripted.
 
 Architecture:
 - `CRAFT-1`: 4-axis planetary resource chemistry (`Conductivity`, `Density`, `Resonance`, `Stability`, 1..1000)
@@ -12,6 +12,9 @@ Architecture:
   and deterministic pity-protected Reverse Engineering with strict anti-arbitrage scrap caps.
 - `CRAFT-5`: 2-of-4 Crafting Specializations (`Artifice`, `Armormech`, `Armstech`, `Biochem`), BoP Raid
   Catalyst Work Orders / Commission Escrow (`bound_to`), and Bio-Chem / Ordnance Consumable Sinks.
+- `CRAFT-6`: Curated `chitin.key`-verified cosmetic chassis selection, atomic Socket Reforging & Corruption
+  Purifier (preserving Maker's Mark, CRAFT-8 crystal grade, GEAR-2 ion side effects, and clearing GEAR-3
+  keying), and 2-piece/4-piece planetary crafted set synergies.
 """
 from __future__ import annotations
 
@@ -462,6 +465,104 @@ CHASSIS_FRAMES: dict[str, dict] = {
     },
 }
 
+# Curated retail chitin.key-verified cosmetic chassis options with zero stat variance (`CRAFT-6`)
+COSMETIC_VARIANTS: dict[str, dict[str, dict]] = {
+    'lightsaber': {
+        'green': {'label': 'Consular Green Blade', 'k1_resref': 'g_w_lghtsbr03', 'k2_resref': 'g_w_lghtsbr03', 'model_var': 3},
+        'blue': {'label': 'Guardian Blue Blade', 'k1_resref': 'g_w_lghtsbr01', 'k2_resref': 'g_w_lghtsbr01', 'model_var': 1},
+        'red': {'label': 'Crimson Sith Blade', 'k1_resref': 'g_w_lghtsbr02', 'k2_resref': 'g_w_lghtsbr02', 'model_var': 2},
+        'yellow': {'label': 'Sentinel Gold Blade', 'k1_resref': 'g_w_lghtsbr04', 'k2_resref': 'g_w_lghtsbr04', 'model_var': 4},
+        'violet': {'label': 'Master Violet Blade', 'k1_resref': 'g_w_lghtsbr05', 'k2_resref': 'g_w_lghtsbr05', 'model_var': 5},
+    },
+    'shortsaber': {
+        'red': {'label': 'Crimson Guard Blade', 'k1_resref': 'g_w_lghtsbr04', 'k2_resref': 'g_w_lghtsbr04', 'model_var': 2},
+        'blue': {'label': 'Guardian Blue Blade', 'k1_resref': 'g_w_lghtsbr01', 'k2_resref': 'g_w_lghtsbr01', 'model_var': 1},
+        'green': {'label': 'Consular Green Blade', 'k1_resref': 'g_w_lghtsbr03', 'k2_resref': 'g_w_lghtsbr03', 'model_var': 3},
+        'yellow': {'label': 'Sentinel Gold Blade', 'k1_resref': 'g_w_lghtsbr04', 'k2_resref': 'g_w_lghtsbr04', 'model_var': 4},
+        'violet': {'label': 'Master Violet Blade', 'k1_resref': 'g_w_lghtsbr05', 'k2_resref': 'g_w_lghtsbr05', 'model_var': 5},
+    },
+    'vibroblade': {
+        'classic': {'label': 'Republic Vibroblade', 'k1_resref': 'g_w_vbroswrd01', 'k2_resref': 'w_melee_10', 'model_var': 1},
+        'echani': {'label': 'Echani Foil Style', 'k1_resref': 'g_w_vbroswrd01', 'k2_resref': 'w_melee_10', 'model_var': 2},
+        'mandalorian': {'label': 'Mandalorian Cleaver', 'k1_resref': 'g_w_vbroswrd01', 'k2_resref': 'w_melee_10', 'model_var': 3},
+    },
+    'blaster': {
+        'republic': {'label': 'Republic Rifle Frame', 'k1_resref': 'g_w_blstrrfl001', 'k2_resref': 'w_blaste_10', 'model_var': 1},
+        'czerka': {'label': 'Czerka Carbine Frame', 'k1_resref': 'g_w_blstrrfl001', 'k2_resref': 'w_blaste_10', 'model_var': 2},
+        'mandalorian': {'label': 'Mandalorian Repeater', 'k1_resref': 'g_w_blstrrfl001', 'k2_resref': 'w_blaste_10', 'model_var': 3},
+    },
+    'pistol': {
+        'standard': {'label': 'Republic Sidearm', 'k1_resref': 'g_w_blstrpstl001', 'k2_resref': 'w_blaste_05', 'model_var': 1},
+        'officer': {'label': 'Officer Carbine Pistol', 'k1_resref': 'g_w_blstrpstl001', 'k2_resref': 'w_blaste_05', 'model_var': 2},
+        'duelist': {'label': 'Duelist Heavy Barrel', 'k1_resref': 'g_w_blstrpstl001', 'k2_resref': 'w_blaste_05', 'model_var': 3},
+        'smuggler': {'label': 'Smuggler Holdout Style', 'k1_resref': 'g_w_blstrpstl001', 'k2_resref': 'w_blaste_05', 'model_var': 4},
+    },
+    'robe': {
+        'padawan_brown': {'label': 'Padawan Brown Robe', 'k1_resref': 'g_a_jedirobe01', 'k2_resref': 'a_robe_02', 'model_var': -1, 'texture_var': 1},
+        'guardian_blue': {'label': 'Guardian Blue Robe', 'k1_resref': 'g_a_jedirobe02', 'k2_resref': 'a_robe_02', 'model_var': -1, 'texture_var': 2},
+        'dark_jedi': {'label': 'Shadow Dark Robe', 'k1_resref': 'g_a_jedirobe03', 'k2_resref': 'a_robe_03', 'model_var': -1, 'texture_var': 3},
+        'crimson_order': {'label': 'Crimson Council Robe', 'k1_resref': 'g_a_jedirobe04', 'k2_resref': 'a_robe_03', 'model_var': -1, 'texture_var': 4},
+    },
+    'armor': {
+        'standard_plate': {'label': 'Standard Battle Cuirass', 'k1_resref': 'g_a_class6001', 'k2_resref': 'a_heavy_06', 'model_var': -1, 'texture_var': 1},
+        'republic_cobalt': {'label': 'Republic Cobalt Trim', 'k1_resref': 'g_a_class6001', 'k2_resref': 'a_heavy_06', 'model_var': -1, 'texture_var': 2},
+        'sith_obsidian': {'label': 'Obsidian Alloy Trim', 'k1_resref': 'g_a_class6001', 'k2_resref': 'a_heavy_06', 'model_var': -1, 'texture_var': 3},
+        'mandalorian_beskar': {'label': 'Beskar Warplate Trim', 'k1_resref': 'g_a_class6001', 'k2_resref': 'a_heavy_06', 'model_var': -1, 'texture_var': 4},
+    },
+}
+
+REFORGE_BASE_COST = 250
+PURIFY_BASE_COST = 350
+
+# Capped 2-piece / 4-piece Planetary Crafted Set Synergies (`CRAFT-6`)
+PLANETARY_SET_BONUSES: dict[str, dict] = {
+    'Korriban': {
+        'set_name': 'Sith Warplate Mastery',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'ac_bonus', 'value': 2},
+    },
+    'Onderon': {
+        'set_name': 'Dxun Beskar Vanguard',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'ac_bonus', 'value': 2},
+    },
+    'Manaan': {
+        'set_name': 'Kolto Resonance Suit',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'regen_hp', 'value': 1},
+    },
+    'Tatooine': {
+        'set_name': 'Dune Stalker Rig',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'ac_bonus', 'value': 2},
+    },
+    'Kashyyyk': {
+        'set_name': 'Wroshyr Vitalist Harness',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'regen_hp', 'value': 1},
+    },
+    'Nar Shaddaa': {
+        'set_name': 'Shadow Syndicate Kit',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'ac_bonus', 'value': 2},
+    },
+    'Dantooine': {
+        'set_name': 'Enclave Guardian Vestments',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'regen_hp', 'value': 1},
+    },
+    'Taris': {
+        'set_name': 'Undercity Survivor Gear',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'ac_bonus', 'value': 2},
+    },
+    'Telos': {
+        'set_name': 'Restoration Bastion Kit',
+        '2pc': {'kind': 'save_bonus', 'subtype': 'all', 'value': 1},
+        '4pc': {'kind': 'regen_hp', 'value': 1},
+    },
+}
+
 AUGMENT_ESSENCES: dict[str, dict] = {
     'keen_edge': {
         'name': 'Keen Edge Essence',
@@ -870,6 +971,218 @@ def derive_crystal_grade(quality: int, tier: str, catalyst_id: str | None = None
     if t == 'Fine' or q >= 550:
         return 'Apprentice', 14
     return 'Novice', 13
+
+
+def list_cosmetic_variants(frame_key: str) -> list[dict]:
+    """Return curated `CRAFT-6` cosmetic variants available for `frame_key`."""
+    fkey = str(frame_key or '').strip().lower()
+    variants = COSMETIC_VARIANTS.get(fkey) or {}
+    return [{'cosmetic_id': cid, **dict(meta)} for cid, meta in variants.items()]
+
+
+def resolve_cosmetic_variant(
+    frame_key: str,
+    cosmetic_id: str | None = None,
+    *,
+    game_id: str = 'k1',
+) -> tuple[bool, str, dict | None]:
+    """Resolve verified cosmetic resref + model_var (zero stat variance; empty `cosmetic_id` uses default)."""
+    fkey = str(frame_key or '').strip().lower()
+    frame = CHASSIS_FRAMES.get(fkey)
+    if frame is None:
+        return False, f"Unknown chassis frame '{frame_key}'.", None
+    gid = 'k2' if str(game_id or 'k1').strip().lower() == 'k2' else 'k1'
+    rkey = 'k2_resref' if gid == 'k2' else 'k1_resref'
+    ckey = str(cosmetic_id or '').strip().lower()
+    if not ckey:
+        return True, '', {
+            'cosmetic_id': '',
+            'label': 'Default Style',
+            'resref': str(frame[rkey]).lower(),
+            'model_var': int(frame.get('model_var', -1)),
+            'texture_var': int(frame.get('texture_var', -1)),
+        }
+    entry = (COSMETIC_VARIANTS.get(fkey) or {}).get(ckey)
+    if entry is None:
+        return False, f"Unknown cosmetic variant '{cosmetic_id}' for '{fkey}'.", None
+    return True, '', {
+        'cosmetic_id': ckey,
+        'label': str(entry['label']),
+        'resref': str(entry[rkey]).lower(),
+        'model_var': int(entry.get('model_var', -1)),
+        'texture_var': int(entry.get('texture_var', -1)),
+    }
+
+
+def validate_cosmetic_pair(
+    frame_key: str,
+    resref: str,
+    model_var: int,
+    *,
+    game_id: str = 'k1',
+) -> tuple[bool, str]:
+    """Verify `(resref, model_var)` matches a curated retail pair for `frame_key` (`CRAFT-6` negative gate)."""
+    fkey = str(frame_key or '').strip().lower()
+    frame = CHASSIS_FRAMES.get(fkey)
+    if frame is None:
+        return False, f"Unknown chassis frame '{frame_key}'."
+    gid = 'k2' if str(game_id or 'k1').strip().lower() == 'k2' else 'k1'
+    rkey = 'k2_resref' if gid == 'k2' else 'k1_resref'
+    rr = str(resref or '').strip().lower()
+    try:
+        mv = int(model_var)
+    except (TypeError, ValueError):
+        return False, f"Invalid model_var '{model_var}'."
+    allowed: set[tuple[str, int]] = {(str(frame[rkey]).lower(), int(frame.get('model_var', -1)))}
+    for entry in (COSMETIC_VARIANTS.get(fkey) or {}).values():
+        allowed.add((str(entry[rkey]).lower(), int(entry.get('model_var', -1))))
+    if (rr, mv) in allowed:
+        return True, ''
+    return False, f"Unverified cosmetic pair ({rr}, model_var={mv}) for '{fkey}' ({gid})."
+
+
+def reforge_cost_for(price_multiplier: float = 1.0, *, mode: str = 'essence') -> int:
+    """Return defensive credit cost for Socket Reforging or Corruption Purifier."""
+    m = str(mode or 'essence').strip().lower()
+    base = PURIFY_BASE_COST if m == 'purify' else REFORGE_BASE_COST
+    mult = max(1.0, float(price_multiplier or 1.0))
+    return max(base, int(round(base * mult)))
+
+
+def _is_gear2_ion_side_effect(prop: dict) -> bool:
+    """Return True iff `prop` is a non-socketed GEAR-2 implant ion side effect."""
+    if not isinstance(prop, dict):
+        return False
+    kind = str(prop.get('kind') or '').strip().lower()
+    sub = str(prop.get('subtype') or '').strip().lower()
+    return (kind == 'save_edge' and sub == 'vs_ion') or (kind == 'damage_vulnerability' and sub == 'ion')
+
+
+def _canonical_set_planet(planet: str) -> str:
+    low = str(planet or '').strip().lower()
+    if not low:
+        return ''
+    for pname in PLANETARY_SET_BONUSES:
+        if pname.lower() == low:
+            return pname
+    return ''
+
+
+def _infer_frame_key_from_ledger(led: dict) -> str:
+    if not isinstance(led, dict):
+        return ''
+    explicit = str(led.get('frame_key') or '').strip().lower()
+    if explicit in CHASSIS_FRAMES:
+        return explicit
+    spec = led.get('forge_spec') if isinstance(led.get('forge_spec'), dict) else {}
+    rr = str(spec.get('resref') or led.get('resref') or '').strip().lower()
+    name_low = str(led.get('name') or '').strip().lower()
+    if 'guard saber' in name_low or 'shortsaber' in name_low:
+        return 'shortsaber'
+    for fkey, frame in CHASSIS_FRAMES.items():
+        if rr in (str(frame.get('k1_resref') or '').lower(), str(frame.get('k2_resref') or '').lower()):
+            return fkey
+    for fkey, variants in COSMETIC_VARIANTS.items():
+        for entry in variants.values():
+            if rr in (str(entry.get('k1_resref') or '').lower(), str(entry.get('k2_resref') or '').lower()):
+                return fkey
+    return ''
+
+
+def _format_graded_saber_with_grade(frame_key: str, grade_name: str, essence_id: str | None) -> str:
+    ess = AUGMENT_ESSENCES.get(str(essence_id or '').strip().lower()) or {}
+    c_lbl = str(ess.get('crystal_label') or '').strip()
+    base_saber = 'Lightsaber' if frame_key == 'lightsaber' else 'Guard Saber'
+    if c_lbl:
+        return f"{grade_name} {c_lbl} {base_saber}"[:56]
+    return f"{grade_name} {base_saber}"[:56]
+
+
+def evaluate_crafted_set_bonuses(
+    equipped_items: list[dict],
+    crafted_ledger: dict[str, dict],
+    *,
+    gear_attunement_enabled: bool = False,
+) -> dict:
+    """Compute active capped 2-piece / 4-piece planetary crafted set synergies from worn gear (`CRAFT-6`)."""
+    counts: dict[str, int] = {}
+    excluded_worn: list[str] = []
+    excluded_unkeyed: list[str] = []
+    seen_cids: set[str] = set()
+
+    for it in (equipped_items or ()):
+        if not isinstance(it, dict) or not it.get('equipped'):
+            continue
+        cid = str(it.get('craftId') or it.get('craft_id') or '').strip()
+        if not cid or cid in seen_cids:
+            continue
+        led = (crafted_ledger or {}).get(cid)
+        if not isinstance(led, dict):
+            continue
+        seen_cids.add(cid)
+
+        planet = _canonical_set_planet(str(it.get('set_planet') or led.get('set_planet') or ''))
+        if not planet:
+            continue
+
+        dur = int(it['durability']) if it.get('durability') is not None else int(
+            led['durability'] if led.get('durability') is not None else 100
+        )
+        live_flags = int(it.get('craftFlags') or it.get('flags') or 0)
+        led_flags = int(led.get('flags') or 0)
+        req_att = bool(
+            led.get('requires_attunement')
+            or (led_flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT)
+            or (live_flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT)
+        )
+        is_att = bool(
+            led.get('attuned')
+            or (led_flags & CRAFT_FLAG_ATTUNED)
+            or (live_flags & CRAFT_FLAG_ATTUNED)
+        )
+        if dur < 20:
+            excluded_worn.append(cid)
+            continue
+        if is_item_effectively_attenuated(
+            {'durability': dur, 'requires_attunement': req_att, 'attuned': is_att},
+            gear_attunement_enabled=bool(gear_attunement_enabled),
+        ):
+            excluded_unkeyed.append(cid)
+            continue
+        counts[planet] = counts.get(planet, 0) + 1
+
+    active_sets: list[dict] = []
+    best_by_key: dict[tuple[str, str], dict] = {}
+    for planet in sorted(counts):
+        cnt = counts[planet]
+        sdef = PLANETARY_SET_BONUSES.get(planet)
+        if not sdef or cnt < 2:
+            continue
+        tiers = [2]
+        bonuses = [dict(sdef['2pc'])]
+        if cnt >= 4:
+            tiers.append(4)
+            bonuses.append(dict(sdef['4pc']))
+        for b in bonuses:
+            bkey = (str(b.get('kind') or ''), str(b.get('subtype') or ''))
+            prev = best_by_key.get(bkey)
+            if prev is None or int(b.get('value') or 0) > int(prev.get('value') or 0):
+                best_by_key[bkey] = dict(b)
+        active_sets.append({
+            'planet': planet,
+            'set_name': sdef['set_name'],
+            'count': cnt,
+            'tiers': tiers,
+            'bonuses': bonuses,
+        })
+
+    return {
+        'piece_counts': dict(sorted(counts.items())),
+        'active_sets': active_sets,
+        'active_bonuses': list(best_by_key.values()),
+        'excluded_worn': excluded_worn,
+        'excluded_unkeyed': excluded_unkeyed,
+    }
 
 
 def essence_properties(essence_id: str | None, *, grade_dc: int = 0) -> list[dict]:
@@ -1704,6 +2017,7 @@ class CraftingManager:
             # Verify material availability (pick highest-quality matching lots greedily)
             chosen_deducts: list[tuple[dict, int, dict]] = []
             weighted_axes = {a: 0.0 for a in AXES}
+            planet_units: dict[str, int] = {}
             total_units = 0
             for fam, need in spec['inputs'].items():
                 matching = sorted(
@@ -1722,6 +2036,9 @@ class CraftingManager:
                     chosen_deducts.append((lot, take, lot['stats']))
                     for a in AXES:
                         weighted_axes[a] += float((lot.get('stats') or {}).get(a, 500)) * take
+                    raw_pl = str(lot.get('planet') or '').strip()
+                    if raw_pl:
+                        planet_units[raw_pl] = planet_units.get(raw_pl, 0) + take
                     total_units += take
                     rem -= take
 
@@ -1768,12 +2085,14 @@ class CraftingManager:
             if daemon is not None:
                 from . import mmo_ship_fleet as fleet_mod
                 q_score = min(1000, q_score + fleet_mod.shipboard_crafting_quality_bonus(daemon, pname))
+            primary_planet = min(planet_units.items(), key=lambda kv: (-kv[1], kv[0]))[0] if planet_units else ''
             sub_id = self._alloc_sub_id_unlocked()
             sub_obj = {
                 'sub_id': sub_id,
                 'kind': skey,
                 'name': spec['name'],
                 'family': spec['family'],
+                'planet': primary_planet,
                 'quality': q_score,
                 'stats': avg_axes,
                 'specialist': bool(is_spec),
@@ -2037,6 +2356,7 @@ class CraftingManager:
         catalyst_id: str | None = None,
         essence_id: str | None = None,
         feat_key: str | None = None,
+        cosmetic_id: str | None = None,
         custom_name: str | None = None,
         skills: dict[str, int] | None = None,
         seed: int | None = None,
@@ -2045,6 +2365,9 @@ class CraftingManager:
         frame = CHASSIS_FRAMES.get(fkey)
         if frame is None:
             return False, f"{pname}: unknown frame '{frame_key}'.", None
+        ok_cos, err_cos, cos_meta = resolve_cosmetic_variant(fkey, cosmetic_id)
+        if not ok_cos or cos_meta is None:
+            return False, f'{pname}: {err_cos}', None
 
         with self.lock:
             self._load_unlocked()
@@ -2124,6 +2447,7 @@ class CraftingManager:
                 'catalyst_id': cat,
                 'essence_id': ess,
                 'feat_key': fk,
+                'cosmetic_id': cos_meta['cosmetic_id'],
                 'custom_name': str(custom_name or '').strip()[:56],
                 'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
                 'seed': s_seed,
@@ -2286,12 +2610,13 @@ class CraftingManager:
                 feat_key=None,
                 gear_attunement_enabled=attune_on,
             )
+            pre_step4 = base_only_props[:-3] if (tier_pre == 'Corrupted' and len(base_only_props) >= 3) else base_only_props
             ok_ess_fit, ess_fit_err, _ = check_essence_fit_cap(
-                base_only_props,
+                pre_step4,
                 ess_req,
                 frame_key=fkey,
                 grade_dc=saber_dc,
-                max_props=5,
+                max_props=3 if tier_pre == 'Corrupted' else 5,
             )
             if not ok_ess_fit:
                 self.sessions.pop(pname.lower(), None)
@@ -2309,7 +2634,27 @@ class CraftingManager:
         )
         wo_id = str(sess.get('work_order_id') or '').strip()
         gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
-        resref = frame['k2_resref'] if gid == 'k2' else frame['k1_resref']
+        ok_cos, err_cos, cos_meta = resolve_cosmetic_variant(fkey, sess.get('cosmetic_id'), game_id=gid)
+        if not ok_cos or cos_meta is None:
+            self.sessions.pop(pname.lower(), None)
+            return False, f'{pname}: {err_cos}', None
+        resref = str(cos_meta['resref'])
+        model_var = int(cos_meta['model_var'])
+        tex_var = int(cos_meta.get('texture_var', -1))
+        ok_pair, err_pair = validate_cosmetic_pair(fkey, resref, model_var, game_id=gid)
+        if not ok_pair:
+            self.sessions.pop(pname.lower(), None)
+            return False, f'{pname}: {err_pair}', None
+        set_planet_counts: dict[str, int] = {}
+        for sc in (sess.get('subcomponents') or ()):
+            pl = _canonical_set_planet(str((sc or {}).get('planet') or ''))
+            if pl:
+                set_planet_counts[pl] = set_planet_counts.get(pl, 0) + 1
+        if set_planet_counts:
+            set_planet = min(set_planet_counts.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+        else:
+            z_planet = str(getattr(getattr(daemon, 'zone', None), 'planet', '') or '')
+            set_planet = _canonical_set_planet(z_planet)
         tref = econ._target_ref(guest_entry, pname)
 
         with self.lock:
@@ -2387,7 +2732,7 @@ class CraftingManager:
                 'maker_mark': maker_mark,
                 'durability': 100,
                 'flags': flags,
-                'model_var': int(frame.get('model_var', -1)),
+                'model_var': model_var,
                 'equip': False,
                 'props': props,
             }
@@ -2433,14 +2778,21 @@ class CraftingManager:
                 'maker': pname,
                 'bound_to': recipient if (wo_id or cat) else '',
                 'work_order_id': wo_id or '',
+                'frame_key': fkey,
+                'cosmetic_id': cos_meta['cosmetic_id'],
+                'texture_var': tex_var,
+                'set_planet': set_planet,
                 'resref': resref,
                 'name': custom_name,
                 'maker_mark': maker_mark,
                 'quality': quality,
                 'tier': tier,
+                'stability': stability,
                 'flags': flags,
                 'catalyst_id': cat or '',
                 'essence_id': ess or '',
+                'feat_key': sess.get('feat_key') or '',
+                'subcomponents': [dict(sc) for sc in (sess.get('subcomponents') or ())],
                 'crystal_grade': saber_grade,
                 'crystal_dc': saber_dc,
                 'requires_attunement': bool(flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT),
@@ -2535,6 +2887,7 @@ class CraftingManager:
         *,
         essence_id: str | None = None,
         feat_key: str | None = None,
+        cosmetic_id: str | None = None,
         custom_name: str | None = None,
         now_ts: float | None = None,
     ) -> tuple[bool, str, dict | None]:
@@ -2542,6 +2895,9 @@ class CraftingManager:
         frame = CHASSIS_FRAMES.get(fkey)
         if frame is None:
             return False, f"{pname}: unknown chassis frame '{frame_key}'.", None
+        ok_cos, err_cos, cos_meta = resolve_cosmetic_variant(fkey, cosmetic_id)
+        if not ok_cos or cos_meta is None:
+            return False, f'{pname}: {err_cos}', None
         cat = str(catalyst_id or '').strip().lower()
         cat_spec = RAID_CATALYSTS.get(cat)
         if cat_spec is None:
@@ -2605,6 +2961,7 @@ class CraftingManager:
                 'catalyst_id': cat,
                 'essence_id': ess,
                 'feat_key': fk,
+                'cosmetic_id': cos_meta['cosmetic_id'],
                 'custom_name': str(custom_name or '').strip()[:56],
                 'fee': fee_amt,
                 'status': 'open',
@@ -2787,6 +3144,7 @@ class CraftingManager:
                 'catalyst_id': cat,
                 'essence_id': order.get('essence_id'),
                 'feat_key': order.get('feat_key'),
+                'cosmetic_id': order.get('cosmetic_id') or '',
                 'custom_name': str(order.get('custom_name') or '').strip()[:56],
                 'skills': dict(skills or {'repair': 5, 'computer_use': 5, 'treat_injury': 4, 'demolitions': 4, 'awareness': 4}),
                 'seed': s_seed,
@@ -3836,6 +4194,429 @@ class CraftingManager:
                     pass
         return unkeyed
 
+    # -----------------------------------------------------------------------
+    # CRAFT-6: Socket Reforging, Corruption Purifier & Set Synergies
+    # -----------------------------------------------------------------------
+
+    def evaluate_player_set_bonuses(self, daemon, guest_entry: dict | None, pname: str) -> dict:
+        """Evaluate active 2pc/4pc planetary crafted set synergies for `pname`."""
+        inv_items: list[dict] = []
+        if daemon is not None and guest_entry is not None:
+            try:
+                _, inv_items = econ.inspect_inventory(daemon, guest_entry, pname)
+            except Exception:
+                inv_items = []
+        attune_on = gear_attune_enabled(daemon)
+        with self.lock:
+            self._load_unlocked()
+            ledger_snap = {k: dict(v) for k, v in (self.data.get('crafted_ledger') or {}).items() if isinstance(v, dict)}
+        return evaluate_crafted_set_bonuses(inv_items, ledger_snap, gear_attunement_enabled=attune_on)
+
+    def _find_ledger_entry_unlocked(self, craft_id: str) -> tuple[str, dict | None]:
+        cid = str(craft_id or '').strip()
+        ledger = self.data.get('crafted_ledger') or {}
+        if cid in ledger and isinstance(ledger[cid], dict):
+            return cid, ledger[cid]
+        clow = cid.lower()
+        for k, v in ledger.items():
+            if str(k).lower() == clow and isinstance(v, dict):
+                return str(k), v
+        return cid, None
+
+    @staticmethod
+    def _strip_old_essence_props(
+        props: list[dict],
+        frame_key: str,
+        old_essence_id: str | None,
+        *,
+        grade_dc: int = 0,
+        new_essence_id: str | None = None,
+        subcomponents: list[dict] | None = None,
+    ) -> list[dict]:
+        """Remove previous essence's added props while keeping primary base stats & GEAR-2 ion side effects."""
+        old_ess = AUGMENT_ESSENCES.get(str(old_essence_id or '').strip().lower())
+        new_ess = AUGMENT_ESSENCES.get(str(new_essence_id or '').strip().lower())
+        out = [dict(p) for p in (props or ())]
+        if old_ess:
+            old_sigs = {
+                (str(ep.get('kind') or ''), str(ep.get('subtype') or ''))
+                for ep in essence_properties(str(old_essence_id), grade_dc=grade_dc)
+            }
+            protected_head = 2 if frame_key in ('lightsaber', 'shortsaber', 'vibroblade', 'blaster', 'pistol') else 1
+            remaining_sigs = set(old_sigs)
+            kept: list[dict] = []
+            # Scan tail right-to-left so slotted essence traits peel off without disturbing primary stats
+            for idx in range(len(out) - 1, -1, -1):
+                p = out[idx]
+                sig = (str(p.get('kind') or ''), str(p.get('subtype') or ''))
+                if (
+                    idx >= protected_head
+                    and sig in remaining_sigs
+                    and not _is_gear2_ion_side_effect(p)
+                    and str(p.get('kind') or '') != 'bonus_feat'
+                ):
+                    remaining_sigs.remove(sig)
+                    continue
+                kept.append(p)
+            kept.reverse()
+            out = kept
+
+        if frame_key in ('lightsaber', 'shortsaber'):
+            base_elem = 'energy'
+            if subcomponents:
+                avg_axes = {}
+                for axis in AXES:
+                    vals = [int((sc.get('stats') or {}).get(axis, 500)) for sc in subcomponents]
+                    avg_axes[axis] = int(round(sum(vals) / len(vals))) if vals else 500
+                if avg_axes.get('conductivity', 500) >= 780 and avg_axes.get('resonance', 500) >= 740:
+                    base_elem = 'fire'
+                elif avg_axes.get('conductivity', 500) >= 760:
+                    base_elem = 'ion'
+            target_elem = str(new_ess['element']) if (new_ess and new_ess.get('element')) else (
+                base_elem if (old_ess and old_ess.get('element')) else ''
+            )
+            if target_elem:
+                for p in out:
+                    if str(p.get('kind') or '') == 'damage_bonus':
+                        p['subtype'] = target_elem
+                        break
+        return out
+
+    @staticmethod
+    def _cleanse_corrupted_props_fallback(
+        props: list[dict],
+        *,
+        frame_key: str,
+        quality: int,
+        catalyst_id: str | None,
+    ) -> list[dict]:
+        """Strip Corrupted drawbacks AND Tier-S Corrupted stats when purifying an entry without subcomponents."""
+        cat = RAID_CATALYSTS.get(str(catalyst_id or '').strip())
+        if quality >= 910 or (cat and quality >= 830):
+            atk_cap = 4
+        elif quality >= 720:
+            atk_cap = 3
+        elif quality >= 550:
+            atk_cap = 2
+        else:
+            atk_cap = 1
+        cleaned: list[dict] = []
+        for raw_p in (props or ()):
+            p = dict(raw_p)
+            if _is_gear2_ion_side_effect(p):
+                cleaned.append(p)
+                continue
+            kind = str(p.get('kind') or '').strip().lower()
+            sub = str(p.get('subtype') or '').strip().lower()
+            if kind in ('decreased_ac', 'decreased_save', 'damage_vulnerability', 'massive_criticals'):
+                continue
+            if kind == 'ability_bonus' and frame_key in ('armor', 'robe') and sub in ('str', 'wis') and int(p.get('value') or 0) == 3:
+                continue
+            if kind == 'attack_bonus' and frame_key not in ('armor', 'robe'):
+                p['value'] = min(atk_cap, int(p.get('value') or 1))
+            if kind == 'damage_bonus' and str(p.get('value') or '') == '2d4':
+                p['value'] = '1d8'
+            cleaned.append(p)
+        return cleaned
+
+    def reforge_crafted_item(
+        self,
+        daemon,
+        guest_entry: dict | None,
+        pname: str,
+        craft_id: str,
+        *,
+        mode: str = 'essence',
+        new_essence_id: str | None = None,
+        salvage_tier: str | None = None,
+    ) -> tuple[bool, str, dict | None]:
+        """Atomically swap 1 slotted Essence OR purify Corruption using Salvage Core + credits (`CRAFT-6`)."""
+        m = str(mode or 'essence').strip().lower()
+        if m not in ('essence', 'purify'):
+            return False, f"{pname}: unknown reforge mode '{mode}' (expected 'essence' or 'purify').", None
+        cid_want = str(craft_id or '').strip()
+        if not cid_want:
+            return False, f"{pname}: specify the exact craft_id (e.g. 'cr00001') to reforge.", None
+
+        v_mult = econ._daemon_price_multiplier(daemon)
+        fee = reforge_cost_for(v_mult, mode=m)
+        gid = getattr(getattr(daemon, 'zone', None), 'game_id', 'k1') or 'k1'
+        tref = econ._target_ref(guest_entry, pname) if guest_entry is not None else pname
+
+        live_item = None
+        if daemon is not None and guest_entry is not None:
+            try:
+                credits, inv_items = econ.inspect_inventory(daemon, guest_entry, pname)
+            except RuntimeError as err:
+                return False, f'{pname}: cannot inspect inventory ({err}).', None
+            live_item = next(
+                (it for it in (inv_items or ()) if str(it.get('craftId') or '').lower() == cid_want.lower()),
+                None,
+            )
+            if live_item is None:
+                return False, f"{pname}: crafted item '{cid_want}' is not in your inventory.", None
+            if live_item.get('equipped'):
+                return False, f"{pname}: unequip '{econ.display_name_for(live_item)}' before reforging.", None
+            if credits < fee:
+                return False, f"{pname}: reforge requires {fee} cr + 1 Salvage Core (have {credits} cr).", None
+
+        with self.lock:
+            self._load_unlocked()
+            real_cid, led = self._find_ledger_entry_unlocked(cid_want)
+            if led is None:
+                return False, f"{pname}: crafted item '{cid_want}' not found in ledger.", None
+            if str(led.get('owner') or '').strip().lower() != str(pname or '').strip().lower():
+                return False, f"{pname}: '{real_cid}' belongs to another player.", None
+
+            fkey = _infer_frame_key_from_ledger(led)
+            if fkey not in CHASSIS_FRAMES:
+                return False, f"{pname}: cannot resolve chassis family for '{real_cid}'.", None
+
+            rec = self._ensure_crafter_unlocked(pname)
+            if salvage_tier:
+                chosen_core = str(salvage_tier).strip().lower()
+                if chosen_core not in SALVAGE_CORES:
+                    return False, f"{pname}: unknown salvage core '{salvage_tier}'.", None
+                if int(rec['salvage_cores'].get(chosen_core) or 0) < 1:
+                    return False, f"{pname}: need 1x {SALVAGE_CORES[chosen_core]['name']} (have 0).", None
+            else:
+                chosen_core = next(
+                    (ck for ck in ('salvage_core_t1', 'salvage_core_t2', 'salvage_core_t3') if int(rec['salvage_cores'].get(ck) or 0) > 0),
+                    '',
+                )
+                if not chosen_core:
+                    return False, f"{pname}: reforging requires 1x Salvage Core (have 0).", None
+
+            attune_on = gear_attune_enabled(daemon)
+            old_flags = int(led.get('flags') or 0)
+            old_tier = str(led.get('tier') or 'Standard')
+            quality = int(led.get('quality') or 500)
+            old_ess = str(led.get('essence_id') or '').strip().lower() or None
+            old_grade = str(led.get('crystal_grade') or '').strip()
+            old_dc = int(led.get('crystal_dc') or 0)
+            cat = str(led.get('catalyst_id') or '').strip() or None
+            fk = str(led.get('feat_key') or '').strip() or None
+            old_name = str(led.get('name') or CHASSIS_FRAMES[fkey]['name'])
+            old_props = [dict(p) for p in (led.get('props') or ())]
+            ion_side_effects = [dict(p) for p in old_props if _is_gear2_ion_side_effect(p)]
+            dur = (
+                int(live_item['durability'])
+                if (live_item is not None and live_item.get('durability') is not None)
+                else int(led['durability'] if led.get('durability') is not None else 100)
+            )
+            old_spec = dict(led.get('forge_spec') or {
+                'resref': str(led.get('resref') or (CHASSIS_FRAMES[fkey]['k2_resref'] if gid == 'k2' else CHASSIS_FRAMES[fkey]['k1_resref'])),
+                'craft_id': real_cid,
+                'name': old_name,
+                'maker_mark': str(led.get('maker_mark') or ''),
+                'durability': dur,
+                'flags': old_flags,
+                'model_var': int(CHASSIS_FRAMES[fkey].get('model_var', -1)),
+                'equip': False,
+                'props': [dict(p) for p in old_props],
+            })
+            new_resref = str(old_spec.get('resref') or led.get('resref') or '').strip().lower()
+            new_model_var = int(old_spec.get('model_var') if old_spec.get('model_var') is not None else CHASSIS_FRAMES[fkey].get('model_var', -1))
+            ok_pair, err_pair = validate_cosmetic_pair(fkey, new_resref, new_model_var, game_id=gid)
+            if not ok_pair:
+                return False, f'{pname}: {err_pair}', None
+
+            new_name = old_name
+            new_tier = old_tier
+            new_ess = old_ess
+            new_stability = int(led.get('stability') if led.get('stability') is not None else 15)
+
+            if m == 'purify':
+                if not ((old_flags & CRAFT_FLAG_CORRUPTED) or old_tier == 'Corrupted'):
+                    return False, f"{pname}: '{old_name}' ({real_cid}) is not Corrupted.", None
+                new_stability = max(15, new_stability)
+                subs = led.get('subcomponents')
+                if isinstance(subs, list) and subs:
+                    clean_props, clean_flags, new_tier = derive_forged_properties(
+                        frame_key=fkey,
+                        quality=quality,
+                        stability=15,
+                        subcomponents=subs,
+                        catalyst_id=cat,
+                        essence_id=old_ess,
+                        feat_key=fk,
+                        gear_attunement_enabled=attune_on,
+                        crystal_grade=old_grade,
+                        implant_modules=int(led.get('implant_modules') or 0),
+                    )
+                    new_flags = (old_flags | clean_flags) & ~CRAFT_FLAG_CORRUPTED
+                else:
+                    clean_props = self._cleanse_corrupted_props_fallback(
+                        old_props, frame_key=fkey, quality=quality, catalyst_id=cat,
+                    )
+                    new_tier = derive_quality_tier(quality, 15)
+                    new_flags = old_flags & ~CRAFT_FLAG_CORRUPTED
+                # Always preserve GEAR-2 ion side effects on purify!
+                missing_ions = [
+                    dict(ion_p) for ion_p in ion_side_effects
+                    if not any(
+                        str(cp.get('kind') or '') == str(ion_p.get('kind') or '')
+                        and str(cp.get('subtype') or '') == str(ion_p.get('subtype') or '')
+                        for cp in clean_props
+                    )
+                ]
+                room = max(0, 6 - len(missing_ions))
+                new_props = list(clean_props[:room]) + missing_ions
+                if old_name.startswith('Corrupted '):
+                    new_name = f"{new_tier} {old_name[len('Corrupted '):]}"[:56]
+            else:
+                ekey = str(new_essence_id or '').strip().lower()
+                if not ekey or ekey not in AUGMENT_ESSENCES:
+                    return False, f"{pname}: unknown Augment Essence '{new_essence_id}'.", None
+                ess_spec = AUGMENT_ESSENCES[ekey]
+                if fkey not in ess_spec['families']:
+                    return False, f"{pname}: {ess_spec['name']} cannot be slotted into '{fkey}'.", None
+                if old_ess and ekey == old_ess:
+                    return False, f"{pname}: '{old_name}' already holds {ess_spec['name']}.", None
+                if int(rec['essences'].get(ekey) or 0) < 1:
+                    return False, f"{pname}: missing {ess_spec['name']} in crafting pouch.", None
+
+                stripped = self._strip_old_essence_props(
+                    old_props,
+                    fkey,
+                    old_ess,
+                    grade_dc=old_dc,
+                    new_essence_id=ekey,
+                    subcomponents=led.get('subcomponents'),
+                )
+                feat_tail = [p for p in stripped if str(p.get('kind') or '') == 'bonus_feat']
+                ion_tail = [p for p in stripped if _is_gear2_ion_side_effect(p)]
+                core_props = [
+                    p for p in stripped
+                    if str(p.get('kind') or '') != 'bonus_feat' and not _is_gear2_ion_side_effect(p)
+                ]
+                ok_fit, fit_err, to_add = check_essence_fit_cap(
+                    core_props,
+                    ekey,
+                    frame_key=fkey,
+                    grade_dc=old_dc,
+                    max_props=5,
+                )
+                if not ok_fit:
+                    return False, f'{pname}: {fit_err} - inputs & credits preserved.', None
+                combined = list(core_props) + list(to_add) + feat_tail + ion_tail
+                if len(combined) > 6:
+                    return False, f'{pname}: {ess_spec["name"]} exceeds 6-property engine cap - inputs & credits preserved.', None
+                new_props = combined
+                new_ess = ekey
+                new_flags = old_flags
+                if fkey in ('lightsaber', 'shortsaber') and old_grade:
+                    expected_auto = _format_graded_saber_with_grade(fkey, old_grade, old_ess)
+                    if old_name == expected_auto or old_name == format_graded_saber_name(
+                        fkey, old_tier, quality, catalyst_id=cat, essence_id=old_ess
+                    ):
+                        new_name = _format_graded_saber_with_grade(fkey, old_grade, ekey)
+
+            # GEAR-3: Any reforge or purify clears active keying (`CRAFT_FLAG_ATTUNED`)
+            new_flags &= ~CRAFT_FLAG_ATTUNED
+            req_att = bool(
+                (new_flags & CRAFT_FLAG_REQUIRES_ATTUNEMENT)
+                or led.get('requires_attunement')
+                or item_requires_gear_attune(
+                    gear_attunement_enabled=attune_on,
+                    tier=new_tier,
+                    quality=quality,
+                    props=new_props,
+                    frame_key=fkey,
+                    catalyst_id=cat,
+                    crystal_grade=old_grade,
+                    implant_modules=int(led.get('implant_modules') or 0),
+                    is_raid_unique=bool(led.get('is_raid_unique')),
+                )
+            )
+            if req_att:
+                new_flags |= CRAFT_FLAG_REQUIRES_ATTUNEMENT
+
+            new_spec = {
+                'resref': new_resref,
+                'craft_id': real_cid,
+                'name': new_name,
+                'maker_mark': str(led.get('maker_mark') or old_spec.get('maker_mark') or ''),
+                'durability': dur,
+                'flags': new_flags,
+                'model_var': new_model_var,
+                'equip': False,
+                'props': new_props,
+            }
+
+            if daemon is not None and guest_entry is not None:
+                try:
+                    daemon._sandbox_op('grant', tref, 0, -fee, '-')
+                except RuntimeError as err:
+                    return False, f'{pname}: reforge fee deduction failed ({err}).', None
+                try:
+                    tres = daemon._sandbox_op('take_item', tref, new_resref, 1, real_cid)
+                    if int((tres or {}).get('removed') or 0) != 1:
+                        raise RuntimeError('live item removal returned 0')
+                except RuntimeError as err:
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, fee, '-')
+                    except RuntimeError:
+                        pass
+                    return False, f'{pname}: failed withdrawing {real_cid} for reforge ({err}) - refunded.', None
+                b64_new = base64.b64encode(json.dumps(new_spec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+                try:
+                    fres = daemon._sandbox_op('forge_item', tref, b64_new)
+                    if not isinstance(fres, dict) or not fres.get('ok'):
+                        raise RuntimeError('forge_item rejected reforged spec')
+                except RuntimeError as err:
+                    b64_old = base64.b64encode(json.dumps(old_spec, separators=(',', ':')).encode('utf-8')).decode('ascii')
+                    try:
+                        daemon._sandbox_op('forge_item', tref, b64_old)
+                    except RuntimeError:
+                        pass
+                    try:
+                        daemon._sandbox_op('grant', tref, 0, fee, '-')
+                    except RuntimeError:
+                        pass
+                    return False, f'{pname}: reforge aborted ({err}) - original item & credits restored.', None
+
+            # Consume Salvage Core (+ new Essence) and persist updated ledger atomically
+            rem_cores = int(rec['salvage_cores'].get(chosen_core) or 0) - 1
+            if rem_cores <= 0:
+                rec['salvage_cores'].pop(chosen_core, None)
+            else:
+                rec['salvage_cores'][chosen_core] = rem_cores
+            if m == 'essence' and new_ess:
+                rem_ess = int(rec['essences'].get(new_ess) or 0) - 1
+                if rem_ess <= 0:
+                    rec['essences'].pop(new_ess, None)
+                else:
+                    rec['essences'][new_ess] = rem_ess
+
+            led['frame_key'] = fkey
+            led['name'] = new_name
+            led['tier'] = new_tier
+            led['stability'] = new_stability
+            led['flags'] = new_flags
+            led['essence_id'] = new_ess or ''
+            led['crystal_grade'] = old_grade
+            led['crystal_dc'] = old_dc
+            led['requires_attunement'] = req_att
+            led['attune_cost'] = gear_attune_cost(
+                tier=new_tier,
+                quality=quality,
+                catalyst_id=cat,
+                is_raid_unique=bool(led.get('is_raid_unique')),
+            )
+            led['attuned'] = False
+            led['attuned_by'] = ''
+            led['attuned_at'] = 0.0
+            led['pending_attune_by'] = ''
+            led['durability'] = dur
+            led['props'] = new_props
+            led['forge_spec'] = new_spec
+            self._save_unlocked()
+
+        if m == 'purify':
+            return True, f"[PURIFIED] {pname} cleansed {new_name} ({real_cid}) -> {new_tier} ({SALVAGE_CORES[chosen_core]['name']} + {fee} cr).", dict(led)
+        return True, f"[REFORGED] {pname} recalibrated {new_name} ({real_cid}) with {AUGMENT_ESSENCES[new_ess]['name']} ({fee} cr).", dict(led)
+
 
 # ---------------------------------------------------------------------------
 # Live World Synchronization, ModMenuScreen Synthesis UI & Chat Commands
@@ -4301,6 +5082,190 @@ def open_biochem_menu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     return daemon.send_remote_menu(int(cid), spec, callbacks)
 
 
+def open_cosmetic_select_menu(
+    daemon,
+    cid: int,
+    pname: str,
+    guest_entry: dict,
+    frame_key: str,
+    page: int = 0,
+) -> bool:
+    """Workbench ModMenu page allowing crafters to choose a verified visual style before Synthesis (`CRAFT-6`)."""
+    mgr = _craft_mgr(daemon)
+    fkey = str(frame_key or 'lightsaber').strip().lower()
+    frame = CHASSIS_FRAMES.get(fkey) or CHASSIS_FRAMES['lightsaber']
+    variants = list_cosmetic_variants(fkey)
+    options = [{'cosmetic_id': '', 'label': f"Default {frame['name']}"}] + variants
+
+    chunk_size = 3
+    total_pages = max(1, (len(options) + chunk_size - 1) // chunk_size)
+    pg = int(page) % total_pages
+    chunk = options[pg * chunk_size:(pg + 1) * chunk_size]
+
+    def _begin_with_cosmetic(ckey: str):
+        ok, msg, _ = mgr.start_synthesis_session(
+            pname,
+            fkey,
+            cosmetic_id=ckey or None,
+            skills=_player_crafting_skills(daemon, pname),
+        )
+        if not ok:
+            daemon._say(msg)
+            open_cosmetic_select_menu(daemon, cid, pname, guest_entry, fkey, page=pg)
+            return
+        open_synthesis_screen(daemon, cid, pname, guest_entry)
+
+    rows: list[str] = []
+    actions = []
+    lines = [
+        f"Chassis: {frame['name']}",
+        'Choose visual look (zero stat variance):',
+    ]
+    for idx, opt in enumerate(chunk, 1):
+        ckey = str(opt.get('cosmetic_id') or '')
+        lbl = str(opt.get('label') or ckey or 'Default')
+        rows.append(settings_page._clip_utf8(f'{idx}. {lbl}', 64))
+        actions.append(lambda ck=ckey: _begin_with_cosmetic(ck))
+        lines.append(f'{idx}. {lbl}')
+
+    if total_pages > 1:
+        nxt = (pg + 1) % total_pages
+        rows.append(f'{len(rows) + 1}. Next Style Page ({nxt + 1}/{total_pages}) >'[:64])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, fk=fkey, np=nxt: open_cosmetic_select_menu(daemon, c, p, g, fk, page=np))
+    rows.append(f'{len(rows) + 1}. < Back to Forge Menu'[:64])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_forge_submenu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Cosmetic',
+        'title': settings_page._clip_utf8(f'STYLE // {fkey.upper()}', 40),
+        'text': settings_page._wrap_desc(lines, width=44).replace('\u2014', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
+def open_frame_picker_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Workbench ModMenu chassis selector covering all 7 CHASSIS_FRAMES with cosmetic submenus (`CRAFT-6`)."""
+    all_frames = ('armor', 'robe', 'blaster', 'pistol', 'vibroblade', 'shortsaber', 'lightsaber')
+    chunk_size = 3
+    total_pages = max(1, (len(all_frames) + chunk_size - 1) // chunk_size)
+    pg = int(page) % total_pages
+    chunk = all_frames[pg * chunk_size:(pg + 1) * chunk_size]
+
+    rows: list[str] = []
+    actions = []
+    lines = [f'{pname}: Select chassis family ({pg + 1}/{total_pages}):']
+    for idx, fkey in enumerate(chunk, 1):
+        fname = CHASSIS_FRAMES[fkey]['name']
+        rows.append(settings_page._clip_utf8(f'{idx}. Forge {fname}', 64))
+        actions.append(lambda fk=fkey: open_cosmetic_select_menu(daemon, cid, pname, guest_entry, fk, page=0))
+        lines.append(f'{idx}. {fname}')
+
+    nxt = (pg + 1) % total_pages
+    rows.append(f'{len(rows) + 1}. More Chassis ({nxt + 1}/{total_pages}) >'[:64])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_frame_picker_menu(daemon, c, p, g, page=np))
+    rows.append(f'{len(rows) + 1}. < Back to Forge Menu'[:64])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_forge_submenu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Chassis',
+        'title': settings_page._clip_utf8('SELECT CHASSIS FAMILY', 40),
+        'text': settings_page._wrap_desc(lines, width=44).replace('\u2014', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
+def open_reforge_menu(daemon, cid: int, pname: str, guest_entry: dict, page: int = 0) -> bool:
+    """Workbench ModMenu page for Corruption Purifier & Socket Reforging (`CRAFT-6`)."""
+    mgr = _craft_mgr(daemon)
+    pkey = str(pname or '').strip().lower()
+    v_mult = econ._daemon_price_multiplier(daemon)
+    purify_cr = reforge_cost_for(v_mult, mode='purify')
+    reforge_cr = reforge_cost_for(v_mult, mode='essence')
+
+    with mgr.lock:
+        mgr._load_unlocked()
+        rec = mgr._ensure_crafter_unlocked(pname)
+        cores = sum(int(v or 0) for v in (rec.get('salvage_cores') or {}).values())
+        owned_ess = [k for k, v in (rec.get('essences') or {}).items() if int(v or 0) > 0 and k in AUGMENT_ESSENCES]
+        forged = [
+            dict(v) for v in (mgr.data.get('crafted_ledger') or {}).values()
+            if isinstance(v, dict) and str(v.get('owner') or '').strip().lower() == pkey
+        ]
+    forged.sort(key=lambda r: str(r.get('craft_id') or ''))
+
+    chunk_size = 3
+    total_pages = max(1, (len(forged) + chunk_size - 1) // chunk_size)
+    pg = int(page) % total_pages
+    chunk = forged[pg * chunk_size:(pg + 1) * chunk_size]
+
+    lines = [
+        f'{pname} | Cores: {cores} | Essences: {len(owned_ess)}',
+        f'Purify: {purify_cr}cr | Swap Essence: {reforge_cr}cr',
+    ]
+    rows: list[str] = []
+    actions = []
+    if not chunk:
+        lines.append('No forged gear recorded yet.')
+        rows.append('1. View Forge Chassis')
+        actions.append(lambda: open_frame_picker_menu(daemon, cid, pname, guest_entry))
+    else:
+        for idx, led in enumerate(chunk, 1):
+            rcid = str(led['craft_id'])
+            fkey = _infer_frame_key_from_ledger(led)
+            is_corr = bool((int(led.get('flags') or 0) & CRAFT_FLAG_CORRUPTED) or led.get('tier') == 'Corrupted')
+            if is_corr:
+                rows.append(settings_page._clip_utf8(f"{idx}. Purify {led.get('name', rcid)}", 64))
+                actions.append(
+                    lambda kcid=rcid, c=int(cid), p=pname, g=guest_entry, cur_pg=pg: (
+                        daemon._say(mgr.reforge_crafted_item(daemon, g, p, kcid, mode='purify')[1]),
+                        open_reforge_menu(daemon, c, p, g, page=cur_pg),
+                    )
+                )
+            else:
+                old_ess = str(led.get('essence_id') or '').strip().lower()
+                cand_ess = next(
+                    (ek for ek in owned_ess if ek != old_ess and fkey in AUGMENT_ESSENCES[ek]['families']),
+                    '',
+                )
+                if cand_ess:
+                    ename = AUGMENT_ESSENCES[cand_ess]['name'].replace(' Essence', '')
+                    rows.append(settings_page._clip_utf8(f"{idx}. Reforge {rcid} -> {ename}", 64))
+                    actions.append(
+                        lambda kcid=rcid, ek=cand_ess, c=int(cid), p=pname, g=guest_entry, cur_pg=pg: (
+                            daemon._say(mgr.reforge_crafted_item(daemon, g, p, kcid, mode='essence', new_essence_id=ek)[1]),
+                            open_reforge_menu(daemon, c, p, g, page=cur_pg),
+                        )
+                    )
+                else:
+                    rows.append(settings_page._clip_utf8(f"{idx}. {rcid} (Need Essence)", 64))
+                    actions.append(
+                        lambda kcid=rcid, p=pname: daemon._say(
+                            f"{p}: extract a compatible Essence via '!re <item>' to reforge {kcid}."
+                        )
+                    )
+            lines.append(f"{idx}. {led.get('name', rcid)} [{rcid}]")
+
+    if total_pages > 1:
+        nxt = (pg + 1) % total_pages
+        rows.append(f'{len(rows) + 1}. Next Page ({nxt + 1}/{total_pages}) >'[:64])
+        actions.append(lambda c=int(cid), p=pname, g=guest_entry, np=nxt: open_reforge_menu(daemon, c, p, g, page=np))
+    rows.append(f'{len(rows) + 1}. < Back to Forge Menu'[:64])
+    actions.append(lambda c=int(cid), p=pname, g=guest_entry: open_forge_submenu(daemon, c, p, g))
+
+    spec = settings_page._validate_spec({
+        'button': 'Reforge',
+        'title': settings_page._clip_utf8('REFORGE & PURIFY SOCKET', 40),
+        'text': settings_page._wrap_desc(lines, width=44).replace('\u2014', '-')[:1990],
+        'rows': rows,
+        'back': 'Back',
+    })
+    return daemon.send_remote_menu(int(cid), spec, actions)
+
+
 def open_forge_submenu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
     mgr = _craft_mgr(daemon)
 
@@ -4310,25 +5275,23 @@ def open_forge_submenu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
             daemon._say(msg)
         open_forge_submenu(daemon, cid, pname, guest_entry)
 
-    def _begin_forge(fkey: str):
-        ok, msg, _ = mgr.start_synthesis_session(
-            pname, fkey, skills=_player_crafting_skills(daemon, pname),
-        )
-        if not ok:
-            daemon._say(msg)
-            open_forge_submenu(daemon, cid, pname, guest_entry)
-            return
-        open_synthesis_screen(daemon, cid, pname, guest_entry)
-
+    set_info = mgr.evaluate_player_set_bonuses(daemon, guest_entry, pname)
+    active_txt = ', '.join(
+        f"{s['planet']} {max(s['tiers'])}pc" for s in (set_info.get('active_sets') or ())
+    ) or 'None'
+    lines = [
+        f'{pname}: craft modules, pick visual style, or reforge sockets.',
+        f'Active Crafted Sets: {active_txt}',
+    ]
     spec = settings_page._validate_spec({
         'button': 'Forge Menu',
         'title': 'FORGE // MODULAR SYNTHESIS',
-        'text': f'{pname}: craft 3-part modules or begin Synthesis mini-game:',
+        'text': settings_page._wrap_desc(lines, width=44).replace('\u2014', '-')[:1990],
         'rows': [
             '1. Assemble Lightsaber Parts (3-Part)',
-            '2. Start Lightsaber Synthesis Mini-Game',
-            '3. Start Armor Synthesis Mini-Game',
-            '4. Start Blaster Synthesis Mini-Game',
+            '2. Forge Lightsaber (Pick Style)',
+            '3. Forge Armor / Robe / Blaster / Pistol',
+            '4. Reforge Socket / Purify Corruption',
             '5. Back to Master Workbench',
         ],
         'back': 'Back',
@@ -4338,9 +5301,9 @@ def open_forge_submenu(daemon, cid: int, pname: str, guest_entry: dict) -> bool:
         spec,
         [
             lambda: _quick_craft_parts('lightsaber'),
-            lambda: _begin_forge('lightsaber'),
-            lambda: _begin_forge('armor'),
-            lambda: _begin_forge('blaster'),
+            lambda: open_cosmetic_select_menu(daemon, cid, pname, guest_entry, 'lightsaber', page=0),
+            lambda: open_frame_picker_menu(daemon, cid, pname, guest_entry, page=0),
+            lambda: open_reforge_menu(daemon, cid, pname, guest_entry, page=0),
             lambda: open_workbench_menu(daemon, cid, pname, guest_entry),
         ],
     )
@@ -4655,11 +5618,52 @@ def handle_craft_command(daemon, speaker: str, guest_entry: dict, arg: str, clie
         daemon._say(msg)
         return
 
+    if sub == 'cosmetics':
+        fkey = parts[1].lower() if len(parts) >= 2 else 'lightsaber'
+        variants = list_cosmetic_variants(fkey)
+        if not variants:
+            daemon._say(f"{speaker}: unknown frame '{fkey}' (options: {', '.join(sorted(CHASSIS_FRAMES))}).")
+            return
+        opts = ', '.join(f"{v['cosmetic_id']} ({v['label']})" for v in variants)
+        daemon._say(f"[COSMETICS] {fkey}: {opts}")
+        return
+
+    if sub == 'reforge':
+        if len(parts) < 3:
+            daemon._say(f"{speaker}: Usage '!craft reforge <craft_id> <essence_id|purify> [salvage_core_t1..t3]'")
+            return
+        target_cid = parts[1]
+        action_tok = parts[2].lower()
+        salv = parts[3].lower() if len(parts) >= 4 else None
+        if action_tok in ('purify', 'cleanse'):
+            _, msg, _ = mgr.reforge_crafted_item(
+                daemon, guest_entry, speaker, target_cid, mode='purify', salvage_tier=salv,
+            )
+        else:
+            _, msg, _ = mgr.reforge_crafted_item(
+                daemon, guest_entry, speaker, target_cid, mode='essence', new_essence_id=action_tok, salvage_tier=salv,
+            )
+        daemon._say(msg)
+        return
+
+    if sub in ('set', 'sets'):
+        s_res = mgr.evaluate_player_set_bonuses(daemon, guest_entry, speaker)
+        active = s_res.get('active_sets') or []
+        if not active:
+            counts = ', '.join(f'{k}:{v}' for k, v in (s_res.get('piece_counts') or {}).items()) or 'none'
+            daemon._say(f"[CRAFT SETS] {speaker}: no 2pc/4pc planetary synergies active (equipped pieces: {counts}).")
+            return
+        desc = ' | '.join(f"{s['planet']} ({s['count']}pc -> {'/'.join(str(t) + 'pc' for t in s['tiers'])})" for s in active)
+        daemon._say(f"[CRAFT SETS] {speaker}: {desc}")
+        return
+
     if sub == 'start' and len(parts) >= 2:
         fkey = parts[1].lower()
         cat = None
         ess = None
         feat = None
+        cos_id = None
+        valid_cos = COSMETIC_VARIANTS.get(fkey) or {}
         for tok in parts[2:]:
             tl = tok.lower()
             if tl in RAID_CATALYSTS:
@@ -4668,8 +5672,10 @@ def handle_craft_command(daemon, speaker: str, guest_entry: dict, arg: str, clie
                 ess = tl
             elif tl in IMPRINTABLE_FEATS:
                 feat = tl
+            elif tl in valid_cos:
+                cos_id = tl
         ok, msg, _ = mgr.start_synthesis_session(
-            speaker, fkey, catalyst_id=cat, essence_id=ess, feat_key=feat,
+            speaker, fkey, catalyst_id=cat, essence_id=ess, feat_key=feat, cosmetic_id=cos_id,
             skills=_player_crafting_skills(daemon, speaker),
         )
         daemon._say(msg)
