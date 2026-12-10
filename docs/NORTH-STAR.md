@@ -25,9 +25,10 @@ dramatic and engaging.
 
 1. **The companion as its own person.** This is the main intent of the project (Ken, 2026-11-11). When pillars
    compete for time, this one wins.
-2. **Friends at your side.** Story Co-op (friends take over your party, up to 3) and Free Co-op (everyone brings a
+2. **The Persistent Galaxy.** A self-hosted persistent world for a server of players (Ken, 2026-12-10: second,
+   ahead of friend co-op).
+3. **Friends at your side.** Story Co-op (friends take over your party, up to 3) and Free Co-op (everyone brings a
    hero, up to 8).
-3. **The Persistent Galaxy.** A self-hosted persistent world for a server of players.
 4. **One Old Republic.** KotOR I and KotOR II as one game.
 
 ## 1. The companion
@@ -94,14 +95,7 @@ dramatic and engaging.
 - Block the story: refuse to board the ship, hold an area exit, or leave the party anywhere except at the final
   choice.
 
-## 2. Friends at your side
-
-- A party seat is filled either by a friend or by the companion. **Companion work must never remove or interfere
-  with the friend path.** Companion behaviour lives in `kotor_player2/`, which plays its own hidden client from
-  outside the engine. It never goes into the engine's guest code.
-- Joining a friend should be as easy as a join code.
-
-## 3. The Persistent Galaxy
+## 2. The Persistent Galaxy
 
 - A BioWare Neverwinter Nights–style **persistent world**, self-hosted on a gaming PC, a mini PC or a VPS. It is
   not a theme-park MMO, and player-facing text calls it the **Persistent Galaxy**, never "MMO" (BRAND-1).
@@ -111,6 +105,13 @@ dramatic and engaging.
   crafting and an economy, alignment PvP in frontier zones, dynamic quests on every world, and chat for party,
   faction and server.
 - Saber swings and Force powers are kept in step on every player's screen.
+
+## 3. Friends at your side
+
+- A party seat is filled either by a friend or by the companion. **Companion work must never remove or interfere
+  with the friend path.** Companion behaviour lives in `kotor_player2/`, which plays its own hidden client from
+  outside the engine. It never goes into the engine's guest code.
+- Joining a friend should be as easy as a join code.
 
 ## 4. One Old Republic
 
@@ -166,4 +167,3 @@ Each of these is a scene we can run and watch.
 4. How far can disagreement go? The recommendation was: argue, refuse a single order that crosses a hard limit, and
    take a side at the final choice, but never leave mid-campaign.
 5. Do mind tricks work on the companion (succeeding now, at a cost later), or are they disallowed?
-6. Is friend co-op ahead of the Persistent Galaxy in priority order, as listed above?
